@@ -1564,11 +1564,9 @@ components:
         band:
           type: string
           enum: [base, attribute, override, runtime]
-        # INFO: intentionally untyped. The C++ contract generator emits a
-        # struct member verbatim, and `explicit` is a C++ keyword; an untyped
-        # property is documented here and skipped there.
-        explicit:
-          description: Boolean; true when the contribution forces its band.
+        explicit_override:
+          type: boolean
+          description: True when the contribution forces its band.
 
     # One entry of `defs.members`. The member override a card may carry is
     # runtime state and never appears here.

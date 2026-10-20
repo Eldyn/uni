@@ -64,7 +64,7 @@ export interface ContributionDef {
 	parameters: Record<string, unknown>;
 	surfaces: Record<string, ContributionSurfaceDef>;
 	band: "base" | "attribute" | "override" | "runtime";
-	explicit: boolean;
+	explicitOverride: boolean;
 }
 
 /** @brief Slot name to contribution. */
@@ -180,7 +180,7 @@ const RawContributionSchema = z.looseObject({
 	parameters: z.record(z.string(), z.unknown()).optional(),
 	surfaces: z.record(z.string(), RawSurfaceSchema).optional(),
 	band: z.enum(["base", "attribute", "override", "runtime"]).optional(),
-	explicit: z.boolean().optional()
+	explicit_override: z.boolean().optional()
 });
 
 const RawContributionMapSchema = z.record(z.string(), RawContributionSchema);
@@ -300,7 +300,7 @@ function normalizeContribute(
 			parameters: contribution.parameters ?? {},
 			surfaces: contribution.surfaces ?? {},
 			band: contribution.band ?? "base",
-			explicit: contribution.explicit ?? false
+			explicitOverride: contribution.explicit_override ?? false
 		};
 	}
 	return out;

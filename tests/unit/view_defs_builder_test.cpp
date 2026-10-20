@@ -268,7 +268,7 @@ TEST_CASE("view defs: serializes contributions and properties") {
     CHECK(kind_contribution["surfaces"]["frame"]["mask"] == "border");
     CHECK(kind_contribution["surfaces"]["frame"]["channel"] == "red");
     CHECK(kind_contribution["band"] == "override");
-    CHECK(kind_contribution["explicit"] == true);
+    CHECK(kind_contribution["explicit_override"] == true);
     CHECK_FALSE(kind_contribution.contains("pointer"));
 
     const nlohmann::json* red_json =
@@ -276,7 +276,7 @@ TEST_CASE("view defs: serializes contributions and properties") {
     REQUIRE(red_json != nullptr);
     CHECK((*red_json)["contribute"]["base"]["tint"] == "#e5383b");
     CHECK((*red_json)["contribute"]["base"]["band"] == "attribute");
-    CHECK_FALSE((*red_json)["contribute"]["base"].contains("explicit"));
+    CHECK_FALSE((*red_json)["contribute"]["base"].contains("explicit_override"));
 
     const nlohmann::json* power_json =
         FindSchemaEntry(defs["properties"], "uni:power");

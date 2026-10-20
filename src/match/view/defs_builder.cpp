@@ -112,7 +112,7 @@ json ContributionJson(const match::cardschema::Contribution& contribution) {
         out["surfaces"] = std::move(surfaces);
     }
     out["band"] = BandName(contribution.band);
-    if (contribution.explicit_override) out["explicit"] = true;
+    if (contribution.explicit_override) out["explicit_override"] = true;
     return out;
 }
 

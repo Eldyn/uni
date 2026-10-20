@@ -259,7 +259,7 @@ describe("storeCardDefs kind table", () => {
 										parameters: { speed: 2 },
 										surfaces: { frame: { mask: "border", channel: "red" } },
 										band: "attribute",
-										explicit: true
+										explicit_override: true
 									}
 								}
 							}
@@ -305,7 +305,7 @@ describe("storeCardDefs kind table", () => {
 			parameters: { speed: 2 },
 			surfaces: { frame: { mask: "border", channel: "red" } },
 			band: "attribute",
-			explicit: true
+			explicitOverride: true
 		});
 		expect(storeCardDefs.membersOfAttribute("uni:color").map((entry) => entry.id)).toEqual([
 			"uni:red"
