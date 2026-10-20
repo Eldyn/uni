@@ -7,7 +7,7 @@
 	import { storeFxBudget } from "$stores/fxBudget.svelte";
 	import { playerColorFor } from "$lib/palette";
 	import { createCardBus } from "./card-bus.svelte";
-	import { createCardRegistry, cardMetaFrom } from "./animation/cardRegistry.svelte";
+	import { createCardRegistry } from "./animation/cardRegistry.svelte";
 	import { EntityRuntime } from "./entity/entityRuntime.svelte";
 	import { createMatchEventBeatController } from "./animation/matchEventController.svelte";
 	import { createMatchIntroController } from "./animation/matchIntroController.svelte";
@@ -462,7 +462,7 @@
 	//       state delta into the registry so existing flight handles redraw.
 	$effect(() =>
 		storeGame.onCardState((card) =>
-			cardRegistry.registerCardMeta(String(card.id), cardMetaFrom(card))
+			cardRegistry.updateCardState(String(card.id), card.members ?? {}, card.properties ?? {})
 		)
 	);
 

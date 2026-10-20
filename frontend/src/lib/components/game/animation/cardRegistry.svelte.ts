@@ -201,6 +201,31 @@ export class CardRegistry {
 		}
 	}
 
+	/**
+	 * @brief Merge live card state into an existing handle.
+	 *
+	 * Display-only meta such as `wildColor` stays as it is; a wholesale
+	 * `registerCardMeta` would drop it when a card sits on the discard pile.
+	 */
+	updateCardState(
+		cardId: string,
+		members: Record<string, string>,
+		properties: Record<string, unknown>
+	): void {
+		const existing = this.#cardMeta.get(cardId);
+		if (existing === undefined) return;
+		const updated: CardMeta = {
+			...existing,
+			members: { ...members },
+			properties: { ...properties }
+		};
+		this.#cardMeta.set(cardId, updated);
+		const handle = this.#flightHandles.get(cardId);
+		if (handle) {
+			handle.card = updated;
+		}
+	}
+
 	/** Pre-seeds a card's flight pose before it is first requested via
 	 *  getPose, so a beat's move step starts from its real current position
 	 *  (e.g. its hand slot) instead of getPose's own startPose fallback,

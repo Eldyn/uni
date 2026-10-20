@@ -674,4 +674,24 @@ describe("CardRegistry queue abandonment", () => {
 		expect(queue.activeFlights[0].card.members).toEqual({ color: "uni:blue" });
 		expect(queue.activeFlights[0].card.properties).toEqual({ "uni:revealed": true });
 	});
+
+	it("preserves display-only meta when live card state changes", () => {
+		const queue = createCardRegistry();
+		queue.ensureEntry(
+			"card-1",
+			{ x: 0, y: 0, z: 0, spinDeg: 0, flipDeg: 0, scale: 1, turned: false, opacity: 1 },
+			{ type: "wild", value: "0", wildColor: "red" }
+		);
+		queue.registerCardMeta("card-1", {
+			type: "wild",
+			value: "0",
+			wildColor: "red"
+		});
+
+		queue.updateCardState("card-1", { color: "uni:blue" }, { "uni:revealed": true });
+
+		expect(queue.activeFlights[0].card.wildColor).toBe("red");
+		expect(queue.activeFlights[0].card.members).toEqual({ color: "uni:blue" });
+		expect(queue.activeFlights[0].card.properties).toEqual({ "uni:revealed": true });
+	});
 });
