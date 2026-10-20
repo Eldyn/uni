@@ -7,7 +7,7 @@
 	import { storeFxBudget } from "$stores/fxBudget.svelte";
 	import { playerColorFor } from "$lib/palette";
 	import { createCardBus } from "./card-bus.svelte";
-	import { createCardRegistry } from "./animation/cardRegistry.svelte";
+	import { createCardRegistry, cardMetaFrom } from "./animation/cardRegistry.svelte";
 	import { EntityRuntime } from "./entity/entityRuntime.svelte";
 	import { createMatchEventBeatController } from "./animation/matchEventController.svelte";
 	import { createMatchIntroController } from "./animation/matchIntroController.svelte";
@@ -84,7 +84,10 @@
 
 	let tensionProgress = $derived.by(() => {
 		if (!debtTimer || debtTimer.durationMs <= 0) return 0;
-		const raw = Math.min(1, Math.max(0, 1 - (debtTimer.deadlineAt - debtNow) / debtTimer.durationMs));
+		const raw = Math.min(
+			1,
+			Math.max(0, 1 - (debtTimer.deadlineAt - debtNow) / debtTimer.durationMs)
+		);
 		return storeWebglCapability.reducedMotion ? Math.floor(raw * 5) / 5 : raw;
 	});
 
@@ -455,6 +458,14 @@
 	const disposeController = controller.dispose;
 	$effect(() => disposeController);
 
+	// INFO: the store cannot reach Svelte context; mirror every live card
+	//       state delta into the registry so existing flight handles redraw.
+	$effect(() =>
+		storeGame.onCardState((card) =>
+			cardRegistry.registerCardMeta(String(card.id), cardMetaFrom(card))
+		)
+	);
+
 	// INFO: kill the registry's GSAP timelines on board teardown too — a
 	//       teardown mid-flight would otherwise leave them ticking.
 	$effect(() => () => cardRegistry.dispose());
@@ -667,7 +678,8 @@
 			rgba(140, 10, 0, var(--vignette-mid-alpha, 0.35)) var(--vignette-mid, 75%),
 			rgba(70, 0, 0, var(--vignette-edge-alpha, 0.75)) 100%
 		);
-		animation: vignette-danger-pulse var(--vignette-pulse-duration, 2s) ease-in-out infinite alternate;
+		animation: vignette-danger-pulse var(--vignette-pulse-duration, 2s) ease-in-out infinite
+			alternate;
 	}
 
 	.damage-overlay {

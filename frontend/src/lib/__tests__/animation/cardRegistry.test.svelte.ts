@@ -3,6 +3,7 @@ import { flushSync } from "svelte";
 import { gsap } from "gsap";
 import {
 	createCardRegistry,
+	cardMetaFrom,
 	CardRegistry,
 	groupStarts,
 	stepPosition
@@ -640,5 +641,37 @@ describe("CardRegistry queue abandonment", () => {
 
 		expect(later).toHaveBeenCalledTimes(1);
 		error.mockRestore();
+	});
+
+	it("carries members and properties into the flight meta", () => {
+		const meta = cardMetaFrom({
+			type: "red",
+			value: "5",
+			kind: "uni:red_5",
+			members: { color: "uni:blue" },
+			properties: { "uni:revealed": true }
+		});
+
+		expect(meta.members).toEqual({ color: "uni:blue" });
+		expect(meta.properties).toEqual({ "uni:revealed": true });
+	});
+
+	it("updates the live handle when card state changes", () => {
+		const queue = createCardRegistry();
+		queue.ensureEntry(
+			"card-1",
+			{ x: 0, y: 0, z: 0, spinDeg: 0, flipDeg: 0, scale: 1, turned: false, opacity: 1 },
+			{ type: "red", value: "5", members: {}, properties: {} }
+		);
+
+		queue.registerCardMeta("card-1", {
+			type: "red",
+			value: "5",
+			members: { color: "uni:blue" },
+			properties: { "uni:revealed": true }
+		});
+
+		expect(queue.activeFlights[0].card.members).toEqual({ color: "uni:blue" });
+		expect(queue.activeFlights[0].card.properties).toEqual({ "uni:revealed": true });
 	});
 });
