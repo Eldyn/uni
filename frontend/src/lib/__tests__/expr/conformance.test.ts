@@ -39,6 +39,7 @@ function readScannedJson(path: string): unknown {
 	expect(parsed, path).toBeDefined();
 	if (parsed === undefined) throw new Error(`cannot parse ${path}`);
 	expect(parsed.scan.duplicates, path).toEqual([]);
+	expect(parsed.scan.nestedTooDeep, path).toBe(false);
 	return parsed.value;
 }
 

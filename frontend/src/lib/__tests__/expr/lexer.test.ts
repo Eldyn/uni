@@ -111,6 +111,12 @@ describe("expr lexer", () => {
 		expect(error.message).toBe("number out of range");
 	});
 
+	it("a float that underflows to zero is an error", () => {
+		const error = requireError(lex(`0.${"0".repeat(400)}1`).error);
+		expect(error.position).toBe(0);
+		expect(error.message).toBe("number out of range");
+	});
+
 	it("multi-character operators", () => {
 		const result = lex("== != <= >= && || += -= *=");
 		expect(result.error).toBeUndefined();

@@ -15,7 +15,9 @@ import type { Assignment, Node } from "./parser";
 import { Type, propertiesOf, propertyTypeOf, selectorType, typeName } from "./types";
 import type { Schema, VariableInfo } from "./types";
 
-export const MAXIMUM_EXPRESSION_NODES = 256;
+import { MAXIMUM_EXPRESSION_NODES } from "./limits";
+
+export { MAXIMUM_EXPRESSION_NODES };
 
 // INFO: the variables a guard has already bound. A leaf in a condition tree is
 // checked with the bindings its earlier siblings guarantee.

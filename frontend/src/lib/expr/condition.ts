@@ -4,7 +4,8 @@
 
 import type { Diagnostic } from "./diagnostic";
 import { appendPointerToken, suggestClosest } from "./diagnostic";
-import { MAXIMUM_EXPRESSION_NODES, checkParsedExpression } from "./checker";
+import { checkParsedExpression } from "./checker";
+import { MAXIMUM_EXPRESSION_NODES } from "./limits";
 import { countNodes, formatParseError, parseExpression } from "./parser";
 import type { Node } from "./parser";
 import { evaluate, isEvalError } from "./evaluator";

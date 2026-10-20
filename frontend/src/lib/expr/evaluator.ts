@@ -6,19 +6,9 @@ import type { Assignment, Node } from "./parser";
 import { assignmentOperatorSymbol, countNodes } from "./parser";
 import { Type, selectorType, typeName } from "./types";
 import type { EntityRef, Value } from "./types";
-import {
-	boolValue,
-	entitySetValue,
-	entityValue,
-	floatValue,
-	intValue,
-	stringValue
-} from "./types";
+import { boolValue, entitySetValue, entityValue, floatValue, intValue, stringValue } from "./types";
 
-export const MAXIMUM_EXPRESSION_NODES = 256;
-
-const INT64_MIN = -(2n ** 63n);
-const INT64_MAX = 2n ** 63n - 1n;
+import { INT64_MAX, INT64_MIN, MAXIMUM_EXPRESSION_NODES } from "./limits";
 
 export type EvalErrorCode =
 	| "division_by_zero"

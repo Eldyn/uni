@@ -2,6 +2,8 @@
 // positions are BYTE offsets into the UTF-8 encoding of the source, not UTF-16
 // indices, because the verifier reports byte offsets.
 
+import { INT64_MAX, INT64_MIN } from "./limits";
+
 export type TokenKind =
 	| "number"
 	| "string"
@@ -103,9 +105,6 @@ const SINGLE_CHARACTER_TOKENS = new Map<string, TokenKind>([
 const TWO_CHARACTER_OPERATORS = new Set(["==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*="]);
 
 const SINGLE_CHARACTER_OPERATORS = new Set(["+", "-", "*", "/", "%", "<", ">", "!", "="]);
-
-const INT64_MIN = -(2n ** 63n);
-const INT64_MAX = 2n ** 63n - 1n;
 
 function fitsInt64(text: string): boolean {
 	try {
@@ -263,7 +262,11 @@ class Lexer {
 		}
 		const text = this.source.slice(start, position);
 		if (hasFraction) {
-			if (!Number.isFinite(Number(text))) {
+			const value = Number(text);
+			// INFO: a float below the smallest subnormal parses as 0; C++ from_chars
+			//       reports out of range. A zero with a nonzero digit is that case.
+			const underflow = value === 0 && /[1-9]/.test(text);
+			if (!Number.isFinite(value) || underflow) {
 				return {
 					text,
 					position: start,

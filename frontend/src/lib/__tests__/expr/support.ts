@@ -115,11 +115,7 @@ export class FakeContext implements EvalContext {
 			}
 			if (key === "hand" && entity.id === kDi.id) return entitySetValue(this.handCards);
 		}
-		if (
-			entity.kind === Type.Card &&
-			entity.id === this.playedCard.id &&
-			key === "color"
-		) {
+		if (entity.kind === Type.Card && entity.id === this.playedCard.id && key === "color") {
 			return memberSetValue(this.cardColors);
 		}
 		if (entity.kind === Type.Match && key === "uni:active_color") {
