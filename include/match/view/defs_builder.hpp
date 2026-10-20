@@ -33,12 +33,16 @@ public:
      * @brief Build the `defs` packet from frozen registries.
      *
      * Shape: `{defs_digest, mods: [{id, version, hash, index}],
-     * kinds: [{index, string_id, face, tags}], events: [...]}`. `hash` is the
-     * SHA-256 content hash of the mod folder (`mod_hash.hpp`); the client cache
-     * is keyed by `version` and `hash`. `mods` follows the frozen
+     * attributes, members, properties,
+     * kinds: [{index, string_id, face, tags, slots, slot_members, contribute,
+     * label_key, description_key, title_format}], events: [...]}`. `hash` is
+     * the SHA-256 content hash of the mod folder (`mod_hash.hpp`); the client
+     * cache is keyed by `version` and `hash`. `mods` follows the frozen
      * priority order; `kinds` is grouped by mod in that order and each kind's
      * `index` is its `kind_index` within its owning mod. The mod a
-     * kind belongs to is the namespace prefix of `string_id`.
+     * kind belongs to is the namespace prefix of `string_id`. The schema
+     * sections hold declarative content only: member overrides and property
+     * values stay on the server.
      *
      * @param registries Frozen match registries (mod list + kind table + defs).
      * @param mods       Loaded mods, for each kind's face and tags.
@@ -65,8 +69,8 @@ public:
      * @brief Recompute the FNV-1a digest a `defs` payload advertises.
      *
      * Digests the `mods` + `kinds` + `entities` + `presentations` + `events`
-     * subtrees
-     * only, so setting or clearing `defs_digest` does not change the result.
+     * + `attributes` + `members` + `properties` subtrees only, so setting or
+     * clearing `defs_digest` does not change the result.
      *
      * @param defs_payload A payload produced by `Build`.
      * @return 16-character lowercase hex digest, or empty on a bad shape.

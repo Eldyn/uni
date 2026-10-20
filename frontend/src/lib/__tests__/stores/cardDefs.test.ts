@@ -8,9 +8,21 @@ function face(kind: string, extra: Record<string, unknown> = {}): Record<string,
 function defsPayload(
 	digest: string,
 	mods: { id: string; index: number }[],
-	kinds: { index: number; string_id: string; face?: unknown; tags?: string[] }[]
+	kinds: {
+		index: number;
+		string_id: string;
+		face?: unknown;
+		tags?: string[];
+		slots?: unknown[];
+		slot_members?: Record<string, string>;
+		contribute?: Record<string, unknown> | null;
+		label_key?: string;
+		description_key?: string;
+		title_format?: string;
+	}[],
+	extra: Record<string, unknown> = {}
 ) {
-	return { defs_digest: digest, mods, kinds };
+	return { defs_digest: digest, mods, kinds, ...extra };
 }
 
 function matchStart(digest: string) {
@@ -208,6 +220,129 @@ describe("storeCardDefs kind table", () => {
 		expect(storeCardDefs.lookupByStringId("uni:red_0")).toBeDefined();
 		expect(storeCardDefs.lookupByStringId("uni:blue_1")).toBeUndefined();
 		expect(storeCardDefs.lookupByIndex(0, 0)?.string_id).toBe("uni:red_0");
+	});
+
+	it("parses the additive attribute, member and property sections", () => {
+		expect(
+			storeCardDefs.ingestDefs(
+				defsPayload(
+					"d1",
+					[{ id: "uni", index: 0 }],
+					[
+						{
+							index: 0,
+							string_id: "uni:red_draw2",
+							face: face("text"),
+							tags: ["action"],
+							slots: [{ name: "color", attribute: "uni:color" }],
+							slot_members: { color: "uni:red" },
+							contribute: null,
+							label_key: "uni:draw2.name",
+							description_key: "uni:draw2.description",
+							title_format: "{color} Draw Two"
+						}
+					],
+					{
+						attributes: [{ id: "uni:color", visibility: "public", extensible: true }],
+						members: [
+							{
+								id: "uni:red",
+								attribute: "uni:color",
+								display_name: "uni.color.red",
+								order: 0,
+								tags: ["colored", "red"],
+								properties: { points: 1 },
+								contribute: {
+									base: {
+										tint: "#e5383b",
+										when: "value > 1",
+										parameters: { speed: 2 },
+										surfaces: { frame: { mask: "border", channel: "red" } },
+										band: "attribute",
+										explicit: true
+									}
+								}
+							}
+						],
+						properties: [
+							{
+								id: "uni:power",
+								scope: "card",
+								type: "int",
+								default: 0,
+								range: [0, 5],
+								visibility: "public",
+								sync_to_clients: false
+							}
+						]
+					}
+				)
+			)
+		).toBe(true);
+
+		const kind = storeCardDefs.lookupByStringId("uni:red_draw2");
+		expect(kind?.slots).toEqual([{ name: "color", attribute: "uni:color", surface: undefined }]);
+		expect(kind?.slot_members).toEqual({ color: "uni:red" });
+		expect(kind?.contribute).toBeNull();
+		expect(kind?.label_key).toBe("uni:draw2.name");
+		expect(kind?.description_key).toBe("uni:draw2.description");
+		expect(kind?.title_format).toBe("{color} Draw Two");
+
+		expect(storeCardDefs.lookupAttribute("uni:color")).toEqual({
+			id: "uni:color",
+			visibility: "public",
+			extensible: true
+		});
+
+		const member = storeCardDefs.lookupMember("uni:red");
+		expect(member?.display_name).toBe("uni.color.red");
+		expect(member?.properties).toEqual({ points: 1 });
+		expect(member?.contribute?.base).toEqual({
+			sprite: undefined,
+			tint: "#e5383b",
+			shader: undefined,
+			when: "value > 1",
+			parameters: { speed: 2 },
+			surfaces: { frame: { mask: "border", channel: "red" } },
+			band: "attribute",
+			explicit: true
+		});
+		expect(storeCardDefs.membersOfAttribute("uni:color").map((entry) => entry.id)).toEqual([
+			"uni:red"
+		]);
+
+		expect(storeCardDefs.lookupProperty("uni:power")).toEqual({
+			id: "uni:power",
+			scope: "card",
+			type: "int",
+			default: 0,
+			range: [0, 5],
+			visibility: "public",
+			sync_to_clients: false,
+			values: undefined,
+			member_attribute: undefined
+		});
+	});
+
+	it("tolerates a defs frame without the additive sections", () => {
+		expect(
+			storeCardDefs.ingestDefs(
+				defsPayload(
+					"d1",
+					[{ id: "uni", index: 0 }],
+					[{ index: 0, string_id: "uni:red_0", face: face("text") }]
+				)
+			)
+		).toBe(true);
+
+		const kind = storeCardDefs.lookupByStringId("uni:red_0");
+		expect(kind?.slots).toEqual([]);
+		expect(kind?.slot_members).toEqual({});
+		expect(kind?.contribute).toBeNull();
+		expect(kind?.label_key).toBe("");
+		expect(storeCardDefs.lookupAttribute("uni:color")).toBeUndefined();
+		expect(storeCardDefs.lookupMember("uni:red")).toBeUndefined();
+		expect(storeCardDefs.lookupProperty("uni:power")).toBeUndefined();
 	});
 
 	it("treats a re-ingested defs with the confirmed digest as idempotent without warning", () => {
