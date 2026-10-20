@@ -6,6 +6,8 @@ import type { LiteralValue } from "./types";
 import { lex } from "./lexer";
 import type { ParseError, Token } from "./lexer";
 
+export type { ParseError } from "./lexer";
+
 export type NodeKind =
 	"literal" | "selector" | "variable" | "property" | "call" | "unary" | "binary" | "bare_name";
 

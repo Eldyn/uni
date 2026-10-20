@@ -6,10 +6,6 @@ import type { SchemaScan } from "$lib/expr/schema";
 
 const kFile = "mods/a/schema.json";
 
-function loadDiagnostics(value: unknown): Diagnostic[] {
-	return loadSchema(value, kFile).diagnostics;
-}
-
 function parseDiagnostics(text: string): Diagnostic[] {
 	const parsed = parseSchemaJson(text);
 	expect(parsed).toBeDefined();

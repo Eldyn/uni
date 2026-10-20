@@ -470,7 +470,7 @@ class Checker {
 		candidate: Type,
 		bound: Set<string>
 	): Narrowed | undefined {
-		let result = Type.Int;
+		let result: Type = Type.Int;
 		for (const child of node.children) {
 			const type = this.check(child, scope, candidate, bound);
 			if (type === undefined) return undefined;
@@ -483,7 +483,7 @@ class Checker {
 		return { type: result, whenTrue: bound, whenFalse: bound };
 	}
 
-	private checkRounding(
+	checkRounding(
 		node: Node,
 		scope: Scope,
 		candidate: Type,
