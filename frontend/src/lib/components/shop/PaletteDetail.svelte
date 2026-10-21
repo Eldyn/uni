@@ -21,7 +21,7 @@
 		guest,
 		loadout,
 		onbuy,
-		ontry,
+		onpreview,
 		onclose,
 		error = null
 	}: {
@@ -32,7 +32,7 @@
 		/** The viewer's saved look: its slots dress the preview. */
 		loadout: Loadout;
 		onbuy: (swatch: Swatch) => void;
-		ontry: (swatchId: string) => void;
+		onpreview: (swatchId: string) => void;
 		onclose: () => void;
 		error?: BuyFailure | null;
 	} = $props();
@@ -84,7 +84,7 @@
 
 	function pick(entry: Swatch): void {
 		chosenId = entry.id;
-		ontry(entry.id);
+		onpreview(entry.id);
 	}
 
 	onMount(() => {

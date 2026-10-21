@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
-import { defaultItemChoice, itemPreviewLoadout } from "$lib/avatar/previewLoadout";
+import {
+	defaultItemChoice,
+	itemPreviewLoadout,
+	storefrontBase,
+	wearItem
+} from "$lib/avatar/previewLoadout";
 import { resolveLayers } from "$lib/avatar/slotRules";
 import { hexToRgb } from "$lib/avatar/tint";
 import type { CatalogueItem, Loadout } from "$lib/avatar/types";
@@ -26,6 +31,15 @@ const viewer: Loadout = {
 	shape: "uni:round",
 	skin: SKIN,
 	slots: { eyes: { item: "uni:eyes_dot", colours: ["basic:green"] } }
+};
+
+const saved: Loadout = {
+	shape: "uni:tall",
+	skin: SKIN,
+	slots: {
+		eyes: { item: "uni:eyes_wide", colours: ["basic:blue"] },
+		head_top: { item: "uni:hat_cap", colours: [] }
+	}
 };
 
 beforeEach(() => setCatalogueForTest(avatarFixture()));
@@ -76,28 +90,107 @@ describe("defaultItemChoice", () => {
 	});
 });
 
+describe("storefrontBase", () => {
+	it("uses the catalogue's display body when the saved body differs", () => {
+		const base = storefrontBase(saved);
+
+		expect(base.shape).toBe("uni:round");
+		expect(base.shape).not.toBe(saved.shape);
+	});
+
+	it("keeps the saved skin and every non-body slot", () => {
+		const base = storefrontBase(saved);
+
+		expect(base.skin).toBe(SKIN);
+		expect(base.slots.eyes).toEqual(saved.slots.eyes);
+		expect(base.slots.head_top).toEqual(saved.slots.head_top);
+	});
+
+	it("falls back to the default look when nothing is saved", () => {
+		const base = storefrontBase(null);
+
+		expect(base.shape).toBe("uni:round");
+		expect(base.skin).toBe(FIRST_SWATCH);
+		expect(Object.keys(base.slots).sort()).toEqual(["eyes", "mouth"]);
+	});
+
+	it("does not change the saved loadout", () => {
+		const before = JSON.stringify(saved);
+		storefrontBase(saved);
+
+		expect(JSON.stringify(saved)).toBe(before);
+	});
+});
+
+describe("wearItem", () => {
+	it("wears an item on a given base without replacing its body", () => {
+		const preview = wearItem(saved, makeItem({ slot: "mask", id: "uni:mask_bandit" }), true);
+
+		expect(preview.shape).toBe(saved.shape);
+		expect(preview.skin).toBe(saved.skin);
+		expect(preview.slots.eyes).toEqual(saved.slots.eyes);
+		expect(preview.slots.head_top).toEqual(saved.slots.head_top);
+		expect(preview.slots.mask?.item).toBe("uni:mask_bandit");
+	});
+
+	it("swaps the given base's body for a body item", () => {
+		const preview = wearItem(saved, makeItem({ slot: "shape", id: "uni:round" }), true);
+
+		expect(preview.shape).toBe("uni:round");
+		expect(preview.slots.head_top).toEqual(saved.slots.head_top);
+	});
+});
+
 describe("itemPreviewLoadout", () => {
 	it("wears an owned part on the viewer's shape and skin", () => {
 		const preview = itemPreviewLoadout(makeItem({ slot: "head_top" }), viewer, true);
 
 		expect(preview.shape).toBe("uni:round");
 		expect(preview.skin).toBe(SKIN);
-		expect(preview.slots).toEqual({ head_top: { item: "uni:test", colours: [SKIN] } });
+		expect(preview.slots.eyes).toEqual(viewer.slots.eyes);
+		expect(preview.slots.head_top).toEqual({ item: "uni:test", colours: [SKIN] });
 	});
 
-	it("uses the first swatch for the skin and the part when not owned", () => {
+	it("keeps the saved skin and uses the first swatch for the part when not owned", () => {
 		const preview = itemPreviewLoadout(makeItem({ slot: "head_top" }), viewer, false);
 
-		expect(preview.skin).toBe(FIRST_SWATCH);
+		expect(preview.skin).toBe(SKIN);
 		expect(preview.slots.head_top?.colours).toEqual([FIRST_SWATCH]);
 	});
 
-	it("previews a shape as the bare body with the default face", () => {
-		const preview = itemPreviewLoadout(makeItem({ slot: "shape", id: "uni:tall" }), viewer, true);
+	it("wears an item on top of the storefront decoration", () => {
+		const preview = itemPreviewLoadout(
+			makeItem({ slot: "mask", id: "uni:mask_bandit" }),
+			saved,
+			true
+		);
+
+		expect(preview.shape).toBe("uni:round");
+		expect(preview.skin).toBe(SKIN);
+		expect(preview.slots.eyes).toEqual(saved.slots.eyes);
+		expect(preview.slots.head_top).toEqual(saved.slots.head_top);
+		expect(preview.slots.mask?.item).toBe("uni:mask_bandit");
+	});
+
+	it("previews a body item by swapping only the display body", () => {
+		const base = storefrontBase(saved);
+		const preview = itemPreviewLoadout(makeItem({ slot: "shape", id: "uni:tall" }), saved, true);
 
 		expect(preview.shape).toBe("uni:tall");
 		expect(preview.skin).toBe(SKIN);
-		expect(Object.keys(preview.slots).sort()).toEqual(["eyes", "mouth"]);
+		expect(preview.slots.eyes).toEqual(saved.slots.eyes);
+		expect(preview.slots.head_top).toEqual(saved.slots.head_top);
+		expect(base.shape).toBe("uni:round");
+	});
+
+	it("does not change the storefront base when the item becomes owned", () => {
+		const item = makeItem({ slot: "head_top" });
+		const base = storefrontBase(saved);
+		const preview = itemPreviewLoadout(item, saved, true);
+
+		expect(preview.shape).toBe(base.shape);
+		expect(preview.skin).toBe(base.skin);
+		expect(preview.slots.eyes).toEqual(base.slots.eyes);
 	});
 
 	it("does not change the viewer's loadout", () => {

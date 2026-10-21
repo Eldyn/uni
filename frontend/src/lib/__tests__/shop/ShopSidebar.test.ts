@@ -1,18 +1,21 @@
-// The marketplace secondary sidebar: a Discover group of curated shelves and a
-// categories group, with the active section marked as the current page.
+// The marketplace secondary sidebar: a vertical icon rail with one button per
+// section, each carrying a tooltip and an accessible name. The active section
+// is the current page and carries a left marker.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import ShopSidebar from "$components/shop/ShopSidebar.svelte";
+import sidebarSource from "../../components/shop/ShopSidebar.svelte?raw";
 
 const LINKS = [
-	{ id: "featured", label: "Featured", group: "discover" },
-	{ id: "popular", label: "Popular", group: "discover" },
-	{ id: "new", label: "New", group: "discover" },
-	{ id: "wishlist", label: "Wishlist", group: "discover" },
-	{ id: "character", label: "Character", group: "categories" },
-	{ id: "table", label: "Table", group: "categories" },
-	{ id: "collections", label: "Collections", group: "categories" }
+	{ id: "featured", label: "Featured" },
+	{ id: "popular", label: "Popular" },
+	{ id: "new", label: "New" },
+	{ id: "wishlist", label: "Wishlist" },
+	{ id: "character", label: "Character" },
+	{ id: "table", label: "Table" },
+	{ id: "collections", label: "Collections" },
+	{ id: "rules", label: "Rules" }
 ] as const;
 
 function renderSidebar(active: string = "featured") {
@@ -20,8 +23,7 @@ function renderSidebar(active: string = "featured") {
 		props: {
 			active,
 			onselect: vi.fn(),
-			discoverLabel: "Discover",
-			categoriesLabel: "Shop categories",
+			label: "Shop categories",
 			links: LINKS
 		}
 	});
@@ -30,35 +32,56 @@ function renderSidebar(active: string = "featured") {
 afterEach(cleanup);
 
 describe("ShopSidebar", () => {
-	it("renders the Discover group and the categories group", () => {
-		const { container } = renderSidebar();
-
-		const groups = container.querySelectorAll('[role="group"]');
-		expect(groups).toHaveLength(2);
-		expect(groups[0]).toHaveTextContent("Discover");
-		expect(within(groups[0] as HTMLElement).getAllByRole("button")).toHaveLength(4);
-		expect(within(groups[1] as HTMLElement).getAllByRole("button")).toHaveLength(3);
-	});
-
-	it("renders every section link in order", () => {
+	it("renders one rail button per section by accessible name", () => {
 		renderSidebar();
 
-		expect(screen.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual([
+		expect(
+			screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))
+		).toEqual([
 			"Featured",
 			"Popular",
 			"New",
 			"Wishlist",
 			"Character",
 			"Table",
-			"Collections"
+			"Collections",
+			"Rules"
 		]);
 	});
 
-	it("marks only the active section as the current page", () => {
-		renderSidebar("table");
+	it("uses every button's label as its tooltip", () => {
+		renderSidebar();
 
-		expect(screen.getByRole("button", { name: "Table" })).toHaveAttribute("aria-current", "page");
-		expect(screen.getByRole("button", { name: "Featured" })).not.toHaveAttribute("aria-current");
+		for (const link of LINKS) {
+			expect(screen.getByRole("button", { name: link.label })).toHaveAttribute("title", link.label);
+		}
+	});
+
+	it("shows icons instead of text labels", () => {
+		const { container } = renderSidebar();
+
+		const nav = container.querySelector(".shop-sidebar");
+		expect(nav?.textContent?.trim()).toBe("");
+		expect(nav?.querySelectorAll(".pia")).toHaveLength(LINKS.length);
+	});
+
+	it("marks only the active section with the accent marker", () => {
+		const { container } = renderSidebar("table");
+
+		const active = screen.getByRole("button", { name: "Table" });
+		expect(active).toHaveAttribute("aria-current", "page");
+		expect(active).toHaveAttribute("data-active", "true");
+		expect(active.querySelector(".shop-rail-marker")).toBeInTheDocument();
+		expect(container.querySelectorAll(".shop-rail-marker")).toHaveLength(1);
+
+		const idle = screen.getByRole("button", { name: "Featured" });
+		expect(idle).not.toHaveAttribute("aria-current");
+		expect(idle).toHaveAttribute("data-active", "false");
+		expect(idle.querySelector(".shop-rail-marker")).toBeNull();
+	});
+
+	it("paints the rail on the secondary sidebar colour", () => {
+		expect(sidebarSource).toMatch(/\.shop-sidebar\s*\{[^}]*background:\s*var\(--surface-deep\)/);
 	});
 
 	it("reports the clicked section", async () => {
@@ -67,8 +90,7 @@ describe("ShopSidebar", () => {
 			props: {
 				active: "featured",
 				onselect,
-				discoverLabel: "Discover",
-				categoriesLabel: "Shop categories",
+				label: "Shop categories",
 				links: LINKS
 			}
 		});

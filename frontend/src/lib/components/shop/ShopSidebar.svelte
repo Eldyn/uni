@@ -1,67 +1,60 @@
-<!-- The marketplace's secondary sidebar: a Discover group of curated shelves
-     and a categories group for the catalogue's own sections. The active section
-     is the current page. -->
+<!-- The marketplace's secondary sidebar: a vertical icon rail matching the main
+     navigation. Each section is an icon button with a tooltip and an accessible
+     name; the active section takes the accent colour and a left marker. -->
 <script module lang="ts">
 	export type ShopSection =
 		"featured" | "popular" | "new" | "wishlist" | "character" | "table" | "collections" | "rules";
 
-	export type ShopNavGroup = "discover" | "categories";
-
 	export interface ShopNavLink {
 		id: ShopSection;
 		label: string;
-		group: ShopNavGroup;
 	}
+
+	/** The rail's icon per section, from the pixelart icons font. */
+	export const SECTION_ICONS: Record<ShopSection, string> = {
+		featured: "pixelart-icons-font-home",
+		popular: "pixelart-icons-font-star",
+		new: "pixelart-icons-font-sparkles",
+		wishlist: "pixelart-icons-font-heart",
+		character: "pixelart-icons-font-user",
+		table: "pixelart-icons-font-card",
+		collections: "pixelart-icons-font-library",
+		rules: "pixelart-icons-font-script"
+	};
 </script>
 
 <script lang="ts">
 	let {
 		active,
 		onselect,
-		discoverLabel,
-		categoriesLabel,
+		label,
 		links
 	}: {
 		active: ShopSection;
 		onselect: (section: ShopSection) => void;
-		discoverLabel: string;
-		categoriesLabel: string;
+		label: string;
 		links: readonly ShopNavLink[];
 	} = $props();
-
-	const discover = $derived(links.filter((link) => link.group === "discover"));
-	const categories = $derived(links.filter((link) => link.group === "categories"));
 </script>
 
-<nav class="shop-sidebar" aria-label={categoriesLabel}>
-	<div class="shop-nav-group" role="group" aria-label={discoverLabel}>
-		<h2 class="shop-nav-heading">{discoverLabel}</h2>
-		{#each discover as link (link.id)}
-			<button
-				type="button"
-				class="shop-nav-link"
-				data-section={link.id}
-				aria-current={active === link.id ? "page" : undefined}
-				onclick={() => onselect(link.id)}
-			>
-				{link.label}
-			</button>
-		{/each}
-	</div>
-
-	<div class="shop-nav-group" role="group" aria-label={categoriesLabel}>
-		{#each categories as link (link.id)}
-			<button
-				type="button"
-				class="shop-nav-link"
-				data-section={link.id}
-				aria-current={active === link.id ? "page" : undefined}
-				onclick={() => onselect(link.id)}
-			>
-				{link.label}
-			</button>
-		{/each}
-	</div>
+<nav class="shop-sidebar" aria-label={label}>
+	{#each links as link (link.id)}
+		<button
+			type="button"
+			class="shop-rail-button"
+			data-section={link.id}
+			data-active={active === link.id ? "true" : "false"}
+			aria-current={active === link.id ? "page" : undefined}
+			aria-label={link.label}
+			title={link.label}
+			onclick={() => onselect(link.id)}
+		>
+			<i class="pia {SECTION_ICONS[link.id]} text-xl leading-none" aria-hidden="true"></i>
+			{#if active === link.id}
+				<span class="shop-rail-marker" aria-hidden="true"></span>
+			{/if}
+		</button>
+	{/each}
 </nav>
 
 <style>
@@ -70,47 +63,43 @@
 		top: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 1.25rem;
-		padding: 0.5rem 0;
+		gap: 0.35rem;
+		padding: 0.5rem 0.35rem;
+		border: 2px solid var(--border);
+		/* The secondary sidebar reads one step darker than the main nav rail. */
+		background: var(--surface-deep);
 	}
 
-	.shop-nav-group {
-		display: flex;
-		flex-direction: column;
-		gap: 0.15rem;
-	}
-
-	.shop-nav-heading {
-		font-family: var(--pypx);
-		font-weight: 800;
-		margin: 0 0 0.35rem;
-		padding: 0 0.5rem;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--text-h);
-	}
-
-	.shop-nav-link {
-		padding: 0.45rem 0.5rem;
+	.shop-rail-button {
+		position: relative;
+		display: grid;
+		place-items: center;
+		width: 100%;
+		height: 2.6rem;
+		padding: 0;
 		border: none;
-		border-left: 2px solid transparent;
 		background: none;
-		font-family: var(--pypx);
-		font-weight: 800;
-		text-align: left;
-		letter-spacing: 0.04em;
 		color: var(--text);
 		cursor: pointer;
 		clip-path: none;
+		transition: color 0.12s ease;
 	}
 
-	.shop-nav-link:hover {
+	.shop-rail-button:hover,
+	.shop-rail-button:focus-visible {
 		color: var(--text-h);
-		border-left-color: var(--surface-deep);
 	}
 
-	.shop-nav-link[aria-current="page"] {
+	.shop-rail-button[aria-current="page"] {
 		color: var(--accent);
-		border-left-color: var(--accent);
+	}
+
+	.shop-rail-marker {
+		position: absolute;
+		top: 0.35rem;
+		bottom: 0.35rem;
+		left: 0;
+		width: 3px;
+		background: var(--accent);
 	}
 </style>

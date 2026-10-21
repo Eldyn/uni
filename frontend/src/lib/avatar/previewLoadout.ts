@@ -1,4 +1,4 @@
-import { getCatalogue } from "./catalogue";
+import { getCatalogue, slotDefault } from "./catalogue";
 import { defaultLoadout } from "./defaultLoadout";
 import type { CatalogueItem, Loadout, SlotChoice } from "./types";
 
@@ -51,20 +51,53 @@ export function fillerSwatchId(item: CatalogueItem | undefined, index: number): 
 }
 
 /**
- * A loadout that shows one item with default colors. A shape previews as the
- * bare body with the default face; any other item is worn on the viewer's
- * shape. The viewer's loadout is never changed.
+ * The shop's display base: the catalogue's display body, the saved skin and
+ * every saved slot except the body. The body never comes from the player, so a
+ * purchase or a refetch cannot change it. INFO: the shop freezes this base for
+ * the whole visit.
  */
-export function itemPreviewLoadout(item: CatalogueItem, viewer: Loadout, owned: boolean): Loadout {
-	const skin = owned ? viewer.skin : firstSwatchId();
+export function storefrontBase(saved: Loadout | null): Loadout {
+	const fallback = defaultLoadout();
+	const source = saved ?? fallback;
+	const slots: Loadout["slots"] = { ...source.slots };
+	// INFO: a legacy payload may carry a shape among the slots; the display body wins.
+	delete (slots as Record<string, unknown>).shape;
 
+	return {
+		shape: slotDefault("shape")?.id ?? fallback.shape,
+		skin: source.skin || fallback.skin,
+		slots
+	};
+}
+
+/**
+ * Wears one item on an existing base, keeping that base's body and decoration.
+ * A body item overrides the body for this preview only; any other item is worn
+ * on top of the base's slots. The base is never changed.
+ */
+export function wearItem(base: Loadout, item: CatalogueItem, owned: boolean): Loadout {
 	if (item.slot === "shape") {
-		return { shape: item.id, skin, slots: defaultLoadout().slots };
+		return { ...base, shape: item.id };
 	}
 
 	return {
-		shape: viewer.shape,
-		skin,
-		slots: { [item.slot]: defaultItemChoice(item, viewer.skin, owned) }
+		...base,
+		slots: {
+			...base.slots,
+			[item.slot]: defaultItemChoice(item, base.skin, owned)
+		}
 	};
+}
+
+/**
+ * A loadout that shows one item with default colors on the storefront base. A
+ * body item overrides the display body for this preview only; any other item is
+ * worn on top of the saved decoration. The viewer's loadout is never changed.
+ */
+export function itemPreviewLoadout(
+	item: CatalogueItem,
+	viewer: Loadout | null,
+	owned: boolean
+): Loadout {
+	return wearItem(storefrontBase(viewer), item, owned);
 }
