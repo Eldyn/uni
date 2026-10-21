@@ -2,6 +2,9 @@
 
 #include <match/modload/vocabulary.hpp>
 
+#include <nlohmann/json.hpp>
+
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -31,6 +34,13 @@ struct StepSignature {
     StepKind kind = StepKind::kOp;
     std::string runtime_op;
     std::vector<StepArgument> args;
+    /**
+     * Arguments the compiler injects verbatim, keyed by runtime name. The
+     * canonical author surface omits them because the verb implies the value;
+     * they are not author-facing and reject an author-supplied value as an
+     * unknown argument.
+     */
+    std::map<std::string, nlohmann::json> fixed_args;
 };
 
 const std::vector<StepSignature>& StepCatalogue();

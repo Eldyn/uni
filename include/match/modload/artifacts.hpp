@@ -87,7 +87,11 @@ struct FaceSpec {
 struct BehaviorGraph {
     nlohmann::json raw;                 /**< Whole graph object, verbatim. */
     nlohmann::json nodes = nlohmann::json::array();
-    /** Parsed expression arguments, keyed by `<node id>#arg.<name>`. */
+    /**
+     * Parsed expression arguments, keyed by `<node id>#arg.<runtime name>`: the
+     * runtime name is the key the node's `args` object uses, not the canonical
+     * author-facing name.
+     */
     std::map<std::string, std::shared_ptr<const match::expr::Node>, std::less<>>
         expressions;
     /** Parsed `if` conditions, keyed by `<node id>#when`. */

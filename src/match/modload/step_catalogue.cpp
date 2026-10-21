@@ -19,12 +19,14 @@ StepArgument StepArg(std::string name, ArgType type, bool required = true,
 }
 
 StepSignature OpStep(std::string verb, std::string runtime_op,
-                     std::vector<StepArgument> args) {
+                     std::vector<StepArgument> args,
+                     std::map<std::string, nlohmann::json> fixed_args = {}) {
     StepSignature step;
     step.verb = std::move(verb);
     step.kind = StepKind::kOp;
     step.runtime_op = std::move(runtime_op);
     step.args = std::move(args);
+    step.fixed_args = std::move(fixed_args);
     return step;
 }
 
@@ -95,10 +97,11 @@ const std::vector<StepSignature>& StepCatalogue() {
            {StepArg("card", ArgType::kSelector, true, {}, true),
             StepArg("attribute", ArgType::kString),
             StepArg("from", ArgType::kArray, false)}),
-        // INFO: `end_match` deliberately omits `declare_winner.kind`; the
-        //       compiler injects `normal` (Decision 7).
+        // INFO: `end_match` deliberately omits `declare_winner.kind` from its
+        //       author surface; the catalogue injects `normal` (Decision 7).
         OpStep("end_match", "declare_winner",
-           {StepArg("player", ArgType::kSelector, true, {}, true)}),
+           {StepArg("player", ArgType::kSelector, true, {}, true)},
+           {{"kind", "normal"}}),
         FlowStep("set", StepKind::kSet),
         FlowStep("if", StepKind::kIf),
         FlowStep("randomize", StepKind::kRandomize),

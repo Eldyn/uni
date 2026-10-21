@@ -163,6 +163,10 @@ TEST_CASE("step catalogue: canonical renames are declared") {
     const modload::StepSignature* end_match = modload::FindStep("end_match");
     REQUIRE(end_match != nullptr);
     CHECK(end_match->runtime_op == "declare_winner");
+    REQUIRE(end_match->args.size() == 1);
+    CHECK(end_match->args[0].name == "player");
+    REQUIRE(end_match->fixed_args.count("kind") == 1);
+    CHECK(end_match->fixed_args.at("kind") == "normal");
 
     const modload::StepSignature* emit_event = modload::FindStep("emit_event");
     REQUIRE(emit_event != nullptr);
