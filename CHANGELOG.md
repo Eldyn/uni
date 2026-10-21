@@ -9,8 +9,14 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-10-21
+
 ### Added
 
+- **Rule-set shop** — a new `avatar/catalogue/rules/` section holds `official.json` (the seven free mods) and one JSON per sellable rule set; an item grants one or more mods and may require other mods; the C++ `RuleCatalogue` and the client `virtual:rule-catalogue` bundle parse the same files; `POST /shop/buy` sells rule sets through the existing `item_ownership` table with no migration.
+- **Rule ownership enforcement** — a lobby host can enable only official mods or mods granted by rule sets the host owns; the gate runs on settings update, deck selection and match start (`rule_not_owned`); `AvailableMods`/`Reconcile` resolve owners, bundles and `requires_mods` to a fixpoint; host promotion and departure reconcile the active list against the new host.
+- **Shop rules section and lobby gating** — the Shop gains a Rules section that hides starter, hidden, unlisted and out-of-window items; buying a rule set invalidates the cached rule metadata; unowned rules are disabled in lobby settings with a shop hint, while an enabled rule is never locked.
+- **Rule metadata ownership flags** — the metadata frame marks each rule with `owned` and the granting item id, and `GET /economy/me` lists starter items and starter rule sets as owned.
 - **Per-kind card texts and composed card faces** — a kind template now declares its own `label_key` and `description_key`, so the `uni` mod holds one text per kind instead of one per card: `{color} {value}`, `{color} Draw Two (+2)`, `{color} Skip`, `{color} Reverse`, `Wild` and `Wild Draw Four (+4)` reach all nine locales, and `{color}` / `{value}` are filled from the `display_name` of the member the card was dealt, so the play log and the glossary show colour-inclusive card titles and one text edited in the mod changes every colour at once. The per-card `<card>.label` / `<card>.description` keys stay as a one-release fallback for a client without the kind table. On the client, a compositor turns the `defs` contributions (sprite, tint, shader, `when`) into a face plan, the winning tint replaces the baked colour on live card faces, and the `card_changed` per-card state map keeps each card's sparse non-default members and properties, so a state change redraws one card without rebuilding the deck.
 
 - **Palette cards and the Wardrobe palette picker** — the Shop Palettes tab shows one card per paid palette with its colors as a pixel grid (the old swatch tile drew the pixel-border fill over its color, so it looked empty) and the lowest price still for sale; the palette detail lets the player click a swatch to try it on the avatar as the skin and buy it; the Wardrobe color rows become region chips, a palette picker (mini color grid, name, rarity border, locked palettes struck) and the swatch grid of the selected palette only, which opens on the palette of the current color.
@@ -685,7 +691,8 @@ point:
 - WebSocket payload-size, idle-time, and backpressure bounds, malformed-frame
   guards, and path-traversal protection on static file serving.
 
-[unreleased]: https://github.com/Eldyn/uni/compare/v0.6.3...HEAD
+[unreleased]: https://github.com/Eldyn/uni/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Eldyn/uni/compare/v0.6.3...v0.7.0
 [0.6.3]: https://github.com/Eldyn/uni/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/Eldyn/uni/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/Eldyn/uni/compare/v0.6.0...v0.6.1
