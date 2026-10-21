@@ -9,6 +9,7 @@
  */
 
 import { ModGlossary } from "$lib/glossary/modGlossary";
+import { kindTextParams } from "$lib/glossary/kindText";
 import { storeModTexts } from "./modTexts.svelte";
 
 export interface ResolvedModGlossaryEntry {
@@ -67,9 +68,14 @@ class StoreModGlossary {
 		void this.revision;
 		const entry = this.#registry.get(id);
 		if (entry === undefined) return null;
+		/* INFO: an automatic card entry holds the per-kind keys of its kind
+		 *       template, so the slot placeholders (`{color}`, `{value}`) must
+		 *       be filled from the members the card was dealt. An explicit
+		 *       entry names its own keys and takes no placeholders. */
+		const params = entry.source === "card" ? kindTextParams(id) : {};
 		const resolveField = (field: string, value: string): string | null => {
 			const key = this.#registry.keyOrNull(entry, field, value);
-			return key === null ? value : storeModTexts.resolve(key, {});
+			return key === null ? value : storeModTexts.resolve(key, params);
 		};
 		const title = resolveField("label_key", entry.labelKey);
 		const description = resolveField("description_key", entry.descriptionKey);

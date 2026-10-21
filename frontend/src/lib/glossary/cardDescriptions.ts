@@ -12,10 +12,9 @@
 
 import { isBaseModNamespace } from "$lib/utils/baseMod";
 import { ValueMap } from "$lib/generated/schemas";
-import type { FormatParams } from "$lib/i18n/messageFormat";
-import { storeCardDefs, type KindDef } from "$stores/cardDefs.svelte";
+import { kindTextParams, textOrNull } from "$lib/glossary/kindText";
+import { storeCardDefs } from "$stores/cardDefs.svelte";
 import { storeModGlossary } from "$stores/modGlossary.svelte";
-import { storeModTexts } from "$stores/modTexts.svelte";
 import type { CardValue } from "$stores/game.svelte";
 
 export interface CardDescriptionInfo {
@@ -60,41 +59,6 @@ function cardKind(type: string, value: CardValue): string {
 		: `${BASE_KIND_PREFIX}${type}_${slug}`;
 }
 
-/** The local part of a member id, used when the member has no readable name. */
-function localMemberId(memberId: string): string {
-	const separator = memberId.indexOf(":");
-	return separator === -1 ? memberId : memberId.slice(separator + 1);
-}
-
-/**
- * The reader's word for a member. A member without a `display_name`, or one
- * whose text did not arrive, falls back to its local id (`red`, `5`).
- */
-function memberWord(memberId: string): string {
-	const displayName = storeCardDefs.lookupMember(memberId)?.display_name;
-	if (displayName) {
-		const text = storeModTexts.resolve(displayName, {});
-		if (text !== null && text !== displayName) return text;
-	}
-	return localMemberId(memberId);
-}
-
-/** The placeholders of a kind template, keyed by slot name. */
-function kindParams(kind: KindDef): FormatParams {
-	const params: FormatParams = {};
-	for (const [slot, memberId] of Object.entries(kind.slot_members)) {
-		params[slot] = memberWord(memberId);
-	}
-	return params;
-}
-
-/** The text of a key, or null while the texts load or the key is absent. */
-function textOrNull(key: string | null, params: FormatParams): string | null {
-	if (!key) return null;
-	const text = storeModTexts.resolve(key, params);
-	return text === null || text === key ? null : text;
-}
-
 /**
  * The label or description of a card kind. The per-kind key of the `defs`
  * template wins; the per-card key is the fallback. A kind that no listing
@@ -102,7 +66,7 @@ function textOrNull(key: string | null, params: FormatParams): string | null {
  */
 function resolveKindText(kindId: string, part: TextPart): string | null {
 	const kind = storeCardDefs.lookupByStringId(kindId);
-	const params = kind ? kindParams(kind) : {};
+	const params = kindTextParams(kindId);
 	const kindKey = kind ? (part === "label" ? kind.label_key : kind.description_key) : "";
 	const fromKind = textOrNull(kindKey, params);
 	if (fromKind !== null) return fromKind;

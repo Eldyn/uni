@@ -175,197 +175,197 @@
     },
     "uni:blue_0": {
       "id": "uni:blue_0",
-      "title": "0",
-      "description": "Zahlenkarte 0. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren alle Hände in [k=uni:turn]Zugrichtung[/k]."
+      "title": "Blau 0",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:blue_1": {
       "id": "uni:blue_1",
-      "title": "1",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Blau 1",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:blue_2": {
       "id": "uni:blue_2",
-      "title": "2",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Blau 2",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:blue_3": {
       "id": "uni:blue_3",
-      "title": "3",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Blau 3",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:blue_4": {
       "id": "uni:blue_4",
-      "title": "4",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Blau 4",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:blue_5": {
       "id": "uni:blue_5",
-      "title": "5",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Blau 5",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:blue_6": {
       "id": "uni:blue_6",
-      "title": "6",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Blau 6",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:blue_7": {
       "id": "uni:blue_7",
-      "title": "7",
-      "description": "Zahlenkarte 7. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, tausche die Hand mit einem beliebigen Spieler."
+      "title": "Blau 7",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:blue_8": {
       "id": "uni:blue_8",
-      "title": "8",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Blau 8",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:blue_9": {
       "id": "uni:blue_9",
-      "title": "9",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Blau 9",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:blue_draw2": {
       "id": "uni:blue_draw2",
-      "title": "Zieh 2 (+2)",
+      "title": "Blau Zieh 2 (+2)",
       "description": "Zwingt den nächsten Spieler, 2 Karten vom [k=uni:draw_pile]Nachziehstapel[/k] zu [k=uni:draw]ziehen[/k] und seinen [k=uni:turn]Zug[/k] [k=uni:skip]auszusetzen[/k]."
     },
     "uni:blue_reverse": {
       "id": "uni:blue_reverse",
-      "title": "Richtungswechsel",
+      "title": "Blau Richtungswechsel",
       "description": "[k=uni:reverse]Kehrt[/k] die [k=uni:play]Spielrichtung[/k] um. Bei 2 Spielern wirkt es wie ein [k=uni:skip]Aussetzen[/k]."
     },
     "uni:blue_skip": {
       "id": "uni:blue_skip",
-      "title": "Aussetzen",
+      "title": "Blau Aussetzen",
       "description": "Lässt den nächsten Spieler in der [k=uni:turn]Zugreihenfolge[/k] [k=uni:skip]aussetzen[/k]."
     },
     "uni:green_0": {
       "id": "uni:green_0",
-      "title": "0",
-      "description": "Zahlenkarte 0. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren alle Hände in [k=uni:turn]Zugrichtung[/k]."
+      "title": "Grün 0",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:green_1": {
       "id": "uni:green_1",
-      "title": "1",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Grün 1",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:green_2": {
       "id": "uni:green_2",
-      "title": "2",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Grün 2",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:green_3": {
       "id": "uni:green_3",
-      "title": "3",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Grün 3",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:green_4": {
       "id": "uni:green_4",
-      "title": "4",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Grün 4",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:green_5": {
       "id": "uni:green_5",
-      "title": "5",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Grün 5",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:green_6": {
       "id": "uni:green_6",
-      "title": "6",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Grün 6",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:green_7": {
       "id": "uni:green_7",
-      "title": "7",
-      "description": "Zahlenkarte 7. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, tausche die Hand mit einem beliebigen Spieler."
+      "title": "Grün 7",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:green_8": {
       "id": "uni:green_8",
-      "title": "8",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Grün 8",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:green_9": {
       "id": "uni:green_9",
-      "title": "9",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Grün 9",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:green_draw2": {
       "id": "uni:green_draw2",
-      "title": "Zieh 2 (+2)",
+      "title": "Grün Zieh 2 (+2)",
       "description": "Zwingt den nächsten Spieler, 2 Karten vom [k=uni:draw_pile]Nachziehstapel[/k] zu [k=uni:draw]ziehen[/k] und seinen [k=uni:turn]Zug[/k] [k=uni:skip]auszusetzen[/k]."
     },
     "uni:green_reverse": {
       "id": "uni:green_reverse",
-      "title": "Richtungswechsel",
+      "title": "Grün Richtungswechsel",
       "description": "[k=uni:reverse]Kehrt[/k] die [k=uni:play]Spielrichtung[/k] um. Bei 2 Spielern wirkt es wie ein [k=uni:skip]Aussetzen[/k]."
     },
     "uni:green_skip": {
       "id": "uni:green_skip",
-      "title": "Aussetzen",
+      "title": "Grün Aussetzen",
       "description": "Lässt den nächsten Spieler in der [k=uni:turn]Zugreihenfolge[/k] [k=uni:skip]aussetzen[/k]."
     },
     "uni:red_0": {
       "id": "uni:red_0",
-      "title": "0",
-      "description": "Zahlenkarte 0. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren alle Hände in [k=uni:turn]Zugrichtung[/k]."
+      "title": "Rot 0",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:red_1": {
       "id": "uni:red_1",
-      "title": "1",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Rot 1",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:red_2": {
       "id": "uni:red_2",
-      "title": "2",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Rot 2",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:red_3": {
       "id": "uni:red_3",
-      "title": "3",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Rot 3",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:red_4": {
       "id": "uni:red_4",
-      "title": "4",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Rot 4",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:red_5": {
       "id": "uni:red_5",
-      "title": "5",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Rot 5",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:red_6": {
       "id": "uni:red_6",
-      "title": "6",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Rot 6",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:red_7": {
       "id": "uni:red_7",
-      "title": "7",
-      "description": "Zahlenkarte 7. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, tausche die Hand mit einem beliebigen Spieler."
+      "title": "Rot 7",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:red_8": {
       "id": "uni:red_8",
-      "title": "8",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Rot 8",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:red_9": {
       "id": "uni:red_9",
-      "title": "9",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Rot 9",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:red_draw2": {
       "id": "uni:red_draw2",
-      "title": "Zieh 2 (+2)",
+      "title": "Rot Zieh 2 (+2)",
       "description": "Zwingt den nächsten Spieler, 2 Karten vom [k=uni:draw_pile]Nachziehstapel[/k] zu [k=uni:draw]ziehen[/k] und seinen [k=uni:turn]Zug[/k] [k=uni:skip]auszusetzen[/k]."
     },
     "uni:red_reverse": {
       "id": "uni:red_reverse",
-      "title": "Richtungswechsel",
+      "title": "Rot Richtungswechsel",
       "description": "[k=uni:reverse]Kehrt[/k] die [k=uni:play]Spielrichtung[/k] um. Bei 2 Spielern wirkt es wie ein [k=uni:skip]Aussetzen[/k]."
     },
     "uni:red_skip": {
       "id": "uni:red_skip",
-      "title": "Aussetzen",
+      "title": "Rot Aussetzen",
       "description": "Lässt den nächsten Spieler in der [k=uni:turn]Zugreihenfolge[/k] [k=uni:skip]aussetzen[/k]."
     },
     "uni:wild_draw4": {
@@ -375,67 +375,67 @@
     },
     "uni:yellow_0": {
       "id": "uni:yellow_0",
-      "title": "0",
-      "description": "Zahlenkarte 0. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren alle Hände in [k=uni:turn]Zugrichtung[/k]."
+      "title": "Gelb 0",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:yellow_1": {
       "id": "uni:yellow_1",
-      "title": "1",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Gelb 1",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:yellow_2": {
       "id": "uni:yellow_2",
-      "title": "2",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Gelb 2",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:yellow_3": {
       "id": "uni:yellow_3",
-      "title": "3",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Gelb 3",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:yellow_4": {
       "id": "uni:yellow_4",
-      "title": "4",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Gelb 4",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:yellow_5": {
       "id": "uni:yellow_5",
-      "title": "5",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Gelb 5",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:yellow_6": {
       "id": "uni:yellow_6",
-      "title": "6",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Gelb 6",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:yellow_7": {
       "id": "uni:yellow_7",
-      "title": "7",
-      "description": "Zahlenkarte 7. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, tausche die Hand mit einem beliebigen Spieler."
+      "title": "Gelb 7",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:yellow_8": {
       "id": "uni:yellow_8",
-      "title": "8",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Gelb 8",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:yellow_9": {
       "id": "uni:yellow_9",
-      "title": "9",
-      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden."
+      "title": "Gelb 9",
+      "description": "Zahlenkarte. Passt nach [k=uni:color]Farbe[/k] oder Zahl, um auf den [k=uni:discard_pile]Ablagestapel[/k] [k=uni:play]gelegt[/k] zu werden. Wenn die [k=uni:seven_zero]7-0[/k]-Regel aktiv ist, rotieren 0 alle Hände und 7 tauscht die Hand mit einem beliebigen Spieler."
     },
     "uni:yellow_draw2": {
       "id": "uni:yellow_draw2",
-      "title": "Zieh 2 (+2)",
+      "title": "Gelb Zieh 2 (+2)",
       "description": "Zwingt den nächsten Spieler, 2 Karten vom [k=uni:draw_pile]Nachziehstapel[/k] zu [k=uni:draw]ziehen[/k] und seinen [k=uni:turn]Zug[/k] [k=uni:skip]auszusetzen[/k]."
     },
     "uni:yellow_reverse": {
       "id": "uni:yellow_reverse",
-      "title": "Richtungswechsel",
+      "title": "Gelb Richtungswechsel",
       "description": "[k=uni:reverse]Kehrt[/k] die [k=uni:play]Spielrichtung[/k] um. Bei 2 Spielern wirkt es wie ein [k=uni:skip]Aussetzen[/k]."
     },
     "uni:yellow_skip": {
       "id": "uni:yellow_skip",
-      "title": "Aussetzen",
+      "title": "Gelb Aussetzen",
       "description": "Lässt den nächsten Spieler in der [k=uni:turn]Zugreihenfolge[/k] [k=uni:skip]aussetzen[/k]."
     }
   },

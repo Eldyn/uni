@@ -175,197 +175,197 @@
     },
     "uni:blue_0": {
       "id": "uni:blue_0",
-      "title": "0",
-      "description": "Карта з числом 0. Якщо правило [k=uni:seven_zero]7-0[/k] активне, обертає всі руки за [k=uni:turn]чергою[/k]."
+      "title": "Синій 0",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:blue_1": {
       "id": "uni:blue_1",
-      "title": "1",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Синій 1",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:blue_2": {
       "id": "uni:blue_2",
-      "title": "2",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Синій 2",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:blue_3": {
       "id": "uni:blue_3",
-      "title": "3",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Синій 3",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:blue_4": {
       "id": "uni:blue_4",
-      "title": "4",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Синій 4",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:blue_5": {
       "id": "uni:blue_5",
-      "title": "5",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Синій 5",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:blue_6": {
       "id": "uni:blue_6",
-      "title": "6",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Синій 6",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:blue_7": {
       "id": "uni:blue_7",
-      "title": "7",
-      "description": "Карта з числом 7. Якщо правило [k=uni:seven_zero]7-0[/k] активне, обміняйтеся руками з будь-яким гравцем."
+      "title": "Синій 7",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:blue_8": {
       "id": "uni:blue_8",
-      "title": "8",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Синій 8",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:blue_9": {
       "id": "uni:blue_9",
-      "title": "9",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Синій 9",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:blue_draw2": {
       "id": "uni:blue_draw2",
-      "title": "Взяти дві (+2)",
+      "title": "Синій Взяти дві (+2)",
       "description": "Змушує наступного гравця [k=uni:draw]взяти[/k] 2 карти з [k=uni:draw_pile]колоди добору[/k] і [k=uni:skip]пропустити[/k] свій [k=uni:turn]хід[/k]."
     },
     "uni:blue_reverse": {
       "id": "uni:blue_reverse",
-      "title": "Реверс",
+      "title": "Синій Реверс",
       "description": "[k=uni:reverse]Змінює[/k] напрямок [k=uni:play]гри[/k]. У грі на 2 гравців діє як [k=uni:skip]пропуск[/k]."
     },
     "uni:blue_skip": {
       "id": "uni:blue_skip",
-      "title": "Пропуск",
+      "title": "Синій Пропуск",
       "description": "Змушує наступного гравця за [k=uni:turn]чергою[/k] бути [k=uni:skip]пропущеним[/k]."
     },
     "uni:green_0": {
       "id": "uni:green_0",
-      "title": "0",
-      "description": "Карта з числом 0. Якщо правило [k=uni:seven_zero]7-0[/k] активне, обертає всі руки за [k=uni:turn]чергою[/k]."
+      "title": "Зелений 0",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:green_1": {
       "id": "uni:green_1",
-      "title": "1",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Зелений 1",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:green_2": {
       "id": "uni:green_2",
-      "title": "2",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Зелений 2",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:green_3": {
       "id": "uni:green_3",
-      "title": "3",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Зелений 3",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:green_4": {
       "id": "uni:green_4",
-      "title": "4",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Зелений 4",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:green_5": {
       "id": "uni:green_5",
-      "title": "5",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Зелений 5",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:green_6": {
       "id": "uni:green_6",
-      "title": "6",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Зелений 6",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:green_7": {
       "id": "uni:green_7",
-      "title": "7",
-      "description": "Карта з числом 7. Якщо правило [k=uni:seven_zero]7-0[/k] активне, обміняйтеся руками з будь-яким гравцем."
+      "title": "Зелений 7",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:green_8": {
       "id": "uni:green_8",
-      "title": "8",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Зелений 8",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:green_9": {
       "id": "uni:green_9",
-      "title": "9",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Зелений 9",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:green_draw2": {
       "id": "uni:green_draw2",
-      "title": "Взяти дві (+2)",
+      "title": "Зелений Взяти дві (+2)",
       "description": "Змушує наступного гравця [k=uni:draw]взяти[/k] 2 карти з [k=uni:draw_pile]колоди добору[/k] і [k=uni:skip]пропустити[/k] свій [k=uni:turn]хід[/k]."
     },
     "uni:green_reverse": {
       "id": "uni:green_reverse",
-      "title": "Реверс",
+      "title": "Зелений Реверс",
       "description": "[k=uni:reverse]Змінює[/k] напрямок [k=uni:play]гри[/k]. У грі на 2 гравців діє як [k=uni:skip]пропуск[/k]."
     },
     "uni:green_skip": {
       "id": "uni:green_skip",
-      "title": "Пропуск",
+      "title": "Зелений Пропуск",
       "description": "Змушує наступного гравця за [k=uni:turn]чергою[/k] бути [k=uni:skip]пропущеним[/k]."
     },
     "uni:red_0": {
       "id": "uni:red_0",
-      "title": "0",
-      "description": "Карта з числом 0. Якщо правило [k=uni:seven_zero]7-0[/k] активне, обертає всі руки за [k=uni:turn]чергою[/k]."
+      "title": "Червоний 0",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:red_1": {
       "id": "uni:red_1",
-      "title": "1",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Червоний 1",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:red_2": {
       "id": "uni:red_2",
-      "title": "2",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Червоний 2",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:red_3": {
       "id": "uni:red_3",
-      "title": "3",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Червоний 3",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:red_4": {
       "id": "uni:red_4",
-      "title": "4",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Червоний 4",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:red_5": {
       "id": "uni:red_5",
-      "title": "5",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Червоний 5",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:red_6": {
       "id": "uni:red_6",
-      "title": "6",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Червоний 6",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:red_7": {
       "id": "uni:red_7",
-      "title": "7",
-      "description": "Карта з числом 7. Якщо правило [k=uni:seven_zero]7-0[/k] активне, обміняйтеся руками з будь-яким гравцем."
+      "title": "Червоний 7",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:red_8": {
       "id": "uni:red_8",
-      "title": "8",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Червоний 8",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:red_9": {
       "id": "uni:red_9",
-      "title": "9",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Червоний 9",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:red_draw2": {
       "id": "uni:red_draw2",
-      "title": "Взяти дві (+2)",
+      "title": "Червоний Взяти дві (+2)",
       "description": "Змушує наступного гравця [k=uni:draw]взяти[/k] 2 карти з [k=uni:draw_pile]колоди добору[/k] і [k=uni:skip]пропустити[/k] свій [k=uni:turn]хід[/k]."
     },
     "uni:red_reverse": {
       "id": "uni:red_reverse",
-      "title": "Реверс",
+      "title": "Червоний Реверс",
       "description": "[k=uni:reverse]Змінює[/k] напрямок [k=uni:play]гри[/k]. У грі на 2 гравців діє як [k=uni:skip]пропуск[/k]."
     },
     "uni:red_skip": {
       "id": "uni:red_skip",
-      "title": "Пропуск",
+      "title": "Червоний Пропуск",
       "description": "Змушує наступного гравця за [k=uni:turn]чергою[/k] бути [k=uni:skip]пропущеним[/k]."
     },
     "uni:wild_draw4": {
@@ -375,67 +375,67 @@
     },
     "uni:yellow_0": {
       "id": "uni:yellow_0",
-      "title": "0",
-      "description": "Карта з числом 0. Якщо правило [k=uni:seven_zero]7-0[/k] активне, обертає всі руки за [k=uni:turn]чергою[/k]."
+      "title": "Жовтий 0",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:yellow_1": {
       "id": "uni:yellow_1",
-      "title": "1",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Жовтий 1",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:yellow_2": {
       "id": "uni:yellow_2",
-      "title": "2",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Жовтий 2",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:yellow_3": {
       "id": "uni:yellow_3",
-      "title": "3",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Жовтий 3",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:yellow_4": {
       "id": "uni:yellow_4",
-      "title": "4",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Жовтий 4",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:yellow_5": {
       "id": "uni:yellow_5",
-      "title": "5",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Жовтий 5",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:yellow_6": {
       "id": "uni:yellow_6",
-      "title": "6",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Жовтий 6",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:yellow_7": {
       "id": "uni:yellow_7",
-      "title": "7",
-      "description": "Карта з числом 7. Якщо правило [k=uni:seven_zero]7-0[/k] активне, обміняйтеся руками з будь-яким гравцем."
+      "title": "Жовтий 7",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:yellow_8": {
       "id": "uni:yellow_8",
-      "title": "8",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Жовтий 8",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:yellow_9": {
       "id": "uni:yellow_9",
-      "title": "9",
-      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]."
+      "title": "Жовтий 9",
+      "description": "Карта з числом. Зіставляйте за [k=uni:color]кольором[/k] або числом, щоб [k=uni:play]зіграти[/k] на [k=uni:discard_pile]колоду скидання[/k]. Якщо правило [k=uni:seven_zero]7-0[/k] активне, 0 обертає всі руки, а 7 обмінює руку з будь-яким гравцем."
     },
     "uni:yellow_draw2": {
       "id": "uni:yellow_draw2",
-      "title": "Взяти дві (+2)",
+      "title": "Жовтий Взяти дві (+2)",
       "description": "Змушує наступного гравця [k=uni:draw]взяти[/k] 2 карти з [k=uni:draw_pile]колоди добору[/k] і [k=uni:skip]пропустити[/k] свій [k=uni:turn]хід[/k]."
     },
     "uni:yellow_reverse": {
       "id": "uni:yellow_reverse",
-      "title": "Реверс",
+      "title": "Жовтий Реверс",
       "description": "[k=uni:reverse]Змінює[/k] напрямок [k=uni:play]гри[/k]. У грі на 2 гравців діє як [k=uni:skip]пропуск[/k]."
     },
     "uni:yellow_skip": {
       "id": "uni:yellow_skip",
-      "title": "Пропуск",
+      "title": "Жовтий Пропуск",
       "description": "Змушує наступного гравця за [k=uni:turn]чергою[/k] бути [k=uni:skip]пропущеним[/k]."
     }
   },

@@ -16,7 +16,7 @@ describe("namespaced glossary", () => {
 
 	it("resolves a uni card kind through the automatic entry of the card", () => {
 		const entry = getGlossaryEntry("uni:red_draw2", "en");
-		expect(entry?.title).toBe("Draw Two (+2)");
+		expect(entry?.title).toBe("Red Draw Two (+2)");
 		expect(entry?.description).toContain("[k=uni:draw]");
 	});
 

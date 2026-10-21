@@ -175,197 +175,197 @@
     },
     "uni:blue_0": {
       "id": "uni:blue_0",
-      "title": "0",
-      "description": "数字カード0。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、全員の手札を[k=uni:turn]手番[/k]方向に回転させます。"
+      "title": "青 0",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:blue_1": {
       "id": "uni:blue_1",
-      "title": "1",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "青 1",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:blue_2": {
       "id": "uni:blue_2",
-      "title": "2",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "青 2",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:blue_3": {
       "id": "uni:blue_3",
-      "title": "3",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "青 3",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:blue_4": {
       "id": "uni:blue_4",
-      "title": "4",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "青 4",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:blue_5": {
       "id": "uni:blue_5",
-      "title": "5",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "青 5",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:blue_6": {
       "id": "uni:blue_6",
-      "title": "6",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "青 6",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:blue_7": {
       "id": "uni:blue_7",
-      "title": "7",
-      "description": "数字カード7。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、任意のプレイヤーと手札を交換します。"
+      "title": "青 7",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:blue_8": {
       "id": "uni:blue_8",
-      "title": "8",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "青 8",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:blue_9": {
       "id": "uni:blue_9",
-      "title": "9",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "青 9",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:blue_draw2": {
       "id": "uni:blue_draw2",
-      "title": "ドロー2 (+2)",
+      "title": "青 ドロー2 (+2)",
       "description": "次のプレイヤーに[k=uni:draw_pile]山札[/k]からカードを2枚[k=uni:draw]引かせ[/k]、その[k=uni:turn]手番[/k]を[k=uni:skip]スキップ[/k]させます。"
     },
     "uni:blue_reverse": {
       "id": "uni:blue_reverse",
-      "title": "リバース",
+      "title": "青 リバース",
       "description": "[k=uni:play]プレイ[/k]の進行方向を[k=uni:reverse]逆転[/k]します。2人対戦では[k=uni:skip]スキップ[/k]として機能します。"
     },
     "uni:blue_skip": {
       "id": "uni:blue_skip",
-      "title": "スキップ",
+      "title": "青 スキップ",
       "description": "[k=uni:turn]手番[/k]順で次のプレイヤーを[k=uni:skip]スキップ[/k]させます。"
     },
     "uni:green_0": {
       "id": "uni:green_0",
-      "title": "0",
-      "description": "数字カード0。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、全員の手札を[k=uni:turn]手番[/k]方向に回転させます。"
+      "title": "緑 0",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:green_1": {
       "id": "uni:green_1",
-      "title": "1",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "緑 1",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:green_2": {
       "id": "uni:green_2",
-      "title": "2",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "緑 2",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:green_3": {
       "id": "uni:green_3",
-      "title": "3",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "緑 3",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:green_4": {
       "id": "uni:green_4",
-      "title": "4",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "緑 4",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:green_5": {
       "id": "uni:green_5",
-      "title": "5",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "緑 5",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:green_6": {
       "id": "uni:green_6",
-      "title": "6",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "緑 6",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:green_7": {
       "id": "uni:green_7",
-      "title": "7",
-      "description": "数字カード7。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、任意のプレイヤーと手札を交換します。"
+      "title": "緑 7",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:green_8": {
       "id": "uni:green_8",
-      "title": "8",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "緑 8",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:green_9": {
       "id": "uni:green_9",
-      "title": "9",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "緑 9",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:green_draw2": {
       "id": "uni:green_draw2",
-      "title": "ドロー2 (+2)",
+      "title": "緑 ドロー2 (+2)",
       "description": "次のプレイヤーに[k=uni:draw_pile]山札[/k]からカードを2枚[k=uni:draw]引かせ[/k]、その[k=uni:turn]手番[/k]を[k=uni:skip]スキップ[/k]させます。"
     },
     "uni:green_reverse": {
       "id": "uni:green_reverse",
-      "title": "リバース",
+      "title": "緑 リバース",
       "description": "[k=uni:play]プレイ[/k]の進行方向を[k=uni:reverse]逆転[/k]します。2人対戦では[k=uni:skip]スキップ[/k]として機能します。"
     },
     "uni:green_skip": {
       "id": "uni:green_skip",
-      "title": "スキップ",
+      "title": "緑 スキップ",
       "description": "[k=uni:turn]手番[/k]順で次のプレイヤーを[k=uni:skip]スキップ[/k]させます。"
     },
     "uni:red_0": {
       "id": "uni:red_0",
-      "title": "0",
-      "description": "数字カード0。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、全員の手札を[k=uni:turn]手番[/k]方向に回転させます。"
+      "title": "赤 0",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:red_1": {
       "id": "uni:red_1",
-      "title": "1",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "赤 1",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:red_2": {
       "id": "uni:red_2",
-      "title": "2",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "赤 2",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:red_3": {
       "id": "uni:red_3",
-      "title": "3",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "赤 3",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:red_4": {
       "id": "uni:red_4",
-      "title": "4",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "赤 4",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:red_5": {
       "id": "uni:red_5",
-      "title": "5",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "赤 5",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:red_6": {
       "id": "uni:red_6",
-      "title": "6",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "赤 6",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:red_7": {
       "id": "uni:red_7",
-      "title": "7",
-      "description": "数字カード7。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、任意のプレイヤーと手札を交換します。"
+      "title": "赤 7",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:red_8": {
       "id": "uni:red_8",
-      "title": "8",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "赤 8",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:red_9": {
       "id": "uni:red_9",
-      "title": "9",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "赤 9",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:red_draw2": {
       "id": "uni:red_draw2",
-      "title": "ドロー2 (+2)",
+      "title": "赤 ドロー2 (+2)",
       "description": "次のプレイヤーに[k=uni:draw_pile]山札[/k]からカードを2枚[k=uni:draw]引かせ[/k]、その[k=uni:turn]手番[/k]を[k=uni:skip]スキップ[/k]させます。"
     },
     "uni:red_reverse": {
       "id": "uni:red_reverse",
-      "title": "リバース",
+      "title": "赤 リバース",
       "description": "[k=uni:play]プレイ[/k]の進行方向を[k=uni:reverse]逆転[/k]します。2人対戦では[k=uni:skip]スキップ[/k]として機能します。"
     },
     "uni:red_skip": {
       "id": "uni:red_skip",
-      "title": "スキップ",
+      "title": "赤 スキップ",
       "description": "[k=uni:turn]手番[/k]順で次のプレイヤーを[k=uni:skip]スキップ[/k]させます。"
     },
     "uni:wild_draw4": {
@@ -375,67 +375,67 @@
     },
     "uni:yellow_0": {
       "id": "uni:yellow_0",
-      "title": "0",
-      "description": "数字カード0。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、全員の手札を[k=uni:turn]手番[/k]方向に回転させます。"
+      "title": "黄 0",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:yellow_1": {
       "id": "uni:yellow_1",
-      "title": "1",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "黄 1",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:yellow_2": {
       "id": "uni:yellow_2",
-      "title": "2",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "黄 2",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:yellow_3": {
       "id": "uni:yellow_3",
-      "title": "3",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "黄 3",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:yellow_4": {
       "id": "uni:yellow_4",
-      "title": "4",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "黄 4",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:yellow_5": {
       "id": "uni:yellow_5",
-      "title": "5",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "黄 5",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:yellow_6": {
       "id": "uni:yellow_6",
-      "title": "6",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "黄 6",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:yellow_7": {
       "id": "uni:yellow_7",
-      "title": "7",
-      "description": "数字カード7。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、任意のプレイヤーと手札を交換します。"
+      "title": "黄 7",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:yellow_8": {
       "id": "uni:yellow_8",
-      "title": "8",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "黄 8",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:yellow_9": {
       "id": "uni:yellow_9",
-      "title": "9",
-      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。"
+      "title": "黄 9",
+      "description": "数字カード。[k=uni:color]色[/k]または数字を合わせて[k=uni:discard_pile]捨て札[/k]に[k=uni:play]出します[/k]。[k=uni:seven_zero]7-0[/k]ルールが有効な場合、0は全員の手札を回転させ、7は任意のプレイヤーと手札を交換します。"
     },
     "uni:yellow_draw2": {
       "id": "uni:yellow_draw2",
-      "title": "ドロー2 (+2)",
+      "title": "黄 ドロー2 (+2)",
       "description": "次のプレイヤーに[k=uni:draw_pile]山札[/k]からカードを2枚[k=uni:draw]引かせ[/k]、その[k=uni:turn]手番[/k]を[k=uni:skip]スキップ[/k]させます。"
     },
     "uni:yellow_reverse": {
       "id": "uni:yellow_reverse",
-      "title": "リバース",
+      "title": "黄 リバース",
       "description": "[k=uni:play]プレイ[/k]の進行方向を[k=uni:reverse]逆転[/k]します。2人対戦では[k=uni:skip]スキップ[/k]として機能します。"
     },
     "uni:yellow_skip": {
       "id": "uni:yellow_skip",
-      "title": "スキップ",
+      "title": "黄 スキップ",
       "description": "[k=uni:turn]手番[/k]順で次のプレイヤーを[k=uni:skip]スキップ[/k]させます。"
     }
   },

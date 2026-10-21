@@ -175,197 +175,197 @@
     },
     "uni:blue_0": {
       "id": "uni:blue_0",
-      "title": "0",
-      "description": "숫자 카드 0입니다. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 모든 손패를 [k=uni:turn]차례[/k] 방향으로 회전시킵니다."
+      "title": "파랑 0",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:blue_1": {
       "id": "uni:blue_1",
-      "title": "1",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "파랑 1",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:blue_2": {
       "id": "uni:blue_2",
-      "title": "2",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "파랑 2",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:blue_3": {
       "id": "uni:blue_3",
-      "title": "3",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "파랑 3",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:blue_4": {
       "id": "uni:blue_4",
-      "title": "4",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "파랑 4",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:blue_5": {
       "id": "uni:blue_5",
-      "title": "5",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "파랑 5",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:blue_6": {
       "id": "uni:blue_6",
-      "title": "6",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "파랑 6",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:blue_7": {
       "id": "uni:blue_7",
-      "title": "7",
-      "description": "숫자 카드 7입니다. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 원하는 플레이어와 손패를 맞바꿉니다."
+      "title": "파랑 7",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:blue_8": {
       "id": "uni:blue_8",
-      "title": "8",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "파랑 8",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:blue_9": {
       "id": "uni:blue_9",
-      "title": "9",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "파랑 9",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:blue_draw2": {
       "id": "uni:blue_draw2",
-      "title": "드로우 2 (+2)",
+      "title": "파랑 드로우 2 (+2)",
       "description": "다음 플레이어가 [k=uni:draw_pile]뽑는 카드 더미[/k]에서 카드 2장을 [k=uni:draw]뽑고[/k] [k=uni:turn]차례[/k]를 [k=uni:skip]건너뛰게[/k] 합니다."
     },
     "uni:blue_reverse": {
       "id": "uni:blue_reverse",
-      "title": "리버스",
+      "title": "파랑 리버스",
       "description": "[k=uni:play]플레이[/k] 방향을 [k=uni:reverse]반대로[/k] 바꿉니다. 2인 경기에서는 [k=uni:skip]스킵[/k]으로 작동합니다."
     },
     "uni:blue_skip": {
       "id": "uni:blue_skip",
-      "title": "스킵",
+      "title": "파랑 스킵",
       "description": "[k=uni:turn]차례[/k] 순서에서 다음 플레이어가 [k=uni:skip]건너뛰어지게[/k] 합니다."
     },
     "uni:green_0": {
       "id": "uni:green_0",
-      "title": "0",
-      "description": "숫자 카드 0입니다. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 모든 손패를 [k=uni:turn]차례[/k] 방향으로 회전시킵니다."
+      "title": "초록 0",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:green_1": {
       "id": "uni:green_1",
-      "title": "1",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "초록 1",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:green_2": {
       "id": "uni:green_2",
-      "title": "2",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "초록 2",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:green_3": {
       "id": "uni:green_3",
-      "title": "3",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "초록 3",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:green_4": {
       "id": "uni:green_4",
-      "title": "4",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "초록 4",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:green_5": {
       "id": "uni:green_5",
-      "title": "5",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "초록 5",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:green_6": {
       "id": "uni:green_6",
-      "title": "6",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "초록 6",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:green_7": {
       "id": "uni:green_7",
-      "title": "7",
-      "description": "숫자 카드 7입니다. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 원하는 플레이어와 손패를 맞바꿉니다."
+      "title": "초록 7",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:green_8": {
       "id": "uni:green_8",
-      "title": "8",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "초록 8",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:green_9": {
       "id": "uni:green_9",
-      "title": "9",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "초록 9",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:green_draw2": {
       "id": "uni:green_draw2",
-      "title": "드로우 2 (+2)",
+      "title": "초록 드로우 2 (+2)",
       "description": "다음 플레이어가 [k=uni:draw_pile]뽑는 카드 더미[/k]에서 카드 2장을 [k=uni:draw]뽑고[/k] [k=uni:turn]차례[/k]를 [k=uni:skip]건너뛰게[/k] 합니다."
     },
     "uni:green_reverse": {
       "id": "uni:green_reverse",
-      "title": "리버스",
+      "title": "초록 리버스",
       "description": "[k=uni:play]플레이[/k] 방향을 [k=uni:reverse]반대로[/k] 바꿉니다. 2인 경기에서는 [k=uni:skip]스킵[/k]으로 작동합니다."
     },
     "uni:green_skip": {
       "id": "uni:green_skip",
-      "title": "스킵",
+      "title": "초록 스킵",
       "description": "[k=uni:turn]차례[/k] 순서에서 다음 플레이어가 [k=uni:skip]건너뛰어지게[/k] 합니다."
     },
     "uni:red_0": {
       "id": "uni:red_0",
-      "title": "0",
-      "description": "숫자 카드 0입니다. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 모든 손패를 [k=uni:turn]차례[/k] 방향으로 회전시킵니다."
+      "title": "빨강 0",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:red_1": {
       "id": "uni:red_1",
-      "title": "1",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "빨강 1",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:red_2": {
       "id": "uni:red_2",
-      "title": "2",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "빨강 2",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:red_3": {
       "id": "uni:red_3",
-      "title": "3",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "빨강 3",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:red_4": {
       "id": "uni:red_4",
-      "title": "4",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "빨강 4",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:red_5": {
       "id": "uni:red_5",
-      "title": "5",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "빨강 5",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:red_6": {
       "id": "uni:red_6",
-      "title": "6",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "빨강 6",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:red_7": {
       "id": "uni:red_7",
-      "title": "7",
-      "description": "숫자 카드 7입니다. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 원하는 플레이어와 손패를 맞바꿉니다."
+      "title": "빨강 7",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:red_8": {
       "id": "uni:red_8",
-      "title": "8",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "빨강 8",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:red_9": {
       "id": "uni:red_9",
-      "title": "9",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "빨강 9",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:red_draw2": {
       "id": "uni:red_draw2",
-      "title": "드로우 2 (+2)",
+      "title": "빨강 드로우 2 (+2)",
       "description": "다음 플레이어가 [k=uni:draw_pile]뽑는 카드 더미[/k]에서 카드 2장을 [k=uni:draw]뽑고[/k] [k=uni:turn]차례[/k]를 [k=uni:skip]건너뛰게[/k] 합니다."
     },
     "uni:red_reverse": {
       "id": "uni:red_reverse",
-      "title": "리버스",
+      "title": "빨강 리버스",
       "description": "[k=uni:play]플레이[/k] 방향을 [k=uni:reverse]반대로[/k] 바꿉니다. 2인 경기에서는 [k=uni:skip]스킵[/k]으로 작동합니다."
     },
     "uni:red_skip": {
       "id": "uni:red_skip",
-      "title": "스킵",
+      "title": "빨강 스킵",
       "description": "[k=uni:turn]차례[/k] 순서에서 다음 플레이어가 [k=uni:skip]건너뛰어지게[/k] 합니다."
     },
     "uni:wild_draw4": {
@@ -375,67 +375,67 @@
     },
     "uni:yellow_0": {
       "id": "uni:yellow_0",
-      "title": "0",
-      "description": "숫자 카드 0입니다. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 모든 손패를 [k=uni:turn]차례[/k] 방향으로 회전시킵니다."
+      "title": "노랑 0",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:yellow_1": {
       "id": "uni:yellow_1",
-      "title": "1",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "노랑 1",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:yellow_2": {
       "id": "uni:yellow_2",
-      "title": "2",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "노랑 2",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:yellow_3": {
       "id": "uni:yellow_3",
-      "title": "3",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "노랑 3",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:yellow_4": {
       "id": "uni:yellow_4",
-      "title": "4",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "노랑 4",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:yellow_5": {
       "id": "uni:yellow_5",
-      "title": "5",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "노랑 5",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:yellow_6": {
       "id": "uni:yellow_6",
-      "title": "6",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "노랑 6",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:yellow_7": {
       "id": "uni:yellow_7",
-      "title": "7",
-      "description": "숫자 카드 7입니다. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 원하는 플레이어와 손패를 맞바꿉니다."
+      "title": "노랑 7",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:yellow_8": {
       "id": "uni:yellow_8",
-      "title": "8",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "노랑 8",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:yellow_9": {
       "id": "uni:yellow_9",
-      "title": "9",
-      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]."
+      "title": "노랑 9",
+      "description": "숫자 카드입니다. [k=uni:color]색상[/k]이나 숫자를 맞춰 [k=uni:discard_pile]버리는 카드 더미[/k]에 [k=uni:play]내세요[/k]. [k=uni:seven_zero]7-0[/k] 규칙이 켜져 있다면 0은 모든 손패를 회전시키고 7은 원하는 플레이어와 손패를 맞바꿉니다."
     },
     "uni:yellow_draw2": {
       "id": "uni:yellow_draw2",
-      "title": "드로우 2 (+2)",
+      "title": "노랑 드로우 2 (+2)",
       "description": "다음 플레이어가 [k=uni:draw_pile]뽑는 카드 더미[/k]에서 카드 2장을 [k=uni:draw]뽑고[/k] [k=uni:turn]차례[/k]를 [k=uni:skip]건너뛰게[/k] 합니다."
     },
     "uni:yellow_reverse": {
       "id": "uni:yellow_reverse",
-      "title": "리버스",
+      "title": "노랑 리버스",
       "description": "[k=uni:play]플레이[/k] 방향을 [k=uni:reverse]반대로[/k] 바꿉니다. 2인 경기에서는 [k=uni:skip]스킵[/k]으로 작동합니다."
     },
     "uni:yellow_skip": {
       "id": "uni:yellow_skip",
-      "title": "스킵",
+      "title": "노랑 스킵",
       "description": "[k=uni:turn]차례[/k] 순서에서 다음 플레이어가 [k=uni:skip]건너뛰어지게[/k] 합니다."
     }
   },
