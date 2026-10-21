@@ -9,6 +9,24 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ## [Unreleased]
 
+### Added
+
+- **Customisation hub** — the Wardrobe entry point becomes Customisation at `/customisation`, a Bedrock-style shelf with a left category list and a right live preview: avatar slots, Table cosmetics (card face, card back, playmat) and rule sets. Avatar categories open the wardrobe editor with the slot preselected, table items equip through `/cosmetics/me`, unowned rules link to the Shop, and every category starts with a "For you" row from `/shop/popular`. Item tiles are squares with the rarity colour darkened behind the art.
+- **Shop purchase confirmation** — selecting an item opens a modal with name, rarity, price, balance and balance after, CONFIRM and CANCEL; a guest sees Register. TRY ON is removed because the shop stage previews live.
+- **Creative card control** — give, move, transfer, remove, replace and swap hands now change the match, with a host-only Cards panel. The director flag follows host transfer, x-ray is a server-backed director op, scenes apply active colour, turn owner, direction and pending debt, and script `draw`/`pass` intents run.
+
+### Changed
+
+- **Shop layout** — the section list is an icon rail on the secondary sidebar colour, and item cards are square with the name centered at the top of the bottom strip, above price and wishlist. The grid is six columns wide, four at the medium breakpoint and three at the narrow one.
+- **Shop preview** — the storefront keeps the display body and wears the player's own decorations plus the viewed item, and it no longer changes after a purchase.
+
+### Fixed
+
+- **Blank balance follows the session** — the top-bar chip reads the account balance after login or session restore instead of showing `0` until the Shop is opened, and it clears on logout. No balance was lost; the values were correct on the server.
+- **Lobby browse avatars** — the player-count row always renders the default body shape.
+- **Guest profile** — the register prompt sits under Account, with tiny text, a centered primary Register button and an unclipped avatar; guests still get no logout.
+- **Creative pause and checkpoints** — pause is per lobby, re-arms timers on resume and is respected by timer callbacks; checkpoints are development only.
+
 ## [0.7.0] - 2026-10-21
 
 ### Added
