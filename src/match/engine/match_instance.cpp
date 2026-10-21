@@ -2791,6 +2791,11 @@ std::optional<ecs::Entity> MatchInstance::TopDiscard() const {
     return discard->cards.back();
 }
 
+void MatchInstance::EmitServerEvent(std::string_view type,
+                                    nlohmann::json payload) {
+    Emit(type, std::move(payload));
+}
+
 std::optional<uint32_t> MatchInstance::RegisterStackedCard(
     ecs::Entity card, const std::string& kind_id) {
     MatchRegistries& registries = assembly_->registries;

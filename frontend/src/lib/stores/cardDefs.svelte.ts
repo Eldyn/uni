@@ -548,6 +548,11 @@ class CardDefsStore {
 		return this.#table?.byStringId.get(stringId);
 	}
 
+	/** @brief Every kind id in the active table, in wire order. */
+	kindIds(): string[] {
+		return [...(this.#table?.byStringId.keys() ?? [])];
+	}
+
 	/** @brief Looks up an attribute of the active card schema. */
 	lookupAttribute(attributeId: string): AttributeDef | undefined {
 		return this.#table?.attributes.get(attributeId);

@@ -50,6 +50,13 @@ const mockAuth = vi.hoisted(() => ({ username: "alice" }));
 
 vi.mock("$stores/auth.svelte", () => ({ storeAuth: mockAuth }));
 
+vi.mock("$stores/cardDefs.svelte", () => ({
+	storeCardDefs: {
+		digest: "test-digest",
+		kindIds: () => ["uni:red_5", "uni:blue_skip"]
+	}
+}));
+
 import DirectorPanel from "$components/game/DirectorPanel.svelte";
 
 /** Opens a Listbox by its labelled trigger and picks one of its options. */
@@ -299,5 +306,83 @@ describe("DirectorPanel stack, seat, checkpoint, scene", () => {
 			op: "load_scene",
 			args: { name: "opener" }
 		});
+	});
+});
+
+describe("DirectorPanel card control", () => {
+	it("gives a kind from the loaded catalogue to the selected seat", async () => {
+		setCleanView(false);
+		render(DirectorPanel);
+		await chooseOption(/Card seat/, "bot1");
+		await chooseOption(/Give card kind/, "uni:blue_skip");
+		await fireEvent.click(screen.getByRole("button", { name: "Give card" }));
+		expect(mockEmit).toHaveBeenCalledWith("director_command", {
+			op: "materialize_card",
+			args: { seat: "bot1", kind: "uni:blue_skip" }
+		});
+	});
+
+	it("removes the selected card by its packed reference", async () => {
+		setCleanView(false);
+		render(DirectorPanel);
+		await chooseOption(/Card seat/, "bot1");
+		await chooseOption(/^Card uni:red_5$/, "uni:blue_skip");
+		await fireEvent.click(screen.getByRole("button", { name: "Remove card" }));
+		expect(mockEmit).toHaveBeenCalledWith("director_command", {
+			op: "remove_card",
+			args: { card: 9 }
+		});
+	});
+
+	it("replaces the selected card with a catalogue kind", async () => {
+		setCleanView(false);
+		render(DirectorPanel);
+		await chooseOption(/Card seat/, "bot1");
+		await chooseOption(/^Card uni:red_5$/, "uni:blue_skip");
+		await chooseOption(/Replace with kind/, "uni:red_5");
+		await fireEvent.click(screen.getByRole("button", { name: "Replace card" }));
+		expect(mockEmit).toHaveBeenCalledWith("director_command", {
+			op: "replace_card",
+			args: { card: 9, kind: "uni:red_5" }
+		});
+	});
+
+	it("moves and transfers the selected card to another seat", async () => {
+		setCleanView(false);
+		render(DirectorPanel);
+		await chooseOption(/Card seat/, "bot1");
+		await chooseOption(/^Card uni:red_5$/, "uni:blue_skip");
+		await chooseOption(/Move to/, "alice");
+		await fireEvent.click(screen.getByRole("button", { name: "Move card" }));
+		expect(mockEmit).toHaveBeenCalledWith("director_command", {
+			op: "move_card",
+			args: { card: 9, seat: "alice" }
+		});
+		await chooseOption(/Transfer to/, "alice");
+		await fireEvent.click(screen.getByRole("button", { name: "Transfer card" }));
+		expect(mockEmit).toHaveBeenCalledWith("director_command", {
+			op: "transfer_card",
+			args: { card: 9, seat: "alice" }
+		});
+	});
+
+	it("swaps two seats' hands", async () => {
+		setCleanView(false);
+		render(DirectorPanel);
+		await chooseOption(/Swap seat A/, "alice");
+		await chooseOption(/Swap seat B/, "bot1");
+		await fireEvent.click(screen.getByRole("button", { name: "Swap hands" }));
+		expect(mockEmit).toHaveBeenCalledWith("director_command", {
+			op: "swap_hands",
+			args: { a: "alice", b: "bot1" }
+		});
+	});
+
+	it("hides card controls from a non-host", () => {
+		mockAuth.username = "bob";
+		setCleanView(false);
+		render(DirectorPanel);
+		expect(screen.queryByText("Cards")).toBeNull();
+		expect(screen.queryByRole("button", { name: "Give card" })).toBeNull();
 	});
 });

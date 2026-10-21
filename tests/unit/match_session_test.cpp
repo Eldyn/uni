@@ -1515,3 +1515,186 @@ TEST_CASE("match session: a scene rejects unknown colour, seat, direction and "
     REQUIRE(active->type.has_value());
     CHECK(*active->type == "red");
 }
+
+TEST_CASE("match session: card control gives cards to a human and a bot hand") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    match::server::MatchSession session(
+        MakeEngine(content, 2, 42), content.mods,
+        {{"player0", PlayerSocket(0)}, {"player1", PlayerSocket(1)}});
+    REQUIRE(session.HandSeatToBot("player1", "BotBob"));
+
+    ecs::EntityStore& store = session.Engine().Store();
+    const std::optional<ecs::Entity> alice =
+        session.Engine().FindPlayer("player0");
+    const std::optional<ecs::Entity> bot =
+        session.Engine().FindPlayer("BotBob");
+    REQUIRE(alice.has_value());
+    REQUIRE(bot.has_value());
+    const std::size_t alice_before = ops::HandOf(store, *alice).size();
+    const std::size_t bot_before = ops::HandOf(store, *bot).size();
+    const std::size_t events_before = session.Engine().Events().size();
+
+    REQUIRE(session.MaterializeCard("player0", "uni:blue_skip"));
+    REQUIRE(session.MaterializeCard("BotBob", "uni:red_5"));
+    const std::vector<ecs::Entity> alice_hand = ops::HandOf(store, *alice);
+    const std::vector<ecs::Entity> bot_hand = ops::HandOf(store, *bot);
+    CHECK_EQ(alice_hand.size(), alice_before + 1);
+    CHECK_EQ(bot_hand.size(), bot_before + 1);
+    const ecs::CardIdentity* alice_card =
+        store.Get<ecs::CardIdentity>(alice_hand.back());
+    const ecs::CardIdentity* bot_card =
+        store.Get<ecs::CardIdentity>(bot_hand.back());
+    REQUIRE(alice_card != nullptr);
+    REQUIRE(bot_card != nullptr);
+    CHECK_EQ(alice_card->kind_id, "uni:blue_skip");
+    CHECK_EQ(bot_card->kind_id, "uni:red_5");
+    // INFO: a created card carries a packed identity the snapshot can expose.
+    CHECK(session.Engine().Registries().CardId(alice_hand.back()).has_value());
+    CHECK_EQ(session.Engine().Events().size(), events_before + 2);
+
+    // INFO: a rejected give leaves both hands and the event log untouched.
+    CHECK_FALSE(session.MaterializeCard("Ghost", "uni:blue_skip"));
+    CHECK_FALSE(session.MaterializeCard("player0", "uni:no_such_kind"));
+    CHECK_EQ(ops::HandOf(store, *alice).size(), alice_before + 1);
+    CHECK_EQ(ops::HandOf(store, *bot).size(), bot_before + 1);
+    CHECK_EQ(session.Engine().Events().size(), events_before + 2);
+}
+
+TEST_CASE("match session: move and transfer keep exactly one card copy") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    match::server::MatchSession session(
+        MakeEngine(content, 2, 42), content.mods,
+        {{"player0", PlayerSocket(0)}, {"player1", PlayerSocket(1)}});
+
+    MatchInstance& engine = session.Engine();
+    ecs::EntityStore& store = engine.Store();
+    const std::optional<ecs::Entity> alice = engine.FindPlayer("player0");
+    const std::optional<ecs::Entity> bob = engine.FindPlayer("player1");
+    REQUIRE(alice.has_value());
+    REQUIRE(bob.has_value());
+    const std::vector<ecs::Entity> reds = CardsByKind(engine, "uni:red_5");
+    REQUIRE_FALSE(reds.empty());
+    const ecs::Entity card = reds.front();
+    const uint32_t bits = BitsOf(engine, card);
+    ForceHand(engine, *alice, {card});
+    ForceHand(engine, *bob, {});
+
+    REQUIRE(session.MoveCard(bits, "player1"));
+    CHECK(ops::HandOf(store, *alice).empty());
+    const std::vector<ecs::Entity> moved = ops::HandOf(store, *bob);
+    REQUIRE_EQ(moved.size(), 1);
+    CHECK_EQ(moved.front(), card);
+    CHECK_EQ(ops::FindCardZone(store, card)->kind, ecs::ZoneKind::kHand);
+    CHECK_EQ(ops::FindCardZone(store, card)->owner, *bob);
+
+    REQUIRE(session.TransferCard(bits, "player0"));
+    CHECK(ops::HandOf(store, *bob).empty());
+    const std::vector<ecs::Entity> returned = ops::HandOf(store, *alice);
+    REQUIRE_EQ(returned.size(), 1);
+    CHECK_EQ(returned.front(), card);
+
+    // INFO: transfer refuses the same seat, an unknown card and an unknown
+    //       seat, and none of them moves or duplicates the card.
+    CHECK_FALSE(session.TransferCard(bits, "player0"));
+    CHECK_FALSE(session.TransferCard(bits, "Ghost"));
+    CHECK_FALSE(session.TransferCard(0xFFFFFFFFu, "player1"));
+    CHECK_EQ(ops::HandOf(store, *alice).size(), 1);
+    CHECK_EQ(ops::HandOf(store, *bob).size(), 0);
+    CHECK_FALSE(session.MoveCard(bits, "Ghost"));
+    CHECK_EQ(ops::HandOf(store, *alice).size(), 1);
+}
+
+TEST_CASE("match session: remove drops a card into limbo and refuses a repeat") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    match::server::MatchSession session(
+        MakeEngine(content, 2, 42), content.mods,
+        {{"player0", PlayerSocket(0)}, {"player1", PlayerSocket(1)}});
+
+    MatchInstance& engine = session.Engine();
+    ecs::EntityStore& store = engine.Store();
+    const std::optional<ecs::Entity> alice = engine.FindPlayer("player0");
+    REQUIRE(alice.has_value());
+    const std::vector<ecs::Entity> reds = CardsByKind(engine, "uni:red_5");
+    REQUIRE_FALSE(reds.empty());
+    const ecs::Entity card = reds.front();
+    const uint32_t bits = BitsOf(engine, card);
+    ForceHand(engine, *alice, {card});
+
+    REQUIRE(session.RemoveCard(bits));
+    CHECK(ops::HandOf(store, *alice).empty());
+    const std::optional<ecs::ZoneRef> zone = ops::FindCardZone(store, card);
+    REQUIRE(zone.has_value());
+    CHECK_EQ(zone->kind, ecs::ZoneKind::kLimbo);
+
+    const std::size_t events_after_remove = engine.Events().size();
+    CHECK_FALSE(session.RemoveCard(bits));
+    CHECK_FALSE(session.RemoveCard(0xFFFFFFFFu));
+    CHECK_EQ(engine.Events().size(), events_after_remove);
+}
+
+TEST_CASE("match session: replace changes the kind and rejects an unknown kind") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    match::server::MatchSession session(
+        MakeEngine(content, 2, 42), content.mods,
+        {{"player0", PlayerSocket(0)}, {"player1", PlayerSocket(1)}});
+
+    MatchInstance& engine = session.Engine();
+    ecs::EntityStore& store = engine.Store();
+    const std::optional<ecs::Entity> alice = engine.FindPlayer("player0");
+    REQUIRE(alice.has_value());
+    const std::vector<ecs::Entity> reds = CardsByKind(engine, "uni:red_5");
+    REQUIRE_FALSE(reds.empty());
+    const ecs::Entity card = reds.front();
+    const uint32_t bits = BitsOf(engine, card);
+    ForceHand(engine, *alice, {card});
+
+    REQUIRE(session.ReplaceCard(bits, "uni:blue_skip"));
+    const ecs::CardIdentity* identity = store.Get<ecs::CardIdentity>(card);
+    REQUIRE(identity != nullptr);
+    CHECK_EQ(identity->kind_id, "uni:blue_skip");
+
+    const std::size_t events_after_replace = engine.Events().size();
+    CHECK_FALSE(session.ReplaceCard(bits, "uni:no_such_kind"));
+    CHECK_FALSE(session.ReplaceCard(0xFFFFFFFFu, "uni:red_5"));
+    identity = store.Get<ecs::CardIdentity>(card);
+    REQUIRE(identity != nullptr);
+    CHECK_EQ(identity->kind_id, "uni:blue_skip");
+    CHECK_EQ(engine.Events().size(), events_after_replace);
+}
+
+TEST_CASE("match session: swap hands exchanges both piles as wholes") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    match::server::MatchSession session(
+        MakeEngine(content, 2, 42), content.mods,
+        {{"player0", PlayerSocket(0)}, {"player1", PlayerSocket(1)}});
+
+    MatchInstance& engine = session.Engine();
+    ecs::EntityStore& store = engine.Store();
+    const std::optional<ecs::Entity> alice = engine.FindPlayer("player0");
+    const std::optional<ecs::Entity> bob = engine.FindPlayer("player1");
+    REQUIRE(alice.has_value());
+    REQUIRE(bob.has_value());
+    const std::vector<ecs::Entity> reds = CardsByKind(engine, "uni:red_5");
+    const std::vector<ecs::Entity> blues = CardsByKind(engine, "uni:blue_skip");
+    REQUIRE(reds.size() >= 2);
+    REQUIRE_FALSE(blues.empty());
+    const std::vector<ecs::Entity> hand_a{reds[0], reds[1]};
+    const std::vector<ecs::Entity> hand_b{blues.front()};
+    ForceHand(engine, *alice, hand_a);
+    ForceHand(engine, *bob, hand_b);
+
+    REQUIRE(session.SwapHands("player0", "player1"));
+    CHECK(ops::HandOf(store, *alice) == hand_b);
+    CHECK(ops::HandOf(store, *bob) == hand_a);
+
+    // INFO: identical or unknown seats are rejected without touching a hand.
+    CHECK_FALSE(session.SwapHands("player0", "player0"));
+    CHECK_FALSE(session.SwapHands("player0", "Ghost"));
+    CHECK(ops::HandOf(store, *alice) == hand_b);
+    CHECK(ops::HandOf(store, *bob) == hand_a);
+}
