@@ -215,15 +215,23 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
 	return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** The glossary listing of the `uni` mod, built like BuildGlossaryEntries does. */
+/**
+ * The glossary listing of the `uni` mod, built like BuildGlossaryEntries does.
+ *
+ * A generated card inherits the `label_key`/`description_key` of its kind
+ * template (`catalog.cpp`), so a card entry lists the per-kind key. Only a
+ * kind that declares no key falls back to the per-card `<id>.label` form.
+ */
 export function uniGlossaryListing(): GlossaryListingEntry[] {
+	const kinds = new Map(expandKinds(collectSchema()).map((kind) => [kind.string_id, kind]));
 	const byId = new Map<string, GlossaryListingEntry>();
 	for (const cardId of cardIds) {
 		const id = `${UNI_MOD_ID}:${cardId}`;
+		const kind = kinds.get(id);
 		byId.set(id, {
 			id,
-			label_key: `${id}.label`,
-			description_key: `${id}.description`,
+			label_key: kind?.label_key || `${id}.label`,
+			description_key: kind?.description_key || `${id}.description`,
 			source: "card"
 		});
 	}
