@@ -244,6 +244,7 @@ if(UNI_BUILD_TESTS)
         src/common/rate_limiter.cpp
         src/common/login_throttle.cpp
         src/common/lobby.cpp
+        src/common/mod_access.cpp
         src/match/modload/mod_loader.cpp
         src/match/modload/semantic_validator.cpp
         src/match/modload/play_conditions.cpp
