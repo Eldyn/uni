@@ -16,6 +16,7 @@ import type {
 	ShopBackend,
 	WishlistResult
 } from "$lib/shop/shopBackend";
+import type { SessionStore } from "$stores/sessionStore";
 
 /** Lifecycle of the account economy: nothing fetched, in flight, loaded, failed. */
 export type ShopStatus = "idle" | "loading" | "ready" | "error";
@@ -102,7 +103,7 @@ const BUY_FAILURE_BY_STATUS: Readonly<Record<number, BuyFailure>> = {
  * purchase cannot charge twice. Two calls for the same item while one is in
  * flight share that request.
  */
-export class ShopServer implements ShopBackend {
+export class ShopServer implements ShopBackend, SessionStore {
 	/** The account's cash balance, 0 until the first successful fetch. */
 	balance = $state(0);
 
@@ -129,6 +130,22 @@ export class ShopServer implements ShopBackend {
 	/** The ids the account owns, starters included. */
 	get owned(): ReadonlySet<string> {
 		return this.#owned;
+	}
+
+	/**
+	 * @brief Clears the previous account's economy when the session ends.
+	 * Pending buys and their request ids are dropped too: the next session
+	 * must not inherit another account's purchase.
+	 */
+	reset(): void {
+		this.balance = 0;
+		this.#owned = new Set();
+		this.ledger = [];
+		this.status = "idle";
+		this.needsLogin = false;
+		this.#wishlist = new Set();
+		this.#inFlight.clear();
+		this.#requestIds.clear();
 	}
 
 	/**

@@ -37,6 +37,7 @@
 	import { storeLobby } from "./lib/stores/lobby.svelte";
 	import { storeAvatar } from "$stores/avatar.svelte";
 	import { storeCosmetics } from "$stores/cosmetics.svelte";
+	import { storeShop } from "$stores/shop.svelte";
 	// Eagerly construct the game store so its WebSocket listeners (state capture
 	// and the lobby→game switch) are live from boot. Otherwise it would only load
 	// with the lazy GameScreen chunk and miss the match's first state broadcast,
@@ -143,6 +144,15 @@
 		// have no equipped cosmetics; skip them.
 		if (storeAuth.isLoggedIn && storeCosmetics.status === "idle") {
 			await storeCosmetics.fetch();
+		}
+
+		// The top-bar balance is account state, not Shop state. Hydrate it with
+		// the session so the chip is right before the Shop is ever opened, and
+		// drop it when there is no account (guest or a failed session check).
+		if (storeAuth.isLoggedIn) {
+			if (storeShop.status === "idle") await storeShop.fetchMine();
+		} else {
+			storeShop.reset();
 		}
 
 		// A guarded deep link (e.g. /wardrobe) lost its guard race at

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render } from "@testing-library/svelte";
 import { storeAuth } from "$lib/stores/auth.svelte";
 import { storeAvatar } from "$stores/avatar.svelte";
+import { storeShop } from "$stores/shop.svelte";
 import { storeToast } from "$lib/stores/toast.svelte";
 import { storeNavigation } from "$lib/stores/navigation.svelte";
 import { defaultLoadout } from "$lib/avatar/defaultLoadout";
@@ -40,6 +41,18 @@ vi.mock("$stores/avatar.svelte", () => ({
 	storeAvatar: { loadout: null, status: "idle", fetchMine }
 }));
 
+const { fetchBalance, resetShop } = vi.hoisted(() => ({
+	fetchBalance: vi.fn(),
+	resetShop: vi.fn()
+}));
+vi.mock("$stores/shop.svelte", () => ({
+	storeShop: {
+		status: "idle",
+		fetchMine: fetchBalance,
+		reset: resetShop
+	}
+}));
+
 vi.mock("$lib/stores/auth.svelte", () => ({
 	storeAuth: {
 		username: "eldyn",
@@ -63,6 +76,10 @@ describe("App", () => {
 		(storeAvatar as { status: string }).status = "idle";
 		fetchMine.mockReset();
 		fetchMine.mockResolvedValue(undefined);
+		fetchBalance.mockReset();
+		fetchBalance.mockResolvedValue(undefined);
+		resetShop.mockReset();
+		(storeShop as { status: string }).status = "idle";
 		storeNavigation.pendingVerifyCode = null;
 		storeNavigation.activeVerifyCode = null;
 		storeNavigation.current = "main";
@@ -120,6 +137,51 @@ describe("App", () => {
 			expect(vi.mocked(storeAuth).checkSession).toHaveBeenCalled();
 		});
 		expect(fetchMine).not.toHaveBeenCalled();
+	});
+
+	it("hydrates the balance after a logged-in session check without visiting the Shop", async () => {
+		vi.mocked(storeAuth).isLoggedIn = true;
+
+		render(App);
+
+		await vi.waitFor(() => {
+			expect(fetchBalance).toHaveBeenCalledTimes(1);
+		});
+		expect(resetShop).not.toHaveBeenCalled();
+	});
+
+	it("does not refetch a balance that is already loaded", async () => {
+		vi.mocked(storeAuth).isLoggedIn = true;
+		(storeShop as { status: string }).status = "ready";
+
+		render(App);
+
+		await vi.waitFor(() => {
+			expect(vi.mocked(storeAuth).checkSession).toHaveBeenCalled();
+		});
+		expect(fetchBalance).not.toHaveBeenCalled();
+	});
+
+	it("clears the balance when the session check fails", async () => {
+		vi.mocked(storeAuth).isLoggedIn = false;
+
+		render(App);
+
+		await vi.waitFor(() => {
+			expect(resetShop).toHaveBeenCalledTimes(1);
+		});
+		expect(fetchBalance).not.toHaveBeenCalled();
+	});
+
+	it("clears the balance for a guest", async () => {
+		vi.mocked(storeAuth).isGuest = true;
+
+		render(App);
+
+		await vi.waitFor(() => {
+			expect(resetShop).toHaveBeenCalledTimes(1);
+		});
+		expect(fetchBalance).not.toHaveBeenCalled();
 	});
 
 	it("does not start a second fetch while one is already in flight", async () => {

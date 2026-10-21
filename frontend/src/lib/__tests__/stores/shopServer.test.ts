@@ -84,6 +84,58 @@ describe("ShopServer", () => {
 		});
 	});
 
+	describe("reset", () => {
+		it("restores every session field to its constructed default", async () => {
+			vi.mocked(fetch).mockResolvedValueOnce(
+				jsonResponse({ balance: 1240, owned: ["uni:round"], ledger: LEDGER })
+			);
+			await store.fetchMine();
+
+			store.reset();
+
+			expect(store.balance).toBe(0);
+			expect(store.owned.size).toBe(0);
+			expect(store.ledger).toEqual([]);
+			expect(store.status).toBe("idle");
+			expect(store.needsLogin).toBe(false);
+		});
+
+		it("forgets a failed buy's request id so the next session starts fresh", async () => {
+			vi.mocked(fetch)
+				.mockRejectedValueOnce(new TypeError("connection lost"))
+				.mockResolvedValueOnce(jsonResponse({ balance: 1400, item: "uni:hat_cap" }));
+
+			await store.buy("uni:hat_cap");
+			const previousId = sentBody(0).request_id;
+			store.reset();
+			await store.buy("uni:hat_cap");
+
+			expect(sentBody(1).request_id).not.toBe(previousId);
+		});
+
+		it("drops an in-flight buy so a new session sends its own request", async () => {
+			let resolveFirst!: (response: Response) => void;
+			vi.mocked(fetch)
+				.mockReturnValueOnce(
+					new Promise<Response>((resolve) => {
+						resolveFirst = resolve;
+					})
+				)
+				.mockResolvedValueOnce(jsonResponse({ balance: 1400, item: "uni:hat_cap" }));
+
+			const first = store.buy("uni:hat_cap");
+			store.reset();
+			const second = store.buy("uni:hat_cap");
+
+			expect(fetch).toHaveBeenCalledTimes(2);
+			await second;
+			expect(sentBody(1).request_id).not.toBe(sentBody(0).request_id);
+
+			resolveFirst(jsonResponse({ balance: 1400, item: "uni:hat_cap" }));
+			await first;
+		});
+	});
+
 	describe("buy", () => {
 		it("sends the item and a request id, then updates balance and owned on 200", async () => {
 			vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ balance: 1400, item: "uni:hat_cap" }));
