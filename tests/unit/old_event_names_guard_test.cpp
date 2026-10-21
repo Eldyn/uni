@@ -19,7 +19,8 @@
  *
  * The old names are built from parts so that this file stays clean. A mod hook
  * keeps its bare name (`match_end`, `window_open`, `window_close`): a hook is
- * not an event, so a hook line is allowed.
+ * not an event, so a hook line is allowed. The tables that only name hooks
+ * (`vocabulary.hpp`, `hooks.hpp`, `event_catalogue.cpp`) are exempt whole.
  */
 
 namespace fs = std::filesystem;
@@ -80,7 +81,7 @@ bool IsExcluded(const fs::path& relative) {
 bool IsHookLine(const fs::path& relative, const std::string& line) {
     const std::string name = relative.filename().string();
     if (name == "vocabulary.hpp" || name == "hooks.hpp"
-        || name == "analytics.svelte.ts") {
+        || name == "event_catalogue.cpp" || name == "analytics.svelte.ts") {
         return true;
     }
     if (line.find("nalytics") != std::string::npos) return true;

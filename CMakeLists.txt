@@ -249,6 +249,8 @@ if(UNI_BUILD_TESTS)
         src/match/modload/asset_index.cpp
         src/match/modload/mod_hash.cpp
         src/match/modload/texts_limits.cpp
+        src/match/modload/event_catalogue.cpp
+        src/match/modload/rule_schema.cpp
         src/match/modload/glossary_entries.cpp
         src/match/ecs/entity_store.cpp
         src/match/ecs/component_catalog.cpp
