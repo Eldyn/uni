@@ -11,6 +11,21 @@ import type {
 } from "$lib/shop/shopBackend";
 import { setShopBackend, storeShop } from "$lib/stores/shop.svelte";
 import { storeAuth } from "$lib/stores/auth.svelte";
+import { setRuleCatalogueForTest } from "$lib/shop/rules";
+import { storeCatalog } from "$lib/stores/catalog.svelte";
+import type { RuleSetItem } from "$lib/shop/rules";
+
+const RULE_ITEM: RuleSetItem = {
+	id: "uni:rules_party",
+	name: "Party Rules",
+	mods: ["progressive"],
+	requires_mods: [],
+	rarity: "rare",
+	price: 250,
+	starter: false,
+	hidden: false,
+	order: 10
+};
 
 type TestBackend = ShopBackend & {
 	fetchMine: () => Promise<void>;
@@ -62,6 +77,7 @@ describe("storeShop wishlist and popular", () => {
 
 	afterEach(() => {
 		storeAuth.isGuest = false;
+		vi.restoreAllMocks();
 	});
 
 	it("adds an item optimistically before the request resolves", async () => {
@@ -119,6 +135,29 @@ describe("storeShop wishlist and popular", () => {
 		expect(storeShop.popular).toEqual(POPULAR);
 		expect(storeShop.wishlistCount("uni:hat_cap")).toBe(4);
 		expect(storeShop.wishlistCount("uni:unknown")).toBe(0);
+	});
+
+	it("invalidates the cached rule metadata after a successful rule-set purchase", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		const invalidate = vi.spyOn(storeCatalog, "invalidate").mockImplementation(() => {});
+
+		const result = await storeShop.buy(RULE_ITEM.id);
+
+		expect(result.ok).toBe(true);
+		expect(invalidate).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the rule metadata cached when the purchase fails", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		setShopBackend({
+			...makeBackend(),
+			buy: vi.fn(async (): Promise<BuyResult> => ({ ok: false, reason: "insufficient_cash" }))
+		});
+		const invalidate = vi.spyOn(storeCatalog, "invalidate").mockImplementation(() => {});
+
+		await storeShop.buy(RULE_ITEM.id);
+
+		expect(invalidate).not.toHaveBeenCalled();
 	});
 
 	it("gives a guest an empty wishlist and sends no request", async () => {
