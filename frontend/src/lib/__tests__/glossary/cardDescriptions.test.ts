@@ -108,8 +108,17 @@ describe("per-kind texts in every shipped locale", () => {
 				expect(info, `${locale} ${kindId}`).not.toBeNull();
 				expect(info!.title, `${locale} ${kindId} title`).not.toContain("{");
 				expect(info!.description, `${locale} ${kindId} description`).not.toContain("{");
+				expect(info!.title, `${locale} ${kindId} title`).not.toContain("uni:");
+				expect(info!.description, `${locale} ${kindId} description`).not.toMatch(
+					/uni:[a-z0-9_]+\.[a-z0-9_]+/
+				);
 				expect(info!.title, `${locale} ${kindId} title`).not.toMatch(RAW_KEY);
 				expect(info!.description, `${locale} ${kindId} description`).not.toMatch(RAW_KEY);
+				const value = cardValueFromKind(kindId);
+				if (value !== null && /^\d+$/.test(value)) {
+					expect(info!.title, `${locale} ${kindId} numbered title`).not.toMatch(/^\d+$/);
+					expect(info!.title, `${locale} ${kindId} numbered title`).toContain(value);
+				}
 			}
 		});
 	}
@@ -118,7 +127,14 @@ describe("per-kind texts in every shipped locale", () => {
 		await prepareCoreTexts("en");
 		const info = cardInfoByKind("uni:red_skip");
 		expect(info?.title).toBe("Red Skip");
-		expect(info?.description).toBe(storeModTexts.resolve("uni:skip.description", {}));
+		expect(info?.description).toContain("Causes the next player");
+	});
+
+	it("renders a numbered title from the localized kind label, not its per-card text", async () => {
+		await prepareCoreTexts("de");
+		expect(cardInfoByKind("uni:blue_7")?.title).toBe("Blau 7");
+		await prepareCoreTexts("ja");
+		expect(cardInfoByKind("uni:blue_7")?.title).toBe("青 7");
 	});
 });
 
@@ -157,6 +173,40 @@ describe("member words in kind texts", () => {
 		const title = getCardTitle({ type: "red", value: "skip" as CardValue });
 		expect(title).toBe("red Skip");
 		expect(title).not.toContain("uni:");
+	});
+});
+
+describe("per-card fallback and loading", () => {
+	beforeEach(async () => {
+		await prepareCoreTexts("en");
+	});
+
+	it("uses the per-card key when the kind declares no text keys", () => {
+		storeCardDefs.ingestDefs({
+			defs_digest: "per-card-fallback",
+			mods: [{ id: "uni", index: 0, version: "1.0.0", texts: [] }],
+			kinds: [
+				{
+					index: 0,
+					string_id: "uni:red_draw2",
+					label_key: "",
+					description_key: "",
+					slot_members: { color: "uni:red" }
+				}
+			],
+			attributes: [{ id: "uni:color", visibility: "public", extensible: true }],
+			members: [{ id: "uni:red", attribute: "uni:color", display_name: "uni:color.red" }],
+			properties: []
+		});
+		expect(getCardTitle({ type: "red", value: "+2" as CardValue })).toBe("Draw Two (+2)");
+		expect(getCardDescription("+2")).toContain("Forces the next player");
+	});
+
+	it("gives null for per-kind texts while they load, with the defs table present", () => {
+		storeModTexts.reset();
+		expect(storeCardDefs.lookupByStringId("uni:red_skip")).toBeDefined();
+		expect(cardInfoByKind("uni:red_skip")).toBeNull();
+		expect(getCardTitle({ type: "blue", value: "5" as CardValue })).toBe("Blue 5");
 	});
 });
 

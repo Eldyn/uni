@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { getGlossaryEntry, hasGlossaryKeyword } from "$lib/glossary/glossary";
+import { storeCardDefs } from "$lib/stores/cardDefs.svelte";
 import { storeModGlossary } from "$lib/stores/modGlossary.svelte";
 import { storeModTexts } from "$lib/stores/modTexts.svelte";
 import { SHIPPED_LOCALES, prepareCoreTexts } from "./coreTextsHarness";
@@ -24,6 +25,15 @@ describe("namespaced glossary", () => {
 		expect(getGlossaryEntry("uni:wild", "en")?.description).toContain(
 			"The player chooses the active"
 		);
+	});
+
+	it("falls back to the per-card key when no card-defs table is installed", () => {
+		expect(getGlossaryEntry("uni:red_draw2", "en")?.title).toBe("Red Draw Two (+2)");
+		storeCardDefs.reset();
+		const fallback = getGlossaryEntry("uni:red_draw2", "en");
+		expect(fallback?.title).toBe("Draw Two (+2)");
+		expect(fallback?.title).not.toContain("{");
+		expect(fallback?.description).not.toContain("{");
 	});
 
 	it("resolves every rule mod entry in each locale", async () => {

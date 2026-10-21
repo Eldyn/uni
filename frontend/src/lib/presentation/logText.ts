@@ -10,7 +10,7 @@
  */
 
 import { cardInfoByKind } from "$lib/glossary/cardDescriptions";
-import { storeModTexts } from "$lib/stores/modTexts.svelte";
+import { textOrNull } from "$lib/glossary/kindText";
 import type { LogLine } from "$lib/chat/playLog/logEvent";
 
 /** The locale the caller renders in; the mod text layer follows the active locale. */
@@ -26,15 +26,9 @@ const PREV_COLOR_NAME_PARAM = "prevColorName";
 const KIND_PARAM = "kind";
 const CARD_NAME_PARAM = "cardName";
 
-/** The text of a key, or null while it loads or when no locale holds it (the layer then echoes the key). */
-function textOf(key: string, params: LogLine["params"]): string | null {
-	const text = storeModTexts.resolve(key, params);
-	return text === key ? null : text;
-}
-
 /** The reader's word for a colour id; the id itself when the mod has no word. */
 function colorWord(colorId: string): string {
-	return textOf(`${COLOR_NAME_KEY_PREFIX}${colorId}`, {}) ?? colorId;
+	return textOrNull(`${COLOR_NAME_KEY_PREFIX}${colorId}`, {}) ?? colorId;
 }
 
 /**
@@ -87,5 +81,5 @@ export function resolveLogText(
 	params: LogLine["params"],
 	_options: LogTextOptions = {}
 ): string | null {
-	return textOf(key, withPrevColorName(withCardName(withColorName(params))));
+	return textOrNull(key, withPrevColorName(withCardName(withColorName(params))));
 }

@@ -10,6 +10,7 @@
  */
 
 import type { FormatParams } from "$lib/i18n/messageFormat";
+import type { KindDef } from "$stores/cardDefs.svelte";
 import { storeCardDefs } from "$stores/cardDefs.svelte";
 import { storeModTexts } from "$stores/modTexts.svelte";
 
@@ -32,9 +33,12 @@ export function memberWord(memberId: string): string {
 	return localMemberId(memberId);
 }
 
-/** The placeholders of a kind template, keyed by slot name. */
-export function kindTextParams(kindId: string): FormatParams {
-	const kind = storeCardDefs.lookupByStringId(kindId);
+/**
+ * The placeholders of a kind template, keyed by slot name; empty without a
+ * kind def. Takes the def so a caller that already looked it up pays no
+ * second lookup.
+ */
+export function kindParams(kind: KindDef | undefined): FormatParams {
 	const params: FormatParams = {};
 	for (const [slot, memberId] of Object.entries(kind?.slot_members ?? {})) {
 		params[slot] = memberWord(memberId);

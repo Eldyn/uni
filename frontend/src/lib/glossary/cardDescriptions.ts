@@ -12,7 +12,7 @@
 
 import { isBaseModNamespace } from "$lib/utils/baseMod";
 import { ValueMap } from "$lib/generated/schemas";
-import { kindTextParams, textOrNull } from "$lib/glossary/kindText";
+import { kindParams, textOrNull } from "$lib/glossary/kindText";
 import { storeCardDefs } from "$stores/cardDefs.svelte";
 import { storeModGlossary } from "$stores/modGlossary.svelte";
 import type { CardValue } from "$stores/game.svelte";
@@ -66,7 +66,7 @@ function cardKind(type: string, value: CardValue): string {
  */
 function resolveKindText(kindId: string, part: TextPart): string | null {
 	const kind = storeCardDefs.lookupByStringId(kindId);
-	const params = kindTextParams(kindId);
+	const params = kindParams(kind);
 	const kindKey = kind ? (part === "label" ? kind.label_key : kind.description_key) : "";
 	const fromKind = textOrNull(kindKey, params);
 	if (fromKind !== null) return fromKind;
@@ -112,8 +112,7 @@ export function cardValueFromKind(kindId: string): CardValue | null {
 
 /**
  * The title and the description of a base card kind. The title keeps the
- * colour word that the kind text supplies; copy that conveys the colour
- * separately can drop it.
+ * colour word that the kind text supplies.
  */
 export function cardInfoByKind(kindId: string): CardDescriptionInfo | null {
 	const value = cardValueFromKind(kindId);
