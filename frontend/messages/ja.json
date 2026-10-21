@@ -89,7 +89,6 @@
 	"error_lobby_expired": "そのロビーは期限切れです。",
 	"error_not_host": "ホストのみ操作できます。",
 	"error_not_enough_players": "開始するには最低2人のプレイヤーが必要です。",
-	"error_rule_not_owned": "You do not own this rule set.",
 	"error_match_already_started": "試合はすでに開始されています。",
 	"error_join_disabled_in_match": "ホストが試合中の参加を無効にしています。",
 	"error_user_not_in_lobby": "そのプレイヤーはロビーにいません。",

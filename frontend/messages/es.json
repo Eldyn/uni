@@ -89,7 +89,6 @@
 	"error_lobby_expired": "Ese lobby ha expirado.",
 	"error_not_host": "Solo el anfitrión puede hacer eso.",
 	"error_not_enough_players": "Necesitas al menos 2 jugadores para empezar.",
-	"error_rule_not_owned": "You do not own this rule set.",
 	"error_match_already_started": "La partida ya ha comenzado.",
 	"error_join_disabled_in_match": "El anfitrión ha desactivado unirse durante una partida.",
 	"error_user_not_in_lobby": "Ese jugador no está en el lobby.",
