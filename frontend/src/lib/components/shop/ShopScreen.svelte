@@ -10,7 +10,7 @@
 	import { onMount, tick } from "svelte";
 	import { isBuyableNow, isSwatchBuyable } from "$lib/shop/shopBackend";
 	import { compareRarity, paletteRarity } from "$lib/shop/rarity";
-	import { getRuleCatalogue } from "$lib/shop/rules";
+	import { getRuleCatalogue, isRuleSetAvailable } from "$lib/shop/rules";
 	import type { RuleSetItem } from "$lib/shop/rules";
 	import type { BuyFailure } from "$lib/shop/shopBackend";
 	import type {
@@ -134,7 +134,9 @@
 	/** Rule sets the shop may list, in catalogue order. */
 	const visibleRuleItems = $derived(
 		[...ruleCatalogue.items]
-			.filter((item) => item.hidden !== true)
+			.filter(
+				(item) => item.starter !== true && item.hidden !== true && isRuleSetAvailable(item, nowMs)
+			)
 			.sort((a, b) => a.order - b.order)
 	);
 

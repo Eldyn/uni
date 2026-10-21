@@ -66,6 +66,15 @@ class StoreCatalog {
 		return this.#loadPromise;
 	}
 
+	/**
+	 * @brief Drops the cached metadata, so the next `ensureLoaded` refetches it.
+	 * Used after a purchase, since ownership is part of the rule metadata.
+	 */
+	invalidate(): void {
+		this.rules = [];
+		this.#loadPromise = null;
+	}
+
 	async #fetch(): Promise<void> {
 		try {
 			await ws.connect();

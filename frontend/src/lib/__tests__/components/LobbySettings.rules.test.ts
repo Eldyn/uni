@@ -100,6 +100,15 @@ describe("LobbySettings rule ownership", () => {
 		expect(screen.queryByText(/Not owned\./)).toBeNull();
 	});
 
+	it("keeps an enabled rule unlocked even when it reads as unowned", () => {
+		rules.push({ ...PARTY_RULE, owned: false });
+		(storeLobby as any).current.settings.active_mods = ["progressive"];
+		render(LobbySettings);
+
+		expect(screen.getByRole("checkbox", { name: "Progressive" })).toBeEnabled();
+		expect(screen.queryByText(/Not owned\./)).toBeNull();
+	});
+
 	it("resyncs the checkbox and shows the hint after rule_not_owned", async () => {
 		rules.push({ ...PARTY_RULE, owned: true });
 		updateSettings.mockResolvedValueOnce({

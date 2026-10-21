@@ -7,6 +7,8 @@
 
 import { shopServer } from "$lib/stores/shopServer.svelte";
 import { storeAuth } from "$lib/stores/auth.svelte";
+import { storeCatalog } from "$lib/stores/catalog.svelte";
+import { getRuleSet } from "$lib/shop/rules";
 import type { BuyResult, PopularItem, ShopBackend } from "$lib/shop/shopBackend";
 
 /** A backend plus the optional account-side surface the server store offers. */
@@ -67,8 +69,12 @@ export const storeShop: ShopStore = {
 	get popular(): readonly PopularItem[] {
 		return popular;
 	},
-	buy(itemId: string): Promise<BuyResult> {
-		return backend.buy(itemId);
+	async buy(itemId: string): Promise<BuyResult> {
+		const result = await backend.buy(itemId);
+		// INFO: ownership is part of the rule metadata, so a bought rule set
+		// makes the session's cached copy stale.
+		if (result.ok && getRuleSet(itemId) !== undefined) storeCatalog.invalidate();
+		return result;
 	},
 	async toggleWishlist(itemId: string): Promise<void> {
 		if (storeAuth.isGuest) return;

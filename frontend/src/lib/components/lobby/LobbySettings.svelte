@@ -81,13 +81,15 @@
 	let rules = $derived<RuleDef[]>(
 		storeCatalog.rules.map((rule: RuleDefinition) => {
 			const glossary = getGlossaryEntry(`uni:${rule.id}`, storeI18n.locale);
-			const unowned = rule.owned === false && rule.item != null;
+			const enabled = storeLobby.current?.settings.active_mods.includes(rule.id) ?? false;
+			// INFO: an enabled rule is never locked, so a stale state can be unset.
+			const unowned = rule.owned === false && rule.item != null && !enabled;
 			const denied = rule.id === deniedRuleId;
 			return {
 				id: rule.id,
 				label: glossary?.title ?? ruleLabel(rule, storeI18n.locale as any),
 				description: glossary?.description ?? rule.description,
-				enabled: storeLobby.current?.settings.active_mods.includes(rule.id) ?? false,
+				enabled,
 				locked: unowned,
 				hint: unowned || denied ? ruleNotOwnedHint(rule.item) : undefined
 			};

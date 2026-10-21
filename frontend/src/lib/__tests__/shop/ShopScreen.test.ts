@@ -207,6 +207,50 @@ describe("ShopScreen", () => {
 		expect(card.closest(".rule-set-card")).toBeTruthy();
 	});
 
+	it("hides a starter rule set from the shelf", async () => {
+		setRuleCatalogueForTest({
+			official: [],
+			items: [RULE_ITEM, { ...RULE_ITEM, id: "uni:rules_starter", starter: true }]
+		});
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(within(sidebar(container)).getByRole("button", { name: "Rules" }));
+
+		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
+	});
+
+	it("hides an unlisted rule set from the shelf", async () => {
+		setRuleCatalogueForTest({
+			official: [],
+			items: [RULE_ITEM, { ...RULE_ITEM, id: "uni:rules_unlisted", unlisted: true }]
+		});
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(within(sidebar(container)).getByRole("button", { name: "Rules" }));
+
+		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
+	});
+
+	it("hides rule sets outside their availability window", async () => {
+		const nowSeconds = Math.floor(Date.now() / 1000);
+		setRuleCatalogueForTest({
+			official: [],
+			items: [
+				RULE_ITEM,
+				{ ...RULE_ITEM, id: "uni:rules_soon", available_from: nowSeconds + 3600 },
+				{ ...RULE_ITEM, id: "uni:rules_past", available_until: nowSeconds - 3600 }
+			]
+		});
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(within(sidebar(container)).getByRole("button", { name: "Rules" }));
+
+		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
+	});
+
 	it("marks an owned rule set with an OWNED ribbon instead of a price", async () => {
 		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
 		shopMock.owned = new Set([...STARTERS, RULE_ITEM.id]);

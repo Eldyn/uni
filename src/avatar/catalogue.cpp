@@ -818,6 +818,14 @@ std::optional<int> Catalogue::PriceOf(const std::string& id) const {
     return std::nullopt;
 }
 
+std::vector<std::string> Catalogue::StarterItemIds() const {
+    std::vector<std::string> ids;
+    for (const Item& item : items_) {
+        if (item.starter) ids.push_back(item.id);
+    }
+    return ids;
+}
+
 std::vector<std::string> Catalogue::StarterSwatchIds() const {
     std::vector<std::string> ids;
     for (const Palette& palette : palettes_) {

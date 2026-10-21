@@ -2425,6 +2425,106 @@ TEST_CASE("rules: a host-owned rule can be enabled") {
     ClearRuleOwnership(host);
 }
 
+TEST_CASE("rules: a host leave turns off their rule for a new host who does not own it") {
+    REQUIRE(Database::Get().RunMigrations().has_value());
+    const std::string host  = "lobby_leave_owner";
+    const std::string heir  = "lobby_leave_heir";
+    const std::string third = "lobby_leave_third";
+    ClearRuleOwnership(host);
+    ClearRuleOwnership(heir);
+    ClearRuleOwnership(third);
+    GrantRuleOwnership(host, kLobbyRuleItem);
+
+    LobbyFixture f{ProjectModsRoot()};
+    f.alice_sd.username = host;
+    f.bob_sd.username   = heir;
+    uni::economy::EconomyService economy(
+        Database::Get(), uni::avatar::Catalogue::Instance());
+    f.lobby.SetEconomyService(&economy);
+    const std::string code = f.alice_creates();
+    f.bob_joins(code);
+
+    PerSocketData third_sd;
+    third_sd.username          = third;
+    AppWebSocket* third_sock   = fake_sock(third_sd);
+    f.router.Dispatch(make_ctx(third_sock, &third_sd), join_msg(code));
+    third_sd.lobby_code = code;
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-enable"},
+             {"active_mods", json::array({kLobbySoldMod})}});
+
+    Lobby* lobby = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lobby);
+    REQUIRE(std::find(lobby->settings.active_mods.begin(),
+                      lobby->settings.active_mods.end(), kLobbySoldMod)
+            != lobby->settings.active_mods.end());
+
+    f.router.Dispatch(f.actx(), leave_msg("req-leave"));
+
+    lobby = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lobby);
+    CHECK(lobby->host == heir);
+    CHECK(std::find(lobby->settings.active_mods.begin(),
+                    lobby->settings.active_mods.end(), kLobbySoldMod)
+          == lobby->settings.active_mods.end());
+
+    f.router.Dispatch(f.bctx(), toggle_ready_msg());
+    f.router.Dispatch(make_ctx(third_sock, &third_sd), toggle_ready_msg());
+    f.bus.Clear();
+    f.router.Dispatch(f.bctx(), start_msg());
+
+    lobby = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lobby);
+    CHECK(lobby->session != nullptr);
+    const json resp = json::parse(f.bus.FramesFor(f.bob_sock).back().payload);
+    CHECK(resp.value("action", "") != "error");
+
+    ClearRuleOwnership(host);
+    ClearRuleOwnership(heir);
+    ClearRuleOwnership(third);
+}
+
+TEST_CASE("rules: promoting a member who owns the same rule keeps it enabled") {
+    REQUIRE(Database::Get().RunMigrations().has_value());
+    const std::string host = "lobby_promote_owner";
+    const std::string heir = "lobby_promote_heir";
+    ClearRuleOwnership(host);
+    ClearRuleOwnership(heir);
+    GrantRuleOwnership(host, kLobbyRuleItem);
+    GrantRuleOwnership(heir, kLobbyRuleItem);
+
+    LobbyFixture f{ProjectModsRoot()};
+    f.alice_sd.username = host;
+    f.bob_sd.username   = heir;
+    uni::economy::EconomyService economy(
+        Database::Get(), uni::avatar::Catalogue::Instance());
+    f.lobby.SetEconomyService(&economy);
+    const std::string code = f.alice_creates();
+    f.bob_joins(code);
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-enable"},
+             {"active_mods", json::array({kLobbySoldMod})}});
+    f.bus.Clear();
+
+    f.router.Dispatch(f.actx(), promote_msg(heir, "req-promote"));
+
+    Lobby* lobby = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lobby);
+    CHECK(lobby->host == heir);
+    CHECK(std::find(lobby->settings.active_mods.begin(),
+                    lobby->settings.active_mods.end(), kLobbySoldMod)
+          != lobby->settings.active_mods.end());
+
+    ClearRuleOwnership(host);
+    ClearRuleOwnership(heir);
+}
+
 TEST_CASE("rules: an official rule can be enabled") {
     LobbyFixture f{ProjectModsRoot()};
     const std::string code = f.alice_creates();

@@ -66,7 +66,12 @@ class EconomyService : public uni::avatar::IOwnership {
     /** @brief The cached balance, or `std::nullopt` when there is no account. */
     std::optional<std::int64_t> Balance(const std::string& username) const;
 
-    /** @brief The ids in `item_ownership` for `username`, in acquisition order. */
+    /**
+     * @brief Every id `username` owns, sorted and deduplicated.
+     *
+     * That is the `item_ownership` rows plus every starter catalogue item and
+     * every starter rule set, which every account owns without a purchase row.
+     */
     std::vector<std::string> Owned(const std::string& username) const;
 
     /** @brief The last `limit` ledger rows for `username`, newest first. */

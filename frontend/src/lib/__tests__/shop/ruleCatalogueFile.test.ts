@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RuleSetItemSchema, parseRuleCatalogue } from "$lib/shop/rules";
+import { RuleSetItemSchema, isRuleSetAvailable, parseRuleCatalogue } from "$lib/shop/rules";
 // @ts-expect-error plain ESM helper without types
 import { readRuleCatalogue } from "../../../../scripts/lib/avatarCatalogue.mjs";
 
@@ -37,6 +37,57 @@ describe("rule catalogue file", () => {
 			.filter((entry: { isDirectory(): boolean }) => entry.isDirectory())
 			.map((entry: { name: string }) => entry.name);
 		expect(official.mods.filter((mod: string) => !knownMods.includes(mod))).toEqual([]);
+	});
+
+	it("parses the shop-gating fields and defaults them off", () => {
+		const item = {
+			id: "uni:rules_party",
+			name: "Party Rules",
+			mods: ["progressive"],
+			rarity: "rare",
+			price: 250,
+			order: 10,
+			unlisted: true,
+			available_from: 1_700_000_000,
+			available_until: 1_700_086_400
+		};
+		const parsed = RuleSetItemSchema.parse(item);
+		expect(parsed.unlisted).toBe(true);
+		expect(parsed.available_from).toBe(1_700_000_000);
+		expect(parsed.available_until).toBe(1_700_086_400);
+
+		const plain = RuleSetItemSchema.parse({
+			id: "uni:rules_plain",
+			name: "Plain Rules",
+			mods: ["progressive"],
+			rarity: "common",
+			price: 100,
+			order: 20
+		});
+		expect(plain.starter).toBe(false);
+		expect(plain.hidden).toBe(false);
+		expect(plain.unlisted).toBe(false);
+		expect(plain.available_from).toBeUndefined();
+		expect(plain.available_until).toBeUndefined();
+	});
+
+	it("is available only inside its window and when listed", () => {
+		const item = RuleSetItemSchema.parse({
+			id: "uni:rules_party",
+			name: "Party Rules",
+			mods: ["progressive"],
+			rarity: "rare",
+			price: 250,
+			order: 10,
+			available_from: 1_700_000_000,
+			available_until: 1_700_086_400
+		});
+
+		expect(isRuleSetAvailable(item, 1_699_999_999_000)).toBe(false);
+		expect(isRuleSetAvailable(item, 1_700_000_000_000)).toBe(true);
+		expect(isRuleSetAvailable(item, 1_700_086_400_000)).toBe(true);
+		expect(isRuleSetAvailable(item, 1_700_086_401_000)).toBe(false);
+		expect(isRuleSetAvailable({ ...item, unlisted: true }, 1_700_000_000_000)).toBe(false);
 	});
 
 	it("an item with empty mods is rejected", () => {

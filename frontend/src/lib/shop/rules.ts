@@ -14,6 +14,9 @@ export const RuleSetItemSchema = z.object({
 	price: z.number().int().nonnegative(),
 	starter: z.boolean().default(false),
 	hidden: z.boolean().default(false),
+	unlisted: z.boolean().default(false),
+	available_from: z.number().int().optional(),
+	available_until: z.number().int().optional(),
 	order: z.number().int()
 });
 
@@ -61,6 +64,19 @@ export function setRuleCatalogueForTest(catalogue: RuleCatalogue): void {
 /** The rule-set item with this id, or `undefined` when it is not listed. */
 export function getRuleSet(id: string): RuleSetItem | undefined {
 	return getRuleCatalogue().items.find((item) => item.id === id);
+}
+
+/**
+ * Whether the shop may offer the rule set at `nowMs`: it is not unlisted and
+ * `nowMs` is inside its availability window. The window bounds are Unix
+ * seconds, inclusive, matching the server's `RuleCatalogue::IsBuyable`.
+ */
+export function isRuleSetAvailable(item: RuleSetItem, nowMs: number): boolean {
+	if (item.unlisted) return false;
+	const nowSeconds = Math.floor(nowMs / 1000);
+	if (item.available_from !== undefined && nowSeconds < item.available_from) return false;
+	if (item.available_until !== undefined && nowSeconds > item.available_until) return false;
+	return true;
 }
 
 /** The rules that are free for every lobby, owned or not. */
