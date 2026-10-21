@@ -8,7 +8,8 @@ describe("pathForScreen / screenForPath", () => {
 		["lobbies", "/browse"],
 		["lobby", "/lobby"],
 		["game", "/play"],
-		["stats", "/profile/stats"]
+		["stats", "/profile/stats"],
+		["customisation", "/customisation"]
 	] satisfies Array<[AppScreen, string]>)("%s maps to %s and back", (screen, path) => {
 		expect(pathForScreen(screen)).toBe(path);
 		expect(screenForPath(path)).toBe(screen);

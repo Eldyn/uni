@@ -21,6 +21,7 @@
 		decks: () => import("./lib/components/decks/DecksScreen.svelte"),
 		shop: () => import("./lib/components/shop/ShopScreen.svelte"),
 		wardrobe: () => import("./lib/components/wardrobe/WardrobeScreen.svelte"),
+		customisation: () => import("./lib/components/customisation/CustomisationScreen.svelte"),
 		settings: () => import("./lib/components/settings/SettingsScreen.svelte")
 	} as const;
 

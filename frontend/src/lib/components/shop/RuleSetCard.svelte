@@ -13,12 +13,20 @@
 		item,
 		owned,
 		selected,
-		onselect
+		onselect,
+		shopHref = null,
+		shopLabel = "Shop",
+		onshop = null
 	}: {
 		item: RuleSetItem;
 		owned: boolean;
 		selected: boolean;
 		onselect: () => void;
+		/** When set on an unowned rule set, renders a link to the Shop. */
+		shopHref?: string | null;
+		shopLabel?: string;
+		/** SPA handler for the Shop link; a plain navigation when absent. */
+		onshop?: (() => void) | null;
 	} = $props();
 
 	const locale = $derived(storeI18n.locale);
@@ -33,6 +41,13 @@
 		// Stop the browser's own Enter-to-click so onselect fires exactly once.
 		event.preventDefault();
 		onselect();
+	}
+
+	/** Keep the Shop link inside the SPA when the parent supplies a handler. */
+	function openShop(event: MouseEvent): void {
+		if (!onshop) return;
+		event.preventDefault();
+		onshop();
 	}
 </script>
 
@@ -65,6 +80,10 @@
 			</span>
 		</RarityFrame>
 	</button>
+
+	{#if !owned && shopHref}
+		<a class="rule-set-shop font-tiny" href={shopHref} onclick={openShop}>{shopLabel}</a>
+	{/if}
 </article>
 
 <style>
@@ -175,5 +194,23 @@
 
 	.rule-set-owned {
 		letter-spacing: 0.06em;
+	}
+
+	.rule-set-shop {
+		position: absolute;
+		right: 0.35rem;
+		bottom: 0.35rem;
+		z-index: 3;
+		padding: 0.1rem 0.35rem;
+		border: 1px solid var(--accent);
+		background: var(--surface-deep);
+		color: var(--accent);
+		letter-spacing: 0.06em;
+		text-decoration: none;
+	}
+
+	.rule-set-shop:hover,
+	.rule-set-shop:focus-visible {
+		background: color-mix(in srgb, var(--accent) 22%, var(--surface-deep));
 	}
 </style>

@@ -21,6 +21,45 @@ export function rarityLabelColour(rarity: Rarity): string {
 	return rarity === "basic" ? "var(--text)" : RARITY_COLOURS[rarity];
 }
 
+/**
+ * The relative luminance every tile background is darkened to. White text and
+ * the item art keep their contrast against it, whichever rarity supplies the
+ * hue.
+ */
+const TILE_LUMINANCE = 0.12;
+
+/** One sRGB channel (0..255) converted to linear light. */
+function channelToLinear(value: number): number {
+	const channel = value / 255;
+	return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+}
+
+/** One linear-light channel converted back to an sRGB byte. */
+function channelToSrgb(value: number): number {
+	const channel = value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
+	return Math.round(Math.min(1, Math.max(0, channel)) * 255);
+}
+
+/** The CSS hex of `hex`, scaled in linear light to the tile luminance. */
+function darkenToTileLuminance(hex: string): string {
+	const channels = [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16));
+	const linear = channels.map(channelToLinear);
+	const luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+	if (luminance <= TILE_LUMINANCE) return hex;
+
+	const scale = TILE_LUMINANCE / luminance;
+	const darkened = linear.map((channel) => channelToSrgb(channel * scale));
+	return `#${darkened.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * The background of an item tile: the rarity colour darkened to a fixed
+ * luminance, so art and text stay readable on every rarity.
+ */
+export function rarityTileBackground(rarity: Rarity): string {
+	return darkenToTileLuminance(RARITY_COLOURS[rarity]);
+}
+
 /** Sort order: basic, common, rare, epic, special. */
 export function compareRarity(a: Rarity, b: Rarity): number {
 	return RARITIES.indexOf(a) - RARITIES.indexOf(b);
