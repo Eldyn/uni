@@ -116,7 +116,7 @@ TEST_CASE("rule catalogue: a bundle item returns all its mods") {
     CHECK(catalogue.ModsOf("uni:nope").empty());
 }
 
-TEST_CASE("rule catalogue: official.json round trip") {
+TEST_CASE("rule catalogue: shipped catalogue lists the premium rule sets") {
     const fs::path root = ProjectRoot();
     REQUIRE_FALSE(root.empty());
 
@@ -127,7 +127,25 @@ TEST_CASE("rule catalogue: official.json round trip") {
           == std::vector<std::string>{
                  "draw_stacking", "force_play", "jump_in", "no_bluffing",
                  "progressive", "reverse_deflection", "seven_zero"});
-    CHECK(catalogue.All().empty());
+    REQUIRE(catalogue.All().size() == 3);
+
+    const RuleSet* rebound = catalogue.Find("uni:rules_rebound");
+    REQUIRE(rebound != nullptr);
+    CHECK(rebound->mods == std::vector<std::string>{"rebound"});
+    CHECK(rebound->rarity == "rare");
+    CHECK(rebound->price == 300);
+    CHECK(rebound->order == 10);
+
+    const RuleSet* wild_skip = catalogue.Find("uni:rules_wild_skip");
+    REQUIRE(wild_skip != nullptr);
+    CHECK(wild_skip->mods == std::vector<std::string>{"wild_skip"});
+    CHECK(wild_skip->rarity == "rare");
+    CHECK(wild_skip->price == 300);
+    CHECK(wild_skip->order == 20);
+
+    CHECK(catalogue.ModsOf("uni:rules_house_pack")
+          == std::vector<std::string>{"rebound", "wild_skip"});
+    CHECK(catalogue.PriceOf("uni:rules_house_pack") == 500);
 }
 
 TEST_CASE("rule catalogue: starter items are owned") {
