@@ -1,0 +1,63 @@
+{
+  "id": "rebound",
+  "title": "Rebound",
+  "description": "A Draw Two also reverses the play direction. The uni draw2 template expands to one card per colour (uni:blue_draw2, uni:green_draw2, uni:red_draw2, uni:yellow_draw2), and top_of_discard.kind matches the concrete generated kind id, so each colour has its own after:play hook.",
+  "hooks": [
+    {
+      "on": "after:play",
+      "where": {
+        "top_of_discard": {
+          "kind": "uni:blue_draw2"
+        }
+      },
+      "nodes": [
+        {
+          "id": "n1",
+          "op": "reverse_direction"
+        }
+      ]
+    },
+    {
+      "on": "after:play",
+      "where": {
+        "top_of_discard": {
+          "kind": "uni:green_draw2"
+        }
+      },
+      "nodes": [
+        {
+          "id": "n1",
+          "op": "reverse_direction"
+        }
+      ]
+    },
+    {
+      "on": "after:play",
+      "where": {
+        "top_of_discard": {
+          "kind": "uni:red_draw2"
+        }
+      },
+      "nodes": [
+        {
+          "id": "n1",
+          "op": "reverse_direction"
+        }
+      ]
+    },
+    {
+      "on": "after:play",
+      "where": {
+        "top_of_discard": {
+          "kind": "uni:yellow_draw2"
+        }
+      },
+      "nodes": [
+        {
+          "id": "n1",
+          "op": "reverse_direction"
+        }
+      ]
+    }
+  ]
+}
