@@ -191,6 +191,26 @@ TEST_CASE("rule catalogue: IsBuyable follows flags and the window") {
     }
 }
 
+TEST_CASE("rule catalogue: items may share a mod") {
+    json single = PartyDoc();
+    single["id"] = "uni:rules_single";
+    single["mods"] = json::array({"draw_stacking"});
+    json bundle = PartyDoc();
+    bundle["id"] = "uni:rules_bundle";
+    bundle["order"] = 20;
+    const fs::path root =
+        WriteTree("shared_mod", Tree(OfficialDoc(), {{"uni_rules_single", single},
+                                                   {"uni_rules_bundle", bundle}}));
+
+    const RuleCatalogue catalogue = RuleCatalogue::LoadDirectory(root.string());
+
+    REQUIRE(catalogue.All().size() == 2);
+    CHECK(catalogue.ModsOf("uni:rules_single")
+          == std::vector<std::string>{"draw_stacking"});
+    CHECK(catalogue.ModsOf("uni:rules_bundle")
+          == std::vector<std::string>{"progressive", "draw_stacking"});
+}
+
 TEST_CASE("rule catalogue: rejects invalid rule sets") {
     SUBCASE("a missing id") {
         json item = PartyDoc();
@@ -234,23 +254,6 @@ TEST_CASE("rule catalogue: rejects invalid rule sets") {
                           Tree(OfficialDoc(), {{"uni_rules_party", item}}))
                     .string()),
             "rule catalogue: 'uni_rules_party.json' 'mods' must not be empty",
-            std::runtime_error);
-    }
-    SUBCASE("a duplicate mod claim across items") {
-        json first = PartyDoc();
-        first["id"] = "uni:rules_a";
-        json second = PartyDoc();
-        second["id"] = "uni:rules_b";
-        second["order"] = 20;
-        second["mods"] = json::array({"draw_stacking"});
-        CHECK_THROWS_WITH_AS(
-            RuleCatalogue::LoadDirectory(
-                WriteTree("reject_claim",
-                          Tree(OfficialDoc(), {{"uni_rules_a", first},
-                                               {"uni_rules_b", second}}))
-                    .string()),
-            "rule catalogue: mod 'draw_stacking' is claimed by 'uni:rules_a' "
-            "and 'uni:rules_b'",
             std::runtime_error);
     }
     SUBCASE("a duplicate rule-set id") {
