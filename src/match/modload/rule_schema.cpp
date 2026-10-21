@@ -70,7 +70,8 @@ match::expr::Schema RuleSchema(std::string_view hook, const ExprTypeMap& setting
         {"hand_size", Type::kInt}, {"seat", Type::kInt},
         {"name", Type::kString}, {"hand", Type::kCardSet}};
     // INFO: the uni slots stay as fallbacks until every shipped kind is read
-    //       from the mod card schema; a mod's own slots are merged over them.
+    //       from the mod card schema. The tables below are fallbacks only, so a
+    //       caller entry overwrites a colliding built-in name.
     schema.card_slots = {{"color", Type::kMemberSet}, {"value", Type::kMemberSet}};
     schema.card_properties = {{"kind", Type::kString}};
     schema.match_properties = {{"top", Type::kCard},
@@ -79,9 +80,15 @@ match::expr::Schema RuleSchema(std::string_view hook, const ExprTypeMap& setting
                                {"deck_size", Type::kInt},
                                {"discard_size", Type::kInt},
                                {"uni:active_color", Type::kMemberSet}};
-    schema.card_properties.insert(card_properties.begin(), card_properties.end());
-    schema.card_slots.insert(card_slots.begin(), card_slots.end());
-    schema.match_properties.insert(match_properties.begin(), match_properties.end());
+    auto overwrite = [](std::map<std::string, Type>& target,
+                        const ExprTypeMap& declared) {
+        for (const auto& [name, type] : declared) {
+            target.insert_or_assign(name, type);
+        }
+    };
+    overwrite(schema.card_properties, card_properties);
+    overwrite(schema.card_slots, card_slots);
+    overwrite(schema.match_properties, match_properties);
     schema.settings = settings;
     return schema;
 }

@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include <match/modload/vocabulary.hpp>
+
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -19,8 +21,8 @@
  *
  * The old names are built from parts so that this file stays clean. A mod hook
  * keeps its bare name (`match_end`, `window_open`, `window_close`): a hook is
- * not an event, so a hook line is allowed. The tables that only name hooks
- * (`vocabulary.hpp`, `hooks.hpp`, `event_catalogue.cpp`) are exempt whole.
+ * not an event, so a line whose only old-name tokens are hooks is allowed.
+ * A line that also names a real old event is still reported.
  */
 
 namespace fs = std::filesystem;
@@ -81,7 +83,7 @@ bool IsExcluded(const fs::path& relative) {
 bool IsHookLine(const fs::path& relative, const std::string& line) {
     const std::string name = relative.filename().string();
     if (name == "vocabulary.hpp" || name == "hooks.hpp"
-        || name == "event_catalogue.cpp" || name == "analytics.svelte.ts") {
+        || name == "analytics.svelte.ts") {
         return true;
     }
     if (line.find("nalytics") != std::string::npos) return true;
@@ -93,6 +95,23 @@ bool IsHookLine(const fs::path& relative, const std::string& line) {
     if (line.find("Get<int>(\"placement\")") != std::string::npos) return true;
     static const std::regex kHookCall(R"((Before|After)\()");
     return std::regex_search(line, kHookCall);
+}
+
+/**
+ * @brief True when every quoted old name on the line is a catalog hook name.
+ *
+ * A hook keeps its bare name and is not an event, so a table row such as
+ * `{"window_open", ...}` or a comment naming one must not be reported. A line
+ * that also names a real old event is not a hook line.
+ */
+bool OnlyHookNames(const std::string& line, const std::regex& quoted) {
+    bool found = false;
+    for (auto match = std::sregex_iterator(line.begin(), line.end(), quoted);
+         match != std::sregex_iterator(); ++match) {
+        found = true;
+        if (!match::modload::IsKnownHookName((*match)[2].str())) return false;
+    }
+    return found;
 }
 
 struct Finding {
@@ -136,7 +155,8 @@ std::vector<Finding> Scan() {
             int number = 0;
             while (std::getline(input, line)) {
                 ++number;
-                const bool hook = IsHookLine(relative, line);
+                const bool hook =
+                    IsHookLine(relative, line) || OnlyHookNames(line, quoted);
                 const bool is_yaml = file.extension() == ".yaml";
                 bool hit = std::regex_search(line, old_alias_table);
                 if (!hook) {
