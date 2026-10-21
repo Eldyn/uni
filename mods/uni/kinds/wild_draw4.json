@@ -13,6 +13,8 @@
     ],
     "identifier_format": "wild_draw4",
     "title_format": "Wild Draw Four",
+    "label_key": "uni:wild_draw4.label",
+    "description_key": "uni:wild_draw4.description",
     "face": {
       "kind": "text",
       "color": "white",

@@ -3,7 +3,7 @@
   "attribute_member": {
     "attribute": "uni:color",
     "identifier": "uni:red",
-    "display_name": "uni.color.red",
+    "display_name": "uni:color.red",
     "tags": [
       "colored",
       "red"

@@ -441,159 +441,159 @@
   },
   "cardKinds": {
     "uni:blue_0": {
-      "title": "0",
-      "description": "数字牌 0。如果 [k=uni:seven_zero]7-0[/k] 规则生效，沿[k=uni:turn]回合[/k]方向轮转所有人的手牌。"
+      "title": "蓝色 0",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:blue_1": {
-      "title": "1",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "蓝色 1",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:blue_2": {
-      "title": "2",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "蓝色 2",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:blue_3": {
-      "title": "3",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "蓝色 3",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:blue_4": {
-      "title": "4",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "蓝色 4",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:blue_5": {
-      "title": "5",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "蓝色 5",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:blue_6": {
-      "title": "6",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "蓝色 6",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:blue_7": {
-      "title": "7",
-      "description": "数字牌 7。如果 [k=uni:seven_zero]7-0[/k] 规则生效，可与任意玩家交换手牌。"
+      "title": "蓝色 7",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:blue_8": {
-      "title": "8",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "蓝色 8",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:blue_9": {
-      "title": "9",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "蓝色 9",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:blue_draw2": {
-      "title": "摸两张 (+2)",
+      "title": "蓝色 摸两张 (+2)",
       "description": "强制下一位玩家从[k=uni:draw_pile]摸牌堆[/k][k=uni:draw]摸[/k] 2 张牌并[k=uni:skip]跳过[/k]其[k=uni:turn]回合[/k]。"
     },
     "uni:blue_reverse": {
-      "title": "反转",
+      "title": "蓝色 反转",
       "description": "[k=uni:reverse]反转[/k][k=uni:play]出牌[/k]方向。在 2 人对局中效果等同于[k=uni:skip]跳过[/k]。"
     },
     "uni:blue_skip": {
-      "title": "跳过",
+      "title": "蓝色 跳过",
       "description": "使[k=uni:turn]回合[/k]顺序中的下一位玩家被[k=uni:skip]跳过[/k]。"
     },
     "uni:green_0": {
-      "title": "0",
-      "description": "数字牌 0。如果 [k=uni:seven_zero]7-0[/k] 规则生效，沿[k=uni:turn]回合[/k]方向轮转所有人的手牌。"
+      "title": "绿色 0",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:green_1": {
-      "title": "1",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "绿色 1",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:green_2": {
-      "title": "2",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "绿色 2",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:green_3": {
-      "title": "3",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "绿色 3",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:green_4": {
-      "title": "4",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "绿色 4",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:green_5": {
-      "title": "5",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "绿色 5",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:green_6": {
-      "title": "6",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "绿色 6",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:green_7": {
-      "title": "7",
-      "description": "数字牌 7。如果 [k=uni:seven_zero]7-0[/k] 规则生效，可与任意玩家交换手牌。"
+      "title": "绿色 7",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:green_8": {
-      "title": "8",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "绿色 8",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:green_9": {
-      "title": "9",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "绿色 9",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:green_draw2": {
-      "title": "摸两张 (+2)",
+      "title": "绿色 摸两张 (+2)",
       "description": "强制下一位玩家从[k=uni:draw_pile]摸牌堆[/k][k=uni:draw]摸[/k] 2 张牌并[k=uni:skip]跳过[/k]其[k=uni:turn]回合[/k]。"
     },
     "uni:green_reverse": {
-      "title": "反转",
+      "title": "绿色 反转",
       "description": "[k=uni:reverse]反转[/k][k=uni:play]出牌[/k]方向。在 2 人对局中效果等同于[k=uni:skip]跳过[/k]。"
     },
     "uni:green_skip": {
-      "title": "跳过",
+      "title": "绿色 跳过",
       "description": "使[k=uni:turn]回合[/k]顺序中的下一位玩家被[k=uni:skip]跳过[/k]。"
     },
     "uni:red_0": {
-      "title": "0",
-      "description": "数字牌 0。如果 [k=uni:seven_zero]7-0[/k] 规则生效，沿[k=uni:turn]回合[/k]方向轮转所有人的手牌。"
+      "title": "红色 0",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:red_1": {
-      "title": "1",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "红色 1",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:red_2": {
-      "title": "2",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "红色 2",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:red_3": {
-      "title": "3",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "红色 3",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:red_4": {
-      "title": "4",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "红色 4",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:red_5": {
-      "title": "5",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "红色 5",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:red_6": {
-      "title": "6",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "红色 6",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:red_7": {
-      "title": "7",
-      "description": "数字牌 7。如果 [k=uni:seven_zero]7-0[/k] 规则生效，可与任意玩家交换手牌。"
+      "title": "红色 7",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:red_8": {
-      "title": "8",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "红色 8",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:red_9": {
-      "title": "9",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "红色 9",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:red_draw2": {
-      "title": "摸两张 (+2)",
+      "title": "红色 摸两张 (+2)",
       "description": "强制下一位玩家从[k=uni:draw_pile]摸牌堆[/k][k=uni:draw]摸[/k] 2 张牌并[k=uni:skip]跳过[/k]其[k=uni:turn]回合[/k]。"
     },
     "uni:red_reverse": {
-      "title": "反转",
+      "title": "红色 反转",
       "description": "[k=uni:reverse]反转[/k][k=uni:play]出牌[/k]方向。在 2 人对局中效果等同于[k=uni:skip]跳过[/k]。"
     },
     "uni:red_skip": {
-      "title": "跳过",
+      "title": "红色 跳过",
       "description": "使[k=uni:turn]回合[/k]顺序中的下一位玩家被[k=uni:skip]跳过[/k]。"
     },
     "uni:wild": {
@@ -605,213 +605,213 @@
       "description": "指定接下来的[k=uni:color]颜色[/k]。下一位玩家必须[k=uni:draw]摸[/k] 4 张牌并[k=uni:skip]跳过[/k]其[k=uni:turn]回合[/k]。"
     },
     "uni:yellow_0": {
-      "title": "0",
-      "description": "数字牌 0。如果 [k=uni:seven_zero]7-0[/k] 规则生效，沿[k=uni:turn]回合[/k]方向轮转所有人的手牌。"
+      "title": "黄色 0",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:yellow_1": {
-      "title": "1",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "黄色 1",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:yellow_2": {
-      "title": "2",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "黄色 2",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:yellow_3": {
-      "title": "3",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "黄色 3",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:yellow_4": {
-      "title": "4",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "黄色 4",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:yellow_5": {
-      "title": "5",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "黄色 5",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:yellow_6": {
-      "title": "6",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "黄色 6",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:yellow_7": {
-      "title": "7",
-      "description": "数字牌 7。如果 [k=uni:seven_zero]7-0[/k] 规则生效，可与任意玩家交换手牌。"
+      "title": "黄色 7",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:yellow_8": {
-      "title": "8",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "黄色 8",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:yellow_9": {
-      "title": "9",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "黄色 9",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "uni:yellow_draw2": {
-      "title": "摸两张 (+2)",
+      "title": "黄色 摸两张 (+2)",
       "description": "强制下一位玩家从[k=uni:draw_pile]摸牌堆[/k][k=uni:draw]摸[/k] 2 张牌并[k=uni:skip]跳过[/k]其[k=uni:turn]回合[/k]。"
     },
     "uni:yellow_reverse": {
-      "title": "反转",
+      "title": "黄色 反转",
       "description": "[k=uni:reverse]反转[/k][k=uni:play]出牌[/k]方向。在 2 人对局中效果等同于[k=uni:skip]跳过[/k]。"
     },
     "uni:yellow_skip": {
-      "title": "跳过",
+      "title": "黄色 跳过",
       "description": "使[k=uni:turn]回合[/k]顺序中的下一位玩家被[k=uni:skip]跳过[/k]。"
     }
   },
   "cardInfos": {
     "blue_0": {
-      "title": "Blue 0",
-      "description": "数字牌 0。如果 [k=uni:seven_zero]7-0[/k] 规则生效，沿[k=uni:turn]回合[/k]方向轮转所有人的手牌。"
+      "title": "蓝色 0",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "blue_1": {
-      "title": "Blue 1",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "蓝色 1",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "blue_2": {
-      "title": "Blue 2",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "蓝色 2",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "blue_3": {
-      "title": "Blue 3",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "蓝色 3",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "blue_4": {
-      "title": "Blue 4",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "蓝色 4",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "blue_5": {
-      "title": "Blue 5",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "蓝色 5",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "blue_6": {
-      "title": "Blue 6",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "蓝色 6",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "blue_7": {
-      "title": "Blue 7",
-      "description": "数字牌 7。如果 [k=uni:seven_zero]7-0[/k] 规则生效，可与任意玩家交换手牌。"
+      "title": "蓝色 7",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "blue_8": {
-      "title": "Blue 8",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "蓝色 8",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "blue_9": {
-      "title": "Blue 9",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "蓝色 9",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "blue_draw2": {
-      "title": "摸两张 (+2)",
+      "title": "蓝色 摸两张 (+2)",
       "description": "强制下一位玩家从[k=uni:draw_pile]摸牌堆[/k][k=uni:draw]摸[/k] 2 张牌并[k=uni:skip]跳过[/k]其[k=uni:turn]回合[/k]。"
     },
     "blue_reverse": {
-      "title": "反转",
+      "title": "蓝色 反转",
       "description": "[k=uni:reverse]反转[/k][k=uni:play]出牌[/k]方向。在 2 人对局中效果等同于[k=uni:skip]跳过[/k]。"
     },
     "blue_skip": {
-      "title": "跳过",
+      "title": "蓝色 跳过",
       "description": "使[k=uni:turn]回合[/k]顺序中的下一位玩家被[k=uni:skip]跳过[/k]。"
     },
     "green_0": {
-      "title": "Green 0",
-      "description": "数字牌 0。如果 [k=uni:seven_zero]7-0[/k] 规则生效，沿[k=uni:turn]回合[/k]方向轮转所有人的手牌。"
+      "title": "绿色 0",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "green_1": {
-      "title": "Green 1",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "绿色 1",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "green_2": {
-      "title": "Green 2",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "绿色 2",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "green_3": {
-      "title": "Green 3",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "绿色 3",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "green_4": {
-      "title": "Green 4",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "绿色 4",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "green_5": {
-      "title": "Green 5",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "绿色 5",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "green_6": {
-      "title": "Green 6",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "绿色 6",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "green_7": {
-      "title": "Green 7",
-      "description": "数字牌 7。如果 [k=uni:seven_zero]7-0[/k] 规则生效，可与任意玩家交换手牌。"
+      "title": "绿色 7",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "green_8": {
-      "title": "Green 8",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "绿色 8",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "green_9": {
-      "title": "Green 9",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "绿色 9",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "green_draw2": {
-      "title": "摸两张 (+2)",
+      "title": "绿色 摸两张 (+2)",
       "description": "强制下一位玩家从[k=uni:draw_pile]摸牌堆[/k][k=uni:draw]摸[/k] 2 张牌并[k=uni:skip]跳过[/k]其[k=uni:turn]回合[/k]。"
     },
     "green_reverse": {
-      "title": "反转",
+      "title": "绿色 反转",
       "description": "[k=uni:reverse]反转[/k][k=uni:play]出牌[/k]方向。在 2 人对局中效果等同于[k=uni:skip]跳过[/k]。"
     },
     "green_skip": {
-      "title": "跳过",
+      "title": "绿色 跳过",
       "description": "使[k=uni:turn]回合[/k]顺序中的下一位玩家被[k=uni:skip]跳过[/k]。"
     },
     "red_0": {
-      "title": "Red 0",
-      "description": "数字牌 0。如果 [k=uni:seven_zero]7-0[/k] 规则生效，沿[k=uni:turn]回合[/k]方向轮转所有人的手牌。"
+      "title": "红色 0",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "red_1": {
-      "title": "Red 1",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "红色 1",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "red_2": {
-      "title": "Red 2",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "红色 2",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "red_3": {
-      "title": "Red 3",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "红色 3",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "red_4": {
-      "title": "Red 4",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "红色 4",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "red_5": {
-      "title": "Red 5",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "红色 5",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "red_6": {
-      "title": "Red 6",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "红色 6",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "red_7": {
-      "title": "Red 7",
-      "description": "数字牌 7。如果 [k=uni:seven_zero]7-0[/k] 规则生效，可与任意玩家交换手牌。"
+      "title": "红色 7",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "red_8": {
-      "title": "Red 8",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "红色 8",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "red_9": {
-      "title": "Red 9",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "红色 9",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "red_draw2": {
-      "title": "摸两张 (+2)",
+      "title": "红色 摸两张 (+2)",
       "description": "强制下一位玩家从[k=uni:draw_pile]摸牌堆[/k][k=uni:draw]摸[/k] 2 张牌并[k=uni:skip]跳过[/k]其[k=uni:turn]回合[/k]。"
     },
     "red_reverse": {
-      "title": "反转",
+      "title": "红色 反转",
       "description": "[k=uni:reverse]反转[/k][k=uni:play]出牌[/k]方向。在 2 人对局中效果等同于[k=uni:skip]跳过[/k]。"
     },
     "red_skip": {
-      "title": "跳过",
+      "title": "红色 跳过",
       "description": "使[k=uni:turn]回合[/k]顺序中的下一位玩家被[k=uni:skip]跳过[/k]。"
     },
     "wild": {
@@ -823,55 +823,55 @@
       "description": "指定接下来的[k=uni:color]颜色[/k]。下一位玩家必须[k=uni:draw]摸[/k] 4 张牌并[k=uni:skip]跳过[/k]其[k=uni:turn]回合[/k]。"
     },
     "yellow_0": {
-      "title": "Yellow 0",
-      "description": "数字牌 0。如果 [k=uni:seven_zero]7-0[/k] 规则生效，沿[k=uni:turn]回合[/k]方向轮转所有人的手牌。"
+      "title": "黄色 0",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "yellow_1": {
-      "title": "Yellow 1",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "黄色 1",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "yellow_2": {
-      "title": "Yellow 2",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "黄色 2",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "yellow_3": {
-      "title": "Yellow 3",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "黄色 3",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "yellow_4": {
-      "title": "Yellow 4",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "黄色 4",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "yellow_5": {
-      "title": "Yellow 5",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "黄色 5",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "yellow_6": {
-      "title": "Yellow 6",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "黄色 6",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "yellow_7": {
-      "title": "Yellow 7",
-      "description": "数字牌 7。如果 [k=uni:seven_zero]7-0[/k] 规则生效，可与任意玩家交换手牌。"
+      "title": "黄色 7",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "yellow_8": {
-      "title": "Yellow 8",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "黄色 8",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "yellow_9": {
-      "title": "Yellow 9",
-      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。"
+      "title": "黄色 9",
+      "description": "数字牌。按[k=uni:color]颜色[/k]或数字匹配后[k=uni:play]出[/k]到[k=uni:discard_pile]弃牌堆[/k]上。如果 [k=uni:seven_zero]7-0[/k] 规则生效，0 会轮转所有人的手牌，7 可与任意玩家交换手牌。"
     },
     "yellow_draw2": {
-      "title": "摸两张 (+2)",
+      "title": "黄色 摸两张 (+2)",
       "description": "强制下一位玩家从[k=uni:draw_pile]摸牌堆[/k][k=uni:draw]摸[/k] 2 张牌并[k=uni:skip]跳过[/k]其[k=uni:turn]回合[/k]。"
     },
     "yellow_reverse": {
-      "title": "反转",
+      "title": "黄色 反转",
       "description": "[k=uni:reverse]反转[/k][k=uni:play]出牌[/k]方向。在 2 人对局中效果等同于[k=uni:skip]跳过[/k]。"
     },
     "yellow_skip": {
-      "title": "跳过",
+      "title": "黄色 跳过",
       "description": "使[k=uni:turn]回合[/k]顺序中的下一位玩家被[k=uni:skip]跳过[/k]。"
     }
   }

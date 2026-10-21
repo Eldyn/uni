@@ -14,6 +14,8 @@
     ],
     "identifier_format": "{color}_reverse",
     "title_format": "{color} Reverse",
+    "label_key": "uni:reverse.label",
+    "description_key": "uni:reverse.description",
     "face": {
       "kind": "text",
       "color": "{color}",

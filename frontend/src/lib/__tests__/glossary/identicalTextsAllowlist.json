@@ -3,6 +3,10 @@
 		{
 			"keyPattern": "^uni:(red|yellow|green|blue)_[0-9]\\.label$",
 			"reason": "A digit label is the same figure in every locale."
+		},
+		{
+			"keyPattern": "^uni:numbered\\.label$",
+			"reason": "{color} {value} holds placeholders only; the numeral is the same figure in every locale."
 		}
 	],
 	"entries": [
