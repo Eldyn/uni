@@ -54,7 +54,6 @@ public:
         const std::vector<match::modload::LoadedMod>& mods);
 
     /**
-    /**
      * @brief Build the `defs` packet from content shared between matches.
      *
      * Same bytes as the registries overload; callers that publish
