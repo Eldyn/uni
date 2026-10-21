@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getCatalogue, setCatalogueForTest } from "$lib/avatar/catalogue";
-import { randomStarterLoadout, seatLoadout, starterSwatchIds } from "$lib/avatar/randomLoadout";
-import { avatarFixture } from "./avatarFixture";
+import {
+	defaultBodyLoadout,
+	randomStarterLoadout,
+	seatLoadout,
+	starterSwatchIds
+} from "$lib/avatar/randomLoadout";
+import { avatarFixture, fullLoadout } from "./avatarFixture";
 import type { Catalogue } from "$lib/avatar/types";
 
 function fixtureWithManyStarters(): Catalogue {
@@ -74,6 +79,30 @@ describe("randomStarterLoadout", () => {
 				expect(choice.colours).not.toContain("basic:none");
 			}
 		}
+	});
+});
+
+describe("defaultBodyLoadout", () => {
+	it.each(["uni:tall", "uni:custom_body"])(
+		"replaces the %s shape with the default body",
+		(shape) => {
+			const look = defaultBodyLoadout(fullLoadout({ shape }));
+
+			expect(look.shape).toBe("uni:round");
+		}
+	);
+
+	it("keeps the seat's own skin and part colours", () => {
+		const look = defaultBodyLoadout(
+			fullLoadout({
+				shape: "uni:tall",
+				skin: "basic:green",
+				slots: { eyes: { item: "uni:eyes_dot", colours: ["basic:blue"] } }
+			})
+		);
+
+		expect(look.skin).toBe("basic:green");
+		expect(look.slots.eyes).toEqual({ item: "uni:eyes_dot", colours: ["basic:blue"] });
 	});
 });
 

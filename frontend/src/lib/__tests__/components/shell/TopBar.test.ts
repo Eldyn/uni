@@ -4,7 +4,10 @@ import { render, screen } from "@testing-library/svelte";
 const lobbyState = { current: null as { invite_code: string; members: unknown[] } | null };
 
 const { balanceState } = vi.hoisted(() => ({
-	balanceState: { balance: 1500 as number | undefined }
+	balanceState: {
+		balance: 1500 as number,
+		status: "ready" as "idle" | "loading" | "ready" | "error"
+	}
 }));
 
 const { avatarState } = vi.hoisted(() => ({
@@ -21,6 +24,9 @@ vi.mock("$lib/stores/shop.svelte", () => ({
 	storeShop: {
 		get balance() {
 			return balanceState.balance;
+		},
+		get status() {
+			return balanceState.status;
 		}
 	}
 }));
@@ -67,6 +73,7 @@ describe("TopBar", () => {
 		baked.set.mockClear();
 		baked.destroy.mockClear();
 		balanceState.balance = 1500;
+		balanceState.status = "ready";
 		storeAuth.isGuest = false;
 	});
 
@@ -102,13 +109,16 @@ describe("TopBar", () => {
 		expect(container.querySelector("[data-balance]")).toBeNull();
 	});
 
-	it("hides the balance chip when the balance is unknown", () => {
-		balanceState.balance = undefined;
+	it.each(["idle", "loading", "error"] as const)(
+		"hides the balance chip while the economy is %s",
+		(status) => {
+			balanceState.status = status;
 
-		const { container } = render(TopBar);
+			const { container } = render(TopBar);
 
-		expect(container.querySelector("[data-balance]")).toBeNull();
-	});
+			expect(container.querySelector("[data-balance]")).toBeNull();
+		}
+	);
 
 	it("bakes the identity avatar from the saved loadout", () => {
 		const savedLook = {

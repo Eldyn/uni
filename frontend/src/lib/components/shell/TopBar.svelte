@@ -45,7 +45,7 @@
 	);
 
 	// Guests have no account economy, and an unfetched balance reads as unknown.
-	const showBalance = $derived(!storeAuth.isGuest && storeShop.balance !== undefined);
+	const showBalance = $derived(!storeAuth.isGuest && storeShop.status === "ready");
 
 	function openLobby() {
 		storeNavigation.goto("lobby");

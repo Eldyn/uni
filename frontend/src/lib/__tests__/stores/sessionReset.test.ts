@@ -43,6 +43,27 @@ describe("storeLobby.reset", () => {
 	});
 });
 
+describe("shopServer.reset on logout", () => {
+	it("clears the account balance and ledger when the session ends", async () => {
+		const { shopServer } = await import("$lib/stores/shopServer.svelte");
+		const { storeAuth } = await import("$lib/stores/auth.svelte");
+		const { installSessionResets } = await import("$lib/stores/session");
+
+		installSessionResets();
+		shopServer.balance = 1240;
+		shopServer.status = "ready";
+		shopServer.ledger = [
+			{ amount: 20, source: "match_base", ref: "match-1", created_at: 1_760_000_000 }
+		];
+
+		storeAuth.setLoggedOut();
+
+		expect(shopServer.balance).toBe(0);
+		expect(shopServer.ledger).toEqual([]);
+		expect(shopServer.status).toBe("idle");
+	});
+});
+
 describe("storeGame.reset", () => {
 	it("clears match state and pending prompt/window", async () => {
 		const { storeGame } = await import("$lib/stores/game.svelte");

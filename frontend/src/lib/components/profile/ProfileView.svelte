@@ -91,7 +91,9 @@
 
 <div class="profile-sections">
 	<header class="profile-identity">
-		<Avatar loadout={profile.loadout} size={96} />
+		<div class="profile-avatar">
+			<Avatar loadout={profile.loadout} size={96} />
+		</div>
 		<h1 class="title-screen">{profile.username}</h1>
 		{#if isOwn}
 			<button class="btn-secondary profile-edit-look" type="button" onclick={() => oneditlook?.()}>
@@ -100,14 +102,7 @@
 		{/if}
 	</header>
 
-	{#if status === "guest"}
-		<section class="profile-block">
-			<p class="profile-guest-cta">{m.profile_guest_cta({}, options)}</p>
-			<button class="btn-secondary self-start" type="button" onclick={() => onRegister?.()}>
-				{m.profile_guest_register({}, options)}
-			</button>
-		</section>
-	{:else}
+	{#if status !== "guest"}
 		<section class="profile-block">
 			<div class="profile-header">
 				<Divisor text={m.profile_section_stats({}, options)} />
@@ -160,7 +155,7 @@
 		{/if}
 	{/if}
 
-	{#if isOwn && account}
+	{#if isOwn && (account || status === "guest")}
 		<section class="profile-block">
 			<div class="profile-header">
 				<Divisor text={m.profile_section_account({}, options)} />
@@ -168,7 +163,16 @@
 					{@render accountAction()}
 				{/if}
 			</div>
-			{@render account()}
+			{#if status === "guest"}
+				<div class="profile-guest">
+					<p class="profile-guest-cta font-tiny">{m.profile_guest_cta({}, options)}</p>
+					<button class="btn btn-md" type="button" onclick={() => onRegister?.()}>
+						{m.profile_guest_register({}, options)}
+					</button>
+				</div>
+			{:else if account}
+				{@render account()}
+			{/if}
 		</section>
 	{/if}
 </div>
@@ -184,6 +188,21 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-4);
+	}
+
+	/* A fixed, non-shrinking frame: a long guest or account name must not
+	   squeeze the 96 px sprite into a clipped box. */
+	.profile-avatar {
+		flex: none;
+		width: 96px;
+		height: 96px;
+	}
+
+	.profile-guest {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: var(--space-3);
 	}
 
 	.profile-edit-look {
@@ -240,5 +259,6 @@
 
 	.profile-guest-cta {
 		max-width: 32rem;
+		text-align: center;
 	}
 </style>

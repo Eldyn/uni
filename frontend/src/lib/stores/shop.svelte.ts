@@ -6,6 +6,7 @@
  */
 
 import { shopServer } from "$lib/stores/shopServer.svelte";
+import type { ShopStatus } from "$lib/stores/shopServer.svelte";
 import { storeAuth } from "$lib/stores/auth.svelte";
 import { storeCatalog } from "$lib/stores/catalog.svelte";
 import { getRuleSet } from "$lib/shop/rules";
@@ -15,14 +16,20 @@ import type { BuyResult, PopularItem, ShopBackend } from "$lib/shop/shopBackend"
 type Backend = ShopBackend & {
 	/** Fetches the account economy; absent on a backend with nothing to fetch. */
 	fetchMine?: () => Promise<void>;
+	/** Where the account economy is in its request lifecycle. */
+	status?: ShopStatus;
 	/** True when the account's session was rejected and login is needed. */
 	needsLogin?: boolean;
+	/** Clears the account economy when the session ends. */
+	reset?: () => void;
 };
 
 /** The economy surface the screens read, with the wishlist folded in. */
 export type ShopStore = {
 	readonly balance: number;
 	readonly owned: ReadonlySet<string>;
+	/** Whether the balance is known; the top bar shows its chip only when ready. */
+	readonly status: ShopStatus;
 	readonly needsLogin: boolean;
 	/** Ids the account wants; always empty for a guest. */
 	readonly wishlist: ReadonlySet<string>;
@@ -36,6 +43,8 @@ export type ShopStore = {
 	fetchMine(): Promise<void> | undefined;
 	fetchWishlist(): Promise<void>;
 	fetchPopular(days?: number): Promise<void>;
+	/** Clears the backend economy and the wishlist/popular state on logout. */
+	reset(): void;
 };
 
 /** The backend the screens read, the server store unless a test swaps it. */
@@ -59,6 +68,9 @@ export const storeShop: ShopStore = {
 	},
 	get owned(): ReadonlySet<string> {
 		return backend.owned;
+	},
+	get status(): ShopStatus {
+		return backend.status ?? "idle";
 	},
 	get needsLogin(): boolean {
 		return backend.needsLogin === true;
@@ -123,6 +135,11 @@ export const storeShop: ShopStore = {
 		} catch {
 			// Keep the previous shelf; the screen still renders it.
 		}
+	},
+	reset(): void {
+		backend.reset?.();
+		wishlist = new Set();
+		popular = [];
 	}
 };
 

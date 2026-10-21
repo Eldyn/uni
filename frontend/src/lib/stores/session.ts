@@ -13,6 +13,7 @@ import { chatStore } from "$stores/chat.svelte";
 import { storeCosmetics } from "$stores/cosmetics.svelte";
 import { storeLobby } from "$stores/lobby.svelte";
 import { storeGame } from "$stores/game.svelte";
+import { storeShop } from "$stores/shop.svelte";
 import { storeStats } from "$stores/stats.svelte";
 import type { SessionStore } from "$stores/sessionStore";
 
@@ -22,7 +23,8 @@ const sessionStores: SessionStore[] = [
 	storeGame,
 	storeStats,
 	storeAvatar,
-	storeCosmetics
+	storeCosmetics,
+	storeShop
 ];
 
 let installed = false;
