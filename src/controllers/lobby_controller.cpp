@@ -1139,6 +1139,11 @@ void LobbyController::HandleLeave(WsContext ctx, const json& message) {
         if (was_host) {
             if (remaining->PromoteNextHost()) {
                 Logger::Log("[Lobby] Host auto-passed to ", remaining->host, " in lobby ", id);
+                // INFO: the reconcile inside RemoveMember ran while the leaver
+                //       was still host. Re-run it against the new host so rules
+                //       the old host bought turn off.
+                remaining->settings.active_mods = uni::lobby::Reconcile(
+                    remaining->settings.active_mods, AvailableModsFor(*remaining));
             }
         }
         BroadcastUpdate(*remaining);
@@ -1644,6 +1649,10 @@ void LobbyController::HandlePromote(WsContext ctx, const json& message) {
     }
 
     lobby.host = username;
+    // INFO: the host is the only Phase 1 mod provider, so rules the previous
+    //       host bought turn off when the new host does not own them.
+    lobby.settings.active_mods = uni::lobby::Reconcile(
+        lobby.settings.active_mods, AvailableModsFor(lobby));
     BroadcastUpdate(lobby);
 }
 
