@@ -232,6 +232,19 @@ Resolver::WalkState Resolver::MakeState(
         }
     }
     BindStandardSelectors(state);
+    if (!state.context.event.empty()) {
+        state.frame->BindFact("event", state.context.event);
+    }
+    if (state.context.responder.has_value()) {
+        state.frame->BindFact(
+            "responder",
+            ops::EntityFactJson(*state.context.responder, "seat"));
+    }
+    if (state.context.response.has_value()) {
+        state.frame->BindFact(
+            "response",
+            ops::EntityFactJson(*state.context.response, "card"));
+    }
     return state;
 }
 
@@ -569,6 +582,11 @@ Resolver::WalkCode Resolver::StepOp(WalkState& state,
     }
     for (const nlohmann::json& effect : result.effects) {
         state.result->effects.push_back(effect);
+    }
+
+    const std::string result_id = node.value("id", std::string());
+    if (!result_id.empty() && !result.value.is_null()) {
+        state.frame->BindFact(result_id, result.value);
     }
 
     if (result.status == ops::OpStatus::kError) {

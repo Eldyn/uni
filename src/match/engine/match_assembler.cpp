@@ -199,6 +199,43 @@ bool IsNumbered(const modload::CardDef& card) {
 }
 
 /**
+ * @brief Read a dotted path out of a JSON object, or nullptr when absent.
+ */
+const nlohmann::json* ReadDotted(const nlohmann::json& value,
+                                 std::string_view path) {
+    const nlohmann::json* current = &value;
+    std::size_t start = 0;
+    while (start <= path.size()) {
+        const std::size_t dot = path.find('.', start);
+        const std::string_view key =
+            path.substr(start, dot == std::string_view::npos ? path.size() - start
+                                                             : dot - start);
+        if (!current->is_object()) return nullptr;
+        const auto found = current->find(std::string(key));
+        if (found == current->end()) return nullptr;
+        current = &*found;
+        if (dot == std::string_view::npos) return current;
+        start = dot + 1;
+    }
+    return current;
+}
+
+/** @brief Decode a payload `{index, generation}` value into an entity. */
+std::optional<ecs::Entity> EntityFromPayloadValue(const nlohmann::json& value) {
+    if (!value.is_object()) return std::nullopt;
+    const auto index = value.find("index");
+    const auto generation = value.find("generation");
+    if (index == value.end() || generation == value.end()
+        || !index->is_number_integer() || !generation->is_number_integer()) {
+        return std::nullopt;
+    }
+    ecs::Entity entity;
+    entity.index = static_cast<uint32_t>(index->get<int64_t>());
+    entity.generation = static_cast<uint32_t>(generation->get<int64_t>());
+    return entity;
+}
+
+/**
  * @brief Resolve the selector context an event payload implies.
  *
  * The engine extends this as more hooks learn their payload entity keys; the
@@ -212,6 +249,8 @@ resolver::SelectorContext ContextFromPayload(const ecs::HookPayload& payload) {
     context.card = PayloadEntity(payload.data, "card");
     context.in_card_context = context.card.has_value();
     context.in_window = context.responder.has_value();
+    context.event = std::string(ecs::HookPhaseToken(payload.hook.phase)) + ":"
+                    + payload.hook.name;
     return context;
 }
 
@@ -345,6 +384,30 @@ std::string OpenDiscard(ecs::EntityStore& store, ecs::Entity draw_pile,
 
 }  // namespace
 
+// --- Event variables -------------------------------------------------------
+
+void BindEventVariables(const modload::EventBinding& binding,
+                        const ecs::HookPayload& payload,
+                        ops::ResolutionFrame& frame) {
+    using match::expr::Type;
+    for (const modload::EventVariable& variable : binding.variables) {
+        const nlohmann::json* value =
+            ReadDotted(payload.data, variable.payload_path);
+        if (value == nullptr) continue;
+        if (variable.type == Type::kSeat || variable.type == Type::kCard) {
+            const std::optional<ecs::Entity> entity =
+                EntityFromPayloadValue(*value);
+            if (!entity.has_value()) continue;
+            frame.BindFact(
+                variable.name,
+                ops::EntityFactJson(
+                    *entity, variable.type == Type::kSeat ? "seat" : "card"));
+            continue;
+        }
+        frame.BindFact(variable.name, *value);
+    }
+}
+
 // --- MatchRegistries -------------------------------------------------------
 
 MatchRegistries::MatchRegistries()
@@ -430,6 +493,12 @@ void MatchAssembly::RunSystem(std::size_t index, ecs::HookPayload& payload) {
     if (resolver == nullptr) return;
 
     ops::ResolutionFrame frame;
+    if (const modload::EventBinding* binding =
+            modload::FindEventBinding(payload.hook.name);
+        binding != nullptr) {
+        BindEventVariables(*binding, payload, frame);
+    }
+    frame.BindFact("event", context.event);
     if (drawn_card.has_value()) {
         frame.BindSelector("@drawn_card", {*drawn_card});
     }

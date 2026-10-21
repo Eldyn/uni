@@ -6,6 +6,7 @@
 #include <match/ecs/event_bus.hpp>
 #include <match/ecs/hooks.hpp>
 #include <match/modload/artifacts.hpp>
+#include <match/modload/event_catalogue.hpp>
 #include <match/modload/play_conditions.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/ops/ops.hpp>
@@ -298,6 +299,17 @@ struct HookRun {
     std::optional<resolver::ScheduleRequest> schedule;
     std::optional<resolver::ResumeToken> resume;
 };
+
+/**
+ * @brief Bind a hook payload's typed variables into a resolution frame.
+ *
+ * One fact per `EventBinding::variables` entry, encoded as the rule-context
+ * JSON value: `{kind,index,generation}` for an entity, the JSON scalar for a
+ * scalar, and the array for a member set. A missing optional key binds nothing.
+ */
+void BindEventVariables(const modload::EventBinding& binding,
+                        const ecs::HookPayload& payload,
+                        ops::ResolutionFrame& frame);
 
 /**
  * @struct AssemblyError

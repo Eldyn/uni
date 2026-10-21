@@ -1689,6 +1689,9 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
             assembly_->systems[pause.system_index].graph;
         resolver::SelectorContext context = pause.context;
         if (pause.has_winner) context.responder = pause.winner;
+        if (pause.has_winner && store.IsAlive(pause.winner_card)) {
+            context.response = pause.winner_card;
+        }
         context.in_window = true;
         // INFO: the route graph runs inside the play that opened the window,
         //       so its events and any prompt it parks keep that play's cause.
@@ -1730,6 +1733,9 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
             if (!Paused() && !finished_) {
                 resolver::SelectorContext reopen_context = pause.context;
                 reopen_context.responder = pause.winner;
+                if (store.IsAlive(pause.winner_card)) {
+                    reopen_context.response = pause.winner_card;
+                }
                 reopen_context.self = pause.winner;
                 reopen_context.target = pause.winner;
                 reopen_context.in_window = true;

@@ -66,6 +66,8 @@ struct SelectorContext {
     std::optional<ecs::Entity> target;    /**< `@target`. */
     std::optional<ecs::Entity> responder; /**< `@responder` (window only). */
     std::optional<ecs::Entity> card;      /**< `@card` (card context only). */
+    std::optional<ecs::Entity> response;   /**< `$response` (window route only). */
+    std::string event;                     /**< `$event`, e.g. "after:play". */
     bool in_window = false;               /**< `@responder` is legal. */
     bool in_card_context = false;         /**< `@card` is legal. */
 };
