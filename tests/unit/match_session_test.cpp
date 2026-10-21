@@ -7,6 +7,7 @@
 #include <match/modload/mod_loader.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/server/match_session.hpp>
+#include <match/status.hpp>
 #include <match/view/defs_builder.hpp>
 
 #include "support/fake_broadcaster.hpp"
@@ -1414,4 +1415,103 @@ TEST_CASE("match session: same-seat HandSeatToBot and RebindPlayer flip the "
 
     CHECK_FALSE(session.HandSeatToBot("Ghost", "Ghost"));
     CHECK_FALSE(session.RebindPlayer("Ghost", "Ghost", nullptr));
+}
+
+TEST_CASE("match session: scene names reject traversal and separators") {
+    CHECK(match::server::MatchSession::IsValidSceneName("opening"));
+    CHECK(match::server::MatchSession::IsValidSceneName("opening_1-final"));
+    CHECK(match::server::MatchSession::IsValidSceneName("ABC123"));
+    CHECK_FALSE(match::server::MatchSession::IsValidSceneName(""));
+    CHECK_FALSE(match::server::MatchSession::IsValidSceneName("../secret"));
+    CHECK_FALSE(match::server::MatchSession::IsValidSceneName("a/b"));
+    CHECK_FALSE(match::server::MatchSession::IsValidSceneName("a.b"));
+    CHECK_FALSE(match::server::MatchSession::IsValidSceneName("a b"));
+}
+
+TEST_CASE("match session: a scene sets colour, turn owner, direction and debt") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    match::server::MatchSession session(
+        MakeEngine(content, 3, 11), content.mods,
+        {{"player0", PlayerSocket(0)}, {"player1", PlayerSocket(1)},
+         {"player2", PlayerSocket(2)}});
+
+    const json scene = {
+        {"seats", json::array({{{"username", "player0"}}})},
+        {"active_color", "green"},
+        {"turn_owner", "player2"},
+        {"direction", -1},
+        {"draw_debt", 2},
+    };
+    std::map<std::string, json> intents;
+    REQUIRE(session.ApplyScene(scene, &intents));
+
+    ecs::EntityStore& store = session.Engine().Store();
+    const match::engine::MatchRegistries& registries =
+        session.Engine().Registries();
+
+    const ecs::ActiveTypeReq* active =
+        store.Get<ecs::ActiveTypeReq>(registries.match);
+    REQUIRE(active != nullptr);
+    REQUIRE(active->type.has_value());
+    CHECK(*active->type == "green");
+
+    const ecs::MatchMeta* meta = store.Get<ecs::MatchMeta>(registries.match);
+    REQUIRE(meta != nullptr);
+    CHECK(meta->direction == ecs::Direction::kReverse);
+
+    for (const std::string& name : {"player0", "player1", "player2"}) {
+        const std::optional<ecs::Entity> player =
+            session.Engine().FindPlayer(name);
+        REQUIRE(player.has_value());
+        const ecs::TurnState* turn = store.Get<ecs::TurnState>(*player);
+        REQUIRE(turn != nullptr);
+        CHECK(turn->is_current == (name == "player2"));
+    }
+
+    const std::optional<ecs::Entity> victim =
+        session.Engine().FindPlayer("player2");
+    REQUIRE(victim.has_value());
+    const ecs::Status* debt = match::status::Find(
+        store, *victim, match::ops::kDrawDebtStatusId);
+    REQUIRE(debt != nullptr);
+    CHECK(debt->magnitude == 2);
+}
+
+TEST_CASE("match session: a scene rejects unknown colour, seat, direction and "
+          "negative debt") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    match::server::MatchSession session(
+        MakeEngine(content, 2, 11), content.mods,
+        {{"player0", PlayerSocket(0)}, {"player1", PlayerSocket(1)}});
+
+    std::map<std::string, json> intents;
+    const json seats = json::array({{{"username", "player0"}}});
+
+    CHECK_FALSE(session.ApplyScene(
+        json{{"seats", seats}, {"active_color", "purple"}}, &intents));
+    CHECK_FALSE(session.ApplyScene(
+        json{{"seats", seats}, {"active_color", 7}}, &intents));
+    CHECK_FALSE(session.ApplyScene(
+        json{{"seats", seats}, {"turn_owner", "Ghost"}}, &intents));
+    CHECK_FALSE(session.ApplyScene(
+        json{{"seats", seats}, {"direction", 0}}, &intents));
+    CHECK_FALSE(session.ApplyScene(
+        json{{"seats", seats}, {"direction", 2}}, &intents));
+    CHECK_FALSE(session.ApplyScene(
+        json{{"seats", seats}, {"direction", "forward"}}, &intents));
+    CHECK_FALSE(session.ApplyScene(
+        json{{"seats", seats}, {"draw_debt", -1}}, &intents));
+
+    // INFO: a rejected scene leaves the table untouched, so a valid one still
+    //       applies afterwards.
+    CHECK(session.ApplyScene(
+        json{{"seats", seats}, {"active_color", "red"}, {"direction", 1}},
+        &intents));
+    const ecs::ActiveTypeReq* active = session.Engine().Store().Get<ecs::ActiveTypeReq>(
+        session.Engine().Registries().match);
+    REQUIRE(active != nullptr);
+    REQUIRE(active->type.has_value());
+    CHECK(*active->type == "red");
 }

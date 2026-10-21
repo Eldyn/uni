@@ -8,6 +8,7 @@
 	} from "$stores/director.svelte";
 	import { storeGame } from "$stores/game.svelte";
 	import { storeLobby } from "$stores/lobby.svelte";
+	import { storeAuth } from "$stores/auth.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 	import type { Card } from "$stores/game.svelte";
@@ -17,6 +18,9 @@
 
 	const settings = $derived((storeLobby.current?.settings ?? {}) as Record<string, unknown>);
 	const isCreative = $derived(settings["creative"] === true);
+	// INFO: the director panel is host-only. Other players see nothing at all,
+	//       not a disabled panel.
+	const isHost = $derived(storeAuth.username === storeLobby.current?.host);
 	const players = $derived(storeGame.state?.players ?? []);
 	const seatNames = $derived(players.map((p) => p.username));
 
@@ -145,9 +149,16 @@
 	function loadScene() {
 		sendDirectorCommand("load_scene", { name: sceneName });
 	}
+
+	// INFO: optimistic: the snapshot carries no director/xray field, so the
+	//       local store flips immediately and the server projection follows.
+	function commitXRay(enabled: boolean) {
+		setXRay(enabled);
+		sendDirectorCommand("xray", { enabled });
+	}
 </script>
 
-{#if isCreative && !$director.cleanView}
+{#if isCreative && isHost && !$director.cleanView}
 	<aside
 		class="director-panel pixel-bordered"
 		aria-label={m.director_panel_label({}, { locale: storeI18n.locale })}
@@ -187,7 +198,7 @@
 						<PixelCheckbox
 							label={m.director_xray({}, { locale: storeI18n.locale })}
 							checked={$director.xRay}
-							oncommit={setXRay}
+							oncommit={commitXRay}
 						/>
 					</div>
 				</section>
@@ -489,7 +500,7 @@
 	</aside>
 {/if}
 
-{#if isCreative && $director.cleanView}
+{#if isCreative && isHost && $director.cleanView}
 	<!-- Clean-view exit: tiny corner control, deliberately outside the
 	     .director-panel chrome the clean-view stylesheet hides. -->
 	<button

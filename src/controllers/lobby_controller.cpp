@@ -322,6 +322,7 @@ LobbyController::LobbyController(IActionRouter& router, IBroadcaster& broadcast,
                 if (lobby.host == username) {
                     if (lobby.PromoteNextHost()) {
                         Logger::Log("[Lobby] Host auto-passed to ", lobby.host, " in lobby ", id);
+                        SyncDirectorWithHost(lobby, username);
                     }
                 }
 
@@ -1144,6 +1145,7 @@ void LobbyController::HandleLeave(WsContext ctx, const json& message) {
                 //       the old host bought turn off.
                 remaining->settings.active_mods = uni::lobby::Reconcile(
                     remaining->settings.active_mods, AvailableModsFor(*remaining));
+                SyncDirectorWithHost(*remaining, username);
             }
         }
         BroadcastUpdate(*remaining);
@@ -1603,6 +1605,22 @@ void LobbyController::HandleAsset(AppResponse* res, AppRequest* req) {
        ->end(bytes);
 }
 
+void LobbyController::SyncDirectorWithHost(Lobby& lobby, const std::string& previous_host) {
+    if (!lobby.session || lobby.session->Engine().IsMatchOver()
+        || !lobby.settings.creative) {
+        return;
+    }
+    if (previous_host == lobby.host) return;
+    lobby.session->SetDirector(previous_host, false);
+    // INFO: a departed host's seat is renamed to a bot, and the rename carries
+    //       the director flag with it. Bots never hold the projection, so drop
+    //       it from every bot seat as well.
+    for (const LobbyMember& member : lobby.members) {
+        if (member.is_bot) lobby.session->SetDirector(member.username, false);
+    }
+    lobby.session->SetDirector(lobby.host, true);
+}
+
 /**
  * @brief Transfers room ownership permissions to another human user in the lobby.
  * @param ctx Payload context wrapping request sockets and raw buffers.
@@ -1648,11 +1666,13 @@ void LobbyController::HandlePromote(WsContext ctx, const json& message) {
         return;
     }
 
+    const std::string previous_host = lobby.host;
     lobby.host = username;
     // INFO: the host is the only Phase 1 mod provider, so rules the previous
     //       host bought turn off when the new host does not own them.
     lobby.settings.active_mods = uni::lobby::Reconcile(
         lobby.settings.active_mods, AvailableModsFor(lobby));
+    SyncDirectorWithHost(lobby, previous_host);
     BroadcastUpdate(lobby);
 }
 
@@ -2111,6 +2131,15 @@ void LobbyController::HandleStartGame(WsContext context, const nlohmann::json& m
             broadcaster_.SendError(context.socket, context.op_code,
                                    contract::ErrorCode::kInvalidPayload, request_id,
                                    "scenes are dev-only");
+            return;
+        }
+        // INFO: the scene name becomes part of a path; reject anything that is
+        //       not a plain stem before opening a file.
+        if (!match::server::MatchSession::IsValidSceneName(lobby.settings.scene)) {
+            lobby.session.reset();
+            broadcaster_.SendError(context.socket, context.op_code,
+                                   contract::ErrorCode::kInvalidPayload, request_id,
+                                   "invalid scene name");
             return;
         }
         const std::string scenes_dir = Env::Get("UNI_SCENES_DIR", "scenes");

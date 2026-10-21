@@ -214,23 +214,31 @@ MatchController::MatchController(IActionRouter& router, IBroadcaster& broadcast,
 
     lobby_store.OnGameStarted([this](Lobby* active_lobby) {
         if (active_lobby == nullptr || !active_lobby->session) return;
+        // INFO: a new match starts with no inherited script: a queue left over
+        //       from a previous match must not drive this one's bots.
+        script_queues_->clear();
         // INFO: `defs` + `match_start` go out once, before any
         //       engine event; the turn driver then waits for every seated
         //       client to report loaded.
         active_lobby->session->EmitMatchStart(broadcaster_);
         active_lobby->session->BeginReadyBarrier(broadcaster_,
                                                     kReadyBarrierTimeoutMs);
-        const uint32_t lobby_id = active_lobby->id;
-        timer_service_.Schedule("ready_" + std::to_string(lobby_id),
-                                kReadyBarrierTimeoutMs, false, [this, lobby_id]() {
-            Lobby* current = lobby_store_.GetLobbyById(lobby_id);
-            if (current != nullptr) OpenReadyBarrier(current);
-        });
+        ArmReadyTimer(active_lobby);
         TryOpenReadyBarrier(active_lobby);
     });
 
     lobby_store.OnMatchSeatDisconnected([this](Lobby* active_lobby) {
         TryOpenReadyBarrier(active_lobby);
+    });
+
+    // INFO: a lobby can disappear while its Creative director paused it; the
+    //       store only hands back the invite code, so the paused id mapping
+    //       is what lets the controller drop the stale flag.
+    lobby_store.OnLobbyDestroyed([this](const std::string& lobby_code) {
+        const auto paused = paused_lobby_ids_by_code_.find(lobby_code);
+        if (paused == paused_lobby_ids_by_code_.end()) return;
+        paused_lobbies_.erase(paused->second);
+        paused_lobby_ids_by_code_.erase(paused);
     });
 
     lobby_store.OnPlayerReplaced([this](Lobby* active_lobby) {
@@ -239,6 +247,11 @@ MatchController::MatchController(IActionRouter& router, IBroadcaster& broadcast,
     });
 
     lobby_store.OnMatchAborted([this](Lobby* lobby, const std::string& winner) {
+        if (lobby == nullptr) return;
+        // INFO: an aborted match is over; a Creative pause and any scripted
+        //       bot queue must not leak into the next match in the same lobby.
+        ClearLobbyPause(lobby);
+        script_queues_->clear();
         if (lobby->members.empty()) return;
         const auto& member = lobby->members.front();
         if (!member.is_connected || !member.socket) return;
@@ -366,25 +379,72 @@ void MatchController::HandleDirectorCommand(WsContext context, const json& messa
         return;
     }
 
+    if (op == "xray") {
+        const json args = message.value("args", json::object());
+        // INFO: `args` is untrusted wire input: value() on a non-object
+        //       throws (type_error.306) and would surface as a generic
+        //       "Malformed request" through the router catch. Reject it here
+        //       with a specific error instead.
+        if (!args.is_object()) {
+            broadcaster_.SendError(context.socket, context.op_code,
+                                   contract::ErrorCode::kInvalidPayload, request_identifier,
+                                   "args must be an object");
+            return;
+        }
+        if (!args.contains("enabled") || !args["enabled"].is_boolean()) {
+            Logger::Warn("director command dropped: xray needs a boolean enabled");
+            broadcaster_.SendError(context.socket, context.op_code,
+                                   contract::ErrorCode::kInvalidPayload, request_identifier,
+                                   "xray needs a boolean enabled");
+            return;
+        }
+        const bool enabled = args["enabled"].get<bool>();
+        // INFO: xray only controls the host's card projection. Director
+        //       control stays available when xray is off: the host keeps
+        //       every other whitelisted op either way.
+        active_lobby->session->SetDirector(active_lobby->host, enabled);
+        Logger::Info("[Director] xray toggled: ", enabled ? "on" : "off");
+        BroadcastMatchState(active_lobby);
+        return;
+    }
     if (op == "pause") {
-        paused_creative_ = !paused_creative_;
-        Logger::Info("[Director] pause toggled: ", paused_creative_ ? "on" : "off");
-        ClearCreativeTimers(active_lobby->id);
+        const uint32_t lobby_id = active_lobby->id;
+        const bool paused = paused_lobbies_.insert(lobby_id).second;
+        if (paused) {
+            paused_lobby_ids_by_code_[active_lobby->invite_code] = lobby_id;
+        } else {
+            paused_lobbies_.erase(lobby_id);
+            paused_lobby_ids_by_code_.erase(active_lobby->invite_code);
+        }
+        Logger::Info("[Director] pause toggled: ", paused ? "on" : "off");
+        ClearCreativeTimers(lobby_id);
+        if (!paused) {
+            // INFO: resume exactly like a turn start: the loading barrier may
+            //       still be closed, so re-arm its timeout as well.
+            ArmReadyTimer(active_lobby);
+            OnTurnStarted(active_lobby);
+        }
         BroadcastMatchState(active_lobby);
         return;
     }
     if (op == "step") {
-        const bool was_paused = paused_creative_;
-        paused_creative_ = false;
-        ClearCreativeTimers(active_lobby->id);
+        const uint32_t lobby_id = active_lobby->id;
+        const bool was_paused = IsLobbyPaused(lobby_id);
+        paused_lobbies_.erase(lobby_id);
+        ClearCreativeTimers(lobby_id);
         OnTurnStarted(active_lobby);
-        paused_creative_ = was_paused;
+        if (was_paused) paused_lobbies_.insert(lobby_id);
         return;
     }
     if (op == "force_turn") {
-        paused_creative_ = false;
-        ClearCreativeTimers(active_lobby->id);
+        const uint32_t lobby_id = active_lobby->id;
+        ClearLobbyPause(active_lobby);
+        ClearCreativeTimers(lobby_id);
+        ClearPendingSeatAction(active_lobby);
+        active_lobby->session->EmitEvents(broadcaster_);
         OnTurnStarted(active_lobby);
+        BroadcastMatchState(active_lobby);
+        ScheduleWindowTick(active_lobby);
         return;
     }
     if (op == "script") {
@@ -449,6 +509,13 @@ void MatchController::HandleDirectorCommand(WsContext context, const json& messa
         return;
     }
     if (op == "checkpoint") {
+        if (!match::modload::IsDevContentAllowed()) {
+            Logger::Warn("director command dropped: checkpoints are dev-only");
+            broadcaster_.SendError(context.socket, context.op_code,
+                                   contract::ErrorCode::kInvalidPayload, request_identifier,
+                                   "checkpoints are dev-only");
+            return;
+        }
         const json args = message.value("args", json::object());
         // INFO: same non-object `args` guard as the script op above.
         if (!args.is_object()) {
@@ -507,6 +574,13 @@ void MatchController::HandleDirectorCommand(WsContext context, const json& messa
             return;
         }
         const std::string name = ws::GetOr<std::string>(args, "name", "");
+        if (!match::server::MatchSession::IsValidSceneName(name)) {
+            Logger::Warn("director command dropped: invalid scene name");
+            broadcaster_.SendError(context.socket, context.op_code,
+                                   contract::ErrorCode::kInvalidPayload, request_identifier,
+                                   "invalid scene name");
+            return;
+        }
         const std::string scenes_dir = Env::Get("UNI_SCENES_DIR", "scenes");
         std::ifstream scene_file(scenes_dir + "/" + name + ".json");
         nlohmann::json scene = nlohmann::json::object();
@@ -597,6 +671,10 @@ void MatchController::HandleDirectorCommand(WsContext context, const json& messa
         for (LobbyMember& viewer : active_lobby->members) {
             if (viewer.viewed_username == seat) viewer.viewed_username = to;
         }
+        // INFO: a scripted queue is keyed by seat name; drop both the old and
+        //       the new key so a rename cannot resurrect a stale script.
+        script_queues_->erase(seat);
+        script_queues_->erase(to);
         Logger::Info("[Director] seat renamed: ", seat, " -> ", to);
         BroadcastMatchState(active_lobby);
         return;
@@ -723,6 +801,35 @@ void MatchController::ClearCreativeTimers(uint32_t lobby_id) {
     timer_service_.Cancel("turn_" + std::to_string(lobby_id));
     timer_service_.Cancel("window_" + std::to_string(lobby_id));
     timer_service_.Cancel("ready_" + std::to_string(lobby_id));
+}
+
+bool MatchController::IsLobbyPaused(uint32_t lobby_id) const {
+    return paused_lobbies_.contains(lobby_id);
+}
+
+void MatchController::ClearLobbyPause(Lobby* lobby) {
+    if (lobby == nullptr) return;
+    paused_lobbies_.erase(lobby->id);
+    paused_lobby_ids_by_code_.erase(lobby->invite_code);
+}
+
+void MatchController::ArmReadyTimer(Lobby* lobby) {
+    if (lobby == nullptr || !lobby->session) return;
+    const uint32_t lobby_id = lobby->id;
+    timer_service_.Schedule(
+        "ready_" + std::to_string(lobby_id), kReadyBarrierTimeoutMs, false,
+        [this, lobby_id]() {
+            // INFO: a late timer may not act after the director paused the
+            //       lobby (or after a new match re-used the id).
+            if (IsLobbyPaused(lobby_id)) return;
+            Lobby* current = lobby_store_.GetLobbyById(lobby_id);
+            if (current != nullptr) OpenReadyBarrier(current);
+        });
+}
+
+void MatchController::ClearPendingSeatAction(Lobby* lobby) {
+    if (lobby == nullptr || !lobby->session) return;
+    lobby->session->ForceTurn();
 }
 
 /**
@@ -1019,7 +1126,13 @@ void MatchController::BroadcastMatchState(Lobby* current_lobby) {
     // INFO: settle the payout BEFORE the snapshot broadcast: it ends with the
     //       one-shot match_over frame, which carries the payouts.
     const bool match_over = current_lobby->session->Engine().IsMatchOver();
-    if (match_over) lobby_store_.SettleMatchPayout(current_lobby->id);
+    if (match_over) {
+        // INFO: a finished match owns no pause or scripted bot queue; drop both
+        //       before teardown so a rematch in the same lobby starts clean.
+        ClearLobbyPause(current_lobby);
+        script_queues_->clear();
+        lobby_store_.SettleMatchPayout(current_lobby->id);
+    }
     current_lobby->session->BroadcastSnapshot(
         broadcaster_, BuildSnapshotOptions(current_lobby));
     if (match_over) lobby_store_.NotifyMatchOver(current_lobby->id);
@@ -1112,7 +1225,7 @@ void MatchController::OnTurnStartedSession(Lobby* active_lobby) {
         BroadcastMatchState(active_lobby);
         return;
     }
-    if (paused_creative_) {
+    if (IsLobbyPaused(active_lobby->id)) {
         // INFO: director pause freezes the turn driver; no clock sync,
         //       no bot scheduling, no timer arming while paused.
         BroadcastMatchState(active_lobby);
@@ -1174,6 +1287,7 @@ void MatchController::OnTurnStartedSession(Lobby* active_lobby) {
         }
 
         SetTurnTimer(lobby_id, delay_ms, [this, lobby_id, auto_actors]() {
+            if (IsLobbyPaused(lobby_id)) return;
             Lobby* verified_lobby = lobby_store_.GetLobbyById(lobby_id);
             if (verified_lobby == nullptr || !verified_lobby->session) return;
             if (verified_lobby->session->Engine().IsMatchOver()) return;
@@ -1212,6 +1326,7 @@ void MatchController::OnTurnStartedSession(Lobby* active_lobby) {
         static_cast<int>(ActorTimeLeftMs(session, time_limit_ms));
     SetTurnTimer(lobby_id, afk_delay_ms,
                  [this, lobby_id, human_actor]() {
+        if (IsLobbyPaused(lobby_id)) return;
         Lobby* verified_lobby = lobby_store_.GetLobbyById(lobby_id);
         if (verified_lobby == nullptr || !verified_lobby->session) return;
         if (verified_lobby->session->Engine().IsMatchOver()) return;
@@ -1296,6 +1411,7 @@ void MatchController::ScheduleWindowTick(Lobby* lobby) {
     const uint32_t id = lobby->id;
     timer_service_.Schedule(key, static_cast<int>(remaining), false,
                             [this, id]() {
+        if (IsLobbyPaused(id)) return;
         Lobby* current = lobby_store_.GetLobbyById(id);
         if (current == nullptr || !current->session) return;
         if (current->session->Engine().IsMatchOver()) return;

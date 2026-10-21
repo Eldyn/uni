@@ -148,6 +148,14 @@ public:
      */
     bool PassWindow(const std::string& username);
 
+    /**
+     * @brief Drop the current seat's pending window / op-input prompt.
+     *
+     * Thin forwarding to `MatchInstance::ForceTurn`, used by the Creative
+     * director force-turn op before it re-arms the turn driver.
+     */
+    void ForceTurn();
+
     /** @brief Advance engine timers / round bookkeeping. */
     void Tick();
 
@@ -287,7 +295,23 @@ public:
     /** @brief Stack exact kinds on top of the draw pile, first kind drawn first. */
     bool StackDrawPile(const std::vector<std::string>& kinds);
 
-    /** @brief Apply a Creative scene: exact hands, pile top, discard top. */
+    /**
+     * @brief True when `name` is a safe scene file stem.
+     *
+     * A scene name is concatenated into a filesystem path, so it must match
+     * `^[A-Za-z0-9_-]+$`; anything else (empty, separators, `.`) is rejected
+     * before a file is opened.
+     */
+    static bool IsValidSceneName(const std::string& name);
+
+    /**
+     * @brief Apply a Creative scene: exact hands, pile top, discard top and
+     *        the optional active colour, turn owner, direction and draw debt.
+     *
+     * Every field is validated before any state changes, so a rejected scene
+     * leaves the match untouched. Unknown seats, kinds, colours, directions
+     * and a negative `draw_debt` are rejected.
+     */
     bool ApplyScene(const nlohmann::json& scene,
                     std::map<std::string, nlohmann::json>* out_intents);
 

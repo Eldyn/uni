@@ -4,6 +4,7 @@
 #include <match/ecs/compact_card.hpp>
 #include <match/ecs/components.hpp>
 #include <match/ops/op_helpers.hpp>
+#include <match/status.hpp>
 #include <match/view/defs_builder.hpp>
 #include <match/view/view_util.hpp>
 #include <match/view/wire.hpp>
@@ -41,6 +42,12 @@ std::optional<match::ecs::Entity> CardForBits(
     match::ecs::CompactCardV2 id;
     id.bits = card_bits;
     return engine.Registries().CardEntity(id);
+}
+
+/** @brief True for the four deck colours a scene may set as active. */
+bool IsKnownSceneColor(const std::string& color) {
+    return color == "red" || color == "blue" || color == "green"
+        || color == "yellow";
 }
 
 }  // namespace
@@ -139,6 +146,8 @@ bool MatchSession::RespondWindow(const std::string& username,
 bool MatchSession::PassWindow(const std::string& username) {
     return engine_->PassWindow(username);
 }
+
+void MatchSession::ForceTurn() { engine_->ForceTurn(); }
 
 void MatchSession::Tick() { engine_->Tick(); }
 
@@ -352,6 +361,16 @@ bool MatchSession::StackDrawPile(const std::vector<std::string>& kinds) {
     return true;
 }
 
+bool MatchSession::IsValidSceneName(const std::string& name) {
+    if (name.empty()) return false;
+    for (const char c : name) {
+        const bool alnum = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+            || (c >= '0' && c <= '9');
+        if (!alnum && c != '_' && c != '-') return false;
+    }
+    return true;
+}
+
 bool MatchSession::ApplyScene(const nlohmann::json& scene,
                               std::map<std::string, nlohmann::json>* out_intents) {
     if (!scene.is_object() || !scene.contains("seats") ||
@@ -408,6 +427,38 @@ bool MatchSession::ApplyScene(const nlohmann::json& scene,
         return false;
     }
 
+    // INFO: the optional table state a scene may carry. Each field is
+    //       type-checked and validated here, before any mutation, so a bad
+    //       value rejects the whole scene and leaves the match untouched.
+    std::optional<std::string> active_color;
+    if (scene.contains("active_color")) {
+        if (!scene["active_color"].is_string()) return false;
+        const std::string color = scene["active_color"].get<std::string>();
+        if (!IsKnownSceneColor(color)) return false;
+        active_color = color;
+    }
+    std::optional<ecs::Entity> turn_owner;
+    if (scene.contains("turn_owner")) {
+        if (!scene["turn_owner"].is_string()) return false;
+        turn_owner = engine_->FindPlayer(scene["turn_owner"].get<std::string>());
+        if (!turn_owner.has_value()) return false;
+    }
+    std::optional<ecs::Direction> direction;
+    if (scene.contains("direction")) {
+        if (!scene["direction"].is_number_integer()) return false;
+        const int64_t raw = scene["direction"].get<int64_t>();
+        if (raw == 1) direction = ecs::Direction::kForward;
+        else if (raw == -1) direction = ecs::Direction::kReverse;
+        else return false;
+    }
+    std::optional<uint32_t> draw_debt;
+    if (scene.contains("draw_debt")) {
+        if (!scene["draw_debt"].is_number_integer()) return false;
+        const int64_t raw = scene["draw_debt"].get<int64_t>();
+        if (raw < 0) return false;
+        draw_debt = static_cast<uint32_t>(raw);
+    }
+
     // INFO: validation above rejects unknown seats and kinds, so the
     //       application below cannot leave a half-built scene behind.
     const ecs::ZoneRef draw_ref{ecs::ZoneKind::kDrawPile, ecs::Entity{}};
@@ -443,6 +494,40 @@ bool MatchSession::ApplyScene(const nlohmann::json& scene,
         match::ops::MoveCardToZone(
             store, *top,
             ecs::ZoneRef{ecs::ZoneKind::kDiscardPile, ecs::Entity{}});
+    }
+
+    if (active_color.has_value()) {
+        ecs::ActiveTypeReq* req = store.Get<ecs::ActiveTypeReq>(registries.match);
+        if (req == nullptr) return false;
+        req->type = *active_color;
+    }
+    if (direction.has_value()) {
+        ecs::MatchMeta* meta = store.Get<ecs::MatchMeta>(registries.match);
+        if (meta == nullptr) return false;
+        meta->direction = *direction;
+    }
+    if (turn_owner.has_value()) {
+        for (ecs::Entity player : match::ops::PlayersBySeat(store)) {
+            ecs::TurnState* turn = store.Get<ecs::TurnState>(player);
+            if (turn != nullptr) turn->is_current = (player == *turn_owner);
+        }
+    }
+    if (draw_debt.has_value() && *draw_debt > 0) {
+        // INFO: the debt belongs to the seat about to draw; the scene's turn
+        //       owner is that seat, falling back to the live current player
+        //       when the scene does not name one.
+        std::optional<ecs::Entity> holder = turn_owner;
+        if (!holder.has_value()) holder = match::ops::FindCurrentPlayer(store);
+        if (!holder.has_value()) return false;
+        match::status::ApplyRequest request;
+        request.status_id = std::string(match::ops::kDrawDebtStatusId);
+        request.magnitude = static_cast<int32_t>(*draw_debt);
+        request.has_stack_policy = true;
+        request.stack_policy = ecs::StackPolicy::kReplace;
+        request.duration = ecs::DurationSpec{ecs::DurationUnit::kTurns, 0};
+        if (!match::status::Apply(store, *holder, request).applied) {
+            return false;
+        }
     }
     return true;
 }
