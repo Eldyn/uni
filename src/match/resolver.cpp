@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <set>
 #include <string_view>
 #include <utility>
 
@@ -20,31 +21,31 @@ namespace match::resolver {
 namespace {
 
 /**
- * @brief True when `name` is an engine- or catalogue-owned rule variable.
+ * @brief The names a step id may not take: catalogue variables and engine facts.
  *
- * A step id doubles as a `$<id>` fact, so an id that names a catalogue
- * variable (`played`, `player`, ...) or an engine fact (`event`, `responder`,
- * `response`, `draw_cause`) would shadow it for the rest of the chain.
+ * Built once: the catalogue is static, so the `string_view`s stay valid.
+ * A step id doubles as a `$<id>` fact, so an id that names one of these would
+ * shadow it for the rest of the chain.
  */
-bool IsReservedVariableName(std::string_view name) {
-    constexpr std::string_view kEngineFacts[] = {"event", "responder",
-                                                 "response", "draw_cause"};
-    for (std::string_view fact : kEngineFacts) {
-        if (name == fact) return true;
-    }
-    for (const modload::EventBinding& binding : modload::EventCatalogue()) {
-        for (const modload::EventVariable& variable : binding.variables) {
-            if (name == variable.name) return true;
+const std::set<std::string_view>& ReservedVariableNames() {
+    static const std::set<std::string_view> kReserved = [] {
+        std::set<std::string_view> names = {"event", "responder", "response",
+                                            "draw_cause"};
+        for (const modload::EventBinding& binding : modload::EventCatalogue()) {
+            for (const modload::EventVariable& variable : binding.variables) {
+                names.insert(variable.name);
+            }
         }
-    }
-    return false;
+        return names;
+    }();
+    return kReserved;
 }
 
 /** @brief Bind a step result as `$<id>`; a reserved id binds nothing. */
 void BindStepResult(ops::ResolutionFrame& frame, std::string_view mod_id,
                     const std::string& id, const nlohmann::json& value) {
     if (id.empty() || value.is_null()) return;
-    if (IsReservedVariableName(id)) {
+    if (ReservedVariableNames().contains(id)) {
         Logger::Warn("[Resolver] mod '", mod_id, "' step '", id,
                      "' shadows a reserved rule variable; its result is not "
                      "bound");
@@ -276,7 +277,7 @@ Resolver::WalkState Resolver::MakeState(
     if (!state.context.event.empty()) {
         state.frame->BindFact("event", state.context.event);
     }
-    if (state.context.responder.has_value()) {
+    if (state.context.in_window && state.context.responder.has_value()) {
         state.frame->BindFact(
             "responder",
             ops::EntityFactJson(*state.context.responder, "seat"));

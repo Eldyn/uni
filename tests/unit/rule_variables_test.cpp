@@ -237,6 +237,40 @@ TEST_CASE("rule variables: a play payload binds its catalogue variables") {
     CHECK(sparse.FindFact("player") != nullptr);
 }
 
+TEST_CASE("rule variables: a malformed generation binds nothing") {
+    const match::modload::EventBinding* binding =
+        match::modload::FindEventBinding("play");
+    REQUIRE(binding != nullptr);
+
+    // INFO: each value is present but unparseable into a uint32 generation;
+    //       falling back to 0 would name a live generation, so the variable
+    //       must stay unbound while its siblings still bind.
+    for (const json& generation : json::array({"bad", 3.0, -1,
+                                              int64_t{4294967296},
+                                              uint64_t{4294967296}})) {
+        CAPTURE(generation.dump());
+        HookPayload payload;
+        payload.hook = HookId{"play", HookPhase::kAfter};
+        payload.data =
+            json{{"card", {{"index", 7}, {"generation", generation}}},
+                 {"player", {{"index", 2}, {"generation", 4}}},
+                 {"from", {{"kind", "hand"}}}};
+        ResolutionFrame frame;
+        match::engine::BindEventVariables(*binding, payload, frame);
+        CHECK(frame.FindFact("played") == nullptr);
+        CHECK(frame.FindFact("player") != nullptr);
+        CHECK(*frame.FindFact("from") == "hand");
+    }
+
+    // INFO: an out-of-range index is rejected the same way.
+    HookPayload bad_index;
+    bad_index.hook = HookId{"play", HookPhase::kAfter};
+    bad_index.data = json{{"card", {{"index", -1}, {"generation", 1}}}};
+    ResolutionFrame frame;
+    match::engine::BindEventVariables(*binding, bad_index, frame);
+    CHECK(frame.FindFact("played") == nullptr);
+}
+
 TEST_CASE("rule variables: RunSystem binds the payload's catalogue variables") {
     std::unique_ptr<MatchAssembly> assembly = MakeAssembly();
     const std::size_t index =
@@ -300,6 +334,7 @@ TEST_CASE("rule variables: a window route binds responder, response and event") 
 TEST_CASE("rule variables: a response outside a window route is unbound") {
     ResolverWorld world;
     match::resolver::SelectorContext context;
+    context.responder = ecs::Entity{3, 7};
     context.response = ecs::Entity{5, 2};
     context.event = "after:play";
     REQUIRE_FALSE(context.in_window);
@@ -313,8 +348,9 @@ TEST_CASE("rule variables: a response outside a window route is unbound") {
         world.resolver->Resolve(graph, "m", context, frame);
 
     CHECK(result.status == ResolveStatus::kComplete);
-    // INFO: `$response` is gated exactly like `@responder`.
+    // INFO: `$response` and `$responder` are gated exactly like `@responder`.
     CHECK(frame.FindFact("response") == nullptr);
+    CHECK(frame.FindFact("responder") == nullptr);
     CHECK(*frame.FindFact("event") == "after:play");
 }
 

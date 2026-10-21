@@ -8,6 +8,7 @@
 #include <match/server/match_session.hpp>
 
 #include "support/fake_broadcaster.hpp"
+#include "rule_test_support.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -140,6 +141,19 @@ const json* FindEvent(const MatchInstance& engine, const std::string& type) {
         if (event.is_object() && event.value("type", "") == type) return &event;
     }
     return nullptr;
+}
+
+/** @brief True when a `signal` event carries `name`. */
+bool HasSignal(const MatchInstance& engine, const std::string& name) {
+    for (const json& event : engine.Events()) {
+        if (!event.is_object() || event.value("type", std::string()) != "signal") {
+            continue;
+        }
+        const json payload =
+            event.contains("payload") ? event["payload"] : json::object();
+        if (payload.value("name", std::string()) == name) return true;
+    }
+    return false;
 }
 
 /** @brief A graph node that opens the `chosen` transfer prompt. */
@@ -297,6 +311,54 @@ TEST_CASE("choose_card: options are bits and the answer maps back to a card") {
     REQUIRE(bound.is_object());
     CHECK(bound["index"] == probe->index);
     CHECK(bound["generation"] == probe->generation);
+}
+
+TEST_CASE("choose_card: the answer binds a decodable $<step> fact") {
+    Fixture fixture = MakeFixture();
+    std::unique_ptr<MatchInstance> engine =
+        Assemble(fixture.mods, fixture.deck);
+    engine->Assembly().conditions.Register(
+        "test_frame_facts", &testing::FrameFactProbe);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const std::optional<ecs::Entity> probe =
+        FindKindCard(*engine, "modx:probe");
+    REQUIRE(probe.has_value());
+    ForceHand(*engine, player0, {*probe});
+
+    // INFO: `$n1` must decode as a card fact, so the answer carries `kind`
+    //       rather than a bare `{index, generation}` handle.
+    const json checks = json::array(
+        {json{{"fact", "n1"},
+              {"equals", ops::EntityFactJson(*probe, "card")}}});
+    BehaviorGraph graph;
+    graph.nodes = json::array(
+        {ChooseCardNode("n1", "n2"),
+         json{{"id", "n2"},
+              {"cases",
+               json::array({json{{"when", json{{"test_frame_facts", checks}}},
+                                 {"next", "ok"}}})},
+              {"else", "bad"}},
+         json{{"id", "ok"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "choose_card:fact-ok"}}}},
+         json{{"id", "bad"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "choose_card:fact-missing"}}}}});
+    graph.raw = json{{"nodes", graph.nodes}};
+    AttachChooseCardSystem(*engine, std::move(graph));
+
+    REQUIRE(engine->DrawCard("player0"));
+    const std::optional<json> pending = engine->PendingInput();
+    REQUIRE(pending.has_value());
+    CHECK((*pending)["kind"] == "choose_card");
+    const uint32_t answer =
+        (*pending)["payload"]["options"][0].get<uint32_t>();
+
+    REQUIRE(engine->SubmitInput("player1", answer));
+    CHECK_FALSE(engine->PendingInput().has_value());
+    CHECK(HasSignal(*engine, "choose_card:fact-ok"));
+    CHECK_FALSE(HasSignal(*engine, "choose_card:fact-missing"));
 }
 
 TEST_CASE("choose_card: unknown bits are rejected and the prompt stays open") {

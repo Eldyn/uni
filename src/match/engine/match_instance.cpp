@@ -661,9 +661,12 @@ bool MatchInstance::SubmitInput(const std::string& username,
 
     // INFO: The wire speaks `CompactCardV2.bits`; map the validated
     //       answer back to its entity handle before the graph's `from_prompt`
-    //       binding consumes it.
+    //       binding consumes it. The `kind` rides along so the answer is a
+    //       decodable rule-context fact, not a bare `{index, generation}`.
     json answer = value;
-    if (prompt_card.has_value()) answer = EntityJson(*prompt_card);
+    if (prompt_card.has_value()) {
+        answer = ops::EntityFactJson(*prompt_card, "card");
+    }
 
     ops::ResolutionFrame frame = pending.frame;
     frame.causal.cause_event = pending.cause_event;
@@ -2156,6 +2159,7 @@ void MatchInstance::CollectRuns() {
                 pending.pause.input_request = run.input_request;
                 pending.pause.resume = run.resume;
                 pending.context = run.context;
+                pending.frame.facts = run.facts;
                 pending.system_index = run.system_index;
                 pending.mod_id = run.mod_id;
                 pending.cause_event = causal_frame_.cause_event;

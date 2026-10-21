@@ -147,25 +147,32 @@ void CollectRestrictionEntryIds(
     }
 }
 
-/** @brief Parse a `{index, generation}` entity handle from JSON. */
-std::optional<ecs::Entity> EntityFromJson(const json& value) {
-    auto to_u32 = [](const json& number) -> std::optional<uint32_t> {
-        if (number.is_number_unsigned()) {
-            const uint64_t raw = number.get<uint64_t>();
-            if (raw > std::numeric_limits<uint32_t>::max()) return std::nullopt;
-            return static_cast<uint32_t>(raw);
-        }
-        if (!number.is_number_integer()) return std::nullopt;
-        const int64_t raw = number.get<int64_t>();
-        if (raw < 0
-            || static_cast<uint64_t>(raw)
-                   > std::numeric_limits<uint32_t>::max()) {
-            return std::nullopt;
-        }
+/** @brief Parse a JSON integer as a `uint32_t`; rejects negatives/overflow. */
+std::optional<uint32_t> ParseEntityNumber(const json& number) {
+    if (number.is_number_unsigned()) {
+        const uint64_t raw = number.get<uint64_t>();
+        if (raw > std::numeric_limits<uint32_t>::max()) return std::nullopt;
         return static_cast<uint32_t>(raw);
-    };
+    }
+    if (!number.is_number_integer()) return std::nullopt;
+    const int64_t raw = number.get<int64_t>();
+    if (raw < 0
+        || static_cast<uint64_t>(raw) > std::numeric_limits<uint32_t>::max()) {
+        return std::nullopt;
+    }
+    return static_cast<uint32_t>(raw);
+}
+
+/**
+ * @brief Parse a `{index, generation}` entity handle from JSON (lenient).
+ *
+ * A payload handle may omit `generation` or carry an unparseable one; both
+ * keep the default generation (0). Catalogue variables use the strict
+ * `EntityFromPayloadValue` instead.
+ */
+std::optional<ecs::Entity> EntityFromJson(const json& value) {
     if (value.is_number_integer()) {
-        const std::optional<uint32_t> index = to_u32(value);
+        const std::optional<uint32_t> index = ParseEntityNumber(value);
         if (!index.has_value()) return std::nullopt;
         ecs::Entity entity;
         entity.index = *index;
@@ -174,7 +181,7 @@ std::optional<ecs::Entity> EntityFromJson(const json& value) {
     if (!value.is_object()) return std::nullopt;
     const auto index = value.find("index");
     if (index == value.end()) return std::nullopt;
-    const std::optional<uint32_t> parsed_index = to_u32(*index);
+    const std::optional<uint32_t> parsed_index = ParseEntityNumber(*index);
     if (!parsed_index.has_value()) return std::nullopt;
     ecs::Entity entity;
     entity.index = *parsed_index;
@@ -182,7 +189,7 @@ std::optional<ecs::Entity> EntityFromJson(const json& value) {
     if (generation != value.end()) {
         // INFO: a malformed generation keeps the default handle (0).
         if (const std::optional<uint32_t> parsed_generation =
-                to_u32(*generation);
+                ParseEntityNumber(*generation);
             parsed_generation.has_value()) {
             entity.generation = *parsed_generation;
         }
@@ -243,12 +250,28 @@ const nlohmann::json* ReadDotted(const nlohmann::json& value,
     return current;
 }
 
-/** @brief Decode a payload handle; catalogue variables always name a generation. */
+/**
+ * @brief Decode a catalogue payload handle (strict).
+ *
+ * A catalogue entity variable always names a live handle, so both keys are
+ * required and both must parse into `uint32_t`. A present-but-unparseable
+ * `generation` (`"bad"`, `3.0`, `-1`, `2^32`) must bind nothing: silently
+ * falling back to generation 0 would name a live entity.
+ */
 std::optional<ecs::Entity> EntityFromPayloadValue(const nlohmann::json& value) {
-    if (!value.is_object() || !value.contains("generation")) {
+    if (!value.is_object()) return std::nullopt;
+    const auto index = value.find("index");
+    const auto generation = value.find("generation");
+    if (index == value.end() || generation == value.end()) {
         return std::nullopt;
     }
-    return EntityFromJson(value);
+    const std::optional<uint32_t> parsed_index = ParseEntityNumber(*index);
+    const std::optional<uint32_t> parsed_generation =
+        ParseEntityNumber(*generation);
+    if (!parsed_index.has_value() || !parsed_generation.has_value()) {
+        return std::nullopt;
+    }
+    return ecs::Entity{*parsed_index, *parsed_generation};
 }
 
 /**
@@ -537,7 +560,8 @@ void MatchAssembly::RunSystem(std::size_t index, ecs::HookPayload& payload) {
     run.window = result.window;
     run.schedule = result.schedule;
     run.resume = result.resume;
-    if (result.status == resolver::ResolveStatus::kSchedule) {
+    if (result.status == resolver::ResolveStatus::kSchedule
+        || result.status == resolver::ResolveStatus::kNeedsInput) {
         run.facts = frame.facts;
     }
 
