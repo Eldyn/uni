@@ -14,6 +14,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 /**
@@ -211,6 +212,16 @@ private:
 };
 
 /**
+ * @enum ArgEvalStatus
+ * @brief Outcome of resolving a node's expression-valued arguments.
+ */
+enum class ArgEvalStatus {
+    kOk,    /**< every expression evaluated; args are ready for the op. */
+    kSkip,  /**< an expression failed at run time; skip the step. */
+    kError, /**< the node's expression table is missing or malformed. */
+};
+
+/**
  * @class Resolver
  * @brief Walks behavior graphs against the ECS store.
  */
@@ -299,6 +310,12 @@ public:
     }
 
     /**
+     * @brief Freeze the deck settings bag a rule expression reads as
+     *        `@settings.<key>`.
+     */
+    void SetSettings(nlohmann::json settings) { settings_ = std::move(settings); }
+
+    /**
      * @brief Bind the causal frame that fresh chains inherit.
      *
      * `Resolve` and `ResumeWindow` copy it into the chain's frame, so an op
@@ -369,6 +386,22 @@ private:
                                              const std::string& token);
 
     /**
+     * @brief Resolve a node's `{"$expression": "<source>"}` args at run time.
+     *
+     * Every expression arg is looked up in the graph's compiled expression
+     * table under `<node>#arg.<runtime name>` and evaluated against a
+     * `RuleContext` built for this node. A selector-typed arg collects the
+     * entities it selects into `selector_values`; the caller binds them after
+     * `BindSelectorArgs`. A run-time failure (math error, unbound variable,
+     * empty selector) logs and returns `kSkip` so the step is skipped instead
+     * of running on a default.
+     */
+    ArgEvalStatus EvalExpressionArgs(
+        WalkState& state, const std::string& op_name,
+        const nlohmann::json& node, nlohmann::json& args,
+        std::map<std::string, std::vector<ecs::Entity>>& selector_values);
+
+    /**
      * @brief True when an op's selector args name `@choose_player` unbound.
      *
      * The `@choose_player` sugar expands to a `choose_player`
@@ -412,6 +445,7 @@ private:
     ResolverConfig config_;
     const engine::MatchRegistries* registries_ = nullptr;
     const ops::CausalFrame* causal_source_ = nullptr;
+    nlohmann::json settings_ = nlohmann::json::object();
 };
 
 }  // namespace match::resolver

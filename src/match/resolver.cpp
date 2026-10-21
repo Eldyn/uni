@@ -1,6 +1,9 @@
 #include <match/resolver.hpp>
 
+#include <match/engine/rule_context.hpp>
+#include <match/expr/evaluator.hpp>
 #include <match/modload/event_catalogue.hpp>
+#include <match/modload/step_catalogue.hpp>
 #include <match/ops/op_helpers.hpp>
 
 #include <common/env.hpp>
@@ -52,6 +55,56 @@ void BindStepResult(ops::ResolutionFrame& frame, std::string_view mod_id,
         return;
     }
     frame.BindFact(id, value);
+}
+
+/**
+ * @brief A rule-expression context over this walking chain's live state.
+ *
+ * Built per op node that carries an expression arg, so a graph without one
+ * pays nothing. Turn order comes from the resolver, which owns the direction
+ * and race rules; facts come from the chain's own frame.
+ */
+engine::RuleContext BuildRuleContext(ecs::EntityStore& store,
+                                     const engine::MatchRegistries* registries,
+                                     const SelectorContext& selectors,
+                                     const ops::ResolutionFrame& frame,
+                                     const Resolver& resolver) {
+    auto next = [&resolver](ecs::Entity seat) {
+        return resolver.NextInTurnOrder(seat);
+    };
+    auto previous = [&resolver](ecs::Entity seat) {
+        return resolver.PreviousInTurnOrder(seat);
+    };
+    engine::RuleContextDeps deps{store, registries, selectors,
+                                 nlohmann::json::object(), std::move(next),
+                                 std::move(previous), &frame};
+    return engine::RuleContext(std::move(deps));
+}
+
+/** @brief A scalar expression value as the JSON an op arg carries. */
+bool ValueToJson(const match::expr::Value& value, nlohmann::json& out) {
+    if (const bool* flag = std::get_if<bool>(&value)) {
+        out = *flag;
+        return true;
+    }
+    if (const int64_t* number = std::get_if<int64_t>(&value)) {
+        out = *number;
+        return true;
+    }
+    if (const double* number = std::get_if<double>(&value)) {
+        out = *number;
+        return true;
+    }
+    if (const std::string* text = std::get_if<std::string>(&value)) {
+        out = *text;
+        return true;
+    }
+    if (const std::set<std::string>* members =
+            std::get_if<std::set<std::string>>(&value)) {
+        out = *members;
+        return true;
+    }
+    return false;
 }
 
 }  // namespace
@@ -328,6 +381,93 @@ void Resolver::BindSelectorArgs(WalkState& state, ops::OpArgs& args) {
     }
 }
 
+ArgEvalStatus Resolver::EvalExpressionArgs(
+    WalkState& state, const std::string& op_name, const nlohmann::json& node,
+    nlohmann::json& args,
+    std::map<std::string, std::vector<ecs::Entity>>& selector_values) {
+    if (!args.is_object()) return ArgEvalStatus::kError;
+    const std::string node_id = node.value("id", std::string());
+    bool has_expression = false;
+    for (const nlohmann::json& value : args) {
+        if (value.is_object() && value.size() == 1
+            && value.contains("$expression")) {
+            has_expression = true;
+            break;
+        }
+    }
+    // INFO: no expression args means no `RuleContext` cost on the hot path.
+    if (!has_expression) return ArgEvalStatus::kOk;
+
+    engine::RuleContext context =
+        BuildRuleContext(store_, registries_, state.context, *state.frame,
+                         *this);
+    context.SetSettings(settings_);
+    const modload::OpSignature* signature = modload::FindOp(op_name);
+    for (auto& [name, value] : args.items()) {
+        if (!value.is_object() || value.size() != 1
+            || !value.contains("$expression")) {
+            continue;
+        }
+        const auto found =
+            state.graph->expressions.find(node_id + "#arg." + name);
+        if (found == state.graph->expressions.end()) {
+            return ArgEvalStatus::kError;
+        }
+        const match::expr::EvalResult evaluated =
+            match::expr::Evaluate(*found->second, context);
+        if (const auto* error = std::get_if<match::expr::EvalError>(&evaluated)) {
+            Logger::Warn("[Resolver] step '", node_id, "' arg '", name,
+                         "' failed: ", error->code, ": ", error->message);
+            return ArgEvalStatus::kSkip;
+        }
+        const match::expr::Value& result =
+            std::get<match::expr::Value>(evaluated);
+        modload::ArgType arg_type = modload::ArgType::kAny;
+        if (const modload::StepArgument* step_arg =
+                modload::FindStepArgument(op_name, name);
+            step_arg != nullptr) {
+            arg_type = step_arg->type;
+        } else if (signature != nullptr) {
+            for (const modload::ArgSpec& arg : signature->args) {
+                if (arg.name == name) arg_type = arg.type;
+            }
+        }
+        if (arg_type == modload::ArgType::kSelector) {
+            std::vector<ecs::Entity> entities;
+            if (const auto* one = std::get_if<match::expr::EntityRef>(&result)) {
+                if (const auto entity = context.ToEntity(*one);
+                    entity.has_value()) {
+                    entities.push_back(*entity);
+                }
+            } else if (const auto* many =
+                           std::get_if<std::vector<match::expr::EntityRef>>(
+                               &result)) {
+                for (const match::expr::EntityRef& ref : *many) {
+                    if (const auto entity = context.ToEntity(ref);
+                        entity.has_value()) {
+                        entities.push_back(*entity);
+                    }
+                }
+            } else {
+                return ArgEvalStatus::kSkip;
+            }
+            selector_values[name] = std::move(entities);
+            value = nlohmann::json::object();
+            continue;
+        }
+        nlohmann::json literal;
+        if (!ValueToJson(result, literal)) return ArgEvalStatus::kSkip;
+        value = std::move(literal);
+    }
+    // INFO: erase the selector placeholders only after the loop; the bound
+    //       entities are attached to the args by the caller once
+    //       `BindSelectorArgs` has run.
+    for (const auto& entry : selector_values) {
+        args.erase(entry.first);
+    }
+    return ArgEvalStatus::kOk;
+}
+
 // --- selector resolution ---------------------------------------------------
 
 bool Resolver::NeedsChoosePlayerPrompt(WalkState& state,
@@ -579,10 +719,27 @@ Resolver::WalkCode Resolver::StepOp(WalkState& state,
                                     const nlohmann::json& node,
                                     std::vector<std::string>& stack) {
     const std::string op_name = node.value("op", std::string());
-    const nlohmann::json raw =
-        node.value("args", nlohmann::json::object());
+    nlohmann::json raw = node.value("args", nlohmann::json::object());
 
-    ops::OpArgs args(op_name, raw);
+    // INFO: resolve expression-valued args before the op sees them, so a mod
+    //       author's `count: "@next.hand_size / 2"` runs on live state. A
+    //       selector expression binds entities only after `BindSelectorArgs`
+    //       has had its pass over the literal selector tokens.
+    std::map<std::string, std::vector<ecs::Entity>> expression_selectors;
+    const ArgEvalStatus evaluated =
+        EvalExpressionArgs(state, op_name, node, raw, expression_selectors);
+    if (evaluated == ArgEvalStatus::kSkip) {
+        const std::string next = node.value("next", std::string());
+        if (!next.empty()) stack.push_back(next);
+        return WalkCode::kContinue;
+    }
+    if (evaluated == ArgEvalStatus::kError) {
+        state.result->error = "step expression table is missing for node '"
+                              + node.value("id", std::string()) + "'";
+        return WalkCode::kError;
+    }
+
+    ops::OpArgs args(op_name, std::move(raw));
 
     // INFO: `@choose_player` sugar. An op that names the selector
     //       without a pre-bound value parks a `choose_player` prompt for
@@ -613,6 +770,9 @@ Resolver::WalkCode Resolver::StepOp(WalkState& state,
     }
 
     BindSelectorArgs(state, args);
+    for (auto& [name, entities] : expression_selectors) {
+        args.BindSelector(name, std::move(entities));
+    }
 
     ops::OpContext ctx(event_bus_, budgets_, *state.frame);
     ctx.registries = registries_;
