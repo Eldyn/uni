@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getGlossaryEntry, hasGlossaryKeyword } from "$lib/glossary/glossary";
 import { storeCardDefs } from "$lib/stores/cardDefs.svelte";
 import { storeModGlossary } from "$lib/stores/modGlossary.svelte";
 import { storeModTexts } from "$lib/stores/modTexts.svelte";
+import { textsUrl } from "$lib/i18n/modTexts";
 import { SHIPPED_LOCALES, prepareCoreTexts } from "./coreTextsHarness";
 
 describe("namespaced glossary", () => {
@@ -34,6 +35,71 @@ describe("namespaced glossary", () => {
 		expect(fallback?.title).toBe("Draw Two (+2)");
 		expect(fallback?.title).not.toContain("{");
 		expect(fallback?.description).not.toContain("{");
+	});
+
+	it("falls back to the per-card key when the kind slot members are incomplete", () => {
+		storeCardDefs.ingestDefs({
+			defs_digest: "incomplete-slot-members",
+			mods: [{ id: "uni", index: 0, version: "1.0.0", texts: [] }],
+			kinds: [
+				{
+					index: 0,
+					string_id: "uni:red_draw2",
+					label_key: "uni:draw2.label",
+					description_key: "uni:draw2.description",
+					slot_members: {}
+				}
+			],
+			attributes: [{ id: "uni:color", visibility: "public", extensible: true }],
+			members: [{ id: "uni:red", attribute: "uni:color", display_name: "uni:color.red" }],
+			properties: []
+		});
+		const entry = getGlossaryEntry("uni:red_draw2", "en");
+		expect(entry?.title).toBe("Draw Two (+2)");
+		expect(entry?.title).not.toContain("{");
+		expect(entry?.description).not.toContain("{");
+	});
+
+	it("gives null, never a raw key, when the per-card fallback is absent too", async () => {
+		const body = JSON.stringify({
+			"ghost_mod:kind.label": "{color} Ghost",
+			"ghost_mod:kind.description": "A ghost."
+		});
+		const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+		const hash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join(
+			""
+		);
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (url: string) =>
+				url === textsUrl("ghost_mod", "en", hash)
+					? new Response(body)
+					: new Response("not found", { status: 404 })
+			)
+		);
+		const payload = {
+			mods: [
+				{
+					id: "ghost_mod",
+					texts: [{ locale: "en", hash, size: body.length }],
+					glossary: [
+						{
+							id: "ghost_mod:card",
+							label_key: "ghost_mod:kind.label",
+							description_key: "ghost_mod:kind.description",
+							source: "card"
+						}
+					]
+				}
+			]
+		};
+		storeModTexts.ingestDefs(payload);
+		storeModGlossary.ingestDefs(payload);
+		await vi.waitFor(() =>
+			expect(storeModTexts.resolve("ghost_mod:kind.label", {})).toBe("{color} Ghost")
+		);
+		expect(storeModGlossary.has("ghost_mod:card")).toBe(true);
+		expect(getGlossaryEntry("ghost_mod:card", "en")).toBeNull();
 	});
 
 	it("resolves every rule mod entry in each locale", async () => {

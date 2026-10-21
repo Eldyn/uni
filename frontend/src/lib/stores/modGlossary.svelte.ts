@@ -88,10 +88,11 @@ class StoreModGlossary {
 			const key = this.#registry.keyOrNull(entry, field, declared);
 			if (key === null) return declared;
 			const text = storeModTexts.resolve(key, params);
-			/* INFO: without the kind template the per-kind key cannot fill its
-			 *       placeholders. Fall back to the colour-free per-card key,
-			 *       which stays for one release, rather than show `{color}`. */
-			if (cardEntry && kind === undefined && text !== null && text.includes("{")) {
+			/* INFO: a per-kind key with no kind template, or with one whose
+			 *       slot_members miss a slot, keeps a placeholder. Fall back to
+			 *       the colour-free per-card key, which stays for one release,
+			 *       rather than show `{color}`. */
+			if (cardEntry && text !== null && text.includes("{")) {
 				const suffix = field === "label_key" ? CARD_LABEL_SUFFIX : CARD_DESCRIPTION_SUFFIX;
 				return textOrNull(`${id}${suffix}`, {});
 			}
