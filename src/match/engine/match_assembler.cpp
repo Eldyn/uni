@@ -1101,17 +1101,16 @@ AssemblyResult MatchAssembler::Assemble(
 
     ops::RegisterDefaultOps(assembly->runtime);
     wiring::InstallDefaultConditions(assembly->conditions);
+    // INFO: A rule expression reads the deck's settings bag as
+    //       `@settings.<key>`, so the resolver is constructed with the same
+    //       bag the assembly retains for the wire `match_start`.
     assembly->resolver = std::make_unique<resolver::Resolver>(
         assembly->store, assembly->runtime, assembly->bus, assembly->budget,
-        assembly->conditions, resolver::ResolverConfig::FromEnv());
+        assembly->conditions, deck.settings, resolver::ResolverConfig::FromEnv());
     // INFO: The assembly hands its frozen card index map to the
     //       resolver, which attaches it to every op context so card-prompt
     //       ops emit wire `CompactCardV2.bits`.
     assembly->resolver->SetRegistries(&assembly->registries);
-    // INFO: A rule expression reads the deck's settings bag as
-    //       `@settings.<key>`, so the resolver freezes the same bag the
-    //       assembly retains for the wire `match_start`.
-    assembly->resolver->SetSettings(deck.settings);
 
     assembly->systems = frozen.systems;
     for (std::size_t i = 0; i < assembly->systems.size(); ++i) {

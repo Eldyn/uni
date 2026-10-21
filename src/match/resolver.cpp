@@ -179,13 +179,15 @@ bool ConditionRegistry::Evaluate(ecs::EntityStore& store,
 
 Resolver::Resolver(ecs::EntityStore& store, const ops::OpRuntime& runtime,
                    ecs::EventBus& event_bus, ecs::BudgetLedger& budgets,
-                   ConditionRegistry& conditions, ResolverConfig config)
+                   ConditionRegistry& conditions, nlohmann::json settings,
+                   ResolverConfig config)
     : store_(store),
       runtime_(runtime),
       event_bus_(event_bus),
       budgets_(budgets),
       conditions_(conditions),
-      config_(config) {}
+      config_(config),
+      settings_(std::move(settings)) {}
 
 // --- public entry points ---------------------------------------------------
 
@@ -356,7 +358,9 @@ void Resolver::BindStandardSelectors(WalkState& state) {
     }
 }
 
-void Resolver::BindSelectorArgs(WalkState& state, ops::OpArgs& args) {
+void Resolver::BindSelectorArgs(
+    WalkState& state, ops::OpArgs& args,
+    const std::set<std::string>& expression_args) {
     const modload::OpSignature* signature = args.Signature();
     if (signature != nullptr) {
         for (const modload::ArgSpec& spec : signature->args) {
@@ -370,8 +374,12 @@ void Resolver::BindSelectorArgs(WalkState& state, ops::OpArgs& args) {
     }
     // INFO: also bind any raw arg whose string value is a known selector. This
     //       covers synthetic/test ops and future sugar without a catalog row.
+    //       An arg an expression produced is a value, never a token: an
+    //       expression that evaluates to the string "@self" must not become a
+    //       selector binding.
     if (args.Raw().is_object()) {
         for (auto it = args.Raw().begin(); it != args.Raw().end(); ++it) {
+            if (expression_args.contains(it.key())) continue;
             if (args.FindEntities(it.key()) != nullptr) continue;
             if (!it.value().is_string()) continue;
             std::string token = it.value().get<std::string>();
@@ -381,12 +389,17 @@ void Resolver::BindSelectorArgs(WalkState& state, ops::OpArgs& args) {
     }
 }
 
-ArgEvalStatus Resolver::EvalExpressionArgs(
-    WalkState& state, const std::string& op_name, const nlohmann::json& node,
-    nlohmann::json& args,
-    std::map<std::string, std::vector<ecs::Entity>>& selector_values) {
-    if (!args.is_object()) return ArgEvalStatus::kError;
+ArgEvalStatus Resolver::EvalExpressionArgs(WalkState& state,
+                                           const std::string& op_name,
+                                           const nlohmann::json& node,
+                                           nlohmann::json& args,
+                                           EvaluatedArgs& evaluated) {
     const std::string node_id = node.value("id", std::string());
+    if (!args.is_object()) {
+        state.result->error =
+            "step args for node '" + node_id + "' are not an object";
+        return ArgEvalStatus::kError;
+    }
     bool has_expression = false;
     for (const nlohmann::json& value : args) {
         if (value.is_object() && value.size() == 1
@@ -408,20 +421,25 @@ ArgEvalStatus Resolver::EvalExpressionArgs(
             || !value.contains("$expression")) {
             continue;
         }
+        evaluated.expressions.insert(name);
         const auto found =
             state.graph->expressions.find(node_id + "#arg." + name);
         if (found == state.graph->expressions.end()) {
+            state.result->error = "step expression table is missing for node '"
+                                  + node_id + "' arg '" + name + "'";
             return ArgEvalStatus::kError;
         }
-        const match::expr::EvalResult evaluated =
+        const match::expr::EvalResult evaluated_result =
             match::expr::Evaluate(*found->second, context);
-        if (const auto* error = std::get_if<match::expr::EvalError>(&evaluated)) {
+        if (const auto* error =
+                std::get_if<match::expr::EvalError>(&evaluated_result)) {
             Logger::Warn("[Resolver] step '", node_id, "' arg '", name,
-                         "' failed: ", error->code, ": ", error->message);
+                         "' failed: ", error->code, ": ", error->message,
+                         "; skipping the step");
             return ArgEvalStatus::kSkip;
         }
         const match::expr::Value& result =
-            std::get<match::expr::Value>(evaluated);
+            std::get<match::expr::Value>(evaluated_result);
         modload::ArgType arg_type = modload::ArgType::kAny;
         if (const modload::StepArgument* step_arg =
                 modload::FindStepArgument(op_name, name);
@@ -433,36 +451,53 @@ ArgEvalStatus Resolver::EvalExpressionArgs(
             }
         }
         if (arg_type == modload::ArgType::kSelector) {
-            std::vector<ecs::Entity> entities;
+            std::vector<match::expr::EntityRef> refs;
             if (const auto* one = std::get_if<match::expr::EntityRef>(&result)) {
-                if (const auto entity = context.ToEntity(*one);
-                    entity.has_value()) {
-                    entities.push_back(*entity);
-                }
+                refs.push_back(*one);
             } else if (const auto* many =
                            std::get_if<std::vector<match::expr::EntityRef>>(
                                &result)) {
-                for (const match::expr::EntityRef& ref : *many) {
-                    if (const auto entity = context.ToEntity(ref);
-                        entity.has_value()) {
-                        entities.push_back(*entity);
-                    }
-                }
+                refs = *many;
             } else {
+                Logger::Warn("[Resolver] step '", node_id, "' arg '", name,
+                             "' is not a selector value; skipping the step");
                 return ArgEvalStatus::kSkip;
             }
-            selector_values[name] = std::move(entities);
-            value = nlohmann::json::object();
+            std::vector<ecs::Entity> entities;
+            entities.reserve(refs.size());
+            for (const match::expr::EntityRef& ref : refs) {
+                const std::optional<ecs::Entity> entity = context.ToEntity(ref);
+                if (entity.has_value()) {
+                    entities.push_back(*entity);
+                    continue;
+                }
+                Logger::Warn("[Resolver] step '", node_id, "' arg '", name,
+                             "' skipped an unresolvable ",
+                             match::expr::TypeName(ref.kind),
+                             " entity; it is dead or from a stale generation");
+            }
+            if (entities.empty()) {
+                Logger::Warn("[Resolver] step '", node_id, "' arg '", name,
+                             "' selects no entities; skipping the step");
+                return ArgEvalStatus::kSkip;
+            }
+            evaluated.selectors[name] = std::move(entities);
             continue;
         }
         nlohmann::json literal;
-        if (!ValueToJson(result, literal)) return ArgEvalStatus::kSkip;
+        if (!ValueToJson(result, literal)) {
+            Logger::Warn("[Resolver] step '", node_id, "' arg '", name,
+                         "' is not a scalar value; skipping the step");
+            return ArgEvalStatus::kSkip;
+        }
         value = std::move(literal);
     }
     // INFO: erase the selector placeholders only after the loop; the bound
     //       entities are attached to the args by the caller once
-    //       `BindSelectorArgs` has run.
-    for (const auto& entry : selector_values) {
+    //       `BindSelectorArgs` has run. A selector expression therefore leaves
+    //       no trace in `OpArgs::Raw()`, while a literal selector token stays
+    //       visible there as its `@token` string.
+    for (const auto& entry : evaluated.selectors) {
         args.erase(entry.first);
     }
     return ArgEvalStatus::kOk;
@@ -471,14 +506,15 @@ ArgEvalStatus Resolver::EvalExpressionArgs(
 // --- selector resolution ---------------------------------------------------
 
 bool Resolver::NeedsChoosePlayerPrompt(WalkState& state,
-                                       const ops::OpArgs& args) const {
+                                       const std::string& op_name,
+                                       const nlohmann::json& raw) const {
     if (state.frame->FindSelector("@choose_player") != nullptr) return false;
-    const modload::OpSignature* signature = args.Signature();
-    if (signature == nullptr) return false;
+    const modload::OpSignature* signature = modload::FindOp(op_name);
+    if (signature == nullptr || !raw.is_object()) return false;
     for (const modload::ArgSpec& spec : signature->args) {
         if (spec.type != modload::ArgType::kSelector) continue;
-        const nlohmann::json* value = args.Find(spec.name);
-        if (value == nullptr || !value->is_string()) continue;
+        const auto value = raw.find(spec.name);
+        if (value == raw.end() || !value->is_string()) continue;
         if (value->get<std::string>() == "@choose_player") return true;
     }
     return false;
@@ -721,32 +757,17 @@ Resolver::WalkCode Resolver::StepOp(WalkState& state,
     const std::string op_name = node.value("op", std::string());
     nlohmann::json raw = node.value("args", nlohmann::json::object());
 
-    // INFO: resolve expression-valued args before the op sees them, so a mod
-    //       author's `count: "@next.hand_size / 2"` runs on live state. A
-    //       selector expression binds entities only after `BindSelectorArgs`
-    //       has had its pass over the literal selector tokens.
-    std::map<std::string, std::vector<ecs::Entity>> expression_selectors;
-    const ArgEvalStatus evaluated =
-        EvalExpressionArgs(state, op_name, node, raw, expression_selectors);
-    if (evaluated == ArgEvalStatus::kSkip) {
-        const std::string next = node.value("next", std::string());
-        if (!next.empty()) stack.push_back(next);
-        return WalkCode::kContinue;
-    }
-    if (evaluated == ArgEvalStatus::kError) {
-        state.result->error = "step expression table is missing for node '"
-                              + node.value("id", std::string()) + "'";
-        return WalkCode::kError;
-    }
-
-    ops::OpArgs args(op_name, std::move(raw));
-
     // INFO: `@choose_player` sugar. An op that names the selector
     //       without a pre-bound value parks a `choose_player` prompt for
     //       `@self` and re-enters this same node on the answer, which binds
     //       the selector so the op runs with the chosen seat. No asker falls
     //       through to `BindSelectorArgs`, which records the guard.
-    if (NeedsChoosePlayerPrompt(state, args)) {
+    //       The check reads literal selector strings only and runs before any
+    //       expression is evaluated, so a paused node evaluates its expression
+    //       args exactly once: on the pass that actually invokes the op. An
+    //       expression that reads `$<this node id>` (bound from the answer)
+    //       therefore cannot suppress its own prompt.
+    if (NeedsChoosePlayerPrompt(state, op_name, raw)) {
         const std::optional<ecs::Entity> self =
             state.frame->FirstSelector("@self");
         const std::optional<ecs::Entity> asker =
@@ -769,8 +790,27 @@ Resolver::WalkCode Resolver::StepOp(WalkState& state,
         }
     }
 
-    BindSelectorArgs(state, args);
-    for (auto& [name, entities] : expression_selectors) {
+    // INFO: resolve expression-valued args before the op sees them, so a mod
+    //       author's `count: "@next.hand_size / 2"` runs on live state. A
+    //       selector expression binds entities only after `BindSelectorArgs`
+    //       has had its pass over the literal selector tokens.
+    EvaluatedArgs evaluated_args;
+    const ArgEvalStatus evaluated =
+        EvalExpressionArgs(state, op_name, node, raw, evaluated_args);
+    if (evaluated == ArgEvalStatus::kSkip) {
+        const std::string next = node.value("next", std::string());
+        if (!next.empty()) stack.push_back(next);
+        return WalkCode::kContinue;
+    }
+    if (evaluated == ArgEvalStatus::kError) {
+        // INFO: the evaluator set `error` with the precise failure.
+        return WalkCode::kError;
+    }
+
+    ops::OpArgs args(op_name, std::move(raw));
+
+    BindSelectorArgs(state, args, evaluated_args.expressions);
+    for (auto& [name, entities] : evaluated_args.selectors) {
         args.BindSelector(name, std::move(entities));
     }
 

@@ -145,7 +145,7 @@ std::unique_ptr<MatchAssembly> MakeAssembly() {
     auto assembly = std::make_unique<MatchAssembly>();
     assembly->resolver = std::make_unique<match::resolver::Resolver>(
         assembly->store, assembly->runtime, assembly->bus, assembly->budget,
-        assembly->conditions);
+        assembly->conditions, nlohmann::json::object());
     assembly->conditions.Register("test_frame_facts",
                                   &match::engine::testing::FrameFactProbe);
     assembly->runtime.Register("test_tag", &TagOp);
@@ -181,7 +181,7 @@ struct ResolverWorld {
         conditions.Register("test_frame_facts",
                             &match::engine::testing::FrameFactProbe);
         resolver = std::make_unique<match::resolver::Resolver>(
-            store, runtime, bus, budget, conditions);
+            store, runtime, bus, budget, conditions, nlohmann::json::object());
     }
 };
 

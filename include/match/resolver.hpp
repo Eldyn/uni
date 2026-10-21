@@ -13,6 +13,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -236,11 +237,14 @@ public:
      * @param budgets     the match's the store `BudgetLedger`
      * (chain/event/must).
      * @param conditions  condition evaluator registry (branch cases).
+     * @param settings    frozen deck settings bag a rule expression reads as
+     * `@settings.<key>`; required so a resolver cannot run expression args
+     * without an explicit bag.
      * @param config      guard thresholds; defaults to `FromEnv()`.
      */
     Resolver(ecs::EntityStore& store, const ops::OpRuntime& runtime,
              ecs::EventBus& event_bus, ecs::BudgetLedger& budgets,
-             ConditionRegistry& conditions,
+             ConditionRegistry& conditions, nlohmann::json settings,
              ResolverConfig config = ResolverConfig::FromEnv());
 
     /**
@@ -310,12 +314,6 @@ public:
     }
 
     /**
-     * @brief Freeze the deck settings bag a rule expression reads as
-     *        `@settings.<key>`.
-     */
-    void SetSettings(nlohmann::json settings) { settings_ = std::move(settings); }
-
-    /**
      * @brief Bind the causal frame that fresh chains inherit.
      *
      * `Resolve` and `ResumeWindow` copy it into the chain's frame, so an op
@@ -344,6 +342,13 @@ private:
         kPause,     /**< result already carries a pause. */
         kAbort,     /**< chain budget breached. */
         kError,     /**< structural or op error. */
+    };
+
+    /** @brief Args an op node resolved from expressions, before entity binding. */
+    struct EvaluatedArgs {
+        std::map<std::string, std::vector<ecs::Entity>> selectors;
+        /** @brief Arg names that came from a `$expression` placeholder. */
+        std::set<std::string> expressions;
     };
 
     struct WalkState {
@@ -381,7 +386,17 @@ private:
     ResolveStatus Abort(WalkState& state, const std::string& node);
 
     void BindStandardSelectors(WalkState& state);
-    void BindSelectorArgs(WalkState& state, ops::OpArgs& args);
+
+    /**
+     * @brief Bind literal selector tokens named by the node's args.
+     *
+     * `expression_args` names the args that came from an expression: their
+     * evaluated value is a value, not a selector token, so an expression that
+     * happens to produce a string equal to `@self` must not be re-bound as a
+     * selector.
+     */
+    void BindSelectorArgs(WalkState& state, ops::OpArgs& args,
+                          const std::set<std::string>& expression_args);
     std::vector<ecs::Entity> ResolveSelector(WalkState& state,
                                              const std::string& token);
 
@@ -391,15 +406,17 @@ private:
      * Every expression arg is looked up in the graph's compiled expression
      * table under `<node>#arg.<runtime name>` and evaluated against a
      * `RuleContext` built for this node. A selector-typed arg collects the
-     * entities it selects into `selector_values`; the caller binds them after
-     * `BindSelectorArgs`. A run-time failure (math error, unbound variable,
-     * empty selector) logs and returns `kSkip` so the step is skipped instead
-     * of running on a default.
+     * entities it selects into `evaluated.selectors`; the caller binds them
+     * after `BindSelectorArgs`. A run-time failure (math error, unbound
+     * variable, empty selector, wrong result kind) logs a WARN and returns
+     * `kSkip` so the step is skipped instead of running on a default. A
+     * structural failure (non-object args, missing compiled expression) sets
+     * `state.result->error` and returns `kError`.
      */
-    ArgEvalStatus EvalExpressionArgs(
-        WalkState& state, const std::string& op_name,
-        const nlohmann::json& node, nlohmann::json& args,
-        std::map<std::string, std::vector<ecs::Entity>>& selector_values);
+    ArgEvalStatus EvalExpressionArgs(WalkState& state, const std::string& op_name,
+                                     const nlohmann::json& node,
+                                     nlohmann::json& args,
+                                     EvaluatedArgs& evaluated);
 
     /**
      * @brief True when an op's selector args name `@choose_player` unbound.
@@ -408,9 +425,12 @@ private:
      * prompt; when a graph names the selector without first opening that
      * prompt, the Resolver parks the prompt here and re-enters the same op
      * once an answer binds the selector. Returns false once
-     * `@choose_player` is bound, including on the re-entered pass.
+     * `@choose_player` is bound, including on the re-entered pass. Only the
+     * node's literal args are inspected: an expression arg is an opaque
+     * placeholder and cannot name the prompt.
      */
-    bool NeedsChoosePlayerPrompt(WalkState& state, const ops::OpArgs& args) const;
+    bool NeedsChoosePlayerPrompt(WalkState& state, const std::string& op_name,
+                                 const nlohmann::json& raw) const;
 
     /** @brief Usernames the `@choose_player` prompt offers `asker` (others). */
     nlohmann::json ChoosePlayerOptions(const ecs::Entity& asker) const;
@@ -445,7 +465,7 @@ private:
     ResolverConfig config_;
     const engine::MatchRegistries* registries_ = nullptr;
     const ops::CausalFrame* causal_source_ = nullptr;
-    nlohmann::json settings_ = nlohmann::json::object();
+    nlohmann::json settings_;
 };
 
 }  // namespace match::resolver

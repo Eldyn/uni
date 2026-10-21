@@ -215,6 +215,11 @@ struct ResolutionFrame {
  *
  * Undeclared extra args (legal when `allows_extra_args`) are reachable through
  * `Raw()` / `Find()`; the typed getters intentionally reject them.
+ *
+ * A selector arg the Resolver resolved from an expression has no entry in
+ * `Raw()` (its `{"$expression": ...}` placeholder is removed once the entities
+ * are bound), while a literal selector token stays visible there as its
+ * `@token` string. Read `FindEntities` / `EntitiesOrEmpty` for either.
  */
 class OpArgs {
 public:
