@@ -1,12 +1,12 @@
 {
   "log_auto_play_1": {
     "template": "{name}は[k={kind}]{cardName}[/k]を出させられた。",
-    "resolved": "Annは[k=uni:red_draw2]ドロー2 (+2)[/k]を出させられた。",
+    "resolved": "Annは[k=uni:red_draw2]赤 ドロー2 (+2)[/k]を出させられた。",
     "fallbackToEnglish": false
   },
   "log_auto_play_2": {
     "template": "{name}に選択肢なし。[k={kind}]{cardName}[/k]が場に出る。",
-    "resolved": "Annに選択肢なし。[k=uni:red_draw2]ドロー2 (+2)[/k]が場に出る。",
+    "resolved": "Annに選択肢なし。[k=uni:red_draw2]赤 ドロー2 (+2)[/k]が場に出る。",
     "fallbackToEnglish": false
   },
   "log_blocked_1": {
@@ -121,7 +121,7 @@
   },
   "log_play": {
     "template": "{name}は[k={kind}][c={color}]{cardName}[/c][/k]を出した。",
-    "resolved": "Annは[k=uni:red_draw2][c=red]ドロー2 (+2)[/c][/k]を出した。",
+    "resolved": "Annは[k=uni:red_draw2][c=red]赤 ドロー2 (+2)[/c][/k]を出した。",
     "fallbackToEnglish": false
   },
   "log_reshuffle_1": {

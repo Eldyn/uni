@@ -1,12 +1,12 @@
 {
   "log_auto_play_1": {
     "template": "{name} 님이 어쩔 수 없이 [k={kind}]{cardName}[/k] 카드를 냈습니다.",
-    "resolved": "Ann 님이 어쩔 수 없이 [k=uni:red_draw2]드로우 2 (+2)[/k] 카드를 냈습니다.",
+    "resolved": "Ann 님이 어쩔 수 없이 [k=uni:red_draw2]빨강 드로우 2 (+2)[/k] 카드를 냈습니다.",
     "fallbackToEnglish": false
   },
   "log_auto_play_2": {
     "template": "{name} 님은 선택지가 없습니다. [k={kind}]{cardName}[/k] 카드가 테이블에 올라갑니다.",
-    "resolved": "Ann 님은 선택지가 없습니다. [k=uni:red_draw2]드로우 2 (+2)[/k] 카드가 테이블에 올라갑니다.",
+    "resolved": "Ann 님은 선택지가 없습니다. [k=uni:red_draw2]빨강 드로우 2 (+2)[/k] 카드가 테이블에 올라갑니다.",
     "fallbackToEnglish": false
   },
   "log_blocked_1": {
@@ -121,7 +121,7 @@
   },
   "log_play": {
     "template": "{name} 님이 [k={kind}][c={color}]{cardName}[/c][/k]을 냈습니다.",
-    "resolved": "Ann 님이 [k=uni:red_draw2][c=red]드로우 2 (+2)[/c][/k]을 냈습니다.",
+    "resolved": "Ann 님이 [k=uni:red_draw2][c=red]빨강 드로우 2 (+2)[/c][/k]을 냈습니다.",
     "fallbackToEnglish": false
   },
   "log_reshuffle_1": {

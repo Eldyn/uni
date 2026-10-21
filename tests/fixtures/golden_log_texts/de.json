@@ -1,12 +1,12 @@
 {
   "log_auto_play_1": {
     "template": "{name} musste [k={kind}]{cardName}[/k] spielen.",
-    "resolved": "Ann musste [k=uni:red_draw2]Zieh 2 (+2)[/k] spielen.",
+    "resolved": "Ann musste [k=uni:red_draw2]Rot Zieh 2 (+2)[/k] spielen.",
     "fallbackToEnglish": false
   },
   "log_auto_play_2": {
     "template": "Keine Wahl für {name}: [k={kind}]{cardName}[/k] landet auf dem Tisch.",
-    "resolved": "Keine Wahl für Ann: [k=uni:red_draw2]Zieh 2 (+2)[/k] landet auf dem Tisch.",
+    "resolved": "Keine Wahl für Ann: [k=uni:red_draw2]Rot Zieh 2 (+2)[/k] landet auf dem Tisch.",
     "fallbackToEnglish": false
   },
   "log_blocked_1": {
@@ -121,7 +121,7 @@
   },
   "log_play": {
     "template": "{name} spielt [k={kind}][c={color}]{cardName}[/c][/k].",
-    "resolved": "Ann spielt [k=uni:red_draw2][c=red]Zieh 2 (+2)[/c][/k].",
+    "resolved": "Ann spielt [k=uni:red_draw2][c=red]Rot Zieh 2 (+2)[/c][/k].",
     "fallbackToEnglish": false
   },
   "log_reshuffle_1": {

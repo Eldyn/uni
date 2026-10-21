@@ -1,12 +1,12 @@
 {
   "log_auto_play_1": {
     "template": "{name} was made to play [k={kind}]{cardName}[/k].",
-    "resolved": "Ann was made to play [k=uni:red_draw2]Draw Two (+2)[/k].",
+    "resolved": "Ann was made to play [k=uni:red_draw2]Red Draw Two (+2)[/k].",
     "fallbackToEnglish": false
   },
   "log_auto_play_2": {
     "template": "No choice for {name}: [k={kind}]{cardName}[/k] hits the table.",
-    "resolved": "No choice for Ann: [k=uni:red_draw2]Draw Two (+2)[/k] hits the table.",
+    "resolved": "No choice for Ann: [k=uni:red_draw2]Red Draw Two (+2)[/k] hits the table.",
     "fallbackToEnglish": false
   },
   "log_blocked_1": {
@@ -121,7 +121,7 @@
   },
   "log_play": {
     "template": "{name} plays [k={kind}][c={color}]{cardName}[/c][/k].",
-    "resolved": "Ann plays [k=uni:red_draw2][c=red]Draw Two (+2)[/c][/k].",
+    "resolved": "Ann plays [k=uni:red_draw2][c=red]Red Draw Two (+2)[/c][/k].",
     "fallbackToEnglish": false
   },
   "log_reshuffle_1": {

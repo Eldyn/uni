@@ -1,12 +1,12 @@
 {
   "log_auto_play_1": {
     "template": "{name} è costretto a giocare [k={kind}]{cardName}[/k].",
-    "resolved": "Ann è costretto a giocare [k=uni:red_draw2]Pesca Due (+2)[/k].",
+    "resolved": "Ann è costretto a giocare [k=uni:red_draw2]Rosso Pesca Due (+2)[/k].",
     "fallbackToEnglish": false
   },
   "log_auto_play_2": {
     "template": "Nessuna scelta per {name}: [k={kind}]{cardName}[/k] finisce sul tavolo.",
-    "resolved": "Nessuna scelta per Ann: [k=uni:red_draw2]Pesca Due (+2)[/k] finisce sul tavolo.",
+    "resolved": "Nessuna scelta per Ann: [k=uni:red_draw2]Rosso Pesca Due (+2)[/k] finisce sul tavolo.",
     "fallbackToEnglish": false
   },
   "log_blocked_1": {
@@ -121,7 +121,7 @@
   },
   "log_play": {
     "template": "{name} gioca [k={kind}][c={color}]{cardName}[/c][/k].",
-    "resolved": "Ann gioca [k=uni:red_draw2][c=red]Pesca Due (+2)[/c][/k].",
+    "resolved": "Ann gioca [k=uni:red_draw2][c=red]Rosso Pesca Due (+2)[/c][/k].",
     "fallbackToEnglish": false
   },
   "log_reshuffle_1": {
