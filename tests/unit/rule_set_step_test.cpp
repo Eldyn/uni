@@ -275,6 +275,38 @@ TEST_CASE("set step: a partial multi-card write keeps the recorded change") {
     CHECK(state->properties.at("uni:stunned") == true);
 }
 
+TEST_CASE("set step: a math error is a mod error") {
+    SetFixture fixture;
+    fixture.Declare(CardProperty("uni:charges", "int"));
+    fixture.BindPlayed(fixture.world.card);
+
+    LogCapture log;
+    const match::resolver::ResolveResult result =
+        fixture.Run(SetSteps({"$played.uni:charges = 1 / 0"}));
+    REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
+    CHECK(result.events.empty());
+    CHECK(log.Text().find("ERROR") != std::string::npos);
+    CHECK(log.Text().find("division_by_zero") != std::string::npos);
+    CHECK(log.Text().find("mod 'm'") != std::string::npos);
+    CHECK(log.Text().find("set 's0'") != std::string::npos);
+    CHECK(log.Text().find("WARN") == std::string::npos);
+}
+
+TEST_CASE("set step: an empty selector skip stays a warning") {
+    SetFixture fixture;
+    fixture.Declare(CardProperty("uni:stunned", "boolean"));
+    fixture.BindPlayed(fixture.world.card);
+
+    LogCapture log;
+    const match::resolver::ResolveResult result =
+        fixture.Run(SetSteps({"@target.uni:stunned = true"}));
+    REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
+    CHECK(result.events.empty());
+    CHECK(log.Text().find("WARN") != std::string::npos);
+    CHECK(log.Text().find("empty_selector") != std::string::npos);
+    CHECK(log.Text().find("ERROR") == std::string::npos);
+}
+
 TEST_CASE("set step: a write clamps through the declared range") {
     SetFixture fixture;
     match::cardschema::PropertyDef charges = CardProperty("uni:charges", "int");

@@ -1146,8 +1146,16 @@ Resolver::WalkCode Resolver::StepSet(WalkState& state,
         AppendEvent(state, ops::MakeEvent("card_changed", std::move(payload)));
     }
     if (error.has_value()) {
-        Logger::Warn("[Resolver] set '", node_id,
-                     "' skipped: ", error->code, ": ", error->message);
+        // INFO: an empty selector is the author's deliberate "nobody" case, so
+        //       it stays a warning (§5.8). Every other eval failure — a math
+        //       error, an overflow, a refused write — is a mod error (§5.9).
+        if (error->code == "empty_selector") {
+            Logger::Warn("[Resolver] set '", node_id, "' skipped: ",
+                         error->code, ": ", error->message);
+        } else {
+            Logger::Error("[Resolver] mod '", state.mod_id, "' set '", node_id,
+                          "' failed: ", error->code, ": ", error->message);
+        }
         const std::string next = node.value("next", std::string());
         if (!next.empty()) stack.push_back(next);
         return WalkCode::kContinue;
