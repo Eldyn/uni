@@ -444,6 +444,16 @@ public:
     /** @brief Register a director-created card, returning its wire bits. */
     std::optional<uint32_t> RegisterStackedCard(ecs::Entity card,
                                                 const std::string& kind_id);
+
+    /**
+     * @brief Append a server-authored event to the match event log.
+     *
+     * Used by the Creative director card-control ops, which mutate the live
+     * store directly instead of through the mod op layer. The event is stamped
+     * with the current causal frame and reaches recipients like any other
+     * event emitted by the engine.
+     */
+    void EmitServerEvent(std::string_view type, nlohmann::json payload);
     /** @brief The streak values of this match. */
     const match::streak::StreakEngine& Streaks() const { return streaks_; }
     /** @brief The derived event windows of this match. */
