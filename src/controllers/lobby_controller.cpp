@@ -7,6 +7,8 @@
 #include "websocket_context.hpp"
 #include <WebSocketProtocol.h>
 #include <controllers/lobby_controller.hpp>
+#include <avatar/rules.hpp>
+#include <common/mod_access.hpp>
 #include <common/env.hpp>
 #include <common/ws.hpp>
 #include <common/payloads.hpp>
@@ -19,6 +21,7 @@
 #include <match/server/match_session.hpp>
 #include <match/server/stats_gate.hpp>
 #include <economy/payout.hpp>
+#include <economy/economy_service.hpp>
 #include <services/auth_service.hpp>
 #include <services/stats_service.hpp>
 #include <logger.hpp>
@@ -851,6 +854,11 @@ void LobbyController::HandleCreate(WsContext ctx, const json& message) {
         [this](const std::string& c) { return code_to_id_.count(c) > 0; },
         absolute_max_lobby_members_);
 
+    // INFO: a default setting must never enter a lobby before its host owns
+    //       the rules it names. Today `Lobby::Create` leaves the list empty.
+    built.settings.active_mods = uni::lobby::Reconcile(
+        built.settings.active_mods, AvailableModsFor(built));
+
     Lobby& lobby = lobbies_.emplace(id, std::move(built)).first->second;
 
     if (!match::modload::IsDevContentAllowed()) ApplyFirstDeck(lobby.settings);
@@ -1397,7 +1405,7 @@ match::modload::LoadResult LobbyController::ScanAndValidateMods() const {
 }
 
 std::shared_ptr<const LobbyController::ModsSnapshot>
-LobbyController::HttpModsSnapshot() {
+LobbyController::HttpModsSnapshot() const {
     constexpr auto kTtl = std::chrono::seconds(5);
     const auto now = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> guard(mods_snapshot_mutex_);
@@ -1411,6 +1419,45 @@ LobbyController::HttpModsSnapshot() {
     mods_snapshot_ = std::make_shared<const ModsSnapshot>(
         ModsSnapshot{std::move(loaded), std::move(index), now});
     return mods_snapshot_;
+}
+
+std::vector<std::string> LobbyController::AvailableModsFor(
+    const Lobby& lobby) const {
+    const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
+
+    std::vector<std::string> loaded;
+    loaded.reserve(snapshot->loaded.mods.size());
+    for (const auto& mod : snapshot->loaded.mods) {
+        loaded.push_back(mod.manifest.id);
+    }
+
+    // INFO: the host is the only provider in Phase 1. It names rule-set item
+    //       ids, never raw mod ids, so ownership must come from the catalogue.
+    std::vector<uni::lobby::ModProvider> providers;
+    if (economy_ != nullptr) {
+        uni::lobby::ModProvider host;
+        for (const uni::avatar::RuleSet& rule :
+             uni::avatar::RuleCatalogue::Instance().All()) {
+            if (economy_->OwnsItem(lobby.host, rule.id)) {
+                host.mods.push_back(rule.id);
+            }
+        }
+        providers.push_back(std::move(host));
+    }
+
+    std::vector<std::string> available =
+        uni::lobby::AvailableMods(loaded, providers);
+
+    // INFO: the base mod is always on and is never sold, so it is never in
+    //       `official.json`. The gate below must still accept it.
+    const std::string base(match::modload::kBaseModId);
+    if (std::ranges::find(loaded, base) != loaded.end()) {
+        available.push_back(base);
+        std::ranges::sort(available);
+        available.erase(std::unique(available.begin(), available.end()),
+                        available.end());
+    }
+    return available;
 }
 
 bool LobbyController::UserInOtherLobby(const std::string& username, uint32_t except_lobby_id) {
@@ -1705,6 +1752,22 @@ void LobbyController::HandleUpdateSettings(WsContext ctx, const json& message) {
                     "unknown deck: " + deck_id);
                 return;
             }
+            // INFO: a deck snapshot carries its own mod list. Check it here so
+            //       a deck cannot enable a rule set the host does not own.
+            const std::vector<std::string> available = AvailableModsFor(lobby);
+            const auto deck_mods = new_settings.deck.find("mods");
+            if (deck_mods != new_settings.deck.end() && deck_mods->is_array()) {
+                for (const auto& value : *deck_mods) {
+                    if (!value.is_string()) continue;
+                    const std::string mod = value.get<std::string>();
+                    if (!std::ranges::contains(available, mod)) {
+                        broadcaster_.SendError(
+                            ctx.socket, ctx.op_code,
+                            contract::ErrorCode::kRuleNotOwned, request_id, mod);
+                        return;
+                    }
+                }
+            }
         }
     }
 
@@ -1734,6 +1797,18 @@ void LobbyController::HandleUpdateSettings(WsContext ctx, const json& message) {
         return;
     }
     new_settings.Sanitize(absolute_max_lobby_members_);
+
+    // INFO: only the host gates rule use. A joiner never needs to own the
+    //       enabled rule sets; the match runs them for everyone.
+    const std::vector<std::string> available = AvailableModsFor(lobby);
+    for (const std::string& mod : new_settings.active_mods) {
+        if (!std::ranges::contains(available, mod)) {
+            broadcaster_.SendError(ctx.socket, ctx.op_code,
+                                   contract::ErrorCode::kRuleNotOwned,
+                                   request_id, mod);
+            return;
+        }
+    }
 
     if (lobby.session != nullptr &&
         (lobby.settings.creative != new_settings.creative ||
@@ -1875,6 +1950,35 @@ void LobbyController::HandleStartGame(WsContext context, const nlohmann::json& m
     }
     if (deck_def.mods.empty()) deck_def.mods.push_back("uni");
     AppendActiveMods(deck_def, lobby.settings);
+
+    // INFO: fail-closed rule gate: a lobby may hold a stale setting from before
+    //       an ownership change, so recheck the live settings and the selected
+    //       deck before any content is assembled.
+    const std::vector<std::string> available = AvailableModsFor(lobby);
+    auto reject_unowned = [&](const std::string& mod) {
+        Logger::Error("[Lobby] Start failed: rule set not owned for mod '",
+                      mod, "'");
+        broadcaster_.SendError(context.socket, context.op_code,
+                               contract::ErrorCode::kRuleNotOwned, request_id,
+                               mod);
+    };
+    for (const std::string& mod : lobby.settings.active_mods) {
+        if (!std::ranges::contains(available, mod)) {
+            reject_unowned(mod);
+            return;
+        }
+    }
+    const auto deck_mods = lobby.settings.deck.find("mods");
+    if (deck_mods != lobby.settings.deck.end() && deck_mods->is_array()) {
+        for (const auto& value : *deck_mods) {
+            if (!value.is_string()) continue;
+            const std::string mod = value.get<std::string>();
+            if (!std::ranges::contains(available, mod)) {
+                reject_unowned(mod);
+                return;
+            }
+        }
+    }
 
     // INFO: fail closed at the match boundary: every mod the deck
     //       requires must be present and valid, otherwise a mod that failed
@@ -2174,6 +2278,18 @@ bool LobbyController::RemoveMember(uint32_t lobby_id, const std::string& usernam
         for (auto& cb : on_lobby_destroyed_) cb(invite_code);
         Logger::Log("[Lobby] Destroyed lobby ", lobby_id, " (no humans left)");
         return false;
+    }
+
+    // INFO: when a human provider leaves, the mods it made available and the
+    //       items that depend on them must turn off with it. Phase 1 has only
+    //       the host provider, so this is a no-op until the Workshop lands.
+    if (result.found) {
+        std::vector<std::string> reconciled = uni::lobby::Reconcile(
+            lobby.settings.active_mods, AvailableModsFor(lobby));
+        if (reconciled != lobby.settings.active_mods) {
+            lobby.settings.active_mods = std::move(reconciled);
+            BroadcastUpdate(lobby);
+        }
     }
     return true;
 }

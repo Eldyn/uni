@@ -2604,3 +2604,4 @@ components:
         FriendRequestNotFound: friend_request_not_found
         SpectatorCannotAct: spectator_cannot_act
         InternalError: internal_error
+        RuleNotOwned: rule_not_owned
