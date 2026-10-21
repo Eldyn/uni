@@ -62,6 +62,9 @@ public:
 private:
     /** @brief The `Random` body, callable from the const selector path. */
     int64_t DrawRandom(int64_t low, int64_t high) const;
+    /** @brief Decode a stored fact, rejecting a stale entity generation. */
+    std::optional<match::expr::Value> DecodeStoredFact(
+        const nlohmann::json& fact) const;
 
     RuleContextDeps deps_;
     std::vector<ecs::Entity> seats_;             // ActivePlayersBySeat order.

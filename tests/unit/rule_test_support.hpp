@@ -8,20 +8,37 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 
 namespace match::engine::testing {
 
+/**
+ * @brief A minimal assembled world: match, three seats, cards, piles and RNG.
+ *
+ * Seats are ana (0, holds one card), bo (1, empty hand, carries `uni:burn`)
+ * and cy (2, no `hand` component). Seat order is the vector order, so
+ * `next`/`prev` are distinguishable: `next(ana) == bo`, `prev(ana) == cy`.
+ */
 struct RuleWorld {
+    /** Seed of the fixture `RngState`; `@rand` draws from it. */
+    static constexpr uint64_t kSeed = 0x5EED5EEDULL;
+
     ecs::EntityStore store;
     MatchRegistries registries;
     std::shared_ptr<AssemblyContent> content = std::make_shared<AssemblyContent>();
     ecs::Entity match{};
     ecs::Entity ana{};
     ecs::Entity bo{};
+    ecs::Entity cy{};
     ecs::Entity card{};
+    ecs::Entity hand_card{};
+    ecs::Entity draw{};
+    ecs::Entity discard{};
+    ecs::Entity discard_top{};
     ops::ResolutionFrame frame;
 
     RuleWorld() {
@@ -35,30 +52,46 @@ struct RuleWorld {
         ecs::MatchMeta meta;
         meta.turn = 3;
         store.Add(match, meta);
+        ecs::RngState rng;
+        rng.seed = kSeed;
+        store.Add(match, rng);
         registries.match = match;
 
-        ana = store.Create();
-        ecs::PlayerInfo ana_info;
-        ana_info.username = "ana";
-        ana_info.seat = 0;
-        store.Add(ana, ana_info);
+        ana = CreateSeat("ana", 0);
         store.Add(ana, ecs::Hand{});
-
-        bo = store.Create();
-        ecs::PlayerInfo bo_info;
-        bo_info.username = "bo";
-        bo_info.seat = 1;
-        store.Add(bo, bo_info);
+        bo = CreateSeat("bo", 1);
         store.Add(bo, ecs::Hand{});
+        ecs::Status burn;
+        burn.status_id = "uni:burn";
+        burn.magnitude = 2;
+        ecs::StatusList burn_list;
+        burn_list.instances.push_back(burn);
+        store.Add(bo, std::move(burn_list));
+        cy = CreateSeat("cy", 2);
 
-        card = store.Create();
-        ecs::CardIdentity identity;
-        identity.kind_id = "uni:draw2";
-        store.Add(card, identity);
-        store.Add(card, ecs::InZone{});
+        card = CreateCard("uni:draw2");
+        hand_card = CreateCard("uni:draw2");
 
-        registries.players = {ana, bo};
-        registries.cards.push_back(card);
+        draw = store.Create();
+        ecs::PileContents draw_contents;
+        draw_contents.kind = ecs::PileKind::kDraw;
+        draw_contents.cards = {CreateCard("uni:draw2"), CreateCard("uni:draw2")};
+        store.Add(draw, draw_contents);
+
+        discard = store.Create();
+        ecs::PileContents discard_contents;
+        discard_contents.kind = ecs::PileKind::kDiscard;
+        const ecs::Entity discard_bottom = CreateCard("uni:draw2");
+        discard_top = CreateCard("uni:draw2");
+        discard_contents.cards = {discard_bottom, discard_top};
+        store.Add(discard, discard_contents);
+
+        // INFO: fetched last; every `Hand` is already in the pool, so no later
+        //       `Add` can reallocate the vector this pointer walks.
+        ecs::Hand* ana_hand = store.Get<ecs::Hand>(ana);
+        if (ana_hand != nullptr) ana_hand->cards.push_back(hand_card);
+
+        registries.players = {ana, bo, cy};
     }
 
     resolver::SelectorContext Selectors() const {
@@ -70,15 +103,37 @@ struct RuleWorld {
     RuleContextDeps Deps() {
         auto next = [this](ecs::Entity from) {
             return from == ana ? std::optional<ecs::Entity>(bo)
+                 : from == bo  ? std::optional<ecs::Entity>(cy)
                                : std::optional<ecs::Entity>(ana);
         };
         auto previous = [this](ecs::Entity from) {
-            return from == ana ? std::optional<ecs::Entity>(bo)
+            return from == ana ? std::optional<ecs::Entity>(cy)
+                 : from == cy  ? std::optional<ecs::Entity>(bo)
                                : std::optional<ecs::Entity>(ana);
         };
         return RuleContextDeps{store, &registries, Selectors(),
                                nlohmann::json::object(), std::move(next),
                                std::move(previous), &frame};
+    }
+
+private:
+    ecs::Entity CreateSeat(std::string username, uint32_t seat) {
+        const ecs::Entity created = store.Create();
+        ecs::PlayerInfo info;
+        info.username = std::move(username);
+        info.seat = seat;
+        store.Add(created, info);
+        return created;
+    }
+
+    ecs::Entity CreateCard(std::string kind_id) {
+        const ecs::Entity created = store.Create();
+        ecs::CardIdentity identity;
+        identity.kind_id = std::move(kind_id);
+        store.Add(created, identity);
+        store.Add(created, ecs::InZone{});
+        registries.cards.push_back(created);
+        return created;
     }
 };
 

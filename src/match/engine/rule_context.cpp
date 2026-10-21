@@ -1,10 +1,8 @@
 #include <match/engine/rule_context.hpp>
 
-#include <match/ops/op_helpers.hpp>
 #include <match/modload/rule_schema.hpp>
+#include <match/ops/op_helpers.hpp>
 #include <match/status.hpp>
-
-#include <logger.hpp>
 
 #include <algorithm>
 #include <set>
@@ -16,18 +14,31 @@ using match::expr::EntityRef;
 using match::expr::Type;
 using match::expr::Value;
 
+/**
+ * @brief The member-set fact shape: a JSON array of member identifiers.
+ *
+ * A fact array is a member set only when every item is a string; an array of
+ * numbers is a different fact (an int set) and stays unbound here.
+ */
+std::optional<std::set<std::string>> DecodeMemberSet(const nlohmann::json& value) {
+    if (!value.is_array()) return std::nullopt;
+    std::set<std::string> members;
+    for (const nlohmann::json& item : value) {
+        if (!item.is_string()) return std::nullopt;
+        members.insert(item.get<std::string>());
+    }
+    return members;
+}
+
 std::optional<Value> DecodeFact(const nlohmann::json& value) {
     if (value.is_boolean()) return Value(value.get<bool>());
     if (value.is_number_integer()) return Value(value.get<int64_t>());
     if (value.is_number()) return Value(value.get<double>());
     if (value.is_string()) return Value(value.get<std::string>());
     if (value.is_array()) {
-        std::set<std::string> members;
-        for (const nlohmann::json& item : value) {
-            if (!item.is_string()) return std::nullopt;
-            members.insert(item.get<std::string>());
-        }
-        return Value(std::move(members));
+        std::optional<std::set<std::string>> members = DecodeMemberSet(value);
+        if (!members.has_value()) return std::nullopt;
+        return Value(std::move(*members));
     }
     if (value.is_object() && value.contains("kind") && value["kind"].is_string()) {
         const std::string name = value["kind"].get<std::string>();
@@ -47,6 +58,89 @@ std::optional<Value> DecodeFact(const nlohmann::json& value) {
     return std::nullopt;
 }
 
+/**
+ * @brief The declared type's zero: what a property without a default reads as.
+ */
+std::optional<Value> ZeroValue(Type declared) {
+    switch (declared) {
+        case Type::kBool:
+            return Value(false);
+        case Type::kInt:
+            return Value(int64_t{0});
+        case Type::kFloat:
+            return Value(0.0);
+        case Type::kString:
+            return Value(std::string());
+        case Type::kMemberSet:
+            return Value(std::set<std::string>{});
+        default:
+            return std::nullopt;
+    }
+}
+
+/**
+ * @brief Decode a stored card-property value as its declared expression type.
+ *
+ * The loader accepts an integer default for a `float` property and a plain
+ * string for a `member` property, so the declared type decides the value type
+ * rather than the JSON spelling.
+ */
+std::optional<Value> DecodeDeclaredFact(const nlohmann::json& raw, Type declared) {
+    switch (declared) {
+        case Type::kBool:
+            return raw.is_boolean() ? std::optional<Value>(Value(raw.get<bool>()))
+                                    : std::nullopt;
+        case Type::kInt:
+            if (raw.is_number_integer()) return Value(raw.get<int64_t>());
+            if (raw.is_number()) return Value(static_cast<int64_t>(raw.get<double>()));
+            return std::nullopt;
+        case Type::kFloat:
+            return raw.is_number() ? std::optional<Value>(Value(raw.get<double>()))
+                                   : std::nullopt;
+        case Type::kString:
+            return raw.is_string()
+                       ? std::optional<Value>(Value(raw.get<std::string>()))
+                       : std::nullopt;
+        case Type::kMemberSet: {
+            if (raw.is_string()) {
+                return Value(std::set<std::string>{raw.get<std::string>()});
+            }
+            std::optional<std::set<std::string>> members = DecodeMemberSet(raw);
+            if (!members.has_value()) return std::nullopt;
+            return Value(std::move(*members));
+        }
+        default:
+            return std::nullopt;
+    }
+}
+
+/** @brief The property's value: the typed zero when it declares no default. */
+std::optional<Value> DecodePropertyValue(const nlohmann::json& raw,
+                                         Type declared) {
+    if (raw.is_null()) return ZeroValue(declared);
+    return DecodeDeclaredFact(raw, declared);
+}
+
+/**
+ * @brief `value` clamped to `range` when it is numeric; unchanged otherwise.
+ *
+ * `PropertyDef::range` is a `[low, high]` pair; the clamped value is what gets
+ * stored and recorded, never the out-of-range input.
+ */
+Value ClampedValue(const std::optional<std::pair<double, double>>& range,
+                   const Value& value) {
+    if (!range.has_value()) return value;
+    if (const int64_t* number = std::get_if<int64_t>(&value)) {
+        const double bounded =
+            std::clamp(static_cast<double>(*number), range->first, range->second);
+        return Value(static_cast<int64_t>(bounded));
+    }
+    if (const double* number = std::get_if<double>(&value)) {
+        return Value(std::clamp(*number, range->first, range->second));
+    }
+    return value;
+}
+
 nlohmann::json ToJson(const Value& value) {
     if (const bool* flag = std::get_if<bool>(&value)) return *flag;
     if (const int64_t* number = std::get_if<int64_t>(&value)) return *number;
@@ -64,8 +158,9 @@ Type ValueType(const Value& value) {
     if (std::holds_alternative<double>(value)) return Type::kFloat;
     if (std::holds_alternative<std::string>(value)) return Type::kString;
     if (std::holds_alternative<std::set<std::string>>(value)) return Type::kMemberSet;
-    if (std::holds_alternative<EntityRef>(value)) return std::get<EntityRef>(value).kind;
-    return Type::kSeat;
+    if (const EntityRef* entity = std::get_if<EntityRef>(&value)) return entity->kind;
+    // INFO: the only remaining alternative is a selector result (card/seat set).
+    return Type::kSeatSet;
 }
 
 }  // namespace
@@ -91,6 +186,28 @@ EntityRef RuleContext::ToEntityRef(ecs::Entity entity, Type kind) {
 
 nlohmann::json RuleContext::EncodeEntity(ecs::Entity entity, Type kind) {
     return ops::EntityFactJson(entity, match::expr::TypeName(kind));
+}
+
+std::optional<Value> RuleContext::DecodeStoredFact(
+    const nlohmann::json& fact) const {
+    std::optional<Value> decoded = DecodeFact(fact);
+    if (!decoded.has_value()) return decoded;
+    const EntityRef* entity = std::get_if<EntityRef>(&*decoded);
+    if (entity == nullptr) return decoded;
+    if (entity->kind == Type::kSettings || entity->kind == Type::kRule) {
+        return decoded;
+    }
+    // INFO: an entity fact names the generation it was encoded from. A slot
+    //       recycled since then must not resolve to its new occupant, so a
+    //       fact without a generation is unbound too.
+    if (!fact.contains("generation") || !fact["generation"].is_number_integer()) {
+        return std::nullopt;
+    }
+    const ecs::Entity handle{
+        static_cast<uint32_t>(entity->id),
+        static_cast<uint32_t>(fact["generation"].get<int64_t>())};
+    if (!deps_.store.IsAlive(handle)) return std::nullopt;
+    return decoded;
 }
 
 std::optional<ecs::Entity> RuleContext::ToEntity(EntityRef entity) const {
@@ -138,11 +255,11 @@ std::vector<EntityRef> RuleContext::ResolveSelector(std::string_view name) const
         return out;
     }
     if (name == "all" || name == "others") {
+        // INFO: `others` is relative to self; without a self context there is
+        //       no safe "everyone but me", so it binds nothing.
+        if (name == "others" && !deps_.selectors.self.has_value()) return out;
         for (ecs::Entity seat : seats_) {
-            if (name == "others" && deps_.selectors.self.has_value()
-                && seat == *deps_.selectors.self) {
-                continue;
-            }
+            if (name == "others" && seat == *deps_.selectors.self) continue;
             out.push_back(ToEntityRef(seat, Type::kSeat));
         }
         return out;
@@ -179,7 +296,7 @@ std::optional<Value> RuleContext::ReadProperty(EntityRef entity,
         if (!deps_.settings.is_object()) return std::nullopt;
         const auto found = deps_.settings.find(std::string(key));
         if (found == deps_.settings.end()) return std::nullopt;
-        return DecodeFact(*found);
+        return DecodeStoredFact(*found);
     }
     const std::optional<ecs::Entity> resolved = ToEntity(entity);
     if (!resolved.has_value()) return std::nullopt;
@@ -233,10 +350,10 @@ std::optional<Value> RuleContext::ReadProperty(EntityRef entity,
                     const auto stored = state->properties.find(std::string(key));
                     if (stored != state->properties.end()) raw = stored->second;
                 }
-                if (property->second.type == "member" && raw.is_string()) {
-                    return Value(std::set<std::string>{raw.get<std::string>()});
-                }
-                return DecodeFact(raw);
+                const std::optional<Type> declared =
+                    match::modload::ExprTypeOfPropertyType(property->second.type);
+                if (!declared.has_value()) return DecodeStoredFact(raw);
+                return DecodePropertyValue(raw, *declared);
             }
         }
         return std::nullopt;
@@ -256,17 +373,13 @@ std::optional<Value> RuleContext::ReadProperty(EntityRef entity,
         }
         if (key == "deck_size") {
             const auto pile = ops::FindPile(deps_.store, ecs::PileKind::kDraw);
-            return pile.has_value()
-                       ? std::optional<Value>(Value(static_cast<int64_t>(
-                             ops::PileOf(deps_.store, *pile).size())))
-                       : std::optional<Value>(Value(int64_t{0}));
+            if (!pile.has_value()) return std::nullopt;
+            return Value(static_cast<int64_t>(ops::PileOf(deps_.store, *pile).size()));
         }
         if (key == "discard_size") {
             const auto pile = ops::FindPile(deps_.store, ecs::PileKind::kDiscard);
-            return pile.has_value()
-                       ? std::optional<Value>(Value(static_cast<int64_t>(
-                             ops::PileOf(deps_.store, *pile).size())))
-                       : std::optional<Value>(Value(int64_t{0}));
+            if (!pile.has_value()) return std::nullopt;
+            return Value(static_cast<int64_t>(ops::PileOf(deps_.store, *pile).size()));
         }
         if (key == "top") {
             const auto pile = ops::FindPile(deps_.store, ecs::PileKind::kDiscard);
@@ -304,40 +417,45 @@ bool RuleContext::WriteProperty(EntityRef entity, std::string_view key,
         if (property == deps_.registries->content->card_properties.end()) {
             return false;
         }
+        const match::cardschema::PropertyDef& definition = property->second;
         const std::optional<Type> declared =
-            match::modload::ExprTypeOfPropertyType(property->second.type);
-        if (!declared.has_value() || match::expr::TypeName(*declared)
-                                        != match::expr::TypeName(ValueType(value))) {
+            match::modload::ExprTypeOfPropertyType(definition.type);
+        if (!declared.has_value()) return false;
+        const Value applied = ClampedValue(definition.range, value);
+        if (match::expr::TypeName(*declared)
+            != match::expr::TypeName(ValueType(applied))) {
             return false;
         }
-        ecs::CardState* state = deps_.store.Get<ecs::CardState>(target);
-        nlohmann::json previous = property->second.default_value;
-        if (state != nullptr) {
-            const auto stored = state->properties.find(std::string(key));
-            if (stored != state->properties.end()) previous = stored->second;
+        // INFO: validate the value shape before touching the store, so a
+        //       refused write never leaves a fresh `CardState` behind.
+        nlohmann::json stored = ToJson(applied);
+        if (definition.type == "member") {
+            const auto* members = std::get_if<std::set<std::string>>(&applied);
+            if (members == nullptr || members->size() != 1) return false;
+            stored = *members->begin();
         }
+        ecs::CardState* state = deps_.store.Get<ecs::CardState>(target);
+        nlohmann::json current_raw = definition.default_value;
+        if (state != nullptr) {
+            const auto found = state->properties.find(std::string(key));
+            if (found != state->properties.end()) current_raw = found->second;
+        }
+        const std::optional<Value> current =
+            DecodePropertyValue(current_raw, *declared);
+        if (!current.has_value()) return false;
+        // INFO: re-setting the current value is accepted but recorded nothing,
+        //       so it cannot re-enter the rule pipeline as a change.
+        if (*current == applied) return true;
         if (state == nullptr) {
             state = deps_.store.Add(target, ecs::CardState{});
         }
         if (state == nullptr) return false;
-        nlohmann::json stored = ToJson(value);
-        if (property->second.type == "member") {
-            const auto* members = std::get_if<std::set<std::string>>(&value);
-            if (members == nullptr || members->size() != 1) return false;
-            stored = *members->begin();
-        }
         state->properties[std::string(key)] = std::move(stored);
         PropertyChange change;
         change.entity = entity;
         change.key = std::string(key);
-        Value previous_value = DecodeFact(previous).value_or(Value(int64_t{0}));
-        if (property->second.type == "member") {
-            if (const auto* text = std::get_if<std::string>(&previous_value)) {
-                previous_value = std::set<std::string>{*text};
-            }
-        }
-        change.previous = std::move(previous_value);
-        change.value = value;
+        change.previous = *current;
+        change.value = applied;
         changes_.push_back(std::move(change));
         return true;
     }
@@ -346,12 +464,13 @@ bool RuleContext::WriteProperty(EntityRef entity, std::string_view key,
         const std::set<std::string>* members = std::get_if<std::set<std::string>>(&value);
         if (members == nullptr || members->size() > 1) return false;
         ecs::ActiveTypeReq* req = deps_.store.Get<ecs::ActiveTypeReq>(target);
-        if (req == nullptr) req = deps_.store.Add(target, ecs::ActiveTypeReq{});
-        if (req == nullptr) return false;
         std::set<std::string> previous;
-        if (req->type.has_value() && !req->type->empty()) {
+        if (req != nullptr && req->type.has_value() && !req->type->empty()) {
             previous.insert(*req->type);
         }
+        if (previous == *members) return true;
+        if (req == nullptr) req = deps_.store.Add(target, ecs::ActiveTypeReq{});
+        if (req == nullptr) return false;
         req->type = members->empty() ? std::nullopt
                                      : std::optional<std::string>(*members->begin());
         PropertyChange change;
@@ -369,7 +488,7 @@ std::optional<Value> RuleContext::GetVariable(std::string_view name) const {
     if (deps_.frame == nullptr) return std::nullopt;
     const nlohmann::json* fact = deps_.frame->FindFact(name);
     if (fact == nullptr) return std::nullopt;
-    return DecodeFact(*fact);
+    return DecodeStoredFact(*fact);
 }
 
 bool RuleContext::HasTag(EntityRef entity, std::string_view tag) const {
