@@ -248,7 +248,7 @@ describe("storeCardDefs kind table", () => {
 							{
 								id: "uni:red",
 								attribute: "uni:color",
-								display_name: "uni.color.red",
+								display_name: "uni:color.red",
 								order: 0,
 								tags: ["colored", "red"],
 								properties: { points: 1 },
@@ -295,7 +295,7 @@ describe("storeCardDefs kind table", () => {
 		});
 
 		const member = storeCardDefs.lookupMember("uni:red");
-		expect(member?.display_name).toBe("uni.color.red");
+		expect(member?.display_name).toBe("uni:color.red");
 		expect(member?.properties).toEqual({ points: 1 });
 		expect(member?.contribute?.base).toEqual({
 			sprite: undefined,

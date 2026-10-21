@@ -85,7 +85,7 @@ describe("faceCompositor: fallback", () => {
 		]);
 	});
 
-	it("keeps the shipped uni face as the fallback", () => {
+	it("falls back to the defs face when the kind has no contributions", () => {
 		const kind: CompositorKindDef = {
 			string_id: "uni:reverse",
 			face: { kind: "text", color: "blue", label: "reverse", art_version: 1 },

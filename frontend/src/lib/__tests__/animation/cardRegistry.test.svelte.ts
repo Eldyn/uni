@@ -656,7 +656,7 @@ describe("CardRegistry queue abandonment", () => {
 		expect(meta.properties).toEqual({ "uni:revealed": true });
 	});
 
-	it("updates the live handle when card state changes", () => {
+	it("registerCardMeta replaces the members and properties on the live handle", () => {
 		const queue = createCardRegistry();
 		queue.ensureEntry(
 			"card-1",

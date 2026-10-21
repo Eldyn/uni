@@ -4,12 +4,14 @@
  *
  * `revision` changes when a match installs a new `defs` listing or clears it.
  * A reader of `entry` tracks that revision, the mod text revision, the active
- * locale and the card-defs generation, so a tooltip renders again after a
- * locale change, after the texts arrive, and after a new `defs` table
- * installs. An automatic card entry additionally reads the card-defs table for
- * the member words that fill its per-kind placeholders; the texts store and
- * the card-defs store are installed together, so the listing and the table
- * swap in one step.
+ * locale and the card-defs cache generation, so a tooltip renders again after a
+ * locale change, after the texts arrive, and after a `defs` table with a new
+ * cache key installs. The cache generation moves only on a cache-key change,
+ * not on every `digest` change, so reinstalling the same table content does not
+ * re-render the entry. An automatic card entry additionally reads the card-defs
+ * table for the member words that fill its per-kind placeholders; the texts
+ * store and the card-defs store are installed together, so the listing and the
+ * table swap in one step.
  */
 
 import { ModGlossary } from "$lib/glossary/modGlossary";

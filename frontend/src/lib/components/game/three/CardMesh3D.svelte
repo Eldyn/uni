@@ -64,6 +64,7 @@
 	} from "./cardFaceAtlas";
 	import { resolveFace, type ResolvedFace } from "./faceResolution";
 	import { composeCardFace, type CompositorLookups } from "./faceCompositor";
+	import { reportCompositorDiagnostics } from "./compositorDiagnostics";
 	import { renderedFaceFromComposed } from "./renderedFace";
 	import { assetTextures } from "./assetTextures";
 	import AtlasLayerMesh from "./AtlasLayerMesh.svelte";
@@ -281,6 +282,16 @@
 			tier: storePresentation.tier,
 			lookups: compositorLookups
 		});
+	});
+
+	// A bad `when`, an unresolvable property or a same-band conflict drops a
+	// contribution silently; report it once per composition in development.
+	// The messages come from `defs`, never from card state.
+	$effect(() => {
+		if (!import.meta.env.DEV) return;
+		const composed = composedFace;
+		if (!composed) return;
+		reportCompositorDiagnostics(composed.cacheKey, composed.diagnostics);
 	});
 
 	// Mod face composition: resolve the defs face to a plan and, when
