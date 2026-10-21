@@ -47,6 +47,14 @@ LoadError Err(const std::string& check,
     return LoadError{check, artifact, path, message};
 }
 
+/** INFO: keeps an expression diagnostic's JSON pointer visible, e.g.
+ *        `.../rules.json#/when/all_of/1`. */
+std::string DiagnosticPath(const std::string& path,
+                           const match::expr::Diagnostic& diagnostic) {
+    if (diagnostic.pointer.empty() || diagnostic.pointer == "/") return path;
+    return path + "#" + diagnostic.pointer;
+}
+
 std::string Join(const std::string& base, const std::string& key) {
     if (base.empty()) return "/" + key;
     return base + "/" + key;
@@ -2449,9 +2457,10 @@ class Checker {
                                                         rule_path, "/when");
                         for (const match::expr::Diagnostic& diagnostic :
                              checked.diagnostics) {
-                            buckets_.ops.push_back(Err("rule.when", "rules",
-                                                       rule_path,
-                                                       diagnostic.message));
+                            buckets_.ops.push_back(Err(
+                                "rule.when", "rules",
+                                DiagnosticPath(rule_path, diagnostic),
+                                diagnostic.message));
                         }
                     }
                     WalkGraph(hook.graph,

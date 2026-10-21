@@ -545,6 +545,9 @@ void MatchAssembly::RunSystem(std::size_t index, ecs::HookPayload& payload) {
     }
     if (draw_cause.has_value()) frame.BindFact("draw_cause", *draw_cause);
     if (system.when.has_value()) {
+        // INFO: `$event` is declared always-bound; the Resolver binds it before
+        //       walking a graph, so the guard frame must bind it too.
+        frame.BindFact("event", context.event);
         auto next = [this](ecs::Entity seat) {
             return resolver->NextInTurnOrder(seat);
         };

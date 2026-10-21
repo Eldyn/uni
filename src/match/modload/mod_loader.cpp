@@ -94,6 +94,14 @@ void AddError(std::vector<LoadError>& errors,
     errors.push_back(LoadError{check, artifact, path, message});
 }
 
+/** INFO: keeps an expression diagnostic's JSON pointer visible to the verifier
+ *        log, e.g. `.../rules/x.json#/steps/0/draw_cards/count`. */
+std::string DiagnosticPath(const std::string& path,
+                           const match::expr::Diagnostic& diagnostic) {
+    if (diagnostic.pointer.empty() || diagnostic.pointer == "/") return path;
+    return path + "#" + diagnostic.pointer;
+}
+
 /** INFO: non-blocking counterpart to AddError: warnings never block. */
 void AddWarning(std::vector<LoadWarning>& warnings,
                 const std::string& check,
@@ -730,18 +738,6 @@ bool ParseRuleEntry(const nlohmann::json& entry,
         be.hook = hook.event;
         be.phase = hook.phase;
         if (hook.canonical) {
-            if (hook.when.has_value()) {
-                const match::expr::ConditionParseResult parsed =
-                    match::expr::ParseCondition(*hook.when, path, "/when");
-                for (const match::expr::Diagnostic& diagnostic : parsed.diagnostics) {
-                    AddError(errors, "rule.when", "rules", path, diagnostic.message);
-                }
-                if (!parsed.condition.has_value()) {
-                    ok = false;
-                    continue;
-                }
-                be.when = *parsed.condition;
-            }
             std::string name;
             std::string phase;
             (void)ResolveHook(hook.event, name, phase);
@@ -749,10 +745,32 @@ bool ParseRuleEntry(const nlohmann::json& entry,
                 name, SettingsSchema(manifest),
                 CardPropertySchema(card_schema),
                 CardSlotSchema(card_schema));
+            match::expr::GuardState guard;
+            if (hook.when.has_value()) {
+                const match::expr::ConditionParseResult parsed =
+                    match::expr::ParseCondition(*hook.when, path, "/when");
+                for (const match::expr::Diagnostic& diagnostic : parsed.diagnostics) {
+                    AddError(errors, "rule.when", "rules",
+                             DiagnosticPath(path, diagnostic),
+                             diagnostic.message);
+                }
+                if (!parsed.condition.has_value()) {
+                    ok = false;
+                    continue;
+                }
+                be.when = *parsed.condition;
+                /* INFO: the verifier owns `rule.when` diagnostics; here the
+                 *       checked tree only supplies the variables a `when`
+                 *       guarantees to bind, so a step may read them (I4). */
+                const match::expr::ConditionCheckResult checked =
+                    match::expr::CheckCondition(*be.when, schema, path, "/when");
+                guard.bound = checked.bound_when_true;
+            }
             const StepCompileResult compiled = CompileSteps(
-                hook.steps, schema, path, "/steps");
+                hook.steps, schema, path, "/steps", guard);
             for (const match::expr::Diagnostic& diagnostic : compiled.diagnostics) {
-                AddError(errors, "step.invalid", "rules", path,
+                AddError(errors, "step.invalid", "rules",
+                         DiagnosticPath(path, diagnostic),
                          diagnostic.message);
             }
             if (!compiled.diagnostics.empty()) {

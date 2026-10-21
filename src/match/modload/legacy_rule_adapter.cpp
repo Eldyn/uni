@@ -52,6 +52,19 @@ std::vector<AdaptedRuleEntry> AdaptRuleEntry(const nlohmann::json& entry,
                     + "' must be 'before:<hook>' or 'after:<hook>'"));
             return {};
         }
+        /* INFO: the canonical form owns its guard and its graph; a stray legacy
+         *       key would otherwise be dropped silently, which is exactly how a
+         *       legacy `where` guard goes missing. */
+        bool stray = false;
+        for (const char* key : {"where", "nodes", "graph"}) {
+            if (!entry.contains(key)) continue;
+            stray = true;
+            errors.push_back(Error(
+                "rules.shape", path,
+                "canonical rule '" + rule_id + "' must not carry legacy '" + key
+                    + "'; use 'when' and 'steps'"));
+        }
+        if (stray) return {};
         if (entry.contains("when")) adapted.when = entry["when"];
         if (!entry.contains("steps") || !entry["steps"].is_array()) {
             errors.push_back(Error("rules.steps", path,
