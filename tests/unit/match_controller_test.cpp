@@ -2591,3 +2591,205 @@ TEST_CASE("director: a seat rename clears the script queue") {
 }
 }  // TEST_SUITE("MatchController::DirectorSeats")
 
+namespace {
+
+std::vector<ecs::Entity> HandOfSeat(MatchFixture& f,
+                                    const std::string& username) {
+    const std::optional<ecs::Entity> player = f.Engine().FindPlayer(username);
+    REQUIRE(player.has_value());
+    return match::ops::HandOf(f.Engine().Store(), *player);
+}
+
+}  // namespace
+
+TEST_SUITE("MatchController::DirectorCards") {
+TEST_CASE("director: card-control ops are whitelisted") {
+    const match::ops::OpRuntime runtime = match::ops::MakeDefaultRuntime();
+    CHECK(runtime.IsDirectorOp("materialize_card"));
+    CHECK(runtime.IsDirectorOp("move_card"));
+    CHECK(runtime.IsDirectorOp("transfer_card"));
+    CHECK(runtime.IsDirectorOp("remove_card"));
+    CHECK(runtime.IsDirectorOp("replace_card"));
+    CHECK(runtime.IsDirectorOp("swap_hands"));
+}
+
+TEST_CASE("director: materialize_card gives a card to a seat") {
+    MatchFixture f;
+    f.SetupMatch(human_vs_bot(), CreativeSettings());
+    f.OpenBarrierNow();
+    ForceHand(f.Engine(), *f.Engine().FindPlayer("Alice"), {});
+
+    DispatchDirector(f, "Alice", "materialize_card",
+                     json{{"seat", "Alice"}, {"kind", "uni:blue_skip"}},
+                     "req-materialize");
+
+    const std::vector<ecs::Entity> hand = HandOfSeat(f, "Alice");
+    REQUIRE_EQ(hand.size(), 1);
+    const ecs::CardIdentity* identity =
+        f.Engine().Store().Get<ecs::CardIdentity>(hand.front());
+    REQUIRE(identity != nullptr);
+    CHECK_EQ(identity->kind_id, "uni:blue_skip");
+    CHECK(f.CountMatchEvents("card_created") > 0);
+}
+
+TEST_CASE("director: move_card relocates a card between seats") {
+    MatchFixture f;
+    f.SetupMatch(human_vs_bot(), CreativeSettings());
+    f.OpenBarrierNow();
+    const std::vector<ecs::Entity> reds = CardsByKind(f.Engine(), "uni:red_5");
+    REQUIRE_FALSE(reds.empty());
+    const ecs::Entity card = reds.front();
+    ForceHand(f.Engine(), *f.Engine().FindPlayer("Alice"), {card});
+    ForceHand(f.Engine(), *f.Engine().FindPlayer("BotBob"), {});
+
+    DispatchDirector(f, "Alice", "move_card",
+                     json{{"card", BitsOf(f.Engine(), card)},
+                          {"seat", "BotBob"}},
+                     "req-move");
+
+    CHECK(HandOfSeat(f, "Alice").empty());
+    const std::vector<ecs::Entity> bot_hand = HandOfSeat(f, "BotBob");
+    REQUIRE_EQ(bot_hand.size(), 1);
+    CHECK(bot_hand.front() == card);
+}
+
+TEST_CASE("director: transfer_card moves one copy to another seat") {
+    MatchFixture f;
+    f.SetupMatch(human_vs_bot(), CreativeSettings());
+    f.OpenBarrierNow();
+    const std::vector<ecs::Entity> reds = CardsByKind(f.Engine(), "uni:red_5");
+    REQUIRE_FALSE(reds.empty());
+    const ecs::Entity card = reds.front();
+    ForceHand(f.Engine(), *f.Engine().FindPlayer("Alice"), {card});
+    ForceHand(f.Engine(), *f.Engine().FindPlayer("BotBob"), {});
+
+    DispatchDirector(f, "Alice", "transfer_card",
+                     json{{"card", BitsOf(f.Engine(), card)},
+                          {"seat", "BotBob"}},
+                     "req-transfer");
+
+    CHECK(HandOfSeat(f, "Alice").empty());
+    const std::vector<ecs::Entity> bot_hand = HandOfSeat(f, "BotBob");
+    REQUIRE_EQ(bot_hand.size(), 1);
+    CHECK(bot_hand.front() == card);
+    CHECK(f.CountMatchEvents("card_moved") > 0);
+}
+
+TEST_CASE("director: remove_card drops a card out of the hand") {
+    MatchFixture f;
+    f.SetupMatch(human_vs_bot(), CreativeSettings());
+    f.OpenBarrierNow();
+    const std::vector<ecs::Entity> reds = CardsByKind(f.Engine(), "uni:red_5");
+    REQUIRE_FALSE(reds.empty());
+    const ecs::Entity card = reds.front();
+    ForceHand(f.Engine(), *f.Engine().FindPlayer("Alice"), {card});
+
+    DispatchDirector(f, "Alice", "remove_card",
+                     json{{"card", BitsOf(f.Engine(), card)}}, "req-remove");
+
+    CHECK(HandOfSeat(f, "Alice").empty());
+    const std::optional<ecs::ZoneRef> zone =
+        match::ops::FindCardZone(f.Engine().Store(), card);
+    REQUIRE(zone.has_value());
+    CHECK(zone->kind == ecs::ZoneKind::kLimbo);
+    CHECK(f.CountMatchEvents("card_removed") > 0);
+}
+
+TEST_CASE("director: replace_card changes the card kind") {
+    MatchFixture f;
+    f.SetupMatch(human_vs_bot(), CreativeSettings());
+    f.OpenBarrierNow();
+    const std::vector<ecs::Entity> reds = CardsByKind(f.Engine(), "uni:red_5");
+    REQUIRE_FALSE(reds.empty());
+    const ecs::Entity card = reds.front();
+    ForceHand(f.Engine(), *f.Engine().FindPlayer("Alice"), {card});
+
+    DispatchDirector(f, "Alice", "replace_card",
+                     json{{"card", BitsOf(f.Engine(), card)},
+                          {"kind", "uni:blue_skip"}},
+                     "req-replace");
+
+    const ecs::CardIdentity* identity =
+        f.Engine().Store().Get<ecs::CardIdentity>(card);
+    REQUIRE(identity != nullptr);
+    CHECK_EQ(identity->kind_id, "uni:blue_skip");
+    CHECK(f.CountMatchEvents("card_replaced") > 0);
+}
+
+TEST_CASE("director: swap_hands exchanges both hands") {
+    MatchFixture f;
+    f.SetupMatch(human_vs_bot(), CreativeSettings());
+    f.OpenBarrierNow();
+    const std::vector<ecs::Entity> reds = CardsByKind(f.Engine(), "uni:red_5");
+    const std::vector<ecs::Entity> blues =
+        CardsByKind(f.Engine(), "uni:blue_skip");
+    REQUIRE_FALSE(reds.empty());
+    REQUIRE_FALSE(blues.empty());
+    const std::vector<ecs::Entity> alice_hand{reds.front()};
+    const std::vector<ecs::Entity> bot_hand{blues.front()};
+    ForceHand(f.Engine(), *f.Engine().FindPlayer("Alice"), alice_hand);
+    ForceHand(f.Engine(), *f.Engine().FindPlayer("BotBob"), bot_hand);
+
+    DispatchDirector(f, "Alice", "swap_hands",
+                     json{{"a", "Alice"}, {"b", "BotBob"}}, "req-swap");
+
+    CHECK(HandOfSeat(f, "Alice") == bot_hand);
+    CHECK(HandOfSeat(f, "BotBob") == alice_hand);
+    CHECK(f.CountMatchEvents("hands_swapped") > 0);
+}
+
+TEST_CASE("director: unknown seat, kind and card are rejected unchanged") {
+    MatchFixture f;
+    f.SetupMatch(human_vs_bot(), CreativeSettings());
+    f.OpenBarrierNow();
+    ForceHand(f.Engine(), *f.Engine().FindPlayer("Alice"), {});
+    ForceHand(f.Engine(), *f.Engine().FindPlayer("BotBob"), {});
+
+    DispatchDirector(f, "Alice", "materialize_card",
+                     json{{"seat", "Ghost"}, {"kind", "uni:blue_skip"}},
+                     "req-materialize-seat");
+    CHECK_EQ(LastError(f.bus).value("code", std::string()), "invalid_payload");
+    CHECK(HandOfSeat(f, "Alice").empty());
+
+    DispatchDirector(f, "Alice", "materialize_card",
+                     json{{"seat", "Alice"}, {"kind", "uni:no_such_kind"}},
+                     "req-materialize-kind");
+    CHECK_EQ(LastError(f.bus).value("code", std::string()), "invalid_payload");
+    CHECK(HandOfSeat(f, "Alice").empty());
+
+    DispatchDirector(f, "Alice", "remove_card",
+                     json{{"card", 0xFFFFFFFFu}}, "req-remove-unknown");
+    CHECK_EQ(LastError(f.bus).value("code", std::string()), "invalid_payload");
+    CHECK(HandOfSeat(f, "Alice").empty());
+}
+
+TEST_CASE("director: card control is host, creative and unranked only") {
+    MatchFixture non_host;
+    non_host.SetupMatch(human_vs_bot(), CreativeSettings());
+    non_host.OpenBarrierNow();
+    DispatchDirector(non_host, "BotBob", "swap_hands",
+                     json{{"a", "Alice"}, {"b", "BotBob"}}, "req-nonhost");
+    CHECK_EQ(LastError(non_host.bus).value("code", std::string()), "not_host");
+
+    MatchFixture ranked;
+    LobbySettings ranked_settings = CreativeSettings();
+    ranked_settings.ranked = true;
+    ranked.SetupMatch(human_vs_bot(), ranked_settings);
+    ranked.OpenBarrierNow();
+    DispatchDirector(ranked, "Alice", "swap_hands",
+                     json{{"a", "Alice"}, {"b", "BotBob"}}, "req-ranked");
+    CHECK_EQ(LastError(ranked.bus).value("code", std::string()),
+             "invalid_payload");
+
+    MatchFixture casual;
+    LobbySettings casual_settings = CreativeSettings();
+    casual_settings.creative = false;
+    casual.SetupMatch(human_vs_bot(), casual_settings);
+    casual.OpenBarrierNow();
+    DispatchDirector(casual, "Alice", "swap_hands",
+                     json{{"a", "Alice"}, {"b", "BotBob"}}, "req-casual");
+    CHECK_EQ(LastError(casual.bus).value("code", std::string()),
+             "invalid_payload");
+}
+}  // TEST_SUITE("MatchController::DirectorCards")
+

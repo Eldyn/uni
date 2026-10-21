@@ -786,6 +786,125 @@ void MatchController::HandleDirectorCommand(WsContext context, const json& messa
         BroadcastMatchState(active_lobby);
         return;
     }
+    // INFO: the whitelisted card-control ops act on the live store through the
+    //       session. Each validates before mutating, so a rejected command
+    //       sends `invalid_payload` and leaves the match unchanged.
+    if (op == "materialize_card" || op == "move_card"
+        || op == "transfer_card" || op == "remove_card"
+        || op == "replace_card" || op == "swap_hands") {
+        const json args = message.value("args", json::object());
+        // INFO: same non-object `args` guard as the script op above.
+        if (!args.is_object()) {
+            broadcaster_.SendError(context.socket, context.op_code,
+                                   contract::ErrorCode::kInvalidPayload, request_identifier,
+                                   "args must be an object");
+            return;
+        }
+        const auto parse_card = [](const json& body) -> std::optional<uint32_t> {
+            const auto card = body.find("card");
+            if (card == body.end() || !card->is_number_integer()) {
+                return std::nullopt;
+            }
+            const int64_t raw = card->get<int64_t>();
+            if (raw < 0 || raw > 0xFFFFFFFFLL) return std::nullopt;
+            return static_cast<uint32_t>(raw);
+        };
+        const auto finish = [&](const std::string& log) {
+            Logger::Info("[Director] ", log);
+            active_lobby->session->EmitEvents(broadcaster_);
+            ClearTurnTimer(active_lobby->id);
+            OnTurnStarted(active_lobby);
+            BroadcastMatchState(active_lobby);
+        };
+        const auto reject = [&](const std::string& reason) {
+            Logger::Warn("director command dropped: ", reason);
+            broadcaster_.SendError(context.socket, context.op_code,
+                                   contract::ErrorCode::kInvalidPayload,
+                                   request_identifier, reason);
+        };
+
+        if (op == "swap_hands") {
+            const std::string a = ws::GetOr<std::string>(args, "a", "");
+            const std::string b = ws::GetOr<std::string>(args, "b", "");
+            if (a.empty() || b.empty()) {
+                reject("swap_hands needs two seats");
+                return;
+            }
+            if (!active_lobby->session->SwapHands(a, b)) {
+                reject("unknown seat or hand");
+                return;
+            }
+            finish("hands swapped: " + a + " <-> " + b);
+            return;
+        }
+
+        const std::string seat = ws::GetOr<std::string>(args, "seat", "");
+
+        if (op == "materialize_card") {
+            const std::string kind = ws::GetOr<std::string>(args, "kind", "");
+            if (seat.empty() || kind.empty()) {
+                reject("materialize_card needs a seat and a kind");
+                return;
+            }
+            if (!active_lobby->session->MaterializeCard(seat, kind)) {
+                reject("unknown seat or kind");
+                return;
+            }
+            finish("card materialized for seat: " + seat);
+            return;
+        }
+
+        const std::optional<uint32_t> card = parse_card(args);
+        if (!card.has_value()) {
+            reject("card must be a packed card id");
+            return;
+        }
+
+        if (op == "remove_card") {
+            if (!active_lobby->session->RemoveCard(*card)) {
+                reject("unknown card");
+                return;
+            }
+            finish("card removed");
+            return;
+        }
+
+        if (op == "replace_card") {
+            const std::string kind = ws::GetOr<std::string>(args, "kind", "");
+            if (kind.empty()) {
+                reject("replace_card needs a kind");
+                return;
+            }
+            if (!active_lobby->session->ReplaceCard(*card, kind)) {
+                reject("unknown card or kind");
+                return;
+            }
+            finish("card replaced: " + kind);
+            return;
+        }
+
+        if (seat.empty()) {
+            reject(op + " needs a seat");
+            return;
+        }
+
+        if (op == "move_card") {
+            if (!active_lobby->session->MoveCard(*card, seat)) {
+                reject("unknown card or seat");
+                return;
+            }
+            finish("card moved to seat: " + seat);
+            return;
+        }
+
+        if (!active_lobby->session->TransferCard(*card, seat)) {
+            reject("unknown card or seat");
+            return;
+        }
+        finish("card transferred to seat: " + seat);
+        return;
+    }
+
     // INFO: P1 whitelist allows only the declared op names. Full op
     //       execution through OpRuntime requires a session-level store
     //       context and lands in a later pass. For now the command is
