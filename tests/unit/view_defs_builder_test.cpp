@@ -182,7 +182,7 @@ TEST_CASE("view defs: publishes the additive card schema sections") {
     const nlohmann::json* red = FindSchemaEntry(defs["members"], "uni:red");
     REQUIRE(red != nullptr);
     CHECK((*red)["attribute"] == "uni:color");
-    CHECK((*red)["display_name"] == "uni.color.red");
+    CHECK((*red)["display_name"] == "uni:color.red");
     CHECK((*red)["order"] == 0);
     CHECK((*red)["tags"] == nlohmann::json::array({"colored", "red"}));
     CHECK((*red)["properties"].is_object());
@@ -196,8 +196,8 @@ TEST_CASE("view defs: publishes the additive card schema sections") {
     CHECK_FALSE((*draw2)["slots"][0].contains("surface"));
     CHECK((*draw2)["slot_members"]["color"] == "uni:red");
     CHECK((*draw2)["contribute"].is_null());
-    CHECK((*draw2)["label_key"] == "");
-    CHECK((*draw2)["description_key"] == "");
+    CHECK((*draw2)["label_key"] == "uni:draw2.label");
+    CHECK((*draw2)["description_key"] == "uni:draw2.description");
     CHECK((*draw2)["title_format"] == "{color} Draw Two");
 }
 

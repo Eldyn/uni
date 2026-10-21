@@ -75,7 +75,7 @@ std::set<std::string> KeysOf(const TextsFileDef& file) {
     return keys;
 }
 
-/** @brief Every key that an entry or a card of the mod points to. */
+/** @brief Every key that an entry, a member, or a kind of the mod points to. */
 std::set<std::string> KeysTheEntriesNeed(const LoadedMod& mod) {
     std::set<std::string> needed;
     for (const auto& entry :
@@ -83,7 +83,28 @@ std::set<std::string> KeysTheEntriesNeed(const LoadedMod& mod) {
         needed.insert(entry.label_key);
         needed.insert(entry.description_key);
     }
+    for (const auto& member : mod.card_schema.members) {
+        if (!member.display_name.empty()) needed.insert(member.display_name);
+    }
+    for (const auto& kind : mod.card_schema.kinds) {
+        if (!kind.label_key.empty()) needed.insert(kind.label_key);
+        if (!kind.description_key.empty()) needed.insert(kind.description_key);
+    }
     return needed;
+}
+
+/**
+ * @brief The per-card keys that a card no longer points to: a card takes the
+ *        keys of its kind, and the per-card keys stay as a fallback for one
+ *        release.
+ */
+std::set<std::string> CardFallbackKeys(const LoadedMod& mod) {
+    std::set<std::string> fallback;
+    for (const auto& card : mod.cards) {
+        fallback.insert(card.kind_id + ".label");
+        fallback.insert(card.kind_id + ".description");
+    }
+    return fallback;
 }
 
 std::set<std::string> PlaceholderNames(const std::string& text) {
@@ -153,7 +174,8 @@ TEST_CASE("uni texts: every locale has the key set of en, no missing and no extr
     }
 }
 
-TEST_CASE("uni texts: en holds the keys of the entries and the texts of the wild card only") {
+TEST_CASE("uni texts: en holds the keys of the entries, the members and the kinds, "
+          "and the card fallback") {
     const std::set<std::string> english = KeysOf(TextsOf(UniMod(), "en"));
     const std::set<std::string> needed = KeysTheEntriesNeed(UniMod());
     std::vector<std::string> missing;
@@ -163,14 +185,22 @@ TEST_CASE("uni texts: en holds the keys of the entries and the texts of the wild
     std::set_difference(english.begin(), english.end(), needed.begin(), needed.end(),
                         std::back_inserter(unused));
     CHECK(missing.empty());
-    // INFO: the explicit entry of `uni:wild` replaces the automatic entry of the
-    //       wild card, but the card popover still shows the card texts.
+    // INFO: a card now takes the texts of its kind, so the per-card keys are the
+    //       only entries no one points to; they stay as a fallback for one
+    //       release.
     // INFO: the play log and reaction texts (`uni:log.*`) belong to the play log
-    //       lines, not to a glossary entry.
+    //       lines, not to a glossary entry, a member, or a kind.
     unused.erase(std::remove_if(unused.begin(), unused.end(),
                                 [](const std::string& key) { return key.rfind("uni:log.", 0) == 0; }),
                  unused.end());
-    CHECK(unused == std::vector<std::string>{"uni:wild.description", "uni:wild.label"});
+    const std::set<std::string> fallback = CardFallbackKeys(UniMod());
+    std::vector<std::string> fallback_only;
+    std::set_difference(fallback.begin(), fallback.end(), needed.begin(), needed.end(),
+                        std::back_inserter(fallback_only));
+    std::string leftover;
+    for (const std::string& key : unused) leftover += key + "\n";
+    INFO(leftover);
+    CHECK(unused == fallback_only);
 }
 
 TEST_CASE("uni texts: a text is a non-empty string in every locale") {
