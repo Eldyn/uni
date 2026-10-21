@@ -28,6 +28,7 @@ OpResult OpSwapHands(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpRedistributeHands(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpMaterializeCard(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpSetCardMember(ecs::EntityStore&, const OpArgs&, OpContext&);
+OpResult OpChoose(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpSetCardProperty(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpRemoveCard(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpReplaceCard(ecs::EntityStore&, const OpArgs&, OpContext&);
@@ -47,6 +48,7 @@ OpResult OpSetTurnTimer(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpApplyStatus(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpRemoveStatus(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpModifyStatus(ecs::EntityStore&, const OpArgs&, OpContext&);
+OpResult OpTransferStatus(ecs::EntityStore&, const OpArgs&, OpContext&);
 
 // --- prompt op --------------------------------------------------------
 OpResult OpPrompt(ecs::EntityStore&, const OpArgs&, OpContext&);

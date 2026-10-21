@@ -4,6 +4,8 @@
 #include <match/resolver.hpp>
 #include <match/status.hpp>
 
+#include <logger.hpp>
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -1147,6 +1149,74 @@ OpResult OpSetCardMember(ecs::EntityStore& store, const OpArgs& args,
              {"member", member},
              {"previous", previous},
              {"visibility", visibility}},
+        FindCardZone(store, *card)));
+    return result;
+}
+
+OpResult OpChoose(ecs::EntityStore& store, const OpArgs& args,
+                  OpContext& ctx) {
+    if (ctx.registries == nullptr || ctx.registries->content == nullptr) {
+        return OpResult::Resolved();
+    }
+    const std::optional<ecs::Entity> card = args.FirstEntity("card");
+    if (!card.has_value() || !store.IsAlive(*card)) return OpResult::Resolved();
+    std::string attribute;
+    if (!args.GetString("attribute", attribute) || attribute.empty()) {
+        return OpResult::Resolved();
+    }
+    const ecs::CardIdentity* identity = store.Get<ecs::CardIdentity>(*card);
+    if (identity == nullptr) return OpResult::Resolved();
+
+    std::vector<std::string> candidates;
+    if (const nlohmann::json* from = args.GetArray("from"); from != nullptr) {
+        for (const nlohmann::json& item : *from) {
+            if (item.is_string()) candidates.push_back(item.get<std::string>());
+        }
+    } else {
+        for (const auto& [member, owner] :
+             ctx.registries->content->member_attribute) {
+            if (owner == attribute) candidates.push_back(member);
+        }
+    }
+    if (candidates.empty()) {
+        Logger::Warn("[OpChoose] attribute '", attribute, "' has no members");
+        return OpResult::Resolved();
+    }
+    const std::optional<ops::RngDraw> draw = AdvanceRng(store);
+    uint64_t state = draw.has_value() ? draw->state : 0;
+    const std::size_t index = static_cast<std::size_t>(
+        SplitMix64(state) % static_cast<uint64_t>(candidates.size()));
+    const std::string member = candidates[index];
+
+    const auto slots =
+        ctx.registries->content->kind_slot_members.find(identity->kind_id);
+    if (slots == ctx.registries->content->kind_slot_members.end()) {
+        return OpResult::Resolved();
+    }
+    std::string slot;
+    for (const auto& [name, dealt] : slots->second) {
+        const auto owner = ctx.registries->content->member_attribute.find(dealt);
+        if (owner != ctx.registries->content->member_attribute.end()
+            && owner->second == attribute) {
+            slot = name;
+            break;
+        }
+    }
+    if (slot.empty()) return OpResult::Resolved();
+
+    ecs::CardState* state_component = store.Get<ecs::CardState>(*card);
+    if (state_component == nullptr) {
+        state_component = store.Add(*card, ecs::CardState{});
+    }
+    if (state_component == nullptr) return OpResult::Resolved();
+    const std::string previous =
+        ecs::EffectiveMember(state_component, slots->second, slot);
+    if (previous == member) return OpResult::Resolved();
+    state_component->member_overrides[slot] = member;
+
+    OpResult result = OpResult::Resolved(json{{"slot", slot}, {"member", member}});
+    result.events.push_back(CardChangedEvent(
+        *card, json{{"slot", slot}, {"member", member}, {"previous", previous}},
         FindCardZone(store, *card)));
     return result;
 }

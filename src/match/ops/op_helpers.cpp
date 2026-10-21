@@ -3,6 +3,7 @@
 #include <match/engine/match_assembler.hpp>
 #include <match/resolver.hpp>
 #include <match/rng.hpp>
+#include <match/status.hpp>
 
 #include <algorithm>
 #include <map>
@@ -419,6 +420,23 @@ bool CardHasTag(const engine::MatchRegistries* registries,
         if (declared == tag) return true;
     }
     return false;
+}
+
+int32_t MoveStatusInstances(ecs::EntityStore& store, ecs::Entity from,
+                            ecs::Entity to, std::string_view status_id) {
+    if (!store.IsAlive(from) || !store.IsAlive(to) || status_id.empty()) return 0;
+    int32_t total = 0;
+    for (const ecs::Status& removed : status::Remove(store, from, status_id)) {
+        total += removed.magnitude;
+    }
+    if (total <= 0) return 0;
+    status::ApplyRequest request;
+    request.status_id = std::string(status_id);
+    request.magnitude = total;
+    request.has_stack_policy = true;
+    request.stack_policy = ecs::StackPolicy::kAccumulate;
+    const status::ApplyResult applied = status::Apply(store, to, request);
+    return applied.applied ? total : 0;
 }
 
 }  // namespace match::ops

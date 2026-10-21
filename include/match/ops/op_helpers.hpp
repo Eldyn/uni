@@ -338,6 +338,18 @@ using CardTagTable =
 bool CardHasTag(const engine::MatchRegistries* registries,
                 std::string_view kind_id, std::string_view tag);
 
+// --- status transfer --------------------------------------------------
+
+/**
+ * @brief Remove every instance of `status_id` from `from` and apply the summed
+ *        magnitude to `to` with the accumulate policy.
+ *
+ * Returns the moved magnitude (0 when nothing moved). The hardcoded draw-debt
+ * path keeps its own behaviour; 3c/4 may switch it to this primitive.
+ */
+int32_t MoveStatusInstances(ecs::EntityStore& store, ecs::Entity from,
+                            ecs::Entity to, std::string_view status_id);
+
 // --- condition registration -----------------------------------------
 
 /**

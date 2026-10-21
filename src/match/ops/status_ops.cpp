@@ -221,7 +221,18 @@ OpResult OpApplyStatus(ecs::EntityStore& store, const OpArgs& args,
 
     status::ApplyRequest request;
     request.status_id = kind;
-    request.magnitude = MagnitudeFrom(args.GetObject("params"));
+    int64_t magnitude = 0;
+    if (args.GetInt("magnitude", magnitude)) {
+        if (magnitude > std::numeric_limits<int32_t>::max()) {
+            magnitude = std::numeric_limits<int32_t>::max();
+        }
+        if (magnitude < std::numeric_limits<int32_t>::min()) {
+            magnitude = std::numeric_limits<int32_t>::min();
+        }
+        request.magnitude = static_cast<int32_t>(magnitude);
+    } else {
+        request.magnitude = MagnitudeFrom(args.GetObject("params"));
+    }
     request.duration = duration;
 
     // INFO: stack_policy is optional; absent falls back to the stored policy
@@ -341,6 +352,32 @@ OpResult OpModifyStatus(ecs::EntityStore& store, const OpArgs& args,
                           {"instance", first.instance_id}};
     OpResult result = OpResult::Resolved(payload);
     result.events.push_back(MakeEvent("status_modified", payload));
+    return result;
+}
+
+OpResult OpTransferStatus(ecs::EntityStore& store, const OpArgs& args,
+                          OpContext& ctx) {
+    (void)ctx;
+    const std::optional<ecs::Entity> from = args.FirstEntity("from");
+    const std::optional<ecs::Entity> to = args.FirstEntity("to");
+    if (!from.has_value() || !to.has_value()) return OpResult::Resolved();
+    std::string status_id;
+    if (!args.GetString("status", status_id) || status_id.empty()) {
+        return OpResult::Resolved();
+    }
+    const int32_t moved =
+        MoveStatusInstances(store, *from, *to, status_id);
+    if (moved <= 0) return OpResult::Resolved();
+    OpResult result = OpResult::Resolved(
+        json{{"from", EntityJson(*from)}, {"to", EntityJson(*to)},
+             {"status", status_id}, {"magnitude", moved}});
+    result.events.push_back(MakeEvent(
+        "status_removed",
+        json{{"target", EntityJson(*from)}, {"status_kind", status_id}}));
+    result.events.push_back(MakeEvent(
+        "status_applied",
+        json{{"target", EntityJson(*to)}, {"status_kind", status_id},
+             {"magnitude", moved}}));
     return result;
 }
 
