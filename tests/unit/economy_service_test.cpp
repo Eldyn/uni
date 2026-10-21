@@ -8,6 +8,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <ctime>
 #include <filesystem>
@@ -626,7 +627,9 @@ TEST_CASE("economy: Buy of a rule set writes the ledger, balance and ownership")
     CHECK(economy.Balance(user) == 50);
     CHECK(LedgerSum(user) == 50);
     CHECK(economy.OwnsItem(user, kPartyRule));
-    CHECK(economy.Owned(user) == std::vector<std::string>{kPartyRule});
+    CHECK(economy.Owned(user) == std::vector<std::string>{
+                                      "uni:eyes_dot", "uni:mouth_smile",
+                                      "uni:round", kPartyRule, kStarterRule});
 
     auto purchase = Database::Get().QueryOne(
         "SELECT amount, source, ref FROM cash_ledger WHERE source = 'purchase' "
@@ -652,11 +655,31 @@ TEST_CASE("economy: a starter rule set is owned and not buyable") {
     MakeUser(user);
 
     CHECK(economy.OwnsItem(user, kStarterRule));
+    CHECK(economy.Owned(user) ==
+          std::vector<std::string>{"uni:eyes_dot", "uni:mouth_smile",
+                                   "uni:round", kStarterRule});
     const auto result =
         economy.Buy(user, kStarterRule, "req-rule-starter", 1000);
     CHECK(result.status == BuyStatus::kAlreadyOwned);
     CHECK(economy.Balance(user) == 0);
     CHECK(OwnedCount(user) == 0);
+}
+
+TEST_CASE("economy: a starter with an ownership row appears once in Owned") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("starter_once");
+    MakeUser(user);
+    AddOwnership(user, kStarterRule, "grant", 1000);
+    AddOwnership(user, "uni:round", "grant", 1000);
+
+    const std::vector<std::string> owned = economy.Owned(user);
+    CHECK(owned == std::vector<std::string>{"uni:eyes_dot", "uni:mouth_smile",
+                                            "uni:round", kStarterRule});
+    CHECK(std::count(owned.begin(), owned.end(), kStarterRule) == 1);
+    CHECK(std::count(owned.begin(), owned.end(), std::string("uni:round")) ==
+          1);
 }
 
 TEST_CASE("economy: Buy of a non-buyable rule set returns kNotAvailable") {

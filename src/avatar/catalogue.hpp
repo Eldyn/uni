@@ -133,6 +133,9 @@ class Catalogue {
      */
     std::optional<int> PriceOf(const std::string& id) const;
 
+    /** @brief Ids of every `starter` item, in catalogue order. */
+    std::vector<std::string> StarterItemIds() const;
+
     /**
      * @brief Ids of every swatch in a `starter` palette, in catalogue order.
      *

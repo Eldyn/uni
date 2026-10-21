@@ -76,8 +76,20 @@ std::vector<std::string> EconomyService::Owned(
         "(SELECT id FROM users WHERE username = ?) "
         "ORDER BY acquired_at, item_id;",
         {username});
-    if (!rows.has_value()) return ids;
-    for (const DbRow& row : *rows) ids.push_back(row.Get<std::string>("item_id"));
+    if (rows.has_value()) {
+        for (const DbRow& row : *rows) {
+            ids.push_back(row.Get<std::string>("item_id"));
+        }
+    }
+    for (const std::string& id : catalogue_.StarterItemIds()) {
+        ids.push_back(id);
+    }
+    for (const uni::avatar::RuleSet& rule :
+         uni::avatar::RuleCatalogue::Instance().All()) {
+        if (rule.starter) ids.push_back(rule.id);
+    }
+    std::sort(ids.begin(), ids.end());
+    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
     return ids;
 }
 

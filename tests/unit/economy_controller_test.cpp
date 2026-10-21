@@ -413,6 +413,20 @@ TEST_CASE("economy controller: GET returns balance, owned and at most 50 ledger 
     CHECK(newest.contains("created_at"));
 }
 
+TEST_CASE("economy controller: GET lists a starter rule set without a purchase row") {
+    EconomyTestServer server;
+    const TestUser user = RegisterUser(Name("starter_owned"));
+
+    const auto res = Curl("GET", kMePath, user.cookies, "");
+    REQUIRE(res.status == 200);
+    bool owns_starter_rule = false;
+    for (const json& id : res.body["owned"]) {
+        if (id == "uni:rules_starter") owns_starter_rule = true;
+    }
+    CHECK(owns_starter_rule);
+    CHECK(res.body["ledger"].empty());
+}
+
 TEST_CASE("economy controller: buy succeeds and returns the new balance") {
     EconomyTestServer server;
     const TestUser user = RegisterUser(Name("buy"));
