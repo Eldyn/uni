@@ -608,5 +608,7 @@
 	"customisation_cat_rules": "Reglas",
 	"customisation_table_card_face": "Cara de la carta",
 	"customisation_table_card_back": "Dorso de la carta",
-	"customisation_table_playmat": "Tapete"
+	"customisation_table_playmat": "Tapete",
+	"customisation_equip": "Equipar",
+	"customisation_equipped": "Equipado"
 }

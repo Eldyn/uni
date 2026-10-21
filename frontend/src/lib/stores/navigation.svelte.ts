@@ -11,6 +11,7 @@ import { storeGame } from "./game.svelte";
 import { storeI18n } from "./i18n.svelte";
 import { storeLobby } from "./lobby.svelte";
 import { ws } from "./ws.svelte";
+import type { AvatarSlot } from "$lib/avatar/types";
 
 /**
  * @typedef AppScreen
@@ -194,6 +195,29 @@ export class StoreNavigation {
 	 * the form completes or the modal is dismissed.
 	 */
 	activeResetToken = $state<string | null>(null);
+
+	/**
+	 * The slot the Wardrobe should open on. The customisation hub sets it when
+	 * it hands an avatar category over to the editor, and the Wardrobe consumes
+	 * it on mount.
+	 */
+	wardrobeSlot = $state<AvatarSlot | null>(null);
+
+	/**
+	 * @brief Opens the Wardrobe editor, optionally preselected on `slot`.
+	 * @param slot The avatar slot to start on, or null for the default.
+	 */
+	openWardrobe(slot: AvatarSlot | null = null): boolean {
+		this.wardrobeSlot = slot;
+		return this.goto("wardrobe");
+	}
+
+	/** @brief Reads and clears the slot the Wardrobe should open on. */
+	consumeWardrobeSlot(): AvatarSlot | null {
+		const slot = this.wardrobeSlot;
+		this.wardrobeSlot = null;
+		return slot;
+	}
 
 	/**
 	 * Set by HomeScreen's "+ Create Lobby" button right before navigating to

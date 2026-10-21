@@ -1,29 +1,37 @@
 <!-- The customisation hub: the Bedrock-style shelf. The left panel holds the
      "For you" suggestion row and the category list; the right panel holds the
-     live avatar preview, the selected category's content and its description.
-     Category contents are placeholder rows here; the item tiles land later. -->
+     live preview, the selected category's content and its description.
+     Avatar categories hand over to the Wardrobe editor with their slot
+     preselected; table cosmetics equip through the cosmetics endpoint; rule
+     sets link to the Shop while unowned. -->
 <script lang="ts">
 	import { onMount } from "svelte";
 	import AvatarStage from "$components/shop/AvatarStage.svelte";
 	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
+	import RuleSetCard from "$components/shop/RuleSetCard.svelte";
+	import CategoryRow from "$components/customisation/CategoryRow.svelte";
+	import ItemTile, { cosmeticArtUrl } from "$components/customisation/ItemTile.svelte";
+	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
+	import { getCatalogue } from "$lib/avatar/catalogue";
 	import { defaultLoadout } from "$lib/avatar/defaultLoadout";
+	import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
+	import { getRuleCatalogue, isRuleSetAvailable } from "$lib/shop/rules";
+	import type { RuleSetItem } from "$lib/shop/rules";
+	import { rarityLabelKey } from "$lib/shop/rarity";
+	import type { AvatarSlot, CatalogueItem, CosmeticSlot } from "$lib/avatar/types";
 	import { storeAvatar } from "$stores/avatar.svelte";
 	import { storeAuth } from "$stores/auth.svelte";
+	import { storeCosmetics } from "$stores/cosmetics.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
+	import { storeNavigation } from "$stores/navigation.svelte";
+	import { storeShop } from "$stores/shop.svelte";
 	import * as messages from "$lib/paraglide/messages.js";
 
-	type CategoryId =
-		| "bases"
-		| "hairs"
-		| "eyes"
-		| "mouths"
-		| "facial_hair"
-		| "bodywear"
-		| "motifs"
-		| "sets"
-		| "table"
-		| "rules";
+	type AvatarCategoryId =
+		"bases" | "hairs" | "eyes" | "mouths" | "facial_hair" | "bodywear" | "motifs" | "sets";
+
+	type CategoryId = AvatarCategoryId | "table" | "rules";
 
 	interface CategoryDef {
 		id: CategoryId;
@@ -31,23 +39,52 @@
 		fallback: string;
 	}
 
-	/** The avatar categories, in shelf order. */
-	const AVATAR_CATEGORIES: CategoryDef[] = [
-		{ id: "bases", key: "customisation_cat_bases", fallback: "Bases" },
-		{ id: "hairs", key: "customisation_cat_hairs", fallback: "Hairs" },
-		{ id: "eyes", key: "customisation_cat_eyes", fallback: "Eyes" },
-		{ id: "mouths", key: "customisation_cat_mouths", fallback: "Mouths" },
-		{ id: "facial_hair", key: "customisation_cat_facial_hair", fallback: "Facial hair" },
-		{ id: "bodywear", key: "customisation_cat_bodywear", fallback: "Bodywear" },
-		{ id: "motifs", key: "customisation_cat_motifs", fallback: "Motifs" },
-		{ id: "sets", key: "customisation_cat_sets", fallback: "Sets" }
+	interface AvatarCategoryDef extends CategoryDef {
+		id: AvatarCategoryId;
+		slot: AvatarSlot;
+	}
+
+	interface TableCategoryDef extends CategoryDef {
+		slot: CosmeticSlot;
+	}
+
+	/** The avatar categories, in shelf order, and the slot each one edits. */
+	const AVATAR_CATEGORIES: AvatarCategoryDef[] = [
+		{ id: "bases", key: "customisation_cat_bases", fallback: "Bases", slot: "shape" },
+		{ id: "hairs", key: "customisation_cat_hairs", fallback: "Hairs", slot: "head_top" },
+		{ id: "eyes", key: "customisation_cat_eyes", fallback: "Eyes", slot: "eyes" },
+		{ id: "mouths", key: "customisation_cat_mouths", fallback: "Mouths", slot: "mouth" },
+		{
+			id: "facial_hair",
+			key: "customisation_cat_facial_hair",
+			fallback: "Facial hair",
+			slot: "mask"
+		},
+		{ id: "bodywear", key: "customisation_cat_bodywear", fallback: "Bodywear", slot: "bodywear" },
+		{ id: "motifs", key: "customisation_cat_motifs", fallback: "Motifs", slot: "motif" },
+		{ id: "sets", key: "customisation_cat_sets", fallback: "Sets", slot: "set" }
 	];
 
-	/** The table sub-categories, shown inside the Table category's content. */
-	const TABLE_CATEGORIES: CategoryDef[] = [
-		{ id: "table", key: "customisation_table_card_face", fallback: "Card face" },
-		{ id: "table", key: "customisation_table_card_back", fallback: "Card back" },
-		{ id: "table", key: "customisation_table_playmat", fallback: "Playmat" }
+	/** The table sub-categories, each with the cosmetic slot it equips. */
+	const TABLE_CATEGORIES: TableCategoryDef[] = [
+		{
+			id: "table",
+			key: "customisation_table_card_face",
+			fallback: "Card face",
+			slot: "card_face"
+		},
+		{
+			id: "table",
+			key: "customisation_table_card_back",
+			fallback: "Card back",
+			slot: "card_back"
+		},
+		{
+			id: "table",
+			key: "customisation_table_playmat",
+			fallback: "Playmat",
+			slot: "playmat"
+		}
 	];
 
 	const TABLE_CATEGORY: CategoryDef = {
@@ -73,6 +110,11 @@
 		return typeof value === "string" && value.length > 0 ? value : fallback;
 	}
 
+	const catalogue = getCatalogue();
+	const ruleCatalogue = getRuleCatalogue();
+	// INFO: one "now" for the whole mount, so an item does not vanish mid-browse.
+	const nowMs = Date.now();
+
 	const locale = $derived(storeI18n.locale);
 
 	function label(def: CategoryDef): string {
@@ -81,10 +123,17 @@
 
 	const CATEGORIES = $derived([...AVATAR_CATEGORIES, TABLE_CATEGORY, RULES_CATEGORY]);
 	const tableCategories = $derived(
-		TABLE_CATEGORIES.map((def) => ({ id: def.key, label: label(def) }))
+		TABLE_CATEGORIES.map((def) => ({
+			slot: def.slot,
+			label: label(def)
+		}))
 	);
 
 	let activeCategory = $state<CategoryId>("bases");
+
+	const activeAvatarCategory = $derived(
+		AVATAR_CATEGORIES.find((category) => category.id === activeCategory) ?? null
+	);
 
 	const activeLabel = $derived(
 		label(CATEGORIES.find((category) => category.id === activeCategory) ?? CATEGORIES[0])
@@ -105,14 +154,151 @@
 			locale
 		)
 	);
-	const placeholderLabel = $derived(
-		customisationText("customisation_placeholder", "Items coming soon.", locale)
+	const editLookLabel = $derived(customisationText("wardrobe_edit_look", "Edit look", locale));
+	const equipLabel = $derived(customisationText("customisation_equip", "Equip", locale));
+	const equippedLabel = $derived(customisationText("customisation_equipped", "Equipped", locale));
+	const emptyLabel = $derived(customisationText("shop_empty_slot", "Nothing here yet.", locale));
+	const shopLabel = $derived(customisationText("nav_shop", "Shop", locale));
+	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
+	const ownedLabel = $derived(shopItemText("shop_owned", "OWNED", locale));
+
+	/** Every catalogue item the account owns, with the starters free for all. */
+	const ownedIds = $derived.by(() => {
+		const ids = new Set<string>(storeShop.owned);
+		for (const item of catalogue.items) if (item.starter === true) ids.add(item.id);
+		return ids;
+	});
+
+	/** The owned items of one slot plus its starters, in catalogue order. */
+	function slotItems(slot: AvatarSlot): CatalogueItem[] {
+		return catalogue.items.filter((item) => item.slot === slot && ownedIds.has(item.id));
+	}
+
+	/** The popular items that belong to `slot`, in popularity order. */
+	function popularForSlot(slot: AvatarSlot): CatalogueItem[] {
+		const byId = new Map(catalogue.items.map((item) => [item.id, item]));
+		const seen = new Set<string>();
+		const items: CatalogueItem[] = [];
+		for (const entry of storeShop.popular) {
+			const item = byId.get(entry.item);
+			if (!item || item.slot !== slot || seen.has(item.id)) continue;
+			seen.add(item.id);
+			items.push(item);
+		}
+		return items;
+	}
+
+	/** The slot's normal list, with the For you row removed so nothing repeats. */
+	function normalForSlot(slot: AvatarSlot): CatalogueItem[] {
+		const suggested = new Set(popularForSlot(slot).map((item) => item.id));
+		return slotItems(slot).filter((item) => !suggested.has(item.id));
+	}
+
+	/** The global suggestion row: every popular catalogue item, deduplicated. */
+	const globalForYou = $derived.by(() => {
+		const byId = new Map(catalogue.items.map((item) => [item.id, item]));
+		const seen = new Set<string>();
+		const items: CatalogueItem[] = [];
+		for (const entry of storeShop.popular) {
+			const item = byId.get(entry.item);
+			if (!item || seen.has(item.id)) continue;
+			seen.add(item.id);
+			items.push(item);
+		}
+		return items;
+	});
+
+	/** The rule sets the hub may list, in catalogue order. */
+	const visibleRules = $derived(
+		[...ruleCatalogue.items]
+			.filter((item) => item.hidden !== true && isRuleSetAvailable(item, nowMs))
+			.sort((a, b) => a.order - b.order)
 	);
 
-	const previewLoadout = $derived(storeAvatar.loadout ?? defaultLoadout());
+	function popularRules(): RuleSetItem[] {
+		const byId = new Map(visibleRules.map((item) => [item.id, item]));
+		const seen = new Set<string>();
+		const items: RuleSetItem[] = [];
+		for (const entry of storeShop.popular) {
+			const item = byId.get(entry.item);
+			if (!item || seen.has(item.id)) continue;
+			seen.add(item.id);
+			items.push(item);
+		}
+		return items;
+	}
+
+	function normalRules(): RuleSetItem[] {
+		const suggested = new Set(popularRules().map((item) => item.id));
+		return visibleRules.filter((item) => !suggested.has(item.id));
+	}
+
+	function ruleOwned(item: RuleSetItem): boolean {
+		return item.starter === true || ownedIds.has(item.id);
+	}
+
+	/** The selected tile's item or rule set, or null for a bare preview. */
+	let selected = $state<
+		{ kind: "item"; item: CatalogueItem } | { kind: "rule"; item: RuleSetItem } | null
+	>(null);
+
+	const selectedKey = $derived(selected === null ? "" : `${selected.kind}:${selected.item.id}`);
+
+	const baseLoadout = $derived(storeAvatar.loadout ?? defaultLoadout());
+
+	/** The stage look: the bare saved look plus the selected avatar item. */
+	const previewLoadout = $derived.by(() => {
+		if (selected?.kind === "item" && cosmeticArtUrl(selected.item) === null) {
+			return itemPreviewLoadout(selected.item, baseLoadout, ownedIds.has(selected.item.id));
+		}
+		return baseLoadout;
+	});
+
+	/** The selected table cosmetic, shown in place of the avatar stage. */
+	const previewArt = $derived(selected?.kind === "item" ? cosmeticArtUrl(selected.item) : null);
+
+	const selectedName = $derived.by(() => {
+		if (selected === null) return "";
+		return shopItemText(itemLabelKey(selected.item.id), selected.item.name, locale);
+	});
+
+	const selectedMeta = $derived.by(() => {
+		if (selected === null) return "";
+		if (selected.kind === "rule") {
+			return shopItemText(rarityLabelKey(selected.item.rarity), selected.item.rarity, locale);
+		}
+		return ownedIds.has(selected.item.id) ? ownedLabel : `${currencyName} ${selected.item.price}`;
+	});
 
 	function selectCategory(id: CategoryId): void {
 		activeCategory = id;
+	}
+
+	function selectItem(item: CatalogueItem): void {
+		selected = { kind: "item", item };
+		// INFO: buying stays in the Shop; the hub only links there.
+		if (!ownedIds.has(item.id)) storeNavigation.goto("shop");
+	}
+
+	function selectRule(item: RuleSetItem): void {
+		selected = { kind: "rule", item };
+	}
+
+	function isEquipped(slot: CosmeticSlot, id: string): boolean {
+		return storeCosmetics.slots[slot] === id;
+	}
+
+	function cosmeticAction(slot: CosmeticSlot, id: string): string {
+		return isEquipped(slot, id) ? equippedLabel : equipLabel;
+	}
+
+	async function equipCosmetic(slot: CosmeticSlot, item: CatalogueItem): Promise<void> {
+		selected = { kind: "item", item };
+		await storeCosmetics.equip(slot, item.id);
+	}
+
+	function openWardrobe(slot: AvatarSlot): void {
+		storeNavigation.openWardrobe(slot);
 	}
 
 	onMount(() => {
@@ -121,15 +307,55 @@
 		if (storeAuth.isLoggedIn && storeAvatar.loadout === null && storeAvatar.status === "idle") {
 			void storeAvatar.fetchMine();
 		}
+		if (storeAuth.isLoggedIn && storeCosmetics.status === "idle") {
+			void storeCosmetics.fetch();
+		}
+		if (storeAuth.isLoggedIn && storeShop.status === "idle") {
+			void storeShop.fetchMine();
+		}
+		void storeShop.fetchPopular();
 	});
 </script>
 
-{#snippet placeholderRow(name: string)}
-	<div class="customisation-placeholder-row" data-placeholder={name} aria-hidden="true">
-		{#each Array.from({ length: 6 }) as _, index (index)}
-			<span class="customisation-placeholder-tile"></span>
-		{/each}
-	</div>
+{#snippet itemTiles(items: CatalogueItem[])}
+	{#each items as item (item.id)}
+		<ItemTile
+			{item}
+			owned={ownedIds.has(item.id)}
+			selected={selectedKey === `item:${item.id}`}
+			loadout={baseLoadout}
+			onselect={() => selectItem(item)}
+		/>
+	{/each}
+{/snippet}
+
+{#snippet cosmeticTiles(items: CatalogueItem[], slot: CosmeticSlot)}
+	{#each items as item (item.id)}
+		<ItemTile
+			{item}
+			owned={ownedIds.has(item.id)}
+			selected={selectedKey === `item:${item.id}`}
+			loadout={baseLoadout}
+			actionLabel={cosmeticAction(slot, item.id)}
+			actionDisabled={isEquipped(slot, item.id)}
+			onselect={() => selectItem(item)}
+			onaction={() => void equipCosmetic(slot, item)}
+		/>
+	{/each}
+{/snippet}
+
+{#snippet ruleTiles(items: RuleSetItem[])}
+	{#each items as item (item.id)}
+		<RuleSetCard
+			{item}
+			owned={ruleOwned(item)}
+			selected={selectedKey === `rule:${item.id}`}
+			onselect={() => selectRule(item)}
+			shopHref="/shop"
+			{shopLabel}
+			onshop={() => storeNavigation.goto("shop")}
+		/>
+	{/each}
 {/snippet}
 
 <div class="customisation-screen" style:background-color={HOME_BACKGROUND_HINT_CSS}>
@@ -137,10 +363,14 @@
 
 	<div class="customisation-shelf">
 		<aside class="customisation-left">
-			<section class="customisation-suggestions" aria-label={forYouLabel}>
-				<h2 class="customisation-section-title font-heading">{forYouLabel}</h2>
-				{@render placeholderRow("suggestions")}
-			</section>
+			{#if globalForYou.length > 0}
+				<section class="customisation-suggestions" aria-label={forYouLabel}>
+					<h2 class="customisation-section-title font-heading">{forYouLabel}</h2>
+					<CategoryRow label={forYouLabel} items={globalForYou} variant="for-you">
+						{@render itemTiles(globalForYou)}
+					</CategoryRow>
+				</section>
+			{/if}
 
 			<nav class="customisation-categories" aria-label={categoriesLabel}>
 				{#each AVATAR_CATEGORIES as category (category.id)}
@@ -183,10 +413,17 @@
 			<section
 				class="customisation-preview"
 				aria-label={previewLabel}
+				data-preview-item={selected?.item.id ?? ""}
 				data-preview-shape={previewLoadout.shape}
 				data-preview-skin={previewLoadout.skin}
+				data-preview-eyes={previewLoadout.slots.eyes?.item ?? ""}
+				data-preview-head-top={previewLoadout.slots.head_top?.item ?? ""}
 			>
-				<AvatarStage loadout={previewLoadout} />
+				{#if previewArt}
+					<img class="customisation-preview-art" src={previewArt} alt="" />
+				{:else}
+					<AvatarStage loadout={previewLoadout} />
+				{/if}
 			</section>
 
 			<section
@@ -194,24 +431,72 @@
 				aria-label={activeLabel}
 				data-active-category={activeCategory}
 			>
-				<h2 class="customisation-section-title font-heading">{activeLabel}</h2>
-				<p class="customisation-placeholder-note font-tiny">{placeholderLabel}</p>
+				<div class="customisation-content-header">
+					<h2 class="customisation-section-title font-heading">{activeLabel}</h2>
+					{#if activeAvatarCategory}
+						<button
+							type="button"
+							class="btn-secondary customisation-edit"
+							onclick={() => openWardrobe(activeAvatarCategory.slot)}
+						>
+							{editLookLabel}
+						</button>
+					{/if}
+				</div>
 
 				{#if activeCategory === "table"}
-					{#each tableCategories as tableCategory (tableCategory.id)}
-						<div class="customisation-table-group">
-							<h3 class="customisation-table-title font-tiny">{tableCategory.label}</h3>
-							{@render placeholderRow(tableCategory.id)}
+					{#each tableCategories as group (group.slot)}
+						<div class="customisation-table-group" data-table-slot={group.slot}>
+							<h3 class="customisation-table-title font-tiny">{group.label}</h3>
+							<CategoryRow
+								label={forYouLabel}
+								items={popularForSlot(group.slot)}
+								variant="for-you"
+								showTitle
+							>
+								{@render cosmeticTiles(popularForSlot(group.slot), group.slot)}
+							</CategoryRow>
+							<CategoryRow label={group.label} items={normalForSlot(group.slot)} {emptyLabel}>
+								{@render cosmeticTiles(normalForSlot(group.slot), group.slot)}
+							</CategoryRow>
 						</div>
 					{/each}
-				{:else}
-					{@render placeholderRow(activeCategory)}
+				{:else if activeCategory === "rules"}
+					<CategoryRow label={forYouLabel} items={popularRules()} variant="for-you" showTitle>
+						{@render ruleTiles(popularRules())}
+					</CategoryRow>
+					<CategoryRow label={activeLabel} items={normalRules()} {emptyLabel}>
+						{@render ruleTiles(normalRules())}
+					</CategoryRow>
+				{:else if activeAvatarCategory}
+					<CategoryRow
+						label={forYouLabel}
+						items={popularForSlot(activeAvatarCategory.slot)}
+						variant="for-you"
+						showTitle
+					>
+						{@render itemTiles(popularForSlot(activeAvatarCategory.slot))}
+					</CategoryRow>
+					<CategoryRow
+						label={activeLabel}
+						items={normalForSlot(activeAvatarCategory.slot)}
+						{emptyLabel}
+					>
+						{@render itemTiles(normalForSlot(activeAvatarCategory.slot))}
+					</CategoryRow>
 				{/if}
 			</section>
 
 			<section class="customisation-description" aria-label={descriptionLabel}>
 				<h2 class="customisation-section-title font-heading">{descriptionLabel}</h2>
-				<p class="customisation-description-text font-tiny">{descriptionEmpty}</p>
+				{#if selected}
+					<p class="customisation-description-text font-tiny" data-selected-item={selected.item.id}>
+						{selectedName}
+					</p>
+					<p class="customisation-description-text font-tiny">{selectedMeta}</p>
+				{:else}
+					<p class="customisation-description-text font-tiny">{descriptionEmpty}</p>
+				{/if}
 			</section>
 		</div>
 	</div>
@@ -271,6 +556,11 @@
 		gap: 0.5rem;
 	}
 
+	/* The suggestion panel is narrow; three tiles across keep them readable. */
+	.customisation-suggestions :global(.category-row-grid) {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+
 	.customisation-categories {
 		display: flex;
 		flex-direction: column;
@@ -313,11 +603,21 @@
 	}
 
 	.customisation-preview {
+		display: grid;
+		place-items: center;
 		height: clamp(16rem, 42vh, 30rem);
 		min-height: 16rem;
 		overflow: hidden;
 		border: 2px solid var(--border);
 		background: color-mix(in srgb, var(--surface-deep) 82%, transparent);
+	}
+
+	.customisation-preview-art {
+		display: block;
+		max-width: 100%;
+		max-height: 100%;
+		object-fit: contain;
+		image-rendering: pixelated;
 	}
 
 	.customisation-content,
@@ -330,23 +630,21 @@
 		background: color-mix(in srgb, var(--surface-deep) 82%, transparent);
 	}
 
-	.customisation-placeholder-note,
+	.customisation-content-header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+	}
+
+	.customisation-edit {
+		padding: 0.25rem 0.6rem;
+		font-size: var(--text-small);
+	}
+
 	.customisation-description-text {
 		margin: 0;
 		color: var(--text);
-	}
-
-	.customisation-placeholder-row {
-		display: grid;
-		grid-template-columns: repeat(6, minmax(0, 1fr));
-		gap: 0.5rem;
-	}
-
-	.customisation-placeholder-tile {
-		display: block;
-		aspect-ratio: 1;
-		border: 2px dashed var(--border);
-		background: color-mix(in srgb, var(--surface) 60%, transparent);
 	}
 
 	.customisation-table-group {
@@ -367,10 +665,6 @@
 
 		.customisation-left {
 			position: static;
-		}
-
-		.customisation-placeholder-row {
-			grid-template-columns: repeat(3, minmax(0, 1fr));
 		}
 	}
 </style>

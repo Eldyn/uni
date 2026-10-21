@@ -608,5 +608,7 @@
 	"customisation_cat_rules": "규칙",
 	"customisation_table_card_face": "카드 앞면",
 	"customisation_table_card_back": "카드 뒷면",
-	"customisation_table_playmat": "플레이매트"
+	"customisation_table_playmat": "플레이매트",
+	"customisation_equip": "장착",
+	"customisation_equipped": "장착됨"
 }

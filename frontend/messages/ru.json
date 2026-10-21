@@ -608,5 +608,7 @@
 	"customisation_cat_rules": "Правила",
 	"customisation_table_card_face": "Лицо карты",
 	"customisation_table_card_back": "Рубашка карты",
-	"customisation_table_playmat": "Коврик"
+	"customisation_table_playmat": "Коврик",
+	"customisation_equip": "Экипировать",
+	"customisation_equipped": "Экипировано"
 }

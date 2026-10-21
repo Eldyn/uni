@@ -2,12 +2,29 @@
      square, the name under it and the price or OWNED badge. An owned item can
      carry an inline action (Equip / Equipped) instead of the badge. A selected
      tile takes the accent outline; an unowned tile reads as locked. -->
+<script module lang="ts">
+	import { assetUrl } from "$lib/utils/assetUrl";
+	import type { CatalogueItem } from "$lib/avatar/types";
+
+	/** The art URL of a table cosmetic, or null for an avatar item. */
+	export function cosmeticArtUrl(item: CatalogueItem): string | null {
+		switch (item.slot) {
+			case "card_face":
+				return assetUrl(`/assets/${item.asset.path}/7.png`);
+			case "card_back":
+			case "playmat":
+				return assetUrl(`/assets/${item.asset.path}`);
+			default:
+				return null;
+		}
+	}
+</script>
+
 <script lang="ts">
 	import AvatarFit from "$components/common/AvatarFit.svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
-	import { assetUrl } from "$lib/utils/assetUrl";
 	import { RARITY_COLOURS } from "$lib/shop/rarity";
 	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
 	import { storeI18n } from "$stores/i18n.svelte";
@@ -41,19 +58,7 @@
 	const ownedLabel = $derived(shopItemText("shop_owned", "OWNED", locale));
 	const preview = $derived(itemPreviewLoadout(item, loadout, owned));
 	const tileBackground = $derived(rarityTileBackground(item.rarity));
-
-	/** The cosmetic slots show their own art instead of a dressed avatar. */
-	const cosmeticArt = $derived.by(() => {
-		switch (item.slot) {
-			case "card_face":
-				return assetUrl(`/assets/${item.asset.path}/7.png`);
-			case "card_back":
-			case "playmat":
-				return assetUrl(`/assets/${item.asset.path}`);
-			default:
-				return null;
-		}
-	});
+	const cosmeticArt = $derived(cosmeticArtUrl(item));
 
 	function activate(event: KeyboardEvent): void {
 		if (event.key !== "Enter") return;
@@ -77,6 +82,7 @@
 		type="button"
 		class="item-tile-open"
 		tabindex={selected ? 0 : -1}
+		aria-pressed={selected}
 		onclick={onselect}
 		onkeydown={activate}
 	>
@@ -122,7 +128,7 @@
 		min-width: 0;
 		padding: 0;
 		border: 2px solid var(--rarity-colour);
-		background: color-mix(in srgb, var(--surface-deep) 88%, var(--rarity-colour));
+		background: var(--tile-bg);
 		color: var(--text);
 	}
 

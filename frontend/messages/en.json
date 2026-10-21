@@ -608,5 +608,7 @@
 	"customisation_cat_rules": "Rules",
 	"customisation_table_card_face": "Card face",
 	"customisation_table_card_back": "Card back",
-	"customisation_table_playmat": "Playmat"
+	"customisation_table_playmat": "Playmat",
+	"customisation_equip": "Equip",
+	"customisation_equipped": "Equipped"
 }

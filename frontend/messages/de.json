@@ -608,5 +608,7 @@
 	"customisation_cat_rules": "Regeln",
 	"customisation_table_card_face": "Kartenvorderseite",
 	"customisation_table_card_back": "Kartenrückseite",
-	"customisation_table_playmat": "Spielmatte"
+	"customisation_table_playmat": "Spielmatte",
+	"customisation_equip": "Ausrüsten",
+	"customisation_equipped": "Ausgerüstet"
 }

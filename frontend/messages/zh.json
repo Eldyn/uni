@@ -608,5 +608,7 @@
 	"customisation_cat_rules": "规则",
 	"customisation_table_card_face": "牌面",
 	"customisation_table_card_back": "牌背",
-	"customisation_table_playmat": "桌垫"
+	"customisation_table_playmat": "桌垫",
+	"customisation_equip": "装备",
+	"customisation_equipped": "已装备"
 }

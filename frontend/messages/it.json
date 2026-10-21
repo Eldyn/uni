@@ -608,5 +608,7 @@
 	"customisation_cat_rules": "Regole",
 	"customisation_table_card_face": "Fronte carta",
 	"customisation_table_card_back": "Retro carta",
-	"customisation_table_playmat": "Tappetino"
+	"customisation_table_playmat": "Tappetino",
+	"customisation_equip": "Equipaggia",
+	"customisation_equipped": "Equipaggiato"
 }

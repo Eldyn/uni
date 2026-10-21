@@ -608,5 +608,7 @@
 	"customisation_cat_rules": "ルール",
 	"customisation_table_card_face": "カード表面",
 	"customisation_table_card_back": "カード裏面",
-	"customisation_table_playmat": "プレイマット"
+	"customisation_table_playmat": "プレイマット",
+	"customisation_equip": "装備",
+	"customisation_equipped": "装備中"
 }

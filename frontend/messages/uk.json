@@ -608,5 +608,7 @@
 	"customisation_cat_rules": "Правила",
 	"customisation_table_card_face": "Лице картки",
 	"customisation_table_card_back": "Зворот картки",
-	"customisation_table_playmat": "Килимок"
+	"customisation_table_playmat": "Килимок",
+	"customisation_equip": "Екіпірувати",
+	"customisation_equipped": "Екіпіровано"
 }
