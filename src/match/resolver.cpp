@@ -1,5 +1,6 @@
 #include <match/resolver.hpp>
 
+#include <match/modload/event_catalogue.hpp>
 #include <match/ops/op_helpers.hpp>
 
 #include <common/env.hpp>
@@ -7,6 +8,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <string_view>
 #include <utility>
 
 /**
@@ -15,6 +17,43 @@
  */
 
 namespace match::resolver {
+namespace {
+
+/**
+ * @brief True when `name` is an engine- or catalogue-owned rule variable.
+ *
+ * A step id doubles as a `$<id>` fact, so an id that names a catalogue
+ * variable (`played`, `player`, ...) or an engine fact (`event`, `responder`,
+ * `response`, `draw_cause`) would shadow it for the rest of the chain.
+ */
+bool IsReservedVariableName(std::string_view name) {
+    constexpr std::string_view kEngineFacts[] = {"event", "responder",
+                                                 "response", "draw_cause"};
+    for (std::string_view fact : kEngineFacts) {
+        if (name == fact) return true;
+    }
+    for (const modload::EventBinding& binding : modload::EventCatalogue()) {
+        for (const modload::EventVariable& variable : binding.variables) {
+            if (name == variable.name) return true;
+        }
+    }
+    return false;
+}
+
+/** @brief Bind a step result as `$<id>`; a reserved id binds nothing. */
+void BindStepResult(ops::ResolutionFrame& frame, std::string_view mod_id,
+                    const std::string& id, const nlohmann::json& value) {
+    if (id.empty() || value.is_null()) return;
+    if (IsReservedVariableName(id)) {
+        Logger::Warn("[Resolver] mod '", mod_id, "' step '", id,
+                     "' shadows a reserved rule variable; its result is not "
+                     "bound");
+        return;
+    }
+    frame.BindFact(id, value);
+}
+
+}  // namespace
 
 ResolverConfig ResolverConfig::FromEnv() {
     ResolverConfig config;
@@ -191,7 +230,9 @@ ResolveResult Resolver::ResumeInput(const modload::BehaviorGraph& graph,
         }
     }
     if (!pause.resume->prompt.empty()) {
+        const nlohmann::json answer = value;
         frame.BindPromptValue(pause.resume->prompt, std::move(value));
+        BindStepResult(frame, mod_id, pause.resume->prompt, answer);
     }
     std::vector<std::string> stack = pause.resume->pending;
     if (!pause.resume->node.empty()) stack.push_back(pause.resume->node);
@@ -240,7 +281,7 @@ Resolver::WalkState Resolver::MakeState(
             "responder",
             ops::EntityFactJson(*state.context.responder, "seat"));
     }
-    if (state.context.response.has_value()) {
+    if (state.context.in_window && state.context.response.has_value()) {
         state.frame->BindFact(
             "response",
             ops::EntityFactJson(*state.context.response, "card"));
@@ -584,11 +625,6 @@ Resolver::WalkCode Resolver::StepOp(WalkState& state,
         state.result->effects.push_back(effect);
     }
 
-    const std::string result_id = node.value("id", std::string());
-    if (!result_id.empty() && !result.value.is_null()) {
-        state.frame->BindFact(result_id, result.value);
-    }
-
     if (result.status == ops::OpStatus::kError) {
         state.result->error = result.error.empty()
                                   ? ("op '" + op_name + "' failed")
@@ -618,8 +654,13 @@ Resolver::WalkCode Resolver::StepOp(WalkState& state,
                                 : std::string();
         state.result->resume = std::move(token);
         state.result->status = ResolveStatus::kNeedsInput;
+        // INFO: a prompt's result is its envelope, not its answer; the answer
+        //       binds this same `$<step id>` when `ResumeInput` runs.
         return WalkCode::kPause;
     }
+
+    BindStepResult(*state.frame, state.mod_id, node.value("id", std::string()),
+                   result.value);
 
     const std::string next = node.value("next", std::string());
     if (!next.empty()) stack.push_back(next);

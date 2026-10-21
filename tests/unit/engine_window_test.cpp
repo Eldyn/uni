@@ -9,6 +9,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "rule_test_support.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
@@ -336,6 +338,37 @@ BehaviorGraph WindowPromptGraph(const std::string& prompt_kind,
 }
 
 /**
+ * @brief Graph: window `n1`; the response route branches on the frame facts.
+ *
+ * The response route reads `$event`, `$responder` and `$response`, so the
+ * signal proves the window resume bound them before the route ran.
+ */
+BehaviorGraph WindowVarsGraph(const json& checks) {
+    BehaviorGraph graph;
+    const json window = json{{"responders", "@others"},
+                             {"respond_with", json::object()},
+                             {"duration", json("env")}};
+    graph.nodes = json::array(
+        {json{{"id", "n1"},
+              {"window", window},
+              {"default", "n2"},
+              {"on_response", json{{"any", "n3"}}}},
+         json{{"id", "n2"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "window:vars-missing"}}}},
+         json{{"id", "n3"},
+              {"cases",
+               json::array({json{{"when", json{{"test_frame_facts", checks}}},
+                                 {"next", "n4"}}})},
+              {"else", "n2"}},
+         json{{"id", "n4"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "window:vars-ok"}}}}});
+    graph.raw = json{{"nodes", graph.nodes}};
+    return graph;
+}
+
+/**
  * @brief Attach a synthetic window system to the live bus.
  *
  * Mirrors what the engine does for a mod system so the engine's open/collect
@@ -514,6 +547,49 @@ TEST_CASE("engine window: first response wins and the loser is returned") {
     CHECK((*close)["payload"]["outcome"] == "response");
     CHECK((*close)["payload"]["winner"] == "player1");
     CHECK(HasSignal(*engine, "window:responded"));
+}
+
+// ---------------------------------------------------------------------------
+// Task 3 fix round 1: the window route resumes with the winning response, so
+// `$event`, `$responder` and `$response` are bound before its graph runs.
+// ---------------------------------------------------------------------------
+TEST_CASE("engine window: the response route binds responder, response and event") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const ecs::Entity player2 = *engine->FindPlayer("player2");
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 2);
+    REQUIRE(cards.size() == 2);
+    ForceHand(*engine, player0, cards);
+    const std::vector<ecs::Entity> others = OtherCards(*engine, cards);
+    REQUIRE(others.size() == 2);
+    ForceHand(*engine, player1, {others[0]});
+    ForceHand(*engine, player2, {others[1]});
+
+    engine->Assembly().conditions.Register(
+        "test_frame_facts", &testing::FrameFactProbe);
+    const json checks = json::array(
+        {json{{"fact", "event"}, {"equals", "after:play"}},
+         json{{"fact", "responder"},
+              {"equals", ops::EntityFactJson(player1, "seat")}},
+         json{{"fact", "response"},
+              {"equals", ops::EntityFactJson(others[0], "card")}}});
+    AttachWindowSystem(*engine, WindowVarsGraph(checks));
+    AllowAllPlays(*engine);
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    REQUIRE(engine->WindowOpen());
+    REQUIRE(engine->RespondWindow("player1", others[0]));
+    REQUIRE(engine->PassWindow("player2"));
+
+    CHECK_FALSE(engine->WindowOpen());
+    CHECK(HasSignal(*engine, "window:vars-ok"));
+    CHECK_FALSE(HasSignal(*engine, "window:vars-missing"));
 }
 
 TEST_CASE("engine window: turn clock pauses while open and resumes on close") {

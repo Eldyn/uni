@@ -2200,7 +2200,7 @@ void MatchInstance::CollectRuns() {
             //       The timer layer arms it and Tick / the event drivers run it
             //       once the duration elapses.
             ArmSchedule(*run.schedule, run.system_index, run.mod_id,
-                        run.context);
+                        run.context, run.facts);
         }
 
         // INFO: A `play_card` op emits its play request as an effect
@@ -2452,7 +2452,8 @@ void MatchInstance::AppendResult(const resolver::ResolveResult& result,
         && result.schedule.has_value()) {
         // INFO: a resumed graph that hits another schedule arms it rather than
         //       dropping the continuation.
-        ArmSchedule(*result.schedule, system_index, mod_id, context);
+        ArmSchedule(*result.schedule, system_index, mod_id, context,
+                    frame.facts);
         if (!Paused() && !group_routes_.empty()) {
             RunGroupRoutes(settle_play, actor);
         }
@@ -2497,7 +2498,9 @@ bool MatchInstance::OpenDeferredWindow(bool settle_play, ecs::Entity actor) {
 void MatchInstance::ArmSchedule(const resolver::ScheduleRequest& schedule,
                                 std::size_t system_index,
                                 const std::string& mod_id,
-                                const resolver::SelectorContext& context) {
+                                const resolver::SelectorContext& context,
+                                const std::map<std::string, nlohmann::json,
+                                               std::less<>>& facts) {
     if (assembly_ == nullptr) return;
 
     const std::optional<match::Duration> duration =
@@ -2520,9 +2523,12 @@ void MatchInstance::ArmSchedule(const resolver::ScheduleRequest& schedule,
              {"self", EntityOrNull(context.self)},
              {"target", EntityOrNull(context.target)},
              {"responder", EntityOrNull(context.responder)},
+             {"response", EntityOrNull(context.response)},
              {"card", EntityOrNull(context.card)},
+             {"event", context.event},
              {"in_window", context.in_window},
-             {"in_card_context", context.in_card_context}};
+             {"in_card_context", context.in_card_context},
+             {"facts", facts}};
 
     // INFO: JSON holds no empty optional, so the cause is stamped only when the
     //       arm ran inside a play chain; a missing key means "no cause".
@@ -2594,7 +2600,9 @@ void MatchInstance::RunScheduledEnvelope(const nlohmann::json& envelope) {
     context.self = EnvelopeEntity(envelope, "self");
     context.target = EnvelopeEntity(envelope, "target");
     context.responder = EnvelopeEntity(envelope, "responder");
+    context.response = EnvelopeEntity(envelope, "response");
     context.card = EnvelopeEntity(envelope, "card");
+    context.event = envelope.value("event", std::string());
     context.in_window = envelope.value("in_window", false);
     context.in_card_context = envelope.value("in_card_context", false);
 
@@ -2604,6 +2612,12 @@ void MatchInstance::RunScheduledEnvelope(const nlohmann::json& envelope) {
     //       part of that chain and its events keep the play's cause.
     const ResumeCauseScope resume_cause(causal_frame_, EnvelopeCause(envelope));
     ops::ResolutionFrame frame;
+    if (const auto facts = envelope.find("facts");
+        facts != envelope.end() && facts->is_object()) {
+        for (auto fact = facts->begin(); fact != facts->end(); ++fact) {
+            frame.BindFact(fact.key(), fact.value());
+        }
+    }
     const resolver::ResolveResult result = assembly_->resolver->Resolve(
         system.graph, mod_id, context, frame, resume_node,
         /*must_apply=*/false, pending);

@@ -298,6 +298,14 @@ struct HookRun {
     std::optional<resolver::WindowRequest> window;
     std::optional<resolver::ScheduleRequest> schedule;
     std::optional<resolver::ResumeToken> resume;
+    /**
+     * @brief Facts bound at a `kSchedule` pause.
+     *
+     * A scheduled subgraph resumes as a fresh chain, so its envelope carries
+     * the catalogue variables, `$event` and step results the paused chain
+     * bound; without them the deferred subgraph reads them unbound.
+     */
+    std::map<std::string, nlohmann::json, std::less<>> facts;
 };
 
 /**

@@ -17,6 +17,28 @@
 namespace match::engine::testing {
 
 /**
+ * @brief Evaluate `args` as a list of `{fact, equals}` frame-fact checks.
+ *
+ * Lets a behavior graph observe the facts the engine bound (`$event`,
+ * `$played`, `$response`, ...) through a `branch` case: a missing fact or a
+ * mismatched value makes the case false. `equals` is optional, so a bare
+ * `{fact}` check asserts "bound at all".
+ */
+inline bool FrameFactProbe(ecs::EntityStore&, const nlohmann::json& args,
+                           ops::OpContext& ctx) {
+    if (!args.is_array()) return false;
+    for (const nlohmann::json& check : args) {
+        if (!check.is_object()) return false;
+        const std::string name = check.value("fact", std::string());
+        if (name.empty()) return false;
+        const nlohmann::json* fact = ctx.frame.FindFact(name);
+        if (fact == nullptr) return false;
+        if (check.contains("equals") && *fact != check["equals"]) return false;
+    }
+    return true;
+}
+
+/**
  * @brief A minimal assembled world: match, three seats, cards, piles and RNG.
  *
  * Seats are ana (0, holds one card), bo (1, empty hand, carries `uni:burn`)

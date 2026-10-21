@@ -9,6 +9,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "rule_test_support.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
@@ -330,6 +332,29 @@ BehaviorGraph ScheduleGraph(const json& duration, const std::string& signal) {
     return graph;
 }
 
+/** @brief Graph: `schedule` node `n1`, then route on the frame facts. */
+BehaviorGraph ScheduleVarsGraph(const json& checks) {
+    BehaviorGraph graph;
+    graph.nodes = json::array(
+        {json{{"id", "n1"},
+              {"schedule", true},
+              {"next", "n2"},
+              {"duration", json{{"unit", "ms"}, {"value", 1000}}}},
+         json{{"id", "n2"},
+              {"cases",
+               json::array({json{{"when", json{{"test_frame_facts", checks}}},
+                                 {"next", "n3"}}})},
+              {"else", "n4"}},
+         json{{"id", "n3"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "scheduled:vars-ok"}}}},
+         json{{"id", "n4"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "scheduled:vars-missing"}}}}});
+    graph.raw = json{{"nodes", graph.nodes}};
+    return graph;
+}
+
 /** @brief Graph: a bare `prompt` op that parks on `kNeedsInput`. */
 BehaviorGraph PromptGraph() {
     BehaviorGraph graph;
@@ -591,6 +616,49 @@ TEST_CASE("engine schedule: an armed leg resumes with the play cause") {
     const std::optional<int64_t> cause = CauseOf(*signal);
     REQUIRE(cause.has_value());
     CHECK(*cause == played_id);
+}
+
+// ---------------------------------------------------------------------------
+// Task 3 fix round 1: a schedule resumes as a fresh chain, so its envelope must
+// carry the facts the paused chain bound (`$event`, `$played`, `$player`); the
+// scheduled subgraph otherwise reads them unbound.
+// ---------------------------------------------------------------------------
+TEST_CASE("engine schedule: a scheduled subgraph keeps the event variables") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        Assemble(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 2);
+    REQUIRE(cards.size() == 2);
+    ForceHand(*engine, player0, cards);
+
+    engine->Assembly().conditions.Register(
+        "test_frame_facts", &testing::FrameFactProbe);
+    const json checks = json::array(
+        {json{{"fact", "event"}, {"equals", "after:play"}},
+         json{{"fact", "played"},
+              {"equals",
+               json{{"kind", "card"},
+                    {"index", cards[0].index},
+                    {"generation", cards[0].generation}}}},
+         json{{"fact", "player"},
+              {"equals",
+               json{{"kind", "seat"},
+                    {"index", player0.index},
+                    {"generation", player0.generation}}}}});
+    AttachSystem(*engine, ecs::HookId{"play", ecs::HookPhase::kAfter},
+                 "test:schedule-vars", ScheduleVarsGraph(checks));
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    CHECK_FALSE(HasSignal(*engine, "scheduled:vars-ok"));
+
+    clock.now = 1500;
+    engine->Tick();
+    CHECK(CountSignals(*engine, "scheduled:vars-ok") == 1);
+    CHECK_FALSE(HasSignal(*engine, "scheduled:vars-missing"));
 }
 
 TEST_CASE("engine schedule: an arm outside a play resumes with no cause") {
