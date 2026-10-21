@@ -195,3 +195,37 @@ export function readMergedCatalogue(directory) {
 	}));
 	return mergeCatalogueFiles(entries);
 }
+
+/**
+ * Read the rule-set folder: `official.json` as the free mods, every other
+ * top-level json file as one sellable item.
+ *
+ * INFO: the C++ loader `RuleCatalogue::LoadDirectory` (src/avatar/rules.cpp)
+ *       implements the same rules. Change both together.
+ * @returns {{ official: string[], items: object[] }}
+ */
+export function readRuleCatalogue(directory) {
+	const files = readdirSync(directory, { withFileTypes: true })
+		.filter((entry) => entry.isFile() && entry.name.endsWith(".json"))
+		.map((entry) => entry.name)
+		.sort();
+	let official;
+	const items = [];
+
+	for (const name of files) {
+		const json = JSON.parse(readFileSync(join(directory, name), "utf8"));
+		if (typeof json !== "object" || json === null || Array.isArray(json)) {
+			fail(`'rules/${name}' must be a JSON object`);
+		}
+		if (name === "official.json") official = json.mods;
+		else items.push(json);
+	}
+
+	if (official === undefined) fail("rules: missing 'official.json'");
+	items.sort((a, b) => {
+		const order = (a.order ?? 0) - (b.order ?? 0);
+		if (order !== 0) return order;
+		return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+	});
+	return { official, items };
+}
