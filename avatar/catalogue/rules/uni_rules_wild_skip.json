@@ -1,0 +1,8 @@
+{
+  "id": "uni:rules_wild_skip",
+  "order": 20,
+  "name": "Wild Skip",
+  "mods": ["wild_skip"],
+  "rarity": "rare",
+  "price": 300
+}

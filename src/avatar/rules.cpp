@@ -223,7 +223,6 @@ RuleCatalogue RuleCatalogue::LoadDirectory(const std::string& directory) {
 
     RuleCatalogue catalogue;
     std::map<std::string, std::string> item_ids;
-    std::map<std::string, std::string> mod_claims;
 
     for (const fs::path& path : SortedJsonFiles(rules)) {
         const std::string filename = path.filename().string();
@@ -240,14 +239,6 @@ RuleCatalogue RuleCatalogue::LoadDirectory(const std::string& directory) {
         if (!inserted) {
             Reject("duplicate rule-set id '" + rule.id + "' in "
                    + position->second + " and " + where);
-        }
-        for (const std::string& mod : rule.mods) {
-            const auto [claim, claim_inserted] =
-                mod_claims.emplace(mod, rule.id);
-            if (!claim_inserted) {
-                Reject("mod '" + mod + "' is claimed by '" + claim->second
-                       + "' and '" + rule.id + "'");
-            }
         }
         catalogue.sets_.push_back(std::move(rule));
     }

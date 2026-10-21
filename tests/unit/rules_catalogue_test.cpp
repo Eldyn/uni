@@ -116,7 +116,7 @@ TEST_CASE("rule catalogue: a bundle item returns all its mods") {
     CHECK(catalogue.ModsOf("uni:nope").empty());
 }
 
-TEST_CASE("rule catalogue: official.json round trip") {
+TEST_CASE("rule catalogue: shipped catalogue lists the premium rule sets") {
     const fs::path root = ProjectRoot();
     REQUIRE_FALSE(root.empty());
 
@@ -127,7 +127,25 @@ TEST_CASE("rule catalogue: official.json round trip") {
           == std::vector<std::string>{
                  "draw_stacking", "force_play", "jump_in", "no_bluffing",
                  "progressive", "reverse_deflection", "seven_zero"});
-    CHECK(catalogue.All().empty());
+    REQUIRE(catalogue.All().size() == 3);
+
+    const RuleSet* rebound = catalogue.Find("uni:rules_rebound");
+    REQUIRE(rebound != nullptr);
+    CHECK(rebound->mods == std::vector<std::string>{"rebound"});
+    CHECK(rebound->rarity == "rare");
+    CHECK(rebound->price == 300);
+    CHECK(rebound->order == 10);
+
+    const RuleSet* wild_skip = catalogue.Find("uni:rules_wild_skip");
+    REQUIRE(wild_skip != nullptr);
+    CHECK(wild_skip->mods == std::vector<std::string>{"wild_skip"});
+    CHECK(wild_skip->rarity == "rare");
+    CHECK(wild_skip->price == 300);
+    CHECK(wild_skip->order == 20);
+
+    CHECK(catalogue.ModsOf("uni:rules_house_pack")
+          == std::vector<std::string>{"rebound", "wild_skip"});
+    CHECK(catalogue.PriceOf("uni:rules_house_pack") == 500);
 }
 
 TEST_CASE("rule catalogue: starter items are owned") {
@@ -191,6 +209,26 @@ TEST_CASE("rule catalogue: IsBuyable follows flags and the window") {
     }
 }
 
+TEST_CASE("rule catalogue: items may share a mod") {
+    json single = PartyDoc();
+    single["id"] = "uni:rules_single";
+    single["mods"] = json::array({"draw_stacking"});
+    json bundle = PartyDoc();
+    bundle["id"] = "uni:rules_bundle";
+    bundle["order"] = 20;
+    const fs::path root =
+        WriteTree("shared_mod", Tree(OfficialDoc(), {{"uni_rules_single", single},
+                                                   {"uni_rules_bundle", bundle}}));
+
+    const RuleCatalogue catalogue = RuleCatalogue::LoadDirectory(root.string());
+
+    REQUIRE(catalogue.All().size() == 2);
+    CHECK(catalogue.ModsOf("uni:rules_single")
+          == std::vector<std::string>{"draw_stacking"});
+    CHECK(catalogue.ModsOf("uni:rules_bundle")
+          == std::vector<std::string>{"progressive", "draw_stacking"});
+}
+
 TEST_CASE("rule catalogue: rejects invalid rule sets") {
     SUBCASE("a missing id") {
         json item = PartyDoc();
@@ -234,23 +272,6 @@ TEST_CASE("rule catalogue: rejects invalid rule sets") {
                           Tree(OfficialDoc(), {{"uni_rules_party", item}}))
                     .string()),
             "rule catalogue: 'uni_rules_party.json' 'mods' must not be empty",
-            std::runtime_error);
-    }
-    SUBCASE("a duplicate mod claim across items") {
-        json first = PartyDoc();
-        first["id"] = "uni:rules_a";
-        json second = PartyDoc();
-        second["id"] = "uni:rules_b";
-        second["order"] = 20;
-        second["mods"] = json::array({"draw_stacking"});
-        CHECK_THROWS_WITH_AS(
-            RuleCatalogue::LoadDirectory(
-                WriteTree("reject_claim",
-                          Tree(OfficialDoc(), {{"uni_rules_a", first},
-                                               {"uni_rules_b", second}}))
-                    .string()),
-            "rule catalogue: mod 'draw_stacking' is claimed by 'uni:rules_a' "
-            "and 'uni:rules_b'",
             std::runtime_error);
     }
     SUBCASE("a duplicate rule-set id") {

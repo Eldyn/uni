@@ -1,0 +1,8 @@
+{
+  "id": "uni:rules_rebound",
+  "order": 10,
+  "name": "Rebound",
+  "mods": ["rebound"],
+  "rarity": "rare",
+  "price": 300
+}

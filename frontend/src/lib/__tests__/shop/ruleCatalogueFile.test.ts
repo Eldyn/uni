@@ -32,6 +32,14 @@ describe("rule catalogue file", () => {
 		expect(catalogue.items).toHaveLength(ruleFiles.length - 1);
 	});
 
+	it("accepts a single item and a bundle sharing a mod", () => {
+		const catalogue = parseRuleCatalogue(readRuleCatalogue(rulesDirectory));
+		const single = catalogue.items.find((item) => item.id === "uni:rules_rebound");
+		const bundle = catalogue.items.find((item) => item.id === "uni:rules_house_pack");
+		expect(single?.mods).toEqual(["rebound"]);
+		expect(bundle?.mods).toEqual(["rebound", "wild_skip"]);
+	});
+
 	it("official.json names only known mod folders", () => {
 		const knownMods = readdirSync(modsDirectory, { withFileTypes: true })
 			.filter((entry: { isDirectory(): boolean }) => entry.isDirectory())
