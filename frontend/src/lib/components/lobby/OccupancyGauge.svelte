@@ -6,7 +6,7 @@
      seats. -->
 <script lang="ts">
 	import Avatar from "$components/common/Avatar.svelte";
-	import { seatLoadout } from "$lib/avatar/randomLoadout";
+	import { defaultBodyLoadout, seatLoadout } from "$lib/avatar/randomLoadout";
 
 	const SLOTS = 4;
 
@@ -49,7 +49,7 @@
 					class="clip-fill absolute inset-0 overflow-hidden"
 					style="clip-path: inset(0 {(1 - frac) * 100}% 0 0);"
 				>
-					<Avatar loadout={seatLoadout(seedKey, i)} size={16} />
+					<Avatar loadout={defaultBodyLoadout(seatLoadout(seedKey, i))} size={16} />
 				</div>
 			{/if}
 		</div>
