@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { SvelteMap } from "svelte/reactivity";
 import { DRAW_DEBT_STATUS_KIND } from "$lib/utils/baseMod";
 import type { SessionStore } from "$stores/sessionStore";
 import { storeAudio } from "./audio.svelte";
@@ -182,6 +183,12 @@ export interface Card {
 	properties?: Record<string, unknown>;
 	/** Declarative face resolved from the `defs` kind table via `kind`. */
 	face?: KindFace;
+}
+
+/** @brief Server-sent live state of one card, keyed by its packed id. */
+export interface LiveCardState {
+	members: Record<string, string>;
+	properties: Record<string, unknown>;
 }
 
 /**
@@ -395,6 +402,12 @@ class StoreGame implements SessionStore {
 
 	/** Handlers registered via `onCardState` (render-layer meta refresh). */
 	#cardStateHandlers = new Set<(card: Card) => void>();
+
+	/**
+	 * Snapshot and live card state by packed card id, including cards the
+	 * viewer can only see in the discard history rather than in `state`.
+	 */
+	#cardStates = new SvelteMap<number, LiveCardState>();
 
 	/** True while a game action is in flight, cleared on next MatchStateUpdated. */
 	isActionPending = $state(false);
@@ -668,6 +681,28 @@ class StoreGame implements SessionStore {
 		this.#cardStateHandlers.add(cb);
 		return () => {
 			this.#cardStateHandlers.delete(cb);
+		};
+	}
+
+	/** @brief The latest server-sent state for a card, or undefined. */
+	getCardState(cardId: number): LiveCardState | undefined {
+		return this.#cardStates.get(cardId);
+	}
+
+	/**
+	 * @brief Returns a card with the latest server-sent state applied.
+	 *
+	 * Pile and granted-card registrations build their `CardMeta` from a card
+	 * captured earlier, so they read through here rather than trusting the
+	 * stale copy. A card with no recorded state is returned unchanged.
+	 */
+	withCardState(card: Card): Card {
+		const state = this.#cardStates.get(card.id);
+		if (state === undefined) return card;
+		return {
+			...card,
+			members: { ...state.members },
+			properties: { ...state.properties }
 		};
 	}
 
@@ -1300,13 +1335,20 @@ class StoreGame implements SessionStore {
 	 * hidden card.
 	 */
 	#applySnapshotCardState(entries: CardStateEntryPayload[] | undefined): void {
-		if (!entries || entries.length === 0 || !this.state) return;
-		const byId = new Map(entries.map((entry) => [entry.card, entry]));
+		this.#cardStates.clear();
+		if (!entries || entries.length === 0) return;
+		for (const entry of entries) {
+			this.#cardStates.set(entry.card, {
+				members: stringMembers(entry.members),
+				properties: { ...entry.properties }
+			});
+		}
+		if (!this.state) return;
 		const apply = (card: Card): void => {
-			const entry = byId.get(card.id);
-			if (!entry) return;
-			card.members = stringMembers(entry.members);
-			card.properties = { ...entry.properties };
+			const state = this.#cardStates.get(card.id);
+			if (!state) return;
+			card.members = { ...state.members };
+			card.properties = { ...state.properties };
 		};
 		for (const player of this.state.players) {
 			for (const card of player.hand ?? []) apply(card);
@@ -1323,21 +1365,28 @@ class StoreGame implements SessionStore {
 	 */
 	#applyCardChanged(payload: CardChangedPayload): void {
 		if (typeof payload.card !== "number") return;
-		const card = this.#findCardById(payload.card);
-		if (!card) return;
+		const current = this.#cardStates.get(payload.card) ?? { members: {}, properties: {} };
+		const next: LiveCardState = {
+			members: { ...current.members },
+			properties: { ...current.properties }
+		};
 		let changed = false;
 		if (typeof payload.slot === "string" && typeof payload.member === "string") {
-			card.members = { ...(card.members ?? {}), [payload.slot]: payload.member };
+			next.members[payload.slot] = payload.member;
 			changed = true;
 		}
 		if (typeof payload.property === "string" && payload.value !== undefined) {
-			card.properties = {
-				...(card.properties ?? {}),
-				[payload.property]: payload.value
-			};
+			next.properties[payload.property] = payload.value;
 			changed = true;
 		}
-		if (changed) this.#notifyCardState(card);
+		if (!changed) return;
+		this.#cardStates.set(payload.card, next);
+
+		const card = this.#findCardById(payload.card);
+		if (!card) return;
+		card.members = { ...next.members };
+		card.properties = { ...next.properties };
+		this.#notifyCardState(card);
 	}
 
 	/** Finds a visible card by its packed id, in a hand or on the discard. */
@@ -1532,6 +1581,7 @@ class StoreGame implements SessionStore {
 		this.#setActivePrompt(null);
 		this.lastSeq = null;
 		this.desynced = false;
+		this.#cardStates.clear();
 		this.#tailReplayed = false;
 		this.#receivedTail = null;
 		this.#lastSnapshotRequestAt = null;

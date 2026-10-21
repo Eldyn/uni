@@ -61,7 +61,7 @@ vi.mock("$lib/stores/ws.svelte", () => ({
 	}
 }));
 
-import { storeGame } from "$lib/stores/game.svelte";
+import { storeGame, type Card } from "$lib/stores/game.svelte";
 
 function handler(action: string): (payload: any) => void {
 	const h = (globalThis as any).__wsTestHandlers?.[action];
@@ -194,5 +194,85 @@ describe("storeGame ingests card state", () => {
 		off();
 
 		expect(seen).toEqual([101]);
+	});
+});
+
+describe("storeGame card state map", () => {
+	beforeEach(() => {
+		storeGame.reset();
+	});
+
+	it("keeps snapshot state for a pile card that is not in the visible state", () => {
+		handler("match_state_updated")(
+			snapshot([
+				{
+					card: 303,
+					members: { color: "uni:green" },
+					properties: { "uni:points": 4 }
+				}
+			])
+		);
+
+		expect(storeGame.getCardState(303)).toEqual({
+			members: { color: "uni:green" },
+			properties: { "uni:points": 4 }
+		});
+
+		const historyCard = { id: 303, type: "green", value: "4" } as Card;
+		expect(storeGame.withCardState(historyCard)).toMatchObject({
+			id: 303,
+			members: { color: "uni:green" },
+			properties: { "uni:points": 4 }
+		});
+	});
+
+	it("replaces the map from snapshot truth instead of merging stale entries", () => {
+		handler("match_state_updated")(
+			snapshot([{ card: 303, members: { color: "uni:green" }, properties: {} }])
+		);
+		handler("match_state_updated")(
+			snapshot([{ card: 101, members: { color: "uni:blue" }, properties: {} }])
+		);
+
+		expect(storeGame.getCardState(303)).toBeUndefined();
+		expect(storeGame.getCardState(101)).toEqual({
+			members: { color: "uni:blue" },
+			properties: {}
+		});
+	});
+
+	it("updates exactly the changed pile card in the map", () => {
+		handler("match_state_updated")(
+			snapshot([
+				{ card: 303, members: { color: "uni:green" }, properties: {} },
+				{ card: 304, members: { color: "uni:yellow" }, properties: {} }
+			])
+		);
+
+		handler("match_event")(
+			liveFrame(3, "card_changed", { card: 303, slot: "color", member: "uni:red" })
+		);
+		handler("match_event")(
+			liveFrame(4, "card_changed", { card: 303, property: "uni:points", value: 2 })
+		);
+
+		expect(storeGame.getCardState(303)).toEqual({
+			members: { color: "uni:red" },
+			properties: { "uni:points": 2 }
+		});
+		expect(storeGame.getCardState(304)).toEqual({
+			members: { color: "uni:yellow" },
+			properties: {}
+		});
+	});
+
+	it("clears the map on reset", () => {
+		handler("match_state_updated")(
+			snapshot([{ card: 303, members: { color: "uni:green" }, properties: {} }])
+		);
+
+		storeGame.reset();
+
+		expect(storeGame.getCardState(303)).toBeUndefined();
 	});
 });

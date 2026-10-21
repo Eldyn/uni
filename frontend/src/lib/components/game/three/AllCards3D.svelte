@@ -120,6 +120,8 @@
 {#each cardRegistry.activeFlights as handle (handle.id)}
 	{@const isPendingPlayDrawn = handle.id === String(bus?.pendingLocalPlayDrawnId)}
 	{@const cardRenderOrderValue = cardRenderOrder(handle.pose, isPendingPlayDrawn)}
+	{@const numericCardId = Number(handle.id)}
+	{@const cardId = Number.isSafeInteger(numericCardId) && numericCardId > 0 ? numericCardId : -1}
 	<!-- Table-bound cards (ring, discard, draw-pile) fold the spectator-spin
 	     board yaw in here; hand cards do not, because they are the viewer's own
 	     UI rather than table furniture. See animation/cardBoardPose.ts. -->
@@ -135,11 +137,13 @@
 	)}
 	<CardMesh3D
 		card={{
-			id: -1,
+			id: cardId,
 			type: handle.card.type as never,
 			value: handle.card.value as never,
 			kind: handle.card.kind,
-			face: handle.card.face
+			face: handle.card.face,
+			members: handle.card.members,
+			properties: handle.card.properties
 		}}
 		wildColor={handle.card.wildColor}
 		turned={handle.pose.turned}

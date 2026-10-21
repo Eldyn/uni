@@ -1169,7 +1169,7 @@ export function createMatchEventBeatController(deps: {
 
 		for (const [i, entry] of toReshuffle.entries()) {
 			const idString = String(entry.card.id);
-			deps.cardRegistry.registerCardMeta(idString, entry.card);
+			deps.cardRegistry.registerCardMeta(idString, storeGame.withCardState(entry.card));
 			deps.cardRegistry.clearDecoration(idString);
 			const offset = discardCardOffset(
 				placement.discardX,

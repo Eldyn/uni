@@ -23,7 +23,7 @@
 	import { onDestroy } from "svelte";
 	import { T, useTask } from "@threlte/core";
 	import { CanvasTexture, Color, NearestFilter, SRGBColorSpace, type Texture } from "three";
-	import type { GamePlayer } from "$stores/game.svelte";
+	import { storeGame, type GamePlayer } from "$stores/game.svelte";
 	import { resolveSeatIsBot } from "$stores/director.svelte";
 	import type { SeatPosition3D } from "../layout/seatLayout3D";
 	import type { CameraRig } from "../layout/cameraRig";
@@ -36,7 +36,7 @@
 	} from "../layout/handRing";
 	import { computeOpponentRingPoses, computeSeatMarkerOffset } from "../layout/seatRingPerspective";
 	import { useCardBus } from "../card-bus.svelte";
-	import { useCardRegistry } from "../animation/cardRegistry.svelte";
+	import { useCardRegistry, cardMetaFrom } from "../animation/cardRegistry.svelte";
 	import { storeAnimation } from "$stores/animation.svelte";
 	import { storeTurnSkip } from "$stores/turnSkip.svelte";
 	import type { HandMorph } from "$stores/tableSpin.svelte";
@@ -365,9 +365,7 @@
 			// lockstep with `turned` below: a face is only ever registered when
 			// its real meta is, so a hidden back can never be inspected as a card.
 			const faceCard = i < visibleFaceCount ? handCards[i] : null;
-			const faceMeta = faceCard
-				? { type: faceCard.type as string, value: faceCard.value as string }
-				: null;
+			const faceMeta = faceCard ? cardMetaFrom(storeGame.withCardState(faceCard)) : null;
 
 			const pose = cardRegistry.ensureEntry(
 				key,

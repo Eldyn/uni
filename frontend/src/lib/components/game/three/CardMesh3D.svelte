@@ -63,6 +63,8 @@
 		entryWithOverride
 	} from "./cardFaceAtlas";
 	import { resolveFace, type ResolvedFace } from "./faceResolution";
+	import { composeCardFace, type CompositorLookups } from "./faceCompositor";
+	import { renderedFaceFromComposed } from "./renderedFace";
 	import { assetTextures } from "./assetTextures";
 	import AtlasLayerMesh from "./AtlasLayerMesh.svelte";
 	import { CARD_COLOR_MAP } from "$lib/palette";
@@ -249,12 +251,37 @@
 	let activeFront = $derived(turned ? backEntry : frontEntry);
 	let activeBack = $derived(turned ? frontEntry : backEntry);
 
+	// Compose this card's live state against the defs kind. `digest` and
+	// `cacheGeneration` are dependencies: a late or replaced defs table must
+	// recompose, and the compositor's own cache keys on the generation.
+	const compositorLookups: CompositorLookups = {
+		member: (memberId) => storeCardDefs.lookupMember(memberId),
+		property: (propertyId) => storeCardDefs.lookupProperty(propertyId)
+	};
+	let composedFace = $derived.by(() => {
+		const kindId = card.kind;
+		if (!kindId) return undefined;
+		const kindDef = storeCardDefs.lookupByStringId(kindId);
+		if (!kindDef) return undefined;
+		return composeCardFace({
+			kind: kindId,
+			kindDef,
+			members: card.members,
+			properties: card.properties,
+			defsGeneration: storeCardDefs.digest ?? storeCardDefs.cacheGeneration,
+			tier: storePresentation.tier,
+			lookups: compositorLookups
+		});
+	});
+
 	// Mod face composition: resolve the defs face to a plan and, when
 	// it carries art, stack the layer planes around the art instead of the
-	// single baked composite.
-	let facePlan = $derived(
-		resolveFace(resolvedFace as ResolvedFace | undefined, storePresentation.tier)
-	);
+	// single baked composite. A composition with no winning contribution
+	// keeps the existing resolution path byte-for-byte.
+	let facePlan = $derived.by(() => {
+		if (composedFace && composedFace.layers.length > 0) return composedFace.face;
+		return resolveFace(resolvedFace as ResolvedFace | undefined, storePresentation.tier);
+	});
 	let artTexture = $derived.by(() => {
 		const art = facePlan.art;
 		if (!art) return null;
@@ -275,12 +302,15 @@
 		void ATLAS_PAGE_VERSION.value;
 		return getLayerTexture("background", layerKey);
 	});
-	let bgColor = $derived(CARD_COLOR_MAP[facePlan.color ?? card.type] ?? "#ffffff");
+	// A winning contribution tint replaces the baked colour for the body and
+	// value/border layers. With no tint this is exactly the old lookup.
+	let renderedFace = $derived(renderedFaceFromComposed(composedFace, facePlan.color ?? card.type));
+	let bgColor = $derived(renderedFace.color);
 	// INFO: mirror `bakeSlot`'s tint rule — a wild lying under a chosen colour
 	//       tints its value/border (background stays the card's own colour).
 	//       `meshColor` is only the dim/brightness multiplier, so multiply it in.
 	let layerTintColor = $derived(
-		CARD_COLOR_MAP[wildColor ?? facePlan.color ?? card.type] ?? "#ffffff"
+		wildColor ? (CARD_COLOR_MAP[wildColor] ?? "#ffffff") : renderedFace.color
 	);
 	let layerColor = $derived(new Color(layerTintColor).multiply(meshColor));
 	let backgroundLayerColor = $derived(new Color(bgColor).multiply(meshColor));
