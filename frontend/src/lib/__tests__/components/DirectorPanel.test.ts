@@ -42,9 +42,13 @@ vi.mock("$stores/game.svelte", () => ({
 
 vi.mock("$stores/lobby.svelte", () => ({
 	storeLobby: {
-		current: { settings: { creative: true } }
+		current: { settings: { creative: true }, host: "alice" }
 	}
 }));
+
+const mockAuth = vi.hoisted(() => ({ username: "alice" }));
+
+vi.mock("$stores/auth.svelte", () => ({ storeAuth: mockAuth }));
 
 import DirectorPanel from "$components/game/DirectorPanel.svelte";
 
@@ -60,6 +64,7 @@ async function selectSeat(name: string) {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	mockAuth.username = "alice";
 });
 
 afterEach(() => {
@@ -89,6 +94,22 @@ describe("DirectorPanel clean view", () => {
 		expect(exit).not.toBeNull();
 		expect(exit.classList.contains("director-panel")).toBe(false);
 		await fireEvent.click(exit);
+		expect(document.querySelector(".director-panel")).not.toBeNull();
+	});
+});
+
+describe("DirectorPanel host gate", () => {
+	it("renders nothing for a non-host", () => {
+		mockAuth.username = "bob";
+		setCleanView(false);
+		render(DirectorPanel);
+		expect(document.querySelector(".director-panel")).toBeNull();
+	});
+
+	it("renders the panel for the host", () => {
+		mockAuth.username = "alice";
+		setCleanView(false);
+		render(DirectorPanel);
 		expect(document.querySelector(".director-panel")).not.toBeNull();
 	});
 });
@@ -126,6 +147,10 @@ describe("DirectorPanel layout", () => {
 		render(DirectorPanel);
 		await fireEvent.click(screen.getByLabelText("X-ray hands"));
 		expect(get(director).xRay).toBe(false);
+		expect(mockEmit).toHaveBeenCalledWith("director_command", {
+			op: "xray",
+			args: { enabled: false }
+		});
 	});
 
 	it("toggles a hidden player", async () => {

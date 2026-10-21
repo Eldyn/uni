@@ -2269,6 +2269,62 @@ TEST_CASE("director: seat ops are whitelisted") {
     CHECK(runtime.IsDirectorOp("rename"));
     CHECK(runtime.IsDirectorOp("skin"));
     CHECK(runtime.IsDirectorOp("flip"));
+    CHECK(runtime.IsDirectorOp("xray"));
+}
+
+TEST_CASE("director: xray false turns the host projection off") {
+    MatchFixture f;
+    f.SetupMatch(human_vs_bot(), CreativeSettings());
+    f.OpenBarrierNow();
+
+    auto* session = f.store.lobby.session.get();
+    REQUIRE(session != nullptr);
+
+    // INFO: FakeBroadcaster stores but never dereferences the socket key, so
+    //       attribute frames by seat socket identity.
+    auto host_sees_bot_hand = [&]() {
+        f.bus.Clear();
+        session->BroadcastSnapshot(f.bus);
+        const std::uintptr_t alice =
+            reinterpret_cast<std::uintptr_t>(f.store.lobby.members[0].socket);
+        bool seen = false;
+        for (const SentFrame& frame : f.bus.sent) {
+            if (reinterpret_cast<std::uintptr_t>(frame.to) != alice) continue;
+            const json packet = json::parse(frame.payload);
+            if (!packet.contains("match_state")) continue;
+            for (const json& player : packet["match_state"]["players"]) {
+                if (player.value("username", std::string()) == "BotBob"
+                    && player.contains("hand")) {
+                    seen = true;
+                }
+            }
+        }
+        return seen;
+    };
+
+    // INFO: match start grants the host the director projection.
+    session->SetDirector("Alice", true);
+    CHECK(host_sees_bot_hand());
+
+    DispatchDirector(f, "Alice", "xray", json{{"enabled", false}}, "req-xray-off");
+    CHECK(f.CountErrorFrames("invalid_payload") == 0);
+    CHECK_FALSE(session->IsDirector("Alice"));
+    CHECK_FALSE(host_sees_bot_hand());
+
+    DispatchDirector(f, "Alice", "xray", json{{"enabled", true}}, "req-xray-on");
+    CHECK(session->IsDirector("Alice"));
+    CHECK(host_sees_bot_hand());
+}
+
+TEST_CASE("director: xray needs a boolean enabled") {
+    MatchFixture f;
+    f.SetupMatch(human_vs_bot(), CreativeSettings());
+    f.OpenBarrierNow();
+    f.bus.Clear();
+
+    DispatchDirector(f, "Alice", "xray", json{{"enabled", "yes"}}, "req-xray-bad");
+    CHECK(f.CountErrorFrames("invalid_payload") == 1);
+    CHECK_FALSE(f.store.lobby.session->IsDirector("Alice"));
 }
 
 TEST_CASE("director: rename swaps the seat and syncs the roster") {

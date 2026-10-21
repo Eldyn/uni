@@ -1445,6 +1445,79 @@ TEST_CASE("start: creative scene file sets exact hands at match start") {
     fs::remove_all(dir);
 }
 
+TEST_CASE("director: promoting the host moves the creative projection") {
+    LobbyFixture f{ProjectModsRoot()};
+    std::string code = f.alice_creates();
+    f.bob_joins(code);
+    f.router.Dispatch(f.actx(), json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+                                     {"request_id", "req-creative"},
+                                     {"creative", true}});
+    f.router.Dispatch(f.actx(), toggle_ready_msg());
+    f.router.Dispatch(f.bctx(), toggle_ready_msg());
+    f.bus.Clear();
+    f.router.Dispatch(f.actx(), start_msg());
+
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    REQUIRE(lp->session != nullptr);
+    REQUIRE(lp->session->IsDirector("alice"));
+    CHECK_FALSE(lp->session->IsDirector("bob"));
+
+    f.router.Dispatch(f.actx(), promote_msg("bob", "req-promote"));
+
+    CHECK(lp->host == "bob");
+    CHECK_FALSE(lp->session->IsDirector("alice"));
+    CHECK(lp->session->IsDirector("bob"));
+}
+
+TEST_CASE("director: a leaving host passes the creative projection to the heir") {
+    LobbyFixture f{ProjectModsRoot()};
+    std::string code = f.alice_creates();
+    f.bob_joins(code);
+    f.router.Dispatch(f.actx(), json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+                                     {"request_id", "req-creative"},
+                                     {"creative", true}});
+    f.router.Dispatch(f.actx(), toggle_ready_msg());
+    f.router.Dispatch(f.bctx(), toggle_ready_msg());
+    f.bus.Clear();
+    f.router.Dispatch(f.actx(), start_msg());
+
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    REQUIRE(lp->session != nullptr);
+    REQUIRE(lp->session->IsDirector("alice"));
+
+    f.router.Dispatch(f.actx(), leave_msg("req-leave"));
+
+    lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    REQUIRE(lp->session != nullptr);
+    CHECK(lp->host == "bob");
+    CHECK_FALSE(lp->session->IsDirector("alice"));
+    CHECK(lp->session->IsDirector("bob"));
+}
+
+TEST_CASE("director: a non-creative match never grants the projection") {
+    LobbyFixture f{ProjectModsRoot()};
+    std::string code = f.alice_creates();
+    f.bob_joins(code);
+    f.router.Dispatch(f.actx(), toggle_ready_msg());
+    f.router.Dispatch(f.bctx(), toggle_ready_msg());
+    f.bus.Clear();
+    f.router.Dispatch(f.actx(), start_msg());
+
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    REQUIRE(lp->session != nullptr);
+    REQUIRE_FALSE(lp->settings.creative);
+
+    f.router.Dispatch(f.actx(), promote_msg("bob", "req-promote"));
+
+    CHECK(lp->host == "bob");
+    CHECK_FALSE(lp->session->IsDirector("alice"));
+    CHECK_FALSE(lp->session->IsDirector("bob"));
+}
+
 TEST_CASE("creative: whole flow from lobby to start sends no error frames") {
     // BUG hunt (task F2): the user flow "set Creative, start match" shows a
     //       client "Malformed request" toast while the match still starts.

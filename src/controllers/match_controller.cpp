@@ -375,6 +375,34 @@ void MatchController::HandleDirectorCommand(WsContext context, const json& messa
         return;
     }
 
+    if (op == "xray") {
+        const json args = message.value("args", json::object());
+        // INFO: `args` is untrusted wire input: value() on a non-object
+        //       throws (type_error.306) and would surface as a generic
+        //       "Malformed request" through the router catch. Reject it here
+        //       with a specific error instead.
+        if (!args.is_object()) {
+            broadcaster_.SendError(context.socket, context.op_code,
+                                   contract::ErrorCode::kInvalidPayload, request_identifier,
+                                   "args must be an object");
+            return;
+        }
+        if (!args.contains("enabled") || !args["enabled"].is_boolean()) {
+            Logger::Warn("director command dropped: xray needs a boolean enabled");
+            broadcaster_.SendError(context.socket, context.op_code,
+                                   contract::ErrorCode::kInvalidPayload, request_identifier,
+                                   "xray needs a boolean enabled");
+            return;
+        }
+        const bool enabled = args["enabled"].get<bool>();
+        // INFO: xray only controls the host's card projection. Director
+        //       control stays available when xray is off: the host keeps
+        //       every other whitelisted op either way.
+        active_lobby->session->SetDirector(active_lobby->host, enabled);
+        Logger::Info("[Director] xray toggled: ", enabled ? "on" : "off");
+        BroadcastMatchState(active_lobby);
+        return;
+    }
     if (op == "pause") {
         const uint32_t lobby_id = active_lobby->id;
         const bool paused = paused_lobbies_.insert(lobby_id).second;

@@ -503,6 +503,18 @@ private:
                                  uWS::OpCode op_code) const;
 
     /**
+     * @brief Keeps the Creative director projection on the host.
+     *
+     * When a running creative match changes host (promote, explicit leave with
+     * promotion, or grace eviction), the previous host loses x-ray and the new
+     * host gains it. A no-op outside a live creative match.
+     *
+     * @param lobby Lobby whose host just changed.
+     * @param previous_host Username of the host that was replaced.
+     */
+    void SyncDirectorWithHost(Lobby& lobby, const std::string& previous_host);
+
+    /**
      * @brief Removes a member from the lobby. Destroys the lobby if it becomes empty.
      * @param lobby_id ID of the lobby.
      * @param username Username of the player to remove.
