@@ -107,6 +107,40 @@ bool ValueToJson(const match::expr::Value& value, nlohmann::json& out) {
     return false;
 }
 
+/**
+ * @brief The JSON one property value carries into a `card_changed` event.
+ *
+ * A card property of type `member` is stored as a one-member set, while the
+ * snapshot writes that member as a plain string; the event has to agree with
+ * the snapshot, so a single member is emitted as its identifier.
+ */
+nlohmann::json ChangeValueJson(const match::expr::Value& value) {
+    if (const auto* flag = std::get_if<bool>(&value)) return *flag;
+    if (const auto* number = std::get_if<int64_t>(&value)) return *number;
+    if (const auto* number = std::get_if<double>(&value)) return *number;
+    if (const auto* text = std::get_if<std::string>(&value)) return *text;
+    if (const auto* members = std::get_if<std::set<std::string>>(&value)) {
+        return members->size() == 1 ? nlohmann::json(*members->begin())
+                                    : nlohmann::json();
+    }
+    return nlohmann::json();
+}
+
+/**
+ * @brief A card property's declared visibility, or `hidden` when unknown.
+ *
+ * The view projector treats a missing `visibility` as hidden, so an event must
+ * name the property's declaration instead of relying on the schema default.
+ */
+std::string PropertyVisibility(const engine::MatchRegistries* registries,
+                               const std::string& key) {
+    if (registries == nullptr || registries->content == nullptr) return "hidden";
+    const auto& properties = registries->content->card_properties;
+    const auto found = properties.find(key);
+    if (found == properties.end()) return "hidden";
+    return found->second.visibility;
+}
+
 }  // namespace
 
 ResolverConfig ResolverConfig::FromEnv() {
@@ -1055,11 +1089,13 @@ Resolver::WalkCode Resolver::StepSchedule(WalkState& state,
 Resolver::WalkCode Resolver::StepSet(WalkState& state,
                                      const nlohmann::json& node,
                                      std::vector<std::string>& stack) {
+    const std::string node_id = node.value("id", std::string());
     const std::string key = node.value("set_key", std::string());
     const auto found = state.graph->assignments.find(key);
     if (found == state.graph->assignments.end()) {
-        state.result->error = "set node '" + node.value("id", std::string())
+        state.result->error = "set node '" + node_id
                               + "' has no parsed assignment";
+        Logger::Error("[Resolver] ", state.result->error);
         return WalkCode::kError;
     }
     // INFO: the assignment reads live state through the same context the
@@ -1069,13 +1105,9 @@ Resolver::WalkCode Resolver::StepSet(WalkState& state,
     context.SetSettings(settings_);
     const std::optional<match::expr::EvalError> error =
         match::expr::ApplyAssignment(*found->second, context);
-    if (error.has_value()) {
-        Logger::Warn("[Resolver] set '", node.value("id", std::string()),
-                     "' skipped: ", error->code, ": ", error->message);
-        const std::string next = node.value("next", std::string());
-        if (!next.empty()) stack.push_back(next);
-        return WalkCode::kContinue;
-    }
+    // INFO: the write pass can commit some entities before a later one is
+    //       refused, so the recorded changes are drained whatever the outcome;
+    //       a partial write still reaches clients instead of being lost.
     for (const engine::PropertyChange& change : context.TakeChanges()) {
         if (change.entity.kind == match::expr::Type::kMatch
             && change.key == "uni:active_color") {
@@ -1096,17 +1128,29 @@ Resolver::WalkCode Resolver::StepSet(WalkState& state,
         if (change.entity.kind != match::expr::Type::kCard) continue;
         const std::optional<ecs::Entity> card = context.ToEntity(change.entity);
         if (!card.has_value()) continue;
-        nlohmann::json value;
-        if (const auto* flag = std::get_if<bool>(&change.value)) value = *flag;
-        else if (const auto* number = std::get_if<int64_t>(&change.value)) value = *number;
-        else if (const auto* number = std::get_if<double>(&change.value)) value = *number;
-        else if (const auto* text = std::get_if<std::string>(&change.value)) value = *text;
-        else value = nullptr;
-        AppendEvent(state, ops::MakeEvent(
-                                "card_changed",
-                                nlohmann::json{{"card", ops::EntityWireJson(*card)},
-                                               {"property", change.key},
-                                               {"value", value}}));
+        // INFO: mirror the legacy `set_card_property` descriptor. The view
+        //       projector reads `visibility` per seat and needs `target` to
+        //       hand an owner value to the holder; without both it drops the
+        //       value and the client never sees the write.
+        nlohmann::json payload{
+            {"card", ops::EntityWireJson(*card)},
+            {"property", change.key},
+            {"value", ChangeValueJson(change.value)},
+            {"previous", ChangeValueJson(change.previous)},
+            {"visibility", PropertyVisibility(registries_, change.key)}};
+        const std::optional<ecs::ZoneRef> zone = ops::FindCardZone(store_, *card);
+        const bool in_hand = zone.has_value()
+                             && zone->kind == ecs::ZoneKind::kHand;
+        payload["in_hand"] = in_hand;
+        if (in_hand) payload["target"] = ops::EntityWireJson(zone->owner);
+        AppendEvent(state, ops::MakeEvent("card_changed", std::move(payload)));
+    }
+    if (error.has_value()) {
+        Logger::Warn("[Resolver] set '", node_id,
+                     "' skipped: ", error->code, ": ", error->message);
+        const std::string next = node.value("next", std::string());
+        if (!next.empty()) stack.push_back(next);
+        return WalkCode::kContinue;
     }
     const std::string next = node.value("next", std::string());
     if (!next.empty()) stack.push_back(next);

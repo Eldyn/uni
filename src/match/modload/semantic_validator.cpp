@@ -2723,6 +2723,21 @@ class Checker {
                                                + "'"));
             }
             ExtractTargets(info);
+            if (info.type == NodeType::kSet) {
+                const auto set_key = raw.find("set_key");
+                if (set_key == raw.end() || !set_key->is_string()) {
+                    buckets_.ops.push_back(Err(
+                        "graph.node", ctx.artifact, ctx.path,
+                        "set node '" + info.id
+                            + "' requires a string 'set_key'"));
+                } else if (!graph.assignments.contains(
+                               set_key->get<std::string>())) {
+                    buckets_.refs.push_back(Err(
+                        "ref.graph", ctx.artifact, ctx.path,
+                        "set node '" + info.id + "' refers to unknown assignment '"
+                            + set_key->get<std::string>() + "'"));
+                }
+            }
             index_by_id[info.id] = i;
             infos.push_back(std::move(info));
         }

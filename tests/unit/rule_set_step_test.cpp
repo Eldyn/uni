@@ -12,9 +12,13 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <unistd.h>
 
@@ -23,90 +27,94 @@
 using nlohmann::json;
 namespace modload = match::modload;
 
-TEST_CASE("set step: compiles to an assignment node") {
-    const modload::ExprTypeMap card_properties{{"uni:stunned", match::expr::Type::kBool}};
-    const modload::StepCompileResult result = modload::CompileSteps(
-        json::parse(R"([{"set": "$played.uni:stunned = true"}])"),
-        modload::RuleSchema("play", {}, card_properties), "rules/x.json",
-        "/steps");
-    REQUIRE(result.diagnostics.empty());
-    REQUIRE(result.graph.nodes.size() == 1);
-    CHECK(result.graph.nodes[0]["set"] == "$played.uni:stunned = true");
-    CHECK(result.graph.nodes[0]["set_key"] == "s0#set");
-    CHECK(result.graph.assignments.contains("s0#set"));
-}
-
-TEST_CASE("set step: writes a card property and emits card_changed") {
-    match::engine::testing::RuleWorld world;
-    match::cardschema::PropertyDef def;
-    def.identifier = "uni:stunned";
-    def.scope = "card";
-    def.type = "boolean";
-    world.content->card_properties["uni:stunned"] = def;
-    world.frame.BindFact("played", match::ops::EntityFactJson(world.card, "card"));
-
-    modload::BehaviorGraph graph;
-    graph.nodes = nlohmann::json::array({
-        {{"id", "s0"}, {"set", "$played.uni:stunned = true"},
-         {"set_key", "s0#set"}}});
-    auto parsed = match::expr::ParseAssignment("$played.uni:stunned = true");
-    REQUIRE(parsed.assignment.has_value());
-    graph.assignments["s0#set"] = std::make_shared<
-        const match::expr::Assignment>(std::move(*parsed.assignment));
-
-    match::ecs::EventBus bus;
-    match::ecs::BudgetLedger budgets;
-    match::resolver::ConditionRegistry conditions;
-    match::ops::OpRuntime runtime;
-    match::resolver::Resolver resolver(world.store, runtime, bus, budgets,
-                                       conditions, nlohmann::json::object());
-    resolver.SetRegistries(&world.registries);
-    const match::resolver::ResolveResult result =
-        resolver.Resolve(graph, "m", world.Selectors(), world.frame);
-    REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
-    const match::ecs::CardState* state =
-        world.store.Get<match::ecs::CardState>(world.card);
-    REQUIRE(state != nullptr);
-    CHECK(state->properties.at("uni:stunned") == true);
-    REQUIRE(result.events.size() == 1);
-    CHECK(result.events[0]["type"] == "card_changed");
-    CHECK(result.events[0]["payload"]["card"].contains("index"));
-    CHECK_FALSE(result.events[0]["payload"]["card"].contains("kind"));
-}
-
-TEST_CASE("set step: an active colour write emits active_type_changed") {
-    match::engine::testing::RuleWorld world;
-    world.frame.BindFact("played", match::ops::EntityFactJson(world.card, "card"));
-
-    modload::BehaviorGraph graph;
-    graph.nodes = nlohmann::json::array({
-        {{"id", "s0"}, {"set", "@match.uni:active_color = $played.color"},
-         {"set_key", "s0#set"}}});
-    auto parsed =
-        match::expr::ParseAssignment("@match.uni:active_color = $played.color");
-    REQUIRE(parsed.assignment.has_value());
-    graph.assignments["s0#set"] = std::make_shared<
-        const match::expr::Assignment>(std::move(*parsed.assignment));
-
-    match::ecs::EventBus bus;
-    match::ecs::BudgetLedger budgets;
-    match::resolver::ConditionRegistry conditions;
-    match::ops::OpRuntime runtime;
-    match::resolver::Resolver resolver(world.store, runtime, bus, budgets,
-                                       conditions, nlohmann::json::object());
-    resolver.SetRegistries(&world.registries);
-    const match::resolver::ResolveResult result =
-        resolver.Resolve(graph, "m", world.Selectors(), world.frame);
-    REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
-    REQUIRE(result.events.size() == 1);
-    CHECK(result.events[0]["type"] == "active_type_changed");
-    CHECK(result.events[0]["payload"]["color"] == "uni:red");
-    CHECK(result.events[0]["payload"]["previous_color"] == "");
-    CHECK(world.store.Get<match::ecs::ActiveTypeReq>(world.match)->type
-          == std::optional<std::string>("uni:red"));
-}
-
 namespace {
+
+/** @brief A card property declaration with the fields a set step needs. */
+match::cardschema::PropertyDef CardProperty(std::string identifier,
+                                            std::string type) {
+    match::cardschema::PropertyDef def;
+    def.identifier = std::move(identifier);
+    def.scope = "card";
+    def.type = std::move(type);
+    return def;
+}
+
+/** @brief Sends everything the logger prints into a string. */
+class LogCapture {
+public:
+    LogCapture() : previous_(std::cout.rdbuf(buffer_.rdbuf())) {}
+    ~LogCapture() { std::cout.rdbuf(previous_); }
+    LogCapture(const LogCapture&) = delete;
+    LogCapture& operator=(const LogCapture&) = delete;
+
+    std::string Text() const { return buffer_.str(); }
+
+private:
+    std::ostringstream buffer_;
+    std::streambuf* previous_;
+};
+
+/**
+ * @brief One `set` node per source, chained by `next` in list order.
+ *
+ * The parsed assignment of each node is registered under its `set_key`, so the
+ * graph is exactly what the step compiler produces.
+ */
+modload::BehaviorGraph SetSteps(const std::vector<std::string>& sources) {
+    modload::BehaviorGraph graph;
+    for (std::size_t index = 0; index < sources.size(); ++index) {
+        const std::string id = "s" + std::to_string(index);
+        json node = json{{"id", id}, {"set", sources[index]},
+                         {"set_key", id + "#set"}};
+        if (index + 1 < sources.size()) {
+            node["next"] = "s" + std::to_string(index + 1);
+        }
+        graph.nodes.push_back(std::move(node));
+        match::expr::AssignmentResult parsed =
+            match::expr::ParseAssignment(sources[index]);
+        REQUIRE(parsed.assignment.has_value());
+        graph.assignments[id + "#set"] = std::make_shared<
+            const match::expr::Assignment>(std::move(*parsed.assignment));
+    }
+    return graph;
+}
+
+/** @brief A rule world with a resolver and the `set`-graph helpers above. */
+struct SetFixture {
+    match::engine::testing::RuleWorld world;
+    match::ecs::EventBus bus;
+    match::ecs::BudgetLedger budgets;
+    match::resolver::ConditionRegistry conditions;
+    match::ops::OpRuntime runtime;
+    match::resolver::Resolver resolver;
+
+    SetFixture()
+        : resolver(world.store, runtime, bus, budgets, conditions,
+                   nlohmann::json::object()) {
+        resolver.SetRegistries(&world.registries);
+    }
+
+    void Declare(match::cardschema::PropertyDef def) {
+        world.content->card_properties[def.identifier] = std::move(def);
+    }
+
+    void BindPlayed(match::ecs::Entity card) {
+        world.frame.BindFact("played",
+                             match::ops::EntityFactJson(card, "card"));
+    }
+
+    /** @brief Put `card` in ana's hand, so the event carries a target. */
+    void HandCard(match::ecs::Entity card) {
+        match::ecs::InZone* zone = world.store.Get<match::ecs::InZone>(card);
+        REQUIRE(zone != nullptr);
+        zone->zone =
+            match::ecs::ZoneRef{match::ecs::ZoneKind::kHand, world.ana};
+    }
+
+    match::resolver::ResolveResult Run(const modload::BehaviorGraph& graph) {
+        return resolver.Resolve(graph, "m", world.Selectors(), world.frame);
+    }
+};
 
 std::string RuleSchemaDir() {
     std::filesystem::path path(__FILE__);
@@ -125,7 +133,204 @@ std::string RuleSchemaDir() {
 
 }  // namespace
 
-TEST_CASE("set step: a canonical rule sets a declared card property") {
+TEST_CASE("set step: compiles to an assignment node") {
+    const modload::ExprTypeMap card_properties{
+        {"uni:stunned", match::expr::Type::kBool}};
+    const modload::StepCompileResult result = modload::CompileSteps(
+        json::parse(R"([{"set": "$played.uni:stunned = true"}])"),
+        modload::RuleSchema("play", {}, card_properties), "rules/x.json",
+        "/steps");
+    REQUIRE(result.diagnostics.empty());
+    REQUIRE(result.graph.nodes.size() == 1);
+    CHECK(result.graph.nodes[0]["set"] == "$played.uni:stunned = true");
+    CHECK(result.graph.nodes[0]["set_key"] == "s0#set");
+    CHECK(result.graph.assignments.contains("s0#set"));
+}
+
+TEST_CASE("set step: writes a card property and emits card_changed") {
+    SetFixture fixture;
+    fixture.Declare(CardProperty("uni:stunned", "boolean"));
+    fixture.HandCard(fixture.world.card);
+    fixture.BindPlayed(fixture.world.card);
+
+    const match::resolver::ResolveResult result =
+        fixture.Run(SetSteps({"$played.uni:stunned = true"}));
+    REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
+    const match::ecs::CardState* state =
+        fixture.world.store.Get<match::ecs::CardState>(fixture.world.card);
+    REQUIRE(state != nullptr);
+    CHECK(state->properties.at("uni:stunned") == true);
+
+    REQUIRE(result.events.size() == 1);
+    const json& event = result.events[0];
+    CHECK(event["type"] == "card_changed");
+    const json& payload = event["payload"];
+    CHECK(payload["card"] == match::ops::EntityWireJson(fixture.world.card));
+    CHECK(payload["property"] == "uni:stunned");
+    CHECK(payload["value"] == true);
+    CHECK(payload["previous"] == false);
+    CHECK(payload["visibility"] == "public");
+    CHECK(payload["in_hand"] == true);
+    CHECK(payload["target"] == match::ops::EntityWireJson(fixture.world.ana));
+}
+
+TEST_CASE("set step: an active colour write emits active_type_changed") {
+    SetFixture fixture;
+    fixture.BindPlayed(fixture.world.card);
+
+    const match::resolver::ResolveResult result = fixture.Run(
+        SetSteps({"@match.uni:active_color = $played.color"}));
+    REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
+    REQUIRE(result.events.size() == 1);
+    CHECK(result.events[0]["type"] == "active_type_changed");
+    CHECK(result.events[0]["payload"]["color"] == "uni:red");
+    CHECK(result.events[0]["payload"]["previous_color"] == "");
+    CHECK(fixture.world.store.Get<match::ecs::ActiveTypeReq>(fixture.world.match)
+              ->type
+          == std::optional<std::string>("uni:red"));
+}
+
+TEST_CASE("set step: re-setting the current value emits nothing") {
+    SetFixture fixture;
+    fixture.Declare(CardProperty("uni:stunned", "boolean"));
+    fixture.BindPlayed(fixture.world.card);
+
+    const match::resolver::ResolveResult result = fixture.Run(SetSteps({
+        "$played.uni:stunned = true", "$played.uni:stunned = true"}));
+    REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
+    REQUIRE(result.events.size() == 1);
+    const match::ecs::CardState* state =
+        fixture.world.store.Get<match::ecs::CardState>(fixture.world.card);
+    REQUIRE(state != nullptr);
+    CHECK(state->properties.at("uni:stunned") == true);
+}
+
+TEST_CASE("set step: a skipped empty selector still routes to next") {
+    SetFixture fixture;
+    fixture.Declare(CardProperty("uni:stunned", "boolean"));
+    fixture.Declare(CardProperty("uni:charges", "int"));
+    fixture.BindPlayed(fixture.world.card);
+
+    const match::resolver::ResolveResult result = fixture.Run(SetSteps(
+        {"@target.uni:stunned = true", "$played.uni:charges = 4"}));
+    REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
+    REQUIRE(result.events.size() == 1);
+    CHECK(result.events[0]["payload"]["property"] == "uni:charges");
+    const match::ecs::CardState* state =
+        fixture.world.store.Get<match::ecs::CardState>(fixture.world.card);
+    REQUIRE(state != nullptr);
+    CHECK(state->properties.at("uni:charges") == 4);
+    CHECK_FALSE(state->properties.contains("uni:stunned"));
+}
+
+TEST_CASE("set step: an unknown property is skipped and routes to next") {
+    SetFixture fixture;
+    fixture.Declare(CardProperty("uni:charges", "int"));
+    fixture.BindPlayed(fixture.world.card);
+
+    const match::resolver::ResolveResult result = fixture.Run(SetSteps(
+        {"$played.uni:missing = 1", "$played.uni:charges = 2"}));
+    REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
+    REQUIRE(result.events.size() == 1);
+    CHECK(result.events[0]["payload"]["property"] == "uni:charges");
+    const match::ecs::CardState* state =
+        fixture.world.store.Get<match::ecs::CardState>(fixture.world.card);
+    REQUIRE(state != nullptr);
+    CHECK(state->properties.at("uni:charges") == 2);
+}
+
+TEST_CASE("set step: a write to a dead card is skipped") {
+    SetFixture fixture;
+    fixture.Declare(CardProperty("uni:stunned", "boolean"));
+    fixture.BindPlayed(fixture.world.card);
+    fixture.world.store.Destroy(fixture.world.card);
+
+    const match::resolver::ResolveResult result =
+        fixture.Run(SetSteps({"$played.uni:stunned = true"}));
+    REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
+    CHECK(result.events.empty());
+}
+
+TEST_CASE("set step: a partial multi-card write keeps the recorded change") {
+    SetFixture fixture;
+    fixture.Declare(CardProperty("uni:stunned", "boolean"));
+    // ana's hand already holds hand_card; append a second card and kill it, so
+    // the write to hand_card commits before the write to the dead card fails.
+    match::ecs::Hand* hand =
+        fixture.world.store.Get<match::ecs::Hand>(fixture.world.ana);
+    REQUIRE(hand != nullptr);
+    hand->cards.push_back(fixture.world.card);
+    fixture.world.store.Destroy(fixture.world.card);
+
+    const match::resolver::ResolveResult result =
+        fixture.Run(SetSteps({"@self.hand.uni:stunned = true"}));
+    REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
+    REQUIRE(result.events.size() == 1);
+    CHECK(result.events[0]["payload"]["card"]
+          == match::ops::EntityWireJson(fixture.world.hand_card));
+    CHECK(result.events[0]["payload"]["property"] == "uni:stunned");
+    const match::ecs::CardState* state =
+        fixture.world.store.Get<match::ecs::CardState>(fixture.world.hand_card);
+    REQUIRE(state != nullptr);
+    CHECK(state->properties.at("uni:stunned") == true);
+}
+
+TEST_CASE("set step: a write clamps through the declared range") {
+    SetFixture fixture;
+    match::cardschema::PropertyDef charges = CardProperty("uni:charges", "int");
+    charges.range = std::pair<double, double>{0.0, 5.0};
+    fixture.Declare(charges);
+    fixture.BindPlayed(fixture.world.card);
+
+    const match::resolver::ResolveResult result =
+        fixture.Run(SetSteps({"$played.uni:charges = 15"}));
+    REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
+    REQUIRE(result.events.size() == 1);
+    CHECK(result.events[0]["payload"]["value"] == 5);
+    CHECK(result.events[0]["payload"]["previous"] == 0);
+    const match::ecs::CardState* state =
+        fixture.world.store.Get<match::ecs::CardState>(fixture.world.card);
+    REQUIRE(state != nullptr);
+    CHECK(state->properties.at("uni:charges") == 5);
+}
+
+TEST_CASE("set step: the chain follows next in order") {
+    SetFixture fixture;
+    fixture.Declare(CardProperty("uni:stunned", "boolean"));
+    fixture.Declare(CardProperty("uni:charges", "int"));
+    fixture.BindPlayed(fixture.world.card);
+
+    const match::resolver::ResolveResult result = fixture.Run(SetSteps({
+        "$played.uni:stunned = true", "$played.uni:charges = 2"}));
+    REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
+    CHECK(result.terminal_node == "s1");
+    REQUIRE(result.events.size() == 2);
+    CHECK(result.events[0]["payload"]["property"] == "uni:stunned");
+    CHECK(result.events[1]["payload"]["property"] == "uni:charges");
+    const match::ecs::CardState* state =
+        fixture.world.store.Get<match::ecs::CardState>(fixture.world.card);
+    REQUIRE(state != nullptr);
+    CHECK(state->properties.at("uni:stunned") == true);
+    CHECK(state->properties.at("uni:charges") == 2);
+}
+
+TEST_CASE("set step: a node without a parsed assignment is a mod error") {
+    SetFixture fixture;
+    fixture.Declare(CardProperty("uni:stunned", "boolean"));
+    fixture.BindPlayed(fixture.world.card);
+
+    modload::BehaviorGraph graph;
+    graph.nodes = json::array({
+        {{"id", "s0"}, {"set", "$played.uni:stunned = true"}}});
+    LogCapture log;
+    const match::resolver::ResolveResult result = fixture.Run(graph);
+    CHECK(log.Text().find("no parsed assignment") != std::string::npos);
+    REQUIRE(result.status == match::resolver::ResolveStatus::kError);
+    CHECK(result.error.find("s0") != std::string::npos);
+    CHECK(result.error.find("no parsed assignment") != std::string::npos);
+}
+
+TEST_CASE("set step: a canonical rule loads, validates and resolves") {
     const std::filesystem::path root =
         std::filesystem::temp_directory_path()
         / ("uni_rule_set_" + std::to_string(::getpid()));
@@ -153,14 +358,83 @@ TEST_CASE("set step: a canonical rule sets a declared card property") {
     REQUIRE(rule.hooks.size() == 1);
     REQUIRE(rule.hooks[0].graph.nodes.size() == 1);
     CHECK(rule.hooks[0].graph.nodes[0].contains("set"));
+    CHECK(rule.hooks[0].graph.assignments.contains("s0#set"));
     CHECK(modload::SemanticValidator(RuleSchemaDir())
               .ValidateMod(loaded.mods[0])
               .empty());
+
+    SetFixture fixture;
+    for (const match::cardschema::PropertyDef& property :
+         loaded.mods[0].card_schema.properties) {
+        fixture.Declare(property);
+    }
+    fixture.BindPlayed(fixture.world.card);
+    const match::resolver::ResolveResult result =
+        fixture.Run(rule.hooks[0].graph);
+    REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
+    const match::ecs::CardState* state =
+        fixture.world.store.Get<match::ecs::CardState>(fixture.world.card);
+    REQUIRE(state != nullptr);
+    CHECK(state->properties.at("phase3a:stunned") == true);
+    REQUIRE(result.events.size() == 1);
+    CHECK(result.events[0]["payload"]["property"] == "phase3a:stunned");
+}
+
+TEST_CASE("set step: a hand-written node needs its parsed assignment") {
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path()
+        / ("uni_rule_set_key_" + std::to_string(::getpid()));
+    std::filesystem::remove_all(root);
+    for (const std::string& id : {"nokey", "badkey"}) {
+        std::filesystem::create_directories(root / id / "rules");
+        std::ofstream manifest(root / id / "mod.json");
+        manifest << R"({"id":")" << id
+                 << R"(","name":"p","version":"1","api":"1"})";
+    }
+    {
+        std::ofstream rule(root / "nokey" / "rules" / "legacy.json");
+        rule << R"({"id":"legacy","hooks":[{"on":"draw","nodes":[
+            {"id":"s0","set":"$event = 'x'"}]}]})";
+        std::ofstream bad(root / "badkey" / "rules" / "legacy.json");
+        bad << R"({"id":"legacy","hooks":[{"on":"draw","nodes":[
+            {"id":"s0","set":"$event = 'y'","set_key":"s0#set"}]}]})";
+    }
+    const modload::LoadResult loaded =
+        modload::ScanModsDirectory(root.string());
+    std::filesystem::remove_all(root);
+    REQUIRE(loaded.ok());
+    REQUIRE(loaded.mods.size() == 2);
+
+    const auto messages = [](const modload::LoadedMod& mod) {
+        std::string joined;
+        for (const modload::LoadError& error :
+             modload::SemanticValidator(RuleSchemaDir()).ValidateMod(mod)) {
+            joined += error.message + "\n";
+        }
+        return joined;
+    };
+    const auto find = [&loaded](const std::string& id)
+        -> const modload::LoadedMod& {
+        for (const modload::LoadedMod& mod : loaded.mods) {
+            if (mod.manifest.id == id) return mod;
+        }
+        FAIL("mod not found: " << id);
+        return loaded.mods.front();
+    };
+    CHECK(messages(find("nokey")).find("requires a string 'set_key'")
+          != std::string::npos);
+    CHECK(messages(find("badkey")).find("unknown assignment")
+          != std::string::npos);
 }
 
 TEST_CASE("set step: an unguarded optional variable is rejected") {
     const modload::StepCompileResult result = modload::CompileSteps(
         json::parse(R"([{"set": "$player.hand_size = 1"}])"),
         modload::RuleSchema("win_check"), "rules/x.json", "/steps");
-    REQUIRE_FALSE(result.diagnostics.empty());
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics[0].pointer == "/steps/0/set");
+    CHECK(result.diagnostics[0].message.find("$player")
+          != std::string::npos);
+    CHECK(result.diagnostics[0].message.find("may be unbound")
+          != std::string::npos);
 }
