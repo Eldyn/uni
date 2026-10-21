@@ -72,71 +72,6 @@ json SlotsJson(const match::modload::LoadedMod& mod,
     return slots;
 }
 
-/** @brief Wire token of a contribution band. */
-const char* BandName(match::cardschema::Band band) {
-    switch (band) {
-        case match::cardschema::Band::kAttribute:
-            return "attribute";
-        case match::cardschema::Band::kOverride:
-            return "override";
-        case match::cardschema::Band::kRuntime:
-            return "runtime";
-        case match::cardschema::Band::kBase:
-            break;
-    }
-    return "base";
-}
-
-/**
- * @brief One contribution, minus its server-side error pointer.
- *
- * Only the keys a compositor reads are published: absent strings and empty
- * maps are left out, and `band` is always stated so the client needs no
- * owner-specific default.
- */
-json ContributionJson(const match::cardschema::Contribution& contribution) {
-    json out = json::object();
-    if (contribution.sprite.has_value()) out["sprite"] = *contribution.sprite;
-    if (contribution.tint.has_value()) out["tint"] = *contribution.tint;
-    if (contribution.shader.has_value()) out["shader"] = *contribution.shader;
-    if (contribution.when.has_value()) out["when"] = *contribution.when;
-    if (!contribution.parameters.empty()) {
-        out["parameters"] = contribution.parameters;
-    }
-    if (!contribution.surfaces.empty()) {
-        json surfaces = json::object();
-        for (const auto& [slot, surface] : contribution.surfaces) {
-            surfaces[slot] =
-                json{{"mask", surface.mask}, {"channel", surface.channel}};
-        }
-        out["surfaces"] = std::move(surfaces);
-    }
-    out["band"] = BandName(contribution.band);
-    if (contribution.explicit_override) out["explicit_override"] = true;
-    return out;
-}
-
-/** @brief A slot-to-contribution map, or null when nothing contributes. */
-json ContributionMapJson(
-    const match::cardschema::ContributionMap& contributions) {
-    if (contributions.empty()) return json(nullptr);
-    json out = json::object();
-    for (const auto& [slot, contribution] : contributions) {
-        out[slot] = ContributionJson(contribution);
-    }
-    return out;
-}
-
-/** @brief The template a generated card came from, or null. */
-const match::cardschema::KindTemplate* FindTemplate(
-    const match::modload::LoadedMod* mod, const std::string& template_id) {
-    if (mod == nullptr) return nullptr;
-    for (const match::cardschema::KindTemplate& kind : mod->card_schema.kinds) {
-        if (kind.identifier == template_id) return &kind;
-    }
-    return nullptr;
-}
-
 /** @brief A face plus the resolved slots of its asset bundle, if any. */
 json FaceJsonWithSlots(const match::modload::FaceSpec& face,
                        const match::modload::LoadedMod* mod,
@@ -248,6 +183,71 @@ bool ModActive(const std::string& mod_id,
            != active_mod_ids.end();
 }
 
+/** @brief Wire token of a contribution band. */
+const char* BandName(match::cardschema::Band band) {
+    switch (band) {
+        case match::cardschema::Band::kAttribute:
+            return "attribute";
+        case match::cardschema::Band::kOverride:
+            return "override";
+        case match::cardschema::Band::kRuntime:
+            return "runtime";
+        case match::cardschema::Band::kBase:
+            break;
+    }
+    return "base";
+}
+
+/**
+ * @brief One contribution, minus its server-side error pointer.
+ *
+ * Only the keys a compositor reads are published: absent strings and empty
+ * maps are left out, and `band` is always stated so the client needs no
+ * owner-specific default.
+ */
+json ContributionJson(const match::cardschema::Contribution& contribution) {
+    json out = json::object();
+    if (contribution.sprite.has_value()) out["sprite"] = *contribution.sprite;
+    if (contribution.tint.has_value()) out["tint"] = *contribution.tint;
+    if (contribution.shader.has_value()) out["shader"] = *contribution.shader;
+    if (contribution.when.has_value()) out["when"] = *contribution.when;
+    if (!contribution.parameters.empty()) {
+        out["parameters"] = contribution.parameters;
+    }
+    if (!contribution.surfaces.empty()) {
+        json surfaces = json::object();
+        for (const auto& [slot, surface] : contribution.surfaces) {
+            surfaces[slot] =
+                json{{"mask", surface.mask}, {"channel", surface.channel}};
+        }
+        out["surfaces"] = std::move(surfaces);
+    }
+    out["band"] = BandName(contribution.band);
+    if (contribution.explicit_override) out["explicit_override"] = true;
+    return out;
+}
+
+/** @brief A slot-to-contribution map, or null when nothing contributes. */
+json ContributionMapJson(
+    const match::cardschema::ContributionMap& contributions) {
+    if (contributions.empty()) return json(nullptr);
+    json out = json::object();
+    for (const auto& [slot, contribution] : contributions) {
+        out[slot] = ContributionJson(contribution);
+    }
+    return out;
+}
+
+/** @brief The template a generated card came from, or null. */
+const match::cardschema::KindTemplate* FindTemplate(
+    const match::modload::LoadedMod* mod, const std::string& template_id) {
+    if (mod == nullptr) return nullptr;
+    for (const match::cardschema::KindTemplate& kind : mod->card_schema.kinds) {
+        if (kind.identifier == template_id) return &kind;
+    }
+    return nullptr;
+}
+
 /** @brief One top-level `attributes` entry. */
 json AttributeJson(const match::cardschema::AttributeDef& attribute) {
     return json{{"id", attribute.identifier},
@@ -323,6 +323,12 @@ nlohmann::json DefsBuilder::BuildTextListing(
 nlohmann::json DefsBuilder::Build(
     const match::engine::MatchRegistries& registries,
     const std::vector<match::modload::LoadedMod>& mods) {
+    return Build(*registries.content, mods);
+}
+
+nlohmann::json DefsBuilder::Build(
+    const match::engine::AssemblyContent& content,
+    const std::vector<match::modload::LoadedMod>& mods) {
     using match::modload::CardDef;
     using match::modload::LoadedMod;
 
@@ -336,8 +342,8 @@ nlohmann::json DefsBuilder::Build(
     const match::modload::AssetIndex asset_index =
         match::modload::AssetIndex::BuildFromMods(mods);
     std::vector<std::string> active_mod_ids;
-    active_mod_ids.reserve(registries.mods.size());
-    for (const match::ecs::ModRef& mod : registries.mods) {
+    active_mod_ids.reserve(content.mods.size());
+    for (const match::ecs::ModRef& mod : content.mods) {
         active_mod_ids.push_back(mod.id);
     }
     std::unordered_map<std::string, KindSource> by_kind;
@@ -351,8 +357,8 @@ nlohmann::json DefsBuilder::Build(
     }
 
     json mods_json = json::array();
-    for (std::size_t i = 0; i < registries.mods.size(); ++i) {
-        const match::ecs::ModRef& mod = registries.mods[i];
+    for (std::size_t i = 0; i < content.mods.size(); ++i) {
+        const match::ecs::ModRef& mod = content.mods[i];
         std::string content_hash;
         for (const LoadedMod& loaded : mods) {
             if (loaded.manifest.id == mod.id) {
@@ -393,9 +399,9 @@ nlohmann::json DefsBuilder::Build(
 
     json kinds_json = json::array();
     for (std::size_t mod_index = 0;
-         mod_index < registries.kinds_by_mod.size(); ++mod_index) {
+         mod_index < content.kinds_by_mod.size(); ++mod_index) {
         const std::vector<std::string>& kinds =
-            registries.kinds_by_mod[mod_index];
+            content.kinds_by_mod[mod_index];
         for (std::size_t kind_index = 0; kind_index < kinds.size();
              ++kind_index) {
             const std::string& kind_id = kinds[kind_index];
@@ -457,18 +463,18 @@ nlohmann::json DefsBuilder::Build(
     defs["properties"] = std::move(properties_json);
     // INFO: entities/presentations are client-consumed, so unlike
     //       tables they are published here, hash-addressed per def.
-    defs["entities"] = ManifestArray(registries.entities);
+    defs["entities"] = ManifestArray(content.entities);
     // INFO: a presentation binding (file kind `uni:binding`) shares the
     //       `presentations` array with the old kind. The old kind has a
     //       `target`; the client tells them apart by the `uni:binding` key.
     //       A binding is static: it holds no audience and no event value.
-    json presentations = ManifestArray(registries.presentations);
-    for (const json& binding : ManifestArray(registries.bindings)) {
+    json presentations = ManifestArray(content.presentations);
+    for (const json& binding : ManifestArray(content.bindings)) {
         presentations.push_back(binding);
     }
     defs["presentations"] = std::move(presentations);
     json events_json = json::array();
-    for (const auto& [event_id, event] : registries.events) {
+    for (const auto& [event_id, event] : content.events) {
         events_json.push_back(EventManifestEntry(event));
     }
     defs["events"] = std::move(events_json);
@@ -515,7 +521,13 @@ nlohmann::json DefsBuilder::BuildMatchStart(
     const std::vector<match::modload::LoadedMod>& mods,
     const std::string& deck_id, const std::string& deck_name,
     const nlohmann::json& settings) {
-    const json defs = Build(registries, mods);
+    return BuildMatchStart(Build(registries, mods), deck_id, deck_name,
+                           settings);
+}
+
+nlohmann::json DefsBuilder::BuildMatchStart(
+    const nlohmann::json& defs, const std::string& deck_id,
+    const std::string& deck_name, const nlohmann::json& settings) {
     json out = json::object();
     out["defs_digest"] = defs["defs_digest"];
     out["mods"] = defs["mods"];
