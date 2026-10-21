@@ -1445,6 +1445,28 @@ TEST_CASE("start: creative scene file sets exact hands at match start") {
     fs::remove_all(dir);
 }
 
+TEST_CASE("start: a traversal scene name is rejected") {
+    LobbyFixture f{ProjectModsRoot()};
+    std::string code = f.alice_creates();
+    f.bob_joins(code);
+    f.router.Dispatch(f.actx(), json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+                                     {"request_id", "req-scene-bad"},
+                                     {"creative", true},
+                                     {"scene", "../secret"}});
+    f.router.Dispatch(f.actx(), toggle_ready_msg());
+    f.router.Dispatch(f.bctx(), toggle_ready_msg());
+    f.bus.Clear();
+    f.router.Dispatch(f.actx(), start_msg());
+
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    CHECK(lp->session == nullptr);
+    auto resp = json::parse(f.bus.FramesFor(f.alice_sock).back().payload);
+    CHECK(resp.value("action", "") == "error");
+    CHECK(resp.value("code", "") == "invalid_payload");
+    CHECK(resp.value("detail", "") == "invalid scene name");
+}
+
 TEST_CASE("director: promoting the host moves the creative projection") {
     LobbyFixture f{ProjectModsRoot()};
     std::string code = f.alice_creates();

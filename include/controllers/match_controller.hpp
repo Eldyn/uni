@@ -41,6 +41,17 @@ public:
     MatchController(IActionRouter& router, IBroadcaster& broadcast,
                     ITimerService& timers, ILobbyStore& lobby_store);
 
+    /**
+     * @brief Test seam: the live per-seat scripted-intent queues.
+     *
+     * Exposes the queues so a unit test can assert they are cleared on match
+     * start / end and on a seat rename. Read-only; not used by production
+     * code.
+     */
+    const match::server::ScriptQueues& ScriptQueuesForTests() const {
+        return *script_queues_;
+    }
+
 private:
     IActionRouter&    action_router_;    /**< Reference to the WebSocket router. */
     IBroadcaster&     broadcaster_;      /**< Transport layer for all sends. */

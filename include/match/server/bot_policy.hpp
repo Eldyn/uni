@@ -199,9 +199,13 @@ std::vector<BotIntent> ParseBotIntents(const nlohmann::json& array);
  * @class ScriptedBotPolicy
  * @brief IBotPolicy that consumes per-seat intent queues first.
  *
- * Each decision consumes the seat's front intent when it matches the
- * decision type; anything else (empty queue, mismatched type) falls
- * back to a HeuristicBotPolicy with the same seed. Never mutates.
+ * Each decision scans the seat's queue for the first intent it can run:
+ * a `play` (or, in a window, `pass`) is consumed; a `draw` or `pass` on a turn
+ * is consumed as a draw / decline; a front `answer` is consumed only by a
+ * matching prompt. An intent that cannot run in the current decision is
+ * dropped so it cannot block the queue, and the scan continues. An empty queue
+ * falls back to a HeuristicBotPolicy with the same seed. Never mutates the
+ * match.
  */
 class ScriptedBotPolicy : public IBotPolicy {
 public:

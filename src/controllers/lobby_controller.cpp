@@ -2133,6 +2133,15 @@ void LobbyController::HandleStartGame(WsContext context, const nlohmann::json& m
                                    "scenes are dev-only");
             return;
         }
+        // INFO: the scene name becomes part of a path; reject anything that is
+        //       not a plain stem before opening a file.
+        if (!match::server::MatchSession::IsValidSceneName(lobby.settings.scene)) {
+            lobby.session.reset();
+            broadcaster_.SendError(context.socket, context.op_code,
+                                   contract::ErrorCode::kInvalidPayload, request_id,
+                                   "invalid scene name");
+            return;
+        }
         const std::string scenes_dir = Env::Get("UNI_SCENES_DIR", "scenes");
         std::ifstream scene_file(scenes_dir + "/" + lobby.settings.scene + ".json");
         nlohmann::json scene = nlohmann::json::object();

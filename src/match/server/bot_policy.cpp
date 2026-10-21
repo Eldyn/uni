@@ -324,12 +324,24 @@ std::vector<BotIntent> ParseBotIntents(const nlohmann::json& array) {
 
 std::optional<uint32_t> ScriptedBotPolicy::ChoosePlay(const BotView& view) {
     if (queues_ != nullptr) {
-        auto it = queues_->find(view.username);
-        if (it != queues_->end() && !it->second.empty() &&
-            it->second.front().type == "play") {
-            const uint32_t bits = it->second.front().bits;
-            it->second.pop_front();
-            return bits;
+        const auto it = queues_->find(view.username);
+        if (it != queues_->end()) {
+            std::deque<BotIntent>& queue = it->second;
+            while (!queue.empty()) {
+                const BotIntent intent = queue.front();
+                queue.pop_front();
+                if (intent.type == "play") return intent.bits;
+                // INFO: a `draw` asks the driver to draw; a `pass` declines
+                //       the current turn decision (it draws on a fresh turn and
+                //       keeps the held card on a play/keep choice). Both are
+                //       consumed here.
+                if (intent.type == "draw" || intent.type == "pass") {
+                    return std::nullopt;
+                }
+                // INFO: an intent that cannot run in a turn decision (an
+                //       answer, or an unknown type) is dropped so it cannot
+                //       block the queue; the next intent is tried.
+            }
         }
     }
     return fallback_.ChoosePlay(view);
@@ -337,13 +349,20 @@ std::optional<uint32_t> ScriptedBotPolicy::ChoosePlay(const BotView& view) {
 
 json ScriptedBotPolicy::ChoosePrompt(const BotView& view) {
     if (queues_ != nullptr) {
-        auto it = queues_->find(view.username);
-        if (it != queues_->end() && !it->second.empty() &&
-            it->second.front().type == "answer" &&
-            it->second.front().prompt_kind == view.prompt_kind) {
-            const json value = it->second.front().value;
-            it->second.pop_front();
-            return value;
+        const auto it = queues_->find(view.username);
+        if (it != queues_->end()) {
+            std::deque<BotIntent>& queue = it->second;
+            while (!queue.empty()) {
+                const BotIntent intent = queue.front();
+                queue.pop_front();
+                if (intent.type == "answer"
+                    && intent.prompt_kind == view.prompt_kind) {
+                    return intent.value;
+                }
+                // INFO: a mismatched answer (or any non-answer) cannot run
+                //       against this prompt; drop it and try the next intent
+                //       rather than leaving it to block the queue.
+            }
         }
     }
     return fallback_.ChoosePrompt(view);
@@ -352,12 +371,18 @@ json ScriptedBotPolicy::ChoosePrompt(const BotView& view) {
 std::vector<uint32_t> ScriptedBotPolicy::ChooseWindowResponses(
     const BotView& view) {
     if (queues_ != nullptr) {
-        auto it = queues_->find(view.username);
-        if (it != queues_->end() && !it->second.empty() &&
-            it->second.front().type == "play") {
-            const uint32_t bits = it->second.front().bits;
-            it->second.pop_front();
-            return {bits};
+        const auto it = queues_->find(view.username);
+        if (it != queues_->end()) {
+            std::deque<BotIntent>& queue = it->second;
+            while (!queue.empty()) {
+                const BotIntent intent = queue.front();
+                queue.pop_front();
+                if (intent.type == "play") return {intent.bits};
+                if (intent.type == "pass") return {};
+                // INFO: an intent that cannot run in a window (a draw, an
+                //       answer, an unknown type) is dropped so it cannot block
+                //       the queue; the next intent is tried.
+            }
         }
     }
     return fallback_.ChooseWindowResponses(view);

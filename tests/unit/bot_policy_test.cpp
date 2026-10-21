@@ -774,3 +774,92 @@ TEST_CASE("scripted: matching answer intent is consumed") {
     CHECK_EQ(policy.ChoosePrompt(view), json("red"));
     CHECK((*queues)["bot0"].empty());
 }
+
+TEST_CASE("scripted: draw intent draws and pops") {
+    using match::server::BotIntent;
+    using match::server::ScriptedBotPolicy;
+    Content content;
+    REQUIRE(LoadContent(content));
+    std::unique_ptr<MatchInstance> engine = MakeEngine(content, 2, 7);
+    REQUIRE(engine->GetCurrentPlayerUsername() == "bot0");
+    MatchSession session(
+        std::move(engine), std::move(content.mods),
+        MatchSession::SocketMap{{"bot0", PlayerSocket(0)},
+                                {"bot1", PlayerSocket(1)}});
+
+    const std::size_t before = HandCount(session.Engine(), "bot0");
+    auto queues = std::make_shared<match::server::ScriptQueues>();
+    BotIntent intent;
+    intent.type = "draw";
+    (*queues)["bot0"].push_back(intent);
+
+    ScriptedBotPolicy policy(queues, 7u);
+    CHECK(BotStep(session, policy, "bot0"));
+
+    CHECK(HandCount(session.Engine(), "bot0") == before + 1);
+    CHECK((*queues)["bot0"].empty());
+}
+
+TEST_CASE("scripted: pass intent passes a debt window after the hold") {
+    using match::server::BotIntent;
+    using match::server::ScriptedBotPolicy;
+    DebtGroup group;
+    REQUIRE(OpenDebtGroup(group));
+    auto queues = std::make_shared<match::server::ScriptQueues>();
+    BotIntent intent;
+    intent.type = "pass";
+    (*queues)["bot1"].push_back(intent);
+    ScriptedBotPolicy policy(queues, 7u);
+
+    group.clock.now = kJumpInHoldMs;
+    CHECK(BotStep(*group.session, policy, "bot1"));
+    CHECK_FALSE(group.session->Engine().WindowOpen());
+    CHECK((*queues)["bot1"].empty());
+}
+
+TEST_CASE("scripted: an intent that cannot run pops and the next one runs") {
+    using match::server::BotIntent;
+    using match::server::ScriptedBotPolicy;
+    auto queues = std::make_shared<match::server::ScriptQueues>();
+    BotIntent answer;
+    answer.type = "answer";
+    answer.prompt_kind = "choose_color";
+    answer.value = "red";
+    (*queues)["bot0"].push_back(answer);
+    (*queues)["bot0"].push_back(BotIntent::Play(0xC10u));
+
+    ScriptedBotPolicy policy(queues, 7u);
+    BotView view;
+    view.username = "bot0";
+    view.current_player = "bot0";
+
+    const std::optional<uint32_t> play = policy.ChoosePlay(view);
+    REQUIRE(play.has_value());
+    CHECK_EQ(*play, 0xC10u);
+    CHECK((*queues)["bot0"].empty());
+}
+
+TEST_CASE("scripted: a mismatched answer pops and a later answer runs") {
+    using match::server::BotIntent;
+    using match::server::ScriptedBotPolicy;
+    auto queues = std::make_shared<match::server::ScriptQueues>();
+    BotIntent stale;
+    stale.type = "answer";
+    stale.prompt_kind = "choose_color";
+    stale.value = "red";
+    (*queues)["bot0"].push_back(stale);
+    BotIntent wanted;
+    wanted.type = "answer";
+    wanted.prompt_kind = "choose_yes_no";
+    wanted.value = true;
+    (*queues)["bot0"].push_back(wanted);
+
+    ScriptedBotPolicy policy(queues, 7u);
+    BotView view;
+    view.username = "bot0";
+    view.prompt_pending = true;
+    view.prompt_kind = "choose_yes_no";
+
+    CHECK_EQ(policy.ChoosePrompt(view), json(true));
+    CHECK((*queues)["bot0"].empty());
+}

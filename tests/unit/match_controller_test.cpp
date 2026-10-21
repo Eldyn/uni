@@ -953,6 +953,29 @@ TEST_CASE("director: scene rejects unknown seats and kinds") {
         })}}, &intents));
 }
 
+TEST_CASE("director: load_scene rejects a traversal name") {
+    MatchFixture f;
+    LobbySettings settings = settings_with_mode(BotTakeoverMode::kWaitUntilTurnEnd);
+    settings.creative = true;
+    settings.ranked = false;
+    f.SetupMatch(human_vs_bot(), settings);
+    f.OpenBarrierNow();
+
+    for (const std::string& name : {"../secret", "a/b", "a.b", ""}) {
+        f.bus.Clear();
+        f.router.Dispatch(f.ContextFor("Alice"), json{
+            {"action", ws::ClientAction::kDirectorCommand},
+            {"op", "load_scene"},
+            {"args", json{{"name", name}}},
+            {"request_id", "req-scene-name"}});
+        REQUIRE_FALSE(f.bus.sent.empty());
+        const json err = json::parse(f.bus.sent.back().payload);
+        CHECK_EQ(err.value("action", std::string()), "error");
+        CHECK_EQ(err.value("code", std::string()), "invalid_payload");
+        CHECK_EQ(err.value("detail", std::string()), "invalid scene name");
+    }
+}
+
 TEST_CASE("director: checkpoint saves and restores visible state") {
     MatchFixture f;
     LobbySettings settings = settings_with_mode(BotTakeoverMode::kWaitUntilTurnEnd);
@@ -2518,6 +2541,53 @@ TEST_CASE("director: flip moves a seat between bot and human in prod") {
     denies(json{{"seat", "BotBob"}, {"to", ""}});
     denies(json{{"seat", "Ghost"}, {"to", "bot"}});
     CHECK(f.Engine().FindPlayer("BotBob").has_value());
+}
+
+TEST_CASE("director: script queues are cleared when the match ends") {
+    MatchFixture f;
+    f.SetupMatch(all_bots(2), CreativeSettings());
+    f.OpenBarrierNow();
+
+    DispatchDirector(f, "Bot0", "script",
+                     json{{"seat", "Bot0"},
+                          {"intents", json::array({json{{"type", "draw"}}})}},
+                     "req-script");
+    REQUIRE_FALSE(f.match_ctrl.ScriptQueuesForTests().empty());
+
+    // INFO: an aborted match is over; the queue must not survive it.
+    f.store.FireMatchAborted("Bot0");
+    CHECK(f.match_ctrl.ScriptQueuesForTests().empty());
+}
+
+TEST_CASE("director: a new match starts with an empty script queue") {
+    MatchFixture f;
+    f.SetupMatch(all_bots(2), CreativeSettings());
+
+    DispatchDirector(f, "Bot0", "script",
+                     json{{"seat", "Bot0"},
+                          {"intents", json::array({json{{"type", "draw"}}})}},
+                     "req-script");
+    REQUIRE_FALSE(f.match_ctrl.ScriptQueuesForTests().empty());
+
+    // INFO: the rematch fires OnGameStarted, which drops the stale queue.
+    f.SetupMatch(all_bots(2), CreativeSettings());
+    CHECK(f.match_ctrl.ScriptQueuesForTests().empty());
+}
+
+TEST_CASE("director: a seat rename clears the script queue") {
+    MatchFixture f;
+    f.SetupMatch(human_vs_bot(), CreativeSettings());
+    f.OpenBarrierNow();
+
+    DispatchDirector(f, "Alice", "script",
+                     json{{"seat", "BotBob"},
+                          {"intents", json::array({json{{"type", "draw"}}})}},
+                     "req-script");
+    REQUIRE(f.match_ctrl.ScriptQueuesForTests().count("BotBob") == 1);
+
+    DispatchDirector(f, "Alice", "rename",
+                     json{{"seat", "BotBob"}, {"to", "BotZed"}}, "req-rename");
+    CHECK(f.match_ctrl.ScriptQueuesForTests().empty());
 }
 }  // TEST_SUITE("MatchController::DirectorSeats")
 
