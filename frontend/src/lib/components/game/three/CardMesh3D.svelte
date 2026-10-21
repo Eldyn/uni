@@ -291,7 +291,7 @@
 		if (!import.meta.env.DEV) return;
 		const composed = composedFace;
 		if (!composed) return;
-		reportCompositorDiagnostics(composed.cacheKey, composed.diagnostics);
+		reportCompositorDiagnostics(composed.kind, composed.diagnostics);
 	});
 
 	// Mod face composition: resolve the defs face to a plan and, when

@@ -25,4 +25,8 @@ describe("packedCardId", () => {
 	it("rejects a negative id", () => {
 		expect(packedCardId("-1")).toBe(-1);
 	});
+
+	it("rejects an integer beyond the safe range", () => {
+		expect(packedCardId("9007199254740993")).toBe(-1);
+	});
 });
