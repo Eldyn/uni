@@ -3,9 +3,12 @@
 #include <nlohmann/json.hpp>
 
 #include <match/cardschema/model.hpp>
+#include <match/expr/ast.hpp>
+#include <match/expr/condition.hpp>
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -76,10 +79,22 @@ struct FaceSpec {
  * Nodes carry `id`, `op`/`window`/`branch`/`fork`/`schedule`, `args`, and
  * routing keys. Routing shape is validator-owned; the loader only requires
  * the graph to be an object with a `nodes` array.
+ *
+ * A compiled rule also carries its parsed expression payloads next to the raw
+ * JSON, so the engine never re-parses at run time. The maps stay empty for a
+ * graph that was loaded but never compiled.
  */
 struct BehaviorGraph {
     nlohmann::json raw;                 /**< Whole graph object, verbatim. */
     nlohmann::json nodes = nlohmann::json::array();
+    /** Parsed expression arguments, keyed by `<node id>#arg.<name>`. */
+    std::map<std::string, std::shared_ptr<const match::expr::Node>, std::less<>>
+        expressions;
+    /** Parsed `if` conditions, keyed by `<node id>#when`. */
+    std::map<std::string, match::expr::Condition, std::less<>> conditions;
+    /** Parsed `set` assignments, keyed by `<node id>#set`. */
+    std::map<std::string, std::shared_ptr<const match::expr::Assignment>, std::less<>>
+        assignments;
 };
 
 /**
