@@ -19,6 +19,7 @@
 	import CardMesh3D from "./CardMesh3D.svelte";
 	import { loadSilhouette } from "./textures";
 	import { cardRenderOrder } from "./renderOrder";
+	import { packedCardId } from "./cardHandleId";
 	import { storeCardDetail } from "$stores/cardDetail.svelte";
 
 	const cardRegistry = useCardRegistry();
@@ -120,8 +121,7 @@
 {#each cardRegistry.activeFlights as handle (handle.id)}
 	{@const isPendingPlayDrawn = handle.id === String(bus?.pendingLocalPlayDrawnId)}
 	{@const cardRenderOrderValue = cardRenderOrder(handle.pose, isPendingPlayDrawn)}
-	{@const numericCardId = Number(handle.id)}
-	{@const cardId = Number.isSafeInteger(numericCardId) && numericCardId > 0 ? numericCardId : -1}
+	{@const cardId = packedCardId(handle.id)}
 	<!-- Table-bound cards (ring, discard, draw-pile) fold the spectator-spin
 	     board yaw in here; hand cards do not, because they are the viewer's own
 	     UI rather than table furniture. See animation/cardBoardPose.ts. -->
