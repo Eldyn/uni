@@ -89,7 +89,6 @@
 	"error_lobby_expired": "Это лобби истекло.",
 	"error_not_host": "Это может сделать только хост.",
 	"error_not_enough_players": "Для начала нужно как минимум 2 игрока.",
-	"error_rule_not_owned": "You do not own this rule set.",
 	"error_match_already_started": "Матч уже начался.",
 	"error_join_disabled_in_match": "Хост отключил присоединение во время матча.",
 	"error_user_not_in_lobby": "Этого игрока нет в лобби.",

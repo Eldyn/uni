@@ -33,6 +33,8 @@ const ERROR_TEXT: Record<string, () => string> = {
 	[ErrorCode.LobbyExpired]: () => m.error_lobby_expired({}, { locale: storeI18n.locale }),
 	[ErrorCode.NotHost]: () => m.error_not_host({}, { locale: storeI18n.locale }),
 	[ErrorCode.NotEnoughPlayers]: () => m.error_not_enough_players({}, { locale: storeI18n.locale }),
+	// The lobby panel shows the hint inline, so no toast.
+	[ErrorCode.RuleNotOwned]: () => "",
 	[ErrorCode.MatchAlreadyStarted]: () =>
 		m.error_match_already_started({}, { locale: storeI18n.locale }),
 	[ErrorCode.JoinDisabledInMatch]: () =>

@@ -89,7 +89,6 @@
 	"error_lobby_expired": "该大厅已过期。",
 	"error_not_host": "只有房主可以执行此操作。",
 	"error_not_enough_players": "至少需要 2 名玩家才能开始。",
-	"error_rule_not_owned": "You do not own this rule set.",
 	"error_match_already_started": "对局已经开始。",
 	"error_join_disabled_in_match": "房主已禁止在对局期间加入。",
 	"error_user_not_in_lobby": "该玩家不在大厅中。",

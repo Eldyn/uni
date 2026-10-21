@@ -89,7 +89,6 @@
 	"error_lobby_expired": "Це лобі вже прострочене.",
 	"error_not_host": "Це може зробити лише хост.",
 	"error_not_enough_players": "Потрібно щонайменше 2 гравці, щоб почати.",
-	"error_rule_not_owned": "You do not own this rule set.",
 	"error_match_already_started": "Матч уже почався.",
 	"error_join_disabled_in_match": "Хост вимкнув приєднання під час матчу.",
 	"error_user_not_in_lobby": "Цього гравця немає в лобі.",

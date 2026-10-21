@@ -89,7 +89,6 @@
 	"error_lobby_expired": "[Thåt párticülár löbby hås ålréädý éxpîréd åñd ïs göñé!!]",
 	"error_not_host": "[Öñlý thé höst öf thîs löbby ïs åblé tö dö thåt åctîöñ!!]",
 	"error_not_enough_players": "[Yöü ñééd åt léäst twö pläýérs tö bé åblé tö stårt thîs!!]",
-	"error_rule_not_owned": "[Yöü dö ñöt öwñ thîš rülé šét, šörry!!]",
 	"error_match_already_started": "[Thé mätch hås ålréädý stårtéd åñd cåñ'ñöt bé jöîñéd ñöw!!]",
 	"error_join_disabled_in_match": "[Thé höst hås dïsäbléd jöîñîñg dürîñg åñ öñgöîñg mätch!!]",
 	"error_user_not_in_lobby": "[Thåt párticülár pläýér ïs ñöt ïñsîdé thîs löbby åt åll!!]",

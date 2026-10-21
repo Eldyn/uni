@@ -89,7 +89,6 @@
 	"error_lobby_expired": "Quella lobby e' scaduta.",
 	"error_not_host": "Solo l'host puo' farlo.",
 	"error_not_enough_players": "Servono almeno 2 giocatori per iniziare.",
-	"error_rule_not_owned": "You do not own this rule set.",
 	"error_match_already_started": "La partita e' gia' iniziata.",
 	"error_join_disabled_in_match": "L'host ha disabilitato l'ingresso durante una partita.",
 	"error_user_not_in_lobby": "Quel giocatore non e' nella lobby.",

@@ -89,7 +89,6 @@
 	"error_lobby_expired": "Diese Lobby ist abgelaufen.",
 	"error_not_host": "Nur der Host kann das tun.",
 	"error_not_enough_players": "Du brauchst mindestens 2 Spieler zum Starten.",
-	"error_rule_not_owned": "You do not own this rule set.",
 	"error_match_already_started": "Das Spiel hat bereits begonnen.",
 	"error_join_disabled_in_match": "Der Host hat den Beitritt während eines laufenden Spiels deaktiviert.",
 	"error_user_not_in_lobby": "Dieser Spieler ist nicht in der Lobby.",
