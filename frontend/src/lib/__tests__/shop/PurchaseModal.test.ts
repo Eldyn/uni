@@ -1,0 +1,145 @@
+// The purchase confirmation popup: item summary, balance and balance after,
+// CONFIRM and CANCEL; Register for a guest; the reason line on a failed buy;
+// the cosmetic Use action for an owned cosmetic. It never offers TRY ON.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
+import PurchaseModal from "$components/shop/PurchaseModal.svelte";
+import { storeCosmetics } from "$stores/cosmetics.svelte";
+import type { BuyFailure } from "$lib/shop/shopBackend";
+import type { CatalogueItem, Loadout } from "$lib/avatar/types";
+
+vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
+	createBakedAvatar: () => ({
+		url: null,
+		set: vi.fn(),
+		destroy: vi.fn()
+	})
+}));
+
+const viewer: Loadout = { shape: "uni:round", skin: "basic:green", slots: {} };
+
+function makeItem(overrides: Partial<CatalogueItem> = {}): CatalogueItem {
+	return {
+		id: "uni:test",
+		slot: "eyes",
+		name: "Test Eyes",
+		asset: { kind: "strip", path: "eyes/uni_eyes_dot.png" },
+		regions: 1,
+		rarity: "rare",
+		price: 600,
+		...overrides
+	};
+}
+
+function renderModal(item = makeItem(), props: Record<string, unknown> = {}) {
+	const handlers = { onconfirm: vi.fn(), oncancel: vi.fn(), onregister: vi.fn() };
+	const utils = render(PurchaseModal, {
+		props: {
+			item,
+			owned: false,
+			balance: 1500,
+			guest: false,
+			loadout: viewer,
+			error: null,
+			...handlers,
+			...props
+		}
+	});
+	return { ...handlers, ...utils };
+}
+
+beforeEach(() => {
+	storeCosmetics.reset();
+});
+
+afterEach(() => {
+	cleanup();
+	document.body.innerHTML = "";
+});
+
+describe("PurchaseModal", () => {
+	it("shows the name, rarity, price, balance, balance after and the actions", () => {
+		renderModal();
+		const dialog = screen.getByRole("dialog");
+
+		expect(within(dialog).getByText("uni:test")).toBeInTheDocument();
+		expect(within(dialog).getByText("600")).toBeInTheDocument();
+		expect(dialog.querySelector('[data-rarity="rare"]')).toBeTruthy();
+		expect(dialog.querySelector("[data-purchase-balance]")).toHaveTextContent("1500");
+		expect(dialog.querySelector("[data-purchase-balance-after]")).toHaveTextContent("900");
+		expect(within(dialog).getByRole("button", { name: "CONFIRM" })).toBeInTheDocument();
+		expect(within(dialog).getByRole("button", { name: "CANCEL" })).toBeInTheDocument();
+	});
+
+	it("confirms the purchase and cancels without buying", async () => {
+		const { onconfirm, oncancel } = renderModal();
+		const dialog = screen.getByRole("dialog");
+
+		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
+		expect(onconfirm).toHaveBeenCalledTimes(1);
+
+		await fireEvent.click(within(dialog).getByRole("button", { name: "CANCEL" }));
+		expect(oncancel).toHaveBeenCalledTimes(1);
+	});
+
+	it("shows Register for a guest instead of CONFIRM", async () => {
+		const { onconfirm, onregister } = renderModal(makeItem(), { guest: true });
+		const dialog = screen.getByRole("dialog");
+
+		expect(within(dialog).queryByRole("button", { name: "CONFIRM" })).toBeNull();
+		await fireEvent.click(within(dialog).getByRole("button", { name: "Register" }));
+
+		expect(onregister).toHaveBeenCalledTimes(1);
+		expect(onconfirm).not.toHaveBeenCalled();
+	});
+
+	it("keeps the reason line for a failed buy", () => {
+		const failures: [BuyFailure, RegExp][] = [
+			["insufficient_cash", /not enough blank/i],
+			["already_owned", /already own/i],
+			["network", /could not reach/i]
+		];
+
+		for (const [reason, expected] of failures) {
+			renderModal(makeItem(), { error: reason });
+			expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent(expected);
+			cleanup();
+			document.body.innerHTML = "";
+		}
+	});
+
+	it("disables CONFIRM and explains an owned item", () => {
+		const { onconfirm } = renderModal(makeItem(), { owned: true });
+		const dialog = screen.getByRole("dialog");
+		const confirm = within(dialog).getByRole("button", { name: "CONFIRM" });
+
+		expect(confirm).toBeDisabled();
+		expect(within(dialog).getByText("You already own this.")).toBeInTheDocument();
+		expect(onconfirm).not.toHaveBeenCalled();
+	});
+
+	it("offers Use for an owned cosmetic", async () => {
+		const equip = vi.spyOn(storeCosmetics, "equip").mockResolvedValue({ ok: true });
+		const cosmetic = makeItem({ id: "uni:face_neon", slot: "card_face" });
+		renderModal(cosmetic, { owned: true });
+		const dialog = screen.getByRole("dialog");
+
+		expect(within(dialog).queryByRole("button", { name: "CONFIRM" })).toBeNull();
+		await fireEvent.click(within(dialog).getByRole("button", { name: "Use" }));
+
+		expect(equip).toHaveBeenCalledWith("card_face", cosmetic.id);
+		equip.mockRestore();
+	});
+
+	it("never renders TRY ON", () => {
+		renderModal();
+		expect(screen.queryByRole("button", { name: /try on/i })).toBeNull();
+	});
+
+	it("cancels on Escape", async () => {
+		const { oncancel } = renderModal();
+		await fireEvent.keyDown(document, { key: "Escape" });
+		expect(oncancel).toHaveBeenCalledTimes(1);
+	});
+});

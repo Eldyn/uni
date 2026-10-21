@@ -1,7 +1,7 @@
 <!-- A marketplace hero tile: the item name top centre in Pypx thick, the art
      behind it, and the price bottom right with the Blank icon. A set or
      collection prefers its wide hero image and falls back to the baked avatar
-     preview when the file is missing. The large hero also carries BUY / TRY ON. -->
+     preview when the file is missing. The whole tile opens the purchase modal. -->
 <script lang="ts">
 	import AvatarSprite from "$components/common/AvatarSprite.svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
@@ -15,22 +15,14 @@
 	let {
 		item,
 		owned,
-		balance,
-		guest = false,
 		loadout,
-		onbuy,
-		ontry,
 		onselect,
 		size = "small"
 	}: {
 		item: CatalogueItem;
 		owned: boolean;
-		balance: number;
-		guest?: boolean;
 		/** The preview look to bake behind the tile. */
 		loadout: Loadout | null;
-		onbuy: () => void;
-		ontry: () => void;
 		onselect?: () => void;
 		size?: "large" | "small";
 	} = $props();
@@ -49,12 +41,6 @@
 	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
 	const name = $derived(shopItemText(itemLabelKey(item.id), item.id, locale));
 	const ownedLabel = $derived(shopItemText("shop_owned", "OWNED", locale));
-	const buyLabel = $derived(
-		guest
-			? shopItemText("shop_register_to_buy", "Register to buy", locale)
-			: shopItemText("shop_buy", "BUY", locale)
-	);
-	const tryLabel = $derived(shopItemText("shop_try_on", "TRY ON", locale));
 
 	const isCollection = $derived(
 		item.slot === "set" ||
@@ -67,7 +53,6 @@
 	let failedId = $state<string | null>(null);
 	const imageFailed = $derived(failedId === item.id);
 
-	const buyDisabled = $derived(guest || owned || balance < item.price);
 	const avatarSize = $derived(size === "large" ? 192 : 96);
 </script>
 
@@ -95,22 +80,6 @@
 			<span class="hero-owned">{ownedLabel}</span>
 		{:else}
 			<span class="hero-price"><BlankIcon label={currencyName} />{item.price}</span>
-		{/if}
-
-		{#if size === "large"}
-			<span class="hero-actions">
-				<button
-					type="button"
-					class="btn"
-					disabled={buyDisabled}
-					onclick={() => {
-						if (!buyDisabled) onbuy();
-					}}
-				>
-					{buyLabel}
-				</button>
-				<button type="button" class="btn-secondary" onclick={ontry}>{tryLabel}</button>
-			</span>
 		{/if}
 
 		{#if onselect}
@@ -207,21 +176,6 @@
 		letter-spacing: 0.06em;
 		pointer-events: none;
 		color: var(--accent);
-	}
-
-	.hero-actions {
-		position: absolute;
-		bottom: 0;
-		left: 0;
-		z-index: 4;
-		display: flex;
-		gap: 0.5rem;
-		padding: 0.5rem;
-	}
-
-	.hero-actions button:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
 	}
 
 	.hero-open {

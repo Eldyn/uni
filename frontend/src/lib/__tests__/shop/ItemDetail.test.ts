@@ -1,9 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+// The shared purchase summary: the art on its rarity frame, the name, rarity
+// and price, a rule set's mods and a failed buy's reason. It owns no actions;
+// the purchase modal does.
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/svelte";
 import ItemDetail from "$components/shop/ItemDetail.svelte";
-import { storeCosmetics } from "$stores/cosmetics.svelte";
-import type { BuyFailure } from "$lib/shop/shopBackend";
 import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
+import type { BuyFailure } from "$lib/shop/shopBackend";
+import type { RuleSetItem } from "$lib/shop/rules";
 import type { CatalogueItem, Loadout } from "$lib/avatar/types";
 
 const baked = vi.hoisted(() => ({ set: vi.fn(), destroy: vi.fn() }));
@@ -33,26 +37,29 @@ function makeItem(overrides: Partial<CatalogueItem> = {}): CatalogueItem {
 	};
 }
 
-function renderDetail(item: CatalogueItem, props: Record<string, unknown> = {}) {
-	const handlers = { onbuy: vi.fn(), ontry: vi.fn(), onclose: vi.fn() };
-	const utils = render(ItemDetail, {
+const ruleSet: RuleSetItem = {
+	id: "uni:rules_party",
+	name: "Party Rules",
+	mods: ["progressive", "draw_stacking"],
+	requires_mods: [],
+	rarity: "rare",
+	price: 250,
+	starter: false,
+	hidden: false,
+	order: 10
+};
+
+function renderDetail(item: CatalogueItem | RuleSetItem, props: Record<string, unknown> = {}) {
+	return render(ItemDetail, {
 		props: {
 			item,
 			owned: false,
-			balance: 1500,
-			guest: false,
 			error: null,
 			loadout: viewer,
-			...handlers,
 			...props
 		}
 	});
-	return { ...handlers, ...utils };
 }
-
-beforeEach(() => {
-	storeCosmetics.reset();
-});
 
 afterEach(cleanup);
 
@@ -75,104 +82,18 @@ describe("ItemDetail", () => {
 		expect(baked.set).toHaveBeenCalledWith(itemPreviewLoadout(item, viewer, false));
 	});
 
-	it("disables BUY and shows the reason when the balance is below the price", () => {
-		renderDetail(makeItem(), { balance: 100 });
-		expect(screen.getByRole("button", { name: /buy/i })).toBeDisabled();
-		expect(screen.getByText(/not enough blank/i)).toBeInTheDocument();
+	it("lists a rule set's mods and shows no avatar art", () => {
+		const { container } = renderDetail(ruleSet);
+
+		expect(screen.getByText("Progressive")).toBeInTheDocument();
+		expect(screen.getByText("Draw Stacking")).toBeInTheDocument();
+		expect(container.querySelector(".detail-art")).toBeNull();
 	});
 
-	it("styles BUY as the primary button and TRY ON as the secondary button", () => {
+	it("owns no BUY, TRY ON or CONFIRM action", () => {
 		renderDetail(makeItem());
-		expect(screen.getByRole("button", { name: /buy/i })).toHaveClass("btn");
-		expect(screen.getByRole("button", { name: /try on/i })).toHaveClass("btn-secondary");
-	});
 
-	it("enables BUY when the balance covers the price and calls onbuy", async () => {
-		const { onbuy } = renderDetail(makeItem());
-		const buy = screen.getByRole("button", { name: /buy/i });
-		expect(buy).toBeEnabled();
-
-		await fireEvent.click(buy);
-		expect(onbuy).toHaveBeenCalledTimes(1);
-	});
-
-	it("shows Register to buy for a guest and never calls onbuy", async () => {
-		const { onbuy } = renderDetail(makeItem(), { guest: true });
-		const buy = screen.getByRole("button", { name: /register to buy/i });
-		expect(buy).toBeDisabled();
-
-		await fireEvent.click(buy);
-		expect(onbuy).not.toHaveBeenCalled();
-	});
-
-	it("keeps TRY ON enabled and calls ontry for a guest", async () => {
-		const { ontry } = renderDetail(makeItem(), { guest: true });
-		const tryOn = screen.getByRole("button", { name: /try on/i });
-		expect(tryOn).toBeEnabled();
-
-		await fireEvent.click(tryOn);
-		expect(ontry).toHaveBeenCalledTimes(1);
-	});
-
-	it("keeps TRY ON enabled when the balance is too low", async () => {
-		const { ontry } = renderDetail(makeItem(), { balance: 0 });
-		const tryOn = screen.getByRole("button", { name: /try on/i });
-		expect(tryOn).toBeEnabled();
-
-		await fireEvent.click(tryOn);
-		expect(ontry).toHaveBeenCalledTimes(1);
-	});
-
-	it("disables BUY for an already owned item", () => {
-		renderDetail(makeItem(), { owned: true });
-		expect(screen.getByRole("button", { name: /buy/i })).toBeDisabled();
-	});
-
-	it("calls onclose on Escape", async () => {
-		const { onclose } = renderDetail(makeItem());
-		await fireEvent.keyDown(window, { key: "Escape" });
-		expect(onclose).toHaveBeenCalledTimes(1);
-	});
-
-	const cosmetic = makeItem({ id: "uni:face_neon", slot: "card_face" });
-
-	it("shows Use instead of BUY and TRY ON for an owned cosmetic", () => {
-		renderDetail(cosmetic, { owned: true });
-
-		const use = screen.getByRole("button", { name: /^use$/i });
-		expect(use).toBeEnabled();
-		expect(use).toHaveAttribute("data-cosmetic-use");
-		expect(screen.queryByRole("button", { name: /buy/i })).toBeNull();
-		expect(screen.queryByRole("button", { name: /try on/i })).toBeNull();
-	});
-
-	it("shows a disabled Equipped state for the equipped cosmetic", () => {
-		storeCosmetics.slots = { card_face: cosmetic.id, card_back: null, playmat: null };
-
-		renderDetail(cosmetic, { owned: true });
-
-		const equipped = screen.getByRole("button", { name: /^equipped$/i });
-		expect(equipped).toBeDisabled();
-		expect(equipped).toHaveAttribute("data-cosmetic-equipped");
-		expect(screen.queryByRole("button", { name: /^use$/i })).toBeNull();
-	});
-
-	it("equips the owned cosmetic when Use is clicked", async () => {
-		const equip = vi.spyOn(storeCosmetics, "equip").mockResolvedValue({ ok: true });
-
-		renderDetail(cosmetic, { owned: true });
-		await fireEvent.click(screen.getByRole("button", { name: /^use$/i }));
-
-		expect(equip).toHaveBeenCalledWith("card_face", cosmetic.id);
-		equip.mockRestore();
-	});
-
-	it("keeps BUY and TRY ON for a non-cosmetic item", () => {
-		renderDetail(makeItem(), { owned: true });
-
-		expect(screen.queryByRole("button", { name: /^use$/i })).toBeNull();
-		expect(screen.getByRole("button", { name: /buy/i })).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: /try on/i })).toBeInTheDocument();
+		expect(screen.queryByRole("button")).toBeNull();
 	});
 
 	const FAILURES: [BuyFailure, RegExp][] = [

@@ -29,7 +29,7 @@
 	import MarketplaceCard from "$components/shop/MarketplaceCard.svelte";
 	import ShopFilters from "$components/shop/ShopFilters.svelte";
 	import type { ShopRarityFilter, ShopSort } from "$components/shop/ShopFilters.svelte";
-	import ItemDetail from "$components/shop/ItemDetail.svelte";
+	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
 	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 	import AvatarStage from "$components/shop/AvatarStage.svelte";
 	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
@@ -120,6 +120,8 @@
 	let selected = $state<ShopEntry | null>(null);
 	let selectedPalette = $state<Palette | null>(null);
 	let buyError = $state<BuyFailure | null>(null);
+	/** True while a purchase request is in flight, so CONFIRM cannot double-fire. */
+	let buying = $state(false);
 	let focusedCard = $state(0);
 	let gridEl: HTMLDivElement | undefined = $state();
 	/** The card that opened the drawer, so closing it can return focus. */
@@ -324,13 +326,24 @@
 		selectedPalette = null;
 		selected = item;
 		buyError = null;
+		buying = false;
+		if (isRuleSetItem(item)) {
+			previewLoadout = storefrontPreview();
+			previewItemId = null;
+		} else {
+			previewLoadout = itemPreviewLoadout(item, storefront, owned.has(item.id));
+			previewItemId = item.id;
+		}
 	}
 
 	async function closeDetail(): Promise<void> {
 		selected = null;
 		buyError = null;
+		buying = false;
+		previewLoadout = storefrontPreview();
+		previewItemId = null;
 		const id = triggerId;
-		// INFO: let the drawer unmount before moving focus back to the grid.
+		// INFO: let the modal unmount before moving focus back to the grid.
 		await tick();
 		const card = [...(gridEl?.querySelectorAll<HTMLElement>("[data-item-id]") ?? [])].find(
 			(entry) => entry.dataset.itemId === id
@@ -343,11 +356,17 @@
 		selected = null;
 		selectedPalette = palette;
 		buyError = null;
+		buying = false;
+		previewLoadout = storefrontPreview();
+		previewItemId = null;
 	}
 
 	async function closePalette(): Promise<void> {
 		selectedPalette = null;
 		buyError = null;
+		buying = false;
+		previewLoadout = storefrontPreview();
+		previewItemId = null;
 		const id = triggerId;
 		await tick();
 		const card = [...(gridEl?.querySelectorAll<HTMLElement>("[data-item-id]") ?? [])].find(
@@ -367,37 +386,40 @@
 		}
 	}
 
-	/** The preview look with one item equipped on the frozen base. */
-	function withItem(loadout: Loadout, item: CatalogueItem): Loadout {
-		return itemPreviewLoadout(item, loadout, owned.has(item.id));
-	}
-
 	/** The hero art bakes the storefront avatar already wearing the item. */
 	function heroLoadout(item: CatalogueItem): Loadout {
 		return itemPreviewLoadout(item, storefront, owned.has(item.id));
 	}
 
-	function tryOn(item: CatalogueItem): void {
-		previewLoadout = withItem(previewLoadout, item);
-		previewItemId = item.id;
-	}
-
-	/** TRY ON for a color: the preview look wears it as the skin. */
-	function tryColour(swatchId: string): void {
+	/** The live stage wears the picked color as its skin. */
+	function previewColour(swatchId: string): void {
 		previewLoadout = { ...previewLoadout, skin: swatchId };
 		buyError = null;
 	}
 
-	async function buy(item: ShopEntry): Promise<void> {
+	/** CONFIRM: buy the selected entry and close on success, else keep the reason. */
+	async function confirmPurchase(): Promise<void> {
+		const item = selected;
+		if (!item || buying) return;
+
+		buying = true;
 		const result = await storeShop.buy(item.id);
+		buying = false;
+
 		if (result.ok) {
 			balance = result.balance;
 			// INFO: a fresh Set, so the grid's OWNED ribbons re-render.
 			owned = new Set(storeShop.owned);
 			buyError = null;
+			await closeDetail();
 		} else {
 			buyError = result.reason;
 		}
+	}
+
+	async function registerFromShop(): Promise<void> {
+		await closeDetail();
+		storeNavigation.gotoAuth("register");
 	}
 
 	/** The card's wishlist control; the store updates optimistically. */
@@ -487,11 +509,7 @@
 							item={leadHero}
 							size="large"
 							owned={owned.has(leadHero.id)}
-							{balance}
-							{guest}
 							loadout={heroLoadout(leadHero)}
-							onbuy={() => buy(leadHero)}
-							ontry={() => tryOn(leadHero)}
 							onselect={() => openDetail(leadHero)}
 						/>
 					{/if}
@@ -501,11 +519,7 @@
 								item={hero}
 								size="small"
 								owned={owned.has(hero.id)}
-								{balance}
-								{guest}
 								loadout={heroLoadout(hero)}
-								onbuy={() => buy(hero)}
-								ontry={() => tryOn(hero)}
 								onselect={() => openDetail(hero)}
 							/>
 						{/each}
@@ -591,17 +605,16 @@
 	</div>
 
 	{#if selected}
-		<ItemDetail
+		<PurchaseModal
 			item={selected}
 			owned={owned.has(selected.id)}
 			{balance}
 			{guest}
 			loadout={storefront}
-			onbuy={() => buy(selected)}
-			ontry={() => {
-				if (!isRuleSetItem(selected)) tryOn(selected);
-			}}
-			onclose={closeDetail}
+			pending={buying}
+			onconfirm={confirmPurchase}
+			oncancel={closeDetail}
+			onregister={registerFromShop}
 			error={buyError}
 		/>
 	{/if}
@@ -614,7 +627,7 @@
 			{guest}
 			loadout={storefront}
 			onbuy={(swatch) => void buySwatch(swatch)}
-			ontry={tryColour}
+			onpreview={previewColour}
 			onclose={closePalette}
 			error={buyError}
 		/>

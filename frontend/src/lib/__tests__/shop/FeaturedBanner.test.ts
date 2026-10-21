@@ -1,6 +1,6 @@
 // The featured hero: the preview must never show the raw mask file. When the
 // avatar bake is ready it shows the baked sprite; otherwise it shows an empty
-// stage tile. BUY is primary, TRY ON secondary.
+// stage tile. BUY is primary; TRY ON is gone.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/svelte";
@@ -41,8 +41,7 @@ function renderBanner(item: CatalogueItem = makeItem()) {
 			balance: 1500,
 			guest: false,
 			loadout: null,
-			onbuy: vi.fn(),
-			ontry: vi.fn()
+			onbuy: vi.fn()
 		}
 	});
 }
@@ -69,9 +68,9 @@ describe("FeaturedBanner", () => {
 		expect(container.querySelector(".featured-item-art")).toBeNull();
 	});
 
-	it("styles BUY as primary and TRY ON as secondary", () => {
+	it("styles BUY as primary and renders no TRY ON", () => {
 		renderBanner();
 		expect(screen.getByRole("button", { name: "BUY" })).toHaveClass("btn");
-		expect(screen.getByRole("button", { name: "TRY ON" })).toHaveClass("btn-secondary");
+		expect(screen.queryByRole("button", { name: "TRY ON" })).toBeNull();
 	});
 });
