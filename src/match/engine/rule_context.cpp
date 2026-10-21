@@ -1,0 +1,411 @@
+#include <match/engine/rule_context.hpp>
+
+#include <match/ops/op_helpers.hpp>
+#include <match/modload/rule_schema.hpp>
+#include <match/status.hpp>
+
+#include <logger.hpp>
+
+#include <algorithm>
+#include <set>
+
+namespace match::engine {
+namespace {
+
+using match::expr::EntityRef;
+using match::expr::Type;
+using match::expr::Value;
+
+std::optional<Value> DecodeFact(const nlohmann::json& value) {
+    if (value.is_boolean()) return Value(value.get<bool>());
+    if (value.is_number_integer()) return Value(value.get<int64_t>());
+    if (value.is_number()) return Value(value.get<double>());
+    if (value.is_string()) return Value(value.get<std::string>());
+    if (value.is_array()) {
+        std::set<std::string> members;
+        for (const nlohmann::json& item : value) {
+            if (!item.is_string()) return std::nullopt;
+            members.insert(item.get<std::string>());
+        }
+        return Value(std::move(members));
+    }
+    if (value.is_object() && value.contains("kind") && value["kind"].is_string()) {
+        const std::string name = value["kind"].get<std::string>();
+        std::optional<Type> kind = match::expr::TypeFromName(name);
+        if (!kind.has_value() && name == "match") kind = Type::kMatch;
+        if (!kind.has_value() && name == "settings") kind = Type::kSettings;
+        if (!kind.has_value() && name == "rule") kind = Type::kRule;
+        if (!kind.has_value() || !value.contains("index")
+            || !value["index"].is_number_integer()) {
+            return std::nullopt;
+        }
+        EntityRef entity;
+        entity.kind = *kind;
+        entity.id = static_cast<uint64_t>(value["index"].get<int64_t>());
+        return Value(entity);
+    }
+    return std::nullopt;
+}
+
+nlohmann::json ToJson(const Value& value) {
+    if (const bool* flag = std::get_if<bool>(&value)) return *flag;
+    if (const int64_t* number = std::get_if<int64_t>(&value)) return *number;
+    if (const double* number = std::get_if<double>(&value)) return *number;
+    if (const std::string* text = std::get_if<std::string>(&value)) return *text;
+    if (const std::set<std::string>* members = std::get_if<std::set<std::string>>(&value)) {
+        return *members;
+    }
+    return nullptr;
+}
+
+Type ValueType(const Value& value) {
+    if (std::holds_alternative<bool>(value)) return Type::kBool;
+    if (std::holds_alternative<int64_t>(value)) return Type::kInt;
+    if (std::holds_alternative<double>(value)) return Type::kFloat;
+    if (std::holds_alternative<std::string>(value)) return Type::kString;
+    if (std::holds_alternative<std::set<std::string>>(value)) return Type::kMemberSet;
+    if (std::holds_alternative<EntityRef>(value)) return std::get<EntityRef>(value).kind;
+    return Type::kSeat;
+}
+
+}  // namespace
+
+RuleContext::RuleContext(RuleContextDeps deps) : deps_(std::move(deps)) {
+    for (ecs::Entity seat : ops::ActivePlayersBySeat(deps_.store)) {
+        seats_.push_back(seat);
+        seat_by_index_[seat.index] = seat;
+    }
+    if (deps_.registries != nullptr) {
+        for (ecs::Entity card : deps_.registries->cards) cards_[card.index] = card;
+        if (deps_.registries->match.index != 0
+            || deps_.registries->match.generation != 0) {
+            match_ = deps_.registries->match;
+        }
+    }
+    if (!match_.has_value()) match_ = ops::FindMatch(deps_.store);
+}
+
+EntityRef RuleContext::ToEntityRef(ecs::Entity entity, Type kind) {
+    return EntityRef{kind, static_cast<uint64_t>(entity.index)};
+}
+
+nlohmann::json RuleContext::EncodeEntity(ecs::Entity entity, Type kind) {
+    return ops::EntityFactJson(entity, match::expr::TypeName(kind));
+}
+
+std::optional<ecs::Entity> RuleContext::ToEntity(EntityRef entity) const {
+    switch (entity.kind) {
+        case Type::kSeat: {
+            const auto found = seat_by_index_.find(entity.id);
+            return found == seat_by_index_.end()
+                       ? std::nullopt
+                       : std::optional<ecs::Entity>(found->second);
+        }
+        case Type::kCard: {
+            const auto found = cards_.find(entity.id);
+            if (found != cards_.end()) return found->second;
+            // INFO: a card materialised after this context was built still
+            //       resolves; the store index is the identity.
+            for (ecs::Entity card : deps_.store.EntitiesWith<ecs::CardIdentity>()) {
+                if (card.index == entity.id) return card;
+            }
+            return std::nullopt;
+        }
+        case Type::kMatch:
+            return match_;
+        default:
+            return std::nullopt;
+    }
+}
+
+std::vector<EntityRef> RuleContext::ResolveSelector(std::string_view name) const {
+    std::vector<EntityRef> out;
+    if (name == "self") {
+        if (deps_.selectors.self.has_value()) {
+            out.push_back(ToEntityRef(*deps_.selectors.self, Type::kSeat));
+        }
+        return out;
+    }
+    if (name == "next" || name == "prev") {
+        std::optional<ecs::Entity> anchor = deps_.selectors.self;
+        if (!anchor.has_value()) anchor = ops::FindCurrentPlayer(deps_.store);
+        if (!anchor.has_value()) return out;
+        const auto& step = name == "next" ? deps_.next_seat : deps_.previous_seat;
+        if (!step) return out;
+        if (const std::optional<ecs::Entity> seat = step(*anchor); seat.has_value()) {
+            out.push_back(ToEntityRef(*seat, Type::kSeat));
+        }
+        return out;
+    }
+    if (name == "all" || name == "others") {
+        for (ecs::Entity seat : seats_) {
+            if (name == "others" && deps_.selectors.self.has_value()
+                && seat == *deps_.selectors.self) {
+                continue;
+            }
+            out.push_back(ToEntityRef(seat, Type::kSeat));
+        }
+        return out;
+    }
+    if (name == "rand" || name == "rand_all") {
+        std::vector<ecs::Entity> candidates;
+        for (ecs::Entity seat : seats_) {
+            if (name == "rand" && deps_.selectors.self.has_value()
+                && seat == *deps_.selectors.self) {
+                continue;
+            }
+            candidates.push_back(seat);
+        }
+        if (candidates.empty()) return out;
+        const int64_t index =
+            DrawRandom(0, static_cast<int64_t>(candidates.size()) - 1);
+        out.push_back(ToEntityRef(candidates[static_cast<std::size_t>(index)], Type::kSeat));
+        return out;
+    }
+    if (name == "match") {
+        if (match_.has_value()) out.push_back(EntityRef{Type::kMatch, 0});
+        return out;
+    }
+    if (name == "settings") {
+        out.push_back(EntityRef{Type::kSettings, 0});
+        return out;
+    }
+    return out;
+}
+
+std::optional<Value> RuleContext::ReadProperty(EntityRef entity,
+                                               std::string_view key) const {
+    if (entity.kind == Type::kSettings) {
+        if (!deps_.settings.is_object()) return std::nullopt;
+        const auto found = deps_.settings.find(std::string(key));
+        if (found == deps_.settings.end()) return std::nullopt;
+        return DecodeFact(*found);
+    }
+    const std::optional<ecs::Entity> resolved = ToEntity(entity);
+    if (!resolved.has_value()) return std::nullopt;
+    const ecs::Entity target = *resolved;
+
+    if (entity.kind == Type::kSeat) {
+        if (key == "hand_size") {
+            return Value(static_cast<int64_t>(ops::HandSizeOf(deps_.store, target)));
+        }
+        if (key == "seat") {
+            const ecs::PlayerInfo* info = deps_.store.Get<ecs::PlayerInfo>(target);
+            return info == nullptr ? std::nullopt
+                                   : std::optional<Value>(Value(static_cast<int64_t>(info->seat)));
+        }
+        if (key == "name") {
+            const ecs::PlayerInfo* info = deps_.store.Get<ecs::PlayerInfo>(target);
+            return info == nullptr ? std::nullopt
+                                   : std::optional<Value>(Value(info->username));
+        }
+        if (key == "hand") {
+            std::vector<EntityRef> cards;
+            for (ecs::Entity card : ops::HandOf(deps_.store, target)) {
+                cards.push_back(ToEntityRef(card, Type::kCard));
+            }
+            return Value(std::move(cards));
+        }
+        return std::nullopt;
+    }
+
+    if (entity.kind == Type::kCard) {
+        const ecs::CardIdentity* identity = deps_.store.Get<ecs::CardIdentity>(target);
+        if (identity == nullptr) return std::nullopt;
+        if (key == "kind") return Value(identity->kind_id);
+        if (deps_.registries != nullptr && deps_.registries->content != nullptr) {
+            const AssemblyContent& content = *deps_.registries->content;
+            const auto slots = content.kind_slot_members.find(identity->kind_id);
+            if (slots != content.kind_slot_members.end()) {
+                const auto slot = slots->second.find(std::string(key));
+                if (slot != slots->second.end()) {
+                    const ecs::CardState* state = deps_.store.Get<ecs::CardState>(target);
+                    const std::string member =
+                        ecs::EffectiveMember(state, slots->second, slot->first);
+                    return Value(std::set<std::string>{member});
+                }
+            }
+            const auto property = content.card_properties.find(std::string(key));
+            if (property != content.card_properties.end()) {
+                nlohmann::json raw = property->second.default_value;
+                if (const ecs::CardState* state = deps_.store.Get<ecs::CardState>(target);
+                    state != nullptr) {
+                    const auto stored = state->properties.find(std::string(key));
+                    if (stored != state->properties.end()) raw = stored->second;
+                }
+                if (property->second.type == "member" && raw.is_string()) {
+                    return Value(std::set<std::string>{raw.get<std::string>()});
+                }
+                return DecodeFact(raw);
+            }
+        }
+        return std::nullopt;
+    }
+
+    if (entity.kind == Type::kMatch) {
+        const ecs::MatchMeta* meta = deps_.store.Get<ecs::MatchMeta>(target);
+        if (key == "direction") {
+            if (meta == nullptr) return std::nullopt;
+            return Value(std::string(meta->direction == ecs::Direction::kReverse
+                                         ? "reverse"
+                                         : "forward"));
+        }
+        if (key == "turn") {
+            return meta == nullptr ? std::nullopt
+                                   : std::optional<Value>(Value(static_cast<int64_t>(meta->turn)));
+        }
+        if (key == "deck_size") {
+            const auto pile = ops::FindPile(deps_.store, ecs::PileKind::kDraw);
+            return pile.has_value()
+                       ? std::optional<Value>(Value(static_cast<int64_t>(
+                             ops::PileOf(deps_.store, *pile).size())))
+                       : std::optional<Value>(Value(int64_t{0}));
+        }
+        if (key == "discard_size") {
+            const auto pile = ops::FindPile(deps_.store, ecs::PileKind::kDiscard);
+            return pile.has_value()
+                       ? std::optional<Value>(Value(static_cast<int64_t>(
+                             ops::PileOf(deps_.store, *pile).size())))
+                       : std::optional<Value>(Value(int64_t{0}));
+        }
+        if (key == "top") {
+            const auto pile = ops::FindPile(deps_.store, ecs::PileKind::kDiscard);
+            if (!pile.has_value()) return std::nullopt;
+            const std::vector<ecs::Entity> cards = ops::PileOf(deps_.store, *pile);
+            if (cards.empty()) return std::nullopt;
+            return Value(ToEntityRef(cards.back(), Type::kCard));
+        }
+        if (key == "uni:active_color") {
+            const ecs::ActiveTypeReq* req = deps_.store.Get<ecs::ActiveTypeReq>(target);
+            std::set<std::string> colors;
+            if (req != nullptr && req->type.has_value() && !req->type->empty()) {
+                colors.insert(*req->type);
+            }
+            return Value(std::move(colors));
+        }
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+bool RuleContext::WriteProperty(EntityRef entity, std::string_view key,
+                                const Value& value) {
+    const std::optional<ecs::Entity> resolved = ToEntity(entity);
+    if (!resolved.has_value()) return false;
+    const ecs::Entity target = *resolved;
+
+    if (entity.kind == Type::kCard) {
+        if (deps_.registries == nullptr || deps_.registries->content == nullptr) {
+            return false;
+        }
+        if (key.find(':') == std::string_view::npos) return false;  // built-in
+        const auto property =
+            deps_.registries->content->card_properties.find(std::string(key));
+        if (property == deps_.registries->content->card_properties.end()) {
+            return false;
+        }
+        const std::optional<Type> declared =
+            match::modload::ExprTypeOfPropertyType(property->second.type);
+        if (!declared.has_value() || match::expr::TypeName(*declared)
+                                        != match::expr::TypeName(ValueType(value))) {
+            return false;
+        }
+        ecs::CardState* state = deps_.store.Get<ecs::CardState>(target);
+        nlohmann::json previous = property->second.default_value;
+        if (state != nullptr) {
+            const auto stored = state->properties.find(std::string(key));
+            if (stored != state->properties.end()) previous = stored->second;
+        }
+        if (state == nullptr) {
+            state = deps_.store.Add(target, ecs::CardState{});
+        }
+        if (state == nullptr) return false;
+        nlohmann::json stored = ToJson(value);
+        if (property->second.type == "member") {
+            const auto* members = std::get_if<std::set<std::string>>(&value);
+            if (members == nullptr || members->size() != 1) return false;
+            stored = *members->begin();
+        }
+        state->properties[std::string(key)] = std::move(stored);
+        PropertyChange change;
+        change.entity = entity;
+        change.key = std::string(key);
+        Value previous_value = DecodeFact(previous).value_or(Value(int64_t{0}));
+        if (property->second.type == "member") {
+            if (const auto* text = std::get_if<std::string>(&previous_value)) {
+                previous_value = std::set<std::string>{*text};
+            }
+        }
+        change.previous = std::move(previous_value);
+        change.value = value;
+        changes_.push_back(std::move(change));
+        return true;
+    }
+
+    if (entity.kind == Type::kMatch && key == "uni:active_color") {
+        const std::set<std::string>* members = std::get_if<std::set<std::string>>(&value);
+        if (members == nullptr || members->size() > 1) return false;
+        ecs::ActiveTypeReq* req = deps_.store.Get<ecs::ActiveTypeReq>(target);
+        if (req == nullptr) req = deps_.store.Add(target, ecs::ActiveTypeReq{});
+        if (req == nullptr) return false;
+        std::set<std::string> previous;
+        if (req->type.has_value() && !req->type->empty()) {
+            previous.insert(*req->type);
+        }
+        req->type = members->empty() ? std::nullopt
+                                     : std::optional<std::string>(*members->begin());
+        PropertyChange change;
+        change.entity = entity;
+        change.key = std::string(key);
+        change.previous = Value(std::move(previous));
+        change.value = value;
+        changes_.push_back(std::move(change));
+        return true;
+    }
+    return false;
+}
+
+std::optional<Value> RuleContext::GetVariable(std::string_view name) const {
+    if (deps_.frame == nullptr) return std::nullopt;
+    const nlohmann::json* fact = deps_.frame->FindFact(name);
+    if (fact == nullptr) return std::nullopt;
+    return DecodeFact(*fact);
+}
+
+bool RuleContext::HasTag(EntityRef entity, std::string_view tag) const {
+    if (entity.kind != Type::kCard || deps_.registries == nullptr) return false;
+    const std::optional<ecs::Entity> card = ToEntity(entity);
+    if (!card.has_value()) return false;
+    const ecs::CardIdentity* identity = deps_.store.Get<ecs::CardIdentity>(*card);
+    return identity != nullptr
+           && ops::CardHasTag(deps_.registries, identity->kind_id, tag);
+}
+
+int64_t RuleContext::Random(int64_t low, int64_t high) {
+    return DrawRandom(low, high);
+}
+
+int64_t RuleContext::DrawRandom(int64_t low, int64_t high) const {
+    const std::optional<ops::RngDraw> draw = ops::AdvanceRng(deps_.store);
+    uint64_t state = draw.has_value() ? draw->state : 0;
+    const uint64_t value = ops::SplitMix64(state);
+    const uint64_t span =
+        static_cast<uint64_t>(high) - static_cast<uint64_t>(low) + 1u;
+    if (span == 0) return static_cast<int64_t>(value);
+    return static_cast<int64_t>(static_cast<uint64_t>(low) + value % span);
+}
+
+int64_t RuleContext::StatusMagnitude(EntityRef seat, std::string_view status) const {
+    const std::optional<ecs::Entity> resolved = ToEntity(seat);
+    if (!resolved.has_value()) return 0;
+    const ecs::Status* found = match::status::Find(deps_.store, *resolved, status);
+    return found == nullptr ? 0 : static_cast<int64_t>(found->magnitude);
+}
+
+std::vector<PropertyChange> RuleContext::TakeChanges() {
+    std::vector<PropertyChange> out = std::move(changes_);
+    changes_.clear();
+    return out;
+}
+
+}  // namespace match::engine
