@@ -1218,6 +1218,13 @@ void LobbyController::HandleGetMetadata(WsContext ctx, const json& message) {
     json mod_texts = json::array();
     const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
     const match::modload::LoadResult& loaded = snapshot->loaded;
+
+    const std::string username =
+        ctx.socket_data != nullptr ? ctx.socket_data->username : std::string {};
+    const uni::avatar::RuleCatalogue& rules =
+        uni::avatar::RuleCatalogue::Instance();
+    const std::vector<std::string>& official_mods = rules.OfficialMods();
+
     if (loaded.fatal()) {
         Logger::Warn("[Lobby] Metadata: mods root unreadable for '", mods_root_,
                      "'");
@@ -1225,10 +1232,40 @@ void LobbyController::HandleGetMetadata(WsContext ctx, const json& message) {
         mod_texts = match::view::DefsBuilder::BuildTextListing(loaded.mods);
         for (const auto& mod : loaded.mods) {
             if (match::modload::IsBaseModId(mod.manifest.id)) continue;
+
+            const std::string& mod_id = mod.manifest.id;
+            const bool official = std::ranges::find(official_mods, mod_id)
+                               != official_mods.end();
+
+            // INFO: an official mod is free for every requester and is never
+            //       sold, so it names no item. Any other mod reports the
+            //       cheapest item that grants it (owned or not), so the client
+            //       can name the shop entry in its ownership hint.
+            bool owned = official;
+            json item = nullptr;
+            if (!official) {
+                int cheapest_price = 0;
+                for (const uni::avatar::RuleSet& rule : rules.All()) {
+                    if (std::ranges::find(rule.mods, mod_id) == rule.mods.end()) {
+                        continue;
+                    }
+                    if (item.is_null() || rule.price < cheapest_price) {
+                        cheapest_price = rule.price;
+                        item = rule.id;
+                    }
+                    if (!owned && economy_ != nullptr && !username.empty()
+                        && economy_->OwnsItem(username, rule.id)) {
+                        owned = true;
+                    }
+                }
+            }
+
             available_rules.push_back({
-                {"id",          mod.manifest.id},
+                {"id",          mod_id},
                 {"label",       mod.manifest.name},
-                {"description", mod.manifest.description}
+                {"description", mod.manifest.description},
+                {"owned",       owned},
+                {"item",        std::move(item)}
             });
         }
     }

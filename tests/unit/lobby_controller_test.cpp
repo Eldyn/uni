@@ -121,6 +121,10 @@ static json kick_msg(const std::string& target, const std::string& req = "req-6"
             {"username", target}};
 }
 
+static json metadata_msg(const std::string& req = "req-meta") {
+    return {{"action", ws::ClientAction::kMetadataRequest}, {"request_id", req}};
+}
+
 static json promote_msg(const std::string& target, const std::string& req = "req-7") {
     return {{"action", ws::ClientAction::kLobbyPromote},
             {"request_id", req},
@@ -2509,6 +2513,68 @@ TEST_CASE("rules: a non-host update still reports not_host") {
 }
 
 }  // TEST_SUITE("LobbyController::RuleOwnership")
+
+TEST_SUITE("LobbyController::RuleMetadata") {
+
+/** @brief The `available_rules` entry with `id`, or null when it is absent. */
+static json RuleEntry(const json& metadata, const std::string& id) {
+    for (const json& entry : metadata["available_rules"]) {
+        if (entry.value("id", std::string()) == id) return entry;
+    }
+    return nullptr;
+}
+
+TEST_CASE("metadata: an owned item's mod reports owned and the item id") {
+    REQUIRE(Database::Get().RunMigrations().has_value());
+    const std::string owner = "lobby_metadata_owner";
+    ClearRuleOwnership(owner);
+    GrantRuleOwnership(owner, kLobbyRuleItem);
+
+    LobbyFixture f{ProjectModsRoot()};
+    f.alice_sd.username = owner;
+    uni::economy::EconomyService economy(
+        Database::Get(), uni::avatar::Catalogue::Instance());
+    f.lobby.SetEconomyService(&economy);
+    f.bus.Clear();
+
+    f.router.Dispatch(f.actx(), metadata_msg());
+
+    const json resp = json::parse(f.bus.FramesFor(f.alice_sock).back().payload);
+    REQUIRE(resp.contains("available_rules"));
+    const json sold = RuleEntry(resp, kLobbySoldMod);
+    REQUIRE_FALSE(sold.is_null());
+    CHECK(sold.value("owned", false));
+    REQUIRE(sold.contains("item"));
+    CHECK(sold["item"] == kLobbyRuleItem);
+
+    // INFO: a requester that owns no item still learns which item sells the
+    //       mod, so the lobby can name it in the ownership hint.
+    f.router.Dispatch(f.bctx(), metadata_msg("req-meta-joiner"));
+    const json joiner =
+        json::parse(f.bus.FramesFor(f.bob_sock).back().payload);
+    const json unowned = RuleEntry(joiner, kLobbySoldMod);
+    REQUIRE_FALSE(unowned.is_null());
+    CHECK_FALSE(unowned.value("owned", true));
+    CHECK(unowned["item"] == kLobbyRuleItem);
+
+    ClearRuleOwnership(owner);
+}
+
+TEST_CASE("metadata: an official mod reports owned and a null item") {
+    LobbyFixture f{ProjectModsRoot()};
+    f.bus.Clear();
+
+    f.router.Dispatch(f.actx(), metadata_msg());
+
+    const json resp = json::parse(f.bus.FramesFor(f.alice_sock).back().payload);
+    const json official = RuleEntry(resp, "draw_stacking");
+    REQUIRE_FALSE(official.is_null());
+    CHECK(official.value("owned", false));
+    REQUIRE(official.contains("item"));
+    CHECK(official["item"].is_null());
+}
+
+}  // TEST_SUITE("LobbyController::RuleMetadata")
 
 TEST_SUITE("LobbyController::AvatarLoadouts") {
 
