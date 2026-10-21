@@ -236,6 +236,7 @@ if(UNI_BUILD_TESTS)
     add_executable(uni_tests
         ${TEST_SOURCES}
         src/avatar/catalogue.cpp
+        src/avatar/rules.cpp
         src/avatar/loadout.cpp
         src/avatar/loadout_repository.cpp
         src/economy/economy_service.cpp
