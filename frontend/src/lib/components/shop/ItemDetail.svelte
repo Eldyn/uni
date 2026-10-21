@@ -2,7 +2,8 @@
      price, and the BUY / TRY ON actions. An owned cosmetic offers Use instead,
      turning into a disabled Equipped state once it is active. BUY is disabled
      with a reason line when the item is owned or the balance falls short, and a
-     guest sees "Register to buy" instead. Escape closes the panel. -->
+     guest sees "Register to buy" instead. A rule set has no art and no preview:
+     it lists the mods it grants and offers BUY only. Escape closes the panel. -->
 <script lang="ts">
 	import { onMount } from "svelte";
 	import AvatarFit from "$components/common/AvatarFit.svelte";
@@ -15,9 +16,16 @@
 	import { RARITY_COLOURS, rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
 	import { BUY_FAILURE_TEXT } from "$lib/shop/buyFailure";
 	import type { BuyFailure } from "$lib/shop/shopBackend";
+	import type { RuleSetItem } from "$lib/shop/rules";
 	import type { CatalogueItem, CosmeticSlot, Loadout } from "$lib/avatar/types";
 
 	const COSMETIC_SLOTS: ReadonlySet<string> = new Set(["card_face", "card_back", "playmat"]);
+
+	type ShopEntry = CatalogueItem | RuleSetItem;
+
+	function isRuleSetItem(entry: ShopEntry): entry is RuleSetItem {
+		return "mods" in entry;
+	}
 
 	let {
 		item,
@@ -30,7 +38,7 @@
 		onclose,
 		error = null
 	}: {
-		item: CatalogueItem;
+		item: ShopEntry;
 		owned: boolean;
 		balance: number;
 		guest: boolean;
@@ -44,9 +52,19 @@
 
 	const locale = $derived(storeI18n.locale);
 	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
-	const name = $derived(shopItemText(itemLabelKey(item.id), item.id, locale));
+	const ruleSet = $derived(isRuleSetItem(item) ? item : null);
+	const name = $derived(
+		isRuleSetItem(item)
+			? shopItemText(itemLabelKey(item.id), item.name, locale)
+			: shopItemText(itemLabelKey(item.id), item.id, locale)
+	);
 	const rarityName = $derived(shopItemText(rarityLabelKey(item.rarity), item.rarity, locale));
-	const preview = $derived(itemPreviewLoadout(item, loadout, owned));
+	const preview = $derived(isRuleSetItem(item) ? null : itemPreviewLoadout(item, loadout, owned));
+
+	/** The localized name of one of the mods a rule set grants. */
+	function modName(id: string): string {
+		return shopItemText(`rule_label_${id}`, id, locale);
+	}
 
 	const buyLabel = $derived(
 		guest
@@ -59,7 +77,9 @@
 	const closeLabel = $derived(shopItemText("shop_close", "Close", locale));
 
 	/** The cosmetic slot this item equips into, or null for an avatar item. */
-	const cosmeticSlot = $derived(COSMETIC_SLOTS.has(item.slot) ? (item.slot as CosmeticSlot) : null);
+	const cosmeticSlot = $derived(
+		!isRuleSetItem(item) && COSMETIC_SLOTS.has(item.slot) ? (item.slot as CosmeticSlot) : null
+	);
 	const showUse = $derived(cosmeticSlot !== null && owned);
 	const equipped = $derived(
 		cosmeticSlot !== null && storeCosmetics.slots[cosmeticSlot] === item.id
@@ -98,11 +118,13 @@
 		<span aria-hidden="true">×</span>
 	</button>
 
-	<div class="detail-art">
-		<RarityFrame rarity={item.rarity}>
-			<span class="item-art" aria-hidden="true"><AvatarFit loadout={preview} /></span>
-		</RarityFrame>
-	</div>
+	{#if !ruleSet && preview}
+		<div class="detail-art">
+			<RarityFrame rarity={item.rarity}>
+				<span class="item-art" aria-hidden="true"><AvatarFit loadout={preview} /></span>
+			</RarityFrame>
+		</div>
+	{/if}
 
 	<h2 class="detail-name font-heading">{name}</h2>
 	<p class="detail-rarity font-tiny" style="color: {rarityLabelColour(item.rarity)}">
@@ -111,6 +133,14 @@
 	<p class="detail-price font-pixel">
 		<BlankIcon label={currencyName} />{item.price}
 	</p>
+
+	{#if ruleSet}
+		<ul class="detail-mods font-tiny">
+			{#each ruleSet.mods as mod (mod)}
+				<li>{modName(mod)}</li>
+			{/each}
+		</ul>
+	{/if}
 
 	{#if failure}
 		<p class="detail-error font-tiny" role="alert">{failure}</p>
@@ -141,7 +171,9 @@
 			>
 				{buyLabel}
 			</button>
-			<button type="button" class="btn-secondary detail-try" onclick={ontry}>{tryLabel}</button>
+			{#if !ruleSet}
+				<button type="button" class="btn-secondary detail-try" onclick={ontry}>{tryLabel}</button>
+			{/if}
 		{/if}
 	</div>
 
@@ -227,6 +259,17 @@
 		margin: 0;
 		color: var(--danger, #ff6b6b);
 		text-align: center;
+	}
+
+	.detail-mods {
+		display: flex;
+		flex-direction: column;
+		gap: 0.15rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		text-align: center;
+		color: var(--text);
 	}
 
 	.detail-actions {

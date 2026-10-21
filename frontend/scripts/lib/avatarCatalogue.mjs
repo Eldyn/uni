@@ -176,6 +176,9 @@ function listJsonFiles(root, relative = "") {
 	const found = [];
 	for (const entry of readdirSync(join(root, relative), { withFileTypes: true })) {
 		const next = relative ? `${relative}/${entry.name}` : entry.name;
+		// INFO: rule sets share the catalogue root but have their own reader
+		// (`readRuleCatalogue`); they are not avatar slots.
+		if (next === "rules") continue;
 		if (entry.isDirectory()) found.push(...listJsonFiles(root, next));
 		else if (entry.name.endsWith(".json")) found.push(next);
 	}

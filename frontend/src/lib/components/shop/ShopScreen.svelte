@@ -10,6 +10,8 @@
 	import { onMount, tick } from "svelte";
 	import { isBuyableNow, isSwatchBuyable } from "$lib/shop/shopBackend";
 	import { compareRarity, paletteRarity } from "$lib/shop/rarity";
+	import { getRuleCatalogue } from "$lib/shop/rules";
+	import type { RuleSetItem } from "$lib/shop/rules";
 	import type { BuyFailure } from "$lib/shop/shopBackend";
 	import type {
 		AvatarSlot,
@@ -37,12 +39,20 @@
 	import SlotTabs from "$components/shop/SlotTabs.svelte";
 	import PaletteCard from "$components/shop/PaletteCard.svelte";
 	import PaletteDetail from "$components/shop/PaletteDetail.svelte";
+	import RuleSetCard from "$components/shop/RuleSetCard.svelte";
 
 	/** The marketplace sections: curated shelves, then the catalogue's groups. */
 	type ShopSection =
-		"featured" | "popular" | "new" | "wishlist" | "character" | "table" | "collections";
+		"featured" | "popular" | "new" | "wishlist" | "character" | "table" | "collections" | "rules";
 
 	type ShopCategory = "character" | "table" | "collections";
+
+	/** A shelf entry: an avatar/cosmetic item or a rule-set item. */
+	type ShopEntry = CatalogueItem | RuleSetItem;
+
+	function isRuleSetItem(entry: ShopEntry): entry is RuleSetItem {
+		return "mods" in entry;
+	}
 
 	interface SectionDef {
 		id: ShopSection;
@@ -58,7 +68,13 @@
 		{ id: "wishlist", key: "shop_nav_wishlist", fallback: "Wishlist", group: "discover" },
 		{ id: "character", key: "shop_nav_character", fallback: "Character", group: "categories" },
 		{ id: "table", key: "shop_nav_table", fallback: "Table", group: "categories" },
-		{ id: "collections", key: "shop_nav_collections", fallback: "Collections", group: "categories" }
+		{
+			id: "collections",
+			key: "shop_nav_collections",
+			fallback: "Collections",
+			group: "categories"
+		},
+		{ id: "rules", key: "shop_nav_rules", fallback: "Rules", group: "categories" }
 	];
 
 	/** The hero row: one large tile plus a 2x2 grid of small ones. */
@@ -85,6 +101,7 @@
 	];
 
 	const catalogue = getCatalogue();
+	const ruleCatalogue = getRuleCatalogue();
 	// INFO: one "now" for the whole mount, so an item does not vanish mid-browse.
 	const nowMs = Date.now();
 	const locale = $derived(storeI18n.locale);
@@ -100,7 +117,7 @@
 	let rarity = $state<ShopRarityFilter>("all");
 	let query = $state("");
 	let sort = $state<ShopSort>("popular");
-	let selected = $state<CatalogueItem | null>(null);
+	let selected = $state<ShopEntry | null>(null);
 	let selectedPalette = $state<Palette | null>(null);
 	let buyError = $state<BuyFailure | null>(null);
 	let focusedCard = $state(0);
@@ -114,8 +131,15 @@
 	/** The viewer's saved look: the shape and skin that dress each item tile. */
 	const viewerLoadout = $derived(storeAvatar.loadout ?? defaultLoadout());
 
+	/** Rule sets the shop may list, in catalogue order. */
+	const visibleRuleItems = $derived(
+		[...ruleCatalogue.items]
+			.filter((item) => item.hidden !== true)
+			.sort((a, b) => a.order - b.order)
+	);
+
 	const sectionLinks = $derived(
-		SECTION_DEFS.map((def) => ({
+		SECTION_DEFS.filter((def) => def.id !== "rules" || visibleRuleItems.length > 0).map((def) => ({
 			id: def.id,
 			label: shopItemText(def.key, def.fallback, locale),
 			group: def.group
@@ -169,12 +193,15 @@
 				return baseItems.filter((item) => TABLE_SLOTS.has(item.slot));
 			case "collections":
 				return baseItems.filter((item) => item.slot === "set");
+			case "rules":
+				return visibleRuleItems;
 		}
 	});
 
 	/** The shelf name shown to the viewer: its localized label, else the id. */
-	function itemName(item: CatalogueItem): string {
-		return shopItemText(itemLabelKey(item.id), item.id, locale);
+	function itemName(item: ShopEntry): string {
+		const fallback = isRuleSetItem(item) ? item.name : item.id;
+		return shopItemText(itemLabelKey(item.id), fallback, locale);
 	}
 
 	function paletteName(palette: Palette): string {
@@ -278,7 +305,7 @@
 		focusedCard = 0;
 	}
 
-	function openDetail(item: CatalogueItem): void {
+	function openDetail(item: ShopEntry): void {
 		triggerId = item.id;
 		selectedPalette = null;
 		selected = item;
@@ -353,7 +380,7 @@
 		buyError = null;
 	}
 
-	async function buy(item: CatalogueItem): Promise<void> {
+	async function buy(item: ShopEntry): Promise<void> {
 		const result = await storeShop.buy(item.id);
 		if (result.ok) {
 			balance = result.balance;
@@ -505,17 +532,26 @@
 					onkeydown={handleGridKeydown}
 				>
 					{#each visibleItems as item, index (item.id)}
-						<MarketplaceCard
-							{item}
-							owned={owned.has(item.id)}
-							selected={index === focusedCard}
-							loadout={viewerLoadout}
-							wishlisted={storeShop.wishlist.has(item.id)}
-							wishlistCount={storeShop.wishlistCount(item.id)}
-							showWishlist={!guest}
-							onselect={() => openDetail(item)}
-							ontoggle={() => toggleWishlist(item)}
-						/>
+						{#if isRuleSetItem(item)}
+							<RuleSetCard
+								{item}
+								owned={owned.has(item.id)}
+								selected={index === focusedCard}
+								onselect={() => openDetail(item)}
+							/>
+						{:else}
+							<MarketplaceCard
+								{item}
+								owned={owned.has(item.id)}
+								selected={index === focusedCard}
+								loadout={viewerLoadout}
+								wishlisted={storeShop.wishlist.has(item.id)}
+								wishlistCount={storeShop.wishlistCount(item.id)}
+								showWishlist={!guest}
+								onselect={() => openDetail(item)}
+								ontoggle={() => toggleWishlist(item)}
+							/>
+						{/if}
 					{/each}
 					{#each visiblePalettes as palette, index (palette.id)}
 						<PaletteCard
@@ -542,7 +578,9 @@
 			{guest}
 			loadout={viewerLoadout}
 			onbuy={() => buy(selected)}
-			ontry={() => tryOn(selected)}
+			ontry={() => {
+				if (!isRuleSetItem(selected)) tryOn(selected);
+			}}
 			onclose={closeDetail}
 			error={buyError}
 		/>

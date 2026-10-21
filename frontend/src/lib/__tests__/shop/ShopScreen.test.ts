@@ -8,11 +8,13 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/sve
 import { flushSync } from "svelte";
 import ShopScreen from "$components/shop/ShopScreen.svelte";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
+import { setRuleCatalogueForTest } from "$lib/shop/rules";
 import { setShopBackend, storeShop } from "$lib/stores/shop.svelte";
 import { storeAuth } from "$stores/auth.svelte";
 import { storeNavigation } from "$stores/navigation.svelte";
 import type { BuyResult, PopularItem } from "$lib/shop/shopBackend";
 import type { Catalogue } from "$lib/avatar/types";
+import type { RuleSetItem } from "$lib/shop/rules";
 import { avatarFixture } from "$lib/__tests__/avatar/avatarFixture";
 import shopSource from "../../components/shop/ShopScreen.svelte?raw";
 
@@ -30,6 +32,18 @@ const ALL_IDS = [
 	"uni:set_suit",
 	"uni:motif_patches"
 ];
+
+const RULE_ITEM: RuleSetItem = {
+	id: "uni:rules_party",
+	name: "Party Rules",
+	mods: ["progressive", "draw_stacking"],
+	requires_mods: [],
+	rarity: "rare",
+	price: 250,
+	starter: false,
+	hidden: false,
+	order: 10
+};
 
 const { shopMock } = vi.hoisted(() => ({
 	shopMock: {
@@ -89,6 +103,7 @@ function sidebar(container: HTMLElement): HTMLElement {
 beforeEach(async () => {
 	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 	setCatalogueForTest(fixture());
+	setRuleCatalogueForTest({ official: [], items: [] });
 	setShopBackend(shopMock);
 	shopMock.balance = 1500;
 	shopMock.owned = new Set(STARTERS);
@@ -168,6 +183,76 @@ describe("ShopScreen", () => {
 		expect(within(nav).getByRole("button", { name: "Featured" }).getAttribute("aria-current")).toBe(
 			"page"
 		);
+	});
+
+	it("renders no Rules link when the rule catalogue is empty", () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		expect(within(sidebar(container)).queryByRole("button", { name: "Rules" })).toBeNull();
+	});
+
+	it("renders the Rules link and a rule-set card when one is visible", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		const nav = sidebar(container);
+		await fireEvent.click(within(nav).getByRole("button", { name: "Rules" }));
+
+		const card = cardFor(container, RULE_ITEM.id);
+		expect(card).toHaveTextContent("Party Rules");
+		expect(card).toHaveTextContent("2 mods");
+		expect(card).toHaveTextContent("250");
+		expect(card.closest(".rule-set-card")).toBeTruthy();
+	});
+
+	it("marks an owned rule set with an OWNED ribbon instead of a price", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		shopMock.owned = new Set([...STARTERS, RULE_ITEM.id]);
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(within(sidebar(container)).getByRole("button", { name: "Rules" }));
+
+		const card = cardFor(container, RULE_ITEM.id);
+		expect(within(card).getByText("OWNED")).toBeInTheDocument();
+		expect(within(card).queryByText("250")).toBeNull();
+	});
+
+	it("shows a rule set with BUY only and lists its mods", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(within(sidebar(container)).getByRole("button", { name: "Rules" }));
+		await fireEvent.click(cardFor(container, RULE_ITEM.id));
+
+		const dialog = screen.getByRole("dialog");
+		expect(within(dialog).getByRole("button", { name: "BUY" })).toBeInTheDocument();
+		expect(within(dialog).queryByRole("button", { name: "TRY ON" })).toBeNull();
+		expect(within(dialog).queryByRole("button", { name: /use|equipped/i })).toBeNull();
+		expect(within(dialog).getByText("Progressive")).toBeInTheDocument();
+		expect(within(dialog).getByText("Draw Stacking")).toBeInTheDocument();
+		expect(dialog.querySelector(".detail-art")).toBeNull();
+	});
+
+	it("buys a rule set and marks the card owned", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		shopMock.buy.mockImplementation(async (id: string): Promise<BuyResult> => {
+			shopMock.owned.add(id);
+			shopMock.balance = 1250;
+			return { ok: true, balance: 1250 };
+		});
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(within(sidebar(container)).getByRole("button", { name: "Rules" }));
+		await fireEvent.click(cardFor(container, RULE_ITEM.id));
+		await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "BUY" }));
+
+		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith(RULE_ITEM.id));
+		expect(within(cardFor(container, RULE_ITEM.id)).getByText("OWNED")).toBeInTheDocument();
 	});
 
 	it("renders one large hero and a 2x2 grid of small heroes", () => {
