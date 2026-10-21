@@ -146,4 +146,13 @@ describe("MarketplaceCard", () => {
 		const idle = renderCard(makeItem(), { selected: false });
 		expect(idle.container.querySelector("[data-item-id]")).toHaveAttribute("tabindex", "-1");
 	});
+
+	it("stays inside its square tile with the strip overlaid", () => {
+		const frame = cssBlock(cardSource, ".marketplace-card-open :global(.rarity-frame)");
+		expect(frame).toMatch(/aspect-ratio:\s*1/);
+
+		const footer = cssBlock(cardSource, ".marketplace-footer");
+		expect(footer).toMatch(/position:\s*absolute/);
+		expect(footer).toMatch(/bottom:\s*0/);
+	});
 });

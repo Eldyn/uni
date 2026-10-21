@@ -19,6 +19,7 @@ import type { Catalogue } from "$lib/avatar/types";
 import type { RuleSetItem } from "$lib/shop/rules";
 import { avatarFixture } from "$lib/__tests__/avatar/avatarFixture";
 import shopSource from "../../components/shop/ShopScreen.svelte?raw";
+import ruleSetSource from "../../components/shop/RuleSetCard.svelte?raw";
 
 const STARTERS = ["uni:round", "uni:eyes_dot", "uni:mouth_smile"];
 
@@ -830,7 +831,7 @@ describe("ShopScreen", () => {
 		expect(shopSource).toMatch(/\.shop-sidebar-slot \{\s*display: none;\s*\}/);
 	});
 
-	it("steps a whole shelf row down with the three-column stride", async () => {
+	it("steps a whole shelf row down with the six-column stride", async () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
@@ -839,7 +840,27 @@ describe("ShopScreen", () => {
 		cards[0].focus();
 		await fireEvent.keyDown(cards[0], { key: "ArrowDown" });
 
-		expect(document.activeElement).toBe(cards[3]);
+		expect(document.activeElement).toBe(cards[6]);
+	});
+
+	it("lays the shelf out six columns wide, four at medium and three at narrow", () => {
+		// jsdom has no layout, so the breakpoints are pinned in the source.
+		expect(shopSource).toMatch(
+			/\.shop-grid\s*\{[^}]*grid-template-columns:\s*repeat\(6,\s*minmax\(0,\s*1fr\)\)/
+		);
+		expect(shopSource).toMatch(
+			/@media \(max-width: 1200px\)\s*\{[^@]*?\.shop-grid\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/
+		);
+		expect(shopSource).toMatch(
+			/@media \(max-width: 900px\)\s*\{[^@]*?\.shop-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/
+		);
+	});
+
+	it("keeps a rule-set card square with the strip overlaid", () => {
+		expect(ruleSetSource).toMatch(
+			/\.rule-set-card-open :global\(\.rarity-frame\)\s*\{[^}]*aspect-ratio:\s*1/
+		);
+		expect(ruleSetSource).toMatch(/\.rule-set-footer\s*\{[^}]*position:\s*absolute/);
 	});
 
 	it("shows each paid palette as one card with its colors", async () => {

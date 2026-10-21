@@ -74,8 +74,8 @@
 	/** The hero row: one large tile plus a 2x2 grid of small ones. */
 	const HERO_COUNT = 5;
 
-	/** Shelf cards per row; the vertical arrow keys step a whole row. */
-	const COLUMNS = 3;
+	/** Shelf cards per row at the widest breakpoint; the vertical arrow keys step a row. */
+	const COLUMNS = 6;
 
 	const CHARACTER_SLOTS: ReadonlySet<AvatarSlot> = new Set([
 		"shape",
@@ -693,7 +693,7 @@
 
 	.shop-grid {
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: repeat(6, minmax(0, 1fr));
 		gap: 0.75rem;
 	}
 
@@ -704,6 +704,12 @@
 		padding: 2rem 1rem;
 		text-align: center;
 		color: var(--text);
+	}
+
+	@media (max-width: 1200px) {
+		.shop-grid {
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+		}
 	}
 
 	@media (max-width: 900px) {
@@ -724,15 +730,17 @@
 			grid-template-columns: minmax(0, 1fr);
 		}
 
-		.shop-categories,
-		.shop-grid {
+		.shop-categories {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+
+		.shop-grid {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
 		}
 	}
 
 	@media (max-width: 600px) {
-		.shop-categories,
-		.shop-grid {
+		.shop-categories {
 			grid-template-columns: minmax(0, 1fr);
 		}
 	}

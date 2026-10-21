@@ -130,6 +130,7 @@
 	}
 
 	.marketplace-card-open :global(.rarity-frame) {
+		aspect-ratio: 1;
 		background: repeating-linear-gradient(
 			135deg,
 			color-mix(in srgb, var(--rarity-colour) 22%, var(--surface-deep)) 0 9px,
@@ -180,9 +181,15 @@
 	}
 
 	.marketplace-footer {
+		position: absolute;
+		right: 0;
+		bottom: 0;
+		left: 0;
+		z-index: 2;
 		display: flex;
 		flex-direction: column;
-		padding: 0.35rem 0.45rem 0.4rem;
+		padding: 0.3rem 0.45rem 0.35rem;
+		background: color-mix(in srgb, var(--surface-deep) 86%, transparent);
 	}
 
 	.marketplace-meta {
