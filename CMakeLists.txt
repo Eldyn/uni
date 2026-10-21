@@ -244,6 +244,7 @@ if(UNI_BUILD_TESTS)
         src/common/login_throttle.cpp
         src/common/lobby.cpp
         src/match/modload/mod_loader.cpp
+        src/match/modload/legacy_rule_adapter.cpp
         src/match/modload/semantic_validator.cpp
         src/match/modload/play_conditions.cpp
         src/match/modload/asset_index.cpp

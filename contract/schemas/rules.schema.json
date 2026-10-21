@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://playuni.app/contract/schemas/rules.schema.json",
   "title": "Rule definitions (rules.json)",
-  "description": "Rules are pure hooks + graphs with no card. Status definitions share the file under the `statuses` key. The loader accepts the object form {\"rules\": [...], \"statuses\": [...]} and a bare rule-entry object with `hooks`.",
+  "description": "Rules are pure hooks + graphs with no card. A rule is either canonical (`event` + `when` + `steps`) or legacy (`hooks` with `on`, `phase`, `where` and `nodes`). Status definitions share the file under the `statuses` key. The loader accepts the object form {\"rules\": [...], \"statuses\": [...]} and a bare rule-entry object.",
   "oneOf": [
     {
       "type": "array",
@@ -71,23 +71,40 @@
     },
     "rule": {
       "type": "object",
-      "required": ["id", "hooks"],
       "additionalProperties": true,
+      "oneOf": [
+        { "type": "object", "required": ["id", "hooks"] },
+        { "type": "object", "required": ["id", "event", "steps"] }
+      ],
       "properties": {
-        "id": {
-          "$ref": "#/$defs/localId"
-        },
-        "title": {
-          "type": "string"
-        },
-        "description": {
-          "type": "string"
-        },
+        "id": { "$ref": "#/$defs/localId" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
         "hooks": {
           "type": "array",
-          "items": {
-            "$ref": "#/$defs/hook"
-          }
+          "items": { "$ref": "#/$defs/hook" }
+        },
+        "event": {
+          "type": "string",
+          "pattern": "^(before|after):[a-z0-9_]+$"
+        },
+        "when": {
+          "oneOf": [
+            { "type": "string" },
+            {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "all_of": { "type": "array" },
+                "any_of": { "type": "array" },
+                "none_of": { "type": "array" }
+              }
+            }
+          ]
+        },
+        "steps": {
+          "type": "array",
+          "items": { "type": "object" }
         }
       }
     },

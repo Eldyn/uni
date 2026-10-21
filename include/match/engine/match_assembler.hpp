@@ -207,6 +207,7 @@ struct ModSystem {
     std::string source_id;                 /**< rule id or card kind id. */
     std::optional<std::string> card_kind;  /**< set for card behaviors. */
     std::optional<nlohmann::json> where;   /**< hook condition filter. */
+    std::optional<match::expr::Condition> when; /**< Canonical expression guard. */
     SharedGraph graph;                     /**< behavior graph to walk. */
 };
 

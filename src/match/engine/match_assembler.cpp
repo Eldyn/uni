@@ -2,9 +2,12 @@
 
 #include "match/content_wiring.hpp"
 #include "match/engine/mutation_compiler.hpp"
+#include "match/engine/rule_context.hpp"
 #include "match/modload/mod_loader.hpp"
 #include "match/ops/op_helpers.hpp"
 #include "match/rng.hpp"
+
+#include <match/expr/condition.hpp>
 
 #include <logger.hpp>
 
@@ -541,6 +544,27 @@ void MatchAssembly::RunSystem(std::size_t index, ecs::HookPayload& payload) {
         frame.BindSelector("@drawn_card", {*drawn_card});
     }
     if (draw_cause.has_value()) frame.BindFact("draw_cause", *draw_cause);
+    if (system.when.has_value()) {
+        auto next = [this](ecs::Entity seat) {
+            return resolver->NextInTurnOrder(seat);
+        };
+        auto previous = [this](ecs::Entity seat) {
+            return resolver->PreviousInTurnOrder(seat);
+        };
+        RuleContextDeps deps{store, &registries, context, Deck().settings,
+                             std::move(next), std::move(previous), &frame};
+        RuleContext rule_context(std::move(deps));
+        const match::expr::EvalResult evaluated =
+            match::expr::EvaluateCondition(*system.when, rule_context);
+        if (const auto* error = std::get_if<match::expr::EvalError>(&evaluated)) {
+            Logger::Warn("[MatchAssembly] rule when failed: ", error->code, ": ",
+                         error->message);
+            return;
+        }
+        const bool* matched =
+            std::get_if<bool>(&std::get<match::expr::Value>(evaluated));
+        if (matched == nullptr || !*matched) return;
+    }
     const resolver::ResolveResult result =
         resolver->Resolve(system.graph, system.mod_id, context, frame);
 
@@ -817,6 +841,7 @@ AssemblyContentResult MatchAssembler::PrepareContent(
                 system.hook = *hook;
                 system.source_id = rule.rule_id;
                 system.where = entry.where;
+                system.when = entry.when;
                 system.graph = entry.graph;
                 if (const auto mutated = mutations_by_target.find(rule.rule_id);
                     mutated != mutations_by_target.end()) {

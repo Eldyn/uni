@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -152,22 +153,77 @@ std::string UniqueId(const std::string& wanted, std::set<std::string>& used) {
     }
 }
 
+/**
+ * @brief The parsed payload tables that shadow one node list.
+ *
+ * Kept beside `nodes` so a fold never drops the ASTs a compiled graph carries.
+ * Every key is `<node id>#<slot>`; a re-identified node therefore needs its key
+ * renamed, not just copied.
+ */
+struct ParsedTables {
+    std::map<std::string, std::shared_ptr<const match::expr::Node>, std::less<>>
+        expressions;
+    std::map<std::string, match::expr::Condition, std::less<>> conditions;
+    std::map<std::string, std::shared_ptr<const match::expr::Assignment>,
+             std::less<>>
+        assignments;
+};
+
+/** @brief Rename the node-id half of a table key through `rename`. */
+std::optional<std::string> RenameKey(
+    const std::string& key, const std::map<std::string, std::string>& rename) {
+    const std::size_t separator = key.find('#');
+    const std::string id =
+        separator == std::string::npos ? key : key.substr(0, separator);
+    const auto found = rename.find(id);
+    if (found == rename.end()) return std::nullopt;
+    if (separator == std::string::npos) return found->second;
+    return found->second + key.substr(separator);
+}
+
+/** @brief Copy `source` into `target` with every node id renamed. */
+template <typename Value>
+void RemapInto(const std::map<std::string, Value, std::less<>>& source,
+               const std::map<std::string, std::string>& rename,
+               std::map<std::string, Value, std::less<>>& target) {
+    for (const auto& [key, value] : source) {
+        const std::optional<std::string> renamed = RenameKey(key, rename);
+        if (renamed.has_value()) target.insert_or_assign(*renamed, value);
+    }
+}
+
+/** @brief Copy every table of `source` into `target`, unchanged. */
+void MergeInto(const ParsedTables& source, ParsedTables& target) {
+    for (const auto& [key, value] : source.expressions) {
+        target.expressions.insert_or_assign(key, value);
+    }
+    for (const auto& [key, value] : source.conditions) {
+        target.conditions.insert_or_assign(key, value);
+    }
+    for (const auto& [key, value] : source.assignments) {
+        target.assignments.insert_or_assign(key, value);
+    }
+}
+
 /** @brief One mutation's node list, re-identified and route-rewritten. */
 struct Prepared {
     json nodes = json::array();                /**< fresh-id copies. */
     std::string entry;                         /**< id of `nodes.front()`. */
     std::vector<std::size_t> marker_indices;   /**< `call_original` positions. */
+    ParsedTables tables;                       /**< remapped payload tables. */
 };
 
 /**
- * @brief Copy `source` with unique ids under `prefix` and rewritten routes.
+ * @brief Copy a graph's nodes with unique ids under `prefix` and rewritten
+ *        routes, renaming its parsed payload tables to match.
  *
  * Non-object entries are dropped (malformed JSON nodes cannot be spliced).
  * `used` is grown with every chosen id so callers can keep synthesising.
  */
-Prepared Prepare(const json& source, const std::string& prefix,
+Prepared Prepare(const modload::BehaviorGraph& graph, const std::string& prefix,
                  std::set<std::string>& used) {
     Prepared out;
+    const json source = NodesOf(graph);
     if (!source.is_array()) return out;
 
     std::vector<std::pair<std::string, std::string>> ids;
@@ -191,6 +247,9 @@ Prepared Prepare(const json& source, const std::string& prefix,
     for (const auto& pair : ids) {
         if (!pair.first.empty()) rename[pair.first] = pair.second;
     }
+    RemapInto(graph.expressions, rename, out.tables.expressions);
+    RemapInto(graph.conditions, rename, out.tables.conditions);
+    RemapInto(graph.assignments, rename, out.tables.assignments);
 
     for (std::size_t i = 0; i < kept.size(); ++i) {
         const json& node = source[kept[i]];
@@ -262,8 +321,8 @@ json ApplyVeto(const json& current, const modload::MutationDef& mutation,
 }
 
 /** @brief Fold one `wrap` into `current`, splicing `call_original`. */
-json ApplyWrap(const json& current, const modload::MutationDef& mutation,
-               std::size_t index) {
+json ApplyWrap(const json& current, ParsedTables& tables,
+               const modload::MutationDef& mutation, std::size_t index) {
     json injected_nodes = NodesOf(mutation.replacement);
     if (!injected_nodes.is_array() || injected_nodes.empty()) {
         Logger::Warn("[MutationCompiler] wrap '", mutation.mutation_id,
@@ -272,7 +331,7 @@ json ApplyWrap(const json& current, const modload::MutationDef& mutation,
     }
     const std::string prefix = "m" + std::to_string(index) + "_";
     std::set<std::string> used = CollectIds(current);
-    Prepared injected = Prepare(injected_nodes, prefix, used);
+    Prepared injected = Prepare(mutation.replacement, prefix, used);
     if (injected.nodes.empty()) {
         Logger::Warn("[MutationCompiler] wrap '", mutation.mutation_id,
                      "' replacement has no usable nodes; inert");
@@ -286,10 +345,14 @@ json ApplyWrap(const json& current, const modload::MutationDef& mutation,
         SpliceMarkers(injected, original_entry);
         json nodes = injected.nodes;
         for (const json& node : current) nodes.push_back(node);
+        MergeInto(injected.tables, tables);
         return nodes;
     }
 
-    if (current.empty()) return injected.nodes;
+    if (current.empty()) {
+        MergeInto(injected.tables, tables);
+        return injected.nodes;
+    }
 
     const bool after = mutation.position.value_or("before") == "after";
     json fork = json::object();
@@ -312,6 +375,7 @@ json ApplyWrap(const json& current, const modload::MutationDef& mutation,
         for (const json& node : injected.nodes) nodes.push_back(node);
         for (const json& node : current) nodes.push_back(node);
     }
+    MergeInto(injected.tables, tables);
     return nodes;
 }
 
@@ -323,6 +387,10 @@ modload::BehaviorGraph CompileMutations(
     const MutationCompileOptions& options) {
     json current = NodesOf(original);
     if (!current.is_array()) current = json::array();
+    ParsedTables tables;
+    tables.expressions = original.expressions;
+    tables.conditions = original.conditions;
+    tables.assignments = original.assignments;
 
     // INFO: alterations fold so execution order equals mod order in BOTH
     //       directions. `replace` and before-wraps fold in
@@ -357,9 +425,14 @@ modload::BehaviorGraph CompileMutations(
                              "' has no replacement nodes; inert");
                 continue;
             }
+            // INFO: a replace swaps the whole node set, so its parsed tables
+            //       replace the accumulated ones rather than merging.
             current = std::move(replacement);
+            tables.expressions = mutation->replacement.expressions;
+            tables.conditions = mutation->replacement.conditions;
+            tables.assignments = mutation->replacement.assignments;
         } else if (mode == "wrap") {
-            current = ApplyWrap(current, *mutation, k);
+            current = ApplyWrap(current, tables, *mutation, k);
         } else if (mode == "filter") {
             Logger::Warn("[MutationCompiler] mutation '", mutation->mutation_id,
                          "' mode 'filter' is deferred; inert");
@@ -381,7 +454,7 @@ modload::BehaviorGraph CompileMutations(
                          "'; inert");
             continue;
         }
-        current = ApplyWrap(current, *mutation, k);
+        current = ApplyWrap(current, tables, *mutation, k);
     }
 
     // INFO: vetoes are conditions, not alterations; they guard the
@@ -401,6 +474,9 @@ modload::BehaviorGraph CompileMutations(
     modload::BehaviorGraph out;
     out.nodes = std::move(current);
     out.raw = json{{"nodes", out.nodes}};
+    out.expressions = std::move(tables.expressions);
+    out.conditions = std::move(tables.conditions);
+    out.assignments = std::move(tables.assignments);
     return out;
 }
 

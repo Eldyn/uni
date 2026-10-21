@@ -13,6 +13,9 @@
 #include "match/view/event_audience.hpp"
 #include "match/modload/vocabulary.hpp"
 
+#include <match/expr/condition.hpp>
+#include <match/modload/rule_schema.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -642,6 +645,13 @@ struct NodeInfo {
     std::vector<std::string> targets;
     bool responder = false;
 };
+
+/** @brief True for the compiler's `{"$expression": "<src>"}` argument marker. */
+bool IsExpressionPlaceholder(const nlohmann::json& value) {
+    return value.is_object() && value.size() == 1
+           && value.contains("$expression")
+           && value["$expression"].is_string();
+}
 
 class Checker {
    public:
@@ -2425,6 +2435,25 @@ class Checker {
             for (const auto& rule : mod->rules) {
                 for (const auto& hook : rule.hooks) {
                     CheckHook(hook, ns, "rules");
+                    if (hook.when.has_value()) {
+                        std::string name;
+                        std::string phase;
+                        (void)ResolveHook(hook.hook, name, phase);
+                        const std::string rule_path = mod->path + "/rules.json";
+                        const match::expr::Schema schema = RuleSchema(
+                            name, SettingsSchema(mod->manifest),
+                            CardPropertySchema(mod->card_schema),
+                            CardSlotSchema(mod->card_schema));
+                        const match::expr::ConditionCheckResult checked =
+                            match::expr::CheckCondition(*hook.when, schema,
+                                                        rule_path, "/when");
+                        for (const match::expr::Diagnostic& diagnostic :
+                             checked.diagnostics) {
+                            buckets_.ops.push_back(Err("rule.when", "rules",
+                                                       rule_path,
+                                                       diagnostic.message));
+                        }
+                    }
                     WalkGraph(hook.graph,
                               GraphCtx{ns, "rules", mod->path + "/rules.json",
                                        false, false, false, nullptr});
@@ -2829,7 +2858,9 @@ class Checker {
 
         const nlohmann::json* responders = field("responders");
         if (responders != nullptr) {
-            if (!responders->is_string()) {
+            if (IsExpressionPlaceholder(*responders)) {
+                // INFO: a compiled canonical selector, checked by CompileSteps.
+            } else if (!responders->is_string()) {
                 buckets_.ops.push_back(Err(
                     "op.type", ctx.artifact, ctx.path,
                     "window responders must be a selector string"));
@@ -2848,7 +2879,7 @@ class Checker {
         }
 
         const nlohmann::json* duration = field("duration");
-        if (duration != nullptr) {
+        if (duration != nullptr && !IsExpressionPlaceholder(*duration)) {
             if (duration->is_number_integer()) {
                 if (duration->get<int64_t>() < 0) {
                     buckets_.ops.push_back(Err(
@@ -3047,6 +3078,7 @@ class Checker {
                        const ArgSpec& spec,
                        const nlohmann::json& value) {
         const std::string where = owner + " arg '" + spec.name + "'";
+        if (IsExpressionPlaceholder(value)) return;  // checked by CompileSteps
         switch (spec.type) {
             case ArgType::kSelector:
                 if (!value.is_string()) {

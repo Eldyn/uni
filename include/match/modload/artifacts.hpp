@@ -109,6 +109,7 @@ struct BehaviorEntry {
     std::string hook;                   /**< Hook name, e.g. "on_play". */
     std::optional<std::string> phase;   /**< "before" | "after". */
     std::optional<nlohmann::json> where; /**< Condition filter. */
+    std::optional<match::expr::Condition> when; /**< Canonical expression guard. */
     BehaviorGraph graph;
 };
 
