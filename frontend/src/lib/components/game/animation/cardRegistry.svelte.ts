@@ -69,6 +69,10 @@ export interface CardDecoration {
 export interface CardMeta {
 	type: string;
 	value: string;
+	/** Current member overrides by slot, copied from the store card. */
+	members?: Record<string, string>;
+	/** Current property values by key, copied from the store card. */
+	properties?: Record<string, unknown>;
 	wildColor?: import("$stores/game.svelte").CardType;
 	/** Frozen kind id (snapshot), for the defs-table face lookup. */
 	kind?: string;
@@ -84,10 +88,18 @@ export interface CardMeta {
 export function cardMetaFrom(card: {
 	type: string;
 	value: string;
+	members?: Record<string, string>;
+	properties?: Record<string, unknown>;
 	kind?: string;
 	face?: import("$stores/cardDefs.svelte").KindFace;
 }): CardMeta {
 	const meta: CardMeta = { type: card.type, value: card.value };
+	if (card.members !== undefined && Object.keys(card.members).length > 0) {
+		meta.members = { ...card.members };
+	}
+	if (card.properties !== undefined && Object.keys(card.properties).length > 0) {
+		meta.properties = { ...card.properties };
+	}
 	if (card.kind !== undefined) meta.kind = card.kind;
 	if (card.face !== undefined) meta.face = card.face;
 	return meta;
@@ -186,6 +198,31 @@ export class CardRegistry {
 		const handle = this.#flightHandles.get(cardId);
 		if (handle) {
 			handle.card = card;
+		}
+	}
+
+	/**
+	 * @brief Merge live card state into an existing handle.
+	 *
+	 * Display-only meta such as `wildColor` stays as it is; a wholesale
+	 * `registerCardMeta` would drop it when a card sits on the discard pile.
+	 */
+	updateCardState(
+		cardId: string,
+		members: Record<string, string>,
+		properties: Record<string, unknown>
+	): void {
+		const existing = this.#cardMeta.get(cardId);
+		if (existing === undefined) return;
+		const updated: CardMeta = {
+			...existing,
+			members: { ...members },
+			properties: { ...properties }
+		};
+		this.#cardMeta.set(cardId, updated);
+		const handle = this.#flightHandles.get(cardId);
+		if (handle) {
+			handle.card = updated;
 		}
 	}
 
@@ -305,7 +342,12 @@ export class CardRegistry {
 			if (card) this.#cardMeta.set(cardId, card);
 			let handle = this.#flightHandles.get(cardId);
 			if (!handle) {
-				const meta = this.#cardMeta.get(cardId) ?? { type: "wild", value: "0" };
+				const meta = this.#cardMeta.get(cardId) ?? {
+					type: "wild",
+					value: "0",
+					members: {},
+					properties: {}
+				};
 				const dec = this.#decorations.get(cardId);
 				const newHandle: FlightHandle = $state({ id: cardId, pose, card: meta, decoration: dec });
 				handle = newHandle;

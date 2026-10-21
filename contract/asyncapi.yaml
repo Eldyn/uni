@@ -1512,6 +1512,150 @@ components:
           minimum: 0
           description: Size of the file in bytes (at most 262144).
 
+    # One entry of `defs.attributes`. Declarative content only: it states the
+    # visibility class, never a value.
+    AttributeDef:
+      type: object
+      required: [id, visibility, extensible]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: Full `namespace:local` attribute id.
+        visibility:
+          type: string
+          enum: [public, owner, strict_owner, hidden]
+        extensible:
+          type: boolean
+          description: Whether a mod may add members to this attribute.
+
+    # One contribution of a kind or member, keyed by slot in `contribute`.
+    ContributionDef:
+      type: object
+      required: [band]
+      additionalProperties: false
+      properties:
+        sprite:
+          type: string
+        tint:
+          type: string
+          description: "`#rrggbb` color."
+        shader:
+          type: string
+        when:
+          type: string
+          description: Expression text; the client evaluates it for the card.
+        parameters:
+          type: object
+          additionalProperties: true
+        surfaces:
+          type: object
+          description: Surface slot to the mask and channel it fills.
+          additionalProperties:
+            type: object
+            required: [mask, channel]
+            additionalProperties: false
+            properties:
+              mask:
+                type: string
+              channel:
+                type: string
+                enum: [red, green, blue]
+        band:
+          type: string
+          enum: [base, attribute, override, runtime]
+        explicit_override:
+          type: boolean
+          description: True when the contribution forces its band.
+
+    # One entry of `defs.members`. The member override a card may carry is
+    # runtime state and never appears here.
+    MemberDef:
+      type: object
+      required: [id, attribute, display_name, order, tags, properties, contribute]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: Full `namespace:local` member id.
+        attribute:
+          type: string
+          description: Full attribute id the member belongs to.
+        display_name:
+          type: string
+          description: Translation key the client resolves for the text layer.
+        order:
+          type: integer
+        tags:
+          type: array
+          items:
+            type: string
+        properties:
+          type: object
+          additionalProperties: true
+          description: Typed declarative data of the member, such as points.
+        contribute:
+          type: object
+          nullable: true
+          description: Slot to contribution. Null when the member contributes none.
+          additionalProperties:
+            $ref: "#/components/schemas/ContributionDef"
+
+    # One entry of `defs.properties`. The value of a property is runtime state
+    # and never appears here; `default` is the declarative starting value.
+    PropertyDef:
+      type: object
+      required: [id, scope, type, default, visibility, sync_to_clients]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: Full `namespace:local` property id.
+        scope:
+          type: string
+          enum: [card, seat, match]
+        type:
+          type: string
+          enum: [int, float, boolean, string, member]
+        default:
+          description: Declarative default value; its JSON type follows `type`.
+        range:
+          type: array
+          minItems: 2
+          maxItems: 2
+          description: Optional `[low, high]` bound for an int or float property.
+          items:
+            type: number
+        visibility:
+          type: string
+          enum: [public, owner, strict_owner, hidden]
+        sync_to_clients:
+          type: boolean
+        values:
+          type: array
+          description: String enum, when `type` is `string`.
+          items:
+            type: string
+        member_attribute:
+          type: string
+          description: Attribute id, when `type` is `member`.
+
+    # One schema slot binding of a kind (`kind.attributes` in the mod files).
+    KindSlotDef:
+      type: object
+      required: [name, attribute]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: Slot name; defaults to the short attribute name.
+        attribute:
+          type: string
+          description: Full attribute id the slot draws its member from.
+        surface:
+          type: string
+          description: Optional surface slot the member paints.
+
     # Per-kind entry in the flattened card kind table (`defs` packet).
     KindDef:
       type: object
@@ -1567,6 +1711,35 @@ components:
           type: array
           items:
             type: string
+        slots:
+          type: array
+          description: >
+            Schema slot bindings of the kind template, in declaration order.
+            The dealt member of each slot is in `slot_members`.
+          items:
+            $ref: "#/components/schemas/KindSlotDef"
+        slot_members:
+          type: object
+          description: Slot name to the full member id the generated card was dealt.
+          additionalProperties:
+            type: string
+        contribute:
+          type: object
+          nullable: true
+          description: >
+            The kind template's slot to contribution map. Null when the
+            template contributes none.
+          additionalProperties:
+            $ref: "#/components/schemas/ContributionDef"
+        label_key:
+          type: string
+          description: Per-kind translation key; empty when the glossary derives one.
+        description_key:
+          type: string
+          description: Per-kind translation key; empty when the glossary derives one.
+        title_format:
+          type: string
+          description: Title template with `{slot}` placeholders; empty for the default.
 
     # Per-entity entry in the `defs` packet. Hash-addressed:
     # `def_hash` is the stable digest of the canonical def, so the client
@@ -1720,6 +1893,23 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/KindDef"
+        attributes:
+          type: array
+          description: >
+            Additive card-schema attributes of the active mods. Declarative
+            content only; no member override or property value.
+          items:
+            $ref: "#/components/schemas/AttributeDef"
+        members:
+          type: array
+          description: Additive card-schema members of the active mods.
+          items:
+            $ref: "#/components/schemas/MemberDef"
+        properties:
+          type: array
+          description: Additive card-schema property definitions of the active mods.
+          items:
+            $ref: "#/components/schemas/PropertyDef"
         entities:
           type: array
           items:

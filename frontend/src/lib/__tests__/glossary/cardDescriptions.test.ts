@@ -1,7 +1,8 @@
-import { beforeEach, describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { storeModTexts } from "$lib/stores/modTexts.svelte";
 import { storeModGlossary } from "$lib/stores/modGlossary.svelte";
-import { prepareCoreTexts } from "./coreTextsHarness";
+import { storeCardDefs } from "$lib/stores/cardDefs.svelte";
+import { SHIPPED_LOCALES, prepareCoreTexts } from "./coreTextsHarness";
 import {
 	getCardDescription,
 	getCardTitle,
@@ -11,6 +12,12 @@ import {
 } from "$lib/glossary/cardDescriptions";
 import { ValueMap } from "$lib/generated/schemas";
 import type { CardValue } from "$stores/game.svelte";
+import cardCatalog from "../../../../../tests/fixtures/card_catalog/uni.json";
+
+const CARD_KINDS = (cardCatalog as { kind_id: string }[]).map((card) => card.kind_id);
+
+/** A text key shown verbatim instead of its text, such as `uni:skip.label`. */
+const RAW_KEY = /^uni:[a-z0-9_]+\.(label|description)$/;
 
 describe("cardDescriptions", () => {
 	beforeEach(async () => {
@@ -44,7 +51,7 @@ describe("cardDescriptions", () => {
 
 	it("returns formatted title for colored and wild cards", () => {
 		const redSkip = getCardInfo({ type: "red", value: "skip" as CardValue });
-		expect(redSkip?.title).toBe("Skip");
+		expect(redSkip?.title).toBe("Red Skip");
 
 		const blue5 = getCardInfo({ type: "blue", value: "5" as CardValue });
 		expect(blue5?.title).toBe("Blue 5");
@@ -70,9 +77,9 @@ describe("cardDescriptions", () => {
 		expect(cardInfoByKind("mymod:thing")).toBeNull();
 	});
 
-	it("gives a colour-free play title for a kind id", () => {
-		expect(cardInfoByKind("uni:blue_7")?.title).toBe("7");
-		expect(cardInfoByKind("uni:red_draw2")?.title).toBe("Draw Two (+2)");
+	it("gives the per-kind title of a card kind", () => {
+		expect(cardInfoByKind("uni:blue_7")?.title).toBe("Blue 7");
+		expect(cardInfoByKind("uni:red_draw2")?.title).toBe("Red Draw Two (+2)");
 	});
 });
 
@@ -92,10 +99,122 @@ describe("cardValueFromKind under the uni namespace", () => {
 	});
 });
 
+describe("per-kind texts in every shipped locale", () => {
+	for (const locale of SHIPPED_LOCALES) {
+		it(`locale ${locale} resolves every card kind without a raw key or placeholder`, async () => {
+			await prepareCoreTexts(locale);
+			for (const kindId of CARD_KINDS) {
+				const info = cardInfoByKind(kindId);
+				expect(info, `${locale} ${kindId}`).not.toBeNull();
+				expect(info!.title, `${locale} ${kindId} title`).not.toContain("{");
+				expect(info!.description, `${locale} ${kindId} description`).not.toContain("{");
+				expect(info!.title, `${locale} ${kindId} title`).not.toContain("uni:");
+				expect(info!.description, `${locale} ${kindId} description`).not.toMatch(
+					/uni:[a-z0-9_]+\.[a-z0-9_]+/
+				);
+				expect(info!.title, `${locale} ${kindId} title`).not.toMatch(RAW_KEY);
+				expect(info!.description, `${locale} ${kindId} description`).not.toMatch(RAW_KEY);
+				const value = cardValueFromKind(kindId);
+				if (value !== null && /^\d+$/.test(value)) {
+					expect(info!.title, `${locale} ${kindId} numbered title`).not.toMatch(/^\d+$/);
+					expect(info!.title, `${locale} ${kindId} numbered title`).toContain(value);
+				}
+			}
+		});
+	}
+
+	it("fills the color placeholder and uses the per-kind description", async () => {
+		await prepareCoreTexts("en");
+		const info = cardInfoByKind("uni:red_skip");
+		expect(info?.title).toBe("Red Skip");
+		expect(info?.description).toContain("Causes the next player");
+	});
+
+	it("renders a numbered title from the localized kind label, not its per-card text", async () => {
+		await prepareCoreTexts("de");
+		expect(cardInfoByKind("uni:blue_7")?.title).toBe("Blau 7");
+		await prepareCoreTexts("ja");
+		expect(cardInfoByKind("uni:blue_7")?.title).toBe("青 7");
+	});
+});
+
+describe("member words in kind texts", () => {
+	beforeEach(async () => {
+		await prepareCoreTexts("en");
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it("falls back to the local id of a member without a display_name", () => {
+		expect(storeCardDefs.lookupMember("uni:5")?.display_name).toBe("");
+		expect(cardInfoByKind("uni:blue_5")?.title).toBe("Blue 5");
+	});
+
+	it("falls back to the local id when the member text is missing, never to a raw key", () => {
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		storeCardDefs.ingestDefs({
+			defs_digest: "missing-color-text",
+			mods: [{ id: "uni", index: 0, version: "1.0.0", texts: [] }],
+			kinds: [
+				{
+					index: 0,
+					string_id: "uni:red_skip",
+					label_key: "uni:skip.label",
+					description_key: "uni:skip.description",
+					slot_members: { color: "uni:red" }
+				}
+			],
+			attributes: [{ id: "uni:color", visibility: "public", extensible: true }],
+			members: [{ id: "uni:red", attribute: "uni:color", display_name: "uni:color.absent" }],
+			properties: []
+		});
+		const title = getCardTitle({ type: "red", value: "skip" as CardValue });
+		expect(title).toBe("red Skip");
+		expect(title).not.toContain("uni:");
+	});
+});
+
+describe("per-card fallback and loading", () => {
+	beforeEach(async () => {
+		await prepareCoreTexts("en");
+	});
+
+	it("uses the per-card key when the kind declares no text keys", () => {
+		storeCardDefs.ingestDefs({
+			defs_digest: "per-card-fallback",
+			mods: [{ id: "uni", index: 0, version: "1.0.0", texts: [] }],
+			kinds: [
+				{
+					index: 0,
+					string_id: "uni:red_draw2",
+					label_key: "",
+					description_key: "",
+					slot_members: { color: "uni:red" }
+				}
+			],
+			attributes: [{ id: "uni:color", visibility: "public", extensible: true }],
+			members: [{ id: "uni:red", attribute: "uni:color", display_name: "uni:color.red" }],
+			properties: []
+		});
+		expect(getCardTitle({ type: "red", value: "+2" as CardValue })).toBe("Draw Two (+2)");
+		expect(getCardDescription("+2")).toContain("Forces the next player");
+	});
+
+	it("gives null for per-kind texts while they load, with the defs table present", () => {
+		storeModTexts.reset();
+		expect(storeCardDefs.lookupByStringId("uni:red_skip")).toBeDefined();
+		expect(cardInfoByKind("uni:red_skip")).toBeNull();
+		expect(getCardTitle({ type: "blue", value: "5" as CardValue })).toBe("Blue 5");
+	});
+});
+
 describe("card texts before the uni texts arrive", () => {
 	beforeEach(() => {
 		storeModTexts.reset();
 		storeModGlossary.reset();
+		storeCardDefs.reset();
 	});
 
 	it("gives null, never a raw key", () => {

@@ -1,12 +1,12 @@
 {
   "log_auto_play_1": {
     "template": "{name} грає [k={kind}]{cardName}[/k] не з власної волі.",
-    "resolved": "Ann грає [k=uni:red_draw2]Взяти дві (+2)[/k] не з власної волі.",
+    "resolved": "Ann грає [k=uni:red_draw2]Червоний Взяти дві (+2)[/k] не з власної волі.",
     "fallbackToEnglish": false
   },
   "log_auto_play_2": {
     "template": "У {name} немає вибору: [k={kind}]{cardName}[/k] лягає на стіл.",
-    "resolved": "У Ann немає вибору: [k=uni:red_draw2]Взяти дві (+2)[/k] лягає на стіл.",
+    "resolved": "У Ann немає вибору: [k=uni:red_draw2]Червоний Взяти дві (+2)[/k] лягає на стіл.",
     "fallbackToEnglish": false
   },
   "log_blocked_1": {
@@ -121,7 +121,7 @@
   },
   "log_play": {
     "template": "{name} грає [k={kind}][c={color}]{cardName}[/c][/k].",
-    "resolved": "Ann грає [k=uni:red_draw2][c=red]Взяти дві (+2)[/c][/k].",
+    "resolved": "Ann грає [k=uni:red_draw2][c=red]Червоний Взяти дві (+2)[/c][/k].",
     "fallbackToEnglish": false
   },
   "log_reshuffle_1": {

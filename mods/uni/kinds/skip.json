@@ -14,6 +14,8 @@
     ],
     "identifier_format": "{color}_skip",
     "title_format": "{color} Skip",
+    "label_key": "uni:skip.label",
+    "description_key": "uni:skip.description",
     "face": {
       "kind": "text",
       "color": "{color}",

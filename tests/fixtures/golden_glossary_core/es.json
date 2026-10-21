@@ -175,197 +175,197 @@
     },
     "uni:blue_0": {
       "id": "uni:blue_0",
-      "title": "0",
-      "description": "Carta número 0. Si la regla [k=uni:seven_zero]7-0[/k] está activa, rota todas las manos en el sentido del [k=uni:turn]turno[/k]."
+      "title": "Azul 0",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_1": {
       "id": "uni:blue_1",
-      "title": "1",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 1",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_2": {
       "id": "uni:blue_2",
-      "title": "2",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 2",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_3": {
       "id": "uni:blue_3",
-      "title": "3",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 3",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_4": {
       "id": "uni:blue_4",
-      "title": "4",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 4",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_5": {
       "id": "uni:blue_5",
-      "title": "5",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 5",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_6": {
       "id": "uni:blue_6",
-      "title": "6",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 6",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_7": {
       "id": "uni:blue_7",
-      "title": "7",
-      "description": "Carta número 7. Si la regla [k=uni:seven_zero]7-0[/k] está activa, intercambia la mano con cualquier jugador."
+      "title": "Azul 7",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_8": {
       "id": "uni:blue_8",
-      "title": "8",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 8",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_9": {
       "id": "uni:blue_9",
-      "title": "9",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 9",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_draw2": {
       "id": "uni:blue_draw2",
-      "title": "Robar 2 (+2)",
+      "title": "Azul Robar 2 (+2)",
       "description": "Obliga al siguiente jugador a [k=uni:draw]robar[/k] 2 cartas del [k=uni:draw_pile]mazo de robo[/k] y [k=uni:skip]saltar[/k] su [k=uni:turn]turno[/k]."
     },
     "uni:blue_reverse": {
       "id": "uni:blue_reverse",
-      "title": "Cambio de sentido",
+      "title": "Azul Cambio de sentido",
       "description": "[k=uni:reverse]Invierte[/k] el sentido del [k=uni:play]juego[/k]. En partidas de 2 jugadores, actúa como un [k=uni:skip]salto[/k]."
     },
     "uni:blue_skip": {
       "id": "uni:blue_skip",
-      "title": "Salto",
+      "title": "Azul Salto",
       "description": "Hace que el siguiente jugador en el orden de [k=uni:turn]turno[/k] sea [k=uni:skip]saltado[/k]."
     },
     "uni:green_0": {
       "id": "uni:green_0",
-      "title": "0",
-      "description": "Carta número 0. Si la regla [k=uni:seven_zero]7-0[/k] está activa, rota todas las manos en el sentido del [k=uni:turn]turno[/k]."
+      "title": "Verde 0",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_1": {
       "id": "uni:green_1",
-      "title": "1",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 1",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_2": {
       "id": "uni:green_2",
-      "title": "2",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 2",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_3": {
       "id": "uni:green_3",
-      "title": "3",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 3",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_4": {
       "id": "uni:green_4",
-      "title": "4",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 4",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_5": {
       "id": "uni:green_5",
-      "title": "5",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 5",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_6": {
       "id": "uni:green_6",
-      "title": "6",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 6",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_7": {
       "id": "uni:green_7",
-      "title": "7",
-      "description": "Carta número 7. Si la regla [k=uni:seven_zero]7-0[/k] está activa, intercambia la mano con cualquier jugador."
+      "title": "Verde 7",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_8": {
       "id": "uni:green_8",
-      "title": "8",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 8",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_9": {
       "id": "uni:green_9",
-      "title": "9",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 9",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_draw2": {
       "id": "uni:green_draw2",
-      "title": "Robar 2 (+2)",
+      "title": "Verde Robar 2 (+2)",
       "description": "Obliga al siguiente jugador a [k=uni:draw]robar[/k] 2 cartas del [k=uni:draw_pile]mazo de robo[/k] y [k=uni:skip]saltar[/k] su [k=uni:turn]turno[/k]."
     },
     "uni:green_reverse": {
       "id": "uni:green_reverse",
-      "title": "Cambio de sentido",
+      "title": "Verde Cambio de sentido",
       "description": "[k=uni:reverse]Invierte[/k] el sentido del [k=uni:play]juego[/k]. En partidas de 2 jugadores, actúa como un [k=uni:skip]salto[/k]."
     },
     "uni:green_skip": {
       "id": "uni:green_skip",
-      "title": "Salto",
+      "title": "Verde Salto",
       "description": "Hace que el siguiente jugador en el orden de [k=uni:turn]turno[/k] sea [k=uni:skip]saltado[/k]."
     },
     "uni:red_0": {
       "id": "uni:red_0",
-      "title": "0",
-      "description": "Carta número 0. Si la regla [k=uni:seven_zero]7-0[/k] está activa, rota todas las manos en el sentido del [k=uni:turn]turno[/k]."
+      "title": "Rojo 0",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_1": {
       "id": "uni:red_1",
-      "title": "1",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 1",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_2": {
       "id": "uni:red_2",
-      "title": "2",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 2",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_3": {
       "id": "uni:red_3",
-      "title": "3",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 3",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_4": {
       "id": "uni:red_4",
-      "title": "4",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 4",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_5": {
       "id": "uni:red_5",
-      "title": "5",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 5",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_6": {
       "id": "uni:red_6",
-      "title": "6",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 6",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_7": {
       "id": "uni:red_7",
-      "title": "7",
-      "description": "Carta número 7. Si la regla [k=uni:seven_zero]7-0[/k] está activa, intercambia la mano con cualquier jugador."
+      "title": "Rojo 7",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_8": {
       "id": "uni:red_8",
-      "title": "8",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 8",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_9": {
       "id": "uni:red_9",
-      "title": "9",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 9",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_draw2": {
       "id": "uni:red_draw2",
-      "title": "Robar 2 (+2)",
+      "title": "Rojo Robar 2 (+2)",
       "description": "Obliga al siguiente jugador a [k=uni:draw]robar[/k] 2 cartas del [k=uni:draw_pile]mazo de robo[/k] y [k=uni:skip]saltar[/k] su [k=uni:turn]turno[/k]."
     },
     "uni:red_reverse": {
       "id": "uni:red_reverse",
-      "title": "Cambio de sentido",
+      "title": "Rojo Cambio de sentido",
       "description": "[k=uni:reverse]Invierte[/k] el sentido del [k=uni:play]juego[/k]. En partidas de 2 jugadores, actúa como un [k=uni:skip]salto[/k]."
     },
     "uni:red_skip": {
       "id": "uni:red_skip",
-      "title": "Salto",
+      "title": "Rojo Salto",
       "description": "Hace que el siguiente jugador en el orden de [k=uni:turn]turno[/k] sea [k=uni:skip]saltado[/k]."
     },
     "uni:wild_draw4": {
@@ -375,225 +375,225 @@
     },
     "uni:yellow_0": {
       "id": "uni:yellow_0",
-      "title": "0",
-      "description": "Carta número 0. Si la regla [k=uni:seven_zero]7-0[/k] está activa, rota todas las manos en el sentido del [k=uni:turn]turno[/k]."
+      "title": "Amarillo 0",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_1": {
       "id": "uni:yellow_1",
-      "title": "1",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 1",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_2": {
       "id": "uni:yellow_2",
-      "title": "2",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 2",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_3": {
       "id": "uni:yellow_3",
-      "title": "3",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 3",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_4": {
       "id": "uni:yellow_4",
-      "title": "4",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 4",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_5": {
       "id": "uni:yellow_5",
-      "title": "5",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 5",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_6": {
       "id": "uni:yellow_6",
-      "title": "6",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 6",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_7": {
       "id": "uni:yellow_7",
-      "title": "7",
-      "description": "Carta número 7. Si la regla [k=uni:seven_zero]7-0[/k] está activa, intercambia la mano con cualquier jugador."
+      "title": "Amarillo 7",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_8": {
       "id": "uni:yellow_8",
-      "title": "8",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 8",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_9": {
       "id": "uni:yellow_9",
-      "title": "9",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 9",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_draw2": {
       "id": "uni:yellow_draw2",
-      "title": "Robar 2 (+2)",
+      "title": "Amarillo Robar 2 (+2)",
       "description": "Obliga al siguiente jugador a [k=uni:draw]robar[/k] 2 cartas del [k=uni:draw_pile]mazo de robo[/k] y [k=uni:skip]saltar[/k] su [k=uni:turn]turno[/k]."
     },
     "uni:yellow_reverse": {
       "id": "uni:yellow_reverse",
-      "title": "Cambio de sentido",
+      "title": "Amarillo Cambio de sentido",
       "description": "[k=uni:reverse]Invierte[/k] el sentido del [k=uni:play]juego[/k]. En partidas de 2 jugadores, actúa como un [k=uni:skip]salto[/k]."
     },
     "uni:yellow_skip": {
       "id": "uni:yellow_skip",
-      "title": "Salto",
+      "title": "Amarillo Salto",
       "description": "Hace que el siguiente jugador en el orden de [k=uni:turn]turno[/k] sea [k=uni:skip]saltado[/k]."
     }
   },
   "cardKinds": {
     "uni:blue_0": {
-      "title": "0",
-      "description": "Carta número 0. Si la regla [k=uni:seven_zero]7-0[/k] está activa, rota todas las manos en el sentido del [k=uni:turn]turno[/k]."
+      "title": "Azul 0",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_1": {
-      "title": "1",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 1",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_2": {
-      "title": "2",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 2",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_3": {
-      "title": "3",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 3",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_4": {
-      "title": "4",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 4",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_5": {
-      "title": "5",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 5",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_6": {
-      "title": "6",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 6",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_7": {
-      "title": "7",
-      "description": "Carta número 7. Si la regla [k=uni:seven_zero]7-0[/k] está activa, intercambia la mano con cualquier jugador."
+      "title": "Azul 7",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_8": {
-      "title": "8",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 8",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_9": {
-      "title": "9",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 9",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:blue_draw2": {
-      "title": "Robar 2 (+2)",
+      "title": "Azul Robar 2 (+2)",
       "description": "Obliga al siguiente jugador a [k=uni:draw]robar[/k] 2 cartas del [k=uni:draw_pile]mazo de robo[/k] y [k=uni:skip]saltar[/k] su [k=uni:turn]turno[/k]."
     },
     "uni:blue_reverse": {
-      "title": "Cambio de sentido",
+      "title": "Azul Cambio de sentido",
       "description": "[k=uni:reverse]Invierte[/k] el sentido del [k=uni:play]juego[/k]. En partidas de 2 jugadores, actúa como un [k=uni:skip]salto[/k]."
     },
     "uni:blue_skip": {
-      "title": "Salto",
+      "title": "Azul Salto",
       "description": "Hace que el siguiente jugador en el orden de [k=uni:turn]turno[/k] sea [k=uni:skip]saltado[/k]."
     },
     "uni:green_0": {
-      "title": "0",
-      "description": "Carta número 0. Si la regla [k=uni:seven_zero]7-0[/k] está activa, rota todas las manos en el sentido del [k=uni:turn]turno[/k]."
+      "title": "Verde 0",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_1": {
-      "title": "1",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 1",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_2": {
-      "title": "2",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 2",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_3": {
-      "title": "3",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 3",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_4": {
-      "title": "4",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 4",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_5": {
-      "title": "5",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 5",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_6": {
-      "title": "6",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 6",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_7": {
-      "title": "7",
-      "description": "Carta número 7. Si la regla [k=uni:seven_zero]7-0[/k] está activa, intercambia la mano con cualquier jugador."
+      "title": "Verde 7",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_8": {
-      "title": "8",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 8",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_9": {
-      "title": "9",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 9",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:green_draw2": {
-      "title": "Robar 2 (+2)",
+      "title": "Verde Robar 2 (+2)",
       "description": "Obliga al siguiente jugador a [k=uni:draw]robar[/k] 2 cartas del [k=uni:draw_pile]mazo de robo[/k] y [k=uni:skip]saltar[/k] su [k=uni:turn]turno[/k]."
     },
     "uni:green_reverse": {
-      "title": "Cambio de sentido",
+      "title": "Verde Cambio de sentido",
       "description": "[k=uni:reverse]Invierte[/k] el sentido del [k=uni:play]juego[/k]. En partidas de 2 jugadores, actúa como un [k=uni:skip]salto[/k]."
     },
     "uni:green_skip": {
-      "title": "Salto",
+      "title": "Verde Salto",
       "description": "Hace que el siguiente jugador en el orden de [k=uni:turn]turno[/k] sea [k=uni:skip]saltado[/k]."
     },
     "uni:red_0": {
-      "title": "0",
-      "description": "Carta número 0. Si la regla [k=uni:seven_zero]7-0[/k] está activa, rota todas las manos en el sentido del [k=uni:turn]turno[/k]."
+      "title": "Rojo 0",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_1": {
-      "title": "1",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 1",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_2": {
-      "title": "2",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 2",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_3": {
-      "title": "3",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 3",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_4": {
-      "title": "4",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 4",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_5": {
-      "title": "5",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 5",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_6": {
-      "title": "6",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 6",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_7": {
-      "title": "7",
-      "description": "Carta número 7. Si la regla [k=uni:seven_zero]7-0[/k] está activa, intercambia la mano con cualquier jugador."
+      "title": "Rojo 7",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_8": {
-      "title": "8",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 8",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_9": {
-      "title": "9",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 9",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:red_draw2": {
-      "title": "Robar 2 (+2)",
+      "title": "Rojo Robar 2 (+2)",
       "description": "Obliga al siguiente jugador a [k=uni:draw]robar[/k] 2 cartas del [k=uni:draw_pile]mazo de robo[/k] y [k=uni:skip]saltar[/k] su [k=uni:turn]turno[/k]."
     },
     "uni:red_reverse": {
-      "title": "Cambio de sentido",
+      "title": "Rojo Cambio de sentido",
       "description": "[k=uni:reverse]Invierte[/k] el sentido del [k=uni:play]juego[/k]. En partidas de 2 jugadores, actúa como un [k=uni:skip]salto[/k]."
     },
     "uni:red_skip": {
-      "title": "Salto",
+      "title": "Rojo Salto",
       "description": "Hace que el siguiente jugador en el orden de [k=uni:turn]turno[/k] sea [k=uni:skip]saltado[/k]."
     },
     "uni:wild": {
@@ -605,213 +605,213 @@
       "description": "Elige el [k=uni:color]color[/k] activo. El siguiente jugador debe [k=uni:draw]robar[/k] 4 cartas y [k=uni:skip]saltar[/k] su [k=uni:turn]turno[/k]."
     },
     "uni:yellow_0": {
-      "title": "0",
-      "description": "Carta número 0. Si la regla [k=uni:seven_zero]7-0[/k] está activa, rota todas las manos en el sentido del [k=uni:turn]turno[/k]."
+      "title": "Amarillo 0",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_1": {
-      "title": "1",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 1",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_2": {
-      "title": "2",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 2",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_3": {
-      "title": "3",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 3",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_4": {
-      "title": "4",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 4",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_5": {
-      "title": "5",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 5",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_6": {
-      "title": "6",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 6",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_7": {
-      "title": "7",
-      "description": "Carta número 7. Si la regla [k=uni:seven_zero]7-0[/k] está activa, intercambia la mano con cualquier jugador."
+      "title": "Amarillo 7",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_8": {
-      "title": "8",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 8",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_9": {
-      "title": "9",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 9",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "uni:yellow_draw2": {
-      "title": "Robar 2 (+2)",
+      "title": "Amarillo Robar 2 (+2)",
       "description": "Obliga al siguiente jugador a [k=uni:draw]robar[/k] 2 cartas del [k=uni:draw_pile]mazo de robo[/k] y [k=uni:skip]saltar[/k] su [k=uni:turn]turno[/k]."
     },
     "uni:yellow_reverse": {
-      "title": "Cambio de sentido",
+      "title": "Amarillo Cambio de sentido",
       "description": "[k=uni:reverse]Invierte[/k] el sentido del [k=uni:play]juego[/k]. En partidas de 2 jugadores, actúa como un [k=uni:skip]salto[/k]."
     },
     "uni:yellow_skip": {
-      "title": "Salto",
+      "title": "Amarillo Salto",
       "description": "Hace que el siguiente jugador en el orden de [k=uni:turn]turno[/k] sea [k=uni:skip]saltado[/k]."
     }
   },
   "cardInfos": {
     "blue_0": {
-      "title": "Blue 0",
-      "description": "Carta número 0. Si la regla [k=uni:seven_zero]7-0[/k] está activa, rota todas las manos en el sentido del [k=uni:turn]turno[/k]."
+      "title": "Azul 0",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "blue_1": {
-      "title": "Blue 1",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 1",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "blue_2": {
-      "title": "Blue 2",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 2",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "blue_3": {
-      "title": "Blue 3",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 3",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "blue_4": {
-      "title": "Blue 4",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 4",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "blue_5": {
-      "title": "Blue 5",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 5",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "blue_6": {
-      "title": "Blue 6",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 6",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "blue_7": {
-      "title": "Blue 7",
-      "description": "Carta número 7. Si la regla [k=uni:seven_zero]7-0[/k] está activa, intercambia la mano con cualquier jugador."
+      "title": "Azul 7",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "blue_8": {
-      "title": "Blue 8",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 8",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "blue_9": {
-      "title": "Blue 9",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Azul 9",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "blue_draw2": {
-      "title": "Robar 2 (+2)",
+      "title": "Azul Robar 2 (+2)",
       "description": "Obliga al siguiente jugador a [k=uni:draw]robar[/k] 2 cartas del [k=uni:draw_pile]mazo de robo[/k] y [k=uni:skip]saltar[/k] su [k=uni:turn]turno[/k]."
     },
     "blue_reverse": {
-      "title": "Cambio de sentido",
+      "title": "Azul Cambio de sentido",
       "description": "[k=uni:reverse]Invierte[/k] el sentido del [k=uni:play]juego[/k]. En partidas de 2 jugadores, actúa como un [k=uni:skip]salto[/k]."
     },
     "blue_skip": {
-      "title": "Salto",
+      "title": "Azul Salto",
       "description": "Hace que el siguiente jugador en el orden de [k=uni:turn]turno[/k] sea [k=uni:skip]saltado[/k]."
     },
     "green_0": {
-      "title": "Green 0",
-      "description": "Carta número 0. Si la regla [k=uni:seven_zero]7-0[/k] está activa, rota todas las manos en el sentido del [k=uni:turn]turno[/k]."
+      "title": "Verde 0",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "green_1": {
-      "title": "Green 1",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 1",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "green_2": {
-      "title": "Green 2",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 2",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "green_3": {
-      "title": "Green 3",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 3",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "green_4": {
-      "title": "Green 4",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 4",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "green_5": {
-      "title": "Green 5",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 5",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "green_6": {
-      "title": "Green 6",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 6",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "green_7": {
-      "title": "Green 7",
-      "description": "Carta número 7. Si la regla [k=uni:seven_zero]7-0[/k] está activa, intercambia la mano con cualquier jugador."
+      "title": "Verde 7",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "green_8": {
-      "title": "Green 8",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 8",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "green_9": {
-      "title": "Green 9",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Verde 9",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "green_draw2": {
-      "title": "Robar 2 (+2)",
+      "title": "Verde Robar 2 (+2)",
       "description": "Obliga al siguiente jugador a [k=uni:draw]robar[/k] 2 cartas del [k=uni:draw_pile]mazo de robo[/k] y [k=uni:skip]saltar[/k] su [k=uni:turn]turno[/k]."
     },
     "green_reverse": {
-      "title": "Cambio de sentido",
+      "title": "Verde Cambio de sentido",
       "description": "[k=uni:reverse]Invierte[/k] el sentido del [k=uni:play]juego[/k]. En partidas de 2 jugadores, actúa como un [k=uni:skip]salto[/k]."
     },
     "green_skip": {
-      "title": "Salto",
+      "title": "Verde Salto",
       "description": "Hace que el siguiente jugador en el orden de [k=uni:turn]turno[/k] sea [k=uni:skip]saltado[/k]."
     },
     "red_0": {
-      "title": "Red 0",
-      "description": "Carta número 0. Si la regla [k=uni:seven_zero]7-0[/k] está activa, rota todas las manos en el sentido del [k=uni:turn]turno[/k]."
+      "title": "Rojo 0",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "red_1": {
-      "title": "Red 1",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 1",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "red_2": {
-      "title": "Red 2",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 2",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "red_3": {
-      "title": "Red 3",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 3",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "red_4": {
-      "title": "Red 4",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 4",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "red_5": {
-      "title": "Red 5",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 5",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "red_6": {
-      "title": "Red 6",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 6",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "red_7": {
-      "title": "Red 7",
-      "description": "Carta número 7. Si la regla [k=uni:seven_zero]7-0[/k] está activa, intercambia la mano con cualquier jugador."
+      "title": "Rojo 7",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "red_8": {
-      "title": "Red 8",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 8",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "red_9": {
-      "title": "Red 9",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Rojo 9",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "red_draw2": {
-      "title": "Robar 2 (+2)",
+      "title": "Rojo Robar 2 (+2)",
       "description": "Obliga al siguiente jugador a [k=uni:draw]robar[/k] 2 cartas del [k=uni:draw_pile]mazo de robo[/k] y [k=uni:skip]saltar[/k] su [k=uni:turn]turno[/k]."
     },
     "red_reverse": {
-      "title": "Cambio de sentido",
+      "title": "Rojo Cambio de sentido",
       "description": "[k=uni:reverse]Invierte[/k] el sentido del [k=uni:play]juego[/k]. En partidas de 2 jugadores, actúa como un [k=uni:skip]salto[/k]."
     },
     "red_skip": {
-      "title": "Salto",
+      "title": "Rojo Salto",
       "description": "Hace que el siguiente jugador en el orden de [k=uni:turn]turno[/k] sea [k=uni:skip]saltado[/k]."
     },
     "wild": {
@@ -823,55 +823,55 @@
       "description": "Elige el [k=uni:color]color[/k] activo. El siguiente jugador debe [k=uni:draw]robar[/k] 4 cartas y [k=uni:skip]saltar[/k] su [k=uni:turn]turno[/k]."
     },
     "yellow_0": {
-      "title": "Yellow 0",
-      "description": "Carta número 0. Si la regla [k=uni:seven_zero]7-0[/k] está activa, rota todas las manos en el sentido del [k=uni:turn]turno[/k]."
+      "title": "Amarillo 0",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "yellow_1": {
-      "title": "Yellow 1",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 1",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "yellow_2": {
-      "title": "Yellow 2",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 2",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "yellow_3": {
-      "title": "Yellow 3",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 3",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "yellow_4": {
-      "title": "Yellow 4",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 4",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "yellow_5": {
-      "title": "Yellow 5",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 5",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "yellow_6": {
-      "title": "Yellow 6",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 6",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "yellow_7": {
-      "title": "Yellow 7",
-      "description": "Carta número 7. Si la regla [k=uni:seven_zero]7-0[/k] está activa, intercambia la mano con cualquier jugador."
+      "title": "Amarillo 7",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "yellow_8": {
-      "title": "Yellow 8",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 8",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "yellow_9": {
-      "title": "Yellow 9",
-      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]."
+      "title": "Amarillo 9",
+      "description": "Carta numérica. Coincide por [k=uni:color]color[/k] o número para [k=uni:play]jugarla[/k] en la [k=uni:discard_pile]pila de descarte[/k]. Si la regla [k=uni:seven_zero]7-0[/k] está activa, 0 rota todas las manos y 7 intercambia la mano con cualquier jugador."
     },
     "yellow_draw2": {
-      "title": "Robar 2 (+2)",
+      "title": "Amarillo Robar 2 (+2)",
       "description": "Obliga al siguiente jugador a [k=uni:draw]robar[/k] 2 cartas del [k=uni:draw_pile]mazo de robo[/k] y [k=uni:skip]saltar[/k] su [k=uni:turn]turno[/k]."
     },
     "yellow_reverse": {
-      "title": "Cambio de sentido",
+      "title": "Amarillo Cambio de sentido",
       "description": "[k=uni:reverse]Invierte[/k] el sentido del [k=uni:play]juego[/k]. En partidas de 2 jugadores, actúa como un [k=uni:skip]salto[/k]."
     },
     "yellow_skip": {
-      "title": "Salto",
+      "title": "Amarillo Salto",
       "description": "Hace que el siguiente jugador en el orden de [k=uni:turn]turno[/k] sea [k=uni:skip]saltado[/k]."
     }
   }

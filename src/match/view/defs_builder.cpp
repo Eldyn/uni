@@ -7,6 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <unordered_map>
@@ -176,6 +177,126 @@ json TextsListing(const std::vector<match::modload::LoadedMod>& mods,
     return listing;
 }
 
+bool ModActive(const std::string& mod_id,
+               const std::vector<std::string>& active_mod_ids) {
+    return std::find(active_mod_ids.begin(), active_mod_ids.end(), mod_id)
+           != active_mod_ids.end();
+}
+
+/** @brief Wire token of a contribution band. */
+const char* BandName(match::cardschema::Band band) {
+    switch (band) {
+        case match::cardschema::Band::kAttribute:
+            return "attribute";
+        case match::cardschema::Band::kOverride:
+            return "override";
+        case match::cardschema::Band::kRuntime:
+            return "runtime";
+        case match::cardschema::Band::kBase:
+            break;
+    }
+    return "base";
+}
+
+/**
+ * @brief One contribution, minus its server-side error pointer.
+ *
+ * Only the keys a compositor reads are published: absent strings and empty
+ * maps are left out, and `band` is always stated so the client needs no
+ * owner-specific default.
+ */
+json ContributionJson(const match::cardschema::Contribution& contribution) {
+    json out = json::object();
+    if (contribution.sprite.has_value()) out["sprite"] = *contribution.sprite;
+    if (contribution.tint.has_value()) out["tint"] = *contribution.tint;
+    if (contribution.shader.has_value()) out["shader"] = *contribution.shader;
+    if (contribution.when.has_value()) out["when"] = *contribution.when;
+    if (!contribution.parameters.empty()) {
+        out["parameters"] = contribution.parameters;
+    }
+    if (!contribution.surfaces.empty()) {
+        json surfaces = json::object();
+        for (const auto& [slot, surface] : contribution.surfaces) {
+            surfaces[slot] =
+                json{{"mask", surface.mask}, {"channel", surface.channel}};
+        }
+        out["surfaces"] = std::move(surfaces);
+    }
+    out["band"] = BandName(contribution.band);
+    if (contribution.explicit_override) out["explicit_override"] = true;
+    return out;
+}
+
+/** @brief A slot-to-contribution map, or null when nothing contributes. */
+json ContributionMapJson(
+    const match::cardschema::ContributionMap& contributions) {
+    if (contributions.empty()) return json(nullptr);
+    json out = json::object();
+    for (const auto& [slot, contribution] : contributions) {
+        out[slot] = ContributionJson(contribution);
+    }
+    return out;
+}
+
+/** @brief The template a generated card came from, or null. */
+const match::cardschema::KindTemplate* FindTemplate(
+    const match::modload::LoadedMod* mod, const std::string& template_id) {
+    if (mod == nullptr) return nullptr;
+    for (const match::cardschema::KindTemplate& kind : mod->card_schema.kinds) {
+        if (kind.identifier == template_id) return &kind;
+    }
+    return nullptr;
+}
+
+/** @brief One top-level `attributes` entry. */
+json AttributeJson(const match::cardschema::AttributeDef& attribute) {
+    return json{{"id", attribute.identifier},
+                {"visibility", attribute.visibility},
+                {"extensible", attribute.extensible}};
+}
+
+/** @brief One top-level `members` entry. */
+json MemberJson(const match::cardschema::MemberDef& member) {
+    return json{{"id", member.identifier},
+                {"attribute", member.attribute},
+                {"display_name", member.display_name},
+                {"order", member.order},
+                {"tags", member.tags},
+                {"properties", member.properties},
+                {"contribute", ContributionMapJson(member.contribute)}};
+}
+
+/** @brief One top-level `properties` entry. */
+json PropertyJson(const match::cardschema::PropertyDef& property) {
+    json out{{"id", property.identifier},
+             {"scope", property.scope},
+             {"type", property.type},
+             {"default", property.default_value},
+             {"visibility", property.visibility},
+             {"sync_to_clients", property.sync_to_clients}};
+    if (property.range.has_value()) {
+        out["range"] = json::array(
+            {property.range->first, property.range->second});
+    }
+    if (!property.values.empty()) out["values"] = property.values;
+    if (!property.member_attribute.empty()) {
+        out["member_attribute"] = property.member_attribute;
+    }
+    return out;
+}
+
+/** @brief The per-kind schema slot bindings. */
+json SchemaSlotsJson(const match::cardschema::KindTemplate* kind) {
+    json slots = json::array();
+    if (kind == nullptr) return slots;
+    for (const match::cardschema::SlotBinding& binding : kind->slots) {
+        json slot{{"name", binding.name}, {"attribute", binding.attribute}};
+        if (!binding.surface.empty()) slot["surface"] = binding.surface;
+        slots.push_back(std::move(slot));
+    }
+    return slots;
+}
+
 }  // namespace
 
 nlohmann::json DefsBuilder::BuildTextListing(
@@ -255,6 +376,27 @@ nlohmann::json DefsBuilder::Build(
         mods_json.push_back(std::move(mod_json));
     }
 
+    // INFO: the card-schema sections are content, not viewer state. Only active
+    //       mods contribute, so an inactive mod's members never reach a match.
+    json attributes_json = json::array();
+    json members_json = json::array();
+    json properties_json = json::array();
+    for (const LoadedMod& mod : mods) {
+        if (!ModActive(mod.manifest.id, active_mod_ids)) continue;
+        for (const match::cardschema::AttributeDef& attribute :
+             mod.card_schema.attributes) {
+            attributes_json.push_back(AttributeJson(attribute));
+        }
+        for (const match::cardschema::MemberDef& member :
+             mod.card_schema.members) {
+            members_json.push_back(MemberJson(member));
+        }
+        for (const match::cardschema::PropertyDef& property :
+             mod.card_schema.properties) {
+            properties_json.push_back(PropertyJson(property));
+        }
+    }
+
     json kinds_json = json::array();
     for (std::size_t mod_index = 0;
          mod_index < content.kinds_by_mod.size(); ++mod_index) {
@@ -265,11 +407,31 @@ nlohmann::json DefsBuilder::Build(
             const std::string& kind_id = kinds[kind_index];
             json face = json::object();
             json tags = json::array();
+            json slots = json::array();
+            json slot_members = json::object();
+            json contribute = json(nullptr);
+            std::string label_key;
+            std::string description_key;
+            std::string title_format;
             const auto it = by_kind.find(kind_id);
             if (it != by_kind.end() && it->second.card != nullptr) {
                 face = FaceJsonWithSlots(it->second.card->face, it->second.mod,
                                          asset_index);
                 tags = it->second.card->tags;
+                for (const auto& [slot, member] :
+                     it->second.card->slot_members) {
+                    slot_members[slot] = member;
+                }
+                const match::cardschema::KindTemplate* kind =
+                    FindTemplate(it->second.mod,
+                                 it->second.card->template_id);
+                slots = SchemaSlotsJson(kind);
+                if (kind != nullptr) {
+                    contribute = ContributionMapJson(kind->contribute);
+                    label_key = kind->label_key;
+                    description_key = kind->description_key;
+                    title_format = kind->title_format;
+                }
             } else {
                 // WARN: a frozen kind with no loaded def is a content
                 //       inconsistency; keep the index slot with a blank face
@@ -282,7 +444,13 @@ nlohmann::json DefsBuilder::Build(
                 json{{"index", static_cast<int>(kind_index)},
                      {"string_id", kind_id},
                      {"face", face},
-                     {"tags", tags}});
+                     {"tags", tags},
+                     {"slots", slots},
+                     {"slot_members", slot_members},
+                     {"contribute", contribute},
+                     {"label_key", label_key},
+                     {"description_key", description_key},
+                     {"title_format", title_format}});
         }
     }
 
@@ -290,6 +458,9 @@ nlohmann::json DefsBuilder::Build(
     defs["defs_digest"] = std::string();
     defs["mods"] = mods_json;
     defs["kinds"] = kinds_json;
+    defs["attributes"] = std::move(attributes_json);
+    defs["members"] = std::move(members_json);
+    defs["properties"] = std::move(properties_json);
     // INFO: entities/presentations are client-consumed, so unlike
     //       tables they are published here, hash-addressed per def.
     defs["entities"] = ManifestArray(content.entities);
@@ -331,6 +502,17 @@ std::string DefsBuilder::Digest(const nlohmann::json& defs_payload) {
     basis["events"] = defs_payload.contains("events")
                           ? defs_payload["events"]
                           : nlohmann::json::array();
+    // INFO: the card-schema sections are client-consumed content too: a changed
+    //       attribute, member or property must invalidate a stale defs cache.
+    basis["attributes"] = defs_payload.contains("attributes")
+                              ? defs_payload["attributes"]
+                              : nlohmann::json::array();
+    basis["members"] = defs_payload.contains("members")
+                           ? defs_payload["members"]
+                           : nlohmann::json::array();
+    basis["properties"] = defs_payload.contains("properties")
+                              ? defs_payload["properties"]
+                              : nlohmann::json::array();
     return StableDigest(basis.dump());
 }
 

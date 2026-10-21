@@ -21,6 +21,7 @@
 	import type { BoardPlacement } from "../layout/boardPlacement";
 	import { storeCardDetail } from "$stores/cardDetail.svelte";
 	import { storeMatchIntro } from "$stores/matchIntro.svelte";
+	import { storeGame } from "$stores/game.svelte";
 
 	let {
 		history,
@@ -113,7 +114,7 @@
 					turned: false,
 					opacity: 1
 				},
-				{ ...cardMetaFrom(entry.card), wildColor: entry.wildColor }
+				{ ...cardMetaFrom(storeGame.withCardState(entry.card)), wildColor: entry.wildColor }
 			);
 			cardRegistry.setPoseProvider(idString, () => {
 				const p = discardCardOffset(placement.discardX, placement.discardZ, entry, scale);

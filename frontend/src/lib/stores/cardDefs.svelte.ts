@@ -41,6 +41,87 @@ export interface KindFace {
 	slots?: Record<string, FaceSlotVariant[]>;
 }
 
+/** @brief One surface a contribution fills. */
+export interface ContributionSurfaceDef {
+	/** Surface slot name. */
+	mask: string;
+	/** Colour channel the surface paints. */
+	channel: "red" | "green" | "blue";
+}
+
+/**
+ * @brief One slot contribution of a kind or member.
+ *
+ * The server omits internal error pointers and empty maps. `band` is always
+ * stated, so a member contribution needs no owner-specific default.
+ */
+export interface ContributionDef {
+	sprite?: string;
+	tint?: string;
+	shader?: string;
+	/** Expression text; evaluated by the compositor for the current card. */
+	when?: string;
+	parameters: Record<string, unknown>;
+	surfaces: Record<string, ContributionSurfaceDef>;
+	band: "base" | "attribute" | "override" | "runtime";
+	explicitOverride: boolean;
+}
+
+/** @brief Slot name to contribution. */
+export type ContributionMap = Record<string, ContributionDef>;
+
+/** @brief One top-level `defs.attributes` entry. */
+export interface AttributeDef {
+	/** Full `namespace:local` attribute id. */
+	id: string;
+	visibility: "public" | "owner" | "strict_owner" | "hidden";
+	extensible: boolean;
+}
+
+/** @brief One top-level `defs.members` entry. */
+export interface MemberDef {
+	/** Full `namespace:local` member id. */
+	id: string;
+	/** Full attribute id the member belongs to. */
+	attribute: string;
+	/** Translation key the client resolves for the text layer. */
+	display_name: string;
+	order: number;
+	tags: string[];
+	/** Typed declarative data of the member, such as points. */
+	properties: Record<string, unknown>;
+	/** Slot to contribution, or null when the member contributes none. */
+	contribute: ContributionMap | null;
+}
+
+/** @brief One top-level `defs.properties` entry. */
+export interface PropertyDef {
+	/** Full `namespace:local` property id. */
+	id: string;
+	scope: "card" | "seat" | "match";
+	type: "int" | "float" | "boolean" | "string" | "member";
+	/** Declarative default; its type follows `type`. */
+	default: unknown;
+	/** Optional `[low, high]` bound for an int or float property. */
+	range?: [number, number];
+	visibility: "public" | "owner" | "strict_owner" | "hidden";
+	sync_to_clients: boolean;
+	/** String enum, when `type` is `string`. */
+	values?: string[];
+	/** Attribute id, when `type` is `member`. */
+	member_attribute?: string;
+}
+
+/** @brief One schema slot binding of a kind. */
+export interface KindSlotDef {
+	/** Slot name; defaults to the short attribute name. */
+	name: string;
+	/** Full attribute id the slot draws its member from. */
+	attribute: string;
+	/** Optional surface slot the member paints. */
+	surface?: string;
+}
+
 /** @brief One row of the frozen kind table, keyed both ways. */
 export interface KindDef {
 	/** Position in the frozen match mod list (CompactCardV2 bits 31..24). */
@@ -53,6 +134,18 @@ export interface KindDef {
 	face: KindFace;
 	/** Content tags declared by the card definition. */
 	tags: string[];
+	/** Schema slot bindings of the kind template, in declaration order. */
+	slots: KindSlotDef[];
+	/** Slot name to the full member id the generated card was dealt. */
+	slot_members: Record<string, string>;
+	/** Kind template contributions, or null when the template has none. */
+	contribute: ContributionMap | null;
+	/** Per-kind translation key; empty when the glossary derives one. */
+	label_key: string;
+	/** Per-kind translation key; empty when the glossary derives one. */
+	description_key: string;
+	/** Title template with `{slot}` placeholders; empty for the default. */
+	title_format: string;
 }
 
 const RawVariantSchema = z.looseObject({
@@ -74,11 +167,69 @@ const RawFaceSchema = z.looseObject({
 	slots: z.record(z.string(), z.array(RawVariantSchema)).optional()
 });
 
+const RawSurfaceSchema = z.looseObject({
+	mask: z.string(),
+	channel: z.enum(["red", "green", "blue"])
+});
+
+const RawContributionSchema = z.looseObject({
+	sprite: z.string().optional(),
+	tint: z.string().optional(),
+	shader: z.string().optional(),
+	when: z.string().optional(),
+	parameters: z.record(z.string(), z.unknown()).optional(),
+	surfaces: z.record(z.string(), RawSurfaceSchema).optional(),
+	band: z.enum(["base", "attribute", "override", "runtime"]).optional(),
+	explicit_override: z.boolean().optional()
+});
+
+const RawContributionMapSchema = z.record(z.string(), RawContributionSchema);
+
+const RawSlotSchema = z.looseObject({
+	name: z.string(),
+	attribute: z.string(),
+	surface: z.string().optional()
+});
+
 const RawKindSchema = z.looseObject({
 	index: z.number().int(),
 	string_id: z.string(),
 	face: RawFaceSchema.optional(),
-	tags: z.array(z.string()).optional()
+	tags: z.array(z.string()).optional(),
+	slots: z.array(RawSlotSchema).optional(),
+	slot_members: z.record(z.string(), z.string()).optional(),
+	contribute: RawContributionMapSchema.nullable().optional(),
+	label_key: z.string().optional(),
+	description_key: z.string().optional(),
+	title_format: z.string().optional()
+});
+
+const RawAttributeSchema = z.looseObject({
+	id: z.string(),
+	visibility: z.enum(["public", "owner", "strict_owner", "hidden"]),
+	extensible: z.boolean()
+});
+
+const RawMemberSchema = z.looseObject({
+	id: z.string(),
+	attribute: z.string(),
+	display_name: z.string().optional(),
+	order: z.number().int().optional(),
+	tags: z.array(z.string()).optional(),
+	properties: z.record(z.string(), z.unknown()).optional(),
+	contribute: RawContributionMapSchema.nullable().optional()
+});
+
+const RawPropertySchema = z.looseObject({
+	id: z.string(),
+	scope: z.enum(["card", "seat", "match"]),
+	type: z.enum(["int", "float", "boolean", "string", "member"]),
+	default: z.unknown(),
+	range: z.tuple([z.number(), z.number()]).optional(),
+	visibility: z.enum(["public", "owner", "strict_owner", "hidden"]),
+	sync_to_clients: z.boolean(),
+	values: z.array(z.string()).optional(),
+	member_attribute: z.string().optional()
 });
 
 const RawModSchema = z.looseObject({
@@ -108,6 +259,9 @@ interface DefsTable {
 	digest: string;
 	byIndex: Map<string, KindDef>;
 	byStringId: Map<string, KindDef>;
+	attributes: Map<string, AttributeDef>;
+	members: Map<string, MemberDef>;
+	properties: Map<string, PropertyDef>;
 }
 
 function indexKey(modIndex: number, kindIndex: number): string {
@@ -129,6 +283,29 @@ function normalizeFace(face: z.infer<typeof RawFaceSchema> | undefined): KindFac
 	};
 }
 
+function normalizeContribute(
+	raw: z.infer<typeof RawContributionMapSchema> | null | undefined
+): ContributionMap | null {
+	if (!raw) return null;
+	const entries = Object.entries(raw);
+	if (entries.length === 0) return null;
+
+	const out: ContributionMap = {};
+	for (const [slot, contribution] of entries) {
+		out[slot] = {
+			sprite: contribution.sprite,
+			tint: contribution.tint,
+			shader: contribution.shader,
+			when: contribution.when,
+			parameters: contribution.parameters ?? {},
+			surfaces: contribution.surfaces ?? {},
+			band: contribution.band ?? "base",
+			explicitOverride: contribution.explicit_override ?? false
+		};
+	}
+	return out;
+}
+
 /**
  * @brief Builds the lookup maps from a validated `defs` payload.
  *
@@ -141,6 +318,49 @@ function normalizeFace(face: z.infer<typeof RawFaceSchema> | undefined): KindFac
 function buildTable(payload: z.infer<typeof DefsPayloadSchema>): DefsTable {
 	const byIndex = new Map<string, KindDef>();
 	const byStringId = new Map<string, KindDef>();
+	const attributes = new Map<string, AttributeDef>();
+	const members = new Map<string, MemberDef>();
+	const properties = new Map<string, PropertyDef>();
+
+	for (const rawAttribute of payload.attributes ?? []) {
+		const attribute = RawAttributeSchema.safeParse(rawAttribute);
+		if (!attribute.success) continue;
+		attributes.set(attribute.data.id, {
+			id: attribute.data.id,
+			visibility: attribute.data.visibility,
+			extensible: attribute.data.extensible
+		});
+	}
+
+	for (const rawMember of payload.members ?? []) {
+		const member = RawMemberSchema.safeParse(rawMember);
+		if (!member.success) continue;
+		members.set(member.data.id, {
+			id: member.data.id,
+			attribute: member.data.attribute,
+			display_name: member.data.display_name ?? "",
+			order: member.data.order ?? 0,
+			tags: member.data.tags ?? [],
+			properties: member.data.properties ?? {},
+			contribute: normalizeContribute(member.data.contribute)
+		});
+	}
+
+	for (const rawProperty of payload.properties ?? []) {
+		const property = RawPropertySchema.safeParse(rawProperty);
+		if (!property.success) continue;
+		properties.set(property.data.id, {
+			id: property.data.id,
+			scope: property.data.scope,
+			type: property.data.type,
+			default: property.data.default,
+			range: property.data.range,
+			visibility: property.data.visibility,
+			sync_to_clients: property.data.sync_to_clients,
+			values: property.data.values,
+			member_attribute: property.data.member_attribute
+		});
+	}
 
 	const modIndexByNamespace = new Map<string, number>();
 	for (const rawMod of payload.mods) {
@@ -172,7 +392,13 @@ function buildTable(payload: z.infer<typeof DefsPayloadSchema>): DefsTable {
 			kind_index: kind.data.index,
 			string_id: stringId,
 			face: normalizeFace(kind.data.face),
-			tags: kind.data.tags ?? []
+			tags: kind.data.tags ?? [],
+			slots: kind.data.slots ?? [],
+			slot_members: kind.data.slot_members ?? {},
+			contribute: normalizeContribute(kind.data.contribute),
+			label_key: kind.data.label_key ?? "",
+			description_key: kind.data.description_key ?? "",
+			title_format: kind.data.title_format ?? ""
 		};
 		byIndex.set(indexKey(modIndex, kind.data.index), def);
 		byStringId.set(stringId, def);
@@ -182,7 +408,10 @@ function buildTable(payload: z.infer<typeof DefsPayloadSchema>): DefsTable {
 		cacheKey: modCacheKey(payload.mods),
 		digest: payload.defs_digest,
 		byIndex,
-		byStringId
+		byStringId,
+		attributes,
+		members,
+		properties
 	};
 }
 
@@ -317,6 +546,30 @@ class CardDefsStore {
 	/** @brief Looks up a kind by its full frozen string id. */
 	lookupByStringId(stringId: string): KindDef | undefined {
 		return this.#table?.byStringId.get(stringId);
+	}
+
+	/** @brief Looks up an attribute of the active card schema. */
+	lookupAttribute(attributeId: string): AttributeDef | undefined {
+		return this.#table?.attributes.get(attributeId);
+	}
+
+	/** @brief Looks up a member of the active card schema. */
+	lookupMember(memberId: string): MemberDef | undefined {
+		return this.#table?.members.get(memberId);
+	}
+
+	/** @brief Looks up a property of the active card schema. */
+	lookupProperty(propertyId: string): PropertyDef | undefined {
+		return this.#table?.properties.get(propertyId);
+	}
+
+	/** @brief Every member of one attribute, in declaration order. */
+	membersOfAttribute(attributeId: string): MemberDef[] {
+		const members: MemberDef[] = [];
+		for (const member of this.#table?.members.values() ?? []) {
+			if (member.attribute === attributeId) members.push(member);
+		}
+		return members;
 	}
 
 	/** @brief Drops the table, the confirmed digest and any pending digest. */

@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { SvelteMap } from "svelte/reactivity";
 import { DRAW_DEBT_STATUS_KIND } from "$lib/utils/baseMod";
 import type { SessionStore } from "$stores/sessionStore";
 import { storeAudio } from "./audio.svelte";
@@ -17,7 +18,11 @@ import { storeSpectator } from "./spectator.svelte";
 import { storeTableSpin } from "./tableSpin.svelte";
 import { storeCardDefs, type KindFace } from "./cardDefs.svelte";
 import {
+	CardChangedPayloadSchema,
+	CardStateEntryPayloadSchema,
 	MatchEventPayloadSchema,
+	type CardChangedPayload,
+	type CardStateEntryPayload,
 	type MatchEventPayload,
 	PlayersReadyPayloadSchema,
 	PromptAnsweredPayloadSchema,
@@ -109,6 +114,15 @@ function lastEventSequence(context: SnapshotContext | undefined, watermark: numb
 	return watermark > 0 ? watermark - 1 : null;
 }
 
+/** Keeps only the string members of a snapshot `card_state` entry. */
+function stringMembers(raw: Record<string, unknown>): Record<string, string> {
+	const members: Record<string, string> = {};
+	for (const [slot, member] of Object.entries(raw)) {
+		if (typeof member === "string") members[slot] = member;
+	}
+	return members;
+}
+
 const RawGameStateSchema = z.object({
 	status: z.string().optional(),
 	round: z.number().int().optional(),
@@ -139,6 +153,9 @@ const RawGameStateSchema = z.object({
 	prompt_wait: z.object({ deadline_ms: z.number(), duration_ms: z.number() }).optional(),
 	seq_watermark: z.number().int().optional(),
 	context: SnapshotContextSchema.optional(),
+	// INFO: sparse non-default card state, keyed by the packed CompactCardV2
+	// bits that also form the card id.
+	card_state: z.array(CardStateEntryPayloadSchema).optional(),
 	tail: z.array(MatchEventPayloadSchema).optional()
 });
 
@@ -158,8 +175,20 @@ export interface Card {
 	/** Frozen kind id from the snapshot, e.g. `uni:red_5` (present when the
 	 *  viewer's aspect mask exposes identity). */
 	kind?: string;
+	/** Current member overrides by slot. Absent or empty means the kind's
+	 *  declared defaults. */
+	members?: Record<string, string>;
+	/** Current property values by key. Absent or empty means the declared
+	 *  defaults. */
+	properties?: Record<string, unknown>;
 	/** Declarative face resolved from the `defs` kind table via `kind`. */
 	face?: KindFace;
+}
+
+/** @brief Server-sent live state of one card, keyed by its packed id. */
+export interface LiveCardState {
+	members: Record<string, string>;
+	properties: Record<string, unknown>;
 }
 
 /**
@@ -370,6 +399,15 @@ class StoreGame implements SessionStore {
 	#receivedTail: MatchEventPayload[] | null = null;
 	/** Handlers registered via `onDesync` (gap detection). */
 	#desyncHandlers = new Set<() => void>();
+
+	/** Handlers registered via `onCardState` (render-layer meta refresh). */
+	#cardStateHandlers = new Set<(card: Card) => void>();
+
+	/**
+	 * Snapshot and live card state by packed card id, including cards the
+	 * viewer can only see in the discard history rather than in `state`.
+	 */
+	#cardStates = new SvelteMap<number, LiveCardState>();
 
 	/** True while a game action is in flight, cleared on next MatchStateUpdated. */
 	isActionPending = $state(false);
@@ -628,6 +666,43 @@ class StoreGame implements SessionStore {
 		this.#matchEventHandlers.add(cb);
 		return () => {
 			this.#matchEventHandlers.delete(cb);
+		};
+	}
+
+	/**
+	 * @brief Registers a callback for a card whose live state changed.
+	 *
+	 * The store is a plain singleton and cannot reach Svelte context, so the
+	 * board passes each changed card to the card registry's meta map here. A
+	 * snapshot never fires it: snapshot state is applied before any render.
+	 * @returns An unsubscribe function.
+	 */
+	onCardState(cb: (card: Card) => void): () => void {
+		this.#cardStateHandlers.add(cb);
+		return () => {
+			this.#cardStateHandlers.delete(cb);
+		};
+	}
+
+	/** @brief The latest server-sent state for a card, or undefined. */
+	getCardState(cardId: number): LiveCardState | undefined {
+		return this.#cardStates.get(cardId);
+	}
+
+	/**
+	 * @brief Returns a card with the latest server-sent state applied.
+	 *
+	 * Pile and granted-card registrations build their `CardMeta` from a card
+	 * captured earlier, so they read through here rather than trusting the
+	 * stale copy. A card with no recorded state is returned unchanged.
+	 */
+	withCardState(card: Card): Card {
+		const state = this.#cardStates.get(card.id);
+		if (state === undefined) return card;
+		return {
+			...card,
+			members: { ...state.members },
+			properties: { ...state.properties }
 		};
 	}
 
@@ -900,6 +975,8 @@ class StoreGame implements SessionStore {
 				context
 			};
 
+			this.#applySnapshotCardState(stateJson.card_state);
+
 			// INFO: the snapshot deadline is absolute server-clock epoch ms and is
 			// the reconnect-safe source for the turn countdown; only clobber a
 			// live timer when the snapshot actually carries one.
@@ -1093,6 +1170,11 @@ class StoreGame implements SessionStore {
 				}
 				break;
 			}
+			case "card_changed": {
+				const parsed = CardChangedPayloadSchema.safeParse(env.data.payload);
+				if (parsed.success) this.#applyCardChanged(parsed.data);
+				break;
+			}
 			case "window_opened": {
 				const parsed = WindowOpenedPayloadSchema.safeParse(env.data.payload);
 				// INFO: window_opened.deadline_ms is a REMAINING duration (the sink
@@ -1244,6 +1326,93 @@ class StoreGame implements SessionStore {
 	}
 
 	/**
+	 * @brief Applies the sparse snapshot `card_state` to the cards already
+	 * parsed from the snapshot.
+	 *
+	 * Entries are keyed by the packed CompactCardV2 bits that also form the
+	 * card id. A card with no entry keeps its empty default, and an entry for
+	 * an id the viewer cannot see is ignored rather than materialising a
+	 * hidden card.
+	 */
+	#applySnapshotCardState(entries: CardStateEntryPayload[] | undefined): void {
+		this.#cardStates.clear();
+		if (!entries || entries.length === 0) return;
+		for (const entry of entries) {
+			this.#cardStates.set(entry.card, {
+				members: stringMembers(entry.members),
+				properties: { ...entry.properties }
+			});
+		}
+		if (!this.state) return;
+		const apply = (card: Card): void => {
+			const state = this.#cardStates.get(card.id);
+			if (!state) return;
+			card.members = { ...state.members };
+			card.properties = { ...state.properties };
+		};
+		for (const player of this.state.players) {
+			for (const card of player.hand ?? []) apply(card);
+		}
+		if (this.state.top_card) apply(this.state.top_card);
+	}
+
+	/**
+	 * @brief Applies a live `card_changed` delta to the single matching card.
+	 *
+	 * A hidden or redacted value arrives without its `value`, so it changes
+	 * nothing. The snapshot stays authoritative and the next one replaces
+	 * this state wholesale.
+	 */
+	#applyCardChanged(payload: CardChangedPayload): void {
+		if (typeof payload.card !== "number") return;
+		const current = this.#cardStates.get(payload.card) ?? { members: {}, properties: {} };
+		const next: LiveCardState = {
+			members: { ...current.members },
+			properties: { ...current.properties }
+		};
+		let changed = false;
+		if (typeof payload.slot === "string" && typeof payload.member === "string") {
+			next.members[payload.slot] = payload.member;
+			changed = true;
+		}
+		if (typeof payload.property === "string" && payload.value !== undefined) {
+			next.properties[payload.property] = payload.value;
+			changed = true;
+		}
+		if (!changed) return;
+		this.#cardStates.set(payload.card, next);
+
+		const card = this.#findCardById(payload.card);
+		if (!card) return;
+		card.members = { ...next.members };
+		card.properties = { ...next.properties };
+		this.#notifyCardState(card);
+	}
+
+	/** Finds a visible card by its packed id, in a hand or on the discard. */
+	#findCardById(id: number): Card | undefined {
+		const state = this.state;
+		if (!state) return undefined;
+		if (state.top_card?.id === id) return state.top_card;
+		for (const player of state.players) {
+			const card = player.hand?.find((entry) => entry.id === id);
+			if (card) return card;
+		}
+		return undefined;
+	}
+
+	/** Tells the render layer that a card's live state changed. */
+	#notifyCardState(card: Card): void {
+		for (const handler of this.#cardStateHandlers) {
+			try {
+				handler(card);
+			} catch (err) {
+				console.error("storeGame: a card state handler threw — continuing.", err);
+			}
+		}
+	}
+
+	/**
 	 * @brief Helper function to map the compact numeric output of a card to the textual enum values.
 	 * @param rawCard The raw payload containing id, type (int) and value (int).
 	 * @returns A formatted object of type Card.
@@ -1253,7 +1422,9 @@ class StoreGame implements SessionStore {
 			id: rawCard.card ?? 0,
 			type: (rawCard.color ?? "white") as CardType,
 			value: (rawCard.value ?? "0") as CardValue,
-			can_play: rawCard.can_play
+			can_play: rawCard.can_play,
+			members: {},
+			properties: {}
 		};
 		if (rawCard.kind) {
 			card.kind = rawCard.kind;
@@ -1410,6 +1581,7 @@ class StoreGame implements SessionStore {
 		this.#setActivePrompt(null);
 		this.lastSeq = null;
 		this.desynced = false;
+		this.#cardStates.clear();
 		this.#tailReplayed = false;
 		this.#receivedTail = null;
 		this.#lastSnapshotRequestAt = null;

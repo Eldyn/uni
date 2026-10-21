@@ -9,6 +9,8 @@
     ],
     "identifier_format": "wild",
     "title_format": "Wild",
+    "label_key": "uni:wild.label",
+    "description_key": "uni:wild.description",
     "face": {
       "kind": "text",
       "color": "white",

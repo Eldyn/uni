@@ -175,197 +175,197 @@
     },
     "uni:blue_0": {
       "id": "uni:blue_0",
-      "title": "0",
-      "description": "Carta numero 0. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, ruota tutte le mani nella direzione del [k=uni:turn]turno[/k]."
+      "title": "Blu 0",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_1": {
       "id": "uni:blue_1",
-      "title": "1",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 1",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_2": {
       "id": "uni:blue_2",
-      "title": "2",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 2",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_3": {
       "id": "uni:blue_3",
-      "title": "3",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 3",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_4": {
       "id": "uni:blue_4",
-      "title": "4",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 4",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_5": {
       "id": "uni:blue_5",
-      "title": "5",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 5",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_6": {
       "id": "uni:blue_6",
-      "title": "6",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 6",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_7": {
       "id": "uni:blue_7",
-      "title": "7",
-      "description": "Carta numero 7. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, scambia la mano con qualsiasi giocatore."
+      "title": "Blu 7",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_8": {
       "id": "uni:blue_8",
-      "title": "8",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 8",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_9": {
       "id": "uni:blue_9",
-      "title": "9",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 9",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_draw2": {
       "id": "uni:blue_draw2",
-      "title": "Pesca Due (+2)",
+      "title": "Blu Pesca Due (+2)",
       "description": "Costringe il giocatore successivo a [k=uni:draw]pescare[/k] 2 carte dal [k=uni:draw_pile]mazzo di pesca[/k] e a perdere il proprio [k=uni:turn]turno[/k]."
     },
     "uni:blue_reverse": {
       "id": "uni:blue_reverse",
-      "title": "Inverti",
+      "title": "Blu Inverti",
       "description": "[k=uni:reverse]Inverte[/k] la direzione di [k=uni:play]gioco[/k]. In partite a 2 giocatori, funge da [k=uni:skip]salta[/k]."
     },
     "uni:blue_skip": {
       "id": "uni:blue_skip",
-      "title": "Salta",
+      "title": "Blu Salta",
       "description": "Fa perdere il [k=uni:turn]turno[/k] al giocatore successivo."
     },
     "uni:green_0": {
       "id": "uni:green_0",
-      "title": "0",
-      "description": "Carta numero 0. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, ruota tutte le mani nella direzione del [k=uni:turn]turno[/k]."
+      "title": "Verde 0",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_1": {
       "id": "uni:green_1",
-      "title": "1",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 1",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_2": {
       "id": "uni:green_2",
-      "title": "2",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 2",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_3": {
       "id": "uni:green_3",
-      "title": "3",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 3",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_4": {
       "id": "uni:green_4",
-      "title": "4",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 4",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_5": {
       "id": "uni:green_5",
-      "title": "5",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 5",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_6": {
       "id": "uni:green_6",
-      "title": "6",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 6",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_7": {
       "id": "uni:green_7",
-      "title": "7",
-      "description": "Carta numero 7. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, scambia la mano con qualsiasi giocatore."
+      "title": "Verde 7",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_8": {
       "id": "uni:green_8",
-      "title": "8",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 8",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_9": {
       "id": "uni:green_9",
-      "title": "9",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 9",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_draw2": {
       "id": "uni:green_draw2",
-      "title": "Pesca Due (+2)",
+      "title": "Verde Pesca Due (+2)",
       "description": "Costringe il giocatore successivo a [k=uni:draw]pescare[/k] 2 carte dal [k=uni:draw_pile]mazzo di pesca[/k] e a perdere il proprio [k=uni:turn]turno[/k]."
     },
     "uni:green_reverse": {
       "id": "uni:green_reverse",
-      "title": "Inverti",
+      "title": "Verde Inverti",
       "description": "[k=uni:reverse]Inverte[/k] la direzione di [k=uni:play]gioco[/k]. In partite a 2 giocatori, funge da [k=uni:skip]salta[/k]."
     },
     "uni:green_skip": {
       "id": "uni:green_skip",
-      "title": "Salta",
+      "title": "Verde Salta",
       "description": "Fa perdere il [k=uni:turn]turno[/k] al giocatore successivo."
     },
     "uni:red_0": {
       "id": "uni:red_0",
-      "title": "0",
-      "description": "Carta numero 0. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, ruota tutte le mani nella direzione del [k=uni:turn]turno[/k]."
+      "title": "Rosso 0",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_1": {
       "id": "uni:red_1",
-      "title": "1",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 1",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_2": {
       "id": "uni:red_2",
-      "title": "2",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 2",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_3": {
       "id": "uni:red_3",
-      "title": "3",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 3",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_4": {
       "id": "uni:red_4",
-      "title": "4",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 4",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_5": {
       "id": "uni:red_5",
-      "title": "5",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 5",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_6": {
       "id": "uni:red_6",
-      "title": "6",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 6",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_7": {
       "id": "uni:red_7",
-      "title": "7",
-      "description": "Carta numero 7. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, scambia la mano con qualsiasi giocatore."
+      "title": "Rosso 7",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_8": {
       "id": "uni:red_8",
-      "title": "8",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 8",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_9": {
       "id": "uni:red_9",
-      "title": "9",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 9",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_draw2": {
       "id": "uni:red_draw2",
-      "title": "Pesca Due (+2)",
+      "title": "Rosso Pesca Due (+2)",
       "description": "Costringe il giocatore successivo a [k=uni:draw]pescare[/k] 2 carte dal [k=uni:draw_pile]mazzo di pesca[/k] e a perdere il proprio [k=uni:turn]turno[/k]."
     },
     "uni:red_reverse": {
       "id": "uni:red_reverse",
-      "title": "Inverti",
+      "title": "Rosso Inverti",
       "description": "[k=uni:reverse]Inverte[/k] la direzione di [k=uni:play]gioco[/k]. In partite a 2 giocatori, funge da [k=uni:skip]salta[/k]."
     },
     "uni:red_skip": {
       "id": "uni:red_skip",
-      "title": "Salta",
+      "title": "Rosso Salta",
       "description": "Fa perdere il [k=uni:turn]turno[/k] al giocatore successivo."
     },
     "uni:wild_draw4": {
@@ -375,225 +375,225 @@
     },
     "uni:yellow_0": {
       "id": "uni:yellow_0",
-      "title": "0",
-      "description": "Carta numero 0. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, ruota tutte le mani nella direzione del [k=uni:turn]turno[/k]."
+      "title": "Giallo 0",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_1": {
       "id": "uni:yellow_1",
-      "title": "1",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 1",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_2": {
       "id": "uni:yellow_2",
-      "title": "2",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 2",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_3": {
       "id": "uni:yellow_3",
-      "title": "3",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 3",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_4": {
       "id": "uni:yellow_4",
-      "title": "4",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 4",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_5": {
       "id": "uni:yellow_5",
-      "title": "5",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 5",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_6": {
       "id": "uni:yellow_6",
-      "title": "6",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 6",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_7": {
       "id": "uni:yellow_7",
-      "title": "7",
-      "description": "Carta numero 7. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, scambia la mano con qualsiasi giocatore."
+      "title": "Giallo 7",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_8": {
       "id": "uni:yellow_8",
-      "title": "8",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 8",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_9": {
       "id": "uni:yellow_9",
-      "title": "9",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 9",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_draw2": {
       "id": "uni:yellow_draw2",
-      "title": "Pesca Due (+2)",
+      "title": "Giallo Pesca Due (+2)",
       "description": "Costringe il giocatore successivo a [k=uni:draw]pescare[/k] 2 carte dal [k=uni:draw_pile]mazzo di pesca[/k] e a perdere il proprio [k=uni:turn]turno[/k]."
     },
     "uni:yellow_reverse": {
       "id": "uni:yellow_reverse",
-      "title": "Inverti",
+      "title": "Giallo Inverti",
       "description": "[k=uni:reverse]Inverte[/k] la direzione di [k=uni:play]gioco[/k]. In partite a 2 giocatori, funge da [k=uni:skip]salta[/k]."
     },
     "uni:yellow_skip": {
       "id": "uni:yellow_skip",
-      "title": "Salta",
+      "title": "Giallo Salta",
       "description": "Fa perdere il [k=uni:turn]turno[/k] al giocatore successivo."
     }
   },
   "cardKinds": {
     "uni:blue_0": {
-      "title": "0",
-      "description": "Carta numero 0. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, ruota tutte le mani nella direzione del [k=uni:turn]turno[/k]."
+      "title": "Blu 0",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_1": {
-      "title": "1",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 1",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_2": {
-      "title": "2",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 2",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_3": {
-      "title": "3",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 3",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_4": {
-      "title": "4",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 4",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_5": {
-      "title": "5",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 5",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_6": {
-      "title": "6",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 6",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_7": {
-      "title": "7",
-      "description": "Carta numero 7. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, scambia la mano con qualsiasi giocatore."
+      "title": "Blu 7",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_8": {
-      "title": "8",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 8",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_9": {
-      "title": "9",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 9",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:blue_draw2": {
-      "title": "Pesca Due (+2)",
+      "title": "Blu Pesca Due (+2)",
       "description": "Costringe il giocatore successivo a [k=uni:draw]pescare[/k] 2 carte dal [k=uni:draw_pile]mazzo di pesca[/k] e a perdere il proprio [k=uni:turn]turno[/k]."
     },
     "uni:blue_reverse": {
-      "title": "Inverti",
+      "title": "Blu Inverti",
       "description": "[k=uni:reverse]Inverte[/k] la direzione di [k=uni:play]gioco[/k]. In partite a 2 giocatori, funge da [k=uni:skip]salta[/k]."
     },
     "uni:blue_skip": {
-      "title": "Salta",
+      "title": "Blu Salta",
       "description": "Fa perdere il [k=uni:turn]turno[/k] al giocatore successivo."
     },
     "uni:green_0": {
-      "title": "0",
-      "description": "Carta numero 0. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, ruota tutte le mani nella direzione del [k=uni:turn]turno[/k]."
+      "title": "Verde 0",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_1": {
-      "title": "1",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 1",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_2": {
-      "title": "2",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 2",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_3": {
-      "title": "3",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 3",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_4": {
-      "title": "4",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 4",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_5": {
-      "title": "5",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 5",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_6": {
-      "title": "6",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 6",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_7": {
-      "title": "7",
-      "description": "Carta numero 7. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, scambia la mano con qualsiasi giocatore."
+      "title": "Verde 7",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_8": {
-      "title": "8",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 8",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_9": {
-      "title": "9",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 9",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:green_draw2": {
-      "title": "Pesca Due (+2)",
+      "title": "Verde Pesca Due (+2)",
       "description": "Costringe il giocatore successivo a [k=uni:draw]pescare[/k] 2 carte dal [k=uni:draw_pile]mazzo di pesca[/k] e a perdere il proprio [k=uni:turn]turno[/k]."
     },
     "uni:green_reverse": {
-      "title": "Inverti",
+      "title": "Verde Inverti",
       "description": "[k=uni:reverse]Inverte[/k] la direzione di [k=uni:play]gioco[/k]. In partite a 2 giocatori, funge da [k=uni:skip]salta[/k]."
     },
     "uni:green_skip": {
-      "title": "Salta",
+      "title": "Verde Salta",
       "description": "Fa perdere il [k=uni:turn]turno[/k] al giocatore successivo."
     },
     "uni:red_0": {
-      "title": "0",
-      "description": "Carta numero 0. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, ruota tutte le mani nella direzione del [k=uni:turn]turno[/k]."
+      "title": "Rosso 0",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_1": {
-      "title": "1",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 1",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_2": {
-      "title": "2",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 2",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_3": {
-      "title": "3",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 3",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_4": {
-      "title": "4",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 4",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_5": {
-      "title": "5",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 5",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_6": {
-      "title": "6",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 6",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_7": {
-      "title": "7",
-      "description": "Carta numero 7. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, scambia la mano con qualsiasi giocatore."
+      "title": "Rosso 7",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_8": {
-      "title": "8",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 8",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_9": {
-      "title": "9",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 9",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:red_draw2": {
-      "title": "Pesca Due (+2)",
+      "title": "Rosso Pesca Due (+2)",
       "description": "Costringe il giocatore successivo a [k=uni:draw]pescare[/k] 2 carte dal [k=uni:draw_pile]mazzo di pesca[/k] e a perdere il proprio [k=uni:turn]turno[/k]."
     },
     "uni:red_reverse": {
-      "title": "Inverti",
+      "title": "Rosso Inverti",
       "description": "[k=uni:reverse]Inverte[/k] la direzione di [k=uni:play]gioco[/k]. In partite a 2 giocatori, funge da [k=uni:skip]salta[/k]."
     },
     "uni:red_skip": {
-      "title": "Salta",
+      "title": "Rosso Salta",
       "description": "Fa perdere il [k=uni:turn]turno[/k] al giocatore successivo."
     },
     "uni:wild": {
@@ -605,213 +605,213 @@
       "description": "Scegli il [k=uni:color]colore[/k] attivo. Il giocatore successivo deve [k=uni:draw]pescare[/k] 4 carte e perdere il proprio [k=uni:turn]turno[/k]."
     },
     "uni:yellow_0": {
-      "title": "0",
-      "description": "Carta numero 0. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, ruota tutte le mani nella direzione del [k=uni:turn]turno[/k]."
+      "title": "Giallo 0",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_1": {
-      "title": "1",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 1",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_2": {
-      "title": "2",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 2",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_3": {
-      "title": "3",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 3",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_4": {
-      "title": "4",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 4",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_5": {
-      "title": "5",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 5",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_6": {
-      "title": "6",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 6",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_7": {
-      "title": "7",
-      "description": "Carta numero 7. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, scambia la mano con qualsiasi giocatore."
+      "title": "Giallo 7",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_8": {
-      "title": "8",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 8",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_9": {
-      "title": "9",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 9",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "uni:yellow_draw2": {
-      "title": "Pesca Due (+2)",
+      "title": "Giallo Pesca Due (+2)",
       "description": "Costringe il giocatore successivo a [k=uni:draw]pescare[/k] 2 carte dal [k=uni:draw_pile]mazzo di pesca[/k] e a perdere il proprio [k=uni:turn]turno[/k]."
     },
     "uni:yellow_reverse": {
-      "title": "Inverti",
+      "title": "Giallo Inverti",
       "description": "[k=uni:reverse]Inverte[/k] la direzione di [k=uni:play]gioco[/k]. In partite a 2 giocatori, funge da [k=uni:skip]salta[/k]."
     },
     "uni:yellow_skip": {
-      "title": "Salta",
+      "title": "Giallo Salta",
       "description": "Fa perdere il [k=uni:turn]turno[/k] al giocatore successivo."
     }
   },
   "cardInfos": {
     "blue_0": {
-      "title": "Blue 0",
-      "description": "Carta numero 0. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, ruota tutte le mani nella direzione del [k=uni:turn]turno[/k]."
+      "title": "Blu 0",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "blue_1": {
-      "title": "Blue 1",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 1",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "blue_2": {
-      "title": "Blue 2",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 2",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "blue_3": {
-      "title": "Blue 3",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 3",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "blue_4": {
-      "title": "Blue 4",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 4",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "blue_5": {
-      "title": "Blue 5",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 5",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "blue_6": {
-      "title": "Blue 6",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 6",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "blue_7": {
-      "title": "Blue 7",
-      "description": "Carta numero 7. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, scambia la mano con qualsiasi giocatore."
+      "title": "Blu 7",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "blue_8": {
-      "title": "Blue 8",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 8",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "blue_9": {
-      "title": "Blue 9",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Blu 9",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "blue_draw2": {
-      "title": "Pesca Due (+2)",
+      "title": "Blu Pesca Due (+2)",
       "description": "Costringe il giocatore successivo a [k=uni:draw]pescare[/k] 2 carte dal [k=uni:draw_pile]mazzo di pesca[/k] e a perdere il proprio [k=uni:turn]turno[/k]."
     },
     "blue_reverse": {
-      "title": "Inverti",
+      "title": "Blu Inverti",
       "description": "[k=uni:reverse]Inverte[/k] la direzione di [k=uni:play]gioco[/k]. In partite a 2 giocatori, funge da [k=uni:skip]salta[/k]."
     },
     "blue_skip": {
-      "title": "Salta",
+      "title": "Blu Salta",
       "description": "Fa perdere il [k=uni:turn]turno[/k] al giocatore successivo."
     },
     "green_0": {
-      "title": "Green 0",
-      "description": "Carta numero 0. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, ruota tutte le mani nella direzione del [k=uni:turn]turno[/k]."
+      "title": "Verde 0",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "green_1": {
-      "title": "Green 1",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 1",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "green_2": {
-      "title": "Green 2",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 2",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "green_3": {
-      "title": "Green 3",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 3",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "green_4": {
-      "title": "Green 4",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 4",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "green_5": {
-      "title": "Green 5",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 5",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "green_6": {
-      "title": "Green 6",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 6",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "green_7": {
-      "title": "Green 7",
-      "description": "Carta numero 7. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, scambia la mano con qualsiasi giocatore."
+      "title": "Verde 7",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "green_8": {
-      "title": "Green 8",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 8",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "green_9": {
-      "title": "Green 9",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Verde 9",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "green_draw2": {
-      "title": "Pesca Due (+2)",
+      "title": "Verde Pesca Due (+2)",
       "description": "Costringe il giocatore successivo a [k=uni:draw]pescare[/k] 2 carte dal [k=uni:draw_pile]mazzo di pesca[/k] e a perdere il proprio [k=uni:turn]turno[/k]."
     },
     "green_reverse": {
-      "title": "Inverti",
+      "title": "Verde Inverti",
       "description": "[k=uni:reverse]Inverte[/k] la direzione di [k=uni:play]gioco[/k]. In partite a 2 giocatori, funge da [k=uni:skip]salta[/k]."
     },
     "green_skip": {
-      "title": "Salta",
+      "title": "Verde Salta",
       "description": "Fa perdere il [k=uni:turn]turno[/k] al giocatore successivo."
     },
     "red_0": {
-      "title": "Red 0",
-      "description": "Carta numero 0. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, ruota tutte le mani nella direzione del [k=uni:turn]turno[/k]."
+      "title": "Rosso 0",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "red_1": {
-      "title": "Red 1",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 1",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "red_2": {
-      "title": "Red 2",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 2",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "red_3": {
-      "title": "Red 3",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 3",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "red_4": {
-      "title": "Red 4",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 4",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "red_5": {
-      "title": "Red 5",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 5",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "red_6": {
-      "title": "Red 6",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 6",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "red_7": {
-      "title": "Red 7",
-      "description": "Carta numero 7. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, scambia la mano con qualsiasi giocatore."
+      "title": "Rosso 7",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "red_8": {
-      "title": "Red 8",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 8",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "red_9": {
-      "title": "Red 9",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Rosso 9",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "red_draw2": {
-      "title": "Pesca Due (+2)",
+      "title": "Rosso Pesca Due (+2)",
       "description": "Costringe il giocatore successivo a [k=uni:draw]pescare[/k] 2 carte dal [k=uni:draw_pile]mazzo di pesca[/k] e a perdere il proprio [k=uni:turn]turno[/k]."
     },
     "red_reverse": {
-      "title": "Inverti",
+      "title": "Rosso Inverti",
       "description": "[k=uni:reverse]Inverte[/k] la direzione di [k=uni:play]gioco[/k]. In partite a 2 giocatori, funge da [k=uni:skip]salta[/k]."
     },
     "red_skip": {
-      "title": "Salta",
+      "title": "Rosso Salta",
       "description": "Fa perdere il [k=uni:turn]turno[/k] al giocatore successivo."
     },
     "wild": {
@@ -823,55 +823,55 @@
       "description": "Scegli il [k=uni:color]colore[/k] attivo. Il giocatore successivo deve [k=uni:draw]pescare[/k] 4 carte e perdere il proprio [k=uni:turn]turno[/k]."
     },
     "yellow_0": {
-      "title": "Yellow 0",
-      "description": "Carta numero 0. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, ruota tutte le mani nella direzione del [k=uni:turn]turno[/k]."
+      "title": "Giallo 0",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "yellow_1": {
-      "title": "Yellow 1",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 1",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "yellow_2": {
-      "title": "Yellow 2",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 2",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "yellow_3": {
-      "title": "Yellow 3",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 3",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "yellow_4": {
-      "title": "Yellow 4",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 4",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "yellow_5": {
-      "title": "Yellow 5",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 5",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "yellow_6": {
-      "title": "Yellow 6",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 6",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "yellow_7": {
-      "title": "Yellow 7",
-      "description": "Carta numero 7. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, scambia la mano con qualsiasi giocatore."
+      "title": "Giallo 7",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "yellow_8": {
-      "title": "Yellow 8",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 8",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "yellow_9": {
-      "title": "Yellow 9",
-      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]."
+      "title": "Giallo 9",
+      "description": "Carta numero. Abbina per [k=uni:color]colore[/k] o numero da [k=uni:play]giocare[/k] sul [k=uni:discard_pile]mazzo degli scarti[/k]. Se la regola [k=uni:seven_zero]7-0[/k] e' attiva, 0 ruota tutte le mani e 7 scambia la mano con qualsiasi giocatore."
     },
     "yellow_draw2": {
-      "title": "Pesca Due (+2)",
+      "title": "Giallo Pesca Due (+2)",
       "description": "Costringe il giocatore successivo a [k=uni:draw]pescare[/k] 2 carte dal [k=uni:draw_pile]mazzo di pesca[/k] e a perdere il proprio [k=uni:turn]turno[/k]."
     },
     "yellow_reverse": {
-      "title": "Inverti",
+      "title": "Giallo Inverti",
       "description": "[k=uni:reverse]Inverte[/k] la direzione di [k=uni:play]gioco[/k]. In partite a 2 giocatori, funge da [k=uni:skip]salta[/k]."
     },
     "yellow_skip": {
-      "title": "Salta",
+      "title": "Giallo Salta",
       "description": "Fa perdere il [k=uni:turn]turno[/k] al giocatore successivo."
     }
   }

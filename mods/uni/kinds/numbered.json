@@ -15,6 +15,8 @@
     ],
     "identifier_format": "{color}_{value}",
     "title_format": "{color} {value}",
+    "label_key": "uni:numbered.label",
+    "description_key": "uni:numbered.description",
     "face": {
       "kind": "text",
       "color": "{color}",

@@ -88,6 +88,29 @@ const nlohmann::json* FindKindDef(const nlohmann::json& defs,
     return nullptr;
 }
 
+LoadedMod* FindMod(Content& content, const std::string& mod_id) {
+    for (LoadedMod& mod : content.mods) {
+        if (mod.manifest.id == mod_id) return &mod;
+    }
+    return nullptr;
+}
+
+match::cardschema::KindTemplate* FindTemplate(LoadedMod& mod,
+                                              const std::string& identifier) {
+    for (match::cardschema::KindTemplate& kind : mod.card_schema.kinds) {
+        if (kind.identifier == identifier) return &kind;
+    }
+    return nullptr;
+}
+
+const nlohmann::json* FindSchemaEntry(const nlohmann::json& array,
+                                      const std::string& id) {
+    for (const nlohmann::json& entry : array) {
+        if (entry["id"] == id) return &entry;
+    }
+    return nullptr;
+}
+
 }  // namespace
 
 TEST_CASE("view defs: builds the frozen mod and kind table") {
@@ -133,6 +156,199 @@ TEST_CASE("view defs: builds the frozen mod and kind table") {
     const nlohmann::json again =
         match::view::DefsBuilder::Build(assembly->registries, content.mods);
     CHECK(again == defs);
+}
+
+TEST_CASE("view defs: publishes the additive card schema sections") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    std::unique_ptr<MatchAssembly> assembly = AssembleClassic(content, 4);
+    REQUIRE(assembly != nullptr);
+
+    const nlohmann::json defs =
+        match::view::DefsBuilder::Build(assembly->registries, content.mods);
+
+    REQUIRE(defs["attributes"].is_array());
+    REQUIRE(defs["members"].is_array());
+    REQUIRE(defs["properties"].is_array());
+    CHECK(defs["properties"].empty());
+
+    const nlohmann::json* color =
+        FindSchemaEntry(defs["attributes"], "uni:color");
+    REQUIRE(color != nullptr);
+    CHECK((*color)["visibility"] == "public");
+    CHECK((*color)["extensible"] == true);
+    CHECK_FALSE(color->contains("file"));
+
+    const nlohmann::json* red = FindSchemaEntry(defs["members"], "uni:red");
+    REQUIRE(red != nullptr);
+    CHECK((*red)["attribute"] == "uni:color");
+    CHECK((*red)["display_name"] == "uni:color.red");
+    CHECK((*red)["order"] == 0);
+    CHECK((*red)["tags"] == nlohmann::json::array({"colored", "red"}));
+    CHECK((*red)["properties"].is_object());
+    CHECK((*red)["contribute"].is_null());
+
+    const nlohmann::json* draw2 = FindKindDef(defs, "uni:red_draw2");
+    REQUIRE(draw2 != nullptr);
+    REQUIRE((*draw2)["slots"].size() == 1);
+    CHECK((*draw2)["slots"][0]["name"] == "color");
+    CHECK((*draw2)["slots"][0]["attribute"] == "uni:color");
+    CHECK_FALSE((*draw2)["slots"][0].contains("surface"));
+    CHECK((*draw2)["slot_members"]["color"] == "uni:red");
+    CHECK((*draw2)["contribute"].is_null());
+    CHECK((*draw2)["label_key"] == "uni:draw2.label");
+    CHECK((*draw2)["description_key"] == "uni:draw2.description");
+    CHECK((*draw2)["title_format"] == "{color} Draw Two");
+}
+
+TEST_CASE("view defs: serializes contributions and properties") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    std::unique_ptr<MatchAssembly> assembly = AssembleClassic(content, 4);
+    REQUIRE(assembly != nullptr);
+
+    LoadedMod* uni = FindMod(content, "uni");
+    REQUIRE(uni != nullptr);
+
+    match::cardschema::KindTemplate* numbered =
+        FindTemplate(*uni, "uni:numbered");
+    REQUIRE(numbered != nullptr);
+    match::cardschema::Contribution contribution;
+    contribution.sprite = "frame.png";
+    contribution.tint = "#112233";
+    contribution.shader = "glow";
+    contribution.when = "value > 1";
+    contribution.parameters = nlohmann::json{{"speed", 2}};
+    contribution.surfaces["frame"] = {"border", "red"};
+    contribution.band = match::cardschema::Band::kOverride;
+    contribution.explicit_override = true;
+    contribution.pointer = "/server/only";
+    numbered->contribute["frame"] = contribution;
+
+    match::cardschema::MemberDef* red = nullptr;
+    for (match::cardschema::MemberDef& member : uni->card_schema.members) {
+        if (member.identifier == "uni:red") red = &member;
+    }
+    REQUIRE(red != nullptr);
+    match::cardschema::Contribution member_contribution;
+    member_contribution.tint = "#e5383b";
+    member_contribution.band = match::cardschema::Band::kAttribute;
+    red->contribute["base"] = member_contribution;
+
+    match::cardschema::PropertyDef power;
+    power.identifier = "uni:power";
+    power.scope = "card";
+    power.type = "int";
+    power.default_value = 0;
+    power.range = std::make_pair(0.0, 5.0);
+    power.visibility = "public";
+    power.sync_to_clients = false;
+    uni->card_schema.properties.push_back(power);
+
+    match::cardschema::PropertyDef target;
+    target.identifier = "uni:target";
+    target.scope = "card";
+    target.type = "member";
+    target.default_value = "uni:red";
+    target.visibility = "owner";
+    target.member_attribute = "uni:color";
+    uni->card_schema.properties.push_back(target);
+
+    const nlohmann::json defs =
+        match::view::DefsBuilder::Build(assembly->registries, content.mods);
+
+    const nlohmann::json* one = FindKindDef(defs, "uni:red_1");
+    REQUIRE(one != nullptr);
+    const nlohmann::json& kind_contribution = (*one)["contribute"]["frame"];
+    CHECK(kind_contribution["sprite"] == "frame.png");
+    CHECK(kind_contribution["tint"] == "#112233");
+    CHECK(kind_contribution["shader"] == "glow");
+    CHECK(kind_contribution["when"] == "value > 1");
+    CHECK(kind_contribution["parameters"] == nlohmann::json{{"speed", 2}});
+    CHECK(kind_contribution["surfaces"]["frame"]["mask"] == "border");
+    CHECK(kind_contribution["surfaces"]["frame"]["channel"] == "red");
+    CHECK(kind_contribution["band"] == "override");
+    CHECK(kind_contribution["explicit_override"] == true);
+    CHECK_FALSE(kind_contribution.contains("pointer"));
+
+    const nlohmann::json* red_json =
+        FindSchemaEntry(defs["members"], "uni:red");
+    REQUIRE(red_json != nullptr);
+    CHECK((*red_json)["contribute"]["base"]["tint"] == "#e5383b");
+    CHECK((*red_json)["contribute"]["base"]["band"] == "attribute");
+    CHECK_FALSE((*red_json)["contribute"]["base"].contains("explicit_override"));
+
+    const nlohmann::json* power_json =
+        FindSchemaEntry(defs["properties"], "uni:power");
+    REQUIRE(power_json != nullptr);
+    CHECK((*power_json)["scope"] == "card");
+    CHECK((*power_json)["type"] == "int");
+    CHECK((*power_json)["default"] == 0);
+    CHECK((*power_json)["range"] == nlohmann::json::array({0.0, 5.0}));
+    CHECK((*power_json)["visibility"] == "public");
+    CHECK((*power_json)["sync_to_clients"] == false);
+    CHECK_FALSE(power_json->contains("values"));
+    CHECK_FALSE(power_json->contains("member_attribute"));
+
+    const nlohmann::json* target_json =
+        FindSchemaEntry(defs["properties"], "uni:target");
+    REQUIRE(target_json != nullptr);
+    CHECK((*target_json)["type"] == "member");
+    CHECK((*target_json)["default"] == "uni:red");
+    CHECK((*target_json)["member_attribute"] == "uni:color");
+}
+
+TEST_CASE("view defs: digest covers attributes, members and properties") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    std::unique_ptr<MatchAssembly> assembly = AssembleClassic(content, 4);
+    REQUIRE(assembly != nullptr);
+
+    LoadedMod* uni = FindMod(content, "uni");
+    REQUIRE(uni != nullptr);
+    const std::string baseline =
+        match::view::DefsBuilder::Build(assembly->registries, content.mods)
+            ["defs_digest"]
+                .get<std::string>();
+
+    REQUIRE_FALSE(uni->card_schema.attributes.empty());
+    const std::string visibility = uni->card_schema.attributes[0].visibility;
+    uni->card_schema.attributes[0].visibility = "hidden";
+    CHECK(match::view::DefsBuilder::Build(assembly->registries, content.mods)
+              ["defs_digest"]
+                  .get<std::string>()
+          != baseline);
+    uni->card_schema.attributes[0].visibility = visibility;
+    CHECK(match::view::DefsBuilder::Build(assembly->registries, content.mods)
+              ["defs_digest"]
+                  .get<std::string>()
+          == baseline);
+
+    REQUIRE_FALSE(uni->card_schema.members.empty());
+    match::cardschema::MemberDef& member = uni->card_schema.members[0];
+    const std::string display_name = member.display_name;
+    member.display_name = display_name + " changed";
+    CHECK(match::view::DefsBuilder::Build(assembly->registries, content.mods)
+              ["defs_digest"]
+                  .get<std::string>()
+          != baseline);
+    member.display_name = display_name;
+
+    match::cardschema::PropertyDef property;
+    property.identifier = "uni:test_digest";
+    property.scope = "card";
+    property.type = "int";
+    property.default_value = 0;
+    uni->card_schema.properties.push_back(property);
+    CHECK(match::view::DefsBuilder::Build(assembly->registries, content.mods)
+              ["defs_digest"]
+                  .get<std::string>()
+          != baseline);
+    uni->card_schema.properties.pop_back();
+    CHECK(match::view::DefsBuilder::Build(assembly->registries, content.mods)
+              ["defs_digest"]
+                  .get<std::string>()
+          == baseline);
 }
 
 TEST_CASE("view defs: match_start mirrors the defs digest and mod list") {

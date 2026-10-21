@@ -175,197 +175,197 @@
     },
     "uni:blue_0": {
       "id": "uni:blue_0",
-      "title": "0",
-      "description": "Number card 0. If the [k=uni:seven_zero]7-0[/k] rule is active, rotates all hands in [k=uni:turn]turn[/k] direction."
+      "title": "Blue 0",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_1": {
       "id": "uni:blue_1",
-      "title": "1",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Blue 1",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_2": {
       "id": "uni:blue_2",
-      "title": "2",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Blue 2",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_3": {
       "id": "uni:blue_3",
-      "title": "3",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Blue 3",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_4": {
       "id": "uni:blue_4",
-      "title": "4",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Blue 4",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_5": {
       "id": "uni:blue_5",
-      "title": "5",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Blue 5",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_6": {
       "id": "uni:blue_6",
-      "title": "6",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Blue 6",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_7": {
       "id": "uni:blue_7",
-      "title": "7",
-      "description": "Number card 7. If the [k=uni:seven_zero]7-0[/k] rule is active, swap hands with any player."
+      "title": "Blue 7",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_8": {
       "id": "uni:blue_8",
-      "title": "8",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Blue 8",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_9": {
       "id": "uni:blue_9",
-      "title": "9",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Blue 9",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_draw2": {
       "id": "uni:blue_draw2",
-      "title": "Draw Two (+2)",
+      "title": "Blue Draw Two (+2)",
       "description": "Forces the next player to [k=uni:draw]draw[/k] 2 cards from the [k=uni:draw_pile]draw pile[/k] and [k=uni:skip]skip[/k] their [k=uni:turn]turn[/k]."
     },
     "uni:blue_reverse": {
       "id": "uni:blue_reverse",
-      "title": "Reverse",
+      "title": "Blue Reverse",
       "description": "[k=uni:reverse]Reverses[/k] the direction of [k=uni:play]play[/k]. In 2-player games, acts as a [k=uni:skip]skip[/k]."
     },
     "uni:blue_skip": {
       "id": "uni:blue_skip",
-      "title": "Skip",
+      "title": "Blue Skip",
       "description": "Causes the next player in [k=uni:turn]turn[/k] order to be [k=uni:skip]skipped[/k]."
     },
     "uni:green_0": {
       "id": "uni:green_0",
-      "title": "0",
-      "description": "Number card 0. If the [k=uni:seven_zero]7-0[/k] rule is active, rotates all hands in [k=uni:turn]turn[/k] direction."
+      "title": "Green 0",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_1": {
       "id": "uni:green_1",
-      "title": "1",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Green 1",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_2": {
       "id": "uni:green_2",
-      "title": "2",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Green 2",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_3": {
       "id": "uni:green_3",
-      "title": "3",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Green 3",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_4": {
       "id": "uni:green_4",
-      "title": "4",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Green 4",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_5": {
       "id": "uni:green_5",
-      "title": "5",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Green 5",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_6": {
       "id": "uni:green_6",
-      "title": "6",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Green 6",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_7": {
       "id": "uni:green_7",
-      "title": "7",
-      "description": "Number card 7. If the [k=uni:seven_zero]7-0[/k] rule is active, swap hands with any player."
+      "title": "Green 7",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_8": {
       "id": "uni:green_8",
-      "title": "8",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Green 8",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_9": {
       "id": "uni:green_9",
-      "title": "9",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Green 9",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_draw2": {
       "id": "uni:green_draw2",
-      "title": "Draw Two (+2)",
+      "title": "Green Draw Two (+2)",
       "description": "Forces the next player to [k=uni:draw]draw[/k] 2 cards from the [k=uni:draw_pile]draw pile[/k] and [k=uni:skip]skip[/k] their [k=uni:turn]turn[/k]."
     },
     "uni:green_reverse": {
       "id": "uni:green_reverse",
-      "title": "Reverse",
+      "title": "Green Reverse",
       "description": "[k=uni:reverse]Reverses[/k] the direction of [k=uni:play]play[/k]. In 2-player games, acts as a [k=uni:skip]skip[/k]."
     },
     "uni:green_skip": {
       "id": "uni:green_skip",
-      "title": "Skip",
+      "title": "Green Skip",
       "description": "Causes the next player in [k=uni:turn]turn[/k] order to be [k=uni:skip]skipped[/k]."
     },
     "uni:red_0": {
       "id": "uni:red_0",
-      "title": "0",
-      "description": "Number card 0. If the [k=uni:seven_zero]7-0[/k] rule is active, rotates all hands in [k=uni:turn]turn[/k] direction."
+      "title": "Red 0",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_1": {
       "id": "uni:red_1",
-      "title": "1",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Red 1",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_2": {
       "id": "uni:red_2",
-      "title": "2",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Red 2",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_3": {
       "id": "uni:red_3",
-      "title": "3",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Red 3",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_4": {
       "id": "uni:red_4",
-      "title": "4",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Red 4",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_5": {
       "id": "uni:red_5",
-      "title": "5",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Red 5",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_6": {
       "id": "uni:red_6",
-      "title": "6",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Red 6",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_7": {
       "id": "uni:red_7",
-      "title": "7",
-      "description": "Number card 7. If the [k=uni:seven_zero]7-0[/k] rule is active, swap hands with any player."
+      "title": "Red 7",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_8": {
       "id": "uni:red_8",
-      "title": "8",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Red 8",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_9": {
       "id": "uni:red_9",
-      "title": "9",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Red 9",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_draw2": {
       "id": "uni:red_draw2",
-      "title": "Draw Two (+2)",
+      "title": "Red Draw Two (+2)",
       "description": "Forces the next player to [k=uni:draw]draw[/k] 2 cards from the [k=uni:draw_pile]draw pile[/k] and [k=uni:skip]skip[/k] their [k=uni:turn]turn[/k]."
     },
     "uni:red_reverse": {
       "id": "uni:red_reverse",
-      "title": "Reverse",
+      "title": "Red Reverse",
       "description": "[k=uni:reverse]Reverses[/k] the direction of [k=uni:play]play[/k]. In 2-player games, acts as a [k=uni:skip]skip[/k]."
     },
     "uni:red_skip": {
       "id": "uni:red_skip",
-      "title": "Skip",
+      "title": "Red Skip",
       "description": "Causes the next player in [k=uni:turn]turn[/k] order to be [k=uni:skip]skipped[/k]."
     },
     "uni:wild_draw4": {
@@ -375,225 +375,225 @@
     },
     "uni:yellow_0": {
       "id": "uni:yellow_0",
-      "title": "0",
-      "description": "Number card 0. If the [k=uni:seven_zero]7-0[/k] rule is active, rotates all hands in [k=uni:turn]turn[/k] direction."
+      "title": "Yellow 0",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_1": {
       "id": "uni:yellow_1",
-      "title": "1",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Yellow 1",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_2": {
       "id": "uni:yellow_2",
-      "title": "2",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Yellow 2",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_3": {
       "id": "uni:yellow_3",
-      "title": "3",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Yellow 3",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_4": {
       "id": "uni:yellow_4",
-      "title": "4",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Yellow 4",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_5": {
       "id": "uni:yellow_5",
-      "title": "5",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Yellow 5",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_6": {
       "id": "uni:yellow_6",
-      "title": "6",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Yellow 6",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_7": {
       "id": "uni:yellow_7",
-      "title": "7",
-      "description": "Number card 7. If the [k=uni:seven_zero]7-0[/k] rule is active, swap hands with any player."
+      "title": "Yellow 7",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_8": {
       "id": "uni:yellow_8",
-      "title": "8",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Yellow 8",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_9": {
       "id": "uni:yellow_9",
-      "title": "9",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Yellow 9",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_draw2": {
       "id": "uni:yellow_draw2",
-      "title": "Draw Two (+2)",
+      "title": "Yellow Draw Two (+2)",
       "description": "Forces the next player to [k=uni:draw]draw[/k] 2 cards from the [k=uni:draw_pile]draw pile[/k] and [k=uni:skip]skip[/k] their [k=uni:turn]turn[/k]."
     },
     "uni:yellow_reverse": {
       "id": "uni:yellow_reverse",
-      "title": "Reverse",
+      "title": "Yellow Reverse",
       "description": "[k=uni:reverse]Reverses[/k] the direction of [k=uni:play]play[/k]. In 2-player games, acts as a [k=uni:skip]skip[/k]."
     },
     "uni:yellow_skip": {
       "id": "uni:yellow_skip",
-      "title": "Skip",
+      "title": "Yellow Skip",
       "description": "Causes the next player in [k=uni:turn]turn[/k] order to be [k=uni:skip]skipped[/k]."
     }
   },
   "cardKinds": {
     "uni:blue_0": {
-      "title": "0",
-      "description": "Number card 0. If the [k=uni:seven_zero]7-0[/k] rule is active, rotates all hands in [k=uni:turn]turn[/k] direction."
+      "title": "Blue 0",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_1": {
-      "title": "1",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Blue 1",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_2": {
-      "title": "2",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Blue 2",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_3": {
-      "title": "3",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Blue 3",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_4": {
-      "title": "4",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Blue 4",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_5": {
-      "title": "5",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Blue 5",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_6": {
-      "title": "6",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Blue 6",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_7": {
-      "title": "7",
-      "description": "Number card 7. If the [k=uni:seven_zero]7-0[/k] rule is active, swap hands with any player."
+      "title": "Blue 7",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_8": {
-      "title": "8",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Blue 8",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_9": {
-      "title": "9",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Blue 9",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:blue_draw2": {
-      "title": "Draw Two (+2)",
+      "title": "Blue Draw Two (+2)",
       "description": "Forces the next player to [k=uni:draw]draw[/k] 2 cards from the [k=uni:draw_pile]draw pile[/k] and [k=uni:skip]skip[/k] their [k=uni:turn]turn[/k]."
     },
     "uni:blue_reverse": {
-      "title": "Reverse",
+      "title": "Blue Reverse",
       "description": "[k=uni:reverse]Reverses[/k] the direction of [k=uni:play]play[/k]. In 2-player games, acts as a [k=uni:skip]skip[/k]."
     },
     "uni:blue_skip": {
-      "title": "Skip",
+      "title": "Blue Skip",
       "description": "Causes the next player in [k=uni:turn]turn[/k] order to be [k=uni:skip]skipped[/k]."
     },
     "uni:green_0": {
-      "title": "0",
-      "description": "Number card 0. If the [k=uni:seven_zero]7-0[/k] rule is active, rotates all hands in [k=uni:turn]turn[/k] direction."
+      "title": "Green 0",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_1": {
-      "title": "1",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Green 1",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_2": {
-      "title": "2",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Green 2",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_3": {
-      "title": "3",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Green 3",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_4": {
-      "title": "4",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Green 4",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_5": {
-      "title": "5",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Green 5",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_6": {
-      "title": "6",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Green 6",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_7": {
-      "title": "7",
-      "description": "Number card 7. If the [k=uni:seven_zero]7-0[/k] rule is active, swap hands with any player."
+      "title": "Green 7",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_8": {
-      "title": "8",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Green 8",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_9": {
-      "title": "9",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Green 9",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:green_draw2": {
-      "title": "Draw Two (+2)",
+      "title": "Green Draw Two (+2)",
       "description": "Forces the next player to [k=uni:draw]draw[/k] 2 cards from the [k=uni:draw_pile]draw pile[/k] and [k=uni:skip]skip[/k] their [k=uni:turn]turn[/k]."
     },
     "uni:green_reverse": {
-      "title": "Reverse",
+      "title": "Green Reverse",
       "description": "[k=uni:reverse]Reverses[/k] the direction of [k=uni:play]play[/k]. In 2-player games, acts as a [k=uni:skip]skip[/k]."
     },
     "uni:green_skip": {
-      "title": "Skip",
+      "title": "Green Skip",
       "description": "Causes the next player in [k=uni:turn]turn[/k] order to be [k=uni:skip]skipped[/k]."
     },
     "uni:red_0": {
-      "title": "0",
-      "description": "Number card 0. If the [k=uni:seven_zero]7-0[/k] rule is active, rotates all hands in [k=uni:turn]turn[/k] direction."
+      "title": "Red 0",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_1": {
-      "title": "1",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Red 1",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_2": {
-      "title": "2",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Red 2",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_3": {
-      "title": "3",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Red 3",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_4": {
-      "title": "4",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Red 4",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_5": {
-      "title": "5",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Red 5",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_6": {
-      "title": "6",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Red 6",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_7": {
-      "title": "7",
-      "description": "Number card 7. If the [k=uni:seven_zero]7-0[/k] rule is active, swap hands with any player."
+      "title": "Red 7",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_8": {
-      "title": "8",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Red 8",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_9": {
-      "title": "9",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Red 9",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:red_draw2": {
-      "title": "Draw Two (+2)",
+      "title": "Red Draw Two (+2)",
       "description": "Forces the next player to [k=uni:draw]draw[/k] 2 cards from the [k=uni:draw_pile]draw pile[/k] and [k=uni:skip]skip[/k] their [k=uni:turn]turn[/k]."
     },
     "uni:red_reverse": {
-      "title": "Reverse",
+      "title": "Red Reverse",
       "description": "[k=uni:reverse]Reverses[/k] the direction of [k=uni:play]play[/k]. In 2-player games, acts as a [k=uni:skip]skip[/k]."
     },
     "uni:red_skip": {
-      "title": "Skip",
+      "title": "Red Skip",
       "description": "Causes the next player in [k=uni:turn]turn[/k] order to be [k=uni:skip]skipped[/k]."
     },
     "uni:wild": {
@@ -605,213 +605,213 @@
       "description": "Choose the active [k=uni:color]color[/k]. The next player must [k=uni:draw]draw[/k] 4 cards and [k=uni:skip]skip[/k] their [k=uni:turn]turn[/k]."
     },
     "uni:yellow_0": {
-      "title": "0",
-      "description": "Number card 0. If the [k=uni:seven_zero]7-0[/k] rule is active, rotates all hands in [k=uni:turn]turn[/k] direction."
+      "title": "Yellow 0",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_1": {
-      "title": "1",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Yellow 1",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_2": {
-      "title": "2",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Yellow 2",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_3": {
-      "title": "3",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Yellow 3",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_4": {
-      "title": "4",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Yellow 4",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_5": {
-      "title": "5",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Yellow 5",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_6": {
-      "title": "6",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Yellow 6",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_7": {
-      "title": "7",
-      "description": "Number card 7. If the [k=uni:seven_zero]7-0[/k] rule is active, swap hands with any player."
+      "title": "Yellow 7",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_8": {
-      "title": "8",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Yellow 8",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_9": {
-      "title": "9",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "title": "Yellow 9",
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "uni:yellow_draw2": {
-      "title": "Draw Two (+2)",
+      "title": "Yellow Draw Two (+2)",
       "description": "Forces the next player to [k=uni:draw]draw[/k] 2 cards from the [k=uni:draw_pile]draw pile[/k] and [k=uni:skip]skip[/k] their [k=uni:turn]turn[/k]."
     },
     "uni:yellow_reverse": {
-      "title": "Reverse",
+      "title": "Yellow Reverse",
       "description": "[k=uni:reverse]Reverses[/k] the direction of [k=uni:play]play[/k]. In 2-player games, acts as a [k=uni:skip]skip[/k]."
     },
     "uni:yellow_skip": {
-      "title": "Skip",
+      "title": "Yellow Skip",
       "description": "Causes the next player in [k=uni:turn]turn[/k] order to be [k=uni:skip]skipped[/k]."
     }
   },
   "cardInfos": {
     "blue_0": {
       "title": "Blue 0",
-      "description": "Number card 0. If the [k=uni:seven_zero]7-0[/k] rule is active, rotates all hands in [k=uni:turn]turn[/k] direction."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "blue_1": {
       "title": "Blue 1",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "blue_2": {
       "title": "Blue 2",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "blue_3": {
       "title": "Blue 3",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "blue_4": {
       "title": "Blue 4",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "blue_5": {
       "title": "Blue 5",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "blue_6": {
       "title": "Blue 6",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "blue_7": {
       "title": "Blue 7",
-      "description": "Number card 7. If the [k=uni:seven_zero]7-0[/k] rule is active, swap hands with any player."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "blue_8": {
       "title": "Blue 8",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "blue_9": {
       "title": "Blue 9",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "blue_draw2": {
-      "title": "Draw Two (+2)",
+      "title": "Blue Draw Two (+2)",
       "description": "Forces the next player to [k=uni:draw]draw[/k] 2 cards from the [k=uni:draw_pile]draw pile[/k] and [k=uni:skip]skip[/k] their [k=uni:turn]turn[/k]."
     },
     "blue_reverse": {
-      "title": "Reverse",
+      "title": "Blue Reverse",
       "description": "[k=uni:reverse]Reverses[/k] the direction of [k=uni:play]play[/k]. In 2-player games, acts as a [k=uni:skip]skip[/k]."
     },
     "blue_skip": {
-      "title": "Skip",
+      "title": "Blue Skip",
       "description": "Causes the next player in [k=uni:turn]turn[/k] order to be [k=uni:skip]skipped[/k]."
     },
     "green_0": {
       "title": "Green 0",
-      "description": "Number card 0. If the [k=uni:seven_zero]7-0[/k] rule is active, rotates all hands in [k=uni:turn]turn[/k] direction."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "green_1": {
       "title": "Green 1",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "green_2": {
       "title": "Green 2",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "green_3": {
       "title": "Green 3",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "green_4": {
       "title": "Green 4",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "green_5": {
       "title": "Green 5",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "green_6": {
       "title": "Green 6",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "green_7": {
       "title": "Green 7",
-      "description": "Number card 7. If the [k=uni:seven_zero]7-0[/k] rule is active, swap hands with any player."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "green_8": {
       "title": "Green 8",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "green_9": {
       "title": "Green 9",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "green_draw2": {
-      "title": "Draw Two (+2)",
+      "title": "Green Draw Two (+2)",
       "description": "Forces the next player to [k=uni:draw]draw[/k] 2 cards from the [k=uni:draw_pile]draw pile[/k] and [k=uni:skip]skip[/k] their [k=uni:turn]turn[/k]."
     },
     "green_reverse": {
-      "title": "Reverse",
+      "title": "Green Reverse",
       "description": "[k=uni:reverse]Reverses[/k] the direction of [k=uni:play]play[/k]. In 2-player games, acts as a [k=uni:skip]skip[/k]."
     },
     "green_skip": {
-      "title": "Skip",
+      "title": "Green Skip",
       "description": "Causes the next player in [k=uni:turn]turn[/k] order to be [k=uni:skip]skipped[/k]."
     },
     "red_0": {
       "title": "Red 0",
-      "description": "Number card 0. If the [k=uni:seven_zero]7-0[/k] rule is active, rotates all hands in [k=uni:turn]turn[/k] direction."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "red_1": {
       "title": "Red 1",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "red_2": {
       "title": "Red 2",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "red_3": {
       "title": "Red 3",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "red_4": {
       "title": "Red 4",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "red_5": {
       "title": "Red 5",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "red_6": {
       "title": "Red 6",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "red_7": {
       "title": "Red 7",
-      "description": "Number card 7. If the [k=uni:seven_zero]7-0[/k] rule is active, swap hands with any player."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "red_8": {
       "title": "Red 8",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "red_9": {
       "title": "Red 9",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "red_draw2": {
-      "title": "Draw Two (+2)",
+      "title": "Red Draw Two (+2)",
       "description": "Forces the next player to [k=uni:draw]draw[/k] 2 cards from the [k=uni:draw_pile]draw pile[/k] and [k=uni:skip]skip[/k] their [k=uni:turn]turn[/k]."
     },
     "red_reverse": {
-      "title": "Reverse",
+      "title": "Red Reverse",
       "description": "[k=uni:reverse]Reverses[/k] the direction of [k=uni:play]play[/k]. In 2-player games, acts as a [k=uni:skip]skip[/k]."
     },
     "red_skip": {
-      "title": "Skip",
+      "title": "Red Skip",
       "description": "Causes the next player in [k=uni:turn]turn[/k] order to be [k=uni:skip]skipped[/k]."
     },
     "wild": {
@@ -824,54 +824,54 @@
     },
     "yellow_0": {
       "title": "Yellow 0",
-      "description": "Number card 0. If the [k=uni:seven_zero]7-0[/k] rule is active, rotates all hands in [k=uni:turn]turn[/k] direction."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "yellow_1": {
       "title": "Yellow 1",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "yellow_2": {
       "title": "Yellow 2",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "yellow_3": {
       "title": "Yellow 3",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "yellow_4": {
       "title": "Yellow 4",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "yellow_5": {
       "title": "Yellow 5",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "yellow_6": {
       "title": "Yellow 6",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "yellow_7": {
       "title": "Yellow 7",
-      "description": "Number card 7. If the [k=uni:seven_zero]7-0[/k] rule is active, swap hands with any player."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "yellow_8": {
       "title": "Yellow 8",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "yellow_9": {
       "title": "Yellow 9",
-      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]."
+      "description": "Number card. Match by [k=uni:color]color[/k] or number to [k=uni:play]play[/k] onto the [k=uni:discard_pile]discard pile[/k]. If the [k=uni:seven_zero]7-0[/k] rule is active, 0 rotates all hands and 7 swaps hands with any player."
     },
     "yellow_draw2": {
-      "title": "Draw Two (+2)",
+      "title": "Yellow Draw Two (+2)",
       "description": "Forces the next player to [k=uni:draw]draw[/k] 2 cards from the [k=uni:draw_pile]draw pile[/k] and [k=uni:skip]skip[/k] their [k=uni:turn]turn[/k]."
     },
     "yellow_reverse": {
-      "title": "Reverse",
+      "title": "Yellow Reverse",
       "description": "[k=uni:reverse]Reverses[/k] the direction of [k=uni:play]play[/k]. In 2-player games, acts as a [k=uni:skip]skip[/k]."
     },
     "yellow_skip": {
-      "title": "Skip",
+      "title": "Yellow Skip",
       "description": "Causes the next player in [k=uni:turn]turn[/k] order to be [k=uni:skip]skipped[/k]."
     }
   }
