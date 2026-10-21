@@ -24,7 +24,7 @@
 	import AvatarFit from "$components/common/AvatarFit.svelte";
 	import RarityFrame from "$components/shop/RarityFrame.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
-	import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
+	import { wearItem } from "$lib/avatar/previewLoadout";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
 
@@ -152,7 +152,7 @@
 			<RarityFrame rarity={item.rarity}>
 				<span class="slot-art-tile pixel-bordered">
 					<span class="slot-art" aria-hidden="true">
-						<AvatarFit loadout={itemPreviewLoadout(item, loadout, true)} />
+						<AvatarFit loadout={wearItem(loadout, item, true)} />
 					</span>
 				</span>
 				<span class="slot-name font-tiny">

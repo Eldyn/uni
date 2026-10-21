@@ -6,11 +6,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { flushSync } from "svelte";
+import MockThrelte from "$lib/__tests__/components/MockThrelte.svelte";
 import ShopScreen from "$components/shop/ShopScreen.svelte";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
 import { setRuleCatalogueForTest } from "$lib/shop/rules";
 import { setShopBackend, storeShop } from "$lib/stores/shop.svelte";
 import { storeAuth } from "$stores/auth.svelte";
+import { storeAvatar } from "$stores/avatar.svelte";
 import { storeNavigation } from "$stores/navigation.svelte";
 import type { BuyResult, PopularItem } from "$lib/shop/shopBackend";
 import type { Catalogue } from "$lib/avatar/types";
@@ -60,6 +62,17 @@ const { shopMock } = vi.hoisted(() => ({
 
 const { bakedSets } = vi.hoisted(() => ({ bakedSets: [] as unknown[] }));
 
+vi.mock("@threlte/core", () => ({
+	Canvas: MockThrelte,
+	T: new Proxy(
+		{},
+		{
+			get: () => MockThrelte
+		}
+	),
+	useThrelte: () => ({ invalidate: vi.fn() })
+}));
+
 vi.mock("$stores/navigation.svelte", () => ({ storeNavigation: { gotoAuth: vi.fn() } }));
 
 vi.mock("$stores/auth.svelte", () => ({
@@ -100,6 +113,12 @@ function sidebar(container: HTMLElement): HTMLElement {
 	return nav;
 }
 
+function previewStage(container: HTMLElement): HTMLElement {
+	const stage = container.querySelector<HTMLElement>(".shop-preview");
+	if (!stage) throw new Error("no preview stage");
+	return stage;
+}
+
 beforeEach(async () => {
 	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 	setCatalogueForTest(fixture());
@@ -121,6 +140,7 @@ beforeEach(async () => {
 	shopMock.needsLogin = false;
 	storeAuth.isGuest = false;
 	storeAuth.isLoggedIn = true;
+	storeAvatar.loadout = null;
 	storeNavigation.gotoAuth.mockReset();
 	bakedSets.length = 0;
 	// INFO: the wishlist and popular shelves live in the store module, so clear
@@ -655,6 +675,53 @@ describe("ShopScreen", () => {
 		);
 	});
 
+	it("keeps the display body and saved decoration for the whole visit", async () => {
+		storeAvatar.loadout = {
+			shape: "uni:tall",
+			skin: "basic:green",
+			slots: {
+				eyes: { item: "uni:eyes_wide", colours: [] },
+				head_top: { item: "uni:hat_cap", colours: [] }
+			}
+		};
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		const stage = previewStage(container);
+		expect(stage.dataset.previewShape).toBe("uni:round");
+		expect(stage.dataset.previewSkin).toBe("basic:green");
+		expect(stage.dataset.previewEyes).toBe("uni:eyes_wide");
+		expect(stage.dataset.previewHeadTop).toBe("uni:hat_cap");
+
+		// INFO: a refetch that replaces the saved look must not move the base.
+		storeAvatar.loadout = {
+			shape: "uni:round",
+			skin: "basic:red",
+			slots: {}
+		};
+		flushSync();
+
+		expect(stage.dataset.previewShape).toBe("uni:round");
+		expect(stage.dataset.previewSkin).toBe("basic:green");
+		expect(stage.dataset.previewEyes).toBe("uni:eyes_wide");
+	});
+
+	it("shows a tried item on the stage without changing the base", async () => {
+		setCatalogueForTest(fixture({ featured: ["uni:hat_cap"] }));
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		const stage = previewStage(container);
+		await fireEvent.click(
+			within(container.querySelector<HTMLElement>(".shop-hero-row")!).getByRole("button", {
+				name: /try on/i
+			})
+		);
+
+		expect(stage.dataset.previewItem).toBe("uni:hat_cap");
+		expect(stage.dataset.previewShape).toBe("uni:round");
+	});
+
 	it("moves between section tabs and cards with the arrow keys", async () => {
 		const { container } = render(ShopScreen);
 		flushSync();
@@ -727,7 +794,7 @@ describe("ShopScreen", () => {
 		expect(within(dialog).getByText("You already own this.")).toBeInTheDocument();
 	});
 
-	it("tries a palette color on the hero preview", async () => {
+	it("previews a palette color on the stage", async () => {
 		setCatalogueForTest(fixture({ featured: ["uni:hat_cap"] }));
 		const { container } = render(ShopScreen);
 		flushSync();
@@ -738,13 +805,7 @@ describe("ShopScreen", () => {
 			screen.getByRole("dialog").querySelector('[data-swatch-id="uni:neon:volt"]')!
 		);
 
-		expect(bakedSets).toContainEqual(
-			expect.objectContaining({
-				skin: "uni:neon:volt",
-				slots: expect.objectContaining({
-					head_top: expect.objectContaining({ item: "uni:hat_cap" })
-				})
-			})
-		);
+		expect(previewStage(container).dataset.previewSkin).toBe("uni:neon:volt");
+		expect(previewStage(container).dataset.previewShape).toBe("uni:round");
 	});
 });

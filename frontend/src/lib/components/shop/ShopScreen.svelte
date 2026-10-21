@@ -5,8 +5,7 @@
      panels. -->
 <script lang="ts">
 	import { getCatalogue } from "$lib/avatar/catalogue";
-	import { defaultLoadout } from "$lib/avatar/defaultLoadout";
-	import { defaultItemChoice } from "$lib/avatar/previewLoadout";
+	import { itemPreviewLoadout, storefrontBase } from "$lib/avatar/previewLoadout";
 	import { onMount, tick } from "svelte";
 	import { isBuyableNow, isSwatchBuyable } from "$lib/shop/shopBackend";
 	import { compareRarity, paletteRarity } from "$lib/shop/rarity";
@@ -32,6 +31,7 @@
 	import type { ShopRarityFilter, ShopSort } from "$components/shop/ShopFilters.svelte";
 	import ItemDetail from "$components/shop/ItemDetail.svelte";
 	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
+	import AvatarStage from "$components/shop/AvatarStage.svelte";
 	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
 	import ShopSidebar from "$components/shop/ShopSidebar.svelte";
 	import ShopHero from "$components/shop/ShopHero.svelte";
@@ -125,11 +125,22 @@
 	/** The card that opened the drawer, so closing it can return focus. */
 	let triggerId = $state<string | null>(null);
 
-	/** The preview look: TRY ON edits this copy, never the saved loadout. */
-	let previewLoadout = $state<Loadout | null>(storeAvatar.loadout ?? defaultLoadout());
+	/** The frozen storefront base: the display body with the saved decoration. */
+	const storefront = storefrontBase(storeAvatar.loadout);
 
-	/** The viewer's saved look: the shape and skin that dress each item tile. */
-	const viewerLoadout = $derived(storeAvatar.loadout ?? defaultLoadout());
+	/** The live stage look: the storefront base plus the item being tried. */
+	let previewLoadout = $state<Loadout>(storefrontPreview());
+	/** The item shown on the stage, or null for the bare base. */
+	let previewItemId = $state<string | null>(null);
+
+	/** A fresh copy of the base, so the stage can never write through to it. */
+	function storefrontPreview(): Loadout {
+		return {
+			shape: storefront.shape,
+			skin: storefront.skin,
+			slots: { ...storefront.slots }
+		};
+	}
 
 	/** Rule sets the shop may list, in catalogue order. */
 	const visibleRuleItems = $derived(
@@ -150,6 +161,7 @@
 	const discoverLabel = $derived(shopItemText("shop_nav_discover", "Discover", locale));
 	const tabsLabel = $derived(shopItemText("shop_tabs_label", "Shop categories", locale));
 	const gridLabel = $derived(shopItemText("shop_grid_label", "Shop items", locale));
+	const previewLabel = $derived(shopItemText("shop_preview", "Preview", locale));
 	const emptyLabel = $derived(shopItemText("shop_empty_slot", "Nothing here yet.", locale));
 
 	const tabs = $derived(sectionLinks.map((link) => ({ id: link.id, label: link.label })));
@@ -355,30 +367,24 @@
 		}
 	}
 
-	/** The preview look with one item equipped, on a fresh copy. */
+	/** The preview look with one item equipped on the frozen base. */
 	function withItem(loadout: Loadout, item: CatalogueItem): Loadout {
-		if (item.slot === "shape") return { ...loadout, shape: item.id };
-		return {
-			...loadout,
-			slots: {
-				...loadout.slots,
-				[item.slot]: defaultItemChoice(item, loadout.skin, owned.has(item.id))
-			}
-		};
+		return itemPreviewLoadout(item, loadout, owned.has(item.id));
 	}
 
-	/** The hero art bakes the draft avatar already wearing the item. */
+	/** The hero art bakes the storefront avatar already wearing the item. */
 	function heroLoadout(item: CatalogueItem): Loadout {
-		return withItem(previewLoadout ?? defaultLoadout(), item);
+		return itemPreviewLoadout(item, storefront, owned.has(item.id));
 	}
 
 	function tryOn(item: CatalogueItem): void {
-		previewLoadout = withItem(previewLoadout ?? defaultLoadout(), item);
+		previewLoadout = withItem(previewLoadout, item);
+		previewItemId = item.id;
 	}
 
 	/** TRY ON for a color: the preview look wears it as the skin. */
 	function tryColour(swatchId: string): void {
-		previewLoadout = { ...(previewLoadout ?? defaultLoadout()), skin: swatchId };
+		previewLoadout = { ...previewLoadout, skin: swatchId };
 		buyError = null;
 	}
 
@@ -546,7 +552,7 @@
 								{item}
 								owned={owned.has(item.id)}
 								selected={index === focusedCard}
-								loadout={viewerLoadout}
+								loadout={storefront}
 								wishlisted={storeShop.wishlist.has(item.id)}
 								wishlistCount={storeShop.wishlistCount(item.id)}
 								showWishlist={!guest}
@@ -570,6 +576,18 @@
 				</p>
 			{/if}
 		</main>
+
+		<aside
+			class="shop-preview"
+			aria-label={previewLabel}
+			data-preview-item={previewItemId ?? ""}
+			data-preview-shape={previewLoadout.shape}
+			data-preview-skin={previewLoadout.skin}
+			data-preview-eyes={previewLoadout.slots.eyes?.item ?? ""}
+			data-preview-head-top={previewLoadout.slots.head_top?.item ?? ""}
+		>
+			<AvatarStage loadout={previewLoadout} />
+		</aside>
 	</div>
 
 	{#if selected}
@@ -578,7 +596,7 @@
 			owned={owned.has(selected.id)}
 			{balance}
 			{guest}
-			loadout={viewerLoadout}
+			loadout={storefront}
 			onbuy={() => buy(selected)}
 			ontry={() => {
 				if (!isRuleSetItem(selected)) tryOn(selected);
@@ -594,7 +612,7 @@
 			{owned}
 			{balance}
 			{guest}
-			loadout={viewerLoadout}
+			loadout={storefront}
 			onbuy={(swatch) => void buySwatch(swatch)}
 			ontry={tryColour}
 			onclose={closePalette}
@@ -621,13 +639,25 @@
 		position: relative;
 		z-index: 1;
 		display: grid;
-		grid-template-columns: 14rem minmax(0, 1fr);
+		grid-template-columns: 14rem minmax(0, 1fr) minmax(14rem, 18rem);
 		gap: 1rem;
 		align-items: start;
 	}
 
 	.shop-sidebar-slot {
 		min-width: 0;
+	}
+
+	.shop-preview {
+		position: sticky;
+		top: 0.5rem;
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		min-height: clamp(16rem, 42vh, 30rem);
+		overflow: hidden;
+		border: 2px solid var(--border);
+		background: color-mix(in srgb, var(--surface-deep) 82%, transparent);
 	}
 
 	.shop-main {
@@ -679,6 +709,11 @@
 
 		.shop-sidebar-slot {
 			display: none;
+		}
+
+		.shop-preview {
+			position: static;
+			min-height: 18rem;
 		}
 
 		.shop-hero-row {
