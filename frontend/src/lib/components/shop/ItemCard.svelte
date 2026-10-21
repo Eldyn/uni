@@ -1,6 +1,7 @@
-<!-- One item on the shop stage: art on a stage tile, the item name, and either
-     the price or an OWNED ribbon, all inside a rarity frame. A click or Enter
-     asks the screen to open the item's detail panel. -->
+<!-- One item on the shop stage: art on a square stage tile, then the bottom
+     strip with the item name centred above the price or an OWNED ribbon, all
+     inside a rarity frame. A click or Enter asks the screen to open the
+     purchase modal. -->
 <script module lang="ts">
 	import * as messages from "$lib/paraglide/messages.js";
 	import type { CatalogueItem } from "$lib/avatar/types";
@@ -75,14 +76,18 @@
 		<span class="item-art-tile pixel-bordered">
 			<span class="item-art" aria-hidden="true"><AvatarFit loadout={preview} /></span>
 		</span>
-		<span class="item-name font-tiny">{name}</span>
-		{#if owned}
-			<span class="item-owned font-tiny">{ownedLabel}</span>
-		{:else}
-			<span class="item-price font-pixel">
-				<BlankIcon label={currencyName} />{item.price}
+		<span class="item-footer">
+			<span class="item-name font-tiny">{name}</span>
+			<span class="item-meta">
+				{#if owned}
+					<span class="item-owned font-tiny">{ownedLabel}</span>
+				{:else}
+					<span class="item-price font-pixel">
+						<BlankIcon label={currencyName} />{item.price}
+					</span>
+				{/if}
 			</span>
-		{/if}
+		</span>
 	</RarityFrame>
 </button>
 
@@ -138,10 +143,21 @@
 		height: 100%;
 	}
 
+	.item-footer {
+		display: flex;
+		flex-direction: column;
+		padding: 0.3rem 0.4rem 0.35rem;
+	}
+
+	.item-meta {
+		display: flex;
+		align-items: center;
+	}
+
 	.item-name {
 		/* A very long or pseudo-localised name wraps instead of widening the card. */
 		min-width: 0;
-		padding: 0.35rem 0.4rem 0;
+		padding: 0 0 0.1rem;
 		overflow-wrap: anywhere;
 		text-align: center;
 		line-height: 1.15;
@@ -152,9 +168,7 @@
 	.item-owned {
 		display: flex;
 		align-items: center;
-		justify-content: center;
 		gap: 0.3rem;
-		padding: 0.35rem 0.4rem 0.5rem;
 		font-size: 0.85rem;
 	}
 

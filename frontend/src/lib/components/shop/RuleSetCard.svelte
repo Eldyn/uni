@@ -1,7 +1,6 @@
-<!-- One rule set on the shop shelf: the name, how many mods it grants, its
-     rarity, and either the price or an OWNED ribbon. A rule set carries no art,
-     so the card shows text inside the rarity frame. A click or Enter asks the
-     screen to open its detail panel. -->
+<!-- One rule set on the shop shelf: the mods and rarity in a square body, then
+     the bottom strip with the name centred above the price or an OWNED ribbon.
+     A rule set carries no art, so the card shows text inside the rarity frame. -->
 <script lang="ts">
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import RarityFrame from "$components/shop/RarityFrame.svelte";
@@ -48,7 +47,6 @@
 		onkeydown={activate}
 	>
 		<RarityFrame rarity={item.rarity}>
-			<span class="rule-set-name">{name}</span>
 			<span class="rule-set-body">
 				<span class="rule-set-mods">{item.mods.length} {modsLabel}</span>
 				<span class="rule-set-rarity" style="color: {rarityLabelColour(item.rarity)}">
@@ -56,11 +54,14 @@
 				</span>
 			</span>
 			<span class="rule-set-footer">
-				{#if owned}
-					<span class="rule-set-owned">{ownedLabel}</span>
-				{:else}
-					<span class="rule-set-price"><BlankIcon label={currencyName} />{item.price}</span>
-				{/if}
+				<span class="rule-set-name">{name}</span>
+				<span class="rule-set-meta">
+					{#if owned}
+						<span class="rule-set-owned">{ownedLabel}</span>
+					{:else}
+						<span class="rule-set-price"><BlankIcon label={currencyName} />{item.price}</span>
+					{/if}
+				</span>
 			</span>
 		</RarityFrame>
 	</button>
@@ -105,7 +106,7 @@
 
 	.rule-set-name {
 		display: block;
-		padding: 0.4rem 0.5rem 0.15rem;
+		padding: 0 0 0.1rem;
 		font-family: var(--pypx);
 		font-weight: 800;
 		font-size: 0.8rem;
@@ -145,9 +146,13 @@
 
 	.rule-set-footer {
 		display: flex;
+		flex-direction: column;
+		padding: 0.3rem 0.45rem 0.35rem;
+	}
+
+	.rule-set-meta {
+		display: flex;
 		align-items: center;
-		justify-content: flex-end;
-		padding: 0.35rem 0.45rem 0.5rem;
 	}
 
 	.rule-set-price,

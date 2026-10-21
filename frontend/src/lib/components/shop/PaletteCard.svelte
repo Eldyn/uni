@@ -1,5 +1,6 @@
-<!-- One paid palette on the shop stage: its colors as a pixel grid, the
-     name, and the lowest price still for sale or an OWNED ribbon. -->
+<!-- One paid palette on the shop stage: its colors as a pixel grid, then the
+     bottom strip with the name centred above the lowest price still for sale or
+     an OWNED ribbon. -->
 <script lang="ts">
 	import RarityFrame from "$components/shop/RarityFrame.svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
@@ -40,14 +41,18 @@
 >
 	<RarityFrame rarity={paletteRarity(palette)}>
 		<span class="palette-card-art"><PaletteSwatches swatches={palette.swatches} size={14} /></span>
-		<span class="palette-card-name font-tiny">{name}</span>
-		{#if price === null}
-			<span class="palette-card-owned font-tiny">{ownedLabel}</span>
-		{:else}
-			<span class="palette-card-price font-pixel">
-				<BlankIcon label={currencyName} />{price}
+		<span class="palette-card-footer">
+			<span class="palette-card-name font-tiny">{name}</span>
+			<span class="palette-card-meta">
+				{#if price === null}
+					<span class="palette-card-owned font-tiny">{ownedLabel}</span>
+				{:else}
+					<span class="palette-card-price font-pixel">
+						<BlankIcon label={currencyName} />{price}
+					</span>
+				{/if}
 			</span>
-		{/if}
+		</span>
 	</RarityFrame>
 </button>
 
@@ -91,8 +96,19 @@
 		overflow: hidden;
 	}
 
+	.palette-card-footer {
+		display: flex;
+		flex-direction: column;
+		padding: 0.3rem 0.4rem 0.35rem;
+	}
+
+	.palette-card-meta {
+		display: flex;
+		align-items: center;
+	}
+
 	.palette-card-name {
-		padding: 0.35rem 0.4rem 0;
+		padding: 0 0 0.1rem;
 		overflow-wrap: anywhere;
 		text-align: center;
 		color: var(--text-h);
@@ -102,9 +118,7 @@
 	.palette-card-owned {
 		display: flex;
 		align-items: center;
-		justify-content: center;
 		gap: 0.3rem;
-		padding: 0.35rem 0.4rem 0.5rem;
 		font-size: 0.85rem;
 	}
 

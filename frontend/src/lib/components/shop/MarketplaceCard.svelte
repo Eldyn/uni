@@ -1,7 +1,7 @@
-<!-- One marketplace card: the item name top centre, the art centred below it, the
-     wishlist count bottom left and the price bottom right with the Blank icon.
-     The whole card opens the detail drawer; the wishlist toggle is a separate
-     control in the corner that never opens it. -->
+<!-- One marketplace card: the art in a square tile, then the bottom strip with
+     the name centred on its own line above a row of price left and wishlist
+     right. The whole card opens the purchase modal; the wishlist toggle is a
+     separate control in the corner that never opens it. -->
 <script lang="ts">
 	import AvatarFit from "$components/common/AvatarFit.svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
@@ -70,24 +70,26 @@
 		onkeydown={activate}
 	>
 		<RarityFrame rarity={item.rarity}>
-			<span class="marketplace-name">{name}</span>
 			<span class="marketplace-art-tile pixel-bordered">
 				<span class="marketplace-art" aria-hidden="true"><AvatarFit loadout={preview} /></span>
 			</span>
 			<span class="marketplace-footer">
-				{#if showWishlist}
-					<span class="marketplace-wishlist-count" data-wishlist-count={wishlistCount}>
-						<svg class="marketplace-bookmark" viewBox="0 0 10 10" aria-hidden="true">
-							<path d="M2 1h6v8L5 6.5 2 9z" />
-						</svg>
-						{wishlistCount}
-					</span>
-				{/if}
-				{#if owned}
-					<span class="marketplace-owned">{ownedLabel}</span>
-				{:else}
-					<span class="marketplace-price"><BlankIcon label={currencyName} />{item.price}</span>
-				{/if}
+				<span class="marketplace-name">{name}</span>
+				<span class="marketplace-meta">
+					{#if owned}
+						<span class="marketplace-owned">{ownedLabel}</span>
+					{:else}
+						<span class="marketplace-price"><BlankIcon label={currencyName} />{item.price}</span>
+					{/if}
+					{#if showWishlist}
+						<span class="marketplace-wishlist-count" data-wishlist-count={wishlistCount}>
+							<svg class="marketplace-bookmark" viewBox="0 0 10 10" aria-hidden="true">
+								<path d="M2 1h6v8L5 6.5 2 9z" />
+							</svg>
+							{wishlistCount}
+						</span>
+					{/if}
+				</span>
 			</span>
 		</RarityFrame>
 	</button>
@@ -148,7 +150,7 @@
 
 	.marketplace-name {
 		display: block;
-		padding: 0.4rem 2rem 0.15rem;
+		padding: 0 0 0.15rem;
 		font-family: var(--pypx);
 		font-weight: 800;
 		font-size: 0.8rem;
@@ -179,10 +181,15 @@
 
 	.marketplace-footer {
 		display: flex;
+		flex-direction: column;
+		padding: 0.35rem 0.45rem 0.4rem;
+	}
+
+	.marketplace-meta {
+		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.4rem;
-		padding: 0.35rem 0.45rem 0.5rem;
 	}
 
 	.marketplace-wishlist-count {
@@ -206,7 +213,6 @@
 		display: flex;
 		align-items: center;
 		gap: 0.3rem;
-		margin-left: auto;
 		font-family: var(--pypx);
 		font-weight: 800;
 		font-size: 0.85rem;

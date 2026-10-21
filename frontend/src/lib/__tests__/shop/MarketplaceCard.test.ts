@@ -1,6 +1,7 @@
-// The marketplace card: name top centre in Pypx thick, art in the middle, the
-// wishlist count bottom left and the price bottom right. The card opens the
-// detail drawer; the wishlist toggle is a separate control that does not.
+// The marketplace card: art in a square tile, then the bottom strip with the
+// name centred on its own line, a row of price left and wishlist right. The
+// card opens the purchase modal; the wishlist toggle is a separate control
+// that does not.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
@@ -75,6 +76,17 @@ describe("MarketplaceCard", () => {
 		expect(screen.getByText("Cap")).toBeInTheDocument();
 		expect(document.querySelector(".marketplace-price")).toHaveTextContent("80");
 		expect(screen.getByRole("img", { name: "Blank" })).toBeInTheDocument();
+	});
+
+	it("stacks the name above a row of price left and wishlist right", () => {
+		const { container } = renderCard();
+
+		const strip = container.querySelector(".marketplace-footer")!;
+		expect(strip.firstElementChild).toHaveClass("marketplace-name");
+
+		const meta = strip.querySelector(".marketplace-meta")!;
+		expect(meta.firstElementChild).toHaveClass("marketplace-price");
+		expect(meta.lastElementChild).toHaveClass("marketplace-wishlist-count");
 	});
 
 	it("shows the wishlist count with a bookmark icon", () => {

@@ -58,23 +58,17 @@
 		id: ShopSection;
 		key: string;
 		fallback: string;
-		group: "discover" | "categories";
 	}
 
 	const SECTION_DEFS: SectionDef[] = [
-		{ id: "featured", key: "shop_nav_featured", fallback: "Featured", group: "discover" },
-		{ id: "popular", key: "shop_nav_popular", fallback: "Popular", group: "discover" },
-		{ id: "new", key: "shop_nav_new", fallback: "New", group: "discover" },
-		{ id: "wishlist", key: "shop_nav_wishlist", fallback: "Wishlist", group: "discover" },
-		{ id: "character", key: "shop_nav_character", fallback: "Character", group: "categories" },
-		{ id: "table", key: "shop_nav_table", fallback: "Table", group: "categories" },
-		{
-			id: "collections",
-			key: "shop_nav_collections",
-			fallback: "Collections",
-			group: "categories"
-		},
-		{ id: "rules", key: "shop_nav_rules", fallback: "Rules", group: "categories" }
+		{ id: "featured", key: "shop_nav_featured", fallback: "Featured" },
+		{ id: "popular", key: "shop_nav_popular", fallback: "Popular" },
+		{ id: "new", key: "shop_nav_new", fallback: "New" },
+		{ id: "wishlist", key: "shop_nav_wishlist", fallback: "Wishlist" },
+		{ id: "character", key: "shop_nav_character", fallback: "Character" },
+		{ id: "table", key: "shop_nav_table", fallback: "Table" },
+		{ id: "collections", key: "shop_nav_collections", fallback: "Collections" },
+		{ id: "rules", key: "shop_nav_rules", fallback: "Rules" }
 	];
 
 	/** The hero row: one large tile plus a 2x2 grid of small ones. */
@@ -156,11 +150,9 @@
 	const sectionLinks = $derived(
 		SECTION_DEFS.filter((def) => def.id !== "rules" || visibleRuleItems.length > 0).map((def) => ({
 			id: def.id,
-			label: shopItemText(def.key, def.fallback, locale),
-			group: def.group
+			label: shopItemText(def.key, def.fallback, locale)
 		}))
 	);
-	const discoverLabel = $derived(shopItemText("shop_nav_discover", "Discover", locale));
 	const tabsLabel = $derived(shopItemText("shop_tabs_label", "Shop categories", locale));
 	const gridLabel = $derived(shopItemText("shop_grid_label", "Shop items", locale));
 	const previewLabel = $derived(shopItemText("shop_preview", "Preview", locale));
@@ -495,8 +487,7 @@
 			<ShopSidebar
 				active={section}
 				onselect={selectSection}
-				{discoverLabel}
-				categoriesLabel={tabsLabel}
+				label={tabsLabel}
 				links={sectionLinks}
 			/>
 		</div>
@@ -652,7 +643,7 @@
 		position: relative;
 		z-index: 1;
 		display: grid;
-		grid-template-columns: 14rem minmax(0, 1fr) minmax(14rem, 18rem);
+		grid-template-columns: 3.5rem minmax(0, 1fr) minmax(14rem, 18rem);
 		gap: 1rem;
 		align-items: start;
 	}

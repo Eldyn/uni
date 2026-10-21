@@ -179,19 +179,13 @@ describe("ShopScreen", () => {
 		expect(container.querySelectorAll(".shop-backdrop")).toHaveLength(1);
 	});
 
-	it("shows the two sidebar groups and every section link", () => {
+	it("renders the icon rail with one button per section", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
 		const nav = sidebar(container);
-		const groups = nav.querySelectorAll('[role="group"]');
-		expect(groups).toHaveLength(2);
-		expect(groups[0]).toHaveTextContent("Discover");
-
-		const links = [...nav.querySelectorAll<HTMLElement>("[data-section]")].map(
-			(link) => link.textContent?.trim() ?? ""
-		);
-		expect(links).toEqual([
+		const buttons = within(nav).getAllByRole("button");
+		expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
 			"Featured",
 			"Popular",
 			"New",
@@ -200,9 +194,22 @@ describe("ShopScreen", () => {
 			"Table",
 			"Collections"
 		]);
-		expect(within(nav).getByRole("button", { name: "Featured" }).getAttribute("aria-current")).toBe(
+		expect(nav.textContent?.trim()).toBe("");
+		expect(within(nav).getByRole("button", { name: "Featured" })).toHaveAttribute(
+			"aria-current",
 			"page"
 		);
+		expect(nav.querySelectorAll(".shop-rail-marker")).toHaveLength(1);
+	});
+
+	it("shows eight rail buttons once the Rules section is listed", () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		const nav = sidebar(container);
+		expect(within(nav).getAllByRole("button")).toHaveLength(8);
+		expect(within(nav).getByRole("button", { name: "Rules" })).toBeInTheDocument();
 	});
 
 	it("renders no Rules link when the rule catalogue is empty", () => {
@@ -812,9 +819,9 @@ describe("ShopScreen", () => {
 		expect(document.activeElement).toBe(cards[1]);
 	});
 
-	it("lays the shell out with a 14rem sidebar and a 2fr hero", () => {
+	it("lays the shell out with a narrow icon rail and a 2fr hero", () => {
 		// jsdom has no layout, so the rules are pinned in the component source.
-		expect(shopSource).toMatch(/grid-template-columns:\s*14rem\s+minmax\(0,\s*1fr\)/);
+		expect(shopSource).toMatch(/grid-template-columns:\s*3\.5rem\s+minmax\(0,\s*1fr\)/);
 		expect(shopSource).toMatch(/grid-template-columns:\s*minmax\(0,\s*2fr\)\s+minmax\(0,\s*1fr\)/);
 	});
 
