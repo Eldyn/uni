@@ -2005,6 +2005,18 @@ bool MatchInstance::PassWindow(const std::string& username) {
     return true;
 }
 
+void MatchInstance::ForceTurn() {
+    if (!started_ || finished_ || assembly_ == nullptr) return;
+    // INFO: an open window closes through its normal timeout route so the
+    //       default debt resolution still runs; the prompt is simply dropped.
+    if (pending_window_.has_value()) {
+        const CausalScope causal_scope(causal_frame_, std::nullopt,
+                                       ops::kCauseWindowTimeout);
+        CloseWindowRoute("timeout");
+    }
+    pending_input_.reset();
+}
+
 bool MatchInstance::WindowWinnerReady() const {
     return WindowOpen() && pending_window_->has_winner
            && WindowHoldMs() > 0 && WindowHoldElapsed();

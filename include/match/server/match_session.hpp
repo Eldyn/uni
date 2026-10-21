@@ -148,6 +148,14 @@ public:
      */
     bool PassWindow(const std::string& username);
 
+    /**
+     * @brief Drop the current seat's pending window / op-input prompt.
+     *
+     * Thin forwarding to `MatchInstance::ForceTurn`, used by the Creative
+     * director force-turn op before it re-arms the turn driver.
+     */
+    void ForceTurn();
+
     /** @brief Advance engine timers / round bookkeeping. */
     void Tick();
 

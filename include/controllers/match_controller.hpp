@@ -8,8 +8,11 @@
 #include <transport/itimer_service.hpp>
 #include <nlohmann/json.hpp>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <random>
+#include <set>
+#include <string>
 
 /**
  * @file match_controller.hpp
@@ -207,8 +210,22 @@ private:
      */
     bool ResolveAfkHeldDraw(match::server::MatchSession& session,
                             const std::string& username);
-    bool paused_creative_ = false;
+
+    /** @brief True while the Creative director has paused `lobby_id`. */
+    bool IsLobbyPaused(uint32_t lobby_id) const;
+
+    /** @brief Forget every pause flag owned by `lobby` (match end / destroy). */
+    void ClearLobbyPause(Lobby* lobby);
+
+    /** @brief Arm the loading-barrier timeout for `lobby` once. */
+    void ArmReadyTimer(Lobby* lobby);
+
+    /** @brief Drop the current seat's pending window and op-input prompt. */
+    void ClearPendingSeatAction(Lobby* lobby);
+
     void ClearCreativeTimers(uint32_t lobby_id);
+    std::set<uint32_t> paused_lobbies_;
+    std::map<std::string, uint32_t> paused_lobby_ids_by_code_;
     std::shared_ptr<match::server::ScriptQueues> script_queues_ =
         std::make_shared<match::server::ScriptQueues>();
 };

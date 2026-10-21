@@ -242,6 +242,16 @@ public:
      */
     bool PassWindow(const std::string& username);
 
+    /**
+     * @brief Drop the current seat's pending window / op-input prompt.
+     *
+     * Creative director `force_turn` support: an open window is closed through
+     * the normal timeout route (so its default debt resolution still runs),
+     * and a parked op input is discarded so the next turn driver is not
+     * blocked by a prompt owned by the seat being skipped.
+     */
+    void ForceTurn();
+
     /** @brief True while a response window is open on the match entity. */
     bool WindowOpen() const;
 

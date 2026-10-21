@@ -140,6 +140,8 @@ bool MatchSession::PassWindow(const std::string& username) {
     return engine_->PassWindow(username);
 }
 
+void MatchSession::ForceTurn() { engine_->ForceTurn(); }
+
 void MatchSession::Tick() { engine_->Tick(); }
 
 bool MatchSession::ArmTurnTimer(int64_t duration_ms) {

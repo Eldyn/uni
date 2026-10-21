@@ -37,12 +37,15 @@ namespace ecs = match::ecs;
 class FakeLobbyStore : public ILobbyStore {
 public:
     Lobby lobby;
+    std::map<uint32_t, Lobby> extra_lobbies;
     uint32_t match_over_notifications = 0;
     std::vector<std::string> store_calls;
     std::map<std::string, std::int64_t> payouts_to_settle;
 
     Lobby* GetLobbyById(uint32_t id) override {
-        return (lobby.id == id) ? &lobby : nullptr;
+        if (lobby.id == id) return &lobby;
+        const auto extra = extra_lobbies.find(id);
+        return extra == extra_lobbies.end() ? nullptr : &extra->second;
     }
 
     void OnGameStarted(MatchStartedCallback cb) override {
@@ -75,12 +78,25 @@ public:
         if (lobby.session) lobby.session->SetPayouts(payouts_to_settle);
     }
 
-    void FireGameStarted() {
-        for (auto& cb : game_started_cbs) cb(&lobby);
+    void FireGameStarted(Lobby* target = nullptr) {
+        for (auto& cb : game_started_cbs) cb(target != nullptr ? target : &lobby);
     }
 
-    void FireMatchSeatDisconnected() {
-        for (auto& cb : match_seat_disconnected_cbs) cb(&lobby);
+    void FireMatchSeatDisconnected(Lobby* target = nullptr) {
+        for (auto& cb : match_seat_disconnected_cbs) {
+            cb(target != nullptr ? target : &lobby);
+        }
+    }
+
+    void FireMatchAborted(const std::string& winner,
+                          Lobby* target = nullptr) {
+        for (auto& cb : match_aborted_cbs) {
+            cb(target != nullptr ? target : &lobby, winner);
+        }
+    }
+
+    void FireLobbyDestroyed(const std::string& lobby_code) {
+        for (auto& cb : lobby_destroyed_cbs) cb(lobby_code);
     }
 
     std::vector<MatchStartedCallback>   game_started_cbs;
@@ -183,17 +199,25 @@ struct MatchFixture {
     // LobbyController would after a real match start).
     void SetupMatch(const std::vector<std::pair<std::string, bool>>& players_info,
                      const LobbySettings& settings) {
-        store.lobby.id = 1;
-        store.lobby.invite_code = "TEST01";
-        store.lobby.host = players_info.front().first;
-        store.lobby.settings = settings;
-        store.lobby.members.clear();
-        store.lobby.session.reset();
+        SetupMatchFor(store.lobby, 1, "TEST01", players_info, settings);
+    }
+
+    // Same as SetupMatch, for a lobby other than the fixture's primary one.
+    void SetupMatchFor(Lobby& target, uint32_t lobby_id,
+                       const std::string& invite_code,
+                       const std::vector<std::pair<std::string, bool>>& players_info,
+                       const LobbySettings& settings) {
+        target.id = lobby_id;
+        target.invite_code = invite_code;
+        target.host = players_info.front().first;
+        target.settings = settings;
+        target.members.clear();
+        target.session.reset();
 
         int seat = 0;
         for (const auto& [username, is_bot] : players_info) {
-            store.lobby.members.emplace_back(username, SeatSocket(seat),
-                                             !is_bot, is_bot, seat);
+            target.members.emplace_back(username, SeatSocket(seat),
+                                        !is_bot, is_bot, seat);
             ++seat;
         }
 
@@ -217,7 +241,7 @@ struct MatchFixture {
         match::engine::MatchAssemblyOptions options;
         options.starting_cards = settings.starting_cards;
         options.seed = 12345;
-        for (const auto& member : store.lobby.members) {
+        for (const auto& member : target.members) {
             options.players.push_back({member.username, member.is_bot,
                                        member.is_connected, member.is_ready});
         }
@@ -235,13 +259,18 @@ struct MatchFixture {
             std::move(result.assembly), skewed_clock);
 
         match::server::MatchSession::SocketMap sockets;
-        for (const auto& member : store.lobby.members) {
+        for (const auto& member : target.members) {
             sockets[member.username] = member.socket;
         }
-        store.lobby.session = std::make_unique<match::server::MatchSession>(
+        target.session = std::make_unique<match::server::MatchSession>(
             std::move(engine), std::move(active_mods), std::move(sockets));
 
-        store.FireGameStarted();
+        store.FireGameStarted(&target);
+    }
+
+    void OpenBarrierNow(Lobby& target) {
+        const std::string key = "ready_" + std::to_string(target.id);
+        if (timers.Has(key)) timers.Fire(key);
     }
 
     match::engine::MatchInstance& Engine() {
@@ -259,11 +288,12 @@ struct MatchFixture {
     // and dispatched through the router (mirrors LobbyController's own data).
     std::map<std::string, PerSocketData> socket_data;
 
-    WsContext ContextFor(const std::string& username) {
+    WsContext ContextFor(const std::string& username, Lobby* target = nullptr) {
+        Lobby& lobby = target != nullptr ? *target : store.lobby;
         PerSocketData& sd = socket_data[username];
         sd.username = username;
-        sd.lobby_id = store.lobby.id;
-        LobbyMember* member = store.lobby.FindMember(username);
+        sd.lobby_id = lobby.id;
+        LobbyMember* member = lobby.FindMember(username);
         AppWebSocket* sock = member != nullptr ? member->socket : nullptr;
         return WsContext{sock, &sd, uWS::OpCode::TEXT};
     }
@@ -452,6 +482,224 @@ TEST_CASE("director: pause freezes the turn driver and step resumes it") {
         {"action", ws::ClientAction::kDirectorCommand},
         {"op", "step"}});
     CHECK(f.timers.Has("turn_1"));
+}
+
+TEST_CASE("director: unpause re-arms the turn driver and the ready timer") {
+    MatchFixture f;
+    LobbySettings settings = settings_with_mode(BotTakeoverMode::kWaitUntilTurnEnd);
+    settings.creative = true;
+    settings.ranked = false;
+    f.SetupMatch(human_vs_bot(), settings);
+    f.OpenBarrierNow();
+    REQUIRE(f.timers.Has("turn_1"));
+
+    const auto pause = [&]() {
+        f.router.Dispatch(f.ContextFor("Alice"), json{
+            {"action", ws::ClientAction::kDirectorCommand},
+            {"op", "pause"}});
+    };
+
+    pause();
+    CHECK_FALSE(f.timers.Has("turn_1"));
+    CHECK_FALSE(f.timers.Has("ready_1"));
+
+    pause();
+    CHECK(f.timers.Has("turn_1"));
+    CHECK(f.timers.Has("ready_1"));
+}
+
+TEST_CASE("director: pausing one lobby leaves another lobby running") {
+    MatchFixture f;
+    LobbySettings settings = settings_with_mode(BotTakeoverMode::kWaitUntilTurnEnd);
+    settings.creative = true;
+    settings.ranked = false;
+    f.SetupMatch(human_vs_bot(), settings);
+    f.OpenBarrierNow();
+
+    Lobby& second = f.store.extra_lobbies[2];
+    f.SetupMatchFor(second, 2, "TEST02", human_vs_bot(), settings);
+    f.OpenBarrierNow(second);
+    REQUIRE(f.timers.Has("turn_1"));
+    REQUIRE(f.timers.Has("turn_2"));
+
+    f.router.Dispatch(f.ContextFor("Alice"), json{
+        {"action", ws::ClientAction::kDirectorCommand},
+        {"op", "pause"}});
+
+    CHECK_FALSE(f.timers.Has("turn_1"));
+    CHECK(f.timers.Has("turn_2"));
+}
+
+TEST_CASE("director: a paused lobby's turn timer callback does nothing") {
+    MatchFixture f;
+    LobbySettings settings = settings_with_mode(BotTakeoverMode::kWaitUntilTurnEnd);
+    settings.creative = true;
+    settings.ranked = false;
+    f.SetupMatch(human_vs_bot(), settings);
+    f.OpenBarrierNow();
+
+    const auto pause = [&]() {
+        f.router.Dispatch(f.ContextFor("Alice"), json{
+            {"action", ws::ClientAction::kDirectorCommand},
+            {"op", "pause"}});
+    };
+    const auto step = [&]() {
+        f.router.Dispatch(f.ContextFor("Alice"), json{
+            {"action", ws::ClientAction::kDirectorCommand},
+            {"op", "step"}});
+    };
+
+    pause();
+    // `step` re-arms the driver once, then restores the pause; the late timer
+    // must not start another turn.
+    step();
+    const int armed = f.timers.schedule_counts["turn_1"];
+    REQUIRE(armed > 0);
+
+    f.timers.Fire("turn_1");
+    CHECK_EQ(f.timers.schedule_counts["turn_1"], armed);
+}
+
+TEST_CASE("director: match end clears the Creative pause") {
+    MatchFixture f;
+    LobbySettings settings = settings_with_mode(BotTakeoverMode::kWaitUntilTurnEnd);
+    settings.creative = true;
+    settings.ranked = false;
+    f.SetupMatch(human_vs_bot(), settings);
+    f.OpenBarrierNow();
+
+    f.router.Dispatch(f.ContextFor("Alice"), json{
+        {"action", ws::ClientAction::kDirectorCommand},
+        {"op", "pause"}});
+
+    // INFO: pause only stops the controller timers; engine input still flows,
+    //       so a winning play ends the match while paused.
+    REQUIRE(f.Engine().GetCurrentPlayerUsername() == "Alice");
+    const std::vector<match::ecs::Entity> wilds =
+        CardsByKind(f.Engine(), "uni:wild");
+    REQUIRE(wilds.size() >= 1);
+    ForceHand(f.Engine(), *f.Engine().FindPlayer("Alice"), {wilds[0]});
+    f.router.Dispatch(f.ContextFor("Alice"), json{
+        {"action", ws::ClientAction::kMatchPlayCard},
+        {"card_id", BitsOf(f.Engine(), wilds[0])}});
+    f.router.Dispatch(f.ContextFor("Alice"), json{
+        {"action", ws::ClientAction::kMatchPromptResponse},
+        {"prompt_id", "choose_color"},
+        {"value", "red"}});
+    REQUIRE(f.Engine().IsMatchOver());
+
+    // INFO: a fresh match in the same lobby must start unpaused.
+    f.SetupMatch(human_vs_bot(), settings);
+    f.OpenBarrierNow();
+    CHECK(f.timers.Has("turn_1"));
+}
+
+TEST_CASE("director: lobby teardown clears the Creative pause") {
+    MatchFixture f;
+    LobbySettings settings = settings_with_mode(BotTakeoverMode::kWaitUntilTurnEnd);
+    settings.creative = true;
+    settings.ranked = false;
+    f.SetupMatch(human_vs_bot(), settings);
+    f.OpenBarrierNow();
+
+    f.router.Dispatch(f.ContextFor("Alice"), json{
+        {"action", ws::ClientAction::kDirectorCommand},
+        {"op", "pause"}});
+    f.store.FireLobbyDestroyed(f.store.lobby.invite_code);
+
+    f.SetupMatch(human_vs_bot(), settings);
+    f.OpenBarrierNow();
+    CHECK(f.timers.Has("turn_1"));
+}
+
+TEST_CASE("director: force_turn closes an open response window") {
+    MatchFixture f;
+    LobbySettings settings = settings_with_mode(BotTakeoverMode::kWaitUntilTurnEnd);
+    settings.creative = true;
+    settings.ranked = false;
+    settings.active_mods = {"jump_in"};
+    f.SetupMatch(human_vs_bot(), settings);
+    f.OpenBarrierNow();
+
+    match::engine::MatchInstance& engine = f.Engine();
+    const std::string current = engine.GetCurrentPlayerUsername();
+    REQUIRE_FALSE(current.empty());
+    engine.Store().Get<match::ecs::ActiveTypeReq>(engine.Registries().match)
+        ->type = "red";
+    const std::vector<match::ecs::Entity> red2 =
+        CardsByKind(engine, "uni:red_draw2");
+    REQUIRE(red2.size() >= 2);
+    ForceHand(engine, *engine.FindPlayer(current), {red2[0], red2[1]});
+    REQUIRE(f.router.Dispatch(f.ContextFor(current), json{
+        {"action", ws::ClientAction::kMatchPlayCard},
+        {"card_id", BitsOf(engine, red2[0])}}));
+    REQUIRE(engine.WindowOpen());
+
+    f.router.Dispatch(f.ContextFor("Alice"), json{
+        {"action", ws::ClientAction::kDirectorCommand},
+        {"op", "force_turn"}});
+
+    CHECK_FALSE(engine.WindowOpen());
+}
+
+TEST_CASE("director: force_turn clears a pending op-input prompt") {
+    MatchFixture f;
+    LobbySettings settings = settings_with_mode(BotTakeoverMode::kWaitUntilTurnEnd);
+    settings.creative = true;
+    settings.ranked = false;
+    f.SetupMatch(human_vs_bot(), settings);
+    f.OpenBarrierNow();
+
+    match::engine::MatchInstance& engine = f.Engine();
+    const std::string current = engine.GetCurrentPlayerUsername();
+    REQUIRE_FALSE(current.empty());
+    const std::vector<match::ecs::Entity> wilds =
+        CardsByKind(engine, "uni:wild");
+    REQUIRE(wilds.size() >= 2);
+    ForceHand(engine, *engine.FindPlayer(current), {wilds[0], wilds[1]});
+    REQUIRE(f.router.Dispatch(f.ContextFor(current), json{
+        {"action", ws::ClientAction::kMatchPlayCard},
+        {"card_id", BitsOf(engine, wilds[0])}}));
+    REQUIRE(engine.PendingInput().has_value());
+
+    f.router.Dispatch(f.ContextFor("Alice"), json{
+        {"action", ws::ClientAction::kDirectorCommand},
+        {"op", "force_turn"}});
+
+    CHECK_FALSE(engine.PendingInput().has_value());
+}
+
+TEST_CASE("director: checkpoint is refused outside dev") {
+    MatchFixture f;
+    LobbySettings settings = settings_with_mode(BotTakeoverMode::kWaitUntilTurnEnd);
+    settings.creative = true;
+    settings.ranked = false;
+    f.SetupMatch(human_vs_bot(), settings);
+    f.OpenBarrierNow();
+    f.bus.Clear();
+
+    const char* old_env = std::getenv("UNI_ENV");
+    const bool had_env = old_env != nullptr;
+    const std::string saved = had_env ? old_env : std::string();
+    ::setenv("UNI_ENV", "production", 1);
+    f.router.Dispatch(f.ContextFor("Alice"), json{
+        {"action", ws::ClientAction::kDirectorCommand},
+        {"op", "checkpoint"},
+        {"args", json{{"mode", "save"}}},
+        {"request_id", "req-checkpoint-prod"}});
+    if (had_env) {
+        ::setenv("UNI_ENV", saved.c_str(), 1);
+    } else {
+        ::unsetenv("UNI_ENV");
+    }
+
+    REQUIRE_FALSE(f.bus.sent.empty());
+    const json err = json::parse(f.bus.sent.back().payload);
+    CHECK_EQ(err.value("action", std::string()), "error");
+    CHECK_EQ(err.value("code", std::string()), "invalid_payload");
+    CHECK(err.value("detail", std::string()).find("dev-only")
+          != std::string::npos);
+    CHECK_FALSE(f.store.lobby.session->HasCheckpoint());
 }
 
 TEST_CASE("director: non-host pause is denied with not_host") {
