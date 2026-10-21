@@ -86,24 +86,48 @@ describe("ProfileView", () => {
 		expect(onRetry).toHaveBeenCalledTimes(1);
 	});
 
-	it("guest shows the call to action, hides Stats and Cards played, Register calls onRegister", async () => {
+	it("guest sees the block under Account, hides Stats and Cards played, Register calls onRegister", async () => {
 		const onRegister = vi.fn();
-		render(ProfileView, {
+		const { container } = render(ProfileView, {
 			props: {
 				profile: { username: "Guest#12345", loadout: null, stats: null },
-				isOwn: false,
+				isOwn: true,
 				status: "guest",
 				onRegister
 			}
 		});
 
-		expect(screen.getByText(/register to track stats/i)).toBeInTheDocument();
+		const accountHeading = screen.getByText("Account");
+		const accountSection = accountHeading.closest(".profile-block");
+		const cta = screen.getByText(/register to track stats/i);
+		const register = screen.getByRole("button", { name: "Register" });
+
+		expect(accountSection).not.toBeNull();
+		expect(accountSection as HTMLElement).toContainElement(cta);
+		expect(accountSection as HTMLElement).toContainElement(register);
+		expect(
+			accountHeading.compareDocumentPosition(cta) & Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
+		expect(cta).toHaveClass("font-tiny");
+		expect(register).toHaveClass("btn");
+		expect(register.parentElement).toHaveClass("profile-guest");
+		expect(container.querySelector(".profile-identity .profile-avatar")).not.toBeNull();
+
 		expect(screen.queryByText("Stats")).not.toBeInTheDocument();
 		expect(screen.queryByText("Cards played")).not.toBeInTheDocument();
 		expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
 
-		await fireEvent.click(screen.getByRole("button", { name: "Register" }));
+		await fireEvent.click(register);
 		expect(onRegister).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not show the register block for a logged-in profile", () => {
+		render(ProfileView, {
+			props: { profile: makeProfile(makeStats()), isOwn: true, status: "ready" }
+		});
+
+		expect(screen.queryByText(/register to track stats/i)).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Register" })).not.toBeInTheDocument();
 	});
 
 	it("hides Cards played when every counter is zero", () => {
