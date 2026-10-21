@@ -103,6 +103,19 @@ export interface LobbySettings {
 }
 
 /**
+ * @interface SettingsUpdateResult
+ * @brief Outcome of a settings commit, so callers can react to specific codes.
+ */
+export interface SettingsUpdateResult {
+	/** True when the server accepted the update. */
+	ok: boolean;
+	/** Wire ErrorCode when the server rejected the update. */
+	code?: string;
+	/** Server detail for the rejection, usually the rejected mod id. */
+	detail?: string;
+}
+
+/**
  * @interface LobbyMember
  * @brief Represents a single connected player inside a lobby.
  */
@@ -479,20 +492,25 @@ class StoreLobby implements SessionStore {
 	/**
 	 * @brief Updates the lobby settings (including name and visibility).
 	 * @param settings The settings fields to modify.
+	 * @returns The commit outcome, including the wire code when rejected.
 	 */
 	async updateSettings(
 		settings: Partial<LobbySettings> & Partial<{ name: string; deck_id: string }>
-	) {
+	): Promise<SettingsUpdateResult> {
 		try {
 			await ws.connect();
 			const response = await ws.emitAndWait(ClientAction.LobbyUpdateSettings, settings);
 
 			if (!response.ok) {
 				storeToast.error(response.message);
-				return;
+				const detail =
+					typeof response.get === "function" ? response.get<string>("detail") : undefined;
+				return { ok: false, code: response.code, detail: detail ?? undefined };
 			}
+			return { ok: true };
 		} catch (error) {
 			storeToast.error(failureText(error));
+			return { ok: false };
 		}
 	}
 

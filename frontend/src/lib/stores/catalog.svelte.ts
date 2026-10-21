@@ -23,6 +23,17 @@ export interface RuleDefinition {
 	label: string;
 	/** One-sentence explanation of the rule's effect. */
 	description: string;
+	/**
+	 * True when the requester may enable this rule. Official rules are owned
+	 * by every requester; others only when an owned item grants them. Older
+	 * servers omit the field.
+	 */
+	owned?: boolean;
+	/**
+	 * The cheapest item that grants the rule, or null for an official rule.
+	 * Absent on older servers.
+	 */
+	item?: string | null;
 }
 
 const RuleDefinitionSchema = z.looseObject({

@@ -272,6 +272,18 @@ components:
                 description:
                   type: string
                   description: One-sentence explanation of the rule's effect.
+                owned:
+                  type: boolean
+                  description: >
+                    True when the requester may enable this rule. Official
+                    rules are owned by every requester. Others are owned only
+                    when the requester owns an item that grants the rule.
+                item:
+                  type: [string, "null"]
+                  description: >
+                    The cheapest item that grants the rule, or null for an
+                    official rule. The field is not a statement of ownership:
+                    `owned` answers that.
           mods:
             type: array
             description: >
@@ -2794,3 +2806,4 @@ components:
         FriendRequestNotFound: friend_request_not_found
         SpectatorCannotAct: spectator_cannot_act
         InternalError: internal_error
+        RuleNotOwned: rule_not_owned

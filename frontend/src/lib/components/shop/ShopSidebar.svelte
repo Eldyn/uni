@@ -3,7 +3,7 @@
      is the current page. -->
 <script module lang="ts">
 	export type ShopSection =
-		"featured" | "popular" | "new" | "wishlist" | "character" | "table" | "collections";
+		"featured" | "popular" | "new" | "wishlist" | "character" | "table" | "collections" | "rules";
 
 	export type ShopNavGroup = "discover" | "categories";
 

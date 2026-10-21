@@ -292,7 +292,20 @@ private:
     };
 
     /** @brief Returns the cached snapshot, rescanning once it is older than the TTL. */
-    std::shared_ptr<const ModsSnapshot> HttpModsSnapshot();
+    std::shared_ptr<const ModsSnapshot> HttpModsSnapshot() const;
+
+    /**
+     * @brief The mods `lobby` may enable.
+     *
+     * Starts from the mods scan behind `HttpModsSnapshot`, then resolves the
+     * official mods, the base mod and every rule-set item the host owns. The
+     * host contributes item ids only, so a raw mod id from a member provider
+     * cannot leak in through this path.
+     *
+     * @param lobby Lobby whose host decides rule-set ownership.
+     * @return The sorted, deduplicated mod ids the lobby may enable.
+     */
+    std::vector<std::string> AvailableModsFor(const Lobby& lobby) const;
 
     /**
      * @brief The mods that `required` names, shared with every running match
@@ -531,8 +544,8 @@ private:
     uni::economy::EconomyService* economy_ = nullptr;
     /**< Mods folder scanned to resolve deck snapshots (env: UNI_MODS_DIR). */
     std::string mods_root_;
-    std::mutex mods_snapshot_mutex_;
-    std::shared_ptr<const ModsSnapshot> mods_snapshot_;
+    mutable std::mutex mods_snapshot_mutex_;
+    mutable std::shared_ptr<const ModsSnapshot> mods_snapshot_;
     /** Mod sets alive in running matches, keyed by their content hashes. */
     std::unordered_map<
         std::string,
