@@ -382,6 +382,8 @@ private:
                         std::vector<std::string>& stack);
     WalkCode StepSchedule(WalkState& state, const nlohmann::json& node,
                           std::vector<std::string>& stack);
+    WalkCode StepSet(WalkState& state, const nlohmann::json& node,
+                     std::vector<std::string>& stack);
 
     ResolveStatus Abort(WalkState& state, const std::string& node);
 

@@ -644,7 +644,15 @@ struct GraphCtx {
     const std::set<std::string>* node_ids = nullptr;
 };
 
-enum class NodeType { kOp, kWindow, kBranch, kFork, kSchedule, kUnknown };
+enum class NodeType {
+    kOp,
+    kWindow,
+    kBranch,
+    kFork,
+    kSchedule,
+    kSet,
+    kUnknown
+};
 
 struct NodeInfo {
     std::string id;
@@ -2626,6 +2634,7 @@ class Checker {
         if (raw.contains("cases")) return NodeType::kBranch;
         if (raw.contains("branches")) return NodeType::kFork;
         if (raw.contains("schedule")) return NodeType::kSchedule;
+        if (raw.contains("set")) return NodeType::kSet;
         return NodeType::kUnknown;
     }
 
@@ -2671,6 +2680,8 @@ class Checker {
                 for (const auto& b : *branches) add(b);
             }
         } else if (info.type == NodeType::kSchedule) {
+            add(info.raw.value("next", nlohmann::json()));
+        } else if (info.type == NodeType::kSet) {
             add(info.raw.value("next", nlohmann::json()));
         }
     }
@@ -3018,6 +3029,12 @@ class Checker {
                     "schedule node requires a 'duration'"));
             } else {
                 CheckDuration(*duration, ctx, "schedule");
+            }
+        } else if (info.type == NodeType::kSet) {
+            auto assignment = info.raw.find("set");
+            if (assignment == info.raw.end() || !assignment->is_string()) {
+                buckets_.ops.push_back(Err("graph.node", ctx.artifact, ctx.path,
+                                           "set node requires a string 'set'"));
             }
         }
     }

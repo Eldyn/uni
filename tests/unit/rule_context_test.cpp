@@ -9,6 +9,9 @@
 #include <utility>
 #include <vector>
 
+#include <cstdint>
+#include <limits>
+
 using match::engine::RuleContext;
 using match::engine::testing::RuleWorld;
 using match::expr::EntityRef;
@@ -303,6 +306,61 @@ TEST_CASE("rule context: numeric writes clamp to the declared range") {
     CHECK(std::get<double>(changes[0].value) == doctest::Approx(0.0));
 }
 
+TEST_CASE("rule context: an in-range int is not rounded through double") {
+    RuleWorld world;
+    match::cardschema::PropertyDef def = Property("uni:charges", "int");
+    def.range = std::pair<double, double>{0.0, 1.0e19};
+    world.content->card_properties["uni:charges"] = def;
+
+    RuleContext context(world.Deps());
+    const EntityRef card{Type::kCard, world.card.index};
+    constexpr int64_t kAboveDoublePrecision = 9007199254740993;  // 2^53 + 1
+    CHECK(context.WriteProperty(card, "uni:charges", Value(kAboveDoublePrecision)));
+    const auto changes = context.TakeChanges();
+    REQUIRE(changes.size() == 1);
+    CHECK(std::get<int64_t>(changes[0].value) == kAboveDoublePrecision);
+
+    const auto stored = context.ReadProperty(card, "uni:charges");
+    REQUIRE(stored.has_value());
+    CHECK(std::get<int64_t>(*stored) == kAboveDoublePrecision);
+}
+
+TEST_CASE("rule context: clamping a huge int stays defined") {
+    RuleWorld world;
+    match::cardschema::PropertyDef def = Property("uni:charges", "int");
+    def.range = std::pair<double, double>{0.0, 9.3e18};  // above INT64_MAX
+    world.content->card_properties["uni:charges"] = def;
+
+    RuleContext context(world.Deps());
+    const EntityRef card{Type::kCard, world.card.index};
+    CHECK(context.WriteProperty(card, "uni:charges",
+                                Value(std::numeric_limits<int64_t>::max())));
+    const auto changes = context.TakeChanges();
+    REQUIRE(changes.size() == 1);
+    CHECK(std::get<int64_t>(changes[0].value)
+          == std::numeric_limits<int64_t>::max());
+}
+
+TEST_CASE("rule context: an in-range write matching the clamped value is a no-op") {
+    RuleWorld world;
+    match::cardschema::PropertyDef def = Property("uni:charges", "int");
+    def.range = std::pair<double, double>{0.0, 5.0};
+    world.content->card_properties["uni:charges"] = def;
+
+    RuleContext context(world.Deps());
+    const EntityRef card{Type::kCard, world.card.index};
+    CHECK(context.WriteProperty(card, "uni:charges", Value(int64_t{15})));
+    auto changes = context.TakeChanges();
+    REQUIRE(changes.size() == 1);
+    CHECK(std::get<int64_t>(changes[0].value) == 5);
+
+    CHECK(context.WriteProperty(card, "uni:charges", Value(int64_t{5})));
+    CHECK(context.TakeChanges().empty());
+    const auto stored = context.ReadProperty(card, "uni:charges");
+    REQUIRE(stored.has_value());
+    CHECK(std::get<int64_t>(*stored) == 5);
+}
+
 TEST_CASE("rule context: a float default reads and writes as float") {
     RuleWorld world;
     match::cardschema::PropertyDef def = Property("uni:charge", "float");
@@ -321,6 +379,48 @@ TEST_CASE("rule context: a float default reads and writes as float") {
     REQUIRE(written.has_value());
     REQUIRE(std::holds_alternative<double>(*written));
     CHECK(std::get<double>(*written) == doctest::Approx(1.5));
+}
+
+TEST_CASE("rule context: a float write records its previous value") {
+    RuleWorld world;
+    match::cardschema::PropertyDef def = Property("uni:ratio", "float");
+    def.default_value = 0.5;
+    world.content->card_properties["uni:ratio"] = def;
+
+    RuleContext context(world.Deps());
+    const EntityRef card{Type::kCard, world.card.index};
+    CHECK(context.WriteProperty(card, "uni:ratio", Value(1.5)));
+    const auto changes = context.TakeChanges();
+    REQUIRE(changes.size() == 1);
+    REQUIRE(std::holds_alternative<double>(changes[0].previous));
+    CHECK(std::get<double>(changes[0].previous) == doctest::Approx(0.5));
+    REQUIRE(std::holds_alternative<double>(changes[0].value));
+    CHECK(std::get<double>(changes[0].value) == doctest::Approx(1.5));
+}
+
+TEST_CASE("rule context: an int property does not read a JSON double") {
+    RuleWorld world;
+    match::cardschema::PropertyDef def = Property("uni:charges", "int");
+    def.default_value = 2.5;
+    world.content->card_properties["uni:charges"] = def;
+
+    RuleContext context(world.Deps());
+    const EntityRef card{Type::kCard, world.card.index};
+    CHECK_FALSE(context.ReadProperty(card, "uni:charges").has_value());
+    // The write path already refuses a float for an int property; the read
+    // stays just as strict instead of truncating the stored double.
+    CHECK_FALSE(context.WriteProperty(card, "uni:charges", Value(2.5)));
+}
+
+TEST_CASE("rule context: a no-op write to a dead card is refused") {
+    RuleWorld world;
+    world.content->card_properties["uni:stunned"] = Property("uni:stunned", "boolean");
+    const EntityRef card{Type::kCard, world.card.index};
+    world.store.Destroy(world.card);
+
+    RuleContext context(world.Deps());
+    CHECK_FALSE(context.WriteProperty(card, "uni:stunned", Value(false)));
+    CHECK(context.TakeChanges().empty());
 }
 
 TEST_CASE("rule context: a refused member write leaves no card state") {

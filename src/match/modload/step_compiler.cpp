@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -304,6 +305,33 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         return;
     }
     const json& body = step.begin().value();
+    if (signature->kind == StepKind::kSet) {
+        if (!body.is_string()) {
+            Error(step_pointer, "step 'set' takes an assignment string");
+            return;
+        }
+        const std::string source = body.get<std::string>();
+        match::expr::AssignmentResult parsed =
+            match::expr::ParseAssignment(source);
+        if (parsed.error) {
+            Error(step_pointer, match::expr::FormatParseError(*parsed.error));
+            return;
+        }
+        const std::vector<Diagnostic> diagnostics =
+            match::expr::CheckParsedAssignment(*parsed.assignment, schema_,
+                                               file_, step_pointer, guard_);
+        for (const Diagnostic& diagnostic : diagnostics) {
+            Error(step_pointer, diagnostic.message);
+        }
+        if (!diagnostics.empty()) return;
+        graph_.assignments[site.id + "#set"] = std::make_shared<
+            const match::expr::Assignment>(std::move(*parsed.assignment));
+        json node = json{{"id", site.id}, {"set", source},
+                         {"set_key", site.id + "#set"}};
+        if (!next.empty()) node["next"] = next;
+        AddNode(std::move(node));
+        return;
+    }
     if (signature->kind != StepKind::kOp) {
         Error(step_pointer, "step verb '" + verb + "' is not compiled yet");
         return;

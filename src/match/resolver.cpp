@@ -731,6 +731,8 @@ ResolveStatus Resolver::Walk(WalkState& state,
             code = StepWindow(state, node, stack);
         } else if (node.contains("schedule")) {
             code = StepSchedule(state, node, stack);
+        } else if (node.contains("set")) {
+            code = StepSet(state, node, stack);
         } else {
             state.result->error = "unknown node kind at: " + current;
             Logger::Error("[Resolver] ", state.result->error);
@@ -1048,6 +1050,67 @@ Resolver::WalkCode Resolver::StepSchedule(WalkState& state,
     state.result->schedule = std::move(request);
     state.result->status = ResolveStatus::kSchedule;
     return WalkCode::kPause;
+}
+
+Resolver::WalkCode Resolver::StepSet(WalkState& state,
+                                     const nlohmann::json& node,
+                                     std::vector<std::string>& stack) {
+    const std::string key = node.value("set_key", std::string());
+    const auto found = state.graph->assignments.find(key);
+    if (found == state.graph->assignments.end()) {
+        state.result->error = "set node '" + node.value("id", std::string())
+                              + "' has no parsed assignment";
+        return WalkCode::kError;
+    }
+    // INFO: the assignment reads live state through the same context the
+    //       expression args use, so it sees this chain's facts and turn order.
+    engine::RuleContext context =
+        BuildRuleContext(store_, registries_, state.context, *state.frame, *this);
+    context.SetSettings(settings_);
+    const std::optional<match::expr::EvalError> error =
+        match::expr::ApplyAssignment(*found->second, context);
+    if (error.has_value()) {
+        Logger::Warn("[Resolver] set '", node.value("id", std::string()),
+                     "' skipped: ", error->code, ": ", error->message);
+        const std::string next = node.value("next", std::string());
+        if (!next.empty()) stack.push_back(next);
+        return WalkCode::kContinue;
+    }
+    for (const engine::PropertyChange& change : context.TakeChanges()) {
+        if (change.entity.kind == match::expr::Type::kMatch
+            && change.key == "uni:active_color") {
+            const auto colour = [](const match::expr::Value& value) {
+                const auto* members =
+                    std::get_if<std::set<std::string>>(&value);
+                return members == nullptr || members->empty()
+                           ? std::string()
+                           : *members->begin();
+            };
+            AppendEvent(state, ops::MakeEvent(
+                                    "active_type_changed",
+                                    nlohmann::json{
+                                        {"color", colour(change.value)},
+                                        {"previous_color", colour(change.previous)}}));
+            continue;
+        }
+        if (change.entity.kind != match::expr::Type::kCard) continue;
+        const std::optional<ecs::Entity> card = context.ToEntity(change.entity);
+        if (!card.has_value()) continue;
+        nlohmann::json value;
+        if (const auto* flag = std::get_if<bool>(&change.value)) value = *flag;
+        else if (const auto* number = std::get_if<int64_t>(&change.value)) value = *number;
+        else if (const auto* number = std::get_if<double>(&change.value)) value = *number;
+        else if (const auto* text = std::get_if<std::string>(&change.value)) value = *text;
+        else value = nullptr;
+        AppendEvent(state, ops::MakeEvent(
+                                "card_changed",
+                                nlohmann::json{{"card", ops::EntityWireJson(*card)},
+                                               {"property", change.key},
+                                               {"value", value}}));
+    }
+    const std::string next = node.value("next", std::string());
+    if (!next.empty()) stack.push_back(next);
+    return WalkCode::kContinue;
 }
 
 // --- budgets and events ----------------------------------------------------

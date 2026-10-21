@@ -5,6 +5,8 @@
 #include <match/status.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <set>
 
 namespace match::engine {
@@ -91,9 +93,9 @@ std::optional<Value> DecodeDeclaredFact(const nlohmann::json& raw, Type declared
             return raw.is_boolean() ? std::optional<Value>(Value(raw.get<bool>()))
                                     : std::nullopt;
         case Type::kInt:
-            if (raw.is_number_integer()) return Value(raw.get<int64_t>());
-            if (raw.is_number()) return Value(static_cast<int64_t>(raw.get<double>()));
-            return std::nullopt;
+            return raw.is_number_integer()
+                       ? std::optional<Value>(Value(raw.get<int64_t>()))
+                       : std::nullopt;
         case Type::kFloat:
             return raw.is_number() ? std::optional<Value>(Value(raw.get<double>()))
                                    : std::nullopt;
@@ -122,18 +124,39 @@ std::optional<Value> DecodePropertyValue(const nlohmann::json& raw,
 }
 
 /**
+ * @brief A real-valued range bound as the int closest to it on its own side.
+ *
+ * `PropertyDef::range` is a pair of doubles, so a bound can sit between two
+ * integers or outside `int64_t` altogether. Clamping an integer through
+ * `double` would lose precision above 2^53 and is undefined at `INT64_MAX`, so
+ * the bound itself is rounded inward (`ceil` for the low end, `floor` for the
+ * high end) and saturated at the representable limits.
+ */
+int64_t Int64Bound(double bound, bool round_up) {
+    constexpr double kLowest =
+        static_cast<double>(std::numeric_limits<int64_t>::min());
+    constexpr double kPastHighest = 9223372036854775808.0;  // 2^63
+    if (bound <= kLowest) return std::numeric_limits<int64_t>::min();
+    if (bound >= kPastHighest) return std::numeric_limits<int64_t>::max();
+    return static_cast<int64_t>(round_up ? std::ceil(bound) : std::floor(bound));
+}
+
+/**
  * @brief `value` clamped to `range` when it is numeric; unchanged otherwise.
  *
  * `PropertyDef::range` is a `[low, high]` pair; the clamped value is what gets
- * stored and recorded, never the out-of-range input.
+ * stored and recorded, never the out-of-range input. An integer already inside
+ * the range is passed through untouched.
  */
 Value ClampedValue(const std::optional<std::pair<double, double>>& range,
                    const Value& value) {
     if (!range.has_value()) return value;
     if (const int64_t* number = std::get_if<int64_t>(&value)) {
-        const double bounded =
-            std::clamp(static_cast<double>(*number), range->first, range->second);
-        return Value(static_cast<int64_t>(bounded));
+        const int64_t lowest = Int64Bound(range->first, true);
+        const int64_t highest = Int64Bound(range->second, false);
+        if (*number < lowest) return Value(lowest);
+        if (*number > highest) return Value(highest);
+        return value;
     }
     if (const double* number = std::get_if<double>(&value)) {
         return Value(std::clamp(*number, range->first, range->second));
@@ -406,6 +429,10 @@ bool RuleContext::WriteProperty(EntityRef entity, std::string_view key,
     const std::optional<ecs::Entity> resolved = ToEntity(entity);
     if (!resolved.has_value()) return false;
     const ecs::Entity target = *resolved;
+    // INFO: a fact can outlive its entity, and a registry can keep a handle to a
+    //       recycled slot. A dead entity has nothing to write, so it must fail
+    //       before the equality shortcut can report a no-op as success.
+    if (!deps_.store.IsAlive(target)) return false;
 
     if (entity.kind == Type::kCard) {
         if (deps_.registries == nullptr || deps_.registries->content == nullptr) {
