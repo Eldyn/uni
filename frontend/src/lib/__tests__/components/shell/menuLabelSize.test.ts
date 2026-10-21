@@ -29,7 +29,7 @@ const LOCALES: Record<string, Record<string, string>> = {
 	uk,
 	zh
 };
-const KEYS = ["nav_settings", "nav_wardrobe", "nav_leaderboard"];
+const KEYS = ["nav_settings", "nav_customisation", "nav_leaderboard"];
 
 describe("menuLabelFontSizePx", () => {
 	it("keeps the full size for a short label", () => {

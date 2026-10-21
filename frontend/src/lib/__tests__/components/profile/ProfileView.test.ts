@@ -204,22 +204,22 @@ describe("ProfileView", () => {
 		expect(screen.queryByRole("button", { name: /verify/i })).not.toBeInTheDocument();
 	});
 
-	it("shows the Edit look button for the owner and calls oneditlook", async () => {
-		const oneditlook = vi.fn();
+	it("shows the Customisation button for the owner and calls oncustomise", async () => {
+		const oncustomise = vi.fn();
 		render(ProfileView, {
-			props: { profile: makeProfile(makeStats()), isOwn: true, status: "ready", oneditlook }
+			props: { profile: makeProfile(makeStats()), isOwn: true, status: "ready", oncustomise }
 		});
 
-		await fireEvent.click(screen.getByRole("button", { name: "Edit look" }));
-		expect(oneditlook).toHaveBeenCalledTimes(1);
+		await fireEvent.click(screen.getByRole("button", { name: "Customisation" }));
+		expect(oncustomise).toHaveBeenCalledTimes(1);
 	});
 
-	it("hides the Edit look button on another player's profile", () => {
+	it("hides the Customisation button on another player's profile", () => {
 		render(ProfileView, {
 			props: { profile: makeProfile(makeStats()), isOwn: false, status: "ready" }
 		});
 
-		expect(screen.queryByRole("button", { name: "Edit look" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Customisation" })).not.toBeInTheDocument();
 	});
 
 	it("marks the four plain stat numbers white and leaves the rank number alone", () => {

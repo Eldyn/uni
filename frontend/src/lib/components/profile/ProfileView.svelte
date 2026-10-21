@@ -28,7 +28,7 @@
 		onRetry?: () => void;
 		onLeaderboard?: () => void;
 		onRegister?: () => void;
-		oneditlook?: () => void;
+		oncustomise?: () => void;
 		account?: Snippet;
 		accountAction?: Snippet;
 	};
@@ -40,7 +40,7 @@
 		onRetry,
 		onLeaderboard,
 		onRegister,
-		oneditlook,
+		oncustomise,
 		account,
 		accountAction
 	}: ProfileViewProps = $props();
@@ -51,19 +51,7 @@
 	const loading = $derived(status === "loading");
 	const groups = $derived(profile.stats ? cardsPlayedGroups(profile.stats) : []);
 
-	/**
-	 * Resolve the "Edit look" label, falling back to the English default until
-	 * the wardrobe key lands in the i18n catalogue (a later task).
-	 */
-	function wardrobeLabel(): string {
-		const fallback = "Edit look";
-		const translate = (m as Record<string, unknown>)["wardrobe_edit_look"];
-		if (typeof translate !== "function") return fallback;
-		const value = (translate as (inputs: object, opts: { locale: string }) => unknown)({}, options);
-		return typeof value === "string" && value.length > 0 ? value : fallback;
-	}
-
-	const editLookLabel = $derived(wardrobeLabel());
+	const customiseLabel = $derived(m.nav_customisation({}, options));
 
 	/** A stat number, or an em dash while loading or without data. */
 	function statValue(value: number | undefined): string {
@@ -96,8 +84,8 @@
 		</div>
 		<h1 class="title-screen">{profile.username}</h1>
 		{#if isOwn}
-			<button class="btn-secondary profile-edit-look" type="button" onclick={() => oneditlook?.()}>
-				{editLookLabel}
+			<button class="btn-secondary profile-edit-look" type="button" onclick={() => oncustomise?.()}>
+				{customiseLabel}
 			</button>
 		{/if}
 	</header>
