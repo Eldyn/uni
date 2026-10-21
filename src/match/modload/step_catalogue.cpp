@@ -95,6 +95,8 @@ const std::vector<StepSignature>& StepCatalogue() {
            {StepArg("card", ArgType::kSelector, true, {}, true),
             StepArg("attribute", ArgType::kString),
             StepArg("from", ArgType::kArray, false)}),
+        // INFO: `end_match` deliberately omits `declare_winner.kind`; the
+        //       compiler injects `normal` (Decision 7).
         OpStep("end_match", "declare_winner",
            {StepArg("player", ArgType::kSelector, true, {}, true)}),
         FlowStep("set", StepKind::kSet),
