@@ -163,7 +163,7 @@ describe("a mod event through the presentation binding", () => {
 		await flush();
 
 		expect(h.enqueue).not.toHaveBeenCalled();
-		expect(playSfx).toHaveBeenCalledWith("roll", { pitch: undefined, volume: 0.4 });
+		expect(playSfx).toHaveBeenCalledWith("test:roll", { pitch: undefined, volume: 0.4 });
 		expect(partyLines().map((line) => line.logKey)).toEqual(["test_apple_eaten_other"]);
 		expect(partyLines()[0]!.logParams).toEqual({ name: "player0", count: 3 });
 	});

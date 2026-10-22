@@ -1337,8 +1337,12 @@ export function createMatchEventBeatController(deps: {
 			const channel = storeModSounds.cue(cue.sound)?.channel;
 			const audience =
 				context.viewerSeat === null || context.actor !== context.viewerSeat ? 0.5 : 1;
-			const gain = channel === "board" ? audience : 1;
-			playBoardSfx(cue.sound, { pitch: cue.pitch, volume: cue.volume, gain });
+			const options: { pitch?: number; volume?: number; gain?: number } = {
+				pitch: cue.pitch,
+				volume: cue.volume
+			};
+			if (channel === "board") options.gain = audience;
+			playBoardSfx(cue.sound, options);
 		},
 		postLine: (line) => chatStore.appendLocalLog(line),
 		isFastForwarding: () => deps.cardRegistry.isFastForwarding,
