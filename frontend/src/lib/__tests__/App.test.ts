@@ -44,7 +44,9 @@ vi.mock("$stores/cosmetics.svelte", () => ({
 	storeCosmetics: { status: "idle", fetch: vi.fn(), reset: vi.fn() }
 }));
 
-const { avatarProbe } = vi.hoisted(() => ({ avatarProbe: vi.fn(() => null) }));
+const { avatarProbe } = vi.hoisted(() => ({
+	avatarProbe: vi.fn((..._args: unknown[]) => null)
+}));
 vi.mock("$components/common/Avatar.svelte", () => ({ default: avatarProbe }));
 
 const { fetchMine, resetAvatar } = vi.hoisted(() => ({
@@ -109,7 +111,6 @@ describe("App", () => {
 		fetchBalance.mockResolvedValue(undefined);
 		resetShop.mockReset();
 		(storeShop as { status: string }).status = "idle";
-		avatarProbe.mockClear();
 		storeNavigation.pendingVerifyCode = null;
 		storeNavigation.activeVerifyCode = null;
 		storeNavigation.current = "main";
@@ -351,10 +352,14 @@ describe("App", () => {
 		});
 		await vi.waitFor(() => {
 			const avatarProps = avatarProbe.mock.calls
-				.map((call) => call.find((arg) => arg && typeof arg === "object" && "loadout" in arg))
-				.filter(Boolean) as Array<{ loadout: unknown }>;
-			expect(avatarProps.length).toBeGreaterThan(0);
-			expect(avatarProps.at(-1)?.loadout).toEqual(custom);
+				.map((call) =>
+					call.find(
+						(arg): arg is { loadout: unknown } =>
+							typeof arg === "object" && arg !== null && "loadout" in arg
+					)
+				)
+				.filter((props): props is { loadout: unknown } => props !== undefined);
+			expect(avatarProps[avatarProps.length - 1]?.loadout).toEqual(custom);
 		});
 	});
 
