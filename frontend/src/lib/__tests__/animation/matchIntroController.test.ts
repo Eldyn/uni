@@ -10,6 +10,7 @@ import { storeAuth } from "$stores/auth.svelte";
 import { storeAnimation } from "$stores/animation.svelte";
 import { storeMatchIntro } from "$stores/matchIntro.svelte";
 import { storeSpectator } from "$stores/spectator.svelte";
+import { storeAudio } from "$stores/audio.svelte";
 
 const placement: BoardPlacement = {
 	mat: {} as never,
@@ -63,6 +64,7 @@ function fakeRegistry(resolveEnqueue = false) {
 		removeEntry: vi.fn(),
 		clearDecoration: vi.fn(),
 		enqueue: vi.fn(() => (resolveEnqueue ? Promise.resolve() : new Promise<void>(() => {}))),
+		releaseLanded: vi.fn(),
 		flushImmediately: vi.fn()
 	};
 }
@@ -195,6 +197,26 @@ describe("createMatchIntroController", () => {
 		expect(h.bus.addPendingLocalDraw).toHaveBeenCalledWith(10);
 		expect(h.bus.addPendingLocalDraw).toHaveBeenCalledWith(11);
 
+		h.intro.skip();
+	});
+
+	it("keeps the deal sound on each card landing", async () => {
+		storeAuth.username = "me";
+		storeGame.state = baseState();
+		storeAnimation.enabled = true;
+		const h = harness();
+		const playSfx = vi.spyOn(storeAudio, "playSfx").mockImplementation(() => {});
+
+		void h.intro.start(baseState());
+		await vi.waitFor(() => expect(h.cardRegistry.enqueue).toHaveBeenCalledTimes(1));
+
+		const [beats] = (h.cardRegistry.enqueue as ReturnType<typeof vi.fn>).mock.calls[0] as [
+			AnimationBeat[]
+		];
+		const localLanding = beats[0]!.find((step) => step.op === "move" && step.target === "10");
+		(localLanding!.payload as { onComplete?: () => void }).onComplete!();
+
+		expect(playSfx).toHaveBeenCalledWith("sfx.deal");
 		h.intro.skip();
 	});
 

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
+import { storeAudio } from "$stores/audio.svelte";
 
 const { mockGame, mockAuth } = vi.hoisted(() => ({
 	mockGame: {
@@ -146,6 +147,34 @@ describe("GameEndPopup race outcome", () => {
 		render(GameEndPopup);
 
 		expect(screen.getByText("Earned +100 Blank")).toBeInTheDocument();
+	});
+
+	it("leaves the result fanfare to the presentation bindings on a win", async () => {
+		mockAuth.username = "Alice";
+		setEndState({ mode: "standard", placements: ["Alice", "Bob"] });
+		const playSfx = vi.mocked(storeAudio.playSfx);
+		playSfx.mockClear();
+
+		render(GameEndPopup);
+		await tick();
+
+		const ids = playSfx.mock.calls.map(([id]) => id);
+		expect(ids).not.toContain("sfx.match.victory");
+		expect(ids).not.toContain("sfx.match.defeat");
+	});
+
+	it("leaves the result fanfare to the presentation bindings on a loss", async () => {
+		mockAuth.username = "Bob";
+		setEndState({ mode: "standard", placements: ["Alice", "Bob"] });
+		const playSfx = vi.mocked(storeAudio.playSfx);
+		playSfx.mockClear();
+
+		render(GameEndPopup);
+		await tick();
+
+		const ids = playSfx.mock.calls.map(([id]) => id);
+		expect(ids).not.toContain("sfx.match.victory");
+		expect(ids).not.toContain("sfx.match.defeat");
 	});
 });
 

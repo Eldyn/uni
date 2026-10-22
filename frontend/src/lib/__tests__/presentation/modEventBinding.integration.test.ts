@@ -25,9 +25,14 @@ const defsFiles = import.meta.glob<DefsGolden>(
 	"../../../../../tests/fixtures/golden_presentation_binding/defs_test_mod_bindings.json",
 	{ eager: true, import: "default" }
 );
+const uniDrawFiles = import.meta.glob<Record<string, unknown>>(
+	"../../../../../mods/uni/presentations/draw.json",
+	{ eager: true, import: "default" }
+);
 
 const wire = Object.values(wireFiles)[0]!;
 const defsGolden = Object.values(defsFiles)[0]!;
+const uniDraw = Object.values(uniDrawFiles)[0]!;
 const BINDING_ID = "test:apple_eaten_shown";
 const YOU_KEYS = ["test_apple_eaten_you_1", "test_apple_eaten_you_2"];
 
@@ -229,5 +234,33 @@ describe("a mod event through the presentation binding", () => {
 		expect(partyLines()).toHaveLength(2);
 		expect(partyLines()[0]!.logKey).toBe(YOU_KEYS[stableIndex(4, BINDING_ID, 2)]);
 		expect(partyLines()[1]!.logKey).toBe(YOU_KEYS[stableIndex(5, BINDING_ID, 2)]);
+	});
+
+	it("plays the shipped uni draw cue once per cards_drawn event", async () => {
+		bindingRegistry.ingestDefs({
+			presentations: [{ id: "uni:draw_log", "uni:binding": uniDraw["uni:binding"] }]
+		});
+		seatAs("player0");
+		const h = harness();
+
+		h.deliver({
+			id: "cards_drawn",
+			actor: "player0",
+			sequence: 60,
+			round: 0,
+			turn: 0,
+			payload: {
+				target: "player0",
+				count: 3,
+				hand_size_after: 7,
+				from_debt: false,
+				source_pile: "draw"
+			}
+		});
+		await flush();
+
+		const draws = playSfx.mock.calls.filter(([id]) => id === "uni:draw");
+		expect(draws).toHaveLength(1);
+		expect(playSfx.mock.calls.some(([id]) => id === "sfx.action.draw-card")).toBe(false);
 	});
 });
