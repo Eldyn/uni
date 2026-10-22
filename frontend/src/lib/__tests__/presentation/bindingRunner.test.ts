@@ -90,7 +90,10 @@ describe("createBindingRunner", () => {
 		runner.run(live);
 		expect(calls).toEqual(["beats", "sound", "line"]);
 		expect(deps.enqueueBeats).toHaveBeenCalledWith([[{ op: "shake", target: "bob" }]]);
-		expect(deps.playSound).toHaveBeenCalledWith({ sound: "sfx.ui.tick", volume: 0.5 });
+		expect(deps.playSound).toHaveBeenCalledWith(
+			{ sound: "sfx.ui.tick", volume: 0.5 },
+			{ actor: "ann", viewerSeat: "ann" }
+		);
 		expect(deps.postLine).toHaveBeenCalledWith(
 			expect.objectContaining({ key: "k", params: { glossary: "my_mod:apple" } })
 		);

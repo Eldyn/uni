@@ -5,11 +5,12 @@
  */
 
 import { Howler } from "howler";
-import { SFX_CATALOG } from "$data/audioCatalogs";
+import { SFX_CATALOG, type SfxDef } from "$data/audioCatalogs";
 import { MusicPlayer } from "$lib/audio/musicPlayer";
 import { SfxPlayer } from "$lib/audio/sfxPlayer";
 import { isMobileDevice, resolveMusicForContext } from "$lib/audio/audioLogic";
 import { storeNavigation } from "$stores/navigation.svelte";
+import { storeModSounds } from "$stores/modSounds.svelte";
 import { whenIdle } from "$lib/utils/idle";
 import { whenAutoplayAllowed } from "$lib/audio/autoplay";
 
@@ -34,7 +35,7 @@ class StoreAudio {
 	sfxVolume = $state<number>(DEFAULT_SFX_VOLUME);
 
 	#music = new MusicPlayer();
-	#sfx = new SfxPlayer();
+	#sfx = new SfxPlayer((id) => this.#definition(id));
 	#loops = new Map<string, LoopHandle>();
 	#initialized = false;
 	#musicReady = $state(false);
@@ -182,6 +183,15 @@ class StoreAudio {
 	}
 
 	/**
+	 * @brief The merged definition: the bundled core catalog first, then the
+	 * mod registry of the active match. Core-first means a mod can never
+	 * shadow a `sfx.*` id (D11).
+	 */
+	#definition(id: string): SfxDef | undefined {
+		return SFX_CATALOG[id] ?? storeModSounds.definitionFor(id);
+	}
+
+	/**
 	 * @brief Plays a one-shot SFX by catalog id. `opts.volume` falls back to
 	 * this store's `sfxVolume` scaled by the catalog entry's own `volume`
 	 * when not explicitly overridden per-call. `opts.gain` scales whichever
@@ -189,11 +199,18 @@ class StoreAudio {
 	 */
 	playSfx(id: string, opts?: { pitch?: number; volume?: number; gain?: number }): void {
 		try {
-			const catalogGain = SFX_CATALOG[id]?.volume ?? 1;
+			const def = this.#definition(id);
+			const catalogGain = def?.volume ?? 1;
 			const volume = (opts?.volume ?? this.sfxVolume * catalogGain) * (opts?.gain ?? 1);
 			// INFO: SFX files load on first play, so a muted sound is skipped
 			//       before it is ever fetched.
 			if (volume <= 0) return;
+			// INFO: a mod cue loads lazily; the shot that triggered the fetch is
+			//       dropped, exactly like the core catalog on first play.
+			if (def === undefined && storeModSounds.has(id)) {
+				if (!storeModSounds.failed(id)) storeModSounds.load(id);
+				return;
+			}
 			this.#sfx.playSfx(id, { pitch: opts?.pitch, volume });
 		} catch {
 			// INFO: Audio backend unavailable, silently drop the SFX.

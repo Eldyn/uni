@@ -27,6 +27,7 @@ import { storeDamageFx } from "$stores/damageFx.svelte";
 import { storeMatchIntro } from "$stores/matchIntro.svelte";
 import { chatStore } from "$stores/chat.svelte";
 import { storeAudio } from "$stores/audio.svelte";
+import { storeModSounds } from "$stores/modSounds.svelte";
 import { replayTailToLog, type TailEnvelope } from "$lib/chat/playLog/tailReplay";
 import type { MatchEventPayload } from "$lib/generated/schemas";
 import { createBindingRunner } from "$lib/presentation/bindingRunner";
@@ -1329,7 +1330,16 @@ export function createMatchEventBeatController(deps: {
 		enqueueBeats: (beats) => {
 			void deps.cardRegistry.enqueue(beats, resolveCardTarget);
 		},
-		playSound: (cue) => playBoardSfx(cue.sound, { pitch: cue.pitch, volume: cue.volume }),
+		playSound: (cue, context) => {
+			// A board cue drops to 0.5 for a non-actor and for a spectator,
+			// the same attenuation the core board call sites use. A UI cue is
+			// never attenuated.
+			const channel = storeModSounds.cue(cue.sound)?.channel;
+			const audience =
+				context.viewerSeat === null || context.actor !== context.viewerSeat ? 0.5 : 1;
+			const gain = channel === "board" ? audience : 1;
+			playBoardSfx(cue.sound, { pitch: cue.pitch, volume: cue.volume, gain });
+		},
 		postLine: (line) => chatStore.appendLocalLog(line),
 		isFastForwarding: () => deps.cardRegistry.isFastForwarding,
 		resolveCard: resolveCardBits

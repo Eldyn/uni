@@ -39,6 +39,7 @@ import { bindingOnlyBeat, mapMatchEventPacket, type MatchEventBeat } from "./mat
 import { bindingRegistry } from "$lib/presentation/eventBindings";
 import { storeModTexts } from "$lib/stores/modTexts.svelte";
 import { storeModGlossary } from "$lib/stores/modGlossary.svelte";
+import { storeModSounds } from "$lib/stores/modSounds.svelte";
 import { parseLoadout } from "$lib/avatar/loadoutSchema";
 import type { Loadout } from "$lib/avatar/types";
 import { parsePayouts } from "$lib/components/game/matchEarnings";
@@ -789,6 +790,7 @@ class StoreGame implements SessionStore {
 		storeSpectator.reset();
 		storeTableSpin.reset();
 		storeCardDefs.reset();
+		storeModSounds.clear();
 	}
 
 	/**
@@ -1130,6 +1132,7 @@ class StoreGame implements SessionStore {
 				bindingRegistry.ingestDefs(env.data.payload);
 				storeModTexts.ingestDefs(env.data.payload);
 				storeModGlossary.ingestDefs(env.data.payload);
+				storeModSounds.ingestDefs(env.data.payload);
 				break;
 			}
 			case "match_start": {
@@ -1599,6 +1602,7 @@ class StoreGame implements SessionStore {
 		bindingRegistry.clear();
 		storeModTexts.clear();
 		storeModGlossary.clear();
+		storeModSounds.clear();
 	}
 }
 
