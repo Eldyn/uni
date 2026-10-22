@@ -41,6 +41,7 @@ void RegisterDefaultOps(OpRuntime& runtime) {
         {"redistribute_hands", &detail::OpRedistributeHands},
         {"materialize_card", &detail::OpMaterializeCard},
         {"set_card_member", &detail::OpSetCardMember},
+        {"choose", &detail::OpChoose},
         {"set_card_property", &detail::OpSetCardProperty},
         {"remove_card", &detail::OpRemoveCard},
         {"replace_card", &detail::OpReplaceCard},
@@ -56,6 +57,7 @@ void RegisterDefaultOps(OpRuntime& runtime) {
         {"apply_status", &detail::OpApplyStatus},
         {"remove_status", &detail::OpRemoveStatus},
         {"modify_status", &detail::OpModifyStatus},
+        {"transfer_status", &detail::OpTransferStatus},
         // prompt op.
         {"prompt", &detail::OpPrompt},
         // randomness.

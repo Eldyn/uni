@@ -927,12 +927,15 @@ private:
      *
      * Parses the duration (fail-safe WARN on a malformed spec, never arms)
      * and stores a self-describing envelope the Scheduler hands back on
-     * expiry: the owning system index, mod, resume node, pending work stack
-     * and the serialized `SelectorContext`.
+     * expiry: the owning system index, mod, resume node, pending work stack,
+     * the serialized `SelectorContext` and the frame `facts` the paused chain
+     * had bound (catalogue variables, `$event`, step results).
      */
     void ArmSchedule(const resolver::ScheduleRequest& schedule,
                      std::size_t system_index, const std::string& mod_id,
-                     const resolver::SelectorContext& context);
+                     const resolver::SelectorContext& context,
+                     const std::map<std::string, nlohmann::json, std::less<>>&
+                         facts);
 
     /**
      * @brief Run every elapsed scheduled subgraph as a fresh Resolver chain.

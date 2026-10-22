@@ -4,11 +4,14 @@
 #include <match/resolver.hpp>
 #include <match/status.hpp>
 
+#include <logger.hpp>
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -368,6 +371,59 @@ json CardChangedEvent(ecs::Entity card, json payload,
     payload["in_hand"] = zone.has_value() && zone->kind == ecs::ZoneKind::kHand;
     if (zone.has_value()) AddZoneSeat(payload, "target", *zone);
     return MakeEvent("card_changed", std::move(payload));
+}
+
+/**
+ * @brief Visibility token for `attribute`; hidden when it is not declared.
+ *
+ * An active mod can deal a card whose attribute belongs to an inactive mod; a
+ * missing attribute is hidden, never public.
+ */
+std::string AttributeVisibility(
+    const match::engine::AssemblyContent& content,
+    const std::string& attribute) {
+    const auto found = content.attribute_visibility.find(attribute);
+    return found == content.attribute_visibility.end() ? "hidden"
+                                                       : found->second;
+}
+
+/** @brief Effective member of `slot` before any write. */
+std::string PreviousMember(const ecs::EntityStore& store, ecs::Entity card,
+                           const std::map<std::string, std::string>& dealt,
+                           const std::string& slot) {
+    return ecs::EffectiveMember(store.Get<ecs::CardState>(card), dealt, slot);
+}
+
+/**
+ * @brief Ensure `card` carries a `CardState` and write `member` into `slot`.
+ *
+ * Only called once a real write is known to happen, so a no-op op never
+ * creates an empty component.
+ *
+ * @return false when the component cannot be created.
+ */
+bool WriteMemberOverride(ecs::EntityStore& store, ecs::Entity card,
+                         const std::string& slot, const std::string& member) {
+    ecs::CardState* state = store.Get<ecs::CardState>(card);
+    if (state == nullptr) state = store.Add(card, ecs::CardState{});
+    if (state == nullptr) return false;
+    state->member_overrides[slot] = member;
+    return true;
+}
+
+/** @brief `card_changed` descriptor for one member write. */
+json MemberChangedEvent(ecs::Entity card, const std::string& slot,
+                        const std::string& member,
+                        const std::string& previous,
+                        const std::string& visibility,
+                        const std::optional<ecs::ZoneRef>& zone) {
+    return CardChangedEvent(
+        card,
+        json{{"slot", slot},
+             {"member", member},
+             {"previous", previous},
+             {"visibility", visibility}},
+        zone);
 }
 
 /** @brief The `card_moved` event of a card that went from `from` to `to`. */
@@ -1119,34 +1175,124 @@ OpResult OpSetCardMember(ecs::EntityStore& store, const OpArgs& args,
         return OpResult::Resolved();
     }
 
-    const ecs::CardState* state = store.Get<ecs::CardState>(*card);
     const std::string previous =
-        ecs::EffectiveMember(state, dealt_slots->second, slot);
+        PreviousMember(store, *card, dealt_slots->second, slot);
     if (previous == member) return OpResult::Resolved();
-
-    ecs::CardState* mutable_state = store.Get<ecs::CardState>(*card);
-    if (mutable_state == nullptr) {
-        mutable_state = store.Add(*card, ecs::CardState{});
+    if (!WriteMemberOverride(store, *card, slot, member)) {
+        return OpResult::Resolved();
     }
-    if (mutable_state == nullptr) return OpResult::Resolved();
-    mutable_state->member_overrides[slot] = member;
 
-    // INFO: an active mod can deal a card whose attribute belongs to an
-    //       inactive mod; a missing attribute is hidden, never public.
-    std::string visibility = "hidden";
-    const auto found_visibility = ctx.registries->content->attribute_visibility.find(
-        dealt_attribute->second);
-    if (found_visibility != ctx.registries->content->attribute_visibility.end()) {
-        visibility = found_visibility->second;
-    }
+    const std::string visibility =
+        AttributeVisibility(*ctx.registries->content, dealt_attribute->second);
 
     OpResult result = OpResult::Resolved();
-    result.events.push_back(CardChangedEvent(
-        *card,
-        json{{"slot", slot},
-             {"member", member},
-             {"previous", previous},
-             {"visibility", visibility}},
+    result.events.push_back(MemberChangedEvent(
+        *card, slot, member, previous, visibility,
+        FindCardZone(store, *card)));
+    return result;
+}
+
+OpResult OpChoose(ecs::EntityStore& store, const OpArgs& args,
+                  OpContext& ctx) {
+    if (ctx.registries == nullptr || ctx.registries->content == nullptr) {
+        return OpResult::Resolved();
+    }
+    const std::optional<ecs::Entity> card = args.FirstEntity("card");
+    if (!card.has_value() || !store.IsAlive(*card)) return OpResult::Resolved();
+    std::string attribute;
+    if (!args.GetString("attribute", attribute) || attribute.empty()) {
+        return OpResult::Resolved();
+    }
+    const ecs::CardIdentity* identity = store.Get<ecs::CardIdentity>(*card);
+    if (identity == nullptr) return OpResult::Resolved();
+
+    // INFO: resolve the slot before touching the RNG, so a card with no slot
+    //       for the attribute cannot desync the shared stream.
+    const auto slots =
+        ctx.registries->content->kind_slot_members.find(identity->kind_id);
+    if (slots == ctx.registries->content->kind_slot_members.end()) {
+        return OpResult::Resolved();
+    }
+    std::string slot;
+    for (const auto& [name, dealt] : slots->second) {
+        const auto owner = ctx.registries->content->member_attribute.find(dealt);
+        if (owner != ctx.registries->content->member_attribute.end()
+            && owner->second == attribute) {
+            slot = name;
+            break;
+        }
+    }
+    if (slot.empty()) return OpResult::Resolved();
+
+    std::vector<std::string> candidates;
+    if (args.Has("from")) {
+        // INFO: a present-but-non-array `from` is malformed, not absent.
+        const nlohmann::json* from = args.GetArray("from");
+        if (from == nullptr) return OpResult::Resolved();
+        for (const nlohmann::json& item : *from) {
+            if (!item.is_string()) {
+                Logger::Warn("[OpChoose] ignoring a non-string 'from' entry");
+                continue;
+            }
+            const std::string candidate = item.get<std::string>();
+            const auto owner =
+                ctx.registries->content->member_attribute.find(candidate);
+            if (candidate.empty()
+                || owner == ctx.registries->content->member_attribute.end()
+                || owner->second != attribute) {
+                Logger::Warn("[OpChoose] ignoring invalid candidate '",
+                             candidate, "' for attribute '", attribute, "'");
+                continue;
+            }
+            // INFO: dedupe so an explicit list cannot weight a member twice.
+            if (std::find(candidates.begin(), candidates.end(), candidate)
+                == candidates.end()) {
+                candidates.push_back(candidate);
+            }
+        }
+    } else {
+        for (const auto& [member, owner] :
+             ctx.registries->content->member_attribute) {
+            if (owner == attribute) candidates.push_back(member);
+        }
+    }
+    if (candidates.empty()) {
+        if (args.Has("from")) {
+            Logger::Warn("[OpChoose] no valid candidates for attribute '",
+                         attribute, "'");
+        } else {
+            Logger::Warn("[OpChoose] attribute '", attribute,
+                         "' has no members");
+        }
+        return OpResult::Resolved();
+    }
+
+    const std::optional<ops::RngDraw> draw = AdvanceRng(store);
+    if (!draw.has_value()) {
+        Logger::Warn("[OpChoose] no rng_state; choose is a no-op");
+        return OpResult::Resolved();
+    }
+    uint64_t state = draw->state;
+    const std::size_t index = static_cast<std::size_t>(
+        SplitMix64(state) % static_cast<uint64_t>(candidates.size()));
+    const std::string member = candidates[index];
+
+    const std::string previous =
+        PreviousMember(store, *card, slots->second, slot);
+    // INFO: a draw that lands on the effective member is a no-op; it still
+    //       consumed exactly one draw, so the stream stays in step.
+    if (previous == member) return OpResult::Resolved();
+    if (!WriteMemberOverride(store, *card, slot, member)) {
+        return OpResult::Resolved();
+    }
+
+    const std::string visibility =
+        AttributeVisibility(*ctx.registries->content, attribute);
+
+    OpResult result =
+        OpResult::Resolved(json{{"slot", slot}, {"member", member}});
+    result.events.push_back(MemberChangedEvent(
+        *card, slot, member, previous, visibility,
         FindCardZone(store, *card)));
     return result;
 }

@@ -1,6 +1,9 @@
 #include <doctest/doctest.h>
+#include <match/expr/condition.hpp>
 #include <match/modload/restriction.hpp>
+#include <match/modload/rule_schema.hpp>
 #include <match/modload/semantic_validator.hpp>
+#include <match/modload/step_compiler.hpp>
 #include <match/modload/vocabulary.hpp>
 
 #include <filesystem>
@@ -60,6 +63,14 @@ BehaviorGraph MakeGraph(json nodes) {
     g.nodes = nodes;
     g.raw = GraphJson(nodes);
     return g;
+}
+
+/* INFO: one parsed condition, for a hand-written graph that names `when_key`. */
+match::expr::Condition TestCondition(const std::string& source) {
+    auto parsed = match::expr::ParseCondition(json(source), "test", "/when");
+    REQUIRE(parsed.diagnostics.empty());
+    REQUIRE(parsed.condition.has_value());
+    return *parsed.condition;
 }
 
 /* INFO: one valid mod with a manifest and a single playable card. Tests
@@ -600,7 +611,7 @@ TEST_CASE("validator: unreachable node is graph.unreachable") {
     CHECK(HasCheck(errors, "graph.unreachable"));
 }
 
-TEST_CASE("validator: window node without a default route") {
+TEST_CASE("validator: a window node may end the graph without a default route") {
     LoadedMod mod = ValidMod();
     mod.cards[0].behaviors[0].graph = MakeGraph(
         {json{{"id", "w1"},
@@ -611,7 +622,7 @@ TEST_CASE("validator: window node without a default route") {
         {"on_play", mod.cards[0].behaviors[0].graph.raw}};
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMod(mod);
-    CHECK(HasCheck(errors, "window.default"));
+    CHECK(errors.empty());
 }
 
 TEST_CASE("validator: call_original outside a wrap mutation") {
@@ -948,6 +959,19 @@ std::vector<LoadError> ValidateWindowNode(const json& window) {
     return v.ValidateMod(mod);
 }
 
+/** @brief Validate a graph compiled by the real `open_window` compiler. */
+std::vector<LoadError> ValidateCompiledSteps(const json& steps) {
+    const StepCompileResult compiled =
+        CompileSteps(steps, RuleSchema("play"), "rules/x.json", "/steps");
+    REQUIRE(compiled.diagnostics.empty());
+    LoadedMod mod = ValidMod();
+    mod.cards[0].behaviors[0].graph = compiled.graph;
+    mod.cards[0].raw["behavior"] = json{
+        {"on_play", compiled.graph.raw}};
+    SemanticValidator v(SchemaDir());
+    return v.ValidateMod(mod);
+}
+
 }  // namespace
 
 TEST_CASE("validator: window duration accepts a non-negative integer") {
@@ -974,6 +998,80 @@ TEST_CASE("validator: window kind must match the wire pattern") {
     CHECK(HasCheck(ValidateWindowNode({{"responders", "@others"},
                                        {"kind", 7}}),
                    "op.type"));
+}
+
+TEST_CASE("validator: window hold_turn, deflect and reopen must be booleans") {
+    CHECK(ValidateWindowNode({{"responders", "@others"},
+                              {"duration", "env"},
+                              {"hold_turn", true},
+                              {"deflect", false},
+                              {"reopen", true}})
+              .empty());
+    CHECK(ValidateWindowNode({{"responders", "@others"},
+                              {"duration", "env"},
+                              {"hold_turn", false},
+                              {"deflect", true},
+                              {"reopen", false}})
+              .empty());
+    for (const char* flag : {"hold_turn", "deflect", "reopen"}) {
+        for (const json& value : {json("yes"), json(1), json(nullptr)}) {
+            const auto errors = ValidateWindowNode(
+                {{"responders", "@others"}, {"duration", "env"}, {flag, value}});
+            CHECK(HasCheck(errors, "op.type"));
+            bool names_field = false;
+            for (const LoadError& error : errors) {
+                if (error.message.find(flag) != std::string::npos
+                    && error.message.find("boolean") != std::string::npos) {
+                    names_field = true;
+                }
+            }
+            CHECK(names_field);
+        }
+    }
+}
+
+TEST_CASE("validator: window duration_ms accepts an integer or an expression") {
+    CHECK(ValidateWindowNode({{"responders", "@others"}, {"duration_ms", 500}})
+              .empty());
+    CHECK(ValidateWindowNode({{"responders", "@others"}, {"duration_ms", 0}})
+              .empty());
+    CHECK(ValidateWindowNode(
+              {{"responders", "@others"},
+               {"duration_ms", {{"$expression", "1000 + 500"}}}})
+              .empty());
+    for (const json& value : {json(-1), json(1.5), json("1000"), json(true)}) {
+        const auto errors = ValidateWindowNode(
+            {{"responders", "@others"}, {"duration_ms", value}});
+        CHECK(HasCheck(errors, "op.type"));
+        bool names_field = false;
+        for (const LoadError& error : errors) {
+            if (error.message.find("duration_ms") != std::string::npos) {
+                names_field = true;
+            }
+        }
+        CHECK(names_field);
+        bool names_expression = false;
+        for (const LoadError& error : errors) {
+            if (error.message.find("or an expression") != std::string::npos) {
+                names_expression = true;
+            }
+        }
+        CHECK(names_expression);
+    }
+}
+
+TEST_CASE("validator: a terminal open_window compiles and validates") {
+    const json no_branches =
+        json::array({json{{"open_window", {{"responders", "@others"}}}}});
+    CHECK(ValidateCompiledSteps(no_branches).empty());
+
+    json someone_step = json::object();
+    someone_step["open_window"] = json::object();
+    someone_step["open_window"]["responders"] = "@others";
+    someone_step["open_window"]["if_someone_responds"] =
+        json::array({json{{"advance_turn", json::object()}}});
+    const json someone_only = json::array({someone_step});
+    CHECK(ValidateCompiledSteps(someone_only).empty());
 }
 
 TEST_CASE("validator: window with declared fields validates clean") {
@@ -1056,6 +1154,107 @@ TEST_CASE("validator: drawn-card vocabulary validates clean") {
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMod(mod);
     CHECK(errors.empty());
+}
+
+TEST_CASE("validator: when_key branch and flow nodes validate clean") {
+    LoadedMod mod = ValidMod();
+    AddRule(mod, "flow", "after:draw", "after", json(),
+            {json{{"id", "n1"},
+                  {"cases",
+                   json::array({json{{"when_key", "n1#when"},
+                                     {"next", "n2"}}})},
+                  {"else", "n3"}},
+             json{{"id", "n2"}, {"op", "advance_turn"}, {"next", "n4"}},
+             json{{"id", "n3"}, {"op", "advance_turn"}, {"next", "n4"}},
+             json{{"id", "n4"},
+                  {"randomize",
+                   json::array({json{{"weight", 1}, {"next", "n5"}},
+                                json{{"weight", 2}, {"next", "n6"}}})}},
+             json{{"id", "n5"},
+                  {"let", json{{"name", "x"}, {"expr_key", "n5#let"}}},
+                  {"next", "n7"}},
+             json{{"id", "n6"}, {"op", "advance_turn"}, {"next", "n7"}},
+             json{{"id", "n7"}, {"op", "advance_turn"}}});
+    mod.rules.back().hooks[0].graph.conditions["n1#when"] =
+        TestCondition("true");
+    SemanticValidator v(SchemaDir());
+    auto errors = v.ValidateMod(mod);
+    CHECK(errors.empty());
+}
+
+TEST_CASE("validator: when_key must be a non-empty string") {
+    for (const json key : {json(7), json(nullptr), json("")}) {
+        LoadedMod mod = ValidMod();
+        AddRule(mod, "flow", "after:draw", "after", json(),
+                {json{{"id", "n1"},
+                      {"cases",
+                       json::array({json{{"when_key", key}, {"next", "n2"}}})},
+                      {"else", "n2"}},
+                 json{{"id", "n2"}, {"op", "advance_turn"}}});
+        SemanticValidator v(SchemaDir());
+        auto errors = v.ValidateMod(mod);
+        CHECK(HasCheck(errors, "op.type"));
+    }
+}
+
+TEST_CASE("validator: a when_key naming a missing condition is ref.graph") {
+    LoadedMod mod = ValidMod();
+    AddRule(mod, "flow", "after:draw", "after", json(),
+            {json{{"id", "n1"},
+                  {"cases",
+                   json::array({json{{"when_key", "n1#when"}, {"next", "n2"}}})},
+                  {"else", "n2"}},
+             json{{"id", "n2"}, {"op", "advance_turn"}}});
+    SemanticValidator v(SchemaDir());
+    auto errors = v.ValidateMod(mod);
+    CHECK(HasCheck(errors, "ref.graph"));
+}
+
+TEST_CASE("validator: a non-flow empty route still dangles") {
+    LoadedMod mod = ValidMod();
+    AddRule(mod, "flow", "after:draw", "after", json(),
+            {json{{"id", "n1"}, {"op", "advance_turn"}, {"next", ""}}});
+    SemanticValidator v(SchemaDir());
+    auto errors = v.ValidateMod(mod);
+    CHECK(HasCheck(errors, "ref.graph"));
+}
+
+TEST_CASE("validator: flow node empty routes are accepted") {
+    LoadedMod mod = ValidMod();
+    AddRule(mod, "flow", "after:draw", "after", json(),
+            {json{{"id", "n1"},
+                  {"cases",
+                   json::array({json{{"when_key", "n1#when"}, {"next", ""}}})},
+                  {"else", ""}}});
+    mod.rules.back().hooks[0].graph.conditions["n1#when"] =
+        TestCondition("true");
+    SemanticValidator v(SchemaDir());
+    auto errors = v.ValidateMod(mod);
+    CHECK(errors.empty());
+}
+
+TEST_CASE("validator: a branch case needs when or when_key") {
+    LoadedMod mod = ValidMod();
+    AddRule(mod, "flow", "after:draw", "after", json(),
+            {json{{"id", "n1"},
+                  {"cases", json::array({json{{"next", "n2"}}})},
+                  {"else", "n2"}},
+             json{{"id", "n2"}, {"op", "advance_turn"}}});
+    SemanticValidator v(SchemaDir());
+    auto errors = v.ValidateMod(mod);
+    CHECK(HasCheck(errors, "op.arity"));
+}
+
+TEST_CASE("validator: a randomize branch needs a positive weight") {
+    LoadedMod mod = ValidMod();
+    AddRule(mod, "flow", "after:draw", "after", json(),
+            {json{{"id", "n1"},
+                  {"randomize",
+                   json::array({json{{"weight", 0}, {"next", "n2"}}})}},
+             json{{"id", "n2"}, {"op", "advance_turn"}}});
+    SemanticValidator v(SchemaDir());
+    auto errors = v.ValidateMod(mod);
+    CHECK(HasCheck(errors, "op.type"));
 }
 
 TEST_CASE("validator: player_count n is bounds-checked") {

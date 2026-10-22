@@ -88,7 +88,8 @@ std::string RunTags(const BehaviorGraph& graph,
     ConditionRegistry& registry = conditions != nullptr ? *conditions : local;
     OpRuntime runtime;
     runtime.Register("synthetic_log", &LogOp);
-    Resolver resolver(store, runtime, bus, ledger, registry, ResolverConfig{});
+    Resolver resolver(store, runtime, bus, ledger, registry,
+                      nlohmann::json::object(), ResolverConfig{});
     ResolutionFrame frame;
     SelectorContext context;
     ResolveResult result = resolver.Resolve(graph, "m", context, frame);

@@ -3,9 +3,11 @@
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
+#include <match/expr/parser.hpp>
 #include <match/modload/mod_loader.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/ops/ops.hpp>
+#include <match/resolver.hpp>
 #include <match/view/event_projector.hpp>
 #include <match/view/event_sink.hpp>
 #include <match/view/event_tail.hpp>
@@ -13,6 +15,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -212,6 +215,71 @@ json Emit(MatchInstance& engine, const std::string& op, const json& raw,
     REQUIRE(result.events.front().value("type", std::string())
             == "card_changed");
     return result.events.front();
+}
+
+/**
+ * @brief Add one card member property to the loaded mods before assembly.
+ *
+ * The clean fixture declares no `member` property, and the `set` step needs one
+ * to prove the event and the snapshot encode it the same way.
+ */
+void AddCardMemberProperty(std::vector<LoadedMod>& mods,
+                           const std::string& identifier,
+                           const std::string& attribute,
+                           const std::string& default_member) {
+    for (LoadedMod& mod : mods) {
+        if (mod.manifest.id != "uni") continue;
+        match::cardschema::PropertyDef property;
+        property.identifier = identifier;
+        property.scope = "card";
+        property.type = "member";
+        property.member_attribute = attribute;
+        property.default_value = default_member;
+        property.visibility = "public";
+        mod.card_schema.properties.push_back(std::move(property));
+        return;
+    }
+    FAIL("mod not found: uni");
+}
+
+/**
+ * @brief Run one `set` node against the live engine, as a rule would.
+ *
+ * Binds `$played` to `card` and returns the single emitted event.
+ */
+json RunSetStep(MatchInstance& engine, ecs::Entity card,
+                const std::string& source) {
+    match::modload::BehaviorGraph graph;
+    graph.nodes = json::array(
+        {{{"id", "s0"}, {"set", source}, {"set_key", "s0#set"}}});
+    match::expr::AssignmentResult parsed = match::expr::ParseAssignment(source);
+    REQUIRE(parsed.assignment.has_value());
+    graph.assignments["s0#set"] = std::make_shared<
+        const match::expr::Assignment>(std::move(*parsed.assignment));
+
+    ops::ResolutionFrame frame;
+    frame.BindFact("played", ops::EntityFactJson(card, "card"));
+    match::resolver::SelectorContext selectors;
+    selectors.self = engine.FindPlayer("Alice");
+    const match::resolver::ResolveResult result =
+        engine.Assembly().resolver->Resolve(graph, "test", selectors, frame);
+    REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
+    REQUIRE(result.events.size() == 1);
+    return result.events.front();
+}
+
+/** @brief The snapshot `card_state` entry for `card`, if any. */
+const json* CardStateEntryFor(MatchInstance& engine, const json& state,
+                              ecs::Entity card) {
+    const std::optional<ecs::CompactCardV2> identity =
+        engine.Registries().CardId(card);
+    if (!identity.has_value()) return nullptr;
+    const auto array = state.find("card_state");
+    if (array == state.end()) return nullptr;
+    for (const json& entry : *array) {
+        if (entry.value("card", uint32_t{0}) == identity->bits) return &entry;
+    }
+    return nullptr;
 }
 
 }  // namespace
@@ -748,5 +816,123 @@ TEST_CASE("late_join_tail_respects_redaction") {
 
     const json bob_envelopes = builder.BuildTail(kBob, tail);
     CHECK(bob_envelopes.empty());
+}
+
+TEST_CASE("set_step_public_property_reaches_everyone") {
+    const std::vector<LoadedMod> mods = LoadMods();
+    const std::unique_ptr<MatchInstance> engine = MakeMatch(mods);
+    ViewBuilder builder(*engine, mods);
+    const ecs::Entity card = HandCard(*engine, "uni:red_spade_alpha");
+
+    const json event = RunSetStep(*engine, card, "$played.uni:power = 9");
+    CHECK(event["type"] == "card_changed");
+    const json& payload = event["payload"];
+    CHECK(payload["property"] == "uni:power");
+    CHECK(payload["value"] == 5);  // clamped to the declared [0, 5] range
+    CHECK(payload["previous"] == 0);
+    CHECK(payload["visibility"] == "public");
+    CHECK(payload["in_hand"] == true);
+    REQUIRE(payload.contains("target"));
+    CHECK(payload["target"]
+          == ops::EntityWireJson(*engine->FindPlayer("Alice")));
+
+    for (const Viewer* viewer : {&kAlice, &kBob, &kSpectator}) {
+        CAPTURE(viewer->username);
+        CAPTURE(viewer->is_spectator);
+        const std::optional<json> projected =
+            CardChangedFor(builder, event, *viewer);
+        REQUIRE(projected.has_value());
+        CHECK((*projected)["property"] == "uni:power");
+        CHECK((*projected)["value"] == 5);
+        CHECK((*projected)["previous"] == 0);
+    }
+}
+
+TEST_CASE("set_step_owner_property_reaches_the_holder") {
+    const std::vector<LoadedMod> mods = LoadMods();
+    const std::unique_ptr<MatchInstance> engine = MakeMatch(mods);
+    ViewBuilder builder(*engine, mods);
+    const ecs::Entity card = HandCard(*engine, "uni:red_spade_alpha");
+
+    const json event = RunSetStep(*engine, card, "$played.uni:revealed = true");
+    CHECK(event["type"] == "card_changed");
+    const json& payload = event["payload"];
+    CHECK(payload["property"] == "uni:revealed");
+    CHECK(payload["value"] == true);
+    CHECK(payload["previous"] == false);
+    CHECK(payload["visibility"] == "owner");
+    REQUIRE(payload.contains("target"));
+    CHECK(payload["target"]
+          == ops::EntityWireJson(*engine->FindPlayer("Alice")));
+
+    const std::optional<json> alice =
+        CardChangedFor(builder, event, kAlice);
+    REQUIRE(alice.has_value());
+    CHECK((*alice)["property"] == "uni:revealed");
+    CHECK((*alice)["value"] == true);
+    CHECK((*alice)["previous"] == false);
+
+    // `owner` also reaches a privacy-off spectator; it is the holder's seat
+    // that the target names, and only the holder's audience gets the value.
+    const std::optional<json> owner_spectator =
+        CardChangedFor(builder, event, kOwnerSpectator);
+    REQUIRE(owner_spectator.has_value());
+    CHECK((*owner_spectator)["value"] == true);
+
+    CHECK_FALSE(CardChangedFor(builder, event, kBob).has_value());
+    CHECK_FALSE(CardChangedFor(builder, event, kPrivateSpectator).has_value());
+    CHECK_FALSE(CardChangedFor(builder, event, kSpectator).has_value());
+}
+
+TEST_CASE("set_step_strict_owner_property_reaches_only_the_holder") {
+    std::vector<LoadedMod> mods = LoadMods();
+    SetPropertyVisibility(mods, "uni:revealed", "strict_owner");
+    const std::unique_ptr<MatchInstance> engine = MakeMatch(mods);
+    ViewBuilder builder(*engine, mods);
+    const ecs::Entity card = HandCard(*engine, "uni:red_spade_alpha");
+
+    const json event = RunSetStep(*engine, card, "$played.uni:revealed = true");
+    CHECK(event["payload"]["visibility"] == "strict_owner");
+
+    const std::optional<json> alice =
+        CardChangedFor(builder, event, kAlice);
+    REQUIRE(alice.has_value());
+    CHECK((*alice)["value"] == true);
+
+    const std::optional<json> owner_spectator =
+        CardChangedFor(builder, event, kOwnerSpectator);
+    REQUIRE(owner_spectator.has_value());
+    CHECK_FALSE(owner_spectator->contains("value"));
+
+    CHECK_FALSE(CardChangedFor(builder, event, kBob).has_value());
+    CHECK_FALSE(CardChangedFor(builder, event, kSpectator).has_value());
+}
+
+TEST_CASE("set_step_member_property_agrees_with_the_snapshot") {
+    std::vector<LoadedMod> mods = LoadMods();
+    AddCardMemberProperty(mods, "uni:mark", "uni:color", "uni:red");
+    const std::unique_ptr<MatchInstance> engine = MakeMatch(mods);
+    ViewBuilder builder(*engine, mods);
+    const ecs::Entity card = HandCard(*engine, "uni:blue_spade_alpha");
+
+    const json event =
+        RunSetStep(*engine, card, "$played.uni:mark = $played.color");
+    const json& payload = event["payload"];
+    CHECK(payload["property"] == "uni:mark");
+    CHECK(payload["value"] == "uni:blue");
+    CHECK(payload["previous"] == "uni:red");
+
+    const std::optional<json> projected =
+        CardChangedFor(builder, event, kAlice);
+    REQUIRE(projected.has_value());
+    CHECK((*projected)["value"] == "uni:blue");
+
+    EventSink sink;
+    const json state = builder.BuildSnapshot(kAlice, sink).at("match_state");
+    const json* entry = CardStateEntryFor(*engine, state, card);
+    REQUIRE(entry != nullptr);
+    REQUIRE(entry->contains("properties"));
+    CHECK((*entry)["properties"]["uni:mark"] == "uni:blue");
+    CHECK((*entry)["properties"]["uni:mark"] == (*projected)["value"]);
 }
 }  // namespace

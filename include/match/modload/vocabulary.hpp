@@ -267,6 +267,16 @@ inline const std::vector<OpSignature>& OpCatalog() {
             add(std::move(s));
         }
         {
+            // INFO: random member choice. `from` overrides the attribute's
+            //       member catalogue as the candidate pool.
+            OpSignature s;
+            s.name = "choose";
+            s.args = {Arg("card", ArgType::kSelector),
+                      Arg("attribute", ArgType::kString),
+                      Arg("from", ArgType::kArray, false)};
+            add(std::move(s));
+        }
+        {
             OpSignature s;
             s.name = "set_card_property";
             s.args = {Arg("card", ArgType::kSelector),
@@ -339,9 +349,21 @@ inline const std::vector<OpSignature>& OpCatalog() {
             s.name = "apply_status";
             s.args = {Arg("target", ArgType::kSelector),
                       Arg("status_kind", ArgType::kStatusRef),
+                      Arg("magnitude", ArgType::kInt, false),
                       Arg("params", ArgType::kObject, false),
                       Arg("duration", ArgType::kDuration, false),
                       Arg("stack_policy", ArgType::kStackPolicy, false)};
+            add(std::move(s));
+        }
+        {
+            // INFO: status transfer moves every instance of one status id and
+            //       applies the summed magnitude to `to` under the target's
+            //       stored stack policy (a missing instance takes `replace`).
+            OpSignature s;
+            s.name = "transfer_status";
+            s.args = {Arg("from", ArgType::kSelector),
+                      Arg("to", ArgType::kSelector),
+                      Arg("status", ArgType::kStatusRef)};
             add(std::move(s));
         }
         {

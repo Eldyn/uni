@@ -8,7 +8,11 @@
 #include "match/modload/derived_definition_keys.hpp"
 #include "match/modload/event_definition_keys.hpp"
 #include "match/modload/glossary_entries.hpp"
+#include "match/modload/legacy_rule_adapter.hpp"
+#include "match/modload/rule_schema.hpp"
+#include "match/modload/step_compiler.hpp"
 #include "match/modload/streak_definition_keys.hpp"
+#include "match/modload/vocabulary.hpp"
 #include "match/modload/mod_hash.hpp"
 #include "match/modload/texts_limits.hpp"
 #include "common/crypto_hash.hpp"
@@ -88,6 +92,14 @@ void AddError(std::vector<LoadError>& errors,
               const std::string& path,
               const std::string& message) {
     errors.push_back(LoadError{check, artifact, path, message});
+}
+
+/** INFO: keeps an expression diagnostic's JSON pointer visible to the verifier
+ *        log, e.g. `.../rules/x.json#/steps/0/draw_cards/count`. */
+std::string DiagnosticPath(const std::string& path,
+                           const match::expr::Diagnostic& diagnostic) {
+    if (diagnostic.pointer.empty() || diagnostic.pointer == "/") return path;
+    return path + "#" + diagnostic.pointer;
 }
 
 /** INFO: non-blocking counterpart to AddError: warnings never block. */
@@ -700,7 +712,8 @@ bool ParseStatusEntry(const nlohmann::json& entry,
 }
 
 bool ParseRuleEntry(const nlohmann::json& entry,
-                    const std::string& ns,
+                    const ModManifest& manifest,
+                    const cardschema::ModSchema& card_schema,
                     RuleDef& out,
                     std::vector<LoadError>& errors,
                     const std::string& path) {
@@ -708,47 +721,66 @@ bool ParseRuleEntry(const nlohmann::json& entry,
     if (!ParseStringField(entry, "id", out.id) || !IsValidLocalId(out.id)) {
         return false;
     }
-    out.namespace_id = ns;
-    out.rule_id = ns + ":" + out.id;
+    out.namespace_id = manifest.id;
+    out.rule_id = manifest.id + ":" + out.id;
     out.raw = entry;
     (void)ParseStringField(entry, "title", out.title);
     (void)ParseStringField(entry, "description", out.description);
 
     bool ok = true;
-    auto hooks = entry.find("hooks");
-    if (hooks == entry.end()) return ok;
-    if (!hooks->is_array()) {
-        AddError(errors, "rules.hook", "rules", path,
-                 "rule '" + out.id + "' hooks must be an array");
-        return false;
-    }
-    for (const auto& hook : *hooks) {
-        if (!hook.is_object()) {
-            AddError(errors, "rules.hook", "rules", path,
-                     "rule '" + out.id + "' has a non-object hook entry");
-            ok = false;
-            continue;
-        }
-        std::string on;
-        if (!ParseStringField(hook, "on", on)) {
-            AddError(errors, "rules.hook", "rules", path,
-                     "rule '" + out.id + "' hook requires a string 'on'");
-            ok = false;
-            continue;
-        }
+    const std::size_t adapter_errors = errors.size();
+    const std::vector<AdaptedRuleEntry> adapted =
+        AdaptRuleEntry(entry, out.id, path, errors);
+    if (errors.size() != adapter_errors) ok = false;
+    if (adapted.empty() && entry.contains("event")) return false;
+    for (const AdaptedRuleEntry& hook : adapted) {
         BehaviorEntry be;
-        be.hook = on;
-        (void)ParseOptionalStringField(hook, "phase", be.phase);
-        auto where = hook.find("where");
-        if (where != hook.end()) be.where = *where;
-        /* INFO: mirror card behavior: `nodes` inline or nested under `graph`,
-         *       both accepted by rules.schema.json. */
-        if (hook.contains("nodes")) {
-            be.graph = ParseGraph(hook);
-        } else if (hook.contains("graph")) {
-            be.graph = ParseGraph(hook["graph"]);
+        be.hook = hook.event;
+        be.phase = hook.phase;
+        if (hook.canonical) {
+            std::string name;
+            std::string phase;
+            (void)ResolveHook(hook.event, name, phase);
+            const match::expr::Schema schema = RuleSchema(
+                name, SettingsSchema(manifest),
+                CardPropertySchema(card_schema),
+                CardSlotSchema(card_schema));
+            match::expr::GuardState guard;
+            if (hook.when.has_value()) {
+                const match::expr::ConditionParseResult parsed =
+                    match::expr::ParseCondition(*hook.when, path, "/when");
+                for (const match::expr::Diagnostic& diagnostic : parsed.diagnostics) {
+                    AddError(errors, "rule.when", "rules",
+                             DiagnosticPath(path, diagnostic),
+                             diagnostic.message);
+                }
+                if (!parsed.condition.has_value()) {
+                    ok = false;
+                    continue;
+                }
+                be.when = *parsed.condition;
+                /* INFO: the verifier owns `rule.when` diagnostics; here the
+                 *       checked tree only supplies the variables a `when`
+                 *       guarantees to bind, so a step may read them (I4). */
+                const match::expr::ConditionCheckResult checked =
+                    match::expr::CheckCondition(*be.when, schema, path, "/when");
+                guard.bound = checked.bound_when_true;
+            }
+            const StepCompileResult compiled = CompileSteps(
+                hook.steps, schema, path, "/steps", guard);
+            for (const match::expr::Diagnostic& diagnostic : compiled.diagnostics) {
+                AddError(errors, "step.invalid", "rules",
+                         DiagnosticPath(path, diagnostic),
+                         diagnostic.message);
+            }
+            if (!compiled.diagnostics.empty()) {
+                ok = false;
+                continue;
+            }
+            be.graph = compiled.graph;
         } else {
-            be.graph = ParseGraph(nlohmann::json::object());
+            be.where = hook.where;
+            be.graph = ParseGraph(hook.nodes);
         }
         out.hooks.push_back(std::move(be));
     }
@@ -756,7 +788,8 @@ bool ParseRuleEntry(const nlohmann::json& entry,
 }
 
 bool ScanRulesDirectory(const fs::path& dir,
-                        const std::string& ns,
+                        const ModManifest& manifest,
+                        const cardschema::ModSchema& card_schema,
                         std::vector<RuleDef>& out,
                         std::vector<LoadError>& errors) {
     bool ok = true;
@@ -769,7 +802,8 @@ bool ScanRulesDirectory(const fs::path& dir,
         }
         RuleDef rule;
         std::size_t before = errors.size();
-        if (!ParseRuleEntry(entry, ns, rule, errors, file.string())) {
+        if (!ParseRuleEntry(entry, manifest, card_schema, rule, errors,
+                            file.string())) {
             if (errors.size() == before) {
                 AddError(errors, "rules.id", "rules", file.string(),
                          "rule entry needs an id matching [a-z0-9_]+ (1-32)");
@@ -2740,8 +2774,8 @@ bool ParseModFolder(const std::string& folder_path,
         ok = false;
     }
     loaded.card_schema = std::move(outcome.schema);
-    if (!ScanRulesDirectory(root / "rules", loaded.manifest.id, loaded.rules,
-                            errors)) {
+    if (!ScanRulesDirectory(root / "rules", loaded.manifest,
+                            loaded.card_schema, loaded.rules, errors)) {
         ok = false;
     }
     if (!ScanStatusesDirectory(root / "statuses", loaded.manifest.id,

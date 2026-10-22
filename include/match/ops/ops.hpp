@@ -89,6 +89,19 @@ inline constexpr std::string_view kCauseWindowTimeout = "window_timeout";
 inline constexpr std::string_view kCauseTurnTimerExpired =
     "turn_timer_expired";
 
+/** @brief Encode an entity as the JSON fact a rule context decodes. */
+inline nlohmann::json EntityFactJson(ecs::Entity entity, std::string_view kind) {
+    return nlohmann::json{{"kind", kind},
+                          {"index", entity.index},
+                          {"generation", entity.generation}};
+}
+
+/** @brief Encode an entity as the wire `{index, generation}` handle. */
+inline nlohmann::json EntityWireJson(ecs::Entity entity) {
+    return nlohmann::json{{"index", entity.index},
+                          {"generation", entity.generation}};
+}
+
 /**
  * @struct CausalFrame
  * @brief Who caused an engine event and why.
@@ -202,6 +215,11 @@ struct ResolutionFrame {
  *
  * Undeclared extra args (legal when `allows_extra_args`) are reachable through
  * `Raw()` / `Find()`; the typed getters intentionally reject them.
+ *
+ * A selector arg the Resolver resolved from an expression has no entry in
+ * `Raw()` (its `{"$expression": ...}` placeholder is removed once the entities
+ * are bound), while a literal selector token stays visible there as its
+ * `@token` string. Read `FindEntities` / `EntitiesOrEmpty` for either.
  */
 class OpArgs {
 public:

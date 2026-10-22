@@ -246,12 +246,18 @@ if(UNI_BUILD_TESTS)
         src/common/lobby.cpp
         src/common/mod_access.cpp
         src/match/modload/mod_loader.cpp
+        src/match/modload/legacy_rule_adapter.cpp
         src/match/modload/semantic_validator.cpp
         src/match/modload/play_conditions.cpp
         src/match/modload/asset_index.cpp
         src/match/modload/mod_hash.cpp
         src/match/modload/texts_limits.cpp
+        src/match/modload/event_catalogue.cpp
+        src/match/modload/rule_schema.cpp
         src/match/modload/glossary_entries.cpp
+        src/match/modload/step_catalogue.cpp
+        src/match/modload/step_compiler.cpp
+        src/match/modload/step_weight.cpp
         src/match/ecs/entity_store.cpp
         src/match/ecs/component_catalog.cpp
         src/match/ecs/event_bus.cpp
@@ -260,6 +266,8 @@ if(UNI_BUILD_TESTS)
         src/match/engine/match_instance.cpp
         src/match/engine/play_evaluator.cpp
         src/match/engine/mutation_compiler.cpp
+        src/match/engine/rule_context.cpp
+        src/match/engine/window_options.cpp
         src/match/view/event_projector.cpp
         src/match/view/event_sink.cpp
         src/match/view/event_tail.cpp

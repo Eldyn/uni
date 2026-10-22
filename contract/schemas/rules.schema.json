@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://playuni.app/contract/schemas/rules.schema.json",
   "title": "Rule definitions (rules.json)",
-  "description": "Rules are pure hooks + graphs with no card. Status definitions share the file under the `statuses` key. The loader accepts the object form {\"rules\": [...], \"statuses\": [...]} and a bare rule-entry object with `hooks`.",
+  "description": "Rules are pure hooks + graphs with no card. A rule is either canonical (`event` + `steps`, with an optional `when` guard) or legacy (`hooks` with `on`, `phase`, `where` and `nodes`). A `when` is an expression string or exactly one all_of/any_of/none_of group. Status definitions share the file under the `statuses` key. The loader accepts the object form {\"rules\": [...], \"statuses\": [...]} and a bare rule-entry object.",
   "oneOf": [
     {
       "type": "array",
@@ -69,25 +69,67 @@
         }
       }
     },
+    "condition": {
+      "oneOf": [
+        { "type": "string" },
+        {
+          "type": "object",
+          "required": ["all_of"],
+          "additionalProperties": false,
+          "properties": {
+            "all_of": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/condition" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["any_of"],
+          "additionalProperties": false,
+          "properties": {
+            "any_of": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/condition" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["none_of"],
+          "additionalProperties": false,
+          "properties": {
+            "none_of": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/condition" }
+            }
+          }
+        }
+      ]
+    },
     "rule": {
       "type": "object",
-      "required": ["id", "hooks"],
       "additionalProperties": true,
+      "oneOf": [
+        { "type": "object", "required": ["id", "hooks"] },
+        { "type": "object", "required": ["id", "event", "steps"] }
+      ],
       "properties": {
-        "id": {
-          "$ref": "#/$defs/localId"
-        },
-        "title": {
-          "type": "string"
-        },
-        "description": {
-          "type": "string"
-        },
+        "id": { "$ref": "#/$defs/localId" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
         "hooks": {
           "type": "array",
-          "items": {
-            "$ref": "#/$defs/hook"
-          }
+          "items": { "$ref": "#/$defs/hook" }
+        },
+        "event": {
+          "type": "string",
+          "pattern": "^(before|after):[a-z0-9_]+$"
+        },
+        "when": { "$ref": "#/$defs/condition" },
+        "steps": {
+          "type": "array",
+          "items": { "type": "object" }
         }
       }
     },

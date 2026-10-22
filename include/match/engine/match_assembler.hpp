@@ -6,6 +6,7 @@
 #include <match/ecs/event_bus.hpp>
 #include <match/ecs/hooks.hpp>
 #include <match/modload/artifacts.hpp>
+#include <match/modload/event_catalogue.hpp>
 #include <match/modload/play_conditions.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/ops/ops.hpp>
@@ -206,6 +207,7 @@ struct ModSystem {
     std::string source_id;                 /**< rule id or card kind id. */
     std::optional<std::string> card_kind;  /**< set for card behaviors. */
     std::optional<nlohmann::json> where;   /**< hook condition filter. */
+    std::optional<match::expr::Condition> when; /**< Canonical expression guard. */
     SharedGraph graph;                     /**< behavior graph to walk. */
 };
 
@@ -297,7 +299,26 @@ struct HookRun {
     std::optional<resolver::WindowRequest> window;
     std::optional<resolver::ScheduleRequest> schedule;
     std::optional<resolver::ResumeToken> resume;
+    /**
+     * @brief Facts bound at a `kSchedule` or `kNeedsInput` pause.
+     *
+     * Both continuations resume as fresh chains, so their continuation state
+     * carries the catalogue variables, `$event` and step results the paused
+     * chain bound; without them the resumed graph reads them unbound.
+     */
+    std::map<std::string, nlohmann::json, std::less<>> facts;
 };
+
+/**
+ * @brief Bind a hook payload's typed variables into a resolution frame.
+ *
+ * One fact per `EventBinding::variables` entry, encoded as the rule-context
+ * JSON value: `{kind,index,generation}` for an entity, the JSON scalar for a
+ * scalar, and the array for a member set. A missing optional key binds nothing.
+ */
+void BindEventVariables(const modload::EventBinding& binding,
+                        const ecs::HookPayload& payload,
+                        ops::ResolutionFrame& frame);
 
 /**
  * @struct AssemblyError

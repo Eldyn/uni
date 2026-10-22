@@ -13,6 +13,9 @@
 #include "match/view/event_audience.hpp"
 #include "match/modload/vocabulary.hpp"
 
+#include <match/expr/condition.hpp>
+#include <match/modload/rule_schema.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -42,6 +45,14 @@ LoadError Err(const std::string& check,
               const std::string& path,
               const std::string& message) {
     return LoadError{check, artifact, path, message};
+}
+
+/** INFO: keeps an expression diagnostic's JSON pointer visible, e.g.
+ *        `.../rules.json#/when/all_of/1`. */
+std::string DiagnosticPath(const std::string& path,
+                           const match::expr::Diagnostic& diagnostic) {
+    if (diagnostic.pointer.empty() || diagnostic.pointer == "/") return path;
+    return path + "#" + diagnostic.pointer;
 }
 
 std::string Join(const std::string& base, const std::string& key) {
@@ -633,7 +644,17 @@ struct GraphCtx {
     const std::set<std::string>* node_ids = nullptr;
 };
 
-enum class NodeType { kOp, kWindow, kBranch, kFork, kSchedule, kUnknown };
+enum class NodeType {
+    kOp,
+    kWindow,
+    kBranch,
+    kFork,
+    kSchedule,
+    kSet,
+    kRandomize,
+    kLet,
+    kUnknown
+};
 
 struct NodeInfo {
     std::string id;
@@ -642,6 +663,13 @@ struct NodeInfo {
     std::vector<std::string> targets;
     bool responder = false;
 };
+
+/** @brief True for the compiler's `{"$expression": "<src>"}` argument marker. */
+bool IsExpressionPlaceholder(const nlohmann::json& value) {
+    return value.is_object() && value.size() == 1
+           && value.contains("$expression")
+           && value["$expression"].is_string();
+}
 
 class Checker {
    public:
@@ -2425,6 +2453,26 @@ class Checker {
             for (const auto& rule : mod->rules) {
                 for (const auto& hook : rule.hooks) {
                     CheckHook(hook, ns, "rules");
+                    if (hook.when.has_value()) {
+                        std::string name;
+                        std::string phase;
+                        (void)ResolveHook(hook.hook, name, phase);
+                        const std::string rule_path = mod->path + "/rules.json";
+                        const match::expr::Schema schema = RuleSchema(
+                            name, SettingsSchema(mod->manifest),
+                            CardPropertySchema(mod->card_schema),
+                            CardSlotSchema(mod->card_schema));
+                        const match::expr::ConditionCheckResult checked =
+                            match::expr::CheckCondition(*hook.when, schema,
+                                                        rule_path, "/when");
+                        for (const match::expr::Diagnostic& diagnostic :
+                             checked.diagnostics) {
+                            buckets_.ops.push_back(Err(
+                                "rule.when", "rules",
+                                DiagnosticPath(rule_path, diagnostic),
+                                diagnostic.message));
+                        }
+                    }
                     WalkGraph(hook.graph,
                               GraphCtx{ns, "rules", mod->path + "/rules.json",
                                        false, false, false, nullptr});
@@ -2588,22 +2636,39 @@ class Checker {
         if (raw.contains("cases")) return NodeType::kBranch;
         if (raw.contains("branches")) return NodeType::kFork;
         if (raw.contains("schedule")) return NodeType::kSchedule;
+        if (raw.contains("set")) return NodeType::kSet;
+        if (raw.contains("randomize")) return NodeType::kRandomize;
+        if (raw.contains("let")) return NodeType::kLet;
         return NodeType::kUnknown;
     }
 
     static void ExtractTargets(NodeInfo& info) {
-        auto add = [&info](const nlohmann::json& value) {
-            if (value.is_string()) info.targets.push_back(value.get<std::string>());
+        // INFO: only a flow node may point at an empty route: the compiler
+        //       emits `""` for a branch that ends the graph. Every other node
+        //       kind keeps the old "routes to unknown node ''" diagnostic for
+        //       a genuinely dangling hand-written route.
+        auto add_required = [&info](const nlohmann::json& value) {
+            if (!value.is_string()) return;
+            info.targets.push_back(value.get<std::string>());
+        };
+        auto add_optional = [&info](const nlohmann::json& value) {
+            if (!value.is_string()) return;
+            const std::string target = value.get<std::string>();
+            if (target.empty()) return;
+            info.targets.push_back(target);
         };
         if (info.type == NodeType::kOp) {
-            add(info.raw.value("next", nlohmann::json()));
+            add_required(info.raw.value("next", nlohmann::json()));
         } else if (info.type == NodeType::kWindow) {
-            add(info.raw.value("default", nlohmann::json()));
+            // INFO: a window may end the graph: the compiler omits `default`
+            //       when both the nobody branch and the following step are
+            //       absent, and emits `""` for an empty responder route.
+            add_optional(info.raw.value("default", nlohmann::json()));
             const nlohmann::json* window = nullptr;
             auto win = info.raw.find("window");
             if (win != info.raw.end() && win->is_object()) window = &*win;
             if (window != nullptr) {
-                add(window->value("default_route", nlohmann::json()));
+                add_required(window->value("default_route", nlohmann::json()));
             }
             const nlohmann::json* on_response = nullptr;
             auto node_or = info.raw.find("on_response");
@@ -2616,24 +2681,39 @@ class Checker {
             if (on_response != nullptr && on_response->is_object()) {
                 for (auto it = on_response->begin(); it != on_response->end();
                      ++it) {
-                    add(it.value());
+                    add_optional(it.value());
                 }
             }
         } else if (info.type == NodeType::kBranch) {
             auto cases = info.raw.find("cases");
             if (cases != info.raw.end() && cases->is_array()) {
                 for (const auto& c : *cases) {
-                    if (c.is_object()) add(c.value("next", nlohmann::json()));
+                    if (c.is_object()) {
+                        add_optional(c.value("next", nlohmann::json()));
+                    }
                 }
             }
-            add(info.raw.value("else", nlohmann::json()));
+            add_optional(info.raw.value("else", nlohmann::json()));
         } else if (info.type == NodeType::kFork) {
             auto branches = info.raw.find("branches");
             if (branches != info.raw.end() && branches->is_array()) {
-                for (const auto& b : *branches) add(b);
+                for (const auto& b : *branches) add_required(b);
             }
         } else if (info.type == NodeType::kSchedule) {
-            add(info.raw.value("next", nlohmann::json()));
+            add_required(info.raw.value("next", nlohmann::json()));
+        } else if (info.type == NodeType::kSet) {
+            add_required(info.raw.value("next", nlohmann::json()));
+        } else if (info.type == NodeType::kRandomize) {
+            auto branches = info.raw.find("randomize");
+            if (branches != info.raw.end() && branches->is_array()) {
+                for (const auto& branch : *branches) {
+                    if (branch.is_object()) {
+                        add_optional(branch.value("next", nlohmann::json()));
+                    }
+                }
+            }
+        } else if (info.type == NodeType::kLet) {
+            add_optional(info.raw.value("next", nlohmann::json()));
         }
     }
 
@@ -2674,6 +2754,43 @@ class Checker {
                                                + "'"));
             }
             ExtractTargets(info);
+            if (info.type == NodeType::kBranch) {
+                auto cases = raw.find("cases");
+                if (cases != raw.end() && cases->is_array()) {
+                    for (const auto& c : *cases) {
+                        if (!c.is_object()) continue;
+                        auto when_key = c.find("when_key");
+                        if (when_key == c.end() || !when_key->is_string()) {
+                            continue;
+                        }
+                        const std::string condition_key =
+                            when_key->get<std::string>();
+                        if (condition_key.empty()) continue;
+                        if (!graph.conditions.contains(condition_key)) {
+                            buckets_.refs.push_back(Err(
+                                "ref.graph", ctx.artifact, ctx.path,
+                                "branch node '" + info.id
+                                    + "' refers to unknown condition '"
+                                    + condition_key + "'"));
+                        }
+                    }
+                }
+            }
+            if (info.type == NodeType::kSet) {
+                const auto set_key = raw.find("set_key");
+                if (set_key == raw.end() || !set_key->is_string()) {
+                    buckets_.ops.push_back(Err(
+                        "graph.node", ctx.artifact, ctx.path,
+                        "set node '" + info.id
+                            + "' requires a string 'set_key'"));
+                } else if (!graph.assignments.contains(
+                               set_key->get<std::string>())) {
+                    buckets_.refs.push_back(Err(
+                        "ref.graph", ctx.artifact, ctx.path,
+                        "set node '" + info.id + "' refers to unknown assignment '"
+                            + set_key->get<std::string>() + "'"));
+                }
+            }
             index_by_id[info.id] = i;
             infos.push_back(std::move(info));
         }
@@ -2829,7 +2946,9 @@ class Checker {
 
         const nlohmann::json* responders = field("responders");
         if (responders != nullptr) {
-            if (!responders->is_string()) {
+            if (IsExpressionPlaceholder(*responders)) {
+                // INFO: a compiled canonical selector, checked by CompileSteps.
+            } else if (!responders->is_string()) {
                 buckets_.ops.push_back(Err(
                     "op.type", ctx.artifact, ctx.path,
                     "window responders must be a selector string"));
@@ -2848,7 +2967,7 @@ class Checker {
         }
 
         const nlohmann::json* duration = field("duration");
-        if (duration != nullptr) {
+        if (duration != nullptr && !IsExpressionPlaceholder(*duration)) {
             if (duration->is_number_integer()) {
                 if (duration->get<int64_t>() < 0) {
                     buckets_.ops.push_back(Err(
@@ -2866,6 +2985,24 @@ class Checker {
                         "op.type", ctx.artifact, ctx.path,
                         "window duration must be 'env' or a duration unit"));
                 }
+            }
+        }
+
+        const nlohmann::json* duration_ms = field("duration_ms");
+        if (duration_ms != nullptr && !IsExpressionPlaceholder(*duration_ms)
+            && (!duration_ms->is_number_integer()
+                || duration_ms->get<int64_t>() < 0)) {
+            buckets_.ops.push_back(Err(
+                "op.type", ctx.artifact, ctx.path,
+                "window duration_ms must be a non-negative integer or an "
+                "expression"));
+        }
+        for (const char* flag : {"hold_turn", "deflect", "reopen"}) {
+            const nlohmann::json* value = field(flag);
+            if (value != nullptr && !value->is_boolean()) {
+                buckets_.ops.push_back(Err(
+                    "op.type", ctx.artifact, ctx.path,
+                    std::string("window ") + flag + " must be a boolean"));
             }
         }
     }
@@ -2902,10 +3039,11 @@ class Checker {
 
             CheckWindowFields(info.raw, window, ctx);
             auto def = info.raw.find("default");
-            if (def == info.raw.end() || !def->is_string()) {
+            if (def != info.raw.end() && !def->is_string()) {
                 buckets_.graph.push_back(Err(
                     "window.default", ctx.artifact, ctx.path,
-                    "window node '" + info.id + "' requires a default route"));
+                    "window node '" + info.id
+                        + "' default route must be a node id"));
             }
             const nlohmann::json* on_response = nullptr;
             auto node_or = info.raw.find("on_response");
@@ -2939,15 +3077,32 @@ class Checker {
                     "branch node requires a 'cases' array"));
             } else {
                 for (const auto& c : *cases) {
-                    if (!c.is_object() || !c.contains("when")
-                        || !c["when"].is_object() || !c.contains("next")
-                        || !c["next"].is_string()) {
+                    if (!c.is_object() || !c.contains("next")
+                        || !c["next"].is_string()
+                        || !(c.contains("when") || c.contains("when_key"))) {
                         buckets_.ops.push_back(Err(
                             "op.arity", ctx.artifact, ctx.path,
-                            "branch case requires 'when' and 'next'"));
+                            "branch cases require 'next' and 'when' or 'when_key'"));
                         continue;
                     }
-                    CheckCondition(c["when"], ctx);
+                    if (c.contains("when_key")) {
+                        const nlohmann::json& key = c["when_key"];
+                        if (!key.is_string() || key.get<std::string>().empty()) {
+                            buckets_.ops.push_back(Err(
+                                "op.type", ctx.artifact, ctx.path,
+                                "branch 'when_key' must be a non-empty string"));
+                            continue;
+                        }
+                    }
+                    if (c.contains("when")) {
+                        if (!c["when"].is_object()) {
+                            buckets_.ops.push_back(Err(
+                                "op.type", ctx.artifact, ctx.path,
+                                "branch 'when' must be a condition object"));
+                        } else {
+                            CheckCondition(c["when"], ctx);
+                        }
+                    }
                 }
             }
             auto else_route = info.raw.find("else");
@@ -2978,6 +3133,42 @@ class Checker {
                     "schedule node requires a 'duration'"));
             } else {
                 CheckDuration(*duration, ctx, "schedule");
+            }
+        } else if (info.type == NodeType::kSet) {
+            auto assignment = info.raw.find("set");
+            if (assignment == info.raw.end() || !assignment->is_string()) {
+                buckets_.ops.push_back(Err("graph.node", ctx.artifact, ctx.path,
+                                           "set node requires a string 'set'"));
+            }
+        } else if (info.type == NodeType::kRandomize) {
+            auto branches = info.raw.find("randomize");
+            if (branches == info.raw.end() || !branches->is_array()
+                || branches->empty()) {
+                buckets_.ops.push_back(Err(
+                    "op.arity", ctx.artifact, ctx.path,
+                    "randomize node requires a non-empty array"));
+            } else {
+                for (const auto& branch : *branches) {
+                    if (!branch.is_object() || !branch.contains("weight")
+                        || !branch["weight"].is_number_integer()
+                        || branch["weight"].get<int64_t>() <= 0
+                        || !branch.contains("next")
+                        || !branch["next"].is_string()) {
+                        buckets_.ops.push_back(Err(
+                            "op.type", ctx.artifact, ctx.path,
+                            "randomize branches need a positive weight and a next node"));
+                    }
+                }
+            }
+        } else if (info.type == NodeType::kLet) {
+            auto let = info.raw.find("let");
+            if (let == info.raw.end() || !let->is_object()
+                || !let->contains("name") || !(*let)["name"].is_string()
+                || !let->contains("expr_key")
+                || !(*let)["expr_key"].is_string()) {
+                buckets_.ops.push_back(Err(
+                    "graph.node", ctx.artifact, ctx.path,
+                    "let node requires name and expr_key"));
             }
         }
     }
@@ -3047,6 +3238,7 @@ class Checker {
                        const ArgSpec& spec,
                        const nlohmann::json& value) {
         const std::string where = owner + " arg '" + spec.name + "'";
+        if (IsExpressionPlaceholder(value)) return;  // checked by CompileSteps
         switch (spec.type) {
             case ArgType::kSelector:
                 if (!value.is_string()) {

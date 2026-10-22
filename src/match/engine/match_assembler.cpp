@@ -2,14 +2,18 @@
 
 #include "match/content_wiring.hpp"
 #include "match/engine/mutation_compiler.hpp"
+#include "match/engine/rule_context.hpp"
 #include "match/modload/mod_loader.hpp"
 #include "match/ops/op_helpers.hpp"
 #include "match/rng.hpp"
+
+#include <match/expr/condition.hpp>
 
 #include <logger.hpp>
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -146,23 +150,52 @@ void CollectRestrictionEntryIds(
     }
 }
 
-/** @brief Parse a `{index, generation}` entity handle from JSON. */
+/** @brief Parse a JSON integer as a `uint32_t`; rejects negatives/overflow. */
+std::optional<uint32_t> ParseEntityNumber(const json& number) {
+    if (number.is_number_unsigned()) {
+        const uint64_t raw = number.get<uint64_t>();
+        if (raw > std::numeric_limits<uint32_t>::max()) return std::nullopt;
+        return static_cast<uint32_t>(raw);
+    }
+    if (!number.is_number_integer()) return std::nullopt;
+    const int64_t raw = number.get<int64_t>();
+    if (raw < 0
+        || static_cast<uint64_t>(raw) > std::numeric_limits<uint32_t>::max()) {
+        return std::nullopt;
+    }
+    return static_cast<uint32_t>(raw);
+}
+
+/**
+ * @brief Parse a `{index, generation}` entity handle from JSON (lenient).
+ *
+ * A payload handle may omit `generation` or carry an unparseable one; both
+ * keep the default generation (0). Catalogue variables use the strict
+ * `EntityFromPayloadValue` instead.
+ */
 std::optional<ecs::Entity> EntityFromJson(const json& value) {
-    if (value.is_number_unsigned()) {
+    if (value.is_number_integer()) {
+        const std::optional<uint32_t> index = ParseEntityNumber(value);
+        if (!index.has_value()) return std::nullopt;
         ecs::Entity entity;
-        entity.index = value.get<uint32_t>();
+        entity.index = *index;
         return entity;
     }
     if (!value.is_object()) return std::nullopt;
     const auto index = value.find("index");
-    if (index == value.end() || !index->is_number_unsigned()) {
-        return std::nullopt;
-    }
+    if (index == value.end()) return std::nullopt;
+    const std::optional<uint32_t> parsed_index = ParseEntityNumber(*index);
+    if (!parsed_index.has_value()) return std::nullopt;
     ecs::Entity entity;
-    entity.index = index->get<uint32_t>();
+    entity.index = *parsed_index;
     const auto generation = value.find("generation");
-    if (generation != value.end() && generation->is_number_unsigned()) {
-        entity.generation = generation->get<uint32_t>();
+    if (generation != value.end()) {
+        // INFO: a malformed generation keeps the default handle (0).
+        if (const std::optional<uint32_t> parsed_generation =
+                ParseEntityNumber(*generation);
+            parsed_generation.has_value()) {
+            entity.generation = *parsed_generation;
+        }
     }
     return entity;
 }
@@ -199,6 +232,52 @@ bool IsNumbered(const modload::CardDef& card) {
 }
 
 /**
+ * @brief Read a dotted path out of a JSON object, or nullptr when absent.
+ */
+const nlohmann::json* ReadDotted(const nlohmann::json& value,
+                                 std::string_view path) {
+    const nlohmann::json* current = &value;
+    std::size_t start = 0;
+    while (start <= path.size()) {
+        const std::size_t dot = path.find('.', start);
+        const std::string_view key =
+            path.substr(start, dot == std::string_view::npos ? path.size() - start
+                                                             : dot - start);
+        if (!current->is_object()) return nullptr;
+        const auto found = current->find(std::string(key));
+        if (found == current->end()) return nullptr;
+        current = &*found;
+        if (dot == std::string_view::npos) return current;
+        start = dot + 1;
+    }
+    return current;
+}
+
+/**
+ * @brief Decode a catalogue payload handle (strict).
+ *
+ * A catalogue entity variable always names a live handle, so both keys are
+ * required and both must parse into `uint32_t`. A present-but-unparseable
+ * `generation` (`"bad"`, `3.0`, `-1`, `2^32`) must bind nothing: silently
+ * falling back to generation 0 would name a live entity.
+ */
+std::optional<ecs::Entity> EntityFromPayloadValue(const nlohmann::json& value) {
+    if (!value.is_object()) return std::nullopt;
+    const auto index = value.find("index");
+    const auto generation = value.find("generation");
+    if (index == value.end() || generation == value.end()) {
+        return std::nullopt;
+    }
+    const std::optional<uint32_t> parsed_index = ParseEntityNumber(*index);
+    const std::optional<uint32_t> parsed_generation =
+        ParseEntityNumber(*generation);
+    if (!parsed_index.has_value() || !parsed_generation.has_value()) {
+        return std::nullopt;
+    }
+    return ecs::Entity{*parsed_index, *parsed_generation};
+}
+
+/**
  * @brief Resolve the selector context an event payload implies.
  *
  * The engine extends this as more hooks learn their payload entity keys; the
@@ -212,6 +291,8 @@ resolver::SelectorContext ContextFromPayload(const ecs::HookPayload& payload) {
     context.card = PayloadEntity(payload.data, "card");
     context.in_card_context = context.card.has_value();
     context.in_window = context.responder.has_value();
+    context.event = std::string(ecs::HookPhaseToken(payload.hook.phase)) + ":"
+                    + payload.hook.name;
     return context;
 }
 
@@ -345,6 +426,30 @@ std::string OpenDiscard(ecs::EntityStore& store, ecs::Entity draw_pile,
 
 }  // namespace
 
+// --- Event variables -------------------------------------------------------
+
+void BindEventVariables(const modload::EventBinding& binding,
+                        const ecs::HookPayload& payload,
+                        ops::ResolutionFrame& frame) {
+    using match::expr::Type;
+    for (const modload::EventVariable& variable : binding.variables) {
+        const nlohmann::json* value =
+            ReadDotted(payload.data, variable.payload_path);
+        if (value == nullptr) continue;
+        if (variable.type == Type::kSeat || variable.type == Type::kCard) {
+            const std::optional<ecs::Entity> entity =
+                EntityFromPayloadValue(*value);
+            if (!entity.has_value()) continue;
+            frame.BindFact(
+                variable.name,
+                ops::EntityFactJson(
+                    *entity, variable.type == Type::kSeat ? "seat" : "card"));
+            continue;
+        }
+        frame.BindFact(variable.name, *value);
+    }
+}
+
 // --- MatchRegistries -------------------------------------------------------
 
 MatchRegistries::MatchRegistries()
@@ -430,10 +535,39 @@ void MatchAssembly::RunSystem(std::size_t index, ecs::HookPayload& payload) {
     if (resolver == nullptr) return;
 
     ops::ResolutionFrame frame;
+    if (const modload::EventBinding* binding =
+            modload::FindEventBinding(payload.hook.name);
+        binding != nullptr) {
+        BindEventVariables(*binding, payload, frame);
+    }
     if (drawn_card.has_value()) {
         frame.BindSelector("@drawn_card", {*drawn_card});
     }
     if (draw_cause.has_value()) frame.BindFact("draw_cause", *draw_cause);
+    if (system.when.has_value()) {
+        // INFO: `$event` is declared always-bound; the Resolver binds it before
+        //       walking a graph, so the guard frame must bind it too.
+        frame.BindFact("event", context.event);
+        auto next = [this](ecs::Entity seat) {
+            return resolver->NextInTurnOrder(seat);
+        };
+        auto previous = [this](ecs::Entity seat) {
+            return resolver->PreviousInTurnOrder(seat);
+        };
+        RuleContextDeps deps{store, &registries, context, Deck().settings,
+                             std::move(next), std::move(previous), &frame};
+        RuleContext rule_context(std::move(deps));
+        const match::expr::EvalResult evaluated =
+            match::expr::EvaluateCondition(*system.when, rule_context);
+        if (const auto* error = std::get_if<match::expr::EvalError>(&evaluated)) {
+            Logger::Warn("[MatchAssembly] rule when failed: ", error->code, ": ",
+                         error->message);
+            return;
+        }
+        const bool* matched =
+            std::get_if<bool>(&std::get<match::expr::Value>(evaluated));
+        if (matched == nullptr || !*matched) return;
+    }
     const resolver::ResolveResult result =
         resolver->Resolve(system.graph, system.mod_id, context, frame);
 
@@ -453,6 +587,10 @@ void MatchAssembly::RunSystem(std::size_t index, ecs::HookPayload& payload) {
     run.window = result.window;
     run.schedule = result.schedule;
     run.resume = result.resume;
+    if (result.status == resolver::ResolveStatus::kSchedule
+        || result.status == resolver::ResolveStatus::kNeedsInput) {
+        run.facts = frame.facts;
+    }
 
     runs.push_back(std::move(run));
 }
@@ -706,6 +844,7 @@ AssemblyContentResult MatchAssembler::PrepareContent(
                 system.hook = *hook;
                 system.source_id = rule.rule_id;
                 system.where = entry.where;
+                system.when = entry.when;
                 system.graph = entry.graph;
                 if (const auto mutated = mutations_by_target.find(rule.rule_id);
                     mutated != mutations_by_target.end()) {
@@ -962,9 +1101,12 @@ AssemblyResult MatchAssembler::Assemble(
 
     ops::RegisterDefaultOps(assembly->runtime);
     wiring::InstallDefaultConditions(assembly->conditions);
+    // INFO: A rule expression reads the deck's settings bag as
+    //       `@settings.<key>`, so the resolver is constructed with the same
+    //       bag the assembly retains for the wire `match_start`.
     assembly->resolver = std::make_unique<resolver::Resolver>(
         assembly->store, assembly->runtime, assembly->bus, assembly->budget,
-        assembly->conditions, resolver::ResolverConfig::FromEnv());
+        assembly->conditions, deck.settings, resolver::ResolverConfig::FromEnv());
     // INFO: The assembly hands its frozen card index map to the
     //       resolver, which attaches it to every op context so card-prompt
     //       ops emit wire `CompactCardV2.bits`.

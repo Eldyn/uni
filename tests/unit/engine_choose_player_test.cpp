@@ -8,6 +8,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "rule_test_support.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -169,6 +171,37 @@ int CardCount(const MatchInstance& engine, std::size_t player) {
         .get<int>();
 }
 
+/** @brief Attach `graph` on `hook` as a synthetic mod system. */
+void AttachSystem(MatchInstance& engine, BehaviorGraph graph, ecs::HookId hook,
+                  const std::string& source_id) {
+    MatchAssembly& assembly = engine.Assembly();
+    ModSystem system;
+    system.mod_id = "test";
+    system.registration_index = 0;
+    system.hook = hook;
+    system.source_id = source_id;
+    system.graph = std::move(graph);
+    const std::size_t index = assembly.systems.size();
+    assembly.systems.push_back(std::move(system));
+    MatchAssembly* self = &engine.Assembly();
+    assembly.bus.Subscribe("test", 0, assembly.systems[index].hook,
+                           [self, index](ecs::HookPayload& payload) {
+                               self->RunSystem(index, payload);
+                           });
+}
+
+bool HasSignal(const MatchInstance& engine, const std::string& name) {
+    for (const json& event : engine.Events()) {
+        if (!event.is_object() || event.value("type", std::string()) != "signal") {
+            continue;
+        }
+        const json payload =
+            event.contains("payload") ? event["payload"] : json::object();
+        if (payload.value("name", std::string()) == name) return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 TEST_CASE("choose_player sugar: selector opens a prompt for the acting seat") {
@@ -209,4 +242,66 @@ TEST_CASE("choose_player sugar: selector opens a prompt for the acting seat") {
     REQUIRE(engine->SubmitInput("player0", json("player2")));
     CHECK_FALSE(engine->PendingInput().has_value());
     CHECK(CardCount(*engine, 2) == before + 2);
+}
+
+// ---------------------------------------------------------------------------
+// Task 3 fix round 2: a prompt pause in a normal hook run keeps the facts the
+// paused chain bound, so a catalogue variable and an earlier step result are
+// still readable after `SubmitInput` resumes it.
+// ---------------------------------------------------------------------------
+TEST_CASE("prompt resume: the chain keeps its catalogue variables and step facts") {
+    Fixture fixture = MakeFixture();
+    std::unique_ptr<MatchInstance> engine = Assemble(fixture, 3);
+    engine->Assembly().conditions.Register(
+        "test_frame_facts", &testing::FrameFactProbe);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const std::optional<ecs::Entity> probe =
+        FindKindCard(*engine, "modx:probe");
+    REQUIRE(probe.has_value());
+    ForceHand(*engine, player0, {*probe});
+
+    // INFO: `earlier` is bound before the prompt; `played`/`event` come from
+    //       the hook payload.
+    const json checks = json::array(
+        {json{{"fact", "event"}, {"equals", "after:play"}},
+         json{{"fact", "played"},
+              {"equals", ops::EntityFactJson(*probe, "card")}},
+         json{{"fact", "earlier"}, {"equals", json{{"drawn", 1}}}}});
+    BehaviorGraph graph;
+    graph.nodes = json::array(
+        {json{{"id", "earlier"},
+              {"op", "draw_cards"},
+              {"args", json{{"target", "@self"}, {"n", 1}}},
+              {"next", "ask"}},
+         json{{"id", "ask"},
+              {"op", "prompt"},
+              {"args",
+               json{{"kind", "test_choice"}, {"target", "@self"}}},
+              {"next", "route"}},
+         json{{"id", "route"},
+              {"cases",
+               json::array({json{{"when", json{{"test_frame_facts", checks}}},
+                                 {"next", "ok"}}})},
+              {"else", "bad"}},
+         json{{"id", "ok"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "prompt:vars-ok"}}}},
+         json{{"id", "bad"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "prompt:vars-missing"}}}}});
+    graph.raw = json{{"nodes", graph.nodes}};
+    AttachSystem(*engine, std::move(graph),
+                 ecs::HookId{"play", ecs::HookPhase::kAfter},
+                 "test:prompt_facts");
+
+    REQUIRE(engine->PlayCard("player0", *probe));
+    const std::optional<json> pending = engine->PendingInput();
+    REQUIRE(pending.has_value());
+    CHECK((*pending)["kind"] == "test_choice");
+
+    REQUIRE(engine->SubmitInput("player0", json("red")));
+    CHECK_FALSE(engine->PendingInput().has_value());
+    CHECK(HasSignal(*engine, "prompt:vars-ok"));
+    CHECK_FALSE(HasSignal(*engine, "prompt:vars-missing"));
 }

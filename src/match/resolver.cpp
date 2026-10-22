@@ -1,5 +1,11 @@
 #include <match/resolver.hpp>
 
+#include <match/engine/rule_context.hpp>
+#include <match/expr/condition.hpp>
+#include <match/expr/evaluator.hpp>
+#include <match/modload/event_catalogue.hpp>
+#include <match/modload/step_catalogue.hpp>
+#include <match/modload/step_weight.hpp>
 #include <match/ops/op_helpers.hpp>
 
 #include <common/env.hpp>
@@ -7,6 +13,9 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
+#include <set>
+#include <string_view>
 #include <utility>
 
 /**
@@ -15,6 +24,135 @@
  */
 
 namespace match::resolver {
+namespace {
+
+/**
+ * @brief The names a step id may not take: catalogue variables and engine facts.
+ *
+ * Built once: the catalogue is static, so the `string_view`s stay valid.
+ * A step id doubles as a `$<id>` fact, so an id that names one of these would
+ * shadow it for the rest of the chain.
+ */
+const std::set<std::string_view>& ReservedVariableNames() {
+    static const std::set<std::string_view> kReserved = [] {
+        std::set<std::string_view> names = {"event", "responder", "response",
+                                            "draw_cause"};
+        for (const modload::EventBinding& binding : modload::EventCatalogue()) {
+            for (const modload::EventVariable& variable : binding.variables) {
+                names.insert(variable.name);
+            }
+        }
+        return names;
+    }();
+    return kReserved;
+}
+
+/** @brief Bind a step result as `$<id>`; a reserved id binds nothing. */
+void BindStepResult(ops::ResolutionFrame& frame, std::string_view mod_id,
+                    const std::string& id, const nlohmann::json& value) {
+    if (id.empty() || value.is_null()) return;
+    if (ReservedVariableNames().contains(id)) {
+        Logger::Warn("[Resolver] mod '", mod_id, "' step '", id,
+                     "' shadows a reserved rule variable; its result is not "
+                     "bound");
+        return;
+    }
+    frame.BindFact(id, value);
+}
+
+/**
+ * @brief A rule-expression context over this walking chain's live state.
+ *
+ * Built per op node that carries an expression arg, so a graph without one
+ * pays nothing. Turn order comes from the resolver, which owns the direction
+ * and race rules; facts come from the chain's own frame.
+ */
+engine::RuleContext BuildRuleContext(ecs::EntityStore& store,
+                                     const engine::MatchRegistries* registries,
+                                     const SelectorContext& selectors,
+                                     const ops::ResolutionFrame& frame,
+                                     const Resolver& resolver) {
+    auto next = [&resolver](ecs::Entity seat) {
+        return resolver.NextInTurnOrder(seat);
+    };
+    auto previous = [&resolver](ecs::Entity seat) {
+        return resolver.PreviousInTurnOrder(seat);
+    };
+    engine::RuleContextDeps deps{store, registries, selectors,
+                                 nlohmann::json::object(), std::move(next),
+                                 std::move(previous), &frame};
+    return engine::RuleContext(std::move(deps));
+}
+
+/** @brief A scalar expression value as the JSON an op arg carries. */
+bool ValueToJson(const match::expr::Value& value, nlohmann::json& out) {
+    if (const bool* flag = std::get_if<bool>(&value)) {
+        out = *flag;
+        return true;
+    }
+    if (const int64_t* number = std::get_if<int64_t>(&value)) {
+        out = *number;
+        return true;
+    }
+    if (const double* number = std::get_if<double>(&value)) {
+        out = *number;
+        return true;
+    }
+    if (const std::string* text = std::get_if<std::string>(&value)) {
+        out = *text;
+        return true;
+    }
+    if (const std::set<std::string>* members =
+            std::get_if<std::set<std::string>>(&value)) {
+        out = *members;
+        return true;
+    }
+    return false;
+}
+
+/**
+ * @brief Add two positive weights, clamping at `INT64_MAX` instead of wrapping.
+ */
+int64_t SaturatingAdd(int64_t total, int64_t weight) {
+    const int64_t maximum = std::numeric_limits<int64_t>::max();
+    return weight > maximum - total ? maximum : total + weight;
+}
+
+/**
+ * @brief The JSON one property value carries into a `card_changed` event.
+ *
+ * A card property of type `member` is stored as a one-member set, while the
+ * snapshot writes that member as a plain string; the event has to agree with
+ * the snapshot, so a single member is emitted as its identifier.
+ */
+nlohmann::json ChangeValueJson(const match::expr::Value& value) {
+    if (const auto* flag = std::get_if<bool>(&value)) return *flag;
+    if (const auto* number = std::get_if<int64_t>(&value)) return *number;
+    if (const auto* number = std::get_if<double>(&value)) return *number;
+    if (const auto* text = std::get_if<std::string>(&value)) return *text;
+    if (const auto* members = std::get_if<std::set<std::string>>(&value)) {
+        return members->size() == 1 ? nlohmann::json(*members->begin())
+                                    : nlohmann::json();
+    }
+    return nlohmann::json();
+}
+
+/**
+ * @brief A card property's declared visibility, or `hidden` when unknown.
+ *
+ * The view projector treats a missing `visibility` as hidden, so an event must
+ * name the property's declaration instead of relying on the schema default.
+ */
+std::string PropertyVisibility(const engine::MatchRegistries* registries,
+                               const std::string& key) {
+    if (registries == nullptr || registries->content == nullptr) return "hidden";
+    const auto& properties = registries->content->card_properties;
+    const auto found = properties.find(key);
+    if (found == properties.end()) return "hidden";
+    return found->second.visibility;
+}
+
+}  // namespace
 
 ResolverConfig ResolverConfig::FromEnv() {
     ResolverConfig config;
@@ -86,13 +224,15 @@ bool ConditionRegistry::Evaluate(ecs::EntityStore& store,
 
 Resolver::Resolver(ecs::EntityStore& store, const ops::OpRuntime& runtime,
                    ecs::EventBus& event_bus, ecs::BudgetLedger& budgets,
-                   ConditionRegistry& conditions, ResolverConfig config)
+                   ConditionRegistry& conditions, nlohmann::json settings,
+                   ResolverConfig config)
     : store_(store),
       runtime_(runtime),
       event_bus_(event_bus),
       budgets_(budgets),
       conditions_(conditions),
-      config_(config) {}
+      config_(config),
+      settings_(std::move(settings)) {}
 
 // --- public entry points ---------------------------------------------------
 
@@ -191,7 +331,9 @@ ResolveResult Resolver::ResumeInput(const modload::BehaviorGraph& graph,
         }
     }
     if (!pause.resume->prompt.empty()) {
+        const nlohmann::json answer = value;
         frame.BindPromptValue(pause.resume->prompt, std::move(value));
+        BindStepResult(frame, mod_id, pause.resume->prompt, answer);
     }
     std::vector<std::string> stack = pause.resume->pending;
     if (!pause.resume->node.empty()) stack.push_back(pause.resume->node);
@@ -232,6 +374,19 @@ Resolver::WalkState Resolver::MakeState(
         }
     }
     BindStandardSelectors(state);
+    if (!state.context.event.empty()) {
+        state.frame->BindFact("event", state.context.event);
+    }
+    if (state.context.in_window && state.context.responder.has_value()) {
+        state.frame->BindFact(
+            "responder",
+            ops::EntityFactJson(*state.context.responder, "seat"));
+    }
+    if (state.context.in_window && state.context.response.has_value()) {
+        state.frame->BindFact(
+            "response",
+            ops::EntityFactJson(*state.context.response, "card"));
+    }
     return state;
 }
 
@@ -248,7 +403,9 @@ void Resolver::BindStandardSelectors(WalkState& state) {
     }
 }
 
-void Resolver::BindSelectorArgs(WalkState& state, ops::OpArgs& args) {
+void Resolver::BindSelectorArgs(
+    WalkState& state, ops::OpArgs& args,
+    const std::set<std::string>& expression_args) {
     const modload::OpSignature* signature = args.Signature();
     if (signature != nullptr) {
         for (const modload::ArgSpec& spec : signature->args) {
@@ -262,8 +419,12 @@ void Resolver::BindSelectorArgs(WalkState& state, ops::OpArgs& args) {
     }
     // INFO: also bind any raw arg whose string value is a known selector. This
     //       covers synthetic/test ops and future sugar without a catalog row.
+    //       An arg an expression produced is a value, never a token: an
+    //       expression that evaluates to the string "@self" must not become a
+    //       selector binding.
     if (args.Raw().is_object()) {
         for (auto it = args.Raw().begin(); it != args.Raw().end(); ++it) {
+            if (expression_args.contains(it.key())) continue;
             if (args.FindEntities(it.key()) != nullptr) continue;
             if (!it.value().is_string()) continue;
             std::string token = it.value().get<std::string>();
@@ -273,17 +434,132 @@ void Resolver::BindSelectorArgs(WalkState& state, ops::OpArgs& args) {
     }
 }
 
+ArgEvalStatus Resolver::EvalExpressionArgs(WalkState& state,
+                                           const std::string& op_name,
+                                           const nlohmann::json& node,
+                                           nlohmann::json& args,
+                                           EvaluatedArgs& evaluated) {
+    const std::string node_id = node.value("id", std::string());
+    if (!args.is_object()) {
+        state.result->error =
+            "step args for node '" + node_id + "' are not an object";
+        return ArgEvalStatus::kError;
+    }
+    bool has_expression = false;
+    for (const nlohmann::json& value : args) {
+        if (value.is_object() && value.size() == 1
+            && value.contains("$expression")) {
+            has_expression = true;
+            break;
+        }
+    }
+    // INFO: no expression args means no `RuleContext` cost on the hot path.
+    if (!has_expression) return ArgEvalStatus::kOk;
+
+    engine::RuleContext context =
+        BuildRuleContext(store_, registries_, state.context, *state.frame,
+                         *this);
+    context.SetSettings(settings_);
+    const modload::OpSignature* signature = modload::FindOp(op_name);
+    for (auto& [name, value] : args.items()) {
+        if (!value.is_object() || value.size() != 1
+            || !value.contains("$expression")) {
+            continue;
+        }
+        evaluated.expressions.insert(name);
+        const auto found =
+            state.graph->expressions.find(node_id + "#arg." + name);
+        if (found == state.graph->expressions.end()) {
+            state.result->error = "step expression table is missing for node '"
+                                  + node_id + "' arg '" + name + "'";
+            return ArgEvalStatus::kError;
+        }
+        const match::expr::EvalResult evaluated_result =
+            match::expr::Evaluate(*found->second, context);
+        if (const auto* error =
+                std::get_if<match::expr::EvalError>(&evaluated_result)) {
+            Logger::Warn("[Resolver] step '", node_id, "' arg '", name,
+                         "' failed: ", error->code, ": ", error->message,
+                         "; skipping the step");
+            return ArgEvalStatus::kSkip;
+        }
+        const match::expr::Value& result =
+            std::get<match::expr::Value>(evaluated_result);
+        modload::ArgType arg_type = modload::ArgType::kAny;
+        if (const modload::StepArgument* step_arg =
+                modload::FindStepArgument(op_name, name);
+            step_arg != nullptr) {
+            arg_type = step_arg->type;
+        } else if (signature != nullptr) {
+            for (const modload::ArgSpec& arg : signature->args) {
+                if (arg.name == name) arg_type = arg.type;
+            }
+        }
+        if (arg_type == modload::ArgType::kSelector) {
+            std::vector<match::expr::EntityRef> refs;
+            if (const auto* one = std::get_if<match::expr::EntityRef>(&result)) {
+                refs.push_back(*one);
+            } else if (const auto* many =
+                           std::get_if<std::vector<match::expr::EntityRef>>(
+                               &result)) {
+                refs = *many;
+            } else {
+                Logger::Warn("[Resolver] step '", node_id, "' arg '", name,
+                             "' is not a selector value; skipping the step");
+                return ArgEvalStatus::kSkip;
+            }
+            std::vector<ecs::Entity> entities;
+            entities.reserve(refs.size());
+            for (const match::expr::EntityRef& ref : refs) {
+                const std::optional<ecs::Entity> entity = context.ToEntity(ref);
+                if (entity.has_value()) {
+                    entities.push_back(*entity);
+                    continue;
+                }
+                Logger::Warn("[Resolver] step '", node_id, "' arg '", name,
+                             "' skipped an unresolvable ",
+                             match::expr::TypeName(ref.kind),
+                             " entity; it is dead or from a stale generation");
+            }
+            if (entities.empty()) {
+                Logger::Warn("[Resolver] step '", node_id, "' arg '", name,
+                             "' selects no entities; skipping the step");
+                return ArgEvalStatus::kSkip;
+            }
+            evaluated.selectors[name] = std::move(entities);
+            continue;
+        }
+        nlohmann::json literal;
+        if (!ValueToJson(result, literal)) {
+            Logger::Warn("[Resolver] step '", node_id, "' arg '", name,
+                         "' is not a scalar value; skipping the step");
+            return ArgEvalStatus::kSkip;
+        }
+        value = std::move(literal);
+    }
+    // INFO: erase the selector placeholders only after the loop; the bound
+    //       entities are attached to the args by the caller once
+    //       `BindSelectorArgs` has run. A selector expression therefore leaves
+    //       no trace in `OpArgs::Raw()`, while a literal selector token stays
+    //       visible there as its `@token` string.
+    for (const auto& entry : evaluated.selectors) {
+        args.erase(entry.first);
+    }
+    return ArgEvalStatus::kOk;
+}
+
 // --- selector resolution ---------------------------------------------------
 
 bool Resolver::NeedsChoosePlayerPrompt(WalkState& state,
-                                       const ops::OpArgs& args) const {
+                                       const std::string& op_name,
+                                       const nlohmann::json& raw) const {
     if (state.frame->FindSelector("@choose_player") != nullptr) return false;
-    const modload::OpSignature* signature = args.Signature();
-    if (signature == nullptr) return false;
+    const modload::OpSignature* signature = modload::FindOp(op_name);
+    if (signature == nullptr || !raw.is_object()) return false;
     for (const modload::ArgSpec& spec : signature->args) {
         if (spec.type != modload::ArgType::kSelector) continue;
-        const nlohmann::json* value = args.Find(spec.name);
-        if (value == nullptr || !value->is_string()) continue;
+        const auto value = raw.find(spec.name);
+        if (value == raw.end() || !value->is_string()) continue;
         if (value->get<std::string>() == "@choose_player") return true;
     }
     return false;
@@ -500,6 +776,12 @@ ResolveStatus Resolver::Walk(WalkState& state,
             code = StepWindow(state, node, stack);
         } else if (node.contains("schedule")) {
             code = StepSchedule(state, node, stack);
+        } else if (node.contains("set")) {
+            code = StepSet(state, node, stack);
+        } else if (node.contains("let")) {
+            code = StepLet(state, node, stack);
+        } else if (node.contains("randomize")) {
+            code = StepRandomize(state, node, stack);
         } else {
             state.result->error = "unknown node kind at: " + current;
             Logger::Error("[Resolver] ", state.result->error);
@@ -524,17 +806,19 @@ Resolver::WalkCode Resolver::StepOp(WalkState& state,
                                     const nlohmann::json& node,
                                     std::vector<std::string>& stack) {
     const std::string op_name = node.value("op", std::string());
-    const nlohmann::json raw =
-        node.value("args", nlohmann::json::object());
-
-    ops::OpArgs args(op_name, raw);
+    nlohmann::json raw = node.value("args", nlohmann::json::object());
 
     // INFO: `@choose_player` sugar. An op that names the selector
     //       without a pre-bound value parks a `choose_player` prompt for
     //       `@self` and re-enters this same node on the answer, which binds
     //       the selector so the op runs with the chosen seat. No asker falls
     //       through to `BindSelectorArgs`, which records the guard.
-    if (NeedsChoosePlayerPrompt(state, args)) {
+    //       The check reads literal selector strings only and runs before any
+    //       expression is evaluated, so a paused node evaluates its expression
+    //       args exactly once: on the pass that actually invokes the op. An
+    //       expression that reads `$<this node id>` (bound from the answer)
+    //       therefore cannot suppress its own prompt.
+    if (NeedsChoosePlayerPrompt(state, op_name, raw)) {
         const std::optional<ecs::Entity> self =
             state.frame->FirstSelector("@self");
         const std::optional<ecs::Entity> asker =
@@ -557,7 +841,29 @@ Resolver::WalkCode Resolver::StepOp(WalkState& state,
         }
     }
 
-    BindSelectorArgs(state, args);
+    // INFO: resolve expression-valued args before the op sees them, so a mod
+    //       author's `count: "@next.hand_size / 2"` runs on live state. A
+    //       selector expression binds entities only after `BindSelectorArgs`
+    //       has had its pass over the literal selector tokens.
+    EvaluatedArgs evaluated_args;
+    const ArgEvalStatus evaluated =
+        EvalExpressionArgs(state, op_name, node, raw, evaluated_args);
+    if (evaluated == ArgEvalStatus::kSkip) {
+        const std::string next = node.value("next", std::string());
+        if (!next.empty()) stack.push_back(next);
+        return WalkCode::kContinue;
+    }
+    if (evaluated == ArgEvalStatus::kError) {
+        // INFO: the evaluator set `error` with the precise failure.
+        return WalkCode::kError;
+    }
+
+    ops::OpArgs args(op_name, std::move(raw));
+
+    BindSelectorArgs(state, args, evaluated_args.expressions);
+    for (auto& [name, entities] : evaluated_args.selectors) {
+        args.BindSelector(name, std::move(entities));
+    }
 
     ops::OpContext ctx(event_bus_, budgets_, *state.frame);
     ctx.registries = registries_;
@@ -600,8 +906,13 @@ Resolver::WalkCode Resolver::StepOp(WalkState& state,
                                 : std::string();
         state.result->resume = std::move(token);
         state.result->status = ResolveStatus::kNeedsInput;
+        // INFO: a prompt's result is its envelope, not its answer; the answer
+        //       binds this same `$<step id>` when `ResumeInput` runs.
         return WalkCode::kPause;
     }
+
+    BindStepResult(*state.frame, state.mod_id, node.value("id", std::string()),
+                   result.value);
 
     const std::string next = node.value("next", std::string());
     if (!next.empty()) stack.push_back(next);
@@ -613,16 +924,57 @@ Resolver::WalkCode Resolver::StepBranch(WalkState& state,
                                         std::vector<std::string>& stack) {
     bool matched = false;
     std::string chosen;
+    const std::string node_id = node.value("id", std::string());
     if (node.contains("cases") && node["cases"].is_array()) {
         for (const nlohmann::json& branch : node["cases"]) {
             if (!branch.is_object()) continue;
-            const nlohmann::json when = branch.contains("when")
-                                            ? branch["when"]
-                                            : nlohmann::json();
-            ops::OpContext ctx(event_bus_, budgets_, *state.frame);
-            ctx.registries = registries_;
-            ctx.mod_id = &state.mod_id;
-            if (conditions_.Evaluate(store_, when, ctx)) {
+            const auto when_key_field = branch.find("when_key");
+            const bool has_when_key = when_key_field != branch.end();
+            bool match = false;
+            if (has_when_key) {
+                // INFO: a hand-built graph can carry any JSON here; the
+                //       validator rejects a non-string key, but the resolver
+                //       must not throw when it is bypassed.
+                if (!when_key_field->is_string()
+                    || when_key_field->get<std::string>().empty()) {
+                    state.result->error = "branch '" + node_id
+                                          + "' has a non-string or empty "
+                                            "when_key";
+                    Logger::Error("[Resolver] ", state.result->error);
+                    return WalkCode::kError;
+                }
+                const std::string when_key = when_key_field->get<std::string>();
+                const auto condition = state.graph->conditions.find(when_key);
+                if (condition == state.graph->conditions.end()) {
+                    state.result->error =
+                        "branch '" + node_id + "' has no parsed condition '"
+                        + when_key + "'";
+                    Logger::Error("[Resolver] ", state.result->error);
+                    return WalkCode::kError;
+                }
+                engine::RuleContext context = BuildRuleContext(
+                    store_, registries_, state.context, *state.frame, *this);
+                context.SetSettings(settings_);
+                const match::expr::EvalResult evaluated =
+                    match::expr::EvaluateCondition(condition->second, context);
+                if (const auto* error =
+                        std::get_if<match::expr::EvalError>(&evaluated)) {
+                    Logger::Warn("[Resolver] branch condition failed: ",
+                                 error->code, ": ", error->message);
+                } else {
+                    match = std::get<bool>(
+                        std::get<match::expr::Value>(evaluated));
+                }
+            } else {
+                const nlohmann::json when = branch.contains("when")
+                                                ? branch["when"]
+                                                : nlohmann::json();
+                ops::OpContext ctx(event_bus_, budgets_, *state.frame);
+                ctx.registries = registries_;
+                ctx.mod_id = &state.mod_id;
+                match = conditions_.Evaluate(store_, when, ctx);
+            }
+            if (match) {
                 chosen = branch.value("next", std::string());
                 matched = true;
                 break;
@@ -715,13 +1067,128 @@ Resolver::WalkCode Resolver::StepWindow(WalkState& state,
     request.node_id = node.value("id", std::string());
     request.raw = node;
     if (window != nullptr) {
-        request.responders_selector =
-            window->value("responders", std::string());
+        if (window->contains("responders")) {
+            const nlohmann::json& responders = (*window)["responders"];
+            if (responders.is_string()) {
+                request.responders_selector = responders.get<std::string>();
+            } else if (responders.is_object()) {
+                if (!responders.contains("$expression")) {
+                    Logger::Warn("[Resolver] window responders ",
+                                 responders.dump(),
+                                 " has no $expression; ignoring it");
+                }
+            } else {
+                Logger::Warn("[Resolver] window responders is neither a "
+                             "selector nor an expression");
+            }
+        }
         if (window->contains("respond_with")) {
             request.respond_with = (*window)["respond_with"];
         }
         ReadWindowDuration(*window, request);
         ReadWindowKind(*window, request);
+        const auto read_flag = [window](const char* flag, bool& target) {
+            const auto found = window->find(flag);
+            if (found == window->end()) return;
+            // INFO: the compiler rejects a non-boolean, but a hand-built graph
+            //       can carry anything; a bad flag must not throw mid-walk.
+            if (!found->is_boolean()) {
+                Logger::Warn("[Resolver] window ", flag, " ", found->dump(),
+                             " is not a boolean; ignoring it");
+                return;
+            }
+            target = found->get<bool>();
+        };
+        read_flag("hold_turn", request.hold_turn);
+        read_flag("deflect", request.deflect);
+        if (const auto found = window->find("duration_ms");
+            found != window->end()) {
+            if (found->is_number_integer()) {
+                const int64_t value = found->get<int64_t>();
+                if (value >= 0) {
+                    request.duration_ms = value;
+                } else {
+                    Logger::Warn("[Resolver] window duration_ms ",
+                                 found->dump(), " is negative; ignoring it");
+                }
+            } else if (found->is_object()
+                       && found->contains("$expression")) {
+                const std::string key =
+                    node.value("id", std::string()) + "#arg.duration_ms";
+                const auto expression = state.graph->expressions.find(key);
+                if (expression == state.graph->expressions.end()) {
+                    state.result->error = "window node has no parsed duration_ms";
+                    return WalkCode::kError;
+                }
+                engine::RuleContext context = BuildRuleContext(
+                    store_, registries_, state.context, *state.frame, *this);
+                context.SetSettings(settings_);
+                const match::expr::EvalResult evaluated =
+                    match::expr::Evaluate(*expression->second, context);
+                if (const auto* error =
+                        std::get_if<match::expr::EvalError>(&evaluated)) {
+                    Logger::Warn("[Resolver] window duration_ms failed: ",
+                                 error->code, ": ", error->message);
+                } else if (const auto* value = std::get_if<int64_t>(
+                               &std::get<match::expr::Value>(evaluated))) {
+                    if (*value >= 0) {
+                        request.duration_ms = *value;
+                    } else {
+                        Logger::Warn("[Resolver] window duration_ms ",
+                                     *value,
+                                     " is negative; ignoring it");
+                    }
+                } else {
+                    Logger::Warn("[Resolver] window duration_ms expression "
+                                 "is not an integer; ignoring it");
+                }
+            } else {
+                Logger::Warn("[Resolver] window duration_ms ", found->dump(),
+                             " is neither an integer nor an expression; "
+                             "ignoring it");
+            }
+        }
+        if (window->contains("responders")) {
+            const nlohmann::json& responders = (*window)["responders"];
+            if (responders.is_object() && responders.contains("$expression")) {
+                const std::string key =
+                    node.value("id", std::string()) + "#arg.responders";
+                const auto expression = state.graph->expressions.find(key);
+                if (expression == state.graph->expressions.end()) {
+                    state.result->error = "window node has no parsed responders";
+                    return WalkCode::kError;
+                }
+                engine::RuleContext context = BuildRuleContext(
+                    store_, registries_, state.context, *state.frame, *this);
+                context.SetSettings(settings_);
+                const match::expr::EvalResult evaluated =
+                    match::expr::Evaluate(*expression->second, context);
+                if (const auto* error =
+                        std::get_if<match::expr::EvalError>(&evaluated)) {
+                    Logger::Warn("[Resolver] window responders failed: ",
+                                 error->code, ": ", error->message);
+                } else {
+                    const match::expr::Value& value =
+                        std::get<match::expr::Value>(evaluated);
+                    if (const auto* one =
+                            std::get_if<match::expr::EntityRef>(&value)) {
+                        if (const auto entity = context.ToEntity(*one);
+                            entity.has_value()) {
+                            request.responders = {*entity};
+                        }
+                    } else if (const auto* many =
+                                   std::get_if<std::vector<match::expr::EntityRef>>(
+                                       &value)) {
+                        for (const match::expr::EntityRef& ref : *many) {
+                            if (const auto entity = context.ToEntity(ref);
+                                entity.has_value()) {
+                                request.responders.push_back(*entity);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         request.filter_digest = window->value("filter_digest", std::string());
     }
     if (request.responders_selector.empty()) {
@@ -788,6 +1255,200 @@ Resolver::WalkCode Resolver::StepSchedule(WalkState& state,
     state.result->schedule = std::move(request);
     state.result->status = ResolveStatus::kSchedule;
     return WalkCode::kPause;
+}
+
+Resolver::WalkCode Resolver::StepSet(WalkState& state,
+                                     const nlohmann::json& node,
+                                     std::vector<std::string>& stack) {
+    const std::string node_id = node.value("id", std::string());
+    const std::string key = node.value("set_key", std::string());
+    const auto found = state.graph->assignments.find(key);
+    if (found == state.graph->assignments.end()) {
+        state.result->error = "set node '" + node_id
+                              + "' has no parsed assignment";
+        Logger::Error("[Resolver] ", state.result->error);
+        return WalkCode::kError;
+    }
+    // INFO: the assignment reads live state through the same context the
+    //       expression args use, so it sees this chain's facts and turn order.
+    engine::RuleContext context =
+        BuildRuleContext(store_, registries_, state.context, *state.frame, *this);
+    context.SetSettings(settings_);
+    const std::optional<match::expr::EvalError> error =
+        match::expr::ApplyAssignment(*found->second, context);
+    // INFO: the write pass can commit some entities before a later one is
+    //       refused, so the recorded changes are drained whatever the outcome;
+    //       a partial write still reaches clients instead of being lost.
+    for (const engine::PropertyChange& change : context.TakeChanges()) {
+        if (change.entity.kind == match::expr::Type::kMatch
+            && change.key == "uni:active_color") {
+            const auto colour = [](const match::expr::Value& value) {
+                const auto* members =
+                    std::get_if<std::set<std::string>>(&value);
+                return members == nullptr || members->empty()
+                           ? std::string()
+                           : *members->begin();
+            };
+            AppendEvent(state, ops::MakeEvent(
+                                    "active_type_changed",
+                                    nlohmann::json{
+                                        {"color", colour(change.value)},
+                                        {"previous_color", colour(change.previous)}}));
+            continue;
+        }
+        if (change.entity.kind != match::expr::Type::kCard) continue;
+        const std::optional<ecs::Entity> card = context.ToEntity(change.entity);
+        if (!card.has_value()) continue;
+        // INFO: mirror the legacy `set_card_property` descriptor. The view
+        //       projector reads `visibility` per seat and needs `target` to
+        //       hand an owner value to the holder; without both it drops the
+        //       value and the client never sees the write.
+        nlohmann::json payload{
+            {"card", ops::EntityWireJson(*card)},
+            {"property", change.key},
+            {"value", ChangeValueJson(change.value)},
+            {"previous", ChangeValueJson(change.previous)},
+            {"visibility", PropertyVisibility(registries_, change.key)}};
+        const std::optional<ecs::ZoneRef> zone = ops::FindCardZone(store_, *card);
+        const bool in_hand = zone.has_value()
+                             && zone->kind == ecs::ZoneKind::kHand;
+        payload["in_hand"] = in_hand;
+        if (in_hand) payload["target"] = ops::EntityWireJson(zone->owner);
+        AppendEvent(state, ops::MakeEvent("card_changed", std::move(payload)));
+    }
+    if (error.has_value()) {
+        // INFO: an empty selector is the author's deliberate "nobody" case, so
+        //       it stays a warning (§5.8). Every other eval failure — a math
+        //       error, an overflow, a refused write — is a mod error (§5.9).
+        if (error->code == "empty_selector") {
+            Logger::Warn("[Resolver] set '", node_id, "' skipped: ",
+                         error->code, ": ", error->message);
+        } else {
+            Logger::Error("[Resolver] mod '", state.mod_id, "' set '", node_id,
+                          "' failed: ", error->code, ": ", error->message);
+        }
+        const std::string next = node.value("next", std::string());
+        if (!next.empty()) stack.push_back(next);
+        return WalkCode::kContinue;
+    }
+    const std::string next = node.value("next", std::string());
+    if (!next.empty()) stack.push_back(next);
+    return WalkCode::kContinue;
+}
+
+Resolver::WalkCode Resolver::StepRandomize(WalkState& state,
+                                           const nlohmann::json& node,
+                                           std::vector<std::string>& stack) {
+    const std::string node_id = node.value("id", std::string());
+    const auto branches = node.find("randomize");
+    if (branches == node.end() || !branches->is_array() || branches->empty()) {
+        state.result->error =
+            "randomize node '" + node_id + "' has no branches";
+        Logger::Error("[Resolver] ", state.result->error);
+        return WalkCode::kError;
+    }
+    int64_t total = 0;
+    for (const nlohmann::json& branch : *branches) {
+        int64_t weight = 0;
+        if (!modload::PositiveWeight(branch, weight)) continue;
+        total = SaturatingAdd(total, weight);
+    }
+    if (total <= 0) {
+        Logger::Warn("[Resolver] randomize '", node_id,
+                     "' has no positive weight");
+        return WalkCode::kContinue;
+    }
+    // INFO: one draw picks the branch. Without an RNG state the step warns and
+    //       takes no branch, exactly like the roll and choose ops; a
+    //       deterministic seed-0 fallback would make a match replay wrong.
+    const std::optional<ops::RngDraw> draw = ops::AdvanceRng(store_);
+    if (!draw.has_value()) {
+        Logger::Warn("[Resolver] randomize '", node_id,
+                     "' skipped: the match has no rng_state");
+        return WalkCode::kContinue;
+    }
+    uint64_t rng = draw->state;
+    const uint64_t pick =
+        ops::SplitMix64(rng) % static_cast<uint64_t>(total);
+    int64_t cursor = 0;
+    for (const nlohmann::json& branch : *branches) {
+        int64_t weight = 0;
+        if (!modload::PositiveWeight(branch, weight)) continue;
+        cursor = SaturatingAdd(cursor, weight);
+        if (pick < static_cast<uint64_t>(cursor)) {
+            const std::string next = branch.value("next", std::string());
+            if (!next.empty()) stack.push_back(next);
+            break;
+        }
+    }
+    return WalkCode::kContinue;
+}
+
+Resolver::WalkCode Resolver::StepLet(WalkState& state,
+                                     const nlohmann::json& node,
+                                     std::vector<std::string>& stack) {
+    const std::string node_id = node.value("id", std::string());
+    const std::string key = node["let"].value("expr_key", std::string());
+    const auto found = state.graph->expressions.find(key);
+    if (found == state.graph->expressions.end()) {
+        state.result->error =
+            "let node '" + node_id + "' has no parsed expression";
+        Logger::Error("[Resolver] ", state.result->error);
+        return WalkCode::kError;
+    }
+    const std::string name = node["let"].value("name", std::string());
+    engine::RuleContext context =
+        BuildRuleContext(store_, registries_, state.context, *state.frame, *this);
+    context.SetSettings(settings_);
+    const match::expr::EvalResult evaluated =
+        match::expr::Evaluate(*found->second, context);
+    if (const auto* error = std::get_if<match::expr::EvalError>(&evaluated)) {
+        // INFO: an evaluation failure leaves the fact unbound and continues;
+        //       a later step that reads it either guards with `defined` or
+        //       skips itself, but the chain is not torn down.
+        Logger::Warn("[Resolver] let '", node_id, "' skipped: ", error->code,
+                     ": ", error->message);
+    } else {
+        const match::expr::Value& result =
+            std::get<match::expr::Value>(evaluated);
+        nlohmann::json value;
+        bool bound = false;
+        if (const auto* flag = std::get_if<bool>(&result)) {
+            value = *flag;
+            bound = true;
+        } else if (const auto* number = std::get_if<int64_t>(&result)) {
+            value = *number;
+            bound = true;
+        } else if (const auto* number = std::get_if<double>(&result)) {
+            value = *number;
+            bound = true;
+        } else if (const auto* text = std::get_if<std::string>(&result)) {
+            value = *text;
+            bound = true;
+        } else if (const auto* members =
+                       std::get_if<std::set<std::string>>(&result)) {
+            value = *members;
+            bound = true;
+        } else if (const auto* ref =
+                       std::get_if<match::expr::EntityRef>(&result)) {
+            const std::optional<ecs::Entity> entity = context.ToEntity(*ref);
+            if (entity.has_value()) {
+                value = ops::EntityFactJson(*entity,
+                                            match::expr::TypeName(ref->kind));
+                bound = true;
+            }
+        } else {
+            // INFO: a selector set has no fact encoding that the evaluator can
+            //       read back, so it stays unbound instead of binding a value
+            //       every later read would fail to decode.
+            Logger::Warn("[Resolver] let '", node_id,
+                         "' binds a selector set; it stays unbound");
+        }
+        if (bound) state.frame->BindFact(name, std::move(value));
+    }
+    const std::string next = node.value("next", std::string());
+    if (!next.empty()) stack.push_back(next);
+    return WalkCode::kContinue;
 }
 
 // --- budgets and events ----------------------------------------------------

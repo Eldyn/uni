@@ -1,5 +1,6 @@
 #include "match/engine/match_instance.hpp"
 
+#include "match/engine/window_options.hpp"
 #include "match/modload/play_conditions.hpp"
 #include "match/modload/restriction.hpp"
 #include "match/ops/op_helpers.hpp"
@@ -661,9 +662,12 @@ bool MatchInstance::SubmitInput(const std::string& username,
 
     // INFO: The wire speaks `CompactCardV2.bits`; map the validated
     //       answer back to its entity handle before the graph's `from_prompt`
-    //       binding consumes it.
+    //       binding consumes it. The `kind` rides along so the answer is a
+    //       decodable rule-context fact, not a bare `{index, generation}`.
     json answer = value;
-    if (prompt_card.has_value()) answer = EntityJson(*prompt_card);
+    if (prompt_card.has_value()) {
+        answer = ops::EntityFactJson(*prompt_card, "card");
+    }
 
     ops::ResolutionFrame frame = pending.frame;
     frame.causal.cause_event = pending.cause_event;
@@ -1186,9 +1190,9 @@ std::string MatchInstance::WinningRoute(const resolver::WindowRequest& request,
     const std::string digest = ResponseDigest(request, card);
     if (!digest.empty()) {
         const auto it = request.on_response.find(digest);
-        if (it != request.on_response.end() && !it->second.empty()) {
-            return it->second;
-        }
+        // INFO: an explicitly present route wins even when empty: the empty
+        //       route stops the chain instead of running the nobody branch.
+        if (it != request.on_response.end()) return it->second;
     }
     return request.default_route;
 }
@@ -1224,7 +1228,7 @@ void MatchInstance::OpenWindow(WindowPause pause, bool fresh_situation) {
     //       duration; the turn remainder is restored on close.
     const std::optional<ecs::Entity> current = CurrentPlayer();
     // INFO: a merged group lasts as long as its longest member, and holds for
-    //       its shortest jump_in member.
+    //       its shortest `jump_in`/`hold_turn` member request.
     const int64_t default_window_ms = timers_.Window().Config().window_ms;
     std::optional<int64_t> duration_override = pause.request.duration_ms;
     int64_t longest = 0;
@@ -1234,8 +1238,10 @@ void MatchInstance::OpenWindow(WindowPause pause, bool fresh_situation) {
         const int64_t member_ms =
             request.duration_ms.value_or(default_window_ms);
         longest = std::max(longest, member_ms);
-        if (request.kind == ecs::kJumpInWindowKind) {
-            hold = hold.has_value() ? std::min(*hold, member_ms) : member_ms;
+        if (const std::optional<int64_t> requested =
+                WindowRequestHoldMs(request, default_window_ms);
+            requested.has_value()) {
+            hold = hold.has_value() ? std::min(*hold, *requested) : *requested;
         }
     }
     if (!pause.followers.empty()) duration_override = longest;
@@ -1383,10 +1389,28 @@ void MatchInstance::CommitWinningPlay(ecs::Entity player, ecs::Entity card,
 bool MatchInstance::WindowReopens(
     const resolver::WindowRequest& request) const {
     if (!request.raw.is_object()) return false;
-    if (request.raw.value("reopen", false)) return true;
+    // INFO: the compiler rejects a non-boolean `reopen`, but a hand-built graph
+    //       can carry anything; a bad value must not throw mid-close.
+    const auto read = [](const json& container) -> std::optional<bool> {
+        const auto found = container.find("reopen");
+        if (found == container.end()) return std::nullopt;
+        if (!found->is_boolean()) {
+            Logger::Warn("[MatchInstance] window reopen ", found->dump(),
+                         " is not a boolean; ignoring it");
+            return false;
+        }
+        return found->get<bool>();
+    };
+    if (const std::optional<bool> value = read(request.raw);
+        value.has_value()) {
+        return *value;
+    }
     const auto window = request.raw.find("window");
     if (window != request.raw.end() && window->is_object()) {
-        return window->value("reopen", false);
+        if (const std::optional<bool> value = read(*window);
+            value.has_value()) {
+            return *value;
+        }
     }
     return false;
 }
@@ -1431,6 +1455,7 @@ bool MatchInstance::WindowStacksPenalty(
 
 bool MatchInstance::WindowDeflectsPenalty(
     const resolver::WindowRequest& request, ecs::Entity card) const {
+    if (WindowRequestDeflects(request)) return true;
     const std::string kind = ops::CardKindId(assembly_->store, card);
     if (kind.empty()) return false;
     const bool is_reverse = ops::CardHasTag(&assembly_->registries, kind, "reverse")
@@ -1689,6 +1714,9 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
             assembly_->systems[pause.system_index].graph;
         resolver::SelectorContext context = pause.context;
         if (pause.has_winner) context.responder = pause.winner;
+        if (pause.has_winner && store.IsAlive(pause.winner_card)) {
+            context.response = pause.winner_card;
+        }
         context.in_window = true;
         // INFO: the route graph runs inside the play that opened the window,
         //       so its events and any prompt it parks keep that play's cause.
@@ -1730,6 +1758,9 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
             if (!Paused() && !finished_) {
                 resolver::SelectorContext reopen_context = pause.context;
                 reopen_context.responder = pause.winner;
+                if (store.IsAlive(pause.winner_card)) {
+                    reopen_context.response = pause.winner_card;
+                }
                 reopen_context.self = pause.winner;
                 reopen_context.target = pause.winner;
                 reopen_context.in_window = true;
@@ -2162,6 +2193,7 @@ void MatchInstance::CollectRuns() {
                 pending.pause.input_request = run.input_request;
                 pending.pause.resume = run.resume;
                 pending.context = run.context;
+                pending.frame.facts = run.facts;
                 pending.system_index = run.system_index;
                 pending.mod_id = run.mod_id;
                 pending.cause_event = causal_frame_.cause_event;
@@ -2206,7 +2238,7 @@ void MatchInstance::CollectRuns() {
             //       The timer layer arms it and Tick / the event drivers run it
             //       once the duration elapses.
             ArmSchedule(*run.schedule, run.system_index, run.mod_id,
-                        run.context);
+                        run.context, run.facts);
         }
 
         // INFO: A `play_card` op emits its play request as an effect
@@ -2458,7 +2490,8 @@ void MatchInstance::AppendResult(const resolver::ResolveResult& result,
         && result.schedule.has_value()) {
         // INFO: a resumed graph that hits another schedule arms it rather than
         //       dropping the continuation.
-        ArmSchedule(*result.schedule, system_index, mod_id, context);
+        ArmSchedule(*result.schedule, system_index, mod_id, context,
+                    frame.facts);
         if (!Paused() && !group_routes_.empty()) {
             RunGroupRoutes(settle_play, actor);
         }
@@ -2503,7 +2536,9 @@ bool MatchInstance::OpenDeferredWindow(bool settle_play, ecs::Entity actor) {
 void MatchInstance::ArmSchedule(const resolver::ScheduleRequest& schedule,
                                 std::size_t system_index,
                                 const std::string& mod_id,
-                                const resolver::SelectorContext& context) {
+                                const resolver::SelectorContext& context,
+                                const std::map<std::string, nlohmann::json,
+                                               std::less<>>& facts) {
     if (assembly_ == nullptr) return;
 
     const std::optional<match::Duration> duration =
@@ -2526,9 +2561,12 @@ void MatchInstance::ArmSchedule(const resolver::ScheduleRequest& schedule,
              {"self", EntityOrNull(context.self)},
              {"target", EntityOrNull(context.target)},
              {"responder", EntityOrNull(context.responder)},
+             {"response", EntityOrNull(context.response)},
              {"card", EntityOrNull(context.card)},
+             {"event", context.event},
              {"in_window", context.in_window},
-             {"in_card_context", context.in_card_context}};
+             {"in_card_context", context.in_card_context},
+             {"facts", facts}};
 
     // INFO: JSON holds no empty optional, so the cause is stamped only when the
     //       arm ran inside a play chain; a missing key means "no cause".
@@ -2600,7 +2638,9 @@ void MatchInstance::RunScheduledEnvelope(const nlohmann::json& envelope) {
     context.self = EnvelopeEntity(envelope, "self");
     context.target = EnvelopeEntity(envelope, "target");
     context.responder = EnvelopeEntity(envelope, "responder");
+    context.response = EnvelopeEntity(envelope, "response");
     context.card = EnvelopeEntity(envelope, "card");
+    context.event = envelope.value("event", std::string());
     context.in_window = envelope.value("in_window", false);
     context.in_card_context = envelope.value("in_card_context", false);
 
@@ -2610,6 +2650,12 @@ void MatchInstance::RunScheduledEnvelope(const nlohmann::json& envelope) {
     //       part of that chain and its events keep the play's cause.
     const ResumeCauseScope resume_cause(causal_frame_, EnvelopeCause(envelope));
     ops::ResolutionFrame frame;
+    if (const auto facts = envelope.find("facts");
+        facts != envelope.end() && facts->is_object()) {
+        for (auto fact = facts->begin(); fact != facts->end(); ++fact) {
+            frame.BindFact(fact.key(), fact.value());
+        }
+    }
     const resolver::ResolveResult result = assembly_->resolver->Resolve(
         system.graph, mod_id, context, frame, resume_node,
         /*must_apply=*/false, pending);

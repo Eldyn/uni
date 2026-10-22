@@ -152,7 +152,7 @@ TEST_CASE("resolver: branch routes true/false/else and fork is ordered") {
     runtime.Register("synthetic_log", &LogOp);
 
     Resolver resolver(store, runtime, bus, ledger, conditions,
-                      ResolverConfig{});
+                      nlohmann::json::object(), ResolverConfig{});
     ResolutionFrame frame;
     SelectorContext context;
 
@@ -204,7 +204,7 @@ TEST_CASE("resolver: condition registry seam drives branch routing") {
     runtime.Register("synthetic_log", &LogOp);
 
     Resolver resolver(store, runtime, bus, ledger, conditions,
-                      ResolverConfig{});
+                      nlohmann::json::object(), ResolverConfig{});
     ResolutionFrame frame;
     SelectorContext context;
 
@@ -239,7 +239,7 @@ TEST_CASE("resolver: selectors bind and out-of-context selectors guard") {
     runtime.Register("synthetic_bind", &BindProbe);
 
     Resolver resolver(store, runtime, bus, ledger, conditions,
-                      ResolverConfig{});
+                      nlohmann::json::object(), ResolverConfig{});
     ResolutionFrame frame;
 
     BehaviorGraph graph = MakeGraph(json::array({
@@ -303,7 +303,7 @@ TEST_CASE("resolver: chain budget aborts cleanly and stays usable") {
 
     ResolverConfig config;
     config.chain_budget = 3;
-    Resolver resolver(store, runtime, bus, ledger, conditions, config);
+    Resolver resolver(store, runtime, bus, ledger, conditions, nlohmann::json::object(), config);
     ResolutionFrame frame;
     SelectorContext context;
 
@@ -350,7 +350,7 @@ TEST_CASE("resolver: chain aborts feed the EventBus disarm threshold") {
 
     ResolverConfig config;
     config.chain_budget = 1;
-    Resolver resolver(store, runtime, bus, ledger, conditions, config);
+    Resolver resolver(store, runtime, bus, ledger, conditions, nlohmann::json::object(), config);
     ResolutionFrame frame;
     SelectorContext context;
 
@@ -385,7 +385,7 @@ TEST_CASE("resolver: window node returns a request and resumes on a route") {
     OpRuntime runtime;
     runtime.Register("synthetic_log", &LogOp);
     Resolver resolver(store, runtime, bus, ledger, conditions,
-                      ResolverConfig{});
+                      nlohmann::json::object(), ResolverConfig{});
     ResolutionFrame frame;
     SelectorContext context;
     context.self = self;
@@ -444,7 +444,7 @@ TEST_CASE("resolver: window duration accepts an integer override") {
     ConditionRegistry conditions;
     OpRuntime runtime;
     Resolver resolver(store, runtime, bus, ledger, conditions,
-                      ResolverConfig{});
+                      nlohmann::json::object(), ResolverConfig{});
     SelectorContext context;
     context.self = self;
 
@@ -495,7 +495,7 @@ TEST_CASE("resolver: window kind is carried, defaulted and validated") {
     ConditionRegistry conditions;
     OpRuntime runtime;
     Resolver resolver(store, runtime, bus, ledger, conditions,
-                      ResolverConfig{});
+                      nlohmann::json::object(), ResolverConfig{});
     SelectorContext context;
     context.self = self;
 
@@ -532,7 +532,7 @@ TEST_CASE("resolver: schedule node returns its request and fires later") {
     OpRuntime runtime;
     runtime.Register("synthetic_log", &LogOp);
     Resolver resolver(store, runtime, bus, ledger, conditions,
-                      ResolverConfig{});
+                      nlohmann::json::object(), ResolverConfig{});
     ResolutionFrame frame;
     SelectorContext context;
 
@@ -569,7 +569,7 @@ TEST_CASE("resolver: op kNeedsInput pauses and resumes with injected input") {
     runtime.Register("synthetic_need", &NeedInput);
     runtime.Register("synthetic_prompt_probe", &PromptProbe);
     Resolver resolver(store, runtime, bus, ledger, conditions,
-                      ResolverConfig{});
+                      nlohmann::json::object(), ResolverConfig{});
     ResolutionFrame frame;
     SelectorContext context;
 
@@ -614,7 +614,7 @@ TEST_CASE("resolver: fork keeps later branches across an input pause") {
     runtime.Register("synthetic_log", &LogOp);
     runtime.Register("synthetic_need", &NeedInput);
     Resolver resolver(store, runtime, bus, ledger, conditions,
-                      ResolverConfig{});
+                      nlohmann::json::object(), ResolverConfig{});
     ResolutionFrame frame;
     SelectorContext context;
 
@@ -650,7 +650,7 @@ TEST_CASE("resolver: fork keeps later branches across a window pause") {
     OpRuntime runtime;
     runtime.Register("synthetic_log", &LogOp);
     Resolver resolver(store, runtime, bus, ledger, conditions,
-                      ResolverConfig{});
+                      nlohmann::json::object(), ResolverConfig{});
     ResolutionFrame frame;
     SelectorContext context;
 
@@ -684,7 +684,7 @@ TEST_CASE("resolver: fork keeps later branches across a schedule pause") {
     OpRuntime runtime;
     runtime.Register("synthetic_log", &LogOp);
     Resolver resolver(store, runtime, bus, ledger, conditions,
-                      ResolverConfig{});
+                      nlohmann::json::object(), ResolverConfig{});
     ResolutionFrame frame;
     SelectorContext context;
 
@@ -722,7 +722,7 @@ TEST_CASE("resolver: non-object first node is a structural error") {
     OpRuntime runtime;
     runtime.Register("synthetic_log", &LogOp);
     Resolver resolver(store, runtime, bus, ledger, conditions,
-                      ResolverConfig{});
+                      nlohmann::json::object(), ResolverConfig{});
     ResolutionFrame frame;
     SelectorContext context;
 
