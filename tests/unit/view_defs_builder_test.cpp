@@ -7,9 +7,14 @@
 #include <nlohmann/json.hpp>
 
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <unistd.h>
+
+#include "audio_fixtures.hpp"
 
 /**
  * @file view_defs_builder_test.cpp
@@ -369,4 +374,75 @@ TEST_CASE("view defs: match_start mirrors the defs digest and mod list") {
     CHECK(start["deck_id"] == "uni:classic");
     CHECK(start["deck_name"] == "Classic");
     CHECK(start["settings"] == settings);
+}
+
+TEST_CASE("view defs: a mod with sounds publishes full hashes and URLs") {
+    struct TempRoot {
+        fs::path root = fs::temp_directory_path()
+                        / ("uni_defs_sfx_" + std::to_string(::getpid()));
+        TempRoot() {
+            fs::remove_all(root);
+            fs::create_directories(root);
+        }
+        ~TempRoot() { fs::remove_all(root); }
+    } tmp;
+
+    auto write_audio = [&](const std::string& name,
+                           const test_audio::Bytes& bytes) {
+        std::ofstream out(tmp.root / name, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
+    };
+    write_audio("apple.m4a", test_audio::AacFile());
+    write_audio("apple.ogg", test_audio::OpusFile());
+
+    LoadedMod mod;
+    mod.manifest.id = "sfxmod";
+    AssetBundleDef bundle;
+    bundle.id = "sfx";
+    bundle.namespace_id = "sfxmod";
+    bundle.bundle_id = "sfxmod:sfx";
+    bundle.folder = tmp.root.string();
+    SoundCueDef cue;
+    cue.id = "apple";
+    SoundTakeDef aac;
+    aac.path = "apple.m4a";
+    aac.codec = "aac";
+    aac.duration_ms = 1240;
+    SoundTakeDef opus;
+    opus.path = "apple.ogg";
+    opus.codec = "opus";
+    opus.duration_ms = 1000;
+    cue.takes = {aac, opus};
+    cue.gain = 0.8;
+    cue.channel = SoundChannel::kUi;
+    bundle.sounds.push_back(cue);
+    mod.assets.push_back(bundle);
+
+    AssemblyContent content;
+    content.mods.push_back(match::ecs::ModRef{"sfxmod", "1.0.0"});
+    MatchRegistries registries;
+    registries.content = std::make_shared<AssemblyContent>(content);
+
+    const nlohmann::json defs = match::view::DefsBuilder::Build(registries, {mod});
+    REQUIRE(defs["mods"].size() == 1);
+    REQUIRE(defs["mods"][0].contains("sounds"));
+    const nlohmann::json& sounds = defs["mods"][0]["sounds"];
+    REQUIRE(sounds.size() == 1);
+    CHECK(sounds[0]["id"] == "sfxmod:apple");
+    CHECK(sounds[0]["channel"] == "ui");
+    REQUIRE(sounds[0]["takes"].size() == 2);
+    for (const nlohmann::json& take : sounds[0]["takes"]) {
+        CHECK(take["hash"].get<std::string>().size() == 64);
+        CHECK(take["url"].get<std::string>().find(
+                  "/assets/sfxmod/sfx/sound/low/")
+              == 0);
+        CHECK(take["bytes"].get<int>() > 0);
+    }
+
+    // A cue with no take is omitted and does not change the payload shape.
+    mod.assets[0].sounds[0].takes.clear();
+    const nlohmann::json empty_defs = match::view::DefsBuilder::Build(registries, {mod});
+    CHECK_FALSE(empty_defs["mods"][0].contains("sounds"));
+    CHECK(empty_defs["defs_digest"] != defs["defs_digest"]);
 }

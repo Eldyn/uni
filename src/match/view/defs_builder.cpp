@@ -177,6 +177,54 @@ json TextsListing(const std::vector<match::modload::LoadedMod>& mods,
     return listing;
 }
 
+/**
+ * @brief The `sounds` listing of one mod: every cue with its takes, server
+ *        URLs, full SHA-256, codec and mix settings. A cue with no audio file
+ *        is omitted; it would play nothing.
+ */
+json SoundsListing(const std::vector<match::modload::LoadedMod>& mods,
+                   const std::string& mod_id,
+                   const match::modload::AssetIndex& asset_index) {
+    json listing = json::array();
+    for (const match::modload::LoadedMod& loaded : mods) {
+        if (loaded.manifest.id != mod_id) continue;
+        for (const match::modload::AssetBundleDef& bundle : loaded.assets) {
+            for (const match::modload::SoundCueDef& cue : bundle.sounds) {
+                json takes = json::array();
+                for (const match::modload::AssetEntry& entry :
+                     asset_index.entries()) {
+                    if (entry.mod_id != mod_id
+                        || entry.bundle_id != bundle.id
+                        || entry.sound_cue != cue.id) {
+                        continue;
+                    }
+                    takes.push_back(json{
+                        {"url", match::modload::AssetIndex::Url(
+                                    entry.mod_id, entry.bundle_id, entry.slot,
+                                    entry.tier, entry.hash)},
+                        {"hash", entry.full_hash},
+                        {"codec", entry.codec},
+                        {"bytes", entry.size},
+                        {"duration_ms", entry.duration_ms}});
+                }
+                if (takes.empty()) continue;
+                listing.push_back(json{
+                    {"id", mod_id + ":" + cue.id},
+                    {"takes", std::move(takes)},
+                    {"gain", cue.gain},
+                    {"pitch_range", json::array({cue.pitch_min, cue.pitch_max})},
+                    {"channel", cue.channel == match::modload::SoundChannel::kUi
+                                    ? "ui"
+                                    : "board"},
+                    {"cooldown_ms", cue.cooldown_ms},
+                    {"max_concurrent", cue.max_concurrent},
+                    {"priority", cue.priority}});
+            }
+        }
+    }
+    return listing;
+}
+
 bool ModActive(const std::string& mod_id,
                const std::vector<std::string>& active_mod_ids) {
     return std::find(active_mod_ids.begin(), active_mod_ids.end(), mod_id)
@@ -373,6 +421,8 @@ nlohmann::json DefsBuilder::Build(
         if (!texts.empty()) mod_json["texts"] = std::move(texts);
         json glossary = GlossaryListing(mods, mod.id, active_mod_ids);
         if (!glossary.empty()) mod_json["glossary"] = std::move(glossary);
+        json sounds = SoundsListing(mods, mod.id, asset_index);
+        if (!sounds.empty()) mod_json["sounds"] = std::move(sounds);
         mods_json.push_back(std::move(mod_json));
     }
 
