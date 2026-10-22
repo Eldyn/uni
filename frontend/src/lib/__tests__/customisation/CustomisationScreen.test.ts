@@ -1,15 +1,14 @@
-// The customisation hub's real contents: avatar categories list their slot's
-// owned items, table cosmetics equip through `/cosmetics/me`, rule sets link to
-// the Shop while unowned, and the For you row follows `/shop/popular`.
+// The customisation hub is the avatar wardrobe: it lists only the avatar
+// categories and their owned items, and the For you row follows
+// `/shop/popular` without surfacing Shop-only items.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { flushSync } from "svelte";
 import MockThrelte from "$lib/__tests__/components/MockThrelte.svelte";
 import CustomisationScreen from "$components/customisation/CustomisationScreen.svelte";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
 import { setShopBackend, storeShop } from "$lib/stores/shop.svelte";
-import { storeCosmetics } from "$stores/cosmetics.svelte";
 import { avatarFixture, FIXTURE_BOB } from "$lib/__tests__/avatar/avatarFixture";
 import type { Catalogue, CatalogueItem, CosmeticSlot } from "$lib/avatar/types";
 import type { PopularItem } from "$lib/shop/shopBackend";
@@ -29,7 +28,7 @@ const { storeAuth } = vi.hoisted(() => ({
 }));
 
 const { storeAvatar } = vi.hoisted(() => ({
-	storeAvatar: { loadout: null, status: "idle", fetchMine: vi.fn() }
+	storeAvatar: { loadout: null, status: "idle", fetchMine: vi.fn(), save: vi.fn() }
 }));
 
 const { storeNavigation } = vi.hoisted(() => ({
@@ -62,11 +61,20 @@ vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 
 const STARTERS = ["uni:round", "uni:eyes_dot", "uni:mouth_smile"];
 
-const COSMETIC_IDS = ["uni:card_face_midnight", "uni:card_back_stars", "uni:playmat_dusk"];
+const COSMETIC_ID = "uni:card_face_midnight";
 
 const POPULAR: PopularItem[] = [
-	{ item: "uni:eyes_wide", purchases: 12, wishlists: 9 },
-	{ item: "uni:card_face_midnight", purchases: 8, wishlists: 6 }
+	{ item: "uni:eyes_wide", purchases: 20, wishlists: 14 },
+	{ item: "uni:hat_cap", purchases: 18, wishlists: 12 },
+	{ item: "uni:hat_float", purchases: 16, wishlists: 11 },
+	{ item: "uni:mask_bandit", purchases: 14, wishlists: 10 },
+	{ item: "uni:body_scarf", purchases: 12, wishlists: 9 },
+	{ item: "uni:set_suit", purchases: 10, wishlists: 8 },
+	{ item: "uni:motif_patches", purchases: 9, wishlists: 7 },
+	{ item: "uni:eyes_dot", purchases: 8, wishlists: 6 },
+	{ item: "uni:mouth_smile", purchases: 7, wishlists: 5 },
+	{ item: "uni:round", purchases: 6, wishlists: 4 },
+	{ item: COSMETIC_ID, purchases: 5, wishlists: 3 }
 ];
 
 function cosmetic(id: string, slot: CosmeticSlot, name: string, path: string): CatalogueItem {
@@ -85,37 +93,12 @@ function cosmetic(id: string, slot: CosmeticSlot, name: string, path: string): C
 function catalogueWithCosmetics(): Catalogue {
 	const catalogue = avatarFixture();
 	catalogue.items.push(
-		cosmetic("uni:card_face_midnight", "card_face", "Midnight", "cards/skins/midnight"),
+		cosmetic(COSMETIC_ID, "card_face", "Midnight", "cards/skins/midnight"),
 		cosmetic("uni:card_back_stars", "card_back", "Stars", "cards/backs/stars.png"),
 		cosmetic("uni:playmat_dusk", "playmat", "Dusk", "playmat/dusk.png")
 	);
 	return catalogue;
 }
-
-const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-	const url = String(input);
-	if (url === "/cosmetics/me") {
-		const slots: Record<CosmeticSlot, string | null> = {
-			card_face: null,
-			card_back: null,
-			playmat: null
-		};
-		if (init?.method === "PUT" && init.body) {
-			const body = JSON.parse(String(init.body)) as { slot: CosmeticSlot; item: string };
-			slots[body.slot] = body.item;
-		}
-		return {
-			ok: true,
-			status: 200,
-			json: async () => ({ slots })
-		} as Response;
-	}
-	return {
-		ok: false,
-		status: 404,
-		json: async () => ({ error: "not_found" })
-	} as Response;
-});
 
 function content(container: HTMLElement): HTMLElement {
 	const element = container.querySelector<HTMLElement>("[data-active-category]");
@@ -130,14 +113,11 @@ function itemIds(container: HTMLElement): string[] {
 }
 
 beforeEach(() => {
-	vi.stubGlobal("fetch", fetchMock);
-	fetchMock.mockClear();
 	setCatalogueForTest(catalogueWithCosmetics());
 	setShopBackend(shopMock);
 	storeShop.reset();
-	storeCosmetics.reset();
 
-	shopMock.owned = new Set([...STARTERS, "uni:eyes_wide", ...COSMETIC_IDS]);
+	shopMock.owned = new Set([...STARTERS, "uni:eyes_wide", COSMETIC_ID]);
 	shopMock.fetchMine.mockResolvedValue(undefined);
 	shopMock.popular.mockResolvedValue({ ok: true, items: POPULAR });
 
@@ -146,6 +126,8 @@ beforeEach(() => {
 	storeAvatar.loadout = null;
 	storeAvatar.status = "idle";
 	storeAvatar.fetchMine.mockResolvedValue(undefined);
+	storeAvatar.save.mockReset();
+	storeAvatar.save.mockResolvedValue({ ok: true });
 
 	storeNavigation.goto.mockReset();
 	storeNavigation.openWardrobe.mockReset();
@@ -153,7 +135,6 @@ beforeEach(() => {
 
 afterEach(() => {
 	cleanup();
-	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
 });
 
@@ -166,7 +147,7 @@ describe("CustomisationScreen", () => {
 		expect(container.querySelector(".avatar-stage")).not.toBeNull();
 	});
 
-	it("lists every category exactly once", () => {
+	it("lists every avatar category exactly once and no Shop category", () => {
 		const { container } = render(CustomisationScreen);
 		flushSync();
 
@@ -178,13 +159,13 @@ describe("CustomisationScreen", () => {
 			"Facial hair",
 			"Bodywear",
 			"Motifs",
-			"Sets",
-			"Table",
-			"Rules"
+			"Sets"
 		]) {
 			expect(screen.getAllByRole("button", { name: label })).toHaveLength(1);
 		}
-		expect(container.querySelectorAll("[data-category]")).toHaveLength(10);
+		expect(container.querySelectorAll("[data-category]")).toHaveLength(8);
+		expect(screen.queryByRole("button", { name: "Table" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Rules" })).toBeNull();
 	});
 
 	it("lists only the selected category's slot", async () => {
@@ -198,7 +179,9 @@ describe("CustomisationScreen", () => {
 		await fireEvent.click(eyes);
 		flushSync();
 
-		expect(itemIds(content(container)).sort()).toEqual(["uni:eyes_dot", "uni:eyes_wide"]);
+		const categoryRow = content(container).querySelector<HTMLElement>('[data-row="default"]');
+		if (!categoryRow) throw new Error("no category row");
+		expect(itemIds(categoryRow).sort()).toEqual(["uni:eyes_dot", "uni:eyes_wide"]);
 	});
 
 	it("keeps the preview on the selected avatar item", async () => {
@@ -228,55 +211,50 @@ describe("CustomisationScreen", () => {
 		expect(storeNavigation.openWardrobe).toHaveBeenCalledWith("eyes");
 	});
 
-	it("equips a table cosmetic through the cosmetics endpoint", async () => {
+	it("drops the Shop-only items, so a removed item links nowhere", async () => {
 		const { container } = render(CustomisationScreen);
 		flushSync();
 
-		await fireEvent.click(screen.getByRole("button", { name: "Table" }));
+		await vi.waitFor(() => expect(shopMock.popular).toHaveBeenCalled());
 		flushSync();
 
-		const cardFaceGroup = container.querySelector<HTMLElement>('[data-table-slot="card_face"]');
-		if (!cardFaceGroup) throw new Error("no card face group");
-		const equip = within(cardFaceGroup).getByRole("button", { name: "Equip" });
-		await fireEvent.click(equip);
-
-		await vi.waitFor(() =>
-			expect(fetchMock).toHaveBeenCalledWith(
-				"/cosmetics/me",
-				expect.objectContaining({
-					method: "PUT",
-					body: JSON.stringify({ slot: "card_face", item: "uni:card_face_midnight" })
-				})
-			)
-		);
+		expect(container.querySelector(`[data-item-id="${COSMETIC_ID}"]`)).toBeNull();
+		expect(container.querySelector("[data-table-slot]")).toBeNull();
+		expect(screen.queryByRole("link")).toBeNull();
 	});
 
-	it("links an unowned rule set to the Shop", async () => {
+	it("has no description panel", () => {
 		const { container } = render(CustomisationScreen);
 		flushSync();
 
-		await fireEvent.click(screen.getByRole("button", { name: "Rules" }));
-		flushSync();
-
-		const link = within(content(container)).getAllByRole("link", { name: "Shop" })[0];
-		expect(link).toHaveAttribute("href", "/shop");
-
-		await fireEvent.click(link);
-		expect(storeNavigation.goto).toHaveBeenCalledWith("shop");
+		expect(container.querySelector(".customisation-description")).toBeNull();
+		expect(screen.queryByRole("region", { name: "Description" })).toBeNull();
 	});
 
-	it("shows the For you row first in a category and does not repeat its items", async () => {
+	it("shows one For you row at the top of the item area", async () => {
 		const { container } = render(CustomisationScreen);
 		flushSync();
 
-		await fireEvent.click(screen.getByRole("button", { name: "Eyes" }));
+		await vi.waitFor(() => expect(container.querySelector('[data-row="for-you"]')).not.toBeNull());
+
+		const rows = container.querySelectorAll('[data-row="for-you"]');
+		expect(rows).toHaveLength(1);
+
+		const forYou = rows[0] as HTMLElement;
+		expect(forYou.closest("[data-active-category]")).not.toBeNull();
+		expect(content(container).querySelector("[data-row]")).toBe(forYou);
+		expect(itemIds(forYou).length).toBeLessThanOrEqual(8);
+		expect(forYou.querySelector(".category-row-title")).toHaveClass("pypx-thick");
+	});
+
+	it("uses the thick Pypx face for every heading", async () => {
+		const { container } = render(CustomisationScreen);
 		flushSync();
 
-		const rows = content(container).querySelectorAll("[data-row]");
-		expect(rows[0]).toHaveAttribute("data-row", "for-you");
-		expect(
-			container.querySelectorAll('[data-active-category] [data-item-id="uni:eyes_wide"]')
-		).toHaveLength(1);
+		for (const category of container.querySelectorAll("[data-category]")) {
+			expect(category).toHaveClass("pypx-thick");
+		}
+		expect(container.querySelector(".customisation-content-header h2")).toHaveClass("pypx-thick");
 	});
 
 	it("hides the For you row when the popular list is empty", async () => {
@@ -291,10 +269,63 @@ describe("CustomisationScreen", () => {
 		expect(screen.queryByText("For you")).toBeNull();
 	});
 
-	it("shows a divider before the Table and Rules categories", () => {
+	it("shows the selected item's palette and hides it for a flat item", async () => {
+		shopMock.owned = new Set([...STARTERS, "uni:eyes_wide", "uni:set_suit"]);
 		const { container } = render(CustomisationScreen);
 		flushSync();
 
-		expect(container.querySelector(".customisation-divider")).not.toBeNull();
+		await fireEvent.click(screen.getByRole("button", { name: "Eyes" }));
+		await fireEvent.click(
+			content(container).querySelector<HTMLElement>(
+				'[data-item-id="uni:eyes_wide"] .item-tile-open'
+			)!
+		);
+		expect(screen.getByRole("group", { name: "Colours" })).toBeInTheDocument();
+
+		await fireEvent.click(screen.getByRole("button", { name: "Sets" }));
+		await fireEvent.click(
+			content(container).querySelector<HTMLElement>(
+				'[data-item-id="uni:set_suit"] .item-tile-open'
+			)!
+		);
+		expect(screen.queryByRole("group", { name: "Colours" })).toBeNull();
+	});
+
+	it("updates the preview when a swatch is picked", async () => {
+		const { container } = render(CustomisationScreen);
+		flushSync();
+
+		await fireEvent.click(
+			content(container).querySelector<HTMLElement>('[data-item-id="uni:round"] .item-tile-open')!
+		);
+		await fireEvent.click(container.querySelector<HTMLElement>('[data-swatch-id="basic:green"]')!);
+		flushSync();
+
+		expect(screen.getByRole("region", { name: "Preview" })).toHaveAttribute(
+			"data-preview-skin",
+			"basic:green"
+		);
+	});
+
+	it("saves the draft loadout with the picked swatch", async () => {
+		shopMock.owned = new Set([...STARTERS, "uni:eyes_wide"]);
+		const { container } = render(CustomisationScreen);
+		flushSync();
+
+		await fireEvent.click(screen.getByRole("button", { name: "Eyes" }));
+		await fireEvent.click(
+			content(container).querySelector<HTMLElement>(
+				'[data-item-id="uni:eyes_wide"] .item-tile-open'
+			)!
+		);
+		await fireEvent.click(container.querySelector<HTMLElement>('[data-swatch-id="basic:green"]')!);
+		await fireEvent.click(screen.getByRole("button", { name: "SAVE" }));
+
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		const saved = storeAvatar.save.mock.calls[0][0] as {
+			slots: { eyes?: { item: string; colours: string[] } };
+		};
+		expect(saved.slots.eyes?.item).toBe("uni:eyes_wide");
+		expect(saved.slots.eyes?.colours).toEqual(["basic:green"]);
 	});
 });

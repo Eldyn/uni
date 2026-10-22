@@ -1,5 +1,6 @@
-// One square customisation tile: the rarity background, the name, the price or
-// OWNED badge, the selected outline and the distinct locked state.
+// One square customisation tile: the rarity background, the art, the selected
+// outline and the Blanks icon that marks an unowned item. The tile carries no
+// text labels at all.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/svelte";
@@ -37,11 +38,10 @@ function makeItem(overrides: Partial<CatalogueItem> = {}): CatalogueItem {
 
 function renderTile(item: CatalogueItem, props: Record<string, unknown> = {}) {
 	const onselect = vi.fn();
-	const onaction = vi.fn();
 	const utils = render(ItemTile, {
-		props: { item, owned: false, loadout: viewer, onselect, onaction, ...props }
+		props: { item, owned: false, loadout: viewer, onselect, ...props }
 	});
-	return { onselect, onaction, ...utils };
+	return { onselect, ...utils };
 }
 
 /** The declarations of one CSS rule, read straight from the component source. */
@@ -84,18 +84,32 @@ describe("ItemTile rarity backgrounds", () => {
 });
 
 describe("ItemTile labels", () => {
-	it("shows the item name and price for an unowned item", () => {
-		renderTile(makeItem());
-		expect(screen.getByText("Wide eyes")).toBeInTheDocument();
-		expect(screen.getByText("50")).toBeInTheDocument();
+	it("shows only the Blanks icon on an unowned item", () => {
+		const { container } = renderTile(makeItem());
+
 		expect(screen.getByRole("img", { name: "Blank" })).toBeInTheDocument();
+		expect(container.querySelector(".item-tile-blanks .blank-icon")).toBeTruthy();
+		expect(container.textContent?.trim()).toBe("");
+		expect(screen.queryByText("Wide eyes")).toBeNull();
+		expect(screen.queryByText("50")).toBeNull();
 		expect(screen.queryByText("OWNED")).toBeNull();
 	});
 
-	it("shows the OWNED badge instead of the price for an owned item", () => {
-		renderTile(makeItem(), { owned: true });
-		expect(screen.getByText("OWNED")).toBeInTheDocument();
-		expect(screen.queryByText("50")).toBeNull();
+	it("shows neither the Blanks icon nor any text on an owned item", () => {
+		const { container } = renderTile(makeItem(), { owned: true });
+
+		expect(screen.queryByRole("img", { name: "Blank" })).toBeNull();
+		expect(container.querySelector(".item-tile-blanks")).toBeNull();
+		expect(container.textContent?.trim()).toBe("");
+		expect(screen.queryByText("Wide eyes")).toBeNull();
+		expect(screen.queryByText("OWNED")).toBeNull();
+	});
+
+	it("pins the Blanks icon to the bottom-left corner", () => {
+		const style = cssBlock(tileSource, ".item-tile-blanks");
+		expect(style).toMatch(/position:\s*absolute/);
+		expect(style).toMatch(/left:/);
+		expect(style).toMatch(/bottom:/);
 	});
 
 	it("marks owned and locked tiles distinctly", () => {

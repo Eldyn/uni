@@ -758,6 +758,13 @@
 }
 
 @layer utilities {
+	/* Pypx at 800: the thick cut, the heaviest face the family ships. Used by
+	   the wardrobe headings and the scoreboard-style callouts. */
+	.pypx-thick {
+		font-family: var(--pypx);
+		font-weight: 800;
+	}
+
 	.pixel-corners {
 		border-radius: 0 !important;
 		clip-path: var(--notch-clip);

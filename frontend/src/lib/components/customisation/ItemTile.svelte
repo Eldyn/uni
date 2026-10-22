@@ -1,7 +1,6 @@
-<!-- One square customisation tile: the item art centred on a rarity-tinted
-     square, the name under it and the price or OWNED badge. An owned item can
-     carry an inline action (Equip / Equipped) instead of the badge. A selected
-     tile takes the accent outline; an unowned tile reads as locked. -->
+<!-- One square customisation tile: the item art on its rarity-tinted square and
+     the accent outline when selected. An item the account does not own shows
+     only the Blanks icon in the bottom-left corner; the tile carries no text. -->
 <script module lang="ts">
 	import { assetUrl } from "$lib/utils/assetUrl";
 	import type { CatalogueItem } from "$lib/avatar/types";
@@ -25,37 +24,28 @@
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
-	import { RARITY_COLOURS } from "$lib/shop/rarity";
+	import { RARITY_COLOURS, rarityTileBackground } from "$lib/shop/rarity";
 	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
 	import { storeI18n } from "$stores/i18n.svelte";
-	import { rarityTileBackground } from "$lib/shop/rarity";
 
 	let {
 		item,
 		owned,
 		selected = false,
 		loadout,
-		actionLabel = null,
-		actionDisabled = false,
-		onselect,
-		onaction = null
+		onselect
 	}: {
 		item: CatalogueItem;
 		owned: boolean;
 		selected?: boolean;
 		/** The viewer's saved look: its shape and skin dress the preview. */
 		loadout: Loadout;
-		/** The inline action shown in place of the OWNED badge. */
-		actionLabel?: string | null;
-		actionDisabled?: boolean;
 		onselect: () => void;
-		onaction?: (() => void) | null;
 	} = $props();
 
 	const locale = $derived(storeI18n.locale);
 	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
 	const name = $derived(shopItemText(itemLabelKey(item.id), item.name, locale));
-	const ownedLabel = $derived(shopItemText("shop_owned", "OWNED", locale));
 	const preview = $derived(itemPreviewLoadout(item, loadout, owned));
 	const tileBackground = $derived(rarityTileBackground(item.rarity));
 	const cosmeticArt = $derived(cosmeticArtUrl(item));
@@ -75,7 +65,6 @@
 	data-rarity={item.rarity}
 	data-state={owned ? "owned" : "locked"}
 	data-selected={selected ? "true" : "false"}
-	data-action={owned && actionLabel !== null && onaction !== null ? "true" : "false"}
 	style="--rarity-colour: {RARITY_COLOURS[item.rarity]}; --tile-bg: {tileBackground}"
 >
 	<button
@@ -83,6 +72,7 @@
 		class="item-tile-open"
 		tabindex={selected ? 0 : -1}
 		aria-pressed={selected}
+		aria-label={name}
 		onclick={onselect}
 		onkeydown={activate}
 	>
@@ -93,32 +83,10 @@
 				<span class="item-tile-avatar" aria-hidden="true"><AvatarFit loadout={preview} /></span>
 			{/if}
 		</span>
-		<span class="item-tile-caption">
-			<span class="item-tile-name font-tiny">{name}</span>
-			{#if !(owned && actionLabel !== null)}
-				<span class="item-tile-meta">
-					{#if owned}
-						<span class="item-tile-owned font-tiny">{ownedLabel}</span>
-					{:else}
-						<span class="item-tile-price font-pixel">
-							<BlankIcon label={currencyName} />{item.price}
-						</span>
-					{/if}
-				</span>
-			{/if}
-		</span>
+		{#if !owned}
+			<span class="item-tile-blanks"><BlankIcon label={currencyName} /></span>
+		{/if}
 	</button>
-
-	{#if owned && actionLabel !== null && onaction}
-		<button
-			type="button"
-			class="item-tile-action font-tiny"
-			disabled={actionDisabled}
-			onclick={onaction}
-		>
-			{actionLabel}
-		</button>
-	{/if}
 </article>
 
 <style>
@@ -138,6 +106,7 @@
 	}
 
 	.item-tile-open {
+		position: relative;
 		display: block;
 		width: 100%;
 		padding: 0;
@@ -174,63 +143,13 @@
 		filter: grayscale(0.35) brightness(0.75);
 	}
 
-	.item-tile-caption {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 0.1rem;
-		padding: 0.3rem 0.35rem 0.35rem;
-		background: color-mix(in srgb, var(--surface-deep) 78%, transparent);
-	}
-
-	.item-tile[data-action="true"] .item-tile-caption {
-		padding-bottom: 1.7rem;
-	}
-
-	.item-tile-name {
-		min-width: 0;
-		overflow-wrap: anywhere;
-		text-align: center;
-		line-height: 1.15;
-		color: var(--text-h);
-	}
-
-	.item-tile-meta {
-		display: flex;
-		align-items: center;
-		min-height: 1rem;
-	}
-
-	.item-tile-price,
-	.item-tile-owned {
-		display: flex;
-		align-items: center;
-		gap: 0.3rem;
-		font-size: 0.8rem;
-		color: var(--accent);
-	}
-
-	.item-tile-owned {
-		letter-spacing: 0.06em;
-	}
-
-	.item-tile-action {
+	.item-tile-blanks {
 		position: absolute;
-		right: 0.3rem;
-		bottom: 0.3rem;
-		left: 0.3rem;
-		padding: 0.15rem 0.25rem;
-		border: 1px solid var(--accent);
-		background: color-mix(in srgb, var(--surface-deep) 70%, transparent);
-		color: var(--accent);
-		letter-spacing: 0.06em;
-		cursor: pointer;
-	}
-
-	.item-tile-action:disabled {
-		border-color: var(--border);
-		color: var(--text);
-		cursor: default;
+		left: 0.35rem;
+		bottom: 0.35rem;
+		display: flex;
+		font-size: 0.85rem;
+		pointer-events: none;
 	}
 
 	.item-tile:hover .item-tile-art,
