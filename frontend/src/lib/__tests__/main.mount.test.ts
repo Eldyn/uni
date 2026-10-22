@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("svelte", () => ({ mount: vi.fn(() => ({})) }));
-vi.mock("$stores/session", () => ({ installSessionResets: vi.fn() }));
+vi.mock("$stores/session", () => ({
+	installSessionResets: vi.fn(),
+	sessionIdentity: () => "anonymous",
+	syncSessionStores: vi.fn().mockResolvedValue("anonymous")
+}));
 
 beforeEach(() => {
 	document.body.innerHTML = `

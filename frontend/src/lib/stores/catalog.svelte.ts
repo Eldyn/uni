@@ -7,6 +7,7 @@
  */
 
 import { z } from "zod";
+import type { SessionStore } from "$stores/sessionStore";
 import { storeToast } from "./toast.svelte";
 import { storeModTexts } from "./modTexts.svelte";
 import { storeModGlossary } from "./modGlossary.svelte";
@@ -46,7 +47,7 @@ const RuleDefinitionSchema = z.looseObject({
  * @class StoreCatalog
  * @brief Singleton store holding server-provided static metadata.
  */
-class StoreCatalog {
+class StoreCatalog implements SessionStore {
 	/** Rule definitions supported by this server instance. */
 	rules = $state<RuleDefinition[]>([]);
 
@@ -73,6 +74,11 @@ class StoreCatalog {
 	invalidate(): void {
 		this.rules = [];
 		this.#loadPromise = null;
+	}
+
+	/** @brief Drops the cached metadata when the session ends. */
+	reset(): void {
+		this.invalidate();
 	}
 
 	async #fetch(): Promise<void> {

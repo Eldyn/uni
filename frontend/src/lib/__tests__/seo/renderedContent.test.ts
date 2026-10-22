@@ -26,8 +26,9 @@ vi.mock("$lib/stores/auth.svelte", () => ({
 		username: "",
 		checkSession: vi.fn().mockResolvedValue(undefined),
 		// App.svelte's onMount wires installSessionResets(), which subscribes to
-		// this on the real store; without it the app throws mid-mount.
-		onLoggedOut: vi.fn(() => vi.fn())
+		// these on the real store; without them the app throws mid-mount.
+		onLoggedOut: vi.fn(() => vi.fn()),
+		onBeforeLogout: vi.fn(() => vi.fn())
 	}
 }));
 
