@@ -3,7 +3,7 @@
   "license": "CC0-1.0",
   "author": "eldyn",
   "slots": {
-    "sound": [{ "tier": "low", "file": "roll.m4a", "value": "roll" }]
+    "sound": [{ "tier": "low", "value": "roll" }]
   },
   "uni:sounds": {
     "format_version": "1.0.0",

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <regex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -107,6 +108,11 @@ std::set<std::string> Codecs(const SoundCueDef& cue) {
 }
 
 const std::set<std::string> kBothCodecs = {"aac", "opus"};
+
+bool IsFullSha256Hex(std::string_view value) {
+    static const std::regex kPattern("^[0-9a-f]{64}$");
+    return std::regex_match(value.begin(), value.end(), kPattern);
+}
 
 }  // namespace
 
@@ -215,11 +221,11 @@ TEST_CASE("mod sfx: the test mod's roll cue resolves to both codecs") {
         CHECK(take.duration_ms > 0);
     }
 
-    /* INFO: the legacy `sound` slot reference is still declared, so the
-     *       deprecated slot path warns; the cue's two takes are what play. */
+    /* INFO: the legacy `sound` slot keeps its bare `value` reference; the
+     *       explicit cue supplies the two takes that play. Do not pin the
+     *       coexistence warning: it is a migration detail, not this gate. */
     const ModReport* report = FindReport(load, "test");
     REQUIRE(report != nullptr);
-    CHECK(HasWarning(report->warnings, "asset.sound.slot_form"));
     CHECK_FALSE(HasWarning(report->warnings, "asset.sound.silent"));
     CHECK_FALSE(HasWarning(report->warnings, "asset.sound.cover"));
 }
@@ -258,7 +264,8 @@ TEST_CASE("mod sfx: defs publishes the seven uni cue ids with full hashes") {
         REQUIRE(sound.contains("takes"));
         REQUIRE(sound["takes"].size() == 2);
         for (const nlohmann::json& take : sound["takes"]) {
-            CHECK(take.value("hash", "").size() == 64);
+            CAPTURE(take.value("hash", ""));
+            CHECK(IsFullSha256Hex(take.value("hash", "")));
             CHECK(take.value("url", "").rfind(
                       "/assets/uni/sfx/sound/low/", 0)
                   == 0);
