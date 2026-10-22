@@ -13,8 +13,9 @@
 	import { storeAuth } from "$stores/auth.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import { getGlossaryEntry } from "$lib/glossary/glossary";
-	import { ruleLabel } from "$lib/data/lobbyCatalogs";
+	import { ruleLabel, ruleNotOwnedHint } from "$lib/data/lobbyCatalogs";
 	import * as m from "$lib/paraglide/messages.js";
+	import { ErrorCode } from "$lib/generated/schemas";
 	import {
 		STARTING_CARDS_MIN,
 		STARTING_CARDS_MAX,
@@ -71,14 +72,26 @@
 		storeDeckCatalog.fetchDecks();
 	});
 
+	/** The rule the server last rejected as unowned, or null after a clean commit. */
+	let deniedRuleId = $state<string | null>(null);
+
+	/** Changes after a failed commit so every checkbox resyncs with the store. */
+	let rulesRevision = $state(0);
+
 	let rules = $derived<RuleDef[]>(
 		storeCatalog.rules.map((rule: RuleDefinition) => {
 			const glossary = getGlossaryEntry(`uni:${rule.id}`, storeI18n.locale);
+			const enabled = storeLobby.current?.settings.active_mods.includes(rule.id) ?? false;
+			// INFO: an enabled rule is never locked, so a stale state can be unset.
+			const unowned = rule.owned === false && rule.item != null && !enabled;
+			const denied = rule.id === deniedRuleId;
 			return {
 				id: rule.id,
 				label: glossary?.title ?? ruleLabel(rule, storeI18n.locale as any),
 				description: glossary?.description ?? rule.description,
-				enabled: storeLobby.current?.settings.active_mods.includes(rule.id) ?? false
+				enabled,
+				locked: unowned,
+				hint: unowned || denied ? ruleNotOwnedHint(rule.item) : undefined
 			};
 		})
 	);
@@ -106,7 +119,26 @@
 		if (!isHost) return;
 		const current = storeLobby.current?.settings.active_mods ?? [];
 		const activeRuleIds = enabled ? [...current, id] : current.filter((m) => m !== id);
-		storeLobby.updateSettings({ active_mods: activeRuleIds });
+		void commitRules(id, activeRuleIds);
+	}
+
+	/**
+	 * Commits the full active-mod list. A `rule_not_owned` rejection shows the
+	 * shop hint on the rejected rule and resyncs the checkbox with the store;
+	 * the local toggle is never treated as accepted.
+	 */
+	async function commitRules(id: string, activeRuleIds: string[]) {
+		const result = await storeLobby.updateSettings({ active_mods: activeRuleIds });
+		if (result?.code === ErrorCode.RuleNotOwned) {
+			deniedRuleId = result.detail ?? id;
+			rulesRevision += 1;
+			return;
+		}
+		if (!result?.ok) {
+			rulesRevision += 1;
+			return;
+		}
+		if (deniedRuleId === id) deniedRuleId = null;
 	}
 </script>
 
@@ -318,7 +350,12 @@
 	<section class="settings-section">
 		<Divisor text={m.lobby_settings_section_custom({}, { locale: storeI18n.locale })} />
 		<div class="section-content">
-			<RulesGrid {rules} disabled={!isHost} onrulechange={handleRuleChange} />
+			<RulesGrid
+				{rules}
+				disabled={!isHost}
+				revision={rulesRevision}
+				onrulechange={handleRuleChange}
+			/>
 		</div>
 	</section>
 </div>

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render } from "@testing-library/svelte";
 import OccupancyGauge from "$components/lobby/OccupancyGauge.svelte";
-import { seatLoadout } from "$lib/avatar/randomLoadout";
+import { defaultLoadout } from "$lib/avatar/defaultLoadout";
+import { defaultBodyLoadout, seatLoadout } from "$lib/avatar/randomLoadout";
 
 const baked = vi.hoisted(() => ({ set: vi.fn(), destroy: vi.fn() }));
 
@@ -39,7 +40,16 @@ describe("OccupancyGauge seat looks", () => {
 		render(OccupancyGauge, { props: { filled: 4, max: 4, seedKey: "ABC" } });
 
 		const baked_loadouts = baked.set.mock.calls.map((call) => call[0]);
-		expect(baked_loadouts).toEqual([0, 1, 2, 3].map((seat) => seatLoadout("ABC", seat)));
+		expect(baked_loadouts).toEqual(
+			[0, 1, 2, 3].map((seat) => defaultBodyLoadout(seatLoadout("ABC", seat)))
+		);
+	});
+
+	it("always bakes the default body, never a seat's own shape", () => {
+		render(OccupancyGauge, { props: { filled: 4, max: 4, seedKey: "ABC" } });
+
+		const shapes = baked.set.mock.calls.map((call) => call[0].shape);
+		expect(shapes).toEqual(Array(4).fill(defaultLoadout().shape));
 	});
 
 	it("never bakes a null loadout", () => {

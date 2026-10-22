@@ -196,6 +196,15 @@ describe("WardrobeScreen", () => {
 		expect(itemIds(container)).toEqual(["uni:eyes_dot"]);
 	});
 
+	it("opens on the slot the hub preselected", () => {
+		shopMock.owned = new Set([...STARTERS, "uni:hat_cap"]);
+		const { container } = render(WardrobeScreen, { props: { initialSlot: "head_top" } });
+		flushSync();
+
+		expect(screen.getByRole("tab", { name: "Hat" })).toHaveAttribute("aria-selected", "true");
+		expect(itemIds(container)).toEqual(["uni:hat_cap"]);
+	});
+
 	it("updates the stage when a card is selected", async () => {
 		shopMock.owned = new Set([...STARTERS, "uni:hat_cap"]);
 		const { container } = render(WardrobeScreen);

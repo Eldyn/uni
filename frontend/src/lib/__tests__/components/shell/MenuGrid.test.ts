@@ -15,7 +15,7 @@ import { storeNavigation } from "$lib/stores/navigation.svelte";
 const goto = vi.mocked(storeNavigation.goto);
 
 const leaderboard = () => screen.getByRole("menuitem", { name: /leaderboard/i });
-const wardrobe = () => screen.getByRole("menuitem", { name: /wardrobe/i });
+const customisation = () => screen.getByRole("menuitem", { name: /customisation/i });
 const settings = () => screen.getByRole("menuitem", { name: /settings/i });
 
 beforeEach(() => {
@@ -24,12 +24,12 @@ beforeEach(() => {
 });
 
 describe("MenuGrid", () => {
-	it("renders three tiles named Settings, Wardrobe, Leaderboard", () => {
+	it("renders three tiles named Settings, Customisation, Leaderboard", () => {
 		render(MenuGrid);
 
 		expect(screen.getAllByRole("menuitem")).toHaveLength(3);
 		expect(leaderboard()).toBeInTheDocument();
-		expect(wardrobe()).toBeInTheDocument();
+		expect(customisation()).toBeInTheDocument();
 		expect(settings()).toBeInTheDocument();
 	});
 
@@ -53,28 +53,28 @@ describe("MenuGrid", () => {
 		expect(storeMenu.isOpen).toBe(false);
 	});
 
-	it("wardrobe tile is enabled, has no Soon badge, and navigates", async () => {
+	it("customisation tile is enabled, has no Soon badge, and navigates", async () => {
 		storeMenu.open();
 		render(MenuGrid);
-		const tile = wardrobe();
+		const tile = customisation();
 
 		expect(tile).not.toHaveAttribute("aria-disabled", "true");
 		expect(within(tile).queryByText(/soon/i)).not.toBeInTheDocument();
 
 		await fireEvent.click(tile);
 
-		expect(goto).toHaveBeenCalledWith("wardrobe");
+		expect(goto).toHaveBeenCalledWith("customisation");
 		expect(storeMenu.isOpen).toBe(false);
 	});
 
-	it("enter on the wardrobe tile navigates and closes the grid", async () => {
+	it("enter on the customisation tile navigates and closes the grid", async () => {
 		storeMenu.open();
 		render(MenuGrid);
 		await tick();
 
-		await fireEvent.keyDown(wardrobe(), { key: "Enter" });
+		await fireEvent.keyDown(customisation(), { key: "Enter" });
 
-		expect(goto).toHaveBeenCalledWith("wardrobe");
+		expect(goto).toHaveBeenCalledWith("customisation");
 		expect(storeMenu.isOpen).toBe(false);
 	});
 
@@ -98,9 +98,9 @@ describe("MenuGrid", () => {
 		await tick();
 
 		await fireEvent.keyDown(settings(), { key: "ArrowRight" });
-		expect(wardrobe()).toHaveFocus();
+		expect(customisation()).toHaveFocus();
 
-		await fireEvent.keyDown(wardrobe(), { key: "ArrowRight" });
+		await fireEvent.keyDown(customisation(), { key: "ArrowRight" });
 		expect(leaderboard()).toHaveFocus();
 
 		await fireEvent.keyDown(leaderboard(), { key: "ArrowRight" });

@@ -66,7 +66,12 @@ class EconomyService : public uni::avatar::IOwnership {
     /** @brief The cached balance, or `std::nullopt` when there is no account. */
     std::optional<std::int64_t> Balance(const std::string& username) const;
 
-    /** @brief The ids in `item_ownership` for `username`, in acquisition order. */
+    /**
+     * @brief Every id `username` owns, sorted and deduplicated.
+     *
+     * That is the `item_ownership` rows plus every starter catalogue item and
+     * every starter rule set, which every account owns without a purchase row.
+     */
     std::vector<std::string> Owned(const std::string& username) const;
 
     /** @brief The last `limit` ledger rows for `username`, newest first. */
@@ -82,9 +87,10 @@ class EconomyService : public uni::avatar::IOwnership {
                 std::int64_t now);
 
     /**
-     * @brief Buy an item or a swatch once, idempotent on `request_id`.
+     * @brief Buy an item, a swatch or a rule set once, idempotent on
+     *        `request_id`.
      *
-     * One transaction checks the catalogue, ownership and balance, then writes
+     * One transaction checks the catalogues, ownership and balance, then writes
      * the ledger row, the ownership row and the balance together. A replay of
      * `request_id` returns the stored balance with `kOk`.
      */
@@ -136,7 +142,10 @@ class EconomyService : public uni::avatar::IOwnership {
     bool SetCosmetic(const std::string& username, const std::string& slot,
                      const std::string& item_id);
 
-    /** @brief True for a starter item or an owned `item_ownership` row. */
+    /**
+     * @brief True for a starter item, a starter rule set or an owned
+     *        `item_ownership` row.
+     */
     bool OwnsItem(const std::string& username,
                   const std::string& item_id) const override;
 

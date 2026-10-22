@@ -2,15 +2,20 @@
 
 #include <avatar/catalogue.hpp>
 #include <avatar/loadout.hpp>
+#include <avatar/rules.hpp>
 #include <database.hpp>
 #include <economy/economy_service.hpp>
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <random>
 #include <string>
+#include <system_error>
 #include <vector>
 
 /**
@@ -30,6 +35,73 @@ using uni::economy::LedgerRow;
 using uni::economy::PopularItem;
 
 namespace {
+
+/** @brief The rule-set ids the cases below buy from the shared test catalogue. */
+constexpr const char* kPartyRule = "uni:rules_party";
+constexpr const char* kStarterRule = "uni:rules_starter";
+constexpr const char* kHiddenRule = "uni:rules_hidden";
+constexpr const char* kUnlistedRule = "uni:rules_unlisted";
+
+/** @brief Write one JSON document, creating its parent folder. */
+void WriteRuleFile(const std::filesystem::path& path, const json& node) {
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary) << node.dump();
+}
+
+/**
+ * @brief Load a fixed rule catalogue before any case runs.
+ *
+ * `EconomyService::Buy` and `OwnsItem` read `RuleCatalogue::Instance()`, so the
+ * test binary needs the process-wide catalogue too. A static initializer runs
+ * before `main`, which also covers the controller cases that buy avatar items.
+ */
+struct RuleCatalogueInit {
+    RuleCatalogueInit() {
+        namespace fs = std::filesystem;
+        const fs::path root = fs::temp_directory_path() / "uni_economy_rules";
+        std::error_code error;
+        fs::remove_all(root, error);
+        fs::create_directories(root / "rules", error);
+
+        WriteRuleFile(root / "rules" / "official.json",
+                      json{{"mods", json::array({"jump_in"})}});
+        WriteRuleFile(root / "rules" / "party.json",
+                      json{{"id", kPartyRule},
+                           {"order", 10},
+                           {"name", "Party Rules"},
+                           {"mods", json::array({"progressive", "draw_stacking"})},
+                           {"rarity", "rare"},
+                           {"price", 250}});
+        WriteRuleFile(root / "rules" / "starter.json",
+                      json{{"id", kStarterRule},
+                           {"order", 20},
+                           {"name", "Starter Rules"},
+                           {"mods", json::array({"force_play"})},
+                           {"rarity", "basic"},
+                           {"price", 0},
+                           {"starter", true}});
+        WriteRuleFile(root / "rules" / "hidden.json",
+                      json{{"id", kHiddenRule},
+                           {"order", 30},
+                           {"name", "Hidden Rules"},
+                           {"mods", json::array({"no_bluffing"})},
+                           {"rarity", "common"},
+                           {"price", 100},
+                           {"hidden", true}});
+        WriteRuleFile(root / "rules" / "unlisted.json",
+                      json{{"id", kUnlistedRule},
+                           {"order", 40},
+                           {"name", "Unlisted Rules"},
+                           {"mods", json::array({"seven_zero"})},
+                           {"rarity", "common"},
+                           {"price", 100},
+                           {"unlisted", true}});
+
+        uni::avatar::RuleCatalogue::LoadGlobal(root.string());
+    }
+};
+
+const RuleCatalogueInit g_rule_catalogue_init;
 
 /** @brief A tiny catalogue with three starters, three buyable items, one hidden. */
 json ValidDoc() {
@@ -539,6 +611,127 @@ TEST_CASE("economy: Buy of a hidden swatch returns kNotAvailable") {
     const auto result = economy.Buy(user, "uni:neon:secret", "req-secret", 1000);
     CHECK(result.status == BuyStatus::kNotAvailable);
     CHECK(economy.Balance(user) == 600);
+}
+
+TEST_CASE("economy: Buy of a rule set writes the ledger, balance and ownership") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("rule_buy");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 300, "grant", "seed", 1000));
+
+    const auto result = economy.Buy(user, kPartyRule, "req-rule", 1000);
+    CHECK(result.status == BuyStatus::kOk);
+    CHECK(result.balance == 50);
+    CHECK(economy.Balance(user) == 50);
+    CHECK(LedgerSum(user) == 50);
+    CHECK(economy.OwnsItem(user, kPartyRule));
+    CHECK(economy.Owned(user) == std::vector<std::string>{
+                                      "uni:eyes_dot", "uni:mouth_smile",
+                                      "uni:round", kPartyRule, kStarterRule});
+
+    auto purchase = Database::Get().QueryOne(
+        "SELECT amount, source, ref FROM cash_ledger WHERE source = 'purchase' "
+        "AND user_id = (SELECT id FROM users WHERE username = ?);",
+        {user});
+    REQUIRE(purchase.has_value());
+    REQUIRE(purchase->has_value());
+    CHECK(purchase.value()->Get<int>("amount") == -250);
+    CHECK(purchase.value()->Get<std::string>("ref") == "req-rule");
+
+    const auto replay = economy.Buy(user, kPartyRule, "req-rule", 2000);
+    CHECK(replay.status == BuyStatus::kOk);
+    CHECK(replay.balance == 50);
+    CHECK(LedgerCount(user) == 2);
+    CHECK(OwnedCount(user) == 1);
+}
+
+TEST_CASE("economy: a starter rule set is owned and not buyable") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("rule_starter");
+    MakeUser(user);
+
+    CHECK(economy.OwnsItem(user, kStarterRule));
+    CHECK(economy.Owned(user) ==
+          std::vector<std::string>{"uni:eyes_dot", "uni:mouth_smile",
+                                   "uni:round", kStarterRule});
+    const auto result =
+        economy.Buy(user, kStarterRule, "req-rule-starter", 1000);
+    CHECK(result.status == BuyStatus::kAlreadyOwned);
+    CHECK(economy.Balance(user) == 0);
+    CHECK(OwnedCount(user) == 0);
+}
+
+TEST_CASE("economy: a starter with an ownership row appears once in Owned") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("starter_once");
+    MakeUser(user);
+    AddOwnership(user, kStarterRule, "grant", 1000);
+    AddOwnership(user, "uni:round", "grant", 1000);
+
+    const std::vector<std::string> owned = economy.Owned(user);
+    CHECK(owned == std::vector<std::string>{"uni:eyes_dot", "uni:mouth_smile",
+                                            "uni:round", kStarterRule});
+    CHECK(std::count(owned.begin(), owned.end(), kStarterRule) == 1);
+    CHECK(std::count(owned.begin(), owned.end(), std::string("uni:round")) ==
+          1);
+}
+
+TEST_CASE("economy: Buy of a non-buyable rule set returns kNotAvailable") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("rule_unavailable");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 500, "grant", "seed", 1000));
+
+    const auto hidden = economy.Buy(user, kHiddenRule, "req-rule-hidden", 1000);
+    CHECK(hidden.status == BuyStatus::kNotAvailable);
+    CHECK_FALSE(economy.OwnsItem(user, kHiddenRule));
+
+    const auto unlisted =
+        economy.Buy(user, kUnlistedRule, "req-rule-unlisted", 1000);
+    CHECK(unlisted.status == BuyStatus::kNotAvailable);
+    CHECK_FALSE(economy.OwnsItem(user, kUnlistedRule));
+
+    CHECK(economy.Balance(user) == 500);
+    CHECK(OwnedCount(user) == 0);
+}
+
+TEST_CASE("economy: SetCosmetic rejects a rule-set id even when owned") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("rule_cosmetic");
+    MakeUser(user);
+    AddOwnership(user, kPartyRule, "purchase", 0);
+
+    CHECK_FALSE(economy.SetCosmetic(user, "card_face", kPartyRule));
+    CHECK_FALSE(economy.SetCosmetic(user, "playmat", kPartyRule));
+    CHECK_FALSE(economy.Cosmetic(user, "card_face").has_value());
+}
+
+TEST_CASE("economy: a rule-set id is not an avatar loadout item") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("rule_loadout");
+    MakeUser(user);
+    AddOwnership(user, kPartyRule, "purchase", 0);
+
+    const json loadout =
+        json{{"shape", "uni:round"},
+             {"skin", "basic:red"},
+             {"slots", json{{"eyes", json{{"item", kPartyRule}}}}}};
+    const auto error = ValidateLoadout(loadout, catalogue, economy, user);
+    REQUIRE(error.has_value());
+    CHECK(error->code == "unknown_item");
+    CHECK(error->detail == kPartyRule);
 }
 
 TEST_CASE("economy: a bought swatch passes loadout validation") {

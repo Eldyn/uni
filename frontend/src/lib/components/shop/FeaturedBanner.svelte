@@ -1,6 +1,6 @@
 <!-- The shop's featured hero: a wide flat card, the live preview
-     avatar wearing the item, the name, rarity and price, and the BUY / TRY ON
-     actions. It renders nothing when the catalogue has no featured item. -->
+     avatar wearing the item, the name, rarity and price, and the BUY action.
+     It renders nothing when the catalogue has no featured item. -->
 <script lang="ts">
 	import AvatarSprite from "$components/common/AvatarSprite.svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
@@ -16,8 +16,7 @@
 		balance,
 		guest,
 		loadout,
-		onbuy,
-		ontry
+		onbuy
 	}: {
 		item: CatalogueItem | null;
 		owned: boolean;
@@ -25,7 +24,6 @@
 		guest: boolean;
 		loadout: Loadout | null;
 		onbuy: () => void;
-		ontry: () => void;
 	} = $props();
 
 	const baked = createBakedAvatar();
@@ -50,7 +48,6 @@
 			? shopItemText("shop_register_to_buy", "Register to buy", locale)
 			: shopItemText("shop_buy", "BUY", locale)
 	);
-	const tryLabel = $derived(shopItemText("shop_try_on", "TRY ON", locale));
 
 	const buyDisabled = $derived(!item || guest || owned || balance < item.price);
 </script>
@@ -91,7 +88,6 @@
 			>
 				{buyLabel}
 			</button>
-			<button type="button" class="btn-secondary" onclick={ontry}>{tryLabel}</button>
 		</div>
 	</div>
 {/if}

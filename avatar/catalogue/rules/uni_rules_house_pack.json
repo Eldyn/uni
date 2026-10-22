@@ -1,0 +1,8 @@
+{
+  "id": "uni:rules_house_pack",
+  "order": 30,
+  "name": "House Pack",
+  "mods": ["rebound", "wild_skip"],
+  "rarity": "epic",
+  "price": 500
+}

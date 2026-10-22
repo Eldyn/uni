@@ -7,6 +7,7 @@
  */
 
 import { z } from "zod";
+import type { SessionStore } from "$stores/sessionStore";
 import { storeToast } from "./toast.svelte";
 import { storeModTexts } from "./modTexts.svelte";
 import { storeModGlossary } from "./modGlossary.svelte";
@@ -23,6 +24,17 @@ export interface RuleDefinition {
 	label: string;
 	/** One-sentence explanation of the rule's effect. */
 	description: string;
+	/**
+	 * True when the requester may enable this rule. Official rules are owned
+	 * by every requester; others only when an owned item grants them. Older
+	 * servers omit the field.
+	 */
+	owned?: boolean;
+	/**
+	 * The cheapest item that grants the rule, or null for an official rule.
+	 * Absent on older servers.
+	 */
+	item?: string | null;
 }
 
 const RuleDefinitionSchema = z.looseObject({
@@ -35,7 +47,7 @@ const RuleDefinitionSchema = z.looseObject({
  * @class StoreCatalog
  * @brief Singleton store holding server-provided static metadata.
  */
-class StoreCatalog {
+class StoreCatalog implements SessionStore {
 	/** Rule definitions supported by this server instance. */
 	rules = $state<RuleDefinition[]>([]);
 
@@ -53,6 +65,20 @@ class StoreCatalog {
 			this.#loadPromise = null;
 		});
 		return this.#loadPromise;
+	}
+
+	/**
+	 * @brief Drops the cached metadata, so the next `ensureLoaded` refetches it.
+	 * Used after a purchase, since ownership is part of the rule metadata.
+	 */
+	invalidate(): void {
+		this.rules = [];
+		this.#loadPromise = null;
+	}
+
+	/** @brief Drops the cached metadata when the session ends. */
+	reset(): void {
+		this.invalidate();
 	}
 
 	async #fetch(): Promise<void> {

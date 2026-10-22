@@ -5,11 +5,12 @@
      panels. -->
 <script lang="ts">
 	import { getCatalogue } from "$lib/avatar/catalogue";
-	import { defaultLoadout } from "$lib/avatar/defaultLoadout";
-	import { defaultItemChoice } from "$lib/avatar/previewLoadout";
+	import { itemPreviewLoadout, storefrontBase } from "$lib/avatar/previewLoadout";
 	import { onMount, tick } from "svelte";
 	import { isBuyableNow, isSwatchBuyable } from "$lib/shop/shopBackend";
 	import { compareRarity, paletteRarity } from "$lib/shop/rarity";
+	import { getRuleCatalogue, isRuleSetAvailable } from "$lib/shop/rules";
+	import type { RuleSetItem } from "$lib/shop/rules";
 	import type { BuyFailure } from "$lib/shop/shopBackend";
 	import type {
 		AvatarSlot,
@@ -28,8 +29,9 @@
 	import MarketplaceCard from "$components/shop/MarketplaceCard.svelte";
 	import ShopFilters from "$components/shop/ShopFilters.svelte";
 	import type { ShopRarityFilter, ShopSort } from "$components/shop/ShopFilters.svelte";
-	import ItemDetail from "$components/shop/ItemDetail.svelte";
+	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
 	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
+	import AvatarStage from "$components/shop/AvatarStage.svelte";
 	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
 	import ShopSidebar from "$components/shop/ShopSidebar.svelte";
 	import ShopHero from "$components/shop/ShopHero.svelte";
@@ -37,35 +39,43 @@
 	import SlotTabs from "$components/shop/SlotTabs.svelte";
 	import PaletteCard from "$components/shop/PaletteCard.svelte";
 	import PaletteDetail from "$components/shop/PaletteDetail.svelte";
+	import RuleSetCard from "$components/shop/RuleSetCard.svelte";
 
 	/** The marketplace sections: curated shelves, then the catalogue's groups. */
 	type ShopSection =
-		"featured" | "popular" | "new" | "wishlist" | "character" | "table" | "collections";
+		"featured" | "popular" | "new" | "wishlist" | "character" | "table" | "collections" | "rules";
 
 	type ShopCategory = "character" | "table" | "collections";
+
+	/** A shelf entry: an avatar/cosmetic item or a rule-set item. */
+	type ShopEntry = CatalogueItem | RuleSetItem;
+
+	function isRuleSetItem(entry: ShopEntry): entry is RuleSetItem {
+		return "mods" in entry;
+	}
 
 	interface SectionDef {
 		id: ShopSection;
 		key: string;
 		fallback: string;
-		group: "discover" | "categories";
 	}
 
 	const SECTION_DEFS: SectionDef[] = [
-		{ id: "featured", key: "shop_nav_featured", fallback: "Featured", group: "discover" },
-		{ id: "popular", key: "shop_nav_popular", fallback: "Popular", group: "discover" },
-		{ id: "new", key: "shop_nav_new", fallback: "New", group: "discover" },
-		{ id: "wishlist", key: "shop_nav_wishlist", fallback: "Wishlist", group: "discover" },
-		{ id: "character", key: "shop_nav_character", fallback: "Character", group: "categories" },
-		{ id: "table", key: "shop_nav_table", fallback: "Table", group: "categories" },
-		{ id: "collections", key: "shop_nav_collections", fallback: "Collections", group: "categories" }
+		{ id: "featured", key: "shop_nav_featured", fallback: "Featured" },
+		{ id: "popular", key: "shop_nav_popular", fallback: "Popular" },
+		{ id: "new", key: "shop_nav_new", fallback: "New" },
+		{ id: "wishlist", key: "shop_nav_wishlist", fallback: "Wishlist" },
+		{ id: "character", key: "shop_nav_character", fallback: "Character" },
+		{ id: "table", key: "shop_nav_table", fallback: "Table" },
+		{ id: "collections", key: "shop_nav_collections", fallback: "Collections" },
+		{ id: "rules", key: "shop_nav_rules", fallback: "Rules" }
 	];
 
 	/** The hero row: one large tile plus a 2x2 grid of small ones. */
 	const HERO_COUNT = 5;
 
-	/** Shelf cards per row; the vertical arrow keys step a whole row. */
-	const COLUMNS = 3;
+	/** Shelf cards per row at the widest breakpoint; the vertical arrow keys step a row. */
+	const COLUMNS = 6;
 
 	const CHARACTER_SLOTS: ReadonlySet<AvatarSlot> = new Set([
 		"shape",
@@ -85,6 +95,7 @@
 	];
 
 	const catalogue = getCatalogue();
+	const ruleCatalogue = getRuleCatalogue();
 	// INFO: one "now" for the whole mount, so an item does not vanish mid-browse.
 	const nowMs = Date.now();
 	const locale = $derived(storeI18n.locale);
@@ -100,30 +111,51 @@
 	let rarity = $state<ShopRarityFilter>("all");
 	let query = $state("");
 	let sort = $state<ShopSort>("popular");
-	let selected = $state<CatalogueItem | null>(null);
+	let selected = $state<ShopEntry | null>(null);
 	let selectedPalette = $state<Palette | null>(null);
 	let buyError = $state<BuyFailure | null>(null);
+	/** True while a purchase request is in flight, so CONFIRM cannot double-fire. */
+	let buying = $state(false);
 	let focusedCard = $state(0);
 	let gridEl: HTMLDivElement | undefined = $state();
 	/** The card that opened the drawer, so closing it can return focus. */
 	let triggerId = $state<string | null>(null);
 
-	/** The preview look: TRY ON edits this copy, never the saved loadout. */
-	let previewLoadout = $state<Loadout | null>(storeAvatar.loadout ?? defaultLoadout());
+	/** The frozen storefront base: the display body with the saved decoration. */
+	const storefront = storefrontBase(storeAvatar.loadout);
 
-	/** The viewer's saved look: the shape and skin that dress each item tile. */
-	const viewerLoadout = $derived(storeAvatar.loadout ?? defaultLoadout());
+	/** The live stage look: the storefront base plus the item being tried. */
+	let previewLoadout = $state<Loadout>(storefrontPreview());
+	/** The item shown on the stage, or null for the bare base. */
+	let previewItemId = $state<string | null>(null);
+
+	/** A fresh copy of the base, so the stage can never write through to it. */
+	function storefrontPreview(): Loadout {
+		return {
+			shape: storefront.shape,
+			skin: storefront.skin,
+			slots: { ...storefront.slots }
+		};
+	}
+
+	/** Rule sets the shop may list, in catalogue order. */
+	const visibleRuleItems = $derived(
+		[...ruleCatalogue.items]
+			.filter(
+				(item) => item.starter !== true && item.hidden !== true && isRuleSetAvailable(item, nowMs)
+			)
+			.sort((a, b) => a.order - b.order)
+	);
 
 	const sectionLinks = $derived(
-		SECTION_DEFS.map((def) => ({
+		SECTION_DEFS.filter((def) => def.id !== "rules" || visibleRuleItems.length > 0).map((def) => ({
 			id: def.id,
-			label: shopItemText(def.key, def.fallback, locale),
-			group: def.group
+			label: shopItemText(def.key, def.fallback, locale)
 		}))
 	);
-	const discoverLabel = $derived(shopItemText("shop_nav_discover", "Discover", locale));
 	const tabsLabel = $derived(shopItemText("shop_tabs_label", "Shop categories", locale));
 	const gridLabel = $derived(shopItemText("shop_grid_label", "Shop items", locale));
+	const previewLabel = $derived(shopItemText("shop_preview", "Preview", locale));
 	const emptyLabel = $derived(shopItemText("shop_empty_slot", "Nothing here yet.", locale));
 
 	const tabs = $derived(sectionLinks.map((link) => ({ id: link.id, label: link.label })));
@@ -169,12 +201,15 @@
 				return baseItems.filter((item) => TABLE_SLOTS.has(item.slot));
 			case "collections":
 				return baseItems.filter((item) => item.slot === "set");
+			case "rules":
+				return visibleRuleItems;
 		}
 	});
 
 	/** The shelf name shown to the viewer: its localized label, else the id. */
-	function itemName(item: CatalogueItem): string {
-		return shopItemText(itemLabelKey(item.id), item.id, locale);
+	function itemName(item: ShopEntry): string {
+		const fallback = isRuleSetItem(item) ? item.name : item.id;
+		return shopItemText(itemLabelKey(item.id), fallback, locale);
 	}
 
 	function paletteName(palette: Palette): string {
@@ -278,18 +313,29 @@
 		focusedCard = 0;
 	}
 
-	function openDetail(item: CatalogueItem): void {
+	function openDetail(item: ShopEntry): void {
 		triggerId = item.id;
 		selectedPalette = null;
 		selected = item;
 		buyError = null;
+		buying = false;
+		if (isRuleSetItem(item)) {
+			previewLoadout = storefrontPreview();
+			previewItemId = null;
+		} else {
+			previewLoadout = itemPreviewLoadout(item, storefront, owned.has(item.id));
+			previewItemId = item.id;
+		}
 	}
 
 	async function closeDetail(): Promise<void> {
 		selected = null;
 		buyError = null;
+		buying = false;
+		previewLoadout = storefrontPreview();
+		previewItemId = null;
 		const id = triggerId;
-		// INFO: let the drawer unmount before moving focus back to the grid.
+		// INFO: let the modal unmount before moving focus back to the grid.
 		await tick();
 		const card = [...(gridEl?.querySelectorAll<HTMLElement>("[data-item-id]") ?? [])].find(
 			(entry) => entry.dataset.itemId === id
@@ -302,11 +348,17 @@
 		selected = null;
 		selectedPalette = palette;
 		buyError = null;
+		buying = false;
+		previewLoadout = storefrontPreview();
+		previewItemId = null;
 	}
 
 	async function closePalette(): Promise<void> {
 		selectedPalette = null;
 		buyError = null;
+		buying = false;
+		previewLoadout = storefrontPreview();
+		previewItemId = null;
 		const id = triggerId;
 		await tick();
 		const card = [...(gridEl?.querySelectorAll<HTMLElement>("[data-item-id]") ?? [])].find(
@@ -326,43 +378,40 @@
 		}
 	}
 
-	/** The preview look with one item equipped, on a fresh copy. */
-	function withItem(loadout: Loadout, item: CatalogueItem): Loadout {
-		if (item.slot === "shape") return { ...loadout, shape: item.id };
-		return {
-			...loadout,
-			slots: {
-				...loadout.slots,
-				[item.slot]: defaultItemChoice(item, loadout.skin, owned.has(item.id))
-			}
-		};
-	}
-
-	/** The hero art bakes the draft avatar already wearing the item. */
+	/** The hero art bakes the storefront avatar already wearing the item. */
 	function heroLoadout(item: CatalogueItem): Loadout {
-		return withItem(previewLoadout ?? defaultLoadout(), item);
+		return itemPreviewLoadout(item, storefront, owned.has(item.id));
 	}
 
-	function tryOn(item: CatalogueItem): void {
-		previewLoadout = withItem(previewLoadout ?? defaultLoadout(), item);
-	}
-
-	/** TRY ON for a color: the preview look wears it as the skin. */
-	function tryColour(swatchId: string): void {
-		previewLoadout = { ...(previewLoadout ?? defaultLoadout()), skin: swatchId };
+	/** The live stage wears the picked color as its skin. */
+	function previewColour(swatchId: string): void {
+		previewLoadout = { ...previewLoadout, skin: swatchId };
 		buyError = null;
 	}
 
-	async function buy(item: CatalogueItem): Promise<void> {
+	/** CONFIRM: buy the selected entry and close on success, else keep the reason. */
+	async function confirmPurchase(): Promise<void> {
+		const item = selected;
+		if (!item || buying) return;
+
+		buying = true;
 		const result = await storeShop.buy(item.id);
+		buying = false;
+
 		if (result.ok) {
 			balance = result.balance;
 			// INFO: a fresh Set, so the grid's OWNED ribbons re-render.
 			owned = new Set(storeShop.owned);
 			buyError = null;
+			await closeDetail();
 		} else {
 			buyError = result.reason;
 		}
+	}
+
+	async function registerFromShop(): Promise<void> {
+		await closeDetail();
+		storeNavigation.gotoAuth("register");
 	}
 
 	/** The card's wishlist control; the store updates optimistically. */
@@ -438,8 +487,7 @@
 			<ShopSidebar
 				active={section}
 				onselect={selectSection}
-				{discoverLabel}
-				categoriesLabel={tabsLabel}
+				label={tabsLabel}
 				links={sectionLinks}
 			/>
 		</div>
@@ -452,11 +500,7 @@
 							item={leadHero}
 							size="large"
 							owned={owned.has(leadHero.id)}
-							{balance}
-							{guest}
 							loadout={heroLoadout(leadHero)}
-							onbuy={() => buy(leadHero)}
-							ontry={() => tryOn(leadHero)}
 							onselect={() => openDetail(leadHero)}
 						/>
 					{/if}
@@ -466,11 +510,7 @@
 								item={hero}
 								size="small"
 								owned={owned.has(hero.id)}
-								{balance}
-								{guest}
 								loadout={heroLoadout(hero)}
-								onbuy={() => buy(hero)}
-								ontry={() => tryOn(hero)}
 								onselect={() => openDetail(hero)}
 							/>
 						{/each}
@@ -505,17 +545,26 @@
 					onkeydown={handleGridKeydown}
 				>
 					{#each visibleItems as item, index (item.id)}
-						<MarketplaceCard
-							{item}
-							owned={owned.has(item.id)}
-							selected={index === focusedCard}
-							loadout={viewerLoadout}
-							wishlisted={storeShop.wishlist.has(item.id)}
-							wishlistCount={storeShop.wishlistCount(item.id)}
-							showWishlist={!guest}
-							onselect={() => openDetail(item)}
-							ontoggle={() => toggleWishlist(item)}
-						/>
+						{#if isRuleSetItem(item)}
+							<RuleSetCard
+								{item}
+								owned={owned.has(item.id)}
+								selected={index === focusedCard}
+								onselect={() => openDetail(item)}
+							/>
+						{:else}
+							<MarketplaceCard
+								{item}
+								owned={owned.has(item.id)}
+								selected={index === focusedCard}
+								loadout={storefront}
+								wishlisted={storeShop.wishlist.has(item.id)}
+								wishlistCount={storeShop.wishlistCount(item.id)}
+								showWishlist={!guest}
+								onselect={() => openDetail(item)}
+								ontoggle={() => toggleWishlist(item)}
+							/>
+						{/if}
 					{/each}
 					{#each visiblePalettes as palette, index (palette.id)}
 						<PaletteCard
@@ -532,18 +581,31 @@
 				</p>
 			{/if}
 		</main>
+
+		<aside
+			class="shop-preview"
+			aria-label={previewLabel}
+			data-preview-item={previewItemId ?? ""}
+			data-preview-shape={previewLoadout.shape}
+			data-preview-skin={previewLoadout.skin}
+			data-preview-eyes={previewLoadout.slots.eyes?.item ?? ""}
+			data-preview-head-top={previewLoadout.slots.head_top?.item ?? ""}
+		>
+			<AvatarStage loadout={previewLoadout} />
+		</aside>
 	</div>
 
 	{#if selected}
-		<ItemDetail
+		<PurchaseModal
 			item={selected}
 			owned={owned.has(selected.id)}
 			{balance}
 			{guest}
-			loadout={viewerLoadout}
-			onbuy={() => buy(selected)}
-			ontry={() => tryOn(selected)}
-			onclose={closeDetail}
+			loadout={storefront}
+			pending={buying}
+			onconfirm={confirmPurchase}
+			oncancel={closeDetail}
+			onregister={registerFromShop}
 			error={buyError}
 		/>
 	{/if}
@@ -554,9 +616,9 @@
 			{owned}
 			{balance}
 			{guest}
-			loadout={viewerLoadout}
+			loadout={storefront}
 			onbuy={(swatch) => void buySwatch(swatch)}
-			ontry={tryColour}
+			onpreview={previewColour}
 			onclose={closePalette}
 			error={buyError}
 		/>
@@ -581,13 +643,25 @@
 		position: relative;
 		z-index: 1;
 		display: grid;
-		grid-template-columns: 14rem minmax(0, 1fr);
+		grid-template-columns: 3.5rem minmax(0, 1fr) minmax(14rem, 18rem);
 		gap: 1rem;
 		align-items: start;
 	}
 
 	.shop-sidebar-slot {
 		min-width: 0;
+	}
+
+	.shop-preview {
+		position: sticky;
+		top: 0.5rem;
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		min-height: clamp(16rem, 42vh, 30rem);
+		overflow: hidden;
+		border: 2px solid var(--border);
+		background: color-mix(in srgb, var(--surface-deep) 82%, transparent);
 	}
 
 	.shop-main {
@@ -619,7 +693,7 @@
 
 	.shop-grid {
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: repeat(6, minmax(0, 1fr));
 		gap: 0.75rem;
 	}
 
@@ -632,6 +706,12 @@
 		color: var(--text);
 	}
 
+	@media (max-width: 1200px) {
+		.shop-grid {
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+		}
+	}
+
 	@media (max-width: 900px) {
 		.shop-layout {
 			grid-template-columns: minmax(0, 1fr);
@@ -641,19 +721,26 @@
 			display: none;
 		}
 
+		.shop-preview {
+			position: static;
+			min-height: 18rem;
+		}
+
 		.shop-hero-row {
 			grid-template-columns: minmax(0, 1fr);
 		}
 
-		.shop-categories,
-		.shop-grid {
+		.shop-categories {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+
+		.shop-grid {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
 		}
 	}
 
 	@media (max-width: 600px) {
-		.shop-categories,
-		.shop-grid {
+		.shop-categories {
 			grid-template-columns: minmax(0, 1fr);
 		}
 	}

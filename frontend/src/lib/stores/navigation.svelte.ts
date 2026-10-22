@@ -11,6 +11,7 @@ import { storeGame } from "./game.svelte";
 import { storeI18n } from "./i18n.svelte";
 import { storeLobby } from "./lobby.svelte";
 import { ws } from "./ws.svelte";
+import type { AvatarSlot } from "$lib/avatar/types";
 
 /**
  * @typedef AppScreen
@@ -26,6 +27,7 @@ export type AppScreen =
 	| "decks"
 	| "shop"
 	| "wardrobe"
+	| "customisation"
 	| "settings";
 
 const SCREEN_PATHS: Record<AppScreen, string> = {
@@ -38,12 +40,22 @@ const SCREEN_PATHS: Record<AppScreen, string> = {
 	decks: "/decks",
 	shop: "/shop",
 	wardrobe: "/wardrobe",
+	customisation: "/customisation",
 	settings: "/settings"
 };
 
 const PATH_SCREENS: Record<string, AppScreen> = Object.fromEntries(
 	Object.entries(SCREEN_PATHS).map(([screen, path]) => [path, screen as AppScreen])
 );
+
+/**
+ * Old paths that now land on a different screen. The Wardrobe is part of
+ * Customisation, so `/wardrobe` opens the hub and keeps it the single entry
+ * point; the editor stays reachable in-app with its slot preselected.
+ */
+const PATH_REDIRECTS: Record<string, AppScreen> = {
+	"/wardrobe": "customisation"
+};
 
 /** Maps a screen to the URL path it should be reachable at. */
 export function pathForScreen(screen: AppScreen): string {
@@ -52,7 +64,7 @@ export function pathForScreen(screen: AppScreen): string {
 
 /** Maps a URL path back to its screen, or null if it isn't one of ours. */
 export function screenForPath(path: string): AppScreen | null {
-	return PATH_SCREENS[path] ?? null;
+	return PATH_REDIRECTS[path] ?? PATH_SCREENS[path] ?? null;
 }
 
 /** Matches the share-link format produced by LobbyScreen's invite copy button. */
@@ -100,7 +112,8 @@ const SCREEN_GUARDS: Partial<Record<AppScreen, () => boolean>> = {
 	game: () => storeGame.state !== null,
 	profile: () => storeAuth.isLoggedIn || storeAuth.isGuest,
 	stats: () => storeAuth.isLoggedIn || storeAuth.isGuest,
-	wardrobe: () => storeAuth.isLoggedIn || storeAuth.isGuest
+	wardrobe: () => storeAuth.isLoggedIn || storeAuth.isGuest,
+	customisation: () => storeAuth.isLoggedIn || storeAuth.isGuest
 };
 
 /**
@@ -116,7 +129,8 @@ const PERSISTED_SCREENS = new Set<AppScreen>([
 	"stats",
 	"decks",
 	"shop",
-	"wardrobe"
+	"wardrobe",
+	"customisation"
 ]);
 
 /** A screen's veto on leaving it: false keeps the user on the screen. */
@@ -190,6 +204,29 @@ export class StoreNavigation {
 	 * the form completes or the modal is dismissed.
 	 */
 	activeResetToken = $state<string | null>(null);
+
+	/**
+	 * The slot the Wardrobe should open on. The customisation hub sets it when
+	 * it hands an avatar category over to the editor, and the Wardrobe consumes
+	 * it on mount.
+	 */
+	wardrobeSlot = $state<AvatarSlot | null>(null);
+
+	/**
+	 * @brief Opens the Wardrobe editor, optionally preselected on `slot`.
+	 * @param slot The avatar slot to start on, or null for the default.
+	 */
+	openWardrobe(slot: AvatarSlot | null = null): boolean {
+		this.wardrobeSlot = slot;
+		return this.goto("wardrobe");
+	}
+
+	/** @brief Reads and clears the slot the Wardrobe should open on. */
+	consumeWardrobeSlot(): AvatarSlot | null {
+		const slot = this.wardrobeSlot;
+		this.wardrobeSlot = null;
+		return slot;
+	}
 
 	/**
 	 * Set by HomeScreen's "+ Create Lobby" button right before navigating to

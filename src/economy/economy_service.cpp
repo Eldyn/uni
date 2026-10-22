@@ -1,5 +1,7 @@
 #include "economy/economy_service.hpp"
 
+#include <avatar/rules.hpp>
+
 #include <algorithm>
 #include <ctime>
 #include <optional>
@@ -74,8 +76,20 @@ std::vector<std::string> EconomyService::Owned(
         "(SELECT id FROM users WHERE username = ?) "
         "ORDER BY acquired_at, item_id;",
         {username});
-    if (!rows.has_value()) return ids;
-    for (const DbRow& row : *rows) ids.push_back(row.Get<std::string>("item_id"));
+    if (rows.has_value()) {
+        for (const DbRow& row : *rows) {
+            ids.push_back(row.Get<std::string>("item_id"));
+        }
+    }
+    for (const std::string& id : catalogue_.StarterItemIds()) {
+        ids.push_back(id);
+    }
+    for (const uni::avatar::RuleSet& rule :
+         uni::avatar::RuleCatalogue::Instance().All()) {
+        if (rule.starter) ids.push_back(rule.id);
+    }
+    std::sort(ids.begin(), ids.end());
+    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
     return ids;
 }
 
@@ -134,21 +148,32 @@ BuyResult EconomyService::Buy(const std::string& username,
         return BuyResult{BuyStatus::kOk, user->balance};
     }
 
+    const uni::avatar::RuleCatalogue& rules =
+        uni::avatar::RuleCatalogue::Instance();
     const Item* item = catalogue_.FindItem(item_id);
-    const bool is_item = item != nullptr;
-    if (!is_item && !catalogue_.HasSwatch(item_id)) {
-        return BuyResult{BuyStatus::kUnknownItem, user->balance};
+    const uni::avatar::RuleSet* rule = nullptr;
+    if (item == nullptr && !catalogue_.HasSwatch(item_id)) {
+        rule = rules.Find(item_id);
+        if (rule == nullptr) {
+            return BuyResult{BuyStatus::kUnknownItem, user->balance};
+        }
     }
-    if ((is_item && item->starter)
-        || (!is_item && catalogue_.IsStarterSwatch(item_id))
-        || HasOwnershipRow(db_, user->id, item_id)) {
+
+    const bool starter = (item != nullptr && item->starter)
+                         || (rule != nullptr && rule->starter)
+                         || (item == nullptr && rule == nullptr
+                             && catalogue_.IsStarterSwatch(item_id));
+    if (starter || HasOwnershipRow(db_, user->id, item_id)) {
         return BuyResult{BuyStatus::kAlreadyOwned, user->balance};
     }
-    if (!catalogue_.IsBuyable(item_id, now)) {
+    const bool buyable = rule != nullptr ? rules.IsBuyable(item_id, now)
+                                         : catalogue_.IsBuyable(item_id, now);
+    if (!buyable) {
         return BuyResult{BuyStatus::kNotAvailable, user->balance};
     }
 
-    const std::optional<int> price = catalogue_.PriceOf(item_id);
+    const std::optional<int> price =
+        rule != nullptr ? rules.PriceOf(item_id) : catalogue_.PriceOf(item_id);
     if (!price.has_value()) {
         return BuyResult{BuyStatus::kNotAvailable, user->balance};
     }
@@ -317,6 +342,7 @@ bool EconomyService::SetCosmetic(const std::string& username,
 bool EconomyService::OwnsItem(const std::string& username,
                               const std::string& item_id) const {
     if (catalogue_.IsStarter(item_id)) return true;
+    if (uni::avatar::RuleCatalogue::Instance().IsStarter(item_id)) return true;
     auto row = db_.QueryOne(
         "SELECT 1 AS present FROM item_ownership WHERE user_id = "
         "(SELECT id FROM users WHERE username = ?) AND item_id = ?;",

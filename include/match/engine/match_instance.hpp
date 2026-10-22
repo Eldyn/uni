@@ -242,6 +242,16 @@ public:
      */
     bool PassWindow(const std::string& username);
 
+    /**
+     * @brief Drop the current seat's pending window / op-input prompt.
+     *
+     * Creative director `force_turn` support: an open window is closed through
+     * the normal timeout route (so its default debt resolution still runs),
+     * and a parked op input is discarded so the next turn driver is not
+     * blocked by a prompt owned by the seat being skipped.
+     */
+    void ForceTurn();
+
     /** @brief True while a response window is open on the match entity. */
     bool WindowOpen() const;
 
@@ -434,6 +444,16 @@ public:
     /** @brief Register a director-created card, returning its wire bits. */
     std::optional<uint32_t> RegisterStackedCard(ecs::Entity card,
                                                 const std::string& kind_id);
+
+    /**
+     * @brief Append a server-authored event to the match event log.
+     *
+     * Used by the Creative director card-control ops, which mutate the live
+     * store directly instead of through the mod op layer. The event is stamped
+     * with the current causal frame and reaches recipients like any other
+     * event emitted by the engine.
+     */
+    void EmitServerEvent(std::string_view type, nlohmann::json payload);
     /** @brief The streak values of this match. */
     const match::streak::StreakEngine& Streaks() const { return streaks_; }
     /** @brief The derived event windows of this match. */

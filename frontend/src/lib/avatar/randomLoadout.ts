@@ -1,4 +1,4 @@
-import { getCatalogue } from "./catalogue";
+import { getCatalogue, slotDefault } from "./catalogue";
 import type { AvatarSlot, CatalogueItem, Loadout, PartSlot } from "./types";
 
 const PART_SLOTS: PartSlot[] = ["eyes", "mouth", "head_top", "mask", "bodywear"];
@@ -75,6 +75,16 @@ export function randomStarterLoadout(seed: string): Loadout {
 	}
 
 	return { shape: shape?.id ?? "", skin, slots };
+}
+
+/**
+ * @brief The same look with the default body shape.
+ * The lobby browse count row shows a generic seat, never a tall or custom
+ * shape that would read as a specific member. The skin and part colours stay:
+ * they are the only part of a seat's look the count row already exposes.
+ */
+export function defaultBodyLoadout(loadout: Loadout): Loadout {
+	return { ...loadout, shape: slotDefault("shape")?.id ?? "" };
 }
 
 /** The look of one seat of one lobby. */

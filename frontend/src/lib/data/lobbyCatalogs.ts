@@ -7,6 +7,8 @@
  */
 
 import type { RuleDefinition } from "$lib/stores/catalog.svelte";
+import { getRuleSet } from "$lib/shop/rules";
+import { storeI18n } from "$lib/stores/i18n.svelte";
 import { locales } from "$lib/paraglide/runtime.js";
 import * as m from "$lib/paraglide/messages.js";
 
@@ -41,6 +43,18 @@ const RULE_LABELS: Record<string, (locale: Locale) => string> = {
 
 export function ruleLabel(rule: RuleDefinition, locale: Locale): string {
 	return RULE_LABELS[rule.id]?.(locale) ?? rule.label;
+}
+
+/**
+ * Hint for a host who does not own the rule set that grants a rule. Names the
+ * shop item, or falls back to its id when the client catalogue lacks the item.
+ */
+export function ruleNotOwnedHint(itemId: string | null | undefined): string {
+	const ownedHint = m.lobby_rule_owned_hint({}, { locale: storeI18n.locale });
+	if (!itemId) return ownedHint;
+	const item = getRuleSet(itemId)?.name ?? itemId;
+	const shopHint = m.lobby_rule_get_in_shop({ item }, { locale: storeI18n.locale });
+	return `${ownedHint} ${shopHint}`;
 }
 
 /** TODO: mocked, the backend has no deck concept yet. */

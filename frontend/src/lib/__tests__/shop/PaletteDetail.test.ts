@@ -29,7 +29,7 @@ const PALETTE: Palette = {
 const viewer: Loadout = { shape: "uni:round", skin: "basic:red", slots: {} };
 
 function renderDetail(props: Record<string, unknown> = {}) {
-	const handlers = { onbuy: vi.fn(), ontry: vi.fn(), onclose: vi.fn() };
+	const handlers = { onbuy: vi.fn(), onpreview: vi.fn(), onclose: vi.fn() };
 	const utils = render(PaletteDetail, {
 		props: {
 			palette: PALETTE,
@@ -59,12 +59,12 @@ describe("PaletteDetail", () => {
 		expect(previewSkin(container)).toBe("uni:neon:hot");
 	});
 
-	it("tries the clicked color and blocks a buy the balance cannot cover", async () => {
-		const { container, ontry } = renderDetail();
+	it("previews the clicked color and blocks a buy the balance cannot cover", async () => {
+		const { container, onpreview } = renderDetail();
 
 		await fireEvent.click(container.querySelector('[data-swatch-id="uni:neon:volt"]')!);
 
-		expect(ontry).toHaveBeenCalledWith("uni:neon:volt");
+		expect(onpreview).toHaveBeenCalledWith("uni:neon:volt");
 		expect(screen.getByRole("heading", { name: "Volt" })).toBeInTheDocument();
 		expect(previewSkin(container)).toBe("uni:neon:volt");
 		expect(screen.getByRole("button", { name: "BUY" })).toBeDisabled();

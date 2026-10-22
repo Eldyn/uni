@@ -4,6 +4,7 @@
 #include <match/ecs/compact_card.hpp>
 #include <match/ecs/components.hpp>
 #include <match/ops/op_helpers.hpp>
+#include <match/status.hpp>
 #include <match/view/defs_builder.hpp>
 #include <match/view/view_util.hpp>
 #include <match/view/wire.hpp>
@@ -41,6 +42,32 @@ std::optional<match::ecs::Entity> CardForBits(
     match::ecs::CompactCardV2 id;
     id.bits = card_bits;
     return engine.Registries().CardEntity(id);
+}
+
+/** @brief True for the four deck colours a scene may set as active. */
+bool IsKnownSceneColor(const std::string& color) {
+    return color == "red" || color == "blue" || color == "green"
+        || color == "yellow";
+}
+
+/** @brief Entity handle as the descriptor JSON the view projectors read. */
+json EntityJson(const match::ecs::Entity entity) {
+    return json{{"index", entity.index}, {"generation", entity.generation}};
+}
+
+/** @brief Wire token for a zone kind (mirrors the op-layer event payload). */
+std::string_view ZoneToken(const match::ecs::ZoneKind kind) {
+    switch (kind) {
+        case match::ecs::ZoneKind::kHand:
+            return "hand";
+        case match::ecs::ZoneKind::kDrawPile:
+            return "draw_pile";
+        case match::ecs::ZoneKind::kDiscardPile:
+            return "discard_pile";
+        case match::ecs::ZoneKind::kLimbo:
+            return "limbo";
+    }
+    return "limbo";
 }
 
 }  // namespace
@@ -139,6 +166,8 @@ bool MatchSession::RespondWindow(const std::string& username,
 bool MatchSession::PassWindow(const std::string& username) {
     return engine_->PassWindow(username);
 }
+
+void MatchSession::ForceTurn() { engine_->ForceTurn(); }
 
 void MatchSession::Tick() { engine_->Tick(); }
 
@@ -352,6 +381,189 @@ bool MatchSession::StackDrawPile(const std::vector<std::string>& kinds) {
     return true;
 }
 
+bool MatchSession::MaterializeCard(const std::string& seat,
+                                   const std::string& kind_id) {
+    if (seat.empty() || kind_id.empty()) return false;
+    const std::optional<match::ecs::Entity> player = engine_->FindPlayer(seat);
+    if (!player.has_value()) return false;
+    match::ecs::EntityStore& store = engine_->Store();
+    if (!store.Has<match::ecs::Hand>(*player)) return false;
+    if (!engine_->Registries().FindKind(kind_id).has_value()) return false;
+
+    // INFO: same materialisation as `ApplyScene`: stack one exact kind on the
+    //       draw pile, draw it, then route it into the seat's hand. The stack
+    //       path registers the packed identity the director snapshot exposes.
+    if (!StackDrawPile({kind_id})) return false;
+    const std::optional<match::ecs::Entity> card =
+        match::ops::DrawTop(store, engine_->Registries().draw_pile);
+    if (!card.has_value()) return false;
+    if (!match::ops::MoveCardToZone(
+            store, *card,
+            match::ecs::ZoneRef{match::ecs::ZoneKind::kHand, *player})) {
+        return false;
+    }
+    engine_->EmitServerEvent(
+        "card_created",
+        json{{"zone", "hand"}, {"target", EntityJson(*player)}});
+    return true;
+}
+
+bool MatchSession::MoveCard(uint32_t card_bits, const std::string& to_seat) {
+    const std::optional<match::ecs::Entity> card =
+        CardForBits(*engine_, card_bits);
+    if (!card.has_value()) return false;
+    const std::optional<match::ecs::Entity> to = engine_->FindPlayer(to_seat);
+    if (!to.has_value()) return false;
+    match::ecs::EntityStore& store = engine_->Store();
+    if (!store.IsAlive(*card) || !store.Has<match::ecs::CardIdentity>(*card)) {
+        return false;
+    }
+    if (!store.Has<match::ecs::Hand>(*to)) return false;
+    const std::optional<match::ecs::ZoneRef> from =
+        match::ops::FindCardZone(store, *card);
+    if (!from.has_value() || from->kind == match::ecs::ZoneKind::kLimbo) {
+        return false;
+    }
+    const match::ecs::ZoneRef to_zone{match::ecs::ZoneKind::kHand, *to};
+    if (!match::ops::MoveCardToZone(store, *card, to_zone)) return false;
+
+    json payload = json{{"card", EntityJson(*card)},
+                        {"from_zone", std::string(ZoneToken(from->kind))},
+                        {"to_zone", "hand"}};
+    if (from->kind == match::ecs::ZoneKind::kHand) {
+        payload["source"] = EntityJson(from->owner);
+    }
+    payload["target"] = EntityJson(*to);
+    engine_->EmitServerEvent("card_moved", std::move(payload));
+    return true;
+}
+
+bool MatchSession::TransferCard(uint32_t card_bits,
+                                const std::string& to_seat) {
+    const std::optional<match::ecs::Entity> card =
+        CardForBits(*engine_, card_bits);
+    if (!card.has_value()) return false;
+    const std::optional<match::ecs::Entity> to = engine_->FindPlayer(to_seat);
+    if (!to.has_value()) return false;
+    match::ecs::EntityStore& store = engine_->Store();
+    if (!store.IsAlive(*card) || !store.Has<match::ecs::CardIdentity>(*card)) {
+        return false;
+    }
+    if (!store.Has<match::ecs::Hand>(*to)) return false;
+    const std::optional<match::ecs::ZoneRef> from =
+        match::ops::FindCardZone(store, *card);
+    if (!from.has_value() || from->kind != match::ecs::ZoneKind::kHand) {
+        return false;
+    }
+    if (from->owner == *to) return false;
+    if (!match::ops::MoveCardToZone(
+            store, *card,
+            match::ecs::ZoneRef{match::ecs::ZoneKind::kHand, *to})) {
+        return false;
+    }
+    engine_->EmitServerEvent(
+        "card_moved",
+        json{{"card", EntityJson(*card)},
+             {"from_zone", "hand"},
+             {"to_zone", "hand"},
+             {"source", EntityJson(from->owner)},
+             {"target", EntityJson(*to)}});
+    return true;
+}
+
+bool MatchSession::RemoveCard(uint32_t card_bits) {
+    const std::optional<match::ecs::Entity> card =
+        CardForBits(*engine_, card_bits);
+    if (!card.has_value()) return false;
+    match::ecs::EntityStore& store = engine_->Store();
+    if (!store.IsAlive(*card) || !store.Has<match::ecs::CardIdentity>(*card)) {
+        return false;
+    }
+    const std::optional<match::ecs::ZoneRef> from =
+        match::ops::FindCardZone(store, *card);
+    if (!from.has_value() || from->kind == match::ecs::ZoneKind::kLimbo) {
+        return false;
+    }
+    if (!match::ops::MoveCardToZone(
+            store, *card,
+            match::ecs::ZoneRef{match::ecs::ZoneKind::kLimbo,
+                                match::ecs::Entity{}})) {
+        return false;
+    }
+    json payload = json{{"card", EntityJson(*card)},
+                        {"from_zone", std::string(ZoneToken(from->kind))}};
+    if (from->kind == match::ecs::ZoneKind::kHand) {
+        payload["target"] = EntityJson(from->owner);
+    }
+    engine_->EmitServerEvent("card_removed", std::move(payload));
+    return true;
+}
+
+bool MatchSession::ReplaceCard(uint32_t card_bits,
+                               const std::string& kind_id) {
+    const std::optional<match::ecs::Entity> card =
+        CardForBits(*engine_, card_bits);
+    if (!card.has_value()) return false;
+    match::ecs::EntityStore& store = engine_->Store();
+    if (!store.IsAlive(*card)) return false;
+    match::ecs::CardIdentity* identity =
+        store.Get<match::ecs::CardIdentity>(*card);
+    if (identity == nullptr) return false;
+    if (!engine_->Registries().FindKind(kind_id).has_value()) return false;
+
+    const bool changed = identity->kind_id != kind_id;
+    identity->kind_id = kind_id;
+    if (!changed) return true;
+
+    json payload = json{{"zone", "limbo"}};
+    const std::optional<match::ecs::ZoneRef> zone =
+        match::ops::FindCardZone(store, *card);
+    if (zone.has_value()) {
+        payload["zone"] = std::string(ZoneToken(zone->kind));
+        if (zone->kind == match::ecs::ZoneKind::kHand) {
+            payload["target"] = EntityJson(zone->owner);
+        }
+    }
+    engine_->EmitServerEvent("card_replaced", std::move(payload));
+    return true;
+}
+
+bool MatchSession::SwapHands(const std::string& seat_a,
+                             const std::string& seat_b) {
+    if (seat_a.empty() || seat_b.empty() || seat_a == seat_b) return false;
+    const std::optional<match::ecs::Entity> a = engine_->FindPlayer(seat_a);
+    const std::optional<match::ecs::Entity> b = engine_->FindPlayer(seat_b);
+    if (!a.has_value() || !b.has_value()) return false;
+    match::ecs::EntityStore& store = engine_->Store();
+    if (!store.Has<match::ecs::Hand>(*a) || !store.Has<match::ecs::Hand>(*b)) {
+        return false;
+    }
+
+    const std::vector<match::ecs::Entity> hand_a =
+        match::ops::HandOf(store, *a);
+    const std::vector<match::ecs::Entity> hand_b =
+        match::ops::HandOf(store, *b);
+    if (!match::ops::SetHandOrder(store, *a, hand_b)) return false;
+    if (!match::ops::SetHandOrder(store, *b, hand_a)) return false;
+    engine_->EmitServerEvent(
+        "hands_swapped",
+        json{{"source", EntityJson(*a)},
+             {"target", EntityJson(*b)},
+             {"count", hand_a.size()},
+             {"target_count", hand_b.size()}});
+    return true;
+}
+
+bool MatchSession::IsValidSceneName(const std::string& name) {
+    if (name.empty()) return false;
+    for (const char c : name) {
+        const bool alnum = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+            || (c >= '0' && c <= '9');
+        if (!alnum && c != '_' && c != '-') return false;
+    }
+    return true;
+}
+
 bool MatchSession::ApplyScene(const nlohmann::json& scene,
                               std::map<std::string, nlohmann::json>* out_intents) {
     if (!scene.is_object() || !scene.contains("seats") ||
@@ -408,6 +620,38 @@ bool MatchSession::ApplyScene(const nlohmann::json& scene,
         return false;
     }
 
+    // INFO: the optional table state a scene may carry. Each field is
+    //       type-checked and validated here, before any mutation, so a bad
+    //       value rejects the whole scene and leaves the match untouched.
+    std::optional<std::string> active_color;
+    if (scene.contains("active_color")) {
+        if (!scene["active_color"].is_string()) return false;
+        const std::string color = scene["active_color"].get<std::string>();
+        if (!IsKnownSceneColor(color)) return false;
+        active_color = color;
+    }
+    std::optional<ecs::Entity> turn_owner;
+    if (scene.contains("turn_owner")) {
+        if (!scene["turn_owner"].is_string()) return false;
+        turn_owner = engine_->FindPlayer(scene["turn_owner"].get<std::string>());
+        if (!turn_owner.has_value()) return false;
+    }
+    std::optional<ecs::Direction> direction;
+    if (scene.contains("direction")) {
+        if (!scene["direction"].is_number_integer()) return false;
+        const int64_t raw = scene["direction"].get<int64_t>();
+        if (raw == 1) direction = ecs::Direction::kForward;
+        else if (raw == -1) direction = ecs::Direction::kReverse;
+        else return false;
+    }
+    std::optional<uint32_t> draw_debt;
+    if (scene.contains("draw_debt")) {
+        if (!scene["draw_debt"].is_number_integer()) return false;
+        const int64_t raw = scene["draw_debt"].get<int64_t>();
+        if (raw < 0) return false;
+        draw_debt = static_cast<uint32_t>(raw);
+    }
+
     // INFO: validation above rejects unknown seats and kinds, so the
     //       application below cannot leave a half-built scene behind.
     const ecs::ZoneRef draw_ref{ecs::ZoneKind::kDrawPile, ecs::Entity{}};
@@ -443,6 +687,40 @@ bool MatchSession::ApplyScene(const nlohmann::json& scene,
         match::ops::MoveCardToZone(
             store, *top,
             ecs::ZoneRef{ecs::ZoneKind::kDiscardPile, ecs::Entity{}});
+    }
+
+    if (active_color.has_value()) {
+        ecs::ActiveTypeReq* req = store.Get<ecs::ActiveTypeReq>(registries.match);
+        if (req == nullptr) return false;
+        req->type = *active_color;
+    }
+    if (direction.has_value()) {
+        ecs::MatchMeta* meta = store.Get<ecs::MatchMeta>(registries.match);
+        if (meta == nullptr) return false;
+        meta->direction = *direction;
+    }
+    if (turn_owner.has_value()) {
+        for (ecs::Entity player : match::ops::PlayersBySeat(store)) {
+            ecs::TurnState* turn = store.Get<ecs::TurnState>(player);
+            if (turn != nullptr) turn->is_current = (player == *turn_owner);
+        }
+    }
+    if (draw_debt.has_value() && *draw_debt > 0) {
+        // INFO: the debt belongs to the seat about to draw; the scene's turn
+        //       owner is that seat, falling back to the live current player
+        //       when the scene does not name one.
+        std::optional<ecs::Entity> holder = turn_owner;
+        if (!holder.has_value()) holder = match::ops::FindCurrentPlayer(store);
+        if (!holder.has_value()) return false;
+        match::status::ApplyRequest request;
+        request.status_id = std::string(match::ops::kDrawDebtStatusId);
+        request.magnitude = static_cast<int32_t>(*draw_debt);
+        request.has_stack_policy = true;
+        request.stack_policy = ecs::StackPolicy::kReplace;
+        request.duration = ecs::DurationSpec{ecs::DurationUnit::kTurns, 0};
+        if (!match::status::Apply(store, *holder, request).applied) {
+            return false;
+        }
     }
     return true;
 }

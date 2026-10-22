@@ -1,7 +1,7 @@
 // The marketplace hero tile: the item name sits top centre in Pypx thick and
 // the price bottom right with the Blank icon. A set or collection prefers its
 // wide hero image and falls back to the baked avatar preview when the file is
-// missing. Only the large hero carries BUY / TRY ON.
+// missing. The whole tile opens the purchase modal; it carries no actions.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
@@ -62,11 +62,7 @@ function renderHero(
 		props: {
 			item,
 			owned,
-			balance: 1500,
-			guest: false,
 			loadout: fullLoadout(),
-			onbuy: vi.fn(),
-			ontry: vi.fn(),
 			onselect: vi.fn(),
 			size
 		}
@@ -126,10 +122,10 @@ describe("ShopHero", () => {
 		expect(container.querySelector(".avatar-sprite")).toBeTruthy();
 	});
 
-	it("shows BUY and TRY ON only on the large hero", () => {
+	it("carries no BUY or TRY ON action on either size", () => {
 		const large = renderHero(makeItem(), "large");
-		expect(screen.getByRole("button", { name: "BUY" })).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "TRY ON" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "BUY" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "TRY ON" })).toBeNull();
 		cleanup();
 
 		renderHero(makeItem(), "small");
@@ -151,11 +147,7 @@ describe("ShopHero", () => {
 			props: {
 				item: makeItem(),
 				owned: false,
-				balance: 1500,
-				guest: false,
 				loadout: fullLoadout(),
-				onbuy: vi.fn(),
-				ontry: vi.fn(),
 				onselect,
 				size: "small"
 			}

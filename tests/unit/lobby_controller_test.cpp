@@ -1,12 +1,14 @@
 #include <doctest/doctest.h>
 #include <action_router.hpp>
 #include <avatar/catalogue.hpp>
+#include <avatar/rules.hpp>
 #include <controllers/lobby_controller.hpp>
 #include <controllers/match_controller.hpp>
 #include <common/payloads.hpp>
 #include <common/ws.hpp>
 #include <common/env.hpp>
 #include <database.hpp>
+#include <economy/economy_service.hpp>
 #include <services/auth_service.hpp>
 #include <match/ecs/compact_card.hpp>
 #include <match/ecs/components.hpp>
@@ -119,6 +121,10 @@ static json kick_msg(const std::string& target, const std::string& req = "req-6"
             {"username", target}};
 }
 
+static json metadata_msg(const std::string& req = "req-meta") {
+    return {{"action", ws::ClientAction::kMetadataRequest}, {"request_id", req}};
+}
+
 static json promote_msg(const std::string& target, const std::string& req = "req-7") {
     return {{"action", ws::ClientAction::kLobbyPromote},
             {"request_id", req},
@@ -151,6 +157,102 @@ static void LoadAvatarCatalogueForTests() {
     REQUIRE(loaded);
 }
 
+/** @brief The rule set the lobby cases sell; only `progressive` is paid. */
+constexpr const char* kLobbyRuleItem = "uni:rules_party";
+constexpr const char* kLobbySoldMod = "progressive";
+
+/**
+ * @brief Install the rule catalogue the lobby cases resolve ownership against.
+ *
+ * The shipped catalogue sells nothing yet, so the cases use a temp catalogue
+ * that keeps the six other shipped mods official and sells `progressive`.
+ * `LoadGlobal` runs on every fixture construction because other test files
+ * also own the process-wide catalogue.
+ */
+void InstallLobbyRuleCatalogue() {
+    static const std::filesystem::path root = [] {
+        const std::filesystem::path root =
+            std::filesystem::temp_directory_path() / "uni_lobby_rules";
+        std::error_code error;
+        std::filesystem::remove_all(root, error);
+        std::filesystem::create_directories(root / "rules", error);
+
+        std::ofstream(root / "rules" / "official.json", std::ios::binary)
+            << json{{"mods", json::array({"draw_stacking", "force_play",
+                                          "jump_in", "no_bluffing",
+                                          "reverse_deflection", "seven_zero"})}}
+                   .dump();
+        std::ofstream(root / "rules" / "party.json", std::ios::binary)
+            << json{{"id", kLobbyRuleItem},
+                    {"order", 10},
+                    {"name", "Party Rules"},
+                    {"mods", json::array({kLobbySoldMod})},
+                    {"rarity", "rare"},
+                    {"price", 250}}
+                   .dump();
+        return root;
+    }();
+    uni::avatar::RuleCatalogue::LoadGlobal(root.string());
+}
+
+/**
+ * @brief A mods root whose `uni:classic` deck also requires the paid rule.
+ *
+ * The deck gate runs before content assembly, so the copied mods only need to
+ * pass the loader and expose a deck with the unowned mod in its mod list.
+ */
+std::string PaidDeckModsRoot() {
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / "uni_lobby_paid_deck";
+    std::error_code error;
+    std::filesystem::remove_all(root, error);
+    std::filesystem::create_directories(root, error);
+
+    const std::filesystem::path source = ProjectModsRoot();
+    std::filesystem::copy(source / "uni", root / "uni",
+                          std::filesystem::copy_options::recursive, error);
+    REQUIRE_FALSE(error);
+    std::filesystem::copy(source / "progressive", root / "progressive",
+                          std::filesystem::copy_options::recursive, error);
+    REQUIRE_FALSE(error);
+
+    const std::filesystem::path deck = root / "uni" / "decks" / "classic.json";
+    std::ifstream input(deck, std::ios::binary);
+    REQUIRE(input.good());
+    json document;
+    input >> document;
+    document["deck"]["mods"] = json::array({"uni", kLobbySoldMod});
+    std::ofstream(deck, std::ios::binary) << document.dump();
+    return root.string();
+}
+
+/** @brief Give `username` an `item_ownership` row for `item_id`. */
+void GrantRuleOwnership(const std::string& username, const std::string& item_id) {
+    auto user = Database::Get().Exec(
+        "INSERT OR IGNORE INTO users (username, pass_hash, salt, email, "
+        "email_verified, created_at) VALUES (?, 'hash', 'salt', ?, 1, 0);",
+        {username, username + "@example.test"});
+    REQUIRE(user.has_value());
+
+    auto owned = Database::Get().Exec(
+        "INSERT INTO item_ownership (user_id, item_id, source, acquired_at) "
+        "VALUES ((SELECT id FROM users WHERE username = ?), ?, 'purchase', 0);",
+        {username, item_id});
+    REQUIRE(owned.has_value());
+}
+
+/** @brief Drop every row `GrantRuleOwnership` inserted for `username`. */
+void ClearRuleOwnership(const std::string& username) {
+    auto owned = Database::Get().Exec(
+        "DELETE FROM item_ownership WHERE user_id = "
+        "(SELECT id FROM users WHERE username = ?);",
+        {username});
+    REQUIRE(owned.has_value());
+    auto user = Database::Get().Exec("DELETE FROM users WHERE username = ?;",
+                                     {username});
+    REQUIRE(user.has_value());
+}
+
 // ---------------------------------------------------------------------------
 // Fixture: fresh router/bus/timers/controller per test case.
 // ---------------------------------------------------------------------------
@@ -170,6 +272,7 @@ struct LobbyFixture {
         : mods_root(std::move(root)),
           lobby(router, bus, timers, presence, nullptr, mods_root) {
         LoadAvatarCatalogueForTests();
+        InstallLobbyRuleCatalogue();
         alice_sd.username = "alice";
         bob_sd.username   = "bob";
         alice_sock        = fake_sock(alice_sd);
@@ -1342,6 +1445,101 @@ TEST_CASE("start: creative scene file sets exact hands at match start") {
     fs::remove_all(dir);
 }
 
+TEST_CASE("start: a traversal scene name is rejected") {
+    LobbyFixture f{ProjectModsRoot()};
+    std::string code = f.alice_creates();
+    f.bob_joins(code);
+    f.router.Dispatch(f.actx(), json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+                                     {"request_id", "req-scene-bad"},
+                                     {"creative", true},
+                                     {"scene", "../secret"}});
+    f.router.Dispatch(f.actx(), toggle_ready_msg());
+    f.router.Dispatch(f.bctx(), toggle_ready_msg());
+    f.bus.Clear();
+    f.router.Dispatch(f.actx(), start_msg());
+
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    CHECK(lp->session == nullptr);
+    auto resp = json::parse(f.bus.FramesFor(f.alice_sock).back().payload);
+    CHECK(resp.value("action", "") == "error");
+    CHECK(resp.value("code", "") == "invalid_payload");
+    CHECK(resp.value("detail", "") == "invalid scene name");
+}
+
+TEST_CASE("director: promoting the host moves the creative projection") {
+    LobbyFixture f{ProjectModsRoot()};
+    std::string code = f.alice_creates();
+    f.bob_joins(code);
+    f.router.Dispatch(f.actx(), json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+                                     {"request_id", "req-creative"},
+                                     {"creative", true}});
+    f.router.Dispatch(f.actx(), toggle_ready_msg());
+    f.router.Dispatch(f.bctx(), toggle_ready_msg());
+    f.bus.Clear();
+    f.router.Dispatch(f.actx(), start_msg());
+
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    REQUIRE(lp->session != nullptr);
+    REQUIRE(lp->session->IsDirector("alice"));
+    CHECK_FALSE(lp->session->IsDirector("bob"));
+
+    f.router.Dispatch(f.actx(), promote_msg("bob", "req-promote"));
+
+    CHECK(lp->host == "bob");
+    CHECK_FALSE(lp->session->IsDirector("alice"));
+    CHECK(lp->session->IsDirector("bob"));
+}
+
+TEST_CASE("director: a leaving host passes the creative projection to the heir") {
+    LobbyFixture f{ProjectModsRoot()};
+    std::string code = f.alice_creates();
+    f.bob_joins(code);
+    f.router.Dispatch(f.actx(), json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+                                     {"request_id", "req-creative"},
+                                     {"creative", true}});
+    f.router.Dispatch(f.actx(), toggle_ready_msg());
+    f.router.Dispatch(f.bctx(), toggle_ready_msg());
+    f.bus.Clear();
+    f.router.Dispatch(f.actx(), start_msg());
+
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    REQUIRE(lp->session != nullptr);
+    REQUIRE(lp->session->IsDirector("alice"));
+
+    f.router.Dispatch(f.actx(), leave_msg("req-leave"));
+
+    lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    REQUIRE(lp->session != nullptr);
+    CHECK(lp->host == "bob");
+    CHECK_FALSE(lp->session->IsDirector("alice"));
+    CHECK(lp->session->IsDirector("bob"));
+}
+
+TEST_CASE("director: a non-creative match never grants the projection") {
+    LobbyFixture f{ProjectModsRoot()};
+    std::string code = f.alice_creates();
+    f.bob_joins(code);
+    f.router.Dispatch(f.actx(), toggle_ready_msg());
+    f.router.Dispatch(f.bctx(), toggle_ready_msg());
+    f.bus.Clear();
+    f.router.Dispatch(f.actx(), start_msg());
+
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    REQUIRE(lp->session != nullptr);
+    REQUIRE_FALSE(lp->settings.creative);
+
+    f.router.Dispatch(f.actx(), promote_msg("bob", "req-promote"));
+
+    CHECK(lp->host == "bob");
+    CHECK_FALSE(lp->session->IsDirector("alice"));
+    CHECK_FALSE(lp->session->IsDirector("bob"));
+}
+
 TEST_CASE("creative: whole flow from lobby to start sends no error frames") {
     // BUG hunt (task F2): the user flow "set Creative, start match" shows a
     //       client "Malformed request" toast while the match still starts.
@@ -1679,7 +1877,7 @@ TEST_CASE("match end: extra mod keeps player_stats untouched but writes rows") {
     //       multiset stays the uni classic one.
     Lobby* lobby = f.lobby.GetLobbyByCode(code);
     REQUIRE(lobby != nullptr);
-    lobby->settings.active_mods = {"uni", "progressive"};
+    lobby->settings.active_mods = {"uni", "draw_stacking"};
 
     f.bob_joins(code);
     InsertUser(alice);
@@ -2267,6 +2465,311 @@ TEST_CASE("payloads: ParsePayload enforces the contract limits") {
 }
 
 }  // TEST_SUITE("LobbyController::Hardening")
+
+TEST_SUITE("LobbyController::RuleOwnership") {
+
+TEST_CASE("rules: an unowned rule is rejected and settings stay unchanged") {
+    LobbyFixture f{ProjectModsRoot()};
+    const std::string code = f.alice_creates();
+    Lobby* lobby = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lobby);
+    const std::vector<std::string> before = lobby->settings.active_mods;
+    f.bus.Clear();
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-unowned"},
+             {"active_mods", json::array({kLobbySoldMod})}});
+
+    auto resp = json::parse(f.bus.FramesFor(f.alice_sock).back().payload);
+    CHECK(resp.value("action", "") == "error");
+    CHECK(resp.value("code", "") == "rule_not_owned");
+    CHECK(resp.value("detail", "") == kLobbySoldMod);
+    CHECK(lobby->settings.active_mods == before);
+}
+
+TEST_CASE("rules: a host-owned rule can be enabled") {
+    REQUIRE(Database::Get().RunMigrations().has_value());
+    const std::string host = "lobby_rule_owner";
+    ClearRuleOwnership(host);
+    GrantRuleOwnership(host, kLobbyRuleItem);
+
+    LobbyFixture f{ProjectModsRoot()};
+    f.alice_sd.username = host;
+    uni::economy::EconomyService economy(
+        Database::Get(), uni::avatar::Catalogue::Instance());
+    f.lobby.SetEconomyService(&economy);
+    const std::string code = f.alice_creates();
+    f.bus.Clear();
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-owned"},
+             {"active_mods", json::array({kLobbySoldMod})}});
+
+    auto resp = json::parse(f.bus.FramesFor(f.alice_sock).back().payload);
+    CHECK(resp.value("action", "") != "error");
+    Lobby* lobby = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lobby);
+    CHECK(std::find(lobby->settings.active_mods.begin(),
+                    lobby->settings.active_mods.end(), kLobbySoldMod)
+          != lobby->settings.active_mods.end());
+
+    ClearRuleOwnership(host);
+}
+
+TEST_CASE("rules: a host leave turns off their rule for a new host who does not own it") {
+    REQUIRE(Database::Get().RunMigrations().has_value());
+    const std::string host  = "lobby_leave_owner";
+    const std::string heir  = "lobby_leave_heir";
+    const std::string third = "lobby_leave_third";
+    ClearRuleOwnership(host);
+    ClearRuleOwnership(heir);
+    ClearRuleOwnership(third);
+    GrantRuleOwnership(host, kLobbyRuleItem);
+
+    LobbyFixture f{ProjectModsRoot()};
+    f.alice_sd.username = host;
+    f.bob_sd.username   = heir;
+    uni::economy::EconomyService economy(
+        Database::Get(), uni::avatar::Catalogue::Instance());
+    f.lobby.SetEconomyService(&economy);
+    const std::string code = f.alice_creates();
+    f.bob_joins(code);
+
+    PerSocketData third_sd;
+    third_sd.username          = third;
+    AppWebSocket* third_sock   = fake_sock(third_sd);
+    f.router.Dispatch(make_ctx(third_sock, &third_sd), join_msg(code));
+    third_sd.lobby_code = code;
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-enable"},
+             {"active_mods", json::array({kLobbySoldMod})}});
+
+    Lobby* lobby = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lobby);
+    REQUIRE(std::find(lobby->settings.active_mods.begin(),
+                      lobby->settings.active_mods.end(), kLobbySoldMod)
+            != lobby->settings.active_mods.end());
+
+    f.router.Dispatch(f.actx(), leave_msg("req-leave"));
+
+    lobby = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lobby);
+    CHECK(lobby->host == heir);
+    CHECK(std::find(lobby->settings.active_mods.begin(),
+                    lobby->settings.active_mods.end(), kLobbySoldMod)
+          == lobby->settings.active_mods.end());
+
+    f.router.Dispatch(f.bctx(), toggle_ready_msg());
+    f.router.Dispatch(make_ctx(third_sock, &third_sd), toggle_ready_msg());
+    f.bus.Clear();
+    f.router.Dispatch(f.bctx(), start_msg());
+
+    lobby = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lobby);
+    CHECK(lobby->session != nullptr);
+    const json resp = json::parse(f.bus.FramesFor(f.bob_sock).back().payload);
+    CHECK(resp.value("action", "") != "error");
+
+    ClearRuleOwnership(host);
+    ClearRuleOwnership(heir);
+    ClearRuleOwnership(third);
+}
+
+TEST_CASE("rules: promoting a member who owns the same rule keeps it enabled") {
+    REQUIRE(Database::Get().RunMigrations().has_value());
+    const std::string host = "lobby_promote_owner";
+    const std::string heir = "lobby_promote_heir";
+    ClearRuleOwnership(host);
+    ClearRuleOwnership(heir);
+    GrantRuleOwnership(host, kLobbyRuleItem);
+    GrantRuleOwnership(heir, kLobbyRuleItem);
+
+    LobbyFixture f{ProjectModsRoot()};
+    f.alice_sd.username = host;
+    f.bob_sd.username   = heir;
+    uni::economy::EconomyService economy(
+        Database::Get(), uni::avatar::Catalogue::Instance());
+    f.lobby.SetEconomyService(&economy);
+    const std::string code = f.alice_creates();
+    f.bob_joins(code);
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-enable"},
+             {"active_mods", json::array({kLobbySoldMod})}});
+    f.bus.Clear();
+
+    f.router.Dispatch(f.actx(), promote_msg(heir, "req-promote"));
+
+    Lobby* lobby = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lobby);
+    CHECK(lobby->host == heir);
+    CHECK(std::find(lobby->settings.active_mods.begin(),
+                    lobby->settings.active_mods.end(), kLobbySoldMod)
+          != lobby->settings.active_mods.end());
+
+    ClearRuleOwnership(host);
+    ClearRuleOwnership(heir);
+}
+
+TEST_CASE("rules: an official rule can be enabled") {
+    LobbyFixture f{ProjectModsRoot()};
+    const std::string code = f.alice_creates();
+    f.bus.Clear();
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-official"},
+             {"active_mods", json::array({"draw_stacking"})}});
+
+    auto resp = json::parse(f.bus.FramesFor(f.alice_sock).back().payload);
+    CHECK(resp.value("action", "") != "error");
+    Lobby* lobby = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lobby);
+    CHECK(std::find(lobby->settings.active_mods.begin(),
+                    lobby->settings.active_mods.end(), "draw_stacking")
+          != lobby->settings.active_mods.end());
+}
+
+TEST_CASE("rules: a deck that requires an unowned rule is rejected") {
+    LobbyFixture f{PaidDeckModsRoot()};
+    const std::string code = f.alice_creates();
+    Lobby* lobby = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lobby);
+    const json before = lobby->settings.deck;
+    f.bus.Clear();
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-deck-owned"},
+             {"deck_id", "uni:classic"}});
+
+    auto resp = json::parse(f.bus.FramesFor(f.alice_sock).back().payload);
+    CHECK(resp.value("action", "") == "error");
+    CHECK(resp.value("code", "") == "rule_not_owned");
+    CHECK(resp.value("detail", "") == kLobbySoldMod);
+    CHECK(lobby->settings.deck == before);
+}
+
+TEST_CASE("rules: start rejects an unowned rule in live settings") {
+    LobbyFixture f{ProjectModsRoot()};
+    const std::string code = f.alice_creates();
+    f.bob_joins(code);
+
+    Lobby* lobby = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lobby);
+    lobby->settings.active_mods = {kLobbySoldMod};
+
+    f.router.Dispatch(f.actx(), toggle_ready_msg());
+    f.router.Dispatch(f.bctx(), toggle_ready_msg());
+    f.bus.Clear();
+
+    f.router.Dispatch(f.actx(), start_msg());
+
+    auto resp = json::parse(f.bus.FramesFor(f.alice_sock).back().payload);
+    CHECK(resp.value("action", "") == "error");
+    CHECK(resp.value("code", "") == "rule_not_owned");
+    CHECK(resp.value("detail", "") == kLobbySoldMod);
+    CHECK(lobby->session == nullptr);
+    CHECK(lobby->settings.active_mods
+          == std::vector<std::string>{kLobbySoldMod});
+}
+
+TEST_CASE("rules: a non-host update still reports not_host") {
+    LobbyFixture f{ProjectModsRoot()};
+    const std::string code = f.alice_creates();
+    f.bob_joins(code);
+
+    Lobby* lobby = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lobby);
+    const std::vector<std::string> before = lobby->settings.active_mods;
+    f.bus.Clear();
+
+    f.router.Dispatch(
+        f.bctx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-joiner-rule"},
+             {"active_mods", json::array({kLobbySoldMod})}});
+
+    auto resp = json::parse(f.bus.FramesFor(f.bob_sock).back().payload);
+    CHECK(resp.value("action", "") == "error");
+    CHECK(resp.value("code", "") == "not_host");
+    CHECK(lobby->settings.active_mods == before);
+}
+
+}  // TEST_SUITE("LobbyController::RuleOwnership")
+
+TEST_SUITE("LobbyController::RuleMetadata") {
+
+/** @brief The `available_rules` entry with `id`, or null when it is absent. */
+static json RuleEntry(const json& metadata, const std::string& id) {
+    for (const json& entry : metadata["available_rules"]) {
+        if (entry.value("id", std::string()) == id) return entry;
+    }
+    return nullptr;
+}
+
+TEST_CASE("metadata: an owned item's mod reports owned and the item id") {
+    REQUIRE(Database::Get().RunMigrations().has_value());
+    const std::string owner = "lobby_metadata_owner";
+    ClearRuleOwnership(owner);
+    GrantRuleOwnership(owner, kLobbyRuleItem);
+
+    LobbyFixture f{ProjectModsRoot()};
+    f.alice_sd.username = owner;
+    uni::economy::EconomyService economy(
+        Database::Get(), uni::avatar::Catalogue::Instance());
+    f.lobby.SetEconomyService(&economy);
+    f.bus.Clear();
+
+    f.router.Dispatch(f.actx(), metadata_msg());
+
+    const json resp = json::parse(f.bus.FramesFor(f.alice_sock).back().payload);
+    REQUIRE(resp.contains("available_rules"));
+    const json sold = RuleEntry(resp, kLobbySoldMod);
+    REQUIRE_FALSE(sold.is_null());
+    CHECK(sold.value("owned", false));
+    REQUIRE(sold.contains("item"));
+    CHECK(sold["item"] == kLobbyRuleItem);
+
+    // INFO: a requester that owns no item still learns which item sells the
+    //       mod, so the lobby can name it in the ownership hint.
+    f.router.Dispatch(f.bctx(), metadata_msg("req-meta-joiner"));
+    const json joiner =
+        json::parse(f.bus.FramesFor(f.bob_sock).back().payload);
+    const json unowned = RuleEntry(joiner, kLobbySoldMod);
+    REQUIRE_FALSE(unowned.is_null());
+    CHECK_FALSE(unowned.value("owned", true));
+    CHECK(unowned["item"] == kLobbyRuleItem);
+
+    ClearRuleOwnership(owner);
+}
+
+TEST_CASE("metadata: an official mod reports owned and a null item") {
+    LobbyFixture f{ProjectModsRoot()};
+    f.bus.Clear();
+
+    f.router.Dispatch(f.actx(), metadata_msg());
+
+    const json resp = json::parse(f.bus.FramesFor(f.alice_sock).back().payload);
+    const json official = RuleEntry(resp, "draw_stacking");
+    REQUIRE_FALSE(official.is_null());
+    CHECK(official.value("owned", false));
+    REQUIRE(official.contains("item"));
+    CHECK(official["item"].is_null());
+}
+
+}  // TEST_SUITE("LobbyController::RuleMetadata")
 
 TEST_SUITE("LobbyController::AvatarLoadouts") {
 

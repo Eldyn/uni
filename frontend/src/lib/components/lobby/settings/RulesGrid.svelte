@@ -11,15 +11,22 @@
 		label: string;
 		description: string;
 		enabled: boolean;
+		/** True when the host does not own the rule set that grants this rule. */
+		locked?: boolean;
+		/** Inline hint shown below the rule; names the shop item that unlocks it. */
+		hint?: string;
 	}
 
 	let {
 		rules,
 		disabled = false,
+		revision = 0,
 		onrulechange
 	}: {
 		rules: RuleDef[];
 		disabled?: boolean;
+		/** Bumped after a failed commit so the checkbox resyncs with the store. */
+		revision?: number;
 		onrulechange: (id: string, enabled: boolean) => void;
 	} = $props();
 </script>
@@ -28,22 +35,29 @@
 	<span class="rules-header">Custom Rules</span>
 	<div class="rules-grid">
 		{#each rules as rule (rule.id)}
-			<Tooltip
-				interactive={true}
-				title={rule.label}
-				tags={[glossaryTag("rule", m.glossary_tag_rule({}, { locale: storeI18n.locale }))]}
-			>
-				{#snippet tooltipContent()}
-					<RichText text={rule.description} allowKeywords={true} />
-				{/snippet}
+			<div class="rule-entry">
+				<Tooltip
+					interactive={true}
+					title={rule.label}
+					tags={[glossaryTag("rule", m.glossary_tag_rule({}, { locale: storeI18n.locale }))]}
+				>
+					{#snippet tooltipContent()}
+						<RichText text={rule.description} allowKeywords={true} />
+					{/snippet}
 
-				<PixelCheckbox
-					label={rule.label}
-					checked={rule.enabled}
-					{disabled}
-					oncommit={(v) => onrulechange(rule.id, v)}
-				/>
-			</Tooltip>
+					{#key `${rule.id}:${rule.locked ?? false}:${revision}`}
+						<PixelCheckbox
+							label={rule.label}
+							checked={rule.enabled}
+							disabled={disabled || (rule.locked ?? false)}
+							oncommit={(v) => onrulechange(rule.id, v)}
+						/>
+					{/key}
+				</Tooltip>
+				{#if rule.hint}
+					<span class="rule-hint">{rule.hint}</span>
+				{/if}
+			</div>
 		{/each}
 	</div>
 </div>
@@ -66,5 +80,17 @@
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 		gap: var(--space-3);
+	}
+
+	.rule-entry {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.rule-hint {
+		font-family: var(--tiny);
+		font-size: 12px;
+		color: var(--text);
 	}
 </style>

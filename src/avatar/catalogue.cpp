@@ -647,8 +647,11 @@ json Catalogue::MergeDirectory(const std::string& directory) {
     std::set<std::pair<std::string, int>> item_orders;
 
     for (const std::string& relative : SortedJsonPaths(root)) {
-        json node = ReadTreeFile(root, relative);
         const std::vector<std::string> parts = SplitPath(relative);
+        // INFO: rule-set items live under `rules/` in the same tree but are
+        //       not avatar elements, so the avatar merge never reads them.
+        if (parts[0] == "rules") continue;
+        json node = ReadTreeFile(root, relative);
         if (relative == "meta.json") {
             meta = node;
             has_meta = true;
@@ -813,6 +816,14 @@ std::optional<int> Catalogue::PriceOf(const std::string& id) const {
         }
     }
     return std::nullopt;
+}
+
+std::vector<std::string> Catalogue::StarterItemIds() const {
+    std::vector<std::string> ids;
+    for (const Item& item : items_) {
+        if (item.starter) ids.push_back(item.id);
+    }
+    return ids;
 }
 
 std::vector<std::string> Catalogue::StarterSwatchIds() const {

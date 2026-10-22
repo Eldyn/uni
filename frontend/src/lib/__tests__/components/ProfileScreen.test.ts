@@ -99,6 +99,10 @@ describe("ProfileScreen", () => {
 		expect(fetchMe).not.toHaveBeenCalled();
 		expect(fetchMine).not.toHaveBeenCalled();
 		expect(screen.getByText(/register to track stats/i)).toBeInTheDocument();
+		expect(screen.getByText("Account").closest(".profile-block") as HTMLElement).toContainElement(
+			screen.getByRole("button", { name: "Register" })
+		);
+		expect(screen.queryByRole("button", { name: /logout/i })).not.toBeInTheDocument();
 
 		await fireEvent.click(screen.getByRole("button", { name: "Register" }));
 		expect(storeNavigation.gotoAuth).toHaveBeenCalledWith("register");

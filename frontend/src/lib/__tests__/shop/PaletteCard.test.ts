@@ -69,6 +69,15 @@ describe("PaletteCard", () => {
 		expect(tile).toMatch(/overflow:\s*hidden/);
 	});
 
+	it("stays inside its square frame with the strip overlaid", () => {
+		const frame = cssBlock(paletteSource, ".palette-card :global(.rarity-frame)");
+		expect(frame).toMatch(/aspect-ratio:\s*1/);
+
+		const footer = cssBlock(paletteSource, ".palette-card-footer");
+		expect(footer).toMatch(/position:\s*absolute/);
+		expect(footer).toMatch(/bottom:\s*0/);
+	});
+
 	it("fills the card with a fluid six-column grid of square cells", () => {
 		const grid = cssBlock(swatchesSource, ".palette-swatches");
 		expect(grid).toMatch(/width:\s*100%/);

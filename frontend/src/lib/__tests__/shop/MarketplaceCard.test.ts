@@ -1,6 +1,7 @@
-// The marketplace card: name top centre in Pypx thick, art in the middle, the
-// wishlist count bottom left and the price bottom right. The card opens the
-// detail drawer; the wishlist toggle is a separate control that does not.
+// The marketplace card: art in a square tile, then the bottom strip with the
+// name centred on its own line, a row of price left and wishlist right. The
+// card opens the purchase modal; the wishlist toggle is a separate control
+// that does not.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
@@ -77,6 +78,17 @@ describe("MarketplaceCard", () => {
 		expect(screen.getByRole("img", { name: "Blank" })).toBeInTheDocument();
 	});
 
+	it("stacks the name above a row of price left and wishlist right", () => {
+		const { container } = renderCard();
+
+		const strip = container.querySelector(".marketplace-footer")!;
+		expect(strip.firstElementChild).toHaveClass("marketplace-name");
+
+		const meta = strip.querySelector(".marketplace-meta")!;
+		expect(meta.firstElementChild).toHaveClass("marketplace-price");
+		expect(meta.lastElementChild).toHaveClass("marketplace-wishlist-count");
+	});
+
 	it("shows the wishlist count with a bookmark icon", () => {
 		const { container } = renderCard(makeItem(), { wishlistCount: 12 });
 
@@ -133,5 +145,14 @@ describe("MarketplaceCard", () => {
 
 		const idle = renderCard(makeItem(), { selected: false });
 		expect(idle.container.querySelector("[data-item-id]")).toHaveAttribute("tabindex", "-1");
+	});
+
+	it("stays inside its square tile with the strip overlaid", () => {
+		const frame = cssBlock(cardSource, ".marketplace-card-open :global(.rarity-frame)");
+		expect(frame).toMatch(/aspect-ratio:\s*1/);
+
+		const footer = cssBlock(cardSource, ".marketplace-footer");
+		expect(footer).toMatch(/position:\s*absolute/);
+		expect(footer).toMatch(/bottom:\s*0/);
 	});
 });

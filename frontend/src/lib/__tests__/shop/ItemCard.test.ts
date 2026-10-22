@@ -151,4 +151,13 @@ describe("ItemCard art tile CSS", () => {
 		expect(tile).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
 		expect(tile).toMatch(/overflow:\s*hidden/);
 	});
+
+	it("stays inside its square frame with the strip overlaid", () => {
+		const frame = cssBlock(itemCardSource, ".item-card :global(.rarity-frame)");
+		expect(frame).toMatch(/aspect-ratio:\s*1/);
+
+		const footer = cssBlock(itemCardSource, ".item-footer");
+		expect(footer).toMatch(/position:\s*absolute/);
+		expect(footer).toMatch(/bottom:\s*0/);
+	});
 });

@@ -50,6 +50,13 @@
 	/** Slots a wearer may empty; shape, eyes and mouth always keep a starter. */
 	const OPTIONAL_SLOTS: readonly AvatarSlot[] = ["head_top", "mask", "bodywear", "set", "motif"];
 
+	let {
+		initialSlot = null
+	}: {
+		/** The slot the editor starts on; the hub passes the category's slot. */
+		initialSlot?: AvatarSlot | null;
+	} = $props();
+
 	const catalogue = getCatalogue();
 	const locale = $derived(storeI18n.locale);
 	const guest = $derived(storeAuth.isGuest);
@@ -67,7 +74,9 @@
 		}
 	});
 
-	let activeTab = $state<AvatarSlot>("shape");
+	// INFO: a prop is a one-shot start value; later slot changes stay local.
+	// svelte-ignore state_referenced_locally
+	let activeTab = $state<AvatarSlot>(initialSlot ?? "shape");
 	let confirmOpen = $state(false);
 	let pendingScreen: AppScreen | null = null;
 	let leaving = false;
@@ -240,6 +249,10 @@
 	}
 
 	onMount(() => {
+		if (initialSlot === null) {
+			const requested = storeNavigation.consumeWardrobeSlot?.();
+			if (requested) activeTab = requested;
+		}
 		if (!guest) {
 			// INFO: the deep-link fallback; the App's hydration is the primary path.
 			if (storeAvatar.loadout === null && storeAvatar.status === "idle") {

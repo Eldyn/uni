@@ -5,7 +5,11 @@ import tailwindcss from "@tailwindcss/vite";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { listCatalogueFiles, readMergedCatalogue } from "./scripts/lib/avatarCatalogue.mjs";
+import {
+	listCatalogueFiles,
+	readMergedCatalogue,
+	readRuleCatalogue
+} from "./scripts/lib/avatarCatalogue.mjs";
 
 const watchPublicDirPlugin = {
 	name: "watch-public-dir",
@@ -214,6 +218,25 @@ const avatarCataloguePlugin = {
 	}
 };
 
+const RULE_CATALOGUE_ID = "virtual:rule-catalogue";
+const RULE_CATALOGUE_RESOLVED = `\0${RULE_CATALOGUE_ID}`;
+const RULE_CATALOGUE_DIR = path.resolve("../avatar/catalogue/rules");
+
+/** INFO: bundles the rule-set folder into one module, separate from avatars. */
+const ruleCataloguePlugin = {
+	name: "rule-catalogue",
+	resolveId(id) {
+		return id === RULE_CATALOGUE_ID ? RULE_CATALOGUE_RESOLVED : null;
+	},
+	load(id) {
+		if (id !== RULE_CATALOGUE_RESOLVED) return null;
+		for (const file of fs.readdirSync(RULE_CATALOGUE_DIR)) {
+			if (file.endsWith(".json")) this.addWatchFile(path.join(RULE_CATALOGUE_DIR, file));
+		}
+		return `export default ${JSON.stringify(readRuleCatalogue(RULE_CATALOGUE_DIR))};`;
+	}
+};
+
 const baseLocale = JSON.parse(
 	fs.readFileSync(path.resolve("project.inlang/settings.json"), "utf8")
 ).baseLocale;
@@ -302,6 +325,7 @@ export default defineConfig(({ mode, command }) => {
 			svelte(),
 			isDev && watchPublicDirPlugin,
 			avatarCataloguePlugin,
+			ruleCataloguePlugin,
 			isDev && pruneStaleChunksPlugin,
 			woff2OnlyIconFontPlugin,
 			skipThreeDecodersPlugin,

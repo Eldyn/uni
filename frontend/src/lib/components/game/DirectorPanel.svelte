@@ -8,6 +8,8 @@
 	} from "$stores/director.svelte";
 	import { storeGame } from "$stores/game.svelte";
 	import { storeLobby } from "$stores/lobby.svelte";
+	import { storeAuth } from "$stores/auth.svelte";
+	import { storeCardDefs } from "$stores/cardDefs.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 	import type { Card } from "$stores/game.svelte";
@@ -17,6 +19,9 @@
 
 	const settings = $derived((storeLobby.current?.settings ?? {}) as Record<string, unknown>);
 	const isCreative = $derived(settings["creative"] === true);
+	// INFO: the director panel is host-only. Other players see nothing at all,
+	//       not a disabled panel.
+	const isHost = $derived(storeAuth.username === storeLobby.current?.host);
 	const players = $derived(storeGame.state?.players ?? []);
 	const seatNames = $derived(players.map((p) => p.username));
 
@@ -70,6 +75,82 @@
 		return card ? handLabel(card) : "";
 	}
 	const cardOptions = $derived(["", ...seatHand.map((c) => String(c.id))]);
+
+	// INFO: card control uses its own seat selection so moving a card out of a
+	//       bot hand does not disturb the script seat. The card ids are the
+	//       snapshot's packed `card` bits, the same reference the server reads.
+	let cardSeat = $state("");
+	const effectiveCardSeat = $derived(cardSeat || seatNames[0] || "");
+	const cardSeatHand = $derived(players.find((p) => p.username === effectiveCardSeat)?.hand ?? []);
+	const cardIds = $derived(cardSeatHand.map((c) => String(c.id)));
+	let selectedCardId = $state("");
+	const effectiveCardId = $derived(
+		cardIds.includes(selectedCardId) ? selectedCardId : (cardIds[0] ?? "")
+	);
+	const kindOptions = $derived.by(() => {
+		// INFO: `digest` is the reactive handle on the loaded defs table; the
+		//       private map itself is not a rune.
+		void storeCardDefs.digest;
+		return storeCardDefs.kindIds();
+	});
+
+	function cardSeatLabel(cardId: string): string {
+		const card = cardSeatHand.find((c) => String(c.id) === cardId);
+		return card ? handLabel(card) : "";
+	}
+
+	let giveKind = $state("");
+	const effectiveGiveKind = $derived(giveKind || kindOptions[0] || "");
+	let replaceKind = $state("");
+	const effectiveReplaceKind = $derived(replaceKind || kindOptions[0] || "");
+	let moveTo = $state("");
+	const effectiveMoveTo = $derived(
+		moveTo || seatNames.find((name) => name !== effectiveCardSeat) || seatNames[0] || ""
+	);
+	let transferTo = $state("");
+	const effectiveTransferTo = $derived(
+		transferTo || seatNames.find((name) => name !== effectiveCardSeat) || seatNames[0] || ""
+	);
+	let swapA = $state("");
+	let swapB = $state("");
+	const effectiveSwapA = $derived(swapA || seatNames[0] || "");
+	const effectiveSwapB = $derived(swapB || seatNames[1] || seatNames[0] || "");
+
+	function giveCard() {
+		if (!effectiveGiveKind) return;
+		sendDirectorCommand("materialize_card", {
+			seat: effectiveCardSeat,
+			kind: effectiveGiveKind
+		});
+	}
+	function removeCard() {
+		if (!effectiveCardId) return;
+		sendDirectorCommand("remove_card", { card: Number(effectiveCardId) });
+	}
+	function replaceCard() {
+		if (!effectiveCardId || !effectiveReplaceKind) return;
+		sendDirectorCommand("replace_card", {
+			card: Number(effectiveCardId),
+			kind: effectiveReplaceKind
+		});
+	}
+	function moveCard() {
+		if (!effectiveCardId) return;
+		sendDirectorCommand("move_card", {
+			card: Number(effectiveCardId),
+			seat: effectiveMoveTo
+		});
+	}
+	function transferCard() {
+		if (!effectiveCardId) return;
+		sendDirectorCommand("transfer_card", {
+			card: Number(effectiveCardId),
+			seat: effectiveTransferTo
+		});
+	}
+	function swapHands() {
+		sendDirectorCommand("swap_hands", { a: effectiveSwapA, b: effectiveSwapB });
+	}
 
 	function setIntentType(i: number, type: string) {
 		intents[i] = { ...intents[i], type: type as IntentType, bits: "", prompt_kind: "", value: "" };
@@ -145,9 +226,16 @@
 	function loadScene() {
 		sendDirectorCommand("load_scene", { name: sceneName });
 	}
+
+	// INFO: optimistic: the snapshot carries no director/xray field, so the
+	//       local store flips immediately and the server projection follows.
+	function commitXRay(enabled: boolean) {
+		setXRay(enabled);
+		sendDirectorCommand("xray", { enabled });
+	}
 </script>
 
-{#if isCreative && !$director.cleanView}
+{#if isCreative && isHost && !$director.cleanView}
 	<aside
 		class="director-panel pixel-bordered"
 		aria-label={m.director_panel_label({}, { locale: storeI18n.locale })}
@@ -187,7 +275,7 @@
 						<PixelCheckbox
 							label={m.director_xray({}, { locale: storeI18n.locale })}
 							checked={$director.xRay}
-							oncommit={setXRay}
+							oncommit={commitXRay}
 						/>
 					</div>
 				</section>
@@ -391,6 +479,272 @@
 				</section>
 
 				<section class="director-section">
+					<Divisor text={m.director_section_cards({}, { locale: storeI18n.locale })} />
+
+					<div class="director-field">
+						<span class="director-field__label">
+							{m.director_card_seat({}, { locale: storeI18n.locale })}
+						</span>
+						<Listbox
+							id="director-card-seat"
+							label={m.director_card_seat({}, { locale: storeI18n.locale })}
+							options={seatNames}
+							selected={effectiveCardSeat}
+							disabled={seatNames.length === 0}
+							onselect={(name) => {
+								cardSeat = name;
+								selectedCardId = "";
+							}}
+						>
+							{#snippet trigger()}
+								<span class="sr-only">
+									{m.director_card_seat({}, { locale: storeI18n.locale })}
+								</span>
+								<span class="d-value">{effectiveCardSeat}</span>
+							{/snippet}
+							{#snippet option(name)}
+								<span class="d-option">{name}</span>
+							{/snippet}
+						</Listbox>
+					</div>
+
+					<div class="director-field">
+						<span class="director-field__label">
+							{m.director_card({}, { locale: storeI18n.locale })}
+						</span>
+						<Listbox
+							id="director-card-pick"
+							label={m.director_card({}, { locale: storeI18n.locale })}
+							options={cardIds}
+							selected={effectiveCardId}
+							disabled={cardIds.length === 0}
+							onselect={(id) => (selectedCardId = id)}
+						>
+							{#snippet trigger()}
+								<span class="sr-only">
+									{m.director_card({}, { locale: storeI18n.locale })}
+								</span>
+								<span class="d-value">
+									{effectiveCardId
+										? cardSeatLabel(effectiveCardId)
+										: m.director_pick_card({}, { locale: storeI18n.locale })}
+								</span>
+							{/snippet}
+							{#snippet option(id)}
+								<span class="d-option">
+									{cardSeatLabel(id) || m.director_pick_card({}, { locale: storeI18n.locale })}
+								</span>
+							{/snippet}
+						</Listbox>
+					</div>
+
+					<div class="director-field">
+						<span class="director-field__label">
+							{m.director_give_kind({}, { locale: storeI18n.locale })}
+						</span>
+						<Listbox
+							id="director-give-kind"
+							label={m.director_give_kind({}, { locale: storeI18n.locale })}
+							options={kindOptions}
+							selected={effectiveGiveKind}
+							disabled={kindOptions.length === 0}
+							onselect={(kind) => (giveKind = kind)}
+						>
+							{#snippet trigger()}
+								<span class="sr-only">
+									{m.director_give_kind({}, { locale: storeI18n.locale })}
+								</span>
+								<span class="d-value">
+									{effectiveGiveKind || m.director_pick_card({}, { locale: storeI18n.locale })}
+								</span>
+							{/snippet}
+							{#snippet option(kind)}
+								<span class="d-option">{kind}</span>
+							{/snippet}
+						</Listbox>
+						<div class="director-actions">
+							<button
+								type="button"
+								class="pixel-bordered d-btn d-btn--primary"
+								disabled={!effectiveGiveKind || !effectiveCardSeat}
+								onclick={giveCard}
+							>
+								{m.director_give_card({}, { locale: storeI18n.locale })}
+							</button>
+						</div>
+					</div>
+
+					<div class="director-field">
+						<div class="director-actions">
+							<button
+								type="button"
+								class="pixel-bordered d-btn d-btn--danger"
+								disabled={!effectiveCardId}
+								onclick={removeCard}
+							>
+								{m.director_remove_card({}, { locale: storeI18n.locale })}
+							</button>
+						</div>
+						<span class="director-field__label">
+							{m.director_replace_kind({}, { locale: storeI18n.locale })}
+						</span>
+						<Listbox
+							id="director-replace-kind"
+							label={m.director_replace_kind({}, { locale: storeI18n.locale })}
+							options={kindOptions}
+							selected={effectiveReplaceKind}
+							disabled={kindOptions.length === 0}
+							onselect={(kind) => (replaceKind = kind)}
+						>
+							{#snippet trigger()}
+								<span class="sr-only">
+									{m.director_replace_kind({}, { locale: storeI18n.locale })}
+								</span>
+								<span class="d-value">
+									{effectiveReplaceKind || m.director_pick_card({}, { locale: storeI18n.locale })}
+								</span>
+							{/snippet}
+							{#snippet option(kind)}
+								<span class="d-option">{kind}</span>
+							{/snippet}
+						</Listbox>
+						<div class="director-actions">
+							<button
+								type="button"
+								class="pixel-bordered d-btn"
+								disabled={!effectiveCardId || !effectiveReplaceKind}
+								onclick={replaceCard}
+							>
+								{m.director_replace_card({}, { locale: storeI18n.locale })}
+							</button>
+						</div>
+					</div>
+
+					<div class="director-field">
+						<span class="director-field__label">
+							{m.director_move_to({}, { locale: storeI18n.locale })}
+						</span>
+						<Listbox
+							id="director-move-to"
+							label={m.director_move_to({}, { locale: storeI18n.locale })}
+							options={seatNames}
+							selected={effectiveMoveTo}
+							disabled={seatNames.length === 0}
+							onselect={(name) => (moveTo = name)}
+						>
+							{#snippet trigger()}
+								<span class="sr-only">
+									{m.director_move_to({}, { locale: storeI18n.locale })}
+								</span>
+								<span class="d-value">{effectiveMoveTo}</span>
+							{/snippet}
+							{#snippet option(name)}
+								<span class="d-option">{name}</span>
+							{/snippet}
+						</Listbox>
+						<div class="director-actions">
+							<button
+								type="button"
+								class="pixel-bordered d-btn"
+								disabled={!effectiveCardId || !effectiveMoveTo}
+								onclick={moveCard}
+							>
+								{m.director_move_card({}, { locale: storeI18n.locale })}
+							</button>
+						</div>
+					</div>
+
+					<div class="director-field">
+						<span class="director-field__label">
+							{m.director_transfer_to({}, { locale: storeI18n.locale })}
+						</span>
+						<Listbox
+							id="director-transfer-to"
+							label={m.director_transfer_to({}, { locale: storeI18n.locale })}
+							options={seatNames}
+							selected={effectiveTransferTo}
+							disabled={seatNames.length === 0}
+							onselect={(name) => (transferTo = name)}
+						>
+							{#snippet trigger()}
+								<span class="sr-only">
+									{m.director_transfer_to({}, { locale: storeI18n.locale })}
+								</span>
+								<span class="d-value">{effectiveTransferTo}</span>
+							{/snippet}
+							{#snippet option(name)}
+								<span class="d-option">{name}</span>
+							{/snippet}
+						</Listbox>
+						<div class="director-actions">
+							<button
+								type="button"
+								class="pixel-bordered d-btn"
+								disabled={!effectiveCardId || !effectiveTransferTo}
+								onclick={transferCard}
+							>
+								{m.director_transfer_card({}, { locale: storeI18n.locale })}
+							</button>
+						</div>
+					</div>
+
+					<div class="director-field">
+						<span class="director-field__label">
+							{m.director_swap_a({}, { locale: storeI18n.locale })}
+						</span>
+						<Listbox
+							id="director-swap-a"
+							label={m.director_swap_a({}, { locale: storeI18n.locale })}
+							options={seatNames}
+							selected={effectiveSwapA}
+							disabled={seatNames.length === 0}
+							onselect={(name) => (swapA = name)}
+						>
+							{#snippet trigger()}
+								<span class="sr-only">
+									{m.director_swap_a({}, { locale: storeI18n.locale })}
+								</span>
+								<span class="d-value">{effectiveSwapA}</span>
+							{/snippet}
+							{#snippet option(name)}
+								<span class="d-option">{name}</span>
+							{/snippet}
+						</Listbox>
+						<span class="director-field__label">
+							{m.director_swap_b({}, { locale: storeI18n.locale })}
+						</span>
+						<Listbox
+							id="director-swap-b"
+							label={m.director_swap_b({}, { locale: storeI18n.locale })}
+							options={seatNames}
+							selected={effectiveSwapB}
+							disabled={seatNames.length === 0}
+							onselect={(name) => (swapB = name)}
+						>
+							{#snippet trigger()}
+								<span class="sr-only">
+									{m.director_swap_b({}, { locale: storeI18n.locale })}
+								</span>
+								<span class="d-value">{effectiveSwapB}</span>
+							{/snippet}
+							{#snippet option(name)}
+								<span class="d-option">{name}</span>
+							{/snippet}
+						</Listbox>
+						<div class="director-actions">
+							<button
+								type="button"
+								class="pixel-bordered d-btn d-btn--primary"
+								disabled={seatNames.length < 2}
+								onclick={swapHands}
+							>
+								{m.director_swap_hands({}, { locale: storeI18n.locale })}
+							</button>
+						</div>
+					</div>
+				</section>
+
+				<section class="director-section">
 					<Divisor text={m.director_section_seat({}, { locale: storeI18n.locale })} />
 					<div class="director-field">
 						<label class="director-field__label" for="director-rename-to">
@@ -489,7 +843,7 @@
 	</aside>
 {/if}
 
-{#if isCreative && $director.cleanView}
+{#if isCreative && isHost && $director.cleanView}
 	<!-- Clean-view exit: tiny corner control, deliberately outside the
 	     .director-panel chrome the clean-view stylesheet hides. -->
 	<button

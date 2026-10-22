@@ -148,6 +148,14 @@ public:
      */
     bool PassWindow(const std::string& username);
 
+    /**
+     * @brief Drop the current seat's pending window / op-input prompt.
+     *
+     * Thin forwarding to `MatchInstance::ForceTurn`, used by the Creative
+     * director force-turn op before it re-arms the turn driver.
+     */
+    void ForceTurn();
+
     /** @brief Advance engine timers / round bookkeeping. */
     void Tick();
 
@@ -287,7 +295,92 @@ public:
     /** @brief Stack exact kinds on top of the draw pile, first kind drawn first. */
     bool StackDrawPile(const std::vector<std::string>& kinds);
 
-    /** @brief Apply a Creative scene: exact hands, pile top, discard top. */
+    // --- Creative director card control ------------------------------------
+
+    /**
+     * @brief Give a fresh card of `kind_id` to `seat`'s hand.
+     *
+     * Reuses the scene materialisation path (`StackDrawPile` + `DrawTop`), so
+     * the new card carries a packed wire identity the director snapshot can
+     * send back. Validates the seat and kind before any mutation.
+     *
+     * @param seat    Seated player username (human or bot).
+     * @param kind_id Frozen catalogue kind id.
+     * @return false on an unknown seat/kind or a missing hand.
+     */
+    bool MaterializeCard(const std::string& seat, const std::string& kind_id);
+
+    /**
+     * @brief Move the card named by `card_bits` into `to_seat`'s hand.
+     *
+     * `card_bits` is the packed `CompactCardV2.bits` the director snapshot
+     * exposes as the card's `card` field. The card may currently sit in any
+     * live container.
+     *
+     * @param card_bits Packed card identity.
+     * @param to_seat   Destination seat username.
+     * @return false when the card or seat is unknown, or the card is not in a
+     *         live container.
+     */
+    bool MoveCard(uint32_t card_bits, const std::string& to_seat);
+
+    /**
+     * @brief Transfer the card named by `card_bits` to another seat's hand.
+     *
+     * Like `MoveCard`, but the card must currently be held in a hand and the
+     * destination must be a different seat. Exactly one card entity moves, so
+     * a transfer never duplicates a copy.
+     *
+     * @param card_bits Packed card identity.
+     * @param to_seat   Destination seat username.
+     * @return false when the card is unknown/not in a hand, the seat is
+     *         unknown, or source and destination are the same seat.
+     */
+    bool TransferCard(uint32_t card_bits, const std::string& to_seat);
+
+    /**
+     * @brief Drop the card named by `card_bits` out of play into limbo.
+     *
+     * @param card_bits Packed card identity.
+     * @return false when the card is unknown or already in limbo.
+     */
+    bool RemoveCard(uint32_t card_bits);
+
+    /**
+     * @brief Change the kind of the card named by `card_bits`.
+     *
+     * @param card_bits Packed card identity.
+     * @param kind_id   Frozen catalogue kind id.
+     * @return false on an unknown card or kind.
+     */
+    bool ReplaceCard(uint32_t card_bits, const std::string& kind_id);
+
+    /**
+     * @brief Swap two seats' hands as whole piles.
+     *
+     * @param seat_a First seat username.
+     * @param seat_b Second seat username.
+     * @return false on an unknown seat, a missing hand, or identical seats.
+     */
+    bool SwapHands(const std::string& seat_a, const std::string& seat_b);
+
+    /**
+     * @brief True when `name` is a safe scene file stem.
+     *
+     * A scene name is concatenated into a filesystem path, so it must match
+     * `^[A-Za-z0-9_-]+$`; anything else (empty, separators, `.`) is rejected
+     * before a file is opened.
+     */
+    static bool IsValidSceneName(const std::string& name);
+
+    /**
+     * @brief Apply a Creative scene: exact hands, pile top, discard top and
+     *        the optional active colour, turn owner, direction and draw debt.
+     *
+     * Every field is validated before any state changes, so a rejected scene
+     * leaves the match untouched. Unknown seats, kinds, colours, directions
+     * and a negative `draw_debt` are rejected.
+     */
     bool ApplyScene(const nlohmann::json& scene,
                     std::map<std::string, nlohmann::json>* out_intents);
 

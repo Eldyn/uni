@@ -28,7 +28,7 @@
 		onRetry?: () => void;
 		onLeaderboard?: () => void;
 		onRegister?: () => void;
-		oneditlook?: () => void;
+		oncustomise?: () => void;
 		account?: Snippet;
 		accountAction?: Snippet;
 	};
@@ -40,7 +40,7 @@
 		onRetry,
 		onLeaderboard,
 		onRegister,
-		oneditlook,
+		oncustomise,
 		account,
 		accountAction
 	}: ProfileViewProps = $props();
@@ -51,19 +51,7 @@
 	const loading = $derived(status === "loading");
 	const groups = $derived(profile.stats ? cardsPlayedGroups(profile.stats) : []);
 
-	/**
-	 * Resolve the "Edit look" label, falling back to the English default until
-	 * the wardrobe key lands in the i18n catalogue (a later task).
-	 */
-	function wardrobeLabel(): string {
-		const fallback = "Edit look";
-		const translate = (m as Record<string, unknown>)["wardrobe_edit_look"];
-		if (typeof translate !== "function") return fallback;
-		const value = (translate as (inputs: object, opts: { locale: string }) => unknown)({}, options);
-		return typeof value === "string" && value.length > 0 ? value : fallback;
-	}
-
-	const editLookLabel = $derived(wardrobeLabel());
+	const customiseLabel = $derived(m.nav_customisation({}, options));
 
 	/** A stat number, or an em dash while loading or without data. */
 	function statValue(value: number | undefined): string {
@@ -91,23 +79,18 @@
 
 <div class="profile-sections">
 	<header class="profile-identity">
-		<Avatar loadout={profile.loadout} size={96} />
+		<div class="profile-avatar">
+			<Avatar loadout={profile.loadout} size={96} />
+		</div>
 		<h1 class="title-screen">{profile.username}</h1>
 		{#if isOwn}
-			<button class="btn-secondary profile-edit-look" type="button" onclick={() => oneditlook?.()}>
-				{editLookLabel}
+			<button class="btn-secondary profile-edit-look" type="button" onclick={() => oncustomise?.()}>
+				{customiseLabel}
 			</button>
 		{/if}
 	</header>
 
-	{#if status === "guest"}
-		<section class="profile-block">
-			<p class="profile-guest-cta">{m.profile_guest_cta({}, options)}</p>
-			<button class="btn-secondary self-start" type="button" onclick={() => onRegister?.()}>
-				{m.profile_guest_register({}, options)}
-			</button>
-		</section>
-	{:else}
+	{#if status !== "guest"}
 		<section class="profile-block">
 			<div class="profile-header">
 				<Divisor text={m.profile_section_stats({}, options)} />
@@ -160,7 +143,7 @@
 		{/if}
 	{/if}
 
-	{#if isOwn && account}
+	{#if isOwn && (account || status === "guest")}
 		<section class="profile-block">
 			<div class="profile-header">
 				<Divisor text={m.profile_section_account({}, options)} />
@@ -168,7 +151,16 @@
 					{@render accountAction()}
 				{/if}
 			</div>
-			{@render account()}
+			{#if status === "guest"}
+				<div class="profile-guest">
+					<p class="profile-guest-cta font-tiny">{m.profile_guest_cta({}, options)}</p>
+					<button class="btn btn-md" type="button" onclick={() => onRegister?.()}>
+						{m.profile_guest_register({}, options)}
+					</button>
+				</div>
+			{:else if account}
+				{@render account()}
+			{/if}
 		</section>
 	{/if}
 </div>
@@ -184,6 +176,21 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-4);
+	}
+
+	/* A fixed, non-shrinking frame: a long guest or account name must not
+	   squeeze the 96 px sprite into a clipped box. */
+	.profile-avatar {
+		flex: none;
+		width: 96px;
+		height: 96px;
+	}
+
+	.profile-guest {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: var(--space-3);
 	}
 
 	.profile-edit-look {
@@ -240,5 +247,6 @@
 
 	.profile-guest-cta {
 		max-width: 32rem;
+		text-align: center;
 	}
 </style>

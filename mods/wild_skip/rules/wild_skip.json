@@ -1,0 +1,24 @@
+{
+  "id": "wild_skip",
+  "title": "Wild Skip",
+  "description": "A Wild also skips the next player.",
+  "hooks": [
+    {
+      "on": "after:play",
+      "where": {
+        "top_of_discard": {
+          "kind": "uni:wild"
+        }
+      },
+      "nodes": [
+        {
+          "id": "n1",
+          "op": "skip_turn",
+          "args": {
+            "target": "@next_player"
+          }
+        }
+      ]
+    }
+  ]
+}

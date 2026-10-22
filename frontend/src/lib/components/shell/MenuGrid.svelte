@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
 	 * @file MenuGrid.svelte
-	 * @brief Tile grid opened by the nav Menu item: Settings, Wardrobe,
+	 * @brief Tile grid opened by the nav Menu item: Settings, Customisation,
 	 * Leaderboard. Positioning is left to the host (NavBar).
 	 */
 	import { onMount } from "svelte";
@@ -27,10 +27,10 @@
 			screen: "settings"
 		},
 		{
-			label: m.nav_wardrobe({}, { locale: storeI18n.locale }),
-			icon: "pixelart-icons-font-shirt",
+			label: m.nav_customisation({}, { locale: storeI18n.locale }),
+			icon: "pixelart-icons-font-brush",
 			disabled: false,
-			screen: "wardrobe"
+			screen: "customisation"
 		},
 		{
 			label: m.nav_leaderboard({}, { locale: storeI18n.locale }),
