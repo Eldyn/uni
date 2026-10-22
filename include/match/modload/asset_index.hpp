@@ -23,6 +23,11 @@ namespace match::modload {
 inline constexpr std::string_view kTextsBundleId = "texts";
 
 /**
+ * @brief Full SHA-256 hex digest of `bytes`.
+ */
+std::string FullContentHash(const std::string& bytes);
+
+/**
  * @brief Short content hash: the first 16 hex chars of SHA-256.
  */
 std::string ShortContentHash(const std::string& bytes);
@@ -42,6 +47,10 @@ struct AssetEntry {
     std::string slot;
     AssetTier tier = AssetTier::kLow;
     std::string hash;          /**< Short content hash (URL + ETag). */
+    std::string full_hash;     /**< Full SHA-256 (defs, client check). */
+    std::string sound_cue;     /**< Cue id when this is a sound take. */
+    std::string codec;         /**< `aac`/`opus` for a sound take. */
+    int duration_ms = 0;       /**< Sound take duration. */
     std::string content_type;  /**< Allowlist-derived MIME type. */
     std::string path;          /**< Server-side path (never sent). */
     std::uintmax_t size = 0;

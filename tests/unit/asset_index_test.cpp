@@ -8,6 +8,8 @@
 
 #include <unistd.h>
 
+#include "audio_fixtures.hpp"
+
 namespace fs = std::filesystem;
 using namespace match::modload;
 
@@ -36,6 +38,16 @@ struct TempRoot {
         std::ofstream out(file);
         out << contents;
     }
+
+    void WriteBytes(const std::string& folder,
+                    const std::string& name,
+                    const test_audio::Bytes& bytes) const {
+        fs::path file = root / folder / name;
+        fs::create_directories(file.parent_path());
+        std::ofstream out(file, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
+    }
 };
 
 void WriteImageMod(TempRoot& tmp, const std::string& bundle) {
@@ -63,6 +75,8 @@ TEST_CASE("asset index: resolves a variant by id tuple and hash") {
 
     const std::string hash = ShortContentHash("PNGDATA");
     CHECK(index.entries()[0].hash == hash);
+    CHECK(index.entries()[0].full_hash.size() == 64);
+    CHECK(index.entries()[0].full_hash.substr(0, 16) == hash);
     CHECK(index.entries()[0].content_type == "image/png");
     CHECK(index.entries()[0].tier == AssetTier::kHigh);
 
@@ -110,8 +124,44 @@ TEST_CASE("asset index: content types follow the allowlist") {
     CHECK(AssetContentType("a.jpg") == "image/jpeg");
     CHECK(AssetContentType("a.gif") == "image/gif");
     CHECK(AssetContentType("a.json") == "application/json");
+    CHECK(AssetContentType("a.m4a") == "audio/mp4");
+    CHECK(AssetContentType("a.ogg") == "audio/ogg");
     CHECK(AssetContentType("a.bmp").empty());
     CHECK(AssetContentType("a").empty());
+}
+
+TEST_CASE("asset index: a cue take is indexed under sound/low") {
+    TempRoot tmp;
+    tmp.Write("sfxmod", "mod.json",
+              R"({ "id": "sfxmod", "name": "S", "version": "1.0.0", "api": "1" })");
+    tmp.Write("sfxmod", "assets/sfx/index.json",
+              R"({ "id": "sfx", "slots": {},
+                   "uni:sounds": { "format_version": "1.0.0",
+                     "cues": { "apple": {
+                       "takes": [ { "src": "apple.m4a" }, { "src": "apple.ogg" } ] } } } })");
+    tmp.WriteBytes("sfxmod/assets/sfx", "apple.m4a", test_audio::AacFile());
+    tmp.WriteBytes("sfxmod/assets/sfx", "apple.ogg", test_audio::OpusFile());
+
+    LoadResult loaded = ScanModsDirectory(tmp.root.string());
+    REQUIRE(loaded.ok());
+    AssetIndex index = AssetIndex::Build(loaded);
+    REQUIRE(index.entries().size() == 2);
+
+    for (const AssetEntry& entry : index.entries()) {
+        CHECK(entry.slot == "sound");
+        CHECK(entry.tier == AssetTier::kLow);
+        CHECK(entry.sound_cue == "apple");
+        CHECK(entry.full_hash.size() == 64);
+        CHECK(entry.hash == entry.full_hash.substr(0, 16));
+        CHECK(entry.content_type == (entry.codec == "aac" ? "audio/mp4"
+                                                          : "audio/ogg"));
+    }
+    const std::string url = AssetIndex::Url(
+        "sfxmod", "sfx", "sound", AssetTier::kLow, index.entries()[0].hash);
+    CHECK(url == "/assets/sfxmod/sfx/sound/low/" + index.entries()[0].hash);
+    CHECK(index.Resolve("sfxmod", "sfx", "sound", "low",
+                        index.entries()[0].hash)
+          != nullptr);
 }
 
 TEST_CASE("asset index: hashes are stable and short") {

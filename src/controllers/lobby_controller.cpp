@@ -1600,6 +1600,7 @@ void LobbyController::HandleAsset(AppResponse* res, AppRequest* req) {
 
     res->writeStatus("200 OK")
        ->writeHeader("Content-Type", entry->content_type)
+       ->writeHeader("X-Content-Type-Options", "nosniff")
        ->writeHeader("Cache-Control", "public, max-age=31536000, immutable")
        ->writeHeader("ETag", "\"" + entry->hash + "\"")
        ->end(bytes);
