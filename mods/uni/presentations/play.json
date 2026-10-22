@@ -37,6 +37,14 @@
             }
           }
         }
+      },
+      {
+        "uni:tests": [
+          { "uni:test": "has_tag", "uni:tag": "uni:wild" }
+        ],
+        "uni:present": {
+          "uni:sounds": [ { "uni:sound": "play" } ]
+        }
       }
     ]
   }

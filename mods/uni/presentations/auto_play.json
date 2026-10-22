@@ -17,6 +17,7 @@
           { "uni:test": "has_tag", "uni:tag": "uni:own_log", "uni:negate": true }
         ],
         "uni:present": {
+          "uni:sounds": [ { "uni:sound": "play" } ],
           "uni:log": {
             "uni:variants": [
               "uni:log.auto_play_1",
@@ -36,6 +37,14 @@
               }
             }
           }
+        }
+      },
+      {
+        "uni:tests": [
+          { "uni:test": "has_tag", "uni:tag": "uni:wild" }
+        ],
+        "uni:present": {
+          "uni:sounds": [ { "uni:sound": "play" } ]
         }
       }
     ]

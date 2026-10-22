@@ -1893,6 +1893,7 @@ struct CueBinding {
     const char* binding_id;
     const char* event;
     std::size_t cases;
+    std::size_t cases_with_log;
     const char* cue;
 };
 
@@ -1944,11 +1945,12 @@ TEST_CASE("uni sfx: each moment names its cue once per case") {
     REQUIRE(uni != nullptr);
 
     const CueBinding expected[] = {
-        {"uni:play_log", "card_played", 1, "play"},
-        {"uni:draw_log", "cards_drawn", 6, "draw"},
-        {"uni:skip_log", "turn_skipped", 4, "skip"},
-        {"uni:reverse_log", "direction_changed", 4, "reverse"},
-        {"uni:wild_log", "active_type_changed", 6, "wild"},
+        {"uni:play_log", "card_played", 2, 1, "play"},
+        {"uni:auto_play_log", "auto_played", 2, 1, "play"},
+        {"uni:draw_log", "cards_drawn", 6, 6, "draw"},
+        {"uni:skip_log", "turn_skipped", 4, 4, "skip"},
+        {"uni:reverse_log", "direction_changed", 4, 4, "reverse"},
+        {"uni:wild_log", "active_type_changed", 6, 6, "wild"},
     };
     for (const CueBinding& row : expected) {
         CAPTURE(row.binding_id);
@@ -1961,7 +1963,7 @@ TEST_CASE("uni sfx: each moment names its cue once per case") {
             const auto& binding_case = binding->cases[index];
             REQUIRE(binding_case.sounds.size() == 1);
             CHECK(binding_case.sounds[0].sound == row.cue);
-            CHECK(binding_case.log.has_value());
+            CHECK(binding_case.log.has_value() == (index < row.cases_with_log));
         }
     }
 }
