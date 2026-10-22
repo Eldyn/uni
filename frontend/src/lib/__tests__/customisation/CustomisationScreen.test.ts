@@ -64,8 +64,17 @@ const STARTERS = ["uni:round", "uni:eyes_dot", "uni:mouth_smile"];
 const COSMETIC_ID = "uni:card_face_midnight";
 
 const POPULAR: PopularItem[] = [
-	{ item: "uni:eyes_wide", purchases: 12, wishlists: 9 },
-	{ item: COSMETIC_ID, purchases: 8, wishlists: 6 }
+	{ item: "uni:eyes_wide", purchases: 20, wishlists: 14 },
+	{ item: "uni:hat_cap", purchases: 18, wishlists: 12 },
+	{ item: "uni:hat_float", purchases: 16, wishlists: 11 },
+	{ item: "uni:mask_bandit", purchases: 14, wishlists: 10 },
+	{ item: "uni:body_scarf", purchases: 12, wishlists: 9 },
+	{ item: "uni:set_suit", purchases: 10, wishlists: 8 },
+	{ item: "uni:motif_patches", purchases: 9, wishlists: 7 },
+	{ item: "uni:eyes_dot", purchases: 8, wishlists: 6 },
+	{ item: "uni:mouth_smile", purchases: 7, wishlists: 5 },
+	{ item: "uni:round", purchases: 6, wishlists: 4 },
+	{ item: COSMETIC_ID, purchases: 5, wishlists: 3 }
 ];
 
 function cosmetic(id: string, slot: CosmeticSlot, name: string, path: string): CatalogueItem {
@@ -168,7 +177,9 @@ describe("CustomisationScreen", () => {
 		await fireEvent.click(eyes);
 		flushSync();
 
-		expect(itemIds(content(container)).sort()).toEqual(["uni:eyes_dot", "uni:eyes_wide"]);
+		const categoryRow = content(container).querySelector<HTMLElement>('[data-row="default"]');
+		if (!categoryRow) throw new Error("no category row");
+		expect(itemIds(categoryRow).sort()).toEqual(["uni:eyes_dot", "uni:eyes_wide"]);
 	});
 
 	it("keeps the preview on the selected avatar item", async () => {
@@ -218,18 +229,30 @@ describe("CustomisationScreen", () => {
 		expect(screen.queryByRole("region", { name: "Description" })).toBeNull();
 	});
 
-	it("shows the For you row first in a category and does not repeat its items", async () => {
+	it("shows one For you row at the top of the item area", async () => {
 		const { container } = render(CustomisationScreen);
 		flushSync();
 
-		await fireEvent.click(screen.getByRole("button", { name: "Eyes" }));
+		await vi.waitFor(() => expect(container.querySelector('[data-row="for-you"]')).not.toBeNull());
+
+		const rows = container.querySelectorAll('[data-row="for-you"]');
+		expect(rows).toHaveLength(1);
+
+		const forYou = rows[0] as HTMLElement;
+		expect(forYou.closest("[data-active-category]")).not.toBeNull();
+		expect(content(container).querySelector("[data-row]")).toBe(forYou);
+		expect(itemIds(forYou).length).toBeLessThanOrEqual(8);
+		expect(forYou.querySelector(".category-row-title")).toHaveClass("pypx-thick");
+	});
+
+	it("uses the thick Pypx face for every heading", async () => {
+		const { container } = render(CustomisationScreen);
 		flushSync();
 
-		const rows = content(container).querySelectorAll("[data-row]");
-		expect(rows[0]).toHaveAttribute("data-row", "for-you");
-		expect(
-			container.querySelectorAll('[data-active-category] [data-item-id="uni:eyes_wide"]')
-		).toHaveLength(1);
+		for (const category of container.querySelectorAll("[data-category]")) {
+			expect(category).toHaveClass("pypx-thick");
+		}
+		expect(container.querySelector(".customisation-content-header h2")).toHaveClass("pypx-thick");
 	});
 
 	it("hides the For you row when the popular list is empty", async () => {

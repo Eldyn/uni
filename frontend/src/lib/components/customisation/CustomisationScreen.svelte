@@ -1,7 +1,8 @@
 <!-- The customisation hub: the Bedrock-style avatar wardrobe. The left panel
-     holds the "For you" suggestion row and the avatar category list; the right
-     panel holds the live preview and the selected category's items. Avatar
-     categories hand over to the Wardrobe editor with their slot preselected. -->
+     holds the avatar category list; the right panel holds the live preview and
+     the item area, with one global "For you" strip above the category's grid.
+     Avatar categories hand over to the Wardrobe editor with their slot
+     preselected. -->
 <script lang="ts">
 	import { onMount } from "svelte";
 	import AvatarStage from "$components/shop/AvatarStage.svelte";
@@ -104,25 +105,8 @@
 		return catalogue.items.filter((item) => item.slot === slot && ownedIds.has(item.id));
 	}
 
-	/** The popular items that belong to `slot`, in popularity order. */
-	function popularForSlot(slot: AvatarSlot): CatalogueItem[] {
-		const byId = new Map(catalogue.items.map((item) => [item.id, item]));
-		const seen = new Set<string>();
-		const items: CatalogueItem[] = [];
-		for (const entry of storeShop.popular) {
-			const item = byId.get(entry.item);
-			if (!item || item.slot !== slot || seen.has(item.id)) continue;
-			seen.add(item.id);
-			items.push(item);
-		}
-		return items;
-	}
-
-	/** The slot's normal list, with the For you row removed so nothing repeats. */
-	function normalForSlot(slot: AvatarSlot): CatalogueItem[] {
-		const suggested = new Set(popularForSlot(slot).map((item) => item.id));
-		return slotItems(slot).filter((item) => !suggested.has(item.id));
-	}
+	/** One row of suggestions, so every category offers the same small strip. */
+	const FOR_YOU_LIMIT = 8;
 
 	/** The global suggestion row: every popular avatar item, deduplicated. */
 	const globalForYou = $derived.by(() => {
@@ -134,6 +118,7 @@
 			if (!item || seen.has(item.id) || !AVATAR_SLOTS.has(item.slot)) continue;
 			seen.add(item.id);
 			items.push(item);
+			if (items.length === FOR_YOU_LIMIT) break;
 		}
 		return items;
 	});
@@ -196,20 +181,11 @@
 
 	<div class="customisation-shelf">
 		<aside class="customisation-left">
-			{#if globalForYou.length > 0}
-				<section class="customisation-suggestions" aria-label={forYouLabel}>
-					<h2 class="customisation-section-title font-heading">{forYouLabel}</h2>
-					<CategoryRow label={forYouLabel} items={globalForYou} variant="for-you">
-						{@render itemTiles(globalForYou)}
-					</CategoryRow>
-				</section>
-			{/if}
-
 			<nav class="customisation-categories" aria-label={categoriesLabel}>
 				{#each AVATAR_CATEGORIES as category (category.id)}
 					<button
 						type="button"
-						class="customisation-category font-tiny"
+						class="customisation-category pypx-thick"
 						data-category={category.id}
 						aria-current={activeCategory === category.id ? "page" : undefined}
 						onclick={() => selectCategory(category.id)}
@@ -239,7 +215,7 @@
 				data-active-category={activeCategory}
 			>
 				<div class="customisation-content-header">
-					<h2 class="customisation-section-title font-heading">{activeLabel}</h2>
+					<h2 class="customisation-section-title pypx-thick">{activeLabel}</h2>
 					{#if activeAvatarCategory}
 						<button
 							type="button"
@@ -251,21 +227,19 @@
 					{/if}
 				</div>
 
+				{#if globalForYou.length > 0}
+					<CategoryRow label={forYouLabel} items={globalForYou} variant="for-you" showTitle>
+						{@render itemTiles(globalForYou)}
+					</CategoryRow>
+				{/if}
+
 				{#if activeAvatarCategory}
 					<CategoryRow
-						label={forYouLabel}
-						items={popularForSlot(activeAvatarCategory.slot)}
-						variant="for-you"
-						showTitle
-					>
-						{@render itemTiles(popularForSlot(activeAvatarCategory.slot))}
-					</CategoryRow>
-					<CategoryRow
 						label={activeLabel}
-						items={normalForSlot(activeAvatarCategory.slot)}
+						items={slotItems(activeAvatarCategory.slot)}
 						{emptyLabel}
 					>
-						{@render itemTiles(normalForSlot(activeAvatarCategory.slot))}
+						{@render itemTiles(slotItems(activeAvatarCategory.slot))}
 					</CategoryRow>
 				{/if}
 			</section>
@@ -319,17 +293,6 @@
 		font-size: var(--text-small);
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
-	}
-
-	.customisation-suggestions {
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-	}
-
-	/* The suggestion panel is narrow; three tiles across keep them readable. */
-	.customisation-suggestions :global(.category-row-grid) {
-		grid-template-columns: repeat(3, minmax(0, 1fr));
 	}
 
 	.customisation-categories {

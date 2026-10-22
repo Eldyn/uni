@@ -7,6 +7,7 @@ import { createRawSnippet } from "svelte";
 import CategoryRow from "$components/customisation/CategoryRow.svelte";
 import type { Snippet } from "svelte";
 import rowSource from "../../components/customisation/CategoryRow.svelte?raw";
+import appCss from "../../../app.css?raw";
 
 function tileSnippet(): Snippet {
 	return createRawSnippet(() => ({ render: () => "<span data-tile>tile</span>" }));
@@ -50,5 +51,27 @@ describe("CategoryRow", () => {
 			props: { label: "For you", items, children: tileSnippet() }
 		});
 		expect(container.querySelectorAll("[data-tile]")).toHaveLength(1);
+	});
+
+	it("renders the For you row's title in the thick Pypx face", () => {
+		const { container } = render(CategoryRow, {
+			props: {
+				label: "For you",
+				items: [{ id: "uni:eyes_wide" }],
+				showTitle: true,
+				variant: "for-you",
+				children: tileSnippet()
+			}
+		});
+		const title = container.querySelector(".category-row-title");
+		expect(title).toHaveClass("pypx-thick");
+		expect(cssBlock(appCss, ".pypx-thick")).toMatch(/font-family:\s*var\(--pypx\)/);
+		expect(cssBlock(appCss, ".pypx-thick")).toMatch(/font-weight:\s*800/);
+	});
+
+	it("keeps the For you tiles smaller and on a single line", () => {
+		expect(cssBlock(rowSource, '.category-row[data-row="for-you"] .category-row-grid')).toMatch(
+			/grid-template-columns:\s*repeat\(8,\s*minmax\(0,\s*1fr\)\)/
+		);
 	});
 });
