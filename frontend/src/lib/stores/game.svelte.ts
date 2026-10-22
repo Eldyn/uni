@@ -1444,11 +1444,8 @@ class StoreGame implements SessionStore {
 		if (this.isSpectator || this.isActionPending) return;
 		this.isActionPending = true;
 		this.#pendingSafetyTimer = setTimeout(() => this.#clearActionPending(), 3000);
-		// PLACEHOLDER-SFX: sfx.action.play-card, optimistic click SFX only,
-		// fires on the client-side action, not confirmed by the server's state
-		// broadcast; a human may want a separate confirmed-by-server SFX later
-		// using the ws.on(ServerAction.MatchStateUpdated) handler instead/in addition.
-		storeAudio.playSfx("sfx.action.play-card");
+		// INFO: the play cue comes from the server's card_played beat binding,
+		//       so it sounds once whether a click or an auto-play caused it.
 		ws.emit(ClientAction.MatchPlayCard, { card_id: cardId });
 	}
 

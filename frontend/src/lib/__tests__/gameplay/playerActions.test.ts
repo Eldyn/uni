@@ -1,7 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-const { mockEmit } = vi.hoisted(() => ({
-	mockEmit: vi.fn()
+const { mockEmit, mockPlaySfx } = vi.hoisted(() => ({
+	mockEmit: vi.fn(),
+	mockPlaySfx: vi.fn()
+}));
+
+vi.mock("$lib/stores/audio.svelte", () => ({
+	storeAudio: { playSfx: mockPlaySfx }
 }));
 
 vi.mock("$lib/stores/ws.svelte", () => ({
@@ -41,6 +46,11 @@ describe("game store: player action dispatching", () => {
 	it("playCard emits MatchPlayCard with card_id payload", () => {
 		storeGame.playCard(42);
 		expect(mockEmit).toHaveBeenCalledWith("match_play_card", { card_id: 42 });
+	});
+
+	it("playCard leaves the play cue to the server's card_played binding", () => {
+		storeGame.playCard(42);
+		expect(mockPlaySfx).not.toHaveBeenCalled();
 	});
 
 	it("playCard sets isActionPending true", () => {
