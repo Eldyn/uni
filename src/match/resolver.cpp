@@ -1067,13 +1067,103 @@ Resolver::WalkCode Resolver::StepWindow(WalkState& state,
     request.node_id = node.value("id", std::string());
     request.raw = node;
     if (window != nullptr) {
-        request.responders_selector =
-            window->value("responders", std::string());
+        if (window->contains("responders")) {
+            const nlohmann::json& responders = (*window)["responders"];
+            if (responders.is_string()) {
+                request.responders_selector = responders.get<std::string>();
+            } else if (!responders.is_object()) {
+                Logger::Warn("[Resolver] window responders is neither a "
+                             "selector nor an expression");
+            }
+        }
         if (window->contains("respond_with")) {
             request.respond_with = (*window)["respond_with"];
         }
         ReadWindowDuration(*window, request);
         ReadWindowKind(*window, request);
+        const auto read_flag = [window](const char* flag, bool& target) {
+            const auto found = window->find(flag);
+            if (found == window->end()) return;
+            // INFO: the compiler rejects a non-boolean, but a hand-built graph
+            //       can carry anything; a bad flag must not throw mid-walk.
+            if (!found->is_boolean()) {
+                Logger::Warn("[Resolver] window ", flag, " ", found->dump(),
+                             " is not a boolean; ignoring it");
+                return;
+            }
+            target = found->get<bool>();
+        };
+        read_flag("hold_turn", request.hold_turn);
+        read_flag("deflect", request.deflect);
+        if (const auto found = window->find("duration_ms");
+            found != window->end()) {
+            if (found->is_number_integer() && found->get<int64_t>() >= 0) {
+                request.duration_ms = found->get<int64_t>();
+            } else if (found->is_object()
+                       && found->contains("$expression")) {
+                const std::string key =
+                    node.value("id", std::string()) + "#arg.duration_ms";
+                const auto expression = state.graph->expressions.find(key);
+                if (expression == state.graph->expressions.end()) {
+                    state.result->error = "window node has no parsed duration_ms";
+                    return WalkCode::kError;
+                }
+                engine::RuleContext context = BuildRuleContext(
+                    store_, registries_, state.context, *state.frame, *this);
+                context.SetSettings(settings_);
+                const match::expr::EvalResult evaluated =
+                    match::expr::Evaluate(*expression->second, context);
+                if (const auto* error =
+                        std::get_if<match::expr::EvalError>(&evaluated)) {
+                    Logger::Warn("[Resolver] window duration_ms failed: ",
+                                 error->code, ": ", error->message);
+                } else if (const auto* value = std::get_if<int64_t>(
+                               &std::get<match::expr::Value>(evaluated))) {
+                    if (*value >= 0) request.duration_ms = *value;
+                }
+            }
+        }
+        if (window->contains("responders")) {
+            const nlohmann::json& responders = (*window)["responders"];
+            if (responders.is_object() && responders.contains("$expression")) {
+                const std::string key =
+                    node.value("id", std::string()) + "#arg.responders";
+                const auto expression = state.graph->expressions.find(key);
+                if (expression == state.graph->expressions.end()) {
+                    state.result->error = "window node has no parsed responders";
+                    return WalkCode::kError;
+                }
+                engine::RuleContext context = BuildRuleContext(
+                    store_, registries_, state.context, *state.frame, *this);
+                context.SetSettings(settings_);
+                const match::expr::EvalResult evaluated =
+                    match::expr::Evaluate(*expression->second, context);
+                if (const auto* error =
+                        std::get_if<match::expr::EvalError>(&evaluated)) {
+                    Logger::Warn("[Resolver] window responders failed: ",
+                                 error->code, ": ", error->message);
+                } else {
+                    const match::expr::Value& value =
+                        std::get<match::expr::Value>(evaluated);
+                    if (const auto* one =
+                            std::get_if<match::expr::EntityRef>(&value)) {
+                        if (const auto entity = context.ToEntity(*one);
+                            entity.has_value()) {
+                            request.responders = {*entity};
+                        }
+                    } else if (const auto* many =
+                                   std::get_if<std::vector<match::expr::EntityRef>>(
+                                       &value)) {
+                        for (const match::expr::EntityRef& ref : *many) {
+                            if (const auto entity = context.ToEntity(ref);
+                                entity.has_value()) {
+                                request.responders.push_back(*entity);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         request.filter_digest = window->value("filter_digest", std::string());
     }
     if (request.responders_selector.empty()) {

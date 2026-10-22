@@ -367,6 +367,147 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         AddNode(std::move(node));
         return;
     }
+    if (signature->kind == StepKind::kOpenWindow) {
+        if (!body.is_object() || !body.contains("responders")
+            || !body["responders"].is_string()) {
+            Error(step_pointer,
+                  "step 'open_window' requires a 'responders' selector");
+            return;
+        }
+        const std::string responders_source =
+            body["responders"].get<std::string>();
+        constexpr std::array<std::string_view, 8> kKnownWindowKeys{
+            "responders", "respond_with", "duration_ms", "reopen",
+            "hold_turn", "deflect", "if_nobody_responds",
+            "if_someone_responds"};
+        for (auto it = body.begin(); it != body.end(); ++it) {
+            if (std::find(kKnownWindowKeys.begin(), kKnownWindowKeys.end(),
+                          it.key())
+                != kKnownWindowKeys.end()) {
+                continue;
+            }
+            Error(Pointer(step_pointer, it.key()),
+                  "unknown argument '" + it.key()
+                      + "' for step 'open_window'");
+            return;
+        }
+        match::expr::ParseResult responders_parsed =
+            match::expr::ParseExpression(responders_source);
+        if (responders_parsed.error) {
+            Error(Pointer(step_pointer, "responders"),
+                  match::expr::FormatParseError(*responders_parsed.error));
+            return;
+        }
+        const match::expr::CheckResult responders_checked =
+            match::expr::CheckParsedExpression(
+                *responders_parsed.root, schema, std::nullopt, file_,
+                Pointer(step_pointer, "responders"), guard);
+        for (const Diagnostic& diagnostic : responders_checked.diagnostics) {
+            Error(Pointer(step_pointer, "responders"), diagnostic.message);
+        }
+        if (!responders_checked.diagnostics.empty()) return;
+        const match::expr::Type responder_type = *responders_checked.type;
+        if (responder_type != match::expr::Type::kSeat
+            && responder_type != match::expr::Type::kSeatSet) {
+            Error(Pointer(step_pointer, "responders"),
+                  "window responders must select a seat or a seat set");
+            return;
+        }
+        graph_.expressions[site.id + "#arg.responders"] =
+            std::shared_ptr<const match::expr::Node>(
+                std::move(responders_parsed.root));
+        json window =
+            json{{"responders", json{{"$expression", responders_source}}},
+                 {"filter_digest", "response"}};
+        for (const char* key : {"respond_with", "reopen"}) {
+            if (body.contains(key)) window[key] = body[key];
+        }
+        for (const char* flag : {"hold_turn", "deflect"}) {
+            if (!body.contains(flag)) continue;
+            if (!body[flag].is_boolean()) {
+                Error(Pointer(step_pointer, flag),
+                      std::string("window ") + flag + " must be a boolean");
+                return;
+            }
+            window[flag] = body[flag];
+        }
+        if (body.contains("duration_ms")) {
+            const json& duration = body["duration_ms"];
+            if (duration.is_number_integer()
+                && duration.get<int64_t>() >= 0) {
+                window["duration_ms"] = duration;
+            } else if (duration.is_string()) {
+                const std::string source = duration.get<std::string>();
+                match::expr::ParseResult parsed =
+                    match::expr::ParseExpression(source);
+                if (parsed.error) {
+                    Error(Pointer(step_pointer, "duration_ms"),
+                          match::expr::FormatParseError(*parsed.error));
+                    return;
+                }
+                const match::expr::CheckResult checked =
+                    match::expr::CheckParsedExpression(
+                        *parsed.root, schema, match::expr::Type::kInt, file_,
+                        Pointer(step_pointer, "duration_ms"), guard);
+                for (const Diagnostic& diagnostic : checked.diagnostics) {
+                    Error(Pointer(step_pointer, "duration_ms"),
+                          diagnostic.message);
+                }
+                if (!checked.diagnostics.empty()) return;
+                graph_.expressions[site.id + "#arg.duration_ms"] =
+                    std::shared_ptr<const match::expr::Node>(
+                        std::move(parsed.root));
+                window["duration_ms"] = json{{"$expression", source}};
+            } else {
+                Error(Pointer(step_pointer, "duration_ms"),
+                      "duration_ms must be a non-negative integer or an "
+                      "expression");
+                return;
+            }
+        }
+        const json& nobody = body.contains("if_nobody_responds")
+                                 ? body["if_nobody_responds"]
+                                 : kEmptySteps;
+        const json& someone = body.contains("if_someone_responds")
+                                  ? body["if_someone_responds"]
+                                  : kEmptySteps;
+        if (!nobody.is_array() || !someone.is_array()) {
+            Error(step_pointer,
+                  "if_nobody_responds/if_someone_responds must be arrays");
+            return;
+        }
+        const auto entry = [this](const json& steps,
+                                  const std::string& fallback) {
+            if (steps.empty()) return fallback;
+            const StepSite* first = SiteOf(steps.front());
+            return first == nullptr ? fallback : first->id;
+        };
+        const std::string nobody_entry = entry(nobody, next);
+        const std::string someone_entry = entry(someone, next);
+        json node = json{{"id", site.id}, {"window", window},
+                         {"default", nobody_entry}};
+        if (!someone.empty()) {
+            node["on_response"] = json{{"response", someone_entry}};
+        }
+        AddNode(std::move(node));
+
+        // INFO: the responder route is its own scope: `$responder` and
+        //       `$response` bind only inside `if_someone_responds`, so a
+        //       sibling step cannot read them.
+        match::expr::Schema nobody_schema = schema;
+        match::expr::GuardState nobody_guard = guard;
+        CompileList(nobody, next, nobody_guard, nobody_schema);
+        match::expr::Schema responder_schema = schema;
+        responder_schema.variables["responder"] =
+            match::expr::VariableInfo{match::expr::Type::kSeat, false};
+        responder_schema.variables["response"] =
+            match::expr::VariableInfo{match::expr::Type::kCard, false};
+        match::expr::GuardState responder_guard = guard;
+        responder_guard.bound.insert("responder");
+        responder_guard.bound.insert("response");
+        CompileList(someone, next, responder_guard, responder_schema);
+        return;
+    }
     if (signature->kind == StepKind::kIf) {
         if (!body.is_object()) {
             Error(step_pointer, "step 'if' takes an object");

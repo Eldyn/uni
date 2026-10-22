@@ -1,5 +1,6 @@
 #include "match/engine/match_instance.hpp"
 
+#include "match/engine/window_options.hpp"
 #include "match/modload/play_conditions.hpp"
 #include "match/modload/restriction.hpp"
 #include "match/ops/op_helpers.hpp"
@@ -1237,8 +1238,10 @@ void MatchInstance::OpenWindow(WindowPause pause, bool fresh_situation) {
         const int64_t member_ms =
             request.duration_ms.value_or(default_window_ms);
         longest = std::max(longest, member_ms);
-        if (request.kind == ecs::kJumpInWindowKind) {
-            hold = hold.has_value() ? std::min(*hold, member_ms) : member_ms;
+        if (const std::optional<int64_t> requested =
+                WindowRequestHoldMs(request, default_window_ms);
+            requested.has_value()) {
+            hold = hold.has_value() ? std::min(*hold, *requested) : *requested;
         }
     }
     if (!pause.followers.empty()) duration_override = longest;
@@ -1434,6 +1437,7 @@ bool MatchInstance::WindowStacksPenalty(
 
 bool MatchInstance::WindowDeflectsPenalty(
     const resolver::WindowRequest& request, ecs::Entity card) const {
+    if (WindowRequestDeflects(request)) return true;
     const std::string kind = ops::CardKindId(assembly_->store, card);
     if (kind.empty()) return false;
     const bool is_reverse = ops::CardHasTag(&assembly_->registries, kind, "reverse")

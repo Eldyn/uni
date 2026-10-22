@@ -985,6 +985,57 @@ TEST_CASE("validator: window kind must match the wire pattern") {
                    "op.type"));
 }
 
+TEST_CASE("validator: window hold_turn and deflect must be booleans") {
+    CHECK(ValidateWindowNode({{"responders", "@others"},
+                              {"duration", "env"},
+                              {"hold_turn", true},
+                              {"deflect", false}})
+              .empty());
+    CHECK(ValidateWindowNode({{"responders", "@others"},
+                              {"duration", "env"},
+                              {"hold_turn", false},
+                              {"deflect", true}})
+              .empty());
+    for (const char* flag : {"hold_turn", "deflect"}) {
+        for (const json& value : {json("yes"), json(1), json(nullptr)}) {
+            const auto errors = ValidateWindowNode(
+                {{"responders", "@others"}, {"duration", "env"}, {flag, value}});
+            CHECK(HasCheck(errors, "op.type"));
+            bool names_field = false;
+            for (const LoadError& error : errors) {
+                if (error.message.find(flag) != std::string::npos
+                    && error.message.find("boolean") != std::string::npos) {
+                    names_field = true;
+                }
+            }
+            CHECK(names_field);
+        }
+    }
+}
+
+TEST_CASE("validator: window duration_ms accepts an integer or an expression") {
+    CHECK(ValidateWindowNode({{"responders", "@others"}, {"duration_ms", 500}})
+              .empty());
+    CHECK(ValidateWindowNode({{"responders", "@others"}, {"duration_ms", 0}})
+              .empty());
+    CHECK(ValidateWindowNode(
+              {{"responders", "@others"},
+               {"duration_ms", {{"$expression", "1000 + 500"}}}})
+              .empty());
+    for (const json& value : {json(-1), json(1.5), json("1000"), json(true)}) {
+        const auto errors = ValidateWindowNode(
+            {{"responders", "@others"}, {"duration_ms", value}});
+        CHECK(HasCheck(errors, "op.type"));
+        bool names_field = false;
+        for (const LoadError& error : errors) {
+            if (error.message.find("duration_ms") != std::string::npos) {
+                names_field = true;
+            }
+        }
+        CHECK(names_field);
+    }
+}
+
 TEST_CASE("validator: window with declared fields validates clean") {
     LoadedMod mod = ValidMod();
     mod.cards[0].behaviors[0].graph = MakeGraph(

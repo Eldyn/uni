@@ -265,6 +265,7 @@ if(UNI_BUILD_TESTS)
         src/match/engine/play_evaluator.cpp
         src/match/engine/mutation_compiler.cpp
         src/match/engine/rule_context.cpp
+        src/match/engine/window_options.cpp
         src/match/view/event_projector.cpp
         src/match/view/event_sink.cpp
         src/match/view/event_tail.cpp

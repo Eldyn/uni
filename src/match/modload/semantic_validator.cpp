@@ -2984,6 +2984,23 @@ class Checker {
                 }
             }
         }
+
+        const nlohmann::json* duration_ms = field("duration_ms");
+        if (duration_ms != nullptr && !IsExpressionPlaceholder(*duration_ms)
+            && (!duration_ms->is_number_integer()
+                || duration_ms->get<int64_t>() < 0)) {
+            buckets_.ops.push_back(Err(
+                "op.type", ctx.artifact, ctx.path,
+                "window duration_ms must be a non-negative integer"));
+        }
+        for (const char* flag : {"hold_turn", "deflect"}) {
+            const nlohmann::json* value = field(flag);
+            if (value != nullptr && !value->is_boolean()) {
+                buckets_.ops.push_back(Err(
+                    "op.type", ctx.artifact, ctx.path,
+                    std::string("window ") + flag + " must be a boolean"));
+            }
+        }
     }
 
     void CheckNode(const NodeInfo& info, const GraphCtx& base_ctx) {
