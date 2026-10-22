@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -1839,4 +1840,179 @@ TEST_CASE("binding fixtures: the parity fixtures pass the file schema") {
     }
     CHECK(checked > 0);
     CHECK(checked == expected);
+}
+
+// --- the uni sfx bindings --------------------------------------------------
+
+namespace {
+
+const match::modload::LoadedMod* FindLoadedMod(const LoadResult& loaded,
+                                               const std::string& mod_id) {
+    for (const auto& mod : loaded.mods) {
+        if (mod.manifest.id == mod_id) return &mod;
+    }
+    return nullptr;
+}
+
+const match::modload::BindingDef* FindBinding(
+    const match::modload::LoadedMod& mod, const std::string& binding_id) {
+    for (const auto& binding : mod.bindings) {
+        if (binding.binding_id == binding_id) return &binding;
+    }
+    return nullptr;
+}
+
+std::set<std::string> ReferencedSounds(const match::modload::LoadedMod& mod) {
+    std::set<std::string> ids;
+    for (const auto& binding : mod.bindings) {
+        for (const auto& binding_case : binding.cases) {
+            for (const auto& sound : binding_case.sounds) {
+                ids.insert(sound.sound);
+            }
+        }
+    }
+    return ids;
+}
+
+std::set<std::string> CueIds(const match::modload::LoadedMod& mod) {
+    std::set<std::string> ids;
+    for (const auto& bundle : mod.assets) {
+        for (const auto& cue : bundle.sounds) ids.insert(cue.id);
+    }
+    return ids;
+}
+
+/* INFO: a sound reference is a bare local cue id. The client qualifies it
+ *       with the binding namespace (`qualifySound`), so the wire id is
+ *       `uni:play` while the file says `play`; a `:` in the file is rejected
+ *       by the validator as a foreign namespace. */
+const std::vector<std::string> kUniCueIds = {
+    "defeat", "draw", "play", "reverse", "skip", "wild", "win"};
+
+struct CueBinding {
+    const char* binding_id;
+    const char* event;
+    std::size_t cases;
+    const char* cue;
+};
+
+}  // namespace
+
+TEST_CASE("uni sfx: the semantic validator accepts every cue reference") {
+    const LoadResult loaded = LoadRealMods();
+    REQUIRE(loaded.ok());
+    const auto* uni = FindLoadedMod(loaded, "uni");
+    REQUIRE(uni != nullptr);
+
+    match::modload::SemanticValidator validator(SchemaDir());
+    const auto errors = validator.ValidateMod(*uni);
+    CAPTURE(Describe(errors));
+    CHECK(errors.empty());
+
+    const std::set<std::string> referenced = ReferencedSounds(*uni);
+    for (const std::string& cue : kUniCueIds) {
+        CAPTURE(cue);
+        CHECK(referenced.count(cue) >= 1);
+    }
+}
+
+TEST_CASE("uni sfx: no cue of the pack is an orphan") {
+    const LoadResult loaded = LoadRealMods();
+    REQUIRE(loaded.ok());
+    const auto* uni = FindLoadedMod(loaded, "uni");
+    REQUIRE(uni != nullptr);
+
+    const std::set<std::string> cues = CueIds(*uni);
+    CHECK(cues.size() == kUniCueIds.size());
+    const std::set<std::string> referenced = ReferencedSounds(*uni);
+    for (const std::string& cue : cues) {
+        CHECK_MESSAGE(referenced.count(cue) >= 1,
+                      "cue '" << cue << "' is an orphan");
+    }
+
+    match::modload::SemanticValidator validator(SchemaDir());
+    for (const auto& warning : validator.WarningsOf(*uni)) {
+        MESSAGE(warning.check << ": " << warning.message);
+        CHECK(warning.check != "asset.sound.orphan");
+    }
+}
+
+TEST_CASE("uni sfx: each moment names its cue once per case") {
+    const LoadResult loaded = LoadRealMods();
+    REQUIRE(loaded.ok());
+    const auto* uni = FindLoadedMod(loaded, "uni");
+    REQUIRE(uni != nullptr);
+
+    const CueBinding expected[] = {
+        {"uni:play_log", "card_played", 1, "play"},
+        {"uni:draw_log", "cards_drawn", 6, "draw"},
+        {"uni:skip_log", "turn_skipped", 4, "skip"},
+        {"uni:reverse_log", "direction_changed", 4, "reverse"},
+        {"uni:wild_log", "active_type_changed", 6, "wild"},
+    };
+    for (const CueBinding& row : expected) {
+        CAPTURE(row.binding_id);
+        const auto* binding = FindBinding(*uni, row.binding_id);
+        REQUIRE(binding != nullptr);
+        CHECK(binding->event == row.event);
+        REQUIRE(binding->cases.size() == row.cases);
+        for (std::size_t index = 0; index < binding->cases.size(); ++index) {
+            CAPTURE(index);
+            const auto& binding_case = binding->cases[index];
+            REQUIRE(binding_case.sounds.size() == 1);
+            CHECK(binding_case.sounds[0].sound == row.cue);
+            CHECK(binding_case.log.has_value());
+        }
+    }
+}
+
+TEST_CASE("uni sfx: wild logs never double the wild cue") {
+    const LoadResult loaded = LoadRealMods();
+    REQUIRE(loaded.ok());
+    const auto* uni = FindLoadedMod(loaded, "uni");
+    REQUIRE(uni != nullptr);
+
+    for (const char* binding_id : {"uni:play_wild_log", "uni:auto_play_wild_log"}) {
+        CAPTURE(binding_id);
+        const auto* binding = FindBinding(*uni, binding_id);
+        REQUIRE(binding != nullptr);
+        CHECK(binding->event == "active_type_changed");
+        for (const auto& binding_case : binding->cases) {
+            CHECK(binding_case.sounds.empty());
+        }
+    }
+}
+
+TEST_CASE("uni sfx: match end plays win for self and defeat for other") {
+    const LoadResult loaded = LoadRealMods();
+    REQUIRE(loaded.ok());
+    const auto* uni = FindLoadedMod(loaded, "uni");
+    REQUIRE(uni != nullptr);
+
+    const auto* binding = FindBinding(*uni, "uni:win_log");
+    REQUIRE(binding != nullptr);
+    CHECK(binding->event == "match_ended");
+    CHECK(binding->select == "first");
+    REQUIRE(binding->cases.size() == 2);
+
+    for (const auto& binding_case : binding->cases) {
+        REQUIRE(binding_case.tests.size() == 3);
+        CHECK(binding_case.tests[0].test == "exists");
+        CHECK(binding_case.tests[0].field == "target");
+        CHECK(binding_case.tests[1].test == "equals");
+        CHECK(binding_case.tests[1].field == "target");
+        CHECK(binding_case.tests[1].negate);
+        CHECK(binding_case.tests[2].test == "relation");
+        CHECK(binding_case.tests[2].role == "target");
+        REQUIRE(binding_case.log.has_value());
+        CHECK(binding_case.log->variants
+              == std::vector<std::string>{"uni:log.win_1", "uni:log.win_2"});
+        CHECK(binding_case.log->params.at("name").field == "target");
+        REQUIRE(binding_case.sounds.size() == 1);
+    }
+
+    CHECK(binding->cases[0].tests[2].relation == "self");
+    CHECK(binding->cases[0].sounds[0].sound == "win");
+    CHECK(binding->cases[1].tests[2].relation == "other");
+    CHECK(binding->cases[1].sounds[0].sound == "defeat");
 }
