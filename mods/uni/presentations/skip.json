@@ -18,6 +18,7 @@
           { "uni:test": "caused_by", "uni:value": "auto_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true }
         ],
         "uni:present": {
+          "uni:sounds": [ { "uni:sound": "skip" } ],
           "uni:log": {
             "uni:variants": [
               "uni:log.skip_streak",
@@ -42,6 +43,7 @@
           { "uni:test": "caused_by", "uni:value": "auto_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true }
         ],
         "uni:present": {
+          "uni:sounds": [ { "uni:sound": "skip" } ],
           "uni:log": {
             "uni:variants": [
               "uni:log.skip_third"
@@ -65,6 +67,7 @@
           { "uni:test": "caused_by", "uni:value": "auto_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true }
         ],
         "uni:present": {
+          "uni:sounds": [ { "uni:sound": "skip" } ],
           "uni:log": {
             "uni:variants": [
               "uni:log.skip_again",
@@ -84,6 +87,7 @@
           { "uni:test": "caused_by", "uni:value": "auto_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true }
         ],
         "uni:present": {
+          "uni:sounds": [ { "uni:sound": "skip" } ],
           "uni:log": {
             "uni:variants": [
               "uni:log.skip"

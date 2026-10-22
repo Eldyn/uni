@@ -16,6 +16,7 @@
           }
         ],
         "uni:present": {
+          "uni:sounds": [ { "uni:sound": "draw" } ],
           "uni:log": {
             "uni:variants": [
               "uni:log.stack_taken_1",
@@ -60,6 +61,7 @@
           { "uni:test": "caused_by", "uni:value": "auto_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true }
         ],
         "uni:present": {
+          "uni:sounds": [ { "uni:sound": "draw" } ],
           "uni:log": {
             "uni:variants": [
               "uni:log.draw_big_hand_1",
@@ -104,6 +106,7 @@
           { "uni:test": "caused_by", "uni:value": "auto_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true }
         ],
         "uni:present": {
+          "uni:sounds": [ { "uni:sound": "draw" } ],
           "uni:log": {
             "uni:variants": [
               "uni:log.draw_large_1"
@@ -147,6 +150,7 @@
           { "uni:test": "caused_by", "uni:value": "auto_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true }
         ],
         "uni:present": {
+          "uni:sounds": [ { "uni:sound": "draw" } ],
           "uni:log": {
             "uni:variants": [
               "uni:log.draw_first_1",
@@ -192,6 +196,7 @@
           { "uni:test": "caused_by", "uni:value": "auto_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true }
         ],
         "uni:present": {
+          "uni:sounds": [ { "uni:sound": "draw" } ],
           "uni:log": {
             "uni:variants": [
               "uni:log.draw_many_1",
@@ -231,6 +236,7 @@
           { "uni:test": "caused_by", "uni:value": "auto_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true }
         ],
         "uni:present": {
+          "uni:sounds": [ { "uni:sound": "draw" } ],
           "uni:log": {
             "uni:variants": [
               "uni:log.draw_generic_1",
