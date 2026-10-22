@@ -48,6 +48,15 @@ const PATH_SCREENS: Record<string, AppScreen> = Object.fromEntries(
 	Object.entries(SCREEN_PATHS).map(([screen, path]) => [path, screen as AppScreen])
 );
 
+/**
+ * Old paths that now land on a different screen. The Wardrobe is part of
+ * Customisation, so `/wardrobe` opens the hub and keeps it the single entry
+ * point; the editor stays reachable in-app with its slot preselected.
+ */
+const PATH_REDIRECTS: Record<string, AppScreen> = {
+	"/wardrobe": "customisation"
+};
+
 /** Maps a screen to the URL path it should be reachable at. */
 export function pathForScreen(screen: AppScreen): string {
 	return SCREEN_PATHS[screen];
@@ -55,7 +64,7 @@ export function pathForScreen(screen: AppScreen): string {
 
 /** Maps a URL path back to its screen, or null if it isn't one of ours. */
 export function screenForPath(path: string): AppScreen | null {
-	return PATH_SCREENS[path] ?? null;
+	return PATH_REDIRECTS[path] ?? PATH_SCREENS[path] ?? null;
 }
 
 /** Matches the share-link format produced by LobbyScreen's invite copy button. */

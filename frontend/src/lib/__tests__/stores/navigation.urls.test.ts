@@ -18,4 +18,9 @@ describe("pathForScreen / screenForPath", () => {
 	it("returns null for an unrecognised path", () => {
 		expect(screenForPath("/nonexistent")).toBeNull();
 	});
+
+	it("redirects the old wardrobe path to customisation", () => {
+		expect(screenForPath("/wardrobe")).toBe("customisation");
+		expect(pathForScreen("customisation")).toBe("/customisation");
+	});
 });

@@ -34,12 +34,15 @@ describe("wardrobe navigation", () => {
 		window.history.replaceState(null, "", "/");
 	});
 
-	it("maps the wardrobe screen to /wardrobe and back", () => {
+	it("keeps the wardrobe editor reachable in-app at /wardrobe", () => {
 		expect(pathForScreen("wardrobe")).toBe("/wardrobe");
-		expect(screenForPath("/wardrobe")).toBe("wardrobe");
 	});
 
-	it("reaches the wardrobe for a logged-in account", () => {
+	it("redirects the old /wardrobe entry to customisation", () => {
+		expect(screenForPath("/wardrobe")).toBe("customisation");
+	});
+
+	it("reaches the wardrobe editor for a logged-in account", () => {
 		authState.isLoggedIn = true;
 		const nav = new StoreNavigation();
 
@@ -47,7 +50,7 @@ describe("wardrobe navigation", () => {
 		expect(nav.current).toBe("wardrobe");
 	});
 
-	it("reaches the wardrobe for a guest, whose screen shows the register prompt", () => {
+	it("reaches the wardrobe editor for a guest, whose screen shows the register prompt", () => {
 		authState.isGuest = true;
 		const nav = new StoreNavigation();
 
@@ -55,31 +58,31 @@ describe("wardrobe navigation", () => {
 		expect(nav.current).toBe("wardrobe");
 	});
 
-	it("refuses the wardrobe when neither logged in nor guest", () => {
+	it("refuses the wardrobe editor when neither logged in nor guest", () => {
 		const nav = new StoreNavigation();
 
 		expect(nav.goto("wardrobe")).toBe(false);
 		expect(nav.current).not.toBe("wardrobe");
 	});
 
-	it("defers a cold load of /wardrobe until the account session resolves", () => {
+	it("lands a cold load of /wardrobe on customisation once the session resolves", () => {
 		const nav = new StoreNavigation("/wardrobe");
-		// The guard fails at construction: auth has not been restored yet.
+		// The customisation guard fails at construction: auth is not restored yet.
 		expect(nav.current).toBe("main");
-		expect(nav.initialScreen).toBe("wardrobe");
+		expect(nav.initialScreen).toBe("customisation");
 
 		authState.isLoggedIn = true;
 		nav.applyInitialScreen();
 
-		expect(nav.current).toBe("wardrobe");
+		expect(nav.current).toBe("customisation");
 	});
 
-	it("lands a guest who cold loads /wardrobe on the wardrobe", () => {
+	it("lands a guest who cold loads /wardrobe on customisation", () => {
 		const nav = new StoreNavigation("/wardrobe");
 		authState.isGuest = true;
 		nav.applyInitialScreen();
 
-		expect(nav.current).toBe("wardrobe");
+		expect(nav.current).toBe("customisation");
 	});
 
 	it("keeps an anonymous cold load of /wardrobe on home", () => {
