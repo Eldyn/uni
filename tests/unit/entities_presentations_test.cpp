@@ -17,6 +17,8 @@
 
 #include <unistd.h>
 
+#include "audio_fixtures.hpp"
+
 /**
  * @file entities_presentations_test.cpp
  * @brief entities/presentations ingest: loader accept/reject, duplicate ids
@@ -576,6 +578,51 @@ TEST_CASE("entities_presentations: an unresolved sound clip is an error") {
       "components": { "audio.sound": { "clip": "nope" } }
     })");
     CHECK(HasCheck(errors, "asset.dep.missing"));
+}
+
+TEST_CASE("entities_presentations: a cue id resolves an entity sound clip") {
+    TempModsRoot root;
+    WriteMod(root, "test_mod", kManifest);
+    WriteFile(root.root / "test_mod/assets/sfx/index.json", R"({
+      "id": "sfx", "license": "CC0-1.0", "author": "t", "slots": {},
+      "uni:sounds": { "format_version": "1.0.0",
+        "cues": { "roll": { "takes": [ { "src": "roll.m4a" } ] } } }
+    })");
+    WriteFile(root.root / "test_mod/entities/dice.json", R"({
+      "id": "dice",
+      "components": { "audio.sound": { "clip": "roll" } }
+    })");
+
+    auto errors = ValidateModFrom(root);
+    CHECK_FALSE(HasCheck(errors, "asset.dep.missing"));
+}
+
+TEST_CASE("entities_presentations: an orphan cue warns") {
+    TempModsRoot root;
+    WriteMod(root, "test_mod", kManifest);
+    WriteFile(root.root / "test_mod/assets/sfx/index.json", R"({
+      "id": "sfx", "license": "CC0-1.0", "author": "t", "slots": {},
+      "uni:sounds": { "format_version": "1.0.0",
+        "cues": { "unused": { "takes": [ { "src": "unused.m4a" } ] } } }
+    })");
+    {
+        const auto bytes = test_audio::AacFile();
+        std::ofstream out(root.root / "test_mod/assets/sfx/unused.m4a",
+                          std::ios::binary);
+        out.write(reinterpret_cast<const char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
+    }
+
+    // A cue without a binding, beat, entity or resolver is a warning.
+    LoadResult loaded = ScanModsDirectory(root.root.string());
+    REQUIRE(loaded.ok());
+    match::modload::SemanticValidator validator(SchemaDir());
+    const auto warnings = validator.WarningsOf(loaded.mods[0]);
+    bool orphan = false;
+    for (const auto& warning : warnings) {
+        if (warning.check == "asset.sound.orphan") orphan = true;
+    }
+    CHECK(orphan);
 }
 
 TEST_CASE("entities_presentations: a declared sound clip resolves") {

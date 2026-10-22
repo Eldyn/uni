@@ -684,6 +684,21 @@ TEST_CASE("binding validation: a sound value of another mod is unknown") {
     CHECK(HasCheck(Validate(loaded), "binding.sound.unknown"));
 }
 
+TEST_CASE("binding validation: a cue id resolves and a foreign cue is named") {
+    LoadResult loaded = LoadApple();
+    REQUIRE(loaded.ok());
+    match::modload::SoundCueDef cue;
+    cue.id = "apple";
+    loaded.mods[0].assets[0].sounds.push_back(cue);
+    auto& sound = loaded.mods[0].bindings[0].cases[0].sounds[0].sound;
+
+    sound = "apple";
+    CHECK(Validate(loaded).empty());
+
+    sound = "other_mod:apple";
+    CHECK(HasCheck(Validate(loaded), "binding.sound.foreign"));
+}
+
 TEST_CASE("binding validation: log variant keys are checked") {
     LoadResult loaded = LoadApple();
     REQUIRE(loaded.ok());
@@ -997,7 +1012,11 @@ TEST_CASE("test mod: the binding validates without an error or a warning") {
     const auto errors = validator.ValidateMod(TestMod(loaded));
     CAPTURE(Describe(errors));
     CHECK(errors.empty());
-    CHECK(validator.WarningsOf(TestMod(loaded)).empty());
+    const auto warnings = validator.WarningsOf(TestMod(loaded));
+    for (const auto& warning : warnings) {
+        MESSAGE(warning.check << ": " << warning.message);
+    }
+    CHECK(warnings.empty());
 }
 
 TEST_CASE("standard mods: each binding validates cleanly") {

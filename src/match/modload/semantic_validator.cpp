@@ -698,6 +698,7 @@ class Checker {
         CheckTexts();
         CheckOutcomeResolvers();
         CheckAssetDependencies();
+        CheckSoundCues();
     }
 
     const Buckets& buckets() const { return buckets_; }
@@ -1733,51 +1734,40 @@ class Checker {
         }
     }
 
-    /* INFO: the sound values of the `sound` slots that the mod ships. */
-    static std::set<std::string> SoundValuesOf(const LoadedMod& mod) {
-        std::set<std::string> values;
+    /* INFO: the cue ids that the mod ships in its asset bundles. */
+    static std::set<std::string> CueIdsOf(const LoadedMod& mod) {
+        std::set<std::string> ids;
         for (const auto& bundle : mod.assets) {
-            for (const auto& slot : bundle.slots) {
-                if (slot.name != "sound") continue;
-                for (const auto& variant : slot.variants) {
-                    if (variant.value.has_value()) {
-                        values.insert(*variant.value);
-                    }
-                    if (!variant.file.has_value()) continue;
-                    const std::string& file = *variant.file;
-                    values.insert(file);
-                    const auto slash = file.find_last_of('/');
-                    const std::string base = slash == std::string::npos
-                                                 ? file
-                                                 : file.substr(slash + 1);
-                    values.insert(base);
-                    const auto dot = base.find_last_of('.');
-                    if (dot != std::string::npos) {
-                        values.insert(base.substr(0, dot));
-                    }
-                }
-            }
+            for (const auto& cue : bundle.sounds) ids.insert(cue.id);
         }
-        return values;
+        return ids;
     }
 
     void CheckBindingSounds(const std::string& path, const LoadedMod& mod,
                             const BindingDef& binding,
                             const BindingCaseDef& binding_case) {
         namespace keys = binding_keys;
-        const std::set<std::string> own_sounds = SoundValuesOf(mod);
+        const std::set<std::string> own_cues = CueIdsOf(mod);
         for (const BindingSoundDef& sound : binding_case.sounds) {
+            if (sound.sound.find(':') != std::string::npos) {
+                buckets_.presentations.push_back(Err(
+                    "binding.sound.foreign", "presentations", path,
+                    "binding '" + binding.binding_id + "' uses the sound '"
+                        + sound.sound
+                        + "', which is not a core sound and names another "
+                          "namespace"));
+                continue;
+            }
             const bool core =
                 std::find(keys::kCoreSoundIds.begin(),
                           keys::kCoreSoundIds.end(), sound.sound)
                 != keys::kCoreSoundIds.end();
-            if (core || own_sounds.count(sound.sound) != 0) continue;
+            if (core || own_cues.count(sound.sound) != 0) continue;
             buckets_.presentations.push_back(Err(
                 "binding.sound.unknown", "presentations", path,
                 "binding '" + binding.binding_id + "' uses the sound '"
                     + sound.sound
-                    + "', which is no core sound and no sound value of an "
-                      "asset bundle of this mod"));
+                    + "', which is no core sound and no cue of this mod"));
         }
     }
 
@@ -2382,6 +2372,17 @@ class Checker {
                 }
             }
 
+            // A sound cue id is a valid `audio.sound.clip`; core ids stay
+            // valid targets too.
+            for (const auto& bundle : mod->assets) {
+                for (const auto& cue : bundle.sounds) {
+                    slots["sound"].insert(cue.id);
+                }
+            }
+            for (const std::string_view core : binding_keys::kCoreSoundIds) {
+                slots["sound"].insert(std::string(core));
+            }
+
             for (const auto& entity : mod->entities) {
                 const std::string path =
                     mod->path + "/entities/" + entity.id + ".json";
@@ -2407,6 +2408,72 @@ class Checker {
                                 + ref->slot + " '" + token
                                 + "' which no asset bundle declares"));
                     }
+                }
+            }
+        }
+    }
+
+    /* INFO: an orphan cue is a warning, not an error: `emitSound` payloads are
+     *       open JSON and a static scan cannot be complete. */
+    void CheckSoundCues() {
+        std::set<std::string> referenced;
+        for (const LoadedMod* mod : mods_) {
+            for (const BindingDef& binding : mod->bindings) {
+                for (const BindingCaseDef& binding_case : binding.cases) {
+                    for (const BindingSoundDef& sound : binding_case.sounds) {
+                        referenced.insert(sound.sound);
+                    }
+                    for (const nlohmann::json& beat : binding_case.beats) {
+                        if (!beat.is_array()) continue;
+                        for (const nlohmann::json& step : beat) {
+                            if (!step.is_object() || !step.contains("payload")
+                                || !step["payload"].is_object()) {
+                                continue;
+                            }
+                            for (const char* key : {"sound", "id"}) {
+                                auto value = step["payload"].find(key);
+                                if (value != step["payload"].end()
+                                    && value->is_string()) {
+                                    referenced.insert(value->get<std::string>());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for (const EntityDef& entity : mod->entities) {
+                for (const auto& component : entity.components) {
+                    if (!component.params.is_object()) continue;
+                    if (component.name == "audio.sound") {
+                        auto clip = component.params.find("clip");
+                        if (clip != component.params.end() && clip->is_string()) {
+                            referenced.insert(clip->get<std::string>());
+                        }
+                    }
+                    if (component.name == "outcome.resolver") {
+                        for (const auto& [key, descriptor] :
+                             component.params.items()) {
+                            if (!descriptor.is_object()) continue;
+                            auto sound = descriptor.find("sound");
+                            if (sound != descriptor.end() && sound->is_string()) {
+                                referenced.insert(sound->get<std::string>());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (const LoadedMod* mod : mods_) {
+            for (const AssetBundleDef& bundle : mod->assets) {
+                for (const SoundCueDef& cue : bundle.sounds) {
+                    if (referenced.count(cue.id) != 0) continue;
+                    if (cue.takes.empty()) continue;  // silent sugar
+                    buckets_.warnings.push_back(LoadWarning{
+                        "asset.sound.orphan", "assets",
+                        bundle.folder + "/index.json",
+                        "cue '" + cue.id
+                            + "' is not named by any binding, beat, entity "
+                              "or resolver"});
                 }
             }
         }
