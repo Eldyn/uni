@@ -1,7 +1,9 @@
 #include <doctest/doctest.h>
 #include <match/expr/condition.hpp>
 #include <match/modload/restriction.hpp>
+#include <match/modload/rule_schema.hpp>
 #include <match/modload/semantic_validator.hpp>
+#include <match/modload/step_compiler.hpp>
 #include <match/modload/vocabulary.hpp>
 
 #include <filesystem>
@@ -609,7 +611,7 @@ TEST_CASE("validator: unreachable node is graph.unreachable") {
     CHECK(HasCheck(errors, "graph.unreachable"));
 }
 
-TEST_CASE("validator: window node without a default route") {
+TEST_CASE("validator: a window node may end the graph without a default route") {
     LoadedMod mod = ValidMod();
     mod.cards[0].behaviors[0].graph = MakeGraph(
         {json{{"id", "w1"},
@@ -620,7 +622,7 @@ TEST_CASE("validator: window node without a default route") {
         {"on_play", mod.cards[0].behaviors[0].graph.raw}};
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMod(mod);
-    CHECK(HasCheck(errors, "window.default"));
+    CHECK(errors.empty());
 }
 
 TEST_CASE("validator: call_original outside a wrap mutation") {
@@ -957,6 +959,19 @@ std::vector<LoadError> ValidateWindowNode(const json& window) {
     return v.ValidateMod(mod);
 }
 
+/** @brief Validate a graph compiled by the real `open_window` compiler. */
+std::vector<LoadError> ValidateCompiledSteps(const json& steps) {
+    const StepCompileResult compiled =
+        CompileSteps(steps, RuleSchema("play"), "rules/x.json", "/steps");
+    REQUIRE(compiled.diagnostics.empty());
+    LoadedMod mod = ValidMod();
+    mod.cards[0].behaviors[0].graph = compiled.graph;
+    mod.cards[0].raw["behavior"] = json{
+        {"on_play", compiled.graph.raw}};
+    SemanticValidator v(SchemaDir());
+    return v.ValidateMod(mod);
+}
+
 }  // namespace
 
 TEST_CASE("validator: window duration accepts a non-negative integer") {
@@ -985,18 +1000,20 @@ TEST_CASE("validator: window kind must match the wire pattern") {
                    "op.type"));
 }
 
-TEST_CASE("validator: window hold_turn and deflect must be booleans") {
+TEST_CASE("validator: window hold_turn, deflect and reopen must be booleans") {
     CHECK(ValidateWindowNode({{"responders", "@others"},
                               {"duration", "env"},
                               {"hold_turn", true},
-                              {"deflect", false}})
+                              {"deflect", false},
+                              {"reopen", true}})
               .empty());
     CHECK(ValidateWindowNode({{"responders", "@others"},
                               {"duration", "env"},
                               {"hold_turn", false},
-                              {"deflect", true}})
+                              {"deflect", true},
+                              {"reopen", false}})
               .empty());
-    for (const char* flag : {"hold_turn", "deflect"}) {
+    for (const char* flag : {"hold_turn", "deflect", "reopen"}) {
         for (const json& value : {json("yes"), json(1), json(nullptr)}) {
             const auto errors = ValidateWindowNode(
                 {{"responders", "@others"}, {"duration", "env"}, {flag, value}});
@@ -1033,7 +1050,28 @@ TEST_CASE("validator: window duration_ms accepts an integer or an expression") {
             }
         }
         CHECK(names_field);
+        bool names_expression = false;
+        for (const LoadError& error : errors) {
+            if (error.message.find("or an expression") != std::string::npos) {
+                names_expression = true;
+            }
+        }
+        CHECK(names_expression);
     }
+}
+
+TEST_CASE("validator: a terminal open_window compiles and validates") {
+    const json no_branches =
+        json::array({json{{"open_window", {{"responders", "@others"}}}}});
+    CHECK(ValidateCompiledSteps(no_branches).empty());
+
+    json someone_step = json::object();
+    someone_step["open_window"] = json::object();
+    someone_step["open_window"]["responders"] = "@others";
+    someone_step["open_window"]["if_someone_responds"] =
+        json::array({json{{"advance_turn", json::object()}}});
+    const json someone_only = json::array({someone_step});
+    CHECK(ValidateCompiledSteps(someone_only).empty());
 }
 
 TEST_CASE("validator: window with declared fields validates clean") {

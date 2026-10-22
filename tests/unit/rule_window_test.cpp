@@ -2,7 +2,6 @@
 
 #include <match/ecs/components.hpp>
 #include <match/engine/window_options.hpp>
-#include <match/expr/parser.hpp>
 #include <match/modload/rule_schema.hpp>
 #include <match/modload/step_compiler.hpp>
 #include <match/resolver.hpp>
@@ -10,9 +9,6 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
-#include <map>
-#include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -68,12 +64,6 @@ struct WindowFixture {
         return resolver.Resolve(graph, "m", context, frame);
     }
 };
-
-std::shared_ptr<const match::expr::Node> Parse(const char* source) {
-    match::expr::ParseResult parsed = match::expr::ParseExpression(source);
-    REQUIRE(parsed.root != nullptr);
-    return std::shared_ptr<const match::expr::Node>(std::move(parsed.root));
-}
 
 BehaviorGraph MakeGraph(json nodes) {
     BehaviorGraph graph;
@@ -170,6 +160,20 @@ TEST_CASE("open_window: duration_ms accepts an int expression") {
     CHECK(result.graph.expressions.contains("s0#arg.duration_ms"));
 }
 
+TEST_CASE("open_window: duration_ms accepts the canonical expression object") {
+    const modload::StepCompileResult result = modload::CompileSteps(
+        json::parse(R"([
+            {"open_window": {
+                "responders": "@next",
+                "duration_ms": {"expression": "1000 + 500"}}}
+        ])"),
+        modload::RuleSchema("play"), "rules/x.json", "/steps");
+    REQUIRE(result.diagnostics.empty());
+    CHECK(result.graph.nodes[0]["window"]["duration_ms"]
+          == json{{"$expression", "1000 + 500"}});
+    CHECK(result.graph.expressions.contains("s0#arg.duration_ms"));
+}
+
 TEST_CASE("open_window: the responder branch can read $response and $responder") {
     const modload::ExprTypeMap card_properties{
         {"uni:stunned", match::expr::Type::kBool}};
@@ -213,15 +217,18 @@ TEST_CASE("open_window: empty branches route to the following step or stop") {
     REQUIRE(both_empty.diagnostics.empty());
     REQUIRE(both_empty.graph.nodes.size() == 2);
     CHECK(both_empty.graph.nodes[0]["default"] == "s1");
-    CHECK_FALSE(both_empty.graph.nodes[0].contains("on_response"));
+    // INFO: the responder route is always emitted, even when the branch is
+    //       empty: it falls through to the following step.
+    CHECK(both_empty.graph.nodes[0]["on_response"]["response"] == "s1");
 
     const modload::StepCompileResult omitted = modload::CompileSteps(
         json::array({json{{"open_window", {{"responders", "@next"}}}}}),
         modload::RuleSchema("play"), "rules/x.json", "/steps");
     REQUIRE(omitted.diagnostics.empty());
     REQUIRE(omitted.graph.nodes.size() == 1);
-    CHECK(omitted.graph.nodes[0]["default"] == "");
-    CHECK_FALSE(omitted.graph.nodes[0].contains("on_response"));
+    // INFO: a terminal window omits `default` and stops on an empty response.
+    CHECK_FALSE(omitted.graph.nodes[0].contains("default"));
+    CHECK(omitted.graph.nodes[0]["on_response"]["response"] == "");
 
     const modload::StepCompileResult nobody_only = modload::CompileSteps(
         OpenWindowSteps(json{{"responders", "@next"},
@@ -231,7 +238,8 @@ TEST_CASE("open_window: empty branches route to the following step or stop") {
     REQUIRE(nobody_only.diagnostics.empty());
     REQUIRE(nobody_only.graph.nodes.size() == 3);
     CHECK(nobody_only.graph.nodes[0]["default"] == "s1");
-    CHECK_FALSE(nobody_only.graph.nodes[0].contains("on_response"));
+    // INFO: a winner must not fall into the nobody branch.
+    CHECK(nobody_only.graph.nodes[0]["on_response"]["response"] == "s2");
     CHECK(nobody_only.graph.nodes[1]["next"] == "s2");
 
     const modload::StepCompileResult someone_only = modload::CompileSteps(
@@ -247,6 +255,58 @@ TEST_CASE("open_window: empty branches route to the following step or stop") {
     CHECK(someone_only.graph.nodes[1]["next"] == "s2");
 }
 
+TEST_CASE("open_window: a terminal window compiles without a default route") {
+    const auto compile = [](const json& body) {
+        return modload::CompileSteps(
+            json::array({json{{"open_window", body}}}),
+            modload::RuleSchema("play"), "rules/x.json", "/steps");
+    };
+
+    const modload::StepCompileResult bare = compile({{"responders", "@others"}});
+    REQUIRE(bare.diagnostics.empty());
+    REQUIRE(bare.graph.nodes.size() == 1);
+    CHECK_FALSE(bare.graph.nodes[0].contains("default"));
+
+    const modload::StepCompileResult someone = compile(
+        {{"responders", "@others"},
+         {"if_someone_responds",
+          json::array({json{{"advance_turn", json::object()}}})}});
+    REQUIRE(someone.diagnostics.empty());
+    REQUIRE(someone.graph.nodes.size() == 2);
+    CHECK_FALSE(someone.graph.nodes[0].contains("default"));
+    CHECK(someone.graph.nodes[0]["on_response"]["response"] == "s1");
+}
+
+TEST_CASE("open_window: the nobody branch cannot read the response bindings") {
+    for (const std::string& name : {"responder", "response"}) {
+        json let = json::object();
+        let["let"] = json{{"name", "who"}, {"value", "$" + name}};
+        json window = json::object();
+        window["open_window"] = json{{"responders", "@next"},
+                                     {"if_nobody_responds",
+                                      json::array({let})}};
+        const modload::StepCompileResult result = modload::CompileSteps(
+            json::array({window, json{{"advance_turn", json::object()}}}),
+            modload::RuleSchema("play"), "rules/x.json", "/steps");
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics[0].pointer
+              == "/steps/0/open_window/if_nobody_responds/0/let/value");
+        CHECK(result.diagnostics[0].message.find("unknown variable $" + name)
+              != std::string::npos);
+    }
+
+    // INFO: an empty someone branch still compiles, and a sibling step still
+    //       cannot see the bindings.
+    json empty_window = json::object();
+    empty_window["open_window"] = json{{"responders", "@next"},
+                                       {"if_someone_responds", json::array()}};
+    const modload::StepCompileResult empty =
+        modload::CompileSteps(json::array({empty_window}),
+                              modload::RuleSchema("play"), "rules/x.json",
+                              "/steps");
+    CHECK(empty.diagnostics.empty());
+}
+
 TEST_CASE("open_window: malformed responders are pointer-specific") {
     const auto compile = [](const json& body) {
         return modload::CompileSteps(
@@ -256,13 +316,15 @@ TEST_CASE("open_window: malformed responders are pointer-specific") {
 
     const modload::StepCompileResult missing = compile(json::object());
     REQUIRE(missing.diagnostics.size() == 1);
-    CHECK(missing.diagnostics[0].pointer == "/steps/0/open_window");
+    CHECK(missing.diagnostics[0].pointer
+          == "/steps/0/open_window/responders");
     CHECK(missing.diagnostics[0].message
           == "step 'open_window' requires a 'responders' selector");
 
     const modload::StepCompileResult not_string = compile({{"responders", 5}});
     REQUIRE(not_string.diagnostics.size() == 1);
-    CHECK(not_string.diagnostics[0].pointer == "/steps/0/open_window");
+    CHECK(not_string.diagnostics[0].pointer
+          == "/steps/0/open_window/responders");
     CHECK(not_string.diagnostics[0].message
           == "step 'open_window' requires a 'responders' selector");
 
@@ -290,7 +352,9 @@ TEST_CASE("open_window: malformed duration_ms is pointer-specific") {
             modload::RuleSchema("play"), "rules/x.json", "/steps");
     };
 
-    for (const json& value : {json(-5), json(1.5), json(true), json(nullptr)}) {
+    for (const json& value :
+         {json(-5), json(1.5), json(true), json(nullptr),
+          json{{"expression", 5}}, json{{"$expression", "1000 + 500"}}}) {
         const modload::StepCompileResult result = compile(value);
         REQUIRE(result.diagnostics.size() == 1);
         CHECK(result.diagnostics[0].pointer
@@ -307,8 +371,8 @@ TEST_CASE("open_window: malformed duration_ms is pointer-specific") {
           != std::string::npos);
 }
 
-TEST_CASE("open_window: hold_turn and deflect must be booleans") {
-    for (const char* flag : {"hold_turn", "deflect"}) {
+TEST_CASE("open_window: hold_turn, deflect and reopen must be booleans") {
+    for (const char* flag : {"hold_turn", "deflect", "reopen"}) {
         for (const json& value : {json(1), json("yes"), json(nullptr)}) {
             const modload::StepCompileResult result = modload::CompileSteps(
                 json::array({json{{"open_window",
@@ -434,6 +498,25 @@ TEST_CASE("open_window: a hand-built non-boolean flag is ignored") {
     CHECK_FALSE(pause.window->hold_turn);
     CHECK_FALSE(pause.window->deflect);
     CHECK(pause.window->duration_ms == 900);
+}
+
+TEST_CASE("open_window: hand-built ignored fields do not throw") {
+    WindowFixture fixture;
+    const BehaviorGraph graph = MakeGraph(json::array(
+        {json{{"id", "w0"},
+              {"window",
+               {{"responders", json{{"selector", "@others"}}},
+                {"duration_ms", -5},
+                {"reopen", "yes"}}},
+              {"default", "n1"}},
+         json{{"id", "n1"}, {"op", "advance_turn"}, {"args", json::object()}}}));
+
+    const ResolveResult pause = fixture.Run(graph);
+    REQUIRE(pause.status == ResolveStatus::kWindow);
+    REQUIRE(pause.window.has_value());
+    CHECK_FALSE(pause.window->duration_ms.has_value());
+    CHECK(pause.window->responders.empty());
+    CHECK(pause.window->raw["window"]["reopen"] == "yes");
 }
 
 TEST_CASE("open_window: a missing parsed arg is a hard resolver error") {

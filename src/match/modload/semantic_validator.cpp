@@ -2660,7 +2660,10 @@ class Checker {
         if (info.type == NodeType::kOp) {
             add_required(info.raw.value("next", nlohmann::json()));
         } else if (info.type == NodeType::kWindow) {
-            add_required(info.raw.value("default", nlohmann::json()));
+            // INFO: a window may end the graph: the compiler omits `default`
+            //       when both the nobody branch and the following step are
+            //       absent, and emits `""` for an empty responder route.
+            add_optional(info.raw.value("default", nlohmann::json()));
             const nlohmann::json* window = nullptr;
             auto win = info.raw.find("window");
             if (win != info.raw.end() && win->is_object()) window = &*win;
@@ -2678,7 +2681,7 @@ class Checker {
             if (on_response != nullptr && on_response->is_object()) {
                 for (auto it = on_response->begin(); it != on_response->end();
                      ++it) {
-                    add_required(it.value());
+                    add_optional(it.value());
                 }
             }
         } else if (info.type == NodeType::kBranch) {
@@ -2991,9 +2994,10 @@ class Checker {
                 || duration_ms->get<int64_t>() < 0)) {
             buckets_.ops.push_back(Err(
                 "op.type", ctx.artifact, ctx.path,
-                "window duration_ms must be a non-negative integer"));
+                "window duration_ms must be a non-negative integer or an "
+                "expression"));
         }
-        for (const char* flag : {"hold_turn", "deflect"}) {
+        for (const char* flag : {"hold_turn", "deflect", "reopen"}) {
             const nlohmann::json* value = field(flag);
             if (value != nullptr && !value->is_boolean()) {
                 buckets_.ops.push_back(Err(
@@ -3035,10 +3039,11 @@ class Checker {
 
             CheckWindowFields(info.raw, window, ctx);
             auto def = info.raw.find("default");
-            if (def == info.raw.end() || !def->is_string()) {
+            if (def != info.raw.end() && !def->is_string()) {
                 buckets_.graph.push_back(Err(
                     "window.default", ctx.artifact, ctx.path,
-                    "window node '" + info.id + "' requires a default route"));
+                    "window node '" + info.id
+                        + "' default route must be a node id"));
             }
             const nlohmann::json* on_response = nullptr;
             auto node_or = info.raw.find("on_response");

@@ -370,7 +370,7 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
     if (signature->kind == StepKind::kOpenWindow) {
         if (!body.is_object() || !body.contains("responders")
             || !body["responders"].is_string()) {
-            Error(step_pointer,
+            Error(Pointer(step_pointer, "responders"),
                   "step 'open_window' requires a 'responders' selector");
             return;
         }
@@ -419,10 +419,10 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         json window =
             json{{"responders", json{{"$expression", responders_source}}},
                  {"filter_digest", "response"}};
-        for (const char* key : {"respond_with", "reopen"}) {
-            if (body.contains(key)) window[key] = body[key];
+        if (body.contains("respond_with")) {
+            window["respond_with"] = body["respond_with"];
         }
-        for (const char* flag : {"hold_turn", "deflect"}) {
+        for (const char* flag : {"hold_turn", "deflect", "reopen"}) {
             if (!body.contains(flag)) continue;
             if (!body[flag].is_boolean()) {
                 Error(Pointer(step_pointer, flag),
@@ -433,11 +433,18 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         }
         if (body.contains("duration_ms")) {
             const json& duration = body["duration_ms"];
+            const bool explicit_expression =
+                duration.is_object() && duration.size() == 1
+                && duration.contains("expression")
+                && duration["expression"].is_string();
             if (duration.is_number_integer()
                 && duration.get<int64_t>() >= 0) {
                 window["duration_ms"] = duration;
-            } else if (duration.is_string()) {
-                const std::string source = duration.get<std::string>();
+            } else if (duration.is_string() || explicit_expression) {
+                const std::string source =
+                    explicit_expression
+                        ? duration["expression"].get<std::string>()
+                        : duration.get<std::string>();
                 match::expr::ParseResult parsed =
                     match::expr::ParseExpression(source);
                 if (parsed.error) {
@@ -484,11 +491,12 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         };
         const std::string nobody_entry = entry(nobody, next);
         const std::string someone_entry = entry(someone, next);
-        json node = json{{"id", site.id}, {"window", window},
-                         {"default", nobody_entry}};
-        if (!someone.empty()) {
-            node["on_response"] = json{{"response", someone_entry}};
-        }
+        json node = json{{"id", site.id}, {"window", window}};
+        if (!nobody_entry.empty()) node["default"] = nobody_entry;
+        // INFO: a winning responder always routes through `on_response`, even
+        //       when the branch is empty: the empty route means stop and must
+        //       not fall back to the nobody branch.
+        node["on_response"] = json{{"response", someone_entry}};
         AddNode(std::move(node));
 
         // INFO: the responder route is its own scope: `$responder` and

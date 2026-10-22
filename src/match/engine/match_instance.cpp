@@ -1190,9 +1190,9 @@ std::string MatchInstance::WinningRoute(const resolver::WindowRequest& request,
     const std::string digest = ResponseDigest(request, card);
     if (!digest.empty()) {
         const auto it = request.on_response.find(digest);
-        if (it != request.on_response.end() && !it->second.empty()) {
-            return it->second;
-        }
+        // INFO: an explicitly present route wins even when empty: the empty
+        //       route stops the chain instead of running the nobody branch.
+        if (it != request.on_response.end()) return it->second;
     }
     return request.default_route;
 }
@@ -1228,7 +1228,7 @@ void MatchInstance::OpenWindow(WindowPause pause, bool fresh_situation) {
     //       duration; the turn remainder is restored on close.
     const std::optional<ecs::Entity> current = CurrentPlayer();
     // INFO: a merged group lasts as long as its longest member, and holds for
-    //       its shortest jump_in member.
+    //       its shortest `jump_in`/`hold_turn` member request.
     const int64_t default_window_ms = timers_.Window().Config().window_ms;
     std::optional<int64_t> duration_override = pause.request.duration_ms;
     int64_t longest = 0;
@@ -1389,10 +1389,28 @@ void MatchInstance::CommitWinningPlay(ecs::Entity player, ecs::Entity card,
 bool MatchInstance::WindowReopens(
     const resolver::WindowRequest& request) const {
     if (!request.raw.is_object()) return false;
-    if (request.raw.value("reopen", false)) return true;
+    // INFO: the compiler rejects a non-boolean `reopen`, but a hand-built graph
+    //       can carry anything; a bad value must not throw mid-close.
+    const auto read = [](const json& container) -> std::optional<bool> {
+        const auto found = container.find("reopen");
+        if (found == container.end()) return std::nullopt;
+        if (!found->is_boolean()) {
+            Logger::Warn("[MatchInstance] window reopen ", found->dump(),
+                         " is not a boolean; ignoring it");
+            return false;
+        }
+        return found->get<bool>();
+    };
+    if (const std::optional<bool> value = read(request.raw);
+        value.has_value()) {
+        return *value;
+    }
     const auto window = request.raw.find("window");
     if (window != request.raw.end() && window->is_object()) {
-        return window->value("reopen", false);
+        if (const std::optional<bool> value = read(*window);
+            value.has_value()) {
+            return *value;
+        }
     }
     return false;
 }

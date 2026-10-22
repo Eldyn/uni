@@ -1071,7 +1071,13 @@ Resolver::WalkCode Resolver::StepWindow(WalkState& state,
             const nlohmann::json& responders = (*window)["responders"];
             if (responders.is_string()) {
                 request.responders_selector = responders.get<std::string>();
-            } else if (!responders.is_object()) {
+            } else if (responders.is_object()) {
+                if (!responders.contains("$expression")) {
+                    Logger::Warn("[Resolver] window responders ",
+                                 responders.dump(),
+                                 " has no $expression; ignoring it");
+                }
+            } else {
                 Logger::Warn("[Resolver] window responders is neither a "
                              "selector nor an expression");
             }
@@ -1097,8 +1103,14 @@ Resolver::WalkCode Resolver::StepWindow(WalkState& state,
         read_flag("deflect", request.deflect);
         if (const auto found = window->find("duration_ms");
             found != window->end()) {
-            if (found->is_number_integer() && found->get<int64_t>() >= 0) {
-                request.duration_ms = found->get<int64_t>();
+            if (found->is_number_integer()) {
+                const int64_t value = found->get<int64_t>();
+                if (value >= 0) {
+                    request.duration_ms = value;
+                } else {
+                    Logger::Warn("[Resolver] window duration_ms ",
+                                 found->dump(), " is negative; ignoring it");
+                }
             } else if (found->is_object()
                        && found->contains("$expression")) {
                 const std::string key =
@@ -1119,8 +1131,21 @@ Resolver::WalkCode Resolver::StepWindow(WalkState& state,
                                  error->code, ": ", error->message);
                 } else if (const auto* value = std::get_if<int64_t>(
                                &std::get<match::expr::Value>(evaluated))) {
-                    if (*value >= 0) request.duration_ms = *value;
+                    if (*value >= 0) {
+                        request.duration_ms = *value;
+                    } else {
+                        Logger::Warn("[Resolver] window duration_ms ",
+                                     *value,
+                                     " is negative; ignoring it");
+                    }
+                } else {
+                    Logger::Warn("[Resolver] window duration_ms expression "
+                                 "is not an integer; ignoring it");
                 }
+            } else {
+                Logger::Warn("[Resolver] window duration_ms ", found->dump(),
+                             " is neither an integer nor an expression; "
+                             "ignoring it");
             }
         }
         if (window->contains("responders")) {

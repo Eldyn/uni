@@ -4,6 +4,8 @@
 #include <match/engine/match_instance.hpp>
 #include <match/ecs/components.hpp>
 #include <match/modload/mod_loader.hpp>
+#include <match/modload/rule_schema.hpp>
+#include <match/modload/step_compiler.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/timers.hpp>
 
@@ -864,4 +866,107 @@ TEST_CASE("engine window: a window opened outside a play stamps no cause") {
     const json* signal = FindSignalEvent(*engine, "window:default");
     REQUIRE(signal != nullptr);
     CHECK_FALSE(CauseOf(*signal).has_value());
+}
+
+// ---------------------------------------------------------------------------
+// Task 11 fix round 1: an empty `if_someone_responds` routes a winner to
+// `next`, never into `if_nobody_responds`; a hand-built non-boolean `reopen`
+// cannot throw.
+// ---------------------------------------------------------------------------
+TEST_CASE("engine window: an empty responder branch routes to next, not the default") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const StepCompileResult compiled = CompileSteps(
+        json::parse(R"([
+            {"open_window": {"responders": "@next",
+                "if_nobody_responds": [{"advance_turn": {}}]}},
+            {"draw_cards": {"target": "@self", "count": 1}}
+        ])"),
+        RuleSchema("play"), "rules/x.json", "/steps");
+    REQUIRE(compiled.diagnostics.empty());
+    AttachWindowSystem(*engine, compiled.graph);
+    AllowAllPlays(*engine);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 2);
+    REQUIRE(cards.size() == 2);
+    ForceHand(*engine, player0, cards);
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    REQUIRE(engine->WindowOpen());
+
+    std::string responder;
+    for (const json& name : engine->ExportWindow()["responders"]) {
+        const std::string candidate = name.get<std::string>();
+        if (candidate != "player0") responder = candidate;
+    }
+    REQUIRE_FALSE(responder.empty());
+    const ecs::Entity responder_entity = *engine->FindPlayer(responder);
+    const std::vector<ecs::Entity> others = OtherCards(*engine, cards);
+    REQUIRE_FALSE(others.empty());
+    ForceHand(*engine, responder_entity, {others[0]});
+
+    REQUIRE(engine->RespondWindow(responder, others[0]));
+    REQUIRE_FALSE(engine->WindowOpen());
+
+    const json* close = FindEvent(*engine, "window_closed");
+    REQUIRE(close != nullptr);
+    CHECK((*close)["payload"]["outcome"] == "response");
+    // INFO: `s2` is the step after the window (`s1` is the nobody branch).
+    CHECK((*close)["payload"]["route"] == "s2");
+}
+
+TEST_CASE("engine window: a hand-built non-boolean reopen is ignored") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    BehaviorGraph graph;
+    graph.nodes = json::array(
+        {json{{"id", "w1"},
+              {"window",
+               {{"responders", "@others"},
+                {"respond_with", json::object()},
+                {"filter_digest", "any"},
+                {"reopen", "yes"},
+                {"duration", "env"}}},
+              {"default", "n2"},
+              {"on_response", {{"any", "n3"}}}},
+         json{{"id", "n2"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "window:default"}}}},
+         json{{"id", "n3"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "window:responded"}}}}});
+    graph.raw = json{{"nodes", graph.nodes}};
+    AttachWindowSystem(*engine, graph);
+    AllowAllPlays(*engine);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const ecs::Entity player2 = *engine->FindPlayer("player2");
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 2);
+    REQUIRE(cards.size() == 2);
+    ForceHand(*engine, player0, cards);
+    const std::vector<ecs::Entity> others = OtherCards(*engine, cards);
+    REQUIRE(others.size() == 2);
+    ForceHand(*engine, player1, {others[0]});
+    ForceHand(*engine, player2, {others[1]});
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    REQUIRE(engine->WindowOpen());
+    REQUIRE(engine->RespondWindow("player1", others[0]));
+    REQUIRE(engine->PassWindow("player2"));
+
+    CHECK_FALSE(engine->WindowOpen());
+    CHECK(HasSignal(*engine, "window:responded"));
+    // INFO: a non-boolean `reopen` is ignored rather than throwing, so the
+    //       window closes once instead of re-opening.
+    CHECK(CountEvents(*engine, "window_opened") == 1);
 }
