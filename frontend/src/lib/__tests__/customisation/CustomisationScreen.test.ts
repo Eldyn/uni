@@ -28,7 +28,7 @@ const { storeAuth } = vi.hoisted(() => ({
 }));
 
 const { storeAvatar } = vi.hoisted(() => ({
-	storeAvatar: { loadout: null, status: "idle", fetchMine: vi.fn() }
+	storeAvatar: { loadout: null, status: "idle", fetchMine: vi.fn(), save: vi.fn() }
 }));
 
 const { storeNavigation } = vi.hoisted(() => ({
@@ -126,6 +126,8 @@ beforeEach(() => {
 	storeAvatar.loadout = null;
 	storeAvatar.status = "idle";
 	storeAvatar.fetchMine.mockResolvedValue(undefined);
+	storeAvatar.save.mockReset();
+	storeAvatar.save.mockResolvedValue({ ok: true });
 
 	storeNavigation.goto.mockReset();
 	storeNavigation.openWardrobe.mockReset();
@@ -265,5 +267,65 @@ describe("CustomisationScreen", () => {
 
 		expect(container.querySelector('[data-row="for-you"]')).toBeNull();
 		expect(screen.queryByText("For you")).toBeNull();
+	});
+
+	it("shows the selected item's palette and hides it for a flat item", async () => {
+		shopMock.owned = new Set([...STARTERS, "uni:eyes_wide", "uni:set_suit"]);
+		const { container } = render(CustomisationScreen);
+		flushSync();
+
+		await fireEvent.click(screen.getByRole("button", { name: "Eyes" }));
+		await fireEvent.click(
+			content(container).querySelector<HTMLElement>(
+				'[data-item-id="uni:eyes_wide"] .item-tile-open'
+			)!
+		);
+		expect(screen.getByRole("group", { name: "Colours" })).toBeInTheDocument();
+
+		await fireEvent.click(screen.getByRole("button", { name: "Sets" }));
+		await fireEvent.click(
+			content(container).querySelector<HTMLElement>(
+				'[data-item-id="uni:set_suit"] .item-tile-open'
+			)!
+		);
+		expect(screen.queryByRole("group", { name: "Colours" })).toBeNull();
+	});
+
+	it("updates the preview when a swatch is picked", async () => {
+		const { container } = render(CustomisationScreen);
+		flushSync();
+
+		await fireEvent.click(
+			content(container).querySelector<HTMLElement>('[data-item-id="uni:round"] .item-tile-open')!
+		);
+		await fireEvent.click(container.querySelector<HTMLElement>('[data-swatch-id="basic:green"]')!);
+		flushSync();
+
+		expect(screen.getByRole("region", { name: "Preview" })).toHaveAttribute(
+			"data-preview-skin",
+			"basic:green"
+		);
+	});
+
+	it("saves the draft loadout with the picked swatch", async () => {
+		shopMock.owned = new Set([...STARTERS, "uni:eyes_wide"]);
+		const { container } = render(CustomisationScreen);
+		flushSync();
+
+		await fireEvent.click(screen.getByRole("button", { name: "Eyes" }));
+		await fireEvent.click(
+			content(container).querySelector<HTMLElement>(
+				'[data-item-id="uni:eyes_wide"] .item-tile-open'
+			)!
+		);
+		await fireEvent.click(container.querySelector<HTMLElement>('[data-swatch-id="basic:green"]')!);
+		await fireEvent.click(screen.getByRole("button", { name: "SAVE" }));
+
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		const saved = storeAvatar.save.mock.calls[0][0] as {
+			slots: { eyes?: { item: string; colours: string[] } };
+		};
+		expect(saved.slots.eyes?.item).toBe("uni:eyes_wide");
+		expect(saved.slots.eyes?.colours).toEqual(["basic:green"]);
 	});
 });

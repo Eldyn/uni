@@ -1,19 +1,20 @@
 <!-- The customisation hub: the Bedrock-style avatar wardrobe. The left panel
-     holds the avatar category list; the right panel holds the live preview and
-     the item area, with one global "For you" strip above the category's grid.
-     Avatar categories hand over to the Wardrobe editor with their slot
-     preselected. -->
+     holds the avatar category list, the middle the item grid with one global
+     "For you" strip, and the right the live preview with the selected item's
+     palette and swatches beneath it. Avatar categories hand over to the
+     Wardrobe editor with their slot preselected. -->
 <script lang="ts">
 	import { onMount } from "svelte";
 	import AvatarStage from "$components/shop/AvatarStage.svelte";
 	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 	import CategoryRow from "$components/customisation/CategoryRow.svelte";
 	import ItemTile from "$components/customisation/ItemTile.svelte";
+	import ColourRow from "$components/wardrobe/ColourRow.svelte";
 	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
 	import { getCatalogue } from "$lib/avatar/catalogue";
 	import { defaultLoadout } from "$lib/avatar/defaultLoadout";
-	import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
-	import type { AvatarSlot, CatalogueItem } from "$lib/avatar/types";
+	import { cloneLoadout, equip, isDirty, setColour } from "$lib/avatar/draftLoadout";
+	import type { AvatarSlot, CatalogueItem, Loadout, Swatch } from "$lib/avatar/types";
 	import { storeAvatar } from "$stores/avatar.svelte";
 	import { storeAuth } from "$stores/auth.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
@@ -92,6 +93,17 @@
 	const previewLabel = $derived(customisationText("customisation_preview", "Preview", locale));
 	const editLookLabel = $derived(customisationText("wardrobe_edit_look", "Edit look", locale));
 	const emptyLabel = $derived(customisationText("shop_empty_slot", "Nothing here yet.", locale));
+	const saveLabel = $derived(customisationText("wardrobe_save", "SAVE", locale));
+	const discardLabel = $derived(
+		customisationText("wardrobe_discard_changes", "Discard Changes", locale)
+	);
+	const coloursLabel = $derived(customisationText("wardrobe_colours", "Colours", locale));
+	const palettesLabel = $derived(customisationText("wardrobe_palettes", "Palettes", locale));
+	const noneLabel = $derived(customisationText("wardrobe_none", "None", locale));
+	const skinLabel = $derived(customisationText("wardrobe_skin", "Skin", locale));
+	const lockedLabel = $derived(
+		customisationText("wardrobe_swatch_locked", "Buy this color in the Shop", locale)
+	);
 
 	/** Every catalogue item the account owns, with the starters free for all. */
 	const ownedIds = $derived.by(() => {
@@ -128,23 +140,112 @@
 
 	const selectedKey = $derived(selected === null ? "" : `item:${selected.id}`);
 
-	const baseLoadout = $derived(storeAvatar.loadout ?? defaultLoadout());
+	const guest = $derived(storeAuth.isGuest);
+	const saved = $derived<Loadout>(storeAvatar.loadout ?? defaultLoadout());
+	let draft = $state<Loadout>(cloneLoadout(storeAvatar.loadout ?? defaultLoadout()));
+	/** True once the player changes the draft, so a late loadout never overwrites it. */
+	let userEdited = $state(false);
+	let saveError = $state<string | null>(null);
 
-	/** The stage look: the saved look with the selected avatar item worn on top. */
-	const previewLoadout = $derived(
-		selected === null
-			? baseLoadout
-			: itemPreviewLoadout(selected, baseLoadout, ownedIds.has(selected.id))
+	// INFO: the App hydrates the loadout after the session check; adopt it as long
+	// as the player has not edited the draft yet.
+	$effect(() => {
+		if (storeAvatar.loadout !== null && !userEdited) {
+			draft = cloneLoadout(storeAvatar.loadout);
+		}
+	});
+
+	const dirty = $derived(isDirty(draft, saved));
+
+	const swatches = $derived<Swatch[]>(catalogue.palettes.flatMap((palette) => palette.swatches));
+
+	/** Swatches from a paid palette the account does not own yet. */
+	const lockedSwatches = $derived(
+		new Set(
+			catalogue.palettes
+				.filter((palette) => palette.starter !== true)
+				.flatMap((palette) =>
+					palette.swatches
+						.filter((swatch) => !storeShop.owned.has(swatch.id) && !storeShop.owned.has(palette.id))
+						.map((swatch) => swatch.id)
+				)
+		)
 	);
 
+	const skinHex = $derived(swatches.find((swatch) => swatch.id === draft.skin)?.hex ?? "#000000");
+
+	const selectedRegions = $derived(
+		selected === null ? 0 : selected.slot === "shape" ? 1 : selected.regions
+	);
+	const selectedColours = $derived.by(() => {
+		if (selected === null) return [];
+		if (selected.slot === "shape") return [draft.skin];
+		return draft.slots[selected.slot]?.colours ?? [];
+	});
+	const selectedRegionLabels = $derived(
+		Array.from({ length: Math.max(1, selectedRegions) }, (_, index) => index + 1).map((region) =>
+			customisationText(`wardrobe_region_${region}`, `Region ${region}`, locale)
+		)
+	);
+	const showPalette = $derived(
+		selected !== null && selectedRegions > 0 && selected.tint !== "none"
+	);
+
+	/** The English line for a rejected save, keyed by the server's error code. */
+	const SAVE_FAILURE_TEXT: Record<string, [key: string, fallback: string]> = {
+		not_owned: ["wardrobe_error_not_owned", "An item in this look is no longer yours."],
+		swatch_not_owned: [
+			"wardrobe_error_swatch_not_owned",
+			"A colour in this look is no longer yours."
+		],
+		network: ["wardrobe_error_network", "Could not reach the server. Try again."]
+	};
+
+	const saveFailure = $derived.by(() => {
+		if (saveError === null) return null;
+		const entry = SAVE_FAILURE_TEXT[saveError];
+		return entry
+			? customisationText(entry[0], entry[1], locale)
+			: customisationText("error_generic", "Something went wrong.", locale);
+	});
+
 	function selectCategory(id: CategoryId): void {
+		if (id === activeCategory) return;
 		activeCategory = id;
+		selected = null;
 	}
 
 	function selectItem(item: CatalogueItem): void {
 		selected = item;
+		userEdited = true;
+		draft = equip(draft, catalogue, item);
 		// INFO: buying stays in the Shop; the hub only links there.
 		if (!ownedIds.has(item.id)) storeNavigation.goto("shop");
+	}
+
+	function pickColour(region: number, swatchId: string): void {
+		if (selected === null) return;
+		userEdited = true;
+		draft = setColour(draft, selected.slot, region, swatchId);
+	}
+
+	async function save(): Promise<void> {
+		const result = await storeAvatar.save(cloneLoadout(draft));
+		if (result.ok) {
+			saveError = null;
+			userEdited = false;
+			return;
+		}
+		saveError = result.code;
+		if (result.code === "not_owned" || result.code === "swatch_not_owned") {
+			await storeShop.fetchMine?.();
+		}
+	}
+
+	function revert(): void {
+		userEdited = false;
+		draft = cloneLoadout(saved);
+		selected = null;
 	}
 
 	function openWardrobe(slot: AvatarSlot): void {
@@ -170,7 +271,7 @@
 			{item}
 			owned={ownedIds.has(item.id)}
 			selected={selectedKey === `item:${item.id}`}
-			loadout={baseLoadout}
+			loadout={draft}
 			onselect={() => selectItem(item)}
 		/>
 	{/each}
@@ -178,6 +279,19 @@
 
 <div class="customisation-screen" style:background-color={HOME_BACKGROUND_HINT_CSS}>
 	<ShopBackdrop dim={0.45} />
+
+	<header class="customisation-header">
+		{#if !guest}
+			{#if dirty}
+				<button type="button" class="btn-secondary" onclick={revert}>{discardLabel}</button>
+			{/if}
+			<button type="button" class="btn" onclick={save}>{saveLabel}</button>
+		{/if}
+	</header>
+
+	{#if !guest && saveFailure}
+		<p class="customisation-error font-tiny" role="alert">{saveFailure}</p>
+	{/if}
 
 	<div class="customisation-shelf">
 		<aside class="customisation-left">
@@ -196,53 +310,87 @@
 			</nav>
 		</aside>
 
+		<section
+			class="customisation-content"
+			aria-label={activeLabel}
+			data-active-category={activeCategory}
+		>
+			<div class="customisation-content-header">
+				<h2 class="customisation-section-title pypx-thick">{activeLabel}</h2>
+				{#if activeAvatarCategory}
+					<button
+						type="button"
+						class="btn-secondary customisation-edit"
+						onclick={() => openWardrobe(activeAvatarCategory.slot)}
+					>
+						{editLookLabel}
+					</button>
+				{/if}
+			</div>
+
+			{#if globalForYou.length > 0}
+				<CategoryRow label={forYouLabel} items={globalForYou} variant="for-you" showTitle>
+					{@render itemTiles(globalForYou)}
+				</CategoryRow>
+			{/if}
+
+			{#if activeAvatarCategory}
+				<CategoryRow label={activeLabel} items={slotItems(activeAvatarCategory.slot)} {emptyLabel}>
+					{@render itemTiles(slotItems(activeAvatarCategory.slot))}
+				</CategoryRow>
+			{/if}
+		</section>
+
 		<div class="customisation-right">
 			<section
 				class="customisation-preview"
 				aria-label={previewLabel}
 				data-preview-item={selected?.id ?? ""}
-				data-preview-shape={previewLoadout.shape}
-				data-preview-skin={previewLoadout.skin}
-				data-preview-eyes={previewLoadout.slots.eyes?.item ?? ""}
-				data-preview-head-top={previewLoadout.slots.head_top?.item ?? ""}
+				data-preview-shape={draft.shape}
+				data-preview-skin={draft.skin}
+				data-preview-eyes={draft.slots.eyes?.item ?? ""}
+				data-preview-head-top={draft.slots.head_top?.item ?? ""}
 			>
-				<AvatarStage loadout={previewLoadout} />
+				<AvatarStage loadout={draft} />
 			</section>
 
-			<section
-				class="customisation-content"
-				aria-label={activeLabel}
-				data-active-category={activeCategory}
-			>
-				<div class="customisation-content-header">
-					<h2 class="customisation-section-title pypx-thick">{activeLabel}</h2>
-					{#if activeAvatarCategory}
-						<button
-							type="button"
-							class="btn-secondary customisation-edit"
-							onclick={() => openWardrobe(activeAvatarCategory.slot)}
-						>
-							{editLookLabel}
-						</button>
+			{#if selected !== null && showPalette}
+				<div class="customisation-palette">
+					{#if selected.slot === "shape"}
+						<ColourRow
+							regions={1}
+							colours={[draft.skin]}
+							palettes={catalogue.palettes}
+							locked={lockedSwatches}
+							{lockedLabel}
+							paletteLabel={palettesLabel}
+							{noneLabel}
+							allowReset={false}
+							regionLabels={[skinLabel]}
+							label={skinLabel}
+							onlocked={() => storeNavigation.goto("shop")}
+							onpick={(_region, swatchId) => pickColour(0, swatchId)}
+						/>
+					{:else}
+						<ColourRow
+							regions={selectedRegions}
+							colours={selectedColours}
+							palettes={catalogue.palettes}
+							locked={lockedSwatches}
+							{lockedLabel}
+							paletteLabel={palettesLabel}
+							{noneLabel}
+							regionLabels={selectedRegionLabels}
+							label={coloursLabel}
+							skinFirst={selected.slot === "motif"}
+							{skinHex}
+							{skinLabel}
+							onlocked={() => storeNavigation.goto("shop")}
+							onpick={(region, swatchId) => pickColour(region, swatchId)}
+						/>
 					{/if}
 				</div>
-
-				{#if globalForYou.length > 0}
-					<CategoryRow label={forYouLabel} items={globalForYou} variant="for-you" showTitle>
-						{@render itemTiles(globalForYou)}
-					</CategoryRow>
-				{/if}
-
-				{#if activeAvatarCategory}
-					<CategoryRow
-						label={activeLabel}
-						items={slotItems(activeAvatarCategory.slot)}
-						{emptyLabel}
-					>
-						{@render itemTiles(slotItems(activeAvatarCategory.slot))}
-					</CategoryRow>
-				{/if}
-			</section>
+			{/if}
 		</div>
 	</div>
 </div>
@@ -260,16 +408,38 @@
 		padding: 1rem;
 	}
 
+	.customisation-header,
+	.customisation-error {
+		position: relative;
+		z-index: 1;
+	}
+
+	.customisation-header {
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 1rem;
+		margin-bottom: 1rem;
+	}
+
+	.customisation-error {
+		margin: 0 0 1rem;
+		color: var(--danger, #ff6b6b);
+		text-align: right;
+	}
+
 	.customisation-shelf {
 		position: relative;
 		z-index: 1;
 		display: grid;
-		grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr);
+		grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr) minmax(18rem, 0.85fr);
+		grid-template-areas: "left content right";
 		gap: 1rem;
 		align-items: start;
 	}
 
 	.customisation-left {
+		grid-area: left;
 		position: sticky;
 		top: 0;
 		display: flex;
@@ -280,11 +450,22 @@
 		background: color-mix(in srgb, var(--surface-deep) 82%, transparent);
 	}
 
+	.customisation-content {
+		grid-area: content;
+	}
+
 	.customisation-right {
+		grid-area: right;
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
 		min-width: 0;
+	}
+
+	.customisation-palette {
+		padding: 0.75rem;
+		border: 2px solid var(--border);
+		background: color-mix(in srgb, var(--surface-deep) 82%, transparent);
 	}
 
 	.customisation-section-title {
@@ -360,9 +541,22 @@
 		font-size: var(--text-small);
 	}
 
+	@media (max-width: 1200px) {
+		.customisation-shelf {
+			grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr);
+			grid-template-areas:
+				"left content"
+				"left right";
+		}
+	}
+
 	@media (max-width: 900px) {
 		.customisation-shelf {
 			grid-template-columns: minmax(0, 1fr);
+			grid-template-areas:
+				"left"
+				"content"
+				"right";
 		}
 
 		.customisation-left {
