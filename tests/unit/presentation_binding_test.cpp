@@ -1946,7 +1946,6 @@ TEST_CASE("uni sfx: each moment names its cue once per case") {
 
     const CueBinding expected[] = {
         {"uni:play_log", "card_played", 2, 1, "play"},
-        {"uni:auto_play_log", "auto_played", 2, 1, "play"},
         {"uni:draw_log", "cards_drawn", 6, 6, "draw"},
         {"uni:skip_log", "turn_skipped", 4, 4, "skip"},
         {"uni:reverse_log", "direction_changed", 4, 4, "reverse"},

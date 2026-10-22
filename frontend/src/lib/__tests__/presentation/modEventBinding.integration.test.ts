@@ -361,7 +361,7 @@ describe("a mod event through the presentation binding", () => {
 	it.each([
 		["normal", []],
 		["wild", ["uni:wild"]]
-	])("plays exactly one play cue for a %s auto_played", async (_label, tags) => {
+	])("adds no play cue of its own for a %s auto_played", async (_label, tags) => {
 		ingestUni("auto_play.json");
 		seatAs("player0");
 		const h = harness();
@@ -370,6 +370,35 @@ describe("a mod event through the presentation binding", () => {
 			id: "auto_played",
 			actor: "player1",
 			sequence: 33,
+			round: 0,
+			turn: 0,
+			payload: { player: "player1", card: 42, trigger_summary: "forced", tags }
+		});
+		await flush();
+
+		expect(playSfx.mock.calls.filter(([id]) => id === "uni:play")).toHaveLength(0);
+	});
+
+	it.each([
+		["normal", []],
+		["wild", ["wild", "action", "uni:wild"]]
+	])("plays exactly one play cue across a %s auto play's card_played + auto_played pair", async (_label, tags) => {
+		ingestUni("play.json", "auto_play.json");
+		seatAs("player0");
+		const h = harness();
+
+		h.deliver({
+			id: "card_played",
+			actor: "player1",
+			sequence: 34,
+			round: 0,
+			turn: 0,
+			payload: { player: "player1", card: 42, from_zone_ordinal: 0, tags }
+		});
+		h.deliver({
+			id: "auto_played",
+			actor: "player1",
+			sequence: 35,
 			round: 0,
 			turn: 0,
 			payload: { player: "player1", card: 42, trigger_summary: "forced", tags }
