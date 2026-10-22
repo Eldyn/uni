@@ -3,6 +3,7 @@
 #include <match/expr/checker.hpp>
 #include <match/expr/parser.hpp>
 #include <match/modload/step_catalogue.hpp>
+#include <match/modload/step_weight.hpp>
 #include <match/modload/vocabulary.hpp>
 
 #include <algorithm>
@@ -63,29 +64,22 @@ std::string Pointer(std::string_view base, std::string_view token) {
 const json kEmptySteps = json::array();
 
 /**
- * @brief Read a randomize branch's positive integer weight.
+ * @brief True when `name` is a binding the expression parser can read as
+ *        `$name`.
  *
- * An unsigned JSON number above `int64_t` cannot be a weight: it would wrap
- * when converted, so it is rejected before the value is read.
+ * Mirrors the lexer's identifier rule (`[a-z_][a-z0-9_]*`); an uppercase or
+ * spaced name would bind a fact no expression can reference.
  */
-bool PositiveWeight(const json& branch, int64_t& out) {
-    if (!branch.is_object()) return false;
-    const auto weight = branch.find("weight");
-    if (weight == branch.end()) return false;
-    if (weight->is_number_unsigned()) {
-        const uint64_t raw = weight->get<uint64_t>();
-        if (raw == 0
-            || raw > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
-            return false;
-        }
-        out = static_cast<int64_t>(raw);
-        return true;
-    }
-    if (!weight->is_number_integer()) return false;
-    const int64_t raw = weight->get<int64_t>();
-    if (raw <= 0) return false;
-    out = raw;
-    return true;
+bool IsBindingName(const std::string& name) {
+    const auto start = [](char character) {
+        return (character >= 'a' && character <= 'z') || character == '_';
+    };
+    const auto rest = [](char character) {
+        return (character >= 'a' && character <= 'z')
+               || (character >= '0' && character <= '9') || character == '_';
+    };
+    if (name.empty() || !start(name.front())) return false;
+    return std::all_of(name.begin() + 1, name.end(), rest);
 }
 
 /** @brief The checked type the checker is asked to enforce for a declared arg. */
@@ -298,14 +292,13 @@ void Compiler::CollectList(const json& steps, const std::string& pointer) {
                 const json& branch = (*found)[branch_index];
                 const std::string branch_pointer =
                     Pointer(nested_pointer, std::to_string(branch_index));
-                const auto inner = branch.is_object()
-                                       ? branch.find("steps")
-                                       : branch.end();
-                if (inner == branch.end()) {
+                if (!branch.is_object()) {
                     Error(branch_pointer,
                           "a branch is an object with a steps array");
                     continue;
                 }
+                const auto inner = branch.find("steps");
+                if (inner == branch.end()) continue;  // An omitted list is empty.
                 CollectList(*inner, Pointer(branch_pointer, "steps"));
             }
         }
@@ -419,8 +412,12 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
             json{{"when_key", site.id + "#when"}, {"next", then_entry}});
         AddNode(json{{"id", site.id}, {"cases", cases}, {"else", else_entry}});
         // INFO: each branch is its own scope: a `let` inside one branch binds
-        //       only the steps that follow it in that branch.
+        //       only the steps that follow it in that branch. A `when` that is
+        //       true guarantees the variables it narrowed, so `then` may read
+        //       them (the same rule the rule-level `when` follows).
         match::expr::GuardState then_guard = guard;
+        then_guard.bound.insert(checked.bound_when_true.begin(),
+                                checked.bound_when_true.end());
         match::expr::GuardState else_guard = guard;
         match::expr::Schema then_schema = schema;
         match::expr::Schema else_schema = schema;
@@ -492,6 +489,12 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
             return;
         }
         const std::string name = body["name"].get<std::string>();
+        if (!IsBindingName(name)) {
+            Error(Pointer(step_pointer, "name"),
+                  "step 'let' name must be a lowercase ASCII identifier the "
+                  "expression parser can read as $name");
+            return;
+        }
         const std::string source = body["value"].get<std::string>();
         match::expr::ParseResult parsed =
             match::expr::ParseExpression(source);

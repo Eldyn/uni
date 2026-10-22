@@ -1,4 +1,5 @@
 #include <doctest/doctest.h>
+#include <match/expr/condition.hpp>
 #include <match/modload/restriction.hpp>
 #include <match/modload/semantic_validator.hpp>
 #include <match/modload/vocabulary.hpp>
@@ -60,6 +61,14 @@ BehaviorGraph MakeGraph(json nodes) {
     g.nodes = nodes;
     g.raw = GraphJson(nodes);
     return g;
+}
+
+/* INFO: one parsed condition, for a hand-written graph that names `when_key`. */
+match::expr::Condition TestCondition(const std::string& source) {
+    auto parsed = match::expr::ParseCondition(json(source), "test", "/when");
+    REQUIRE(parsed.diagnostics.empty());
+    REQUIRE(parsed.condition.has_value());
+    return *parsed.condition;
 }
 
 /* INFO: one valid mod with a manifest and a single playable card. Tests
@@ -1077,6 +1086,59 @@ TEST_CASE("validator: when_key branch and flow nodes validate clean") {
                   {"next", "n7"}},
              json{{"id", "n6"}, {"op", "advance_turn"}, {"next", "n7"}},
              json{{"id", "n7"}, {"op", "advance_turn"}}});
+    mod.rules.back().hooks[0].graph.conditions["n1#when"] =
+        TestCondition("true");
+    SemanticValidator v(SchemaDir());
+    auto errors = v.ValidateMod(mod);
+    CHECK(errors.empty());
+}
+
+TEST_CASE("validator: when_key must be a non-empty string") {
+    for (const json key : {json(7), json(nullptr), json("")}) {
+        LoadedMod mod = ValidMod();
+        AddRule(mod, "flow", "after:draw", "after", json(),
+                {json{{"id", "n1"},
+                      {"cases",
+                       json::array({json{{"when_key", key}, {"next", "n2"}}})},
+                      {"else", "n2"}},
+                 json{{"id", "n2"}, {"op", "advance_turn"}}});
+        SemanticValidator v(SchemaDir());
+        auto errors = v.ValidateMod(mod);
+        CHECK(HasCheck(errors, "op.type"));
+    }
+}
+
+TEST_CASE("validator: a when_key naming a missing condition is ref.graph") {
+    LoadedMod mod = ValidMod();
+    AddRule(mod, "flow", "after:draw", "after", json(),
+            {json{{"id", "n1"},
+                  {"cases",
+                   json::array({json{{"when_key", "n1#when"}, {"next", "n2"}}})},
+                  {"else", "n2"}},
+             json{{"id", "n2"}, {"op", "advance_turn"}}});
+    SemanticValidator v(SchemaDir());
+    auto errors = v.ValidateMod(mod);
+    CHECK(HasCheck(errors, "ref.graph"));
+}
+
+TEST_CASE("validator: a non-flow empty route still dangles") {
+    LoadedMod mod = ValidMod();
+    AddRule(mod, "flow", "after:draw", "after", json(),
+            {json{{"id", "n1"}, {"op", "advance_turn"}, {"next", ""}}});
+    SemanticValidator v(SchemaDir());
+    auto errors = v.ValidateMod(mod);
+    CHECK(HasCheck(errors, "ref.graph"));
+}
+
+TEST_CASE("validator: flow node empty routes are accepted") {
+    LoadedMod mod = ValidMod();
+    AddRule(mod, "flow", "after:draw", "after", json(),
+            {json{{"id", "n1"},
+                  {"cases",
+                   json::array({json{{"when_key", "n1#when"}, {"next", ""}}})},
+                  {"else", ""}}});
+    mod.rules.back().hooks[0].graph.conditions["n1#when"] =
+        TestCondition("true");
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMod(mod);
     CHECK(errors.empty());

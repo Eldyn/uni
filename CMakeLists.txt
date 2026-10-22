@@ -255,6 +255,7 @@ if(UNI_BUILD_TESTS)
         src/match/modload/glossary_entries.cpp
         src/match/modload/step_catalogue.cpp
         src/match/modload/step_compiler.cpp
+        src/match/modload/step_weight.cpp
         src/match/ecs/entity_store.cpp
         src/match/ecs/component_catalog.cpp
         src/match/ecs/event_bus.cpp

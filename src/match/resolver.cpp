@@ -5,6 +5,7 @@
 #include <match/expr/evaluator.hpp>
 #include <match/modload/event_catalogue.hpp>
 #include <match/modload/step_catalogue.hpp>
+#include <match/modload/step_weight.hpp>
 #include <match/ops/op_helpers.hpp>
 
 #include <common/env.hpp>
@@ -110,32 +111,8 @@ bool ValueToJson(const match::expr::Value& value, nlohmann::json& out) {
 }
 
 /**
- * @brief Read a randomize branch's positive integer weight.
- *
- * Mirrors the compiler: an unsigned number above `int64_t` cannot be a
- * weight, so it is ignored rather than wrapped.
+ * @brief Add two positive weights, clamping at `INT64_MAX` instead of wrapping.
  */
-bool PositiveWeight(const nlohmann::json& branch, int64_t& out) {
-    if (!branch.is_object()) return false;
-    const auto weight = branch.find("weight");
-    if (weight == branch.end()) return false;
-    if (weight->is_number_unsigned()) {
-        const uint64_t raw = weight->get<uint64_t>();
-        if (raw == 0
-            || raw > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
-            return false;
-        }
-        out = static_cast<int64_t>(raw);
-        return true;
-    }
-    if (!weight->is_number_integer()) return false;
-    const int64_t raw = weight->get<int64_t>();
-    if (raw <= 0) return false;
-    out = raw;
-    return true;
-}
-
-/** @brief Add two positive weights, clamping at `INT64_MAX` instead of wrapping. */
 int64_t SaturatingAdd(int64_t total, int64_t weight) {
     const int64_t maximum = std::numeric_limits<int64_t>::max();
     return weight > maximum - total ? maximum : total + weight;
@@ -947,17 +924,31 @@ Resolver::WalkCode Resolver::StepBranch(WalkState& state,
                                         std::vector<std::string>& stack) {
     bool matched = false;
     std::string chosen;
+    const std::string node_id = node.value("id", std::string());
     if (node.contains("cases") && node["cases"].is_array()) {
         for (const nlohmann::json& branch : node["cases"]) {
             if (!branch.is_object()) continue;
-            const std::string when_key = branch.value("when_key", std::string());
+            const auto when_key_field = branch.find("when_key");
+            const bool has_when_key = when_key_field != branch.end();
             bool match = false;
-            if (!when_key.empty()) {
+            if (has_when_key) {
+                // INFO: a hand-built graph can carry any JSON here; the
+                //       validator rejects a non-string key, but the resolver
+                //       must not throw when it is bypassed.
+                if (!when_key_field->is_string()
+                    || when_key_field->get<std::string>().empty()) {
+                    state.result->error = "branch '" + node_id
+                                          + "' has a non-string or empty "
+                                            "when_key";
+                    Logger::Error("[Resolver] ", state.result->error);
+                    return WalkCode::kError;
+                }
+                const std::string when_key = when_key_field->get<std::string>();
                 const auto condition = state.graph->conditions.find(when_key);
                 if (condition == state.graph->conditions.end()) {
                     state.result->error =
-                        "branch '" + node.value("id", std::string())
-                        + "' has no parsed condition";
+                        "branch '" + node_id + "' has no parsed condition '"
+                        + when_key + "'";
                     Logger::Error("[Resolver] ", state.result->error);
                     return WalkCode::kError;
                 }
@@ -1244,7 +1235,7 @@ Resolver::WalkCode Resolver::StepRandomize(WalkState& state,
     int64_t total = 0;
     for (const nlohmann::json& branch : *branches) {
         int64_t weight = 0;
-        if (!PositiveWeight(branch, weight)) continue;
+        if (!modload::PositiveWeight(branch, weight)) continue;
         total = SaturatingAdd(total, weight);
     }
     if (total <= 0) {
@@ -1267,7 +1258,7 @@ Resolver::WalkCode Resolver::StepRandomize(WalkState& state,
     int64_t cursor = 0;
     for (const nlohmann::json& branch : *branches) {
         int64_t weight = 0;
-        if (!PositiveWeight(branch, weight)) continue;
+        if (!modload::PositiveWeight(branch, weight)) continue;
         cursor = SaturatingAdd(cursor, weight);
         if (pick < static_cast<uint64_t>(cursor)) {
             const std::string next = branch.value("next", std::string());
