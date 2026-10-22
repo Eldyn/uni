@@ -651,6 +651,8 @@ enum class NodeType {
     kFork,
     kSchedule,
     kSet,
+    kRandomize,
+    kLet,
     kUnknown
 };
 
@@ -2635,12 +2637,19 @@ class Checker {
         if (raw.contains("branches")) return NodeType::kFork;
         if (raw.contains("schedule")) return NodeType::kSchedule;
         if (raw.contains("set")) return NodeType::kSet;
+        if (raw.contains("randomize")) return NodeType::kRandomize;
+        if (raw.contains("let")) return NodeType::kLet;
         return NodeType::kUnknown;
     }
 
     static void ExtractTargets(NodeInfo& info) {
         auto add = [&info](const nlohmann::json& value) {
-            if (value.is_string()) info.targets.push_back(value.get<std::string>());
+            if (!value.is_string()) return;
+            // INFO: an empty route ends the chain; the compiler omits `next`
+            //       when there is none but always writes a branch's `else`, so
+            //       an empty string is "no target", not a dangling route.
+            const std::string target = value.get<std::string>();
+            if (!target.empty()) info.targets.push_back(target);
         };
         if (info.type == NodeType::kOp) {
             add(info.raw.value("next", nlohmann::json()));
@@ -2682,6 +2691,17 @@ class Checker {
         } else if (info.type == NodeType::kSchedule) {
             add(info.raw.value("next", nlohmann::json()));
         } else if (info.type == NodeType::kSet) {
+            add(info.raw.value("next", nlohmann::json()));
+        } else if (info.type == NodeType::kRandomize) {
+            auto branches = info.raw.find("randomize");
+            if (branches != info.raw.end() && branches->is_array()) {
+                for (const auto& branch : *branches) {
+                    if (branch.is_object()) {
+                        add(branch.value("next", nlohmann::json()));
+                    }
+                }
+            }
+        } else if (info.type == NodeType::kLet) {
             add(info.raw.value("next", nlohmann::json()));
         }
     }
@@ -3005,15 +3025,23 @@ class Checker {
                     "branch node requires a 'cases' array"));
             } else {
                 for (const auto& c : *cases) {
-                    if (!c.is_object() || !c.contains("when")
-                        || !c["when"].is_object() || !c.contains("next")
-                        || !c["next"].is_string()) {
+                    if (!c.is_object() || !c.contains("next")
+                        || !c["next"].is_string()
+                        || !(c.contains("when") || c.contains("when_key"))) {
                         buckets_.ops.push_back(Err(
                             "op.arity", ctx.artifact, ctx.path,
-                            "branch case requires 'when' and 'next'"));
+                            "branch cases require 'next' and 'when' or 'when_key'"));
                         continue;
                     }
-                    CheckCondition(c["when"], ctx);
+                    if (c.contains("when")) {
+                        if (!c["when"].is_object()) {
+                            buckets_.ops.push_back(Err(
+                                "op.type", ctx.artifact, ctx.path,
+                                "branch 'when' must be a condition object"));
+                        } else {
+                            CheckCondition(c["when"], ctx);
+                        }
+                    }
                 }
             }
             auto else_route = info.raw.find("else");
@@ -3050,6 +3078,36 @@ class Checker {
             if (assignment == info.raw.end() || !assignment->is_string()) {
                 buckets_.ops.push_back(Err("graph.node", ctx.artifact, ctx.path,
                                            "set node requires a string 'set'"));
+            }
+        } else if (info.type == NodeType::kRandomize) {
+            auto branches = info.raw.find("randomize");
+            if (branches == info.raw.end() || !branches->is_array()
+                || branches->empty()) {
+                buckets_.ops.push_back(Err(
+                    "op.arity", ctx.artifact, ctx.path,
+                    "randomize node requires a non-empty array"));
+            } else {
+                for (const auto& branch : *branches) {
+                    if (!branch.is_object() || !branch.contains("weight")
+                        || !branch["weight"].is_number_integer()
+                        || branch["weight"].get<int64_t>() <= 0
+                        || !branch.contains("next")
+                        || !branch["next"].is_string()) {
+                        buckets_.ops.push_back(Err(
+                            "op.type", ctx.artifact, ctx.path,
+                            "randomize branches need a positive weight and a next node"));
+                    }
+                }
+            }
+        } else if (info.type == NodeType::kLet) {
+            auto let = info.raw.find("let");
+            if (let == info.raw.end() || !let->is_object()
+                || !let->contains("name") || !(*let)["name"].is_string()
+                || !let->contains("expr_key")
+                || !(*let)["expr_key"].is_string()) {
+                buckets_.ops.push_back(Err(
+                    "graph.node", ctx.artifact, ctx.path,
+                    "let node requires name and expr_key"));
             }
         }
     }

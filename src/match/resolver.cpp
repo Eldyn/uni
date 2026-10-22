@@ -1,6 +1,7 @@
 #include <match/resolver.hpp>
 
 #include <match/engine/rule_context.hpp>
+#include <match/expr/condition.hpp>
 #include <match/expr/evaluator.hpp>
 #include <match/modload/event_catalogue.hpp>
 #include <match/modload/step_catalogue.hpp>
@@ -11,6 +12,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <set>
 #include <string_view>
 #include <utility>
@@ -105,6 +107,38 @@ bool ValueToJson(const match::expr::Value& value, nlohmann::json& out) {
         return true;
     }
     return false;
+}
+
+/**
+ * @brief Read a randomize branch's positive integer weight.
+ *
+ * Mirrors the compiler: an unsigned number above `int64_t` cannot be a
+ * weight, so it is ignored rather than wrapped.
+ */
+bool PositiveWeight(const nlohmann::json& branch, int64_t& out) {
+    if (!branch.is_object()) return false;
+    const auto weight = branch.find("weight");
+    if (weight == branch.end()) return false;
+    if (weight->is_number_unsigned()) {
+        const uint64_t raw = weight->get<uint64_t>();
+        if (raw == 0
+            || raw > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
+            return false;
+        }
+        out = static_cast<int64_t>(raw);
+        return true;
+    }
+    if (!weight->is_number_integer()) return false;
+    const int64_t raw = weight->get<int64_t>();
+    if (raw <= 0) return false;
+    out = raw;
+    return true;
+}
+
+/** @brief Add two positive weights, clamping at `INT64_MAX` instead of wrapping. */
+int64_t SaturatingAdd(int64_t total, int64_t weight) {
+    const int64_t maximum = std::numeric_limits<int64_t>::max();
+    return weight > maximum - total ? maximum : total + weight;
 }
 
 /**
@@ -767,6 +801,10 @@ ResolveStatus Resolver::Walk(WalkState& state,
             code = StepSchedule(state, node, stack);
         } else if (node.contains("set")) {
             code = StepSet(state, node, stack);
+        } else if (node.contains("let")) {
+            code = StepLet(state, node, stack);
+        } else if (node.contains("randomize")) {
+            code = StepRandomize(state, node, stack);
         } else {
             state.result->error = "unknown node kind at: " + current;
             Logger::Error("[Resolver] ", state.result->error);
@@ -912,13 +950,40 @@ Resolver::WalkCode Resolver::StepBranch(WalkState& state,
     if (node.contains("cases") && node["cases"].is_array()) {
         for (const nlohmann::json& branch : node["cases"]) {
             if (!branch.is_object()) continue;
-            const nlohmann::json when = branch.contains("when")
-                                            ? branch["when"]
-                                            : nlohmann::json();
-            ops::OpContext ctx(event_bus_, budgets_, *state.frame);
-            ctx.registries = registries_;
-            ctx.mod_id = &state.mod_id;
-            if (conditions_.Evaluate(store_, when, ctx)) {
+            const std::string when_key = branch.value("when_key", std::string());
+            bool match = false;
+            if (!when_key.empty()) {
+                const auto condition = state.graph->conditions.find(when_key);
+                if (condition == state.graph->conditions.end()) {
+                    state.result->error =
+                        "branch '" + node.value("id", std::string())
+                        + "' has no parsed condition";
+                    Logger::Error("[Resolver] ", state.result->error);
+                    return WalkCode::kError;
+                }
+                engine::RuleContext context = BuildRuleContext(
+                    store_, registries_, state.context, *state.frame, *this);
+                context.SetSettings(settings_);
+                const match::expr::EvalResult evaluated =
+                    match::expr::EvaluateCondition(condition->second, context);
+                if (const auto* error =
+                        std::get_if<match::expr::EvalError>(&evaluated)) {
+                    Logger::Warn("[Resolver] branch condition failed: ",
+                                 error->code, ": ", error->message);
+                } else {
+                    match = std::get<bool>(
+                        std::get<match::expr::Value>(evaluated));
+                }
+            } else {
+                const nlohmann::json when = branch.contains("when")
+                                                ? branch["when"]
+                                                : nlohmann::json();
+                ops::OpContext ctx(event_bus_, budgets_, *state.frame);
+                ctx.registries = registries_;
+                ctx.mod_id = &state.mod_id;
+                match = conditions_.Evaluate(store_, when, ctx);
+            }
+            if (match) {
                 chosen = branch.value("next", std::string());
                 matched = true;
                 break;
@@ -1159,6 +1224,121 @@ Resolver::WalkCode Resolver::StepSet(WalkState& state,
         const std::string next = node.value("next", std::string());
         if (!next.empty()) stack.push_back(next);
         return WalkCode::kContinue;
+    }
+    const std::string next = node.value("next", std::string());
+    if (!next.empty()) stack.push_back(next);
+    return WalkCode::kContinue;
+}
+
+Resolver::WalkCode Resolver::StepRandomize(WalkState& state,
+                                           const nlohmann::json& node,
+                                           std::vector<std::string>& stack) {
+    const std::string node_id = node.value("id", std::string());
+    const auto branches = node.find("randomize");
+    if (branches == node.end() || !branches->is_array() || branches->empty()) {
+        state.result->error =
+            "randomize node '" + node_id + "' has no branches";
+        Logger::Error("[Resolver] ", state.result->error);
+        return WalkCode::kError;
+    }
+    int64_t total = 0;
+    for (const nlohmann::json& branch : *branches) {
+        int64_t weight = 0;
+        if (!PositiveWeight(branch, weight)) continue;
+        total = SaturatingAdd(total, weight);
+    }
+    if (total <= 0) {
+        Logger::Warn("[Resolver] randomize '", node_id,
+                     "' has no positive weight");
+        return WalkCode::kContinue;
+    }
+    // INFO: one draw picks the branch. Without an RNG state the step warns and
+    //       takes no branch, exactly like the roll and choose ops; a
+    //       deterministic seed-0 fallback would make a match replay wrong.
+    const std::optional<ops::RngDraw> draw = ops::AdvanceRng(store_);
+    if (!draw.has_value()) {
+        Logger::Warn("[Resolver] randomize '", node_id,
+                     "' skipped: the match has no rng_state");
+        return WalkCode::kContinue;
+    }
+    uint64_t rng = draw->state;
+    const uint64_t pick =
+        ops::SplitMix64(rng) % static_cast<uint64_t>(total);
+    int64_t cursor = 0;
+    for (const nlohmann::json& branch : *branches) {
+        int64_t weight = 0;
+        if (!PositiveWeight(branch, weight)) continue;
+        cursor = SaturatingAdd(cursor, weight);
+        if (pick < static_cast<uint64_t>(cursor)) {
+            const std::string next = branch.value("next", std::string());
+            if (!next.empty()) stack.push_back(next);
+            break;
+        }
+    }
+    return WalkCode::kContinue;
+}
+
+Resolver::WalkCode Resolver::StepLet(WalkState& state,
+                                     const nlohmann::json& node,
+                                     std::vector<std::string>& stack) {
+    const std::string node_id = node.value("id", std::string());
+    const std::string key = node["let"].value("expr_key", std::string());
+    const auto found = state.graph->expressions.find(key);
+    if (found == state.graph->expressions.end()) {
+        state.result->error =
+            "let node '" + node_id + "' has no parsed expression";
+        Logger::Error("[Resolver] ", state.result->error);
+        return WalkCode::kError;
+    }
+    const std::string name = node["let"].value("name", std::string());
+    engine::RuleContext context =
+        BuildRuleContext(store_, registries_, state.context, *state.frame, *this);
+    context.SetSettings(settings_);
+    const match::expr::EvalResult evaluated =
+        match::expr::Evaluate(*found->second, context);
+    if (const auto* error = std::get_if<match::expr::EvalError>(&evaluated)) {
+        // INFO: an evaluation failure leaves the fact unbound and continues;
+        //       a later step that reads it either guards with `defined` or
+        //       skips itself, but the chain is not torn down.
+        Logger::Warn("[Resolver] let '", node_id, "' skipped: ", error->code,
+                     ": ", error->message);
+    } else {
+        const match::expr::Value& result =
+            std::get<match::expr::Value>(evaluated);
+        nlohmann::json value;
+        bool bound = false;
+        if (const auto* flag = std::get_if<bool>(&result)) {
+            value = *flag;
+            bound = true;
+        } else if (const auto* number = std::get_if<int64_t>(&result)) {
+            value = *number;
+            bound = true;
+        } else if (const auto* number = std::get_if<double>(&result)) {
+            value = *number;
+            bound = true;
+        } else if (const auto* text = std::get_if<std::string>(&result)) {
+            value = *text;
+            bound = true;
+        } else if (const auto* members =
+                       std::get_if<std::set<std::string>>(&result)) {
+            value = *members;
+            bound = true;
+        } else if (const auto* ref =
+                       std::get_if<match::expr::EntityRef>(&result)) {
+            const std::optional<ecs::Entity> entity = context.ToEntity(*ref);
+            if (entity.has_value()) {
+                value = ops::EntityFactJson(*entity,
+                                            match::expr::TypeName(ref->kind));
+                bound = true;
+            }
+        } else {
+            // INFO: a selector set has no fact encoding that the evaluator can
+            //       read back, so it stays unbound instead of binding a value
+            //       every later read would fail to decode.
+            Logger::Warn("[Resolver] let '", node_id,
+                         "' binds a selector set; it stays unbound");
+        }
+        if (bound) state.frame->BindFact(name, std::move(value));
     }
     const std::string next = node.value("next", std::string());
     if (!next.empty()) stack.push_back(next);

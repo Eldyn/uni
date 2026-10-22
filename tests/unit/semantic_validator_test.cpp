@@ -1058,6 +1058,54 @@ TEST_CASE("validator: drawn-card vocabulary validates clean") {
     CHECK(errors.empty());
 }
 
+TEST_CASE("validator: when_key branch and flow nodes validate clean") {
+    LoadedMod mod = ValidMod();
+    AddRule(mod, "flow", "after:draw", "after", json(),
+            {json{{"id", "n1"},
+                  {"cases",
+                   json::array({json{{"when_key", "n1#when"},
+                                     {"next", "n2"}}})},
+                  {"else", "n3"}},
+             json{{"id", "n2"}, {"op", "advance_turn"}, {"next", "n4"}},
+             json{{"id", "n3"}, {"op", "advance_turn"}, {"next", "n4"}},
+             json{{"id", "n4"},
+                  {"randomize",
+                   json::array({json{{"weight", 1}, {"next", "n5"}},
+                                json{{"weight", 2}, {"next", "n6"}}})}},
+             json{{"id", "n5"},
+                  {"let", json{{"name", "x"}, {"expr_key", "n5#let"}}},
+                  {"next", "n7"}},
+             json{{"id", "n6"}, {"op", "advance_turn"}, {"next", "n7"}},
+             json{{"id", "n7"}, {"op", "advance_turn"}}});
+    SemanticValidator v(SchemaDir());
+    auto errors = v.ValidateMod(mod);
+    CHECK(errors.empty());
+}
+
+TEST_CASE("validator: a branch case needs when or when_key") {
+    LoadedMod mod = ValidMod();
+    AddRule(mod, "flow", "after:draw", "after", json(),
+            {json{{"id", "n1"},
+                  {"cases", json::array({json{{"next", "n2"}}})},
+                  {"else", "n2"}},
+             json{{"id", "n2"}, {"op", "advance_turn"}}});
+    SemanticValidator v(SchemaDir());
+    auto errors = v.ValidateMod(mod);
+    CHECK(HasCheck(errors, "op.arity"));
+}
+
+TEST_CASE("validator: a randomize branch needs a positive weight") {
+    LoadedMod mod = ValidMod();
+    AddRule(mod, "flow", "after:draw", "after", json(),
+            {json{{"id", "n1"},
+                  {"randomize",
+                   json::array({json{{"weight", 0}, {"next", "n2"}}})}},
+             json{{"id", "n2"}, {"op", "advance_turn"}}});
+    SemanticValidator v(SchemaDir());
+    auto errors = v.ValidateMod(mod);
+    CHECK(HasCheck(errors, "op.type"));
+}
+
 TEST_CASE("validator: player_count n is bounds-checked") {
     LoadedMod mod = ValidMod();
     AddRule(mod, "count", "after:draw", "after", json(),
