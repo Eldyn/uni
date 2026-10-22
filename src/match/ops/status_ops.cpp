@@ -222,7 +222,10 @@ OpResult OpApplyStatus(ecs::EntityStore& store, const OpArgs& args,
     status::ApplyRequest request;
     request.status_id = kind;
     int64_t magnitude = 0;
-    if (args.GetInt("magnitude", magnitude)) {
+    if (args.Has("magnitude")) {
+        // INFO: a present-but-malformed magnitude is a fail-safe no-op rather
+        //       than a silent fallback to the `params` default.
+        if (!args.GetInt("magnitude", magnitude)) return OpResult::Resolved();
         if (magnitude > std::numeric_limits<int32_t>::max()) {
             magnitude = std::numeric_limits<int32_t>::max();
         }
@@ -365,19 +368,27 @@ OpResult OpTransferStatus(ecs::EntityStore& store, const OpArgs& args,
     if (!args.GetString("status", status_id) || status_id.empty()) {
         return OpResult::Resolved();
     }
-    const int32_t moved =
+    const StatusMove move =
         MoveStatusInstances(store, *from, *to, status_id);
-    if (moved <= 0) return OpResult::Resolved();
+    if (!move.moved) return OpResult::Resolved();
     OpResult result = OpResult::Resolved(
         json{{"from", EntityJson(*from)}, {"to", EntityJson(*to)},
-             {"status", status_id}, {"magnitude", moved}});
-    result.events.push_back(MakeEvent(
-        "status_removed",
-        json{{"target", EntityJson(*from)}, {"status_kind", status_id}}));
+             {"status", status_id}, {"magnitude", move.magnitude}});
+    for (const ecs::Status& removed : move.removed) {
+        result.events.push_back(MakeEvent(
+            "status_removed",
+            json{{"target", EntityJson(*from)},
+                 {"status_kind", removed.status_id},
+                 {"instance", removed.instance_id}}));
+    }
+    const std::string duration_unit(UnitToken(move.applied.duration.unit));
     result.events.push_back(MakeEvent(
         "status_applied",
-        json{{"target", EntityJson(*to)}, {"status_kind", status_id},
-             {"magnitude", moved}}));
+        json{{"target", EntityJson(*to)},
+             {"status_kind", move.applied.status_id},
+             {"magnitude", move.magnitude},
+             {"duration_unit", duration_unit},
+             {"instance", move.applied.instance_id}}));
     return result;
 }
 

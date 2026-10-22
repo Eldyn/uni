@@ -357,7 +357,8 @@ inline const std::vector<OpSignature>& OpCatalog() {
         }
         {
             // INFO: status transfer moves every instance of one status id and
-            //       applies the summed magnitude to `to` (accumulate).
+            //       applies the summed magnitude to `to` under the target's
+            //       stored stack policy (a missing instance takes `replace`).
             OpSignature s;
             s.name = "transfer_status";
             s.args = {Arg("from", ArgType::kSelector),

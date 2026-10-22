@@ -6,6 +6,8 @@
 #include <match/status.hpp>
 
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <map>
 #include <string>
 #include <utility>
@@ -60,6 +62,17 @@ void ReindexHand(ecs::EntityStore& store, ecs::Entity owner,
         in->zone = ecs::ZoneRef{ecs::ZoneKind::kHand, owner};
         in->ordinal = static_cast<uint32_t>(i);
     }
+}
+
+/** @brief Saturating 64-bit add (status totals must not overflow). */
+int64_t SaturateAdd64(int64_t a, int64_t b) {
+    if (b > 0 && a > std::numeric_limits<int64_t>::max() - b) {
+        return std::numeric_limits<int64_t>::max();
+    }
+    if (b < 0 && a < std::numeric_limits<int64_t>::min() - b) {
+        return std::numeric_limits<int64_t>::min();
+    }
+    return a + b;
 }
 
 /** @brief Renumber every pile card's ordinal to its position (top = back). */
@@ -422,21 +435,88 @@ bool CardHasTag(const engine::MatchRegistries* registries,
     return false;
 }
 
-int32_t MoveStatusInstances(ecs::EntityStore& store, ecs::Entity from,
-                            ecs::Entity to, std::string_view status_id) {
-    if (!store.IsAlive(from) || !store.IsAlive(to) || status_id.empty()) return 0;
-    int32_t total = 0;
-    for (const ecs::Status& removed : status::Remove(store, from, status_id)) {
-        total += removed.magnitude;
+StatusMove MoveStatusInstances(ecs::EntityStore& store, ecs::Entity from,
+                               ecs::Entity to, std::string_view status_id) {
+    StatusMove move;
+    if (!store.IsAlive(from) || !store.IsAlive(to) || status_id.empty()) {
+        return move;
     }
-    if (total <= 0) return 0;
+    if (from == to) return move;
+
+    // INFO: read the source first and only mutate once the total is known
+    //       positive; a non-positive total must leave every instance in place.
+    int64_t total = 0;
+    for (const ecs::Status& instance : status::List(store, from)) {
+        if (std::string_view(instance.status_id) != status_id) continue;
+        move.removed.push_back(instance);
+        total = SaturateAdd64(total, instance.magnitude);
+    }
+    if (total <= 0) {
+        move.removed.clear();
+        return move;
+    }
+
+    const ecs::Status* existing = status::Find(store, to, status_id);
+    const bool had_existing = existing != nullptr;
+    const int32_t previous = existing == nullptr ? 0 : existing->magnitude;
+    // INFO: snapshot the stored policy before `Apply`; the `independent` branch
+    //       appends to `StatusList::instances` and may invalidate `existing`.
+    const ecs::StackPolicy stored_policy =
+        existing == nullptr ? ecs::StackPolicy::kReplace : existing->stack_policy;
+    const bool appends =
+        had_existing && stored_policy == ecs::StackPolicy::kIndependent;
+
     status::ApplyRequest request;
     request.status_id = std::string(status_id);
-    request.magnitude = total;
-    request.has_stack_policy = true;
-    request.stack_policy = ecs::StackPolicy::kAccumulate;
-    const status::ApplyResult applied = status::Apply(store, to, request);
-    return applied.applied ? total : 0;
+    request.magnitude = static_cast<int32_t>(
+        std::min<int64_t>(total, std::numeric_limits<int32_t>::max()));
+    // INFO: no explicit policy: an existing target keeps its stored policy and
+    //       cap; a missing target takes the `replace` default.
+    request.has_stack_policy = false;
+    if (had_existing && !appends) {
+        // INFO: pass the target's own duration back so even the `replace`
+        //       branch cannot overwrite it; accumulate/cap ignore the leg.
+        request.duration = existing->duration;
+    } else {
+        // INFO: a brand-new instance (no target instance, or an `independent`
+        //       append) carries the source's remaining duration and hidden
+        //       flag; a merged existing instance keeps its own.
+        request.duration = move.removed.front().duration;
+        request.has_hidden = true;
+        request.hidden = move.removed.front().hidden;
+    }
+
+    // INFO: apply before removing so a rejected apply cannot lose state.
+    move.applied = status::Apply(store, to, request);
+    if (!move.applied.applied) {
+        move.removed.clear();
+        return move;
+    }
+
+    // INFO: a created instance (first apply or an `independent` append) adds
+    //       its whole magnitude; a merged instance adds only the difference.
+    const int64_t delta =
+        move.applied.created
+            ? static_cast<int64_t>(move.applied.magnitude)
+            : static_cast<int64_t>(move.applied.magnitude) - previous;
+    move.magnitude = static_cast<int32_t>(
+        std::clamp<int64_t>(delta, std::numeric_limits<int32_t>::min(),
+                            std::numeric_limits<int32_t>::max()));
+    // INFO: a non-`replace` target that absorbed nothing (its cap is already at
+    //       the ceiling, or an `accumulate` instance is saturated) must not
+    //       erase the source: that is the destructive no-op this primitive
+    //       exists to prevent. `replace` is exempt because the target's own
+    //       policy legitimately moves its magnitude to the incoming total.
+    const bool replaced =
+        had_existing && stored_policy == ecs::StackPolicy::kReplace;
+    if (delta == 0 && !replaced) {
+        move.applied = status::ApplyResult{};
+        move.removed.clear();
+        return move;
+    }
+    move.removed = status::Remove(store, from, status_id);
+    move.moved = true;
+    return move;
 }
 
 }  // namespace match::ops

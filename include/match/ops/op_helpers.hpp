@@ -4,6 +4,7 @@
 #include <match/ecs/entity_store.hpp>
 #include <match/modload/artifacts.hpp>
 #include <match/ops/ops.hpp>
+#include <match/status.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -341,14 +342,43 @@ bool CardHasTag(const engine::MatchRegistries* registries,
 // --- status transfer --------------------------------------------------
 
 /**
- * @brief Remove every instance of `status_id` from `from` and apply the summed
- *        magnitude to `to` with the accumulate policy.
- *
- * Returns the moved magnitude (0 when nothing moved). The hardcoded draw-debt
- * path keeps its own behaviour; 3c/4 may switch it to this primitive.
+ * @brief Outcome of `MoveStatusInstances`.
  */
-int32_t MoveStatusInstances(ecs::EntityStore& store, ecs::Entity from,
-                            ecs::Entity to, std::string_view status_id);
+struct StatusMove {
+    bool moved = false;
+    int32_t magnitude = 0;                 /**< actual delta applied to `to`. */
+    std::vector<ecs::Status> removed;      /**< source instances, list order. */
+    status::ApplyResult applied;           /**< target instance after apply. */
+};
+
+/**
+ * @brief Move every instance of `status_id` from `from` to `to`.
+ *
+ * The source instances are read first and the total is summed in `int64` with
+ * saturating adds. A non-positive total (negative, or instances that cancel to
+ * zero) is a true no-op: nothing is mutated and `moved` stays false. A positive
+ * total is applied to `to` before anything is removed from `from`, so a
+ * rejected apply cannot lose state. `from == to` is a no-op.
+ *
+ * The transferred magnitude is the total clamped into `int32` range. The
+ * reported `magnitude` is the actual delta on the target: a `cap:N` target may
+ * absorb less than the total, and the excess is lost with the source instances.
+ * A target whose cap is already at its ceiling absorbs nothing and leaves the
+ * source untouched (no destructive no-op).
+ *
+ * The target's stored policy and cap are kept (`has_stack_policy == false`); a
+ * missing target instance takes the `replace` default. A new target instance
+ * (no existing instance, or an `independent` append) keeps the remaining
+ * duration and `hidden` flag of the first moved source instance (list order);
+ * a merged existing target instance keeps its own duration, policy, cap and
+ * `hidden` flag. A `replace` target can therefore report a negative
+ * `magnitude` when the incoming total is below its stored magnitude.
+ *
+ * The hardcoded draw-debt path keeps its own behaviour; 3c/4 may switch it to
+ * this primitive.
+ */
+StatusMove MoveStatusInstances(ecs::EntityStore& store, ecs::Entity from,
+                               ecs::Entity to, std::string_view status_id);
 
 // --- condition registration -----------------------------------------
 
