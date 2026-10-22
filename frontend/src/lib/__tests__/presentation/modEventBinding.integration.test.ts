@@ -29,10 +29,15 @@ const uniDrawFiles = import.meta.glob<Record<string, unknown>>(
 	"../../../../../mods/uni/presentations/draw.json",
 	{ eager: true, import: "default" }
 );
+const uniWinFiles = import.meta.glob<Record<string, unknown>>(
+	"../../../../../mods/uni/presentations/win.json",
+	{ eager: true, import: "default" }
+);
 
 const wire = Object.values(wireFiles)[0]!;
 const defsGolden = Object.values(defsFiles)[0]!;
 const uniDraw = Object.values(uniDrawFiles)[0]!;
+const uniWin = Object.values(uniWinFiles)[0]!;
 const BINDING_ID = "test:apple_eaten_shown";
 const YOU_KEYS = ["test_apple_eaten_you_1", "test_apple_eaten_you_2"];
 
@@ -262,5 +267,26 @@ describe("a mod event through the presentation binding", () => {
 		const draws = playSfx.mock.calls.filter(([id]) => id === "uni:draw");
 		expect(draws).toHaveLength(1);
 		expect(playSfx.mock.calls.some(([id]) => id === "sfx.action.draw-card")).toBe(false);
+	});
+
+	it("lets a spectator hear the defeat cue for a non-empty winner target", async () => {
+		bindingRegistry.ingestDefs({
+			presentations: [{ id: "uni:win_log", "uni:binding": uniWin["uni:binding"] }]
+		});
+		seatAs(null);
+		const h = harness();
+
+		h.deliver({
+			id: "match_ended",
+			actor: "player0",
+			sequence: 70,
+			round: 0,
+			turn: 0,
+			payload: { target: "player0", targets: ["player0"], final_digest: "abc123" }
+		});
+		await flush();
+
+		expect(playSfx.mock.calls.filter(([id]) => id === "uni:defeat")).toHaveLength(1);
+		expect(playSfx.mock.calls.some(([id]) => id === "uni:win")).toBe(false);
 	});
 });

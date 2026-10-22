@@ -327,6 +327,7 @@ describe("createMatchEventBeatController", () => {
 			h.fire({ seq: 2, kind: "play", player: "bob", cardId: 2, auto: false, fromZoneOrdinal: 1 });
 
 			expect(playSfx.mock.calls.some(([id]) => id === "sfx.action.play-card")).toBe(false);
+			playSfx.mockRestore();
 		});
 
 		it("leaves the per-card draw cue to the presentation bindings", () => {
@@ -374,6 +375,7 @@ describe("createMatchEventBeatController", () => {
 			});
 
 			expect(playSfx.mock.calls.some(([id]) => id === "sfx.action.draw-card")).toBe(false);
+			playSfx.mockRestore();
 		});
 
 		it("leaves the reverse cue to the presentation bindings", async () => {
@@ -395,6 +397,7 @@ describe("createMatchEventBeatController", () => {
 			await new Promise((resolve) => setTimeout(resolve, 0));
 
 			expect(playSfx.mock.calls.some(([id]) => id === "sfx.table.reverse")).toBe(false);
+			playSfx.mockRestore();
 		});
 
 		it("leaves the mat-colour cue to the presentation bindings", () => {
@@ -420,6 +423,8 @@ describe("createMatchEventBeatController", () => {
 
 			expect(startRipple).toHaveBeenCalledTimes(1);
 			expect(playSfx.mock.calls.some(([id]) => id === "sfx.table.mat-color")).toBe(false);
+			startRipple.mockRestore();
+			playSfx.mockRestore();
 		});
 	});
 

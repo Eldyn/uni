@@ -217,6 +217,7 @@ describe("createMatchIntroController", () => {
 		(localLanding!.payload as { onComplete?: () => void }).onComplete!();
 
 		expect(playSfx).toHaveBeenCalledWith("sfx.deal");
+		playSfx.mockRestore();
 		h.intro.skip();
 	});
 
