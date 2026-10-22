@@ -757,9 +757,9 @@ class StoreGame implements SessionStore {
 	 * straight back onto the game screen — where `match_begin` has already been
 	 * consumed, stranding the player on the loader.
 	 */
-	quitMatch() {
+	async quitMatch(): Promise<void> {
 		this.#teardownMatch();
-		storeLobby.leave();
+		await storeLobby.leave();
 	}
 
 	/** Clears every piece of per-match client state. Leaves navigation to the caller. */

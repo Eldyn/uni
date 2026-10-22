@@ -47,6 +47,7 @@ class StoreAuth {
 	isLoading = $state(false);
 	/** True when the account has verified its email address. */
 	emailVerified = $state(false);
+	#beforeLogoutHandlers = new Set<() => void | Promise<void>>();
 	#loggedOutHandlers = new Set<() => void>();
 
 	/**
@@ -294,6 +295,11 @@ class StoreAuth {
 	 * @brief Attempts to log out by sending a request and clears the local state.
 	 */
 	async logout(): Promise<void> {
+		// Leave any live match/lobby before the identity changes, so the socket
+		// reconnect under the guest identity never lands on a screen waiting
+		// for a match that is already gone.
+		await this.#runBeforeLogoutHandlers();
+
 		const res = await fetch("/auth/logout", { method: "POST", credentials: "include" });
 		if (!res.ok) {
 			storeToast.error(m.auth_toast_logout_failed({}, { locale: storeI18n.locale }));
@@ -302,8 +308,32 @@ class StoreAuth {
 		this.setLoggedOut();
 		await this.#resyncSocket();
 		storeAnalytics.track("logout");
+		storeNavigation.closeSettings();
 		storeNavigation.goto("main");
 		storeNavigation.gotoAuth("login");
+	}
+
+	/**
+	 * @brief Registers a callback fired before the network logout request.
+	 *
+	 * The session stores use this to leave a running match or lobby while the
+	 * old identity is still valid. A registry rather than direct imports keeps
+	 * this module free of the store cycles that would otherwise follow.
+	 * @returns An unsubscribe function.
+	 */
+	onBeforeLogout(handler: () => void | Promise<void>): () => void {
+		this.#beforeLogoutHandlers.add(handler);
+		return () => this.#beforeLogoutHandlers.delete(handler);
+	}
+
+	async #runBeforeLogoutHandlers(): Promise<void> {
+		for (const handler of this.#beforeLogoutHandlers) {
+			try {
+				await handler();
+			} catch (e) {
+				console.error("onBeforeLogout handler failed:", e);
+			}
+		}
 	}
 
 	/**

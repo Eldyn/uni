@@ -99,3 +99,76 @@ describe("storeStats.reset", () => {
 		expect(storeStats.isLoading).toBe(false);
 	});
 });
+
+describe("logout from a live session", () => {
+	async function signedIn() {
+		const { storeAuth } = await import("$lib/stores/auth.svelte");
+		storeAuth.username = "eldyn";
+		storeAuth.isLoggedIn = true;
+		storeAuth.isGuest = false;
+		storeAuth.avatar = "";
+		return storeAuth;
+	}
+
+	it("leaves a running match, lands on Home and opens the login form", async () => {
+		const { installSessionResets } = await import("$lib/stores/session");
+		const { storeNavigation } = await import("$lib/stores/navigation.svelte");
+		const { storeGame } = await import("$lib/stores/game.svelte");
+		const { storeLobby } = await import("$lib/stores/lobby.svelte");
+		const { ws } = await import("$lib/stores/ws.svelte");
+		const storeAuth = await signedIn();
+		installSessionResets();
+
+		storeGame.state = { players: [] } as never;
+		storeLobby.current = { invite_code: "ABCDEF", members: [], host: "eldyn" } as never;
+		storeNavigation.current = "game";
+		const guard = vi.fn(() => false);
+		storeNavigation.setLeaveGuard(guard);
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValue(new Response(JSON.stringify({}), { status: 200 }))
+		);
+
+		await storeAuth.logout();
+
+		// The leave guard must not veto an explicit logout.
+		expect(guard).not.toHaveBeenCalled();
+		expect(ws.emit).toHaveBeenCalledWith("LobbyLeave");
+		expect(storeGame.state).toBeNull();
+		expect(storeLobby.current).toBeNull();
+		expect(storeNavigation.current).toBe("main");
+		expect(storeNavigation.isAuthModalOpen).toBe(true);
+		expect(storeNavigation.authTab).toBe("login");
+		// No in-flight/loading state survives the teardown.
+		expect(storeGame.turnTimeRemaining).toBe(15);
+		expect(storeLobby.isLoadingJoin).toBe(false);
+		expect(storeLobby.isLoadingStart).toBe(false);
+		expect(storeAuth.isLoading).toBe(false);
+	});
+
+	it("leaves a lobby the same way even when no match is running", async () => {
+		const { installSessionResets } = await import("$lib/stores/session");
+		const { storeNavigation } = await import("$lib/stores/navigation.svelte");
+		const { storeGame } = await import("$lib/stores/game.svelte");
+		const { storeLobby } = await import("$lib/stores/lobby.svelte");
+		const storeAuth = await signedIn();
+		installSessionResets();
+
+		storeGame.reset();
+		storeLobby.current = { invite_code: "ABCDEF", members: [], host: "eldyn" } as never;
+		storeNavigation.current = "lobby";
+		const guard = vi.fn(() => false);
+		storeNavigation.setLeaveGuard(guard);
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValue(new Response(JSON.stringify({}), { status: 200 }))
+		);
+
+		await storeAuth.logout();
+
+		expect(guard).not.toHaveBeenCalled();
+		expect(storeLobby.current).toBeNull();
+		expect(storeNavigation.current).toBe("main");
+		expect(storeNavigation.isAuthModalOpen).toBe(true);
+	});
+});
