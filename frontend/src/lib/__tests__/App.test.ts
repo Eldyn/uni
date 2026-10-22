@@ -7,6 +7,8 @@ import { storeToast } from "$lib/stores/toast.svelte";
 import { storeNavigation } from "$lib/stores/navigation.svelte";
 import { defaultLoadout } from "$lib/avatar/defaultLoadout";
 import * as m from "$lib/paraglide/messages.js";
+import { resetReactiveAuth } from "./helpers/reactiveAuth.svelte";
+import { avatarState } from "./helpers/reactiveAvatar.svelte";
 import App from "../../App.svelte";
 
 // jsdom has no ResizeObserver; MainScreen's bind:clientHeight needs one to mount.
@@ -30,16 +32,46 @@ vi.mock(import("$lib/stores/ws.svelte"), async (importOriginal) => {
 		}
 	};
 });
-vi.mock("$lib/stores/game.svelte", () => ({ storeGame: { state: null } }));
+vi.mock("$lib/stores/game.svelte", () => ({ storeGame: { state: null, reset: vi.fn() } }));
 vi.mock("$lib/stores/lobby.svelte", () => ({
-	storeLobby: { isInLobby: false, join: vi.fn() }
+	storeLobby: { isInLobby: false, join: vi.fn(), reset: vi.fn() }
 }));
-vi.mock("$stores/session", () => ({ installSessionResets: vi.fn() }));
+vi.mock(import("$stores/session"), async (importOriginal) => {
+	const actual = await importOriginal();
+	return { ...actual, installSessionResets: vi.fn() };
+});
+vi.mock("$stores/cosmetics.svelte", () => ({
+	storeCosmetics: { status: "idle", fetch: vi.fn(), reset: vi.fn() }
+}));
 
-const { fetchMine } = vi.hoisted(() => ({ fetchMine: vi.fn() }));
-vi.mock("$stores/avatar.svelte", () => ({
-	storeAvatar: { loadout: null, status: "idle", fetchMine }
+const { avatarProbe } = vi.hoisted(() => ({ avatarProbe: vi.fn(() => null) }));
+vi.mock("$components/common/Avatar.svelte", () => ({ default: avatarProbe }));
+
+const { fetchMine, resetAvatar } = vi.hoisted(() => ({
+	fetchMine: vi.fn(),
+	resetAvatar: vi.fn()
 }));
+vi.mock("$stores/avatar.svelte", async () => {
+	const { avatarState } = await import("./helpers/reactiveAvatar.svelte");
+	return {
+		storeAvatar: {
+			get loadout() {
+				return avatarState.loadout;
+			},
+			set loadout(value) {
+				avatarState.loadout = value;
+			},
+			get status() {
+				return avatarState.status;
+			},
+			set status(value) {
+				avatarState.status = value;
+			},
+			fetchMine,
+			reset: resetAvatar
+		}
+	};
+});
 
 const { fetchBalance, resetShop } = vi.hoisted(() => ({
 	fetchBalance: vi.fn(),
@@ -53,33 +85,31 @@ vi.mock("$stores/shop.svelte", () => ({
 	}
 }));
 
-vi.mock("$lib/stores/auth.svelte", () => ({
-	storeAuth: {
-		username: "eldyn",
-		avatar: "",
-		isLoggedIn: false,
-		isGuest: false,
-		emailVerified: false,
-		checkSession: vi.fn().mockResolvedValue(false),
-		onLoggedOut: vi.fn()
-	}
-}));
+vi.mock("$lib/stores/auth.svelte", async () => {
+	const { authMock } = await import("./helpers/reactiveAuth.svelte");
+	return { storeAuth: authMock };
+});
 
 describe("App", () => {
 	beforeEach(() => {
 		vi.restoreAllMocks();
-		vi.mocked(storeAuth).checkSession.mockResolvedValue(false);
-		vi.mocked(storeAuth).isLoggedIn = false;
-		vi.mocked(storeAuth).isGuest = false;
-		vi.mocked(storeAuth).emailVerified = false;
-		(storeAvatar as { loadout: unknown }).loadout = null;
-		(storeAvatar as { status: string }).status = "idle";
+		resetReactiveAuth();
+		avatarState.loadout = null;
+		avatarState.status = "idle";
 		fetchMine.mockReset();
 		fetchMine.mockResolvedValue(undefined);
+		resetAvatar.mockReset();
+		resetAvatar.mockImplementation(() => {
+			avatarState.loadout = null;
+			avatarState.status = "idle";
+		});
+		avatarProbe.mockReset();
+		avatarProbe.mockImplementation(() => null);
 		fetchBalance.mockReset();
 		fetchBalance.mockResolvedValue(undefined);
 		resetShop.mockReset();
 		(storeShop as { status: string }).status = "idle";
+		avatarProbe.mockClear();
 		storeNavigation.pendingVerifyCode = null;
 		storeNavigation.activeVerifyCode = null;
 		storeNavigation.current = "main";
@@ -294,5 +324,80 @@ describe("App", () => {
 			expect(storeNavigation.pendingVerifyCode).toBe("123456");
 			expect(storeNavigation.activeVerifyCode).toBeNull();
 		});
+	});
+
+	it("fetches the avatar and shows it in the top bar when a guest logs in", async () => {
+		const custom = defaultLoadout();
+		fetchMine.mockImplementation(async () => {
+			avatarState.loadout = custom;
+			avatarState.status = "ready";
+		});
+		vi.mocked(storeAuth).isGuest = true;
+		vi.mocked(storeAuth).username = "guest-1";
+
+		render(App);
+
+		await vi.waitFor(() => {
+			expect(vi.mocked(storeAuth).checkSession).toHaveBeenCalled();
+		});
+		expect(fetchMine).not.toHaveBeenCalled();
+
+		vi.mocked(storeAuth).isGuest = false;
+		vi.mocked(storeAuth).isLoggedIn = true;
+		vi.mocked(storeAuth).username = "alice";
+
+		await vi.waitFor(() => {
+			expect(fetchMine).toHaveBeenCalledTimes(1);
+		});
+		await vi.waitFor(() => {
+			const avatarProps = avatarProbe.mock.calls
+				.map((call) => call.find((arg) => arg && typeof arg === "object" && "loadout" in arg))
+				.filter(Boolean) as Array<{ loadout: unknown }>;
+			expect(avatarProps.length).toBeGreaterThan(0);
+			expect(avatarProps.at(-1)?.loadout).toEqual(custom);
+		});
+	});
+
+	it("resets the avatar when an account drops back to a guest", async () => {
+		const custom = defaultLoadout();
+		fetchMine.mockImplementation(async () => {
+			avatarState.loadout = custom;
+			avatarState.status = "ready";
+		});
+		vi.mocked(storeAuth).isLoggedIn = true;
+		vi.mocked(storeAuth).username = "alice";
+
+		render(App);
+
+		await vi.waitFor(() => {
+			expect(fetchMine).toHaveBeenCalledTimes(1);
+		});
+		expect(avatarState.loadout).toEqual(custom);
+
+		vi.mocked(storeAuth).isLoggedIn = false;
+		vi.mocked(storeAuth).isGuest = true;
+		vi.mocked(storeAuth).username = "guest-2";
+
+		await vi.waitFor(() => {
+			expect(avatarState.loadout).toBeNull();
+		});
+		expect(fetchMine).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not refetch the avatar for an unchanged identity", async () => {
+		vi.mocked(storeAuth).isLoggedIn = true;
+		vi.mocked(storeAuth).username = "alice";
+
+		render(App);
+
+		await vi.waitFor(() => {
+			expect(fetchMine).toHaveBeenCalledTimes(1);
+		});
+
+		// A non-identity auth change must not look like a new session.
+		vi.mocked(storeAuth).isLoading = true;
+		await Promise.resolve();
+
+		expect(fetchMine).toHaveBeenCalledTimes(1);
 	});
 });

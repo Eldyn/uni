@@ -36,20 +36,19 @@
 	import { storeAudio } from "./lib/stores/audio.svelte";
 	import { storeOrientation } from "./lib/stores/orientation.svelte";
 	import { storeLobby } from "./lib/stores/lobby.svelte";
-	import { storeAvatar } from "$stores/avatar.svelte";
-	import { storeCosmetics } from "$stores/cosmetics.svelte";
-	import { storeShop } from "$stores/shop.svelte";
 	// Eagerly construct the game store so its WebSocket listeners (state capture
 	// and the lobby→game switch) are live from boot. Otherwise it would only load
 	// with the lazy GameScreen chunk and miss the match's first state broadcast,
 	// leaving the board empty (rebeccapurple playmat, no cards).
 	import { storeGame as _storeGame } from "./lib/stores/game.svelte";
-	import { installSessionResets } from "$stores/session";
+	import { installSessionResets, sessionIdentity, syncSessionStores } from "$stores/session";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 
 	let _unsubError: (() => void) | null = null;
 	let sessionChecked = $state(false);
+	/** Identity the session stores were last synced to, from `session.ts`. */
+	let lastSessionKey: string | null = null;
 
 	// Warm the lazy GameScreen chunk while in a lobby so the match starts without
 	// a blank frame when the first state broadcast switches to the game screen.
@@ -116,6 +115,21 @@
 		storeNavigation.openResetModal();
 	});
 
+	// Session-keyed hydration: a runtime identity change (guest to account,
+	// account to guest, account A to account B) resets the previous account's
+	// stores before loading the new one. Untracked so only the identity drives
+	// it; the cold start applies the same sync inline in onMount below.
+	$effect(() => {
+		if (!sessionChecked) return;
+		const key = sessionIdentity();
+		untrack(() => {
+			if (key === lastSessionKey) return;
+			const previous = lastSessionKey;
+			lastSessionKey = key;
+			void syncSessionStores(previous);
+		});
+	});
+
 	onMount(async () => {
 		storeI18n.init();
 		installSessionResets();
@@ -131,30 +145,13 @@
 		}
 
 		await storeAuth.checkSession();
+		lastSessionKey = sessionIdentity();
 		sessionChecked = true;
 
-		// The avatar store is otherwise only hydrated by the Profile screen, so
-		// a cold session would render the default look in the Wardrobe and the
-		// top bar. Guests have no saved loadout; skip them.
-		if (storeAuth.isLoggedIn && storeAvatar.loadout === null && storeAvatar.status === "idle") {
-			await storeAvatar.fetchMine();
-		}
-
-		// The equipped cosmetics are likewise only fetched by the Shop screen, so
-		// a cold session would render the default card art and playmat. Guests
-		// have no equipped cosmetics; skip them.
-		if (storeAuth.isLoggedIn && storeCosmetics.status === "idle") {
-			await storeCosmetics.fetch();
-		}
-
-		// The top-bar balance is account state, not Shop state. Hydrate it with
-		// the session so the chip is right before the Shop is ever opened, and
-		// drop it when there is no account (guest or a failed session check).
-		if (storeAuth.isLoggedIn) {
-			if (storeShop.status === "idle") await storeShop.fetchMine();
-		} else {
-			storeShop.reset();
-		}
+		// Cold start: hydrate the same account-scoped stores a runtime session
+		// change does, before a deferred deep link can land on a screen that
+		// needs them.
+		await syncSessionStores(null);
 
 		// A guarded deep link (e.g. /wardrobe) lost its guard race at
 		// construction because the session was not restored yet; apply it now.

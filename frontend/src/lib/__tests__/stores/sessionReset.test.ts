@@ -172,3 +172,110 @@ describe("logout from a live session", () => {
 		expect(storeNavigation.isAuthModalOpen).toBe(true);
 	});
 });
+
+describe("session identity sync", () => {
+	const freshLoadout = { shape: "fresh", skin: "fresh", slots: {} };
+
+	function fetchForAccount() {
+		const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url === "/avatar/loadout/me") {
+				return new Response(JSON.stringify({ loadout: freshLoadout }), { status: 200 });
+			}
+			if (url === "/cosmetics/me") {
+				return new Response(
+					JSON.stringify({ slots: { card_face: "fresh", card_back: null, playmat: null } }),
+					{ status: 200 }
+				);
+			}
+			if (url === "/economy/me") {
+				return new Response(JSON.stringify({ balance: 321, owned: [], ledger: [] }), {
+					status: 200
+				});
+			}
+			return new Response("{}", { status: 404 });
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		return fetchMock;
+	}
+
+	it("resets guest leftovers, then hydrates the new account", async () => {
+		const { storeAuth } = await import("$lib/stores/auth.svelte");
+		const { sessionIdentity, syncSessionStores } = await import("$lib/stores/session");
+		const { storeAvatar } = await import("$lib/stores/avatar.svelte");
+		const { storeCosmetics } = await import("$lib/stores/cosmetics.svelte");
+		const { shopServer } = await import("$lib/stores/shopServer.svelte");
+		const { storeCatalog } = await import("$lib/stores/catalog.svelte");
+
+		storeAuth.username = "guest-1";
+		storeAuth.isGuest = true;
+		storeAuth.isLoggedIn = false;
+		const guestKey = sessionIdentity();
+
+		storeAvatar.loadout = { shape: "stale", skin: "stale", slots: {} };
+		storeAvatar.status = "ready";
+		storeCosmetics.status = "ready";
+		shopServer.balance = 999;
+		shopServer.status = "ready";
+		storeCatalog.rules = [{ id: "stale", label: "stale", description: "stale" }];
+
+		storeAuth.isGuest = false;
+		storeAuth.isLoggedIn = true;
+		storeAuth.username = "alice";
+		const fetchMock = fetchForAccount();
+
+		await syncSessionStores(guestKey);
+
+		expect(fetchMock).toHaveBeenCalledWith("/avatar/loadout/me", expect.anything());
+		expect(fetchMock).toHaveBeenCalledWith("/cosmetics/me", expect.anything());
+		expect(fetchMock).toHaveBeenCalledWith("/economy/me", expect.anything());
+		expect(storeAvatar.loadout).toEqual(freshLoadout);
+		expect(storeAvatar.status).toBe("ready");
+		expect(storeCosmetics.status).toBe("ready");
+		expect(shopServer.balance).toBe(321);
+		expect(shopServer.status).toBe("ready");
+		expect(storeCatalog.rules).toEqual([]);
+	});
+
+	it("resets the account stores when it becomes a guest", async () => {
+		const { storeAuth } = await import("$lib/stores/auth.svelte");
+		const { sessionIdentity, syncSessionStores } = await import("$lib/stores/session");
+		const { storeAvatar } = await import("$lib/stores/avatar.svelte");
+		const { storeCosmetics } = await import("$lib/stores/cosmetics.svelte");
+		const { shopServer } = await import("$lib/stores/shopServer.svelte");
+		const { storeCatalog } = await import("$lib/stores/catalog.svelte");
+
+		storeAuth.username = "alice";
+		storeAuth.isLoggedIn = true;
+		storeAuth.isGuest = false;
+		const accountKey = sessionIdentity();
+
+		storeAvatar.loadout = { shape: "alice", skin: "alice", slots: {} };
+		storeAvatar.status = "ready";
+		storeCosmetics.slots = { card_face: "alice", card_back: "alice", playmat: "alice" };
+		storeCosmetics.status = "ready";
+		shopServer.balance = 42;
+		shopServer.status = "ready";
+		storeCatalog.rules = [{ id: "alice", label: "alice", description: "alice" }];
+		const fetchMock = fetchForAccount();
+
+		storeAuth.isLoggedIn = false;
+		storeAuth.isGuest = true;
+		storeAuth.username = "guest-2";
+
+		await syncSessionStores(accountKey);
+
+		expect(fetchMock).not.toHaveBeenCalled();
+		expect(storeAvatar.loadout).toBeNull();
+		expect(storeAvatar.status).toBe("idle");
+		expect(storeCosmetics.slots).toEqual({
+			card_face: null,
+			card_back: null,
+			playmat: null
+		});
+		expect(storeCosmetics.status).toBe("idle");
+		expect(shopServer.balance).toBe(0);
+		expect(shopServer.status).toBe("idle");
+		expect(storeCatalog.rules).toEqual([]);
+	});
+});

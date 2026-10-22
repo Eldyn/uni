@@ -1,10 +1,10 @@
 /**
  * @file session.ts
- * @brief Wires session-scoped stores to the end of a session.
+ * @brief Wires session-scoped stores to the start and end of a session.
  *
  * The stores are module singletons, so their contents outlive the session
  * that populated them unless something clears them. This module is the one
- * place that knows the full set.
+ * place that knows the full set and the identity each belongs to.
  */
 
 import { storeAuth } from "$stores/auth.svelte";
@@ -41,6 +41,59 @@ export function resetSessionStores(): void {
 			console.error("Session store reset failed:", e);
 		}
 	}
+}
+
+/**
+ * @brief The identity the session-scoped stores currently belong to.
+ *
+ * Accounts are keyed by username so account A to account B is a change; a
+ * guest session is distinct from an anonymous one even if names collide.
+ */
+export function sessionIdentity(): string {
+	if (storeAuth.isLoggedIn) return `account:${storeAuth.username}`;
+	if (storeAuth.isGuest) return `guest:${storeAuth.username}`;
+	return "anonymous";
+}
+
+/**
+ * @brief Loads the account-scoped data a cold start loads: the avatar,
+ * equipped cosmetics and economy. Guests and anonymous visitors have none.
+ */
+export async function hydrateSessionStores(): Promise<void> {
+	if (!storeAuth.isLoggedIn) return;
+
+	if (storeAvatar.loadout === null && storeAvatar.status === "idle") {
+		await storeAvatar.fetchMine();
+	}
+
+	if (storeCosmetics.status === "idle") {
+		await storeCosmetics.fetch();
+	}
+
+	if (storeShop.status === "idle") {
+		await storeShop.fetchMine();
+	}
+}
+
+/**
+ * @brief Moves the session stores from `previousKey` to the current identity.
+ *
+ * On a real change the old account's state is reset before the new identity
+ * is hydrated; an unchanged identity is a no-op, so re-running the caller
+ * cannot start a refetch storm. The first call (`previousKey === null`) is
+ * the cold start: account stores hydrate as-is, while a guest/anonymous
+ * start still clears anything a previous render left behind.
+ * @returns The identity the stores now belong to.
+ */
+export async function syncSessionStores(previousKey: string | null): Promise<string> {
+	const key = sessionIdentity();
+	if (key === previousKey) return key;
+
+	if (previousKey !== null || !storeAuth.isLoggedIn) {
+		resetSessionStores();
+	}
+	await hydrateSessionStores();
+	return key;
 }
 
 /**

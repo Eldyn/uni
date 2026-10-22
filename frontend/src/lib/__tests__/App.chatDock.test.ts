@@ -31,7 +31,11 @@ vi.mock("$lib/stores/game.svelte", () => ({ storeGame: { state: null } }));
 vi.mock("$lib/stores/lobby.svelte", () => ({
 	storeLobby: { isInLobby: false, join: vi.fn() }
 }));
-vi.mock("$stores/session", () => ({ installSessionResets: vi.fn() }));
+vi.mock("$stores/session", () => ({
+	installSessionResets: vi.fn(),
+	sessionIdentity: () => "anonymous",
+	syncSessionStores: vi.fn().mockResolvedValue("anonymous")
+}));
 vi.mock("$lib/stores/auth.svelte", () => ({
 	storeAuth: {
 		username: "eldyn",
