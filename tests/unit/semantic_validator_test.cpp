@@ -7,6 +7,7 @@
 #include <match/modload/vocabulary.hpp>
 
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -264,8 +265,46 @@ TEST_CASE("schema subset: oneOf, $ref, enum, const, propertyNames") {
     CHECK_FALSE(validator.Validate(json{{"Bad", 1}}).empty());
 }
 
-TEST_CASE("schema subset: bounds, additionalProperties, min/maxLength") {
+TEST_CASE("schema subset: asset bundle sound block") {
+    std::ifstream input(fs::path(SchemaDir()) / "assets.schema.json");
+    REQUIRE(input.is_open());
+    json schema;
+    input >> schema;
+
     JsonSchemaSubsetValidator validator;
+    std::string error;
+    REQUIRE_MESSAGE(JsonSchemaSubsetValidator::Compile(schema, validator, error),
+                    error);
+
+    const json good = {
+        {"id", "sfx"},
+        {"slots", json::object()},
+        {"uni:sounds",
+         {{"format_version", "1.0.0"},
+          {"cues",
+           {{"apple",
+             {{"takes", json::array({{{"src", "apple.m4a"}},
+                                     {{"src", "apple.ogg"}}})},
+              {"gain", 0.8},
+              {"pitch_range", json::array({0.97, 1.03})},
+              {"channel", "board"}}}}}}}};
+    CHECK(validator.Validate(good).empty());
+
+    json unknown_key = good;
+    unknown_key["uni:sounds"]["cues"]["apple"]["url"] = "https://x.test/a";
+    CHECK_FALSE(validator.Validate(unknown_key).empty());
+
+    json bad_pitch = good;
+    bad_pitch["uni:sounds"]["cues"]["apple"]["pitch_range"] =
+        json::array({0.2, 1.0});
+    CHECK_FALSE(validator.Validate(bad_pitch).empty());
+
+    json bad_id = good;
+    bad_id["uni:sounds"]["cues"] = {{"Bad-Cue", good["uni:sounds"]["cues"]["apple"]}};
+    CHECK_FALSE(validator.Validate(bad_id).empty());
+}
+
+TEST_CASE("schema subset: bounds, additionalProperties, min/maxLength") {    JsonSchemaSubsetValidator validator;
     std::string error;
     json schema = {{"type", "object"},
                    {"additionalProperties", {{"type", "integer"},

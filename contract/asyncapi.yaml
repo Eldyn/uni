@@ -1488,6 +1488,80 @@ components:
             whose id is outside the namespace of the listing mod.
           items:
             $ref: "#/components/schemas/ModGlossaryEntry"
+        sounds:
+          type: array
+          description: >
+            The sound cues of the mod, sorted by cue id. Absent when the mod
+            has no cue with an audio file. The client fetches a take URL,
+            checks the full SHA-256, checks the declared codec and size, and
+            only then decodes it. It never reads a URL from mod-authored JSON.
+          items:
+            $ref: "#/components/schemas/ModSoundCue"
+
+    ModSoundCue:
+      type: object
+      required:
+        [id, takes, gain, pitch_range, channel, cooldown_ms, max_concurrent,
+         priority]
+      properties:
+        id:
+          type: string
+          description: Fully qualified `mod:cue`; a dotted core id is never listed.
+        takes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModSoundTake"
+        gain:
+          type: number
+          minimum: 0
+          maximum: 1
+        pitch_range:
+          type: array
+          description: Two numbers, 0.5 <= min <= max <= 2.
+          items:
+            type: number
+            minimum: 0.5
+            maximum: 2
+        channel:
+          type: string
+          enum: [ui, board]
+        cooldown_ms:
+          type: integer
+          minimum: 0
+          maximum: 5000
+        max_concurrent:
+          type: integer
+          minimum: 1
+          maximum: 8
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 10
+
+    ModSoundTake:
+      type: object
+      required: [url, hash, codec, bytes, duration_ms]
+      properties:
+        url:
+          type: string
+          description: Server-built same-origin URL, /assets/{mod}/{bundle}/sound/low/{short-hash}.
+        hash:
+          type: string
+          description: Full SHA-256 (lowercase hex) of the file bytes.
+        codec:
+          type: string
+          enum: [aac, opus]
+          description: >
+            `aac` for an .m4a take, `opus` for an .ogg take. Derived from the
+            loader-verified container, never from the URL or a response header.
+        bytes:
+          type: integer
+          minimum: 0
+          description: Size of the file in bytes (at most 524288).
+        duration_ms:
+          type: integer
+          minimum: 0
+          description: Duration in milliseconds (at most 30000).
 
     ModGlossaryEntry:
       type: object

@@ -29,12 +29,67 @@
       "additionalProperties": {
         "$ref": "#/$defs/slot"
       }
+    },
+    "uni:sounds": {
+      "type": "object",
+      "description": "Sound cue definitions of this bundle. Cue ids are bare and unique across all bundles of the mod; a dotted id is a core sound id.",
+      "required": ["format_version", "cues"],
+      "additionalProperties": false,
+      "properties": {
+        "format_version": {
+          "type": "string",
+          "pattern": "^1(\\.[0-9]+){0,2}$"
+        },
+        "cues": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z0-9_]{1,32}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/soundCue"
+          }
+        }
+      }
     }
   },
   "$defs": {
     "tier": {
       "type": "string",
       "enum": ["high", "medium", "low"]
+    },
+    "soundTake": {
+      "type": "object",
+      "required": ["src"],
+      "additionalProperties": false,
+      "properties": {
+        "src": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Path relative to the bundle folder; .m4a or .ogg."
+        }
+      }
+    },
+    "soundCue": {
+      "type": "object",
+      "required": ["takes"],
+      "additionalProperties": false,
+      "properties": {
+        "takes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/soundTake"
+          }
+        },
+        "gain": { "type": "number", "minimum": 0, "maximum": 1 },
+        "pitch_range": {
+          "type": "array",
+          "items": { "type": "number", "minimum": 0.5, "maximum": 2 }
+        },
+        "channel": { "type": "string", "enum": ["ui", "board"] },
+        "cooldown_ms": { "type": "integer", "minimum": 0, "maximum": 5000 },
+        "max_concurrent": { "type": "integer", "minimum": 1, "maximum": 8 },
+        "priority": { "type": "integer", "minimum": 0, "maximum": 10 }
+      }
     },
     "slot": {
       "oneOf": [
