@@ -273,6 +273,52 @@ struct AssetSlot {
 };
 
 /**
+ * @enum SoundChannel
+ * @brief The two mix surfaces of a mod sound cue.
+ */
+enum class SoundChannel {
+    kUi,
+    kBoard,
+};
+
+/**
+ * @struct SoundTakeDef
+ * @brief One interchangeable audio file of a cue.
+ *
+ * `codec` is the loader-verified container codec (`aac`/`opus`), never a guess
+ * from the file extension alone. The full hash is not stored here: the asset
+ * index computes it once from the bytes.
+ */
+struct SoundTakeDef {
+    std::string path;    /**< Path relative to the bundle folder. */
+    std::string codec;   /**< `aac` or `opus`. */
+    int bytes = 0;       /**< File size. */
+    int duration_ms = 0;
+    int rate_hz = 0;
+    int channels = 0;
+};
+
+/**
+ * @struct SoundCueDef
+ * @brief One `uni:sounds.cues` entry: takes plus mix and throttle settings.
+ *
+ * Cue ids are bare `[a-z0-9_]{1,32}` and unique across all bundles of a mod.
+ * Core ids keep the dotted `sfx.*` form, so the namespaces cannot collide.
+ */
+struct SoundCueDef {
+    std::string id;
+    std::vector<SoundTakeDef> takes;
+    double gain = 1.0;
+    double pitch_min = 1.0;
+    double pitch_max = 1.0;
+    SoundChannel channel = SoundChannel::kBoard;
+    int cooldown_ms = 0;
+    int max_concurrent = 4;
+    int priority = 5;
+    bool from_slot = false;  /**< Deprecated `sound` slot sugar. */
+};
+
+/**
  * @struct AssetBundleDef
  * @brief One `assets/<bundle>/index.json`.
  *
@@ -287,6 +333,7 @@ struct AssetBundleDef {
     std::string license;
     std::string author;
     std::vector<AssetSlot> slots;       /**< Sorted by slot name. */
+    std::vector<SoundCueDef> sounds;    /**< Sorted by cue id. */
     std::string folder;                 /**< Bundle folder path on disk. */
     nlohmann::json raw;
 };

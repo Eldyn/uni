@@ -5,6 +5,8 @@
 #include "logger.hpp"
 #include "match/modload/base_mod.hpp"
 #include "match/modload/binding_definition_keys.hpp"
+#include "match/modload/audio_probe.hpp"
+#include "match/modload/sound_definition_keys.hpp"
 #include "match/modload/derived_definition_keys.hpp"
 #include "match/modload/event_definition_keys.hpp"
 #include "match/modload/glossary_entries.hpp"
@@ -36,6 +38,7 @@
 #include <iterator>
 #include <map>
 #include <set>
+#include <span>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
@@ -2213,6 +2216,259 @@ bool ParseAssetSlot(const std::string& name,
     return ok;
 }
 
+namespace sound_keys = match::modload::sound_keys;
+
+bool HasOnlySoundKeys(const nlohmann::json& value,
+                      std::initializer_list<std::string_view> allowed,
+                      std::vector<LoadError>& errors,
+                      const std::string& path,
+                      const std::string& context) {
+    for (auto it = value.begin(); it != value.end(); ++it) {
+        bool known = false;
+        for (const std::string_view key : allowed) {
+            if (it.key() == key) {
+                known = true;
+                break;
+            }
+        }
+        if (!known) {
+            AddError(errors, std::string(sound_keys::kErrShape), "assets", path,
+                     context + " has unknown key '" + it.key() + "'");
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ParseSoundFormatVersion(const std::string& version) {
+    if (version.empty() || version.front() != '1') return false;
+    std::size_t cursor = 1;
+    int groups = 0;
+    while (cursor < version.size()) {
+        if (version[cursor] != '.' || groups == 2) return false;
+        ++cursor;
+        const std::size_t start = cursor;
+        while (cursor < version.size() && std::isdigit(
+                   static_cast<unsigned char>(version[cursor]))) {
+            ++cursor;
+        }
+        if (cursor == start) return false;
+        ++groups;
+    }
+    return true;
+}
+
+bool ParseSoundNumber(const nlohmann::json& value,
+                      double& out,
+                      const std::string& path,
+                      const std::string& context,
+                      std::vector<LoadError>& errors) {
+    if (!value.is_number()) {
+        AddError(errors, std::string(sound_keys::kErrShape), "assets", path,
+                 context + " must be a number");
+        return false;
+    }
+    out = value.get<double>();
+    return true;
+}
+
+bool ParseSoundTake(const nlohmann::json& value,
+                    SoundTakeDef& out,
+                    std::vector<LoadError>& errors,
+                    const std::string& path,
+                    const std::string& cue) {
+    if (!value.is_object()) {
+        AddError(errors, std::string(sound_keys::kErrTake), "assets", path,
+                 "cue '" + cue + "' takes must be objects");
+        return false;
+    }
+    if (!HasOnlySoundKeys(value, {sound_keys::kSrc}, errors, path,
+                          "cue '" + cue + "' take")) {
+        return false;
+    }
+    if (!ParseStringField(value, std::string(sound_keys::kSrc), out.path)
+        || out.path.empty()) {
+        AddError(errors, std::string(sound_keys::kErrTake), "assets", path,
+                 "cue '" + cue + "' take requires a non-empty string 'src'");
+        return false;
+    }
+    return true;
+}
+
+bool ParseSoundCue(const std::string& id,
+                   const nlohmann::json& value,
+                   SoundCueDef& out,
+                   std::vector<LoadError>& errors,
+                   const std::string& path) {
+    if (!value.is_object()) {
+        AddError(errors, std::string(sound_keys::kErrShape), "assets", path,
+                 "cue '" + id + "' must be an object");
+        return false;
+    }
+    if (!HasOnlySoundKeys(value,
+                          {sound_keys::kTakes, sound_keys::kGain,
+                           sound_keys::kPitchRange, sound_keys::kChannel,
+                           sound_keys::kCooldownMs, sound_keys::kMaxConcurrentKey,
+                           sound_keys::kPriority},
+                          errors, path, "cue '" + id + "'")) {
+        return false;
+    }
+    out.id = id;
+    auto takes = value.find(std::string(sound_keys::kTakes));
+    if (takes == value.end() || !takes->is_array() || takes->empty()
+        || takes->size() > sound_keys::kMaxTakesPerCue) {
+        AddError(errors, std::string(sound_keys::kErrTake), "assets", path,
+                 "cue '" + id + "' requires 1 to "
+                     + std::to_string(sound_keys::kMaxTakesPerCue)
+                     + " takes");
+        return false;
+    }
+    for (const auto& item : *takes) {
+        SoundTakeDef take;
+        if (!ParseSoundTake(item, take, errors, path, id)) return false;
+        out.takes.push_back(std::move(take));
+    }
+
+    if (auto gain = value.find(std::string(sound_keys::kGain));
+        gain != value.end()) {
+        double parsed = 1.0;
+        if (!ParseSoundNumber(*gain, parsed, path, "cue '" + id + "' gain",
+                              errors)) {
+            return false;
+        }
+        if (parsed < sound_keys::kMinGain || parsed > sound_keys::kMaxGain) {
+            AddError(errors, std::string(sound_keys::kErrShape), "assets", path,
+                     "cue '" + id + "' gain must be within 0..1");
+            return false;
+        }
+        out.gain = parsed;
+    }
+
+    if (auto range = value.find(std::string(sound_keys::kPitchRange));
+        range != value.end()) {
+        if (!range->is_array() || range->size() != 2) {
+            AddError(errors, std::string(sound_keys::kErrShape), "assets", path,
+                     "cue '" + id + "' pitch_range must be two numbers");
+            return false;
+        }
+        double low = 1.0;
+        double high = 1.0;
+        if (!ParseSoundNumber((*range)[0], low, path,
+                              "cue '" + id + "' pitch_range", errors)
+            || !ParseSoundNumber((*range)[1], high, path,
+                                 "cue '" + id + "' pitch_range", errors)) {
+            return false;
+        }
+        if (low < sound_keys::kMinPitch || high > sound_keys::kMaxPitch
+            || low > high) {
+            AddError(errors, std::string(sound_keys::kErrShape), "assets", path,
+                     "cue '" + id
+                         + "' pitch_range must satisfy 0.5 <= min <= max <= 2");
+            return false;
+        }
+        out.pitch_min = low;
+        out.pitch_max = high;
+    }
+
+    if (auto channel = value.find(std::string(sound_keys::kChannel));
+        channel != value.end()) {
+        if (!channel->is_string()) {
+            AddError(errors, std::string(sound_keys::kErrShape), "assets", path,
+                     "cue '" + id + "' channel must be 'ui' or 'board'");
+            return false;
+        }
+        const std::string token = channel->get<std::string>();
+        if (token == sound_keys::kChannelUi) {
+            out.channel = SoundChannel::kUi;
+        } else if (token == sound_keys::kChannelBoard) {
+            out.channel = SoundChannel::kBoard;
+        } else {
+            AddError(errors, std::string(sound_keys::kErrShape), "assets", path,
+                     "cue '" + id + "' has unknown channel '" + token + "'");
+            return false;
+        }
+    }
+
+    auto parse_int = [&](std::string_view key, int& field, int low, int high,
+                         std::string_view label) {
+        auto it = value.find(std::string(key));
+        if (it == value.end()) return true;
+        if (!it->is_number_integer()) {
+            AddError(errors, std::string(sound_keys::kErrShape), "assets", path,
+                     "cue '" + id + "' " + std::string(label)
+                         + " must be an integer");
+            return false;
+        }
+        const int parsed = it->get<int>();
+        if (parsed < low || parsed > high) {
+            AddError(errors, std::string(sound_keys::kErrShape), "assets", path,
+                     "cue '" + id + "' " + std::string(label)
+                         + " must be within " + std::to_string(low) + ".."
+                         + std::to_string(high));
+            return false;
+        }
+        field = parsed;
+        return true;
+    };
+    if (!parse_int(sound_keys::kCooldownMs, out.cooldown_ms,
+                   sound_keys::kMinCooldownMs, sound_keys::kMaxCooldownMs,
+                   "cooldown_ms")
+        || !parse_int(sound_keys::kMaxConcurrentKey, out.max_concurrent,
+                      sound_keys::kMinConcurrent, sound_keys::kMaxConcurrent,
+                      "max_concurrent")
+        || !parse_int(sound_keys::kPriority, out.priority,
+                      sound_keys::kMinPriority, sound_keys::kMaxPriority,
+                      "priority")) {
+        return false;
+    }
+    return true;
+}
+
+bool ParseSoundBlock(const nlohmann::json& json,
+                     std::vector<SoundCueDef>& out,
+                     std::vector<LoadError>& errors,
+                     const std::string& path) {
+    auto block = json.find(std::string(sound_keys::kSounds));
+    if (block == json.end()) return true;
+    if (!block->is_object()) {
+        AddError(errors, std::string(sound_keys::kErrShape), "assets", path,
+                 "'uni:sounds' must be an object");
+        return false;
+    }
+    if (!HasOnlySoundKeys(*block,
+                          {sound_keys::kFormatVersion, sound_keys::kCues},
+                          errors, path, "'uni:sounds'")) {
+        return false;
+    }
+    std::string version;
+    if (!ParseStringField(*block, std::string(sound_keys::kFormatVersion),
+                          version)
+        || !ParseSoundFormatVersion(version)) {
+        AddError(errors, std::string(sound_keys::kErrVersion), "assets", path,
+                 "'uni:sounds' requires a format_version matching major 1");
+        return false;
+    }
+    auto cues = block->find(std::string(sound_keys::kCues));
+    if (cues == block->end() || !cues->is_object()) {
+        AddError(errors, std::string(sound_keys::kErrShape), "assets", path,
+                 "'uni:sounds.cues' must be an object");
+        return false;
+    }
+    for (auto it = cues->begin(); it != cues->end(); ++it) {
+        if (!sound_keys::IsValidCueId(it.key())) {
+            AddError(errors, std::string(sound_keys::kErrId), "assets", path,
+                     "cue id '" + it.key() + "' must match [a-z0-9_]{1,32}");
+            return false;
+        }
+        SoundCueDef cue;
+        if (!ParseSoundCue(it.key(), it.value(), cue, errors, path)) {
+            return false;
+        }
+        out.push_back(std::move(cue));
+    }
+    return true;
+}
+
 bool ParseAssetBundleFile(const fs::path& index_path,
                           const std::string& folder,
                           const std::string& ns,
@@ -2254,6 +2510,13 @@ bool ParseAssetBundleFile(const fs::path& index_path,
         }
         out.slots.push_back(std::move(slot));
     }
+    if (!ParseSoundBlock(json, out.sounds, errors, index_path.string())) {
+        ok = false;
+    }
+    std::sort(out.sounds.begin(), out.sounds.end(),
+              [](const SoundCueDef& lhs, const SoundCueDef& rhs) {
+                  return lhs.id < rhs.id;
+              });
     return ok;
 }
 
@@ -2311,7 +2574,7 @@ bool IsAllowedAssetExtension(const fs::path& path) {
         return static_cast<char>(std::tolower(c));
     });
     return ext == ".png" || ext == ".webp" || ext == ".jpg" || ext == ".gif"
-        || ext == ".json";
+        || ext == ".json" || ext == ".m4a" || ext == ".ogg";
 }
 
 /* INFO: resolve a slot variant's relative path under its bundle folder,
@@ -2336,9 +2599,115 @@ bool ResolveBundlePath(const fs::path& bundle_dir,
     return true;
 }
 
+/* INFO: validate one sound take: path safety, extension, size and container
+ *       probe. Fills the probe facts on the take and counts the file towards
+ *       the asset totals. */
+bool ValidateSoundTake(const fs::path& bundle_dir,
+                       const std::string& index_path,
+                       const std::string& cue_id,
+                       SoundTakeDef& take,
+                       std::vector<LoadError>& errors,
+                       std::size_t& asset_count,
+                       std::uintmax_t& asset_bytes,
+                       std::set<std::string>& referenced_files) {
+    std::string extension = fs::path(take.path).extension().string();
+    if (!extension.empty() && extension.front() == '.') extension.erase(0, 1);
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (!sound_keys::IsAudioExtension(extension)) {
+        AddError(errors, std::string(sound_keys::kErrExtension), "assets",
+                 index_path,
+                 "cue '" + cue_id + "' take '" + take.path
+                     + "' must be .m4a or .ogg");
+        return false;
+    }
+    fs::path resolved;
+    if (!ResolveBundlePath(bundle_dir, take.path, resolved)) {
+        AddError(errors, std::string(sound_keys::kErrPath), "assets", index_path,
+                 "cue '" + cue_id + "' take '" + take.path
+                     + "' escapes the bundle folder or is invalid");
+        return false;
+    }
+    std::error_code ec;
+    if (!fs::is_regular_file(resolved, ec)) {
+        AddError(errors, std::string(sound_keys::kErrMissing), "assets",
+                 resolved.string(),
+                 "cue '" + cue_id + "' take '" + take.path + "' is missing");
+        return false;
+    }
+    const std::uintmax_t size = fs::file_size(resolved, ec);
+    if (ec) {
+        AddError(errors, std::string(sound_keys::kErrMissing), "assets",
+                 resolved.string(),
+                 "cue '" + cue_id + "' take '" + take.path
+                     + "' could not be sized");
+        return false;
+    }
+    if (size > sound_keys::kMaxAudioFileBytes) {
+        AddError(errors, std::string(sound_keys::kErrSize), "assets",
+                 resolved.string(),
+                 "cue '" + cue_id + "' take '" + take.path + "' is "
+                     + std::to_string(size) + " bytes, exceeding the 512 KiB limit");
+        return false;
+    }
+    ++asset_count;
+    asset_bytes += size;
+    referenced_files.insert(resolved.string());
+
+    std::ifstream input(resolved, std::ios::binary);
+    if (!input.is_open()) {
+        AddError(errors, std::string(sound_keys::kErrMissing), "assets",
+                 resolved.string(),
+                 "cue '" + cue_id + "' take '" + take.path
+                     + "' could not be opened");
+        return false;
+    }
+    const std::string raw((std::istreambuf_iterator<char>(input)),
+                          std::istreambuf_iterator<char>());
+    const auto* data = reinterpret_cast<const std::uint8_t*>(raw.data());
+    const AudioProbeResult probe =
+        ProbeAudio(std::span<const std::uint8_t>(data, raw.size()), extension);
+    if (!probe.ok) {
+        AddError(errors, std::string(probe.error), "assets", resolved.string(),
+                 "cue '" + cue_id + "' take '" + take.path
+                     + "' is not a valid " + extension + " file");
+        return false;
+    }
+    if (probe.duration_ms > sound_keys::kMaxDurationMs) {
+        AddError(errors, std::string(sound_keys::kErrDuration), "assets",
+                 resolved.string(),
+                 "cue '" + cue_id + "' take '" + take.path + "' is "
+                     + std::to_string(probe.duration_ms)
+                     + " ms, exceeding the 30 s limit");
+        return false;
+    }
+    if (probe.rate_hz < sound_keys::kMinSampleRateHz
+        || probe.rate_hz > sound_keys::kMaxSampleRateHz) {
+        AddError(errors, std::string(sound_keys::kErrRate), "assets",
+                 resolved.string(),
+                 "cue '" + cue_id + "' take '" + take.path + "' has a "
+                     + std::to_string(probe.rate_hz) + " Hz sample rate");
+        return false;
+    }
+    if (probe.channels < sound_keys::kMinChannels
+        || probe.channels > sound_keys::kMaxChannels) {
+        AddError(errors, std::string(sound_keys::kErrChannels), "assets",
+                 resolved.string(),
+                 "cue '" + cue_id + "' take '" + take.path + "' has "
+                     + std::to_string(probe.channels) + " channels");
+        return false;
+    }
+    take.bytes = static_cast<int>(size);
+    take.codec = std::string(sound_keys::CodecForExtension(extension));
+    take.duration_ms = probe.duration_ms;
+    take.rate_hz = probe.rate_hz;
+    take.channels = probe.channels;
+    return true;
+}
+
 /* INFO: whole-mod content validation. Errors block the mod; warnings
  *       are recorded and the mod still loads. */
-bool ValidateModContent(const LoadedMod& mod,
+bool ValidateModContent(LoadedMod& mod,
                         std::vector<LoadWarning>& warnings,
                         std::vector<LoadError>& errors,
                         std::size_t& asset_count,
@@ -2352,6 +2721,9 @@ bool ValidateModContent(const LoadedMod& mod,
     for (const AssetBundleDef& bundle : mod.assets) bundle_ids.insert(bundle.id);
 
     std::set<std::string> referenced_bundles;
+    std::set<std::string> cue_ids;
+    std::uintmax_t mod_audio_bytes = 0;
+    std::size_t mod_audio_files = 0;
 
     // Card -> bundle references.
     for (const CardDef& card : mod.cards) {
@@ -2388,12 +2760,125 @@ bool ValidateModContent(const LoadedMod& mod,
     }
 
     // Per-bundle slots and files.
-    for (const AssetBundleDef& bundle : mod.assets) {
+    for (AssetBundleDef& bundle : mod.assets) {
         const fs::path bundle_dir(bundle.folder);
         const std::string index_path = bundle.folder + "/index.json";
         std::set<std::string> slot_tiers;
         std::set<std::string> referenced_files;
+
+        // Deprecated `sound` slot sugar: a value names a cue, a file is a take.
+        std::set<std::string> sound_slot_tiers;
         for (const AssetSlot& slot : bundle.slots) {
+            if (slot.name != "sound") continue;
+            for (const AssetVariant& variant : slot.variants) {
+                const std::string tier = ToString(variant.tier);
+                if (!sound_slot_tiers.insert(tier).second) {
+                    AddError(errors, "asset.duplicate_tier", "assets",
+                             index_path,
+                             "bundle '" + bundle.id + "' slot 'sound' declares "
+                             "tier '" + tier + "' twice");
+                    ok = false;
+                }
+                if (!variant.value.has_value() || variant.value->empty()) {
+                    AddError(errors, std::string(sound_keys::kErrValue), "assets",
+                             index_path,
+                             "a 'sound' slot file variant must carry a 'value' "
+                             "naming its cue");
+                    ok = false;
+                    continue;
+                }
+                auto existing = std::find_if(
+                    bundle.sounds.begin(), bundle.sounds.end(),
+                    [&](const SoundCueDef& cue) {
+                        return cue.id == *variant.value;
+                    });
+                if (existing != bundle.sounds.end()) {
+                    AddWarning(warnings, std::string(sound_keys::kWarnSlotForm),
+                               "assets", index_path,
+                               "cue '" + *variant.value
+                                   + "' is declared both in uni:sounds and as a "
+                                     "'sound' slot");
+                    continue;
+                }
+                SoundCueDef cue;
+                cue.id = *variant.value;
+                cue.from_slot = true;
+                if (variant.file.has_value()) {
+                    SoundTakeDef take;
+                    take.path = *variant.file;
+                    cue.takes.push_back(std::move(take));
+                    AddWarning(warnings, std::string(sound_keys::kWarnSlotForm),
+                               "assets", index_path,
+                               "cue '" + cue.id
+                                   + "' uses the deprecated 'sound' slot form");
+                } else {
+                    AddWarning(warnings, std::string(sound_keys::kWarnSilent),
+                               "assets", index_path,
+                               "cue '" + cue.id
+                                   + "' has no audio file and plays nothing");
+                }
+                bundle.sounds.push_back(std::move(cue));
+            }
+        }
+        std::sort(bundle.sounds.begin(), bundle.sounds.end(),
+                  [](const SoundCueDef& lhs, const SoundCueDef& rhs) {
+                      return lhs.id < rhs.id;
+                  });
+
+        if (!bundle.sounds.empty()) referenced_bundles.insert(bundle.id);
+
+        for (SoundCueDef& cue : bundle.sounds) {
+            if (!cue_ids.insert(cue.id).second) {
+                AddError(errors, std::string(sound_keys::kErrDuplicate),
+                         "assets", index_path,
+                         "cue '" + cue.id + "' is declared more than once "
+                         "across the bundles of this mod");
+                ok = false;
+                continue;
+            }
+            std::uintmax_t cue_bytes = 0;
+            std::map<std::string, int> codec_takes;
+            for (SoundTakeDef& take : cue.takes) {
+                if (!ValidateSoundTake(bundle_dir, index_path, cue.id, take,
+                                       errors, asset_count, asset_bytes,
+                                       referenced_files)) {
+                    ok = false;
+                    continue;
+                }
+                cue_bytes += static_cast<std::uintmax_t>(take.bytes);
+                mod_audio_bytes += static_cast<std::uintmax_t>(take.bytes);
+                ++mod_audio_files;
+                if (++codec_takes[take.codec] > sound_keys::kMaxTakesPerCodec) {
+                    AddError(errors, std::string(sound_keys::kErrTake),
+                             "assets", index_path,
+                             "cue '" + cue.id + "' has more than "
+                                 + std::to_string(sound_keys::kMaxTakesPerCodec)
+                                 + " takes of codec '" + take.codec + "'");
+                    ok = false;
+                }
+            }
+            if (cue_bytes > sound_keys::kMaxCueAudioBytes) {
+                AddError(errors, std::string(sound_keys::kErrBudget), "assets",
+                         index_path,
+                         "cue '" + cue.id + "' uses " + std::to_string(cue_bytes)
+                             + " bytes, exceeding the 1 MiB cue budget");
+                ok = false;
+            }
+            if (cue.takes.empty()) {
+                continue;
+            }
+            if (codec_takes.size() == 1) {
+                const bool has_opus = codec_takes.count("opus") != 0;
+                AddWarning(warnings, std::string(sound_keys::kWarnCover),
+                           "assets", index_path,
+                           "cue '" + cue.id + "' ships only "
+                               + (has_opus ? "Opus" : "AAC")
+                               + "; a player without that codec hears silence");
+            }
+        }
+
+        for (const AssetSlot& slot : bundle.slots) {
+            if (slot.name == "sound") continue;
             for (const AssetVariant& variant : slot.variants) {
                 const std::string tier = ToString(variant.tier);
                 if (!slot_tiers.insert(slot.name + "/" + tier).second) {
@@ -2490,6 +2975,27 @@ bool ValidateModContent(const LoadedMod& mod,
         AddError(errors, "asset.budget", "assets", root.string(),
                  "mod asset total " + std::to_string(asset_bytes)
                      + " bytes exceeds the 2 MiB budget");
+        ok = false;
+    }
+    if (mod_audio_bytes > sound_keys::kMaxModAudioBytes) {
+        AddError(errors, std::string(sound_keys::kErrBudget), "assets",
+                 root.string(),
+                 "mod audio total " + std::to_string(mod_audio_bytes)
+                     + " bytes exceeds the 1 MiB budget");
+        ok = false;
+    }
+    if (cue_ids.size() > sound_keys::kMaxCuesPerMod) {
+        AddError(errors, std::string(sound_keys::kErrCount), "assets",
+                 root.string(),
+                 "mod declares " + std::to_string(cue_ids.size())
+                     + " sound cues, exceeding the 32 cue limit");
+        ok = false;
+    }
+    if (mod_audio_files > sound_keys::kMaxAudioFilesPerMod) {
+        AddError(errors, std::string(sound_keys::kErrCount), "assets",
+                 root.string(),
+                 "mod ships " + std::to_string(mod_audio_files)
+                     + " audio files, exceeding the 128 file limit");
         ok = false;
     }
 

@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include <match/modload/mod_loader.hpp>
+#include <match/modload/sound_definition_keys.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -9,6 +10,8 @@
 #include <vector>
 
 #include <unistd.h>
+
+#include "audio_fixtures.hpp"
 
 namespace fs = std::filesystem;
 using namespace match::modload;
@@ -884,4 +887,195 @@ TEST_CASE("modloader: an image card with no reachable variant warns") {
     REQUIRE(result.ok());
     CHECK(HasWarning(result.warnings, "asset.unreachable"));
 }
+
+namespace {
+
+void WriteAudioFile(const TempModsRoot& tmp,
+                    const std::string& folder,
+                    const std::string& name,
+                    const test_audio::Bytes& bytes) {
+    const fs::path path = tmp.root / folder / name;
+    fs::create_directories(path.parent_path());
+    std::ofstream out(path, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(bytes.data()),
+              static_cast<std::streamsize>(bytes.size()));
+}
+
+const char* kSfxManifest = R"({
+  "id": "sfxmod", "name": "SFX", "version": "1.0.0", "api": "1"
+})";
+
+std::string SfxBundle(const std::string& cue_body,
+                      const std::string& cue_id = "apple",
+                      const std::string& bundle_id = "sfx") {
+    return R"({ "id": ")" + bundle_id + R"(", "license": "CC0-1.0",
+                 "author": "eldyn", "slots": {},
+                 "uni:sounds": { "format_version": "1.0.0",
+                   "cues": { ")" + cue_id + R"(": )" + cue_body + " } } }";
+}
+
+void WriteSfxMod(TempModsRoot& tmp, const std::string& bundle) {
+    tmp.Write("sfxmod", "mod.json", kSfxManifest);
+    tmp.Write("sfxmod", "assets/sfx/index.json", bundle);
+}
+
+}  // namespace
+
+TEST_CASE("modloader: a cue with two codecs loads and reports its takes") {
+    TempModsRoot tmp;
+    WriteSfxMod(tmp,
+                SfxBundle(R"({ "takes": [ { "src": "apple.m4a" },
+                                          { "src": "apple.ogg" } ],
+                               "gain": 0.8, "channel": "ui", "priority": 7 })"));
+    WriteAudioFile(tmp, "sfxmod/assets/sfx", "apple.m4a",
+                   test_audio::AacFile());
+    WriteAudioFile(tmp, "sfxmod/assets/sfx", "apple.ogg",
+                   test_audio::OpusFile());
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    REQUIRE(result.ok());
+    REQUIRE(result.mods.size() == 1);
+    REQUIRE(result.mods[0].assets.size() == 1);
+    REQUIRE(result.mods[0].assets[0].sounds.size() == 1);
+    const SoundCueDef& cue = result.mods[0].assets[0].sounds[0];
+    CHECK(cue.id == "apple");
+    CHECK(cue.takes.size() == 2);
+    CHECK(cue.gain == doctest::Approx(0.8));
+    CHECK(cue.channel == SoundChannel::kUi);
+    CHECK(cue.priority == 7);
+    CHECK(cue.takes[0].codec == "aac");
+    CHECK(cue.takes[1].codec == "opus");
+    CHECK(result.reports[0].asset_count == 2);
+    CHECK_FALSE(HasWarning(result.warnings, "asset.sound.cover"));
+    CHECK_FALSE(HasWarning(result.warnings, "asset.unreferenced"));
+}
+
+TEST_CASE("modloader: a cue with one codec warns cover") {
+    TempModsRoot tmp;
+    WriteSfxMod(tmp, SfxBundle(R"({ "takes": [ { "src": "apple.m4a" } ] })"));
+    WriteAudioFile(tmp, "sfxmod/assets/sfx", "apple.m4a",
+                   test_audio::AacFile());
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    REQUIRE(result.ok());
+    CHECK(HasWarning(result.warnings, "asset.sound.cover"));
+}
+
+TEST_CASE("modloader: a missing cue file is rejected") {
+    TempModsRoot tmp;
+    WriteSfxMod(tmp, SfxBundle(R"({ "takes": [ { "src": "ghost.m4a" } ] })"));
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.sound.missing"));
+    CHECK(result.mods.empty());
+}
+
+TEST_CASE("modloader: an image renamed to m4a is rejected by the probe") {
+    TempModsRoot tmp;
+    WriteSfxMod(tmp, SfxBundle(R"({ "takes": [ { "src": "fake.m4a" } ] })"));
+    tmp.Write("sfxmod", "assets/sfx/fake.m4a", "PNG");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.sound.magic"));
+    CHECK(result.mods.empty());
+}
+
+TEST_CASE("modloader: an unknown cue key is rejected") {
+    TempModsRoot tmp;
+    WriteSfxMod(tmp,
+                SfxBundle(R"({ "takes": [ { "src": "apple.m4a" } ],
+                               "url": "https://example.test/a.m4a" })"));
+    WriteAudioFile(tmp, "sfxmod/assets/sfx", "apple.m4a",
+                   test_audio::AacFile());
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.sound.shape"));
+    CHECK(result.mods.empty());
+}
+
+TEST_CASE("modloader: cue gain and pitch ranges are enforced") {
+    TempModsRoot tmp;
+    WriteSfxMod(tmp,
+                SfxBundle(R"({ "takes": [ { "src": "apple.m4a" } ],
+                               "pitch_range": [0.2, 1.0] })"));
+    WriteAudioFile(tmp, "sfxmod/assets/sfx", "apple.m4a",
+                   test_audio::AacFile());
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.sound.shape"));
+    CHECK(result.mods.empty());
+}
+
+TEST_CASE("modloader: three takes of one codec are rejected") {
+    TempModsRoot tmp;
+    WriteSfxMod(tmp,
+                SfxBundle(R"({ "takes": [ { "src": "a.m4a" },
+                                          { "src": "b.m4a" },
+                                          { "src": "c.m4a" } ] })"));
+    for (const char* name : {"a.m4a", "b.m4a", "c.m4a"}) {
+        WriteAudioFile(tmp, "sfxmod/assets/sfx", name, test_audio::AacFile());
+    }
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.sound.take"));
+    CHECK(result.mods.empty());
+}
+
+TEST_CASE("modloader: the same cue in two bundles is rejected") {
+    TempModsRoot tmp;
+    tmp.Write("sfxmod", "mod.json", kSfxManifest);
+    tmp.Write("sfxmod", "assets/one/index.json", SfxBundle(
+        R"({ "takes": [ { "src": "a.m4a" } ] })", "apple", "one"));
+    tmp.Write("sfxmod", "assets/two/index.json", SfxBundle(
+        R"({ "takes": [ { "src": "b.m4a" } ] })", "apple", "two"));
+    WriteAudioFile(tmp, "sfxmod/assets/one", "a.m4a", test_audio::AacFile());
+    WriteAudioFile(tmp, "sfxmod/assets/two", "b.m4a", test_audio::AacFile());
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.sound.duplicate"));
+    CHECK(result.mods.empty());
+}
+
+TEST_CASE("modloader: a sound slot with a value is a silent cue") {
+    TempModsRoot tmp;
+    tmp.Write("sfxmod", "mod.json", kSfxManifest);
+    tmp.Write("sfxmod", "assets/sfx/index.json",
+              R"({ "id": "sfx", "slots": { "sound": [
+                   { "tier": "low", "value": "roll" } ] } })");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    REQUIRE(result.ok());
+    REQUIRE(result.mods[0].assets[0].sounds.size() == 1);
+    CHECK(result.mods[0].assets[0].sounds[0].id == "roll");
+    CHECK(result.mods[0].assets[0].sounds[0].takes.empty());
+    CHECK(HasWarning(result.warnings, "asset.sound.silent"));
+}
+
+TEST_CASE("modloader: a sound slot file without a value is rejected") {
+    TempModsRoot tmp;
+    tmp.Write("sfxmod", "mod.json", kSfxManifest);
+    tmp.Write("sfxmod", "assets/sfx/index.json",
+              R"({ "id": "sfx", "slots": { "sound": [
+                   { "tier": "low", "file": "roll.ogg" } ] } })");
+    WriteAudioFile(tmp, "sfxmod/assets/sfx", "roll.ogg",
+                   test_audio::OpusFile());
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.sound.value"));
+    CHECK(result.mods.empty());
+}
+
+TEST_CASE("modloader: a cue file over 512 KiB is rejected") {
+    TempModsRoot tmp;
+    WriteSfxMod(tmp, SfxBundle(R"({ "takes": [ { "src": "big.m4a" } ] })"));
+    test_audio::Bytes bytes = test_audio::AacFile();
+    const test_audio::Bytes padding(600 * 1024, 0);
+    test_audio::Append(bytes, test_audio::Box("mdat", padding));
+    WriteAudioFile(tmp, "sfxmod/assets/sfx", "big.m4a", bytes);
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.sound.size"));
+    CHECK(result.mods.empty());
+}
+
 
