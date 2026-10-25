@@ -2,6 +2,7 @@
 	import { storeNavigation, pathForScreen } from "$stores/navigation.svelte";
 	import type { AppScreen } from "$stores/navigation.svelte";
 	import { storeMenu } from "$stores/menu.svelte";
+	import { storeShopSpace } from "$stores/shopSpace.svelte";
 	import { acceleratorKey } from "$lib/actions/keyboardAccelerators";
 	import { clickOutside } from "$components/common/actions/clickOutside";
 	import MenuGrid from "./MenuGrid.svelte";
@@ -15,7 +16,11 @@
 		/** Permanent per-item color (CSS custom property value), independent of active state. */
 		color: string;
 		key: string;
+		/** Screens that highlight this destination; defaults to `[screen]`. */
+		activeScreens?: AppScreen[];
 	}
+
+	const SHOP_SPACE_SCREENS: AppScreen[] = ["shop", "collection"];
 
 	const DESTINATIONS = $derived<Destination[]>([
 		{
@@ -40,13 +45,18 @@
 			key: acceleratorKey("decks")
 		},
 		{
-			screen: "shop",
+			screen: storeShopSpace.lastTab,
 			label: m.nav_shop({}, { locale: storeI18n.locale }),
 			icon: "pixelart-icons-font-credit-card",
 			color: "var(--yellowCard)",
-			key: acceleratorKey("shop")
+			key: acceleratorKey("shop"),
+			activeScreens: SHOP_SPACE_SCREENS
 		}
 	]);
+
+	function isActive(dest: Destination): boolean {
+		return (dest.activeScreens ?? [dest.screen]).includes(storeNavigation.current);
+	}
 
 	function go(event: MouseEvent, screen: AppScreen) {
 		event.preventDefault();
@@ -110,7 +120,7 @@
 			href={pathForScreen(dest.screen)}
 			class="shell-navbar-item"
 			style="--nav-item-color: {dest.color}"
-			aria-current={storeNavigation.current === dest.screen ? "page" : undefined}
+			aria-current={isActive(dest) ? "page" : undefined}
 			aria-keyshortcuts={dest.key}
 			title={collapsed ? dest.label : undefined}
 			onclick={(e) => go(e, dest.screen)}

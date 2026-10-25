@@ -10,7 +10,8 @@ vi.mock("$lib/stores/navigation.svelte", () => {
 		main: "/",
 		lobbies: "/browse",
 		decks: "/decks",
-		shop: "/shop"
+		shop: "/shop",
+		collection: "/collection"
 	};
 	return {
 		storeNavigation: {
@@ -36,11 +37,13 @@ vi.mock("$lib/stores/navigation.svelte", () => {
 import NavBar from "$components/shell/NavBar.svelte";
 import { storeMenu } from "$stores/menu.svelte";
 import { storeNavigation } from "$lib/stores/navigation.svelte";
+import { storeShopSpace } from "$stores/shopSpace.svelte";
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	storeMenu.close();
 	storeNavigation.current = "main";
+	storeShopSpace.lastTab = "shop";
 });
 
 describe("NavBar", () => {
@@ -124,6 +127,22 @@ describe("NavBar", () => {
 
 		expect(screen.getByRole("link", { name: /browse/i })).toHaveAttribute("aria-current", "page");
 		expect(screen.getByRole("link", { name: /home/i })).not.toHaveAttribute("aria-current");
+	});
+
+	it("shop entry opens the last used shop space tab", async () => {
+		storeShopSpace.lastTab = "collection";
+		render(NavBar);
+		const shopLink = screen.getByRole("link", { name: /shop/i });
+
+		expect(shopLink).toHaveAttribute("href", "/collection");
+		await fireEvent.click(shopLink);
+		expect(storeNavigation.goto).toHaveBeenCalledWith("collection");
+	});
+
+	it("shop entry stays current on the collection screen", () => {
+		storeNavigation.current = "collection";
+		render(NavBar);
+		expect(screen.getByRole("link", { name: /shop/i })).toHaveAttribute("aria-current", "page");
 	});
 
 	it("assigns per-item --nav-item-color style for active/hover state", () => {
