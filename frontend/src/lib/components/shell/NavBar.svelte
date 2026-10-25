@@ -22,6 +22,8 @@
 		activeScreens?: AppScreen[];
 	}
 
+	let { hasContext = false }: { hasContext?: boolean } = $props();
+
 	const SHOP_SPACE_SCREENS: AppScreen[] = ["shop", "collection"];
 
 	const DESTINATIONS = $derived<Destination[]>([
@@ -75,12 +77,6 @@
 
 	let menuButton = $state<HTMLButtonElement>();
 
-	// INFO: the chat launcher is fixed bottom-right and would cover the grid.
-	$effect(() => {
-		document.body.toggleAttribute("data-menu-open", storeMenu.isOpen);
-		return () => document.body.removeAttribute("data-menu-open");
-	});
-
 	function handleMenuKeydown(event: KeyboardEvent) {
 		if (event.key !== "Escape") return;
 		storeMenu.close();
@@ -101,7 +97,12 @@
 	declare const __APP_VERSION__: string;
 </script>
 
-<nav aria-label="Primary" class="shell-navbar" class:shell-navbar-collapsed={collapsed}>
+<nav
+	aria-label="Primary"
+	class="shell-navbar"
+	class:shell-navbar-collapsed={collapsed}
+	class:shell-navbar-has-context={hasContext}
+>
 	<button
 		type="button"
 		class="shell-navbar-collapse-toggle text-2xl"
@@ -266,6 +267,13 @@
 		   regardless of how long that row's own label is, rather than sitting
 		   right after the label at a different x-position on every row. */
 		margin-left: auto;
+	}
+
+	/* A screen's ContextBottomBar takes over the bottom-bar slot. */
+	@media (max-width: 767px) and (min-height: 600px) {
+		.shell-navbar-has-context {
+			display: none;
+		}
 	}
 
 	@media (min-width: 768px), (max-height: 599px) {

@@ -7,7 +7,8 @@
 	import { storeI18n } from "$stores/i18n.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 
-	let { context }: { context: NavContext } = $props();
+	let { context, moreOpen = $bindable(false) }: { context: NavContext; moreOpen?: boolean } =
+		$props();
 
 	const split = $derived(splitNavItems(context.items));
 	const overflowTiles = $derived<GridTile[]>(
@@ -20,14 +21,7 @@
 	);
 	const overflowActive = $derived(split.overflow.some((item) => item.id === context.activeId));
 
-	let moreOpen = $state(false);
 	let moreButton = $state<HTMLButtonElement>();
-
-	// INFO: the chat launcher is fixed bottom-right and would cover the sheet.
-	$effect(() => {
-		document.body.toggleAttribute("data-menu-open", moreOpen);
-		return () => document.body.removeAttribute("data-menu-open");
-	});
 
 	function closeMore() {
 		moreOpen = false;
