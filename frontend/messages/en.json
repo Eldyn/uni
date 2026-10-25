@@ -591,6 +591,7 @@
 	"nav_customisation": "Customisation",
 	"customisation_title": "Customisation",
 	"collection_title": "My Collection",
+	"title_swap_to": "Switch to {target}",
 	"customisation_for_you": "For you",
 	"customisation_categories": "Customisation categories",
 	"customisation_preview": "Preview",

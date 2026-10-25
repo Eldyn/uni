@@ -1,5 +1,5 @@
 import { beforeEach, describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 
 const lobbyState = { current: null as { invite_code: string; members: unknown[] } | null };
 
@@ -71,6 +71,7 @@ vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 
 import TopBar from "$components/shell/TopBar.svelte";
 import { storeAuth } from "$stores/auth.svelte";
+import { storeNavigation } from "$stores/navigation.svelte";
 
 describe("TopBar", () => {
 	beforeEach(() => {
@@ -89,6 +90,25 @@ describe("TopBar", () => {
 		navState.current = "collection";
 		render(TopBar);
 		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("My Collection");
+	});
+
+	it.each([
+		{ from: "shop", label: "Switch to My Collection", target: "collection" },
+		{ from: "collection", label: "Switch to Shop", target: "shop" }
+	])("swaps $from to $target from the title", async ({ from, label, target }) => {
+		navState.current = from;
+		vi.mocked(storeNavigation.goto).mockClear();
+		render(TopBar);
+
+		await fireEvent.click(screen.getByRole("button", { name: label }));
+
+		expect(storeNavigation.goto).toHaveBeenCalledWith(target);
+	});
+
+	it.each(["main", "decks"])("has no title swap on %s", (current) => {
+		navState.current = current;
+		render(TopBar);
+		expect(screen.queryByRole("button", { name: /^Switch to/ })).not.toBeInTheDocument();
 	});
 
 	it("shows the username", () => {

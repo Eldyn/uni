@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { storeNavigation } from "$stores/navigation.svelte";
+	import { storeNavigation, type AppScreen } from "$stores/navigation.svelte";
 	import { storeAuth } from "$stores/auth.svelte";
 	import { storeAvatar } from "$stores/avatar.svelte";
 	import { storeLobby } from "$stores/lobby.svelte";
@@ -25,7 +25,22 @@
 		settings: () => m.settings_title({}, { locale: storeI18n.locale })
 	};
 
+	// Shop and My Collection are two tabs of one space; the title flips between them.
+	const TITLE_SWAPS: Partial<Record<AppScreen, AppScreen>> = {
+		shop: "collection",
+		collection: "shop"
+	};
+
 	const title = $derived(SCREEN_TITLES[storeNavigation.current]?.() ?? "");
+	const swapTarget = $derived(TITLE_SWAPS[storeNavigation.current]);
+	const swapLabel = $derived(
+		swapTarget
+			? m.title_swap_to(
+					{ target: SCREEN_TITLES[swapTarget]?.() ?? "" },
+					{ locale: storeI18n.locale }
+				)
+			: ""
+	);
 	// The lobby screen promotes its settings control into the topbar on mobile
 	// (the secondary header keeps it on desktop), so the topbar needs to know
 	// when to make room for it.
@@ -60,6 +75,16 @@
 <header class="shell-topbar">
 	<div class="shell-topbar-left">
 		<h1 class="shell-topbar-title" class:hide-mobile-title={isLobbyScreen}>{title}</h1>
+		{#if swapTarget}
+			<button
+				class="shell-topbar-swap"
+				onclick={() => storeNavigation.goto(swapTarget)}
+				title={swapLabel}
+				aria-label={swapLabel}
+			>
+				<i class="pia pixelart-icons-font-arrows-horizontal" aria-hidden="true"></i>
+			</button>
+		{/if}
 		{#if storeTopbarContent.actions}
 			<div class="shell-topbar-actions">
 				{@render storeTopbarContent.actions()}
@@ -146,6 +171,21 @@
 		font-family: var(--heading);
 		font-size: var(--text-title);
 		margin: 0;
+	}
+	.shell-topbar-swap {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 44px;
+		min-height: 44px;
+		padding: 0;
+		background: transparent;
+		border: none;
+		color: var(--text);
+		cursor: pointer;
+	}
+	.shell-topbar-swap:hover {
+		color: var(--accent);
 	}
 	.shell-topbar-exit {
 		display: flex;
