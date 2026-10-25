@@ -10,6 +10,8 @@
 	import * as m from "$lib/paraglide/messages.js";
 
 	interface Destination {
+		/** Stable `{#each}` key: the shop entry's `screen` follows the last shop space tab. */
+		id: string;
 		screen: AppScreen;
 		label: string;
 		icon: string;
@@ -24,6 +26,7 @@
 
 	const DESTINATIONS = $derived<Destination[]>([
 		{
+			id: "home",
 			screen: "main",
 			label: m.nav_home({}, { locale: storeI18n.locale }),
 			icon: "pixelart-icons-font-home",
@@ -31,6 +34,7 @@
 			key: acceleratorKey("home")
 		},
 		{
+			id: "browse",
 			screen: "lobbies",
 			label: m.nav_browse({}, { locale: storeI18n.locale }),
 			icon: "pixelart-icons-font-search",
@@ -38,6 +42,7 @@
 			key: acceleratorKey("browse")
 		},
 		{
+			id: "decks",
 			screen: "decks",
 			label: m.nav_decks({}, { locale: storeI18n.locale }),
 			icon: "pixelart-icons-font-grid-3x3",
@@ -45,6 +50,7 @@
 			key: acceleratorKey("decks")
 		},
 		{
+			id: "shop",
 			screen: storeShopSpace.lastTab,
 			label: m.nav_shop({}, { locale: storeI18n.locale }),
 			icon: "pixelart-icons-font-credit-card",
@@ -115,7 +121,7 @@
 		></i>
 	</button>
 
-	{#each DESTINATIONS as dest (dest.screen)}
+	{#each DESTINATIONS as dest (dest.id)}
 		<a
 			href={pathForScreen(dest.screen)}
 			class="shell-navbar-item"

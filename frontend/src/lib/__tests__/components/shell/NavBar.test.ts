@@ -139,6 +139,18 @@ describe("NavBar", () => {
 		expect(storeNavigation.goto).toHaveBeenCalledWith("collection");
 	});
 
+	it("keeps the same shop link node when the last shop space tab changes", async () => {
+		render(NavBar);
+		const shopLink = screen.getByRole("link", { name: /shop/i });
+
+		storeShopSpace.lastTab = "collection";
+		await tick();
+
+		const shopLinkAfter = screen.getByRole("link", { name: /shop/i });
+		expect(shopLinkAfter).toBe(shopLink);
+		expect(shopLinkAfter).toHaveAttribute("href", "/collection");
+	});
+
 	it("shop entry stays current on the collection screen", () => {
 		storeNavigation.current = "collection";
 		render(NavBar);
