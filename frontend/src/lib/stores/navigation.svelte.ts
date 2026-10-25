@@ -27,7 +27,7 @@ export type AppScreen =
 	| "decks"
 	| "shop"
 	| "wardrobe"
-	| "customisation"
+	| "collection"
 	| "settings";
 
 const SCREEN_PATHS: Record<AppScreen, string> = {
@@ -40,7 +40,7 @@ const SCREEN_PATHS: Record<AppScreen, string> = {
 	decks: "/decks",
 	shop: "/shop",
 	wardrobe: "/wardrobe",
-	customisation: "/customisation",
+	collection: "/collection",
 	settings: "/settings"
 };
 
@@ -50,11 +50,13 @@ const PATH_SCREENS: Record<string, AppScreen> = Object.fromEntries(
 
 /**
  * Old paths that now land on a different screen. The Wardrobe is part of
- * Customisation, so `/wardrobe` opens the hub and keeps it the single entry
- * point; the editor stays reachable in-app with its slot preselected.
+ * My Collection, so `/wardrobe` opens the hub and keeps it the single entry
+ * point; the editor stays reachable in-app with its slot preselected. The hub
+ * itself used to live at `/customisation`.
  */
 const PATH_REDIRECTS: Record<string, AppScreen> = {
-	"/wardrobe": "customisation"
+	"/wardrobe": "collection",
+	"/customisation": "collection"
 };
 
 /** Maps a screen to the URL path it should be reachable at. */
@@ -113,7 +115,7 @@ const SCREEN_GUARDS: Partial<Record<AppScreen, () => boolean>> = {
 	profile: () => storeAuth.isLoggedIn || storeAuth.isGuest,
 	stats: () => storeAuth.isLoggedIn || storeAuth.isGuest,
 	wardrobe: () => storeAuth.isLoggedIn || storeAuth.isGuest,
-	customisation: () => storeAuth.isLoggedIn || storeAuth.isGuest
+	collection: () => storeAuth.isLoggedIn || storeAuth.isGuest
 };
 
 /**
@@ -130,7 +132,7 @@ const PERSISTED_SCREENS = new Set<AppScreen>([
 	"decks",
 	"shop",
 	"wardrobe",
-	"customisation"
+	"collection"
 ]);
 
 /** A screen's veto on leaving it: false keeps the user on the screen. */
@@ -206,7 +208,7 @@ export class StoreNavigation {
 	activeResetToken = $state<string | null>(null);
 
 	/**
-	 * The slot the Wardrobe should open on. The customisation hub sets it when
+	 * The slot the Wardrobe should open on. The collection hub sets it when
 	 * it hands an avatar category over to the editor, and the Wardrobe consumes
 	 * it on mount.
 	 */

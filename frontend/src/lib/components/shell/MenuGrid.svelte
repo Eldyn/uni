@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
 	 * @file MenuGrid.svelte
-	 * @brief Tile grid opened by the nav Menu item: Settings, Customisation,
+	 * @brief Tile grid opened by the nav Menu item: Settings and
 	 * Leaderboard. Positioning is left to the host (NavBar).
 	 */
 	import { storeMenu } from "$stores/menu.svelte";
@@ -20,11 +20,6 @@
 			id: "settings",
 			label: m.nav_settings({}, { locale: storeI18n.locale }),
 			icon: "pixelart-icons-font-settings-cog"
-		},
-		{
-			id: "customisation",
-			label: m.nav_customisation({}, { locale: storeI18n.locale }),
-			icon: "pixelart-icons-font-brush"
 		},
 		{
 			id: "stats",

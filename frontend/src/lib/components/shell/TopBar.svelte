@@ -19,7 +19,7 @@
 		decks: () => m.decks_title({}, { locale: storeI18n.locale }),
 		shop: () => m.shop_title({}, { locale: storeI18n.locale }),
 		wardrobe: () => m.wardrobe_title({}, { locale: storeI18n.locale }),
-		customisation: () => m.customisation_title({}, { locale: storeI18n.locale }),
+		collection: () => m.collection_title({}, { locale: storeI18n.locale }),
 		profile: () => m.profile_title({}, { locale: storeI18n.locale }),
 		stats: () => m.leaderboard_title({}, { locale: storeI18n.locale }),
 		settings: () => m.settings_title({}, { locale: storeI18n.locale })

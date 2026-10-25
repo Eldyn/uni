@@ -14,8 +14,15 @@ const { avatarState } = vi.hoisted(() => ({
 	avatarState: { loadout: null as { shape: string; skin: string; slots: object } | null }
 }));
 
+const { navState } = vi.hoisted(() => ({ navState: { current: "lobbies" } }));
+
 vi.mock("$lib/stores/navigation.svelte", () => ({
-	storeNavigation: { current: "lobbies", goto: vi.fn(() => true) }
+	storeNavigation: {
+		get current() {
+			return navState.current;
+		},
+		goto: vi.fn(() => true)
+	}
 }));
 vi.mock("$lib/stores/auth.svelte", () => ({
 	storeAuth: { username: "eldyn", avatar: "", isGuest: false }
@@ -75,6 +82,13 @@ describe("TopBar", () => {
 		balanceState.balance = 1500;
 		balanceState.status = "ready";
 		storeAuth.isGuest = false;
+		navState.current = "lobbies";
+	});
+
+	it("titles the collection screen My Collection", () => {
+		navState.current = "collection";
+		render(TopBar);
+		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("My Collection");
 	});
 
 	it("shows the username", () => {
