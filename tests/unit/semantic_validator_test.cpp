@@ -39,6 +39,15 @@ bool HasCheck(const std::vector<LoadError>& errors, const std::string& check) {
     return false;
 }
 
+/* INFO: read one contract schema so a test can compile and validate against it
+ *       without running the whole semantic validator. */
+json LoadSchema(const std::string& filename) {
+    std::ifstream in(fs::path(SchemaDir()) / filename);
+    json schema;
+    in >> schema;
+    return schema;
+}
+
 json Op(const std::string& id, const std::string& name, json args,
         const std::string& next = "") {
     json node = {{"id", id}, {"op", name}, {"args", std::move(args)}};
@@ -239,6 +248,88 @@ TEST_CASE("validator: v1 rule and status bodies pass the artifact schema") {
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMod(mod);
     CHECK_FALSE(HasCheck(errors, "schema.invalid"));
+}
+
+TEST_CASE("validator: v1 schemas mirror the loader step and mutation rules") {
+    std::string error;
+
+    JsonSchemaSubsetValidator rules;
+    REQUIRE(JsonSchemaSubsetValidator::Compile(
+        LoadSchema(schema_files::kRules), rules, error));
+    const auto rule_with_id = [](json id_value) {
+        return json{{"rules",
+                     json::array({json{{"identifier", "alpha:r1"},
+                                       {"event", "after:play"},
+                                       {"steps", json::array({json{
+                                            {"id", std::move(id_value)},
+                                            {"advance_turn", json::object()}}})}}})},
+                    {"statuses", json::array()}};
+    };
+    CHECK(rules.Validate(rule_with_id("draw_one")).empty());
+    CHECK_FALSE(rules.Validate(rule_with_id("s0")).empty());
+    CHECK_FALSE(rules.Validate(rule_with_id("draw#when")).empty());
+
+    const auto status_with_stack = [](const std::string& stack) {
+        return json{{"rules", json::array()},
+                    {"statuses", json::array({json{{"identifier", "alpha:s1"},
+                                                   {"stack", stack}}})}};
+    };
+    CHECK(rules.Validate(status_with_stack("cap:3")).empty());
+    CHECK_FALSE(rules.Validate(status_with_stack("refresh")).empty());
+    CHECK_FALSE(rules.Validate(status_with_stack("dev_only")).empty());
+
+    JsonSchemaSubsetValidator mutations;
+    REQUIRE(JsonSchemaSubsetValidator::Compile(
+        LoadSchema(schema_files::kMutations), mutations, error));
+    const auto replace_step = [](json action) {
+        return json::array({json{{"identifier", "alpha:m1"},
+                                 {"target", "$rule"},
+                                 {"replace_step", std::move(action)}}});
+    };
+    CHECK(mutations
+              .Validate(replace_step(json{{"verb", "draw_cards"},
+                                          {"with", json::array()}}))
+              .empty());
+    CHECK(mutations
+              .Validate(replace_step(json{{"verb", "draw_cards"},
+                                          {"with", json::array()},
+                                          {"note", "ignored"}}))
+              .empty());
+    CHECK_FALSE(mutations
+                    .Validate(replace_step(json{{"id", "draw_one"},
+                                                {"verb", "draw_cards"},
+                                                {"with", json::array()}}))
+                    .empty());
+    CHECK_FALSE(mutations
+                    .Validate(replace_step(json{{"verb", "draw_cards"},
+                                                {"with", json::array()},
+                                                {"steps", json::array()}}))
+                    .empty());
+    CHECK_FALSE(mutations
+                    .Validate(replace_step(json{{"id", "s0"},
+                                                {"with", json::array()}}))
+                    .empty());
+
+    JsonSchemaSubsetValidator manifests;
+    REQUIRE(JsonSchemaSubsetValidator::Compile(
+        LoadSchema(schema_files::kMod), manifests, error));
+    CHECK(manifests
+              .Validate(json{{"identifier", "alpha"},
+                             {"name", "Alpha"},
+                             {"version", "1.0.0"}})
+              .empty());
+    CHECK_FALSE(manifests
+                    .Validate(json{{"identifier", "alpha"},
+                                   {"name", "Alpha"},
+                                   {"version", "1.0.0"},
+                                   {"api", "1"}})
+                    .empty());
+    CHECK_FALSE(manifests
+                    .Validate(json{{"identifier", "alpha"},
+                                   {"name", "Alpha"},
+                                   {"version", "1.0.0"},
+                                   {"dev_only", true}})
+                    .empty());
 }
 
 TEST_CASE("validator: schema.invalid for a card missing required id") {

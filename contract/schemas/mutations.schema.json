@@ -16,41 +16,89 @@
       "type": "string",
       "pattern": "^[a-z0-9_]{1,32}:[a-z0-9_]{1,32}$"
     },
-    "stepMatch": {
+    "stepId": {
+      "type": "string",
+      "pattern": "^(?!s[0-9]+$)[a-z0-9_]{1,32}$"
+    },
+    "stepList": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "listStepMatch": {
       "type": "object",
+      "additionalProperties": true,
       "properties": {
         "id": {
-          "$ref": "#/$defs/localId"
+          "$ref": "#/$defs/stepId"
         },
         "verb": {
           "type": "string"
         },
         "with": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
+          "$ref": "#/$defs/stepList"
         },
         "steps": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "before": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "after": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
+          "$ref": "#/$defs/stepList"
         }
       },
-      "additionalProperties": false
+      "oneOf": [
+        {
+          "required": [
+            "id",
+            "with"
+          ]
+        },
+        {
+          "required": [
+            "id",
+            "steps"
+          ]
+        },
+        {
+          "required": [
+            "verb",
+            "with"
+          ]
+        },
+        {
+          "required": [
+            "verb",
+            "steps"
+          ]
+        }
+      ]
+    },
+    "selectorStepMatch": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/stepId"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "before": {
+          "$ref": "#/$defs/stepList"
+        },
+        "after": {
+          "$ref": "#/$defs/stepList"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "id"
+          ]
+        },
+        {
+          "required": [
+            "verb"
+          ]
+        }
+      ]
     },
     "kindRef": {
       "type": "string",
@@ -157,19 +205,19 @@
           "$ref": "#/$defs/graph"
         },
         "replace_step": {
-          "$ref": "#/$defs/stepMatch"
+          "$ref": "#/$defs/listStepMatch"
         },
         "insert_before": {
-          "$ref": "#/$defs/stepMatch"
+          "$ref": "#/$defs/listStepMatch"
         },
         "insert_after": {
-          "$ref": "#/$defs/stepMatch"
+          "$ref": "#/$defs/listStepMatch"
         },
         "remove_step": {
-          "$ref": "#/$defs/stepMatch"
+          "$ref": "#/$defs/selectorStepMatch"
         },
         "wrap": {
-          "$ref": "#/$defs/stepMatch"
+          "$ref": "#/$defs/selectorStepMatch"
         }
       }
     }

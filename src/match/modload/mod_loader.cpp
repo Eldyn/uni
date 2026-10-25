@@ -732,6 +732,12 @@ bool ParseManifest(const fs::path& path,
                  "file envelope instead");
         return false;
     }
+    if (canonical && body.contains("dev_only")) {
+        AddError(errors, "manifest.dev_only", "mod",
+                 PointerPath(file, "/mod/dev_only"),
+                 "the v1 manifest uses 'development_only', not 'dev_only'");
+        return false;
+    }
 
     static const char* kLegacyRequired[] = {"id", "name", "version", "api"};
     static const char* kCanonicalRequired[] = {"identifier", "name", "version"};
@@ -770,9 +776,9 @@ bool ParseManifest(const fs::path& path,
         }
     }
     out.dev_only = out.development_only
-                       || (body.contains("dev_only")
-                           && body["dev_only"].is_boolean()
-                           && body["dev_only"].get<bool>());
+                   || (!canonical && body.contains("dev_only")
+                       && body["dev_only"].is_boolean()
+                       && body["dev_only"].get<bool>());
 
     if (canonical) {
         auto requirement_list = body.find("requires");
@@ -1064,6 +1070,37 @@ bool ParseRuleEntry(const nlohmann::json& entry,
             return false;
         }
         out.id = identifier.substr(manifest.id.size() + 1);
+        /* INFO: an envelope file must carry the canonical body. A legacy
+         *       `hooks` body or a body without `event`/`steps` would load a
+         *       rule that never runs, so it is a named error here instead of a
+         *       silent empty rule or a fallback to the legacy adapter. */
+        for (const char* key : {"hooks", "where", "nodes", "graph"}) {
+            if (!entry.contains(key)) continue;
+            AddError(errors, "rule.shape", "rules",
+                     PointerPath(path, "/rule/" + std::string(key)),
+                     std::string("v1 rule must not carry legacy '") + key
+                         + "'; use 'event', 'when' and 'steps'");
+            return false;
+        }
+        std::string event_name;
+        std::string event_phase;
+        const auto event = entry.find("event");
+        if (event == entry.end() || !event->is_string()
+            || !ResolveHook(event->get<std::string>(), event_name, event_phase)
+            || event_phase.empty()) {
+            AddError(errors, "rule.event", "rules",
+                     PointerPath(path, "/rule/event"),
+                     "v1 rule needs an 'event' of the form 'before:<hook>' or "
+                     "'after:<hook>'");
+            return false;
+        }
+        const auto steps = entry.find("steps");
+        if (steps == entry.end() || !steps->is_array()) {
+            AddError(errors, "rule.steps", "rules",
+                     PointerPath(path, "/rule/steps"),
+                     "v1 rule needs a 'steps' array");
+            return false;
+        }
         auto tags = entry.find("tags");
         if (tags != entry.end()) {
             if (!tags->is_array()) {
@@ -1115,9 +1152,13 @@ bool ParseRuleEntry(const nlohmann::json& entry,
                 CardPropertySchema(card_schema),
                 CardSlotSchema(card_schema));
             match::expr::GuardState guard;
+            const std::string when_pointer =
+                canonical ? "/rule/when" : "/when";
+            const std::string steps_pointer =
+                canonical ? "/rule/steps" : "/steps";
             if (hook.when.has_value()) {
                 const match::expr::ConditionParseResult parsed =
-                    match::expr::ParseCondition(*hook.when, path, "/when");
+                    match::expr::ParseCondition(*hook.when, path, when_pointer);
                 for (const match::expr::Diagnostic& diagnostic : parsed.diagnostics) {
                     AddError(errors, "rule.when", "rules",
                              DiagnosticPath(path, diagnostic),
@@ -1132,11 +1173,12 @@ bool ParseRuleEntry(const nlohmann::json& entry,
                  *       checked tree only supplies the variables a `when`
                  *       guarantees to bind, so a step may read them (I4). */
                 const match::expr::ConditionCheckResult checked =
-                    match::expr::CheckCondition(*be.when, schema, path, "/when");
+                    match::expr::CheckCondition(*be.when, schema, path,
+                                                when_pointer);
                 guard.bound = checked.bound_when_true;
             }
             const StepCompileResult compiled = CompileSteps(
-                hook.steps, schema, path, "/steps", guard);
+                hook.steps, schema, path, steps_pointer, guard);
             for (const match::expr::Diagnostic& diagnostic : compiled.diagnostics) {
                 AddError(errors, "step.invalid", "rules",
                          DiagnosticPath(path, diagnostic),
@@ -3778,8 +3820,11 @@ bool ParseModFolder(const std::string& folder_path,
     }
 
     int api = 0;
-    if (!manifest.api.empty()
-        && !ParseApiVersion(nlohmann::json(manifest.api), api)) {
+    const bool has_api = manifest.raw.contains("api");
+    if ((has_api || !manifest.api.empty())
+        && !ParseApiVersion(has_api ? manifest.raw.at("api")
+                                    : nlohmann::json(manifest.api),
+                            api)) {
         AddError(errors, "manifest.api", "mod", manifest_path.string(),
                  "manifest 'api' must be an integer or an integer string");
         return false;

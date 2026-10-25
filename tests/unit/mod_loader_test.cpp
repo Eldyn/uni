@@ -650,6 +650,41 @@ TEST_CASE("modloader: v1 rule envelope maps identifier, tags and steps") {
     CHECK(graph.conditions.count("guarded#when") == 1);
 }
 
+TEST_CASE("modloader: a v1 rule envelope requires the canonical body") {
+    TempModsRoot tmp;
+    tmp.Write("body", "mod.json", kMinimalManifest);
+
+    const auto scan = [&tmp](const std::string& body) {
+        tmp.Write("body", "rules/r.json", body);
+        LoadResult result = ScanModsDirectory(tmp.root.string());
+        fs::remove(tmp.root / "body" / "rules" / "r.json");
+        return result;
+    };
+
+    SUBCASE("missing event and steps") {
+        const LoadResult result = scan(R"json({
+          "format_version": "1.0.0",
+          "rule": {"identifier": "minimal:r"}})json");
+        CHECK(HasCheckPath(result.errors, "rule.event", "#/rule/event"));
+        CHECK_FALSE(result.ok());
+    }
+    SUBCASE("missing event") {
+        const LoadResult result = scan(R"json({
+          "format_version": "1.0.0",
+          "rule": {"identifier": "minimal:r", "steps": []}})json");
+        CHECK(HasCheckPath(result.errors, "rule.event", "#/rule/event"));
+        CHECK_FALSE(result.ok());
+    }
+    SUBCASE("legacy hooks body") {
+        const LoadResult result = scan(R"json({
+          "format_version": "1.0.0",
+          "rule": {"identifier": "minimal:r",
+                   "hooks": [{"on": "after:play", "nodes": []}]}})json");
+        CHECK(HasCheckPath(result.errors, "rule.shape", "#/rule/hooks"));
+        CHECK_FALSE(result.ok());
+    }
+}
+
 TEST_CASE("modloader: v1 envelope errors are named and pointed") {
     TempModsRoot tmp;
     tmp.Write("bad", "mod.json", kMinimalManifest);
@@ -731,6 +766,8 @@ TEST_CASE("modloader: v1 step ids are unique and reject reserved shapes") {
                               "draw_cards": {"target": "@next", "count": 2}}]}})json");
         CHECK(HasCheck(result.errors, "step.invalid"));
         CHECK(HasMessage(result.errors, "step.invalid", "unique"));
+        CHECK(HasCheckPath(result.errors, "step.invalid",
+                           "#/rule/steps/1/id"));
     }
     for (const char* id : {"s0", "s12", "draw#when", "draw#let",
                            "draw#arg.count"}) {
@@ -928,6 +965,30 @@ TEST_CASE("modloader: a v1 manifest rejects api") {
     LoadResult result = ScanModsDirectory(tmp.root.string());
     CHECK_FALSE(result.ok());
     CHECK(HasCheckPath(result.errors, "manifest.api", "#/mod/api"));
+}
+
+TEST_CASE("modloader: a legacy manifest rejects an empty api") {
+    TempModsRoot tmp;
+    tmp.Write("apiempty", "mod.json", R"json({
+      "id": "apiempty", "name": "Api", "version": "1.0.0", "api": ""
+    })json");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK_FALSE(result.ok());
+    CHECK(HasCheck(result.errors, "manifest.api"));
+}
+
+TEST_CASE("modloader: a v1 manifest rejects dev_only") {
+    TempModsRoot tmp;
+    tmp.Write("devonly", "mod.json", R"json({
+      "format_version": "1.0.0",
+      "mod": {"identifier": "devonly", "name": "Dev", "version": "1.0.0",
+              "dev_only": true}
+    })json");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK_FALSE(result.ok());
+    CHECK(HasCheckPath(result.errors, "manifest.dev_only", "#/mod/dev_only"));
 }
 
 TEST_CASE("modloader: window accepts takes the expression form") {

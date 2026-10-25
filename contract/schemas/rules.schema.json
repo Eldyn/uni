@@ -38,12 +38,16 @@
       "type": "string",
       "pattern": "^[a-z0-9_]{1,32}:[a-z0-9_]{1,32}$"
     },
+    "publicStepId": {
+      "type": "string",
+      "pattern": "^(?!s[0-9]+$)[a-z0-9_]{1,32}$",
+      "description": "Public mutation point; s<N>, #when, #let and #arg.* are reserved."
+    },
     "step": {
       "type": "object",
       "properties": {
         "id": {
-          "$ref": "#/$defs/localId",
-          "description": "Public mutation point; s<N>, #when, #let and #arg.* are reserved."
+          "$ref": "#/$defs/publicStepId"
         },
         "when": {
           "$ref": "#/$defs/condition"
@@ -245,7 +249,7 @@
         },
         "stack": {
           "type": "string",
-          "pattern": "^(replace|accumulate|refresh|ignore|independent|cap:[0-9]+)$"
+          "pattern": "^(replace|accumulate|independent|cap:[0-9]+)$"
         },
         "scope": {
           "type": "string",

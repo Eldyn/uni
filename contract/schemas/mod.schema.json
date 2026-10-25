@@ -6,7 +6,13 @@
   "type": "object",
   "oneOf": [
     { "required": ["id", "name", "version", "api"] },
-    { "required": ["identifier", "name", "version"] }
+    {
+      "required": ["identifier", "name", "version"],
+      "properties": {
+        "api": false,
+        "dev_only": false
+      }
+    }
   ],
   "additionalProperties": true,
   "properties": {
