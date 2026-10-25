@@ -4,10 +4,13 @@ import { resolve } from "node:path";
 import { render, screen, fireEvent } from "@testing-library/svelte";
 import { tick } from "svelte";
 
-vi.mock("$lib/stores/navigation.svelte", () => ({
-	storeNavigation: { current: "lobbies", goto: vi.fn(() => true), openSettings: vi.fn() },
-	pathForScreen: (screen: string) => `/${screen}`
-}));
+vi.mock("$lib/stores/navigation.svelte", async () => {
+	const { navigationMock } = await import("$lib/__tests__/helpers/reactiveNavigation.svelte");
+	return {
+		storeNavigation: navigationMock,
+		pathForScreen: (screen: string) => `/${screen}`
+	};
+});
 vi.mock("$lib/stores/auth.svelte", () => ({ storeAuth: { username: "eldyn", avatar: "" } }));
 vi.mock("$lib/stores/lobby.svelte", () => ({
 	storeLobby: { isInLobby: false, current: null }
@@ -18,6 +21,8 @@ import TestChild from "./__fixtures__/TestChild.svelte";
 import { storeNavContext } from "$stores/navContext.svelte";
 import type { NavContext, NavContextItem } from "$stores/navContext.svelte";
 import { storeMenu } from "$stores/menu.svelte";
+import { storeNavigation } from "$stores/navigation.svelte";
+import { resetReactiveNavigation } from "$lib/__tests__/helpers/reactiveNavigation.svelte";
 
 const SECTION_NAV_LABEL = "Section navigation";
 const MENU_OPEN_ATTRIBUTE = "data-menu-open";
@@ -30,8 +35,16 @@ const ITEMS: NavContextItem[] = [
 	{ id: "cheapest", label: "Cheapest", icon: "pixelart-icons-font-coins" }
 ];
 
-function makeContext(): NavContext {
-	return { items: ITEMS, activeId: "home", onSelect: vi.fn(), onBack: vi.fn() };
+const OTHER_ITEMS: NavContextItem[] = [
+	{ id: "avatar", label: "Avatar", icon: "pixelart-icons-font-human" },
+	{ id: "cards", label: "Cards", icon: "pixelart-icons-font-card" },
+	{ id: "board", label: "Board", icon: "pixelart-icons-font-grid-2x2-2" },
+	{ id: "rules", label: "Rules", icon: "pixelart-icons-font-book-open" },
+	{ id: "background", label: "Background", icon: "pixelart-icons-font-image" }
+];
+
+function makeContext(items: NavContextItem[] = ITEMS): NavContext {
+	return { items, activeId: items[0].id, onSelect: vi.fn(), onBack: vi.fn() };
 }
 
 function renderShell() {
@@ -51,6 +64,7 @@ function menuOpenAttributeSet() {
 }
 
 beforeEach(() => {
+	resetReactiveNavigation();
 	storeNavContext.current = undefined;
 	storeMenu.close();
 	document.body.removeAttribute(MENU_OPEN_ATTRIBUTE);
@@ -143,6 +157,22 @@ describe("ShellFrame menu-open body attribute", () => {
 		storeNavContext.current = makeContext();
 		await tick();
 		expect(moreButton()).toHaveAttribute("aria-expanded", "false");
+		expect(menuOpenAttributeSet()).toBe(false);
+	});
+
+	it("closes More when another screen swaps in its own context", async () => {
+		storeNavigation.current = "shop";
+		storeNavContext.current = makeContext();
+		renderShell();
+		await fireEvent.click(moreButton());
+		expect(menuOpenAttributeSet()).toBe(true);
+
+		storeNavigation.current = "collection";
+		storeNavContext.current = makeContext(OTHER_ITEMS);
+		await tick();
+
+		expect(moreButton()).toHaveAttribute("aria-expanded", "false");
+		expect(document.querySelector(".shell-context-more-sheet")).toBeNull();
 		expect(menuOpenAttributeSet()).toBe(false);
 	});
 

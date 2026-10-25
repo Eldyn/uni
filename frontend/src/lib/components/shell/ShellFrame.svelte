@@ -8,6 +8,7 @@
 	import { initKeyboardAccelerators } from "$lib/actions/keyboardAccelerators";
 	import { storeNavContext } from "$stores/navContext.svelte";
 	import { storeMenu } from "$stores/menu.svelte";
+	import { storeNavigation } from "$stores/navigation.svelte";
 
 	let { children }: { children: Snippet } = $props();
 
@@ -18,6 +19,13 @@
 	// outlive it (or reopen the sheet when the next context mounts).
 	$effect(() => {
 		if (!hasContext) contextMoreOpen = false;
+	});
+
+	// INFO: the title swap jumps Shop -> Collection with the More sheet open;
+	// the next screen's sheet must not open with the last screen's items.
+	$effect(() => {
+		void storeNavigation.current;
+		contextMoreOpen = false;
 	});
 
 	// INFO: the chat launcher is fixed bottom-right and would cover the menu
@@ -38,7 +46,9 @@
 			<!-- Before the rail in source so column-reverse puts it at the very
 			     bottom; only one of the two is ever visible. -->
 			<div class="shell-context-bottom">
-				<ContextBottomBar context={storeNavContext.current} bind:moreOpen={contextMoreOpen} />
+				{#key storeNavigation.current}
+					<ContextBottomBar context={storeNavContext.current} bind:moreOpen={contextMoreOpen} />
+				{/key}
 			</div>
 			<div class="shell-context-rail">
 				<ContextSidebar context={storeNavContext.current} />
