@@ -25,9 +25,31 @@ const defsFiles = import.meta.glob<DefsGolden>(
 	"../../../../../tests/fixtures/golden_presentation_binding/defs_test_mod_bindings.json",
 	{ eager: true, import: "default" }
 );
+const uniPresentationFiles = import.meta.glob<Record<string, unknown>>(
+	"../../../../../mods/uni/presentations/*.json",
+	{ eager: true, import: "default" }
+);
 
 const wire = Object.values(wireFiles)[0]!;
 const defsGolden = Object.values(defsFiles)[0]!;
+const uniPresentations = Object.fromEntries(
+	Object.entries(uniPresentationFiles).map(([path, file]) => {
+		const binding = file["uni:binding"] as {
+			"uni:description": { "uni:identifier": string };
+		};
+		return [
+			path.split("/").pop()!,
+			{ id: binding["uni:description"]["uni:identifier"], ...file }
+		];
+	})
+) as Record<string, Record<string, unknown>>;
+
+/** Replaces the registry with the named shipped uni presentation files. */
+function ingestUni(...files: string[]): void {
+	bindingRegistry.ingestDefs({
+		presentations: files.map((file) => uniPresentations[file]!)
+	});
+}
 const BINDING_ID = "test:apple_eaten_shown";
 const YOU_KEYS = ["test_apple_eaten_you_1", "test_apple_eaten_you_2"];
 
@@ -163,7 +185,7 @@ describe("a mod event through the presentation binding", () => {
 		await flush();
 
 		expect(h.enqueue).not.toHaveBeenCalled();
-		expect(playSfx).toHaveBeenCalledWith("roll", { pitch: undefined, volume: 0.4 });
+		expect(playSfx).toHaveBeenCalledWith("test:roll", { pitch: undefined, volume: 0.4 });
 		expect(partyLines().map((line) => line.logKey)).toEqual(["test_apple_eaten_other"]);
 		expect(partyLines()[0]!.logParams).toEqual({ name: "player0", count: 3 });
 	});
@@ -229,5 +251,250 @@ describe("a mod event through the presentation binding", () => {
 		expect(partyLines()).toHaveLength(2);
 		expect(partyLines()[0]!.logKey).toBe(YOU_KEYS[stableIndex(4, BINDING_ID, 2)]);
 		expect(partyLines()[1]!.logKey).toBe(YOU_KEYS[stableIndex(5, BINDING_ID, 2)]);
+	});
+
+	it("plays the shipped uni draw cue once per cards_drawn event", async () => {
+		ingestUni("draw.json");
+		seatAs("player0");
+		const h = harness();
+
+		h.deliver({
+			id: "cards_drawn",
+			actor: "player0",
+			sequence: 60,
+			round: 0,
+			turn: 0,
+			payload: {
+				target: "player0",
+				count: 3,
+				hand_size_after: 7,
+				from_debt: false,
+				source_pile: "draw"
+			}
+		});
+		await flush();
+
+		const draws = playSfx.mock.calls.filter(([id]) => id === "uni:draw");
+		expect(draws).toHaveLength(1);
+		expect(playSfx.mock.calls.some(([id]) => id === "sfx.action.draw-card")).toBe(false);
+	});
+
+	it("lets a spectator hear the defeat cue for a non-empty winner target", async () => {
+		ingestUni("win.json");
+		seatAs(null);
+		const h = harness();
+
+		h.deliver({
+			id: "match_ended",
+			actor: "player0",
+			sequence: 70,
+			round: 0,
+			turn: 0,
+			payload: { target: "player0", targets: ["player0"], final_digest: "abc123" }
+		});
+		await flush();
+
+		expect(playSfx.mock.calls.filter(([id]) => id === "uni:defeat")).toHaveLength(1);
+		expect(playSfx.mock.calls.some(([id]) => id === "uni:win")).toBe(false);
+	});
+
+	it("plays exactly one play cue for the actor and leaves the core click cue out", async () => {
+		ingestUni("play.json");
+		seatAs("player0");
+		const h = harness();
+
+		h.deliver({
+			id: "card_played",
+			actor: "player0",
+			sequence: 30,
+			round: 0,
+			turn: 0,
+			payload: { player: "player0", card: 42, from_zone_ordinal: 0, tags: [] }
+		});
+		await flush();
+
+		expect(playSfx.mock.calls.filter(([id]) => id === "uni:play")).toHaveLength(1);
+		expect(playSfx.mock.calls.some(([id]) => id === "sfx.action.play-card")).toBe(false);
+	});
+
+	it("plays exactly one play cue for another seat's card_played", async () => {
+		ingestUni("play.json");
+		seatAs("player0");
+		const h = harness();
+
+		h.deliver({
+			id: "card_played",
+			actor: "player1",
+			sequence: 31,
+			round: 0,
+			turn: 0,
+			payload: { player: "player1", card: 42, from_zone_ordinal: 1, tags: [] }
+		});
+		await flush();
+
+		expect(playSfx.mock.calls.filter(([id]) => id === "uni:play")).toHaveLength(1);
+	});
+
+	it("plays exactly one play cue for a wild card_played", async () => {
+		ingestUni("play.json");
+		seatAs("player0");
+		const h = harness();
+
+		h.deliver({
+			id: "card_played",
+			actor: "player0",
+			sequence: 32,
+			round: 0,
+			turn: 0,
+			payload: {
+				player: "player0",
+				card: 44,
+				from_zone_ordinal: 0,
+				tags: ["wild", "action", "uni:wild"]
+			}
+		});
+		await flush();
+
+		expect(playSfx.mock.calls.filter(([id]) => id === "uni:play")).toHaveLength(1);
+	});
+
+	it.each([
+		["normal", []],
+		["wild", ["uni:wild"]]
+	])("adds no play cue of its own for a %s auto_played", async (_label, tags) => {
+		ingestUni("auto_play.json");
+		seatAs("player0");
+		const h = harness();
+
+		h.deliver({
+			id: "auto_played",
+			actor: "player1",
+			sequence: 33,
+			round: 0,
+			turn: 0,
+			payload: { player: "player1", card: 42, trigger_summary: "forced", tags }
+		});
+		await flush();
+
+		expect(playSfx.mock.calls.filter(([id]) => id === "uni:play")).toHaveLength(0);
+	});
+
+	it.each([
+		["normal", []],
+		["wild", ["wild", "action", "uni:wild"]]
+	])("plays exactly one play cue across a %s auto play's card_played + auto_played pair", async (_label, tags) => {
+		ingestUni("play.json", "auto_play.json");
+		seatAs("player0");
+		const h = harness();
+
+		h.deliver({
+			id: "card_played",
+			actor: "player1",
+			sequence: 34,
+			round: 0,
+			turn: 0,
+			payload: { player: "player1", card: 42, from_zone_ordinal: 0, tags }
+		});
+		h.deliver({
+			id: "auto_played",
+			actor: "player1",
+			sequence: 35,
+			round: 0,
+			turn: 0,
+			payload: { player: "player1", card: 42, trigger_summary: "forced", tags }
+		});
+		await flush();
+
+		expect(playSfx.mock.calls.filter(([id]) => id === "uni:play")).toHaveLength(1);
+	});
+
+	it("plays exactly one reverse cue per direction_changed", async () => {
+		ingestUni("reverse.json");
+		seatAs("player0");
+		const h = harness();
+
+		h.deliver({
+			id: "direction_changed",
+			actor: "player0",
+			sequence: 40,
+			round: 0,
+			turn: 0,
+			payload: { direction: -1 },
+			context: { "uni:reverse_run": 1 }
+		});
+		await flush();
+
+		expect(playSfx.mock.calls.filter(([id]) => id === "uni:reverse")).toHaveLength(1);
+	});
+
+	it("plays exactly one wild cue per active_type_changed a wild play caused", async () => {
+		ingestUni("wild.json");
+		seatAs("player0");
+		const h = harness();
+
+		h.deliver({
+			id: "card_played",
+			actor: "player0",
+			sequence: 50,
+			round: 0,
+			turn: 0,
+			payload: {
+				player: "player0",
+				card: 44,
+				from_zone_ordinal: 0,
+				tags: ["wild", "action", "uni:wild"]
+			}
+		});
+		h.deliver({
+			id: "active_type_changed",
+			actor: "player0",
+			sequence: 51,
+			cause: 50,
+			round: 0,
+			turn: 0,
+			payload: { color: "blue", previous_color: "white" },
+			context: { "uni:wild_run": 1 }
+		});
+		await flush();
+
+		expect(playSfx.mock.calls.filter(([id]) => id === "uni:wild")).toHaveLength(1);
+	});
+
+	it("plays the win cue for a match_ended naming the viewer", async () => {
+		ingestUni("win.json");
+		seatAs("player0");
+		const h = harness();
+
+		h.deliver({
+			id: "match_ended",
+			actor: "player0",
+			sequence: 60,
+			round: 0,
+			turn: 0,
+			payload: { target: "player0", targets: ["player0"], final_digest: "abc123" }
+		});
+		await flush();
+
+		expect(playSfx.mock.calls.filter(([id]) => id === "uni:win")).toHaveLength(1);
+		expect(playSfx.mock.calls.some(([id]) => id === "uni:defeat")).toBe(false);
+	});
+
+	it("plays the defeat cue for a match_ended naming another seat", async () => {
+		ingestUni("win.json");
+		seatAs("player0");
+		const h = harness();
+
+		h.deliver({
+			id: "match_ended",
+			actor: "player1",
+			sequence: 61,
+			round: 0,
+			turn: 0,
+			payload: { target: "player1", targets: ["player1"], final_digest: "abc123" }
+		});
+		await flush();
+
+		expect(playSfx.mock.calls.filter(([id]) => id === "uni:defeat")).toHaveLength(1);
+		expect(playSfx.mock.calls.some(([id]) => id === "uni:win")).toBe(false);
 	});
 });

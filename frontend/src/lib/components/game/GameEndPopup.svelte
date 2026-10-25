@@ -7,7 +7,6 @@
 	import { storeGame } from "$stores/game.svelte";
 	import { storeLobby } from "$stores/lobby.svelte";
 	import { storeAuth } from "$stores/auth.svelte";
-	import { storeAudio } from "$stores/audio.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import type { Loadout } from "$lib/avatar/types";
 	import * as m from "$lib/paraglide/messages.js";
@@ -59,18 +58,6 @@
 		return raceTarget > 0 && place > raceTarget;
 	}
 
-	let hasPlayedResultSfx = $state(false);
-	$effect(() => {
-		if (!isVictory || hasPlayedResultSfx) return;
-		hasPlayedResultSfx = true;
-		if (didWin) {
-			// PLACEHOLDER-SFX: sfx.match.victory
-			storeAudio.playSfx("sfx.match.victory");
-		} else {
-			// PLACEHOLDER-SFX: sfx.match.defeat
-			storeAudio.playSfx("sfx.match.defeat");
-		}
-	});
 </script>
 
 {#snippet avatarSprite(name: string, size: 48 | 96)}

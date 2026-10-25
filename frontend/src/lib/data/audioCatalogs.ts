@@ -55,6 +55,10 @@ export interface SfxDef {
 	maxConcurrent?: number;
 	/** Throttle: drop repeat triggers of the same id within this window. */
 	minIntervalMs?: number;
+	/** Explicit Howler format for a blob URL (which has no extension). */
+	format?: string[];
+	/** Global voice-cap priority, 0..10; core defaults are set by the player. */
+	priority?: number;
 }
 
 export const MUSIC_CATALOG: Record<string, MusicDef> = {

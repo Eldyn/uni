@@ -4,6 +4,7 @@ import {
 	clientEventOf,
 	parseBinding,
 	presentEvent,
+	qualifySound,
 	type CauseEvent,
 	type CauseRecall,
 	type CardResolver,
@@ -1207,5 +1208,11 @@ describe("example: a mod card that acts on a chosen player", () => {
 
 	it("keeps only the own payload params when no cause event is known", () => {
 		expect(paramsOf(drawn())).toEqual({ victim: "eldyn" });
+	});
+
+	it("qualifies a dotless cue with its binding namespace", () => {
+		expect(qualifySound("my_mod:shown", "apple")).toBe("my_mod:apple");
+		expect(qualifySound("my_mod:shown", "sfx.ui.tick")).toBe("sfx.ui.tick");
+		expect(qualifySound("my_mod:shown", "other:apple")).toBe("other:apple");
 	});
 });

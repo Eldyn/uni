@@ -252,6 +252,7 @@ if(UNI_BUILD_TESTS)
         src/match/modload/asset_index.cpp
         src/match/modload/mod_hash.cpp
         src/match/modload/texts_limits.cpp
+        src/match/modload/audio_probe.cpp
         src/match/modload/event_catalogue.cpp
         src/match/modload/rule_schema.cpp
         src/match/modload/glossary_entries.cpp

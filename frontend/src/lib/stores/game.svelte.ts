@@ -39,6 +39,7 @@ import { bindingOnlyBeat, mapMatchEventPacket, type MatchEventBeat } from "./mat
 import { bindingRegistry } from "$lib/presentation/eventBindings";
 import { storeModTexts } from "$lib/stores/modTexts.svelte";
 import { storeModGlossary } from "$lib/stores/modGlossary.svelte";
+import { storeModSounds } from "$lib/stores/modSounds.svelte";
 import { parseLoadout } from "$lib/avatar/loadoutSchema";
 import type { Loadout } from "$lib/avatar/types";
 import { parsePayouts } from "$lib/components/game/matchEarnings";
@@ -789,6 +790,7 @@ class StoreGame implements SessionStore {
 		storeSpectator.reset();
 		storeTableSpin.reset();
 		storeCardDefs.reset();
+		storeModSounds.clear();
 	}
 
 	/**
@@ -1130,6 +1132,7 @@ class StoreGame implements SessionStore {
 				bindingRegistry.ingestDefs(env.data.payload);
 				storeModTexts.ingestDefs(env.data.payload);
 				storeModGlossary.ingestDefs(env.data.payload);
+				storeModSounds.ingestDefs(env.data.payload);
 				break;
 			}
 			case "match_start": {
@@ -1441,11 +1444,8 @@ class StoreGame implements SessionStore {
 		if (this.isSpectator || this.isActionPending) return;
 		this.isActionPending = true;
 		this.#pendingSafetyTimer = setTimeout(() => this.#clearActionPending(), 3000);
-		// PLACEHOLDER-SFX: sfx.action.play-card, optimistic click SFX only,
-		// fires on the client-side action, not confirmed by the server's state
-		// broadcast; a human may want a separate confirmed-by-server SFX later
-		// using the ws.on(ServerAction.MatchStateUpdated) handler instead/in addition.
-		storeAudio.playSfx("sfx.action.play-card");
+		// INFO: the play cue comes from the server's card_played beat binding,
+		//       so it sounds once whether a click or an auto-play caused it.
 		ws.emit(ClientAction.MatchPlayCard, { card_id: cardId });
 	}
 
@@ -1599,6 +1599,7 @@ class StoreGame implements SessionStore {
 		bindingRegistry.clear();
 		storeModTexts.clear();
 		storeModGlossary.clear();
+		storeModSounds.clear();
 	}
 }
 

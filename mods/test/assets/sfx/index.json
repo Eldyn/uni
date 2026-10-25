@@ -4,5 +4,13 @@
   "author": "eldyn",
   "slots": {
     "sound": [{ "tier": "low", "value": "roll" }]
+  },
+  "uni:sounds": {
+    "format_version": "1.0.0",
+    "cues": {
+      "roll": {
+        "takes": [{ "src": "roll.m4a" }, { "src": "roll.ogg" }]
+      }
+    }
   }
 }

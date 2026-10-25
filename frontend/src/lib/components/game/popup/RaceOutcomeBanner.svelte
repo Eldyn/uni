@@ -1,7 +1,6 @@
 <!-- frontend/src/lib/components/game/popup/RaceOutcomeBanner.svelte -->
 <script lang="ts">
 	import { storeGame } from "$stores/game.svelte";
-	import { storeAudio } from "$stores/audio.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 	import { gsap } from "gsap";
@@ -11,21 +10,11 @@
 
 	$effect(() => {
 		// Match-over gate: on the MatchOver tick the modal (GameVictoryPopup)
-		// owns the outcome — the mid-match banner must stay silent (no banner,
-		// no double SFX) for the winner or for the finish that completes the
-		// match.
+		// owns the outcome — the mid-match banner must stay silent (no banner)
+		// for the winner or for the finish that completes the match.
 		if (storeGame.state?.is_over) return;
 		if (!storeGame.justFinished || !storeGame.raceOutcome) return;
 		visible = true;
-
-		if (storeGame.raceOutcome === "win") {
-			// PLACEHOLDER-SFX: sfx.match.victory, reused from the final-screen
-			// fanfare — finishing within the race target is framed as a win.
-			storeAudio.playSfx("sfx.match.victory");
-		} else {
-			// PLACEHOLDER-SFX: sfx.match.defeat
-			storeAudio.playSfx("sfx.match.defeat");
-		}
 
 		if (bannerEl) {
 			gsap

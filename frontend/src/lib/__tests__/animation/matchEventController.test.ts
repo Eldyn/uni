@@ -10,6 +10,7 @@ import { storeTurnCue } from "$stores/turnCue.svelte";
 import { storeDirectionRing } from "$stores/directionRing.svelte";
 import { storeTurnSkip } from "$stores/turnSkip.svelte";
 import { storeMatchIntro } from "$stores/matchIntro.svelte";
+import { storeMatRipple } from "$components/game/three/ripple/matRipple.svelte";
 import type { BoardPlacement } from "$components/game/layout/boardPlacement";
 import { drawPileTopPose } from "$components/game/layout/drawPile";
 import { DRAW_HOVER_LIFT } from "$components/game/animation/baseBeats.svelte";
@@ -303,6 +304,128 @@ describe("createMatchEventBeatController", () => {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
 		expect(h.cardRegistry.enqueue).not.toHaveBeenCalled();
+	});
+
+	describe("retired core board cues", () => {
+		/** Runs every landing callback the queued draw beats carry, standing in
+		 *  for the real registry timeline that fires them one card at a time. */
+		function landDrawCards(h: ReturnType<typeof harness>, callIndex: number): void {
+			const [beats] = (h.cardRegistry.enqueue as ReturnType<typeof vi.fn>).mock.calls[
+				callIndex
+			] as [AnimationBeat[]];
+			for (const step of beats[0]!) {
+				(step.payload as { onComplete?: () => void } | undefined)?.onComplete?.();
+			}
+		}
+
+		it("leaves the opponent play cue to the presentation bindings", () => {
+			storeAuth.username = "me";
+			storeGame.state = { ...baseState(), current_turn: "bob" } as never;
+			const h = harness();
+			const playSfx = vi.spyOn(storeAudio, "playSfx").mockImplementation(() => {});
+
+			h.fire({ seq: 2, kind: "play", player: "bob", cardId: 2, auto: false, fromZoneOrdinal: 1 });
+
+			expect(playSfx.mock.calls.some(([id]) => id === "sfx.action.play-card")).toBe(false);
+			playSfx.mockRestore();
+		});
+
+		it("leaves the per-card draw cue to the presentation bindings", () => {
+			storeAuth.username = "me";
+			storeGame.state = localDrawState();
+			const h = harness();
+			const playSfx = vi.spyOn(storeAudio, "playSfx").mockImplementation(() => {});
+
+			h.fire({
+				seq: 20,
+				kind: "draw",
+				player: "me",
+				count: 2,
+				sourcePile: "draw",
+				handSizeAfter: 5,
+				fromDebt: false,
+				cardIds: [7, 9]
+			});
+			landDrawCards(h, 0);
+
+			storeGame.state = opponentDrawState(2, "bob");
+			h.fire({
+				seq: 21,
+				kind: "draw",
+				player: "bob",
+				count: 2,
+				sourcePile: "draw",
+				handSizeAfter: 5,
+				fromDebt: false,
+				cardIds: []
+			});
+			landDrawCards(h, 1);
+
+			// The owner-only identity case: no card ids at all.
+			storeGame.state = localDrawState();
+			h.fire({
+				seq: 22,
+				kind: "draw",
+				player: "me",
+				count: 1,
+				sourcePile: "draw",
+				handSizeAfter: 5,
+				fromDebt: false,
+				cardIds: []
+			});
+
+			expect(playSfx.mock.calls.some(([id]) => id === "sfx.action.draw-card")).toBe(false);
+			playSfx.mockRestore();
+		});
+
+		it("leaves the reverse cue to the presentation bindings", async () => {
+			storeAuth.username = "me";
+			storeGame.state = baseState();
+			const h = harness();
+			const playSfx = vi.spyOn(storeAudio, "playSfx").mockImplementation(() => {});
+
+			h.fire({ seq: 40, kind: "direction", direction: -1 });
+			h.fire({
+				seq: 41,
+				kind: "turn",
+				from: "me",
+				to: "bob",
+				direction: -1,
+				deadlineMs: 1,
+				skipped: []
+			});
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(playSfx.mock.calls.some(([id]) => id === "sfx.table.reverse")).toBe(false);
+			playSfx.mockRestore();
+		});
+
+		it("leaves the mat-colour cue to the presentation bindings", () => {
+			storeAuth.username = "me";
+			storeGame.state = {
+				...baseState(),
+				top_card: { id: 3, type: "white", value: "wild" },
+				active_type: "white"
+			} as never;
+			const h = harness();
+			const playSfx = vi.spyOn(storeAudio, "playSfx").mockImplementation(() => {});
+			const startRipple = vi.spyOn(storeMatRipple, "startMatRipple").mockImplementation(() => {});
+
+			h.fire({ seq: 1, kind: "play", player: "me", cardId: 3, auto: false });
+			h.fire({ seq: 2, kind: "active_color", color: "green", previousColor: "white" });
+
+			storeGame.state = {
+				...baseState(),
+				top_card: { id: 3, type: "white", value: "wild" },
+				active_type: "green"
+			} as never;
+			h.controller.syncState();
+
+			expect(startRipple).toHaveBeenCalledTimes(1);
+			expect(playSfx.mock.calls.some(([id]) => id === "sfx.table.mat-color")).toBe(false);
+			startRipple.mockRestore();
+			playSfx.mockRestore();
+		});
 	});
 
 	it("enqueues a single move beat for the local player's own play", () => {
@@ -1113,24 +1236,35 @@ describe("createMatchEventBeatController", () => {
 
 	it("stays silent for animation sounds while the tab is hidden or fast-forwarding", () => {
 		storeAuth.username = "me";
-		storeGame.state = opponentDrawState(1, "bob");
+		storeGame.state = baseState();
+		storeAnimation.enabled = true;
 		const h = harness();
 		const playSfx = vi.spyOn(storeAudio, "playSfx").mockImplementation(() => {});
 		const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+		const skipBeat = (seq: number): MatchEventBeat => ({
+			seq,
+			kind: "turn",
+			from: "me",
+			to: "bob",
+			direction: 1,
+			deadlineMs: 1000,
+			skipped: ["carol"]
+		});
 
-		h.fire({ seq: 30, kind: "play", player: "bob", cardId: 2, auto: false, fromZoneOrdinal: 0 });
+		h.fire(skipBeat(30));
 		expect(playSfx).not.toHaveBeenCalled();
 
 		hidden.mockReturnValue(false);
 		(h.cardRegistry as unknown as { isFastForwarding: boolean }).isFastForwarding = true;
-		h.fire({ seq: 31, kind: "play", player: "bob", cardId: 2, auto: false, fromZoneOrdinal: 0 });
+		h.fire(skipBeat(31));
 		expect(playSfx).not.toHaveBeenCalled();
 
 		(h.cardRegistry as unknown as { isFastForwarding: boolean }).isFastForwarding = false;
-		h.fire({ seq: 32, kind: "play", player: "bob", cardId: 2, auto: false, fromZoneOrdinal: 0 });
-		expect(playSfx).toHaveBeenCalledWith("sfx.action.play-card", expect.anything());
+		h.fire(skipBeat(32));
+		expect(playSfx).toHaveBeenCalledWith("sfx.invalid", expect.anything());
 		hidden.mockRestore();
 		playSfx.mockRestore();
+		storeTurnSkip.finish();
 	});
 
 	it("enqueues synthetic staggered moves for an opponent draw", () => {

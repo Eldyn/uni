@@ -96,6 +96,56 @@ describe("SfxPlayer", () => {
 		expect(warn).toHaveBeenCalledTimes(1);
 	});
 
+	it("plays a dynamically resolved mod definition", () => {
+		const player = new SfxPlayer((id) =>
+			id === "mod:cue"
+				? {
+						id,
+						variants: ["blob:unit"],
+						volume: 0.5,
+						pitchRange: [1, 1],
+						format: ["m4a"],
+						priority: 7
+					}
+				: undefined
+		);
+		player.playSfx("mod:cue");
+		expect(FakeHowl.instances).toHaveLength(1);
+		expect(FakeHowl.instances[0].play).toHaveBeenCalledOnce();
+	});
+
+	it("drops a lower-priority cue when the 24-voice cap is full", () => {
+		const player = new SfxPlayer((id) => ({
+			id,
+			variants: [`/${id}.mp3`],
+			priority: id === "mod:low" ? 1 : 5
+		}));
+		for (let index = 0; index < 24; index += 1) player.playSfx(`mod:${index}`);
+		player.playSfx("mod:low");
+		expect(FakeHowl.instances).toHaveLength(24);
+	});
+
+	it("stops the oldest lowest-priority voice to admit an equal one", () => {
+		const player = new SfxPlayer((id) => ({
+			id,
+			variants: [`/${id}.mp3`],
+			priority: 5
+		}));
+		for (let index = 0; index < 25; index += 1) player.playSfx(`mod:${index}`);
+		expect(FakeHowl.instances).toHaveLength(25);
+		expect(FakeHowl.instances[0].stop).toHaveBeenCalledOnce();
+	});
+});
+
+describe("SfxPlayer in-flight accounting", () => {
+	beforeEach(() => {
+		FakeHowl.instances = [];
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
 	it("releases the in-flight slot on loaderror/playerror, not just on end", () => {
 		const player = new SfxPlayer();
 

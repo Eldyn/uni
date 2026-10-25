@@ -11,13 +11,18 @@ import {
 	type Viewer
 } from "./eventBindings";
 
+export interface SoundPlaybackContext {
+	actor?: string;
+	viewerSeat: string | null;
+}
+
 export interface BindingRunnerDeps {
 	registry: BindingRegistry;
 	/** The seat of the viewer, read when each event arrives. */
 	getViewer: () => Viewer;
 	/** Puts beats on the animation queue. */
 	enqueueBeats: (beats: AnimationBeat[]) => void;
-	playSound: (cue: SoundCue) => void;
+	playSound: (cue: SoundCue, context: SoundPlaybackContext) => void;
 	/** Puts a line on the play log queue (its own queue, in event order). */
 	postLine: (line: LogLine) => void;
 	/** True while the animation queue fast-forwards: sounds stay silent. */
@@ -66,14 +71,17 @@ export function createBindingRunner(deps: BindingRunnerDeps) {
 		const cause = event.cause === undefined ? undefined : recent.get(event.cause);
 		if (cause !== undefined) event.causeEvent = cause;
 		remember(event);
-		const outputs = presentEvent(deps.registry, event, deps.getViewer(), deps.resolveCard, recall);
+		const viewer = deps.getViewer();
+		const outputs = presentEvent(deps.registry, event, viewer, deps.resolveCard, recall);
 		for (const output of outputs) {
 			if (output.beats.length > 0) {
 				isolate("the beats", () => deps.enqueueBeats(output.beats));
 			}
 			if (deps.isFastForwarding?.() !== true) {
 				for (const cue of output.sounds) {
-					isolate("the sound", () => deps.playSound(cue));
+					isolate("the sound", () =>
+						deps.playSound(cue, { actor: event.actor, viewerSeat: viewer.seat })
+					);
 				}
 			}
 			const { line } = output;

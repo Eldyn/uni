@@ -16,6 +16,7 @@
           }
         ],
         "uni:present": {
+          "uni:sounds": [ { "uni:sound": "reverse" } ],
           "uni:log": {
             "uni:variants": [
               "uni:log.reverse_spin",
@@ -34,6 +35,7 @@
           }
         ],
         "uni:present": {
+          "uni:sounds": [ { "uni:sound": "reverse" } ],
           "uni:log": {
             "uni:variants": [
               "uni:log.reverse_again"
@@ -51,6 +53,7 @@
           }
         ],
         "uni:present": {
+          "uni:sounds": [ { "uni:sound": "reverse" } ],
           "uni:log": {
             "uni:variants": [
               "uni:log.reverse_back",
@@ -62,6 +65,7 @@
       },
       {
         "uni:present": {
+          "uni:sounds": [ { "uni:sound": "reverse" } ],
           "uni:log": {
             "uni:variants": [
               "uni:log.reverse"

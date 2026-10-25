@@ -1,6 +1,7 @@
 #include "match/modload/asset_index.hpp"
 
-#include <openssl/evp.h>
+#include "common/crypto_hash.hpp"
+#include "match/modload/sound_definition_keys.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -31,22 +32,12 @@ bool ReadBytes(const std::string& path, std::string& out) {
 
 constexpr std::size_t kShortHashLength = 16;
 
+std::string FullContentHash(const std::string& bytes) {
+    return Sha256Hex(bytes);
+}
+
 std::string ShortContentHash(const std::string& bytes) {
-    unsigned char digest[EVP_MAX_MD_SIZE];
-    unsigned int length = 0;
-    if (EVP_Digest(bytes.data(), bytes.size(), digest, &length, EVP_sha256(),
-                   nullptr)
-        != 1) {
-        return std::string();
-    }
-    static const char kHex[] = "0123456789abcdef";
-    std::string out;
-    out.reserve(16);
-    for (unsigned int i = 0; i < length && out.size() < 16; ++i) {
-        out.push_back(kHex[digest[i] >> 4]);
-        out.push_back(kHex[digest[i] & 0x0F]);
-    }
-    return out;
+    return FullContentHash(bytes).substr(0, kShortHashLength);
 }
 
 std::string AssetContentType(const std::string& path) {
@@ -59,6 +50,8 @@ std::string AssetContentType(const std::string& path) {
     if (ext == ".jpg") return "image/jpeg";
     if (ext == ".gif") return "image/gif";
     if (ext == ".json") return "application/json";
+    if (ext == ".m4a") return std::string(sound_keys::kMimeAac);
+    if (ext == ".ogg") return std::string(sound_keys::kMimeOpus);
     return std::string();
 }
 
@@ -80,6 +73,7 @@ AssetIndex AssetIndex::BuildFromMods(const std::vector<LoadedMod>& mods) {
             entry.slot = texts.locale;
             entry.tier = AssetTier::kLow;
             entry.hash = texts.hash.substr(0, kShortHashLength);
+            entry.full_hash = texts.hash;
             entry.content_type = AssetContentType(texts.path);
             entry.path = texts.path;
             entry.size = texts.size;
@@ -100,7 +94,34 @@ AssetIndex AssetIndex::BuildFromMods(const std::vector<LoadedMod>& mods) {
                     entry.bundle_id = bundle.id;
                     entry.slot = slot.name;
                     entry.tier = variant.tier;
-                    entry.hash = ShortContentHash(bytes);
+                    entry.full_hash = FullContentHash(bytes);
+                    entry.hash = entry.full_hash.substr(0, kShortHashLength);
+                    entry.content_type = AssetContentType(path.string());
+                    entry.path = path.string();
+                    entry.size = bytes.size();
+                    index.entries_.push_back(std::move(entry));
+                }
+            }
+            // A cue take is a servable file variant under slot `sound`, tier
+            // `low`, with the cue id and codec kept for the defs listing.
+            for (const SoundCueDef& cue : bundle.sounds) {
+                for (const SoundTakeDef& take : cue.takes) {
+                    std::error_code ec;
+                    const fs::path path = fs::weakly_canonical(
+                        fs::path(bundle.folder) / take.path, ec);
+                    if (ec) continue;
+                    std::string bytes;
+                    if (!ReadBytes(path.string(), bytes)) continue;
+                    AssetEntry entry;
+                    entry.mod_id = mod.manifest.id;
+                    entry.bundle_id = bundle.id;
+                    entry.slot = "sound";
+                    entry.tier = AssetTier::kLow;
+                    entry.full_hash = FullContentHash(bytes);
+                    entry.hash = entry.full_hash.substr(0, kShortHashLength);
+                    entry.sound_cue = cue.id;
+                    entry.codec = take.codec;
+                    entry.duration_ms = take.duration_ms;
                     entry.content_type = AssetContentType(path.string());
                     entry.path = path.string();
                     entry.size = bytes.size();

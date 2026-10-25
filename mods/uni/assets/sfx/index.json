@@ -1,0 +1,74 @@
+{
+  "id": "sfx",
+  "license": "CC0-1.0",
+  "author": "eldyn",
+  "slots": {},
+  "uni:sounds": {
+    "format_version": "1.0.0",
+    "cues": {
+      "play": {
+        "takes": [{ "src": "play.m4a" }, { "src": "play.ogg" }],
+        "gain": 1,
+        "pitch_range": [1, 1],
+        "channel": "board",
+        "cooldown_ms": 0,
+        "max_concurrent": 4,
+        "priority": 5
+      },
+      "draw": {
+        "takes": [{ "src": "draw.m4a" }, { "src": "draw.ogg" }],
+        "gain": 1,
+        "pitch_range": [1, 1],
+        "channel": "board",
+        "cooldown_ms": 0,
+        "max_concurrent": 4,
+        "priority": 5
+      },
+      "skip": {
+        "takes": [{ "src": "skip.m4a" }, { "src": "skip.ogg" }],
+        "gain": 0.5,
+        "pitch_range": [1, 1],
+        "channel": "board",
+        "cooldown_ms": 100,
+        "max_concurrent": 4,
+        "priority": 5
+      },
+      "reverse": {
+        "takes": [{ "src": "reverse.m4a" }, { "src": "reverse.ogg" }],
+        "gain": 0.4,
+        "pitch_range": [1, 1],
+        "channel": "ui",
+        "cooldown_ms": 200,
+        "max_concurrent": 4,
+        "priority": 5
+      },
+      "wild": {
+        "takes": [{ "src": "wild.m4a" }, { "src": "wild.ogg" }],
+        "gain": 0.4,
+        "pitch_range": [1, 1],
+        "channel": "ui",
+        "cooldown_ms": 300,
+        "max_concurrent": 4,
+        "priority": 5
+      },
+      "win": {
+        "takes": [{ "src": "win.m4a" }, { "src": "win.ogg" }],
+        "gain": 0.5,
+        "pitch_range": [1, 1],
+        "channel": "ui",
+        "cooldown_ms": 0,
+        "max_concurrent": 4,
+        "priority": 5
+      },
+      "defeat": {
+        "takes": [{ "src": "defeat.m4a" }, { "src": "defeat.ogg" }],
+        "gain": 0.12,
+        "pitch_range": [1, 1],
+        "channel": "ui",
+        "cooldown_ms": 0,
+        "max_concurrent": 4,
+        "priority": 5
+      }
+    }
+  }
+}

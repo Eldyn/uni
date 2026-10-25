@@ -575,3 +575,42 @@ TEST_CASE("uni content: reverse expresses the two-player extra advance") {
     }
     CHECK_MESSAGE(reverse_cards == 4, "expected four uni reverse cards");
 }
+
+TEST_CASE("uni content: every shipped cue is named by a binding") {
+    const fs::path root = ProjectRoot();
+    REQUIRE_MESSAGE(!root.empty(), "could not locate the project root");
+
+    LoadResult load = ScanModsDirectory((root / "mods").string());
+    REQUIRE_MESSAGE(load.ok(), "mod load failed: " << JoinErrors(load.errors));
+
+    const LoadedMod* uni = nullptr;
+    for (const auto& mod : load.mods) {
+        if (mod.manifest.id == "uni") uni = &mod;
+    }
+    REQUIRE_MESSAGE(uni != nullptr, "uni mod not loaded");
+
+    std::set<std::string> cues;
+    for (const auto& bundle : uni->assets) {
+        for (const auto& cue : bundle.sounds) cues.insert(cue.id);
+    }
+    CHECK_MESSAGE(cues.size() == 7, "expected seven shipped cues");
+
+    std::set<std::string> referenced;
+    for (const auto& binding : uni->bindings) {
+        for (const auto& binding_case : binding.cases) {
+            for (const auto& sound : binding_case.sounds) {
+                referenced.insert(sound.sound);
+            }
+        }
+    }
+    for (const std::string& cue : cues) {
+        CHECK_MESSAGE(referenced.count(cue) >= 1,
+                      "cue '" << cue << "' is an orphan");
+    }
+
+    const SemanticValidator validator((root / "contract" / "schemas").string());
+    for (const auto& warning : validator.WarningsOf(*uni)) {
+        CHECK_MESSAGE(warning.check != "asset.sound.orphan",
+                      "cue warned as orphan: " << warning.message);
+    }
+}

@@ -116,7 +116,7 @@
             "properties": {
               "uni:sound": { "type": "string" },
               "uni:volume": { "type": "number", "minimum": 0, "maximum": 1 },
-              "uni:pitch": { "type": "number", "minimum": 0 }
+              "uni:pitch": { "type": "number", "minimum": 0.5, "maximum": 2 }
             }
           }
         },

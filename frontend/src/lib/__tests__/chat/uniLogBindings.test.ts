@@ -332,6 +332,24 @@ describe("shipped uni log bindings: the card rules", () => {
 	});
 });
 
+describe("shipped uni presentation sounds", () => {
+	it("declares at most one sound per case", () => {
+		for (const file of shippedFiles()) {
+			const cases = (
+				file["uni:binding"] as {
+					"uni:cases"?: {
+						"uni:present"?: { "uni:sounds"?: unknown[] };
+					}[];
+				}
+			)["uni:cases"] ?? [];
+			for (const [index, bindingCase] of cases.entries()) {
+				const sounds = bindingCase["uni:present"]?.["uni:sounds"] ?? [];
+				expect(sounds.length, `${String(file.id)} case ${index}`).toBeLessThanOrEqual(1);
+			}
+		}
+	});
+});
+
 function readDirShipped(): string[] {
 	return shippedFiles()
 		.map((file) => (file as { "uni:binding"?: { "uni:description"?: { "uni:identifier"?: string } } })

@@ -27,6 +27,7 @@ import { storeDamageFx } from "$stores/damageFx.svelte";
 import { storeMatchIntro } from "$stores/matchIntro.svelte";
 import { chatStore } from "$stores/chat.svelte";
 import { storeAudio } from "$stores/audio.svelte";
+import { storeModSounds } from "$stores/modSounds.svelte";
 import { replayTailToLog, type TailEnvelope } from "$lib/chat/playLog/tailReplay";
 import type { MatchEventPayload } from "$lib/generated/schemas";
 import { createBindingRunner } from "$lib/presentation/bindingRunner";
@@ -292,9 +293,6 @@ export function createMatchEventBeatController(deps: {
 		const localUsername = resolveLocalUsername(state);
 
 		const playedByMe = beat.player === localUsername;
-		if (!playedByMe) {
-			playBoardSfx("sfx.action.play-card", { gain: OPPONENT_ACTION_SFX_GAIN });
-		}
 		const landingBaseDeg = playedByMe
 			? 0
 			: (deps.getOpponentSeatRotationDeg?.(beat.player) ?? 0) + 180;
@@ -544,16 +542,6 @@ export function createMatchEventBeatController(deps: {
 		storeAudio.playSfx(id, opts);
 	}
 
-	/** One draw sound per card, fired as each card lands so a staggered
-	 *  multi-card draw (a +N penalty) is heard card by card. */
-	function playDrawSfx(gain: number): void {
-		playBoardSfx("sfx.action.draw-card", { gain });
-	}
-
-	function ownDrawSfxGain(): number {
-		return storeGame.isSpectator ? OPPONENT_ACTION_SFX_GAIN : 1;
-	}
-
 	function handleDraw(beat: Extract<MatchEventBeat, { kind: "draw" }>): void {
 		const state = storeGame.state;
 		if (!state || beat.count <= 0) return;
@@ -578,10 +566,7 @@ export function createMatchEventBeatController(deps: {
 		// INFO: only the animation seeding needs the drawn identities the
 		//       server withholds from a spectator.
 		const newIds = beat.cardIds;
-		if (newIds.length === 0) {
-			playDrawSfx(ownDrawSfxGain());
-			return;
-		}
+		if (newIds.length === 0) return;
 
 		// INFO: a voluntary playable draw is held for a play/keep decision —
 		//       park it face up on the draw pile instead of flying it into the
@@ -595,7 +580,6 @@ export function createMatchEventBeatController(deps: {
 			parkHeldDrawCard(state, heldId)
 		) {
 			heldPlayDrawnId = heldId;
-			playDrawSfx(ownDrawSfxGain());
 			return;
 		}
 
@@ -667,7 +651,6 @@ export function createMatchEventBeatController(deps: {
 					placement,
 					slotAnchorKeys,
 					onCardComplete: (index) => {
-						playDrawSfx(ownDrawSfxGain());
 						const id = newIds[index];
 						if (id !== undefined && remainingLocalDraws.has(id)) {
 							remainingLocalDraws.delete(id);
@@ -954,7 +937,6 @@ export function createMatchEventBeatController(deps: {
 			resolveCardTarget
 		);
 		heldOpponentCards.set(beat.player, { cardId, parked, hidesArc });
-		playDrawSfx(OPPONENT_ACTION_SFX_GAIN);
 		deps.cardRegistry.clearDecoration(cardId);
 		deps.cardRegistry.seedPose(cardId, {
 			x: px,
@@ -1099,7 +1081,6 @@ export function createMatchEventBeatController(deps: {
 					slotAnchorKeys,
 					slotSpinDegs,
 					onCardComplete: (index) => {
-						playDrawSfx(OPPONENT_ACTION_SFX_GAIN);
 						if (remainingOpponentDraws > 0) {
 							remainingOpponentDraws--;
 							deps.bus.removeInFlightDraw(beat.player, 1);
@@ -1223,7 +1204,7 @@ export function createMatchEventBeatController(deps: {
 	/** Flips the ring from the `direction_changed` event. */
 	function handleDirection(beat: Extract<MatchEventBeat, { kind: "direction" }>): void {
 		deferTurnMotion(() => {
-			if (storeDirectionRing.reverseTo(beat.direction)) playBoardSfx("sfx.table.reverse");
+			storeDirectionRing.reverseTo(beat.direction);
 		});
 	}
 
@@ -1242,7 +1223,7 @@ export function createMatchEventBeatController(deps: {
 		});
 		deferTurnMotion(() => {
 			if (cueFires) storeTurnCue.fire();
-			if (storeDirectionRing.reverseTo(beat.direction)) playBoardSfx("sfx.table.reverse");
+			storeDirectionRing.reverseTo(beat.direction);
 		});
 		if (beat.skipped.length === 0) {
 			skipsPresentedByEvent.clear();
@@ -1289,7 +1270,6 @@ export function createMatchEventBeatController(deps: {
 		if (!pendingWildRipple) return;
 		const { originUv, maxRadius } = pendingWildRipple;
 		pendingWildRipple = null;
-		playBoardSfx("sfx.table.mat-color");
 		storeMatRipple.startMatRipple(
 			CARD_COLOR_MAP[beat.color] ?? MAT_INITIAL_COLOR,
 			"wild",
@@ -1329,7 +1309,20 @@ export function createMatchEventBeatController(deps: {
 		enqueueBeats: (beats) => {
 			void deps.cardRegistry.enqueue(beats, resolveCardTarget);
 		},
-		playSound: (cue) => playBoardSfx(cue.sound, { pitch: cue.pitch, volume: cue.volume }),
+		playSound: (cue, context) => {
+			// A board cue drops to 0.5 for a non-actor and for a spectator,
+			// the same attenuation the core board call sites use. A UI cue is
+			// never attenuated.
+			const channel = storeModSounds.cue(cue.sound)?.channel;
+			const audience =
+				context.viewerSeat === null || context.actor !== context.viewerSeat ? 0.5 : 1;
+			const options: { pitch?: number; volume?: number; gain?: number } = {
+				pitch: cue.pitch,
+				volume: cue.volume
+			};
+			if (channel === "board") options.gain = audience;
+			playBoardSfx(cue.sound, options);
+		},
 		postLine: (line) => chatStore.appendLocalLog(line),
 		isFastForwarding: () => deps.cardRegistry.isFastForwarding,
 		resolveCard: resolveCardBits
@@ -1531,7 +1524,6 @@ export function createMatchEventBeatController(deps: {
 		if (pendingWildRipple && state.active_type && state.active_type !== "white") {
 			const { originUv, maxRadius } = pendingWildRipple;
 			pendingWildRipple = null;
-			playBoardSfx("sfx.table.mat-color");
 			storeMatRipple.startMatRipple(
 				CARD_COLOR_MAP[state.active_type] ?? MAT_INITIAL_COLOR,
 				"wild",

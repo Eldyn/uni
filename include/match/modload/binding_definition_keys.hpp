@@ -43,7 +43,8 @@
  *   `groupId`). The `op` must be in `kBeatOps`. A `target` that starts with
  *   `$payload.` names a payload field; the client replaces it with the value.
  * - `uni:sounds`: sounds. `uni:sound` is a core sound id (`kCoreSoundIds`) or
- *   a value of a `sound` slot in an asset bundle of the same mod.
+ *   a cue id of the same mod (`sound_definition_keys.hpp`). A `sound` asset
+ *   slot is deprecated sugar for a cue; it loads with a warning.
  * - `uni:log`: a play log line. `uni:variants` lists text KEYS; the client
  *   picks one with the FNV-1a hash over the event `sequence` (the same picker
  *   as the reaction pools). `uni:params` maps a parameter name to its source:

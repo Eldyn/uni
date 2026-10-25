@@ -617,6 +617,19 @@ function buildLine(
  * test with `uni:ancestor` walk the chain of causes, and `uni:cause` read
  * the matched event instead of the direct cause.
  */
+/**
+ * A dotless `uni:sound` names a cue of the binding's own mod, so it is
+ * qualified with the binding namespace. A dotted id is a core id and is never
+ * qualified; a `:` is impossible in a cue id and is left for the player to
+ * treat as unknown.
+ */
+export function qualifySound(bindingId: string, sound: string): string {
+	if (sound.includes(".") || sound.includes(":")) return sound;
+	const separator = bindingId.indexOf(":");
+	if (separator <= 0) return sound;
+	return `${bindingId.slice(0, separator)}:${sound}`;
+}
+
 export function presentEvent(
 	registry: BindingRegistry,
 	event: ClientEvent,
@@ -632,7 +645,10 @@ export function presentEvent(
 			outputs.push({
 				bindingId: binding.id,
 				beats: resolveBeats(bindingCase.beats, event),
-				sounds: bindingCase.sounds.map((cue) => ({ ...cue })),
+				sounds: bindingCase.sounds.map((cue) => ({
+					...cue,
+					sound: qualifySound(binding.id, cue.sound)
+				})),
 				line: bindingCase.log
 					? buildLine(bindingCase.log, binding.id, bindingCase.glossary, event, cause, resolveCard)
 					: null,
