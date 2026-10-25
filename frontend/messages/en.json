@@ -616,5 +616,18 @@
 	"customisation_table_card_back": "Card back",
 	"customisation_table_playmat": "Playmat",
 	"customisation_equip": "Equip",
-	"customisation_equipped": "Equipped"
+	"customisation_equipped": "Equipped",
+	"shop_feed_home": "Home",
+	"shop_feed_new": "New",
+	"shop_feed_popular": "Popular",
+	"shop_feed_sale": "Sale",
+	"shop_feed_cheapest": "Cheapest",
+	"shop_feed_wishlist": "Wishlist",
+	"collection_section_avatar": "Avatar",
+	"collection_section_cards": "Cards",
+	"collection_section_board": "Board",
+	"collection_section_rules": "Rules",
+	"collection_section_background": "Background",
+	"collection_section_palettes": "Palettes",
+	"collection_section_fx": "Effects"
 }

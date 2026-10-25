@@ -616,5 +616,18 @@
 	"customisation_table_card_back": "카드 뒷면",
 	"customisation_table_playmat": "플레이매트",
 	"customisation_equip": "장착",
-	"customisation_equipped": "장착됨"
+	"customisation_equipped": "장착됨",
+	"shop_feed_home": "홈",
+	"shop_feed_new": "신규",
+	"shop_feed_popular": "인기",
+	"shop_feed_sale": "세일",
+	"shop_feed_cheapest": "최저가",
+	"shop_feed_wishlist": "위시리스트",
+	"collection_section_avatar": "아바타",
+	"collection_section_cards": "카드",
+	"collection_section_board": "테이블",
+	"collection_section_rules": "규칙",
+	"collection_section_background": "배경",
+	"collection_section_palettes": "팔레트",
+	"collection_section_fx": "이펙트"
 }

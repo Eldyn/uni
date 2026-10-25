@@ -616,5 +616,18 @@
 	"customisation_table_card_back": "[Cård bäck ñöw åll]",
 	"customisation_table_playmat": "[Pläýmåt ñöw åll]",
 	"customisation_equip": "[Éqüîp~~~~]",
-	"customisation_equipped": "[Éqüîppéd~~~~~~]"
+	"customisation_equipped": "[Éqüîppéd~~~~~~]",
+	"shop_feed_home": "[Hömé~]",
+	"shop_feed_new": "[Ñéw]",
+	"shop_feed_popular": "[Pöpüläŕ~]",
+	"shop_feed_sale": "[Šålé~]",
+	"shop_feed_cheapest": "[Çhéåpéšt~~]",
+	"shop_feed_wishlist": "[Wîšhlîšt~~]",
+	"collection_section_avatar": "[Åvåtåŕ~]",
+	"collection_section_cards": "[Çåŕdš~]",
+	"collection_section_board": "[Böåŕd~]",
+	"collection_section_rules": "[Rüléš~]",
+	"collection_section_background": "[Båçkgŕöüñd~~]",
+	"collection_section_palettes": "[Pålèttéš~~]",
+	"collection_section_fx": "[Éffèçtš~~]"
 }

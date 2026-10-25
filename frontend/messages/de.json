@@ -616,5 +616,18 @@
 	"customisation_table_card_back": "Kartenrückseite",
 	"customisation_table_playmat": "Spielmatte",
 	"customisation_equip": "Ausrüsten",
-	"customisation_equipped": "Ausgerüstet"
+	"customisation_equipped": "Ausgerüstet",
+	"shop_feed_home": "Start",
+	"shop_feed_new": "Neu",
+	"shop_feed_popular": "Beliebt",
+	"shop_feed_sale": "Angebote",
+	"shop_feed_cheapest": "Günstigste",
+	"shop_feed_wishlist": "Wunschliste",
+	"collection_section_avatar": "Avatar",
+	"collection_section_cards": "Karten",
+	"collection_section_board": "Tisch",
+	"collection_section_rules": "Regeln",
+	"collection_section_background": "Hintergrund",
+	"collection_section_palettes": "Paletten",
+	"collection_section_fx": "Effekte"
 }

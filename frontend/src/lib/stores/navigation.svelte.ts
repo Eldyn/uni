@@ -97,6 +97,8 @@ interface HistoryState {
 	settingsOpen: boolean;
 	verifyModalOpen?: boolean;
 	resetModalOpen?: boolean;
+	/** In-app entries below this one; 0 is the entry the app loaded on. */
+	depth?: number;
 }
 
 /**
@@ -240,6 +242,8 @@ export class StoreNavigation {
 
 	#screenRestored = false;
 
+	#historyDepth = 0;
+
 	#leaveGuard: LeaveGuard | null = null;
 
 	/** Coarse, non-identifying account bucket for analytics segmentation. */
@@ -293,6 +297,8 @@ export class StoreNavigation {
 		// have nothing to restore from and the *next* back would skip straight
 		// past the app (closing the tab/going to the real previous page).
 		if (typeof window !== "undefined") {
+			// A reload keeps the entries below it, so keep counting from them.
+			this.#historyDepth = (window.history.state as HistoryState | null)?.depth ?? 0;
 			window.history.replaceState(
 				this.#historyState,
 				"",
@@ -339,8 +345,14 @@ export class StoreNavigation {
 			authTab: this.authTab,
 			settingsOpen: this.isSettingsOpen,
 			verifyModalOpen: this.isVerifyModalOpen,
-			resetModalOpen: this.isResetModalOpen
+			resetModalOpen: this.isResetModalOpen,
+			depth: this.#historyDepth
 		};
+	}
+
+	#pushHistory(): void {
+		this.#historyDepth++;
+		window.history.pushState(this.#historyState, "", pathForScreen(this.current));
 	}
 
 	/** Restores a screen/modal state popped off `window.history` by a back or
@@ -348,6 +360,7 @@ export class StoreNavigation {
 	#onPopState = (event: PopStateEvent): void => {
 		const state = event.state as HistoryState | null;
 		if (!state) return;
+		this.#historyDepth = state.depth ?? 0;
 
 		const from = this.current;
 		const to = state.screen;
@@ -369,7 +382,7 @@ export class StoreNavigation {
 		}
 
 		if (this.#leaveGuard && !this.#leaveGuard(to)) {
-			window.history.pushState(this.#historyState, "", pathForScreen(this.current));
+			this.#pushHistory();
 			return;
 		}
 
@@ -380,7 +393,7 @@ export class StoreNavigation {
 		// browser's own pop, instead of applying an invalid destination.
 		const guard = SCREEN_GUARDS[to];
 		if (guard && !guard()) {
-			window.history.pushState(this.#historyState, "", pathForScreen(this.current));
+			this.#pushHistory();
 			return;
 		}
 
@@ -431,7 +444,7 @@ export class StoreNavigation {
 			account_type: this.#accountType,
 			locale: storeI18n.locale
 		});
-		window.history.pushState(this.#historyState, "", pathForScreen(this.current));
+		this.#pushHistory();
 		return true;
 	}
 
@@ -461,7 +474,7 @@ export class StoreNavigation {
 	gotoAuth(tab: "login" | "register" = "login"): void {
 		this.authTab = tab;
 		this.isAuthModalOpen = true;
-		window.history.pushState(this.#historyState, "", pathForScreen(this.current));
+		this.#pushHistory();
 	}
 
 	/**
@@ -478,9 +491,12 @@ export class StoreNavigation {
 
 	/**
 	 * @brief Returns to the previous screen, mirroring the back gesture.
+	 * With no in-app entry to return to (a deep link or reload opened this
+	 * screen), goes to Home instead of leaving the app.
 	 */
 	back(): void {
-		window.history.back();
+		if (this.#historyDepth > 0) window.history.back();
+		else this.goto("main");
 	}
 
 	/**
@@ -490,7 +506,7 @@ export class StoreNavigation {
 	 */
 	openSettings(): void {
 		this.isSettingsOpen = true;
-		window.history.pushState(this.#historyState, "", pathForScreen(this.current));
+		this.#pushHistory();
 	}
 
 	/**
@@ -511,7 +527,7 @@ export class StoreNavigation {
 	openVerifyModal(): void {
 		this.isVerifyModalOpen = true;
 		if (typeof window !== "undefined") {
-			window.history.pushState(this.#historyState, "", pathForScreen(this.current));
+			this.#pushHistory();
 		}
 	}
 
@@ -537,7 +553,7 @@ export class StoreNavigation {
 	openResetModal(): void {
 		this.isResetModalOpen = true;
 		if (typeof window !== "undefined") {
-			window.history.pushState(this.#historyState, "", pathForScreen(this.current));
+			this.#pushHistory();
 		}
 	}
 

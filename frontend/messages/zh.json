@@ -616,5 +616,18 @@
 	"customisation_table_card_back": "牌背",
 	"customisation_table_playmat": "桌垫",
 	"customisation_equip": "装备",
-	"customisation_equipped": "已装备"
+	"customisation_equipped": "已装备",
+	"shop_feed_home": "首页",
+	"shop_feed_new": "新品",
+	"shop_feed_popular": "热门",
+	"shop_feed_sale": "特惠",
+	"shop_feed_cheapest": "最便宜",
+	"shop_feed_wishlist": "心愿单",
+	"collection_section_avatar": "头像",
+	"collection_section_cards": "卡牌",
+	"collection_section_board": "牌桌",
+	"collection_section_rules": "规则",
+	"collection_section_background": "背景",
+	"collection_section_palettes": "调色板",
+	"collection_section_fx": "特效"
 }

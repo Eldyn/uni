@@ -616,5 +616,18 @@
 	"customisation_table_card_back": "Зворот картки",
 	"customisation_table_playmat": "Килимок",
 	"customisation_equip": "Екіпірувати",
-	"customisation_equipped": "Екіпіровано"
+	"customisation_equipped": "Екіпіровано",
+	"shop_feed_home": "Головна",
+	"shop_feed_new": "Новинки",
+	"shop_feed_popular": "Популярне",
+	"shop_feed_sale": "Знижки",
+	"shop_feed_cheapest": "Дешеві",
+	"shop_feed_wishlist": "Бажане",
+	"collection_section_avatar": "Аватар",
+	"collection_section_cards": "Карти",
+	"collection_section_board": "Стіл",
+	"collection_section_rules": "Правила",
+	"collection_section_background": "Тло",
+	"collection_section_palettes": "Палітри",
+	"collection_section_fx": "Ефекти"
 }

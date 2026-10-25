@@ -616,5 +616,18 @@
 	"customisation_table_card_back": "カード裏面",
 	"customisation_table_playmat": "プレイマット",
 	"customisation_equip": "装備",
-	"customisation_equipped": "装備中"
+	"customisation_equipped": "装備中",
+	"shop_feed_home": "ホーム",
+	"shop_feed_new": "新着",
+	"shop_feed_popular": "人気",
+	"shop_feed_sale": "セール",
+	"shop_feed_cheapest": "最安",
+	"shop_feed_wishlist": "ほしい物",
+	"collection_section_avatar": "アバター",
+	"collection_section_cards": "カード",
+	"collection_section_board": "テーブル",
+	"collection_section_rules": "ルール",
+	"collection_section_background": "背景",
+	"collection_section_palettes": "パレット",
+	"collection_section_fx": "エフェクト"
 }

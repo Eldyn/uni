@@ -616,5 +616,18 @@
 	"customisation_table_card_back": "Рубашка карты",
 	"customisation_table_playmat": "Коврик",
 	"customisation_equip": "Экипировать",
-	"customisation_equipped": "Экипировано"
+	"customisation_equipped": "Экипировано",
+	"shop_feed_home": "Главная",
+	"shop_feed_new": "Новинки",
+	"shop_feed_popular": "Популярное",
+	"shop_feed_sale": "Скидки",
+	"shop_feed_cheapest": "Дешёвые",
+	"shop_feed_wishlist": "Желаемое",
+	"collection_section_avatar": "Аватар",
+	"collection_section_cards": "Карты",
+	"collection_section_board": "Стол",
+	"collection_section_rules": "Правила",
+	"collection_section_background": "Фон",
+	"collection_section_palettes": "Палитры",
+	"collection_section_fx": "Эффекты"
 }

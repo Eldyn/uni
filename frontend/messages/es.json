@@ -616,5 +616,18 @@
 	"customisation_table_card_back": "Dorso de la carta",
 	"customisation_table_playmat": "Tapete",
 	"customisation_equip": "Equipar",
-	"customisation_equipped": "Equipado"
+	"customisation_equipped": "Equipado",
+	"shop_feed_home": "Inicio",
+	"shop_feed_new": "Novedades",
+	"shop_feed_popular": "Populares",
+	"shop_feed_sale": "Ofertas",
+	"shop_feed_cheapest": "Más baratos",
+	"shop_feed_wishlist": "Deseados",
+	"collection_section_avatar": "Avatar",
+	"collection_section_cards": "Cartas",
+	"collection_section_board": "Mesa",
+	"collection_section_rules": "Reglas",
+	"collection_section_background": "Fondo",
+	"collection_section_palettes": "Paletas",
+	"collection_section_fx": "Efectos"
 }

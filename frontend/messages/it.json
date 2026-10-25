@@ -616,5 +616,18 @@
 	"customisation_table_card_back": "Retro carta",
 	"customisation_table_playmat": "Tappetino",
 	"customisation_equip": "Equipaggia",
-	"customisation_equipped": "Equipaggiato"
+	"customisation_equipped": "Equipaggiato",
+	"shop_feed_home": "Home",
+	"shop_feed_new": "Novità",
+	"shop_feed_popular": "Popolari",
+	"shop_feed_sale": "Saldi",
+	"shop_feed_cheapest": "Economici",
+	"shop_feed_wishlist": "Desideri",
+	"collection_section_avatar": "Avatar",
+	"collection_section_cards": "Carte",
+	"collection_section_board": "Tavolo",
+	"collection_section_rules": "Regole",
+	"collection_section_background": "Sfondo",
+	"collection_section_palettes": "Palette",
+	"collection_section_fx": "Effetti"
 }
