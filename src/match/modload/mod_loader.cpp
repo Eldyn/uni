@@ -1011,6 +1011,22 @@ bool ParseStatusEntry(const nlohmann::json& entry,
                      "v1 status needs a string 'stack' policy");
             return false;
         }
+        /* INFO: the v1 dialect is closed (spec §5.7): accumulate, replace,
+         *       refresh, ignore. `stack_policy` holds the raw v1 token for
+         *       Task 7 to map onto the engine `StackPolicy`; it is not one
+         *       today, so the legacy `independent`/`cap:N` tokens are not
+         *       legal here. */
+        static constexpr std::array<std::string_view, 4> kStackTokens = {
+            "accumulate", "replace", "refresh", "ignore"};
+        if (std::find(kStackTokens.begin(), kStackTokens.end(),
+                      std::string_view(out.stack_policy))
+            == kStackTokens.end()) {
+            AddError(errors, "status.stack", "statuses",
+                     PointerPath(path, "/status/stack"),
+                     "v1 status 'stack' must be 'accumulate', 'replace', "
+                     "'refresh' or 'ignore'");
+            return false;
+        }
         (void)ParseStringField(entry, "scope", out.scope);
         (void)ParseStringField(entry, "duration", out.duration);
         (void)ParseStringField(entry, "visibility", out.visibility);
@@ -1073,19 +1089,30 @@ bool ParseRuleEntry(const nlohmann::json& entry,
         /* INFO: an envelope file must carry the canonical body. A legacy
          *       `hooks` body or a body without `event`/`steps` would load a
          *       rule that never runs, so it is a named error here instead of a
-         *       silent empty rule or a fallback to the legacy adapter. */
-        for (const char* key : {"hooks", "where", "nodes", "graph"}) {
+         *       silent empty rule or a fallback to the legacy adapter. The
+         *       legacy keys are rejected even beside a valid `event`/`steps`
+         *       pair, and `id` is the legacy spelling of `identifier`. */
+        for (const char* key : {"id", "hooks", "where", "nodes", "graph"}) {
             if (!entry.contains(key)) continue;
+            std::string message =
+                std::string("v1 rule must not carry legacy '") + key
+                + "'; use 'event', 'when' and 'steps'";
+            if (std::string_view(key) == "id") {
+                message = "v1 rule uses 'identifier', not legacy 'id'";
+            }
             AddError(errors, "rule.shape", "rules",
                      PointerPath(path, "/rule/" + std::string(key)),
-                     std::string("v1 rule must not carry legacy '") + key
-                         + "'; use 'event', 'when' and 'steps'");
+                     std::move(message));
             return false;
         }
         std::string event_name;
         std::string event_phase;
         const auto event = entry.find("event");
-        if (event == entry.end() || !event->is_string()
+        const bool event_prefixed =
+            event != entry.end() && event->is_string()
+            && (event->get_ref<const std::string&>().rfind("before:", 0) == 0
+                || event->get_ref<const std::string&>().rfind("after:", 0) == 0);
+        if (!event_prefixed
             || !ResolveHook(event->get<std::string>(), event_name, event_phase)
             || event_phase.empty()) {
             AddError(errors, "rule.event", "rules",
@@ -1396,6 +1423,13 @@ bool ParseMutationEntry(const nlohmann::json& entry,
             return true;
         }
         if (out.action == "wrap") {
+            for (const char* key : {"with", "steps"}) {
+                if (!out.action_body.contains(key)) continue;
+                AddError(errors, "mutation.action", "mutations",
+                         PointerPath(path, "/mutation/wrap/" + std::string(key)),
+                         "wrap takes only 'before' and 'after' step lists");
+                return false;
+            }
             for (const char* key : {"before", "after"}) {
                 auto list = out.action_body.find(key);
                 if (list == out.action_body.end()) continue;

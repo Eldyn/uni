@@ -267,6 +267,7 @@ TEST_CASE("validator: v1 schemas mirror the loader step and mutation rules") {
     };
     CHECK(rules.Validate(rule_with_id("draw_one")).empty());
     CHECK_FALSE(rules.Validate(rule_with_id("s0")).empty());
+    CHECK_FALSE(rules.Validate(rule_with_id("s")).empty());
     CHECK_FALSE(rules.Validate(rule_with_id("draw#when")).empty());
 
     const auto status_with_stack = [](const std::string& stack) {
@@ -274,9 +275,32 @@ TEST_CASE("validator: v1 schemas mirror the loader step and mutation rules") {
                     {"statuses", json::array({json{{"identifier", "alpha:s1"},
                                                    {"stack", stack}}})}};
     };
-    CHECK(rules.Validate(status_with_stack("cap:3")).empty());
-    CHECK_FALSE(rules.Validate(status_with_stack("refresh")).empty());
-    CHECK_FALSE(rules.Validate(status_with_stack("dev_only")).empty());
+    CHECK(rules.Validate(status_with_stack("accumulate")).empty());
+    CHECK(rules.Validate(status_with_stack("replace")).empty());
+    CHECK(rules.Validate(status_with_stack("refresh")).empty());
+    CHECK(rules.Validate(status_with_stack("ignore")).empty());
+    CHECK_FALSE(rules.Validate(status_with_stack("independent")).empty());
+    CHECK_FALSE(rules.Validate(status_with_stack("cap:3")).empty());
+
+    const auto rule_with_legacy_key = [](const std::string& key) {
+        json body{{"identifier", "alpha:r1"}, {"event", "after:play"},
+                  {"steps", json::array()}};
+        body[key] = json::object();
+        return json{{"rules", json::array({body})}, {"statuses", json::array()}};
+    };
+    for (const char* key : {"hooks", "where", "nodes", "graph"}) {
+        CAPTURE(key);
+        CHECK_FALSE(rules.Validate(rule_with_legacy_key(key)).empty());
+    }
+    CHECK_FALSE(rules
+                    .Validate(json{
+                        {"rules",
+                         json::array({json{{"identifier", "alpha:r1"},
+                                           {"id", "r1"},
+                                           {"event", "after:play"},
+                                           {"steps", json::array()}}})},
+                        {"statuses", json::array()}})
+                    .empty());
 
     JsonSchemaSubsetValidator mutations;
     REQUIRE(JsonSchemaSubsetValidator::Compile(
@@ -309,6 +333,48 @@ TEST_CASE("validator: v1 schemas mirror the loader step and mutation rules") {
                     .Validate(replace_step(json{{"id", "s0"},
                                                 {"with", json::array()}}))
                     .empty());
+    CHECK_FALSE(mutations
+                    .Validate(replace_step(json{{"id", "s"},
+                                                {"with", json::array()}}))
+                    .empty());
+
+    const auto selector_mutation = [](const std::string& action,
+                                      json body) {
+        return json::array({json{{"identifier", "alpha:m1"},
+                                 {"target", "$rule"},
+                                 {action, std::move(body)}}});
+    };
+    CHECK(mutations
+              .Validate(selector_mutation("remove_step", {{"verb", "draw_cards"}}))
+              .empty());
+    CHECK(mutations
+              .Validate(selector_mutation(
+                  "remove_step", {{"id", "draw_one"}}))
+              .empty());
+    CHECK_FALSE(mutations
+                    .Validate(selector_mutation(
+                        "remove_step", {{"verb", "draw_cards"},
+                                        {"steps", json::array()}}))
+                    .empty());
+    CHECK_FALSE(mutations
+                    .Validate(selector_mutation(
+                        "remove_step", {{"verb", "draw_cards"},
+                                        {"before", json::array()}}))
+                    .empty());
+    CHECK(mutations
+              .Validate(selector_mutation(
+                  "wrap", {{"verb", "draw_cards"},
+                           {"before", json::array()},
+                           {"after", json::array()}}))
+              .empty());
+    CHECK_FALSE(mutations
+                    .Validate(selector_mutation(
+                        "wrap", {{"verb", "draw_cards"},
+                                 {"steps", json::array()}}))
+                    .empty());
+    CHECK_FALSE(mutations
+                    .Validate(selector_mutation("remove_step", json::object()))
+                    .empty());
 
     JsonSchemaSubsetValidator manifests;
     REQUIRE(JsonSchemaSubsetValidator::Compile(
@@ -326,6 +392,20 @@ TEST_CASE("validator: v1 schemas mirror the loader step and mutation rules") {
                     .empty());
     CHECK_FALSE(manifests
                     .Validate(json{{"identifier", "alpha"},
+                                   {"name", "Alpha"},
+                                   {"version", "1.0.0"},
+                                   {"dev_only", true}})
+                    .empty());
+    CHECK_FALSE(manifests
+                    .Validate(json{{"id", "alpha"},
+                                   {"identifier", "alpha"},
+                                   {"name", "Alpha"},
+                                   {"version", "1.0.0"},
+                                   {"api", "1"}})
+                    .empty());
+    CHECK_FALSE(manifests
+                    .Validate(json{{"id", "alpha"},
+                                   {"identifier", "alpha"},
                                    {"name", "Alpha"},
                                    {"version", "1.0.0"},
                                    {"dev_only", true}})

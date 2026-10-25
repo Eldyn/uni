@@ -44,6 +44,9 @@ std::string StepIdViolation(const std::string& id) {
             return "step id '" + id + "' must match [a-z0-9_]+ (1-32)";
         }
     }
+    /* INFO: the reserved shape is `s` followed by digits only. A bare `s` is
+     *       reserved too (the schema uses the same `s[0-9]*` rule), so the
+     *       loader and the contract reject the same ids. */
     if (id.front() == 's'
         && std::all_of(id.begin() + 1, id.end(),
                        [](unsigned char c) { return std::isdigit(c); })) {

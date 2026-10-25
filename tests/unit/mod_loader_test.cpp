@@ -683,6 +683,36 @@ TEST_CASE("modloader: a v1 rule envelope requires the canonical body") {
         CHECK(HasCheckPath(result.errors, "rule.shape", "#/rule/hooks"));
         CHECK_FALSE(result.ok());
     }
+    SUBCASE("legacy event alias") {
+        const LoadResult result = scan(R"json({
+          "format_version": "1.0.0",
+          "rule": {"identifier": "minimal:r", "event": "on_play",
+                   "steps": []}})json");
+        CHECK(HasCheckPath(result.errors, "rule.event", "#/rule/event"));
+        CHECK_FALSE(result.ok());
+    }
+    SUBCASE("bare hook name") {
+        const LoadResult result = scan(R"json({
+          "format_version": "1.0.0",
+          "rule": {"identifier": "minimal:r", "event": "play",
+                   "steps": []}})json");
+        CHECK(HasCheckPath(result.errors, "rule.event", "#/rule/event"));
+        CHECK_FALSE(result.ok());
+    }
+    SUBCASE("legacy key beside a valid canonical body") {
+        for (const char* key : {"id", "hooks", "where", "nodes", "graph"}) {
+            CAPTURE(key);
+            const std::string body =
+                std::string(R"json({"format_version": "1.0.0", "rule": {
+                    "identifier": "minimal:r", "event": "after:play",
+                    "steps": [], )json")
+                + "\"" + key + "\": {}}}";
+            const LoadResult result = scan(body);
+            CHECK(HasCheckPath(result.errors, "rule.shape",
+                               std::string("#/rule/") + key));
+            CHECK_FALSE(result.ok());
+        }
+    }
 }
 
 TEST_CASE("modloader: v1 envelope errors are named and pointed") {
@@ -769,7 +799,7 @@ TEST_CASE("modloader: v1 step ids are unique and reject reserved shapes") {
         CHECK(HasCheckPath(result.errors, "step.invalid",
                            "#/rule/steps/1/id"));
     }
-    for (const char* id : {"s0", "s12", "draw#when", "draw#let",
+    for (const char* id : {"s", "s0", "s12", "draw#when", "draw#let",
                            "draw#arg.count"}) {
         CAPTURE(id);
         const std::string body =
@@ -821,6 +851,41 @@ TEST_CASE("modloader: v1 status maps stack, lifecycle and visibility") {
     CHECK(debt.visibility == "public");
     CHECK_FALSE(debt.hidden);
     CHECK(result.mods[0].statuses[1].hidden);
+}
+
+TEST_CASE("modloader: v1 status stack is the spec §5.7 closed set") {
+    TempModsRoot tmp;
+    tmp.Write("stacks", "mod.json", kMinimalManifest);
+
+    const auto scan = [&tmp](const std::string& body) {
+        tmp.Write("stacks", "statuses/s.json", body);
+        LoadResult result = ScanModsDirectory(tmp.root.string());
+        fs::remove(tmp.root / "stacks" / "statuses" / "s.json");
+        return result;
+    };
+
+    for (const char* stack : {"accumulate", "replace", "refresh", "ignore"}) {
+        CAPTURE(stack);
+        const std::string body =
+            std::string(R"json({"format_version": "1.0.0", "status": {
+                "identifier": "minimal:s", "stack": ")json")
+            + stack + R"json("}})json";
+        const LoadResult result = scan(body);
+        CHECK(result.ok());
+        REQUIRE(result.mods.size() == 1);
+        REQUIRE(result.mods[0].statuses.size() == 1);
+        CHECK(result.mods[0].statuses[0].stack_policy == stack);
+    }
+    for (const char* stack : {"independent", "cap:3", "replace_all", ""}) {
+        CAPTURE(stack);
+        const std::string body =
+            std::string(R"json({"format_version": "1.0.0", "status": {
+                "identifier": "minimal:s", "stack": ")json")
+            + stack + R"json("}})json";
+        const LoadResult result = scan(body);
+        CHECK_FALSE(result.ok());
+        CHECK(HasCheckPath(result.errors, "status.stack", "#/status/stack"));
+    }
 }
 
 TEST_CASE("modloader: v1 mutation maps the step action and keeps $replaced") {
@@ -892,6 +957,67 @@ TEST_CASE("modloader: v1 wrap mutation maps before and after") {
     CHECK(wrap.step_verb == "draw_cards");
     CHECK(wrap.before.size() == 1);
     CHECK(wrap.after.size() == 1);
+}
+
+TEST_CASE("modloader: v1 mutation action bodies reject unused keys") {
+    TempModsRoot tmp;
+    tmp.Write("extra", "mod.json", kMinimalManifest);
+
+    const auto scan = [&tmp](const std::string& file,
+                             const std::string& body) {
+        tmp.Write("extra", "mutations/" + file, body);
+        LoadResult result = ScanModsDirectory(tmp.root.string());
+        fs::remove(tmp.root / "extra" / "mutations" / file);
+        return result;
+    };
+
+    SUBCASE("remove_step takes no step list") {
+        const LoadResult result = scan("remove.json", R"json({
+          "format_version": "1.0.0",
+          "mutation": {"identifier": "minimal:remove", "target": "$rule",
+                       "remove_step": {"verb": "draw_cards", "steps": []}}})json");
+        CHECK_FALSE(result.ok());
+        CHECK(HasCheckPath(result.errors, "mutation.action",
+                           "#/mutation/remove_step"));
+    }
+    SUBCASE("remove_step takes no wrap list") {
+        const LoadResult result = scan("remove_before.json", R"json({
+          "format_version": "1.0.0",
+          "mutation": {"identifier": "minimal:remove", "target": "$rule",
+                       "remove_step": {"verb": "draw_cards", "before": []}}})json");
+        CHECK_FALSE(result.ok());
+        CHECK(HasCheckPath(result.errors, "mutation.action",
+                           "#/mutation/remove_step"));
+    }
+    SUBCASE("wrap takes no step list") {
+        const LoadResult result = scan("wrap_steps.json", R"json({
+          "format_version": "1.0.0",
+          "mutation": {"identifier": "minimal:wrap", "target": "$rule",
+                       "wrap": {"verb": "draw_cards", "before": [],
+                                "steps": []}}})json");
+        CHECK_FALSE(result.ok());
+        CHECK(HasCheckPath(result.errors, "mutation.action",
+                           "#/mutation/wrap/steps"));
+    }
+}
+
+TEST_CASE("modloader: a mixed v1 manifest body still rejects api and dev_only") {
+    TempModsRoot tmp;
+    tmp.Write("mixedapi", "mod.json", R"json({
+      "format_version": "1.0.0",
+      "mod": {"id": "mixedapi", "identifier": "mixedapi", "name": "Mixed",
+              "version": "1.0.0", "api": "1"}
+    })json");
+    tmp.Write("mixeddev", "mod.json", R"json({
+      "format_version": "1.0.0",
+      "mod": {"id": "mixeddev", "identifier": "mixeddev", "name": "Mixed",
+              "version": "1.0.0", "dev_only": true}
+    })json");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK_FALSE(result.ok());
+    CHECK(HasCheckPath(result.errors, "manifest.api", "#/mod/api"));
+    CHECK(HasCheckPath(result.errors, "manifest.dev_only", "#/mod/dev_only"));
 }
 
 TEST_CASE("modloader: v1 mutation needs one action and one selector") {

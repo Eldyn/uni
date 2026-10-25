@@ -18,7 +18,8 @@
     },
     "stepId": {
       "type": "string",
-      "pattern": "^(?!s[0-9]+$)[a-z0-9_]{1,32}$"
+      "pattern": "^(?!s[0-9]*$)[a-z0-9_]{1,32}$",
+      "description": "Mutation step selector; a bare `s` and s<N>, #when, #let and #arg.* are reserved."
     },
     "stepList": {
       "type": "array",
@@ -80,12 +81,42 @@
         "verb": {
           "type": "string"
         },
+        "with": false,
+        "steps": false,
+        "before": false,
+        "after": false
+      },
+      "oneOf": [
+        {
+          "required": [
+            "id"
+          ]
+        },
+        {
+          "required": [
+            "verb"
+          ]
+        }
+      ]
+    },
+    "wrapStepMatch": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/stepId"
+        },
+        "verb": {
+          "type": "string"
+        },
         "before": {
           "$ref": "#/$defs/stepList"
         },
         "after": {
           "$ref": "#/$defs/stepList"
-        }
+        },
+        "with": false,
+        "steps": false
       },
       "oneOf": [
         {
@@ -217,7 +248,7 @@
           "$ref": "#/$defs/selectorStepMatch"
         },
         "wrap": {
-          "$ref": "#/$defs/selectorStepMatch"
+          "$ref": "#/$defs/wrapStepMatch"
         }
       }
     }

@@ -5,7 +5,12 @@
   "description": "One mod folder's manifest. The folder name is a suggested id, the manifest id is authoritative. Metadata only; content lives in entry-set directories (cards/, rules/, statuses/, mutations/, decks/, assets/, tables/, entities/, presentations/) auto-detected by the loader.",
   "type": "object",
   "oneOf": [
-    { "required": ["id", "name", "version", "api"] },
+    {
+      "required": ["id", "name", "version", "api"],
+      "properties": {
+        "identifier": false
+      }
+    },
     {
       "required": ["identifier", "name", "version"],
       "properties": {
