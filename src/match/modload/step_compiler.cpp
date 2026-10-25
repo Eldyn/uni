@@ -8,11 +8,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdint>
 #include <limits>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -25,10 +27,39 @@ namespace {
 using match::expr::Diagnostic;
 using nlohmann::json;
 
-/** @brief Where one step sits: its node id and its own JSON pointer. */
+}  // namespace
+
+std::string StepIdViolation(const std::string& id) {
+    if (id.empty() || id.size() > 32) {
+        return "step id must hold 1-32 characters";
+    }
+    if (id.find('#') != std::string::npos
+        || id.find('.') != std::string::npos) {
+        return "step id '" + id
+               + "' is reserved: the '#when', '#let' and '#arg.*' shapes name "
+                 "compiler keys";
+    }
+    for (unsigned char c : id) {
+        if (!(std::islower(c) || std::isdigit(c) || c == '_')) {
+            return "step id '" + id + "' must match [a-z0-9_]+ (1-32)";
+        }
+    }
+    if (id.front() == 's'
+        && std::all_of(id.begin() + 1, id.end(),
+                       [](unsigned char c) { return std::isdigit(c); })) {
+        return "step id '" + id
+               + "' is reserved: 's<N>' ids belong to the compiler";
+    }
+    return {};
+}
+
+namespace {
+
+/** @brief Where one step sits: its node id, entry node and JSON pointer. */
 struct StepSite {
-    std::string id;
+    std::string id;     /**< Public node id; a step `id` when authored. */
     std::string pointer;
+    std::string entry;  /**< First node to run: the guard when guarded. */
 };
 
 /**
@@ -252,6 +283,7 @@ private:
     match::expr::GuardState guard_;
     std::vector<Diagnostic> diagnostics_;
     std::map<const json*, StepSite> sites_;
+    std::set<std::string> declared_ids_;
     int next_id_ = 0;
 };
 
@@ -264,15 +296,49 @@ void Compiler::CollectList(const json& steps, const std::string& pointer) {
         const json& step = steps[index];
         const std::string step_pointer =
             Pointer(pointer, std::to_string(index));
-        sites_[&step] = StepSite{"s" + std::to_string(next_id_++), step_pointer};
-        if (!step.is_object() || step.size() != 1) {
-            Error(step_pointer, "a step is an object with one verb key");
+        std::string site_id = "s" + std::to_string(next_id_++);
+        if (!step.is_object()) {
+            sites_[&step] = StepSite{site_id, step_pointer, site_id};
+            Error(step_pointer, "a step must be an object");
             continue;
         }
-        const json& body = step.begin().value();
+        const auto authored = step.find("id");
+        if (authored != step.end()) {
+            if (!authored->is_string()) {
+                Error(Pointer(step_pointer, "id"), "step 'id' must be a string");
+            } else {
+                const std::string requested = authored->get<std::string>();
+                const std::string violation = StepIdViolation(requested);
+                if (!violation.empty()) {
+                    Error(Pointer(step_pointer, "id"), violation);
+                } else if (!declared_ids_.insert(requested).second) {
+                    Error(Pointer(step_pointer, "id"),
+                          "duplicate step id '" + requested
+                              + "'; step ids must be unique per rule");
+                } else {
+                    site_id = requested;
+                }
+            }
+        }
+        std::string verb;
+        std::size_t verb_count = 0;
+        for (auto it = step.begin(); it != step.end(); ++it) {
+            if (it.key() == "id" || it.key() == "when") continue;
+            verb = it.key();
+            ++verb_count;
+        }
+        const std::string entry =
+            step.contains("when") ? site_id + "#guard" : site_id;
+        sites_[&step] = StepSite{site_id, step_pointer, entry};
+        if (verb_count != 1) {
+            Error(step_pointer,
+                  "a step is an object with one verb key and optional "
+                  "'id'/'when'");
+            continue;
+        }
+        const json& body = step[verb];
         if (!body.is_object()) continue;
-        const std::string body_pointer =
-            Pointer(step_pointer, step.begin().key());
+        const std::string body_pointer = Pointer(step_pointer, verb);
         for (const NestedStepKey& nested : kNestedStepKeys) {
             const auto found = body.find(nested.key);
             if (found == body.end()) continue;
@@ -321,7 +387,7 @@ void Compiler::CompileList(const json& steps, const std::string& next,
         std::string next_id = next;
         if (index + 1 < steps.size()) {
             const StepSite* following = SiteOf(steps[index + 1]);
-            if (following != nullptr) next_id = following->id;
+            if (following != nullptr) next_id = following->entry;
         }
         CompileStep(step, *site, next_id, guard, schema);
     }
@@ -331,15 +397,50 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
                            const std::string& next,
                            match::expr::GuardState& guard,
                            match::expr::Schema& schema) {
-    if (!step.is_object() || step.size() != 1) return;  // Collect reported it.
-    const std::string verb = step.begin().key();
+    if (!step.is_object()) return;  // Collect reported it.
+    std::string verb;
+    for (auto it = step.begin(); it != step.end(); ++it) {
+        if (it.key() == "id" || it.key() == "when") continue;
+        verb = it.key();
+        break;
+    }
+    if (verb.empty()) return;  // Collect reported the shape.
     const std::string step_pointer = Pointer(site.pointer, verb);
+
+    /* INFO: a step-level `when` guards this step and its children only; it is
+     *       compiled as a branch node in front of the verb node, so the public
+     *       step id stays on the verb and a mutation by id keeps the guard. */
+    match::expr::GuardState step_guard = guard;
+    if (step.contains("when")) {
+        const match::expr::ConditionParseResult parsed =
+            match::expr::ParseCondition(step["when"], file_,
+                                        Pointer(site.pointer, "when"));
+        for (const Diagnostic& diagnostic : parsed.diagnostics) {
+            Error(diagnostic.pointer, diagnostic.message);
+        }
+        if (!parsed.condition.has_value()) return;
+        const match::expr::ConditionCheckResult checked =
+            match::expr::CheckCondition(*parsed.condition, schema, file_,
+                                        Pointer(site.pointer, "when"));
+        for (const Diagnostic& diagnostic : checked.diagnostics) {
+            Error(diagnostic.pointer, diagnostic.message);
+        }
+        if (!checked.diagnostics.empty()) return;
+        graph_.conditions[site.id + "#when"] = *parsed.condition;
+        step_guard.bound.insert(checked.bound_when_true.begin(),
+                                checked.bound_when_true.end());
+        json cases = json::array();
+        cases.push_back(
+            json{{"when_key", site.id + "#when"}, {"next", site.id}});
+        AddNode(json{{"id", site.entry}, {"cases", cases}, {"else", next}});
+    }
+
     const StepSignature* signature = FindStep(verb);
     if (signature == nullptr) {
         Error(step_pointer, "unknown step verb '" + verb + "'");
         return;
     }
-    const json& body = step.begin().value();
+    const json& body = step[verb];
     if (signature->kind == StepKind::kSet) {
         if (!body.is_string()) {
             Error(step_pointer, "step 'set' takes an assignment string");
@@ -354,7 +455,7 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         }
         const std::vector<Diagnostic> diagnostics =
             match::expr::CheckParsedAssignment(*parsed.assignment, schema,
-                                               file_, step_pointer, guard);
+                                               file_, step_pointer, step_guard);
         for (const Diagnostic& diagnostic : diagnostics) {
             Error(step_pointer, diagnostic.message);
         }
@@ -376,8 +477,8 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         }
         const std::string responders_source =
             body["responders"].get<std::string>();
-        constexpr std::array<std::string_view, 8> kKnownWindowKeys{
-            "responders", "respond_with", "duration_ms", "reopen",
+        constexpr std::array<std::string_view, 9> kKnownWindowKeys{
+            "responders", "respond_with", "accepts", "duration_ms", "reopen",
             "hold_turn", "deflect", "if_nobody_responds",
             "if_someone_responds"};
         for (auto it = body.begin(); it != body.end(); ++it) {
@@ -401,7 +502,7 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         const match::expr::CheckResult responders_checked =
             match::expr::CheckParsedExpression(
                 *responders_parsed.root, schema, std::nullopt, file_,
-                Pointer(step_pointer, "responders"), guard);
+                Pointer(step_pointer, "responders"), step_guard);
         for (const Diagnostic& diagnostic : responders_checked.diagnostics) {
             Error(Pointer(step_pointer, "responders"), diagnostic.message);
         }
@@ -421,6 +522,49 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
                  {"filter_digest", "response"}};
         if (body.contains("respond_with")) {
             window["respond_with"] = body["respond_with"];
+        }
+        if (body.contains("accepts")) {
+            const json& accepts = body["accepts"];
+            const bool explicit_expression =
+                accepts.is_object() && accepts.size() == 1
+                && accepts.contains("expression")
+                && accepts["expression"].is_string();
+            if (!accepts.is_string() && !explicit_expression) {
+                Error(Pointer(step_pointer, "accepts"),
+                      "window accepts must be an expression string or "
+                      "{\"expression\": \"...\"}");
+                return;
+            }
+            const std::string source =
+                explicit_expression ? accepts["expression"].get<std::string>()
+                                    : accepts.get<std::string>();
+            match::expr::ParseResult parsed =
+                match::expr::ParseExpression(source);
+            if (parsed.error) {
+                Error(Pointer(step_pointer, "accepts"),
+                      match::expr::FormatParseError(*parsed.error));
+                return;
+            }
+            match::expr::Schema response_schema = schema;
+            response_schema.variables["responder"] =
+                match::expr::VariableInfo{match::expr::Type::kSeat, false};
+            response_schema.variables["response"] =
+                match::expr::VariableInfo{match::expr::Type::kCard, false};
+            match::expr::GuardState response_guard = step_guard;
+            response_guard.bound.insert("responder");
+            response_guard.bound.insert("response");
+            const match::expr::CheckResult checked =
+                match::expr::CheckParsedExpression(
+                    *parsed.root, response_schema, match::expr::Type::kBool,
+                    file_, Pointer(step_pointer, "accepts"), response_guard);
+            for (const Diagnostic& diagnostic : checked.diagnostics) {
+                Error(Pointer(step_pointer, "accepts"), diagnostic.message);
+            }
+            if (!checked.diagnostics.empty()) return;
+            graph_.expressions[site.id + "#arg.accepts"] =
+                std::shared_ptr<const match::expr::Node>(
+                    std::move(parsed.root));
+            window["accepts"] = json{{"$expression", source}};
         }
         for (const char* flag : {"hold_turn", "deflect", "reopen"}) {
             if (!body.contains(flag)) continue;
@@ -455,7 +599,7 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
                 const match::expr::CheckResult checked =
                     match::expr::CheckParsedExpression(
                         *parsed.root, schema, match::expr::Type::kInt, file_,
-                        Pointer(step_pointer, "duration_ms"), guard);
+                        Pointer(step_pointer, "duration_ms"), step_guard);
                 for (const Diagnostic& diagnostic : checked.diagnostics) {
                     Error(Pointer(step_pointer, "duration_ms"),
                           diagnostic.message);
@@ -487,7 +631,7 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
                                   const std::string& fallback) {
             if (steps.empty()) return fallback;
             const StepSite* first = SiteOf(steps.front());
-            return first == nullptr ? fallback : first->id;
+            return first == nullptr ? fallback : first->entry;
         };
         const std::string nobody_entry = entry(nobody, next);
         const std::string someone_entry = entry(someone, next);
@@ -503,14 +647,14 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         //       `$response` bind only inside `if_someone_responds`, so a
         //       sibling step cannot read them.
         match::expr::Schema nobody_schema = schema;
-        match::expr::GuardState nobody_guard = guard;
+        match::expr::GuardState nobody_guard = step_guard;
         CompileList(nobody, next, nobody_guard, nobody_schema);
         match::expr::Schema responder_schema = schema;
         responder_schema.variables["responder"] =
             match::expr::VariableInfo{match::expr::Type::kSeat, false};
         responder_schema.variables["response"] =
             match::expr::VariableInfo{match::expr::Type::kCard, false};
-        match::expr::GuardState responder_guard = guard;
+        match::expr::GuardState responder_guard = step_guard;
         responder_guard.bound.insert("responder");
         responder_guard.bound.insert("response");
         CompileList(someone, next, responder_guard, responder_schema);
@@ -552,7 +696,7 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
                                   const std::string& fallback) {
             if (steps.empty()) return fallback;
             const StepSite* first = SiteOf(steps.front());
-            return first == nullptr ? fallback : first->id;
+            return first == nullptr ? fallback : first->entry;
         };
         const std::string then_entry = entry(then_steps, next);
         const std::string else_entry = entry(else_steps, next);
@@ -564,10 +708,10 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         //       only the steps that follow it in that branch. A `when` that is
         //       true guarantees the variables it narrowed, so `then` may read
         //       them (the same rule the rule-level `when` follows).
-        match::expr::GuardState then_guard = guard;
+        match::expr::GuardState then_guard = step_guard;
         then_guard.bound.insert(checked.bound_when_true.begin(),
-                                checked.bound_when_true.end());
-        match::expr::GuardState else_guard = guard;
+                              checked.bound_when_true.end());
+        match::expr::GuardState else_guard = step_guard;
         match::expr::Schema then_schema = schema;
         match::expr::Schema else_schema = schema;
         CompileList(then_steps, next, then_guard, then_schema);
@@ -613,7 +757,7 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
             }
             const StepSite* first =
                 branch_steps.empty() ? nullptr : SiteOf(branch_steps.front());
-            const std::string entry = first == nullptr ? next : first->id;
+            const std::string entry = first == nullptr ? next : first->entry;
             branches.push_back(json{{"weight", weight}, {"next", entry}});
             branch_lists.push_back(&branch_steps);
         }
@@ -623,7 +767,7 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         if (branches.empty()) return;
         AddNode(json{{"id", site.id}, {"randomize", branches}});
         for (const json* branch_steps : branch_lists) {
-            match::expr::GuardState branch_guard = guard;
+            match::expr::GuardState branch_guard = step_guard;
             match::expr::Schema branch_schema = schema;
             CompileList(*branch_steps, next, branch_guard, branch_schema);
         }
@@ -655,7 +799,7 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         const match::expr::CheckResult checked =
             match::expr::CheckParsedExpression(
                 *parsed.root, schema, std::nullopt, file_,
-                Pointer(step_pointer, "value"), guard);
+                Pointer(step_pointer, "value"), step_guard);
         for (const Diagnostic& diagnostic : checked.diagnostics) {
             Error(Pointer(step_pointer, "value"), diagnostic.message);
         }
@@ -667,6 +811,7 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         //       against the value this step binds.
         schema.variables[name] = match::expr::VariableInfo{*checked.type, false};
         guard.bound.insert(name);
+        step_guard.bound.insert(name);
         json node = json{{"id", site.id},
                          {"let", {{"name", name}, {"expr_key", site.id + "#let"}}}};
         if (!next.empty()) node["next"] = next;
@@ -694,7 +839,7 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         }
         const std::optional<json> compiled =
             CompileArgument(*found, spec, site.id,
-                            Pointer(step_pointer, spec.name), guard, schema);
+                            Pointer(step_pointer, spec.name), step_guard, schema);
         if (!compiled.has_value()) continue;
         args[spec.runtime_name] = *compiled;
     }

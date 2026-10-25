@@ -120,6 +120,7 @@ struct BehaviorEntry {
 struct WindowSpec {
     std::string responders;                     /**< Selector, "@others". */
     std::optional<nlohmann::json> respond_with; /**< Eligibility filter. */
+    std::optional<std::string> accepts;         /**< v1 eligibility expression. */
     std::string duration;                       /**< "env" | duration token. */
     std::string on_response;                    /**< Response route. */
     std::string default_route;                  /**< Default route. */
@@ -185,6 +186,10 @@ struct StatusDef {
     std::string title;
     std::string stack_policy;           /**< replace|accumulate|... */
     bool hidden = false;
+    std::string scope;                  /**< v1: seat | match. */
+    std::string duration;               /**< v1: until_removed | ... */
+    nlohmann::json display = nlohmann::json::object(); /**< v1 display block. */
+    std::string visibility;             /**< v1: public|owner|strict_owner|hidden. */
     nlohmann::json raw;
 };
 
@@ -198,6 +203,7 @@ struct RuleDef {
     std::string rule_id;                /**< Full `namespace:id`. */
     std::string title;
     std::string description;
+    std::vector<std::string> tags;      /**< v1 tags, verbatim. */
     std::vector<BehaviorEntry> hooks;
     nlohmann::json raw;
 };
@@ -205,16 +211,36 @@ struct RuleDef {
 /**
  * @struct MutationDef
  * @brief One entry of a mod's `mutations.json`.
+ *
+ * The legacy form uses `target`, `mode`, `position`, `where` and
+ * `replacement`. The v1 form (`canonical`) uses an expression `target`, one
+ * action key and a step selector:
+ *
+ * - `replace_step`: `{ id|verb, with: [steps] }`
+ * - `insert_before` / `insert_after`: `{ id|verb, steps: [steps] }`
+ * - `remove_step`: `{ id|verb }`
+ * - `wrap`: `{ id|verb, before?: [steps], after?: [steps] }`
+ *
+ * `action_body` keeps the verbatim action object so the mutation compiler can
+ * read fields this loader does not interpret yet.
  */
 struct MutationDef {
     std::string id;
     std::string namespace_id;
     std::string mutation_id;            /**< Full `namespace:id`. */
-    std::string target;                 /**< Referenced kind/hook id. */
+    std::string target;                 /**< Legacy kind/hook id or v1 expression. */
     std::string mode;                   /**< replace|wrap|veto|filter. */
     std::optional<std::string> position; /**< wrap: "before" | "after". */
     std::optional<nlohmann::json> where; /**< veto: deny condition. */
     BehaviorGraph replacement;
+    bool canonical = false;             /**< v1 step-mutation form. */
+    std::string action;                 /**< v1 action key, e.g. replace_step. */
+    std::optional<std::string> step_id; /**< v1 step matched by id. */
+    std::optional<std::string> step_verb; /**< v1 step matched by verb. */
+    nlohmann::json steps = nlohmann::json::array(); /**< v1 replacement/injected steps. */
+    nlohmann::json before = nlohmann::json::array(); /**< v1 wrap prologue. */
+    nlohmann::json after = nlohmann::json::array();  /**< v1 wrap epilogue. */
+    nlohmann::json action_body = nlohmann::json::object(); /**< Verbatim action. */
     nlohmann::json raw;
 };
 
@@ -641,8 +667,33 @@ struct SettingDecl {
 };
 
 /**
+ * @struct ModRequirement
+ * @brief One `requires` entry of a v1 manifest.
+ */
+struct ModRequirement {
+    std::string mod;
+    std::string version;
+    nlohmann::json raw;
+};
+
+/**
+ * @struct ModModification
+ * @brief One `modifies` entry of a v1 manifest: a declared cross-mod edit.
+ */
+struct ModModification {
+    std::string kind;      /**< rule | property | attribute | status | kind. */
+    std::string selector;  /**< Expression or identifier the edit targets. */
+    std::string reason;    /**< Translation key for the lobby. */
+    nlohmann::json raw;
+};
+
+/**
  * @struct ModManifest
  * @brief Parsed `mod.json`.
+ *
+ * The legacy form uses top-level `id` and `api`; the v1 envelope uses
+ * `{format_version, mod:{identifier, ...}}`. `api` stays populated for the
+ * legacy form only, because the v1 form rejects it.
  */
 struct ModManifest {
     std::string id;
@@ -652,8 +703,13 @@ struct ModManifest {
     std::string description;
     std::string author;
     std::vector<SettingDecl> settings;
+    std::vector<ModRequirement> requirements;  /**< v1 load-order requirements. */
+    std::vector<std::string> tag_uses;     /**< v1 `tags.uses`. */
+    std::vector<ModModification> modifies; /**< v1 declared cross-mod edits. */
     /**< When true the loader omits this mod from production builds. */
     bool dev_only = false;
+    /**< v1 spelling of `dev_only`. */
+    bool development_only = false;
     nlohmann::json prompts = nlohmann::json::array();
     nlohmann::json signals = nlohmann::json::array();
     nlohmann::json raw;

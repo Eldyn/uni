@@ -207,6 +207,40 @@ TEST_CASE("validator: schema subset accepts a valid mod") {
     CHECK(errors.empty());
 }
 
+TEST_CASE("validator: v1 rule and status bodies pass the artifact schema") {
+    LoadedMod mod = ValidMod();
+    RuleDef rule;
+    rule.id = "r1";
+    rule.namespace_id = mod.manifest.id;
+    rule.rule_id = mod.manifest.id + ":r1";
+    rule.tags = {"uni:draw_penalty"};
+    rule.raw = {{"identifier", "alpha:r1"},
+                {"tags", json::array({"uni:draw_penalty"})},
+                {"event", "after:play"},
+                {"when", "has_tag($played, 'uni:draw_penalty')"},
+                {"steps", json::array()}};
+    mod.rules.push_back(std::move(rule));
+
+    StatusDef status;
+    status.id = "draw_debt";
+    status.namespace_id = mod.manifest.id;
+    status.status_id = mod.manifest.id + ":draw_debt";
+    status.stack_policy = "accumulate";
+    status.raw = {{"identifier", "alpha:draw_debt"},
+                  {"scope", "seat"},
+                  {"stack", "accumulate"},
+                  {"duration", "until_removed"},
+                  {"display", {{"icon", "ui/debt"},
+                               {"label", "alpha.status.draw_debt"},
+                               {"badge", "magnitude"}}},
+                  {"visibility", "public"}};
+    mod.statuses.push_back(std::move(status));
+
+    SemanticValidator v(SchemaDir());
+    auto errors = v.ValidateMod(mod);
+    CHECK_FALSE(HasCheck(errors, "schema.invalid"));
+}
+
 TEST_CASE("validator: schema.invalid for a card missing required id") {
     LoadedMod mod = ValidMod();
     mod.cards[0].raw.erase("id");

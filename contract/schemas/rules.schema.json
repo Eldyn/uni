@@ -34,9 +34,28 @@
       "type": "string",
       "pattern": "^[a-z0-9_]{1,32}$"
     },
+    "namespacedId": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]{1,32}:[a-z0-9_]{1,32}$"
+    },
+    "step": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/localId",
+          "description": "Public mutation point; s<N>, #when, #let and #arg.* are reserved."
+        },
+        "when": {
+          "$ref": "#/$defs/condition"
+        }
+      },
+      "additionalProperties": true
+    },
     "graph": {
       "type": "object",
-      "required": ["nodes"],
+      "required": [
+        "nodes"
+      ],
       "additionalProperties": true,
       "properties": {
         "nodes": {
@@ -49,7 +68,9 @@
     },
     "hook": {
       "type": "object",
-      "required": ["on"],
+      "required": [
+        "on"
+      ],
       "additionalProperties": true,
       "properties": {
         "on": {
@@ -71,37 +92,51 @@
     },
     "condition": {
       "oneOf": [
-        { "type": "string" },
+        {
+          "type": "string"
+        },
         {
           "type": "object",
-          "required": ["all_of"],
+          "required": [
+            "all_of"
+          ],
           "additionalProperties": false,
           "properties": {
             "all_of": {
               "type": "array",
-              "items": { "$ref": "#/$defs/condition" }
+              "items": {
+                "$ref": "#/$defs/condition"
+              }
             }
           }
         },
         {
           "type": "object",
-          "required": ["any_of"],
+          "required": [
+            "any_of"
+          ],
           "additionalProperties": false,
           "properties": {
             "any_of": {
               "type": "array",
-              "items": { "$ref": "#/$defs/condition" }
+              "items": {
+                "$ref": "#/$defs/condition"
+              }
             }
           }
         },
         {
           "type": "object",
-          "required": ["none_of"],
+          "required": [
+            "none_of"
+          ],
           "additionalProperties": false,
           "properties": {
             "none_of": {
               "type": "array",
-              "items": { "$ref": "#/$defs/condition" }
+              "items": {
+                "$ref": "#/$defs/condition"
+              }
             }
           }
         }
@@ -111,33 +146,93 @@
       "type": "object",
       "additionalProperties": true,
       "oneOf": [
-        { "type": "object", "required": ["id", "hooks"] },
-        { "type": "object", "required": ["id", "event", "steps"] }
+        {
+          "type": "object",
+          "required": [
+            "id",
+            "hooks"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "id",
+            "event",
+            "steps"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "identifier",
+            "event",
+            "steps"
+          ]
+        }
       ],
       "properties": {
-        "id": { "$ref": "#/$defs/localId" },
-        "title": { "type": "string" },
-        "description": { "type": "string" },
+        "identifier": {
+          "$ref": "#/$defs/namespacedId"
+        },
+        "id": {
+          "$ref": "#/$defs/localId"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/namespacedId"
+          }
+        },
         "hooks": {
           "type": "array",
-          "items": { "$ref": "#/$defs/hook" }
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
         },
         "event": {
           "type": "string",
           "pattern": "^(before|after):[a-z0-9_]+$"
         },
-        "when": { "$ref": "#/$defs/condition" },
+        "when": {
+          "$ref": "#/$defs/condition"
+        },
         "steps": {
           "type": "array",
-          "items": { "type": "object" }
+          "items": {
+            "$ref": "#/$defs/step"
+          }
         }
       }
     },
     "status": {
       "type": "object",
-      "required": ["id", "stack_policy"],
       "additionalProperties": true,
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "id",
+            "stack_policy"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "identifier",
+            "stack"
+          ]
+        }
+      ],
       "properties": {
+        "identifier": {
+          "$ref": "#/$defs/namespacedId"
+        },
         "id": {
           "$ref": "#/$defs/localId"
         },
@@ -147,6 +242,33 @@
         "stack_policy": {
           "type": "string",
           "pattern": "^(replace|accumulate|independent|cap:[0-9]+)$"
+        },
+        "stack": {
+          "type": "string",
+          "pattern": "^(replace|accumulate|refresh|ignore|independent|cap:[0-9]+)$"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "seat",
+            "match"
+          ]
+        },
+        "duration": {
+          "type": "string"
+        },
+        "display": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "visibility": {
+          "type": "string",
+          "enum": [
+            "public",
+            "owner",
+            "strict_owner",
+            "hidden"
+          ]
         },
         "hidden": {
           "type": "boolean"

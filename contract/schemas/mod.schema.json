@@ -4,13 +4,21 @@
   "title": "Mod manifest (mod.json)",
   "description": "One mod folder's manifest. The folder name is a suggested id, the manifest id is authoritative. Metadata only; content lives in entry-set directories (cards/, rules/, statuses/, mutations/, decks/, assets/, tables/, entities/, presentations/) auto-detected by the loader.",
   "type": "object",
-  "required": ["id", "name", "version", "api"],
+  "oneOf": [
+    { "required": ["id", "name", "version", "api"] },
+    { "required": ["identifier", "name", "version"] }
+  ],
   "additionalProperties": true,
   "properties": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]{1,32}$",
+      "description": "v1 manifest id. Globally unique namespace across the mods folder."
+    },
     "id": {
       "type": "string",
       "pattern": "^[a-z0-9_]{1,32}$",
-      "description": "Globally unique namespace across the mods folder."
+      "description": "Legacy manifest id. Globally unique namespace across the mods folder."
     },
     "name": {
       "type": "string",
@@ -24,7 +32,46 @@
     "api": {
       "type": "string",
       "pattern": "^[0-9]+$",
-      "description": "Schema/contract version this content targets. A mod targeting api N > engine api is rejected."
+      "description": "Legacy schema/contract version. The v1 manifest rejects it."
+    },
+    "requires": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["mod"],
+        "additionalProperties": true,
+        "properties": {
+          "mod": { "type": "string" },
+          "version": { "type": "string" }
+        }
+      }
+    },
+    "tags": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "uses": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "modifies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "selector"],
+        "additionalProperties": true,
+        "properties": {
+          "kind": { "type": "string" },
+          "selector": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "development_only": {
+      "type": "boolean",
+      "description": "v1 spelling of dev_only: the loader omits it from production builds."
     },
     "description": {
       "type": "string"

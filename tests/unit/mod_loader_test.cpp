@@ -578,6 +578,420 @@ TEST_CASE("modloader: a rule hook missing 'on' is a structured error") {
     CHECK(result.mods.empty());
 }
 
+namespace {
+
+bool HasCheckPath(const std::vector<LoadError>& errors, const std::string& check,
+                  const std::string& pointer) {
+    for (const auto& error : errors) {
+        if (error.check == check
+            && error.path.find(pointer) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool HasMessage(const std::vector<LoadError>& errors, const std::string& check,
+                const std::string& needle) {
+    for (const auto& error : errors) {
+        if (error.check == check
+            && error.message.find(needle) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+TEST_CASE("modloader: v1 rule envelope maps identifier, tags and steps") {
+    TempModsRoot tmp;
+    tmp.Write("env", "mod.json", kMinimalManifest);
+    tmp.Write("env", "rules/stack.json", R"json({
+      "format_version": "1.0.0",
+      "rule": {
+        "identifier": "minimal:stack",
+        "tags": ["uni:draw_penalty"],
+        "event": "after:play",
+        "when": "has_tag($played, 'uni:draw_penalty')",
+        "steps": [
+          { "draw_cards": { "target": "@next",
+                            "count": { "expression": "1 + 1" } } },
+          { "id": "guarded", "when": { "all_of": ["@match.turn > 0"] },
+            "draw_cards": { "target": "@next", "count": 1 } }
+        ]
+      }
+    })json");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    REQUIRE(result.ok());
+    REQUIRE(result.mods.size() == 1);
+    const LoadedMod& mod = result.mods[0];
+    REQUIRE(mod.rules.size() == 1);
+    const RuleDef& rule = mod.rules[0];
+    CHECK(rule.id == "stack");
+    CHECK(rule.rule_id == "minimal:stack");
+    REQUIRE(rule.tags.size() == 1);
+    CHECK(rule.tags[0] == "uni:draw_penalty");
+    REQUIRE(rule.hooks.size() == 1);
+    const BehaviorGraph& graph = rule.hooks[0].graph;
+    REQUIRE(graph.nodes.size() == 3);
+    CHECK(graph.nodes[0]["id"] == "s0");
+    CHECK(graph.nodes[0]["op"] == "draw_cards");
+    CHECK(graph.nodes[0]["args"]["n"]
+          == nlohmann::json{{"$expression", "1 + 1"}});
+    CHECK(graph.expressions.count("s0#arg.n") == 1);
+
+    CHECK(graph.nodes[1]["id"] == "guarded#guard");
+    CHECK(graph.nodes[1]["cases"][0]["when_key"] == "guarded#when");
+    CHECK(graph.nodes[1]["cases"][0]["next"] == "guarded");
+    CHECK(graph.nodes[2]["id"] == "guarded");
+    CHECK(graph.nodes[2]["op"] == "draw_cards");
+    CHECK(graph.conditions.count("guarded#when") == 1);
+}
+
+TEST_CASE("modloader: v1 envelope errors are named and pointed") {
+    TempModsRoot tmp;
+    tmp.Write("bad", "mod.json", kMinimalManifest);
+
+    const auto scan = [&tmp](const std::string& file, const std::string& body) {
+        tmp.Write("bad", "rules/" + file, body);
+        LoadResult result = ScanModsDirectory(tmp.root.string());
+        fs::remove(tmp.root / "bad" / "rules" / file);
+        return result;
+    };
+
+    SUBCASE("missing format_version") {
+        const LoadResult result =
+            scan("missing.json", R"json({"rule": {"identifier": "bad:r",
+                "event": "after:play", "steps": []}})json");
+        CHECK(HasCheckPath(result.errors, "envelope.format_version",
+                           "#/format_version"));
+    }
+    SUBCASE("unsupported format_version") {
+        const LoadResult result =
+            scan("version.json", R"json({"format_version": "2.0.0",
+                "rule": {"identifier": "bad:r", "event": "after:play",
+                         "steps": []}})json");
+        CHECK(HasCheckPath(result.errors, "envelope.format_version",
+                           "#/format_version"));
+    }
+    SUBCASE("missing root key") {
+        const LoadResult result =
+            scan("noroot.json", R"json({"format_version": "1.0.0"})json");
+        CHECK(HasCheckPath(result.errors, "envelope.root.missing", "#/"));
+    }
+    SUBCASE("multiple root keys") {
+        const LoadResult result = scan(
+            "multi.json",
+            R"json({"format_version": "1.0.0", "rule": {}, "status": {}})json");
+        CHECK(HasCheckPath(result.errors, "envelope.root.multiple", "#/"));
+    }
+    SUBCASE("unknown root key") {
+        const LoadResult result = scan(
+            "unknown.json",
+            R"json({"format_version": "1.0.0", "spell": {}})json");
+        CHECK(HasCheckPath(result.errors, "envelope.root.unknown", "#/spell"));
+    }
+    SUBCASE("wrong root key for the folder") {
+        const LoadResult result = scan(
+            "wrong.json",
+            R"json({"format_version": "1.0.0", "status": {"identifier":
+                "bad:s", "stack": "accumulate"}})json");
+        CHECK(HasCheckPath(result.errors, "envelope.type", "#/status"));
+    }
+}
+
+TEST_CASE("modloader: v1 step ids are unique and reject reserved shapes") {
+    TempModsRoot tmp;
+    tmp.Write("ids", "mod.json", kMinimalManifest);
+
+    const auto scan = [&tmp](const std::string& body) {
+        tmp.Write("ids", "rules/steps.json", body);
+        LoadResult result = ScanModsDirectory(tmp.root.string());
+        fs::remove(tmp.root / "ids" / "rules" / "steps.json");
+        return result;
+    };
+
+    SUBCASE("a public id loads") {
+        const LoadResult result = scan(R"json({
+          "format_version": "1.0.0",
+          "rule": {"identifier": "minimal:r", "event": "after:play",
+                   "steps": [{"id": "draw_one",
+                              "draw_cards": {"target": "@next", "count": 1}}]}})json");
+        CHECK(result.ok());
+    }
+    SUBCASE("duplicate ids") {
+        const LoadResult result = scan(R"json({
+          "format_version": "1.0.0",
+          "rule": {"identifier": "minimal:r", "event": "after:play",
+                   "steps": [{"id": "draw_one",
+                              "draw_cards": {"target": "@next", "count": 1}},
+                             {"id": "draw_one",
+                              "draw_cards": {"target": "@next", "count": 2}}]}})json");
+        CHECK(HasCheck(result.errors, "step.invalid"));
+        CHECK(HasMessage(result.errors, "step.invalid", "unique"));
+    }
+    for (const char* id : {"s0", "s12", "draw#when", "draw#let",
+                           "draw#arg.count"}) {
+        CAPTURE(id);
+        const std::string body =
+            std::string(R"json({"format_version": "1.0.0", "rule": {
+                "identifier": "minimal:r", "event": "after:play", "steps": [
+                  {"id": ")json")
+            + id
+            + R"json(", "draw_cards": {"target": "@next", "count": 1}}]}})json";
+        const LoadResult result = scan(body);
+        CHECK(HasCheck(result.errors, "step.invalid"));
+        CHECK(HasMessage(result.errors, "step.invalid", "reserved"));
+    }
+}
+
+TEST_CASE("modloader: v1 status maps stack, lifecycle and visibility") {
+    TempModsRoot tmp;
+    tmp.Write("status", "mod.json", kMinimalManifest);
+    tmp.Write("status", "statuses/draw_debt.json", R"json({
+      "format_version": "1.0.0",
+      "status": {
+        "identifier": "minimal:draw_debt",
+        "scope": "seat",
+        "stack": "accumulate",
+        "duration": "until_removed",
+        "display": {"icon": "ui/debt", "label": "minimal.status.draw_debt",
+                    "badge": "magnitude"},
+        "visibility": "public"
+      }
+    })json");
+    tmp.Write("status", "statuses/secret.json", R"json({
+      "format_version": "1.0.0",
+      "status": {
+        "identifier": "minimal:secret",
+        "stack": "replace",
+        "visibility": "hidden"
+      }
+    })json");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    REQUIRE(result.ok());
+    REQUIRE(result.mods[0].statuses.size() == 2);
+    const StatusDef& debt = result.mods[0].statuses[0];
+    CHECK(debt.id == "draw_debt");
+    CHECK(debt.status_id == "minimal:draw_debt");
+    CHECK(debt.stack_policy == "accumulate");
+    CHECK(debt.scope == "seat");
+    CHECK(debt.duration == "until_removed");
+    CHECK(debt.display["badge"] == "magnitude");
+    CHECK(debt.visibility == "public");
+    CHECK_FALSE(debt.hidden);
+    CHECK(result.mods[0].statuses[1].hidden);
+}
+
+TEST_CASE("modloader: v1 mutation maps the step action and keeps $replaced") {
+    TempModsRoot tmp;
+    tmp.Write("mut", "mod.json", kMinimalManifest);
+    tmp.Write("mut", "mutations/replace.json", R"json({
+      "format_version": "1.0.0",
+      "mutation": {
+        "identifier": "minimal:debt_not_draw",
+        "target": "has_tag($rule, 'uni:draw_penalty')",
+        "replace_step": {
+          "verb": "draw_cards",
+          "with": [
+            { "add_status": { "target": "@next", "status": "minimal:draw_debt",
+                              "magnitude": "$replaced.count" } } ]
+        }
+      }
+    })json");
+    tmp.Write("mut", "mutations/insert.json", R"json({
+      "format_version": "1.0.0",
+      "mutation": {
+        "identifier": "minimal:before_draw",
+        "target": "has_tag($rule, 'uni:draw_penalty')",
+        "insert_before": {
+          "id": "draw_one",
+          "steps": [ { "skip_turn": "@next" } ]
+        }
+      }
+    })json");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    REQUIRE(result.ok());
+    REQUIRE(result.mods[0].mutations.size() == 2);
+    const MutationDef& insert = result.mods[0].mutations[0];
+    CHECK(insert.action == "insert_before");
+    CHECK(insert.step_id == "draw_one");
+    REQUIRE(insert.steps.size() == 1);
+    const MutationDef& replace = result.mods[0].mutations[1];
+    CHECK(replace.canonical);
+    CHECK(replace.id == "debt_not_draw");
+    CHECK(replace.mutation_id == "minimal:debt_not_draw");
+    CHECK(replace.action == "replace_step");
+    CHECK(replace.step_verb == "draw_cards");
+    REQUIRE(replace.steps.size() == 1);
+    CHECK(replace.steps[0]["add_status"]["magnitude"] == "$replaced.count");
+}
+
+TEST_CASE("modloader: v1 wrap mutation maps before and after") {
+    TempModsRoot tmp;
+    tmp.Write("wrap", "mod.json", kMinimalManifest);
+    tmp.Write("wrap", "mutations/wrap.json", R"json({
+      "format_version": "1.0.0",
+      "mutation": {
+        "identifier": "minimal:around",
+        "target": "has_tag($rule, 'uni:draw_penalty')",
+        "wrap": {
+          "verb": "draw_cards",
+          "before": [ { "skip_turn": "@next" } ],
+          "after": [ { "advance_turn": {} } ]
+        }
+      }
+    })json");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    REQUIRE(result.ok());
+    REQUIRE(result.mods[0].mutations.size() == 1);
+    const MutationDef& wrap = result.mods[0].mutations[0];
+    CHECK(wrap.action == "wrap");
+    CHECK(wrap.step_verb == "draw_cards");
+    CHECK(wrap.before.size() == 1);
+    CHECK(wrap.after.size() == 1);
+}
+
+TEST_CASE("modloader: v1 mutation needs one action and one selector") {
+    TempModsRoot tmp;
+    tmp.Write("badmut", "mod.json", kMinimalManifest);
+    tmp.Write("badmut", "mutations/no_action.json", R"json({
+      "format_version": "1.0.0",
+      "mutation": {"identifier": "minimal:none", "target": "$rule"}
+    })json");
+    tmp.Write("badmut", "mutations/two_actions.json", R"json({
+      "format_version": "1.0.0",
+      "mutation": {"identifier": "minimal:two", "target": "$rule",
+                   "remove_step": {"verb": "draw_cards"},
+                   "insert_after": {"verb": "draw_cards", "steps": []}}
+    })json");
+    tmp.Write("badmut", "mutations/two_selectors.json", R"json({
+      "format_version": "1.0.0",
+      "mutation": {"identifier": "minimal:sel", "target": "$rule",
+                   "remove_step": {"verb": "draw_cards", "id": "draw_one"}}
+    })json");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK_FALSE(result.ok());
+    CHECK(HasCheck(result.errors, "mutation.action"));
+    CHECK(HasCheck(result.errors, "mutation.selector"));
+}
+
+TEST_CASE("modloader: v1 manifest maps requires, tags.uses and modifies") {
+    TempModsRoot tmp;
+    tmp.Write("v1", "mod.json", R"json({
+      "format_version": "1.0.0",
+      "mod": {
+        "identifier": "v1",
+        "name": "V1",
+        "version": "1.0.0",
+        "requires": [{"mod": "uni", "version": "1.x"}],
+        "tags": {"uses": ["uni:draw_penalty"]},
+        "modifies": [{"kind": "rule",
+                      "selector": "has_tag($rule, 'uni:draw_penalty')",
+                      "reason": "v1.modifies.rules"}],
+        "development_only": true
+      }
+    })json");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    REQUIRE(result.ok());
+    const ModManifest& manifest = result.mods[0].manifest;
+    CHECK(manifest.id == "v1");
+    CHECK(manifest.api.empty());
+    REQUIRE(manifest.requirements.size() == 1);
+    CHECK(manifest.requirements[0].mod == "uni");
+    CHECK(manifest.requirements[0].version == "1.x");
+    REQUIRE(manifest.tag_uses.size() == 1);
+    CHECK(manifest.tag_uses[0] == "uni:draw_penalty");
+    REQUIRE(manifest.modifies.size() == 1);
+    CHECK(manifest.modifies[0].kind == "rule");
+    CHECK(manifest.modifies[0].selector
+          == "has_tag($rule, 'uni:draw_penalty')");
+    CHECK(manifest.development_only);
+    CHECK(manifest.dev_only);
+}
+
+TEST_CASE("modloader: a v1 manifest rejects api") {
+    TempModsRoot tmp;
+    tmp.Write("api", "mod.json", R"json({
+      "format_version": "1.0.0",
+      "mod": {"identifier": "api", "name": "Api", "version": "1.0.0",
+              "api": "1"}
+    })json");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK_FALSE(result.ok());
+    CHECK(HasCheckPath(result.errors, "manifest.api", "#/mod/api"));
+}
+
+TEST_CASE("modloader: window accepts takes the expression form") {
+    TempModsRoot tmp;
+    tmp.Write("win", "mod.json", kMinimalManifest);
+    tmp.Write("win", "kinds/win.json", R"json({
+      "format_version": "1.0.0",
+      "kind": {
+        "identifier": "minimal:win",
+        "face": {"kind": "blank"},
+        "window": {
+          "when_played": {
+            "responders": "@others",
+            "accepts": "has_tag($response, 'minimal:stackable')",
+            "duration": "env",
+            "on_response": "respond",
+            "default": "resolve"
+          }
+        }
+      }
+    })json");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    REQUIRE(result.ok());
+    REQUIRE(result.mods[0].cards.size() == 1);
+    REQUIRE(result.mods[0].cards[0].window.has_value());
+    CHECK(result.mods[0].cards[0].window->accepts.has_value());
+    CHECK(*result.mods[0].cards[0].window->accepts
+          == "has_tag($response, 'minimal:stackable')");
+}
+
+TEST_CASE("modloader: open_window accepts an expression and keeps respond_with") {
+    TempModsRoot tmp;
+    tmp.Write("open", "mod.json", kMinimalManifest);
+    tmp.Write("open", "rules/open.json", R"json({
+      "format_version": "1.0.0",
+      "rule": {
+        "identifier": "minimal:open",
+        "event": "after:play",
+        "steps": [{
+          "open_window": {
+            "responders": "@next",
+            "accepts": {"expression": "has_tag($response, 'uni:stackable')"},
+            "duration_ms": {"expression": "100 + 1"},
+            "respond_with": {"any_tag": ["stackable"]}
+          }
+        }]
+      }
+    })json");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    REQUIRE(result.ok());
+    REQUIRE(result.mods[0].rules.size() == 1);
+    const BehaviorGraph& graph = result.mods[0].rules[0].hooks[0].graph;
+    REQUIRE(graph.nodes.size() == 1);
+    const nlohmann::json& window = graph.nodes[0]["window"];
+    CHECK(window["accepts"]
+          == nlohmann::json{{"$expression",
+                             "has_tag($response, 'uni:stackable')"}});
+    CHECK(window.contains("respond_with"));
+    CHECK(graph.expressions.count("s0#arg.accepts") == 1);
+    CHECK(graph.expressions.count("s0#arg.duration_ms") == 1);
+}
+
 TEST_CASE("modloader: pre-existing errors do not poison ParseModFolder") {
     TempModsRoot tmp;
     tmp.Write("good", "mod.json", R"({
@@ -1077,5 +1491,3 @@ TEST_CASE("modloader: a cue file over 512 KiB is rejected") {
     CHECK(HasCheck(result.errors, "asset.sound.size"));
     CHECK(result.mods.empty());
 }
-
-

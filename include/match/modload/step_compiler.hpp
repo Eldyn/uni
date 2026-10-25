@@ -15,6 +15,17 @@ namespace match::modload {
 
 inline constexpr std::size_t kMaximumRuleSteps = 64;
 
+/**
+ * @brief Validate a public step `id`.
+ *
+ * A step id is a lowercase identifier of 1-32 characters. The compiler also
+ * owns generated node ids (`s<N>`) and the internal `<id>#when`, `<id>#let`
+ * and `<id>#arg.*` keys, so those shapes are reserved and cannot be authored.
+ *
+ * @return An empty string when the id is valid, otherwise the reason.
+ */
+std::string StepIdViolation(const std::string& id);
+
 struct StepCompileResult {
     BehaviorGraph graph;
     std::vector<match::expr::Diagnostic> diagnostics;

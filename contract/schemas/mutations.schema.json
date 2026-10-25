@@ -12,13 +12,55 @@
       "type": "string",
       "pattern": "^[a-z0-9_]{1,32}$"
     },
+    "namespacedId": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]{1,32}:[a-z0-9_]{1,32}$"
+    },
+    "stepMatch": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/localId"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "with": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "before": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "after": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "kindRef": {
       "type": "string",
       "pattern": "^[a-z0-9_]{1,32}:[a-z0-9_]{1,32}$"
     },
     "graph": {
       "type": "object",
-      "required": ["nodes"],
+      "required": [
+        "nodes"
+      ],
       "additionalProperties": true,
       "properties": {
         "nodes": {
@@ -31,28 +73,103 @@
     },
     "mutation": {
       "type": "object",
-      "required": ["id", "target", "mode"],
       "additionalProperties": true,
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "id",
+            "target",
+            "mode"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "identifier",
+            "target",
+            "replace_step"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "identifier",
+            "target",
+            "insert_before"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "identifier",
+            "target",
+            "insert_after"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "identifier",
+            "target",
+            "remove_step"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "identifier",
+            "target",
+            "wrap"
+          ]
+        }
+      ],
       "properties": {
+        "identifier": {
+          "$ref": "#/$defs/namespacedId"
+        },
         "id": {
           "$ref": "#/$defs/localId"
         },
         "target": {
-          "$ref": "#/$defs/kindRef"
+          "type": "string"
         },
         "mode": {
           "type": "string",
-          "enum": ["replace", "wrap", "veto", "filter"]
+          "enum": [
+            "replace",
+            "wrap",
+            "veto",
+            "filter"
+          ]
         },
         "position": {
           "type": "string",
-          "enum": ["before", "after"]
+          "enum": [
+            "before",
+            "after"
+          ]
         },
         "where": {
           "type": "object"
         },
         "replacement": {
           "$ref": "#/$defs/graph"
+        },
+        "replace_step": {
+          "$ref": "#/$defs/stepMatch"
+        },
+        "insert_before": {
+          "$ref": "#/$defs/stepMatch"
+        },
+        "insert_after": {
+          "$ref": "#/$defs/stepMatch"
+        },
+        "remove_step": {
+          "$ref": "#/$defs/stepMatch"
+        },
+        "wrap": {
+          "$ref": "#/$defs/stepMatch"
         }
       }
     }
