@@ -5,7 +5,7 @@
     "movement.arc": { "from": "$origin", "to": "$target", "height": 2.0 },
     "motion.spin": { "axis": "y", "turns": 3, "hz": 1.0 },
     "outcome.resolver": {
-      "test:six": { "animation": "land_6", "sound": "clack" },
+      "test:six": { "animation": "land_6", "sound": "roll" },
       "*": {}
     },
     "audio.sound": { "clip": "roll", "spatial": false },
