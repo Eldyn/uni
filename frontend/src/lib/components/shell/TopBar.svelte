@@ -77,7 +77,7 @@
 		<h1 class="shell-topbar-title" class:hide-mobile-title={isLobbyScreen}>{title}</h1>
 		{#if swapTarget}
 			<button
-				class="shell-topbar-swap"
+				class="shell-topbar-swap pixel-corners"
 				onclick={() => storeNavigation.goto(swapTarget, { replace: true })}
 				title={swapLabel}
 				aria-label={swapLabel}
@@ -189,18 +189,22 @@
 		min-height: 44px;
 		padding: 0;
 		background: transparent;
-		border: none;
+		border: 2px solid var(--border);
 		color: var(--text-h);
 		font-size: var(--swap-glyph-size);
 		cursor: pointer;
 	}
 	.shell-topbar-swap:hover {
+		border-color: var(--accent);
 		color: var(--accent);
 	}
+	/* The pixel-corners clip hides any outline drawn outside the box, so the
+	   focus ring sits inside the border. */
 	.shell-topbar-swap:focus-visible {
+		border-color: var(--accent);
 		color: var(--accent);
 		outline: 2px solid var(--accent);
-		outline-offset: -2px;
+		outline-offset: -6px;
 	}
 	.shell-topbar-exit {
 		display: flex;
@@ -244,7 +248,7 @@
 		   the identity drops to its avatar and long titles ("My Collection")
 		   step down a size instead of wrapping. */
 		.shell-topbar {
-			--swap-glyph-size: 1.25rem;
+			--swap-glyph-size: 28px;
 		}
 		.shell-topbar-title {
 			font-size: clamp(0.875rem, 4vw - 0.125rem, 1.25rem);

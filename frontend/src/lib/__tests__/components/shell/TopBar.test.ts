@@ -279,4 +279,26 @@ describe("TopBar title CSS", () => {
 		const swapRule = rulesFor(".shell-topbar-swap").join("\n");
 		expect(swapRule).toMatch(/font-size:/);
 	});
+
+	it("boxes the swap button with the shell's 2px pixel border", () => {
+		const swapRule = rulesFor(".shell-topbar-swap").join("\n");
+		expect(swapRule).toMatch(/border:\s*2px solid var\(--border\)/);
+		expect(source).toMatch(/class="shell-topbar-swap pixel-corners"/);
+	});
+
+	it("turns the swap box accent on hover and focus", () => {
+		for (const state of [":hover", ":focus-visible"]) {
+			const stateRule = rulesFor(`.shell-topbar-swap${state}`).join("\n");
+			expect(stateRule).toMatch(/border-color:\s*var\(--accent\)/);
+			expect(stateRule).toMatch(/color:\s*var\(--accent\)/);
+		}
+	});
+
+	it("draws the swap glyph at 24px or more on the bottom-bar layout", () => {
+		const compactSize = bottomBarBlocks
+			.flatMap((block) => rulesFor(".shell-topbar", block))
+			.join("\n")
+			.match(/--swap-glyph-size:\s*(\d+)px/);
+		expect(Number(compactSize?.[1])).toBeGreaterThanOrEqual(24);
+	});
 });
