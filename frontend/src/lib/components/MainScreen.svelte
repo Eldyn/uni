@@ -222,6 +222,12 @@
 		image-rendering: pixelated;
 	}
 
+	/* The halo bleeds past the screen edges on phones by design; clip its
+	   sides at the hero so it never adds a horizontal scrollbar. */
+	.hero-zone {
+		overflow-x: clip;
+	}
+
 	.dock-bg {
 		height: 50vh;
 		background-image: repeating-conic-gradient(rgba(16, 17, 22, 0.97) 0% 25%, transparent 0% 50%);

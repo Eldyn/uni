@@ -27,6 +27,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 - **Lobby browse avatars** — the player-count row always renders the default body shape.
 - **Guest profile** — the register prompt sits under Account, with tiny text, a centered primary Register button and an unclipped avatar; guests still get no logout.
 - **Creative pause and checkpoints** — pause is per lobby, re-arms timers on resume and is respected by timer callbacks; checkpoints are development only.
+- **Home horizontal scroll on phones** — the logo halo no longer widens the home screen past the viewport, so the sideways scrollbar is gone.
 
 ## [0.7.0] - 2026-10-21
 
@@ -150,6 +151,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 - **`window_responded` carries `window_kind` and `outcome`** — the fields are additive and the packet marker stays 1. `window_kind` is the kind of the window member that owns the response (`window->kind` for a pass). `outcome` is `winning`, `lost` or `pass`. A mod binding can read both fields. A lost response shows the group leader kind in `window_kind`, not the kind of its hidden card.
 - **Translated the standard mod log lines** (texts) — the four standard mods (`draw_stacking`, `jump_in`, `seven_zero`, `progressive`) now ship all nine locales, and `uni` gained the two `uni:log.stack_taken_*` keys in the eight non-English locales. The no-fallback test covers the four mods and each mod's key parity across locales. The ru/uk number forms match the shipped precedent; the keys flagged for native review are recorded in the follow-ups sweep report.
 - **The client cause memory comment names the server constant** — a comment on `REMEMBERED_EVENTS` (64) now names `EventSink::kCauseMemoryLimit` (512) and says why the client keeps far fewer: a cause chain caps at the 16 chained mod events plus the root `card_played` (`UNI_MOD_CAUSE_CHAIN_MAX`). Comment only, no value changed.
+
 ### Fixed
 
 - **Wardrobe and Shop UX** — the Wardrobe stage loops the idle animation (the on-demand canvas now renders each frame; reduced motion keeps one still frame) and is the largest element, drawn at a whole pixel scale; Shop cards, the item detail and Wardrobe cards draw the avatar larger at a whole pixel scale; a worn set is the full player, with no body or motif behind it; "Discard Changes" replaces Revert and shows only for a changed draft; the X button and the "Unsaved changes" text are gone; leaving the Wardrobe to any screen (menu, top bar, back gesture, locked swatch) with unsaved changes now asks first; locked swatches show the slash without a lock icon.
