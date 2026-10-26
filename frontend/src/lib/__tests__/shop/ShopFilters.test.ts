@@ -15,6 +15,14 @@ describe("ShopFilters", () => {
 		expect(container.querySelector('[data-filter="sort"]')).toBeInTheDocument();
 	});
 
+	it("leaves the sort select out when the list owns its order", () => {
+		const { container } = render(ShopFilters, { props: { showSort: false } });
+
+		expect(container.querySelector('[data-filter="rarity"]')).toBeInTheDocument();
+		expect(container.querySelector('[data-filter="name"]')).toBeInTheDocument();
+		expect(container.querySelector('[data-filter="sort"]')).toBeNull();
+	});
+
 	it("offers every rarity plus All", () => {
 		const { container } = render(ShopFilters);
 

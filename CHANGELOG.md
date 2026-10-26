@@ -15,6 +15,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 - **Shop purchase confirmation** — selecting an item opens a modal with name, rarity, price, balance and balance after, CONFIRM and CANCEL; a guest sees Register. TRY ON is removed because the shop stage previews live.
 - **Creative card control** — give, move, transfer, remove, replace and swap hands now change the match, with a host-only Cards panel. The director flag follows host transfer, x-ray is a server-backed director op, scenes apply active colour, turn owner, direction and pending debt, and script `draw`/`pass` intents run.
 - **Internal: contribution sprite planes** — a composed contribution that names a sprite now renders as its own full-card plane, stacked in slot order between the art and the value layer, tinted by the contribution and loaded through the asset trust pipeline. The plane never renders until `defs` publishes a sprite URL, so every shipped mod is unchanged.
+- **Shop home** — the Shop opens on a rebuilt home: a hero row of featured items, type tiles (Avatar, Cards, Board, Rules), and shelf rows for New, On sale, Popular, themed picks and one per type. Cards show a type plate, a NEW flag and a sale flag. `avatar/catalogue/featured.json` curates the hero and themed rows, and catalogue items gain `added`, `sale` and `secret` fields (secret items stay out of the shop). The inner icon rail and the filter chips are removed.
 
 ### Changed
 

@@ -21,7 +21,8 @@ export interface NavContextSearch {
 
 export interface NavContext {
 	items: NavContextItem[];
-	activeId: string;
+	/** The highlighted item, or null when the screen shows none of them. */
+	activeId: string | null;
 	onSelect: (id: string) => void;
 	onBack: () => void;
 	search?: NavContextSearch;

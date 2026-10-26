@@ -137,7 +137,7 @@ export function avatarFixture(): Catalogue {
 				price: 500
 			}
 		],
-		featured: []
+		curation: { hero: [], rows: [] }
 	};
 }
 

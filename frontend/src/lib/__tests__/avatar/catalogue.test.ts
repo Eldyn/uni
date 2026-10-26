@@ -163,7 +163,10 @@ function testCatalogue(): Catalogue {
 				socket: "head_top"
 			}
 		],
-		featured: ["uni:eyes_wide", "uni:eyes_dot", "uni:eyes_hidden", "uni:eyes_unlisted"]
+		curation: {
+			hero: ["uni:eyes_wide", "uni:eyes_dot", "uni:eyes_hidden", "uni:eyes_unlisted"],
+			rows: []
+		}
 	};
 }
 
