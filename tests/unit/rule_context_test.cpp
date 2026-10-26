@@ -195,6 +195,46 @@ TEST_CASE("rule context: card slots and kind") {
     CHECK_FALSE(context.HasTag(card, "uni:draw_bonus"));
 }
 
+TEST_CASE("rule context: playable cards") {
+    RuleWorld world;
+    // INFO: RuleWorld has no face facts, so the predicate needs real cards:
+    // active colour is red and the discard top is red_7 (legacy tokens).
+    world.store.Add(world.match, match::ecs::ActiveTypeReq{"red"});
+    match::ecs::FaceSpec top_face;
+    top_face.color = "red";
+    top_face.label = "7";
+    world.store.Add(world.discard_top, top_face);
+
+    const auto make_card = [&world](const std::string& color,
+                                    const std::string& label) {
+        const match::ecs::Entity card = world.store.Create();
+        match::ecs::CardIdentity identity;
+        identity.kind_id = "uni:x";
+        world.store.Add(card, identity);
+        world.store.Add(card, match::ecs::InZone{});
+        match::ecs::FaceSpec face;
+        face.color = color;
+        face.label = label;
+        world.store.Add(card, face);
+        return card;
+    };
+
+    RuleContext context(world.Deps());
+    const auto playable = [&context](match::ecs::Entity card) {
+        return context.IsPlayable(
+            EntityRef{Type::kCard, static_cast<uint64_t>(card.index)});
+    };
+
+    CHECK(playable(make_card("red", "3")));    // colour match
+    CHECK(playable(make_card("blue", "7")));   // label match
+    CHECK(playable(make_card("white", "")));   // wild
+    CHECK_FALSE(playable(make_card("blue", "2")));
+    CHECK_FALSE(playable(world.store.Create()));  // no face facts
+    CHECK_FALSE(context.IsPlayable(EntityRef{Type::kCard, 99999}));
+    CHECK_FALSE(context.IsPlayable(
+        EntityRef{Type::kSeat, static_cast<uint64_t>(world.ana.index)}));
+}
+
 TEST_CASE("rule context: settings are read-only") {
     RuleWorld world;
     auto deps = world.Deps();

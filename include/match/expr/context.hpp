@@ -28,6 +28,10 @@ public:
     // range, so the context must not compute high - low + 1 unchecked.
     virtual int64_t Random(int64_t low, int64_t high) = 0;
     virtual int64_t StatusMagnitude(EntityRef seat, std::string_view status) const = 0;
+    // INFO: `playable(card)` (spec §5.9 amendment, Decision D5). Fail-safe
+    // false for a dead card or unknown face facts; the checker rejects a
+    // non-card argument, so the body always receives a card.
+    virtual bool IsPlayable(EntityRef card) const = 0;
 };
 
 }  // namespace match::expr

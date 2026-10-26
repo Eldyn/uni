@@ -877,6 +877,24 @@ EvalResult CallValue(const Node& node, EvalContext& context,
         return Value(context.HasTag(entity, *tag_name));
     }
 
+    if (name == "playable") {
+        if (node.children.size() != 1) {
+            return Fail("type_mismatch", "playable takes 1 argument, got " +
+                                            std::to_string(node.children.size()));
+        }
+        const EvalResult card_result = EvaluateNode(*node.children[0], context, candidate);
+        if (std::holds_alternative<EvalError>(card_result)) {
+            return card_result;
+        }
+        const EvalResult entity_result = ExpectSingleEntity(
+            std::get<Value>(card_result), *node.children[0], "playable needs a card");
+        if (std::holds_alternative<EvalError>(entity_result)) {
+            return entity_result;
+        }
+        const EntityRef card = std::get<EntityRef>(std::get<Value>(entity_result));
+        return Value(context.IsPlayable(card));
+    }
+
     if (name == "status_magnitude") {
         if (node.children.size() != 2) {
             return Fail("type_mismatch", "status_magnitude takes 2 arguments, got " +

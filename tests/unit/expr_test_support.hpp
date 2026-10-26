@@ -191,6 +191,10 @@ public:
         return magnitude == nullptr ? 0 : *magnitude;
     }
 
+    // INFO: the corpus is a language-level contract; card legality is engine
+    // state the world has no vocabulary for, so it reads as false here.
+    bool IsPlayable(EntityRef) const override { return false; }
+
     // INFO: decodes a JSON value with the type the checker gave the expression;
     // the runner uses it to read the `expect.value` of a case.
     bool Decode(Type type, const json& value, Value& out, std::string& error) {

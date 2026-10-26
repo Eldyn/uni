@@ -734,6 +734,8 @@ public:
         return 0;
     }
 
+    bool IsPlayable(match::expr::EntityRef) const override { return false; }
+
 private:
     const std::map<std::string, int64_t>& settings_;
 };

@@ -222,41 +222,16 @@ bool EvalTopOfDiscard(ecs::EntityStore& store, const json& args,
  * @brief The just-drawn card is playable under the uni colour/value rules.
  *
  * Reads the frame selector `@drawn_card` (bound by the engine on a `draw` /
- * `draw_attempt` dispatch). Playable means the legacy
- * `StandardRule::ValidatePlay` outcome for an in-turn attempt: a wild card, or
- * colour == active type, or value == the discard top's value. Fail-safe false
- * when no drawn card is bound, it is dead, or its face facts are unknown.
+ * `draw_attempt` dispatch) and delegates to `IsCardPlayable`, the same body the
+ * canonical `playable(card)` expression function uses. Fail-safe false when no
+ * drawn card is bound.
  */
 bool EvalDrawnCardPlayable(ecs::EntityStore& store, const json&,
                            OpContext& ctx) {
     const std::vector<ecs::Entity>* drawn =
         ctx.frame.FindSelector("@drawn_card");
     if (drawn == nullptr || drawn->empty()) return false;
-    const ecs::Entity card = drawn->front();
-    if (!store.IsAlive(card)) return false;
-
-    const ecs::FaceSpec* face = store.Get<ecs::FaceSpec>(card);
-    if (face == nullptr) return false;
-    // INFO: legacy Type::kWhite is the wild face colour; wild is always legal.
-    if (face->color == "white") return true;
-
-    if (const std::optional<ecs::Entity> match = FindMatch(store);
-        match.has_value()) {
-        const ecs::ActiveTypeReq* req = store.Get<ecs::ActiveTypeReq>(*match);
-        if (req != nullptr && req->type.has_value()
-            && *req->type == face->color) {
-            return true;
-        }
-    }
-
-    const std::optional<ecs::Entity> pile =
-        FindPile(store, ecs::PileKind::kDiscard);
-    if (!pile.has_value()) return false;
-    const ecs::PileContents* contents = store.Get<ecs::PileContents>(*pile);
-    if (contents == nullptr || contents->cards.empty()) return false;
-    const ecs::FaceSpec* top =
-        store.Get<ecs::FaceSpec>(contents->cards.back());
-    return top != nullptr && !face->label.empty() && face->label == top->label;
+    return IsCardPlayable(store, drawn->front());
 }
 
 /**
@@ -388,6 +363,33 @@ bool EvalPlayContextUnbound(ecs::EntityStore&, const json&, OpContext&) {
 }
 
 }  // namespace
+
+bool IsCardPlayable(ecs::EntityStore& store, ecs::Entity card) {
+    if (!store.IsAlive(card)) return false;
+
+    const ecs::FaceSpec* face = store.Get<ecs::FaceSpec>(card);
+    if (face == nullptr) return false;
+    // INFO: legacy Type::kWhite is the wild face colour; wild is always legal.
+    if (face->color == "white") return true;
+
+    if (const std::optional<ecs::Entity> match = FindMatch(store);
+        match.has_value()) {
+        const ecs::ActiveTypeReq* req = store.Get<ecs::ActiveTypeReq>(*match);
+        if (req != nullptr && req->type.has_value()
+            && *req->type == face->color) {
+            return true;
+        }
+    }
+
+    const std::optional<ecs::Entity> pile =
+        FindPile(store, ecs::PileKind::kDiscard);
+    if (!pile.has_value()) return false;
+    const ecs::PileContents* contents = store.Get<ecs::PileContents>(*pile);
+    if (contents == nullptr || contents->cards.empty()) return false;
+    const ecs::FaceSpec* top =
+        store.Get<ecs::FaceSpec>(contents->cards.back());
+    return top != nullptr && !face->label.empty() && face->label == top->label;
+}
 
 void RegisterDefaultConditions(resolver::ConditionRegistry& registry) {
     // INFO: the single place production condition bodies are bound. Keyed by

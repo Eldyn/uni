@@ -1,6 +1,9 @@
 #include <doctest/doctest.h>
 
 #include <match/engine/match_assembler.hpp>
+#include <match/engine/rule_context.hpp>
+#include <match/expr/evaluator.hpp>
+#include <match/expr/parser.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/resolver.hpp>
 
@@ -8,6 +11,7 @@
 
 #include <cstddef>
 #include <string>
+#include <variant>
 #include <vector>
 
 using match::ecs::ActiveTypeReq;
@@ -43,6 +47,18 @@ namespace {
 
 json Cond(const std::string& keyword, json args) {
     return json{{keyword, std::move(args)}};
+}
+
+/** @brief Evaluate one boolean expression against a rule context. */
+bool EvalBool(const std::string& source, match::engine::RuleContext& context) {
+    const match::expr::ParseResult parsed = match::expr::ParseExpression(source);
+    REQUIRE_FALSE(parsed.error.has_value());
+    REQUIRE(parsed.root != nullptr);
+    const match::expr::EvalResult evaluated = match::expr::Evaluate(*parsed.root, context);
+    REQUIRE(std::holds_alternative<match::expr::Value>(evaluated));
+    const bool* flag = std::get_if<bool>(&std::get<match::expr::Value>(evaluated));
+    REQUIRE(flag != nullptr);
+    return *flag;
 }
 
 Entity AddPlayer(EntityStore& store, const std::string& name, uint32_t seat) {
@@ -320,6 +336,52 @@ TEST_CASE("condition_eval: drawn_card_playable") {
     Entity dead = f.store.Create();
     f.frame.BindSelector("@drawn_card", {dead});
     CHECK_FALSE(f.Eval(Cond("drawn_card_playable", json::object())));
+}
+
+TEST_CASE("condition_eval: playable agrees with drawn_card_playable") {
+    Fixture f;
+    // INFO: the Fixture's active type is red and its discard top is red_7.
+    f.store.Get<FaceSpec>(f.discard_top)->label = "7";
+    match::engine::RuleContext context(match::engine::RuleContextDeps{
+        f.store, &f.registries, {}, json::object(), nullptr, nullptr,
+        &f.frame});
+
+    // INFO: both surfaces read the same card; the legacy keyword from
+    // `@drawn_card`, the canonical function from `$card` (after:draw).
+    const auto evaluate = [&](Entity card) {
+        f.frame.BindSelector("@drawn_card", {card});
+        f.frame.BindFact("card", match::ops::EntityFactJson(card, "card"));
+        const bool legacy = f.Eval(Cond("drawn_card_playable", json::object()));
+        const bool canonical = EvalBool("playable($card)", context);
+        CHECK(legacy == canonical);
+        return canonical;
+    };
+
+    // Colour matches the active type.
+    CHECK(evaluate(MakeCard(f.store, "uni:red_3", "red")));
+
+    // Value matches the discard top (blue_7 vs red_7), colour does not.
+    Entity blue_seven = MakeCard(f.store, "uni:blue_7", "blue");
+    f.store.Get<FaceSpec>(blue_seven)->label = "7";
+    CHECK(evaluate(blue_seven));
+
+    // Neither colour nor value matches.
+    Entity blue_two = MakeCard(f.store, "uni:blue_2", "blue");
+    f.store.Get<FaceSpec>(blue_two)->label = "2";
+    CHECK_FALSE(evaluate(blue_two));
+
+    // Wild (white face) is always playable.
+    CHECK(evaluate(MakeCard(f.store, "uni:wild", "white")));
+
+    // A live entity without face facts is the fail-safe false.
+    CHECK_FALSE(evaluate(f.store.Create()));
+
+    // INFO: an unresolved or non-card reference is false without touching the
+    // store (a stale fact decodes to no entity).
+    CHECK_FALSE(context.IsPlayable(match::expr::EntityRef{
+        match::expr::Type::kCard, 99999}));
+    CHECK_FALSE(context.IsPlayable(match::expr::EntityRef{
+        match::expr::Type::kSeat, f.self.index}));
 }
 
 TEST_CASE("condition_eval: active_type_is") {

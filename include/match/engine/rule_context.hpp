@@ -51,6 +51,7 @@ public:
     int64_t Random(int64_t low, int64_t high) override;
     int64_t StatusMagnitude(match::expr::EntityRef seat,
                             std::string_view status) const override;
+    bool IsPlayable(match::expr::EntityRef card) const override;
 
     std::optional<ecs::Entity> ToEntity(match::expr::EntityRef entity) const;
     static match::expr::EntityRef ToEntityRef(ecs::Entity entity,

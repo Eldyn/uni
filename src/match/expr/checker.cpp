@@ -557,6 +557,22 @@ private:
         return Narrowed{Type::kBool, bound, bound};
     }
 
+    // INFO: `playable(card)` is a Phase-4 bridge to the legacy drawn-card
+    // predicate (spec §5.9 amendment, Decision D5); it accepts exactly one
+    // card, not a card set.
+    std::optional<Narrowed> CheckPlayable(const Node& node, Scope scope, Type candidate,
+                                          const std::set<std::string>& bound) {
+        const std::optional<Narrowed> card = Check(*node.children[0], scope, candidate, bound);
+        if (!card) {
+            return std::nullopt;
+        }
+        if (card->type != Type::kCard) {
+            Error("playable needs a card");
+            return std::nullopt;
+        }
+        return Narrowed{Type::kBool, bound, bound};
+    }
+
     // INFO: `defined($x)` is the guard that binds `$x`; its argument is allowed
     // to be unbound, and when the call is false the variable stays unbound.
     std::optional<Narrowed> CheckDefined(const Node& node, Scope scope, Type candidate,
@@ -905,6 +921,7 @@ private:
             {"contains", 2, 2, &Checker::CheckContains},
             {"shares", 2, 2, &Checker::CheckShares},
             {"has_tag", 2, 2, &Checker::CheckHasTag},
+            {"playable", 1, 1, &Checker::CheckPlayable},
             {"defined", 1, 1, &Checker::CheckDefined},
             {"default", 2, 2, &Checker::CheckDefault},
             {"status_magnitude", 2, 2, &Checker::CheckStatusMagnitude},

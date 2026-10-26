@@ -597,6 +597,13 @@ int64_t RuleContext::StatusMagnitude(EntityRef seat, std::string_view status) co
     return found == nullptr ? 0 : static_cast<int64_t>(found->magnitude);
 }
 
+bool RuleContext::IsPlayable(EntityRef card) const {
+    if (card.kind != Type::kCard) return false;
+    const std::optional<ecs::Entity> resolved = ToEntity(card);
+    if (!resolved.has_value()) return false;
+    return ops::IsCardPlayable(deps_.store, *resolved);
+}
+
 std::vector<PropertyChange> RuleContext::TakeChanges() {
     std::vector<PropertyChange> out = std::move(changes_);
     changes_.clear();

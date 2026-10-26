@@ -570,6 +570,27 @@ TEST_CASE("rule verify: when reads the mod slots, properties and settings") {
     }
 }
 
+// --- playable (Phase-4 bridge) --------------------------------------------
+
+TEST_CASE("rule verify: playable takes the drawn card") {
+    LoadedMod mod = CanonicalMod();
+    AddCanonicalRule(mod, "p", "after:draw", "playable($card)",
+                     json::array({json{{"emit_signal", json{{"name", "drawable"}}}}}));
+    const auto errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
+    CHECK_FALSE(HasError(errors, "rule.when"));
+    CHECK_FALSE(HasError(errors, "step.invalid"));
+}
+
+TEST_CASE("rule verify: a non-card playable argument is a load error") {
+    LoadedMod mod = CanonicalMod();
+    AddCanonicalRule(mod, "p", "after:draw", "playable(@self)", json::array());
+    const auto errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
+    CHECK(HasError(errors, "rule.when", "#/rule/when"));
+    CHECK(HasMessage(errors, "rule.when", "playable needs a card"));
+}
+
+// --- optional event variables and short-circuit guards --------------------
+
 // --- optional event variables and short-circuit guards --------------------
 
 TEST_CASE("rule verify: optional variables follow the guard's short-circuit order") {

@@ -208,6 +208,18 @@ TEST_CASE("has_tag_and_status_magnitude_name_their_string_argument") {
               .message.find("status_magnitude needs a string status") != std::string::npos);
 }
 
+TEST_CASE("playable_forwards_the_card_to_the_context") {
+    match::expr::testing::FakeContext context;
+    context.variables["played"] = Value{context.played_card};
+    CHECK(std::get<bool>(ValueOf("playable($played)", context)) == false);
+
+    context.playable_cards.insert(context.played_card.id);
+    CHECK(std::get<bool>(ValueOf("playable($played)", context)) == true);
+
+    CHECK(ErrorOf("playable(1)", context).message.find("playable needs a card") !=
+          std::string::npos);
+}
+
 TEST_CASE("rounding_a_not_a_number_reports_not_a_number") {
     match::expr::testing::FakeContext context;
     context.variables["x"] = Value{std::numeric_limits<double>::quiet_NaN()};

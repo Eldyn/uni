@@ -81,6 +81,7 @@ class RuleContext final : public match::expr::EvalContext {
                             std::string_view) const override {
         return 0;
     }
+    bool IsPlayable(match::expr::EntityRef) const override { return false; }
 
    private:
     const std::vector<std::string>& tags_;
