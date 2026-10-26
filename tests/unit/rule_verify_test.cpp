@@ -762,7 +762,8 @@ TEST_CASE("rule verify: cross-mod edits must be declared in modifies") {
             json::array({json{{"set", "$played.uni:mark = true"}}}));
         const auto errors =
             SemanticValidator(SchemaDir()).ValidateMod(mod);
-        CHECK(HasError(errors, "manifest.modifies", "#/mod/modifies"));
+        CHECK(HasError(errors, "manifest.modifies", mod.path));
+        CHECK(HasMessage(errors, "manifest.modifies", "at step 's0'"));
         CHECK(HasMessage(errors, "manifest.modifies", "uni:mark"));
     }
     SUBCASE("a declared foreign property write passes") {
@@ -932,99 +933,137 @@ TEST_CASE("rule verify: canonical if/let/open_window loads and validates") {
     CHECK(errors.empty());
 }
 
-// --- writable_by and the five edit categories -------------------------------
+// --- writable_by and the definition edits -----------------------------------
 
-TEST_CASE("rule verify: a property's writable_by bounds foreign writers") {
+TEST_CASE("rule verify: a property's writable_by bounds every writer") {
     const auto add_property = [](LoadedMod& mod,
+                                 const std::string& identifier,
                                  const std::vector<std::string>& writers) {
         cardschema::PropertyDef property;
-        property.identifier = "axe:mark";
+        property.identifier = identifier;
         property.scope = "card";
         property.type = "bool";
         property.writable_by = writers;
         mod.card_schema.properties.push_back(property);
-        mod.manifest.modifies.push_back(
-            ModModification{"property", "axe:mark", "", json::object()});
         AddCanonicalRule(
             mod, "r", "after:play", json(),
-            json::array({json{{"set", "$played.axe:mark = true"}}}));
+            json::array({json{{"set", "$played." + identifier + " = true"}}}));
     };
 
     SUBCASE("the owner only denies a foreign writer") {
         LoadedMod mod = CanonicalMod("beta");
-        add_property(mod, {"axe"});
+        add_property(mod, "axe:mark", {"axe"});
+        mod.manifest.modifies.push_back(
+            ModModification{"property", "axe:mark", "", json::object()});
         const auto errors =
             SemanticValidator(SchemaDir()).ValidateMod(mod);
-        CHECK(HasError(errors, "property.writable_by", "/rule/steps/0/set"));
+        CHECK(HasError(errors, "property.writable_by"));
+        CHECK(HasMessage(errors, "property.writable_by", "at step 's0'"));
     }
     SUBCASE("a writer named in writable_by may write") {
         LoadedMod mod = CanonicalMod("beta");
-        add_property(mod, {"beta"});
+        add_property(mod, "axe:mark", {"beta"});
+        mod.manifest.modifies.push_back(
+            ModModification{"property", "axe:mark", "", json::object()});
         const auto errors =
             SemanticValidator(SchemaDir()).ValidateMod(mod);
         CHECK_FALSE(HasError(errors, "property.writable_by"));
     }
     SUBCASE("an empty writable_by means the owner only") {
         LoadedMod mod = CanonicalMod("beta");
-        add_property(mod, {});
+        add_property(mod, "axe:mark", {});
+        mod.manifest.modifies.push_back(
+            ModModification{"property", "axe:mark", "", json::object()});
         const auto errors =
             SemanticValidator(SchemaDir()).ValidateMod(mod);
         CHECK(HasError(errors, "property.writable_by"));
     }
+    SUBCASE("a non-empty list that omits the owner denies the owner") {
+        LoadedMod mod = CanonicalMod("alpha");
+        add_property(mod, "alpha:mark", {"beta"});
+        const auto errors =
+            SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK(HasError(errors, "property.writable_by"));
+    }
+    SUBCASE("the owner may write when the list names it") {
+        LoadedMod mod = CanonicalMod("alpha");
+        add_property(mod, "alpha:mark", {"alpha", "beta"});
+        const auto errors =
+            SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK_FALSE(HasError(errors, "property.writable_by"));
+    }
 }
 
-TEST_CASE("rule verify: member additions, status and kind overrides are edits") {
-    SUBCASE("a foreign member addition needs an attribute declaration") {
+TEST_CASE("rule verify: definitions are edits, ordinary rule verbs are not") {
+    SUBCASE("a foreign member definition needs an attribute declaration") {
         LoadedMod mod = CanonicalMod("beta");
         cardschema::MemberDef member;
-        member.identifier = "axe:red";
+        member.identifier = "beta:gold";
         member.attribute = "axe:color";
+        member.file =
+            "/tmp/uni_rule_verify/beta/attributes/color/gold.json";
+        member.attribute_pointer = "/attribute_member/attribute";
         mod.card_schema.members.push_back(member);
-        AddCanonicalRule(
-            mod, "r", "after:play", "defined($played)",
-            json::array({json{{"set_member",
-                               {{"card", "$played"},
-                                {"slot", "color"},
-                                {"member", "axe:red"}}}}}));
         auto errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
-        CHECK(HasError(errors, "manifest.modifies", "#/mod/modifies"));
+        CHECK(HasError(errors, "manifest.modifies", member.file));
         CHECK(HasMessage(errors, "manifest.modifies", "axe:color"));
+        bool pointer = false;
+        for (const LoadError& error : errors) {
+            if (error.check == "manifest.modifies"
+                && error.path
+                       == member.file + "#/attribute_member/attribute") {
+                pointer = true;
+            }
+        }
+        CHECK(pointer);
 
         mod.manifest.modifies.push_back(
             ModModification{"attribute", "axe:color", "", json::object()});
         errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
         CHECK_FALSE(HasError(errors, "manifest.modifies"));
     }
-    SUBCASE("choosing a member of a foreign attribute needs it too") {
+    SUBCASE("a member definition on the mod's own attribute passes") {
+        LoadedMod mod = CanonicalMod("beta");
+        cardschema::MemberDef member;
+        member.identifier = "beta:gold";
+        member.attribute = "beta:color";
+        member.file = "/tmp/uni_rule_verify/beta/attributes/color/gold.json";
+        member.attribute_pointer = "/attribute_member/attribute";
+        mod.card_schema.members.push_back(member);
+        const auto errors =
+            SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK_FALSE(HasError(errors, "manifest.modifies"));
+    }
+    SUBCASE("selecting or choosing a foreign member needs no declaration") {
         LoadedMod mod = CanonicalMod("beta");
         AddCanonicalRule(
             mod, "r", "after:play", "defined($played)",
-            json::array({json{{"choose",
-                               {{"card", "$played"},
-                                {"attribute", "axe:color"}}}}}));
-        auto errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
-        CHECK(HasError(errors, "manifest.modifies", "#/mod/modifies"));
-        CHECK(HasMessage(errors, "manifest.modifies", "axe:color"));
-
-        mod.manifest.modifies.push_back(
-            ModModification{"attribute", "axe:color", "", json::object()});
-        errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
+            json::array(
+                {json{{"choose",
+                       {{"card", "$played"}, {"attribute", "axe:color"}}}},
+                 json{{"set_member",
+                       {{"card", "$played"},
+                        {"slot", "color"},
+                        {"member", "axe:red"}}}}}));
+        const auto errors =
+            SemanticValidator(SchemaDir()).ValidateMod(mod);
         CHECK_FALSE(HasError(errors, "manifest.modifies"));
     }
-    SUBCASE("a foreign status needs a status declaration") {
+    SUBCASE("applying a foreign status needs no declaration") {
         LoadedMod mod = CanonicalMod("beta");
         AddCanonicalRule(
             mod, "r", "after:play", json(),
-            json::array({json{{"add_status",
-                               {{"target", "@next"},
-                                {"status", "axe:debt"}}}}}));
-        auto errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
-        CHECK(HasError(errors, "manifest.modifies", "#/mod/modifies"));
-        CHECK(HasMessage(errors, "manifest.modifies", "axe:debt"));
-
-        mod.manifest.modifies.push_back(
-            ModModification{"status", "axe:debt", "", json::object()});
-        errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
+            json::array(
+                {json{{"add_status",
+                       {{"target", "@next"}, {"status", "axe:debt"}}}},
+                 json{{"transfer_status",
+                       {{"from", "@self"},
+                        {"to", "@next"},
+                        {"status", "axe:debt"}}}},
+                 json{{"remove_status",
+                       {{"target", "@next"}, {"status", "axe:debt"}}}}}));
+        const auto errors =
+            SemanticValidator(SchemaDir()).ValidateMod(mod);
         CHECK_FALSE(HasError(errors, "manifest.modifies"));
     }
     SUBCASE("extending a foreign kind needs a kind declaration") {
@@ -1032,17 +1071,56 @@ TEST_CASE("rule verify: member additions, status and kind overrides are edits") 
         cardschema::KindTemplate kind;
         kind.identifier = "beta:fancy";
         kind.extends = "axe:base";
+        kind.file = "/tmp/uni_rule_verify/beta/kinds/fancy.json";
+        kind.extends_pointer = "/kind/extends";
         mod.card_schema.kinds.push_back(kind);
         auto errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
-        CHECK(HasError(errors, "manifest.modifies", "#/mod/modifies"));
+        CHECK(HasError(errors, "manifest.modifies", kind.file));
         CHECK(HasMessage(errors, "manifest.modifies", "axe:base"));
+        bool pointer = false;
+        for (const LoadError& error : errors) {
+            if (error.check == "manifest.modifies"
+                && error.path == kind.file + "#/kind/extends") {
+                pointer = true;
+            }
+        }
+        CHECK(pointer);
 
         mod.manifest.modifies.push_back(
             ModModification{"kind", "axe:base", "", json::object()});
         errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
         CHECK_FALSE(HasError(errors, "manifest.modifies"));
     }
+    SUBCASE("extending the mod's own kind passes") {
+        LoadedMod mod = CanonicalMod("beta");
+        cardschema::KindTemplate kind;
+        kind.identifier = "beta:fancy";
+        kind.extends = "beta:base";
+        kind.file = "/tmp/uni_rule_verify/beta/kinds/fancy.json";
+        kind.extends_pointer = "/kind/extends";
+        mod.card_schema.kinds.push_back(kind);
+        const auto errors =
+            SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK_FALSE(HasError(errors, "manifest.modifies"));
+    }
+    SUBCASE("a foreign status definition needs a status declaration") {
+        LoadedMod mod = CanonicalMod("beta");
+        StatusDef status;
+        status.id = "debt";
+        status.namespace_id = "beta";
+        status.status_id = "axe:debt";
+        status.path = "/tmp/uni_rule_verify/beta/statuses/debt.json";
+        mod.statuses.push_back(status);
+        auto set = SemanticValidator(SchemaDir()).ValidateSet({mod});
+        CHECK(HasError(set.errors, "manifest.modifies", status.path));
+
+        mod.manifest.modifies.push_back(
+            ModModification{"status", "axe:debt", "", json::object()});
+        set = SemanticValidator(SchemaDir()).ValidateSet({mod});
+        CHECK_FALSE(HasError(set.errors, "manifest.modifies"));
+    }
 }
+
 
 // --- modifies matching ------------------------------------------------------
 
@@ -1061,7 +1139,7 @@ TEST_CASE("rule verify: modifies selectors compare canonically, not as text") {
             json::array({json{{"set", "$played.uni:mark = true"}}}));
         const auto errors =
             SemanticValidator(SchemaDir()).ValidateMod(mod);
-        CHECK(HasError(errors, "manifest.modifies", "#/mod/modifies"));
+        CHECK(HasError(errors, "manifest.modifies", mod.path));
         CHECK(HasMessage(errors, "manifest.modifies", "uni:mark"));
     }
     SUBCASE("whitespace differences in one rule expression authorize it") {
@@ -1138,6 +1216,30 @@ TEST_CASE("rule verify: diagnostics name the rule's real source file") {
         }
         CHECK(found);
     }
+    SUBCASE("a cross-mod write names the rule file and the compiled node") {
+        LoadedMod mod = CanonicalMod("beta");
+        cardschema::PropertyDef property;
+        property.identifier = "axe:mark";
+        property.scope = "card";
+        property.type = "bool";
+        mod.card_schema.properties.push_back(property);
+        RuleDef& rule = AddCanonicalRule(
+            mod, "r", "after:play", json(),
+            json::array({json{{"set", "$played.axe:mark = true"}}}));
+        rule.path = "/tmp/uni_rule_verify/beta/rules/authored.json";
+        const auto errors =
+            SemanticValidator(SchemaDir()).ValidateMod(mod);
+        bool found = false;
+        for (const LoadError& error : errors) {
+            if (error.check != "manifest.modifies") continue;
+            if (error.path == rule.path
+                && error.message.find("at step 's0'") != std::string::npos) {
+                found = true;
+            }
+        }
+        CHECK(found);
+        CHECK_FALSE(HasError(errors, "manifest.modifies", "/rules.json"));
+    }
 }
 
 // --- conflict warnings ------------------------------------------------------
@@ -1182,6 +1284,23 @@ TEST_CASE("rule verify: conflicts match id against verb and equivalent targets")
             {alpha, beta});
         CHECK_FALSE(HasWarning(warnings, "mutation.conflict"));
     }
+    SUBCASE("a string-bodied set step matches its id against verb set") {
+        LoadedMod game = CanonicalMod("game");
+        AddCanonicalRule(
+            game, "debt", "after:play", json(),
+            json::array({json{{"id", "debt"},
+                              {"set", "$played.game:mark = true"}}}));
+        LoadedMod alpha = CanonicalMod("alpha");
+        alpha.mutations.push_back(
+            MutationById("alpha", "m1", target, "debt"));
+        LoadedMod beta = CanonicalMod("beta");
+        MutationDef by_verb = MutationOn("beta", "m2", target);
+        by_verb.step_verb = "set";
+        beta.mutations.push_back(by_verb);
+        const auto warnings = SemanticValidator(SchemaDir()).WarningsOfSet(
+            {game, alpha, beta});
+        CHECK(HasWarning(warnings, "mutation.conflict"));
+    }
 }
 
 // --- load-path wiring -------------------------------------------------------
@@ -1218,4 +1337,33 @@ TEST_CASE("rule verify: ValidateLoadedMods runs the set-level checks") {
         ValidateLoadedMods(loaded, SemanticValidator(SchemaDir()));
         CHECK(HasWarning(loaded.warnings, "mutation.conflict"));
     }
+}
+
+// --- set error merging ------------------------------------------------------
+
+TEST_CASE("rule verify: ValidateSet keeps the errors of every non-empty stage") {
+    LoadedMod alpha = CanonicalMod("alpha");
+
+    LoadedMod beta = CanonicalMod("beta");
+    CardDef duplicate;
+    duplicate.id = "c2";
+    duplicate.namespace_id = "beta";
+    duplicate.kind_id = "beta:c1";
+    beta.cards.push_back(duplicate);
+
+    LoadedMod gamma = CanonicalMod("gamma");
+    gamma.manifest.requirements.push_back(ModRequirement{"ghost", "1.x"});
+
+    LoadedMod delta = CanonicalMod("delta");
+    EventDef event;
+    event.id = "evt";
+    event.namespace_id = "delta";
+    event.event_id = "axe:evt";
+    delta.events.push_back(event);
+
+    const auto set =
+        SemanticValidator(SchemaDir()).ValidateSet({alpha, beta, gamma, delta});
+    CHECK(HasError(set.errors, "id.duplicate"));
+    CHECK(HasError(set.errors, "manifest.requires"));
+    CHECK(HasError(set.errors, "event.id.namespace"));
 }

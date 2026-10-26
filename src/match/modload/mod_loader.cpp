@@ -986,6 +986,7 @@ bool ParseStatusEntry(const nlohmann::json& entry,
                  "status entry must be an object");
         return false;
     }
+    out.path = path;
     if (canonical) {
         std::string identifier;
         if (!ParseStringField(entry, "identifier", identifier)) {
@@ -1325,6 +1326,7 @@ bool ParseMutationEntry(const nlohmann::json& entry,
                  "mutation entry must be an object");
         return false;
     }
+    out.path = path;
     if (canonical) {
         std::string identifier;
         if (!ParseStringField(entry, "identifier", identifier)) {

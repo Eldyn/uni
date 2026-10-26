@@ -144,6 +144,22 @@ std::string CanonicalSelector(const std::string& kind,
     return TrimSpaces(selector);
 }
 
+/** INFO: where a cross-mod edit was authored. `path` is always a real source
+ *        file, carrying a `#/pointer` suffix when the artifact keeps one. A
+ *        compiled graph node has no authored pointer, so `node` names it and
+ *        the diagnostic message repeats that name. */
+struct EditSite {
+    std::string path;
+    std::string node;
+};
+
+/** INFO: a compiled assignment is keyed `<node id>#set`; the node id is the
+ *        authored step id when the step declares one, `s<N>` otherwise. */
+std::string AssignmentNode(const std::string& key) {
+    const std::size_t hash = key.find('#');
+    return hash == std::string::npos ? key : key.substr(0, hash);
+}
+
 /** INFO: spec §5.11 exempts two mutations that edit one step when one of them
  *        sets `after` (the ordering field Task 6 consumes). The field is not in
  *        `MutationDef` yet, so read the verbatim mutation. */
@@ -187,17 +203,25 @@ void CollectStepVerbs(const nlohmann::json& steps,
         }
         const auto id = step.find("id");
         if (id == step.end() || !id->is_string()) continue;
+        /* INFO: a verb body is an object for every step kind except `set`,
+         *       whose body is the assignment string. Both name the step, so an
+         *       `id` selector and a `verb: "set"` selector can meet. */
         std::string verb;
+        bool ambiguous = false;
         for (auto it = step.begin(); it != step.end(); ++it) {
             if (it.key() == "id" || it.key() == "when") continue;
-            if (!it.value().is_object()) continue;
+            if (!it.value().is_object() && !it.value().is_string()) {
+                ambiguous = true;
+                break;
+            }
             if (!verb.empty()) {
-                verb.clear();
+                ambiguous = true;
                 break;
             }
             verb = it.key();
         }
-        if (!verb.empty()) index[*id].insert(verb);
+        if (ambiguous || verb.empty()) continue;
+        index[*id].insert(verb);
     }
 }
 
@@ -905,10 +929,6 @@ class Checker {
                     PropertyOwner{&property,
                                   RefNamespace(property.identifier)});
             }
-            for (const cardschema::MemberDef& member :
-                 mod->card_schema.members) {
-                member_defs_.emplace(member.identifier, &member);
-            }
             for (const auto& card : mod->cards) {
                 // TODO(2a-2 T1): LoadedMod.cards still holds foreign cards;
                 // skip the ones whose mods are not active.
@@ -1174,8 +1194,9 @@ class Checker {
         }
 
         for (const MutationDef& mut : mod.mutations) {
+            const std::string site = MutationSite(mut);
             if (mut.canonical) {
-                RequireDeclaredEdit(mod, "rule", mut.target);
+                RequireDeclaredEdit(mod, "rule", mut.target, {site, {}});
                 continue;
             }
             if (mut.target.empty()) continue;
@@ -1183,7 +1204,23 @@ class Checker {
             if (RefNamespace(target) == mod.manifest.id) continue;
             const std::string kind =
                 rule_ids_.count(target) != 0 ? "rule" : "kind";
-            RequireDeclaredEdit(mod, kind, target);
+            RequireDeclaredEdit(mod, kind, target, {site, {}});
+        }
+
+        /* INFO: §5.14's categories are edits to definitions. A member
+         *       definition that adds a member to a foreign attribute edits that
+         *       attribute, so the attribute must be declared. Selecting a
+         *       member (`choose`, `set_member`) and applying a status instance
+         *       are ordinary rule reads/effects and need no declaration. */
+        for (const cardschema::MemberDef& member : mod.card_schema.members) {
+            if (member.identifier.empty() || member.attribute.empty()) continue;
+            if (RefNamespace(member.attribute) == mod.manifest.id) continue;
+            const std::string site =
+                member.file.empty()
+                    ? std::string()
+                    : member.file + "#" + member.attribute_pointer;
+            RequireDeclaredEdit(mod, "attribute", member.attribute,
+                                {site, {}});
         }
 
         /* INFO: a kind template that extends a foreign kind overrides it; the
@@ -1193,181 +1230,130 @@ class Checker {
             const std::string target =
                 NormalizeRef(kind.extends, mod.manifest.id);
             if (RefNamespace(target) == mod.manifest.id) continue;
-            RequireDeclaredEdit(mod, "kind", target);
+            const std::string site =
+                kind.file.empty() || kind.extends_pointer.empty()
+                    ? std::string()
+                    : kind.file + "#" + kind.extends_pointer;
+            RequireDeclaredEdit(mod, "kind", target, {site, {}});
+        }
+
+        /* INFO: a status definition belongs to its own namespace, so a foreign
+         *       status id in the artifact model would override another mod's
+         *       status. The loader rejects that earlier; this keeps the
+         *       artifact pass total for a hand-built model. */
+        for (const StatusDef& status : mod.statuses) {
+            if (status.status_id.empty()) continue;
+            if (RefNamespace(status.status_id) == mod.manifest.id) continue;
+            RequireDeclaredEdit(mod, "status", status.status_id,
+                                {status.path, {}});
         }
 
         /* INFO: a canonical rule body is compiled by CheckRuleBody, which also
          *       owns every foreign edit inside it. Legacy hook graphs and card
-         *       behavior graphs are walked here. */
+         *       behavior graphs are walked here. A compiled graph carries no
+         *       authored pointer, so the node id goes into the message. */
         for (const CardDef& card : mod.cards) {
             if (!CardActive(card, active_mod_ids_)) continue;
-            const std::string card_path = mod.path + "/cards.json";
+            const std::string card_path = CardSourcePath(mod, card);
             for (const BehaviorEntry& behavior : card.behaviors) {
                 CheckGraphPropertyWrites(mod, behavior.graph, card_path);
-                CheckCrossModGraphEdits(mod, behavior.graph, card_path,
-                                        "/nodes");
             }
         }
         for (const RuleDef& rule : mod.rules) {
             if (IsCanonicalRule(rule)) continue;
             const std::string rule_path =
-                rule.path.empty() ? mod.path + "/rules.json" : rule.path;
+                rule.path.empty() ? mod.path : rule.path;
             for (const BehaviorEntry& hook : rule.hooks) {
                 CheckGraphPropertyWrites(mod, hook.graph, rule_path);
-                CheckCrossModGraphEdits(mod, hook.graph, rule_path, "/nodes");
             }
         }
         for (const MutationDef& mut : mod.mutations) {
             if (mut.canonical) continue;
-            const std::string mutation_path = mod.path + "/mutations.json";
-            CheckGraphPropertyWrites(mod, mut.replacement, mutation_path);
-            CheckCrossModGraphEdits(mod, mut.replacement, mutation_path,
-                                    "/nodes");
+            CheckGraphPropertyWrites(mod, mut.replacement,
+                                     mut.path.empty() ? mod.path : mut.path);
         }
+    }
+
+    /* INFO: the real authored file of a generated card is the kind file it was
+     *       expanded from; a hand-built card without a template falls back to
+     *       the mod folder rather than a synthetic `cards.json`. */
+    std::string CardSourcePath(const LoadedMod& mod, const CardDef& card) const {
+        for (const cardschema::KindTemplate& kind : mod.card_schema.kinds) {
+            if (kind.identifier == card.template_id && !kind.file.empty()) {
+                return kind.file;
+            }
+        }
+        return mod.path;
+    }
+
+    /* INFO: the mutation artifact keeps the file it was read from; a hand-built
+     *       mutation without one falls back to the manifest diagnostic. */
+    static std::string MutationSite(const MutationDef& mutation) {
+        if (mutation.path.empty()) return {};
+        return mutation.path
+               + (mutation.canonical ? "#/mutation/target" : "#/target");
     }
 
     void CheckGraphPropertyWrites(const LoadedMod& mod,
                                   const BehaviorGraph& graph,
-                                  const std::string& path,
-                                  const std::string& steps_pointer = {}) {
+                                  const std::string& path) {
         for (const auto& [key, assignment] : graph.assignments) {
-            (void)key;
+            const std::string node = AssignmentNode(key);
             for (const std::string& written :
                  match::expr::CollectWrittenKeys(*assignment)) {
                 if (written.find(':') == std::string::npos) continue;
-                const std::string index = assignment_step_index(key);
-                const std::string site =
-                    !steps_pointer.empty() && !index.empty()
-                        ? path + "#" + steps_pointer + "/" + index + "/set"
-                        : path + "#" + key;
-                CheckPropertyWrite(mod, written, site);
+                CheckPropertyWrite(mod, written, {path, node});
             }
         }
-    }
-
-    /* INFO: the compiled assignment key is `<node id>#set`; the node id is
-     *       `s<N>` for an author step, so the write site is steps[N]. */
-    static std::string assignment_step_index(const std::string& key) {
-        if (key.size() > 2 && key[0] == 's'
-            && key.find('#') != std::string::npos) {
-            const std::size_t hash = key.find('#');
-            const std::string digits = key.substr(1, hash - 1);
-            if (!digits.empty()
-                && std::all_of(digits.begin(), digits.end(),
-                               [](char c) { return c >= '0' && c <= '9'; })) {
-                return digits;
-            }
-        }
-        return {};
     }
 
     void CheckPropertyWrite(const LoadedMod& mod,
                             const std::string& key,
-                            const std::string& site) {
+                            const EditSite& site) {
         if (key.empty() || key.find(':') == std::string::npos) return;
-        if (RefNamespace(key) == mod.manifest.id) return;
-        RequireDeclaredEdit(mod, "property", key);
+        const bool foreign = RefNamespace(key) != mod.manifest.id;
+        if (foreign) RequireDeclaredEdit(mod, "property", key, site);
 
         /* INFO: §5.14 also forbids a write that the resolved property's
-         *       `writable_by` does not allow. An empty list means the owner
-         *       only, so a foreign writer fails unless it is named. */
+         *       `writable_by` does not allow. An empty list is the default
+         *       "owner", so only the owner may write; a non-empty list replaces
+         *       that default and names every writer, the owner included. */
         const auto defined = property_defs_.find(key);
         if (defined == property_defs_.end()) return;
         const std::vector<std::string>& allowed = defined->second.def->writable_by;
-        if (std::find(allowed.begin(), allowed.end(), mod.manifest.id)
-            != allowed.end()) {
+        if (allowed.empty()) {
+            if (!foreign) return;
+        } else if (std::find(allowed.begin(), allowed.end(), mod.manifest.id)
+                   != allowed.end()) {
             return;
         }
         const std::string dedupe =
             mod.manifest.id + "|writable_by|" + key;
         if (!reported_edits_.insert(dedupe).second) return;
         buckets_.refs.push_back(Err(
-            "property.writable_by", "mod", site,
-            "mod '" + mod.manifest.id + "' writes property '" + key
-                + "', which the property's 'writable_by' does not allow"));
+            "property.writable_by", "mod",
+            site.path.empty() ? mod.path : site.path,
+            "mod '" + mod.manifest.id + "' writes property '" + key + "'"
+                + AtNode(site.node)
+                + ", which the property's 'writable_by' does not allow"));
     }
 
-    void CheckCrossModGraphEdits(const LoadedMod& mod,
-                                 const BehaviorGraph& graph,
-                                 const std::string& path,
-                                 const std::string& pointer_base) {
-        for (std::size_t index = 0; index < graph.nodes.size(); ++index) {
-            const nlohmann::json& node = graph.nodes[index];
-            if (!node.is_object()) continue;
-            const auto op = node.find("op");
-            if (op == node.end() || !op->is_string()) continue;
-            const auto args = node.find("args");
-            if (args == node.end() || !args->is_object()) continue;
-            const std::string verb = op->get<std::string>();
-            const std::string site = path + "#" + pointer_base + "/"
-                                     + std::to_string(index) + "/args/";
-            const auto string_arg = [&](const char* name) {
-                const auto it = args->find(name);
-                if (it == args->end() || !it->is_string()) return std::string();
-                return it->get<std::string>();
-            };
-            if (verb == "set_member" || verb == "set_card_member") {
-                CheckMemberAddition(mod, string_arg("member"),
-                                    site + "member");
-            } else if (verb == "choose") {
-                CheckAttributeEdit(mod, string_arg("attribute"),
-                                   site + "attribute");
-            } else if (verb == "add_status" || verb == "apply_status"
-                       || verb == "transfer_status") {
-                std::string status = string_arg("status");
-                if (status.empty()) status = string_arg("status_kind");
-                CheckStatusEdit(mod, status, site + "status");
-            } else if (verb == "remove_status") {
-                std::string status = string_arg("status_kind");
-                if (status.empty()) status = string_arg("status");
-                CheckStatusEdit(mod, status, site + "status");
-            }
-        }
-    }
-
-    void CheckMemberAddition(const LoadedMod& mod,
-                             const std::string& member,
-                             const std::string& site) {
-        if (member.empty() || member.find(':') == std::string::npos) return;
-        if (RefNamespace(member) == mod.manifest.id) return;
-        const auto known = member_defs_.find(member);
-        if (known == member_defs_.end()) return;  // attribute unresolved
-        const std::string& attribute = known->second->attribute;
-        if (attribute.empty()
-            || RefNamespace(attribute) == mod.manifest.id) {
-            return;
-        }
-        RequireDeclaredEdit(mod, "attribute", attribute);
-    }
-
-    void CheckAttributeEdit(const LoadedMod& mod,
-                            const std::string& attribute,
-                            const std::string& site) {
-        (void)site;
-        if (attribute.empty()
-            || attribute.find(':') == std::string::npos) {
-            return;
-        }
-        if (RefNamespace(attribute) == mod.manifest.id) return;
-        RequireDeclaredEdit(mod, "attribute", attribute);
-    }
-
-    void CheckStatusEdit(const LoadedMod& mod,
-                         const std::string& status,
-                         const std::string& site) {
-        (void)site;
-        if (status.empty() || status.find(':') == std::string::npos) return;
-        if (RefNamespace(status) == mod.manifest.id) return;
-        RequireDeclaredEdit(mod, "status", status);
+    /* INFO: a compiled node has no authored JSON pointer, so its id is part of
+     *       the message instead of a made-up `#/` path. */
+    static std::string AtNode(const std::string& node) {
+        if (node.empty()) return {};
+        return " at step '" + node + "'";
     }
 
     /* INFO: one foreign edit must appear in `modifies`. Selectors compare on
      *       their canonical form: a rule selector ignores whitespace outside
-     *       quoted literals; a property/member/attribute/status/kind selector
-     *       is an exact key. No substring match. */
+     *       quoted literals; a property/attribute/status/kind selector is an
+     *       exact key. No substring match. The diagnostic points at the edit
+     *       site when the artifact keeps one, and at the manifest otherwise. */
     void RequireDeclaredEdit(const LoadedMod& mod,
                              const std::string& kind,
-                             const std::string& selector) {
+                             const std::string& selector,
+                             const EditSite& site) {
         if (!IsV1Manifest(mod.manifest)) return;
         if (selector.empty()) return;
         const std::string canonical = CanonicalSelector(kind, selector);
@@ -1381,9 +1367,12 @@ class Checker {
             mod.manifest.id + "|" + kind + "|" + canonical;
         if (!reported_edits_.insert(key).second) return;
         buckets_.refs.push_back(Err(
-            "manifest.modifies", "mod", mod.path + "/mod.json#/mod/modifies",
+            "manifest.modifies", "mod",
+            site.path.empty() ? mod.path + "/mod.json#/mod/modifies"
+                              : site.path,
             "mod '" + mod.manifest.id + "' edits " + kind + " '" + selector
-                + "' without declaring it in 'modifies'"));
+                + "'" + AtNode(site.node)
+                + " without declaring it in 'modifies'"));
     }
 
     /* INFO: a v1 rule body is checked here, not only by the loader: it names a
@@ -1485,8 +1474,7 @@ class Checker {
         }
         if (!compiled.diagnostics.empty()) return;
 
-        CheckGraphPropertyWrites(mod, compiled.graph, path, steps_pointer);
-        CheckCrossModGraphEdits(mod, compiled.graph, path, steps_pointer);
+        CheckGraphPropertyWrites(mod, compiled.graph, path);
     }
 
     /* INFO: outcome-table checks. Run after the reference bucket (S13);
@@ -3151,7 +3139,7 @@ class Checker {
             }
             for (const auto& rule : mod->rules) {
                 const std::string rule_path =
-                    rule.path.empty() ? mod->path + "/rules.json" : rule.path;
+                    rule.path.empty() ? mod->path : rule.path;
                 const bool canonical_body = IsCanonicalRule(rule);
                 const bool v1_body = IsV1RuleBody(rule);
                 CheckRuleBody(rule, *mod, rule_path);
@@ -3193,8 +3181,10 @@ class Checker {
                 }
             }
             for (const auto& mut : mod->mutations) {
-                CheckMutationTarget(mut, ns, mod->path + "/mutations.json");
-                CheckMutation(mut, ns, mod->path + "/mutations.json");
+                const std::string mutation_path =
+                    mut.path.empty() ? mod->path : mut.path;
+                CheckMutationTarget(mut, ns, mutation_path);
+                CheckMutation(mut, ns, mutation_path);
             }
         }
     }
@@ -4822,7 +4812,6 @@ class Checker {
         std::string owner;
     };
     std::map<std::string, PropertyOwner> property_defs_;
-    std::map<std::string, const cardschema::MemberDef*> member_defs_;
     /** @brief Public step id -> verbs it is authored with, for id/verb matches. */
     std::map<std::string, std::set<std::string>> step_verbs_;
     /** @brief `mod|kind|selector` keys already reported by RequireDeclaredEdit. */
@@ -5043,50 +5032,64 @@ std::vector<LoadError> SchemaErrors(
 
 namespace {
 
-/* INFO: runs the stages of `kValidationStageOrder` in order. Inside a stage
- *       the errors of the base mod come first. */
-std::vector<LoadError> FirstFailingStage(
-    const Buckets& buckets, const std::vector<const LoadedMod*>& mods) {
+/* INFO: the bucket groups of one stage, in report order. */
+std::vector<const std::vector<LoadError>*> StageBuckets(
+    const Buckets& buckets, std::string_view stage) {
+    if (stage == "uni") {
+        return {&buckets.ids,     &buckets.refs,      &buckets.tables,
+                &buckets.ops,     &buckets.graph,     &buckets.conflicts,
+                &buckets.deck,    &buckets.selector,  &buckets.entities,
+                &buckets.outcome, &buckets.asset};
+    }
+    if (stage == "events") return {&buckets.events};
+    if (stage == "streaks") return {&buckets.streaks};
+    if (stage == "derived") return {&buckets.derived};
+    if (stage == "presentations") return {&buckets.presentations};
+    if (stage == "texts") return {&buckets.texts};
+    return {};
+}
+
+std::vector<LoadError> BaseFirst(std::vector<LoadError> errors,
+                                 const std::vector<const LoadedMod*>& mods) {
     std::string base_prefix;
     for (const LoadedMod* mod : mods) {
         if (IsBaseModId(mod->manifest.id)) base_prefix = mod->path + "/";
     }
-    const auto base_first = [&](std::vector<LoadError> errors) {
-        std::stable_partition(
-            errors.begin(), errors.end(), [&](const LoadError& error) {
-                return !base_prefix.empty()
-                       && error.path.rfind(base_prefix, 0) == 0;
-            });
-        return errors;
-    };
-    const std::vector<const std::vector<LoadError>*> old_style_kinds = {
-        &buckets.ids,       &buckets.refs,      &buckets.tables,
-        &buckets.ops,       &buckets.graph,     &buckets.conflicts,
-        &buckets.deck,      &buckets.selector,  &buckets.entities,
-        &buckets.outcome,   &buckets.asset};
+    if (base_prefix.empty()) return errors;
+    std::stable_partition(
+        errors.begin(), errors.end(), [&](const LoadError& error) {
+            return error.path.rfind(base_prefix, 0) == 0;
+        });
+    return errors;
+}
+
+/* INFO: runs the stages of `kValidationStageOrder` in order and returns the
+ *       errors of the first stage that has any. */
+std::vector<LoadError> FirstFailingStage(
+    const Buckets& buckets, const std::vector<const LoadedMod*>& mods) {
     for (const std::string_view stage : kValidationStageOrder) {
-        std::vector<LoadError> found;
-        if (stage == "uni") {
-            for (const auto* list : old_style_kinds) {
-                if (!list->empty()) {
-                    found = *list;
-                    break;
-                }
-            }
-        } else if (stage == "events") {
-            found = buckets.events;
-        } else if (stage == "streaks") {
-            found = buckets.streaks;
-        } else if (stage == "derived") {
-            found = buckets.derived;
-        } else if (stage == "presentations") {
-            found = buckets.presentations;
-        } else if (stage == "texts") {
-            found = buckets.texts;
+        for (const auto* list : StageBuckets(buckets, stage)) {
+            if (list->empty()) continue;
+            return BaseFirst(*list, mods);
         }
-        if (!found.empty()) return base_first(std::move(found));
     }
     return {};
+}
+
+/* INFO: the whole set is checked at once by `ValidateSet`, so an error in one
+ *       bucket must not hide an error in another: a rejected mod is rejected
+ *       for every reason the set scan found, not only the first. */
+std::vector<LoadError> AllStageErrors(
+    const Buckets& buckets, const std::vector<const LoadedMod*>& mods) {
+    std::vector<LoadError> all;
+    for (const std::string_view stage : kValidationStageOrder) {
+        for (const auto* list : StageBuckets(buckets, stage)) {
+            if (list->empty()) continue;
+            std::vector<LoadError> ordered = BaseFirst(*list, mods);
+            all.insert(all.end(), ordered.begin(), ordered.end());
+        }
+    }
+    return all;
 }
 
 }  // namespace
@@ -5125,7 +5128,7 @@ SemanticValidator::SetValidation SemanticValidator::ValidateSet(
     for (const LoadedMod& mod : mods) mod_ptrs.push_back(&mod);
     Checker checker(mod_ptrs, /*match_set=*/true, nullptr);
     checker.Run();
-    return SetValidation{FirstFailingStage(checker.buckets(), mod_ptrs),
+    return SetValidation{AllStageErrors(checker.buckets(), mod_ptrs),
                          checker.buckets().warnings};
 }
 

@@ -190,6 +190,8 @@ struct StatusDef {
     std::string duration;               /**< v1: until_removed | ... */
     nlohmann::json display = nlohmann::json::object(); /**< v1 display block. */
     std::string visibility;             /**< v1: public|owner|strict_owner|hidden. */
+    /** Source file this status was read from, for verifier diagnostics. */
+    std::string path;
     nlohmann::json raw;
 };
 
@@ -243,6 +245,8 @@ struct MutationDef {
     nlohmann::json before = nlohmann::json::array(); /**< v1 wrap prologue. */
     nlohmann::json after = nlohmann::json::array();  /**< v1 wrap epilogue. */
     nlohmann::json action_body = nlohmann::json::object(); /**< Verbatim action. */
+    /** Source file this mutation was read from, for verifier diagnostics. */
+    std::string path;
     nlohmann::json raw;
 };
 
