@@ -1,0 +1,162 @@
+/**
+ * @file shopRows.ts
+ * @brief Pure builders for the Shop home: hero picks, shelf rows, feed lists
+ * and per-type lists. Callers pass the already filtered visible items.
+ */
+
+import { activeSale, effectivePrice, isNew } from "$lib/avatar/catalogue";
+import type { Catalogue, CatalogueItem } from "$lib/avatar/types";
+import type { ShopFeed } from "$stores/shopSpace.svelte";
+import { SHOP_TYPES, SHOP_TYPE_META, shopTypeOf, type ShopType } from "./itemTypes";
+import { compareRarity } from "./rarity";
+
+export type ShelfRowTitle =
+	{ kind: "message"; key: string; fallback: string } | { kind: "literal"; text: string };
+
+export type ShelfRowSpec = {
+	id: string;
+	title: ShelfRowTitle;
+	items: CatalogueItem[];
+	feed?: ShopFeed;
+	type?: ShopType;
+};
+
+export type HomeRowsInput = {
+	catalogue: Catalogue;
+	visible: CatalogueItem[];
+	popularOrder: string[];
+	nowMs: number;
+	perRow: number;
+};
+
+export type FeedInput = {
+	visible: CatalogueItem[];
+	popularOrder: string[];
+	wishlist: Set<string>;
+	nowMs: number;
+};
+
+function addedMs(item: CatalogueItem): number {
+	return item.added ? Date.parse(item.added) : 0;
+}
+
+function isWindowOpen(row: { from?: string; until?: string }, nowMs: number): boolean {
+	if (row.from && nowMs < Date.parse(row.from)) return false;
+	if (row.until && nowMs >= Date.parse(row.until)) return false;
+	return true;
+}
+
+/** The hero picks: curated ids, then sets and table items, then the rest. */
+export function buildHeroItems(
+	catalogue: Catalogue,
+	visible: CatalogueItem[],
+	limit: number
+): CatalogueItem[] {
+	const picked: CatalogueItem[] = [];
+	const push = (item: CatalogueItem | undefined): void => {
+		if (!item || picked.length >= limit) return;
+		if (picked.some((entry) => entry.id === item.id)) return;
+		picked.push(item);
+	};
+
+	for (const id of catalogue.curation.hero) {
+		push(visible.find((item) => item.id === id));
+	}
+	for (const item of visible) {
+		if (item.slot === "set" || shopTypeOf(item) !== "avatar") push(item);
+	}
+	for (const item of visible) {
+		push(item);
+	}
+	return picked;
+}
+
+function popularItems(visible: CatalogueItem[], popularOrder: string[]): CatalogueItem[] {
+	const rank = new Map(popularOrder.map((id, index) => [id, index]));
+	const unranked = popularOrder.length;
+	return visible
+		.map((item, index) => ({ item, index }))
+		.sort(
+			(a, b) =>
+				(rank.get(a.item.id) ?? unranked) - (rank.get(b.item.id) ?? unranked) || a.index - b.index
+		)
+		.map(({ item }) => item);
+}
+
+/** The items a feed lists, in feed order. */
+export function buildFeedItems(feed: ShopFeed, input: FeedInput): CatalogueItem[] {
+	const { visible, popularOrder, wishlist, nowMs } = input;
+	switch (feed) {
+		case "new":
+			return visible.filter((item) => isNew(item, nowMs)).sort((a, b) => addedMs(b) - addedMs(a));
+		case "sale":
+			return visible
+				.filter((item) => activeSale(item, nowMs))
+				.sort(
+					(a, b) =>
+						(activeSale(b, nowMs)?.percentOff ?? 0) - (activeSale(a, nowMs)?.percentOff ?? 0)
+				);
+		case "cheapest":
+			return [...visible].sort((a, b) => effectivePrice(a, nowMs) - effectivePrice(b, nowMs));
+		case "popular":
+			return popularItems(visible, popularOrder);
+		case "wishlist":
+			return visible.filter((item) => wishlist.has(item.id));
+		case "home":
+			return [...visible];
+	}
+}
+
+/** The items of one type, lowest rarity first, then by name. */
+export function buildTypeItems(type: ShopType, visible: CatalogueItem[]): CatalogueItem[] {
+	return visible
+		.filter((item) => shopTypeOf(item) === type)
+		.sort((a, b) => compareRarity(a.rarity, b.rarity) || a.name.localeCompare(b.name));
+}
+
+/** The home shelves: new, sale, themed, popular, then one per type. */
+export function buildHomeRows(input: HomeRowsInput): ShelfRowSpec[] {
+	const { catalogue, visible, popularOrder, nowMs, perRow } = input;
+	const feedInput: FeedInput = { visible, popularOrder, wishlist: new Set(), nowMs };
+	const rows: ShelfRowSpec[] = [];
+	const addRow = (spec: ShelfRowSpec): void => {
+		if (spec.items.length > 0) rows.push({ ...spec, items: spec.items.slice(0, perRow) });
+	};
+
+	addRow({
+		id: "new",
+		title: { kind: "message", key: "shop_row_new", fallback: "New" },
+		items: buildFeedItems("new", feedInput),
+		feed: "new"
+	});
+	addRow({
+		id: "sale",
+		title: { kind: "message", key: "shop_row_sale", fallback: "On sale" },
+		items: buildFeedItems("sale", feedInput),
+		feed: "sale"
+	});
+	catalogue.curation.rows.forEach((row, index) => {
+		if (!isWindowOpen(row, nowMs)) return;
+		const items = row.itemIds
+			.map((id) => visible.find((item) => item.id === id))
+			.filter((item): item is CatalogueItem => item !== undefined);
+		addRow({ id: `theme-${index}`, title: { kind: "literal", text: row.title }, items });
+	});
+	const ranked = new Set(popularOrder);
+	addRow({
+		id: "popular",
+		title: { kind: "message", key: "shop_row_popular", fallback: "Popular" },
+		items: buildFeedItems("popular", feedInput).filter((item) => ranked.has(item.id)),
+		feed: "popular"
+	});
+	for (const type of SHOP_TYPES) {
+		const { labelKey, fallback } = SHOP_TYPE_META[type];
+		addRow({
+			id: `type-${type}`,
+			title: { kind: "message", key: labelKey, fallback },
+			items: buildTypeItems(type, visible),
+			type
+		});
+	}
+	return rows;
+}
