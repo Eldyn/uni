@@ -44,6 +44,30 @@ export function isAvailable(item: CatalogueItem, now: Date): boolean {
 	return true;
 }
 
+const NEW_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Whether the item was added within the last 30 days. */
+export function isNew(item: CatalogueItem, nowMs: number): boolean {
+	if (!item.added) return false;
+	const age = nowMs - Date.parse(item.added);
+	return age >= 0 && age < NEW_WINDOW_MS;
+}
+
+/** The sale price and discount when the item's sale window is open. */
+export function activeSale(
+	item: CatalogueItem,
+	nowMs: number
+): { price: number; percentOff: number } | null {
+	const { sale } = item;
+	if (!sale || nowMs < Date.parse(sale.from) || nowMs >= Date.parse(sale.until)) return null;
+	return { price: sale.price, percentOff: Math.round((1 - sale.price / item.price) * 100) };
+}
+
+/** The price a buyer pays now: the sale price in its window, else the list price. */
+export function effectivePrice(item: CatalogueItem, nowMs: number): number {
+	return activeSale(item, nowMs)?.price ?? item.price;
+}
+
 /** Purchasable items: not hidden, not unlisted, available, not a starter. */
 export function shopItems(now: Date): CatalogueItem[] {
 	return getCatalogue().items.filter(
@@ -55,7 +79,7 @@ export function shopItems(now: Date): CatalogueItem[] {
 export function featuredItems(now: Date): CatalogueItem[] {
 	const visible = new Set(shopItems(now).map((item) => item.id));
 	return getCatalogue()
-		.featured.filter((id) => visible.has(id))
+		.curation.hero.filter((id) => visible.has(id))
 		.map((id) => getItem(id) as CatalogueItem);
 }
 

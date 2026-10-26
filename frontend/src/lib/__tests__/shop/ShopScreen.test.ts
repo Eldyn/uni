@@ -97,7 +97,7 @@ vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 }));
 
 function fixture(overrides: Partial<Catalogue> = {}): Catalogue {
-	return { ...avatarFixture(), featured: ALL_IDS, ...overrides };
+	return { ...avatarFixture(), curation: { hero: ALL_IDS, rows: [] }, ...overrides };
 }
 
 function cardIds(container: HTMLElement): string[] {
@@ -506,7 +506,9 @@ describe("ShopScreen", () => {
 		];
 		shopMock.popular.mockResolvedValue({ ok: true, items: popular });
 		setCatalogueForTest(
-			fixture({ featured: ["uni:motif_patches", "uni:hat_cap", "uni:eyes_dot"] })
+			fixture({
+				curation: { hero: ["uni:motif_patches", "uni:hat_cap", "uni:eyes_dot"], rows: [] }
+			})
 		);
 		const { container } = render(ShopScreen);
 		flushSync();
@@ -682,7 +684,9 @@ describe("ShopScreen", () => {
 	});
 
 	it("leads the hero row with the first featured item", () => {
-		setCatalogueForTest(fixture({ featured: ["uni:hat_cap", "uni:mask_bandit"] }));
+		setCatalogueForTest(
+			fixture({ curation: { hero: ["uni:hat_cap", "uni:mask_bandit"], rows: [] } })
+		);
 		const { container } = render(ShopScreen);
 		flushSync();
 		expect(container.querySelector("[data-featured-id]")?.getAttribute("data-featured-id")).toBe(
@@ -691,14 +695,14 @@ describe("ShopScreen", () => {
 	});
 
 	it("renders no heroes when the catalogue has no items", () => {
-		setCatalogueForTest(fixture({ featured: [], items: [] }));
+		setCatalogueForTest(fixture({ curation: { hero: [], rows: [] }, items: [] }));
 		const { container } = render(ShopScreen);
 		flushSync();
 		expect(container.querySelector("[data-featured-id]")).toBeNull();
 	});
 
 	it("shows the featured item worn on the hero preview", () => {
-		setCatalogueForTest(fixture({ featured: ["uni:hat_cap"] }));
+		setCatalogueForTest(fixture({ curation: { hero: ["uni:hat_cap"], rows: [] } }));
 		render(ShopScreen);
 		flushSync();
 
@@ -744,7 +748,7 @@ describe("ShopScreen", () => {
 	});
 
 	it("opens the purchase modal from a hero and previews it on the stage", async () => {
-		setCatalogueForTest(fixture({ featured: ["uni:hat_cap"] }));
+		setCatalogueForTest(fixture({ curation: { hero: ["uni:hat_cap"], rows: [] } }));
 		const { container } = render(ShopScreen);
 		flushSync();
 
@@ -902,7 +906,7 @@ describe("ShopScreen", () => {
 	});
 
 	it("previews a palette color on the stage", async () => {
-		setCatalogueForTest(fixture({ featured: ["uni:hat_cap"] }));
+		setCatalogueForTest(fixture({ curation: { hero: ["uni:hat_cap"], rows: [] } }));
 		const { container } = render(ShopScreen);
 		flushSync();
 

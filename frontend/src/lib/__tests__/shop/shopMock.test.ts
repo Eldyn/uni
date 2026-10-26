@@ -19,7 +19,7 @@ function makeItem(overrides: Partial<CatalogueItem> = {}): CatalogueItem {
 }
 
 function makeCatalogue(items: CatalogueItem[], palettes: Palette[] = []): Catalogue {
-	return { version: 1, shape_sockets: {}, palettes, items, featured: [] };
+	return { version: 1, shape_sockets: {}, palettes, items, curation: { hero: [], rows: [] } };
 }
 
 describe("isBuyableNow", () => {

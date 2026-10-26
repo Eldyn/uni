@@ -54,7 +54,7 @@ function validCatalogue(): Record<string, unknown> {
 				starter: true
 			}
 		],
-		featured: ["uni:eyes_dot"]
+		curation: { hero: ["uni:eyes_dot"], rows: [] }
 	};
 }
 
@@ -67,7 +67,7 @@ describe("parseCatalogue", () => {
 		const catalogue = parseCatalogue(validCatalogue());
 		expect(catalogue.version).toBe(1);
 		expect(catalogue.items).toHaveLength(3);
-		expect(catalogue.featured).toEqual(["uni:eyes_dot"]);
+		expect(catalogue.curation.hero).toEqual(["uni:eyes_dot"]);
 	});
 
 	it("rejects an item id without a namespace colon", () => {
@@ -171,9 +171,9 @@ describe("parseCatalogue", () => {
 		expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
 	});
 
-	it("rejects a featured id that is not an item", () => {
+	it("rejects a hero id that is not an item", () => {
 		const catalogue = validCatalogue();
-		catalogue.featured = ["uni:eyes_dot", "uni:missing"];
+		catalogue.curation = { hero: ["uni:eyes_dot", "uni:missing"], rows: [] };
 		expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
 	});
 

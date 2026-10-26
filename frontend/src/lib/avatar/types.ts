@@ -45,6 +45,26 @@ export interface CatalogueItem {
 	unlisted?: boolean; // not shown until granted
 	available_from?: string; // ISO UTC
 	available_until?: string; // ISO UTC, exclusive
+	added?: string; // ISO UTC; "new" for 30 days after
+	sale?: ItemSale;
+}
+
+export interface ItemSale {
+	price: number; // below the item price
+	from: string; // ISO UTC
+	until: string; // ISO UTC, exclusive
+}
+
+export interface CurationRow {
+	title: string;
+	itemIds: string[];
+	from?: string; // ISO UTC
+	until?: string; // ISO UTC, exclusive
+}
+
+export interface Curation {
+	hero: string[];
+	rows: CurationRow[];
 }
 
 export interface Swatch {
@@ -69,7 +89,7 @@ export interface Catalogue {
 	shape_sockets: Record<string, Record<Socket, [number, number]>>;
 	palettes: Palette[];
 	items: CatalogueItem[];
-	featured: string[];
+	curation: Curation;
 }
 
 export interface SlotChoice {

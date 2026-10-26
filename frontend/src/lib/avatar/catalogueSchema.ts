@@ -49,6 +49,28 @@ const itemAssetSchema = z.discriminatedUnion("kind", [
 	})
 ]);
 
+const isoDate = z.string().refine((value) => !Number.isNaN(Date.parse(value)), {
+	message: "must be an ISO date"
+});
+
+const saleSchema = z.object({
+	price: z.number().int().nonnegative(),
+	from: isoDate,
+	until: isoDate
+});
+
+const curationSchema = z.object({
+	hero: z.array(z.string()),
+	rows: z.array(
+		z.object({
+			title: z.string(),
+			itemIds: z.array(z.string()),
+			from: isoDate.optional(),
+			until: isoDate.optional()
+		})
+	)
+});
+
 const itemSchema = z.object({
 	id: z.string().regex(NAMESPACED_ID, "id must be namespaced, e.g. uni:eyes_dot"),
 	slot: z.enum(AVATAR_SLOTS),
@@ -73,7 +95,9 @@ const itemSchema = z.object({
 	hidden: z.boolean().optional(),
 	unlisted: z.boolean().optional(),
 	available_from: z.string().optional(),
-	available_until: z.string().optional()
+	available_until: z.string().optional(),
+	added: isoDate.optional(),
+	sale: saleSchema.optional()
 });
 
 const swatchSchema = z.object({
@@ -100,7 +124,7 @@ const baseCatalogueSchema = z.object({
 	shape_sockets: shapeSocketsSchema,
 	palettes: z.array(paletteSchema),
 	items: z.array(itemSchema),
-	featured: z.array(z.string())
+	curation: curationSchema
 });
 
 /** Cross-field catalogue rules: ids, starters, featured, sockets, windows. */
@@ -127,14 +151,25 @@ function refineCatalogue(catalogue: z.infer<typeof baseCatalogueSchema>, ctx: z.
 		}
 	}
 
-	catalogue.featured.forEach((id, index) => {
+	catalogue.curation.hero.forEach((id, index) => {
 		if (!seenIds.has(id)) {
 			ctx.addIssue({
 				code: "custom",
-				message: `featured id "${id}" is not an item`,
-				path: ["featured", index]
+				message: `hero id "${id}" is not an item`,
+				path: ["curation", "hero", index]
 			});
 		}
+	});
+	catalogue.curation.rows.forEach((row, rowIndex) => {
+		row.itemIds.forEach((id, index) => {
+			if (!seenIds.has(id)) {
+				ctx.addIssue({
+					code: "custom",
+					message: `row "${row.title}" id "${id}" is not an item`,
+					path: ["curation", "rows", rowIndex, "itemIds", index]
+				});
+			}
+		});
 	});
 
 	const swatchIds = new Set(
@@ -142,6 +177,13 @@ function refineCatalogue(catalogue: z.infer<typeof baseCatalogueSchema>, ctx: z.
 	);
 
 	catalogue.items.forEach((item, index) => {
+		if (item.sale && item.sale.price >= item.price) {
+			ctx.addIssue({
+				code: "custom",
+				message: `item "${item.id}" sale price must be below its price`,
+				path: ["items", index, "sale", "price"]
+			});
+		}
 		if (item.asset.kind === "still" && PART_SLOTS.includes(item.slot) && !item.socket) {
 			ctx.addIssue({
 				code: "custom",

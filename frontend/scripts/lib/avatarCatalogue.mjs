@@ -72,6 +72,7 @@ function withoutKey(object, key) {
 export function mergeCatalogueFiles(entries) {
 	const sorted = [...entries].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	let meta;
+	let curation = { hero: [], rows: [] };
 	const sockets = {};
 	const palettes = [];
 	const items = [];
@@ -86,6 +87,8 @@ export function mergeCatalogueFiles(entries) {
 		const parts = entry.path.split("/");
 		if (entry.path === "meta.json") {
 			meta = entry.json;
+		} else if (entry.path === "featured.json") {
+			curation = entry.json;
 		} else if (parts[0] === "sockets" && parts.length === 2) {
 			requireStem(entry, entry.json.shape);
 			claimId(socketIds, entry.json.shape, entry.path, "shape socket");
@@ -119,7 +122,7 @@ export function mergeCatalogueFiles(entries) {
 
 	if (!meta) fail("missing 'meta.json'");
 	for (const key of Object.keys(meta)) {
-		if (key !== "version" && key !== "featured") fail(`meta.json: unknown key '${key}'`);
+		if (key !== "version") fail(`meta.json: unknown key '${key}'`);
 	}
 
 	palettes.sort((a, b) => a.order - b.order);
@@ -129,7 +132,7 @@ export function mergeCatalogueFiles(entries) {
 		shape_sockets: sockets,
 		palettes: palettes.map((entry) => entry.palette),
 		items: items.map((entry) => entry.item),
-		featured: meta.featured
+		curation
 	};
 }
 
@@ -139,7 +142,8 @@ export function mergeCatalogueFiles(entries) {
  */
 export function splitCatalogue(doc) {
 	const files = new Map();
-	files.set("meta.json", { version: doc.version, featured: doc.featured });
+	files.set("meta.json", { version: doc.version });
+	files.set("featured.json", doc.curation);
 	for (const [shape, table] of Object.entries(doc.shape_sockets)) {
 		files.set(`sockets/${fileStem(shape)}.json`, { shape, ...table });
 	}

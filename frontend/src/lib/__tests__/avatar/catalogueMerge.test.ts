@@ -15,7 +15,7 @@ const entriesOf = (files: Map<string, unknown>): Entry[] =>
 /** A minimal valid tree: one shape, one palette, two eyes items. */
 function smallTree(): Entry[] {
 	return [
-		{ path: "meta.json", json: { version: 1, featured: [] } },
+		{ path: "meta.json", json: { version: 1 } },
 		{
 			path: "sockets/uni_round.json",
 			json: {

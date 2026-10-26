@@ -263,5 +263,8 @@
 			"price": 500
 		}
 	],
-	"featured": ["uni:eyes_wide", "uni:hat_crown", "uni:set_astronaut"]
+	"curation": {
+		"hero": ["uni:eyes_wide", "uni:hat_crown", "uni:set_astronaut"],
+		"rows": []
+	}
 }

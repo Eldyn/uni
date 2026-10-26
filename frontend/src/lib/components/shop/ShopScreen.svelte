@@ -182,7 +182,7 @@
 	const sectionItems = $derived.by(() => {
 		switch (section) {
 			case "featured": {
-				const featuredIds = new Set(catalogue.featured);
+				const featuredIds = new Set(catalogue.curation.hero);
 				return baseItems.filter((item) => featuredIds.has(item.id));
 			}
 			case "popular": {
@@ -297,7 +297,7 @@
 			picked.push(item);
 		};
 
-		for (const id of catalogue.featured) {
+		for (const id of catalogue.curation.hero) {
 			push(baseItems.find((item) => item.id === id));
 		}
 		for (const item of baseItems) {

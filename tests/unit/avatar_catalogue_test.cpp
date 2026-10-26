@@ -137,7 +137,7 @@ fs::path WriteTree(const std::string& name,
 /** @brief A tree that passes every rule; tests edit one entry of it. */
 std::map<std::string, std::string> SmallTree() {
     return {
-        {"meta.json", R"({"version":1,"featured":[]})"},
+        {"meta.json", R"({"version":1})"},
         {"sockets/uni_round.json",
          R"({"shape":"uni:round","eyes":[1,2],"mouth":[3,4],"head_top":[5,6],"body_center":[7,8]})"},
         {"palettes/basic.json",
