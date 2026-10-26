@@ -433,6 +433,25 @@ describe("a mod event through the presentation binding", () => {
 		}
 	);
 
+	it("plays exactly one skip cue and leaves the core invalid cue out", async () => {
+		ingestUni("skip.json");
+		seatAs("player0");
+		const h = harness();
+
+		h.deliver({
+			id: "turn_skipped",
+			actor: "player1",
+			sequence: 80,
+			round: 0,
+			turn: 0,
+			payload: { target: "player0" }
+		});
+		await flush();
+
+		expect(playSfx.mock.calls.filter(([id]) => id === "uni:skip")).toHaveLength(1);
+		expect(playSfx.mock.calls.some(([id]) => id === "sfx.invalid")).toBe(false);
+	});
+
 	it("plays exactly one reverse cue per direction_changed", async () => {
 		ingestUni("reverse.json");
 		seatAs("player0");
