@@ -39,7 +39,7 @@ export type FeedInput = {
 
 /** Whether the item carries a secret hint; secret items never show in the shop. */
 function isSecret(item: CatalogueItem): boolean {
-	return "secret" in item && item.secret != null;
+	return item.secret != null;
 }
 
 /**

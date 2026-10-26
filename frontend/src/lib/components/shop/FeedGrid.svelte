@@ -22,10 +22,17 @@
 
 	let activeIndex = $state(0);
 	const tabStop = $derived(Math.min(activeIndex, items.length - 1));
+
+	/** A new feed or a new set of entries starts the tab stop on the first card. */
+	const contentKey = $derived(`${title}\n${items.map((entry) => entry.id).join("\n")}`);
+	$effect(() => {
+		void contentKey;
+		activeIndex = 0;
+	});
 </script>
 
 <section class="feed-grid" aria-labelledby={headingId}>
-	<h2 class="feed-title" id={headingId}>{title}</h2>
+	<h2 class="feed-title" id={headingId} tabindex="-1">{title}</h2>
 	{#if items.length > 0}
 		<div
 			class="feed-cards"
@@ -65,6 +72,15 @@
 		text-transform: uppercase;
 		overflow-wrap: anywhere;
 		color: var(--text-h);
+	}
+
+	.feed-title:focus {
+		outline: none;
+	}
+
+	.feed-title:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
 	}
 
 	.feed-cards {

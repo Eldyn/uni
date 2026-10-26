@@ -47,6 +47,7 @@ export interface CatalogueItem {
 	available_until?: string; // ISO UTC, exclusive
 	added?: string; // ISO UTC; "new" for 30 days after
 	sale?: ItemSale;
+	secret?: { hint: string }; // never listed in the shop
 }
 
 export interface ItemSale {

@@ -68,6 +68,7 @@ const RULE_ITEM: RuleSetItem = {
 	price: 250,
 	starter: false,
 	hidden: false,
+	unlisted: false,
 	order: 10
 };
 
@@ -178,8 +179,9 @@ function previewStage(container: HTMLElement): HTMLElement {
 	return stage;
 }
 
+/** Picks a feed the way the shell's nav does. */
 function setFeed(feed: typeof storeShopSpace.feed): void {
-	storeShopSpace.feed = feed;
+	storeNavContext.current?.onSelect(feed);
 	flushSync();
 }
 
@@ -747,6 +749,45 @@ describe("ShopScreen", () => {
 		await fireEvent.input(name, { target: { value: "cap" } });
 
 		expect(cardIds(container)).toEqual(["uni:hat_cap"]);
+	});
+
+	it("moves focus to the grid title after a type tile opens it", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(typeTile(container, "avatar"));
+
+		const title = screen.getByRole("heading", { level: 2, name: "Avatar" });
+		await vi.waitFor(() => expect(document.activeElement).toBe(title));
+	});
+
+	it("moves focus to the grid title after See all opens a feed", async () => {
+		setCatalogueForTest(fixtureWith({ "uni:hat_cap": { added: isoFromNow(-2) } }));
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(row(container, "new").querySelector(".shelf-see-all")!);
+
+		const title = screen.getByRole("heading", { level: 2, name: "New" });
+		await vi.waitFor(() => expect(document.activeElement).toBe(title));
+	});
+
+	it("clears the rarity and name filters when another feed is picked", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		setFeed("cheapest");
+
+		const rarity = container.querySelector<HTMLSelectElement>('[data-filter="rarity"]')!;
+		await fireEvent.change(rarity, { target: { value: "epic" } });
+		const name = container.querySelector<HTMLInputElement>('[data-filter="name"]')!;
+		await fireEvent.input(name, { target: { value: "zzz" } });
+		expect(cardIds(container)).toEqual([]);
+
+		setFeed("popular");
+
+		expect(container.querySelector<HTMLInputElement>('[data-filter="name"]')!.value).toBe("");
+		expect(container.querySelector<HTMLSelectElement>('[data-filter="rarity"]')!.value).toBe("all");
+		expect(cardIds(container)).toEqual(FOR_SALE_IDS);
 	});
 
 	it("says no items match when the filters empty a full grid", async () => {

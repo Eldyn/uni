@@ -97,7 +97,8 @@ const itemSchema = z.object({
 	available_from: z.string().optional(),
 	available_until: z.string().optional(),
 	added: isoDate.optional(),
-	sale: saleSchema.optional()
+	sale: saleSchema.optional(),
+	secret: z.object({ hint: z.string() }).optional()
 });
 
 const swatchSchema = z.object({

@@ -7,7 +7,7 @@
 <script lang="ts">
 	import { getCatalogue } from "$lib/avatar/catalogue";
 	import { itemPreviewLoadout, storefrontBase } from "$lib/avatar/previewLoadout";
-	import { onMount, tick, untrack } from "svelte";
+	import { onMount, tick } from "svelte";
 	import { isSwatchBuyable } from "$lib/shop/shopBackend";
 	import { compareRarity, paletteRarity } from "$lib/shop/rarity";
 	import { getRuleCatalogue, isRuleSetAvailable } from "$lib/shop/rules";
@@ -245,29 +245,40 @@
 		gridSource.length + paletteShelf.length > 0 ? noResultsLabel : emptyLabel
 	);
 
-	function clearDrill(): void {
+	/**
+	 * The one place a feed changes: it also closes an open type or themed
+	 * grid and clears the filters, so a stale search cannot hide the new feed.
+	 */
+	function selectFeed(next: ShopFeed): void {
 		typeFeed = null;
 		themeRowId = null;
+		rarity = "all";
+		query = "";
+		storeShopSpace.feed = next;
 	}
 
-	function selectFeed(next: ShopFeed): void {
-		clearDrill();
-		storeShopSpace.feed = next;
+	/** A drill-in unmounts Home, so focus moves to the new grid's title. */
+	async function focusGridTitle(): Promise<void> {
+		await tick();
+		mainEl?.querySelector<HTMLElement>(".feed-title")?.focus();
 	}
 
 	function openType(type: ShopType): void {
 		themeRowId = null;
 		typeFeed = type;
+		void focusGridTitle();
 	}
 
 	function openRow(row: ShelfRowSpec): void {
 		if (row.feed) {
 			selectFeed(row.feed);
+			void focusGridTitle();
 		} else if (row.type) {
 			openType(row.type);
 		} else {
 			typeFeed = null;
 			themeRowId = row.id;
+			void focusGridTitle();
 		}
 	}
 
@@ -398,12 +409,6 @@
 	$effect(() => {
 		// INFO: an expired session goes to the login flow, not a blank shop.
 		if (needsLogin) storeNavigation.gotoAuth("login");
-	});
-
-	$effect(() => {
-		// INFO: a feed picked anywhere closes an open type or themed grid.
-		void storeShopSpace.feed;
-		untrack(clearDrill);
 	});
 
 	$effect(() => {
