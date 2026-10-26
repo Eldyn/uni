@@ -1,0 +1,7 @@
+{
+  "id": "favours",
+  "title": "Favours",
+  "entries": [
+    { "key": "six", "weight": 1, "value": 6 }
+  ]
+}

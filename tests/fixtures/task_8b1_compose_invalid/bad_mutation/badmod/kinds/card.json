@@ -1,0 +1,9 @@
+{
+  "format_version": "1.0.0",
+  "kind": {
+    "identifier": "badmut:card",
+    "title_format": "Card",
+    "face": { "kind": "text", "color": "red", "label": "1" },
+    "tags": []
+  }
+}

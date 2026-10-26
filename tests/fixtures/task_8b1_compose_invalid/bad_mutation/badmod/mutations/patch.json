@@ -1,0 +1,13 @@
+{
+  "format_version": "1.0.0",
+  "mutation": {
+    "identifier": "badmut:patch",
+    "target": "badmut:card",
+    "replace_step": {
+      "verb": "draw_cards",
+      "with": [
+        { "draw_cards": { "target": "@self", "count": 2 } }
+      ]
+    }
+  }
+}

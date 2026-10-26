@@ -1,0 +1,9 @@
+{
+  "format_version": "1.0.0",
+  "kind": {
+    "identifier": "uni:blue_two",
+    "title_format": "Blue 2",
+    "face": { "kind": "text", "color": "blue", "label": "2" },
+    "tags": []
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "uni:compose",
+    "event": "after:draw",
+    "tags": ["uni:composed"],
+    "steps": [
+      { "prompt": { "kind": "choose_color", "target": "@self" },
+        "id": "pick_color" },
+      { "set": "@match.uni:active_color = $pick_color" },
+      { "prompt": { "kind": "choose_player", "target": "@self" },
+        "id": "pick_player" },
+      { "id": "deal",
+        "draw_cards": { "target": "$pick_player", "count": 1 } },
+      { "if": {
+          "when": "playable($card)",
+          "then": [ { "emit_signal": { "name": "compose_playable" } } ],
+          "else": [ { "emit_signal": { "name": "compose_unplayable" } } ]
+      } },
+      { "id": "roll", "roll_table": { "table": "favours" } },
+      { "if": {
+          "when": "outcome_is('six')",
+          "then": [ { "emit_signal": { "name": "compose_six" } } ],
+          "else": [ { "emit_signal": { "name": "compose_other" } } ]
+      } },
+      { "id": "reaction",
+        "open_window": {
+          "responders": "@others",
+          "kind": "jump_in",
+          "duration_ms": 800,
+          "hold_turn": true,
+          "deflect": true,
+          "accepts": "$responder.seat == 1 && $response.kind == 'uni:red_one'",
+          "if_nobody_responds": [],
+          "if_someone_responds": []
+      } }
+    ]
+  }
+}

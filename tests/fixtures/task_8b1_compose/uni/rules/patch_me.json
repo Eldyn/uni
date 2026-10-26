@@ -1,0 +1,14 @@
+{
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "uni:patch_me",
+    "event": "before:play",
+    "tags": ["uni:patchable"],
+    "steps": [
+      { "id": "patch_draw",
+        "draw_cards": { "target": "@self", "count": 1 } },
+      { "id": "kept", "emit_signal": { "name": "compose_kept" } },
+      { "id": "removable", "emit_signal": { "name": "compose_removed" } }
+    ]
+  }
+}

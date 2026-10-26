@@ -1,0 +1,14 @@
+{
+  "format_version": "1.0.0",
+  "mod": {
+    "identifier": "uni",
+    "name": "8b-1 Composition Fixture",
+    "version": "1.0.0",
+    "modifies": [
+      {
+        "kind": "rule",
+        "selector": "has_tag($rule, 'uni:patchable')"
+      }
+    ]
+  }
+}

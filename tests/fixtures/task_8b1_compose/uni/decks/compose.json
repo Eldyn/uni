@@ -1,0 +1,13 @@
+{
+  "format_version": "1.0.0",
+  "deck": {
+    "identifier": "uni:compose",
+    "name": "8b-1 Composition",
+    "mods": ["uni"],
+    "cards": [
+      { "kind": "uni:red_one", "copies": 8 },
+      { "kind": "uni:blue_two", "copies": 8 },
+      { "kind": "uni:red_three", "copies": 4 }
+    ]
+  }
+}
