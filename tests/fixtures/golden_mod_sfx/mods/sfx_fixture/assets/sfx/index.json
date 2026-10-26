@@ -1,0 +1,20 @@
+{
+  "id": "sfx",
+  "license": "CC0-1.0",
+  "author": "fixtures",
+  "slots": {},
+  "uni:sounds": {
+    "format_version": "1.0.0",
+    "cues": {
+      "apple": {
+        "takes": [{ "src": "apple.m4a" }, { "src": "apple.ogg" }],
+        "gain": 0.8,
+        "pitch_range": [1, 1],
+        "channel": "ui",
+        "cooldown_ms": 0,
+        "max_concurrent": 2,
+        "priority": 5
+      }
+    }
+  }
+}

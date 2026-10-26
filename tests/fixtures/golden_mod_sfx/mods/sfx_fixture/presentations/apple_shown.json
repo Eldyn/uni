@@ -1,0 +1,14 @@
+{
+  "uni:format_version": "1.0.0",
+  "uni:binding": {
+    "uni:description": { "uni:identifier": "sfx_fixture:apple_shown" },
+    "uni:event": "turn_skipped",
+    "uni:cases": [
+      {
+        "uni:present": {
+          "uni:sounds": [{ "uni:sound": "apple" }]
+        }
+      }
+    ]
+  }
+}
