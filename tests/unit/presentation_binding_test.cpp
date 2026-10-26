@@ -1893,7 +1893,7 @@ struct CueBinding {
     const char* binding_id;
     const char* event;
     std::size_t cases;
-    std::size_t cases_with_log;
+    std::vector<bool> log_cases;
     const char* cue;
 };
 
@@ -1945,11 +1945,14 @@ TEST_CASE("uni sfx: each moment names its cue once per case") {
     REQUIRE(uni != nullptr);
 
     const CueBinding expected[] = {
-        {"uni:play_log", "card_played", 2, 1, "play"},
-        {"uni:draw_log", "cards_drawn", 6, 6, "draw"},
-        {"uni:skip_log", "turn_skipped", 4, 4, "skip"},
-        {"uni:reverse_log", "direction_changed", 4, 4, "reverse"},
-        {"uni:wild_log", "active_type_changed", 6, 6, "wild"},
+        {"uni:play_log", "card_played", 3, {false, true, false}, "play"},
+        {"uni:draw_log", "cards_drawn", 6, {true, true, true, true, true, true},
+         "draw"},
+        {"uni:skip_log", "turn_skipped", 4, {true, true, true, true}, "skip"},
+        {"uni:reverse_log", "direction_changed", 4,
+         {true, true, true, true}, "reverse"},
+        {"uni:wild_log", "active_type_changed", 6,
+         {true, true, true, true, true, true}, "wild"},
     };
     for (const CueBinding& row : expected) {
         CAPTURE(row.binding_id);
@@ -1957,12 +1960,13 @@ TEST_CASE("uni sfx: each moment names its cue once per case") {
         REQUIRE(binding != nullptr);
         CHECK(binding->event == row.event);
         REQUIRE(binding->cases.size() == row.cases);
+        REQUIRE(row.log_cases.size() == row.cases);
         for (std::size_t index = 0; index < binding->cases.size(); ++index) {
             CAPTURE(index);
             const auto& binding_case = binding->cases[index];
             REQUIRE(binding_case.sounds.size() == 1);
             CHECK(binding_case.sounds[0].sound == row.cue);
-            CHECK(binding_case.log.has_value() == (index < row.cases_with_log));
+            CHECK(binding_case.log.has_value() == row.log_cases[index]);
         }
     }
 }
