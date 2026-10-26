@@ -264,12 +264,20 @@ OpResult OpApplyStatus(ecs::EntityStore& store, const OpArgs& args,
     }
 
     // INFO: duration is optional; absent means "no duration leg stored". A
-    //       present-but-malformed duration is a fail-safe no-op.
+    //       present-but-malformed duration is a fail-safe no-op. When the step
+    //       supplies none, a loaded definition's v1 `duration` is the default
+    //       leg (`until_removed` maps to no expiry); an unknown token keeps the
+    //       engine default so a hand-built definition cannot arm a bogus leg.
     ecs::DurationSpec duration{ecs::DurationUnit::kTurns, 0};
     const json* raw_duration = args.GetObject("duration");
     if (raw_duration == nullptr) raw_duration = args.GetArray("duration");
     if (raw_duration != nullptr && !ParseDuration(*raw_duration, duration)) {
         return OpResult::Resolved();
+    }
+    if (raw_duration == nullptr && definition != nullptr) {
+        const std::optional<ecs::DurationSpec> declared =
+            status::ParseStatusDuration(definition->duration);
+        if (declared.has_value()) duration = *declared;
     }
 
     status::ApplyRequest request;

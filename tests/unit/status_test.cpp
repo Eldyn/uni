@@ -506,3 +506,14 @@ TEST_CASE("status: the v1 stack tokens map onto engine policies") {
     CHECK_FALSE(match::status::ParseStackToken("cap:").has_value());
     CHECK_FALSE(match::status::ParseStackToken("bogus").has_value());
 }
+
+TEST_CASE("status: the v1 until_removed duration maps to no leg") {
+    const auto permanent = match::status::ParseStatusDuration("until_removed");
+    REQUIRE(permanent.has_value());
+    CHECK(permanent->unit == DurationUnit::kTurns);
+    CHECK(permanent->value == 0);
+
+    CHECK_FALSE(match::status::ParseStatusDuration("turns").has_value());
+    CHECK_FALSE(match::status::ParseStatusDuration("").has_value());
+    CHECK_FALSE(match::status::ParseStatusDuration("forever").has_value());
+}

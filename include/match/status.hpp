@@ -61,6 +61,27 @@ struct StackSpec {
 std::optional<StackSpec> ParseStackToken(std::string_view token);
 
 /**
+ * @brief Map a v1 status `duration` token to the engine leg it declares.
+ *
+ * `until_removed` is the only token the v1 dialect defines (spec §5.7): the
+ * status carries no expiry leg and persists until an op removes it. The
+ * returned spec is therefore the same "no duration" leg the op path stores for
+ * an apply that supplies no duration. Any other token is `nullopt`, so the
+ * loader rejects a declaration the engine cannot honour instead of storing it
+ * and ignoring it.
+ */
+std::optional<ecs::DurationSpec> ParseStatusDuration(std::string_view token);
+
+/**
+ * @brief Map a v1 status `scope` token to the engine behaviour.
+ *
+ * A status instance lives on one entity, which is the `seat` scope; the engine
+ * has no match-level status list yet. `seat` maps to `true`; `match` and every
+ * other token map to `false`, so the loader can reject them by name.
+ */
+bool IsStatusScopeSupported(std::string_view token);
+
+/**
  * @struct ApplyRequest
  * @brief A fully resolved incoming status instance (def defaults merged).
  *

@@ -888,6 +888,110 @@ TEST_CASE("modloader: v1 status stack is the spec §5.7 closed set") {
     }
 }
 
+TEST_CASE("modloader: v1 status scope and duration map or reject") {
+    TempModsRoot tmp;
+    tmp.Write("lifecycle", "mod.json", kMinimalManifest);
+
+    const auto scan = [&tmp](const std::string& body) {
+        tmp.Write("lifecycle", "statuses/s.json", body);
+        LoadResult result = ScanModsDirectory(tmp.root.string());
+        fs::remove(tmp.root / "lifecycle" / "statuses" / "s.json");
+        return result;
+    };
+    const auto status = [](const std::string& fields) {
+        return std::string(R"json({"format_version": "1.0.0", "status": {
+            "identifier": "minimal:s", "stack": "replace")json")
+             + fields + "}}";
+    };
+
+    SUBCASE("seat and until_removed load") {
+        const LoadResult result =
+            scan(status(R"json(, "scope": "seat", "duration": "until_removed")json"));
+        REQUIRE(result.ok());
+        REQUIRE(result.mods[0].statuses.size() == 1);
+        CHECK(result.mods[0].statuses[0].scope == "seat");
+        CHECK(result.mods[0].statuses[0].duration == "until_removed");
+    }
+    SUBCASE("an omitted scope and duration take the engine defaults") {
+        const LoadResult result = scan(status(""));
+        REQUIRE(result.ok());
+        REQUIRE(result.mods[0].statuses.size() == 1);
+        CHECK(result.mods[0].statuses[0].scope == "seat");
+        CHECK(result.mods[0].statuses[0].duration == "until_removed");
+    }
+    SUBCASE("match scope has no engine representation") {
+        const LoadResult result = scan(status(R"json(, "scope": "match")json"));
+        CHECK_FALSE(result.ok());
+        CHECK(HasCheckPath(result.errors, "status.scope", "#/status/scope"));
+        CHECK(HasMessage(result.errors, "status.scope", "only 'seat'"));
+    }
+    SUBCASE("an unknown scope is a named error") {
+        const LoadResult result = scan(status(R"json(, "scope": "table")json"));
+        CHECK_FALSE(result.ok());
+        CHECK(HasCheckPath(result.errors, "status.scope", "#/status/scope"));
+    }
+    SUBCASE("a non-string scope is a named error") {
+        const LoadResult result = scan(status(R"json(, "scope": 1)json"));
+        CHECK_FALSE(result.ok());
+        CHECK(HasCheckPath(result.errors, "status.scope", "#/status/scope"));
+    }
+    SUBCASE("a duration the engine cannot honour is rejected") {
+        const LoadResult result = scan(status(R"json(, "duration": "turns")json"));
+        CHECK_FALSE(result.ok());
+        CHECK(
+            HasCheckPath(result.errors, "status.duration", "#/status/duration"));
+        CHECK(HasMessage(result.errors, "status.duration", "until_removed"));
+    }
+    SUBCASE("a non-string duration is a named error") {
+        const LoadResult result = scan(status(R"json(, "duration": 2)json"));
+        CHECK_FALSE(result.ok());
+        CHECK(
+            HasCheckPath(result.errors, "status.duration", "#/status/duration"));
+    }
+}
+
+TEST_CASE("modloader: v1 status visibility is the four-value enum") {
+    TempModsRoot tmp;
+    tmp.Write("vis", "mod.json", kMinimalManifest);
+
+    const auto scan = [&tmp](const std::string& visibility) {
+        tmp.Write("vis", "statuses/s.json",
+                  std::string(R"json({"format_version": "1.0.0", "status": {
+                      "identifier": "minimal:s", "stack": "replace",
+                      "visibility": )json")
+                      + visibility + "}}");
+        LoadResult result = ScanModsDirectory(tmp.root.string());
+        fs::remove(tmp.root / "vis" / "statuses" / "s.json");
+        return result;
+    };
+
+    const std::pair<const char*, const char*> visibilities[] = {
+        {"\"public\"", "public"},
+        {"\"owner\"", "owner"},
+        {"\"strict_owner\"", "strict_owner"},
+        {"\"hidden\"", "hidden"}};
+    for (const auto& [literal, expected] : visibilities) {
+        CAPTURE(literal);
+        const LoadResult result = scan(literal);
+        CHECK(result.ok());
+        REQUIRE(result.mods[0].statuses.size() == 1);
+        CHECK(result.mods[0].statuses[0].visibility == expected);
+    }
+    SUBCASE("a typo is a named load error") {
+        const LoadResult result = scan("\"pubic\"");
+        CHECK_FALSE(result.ok());
+        CHECK(HasCheckPath(result.errors, "status.visibility",
+                           "#/status/visibility"));
+        CHECK(HasMessage(result.errors, "status.visibility", "strict_owner"));
+    }
+    SUBCASE("a non-string visibility is a named error") {
+        const LoadResult result = scan("true");
+        CHECK_FALSE(result.ok());
+        CHECK(HasCheckPath(result.errors, "status.visibility",
+                           "#/status/visibility"));
+    }
+}
+
 TEST_CASE("modloader: v1 mutation maps the step action and keeps $replaced") {
     TempModsRoot tmp;
     tmp.Write("mut", "mod.json", kMinimalManifest);

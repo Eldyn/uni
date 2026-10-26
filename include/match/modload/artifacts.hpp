@@ -195,8 +195,8 @@ struct StatusDef {
     std::string title;
     std::string stack_policy;           /**< replace|accumulate|... */
     bool hidden = false;
-    std::string scope;                  /**< v1: seat | match. */
-    std::string duration;               /**< v1: until_removed | ... */
+    std::string scope;                  /**< v1: seat (match rejected). */
+    std::string duration;               /**< v1: until_removed. */
     nlohmann::json display = nlohmann::json::object(); /**< v1 display block. */
     std::string visibility;             /**< v1: public|owner|strict_owner|hidden. */
     /** Source file this status was read from, for verifier diagnostics. */

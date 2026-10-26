@@ -2,6 +2,7 @@
 
 #include <match/expr/evaluator.hpp>
 #include <match/expr/parser.hpp>
+#include <match/modload/mutation_target.hpp>
 #include <match/modload/step_catalogue.hpp>
 #include <match/modload/step_compiler.hpp>
 
@@ -1131,46 +1132,6 @@ bool HasAfterOrdering(const modload::MutationDef& mutation) {
     return false;
 }
 
-/** @brief `$rule` bound to one rule's id and tags, for target expressions. */
-class RuleTargetContext : public match::expr::EvalContext {
-public:
-    RuleTargetContext(uint64_t id, const std::vector<std::string>& tags)
-        : id_(id), tags_(tags) {}
-
-    std::vector<match::expr::EntityRef> ResolveSelector(
-        std::string_view) const override {
-        return {};
-    }
-    std::optional<match::expr::Value> ReadProperty(
-        match::expr::EntityRef, std::string_view) const override {
-        return std::nullopt;
-    }
-    bool WriteProperty(match::expr::EntityRef, std::string_view,
-                       const match::expr::Value&) override {
-        return false;
-    }
-    std::optional<match::expr::Value> GetVariable(
-        std::string_view name) const override {
-        if (name != "rule") return std::nullopt;
-        return match::expr::Value(
-            match::expr::EntityRef{match::expr::Type::kRule, id_});
-    }
-    bool HasTag(match::expr::EntityRef entity,
-                std::string_view tag) const override {
-        if (entity.kind != match::expr::Type::kRule) return false;
-        return std::find(tags_.begin(), tags_.end(), tag) != tags_.end();
-    }
-    int64_t Random(int64_t low, int64_t) override { return low; }
-    int64_t StatusMagnitude(match::expr::EntityRef,
-                            std::string_view) const override {
-        return 0;
-    }
-
-private:
-    uint64_t id_;
-    const std::vector<std::string>& tags_;
-};
-
 /** @brief Evaluate a v1 mutation's `target` against one rule. */
 std::optional<bool> TargetMatches(const modload::MutationDef& mutation,
                                   const MutationCompileOptions& options) {
@@ -1180,30 +1141,14 @@ std::optional<bool> TargetMatches(const modload::MutationDef& mutation,
                      "inert");
         return std::nullopt;
     }
-    const match::expr::ParseResult parsed =
-        match::expr::ParseExpression(mutation.target);
-    if (parsed.error.has_value()) {
-        Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
-                     "' target is not an expression: ",
-                     match::expr::FormatParseError(*parsed.error), "; inert");
+    const modload::MutationTargetEvaluation evaluated =
+        modload::EvaluateMutationTarget(mutation, options.rule_tags);
+    if (!evaluated.matched.has_value()) {
+        Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id, "' ",
+                     evaluated.error, "; inert");
         return std::nullopt;
     }
-    RuleTargetContext context(0, options.rule_tags);
-    const match::expr::EvalResult evaluated =
-        match::expr::Evaluate(*parsed.root, context);
-    if (const auto* error = std::get_if<match::expr::EvalError>(&evaluated)) {
-        Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
-                     "' target failed: ", error->code, ": ", error->message,
-                     "; inert");
-        return std::nullopt;
-    }
-    const bool* matched = std::get_if<bool>(&std::get<match::expr::Value>(evaluated));
-    if (matched == nullptr) {
-        Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
-                     "' target is not a boolean; inert");
-        return std::nullopt;
-    }
-    return *matched;
+    return *evaluated.matched;
 }
 
 /**

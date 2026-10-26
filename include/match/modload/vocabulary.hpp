@@ -834,6 +834,21 @@ inline bool IsDurationUnit(const std::string& token) {
     return false;
 }
 
+/** @brief The v1 status visibility closed set (spec §5.6/§5.7). */
+inline const std::vector<std::string>& StatusVisibilityTokens() {
+    static const std::vector<std::string> kTokens = {
+        "public", "owner", "strict_owner", "hidden"};
+    return kTokens;
+}
+
+/** @brief True when `token` is a declared status visibility. */
+inline bool IsStatusVisibilityToken(const std::string& token) {
+    for (const auto& t : StatusVisibilityTokens()) {
+        if (t == token) return true;
+    }
+    return false;
+}
+
 /**
  * @brief True when `policy` is a stack token the engine can honour.
  *

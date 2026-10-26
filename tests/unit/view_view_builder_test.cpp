@@ -331,6 +331,14 @@ TEST_CASE("view filter: statuses read the v1 visibility and display") {
     open.status_id = "v1mod:open";
     open.visibility = "public";
     mod.statuses.push_back(open);
+    /* INFO: a hand-built definition can still carry a token the loader would
+     *       reject; the projection fails closed rather than publishing it. */
+    StatusDef typo;
+    typo.id = "typo";
+    typo.namespace_id = "v1mod";
+    typo.status_id = "v1mod:typo";
+    typo.visibility = "pubic";
+    mod.statuses.push_back(typo);
 
     std::vector<LoadedMod> mods = content.mods;
     mods.push_back(std::move(mod));
@@ -342,6 +350,8 @@ TEST_CASE("view filter: statuses read the v1 visibility and display") {
     CHECK(definition->display["icon"] == "ui/debt");
     CHECK(builder.StatusHidden("v1mod:secret"));
     CHECK_FALSE(builder.StatusHidden("v1mod:open"));
+    CHECK(builder.StatusVisibility("v1mod:typo") == "hidden");
+    CHECK(builder.StatusHidden("v1mod:typo"));
     CHECK(builder.StatusDefinition("v1mod:missing") == nullptr);
 
     const ecs::Entity player0 = *engine->FindPlayer("player0");

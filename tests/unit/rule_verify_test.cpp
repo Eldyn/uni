@@ -261,6 +261,37 @@ MutationDef MutationById(const std::string& mod, const std::string& id,
     return mutation;
 }
 
+/** @brief A canonical mutation with one authored step list under `key`. */
+MutationDef StepMutation(const std::string& mod, const std::string& id,
+                         const std::string& target, const std::string& action,
+                         const std::string& key, const json& steps) {
+    MutationDef mutation;
+    mutation.id = id;
+    mutation.namespace_id = mod;
+    mutation.mutation_id = mod + ":" + id;
+    mutation.canonical = true;
+    mutation.target = target;
+    mutation.action = action;
+    mutation.step_verb = "draw_cards";
+    mutation.path = "/tmp/uni_rule_verify/" + mod + "/mutations/" + id + ".json";
+    json body = {{"verb", "draw_cards"}};
+    body[key] = steps;
+    mutation.action_body = body;
+    mutation.raw = {{"identifier", mutation.mutation_id},
+                    {"target", target},
+                    {action, body}};
+    if (action == "wrap") {
+        if (key == "before") {
+            mutation.before = steps;
+        } else {
+            mutation.after = steps;
+        }
+    } else {
+        mutation.steps = steps;
+    }
+    return mutation;
+}
+
 }  // namespace
 
 // --- catalogue events ------------------------------------------------------
@@ -888,7 +919,268 @@ TEST_CASE("rule verify: a v1 mutation target cannot be a card id") {
     CHECK(HasMessage(errors, "mutation.target", "card id"));
 }
 
-// --- budgets ---------------------------------------------------------------
+TEST_CASE("rule verify: mutation step lists compile against the target rule schema") {
+    const std::string target = "has_tag($rule, 'uni:draw_penalty')";
+
+    const auto beta_with_rule = [](const std::string& event,
+                                   const json& steps,
+                                   const std::vector<std::string>& tags =
+                                       {"uni:draw_penalty"}) {
+        LoadedMod beta = CanonicalMod("beta");
+        AddCanonicalRule(beta, "draw", event, json(), steps);
+        beta.rules.back().tags = tags;
+        return beta;
+    };
+    const auto alpha_with_mutation = [&target](const MutationDef& mutation,
+                                               bool declare_rule = true) {
+        LoadedMod alpha = CanonicalMod("alpha");
+        if (declare_rule) {
+            alpha.manifest.modifies.push_back(
+                ModModification{"rule", target, "", json::object()});
+        }
+        alpha.mutations.push_back(mutation);
+        return alpha;
+    };
+    const auto validate = [](const LoadedMod& alpha, const LoadedMod& beta) {
+        return SemanticValidator(SchemaDir()).ValidateSet({alpha, beta}).errors;
+    };
+    const json draw_one =
+        json{{"draw_cards", json{{"target", "@next"}, {"count", 1}}}};
+    const json draw_direction =
+        json{{"draw_cards",
+              json{{"target", "@next"},
+                   {"count", json{{"expression", "@match.direction"}}}}}};
+    const json draw_player =
+        json{{"draw_cards",
+              json{{"target", "@next"}, {"count", "$player.hand_size"}}}};
+    const json draw_guarded =
+        json{{"draw_cards", json{{"target", "@next"}, {"count", 1}}},
+             {"when", "defined($played)"}};
+    const json set_beta_mark =
+        json{{"set", "$played.beta:mark = true"}};
+
+    SUBCASE("the loader end-to-end path names the authored file and step") {
+        TempMods mods;
+        mods.Write("beta", "mod.json", ManifestV1("beta"));
+        mods.Write(
+            "beta", "rules/draw.json",
+            json{{"format_version", "1.0.0"},
+                 {"rule",
+                  {{"identifier", "beta:draw"},
+                   {"event", "after:play"},
+                   {"tags", json::array({"uni:draw_penalty"})},
+                   {"steps", json::array({draw_one})}}}}
+                .dump());
+        mods.Write(
+            "alpha", "mod.json",
+            json{{"format_version", "1.0.0"},
+                 {"mod",
+                  {{"identifier", "alpha"},
+                   {"name", "alpha"},
+                   {"version", "1.0.0"},
+                   {"modifies", json::array({json{{"kind", "rule"},
+                                                  {"selector", target}}})}}}}
+                .dump());
+        mods.Write(
+            "alpha", "mutations/m.json",
+            json{{"format_version", "1.0.0"},
+                 {"mutation",
+                  {{"identifier", "alpha:m"},
+                   {"target", target},
+                   {"replace_step",
+                    {{"verb", "draw_cards"},
+                     {"with", json::array({json{{"frobnicate", json::object()}}})}}}}}}
+                .dump());
+        LoadResult loaded = ScanModsDirectory(mods.root.string());
+        REQUIRE(loaded.ok());
+        REQUIRE(loaded.mods.size() == 2);
+        const auto errors =
+            SemanticValidator(SchemaDir()).ValidateSet(loaded.mods).errors;
+        CHECK(HasError(errors, "mutation.steps",
+                       "#/mutation/replace_step/with/0/frobnicate"));
+        CHECK(HasMessage(errors, "mutation.steps", "unknown step verb"));
+        const std::string expected =
+            (mods.root / "alpha" / "mutations" / "m.json").string();
+        bool named_file = false;
+        for (const LoadError& error : errors) {
+            if (error.check == "mutation.steps"
+                && error.path.rfind(expected + "#", 0) == 0) {
+                named_file = true;
+            }
+        }
+        CHECK(named_file);
+    }
+
+    SUBCASE("an unknown verb in a with list is a mutation.steps error") {
+        const auto errors = validate(
+            alpha_with_mutation(StepMutation(
+                "alpha", "m", target, "replace_step", "with",
+                json::array({json{{"frobnicate", json::object()}}}))),
+            beta_with_rule("after:play", json::array({draw_one})));
+        CHECK(HasError(errors, "mutation.steps",
+                       "#/mutation/replace_step/with/0/frobnicate"));
+        CHECK(HasMessage(errors, "mutation.steps", "unknown step verb"));
+    }
+
+    SUBCASE("a wrongly typed argument points at its own pointer") {
+        const auto errors = validate(
+            alpha_with_mutation(StepMutation(
+                "alpha", "m", target, "replace_step", "with",
+                json::array({draw_direction}))),
+            beta_with_rule("after:play", json::array({draw_one})));
+        CHECK(HasError(errors, "mutation.steps",
+                       "#/mutation/replace_step/with/0/draw_cards/count"));
+        CHECK(HasMessage(errors, "mutation.steps", "expected int"));
+    }
+
+    SUBCASE("an optional variable outside a guard is rejected") {
+        const auto errors = validate(
+            alpha_with_mutation(StepMutation(
+                "alpha", "m", target, "replace_step", "with",
+                json::array({draw_player}))),
+            beta_with_rule("before:win_check", json::array()));
+        CHECK(HasError(errors, "mutation.steps",
+                       "#/mutation/replace_step/with/0/draw_cards/count"));
+        CHECK(HasMessage(errors, "mutation.steps", "may be unbound"));
+    }
+
+    SUBCASE("the 64-step budget applies to a mutation list") {
+        json steps = json::array();
+        for (int i = 0; i < 65; ++i) {
+            steps.push_back(json{{"advance_turn", json::object()}});
+        }
+        const auto errors = validate(
+            alpha_with_mutation(StepMutation("alpha", "m", target,
+                                             "replace_step", "with", steps)),
+            beta_with_rule("after:play", json::array()));
+        CHECK(HasError(errors, "mutation.steps",
+                       "#/mutation/replace_step/with"));
+        CHECK(HasMessage(errors, "mutation.steps", "maximum is 64"));
+    }
+
+    SUBCASE("the target selects the rule whose schema is used") {
+        /* INFO: only the tagged rule binds `$played`; the untagged rule uses
+         *       `before:win_check`, where the variable does not exist. A
+         *       mutation that matches only the tagged rule must not compile
+         *       against the untagged one. */
+        LoadedMod beta = CanonicalMod("beta");
+        AddCanonicalRule(beta, "tagged", "after:play", json(), json::array());
+        beta.rules.back().tags = {"uni:draw_penalty"};
+        AddCanonicalRule(beta, "untagged", "before:win_check", json(),
+                         json::array());
+        const auto errors = validate(
+            alpha_with_mutation(StepMutation(
+                "alpha", "m", target, "replace_step", "with",
+                json::array({draw_guarded}))),
+            beta);
+        CHECK_FALSE(HasError(errors, "mutation.steps"));
+    }
+
+    SUBCASE("a property write inside a step needs modifies") {
+        LoadedMod beta =
+            beta_with_rule("after:play", json::array({draw_one}));
+        cardschema::PropertyDef mark;
+        mark.identifier = "beta:mark";
+        mark.scope = "card";
+        mark.type = "bool";
+        beta.card_schema.properties.push_back(mark);
+
+        const MutationDef mutation =
+            StepMutation("alpha", "m", target, "replace_step", "with",
+                         json::array({set_beta_mark}));
+        const auto undeclared = validate(alpha_with_mutation(mutation), beta);
+        CHECK(HasError(undeclared, "manifest.modifies", mutation.path));
+        CHECK(HasMessage(undeclared, "manifest.modifies", "beta:mark"));
+
+        LoadedMod declared = alpha_with_mutation(mutation);
+        declared.manifest.modifies.push_back(
+            ModModification{"property", "beta:mark", "", json::object()});
+        const auto errors = validate(declared, beta);
+        CHECK_FALSE(HasError(errors, "manifest.modifies"));
+        CHECK_FALSE(HasError(errors, "mutation.steps"));
+    }
+
+    SUBCASE("writable_by bounds a write inside a mutation step") {
+        LoadedMod beta =
+            beta_with_rule("after:play", json::array({draw_one}));
+        cardschema::PropertyDef mark;
+        mark.identifier = "beta:mark";
+        mark.scope = "card";
+        mark.type = "bool";
+        mark.writable_by = {"beta"};
+        beta.card_schema.properties.push_back(mark);
+
+        LoadedMod alpha = alpha_with_mutation(
+            StepMutation("alpha", "m", target, "replace_step", "with",
+                         json::array({set_beta_mark})));
+        alpha.manifest.modifies.push_back(
+            ModModification{"property", "beta:mark", "", json::object()});
+        const auto errors = validate(alpha, beta);
+        CHECK(HasError(errors, "property.writable_by", "/mutations/m.json"));
+        CHECK_FALSE(HasError(errors, "manifest.modifies"));
+    }
+}
+
+TEST_CASE("rule verify: every canonical mutation action compiles its lists") {
+    const std::string target = "has_tag($rule, 'uni:draw_penalty')";
+    const json good = json::array({json{{"advance_turn", json::object()}}});
+    const json bad = json::array({json{{"frobnicate", json::object()}}});
+
+    LoadedMod beta = CanonicalMod("beta");
+    AddCanonicalRule(beta, "draw", "after:play", json(), json::array());
+    beta.rules.back().tags = {"uni:draw_penalty"};
+
+    const auto validate = [&](const MutationDef& mutation) {
+        LoadedMod alpha = CanonicalMod("alpha");
+        alpha.manifest.modifies.push_back(
+            ModModification{"rule", target, "", json::object()});
+        alpha.mutations.push_back(mutation);
+        return SemanticValidator(SchemaDir()).ValidateSet({alpha, beta}).errors;
+    };
+
+    SUBCASE("insert_before and insert_after compile their steps list") {
+        auto errors = validate(StepMutation("alpha", "m", target,
+                                            "insert_before", "steps", bad));
+        CHECK(HasError(errors, "mutation.steps",
+                       "#/mutation/insert_before/steps/0/frobnicate"));
+
+        errors = validate(
+            StepMutation("alpha", "m", target, "insert_after", "steps", good));
+        CHECK_FALSE(HasError(errors, "mutation.steps"));
+    }
+
+    SUBCASE("wrap compiles before and after independently") {
+        MutationDef mutation =
+            StepMutation("alpha", "m", target, "wrap", "before", good);
+        mutation.after = bad;
+        mutation.action_body["after"] = bad;
+        auto errors = validate(mutation);
+        CHECK(HasError(errors, "mutation.steps",
+                       "#/mutation/wrap/after/0/frobnicate"));
+        CHECK_FALSE(HasError(errors, "mutation.steps",
+                             "#/mutation/wrap/before"));
+
+        mutation = StepMutation("alpha", "m", target, "wrap", "before", good);
+        mutation.after = good;
+        mutation.action_body["after"] = good;
+        errors = validate(mutation);
+        CHECK_FALSE(HasError(errors, "mutation.steps"));
+    }
+
+    SUBCASE("remove_step compiles no list") {
+        MutationDef mutation = MutationById("alpha", "m", target, "draw_one");
+        mutation.action_body = json{{"id", "draw_one"}};
+        mutation.raw["remove_step"] = mutation.action_body;
+        CHECK_FALSE(HasError(validate(mutation), "mutation.steps"));
+    }
+
+    SUBCASE("an unknown action is a mutation.action error") {
+        MutationDef mutation =
+            StepMutation("alpha", "m", target, "frobnicate", "with", good);
+        CHECK(HasError(validate(mutation), "mutation.action", "#/mutation"));
+    }
+}
+
 
 TEST_CASE("rule verify: the 64-step and 256-node budgets are enforced") {
     SUBCASE("65 steps is a step.invalid at the steps pointer") {

@@ -1028,9 +1028,70 @@ bool ParseStatusEntry(const nlohmann::json& entry,
                      "'refresh' or 'ignore'");
             return false;
         }
-        (void)ParseStringField(entry, "scope", out.scope);
-        (void)ParseStringField(entry, "duration", out.duration);
-        (void)ParseStringField(entry, "visibility", out.visibility);
+        /* INFO: a status instance lives on one entity, which is the `seat`
+         *       scope. `match` has no match-level status list in the engine,
+         *       so it is rejected by name rather than loaded and ignored. */
+        const auto scope = entry.find("scope");
+        if (scope != entry.end()) {
+            if (!scope->is_string()) {
+                AddError(errors, "status.scope", "statuses",
+                         PointerPath(path, "/status/scope"),
+                         "v1 status 'scope' must be a string");
+                return false;
+            }
+            out.scope = scope->get<std::string>();
+            if (!match::status::IsStatusScopeSupported(out.scope)) {
+                AddError(errors, "status.scope", "statuses",
+                         PointerPath(path, "/status/scope"),
+                         "v1 status 'scope' '" + out.scope
+                             + "' has no engine representation; only 'seat' "
+                               "is implemented");
+                return false;
+            }
+        } else {
+            out.scope = "seat";
+        }
+        /* INFO: `until_removed` is the only duration the v1 dialect defines;
+         *       it maps to the engine's no-expiry leg. Everything else is
+         *       rejected rather than stored and silently ignored. */
+        const auto duration = entry.find("duration");
+        if (duration != entry.end()) {
+            if (!duration->is_string()) {
+                AddError(errors, "status.duration", "statuses",
+                         PointerPath(path, "/status/duration"),
+                         "v1 status 'duration' must be a string");
+                return false;
+            }
+            out.duration = duration->get<std::string>();
+            if (!match::status::ParseStatusDuration(out.duration)
+                     .has_value()) {
+                AddError(errors, "status.duration", "statuses",
+                         PointerPath(path, "/status/duration"),
+                         "v1 status 'duration' must be 'until_removed'");
+                return false;
+            }
+        } else {
+            out.duration = "until_removed";
+        }
+        /* INFO: the visibility enum is checked here so a typo is a named load
+         *       error, not a status that loads and becomes invisible. */
+        const auto visibility = entry.find("visibility");
+        if (visibility != entry.end()) {
+            if (!visibility->is_string()) {
+                AddError(errors, "status.visibility", "statuses",
+                         PointerPath(path, "/status/visibility"),
+                         "v1 status 'visibility' must be a string");
+                return false;
+            }
+            out.visibility = visibility->get<std::string>();
+            if (!IsStatusVisibilityToken(out.visibility)) {
+                AddError(errors, "status.visibility", "statuses",
+                         PointerPath(path, "/status/visibility"),
+                         "v1 status 'visibility' must be 'public', 'owner', "
+                         "'strict_owner' or 'hidden'");
+                return false;
+            }
+        }
         auto display = entry.find("display");
         if (display != entry.end()) {
             if (!display->is_object()) {

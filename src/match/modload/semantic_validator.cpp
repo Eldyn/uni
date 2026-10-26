@@ -17,6 +17,7 @@
 #include <match/expr/condition.hpp>
 #include <match/expr/evaluator.hpp>
 #include <match/modload/event_catalogue.hpp>
+#include <match/modload/mutation_target.hpp>
 #include <match/modload/rule_schema.hpp>
 #include <match/modload/step_catalogue.hpp>
 #include <match/modload/step_compiler.hpp>
@@ -170,6 +171,83 @@ bool HasAfterOrdering(const MutationDef& mutation) {
     if (after->is_array()) return !after->empty();
     if (after->is_boolean()) return after->get<bool>();
     return false;
+}
+
+/** INFO: one authored step list of a canonical mutation and the action-body key
+ *        that holds it, so a diagnostic points at the real key (`with` or
+ *        `steps`). */
+struct MutationStepList {
+    std::string key;
+    const nlohmann::json* steps = nullptr;
+};
+
+/** @brief The action-body field `key`, or nullptr when it is not authored. */
+const nlohmann::json* MutationBodyField(const MutationDef& mutation,
+                                        const char* key) {
+    if (!mutation.action_body.is_object()) return nullptr;
+    const auto found = mutation.action_body.find(key);
+    return found == mutation.action_body.end() ? nullptr : &*found;
+}
+
+void AddMutationStepList(std::vector<MutationStepList>& lists,
+                         const std::string& key,
+                         const nlohmann::json& steps) {
+    if (!steps.is_array() || steps.empty()) return;
+    lists.push_back(MutationStepList{key, &steps});
+}
+
+/**
+ * @brief The step lists a canonical action splices in.
+ *
+ * `remove_step` has none; `replace_step`/`insert_before`/`insert_after` take
+ * one list (the loader accepts either `with` or `steps`); `wrap` takes `before`
+ * and/or `after`. An authored empty list is inert in the mutation compiler, so
+ * it is not compiled here either.
+ */
+std::vector<MutationStepList> MutationStepLists(const MutationDef& mutation) {
+    std::vector<MutationStepList> lists;
+    if (mutation.action == "replace_step") {
+        if (const nlohmann::json* list = MutationBodyField(mutation, "with")) {
+            AddMutationStepList(lists, "with", *list);
+        } else if (const nlohmann::json* list =
+                       MutationBodyField(mutation, "steps")) {
+            AddMutationStepList(lists, "steps", *list);
+        } else {
+            AddMutationStepList(lists, "with", mutation.steps);
+        }
+    } else if (mutation.action == "insert_before"
+               || mutation.action == "insert_after") {
+        if (const nlohmann::json* list = MutationBodyField(mutation, "steps")) {
+            AddMutationStepList(lists, "steps", *list);
+        } else if (const nlohmann::json* list =
+                       MutationBodyField(mutation, "with")) {
+            AddMutationStepList(lists, "with", *list);
+        } else {
+            AddMutationStepList(lists, "steps", mutation.steps);
+        }
+    } else if (mutation.action == "wrap") {
+        if (const nlohmann::json* list = MutationBodyField(mutation, "before")) {
+            AddMutationStepList(lists, "before", *list);
+        } else {
+            AddMutationStepList(lists, "before", mutation.before);
+        }
+        if (const nlohmann::json* list = MutationBodyField(mutation, "after")) {
+            AddMutationStepList(lists, "after", *list);
+        } else {
+            AddMutationStepList(lists, "after", mutation.after);
+        }
+    }
+    return lists;
+}
+
+/** INFO: the catalogue event a canonical rule binds to; false when it cannot
+ *        name one (the rule body check reports that separately). */
+bool RuleEventName(const RuleDef& rule, std::string& event_name) {
+    const auto event = rule.raw.find("event");
+    if (event == rule.raw.end() || !event->is_string()) return false;
+    std::string phase;
+    return ResolveHook(event->get<std::string>(), event_name, phase)
+           && !phase.empty();
 }
 
 /** INFO: the step id -> verb index lets an `id` selector and a `verb` selector
@@ -915,6 +993,14 @@ class Checker {
         //       writes its own log line); no shipped card carries it, but third-party
         //       cards may, so bindings may test it.
         tags_.insert("uni:own_log");
+        /* INFO: mutation step compilation uses the same merged match-property
+         *       table assembly feeds the rule schema. */
+        for (const LoadedMod* mod : mods_) {
+            for (const auto& [name, type] :
+                 MatchPropertySchema(mod->card_schema)) {
+                merged_match_properties_.insert_or_assign(name, type);
+            }
+        }
         for (const LoadedMod* mod : mods_) {
             const std::string& ns = mod->manifest.id;
             /* INFO: property `writable_by` and member/attribute resolution need
@@ -3280,7 +3366,7 @@ class Checker {
                 const std::string mutation_path =
                     mut.path.empty() ? mod->path : mut.path;
                 CheckMutationTarget(mut, ns, mutation_path);
-                CheckMutation(mut, ns, mutation_path);
+                CheckMutation(mut, *mod, ns, mutation_path);
             }
         }
     }
@@ -3353,6 +3439,7 @@ class Checker {
     }
 
     void CheckMutation(const MutationDef& mut,
+                       const LoadedMod& mod,
                        const std::string& ns,
                        const std::string& path) {
         const std::string artifact = "mutations";
@@ -3361,6 +3448,14 @@ class Checker {
                 buckets_.ops.push_back(Err(
                     "mutation.action", artifact, path + "#/mutation",
                     "v1 mutation needs one step action"));
+            } else if (mut.action != "replace_step"
+                       && mut.action != "insert_before"
+                       && mut.action != "insert_after"
+                       && mut.action != "remove_step"
+                       && mut.action != "wrap") {
+                buckets_.ops.push_back(Err(
+                    "mutation.action", artifact, path + "#/mutation",
+                    "unknown mutation action '" + mut.action + "'"));
             }
             if (mut.step_verb.has_value()
                 && FindStep(*mut.step_verb) == nullptr) {
@@ -3369,6 +3464,7 @@ class Checker {
                     path + "#/mutation/" + mut.action + "/verb",
                     "unknown step verb '" + *mut.step_verb + "'"));
             }
+            CheckMutationSteps(mut, mod, path);
             return;
         }
         if (mut.mode != "replace" && mut.mode != "wrap" && mut.mode != "veto"
@@ -3408,6 +3504,75 @@ class Checker {
                            GraphCtx{ns, artifact, path, false, false, false,
                                     nullptr});
         }
+    }
+
+    /**
+     * @brief Compile a canonical mutation's step lists against target rules.
+     *
+     * A v1 mutation's `target` selects rules; the assembly-time mutation
+     * compiler compiles each authored list against the selected rule's own
+     * schema. The verifier does the same, for every rule in the validated set
+     * whose tags select the mutation, so unknown verbs, argument shapes, guard
+     * narrowing and the step/node budgets are load errors rather than per-match
+     * warnings. Property writes inside the compiled steps go through the same
+     * `writable_by`/`modifies` check as rule steps.
+     */
+    void CheckMutationSteps(const MutationDef& mut,
+                            const LoadedMod& mod,
+                            const std::string& path) {
+        const std::vector<MutationStepList> lists = MutationStepLists(mut);
+        if (lists.empty()) return;
+
+        std::set<std::string> reported;
+        for (const LoadedMod* rule_mod : mods_) {
+            for (const RuleDef& rule : rule_mod->rules) {
+                if (!IsCanonicalRule(rule)) continue;
+                std::string event_name;
+                if (!RuleEventName(rule, event_name)) continue;
+                const MutationTargetEvaluation match =
+                    EvaluateMutationTarget(mut, rule.tags);
+                if (!match.matched.value_or(false)) continue;
+
+                const match::expr::Schema schema =
+                    MutationStepSchema(*rule_mod, event_name);
+                for (const MutationStepList& list : lists) {
+                    const StepCompileResult compiled = CompileSteps(
+                        *list.steps, schema, path,
+                        "/mutation/" + mut.action + "/" + list.key);
+                    for (const match::expr::Diagnostic& diagnostic :
+                         compiled.diagnostics) {
+                        const std::string diagnostic_path =
+                            DiagnosticPath(path, diagnostic);
+                        const std::string key =
+                            diagnostic_path + "|" + diagnostic.message;
+                        if (!reported.insert(key).second) continue;
+                        buckets_.ops.push_back(Err(
+                            "mutation.steps", "mutations", diagnostic_path,
+                            diagnostic.message));
+                    }
+                    if (compiled.diagnostics.empty()) {
+                        CheckGraphPropertyWrites(mod, compiled.graph, path);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * @brief The schema mutation steps are compiled against for one rule.
+     *
+     * Built exactly like assembly (`match_assembler.cpp`): the target rule's
+     * mod supplies settings, card properties and slots, and match properties
+     * come from the whole active set. Using the target rule is what makes a
+     * mutation's `$played`/`$event` variables and property writes resolvable
+     * at verify time.
+     */
+    match::expr::Schema MutationStepSchema(const LoadedMod& rule_mod,
+                                           std::string_view event_name) const {
+        return RuleSchema(event_name, SettingsSchema(rule_mod.manifest),
+                          CardPropertySchema(rule_mod.card_schema),
+                          CardSlotSchema(rule_mod.card_schema),
+                          merged_match_properties_);
     }
 
     void CheckCardWindow(const WindowSpec& window,
@@ -4918,6 +5083,8 @@ class Checker {
         std::string owner;
     };
     std::map<std::string, PropertyOwner> property_defs_;
+    /** @brief Match properties merged across the active set, as assembly does. */
+    ExprTypeMap merged_match_properties_;
     /** @brief Public step id -> verbs it is authored with, for id/verb matches. */
     std::map<std::string, std::set<std::string>> step_verbs_;
     /** @brief `mod|kind|selector` keys already reported by RequireDeclaredEdit. */

@@ -121,6 +121,17 @@ std::optional<StackSpec> ParseStackToken(std::string_view token) {
     return spec;
 }
 
+std::optional<ecs::DurationSpec> ParseStatusDuration(std::string_view token) {
+    if (token != "until_removed") return std::nullopt;
+    // INFO: the definition declares permanence, which is the engine's
+    //       non-positive leg; the status system treats it as "no duration".
+    return ecs::DurationSpec{ecs::DurationUnit::kTurns, 0};
+}
+
+bool IsStatusScopeSupported(std::string_view token) {
+    return token == "seat";
+}
+
 uint32_t MintInstanceId(const ecs::StatusList& list) {
     uint32_t max_id = 0;
     for (const ecs::Status& instance : list.instances) {

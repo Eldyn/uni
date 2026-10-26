@@ -1119,10 +1119,16 @@ std::string ViewBuilder::StatusVisibility(const std::string& status_id) const {
         StatusDefinition(status_id);
     if (definition == nullptr) return "public";
     // INFO: the legacy flag hides a definition that predates v1; an empty
-    //       visibility is `public`, and an unknown token fails closed.
+    //       visibility is `public`, and a token outside the closed set fails
+    //       closed so a typo never makes a status public.
     if (definition->hidden) return "hidden";
-    if (definition->visibility.empty()) return "public";
-    return definition->visibility;
+    const std::string& visibility = definition->visibility;
+    if (visibility.empty()) return "public";
+    if (visibility == "public" || visibility == "owner"
+        || visibility == "strict_owner" || visibility == "hidden") {
+        return visibility;
+    }
+    return "hidden";
 }
 
 bool ViewBuilder::StatusHidden(const std::string& status_id) const {
