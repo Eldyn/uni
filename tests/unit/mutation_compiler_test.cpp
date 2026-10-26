@@ -1565,6 +1565,38 @@ TEST_CASE("mutation compiler: a single-route empty branch refuses by verb") {
     CHECK(out.nodes == original.nodes);
 }
 
+TEST_CASE("mutation compiler: a single-route empty branch refuses a later match") {
+    const BehaviorGraph compiled = CompileRuleSteps(json::parse(R"([
+        {"id": "roll", "randomize": {"branches": [
+            {"weight": 1, "steps": []}]}},
+        {"draw_cards": {"target": "@self", "count": 2}},
+        {"draw_cards": {"target": "@self", "count": 3}}])"));
+    BehaviorGraph original = compiled;
+    original.step_chain.clear();
+    MutationDef mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "remove_step", "draw_cards", false,
+        json());
+
+    std::string log;
+    BehaviorGraph out;
+    {
+        CaptureLog capture;
+        out = CompileMutations(original, {&mutation},
+                               RuleOptions("base:r", {"uni:marked"}));
+        log = capture.Text();
+    }
+
+    // INFO: the hidden next top-level step and the later step share the verb,
+    //       so a candidate exists; patching it would silently skip the step the
+    //       flow may hide. The ambiguity refuses the selector and neither draw
+    //       is removed.
+    CHECK(log.find("single-route flow") != std::string::npos);
+    CHECK(log.find("matches more than one step") == std::string::npos);
+    CHECK(FindNodeWithCount(out, 2) != nullptr);
+    CHECK(FindNodeWithCount(out, 3) != nullptr);
+    CHECK(out.nodes == original.nodes);
+}
+
 TEST_CASE("mutation compiler: a chain-less flow remove refuses") {
     const BehaviorGraph compiled = CompileRuleSteps(json::parse(R"([
         {"id": "gate", "if": {"when": "1 == 1",

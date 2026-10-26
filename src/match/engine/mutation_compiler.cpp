@@ -1702,24 +1702,25 @@ void ApplyStepMutation(json& nodes, ParsedTables& tables,
     bool ambiguous = false;
     const std::optional<StepMatch> found =
         FindStep(nodes, chain, mutation, ambiguous);
+    const bool nested_only =
+        mutation.step_verb.has_value()
+        && MatchesOnlyNestedStep(nodes, chain, *mutation.step_verb);
+    /* INFO: a chain-less flow with one route may be an empty branch whose
+     *       route is the continuation, so the step the verb names may be
+     *       top-level after all. The ambiguity taints the selector even when a
+     *       later top-level step carries the same verb: patching that one would
+     *       silently skip the hidden step. Refuse with a reason rather than
+     *       guess which step the verb names. */
+    if (nested_only && chain.empty() && HasAmbiguousSingleRouteFlow(nodes)) {
+        Logger::Warn(
+            "[MutationCompiler] mutation '", mutation.mutation_id, "' verb '",
+            *mutation.step_verb,
+            "' may name a step hidden by a single-route flow: without a "
+            "compiled step chain an empty branch's fall-through is "
+            "indistinguishable from a top-level step; inert");
+        return;
+    }
     if (!found.has_value()) {
-        const bool nested_only =
-            mutation.step_verb.has_value()
-            && MatchesOnlyNestedStep(nodes, chain, *mutation.step_verb);
-        /* INFO: a chain-less flow with one route may be an empty branch whose
-         *       route is the continuation, so the step the verb names may be
-         *       top-level after all. Refuse with a reason instead of claiming
-         *       it is nested or absent. */
-        if (nested_only && chain.empty()
-            && HasAmbiguousSingleRouteFlow(nodes)) {
-            Logger::Warn(
-                "[MutationCompiler] mutation '", mutation.mutation_id,
-                "' verb '", *mutation.step_verb,
-                "' may name a step hidden by a single-route flow: without a "
-                "compiled step chain an empty branch's fall-through is "
-                "indistinguishable from a top-level step; inert");
-            return;
-        }
         Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
                      "' selector '",
                      mutation.step_id.has_value()
