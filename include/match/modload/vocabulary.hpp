@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 /**
@@ -50,6 +51,25 @@ namespace match::modload {
  *       parses it into `modload::AutoTriggerDef`. It is absent from the op
  *       catalog below by design.
  */
+
+/**
+ * @brief True when `kind` is a window presentation label.
+ *
+ * The one rule for the canonical compiler, the legacy validator and the
+ * resolver: `^[a-z0-9_:.-]{1,32}$`. A label one reader accepts and another
+ * drops would make the wire kind depend on which reader saw the file first.
+ */
+inline bool IsValidWindowKind(std::string_view kind) {
+    if (kind.empty() || kind.size() > 32) return false;
+    for (const char character : kind) {
+        const bool allowed = (character >= 'a' && character <= 'z')
+                             || (character >= '0' && character <= '9')
+                             || character == '_' || character == ':'
+                             || character == '.' || character == '-';
+        if (!allowed) return false;
+    }
+    return true;
+}
 
 /**
  * @enum ArgType

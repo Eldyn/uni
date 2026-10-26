@@ -146,6 +146,19 @@ TEST_CASE("step compiler: a structural argument rejects an expression") {
           != std::string::npos);
 }
 
+TEST_CASE("step compiler: open_window copies a kind label") {
+    const modload::StepCompileResult labelled = Compile(
+        R"([{"open_window": {"responders": "@next", "kind": "reverse_deflection"}}])");
+    REQUIRE(labelled.diagnostics.empty());
+    CHECK(labelled.graph.nodes[0]["window"]["kind"] == "reverse_deflection");
+
+    const modload::StepCompileResult bad = Compile(
+        R"([{"open_window": {"responders": "@next", "kind": "Jump_In"}}])");
+    REQUIRE(bad.diagnostics.size() == 1);
+    CHECK(bad.diagnostics[0].pointer == "/steps/0/open_window/kind");
+    CHECK_FALSE(bad.diagnostics[0].message.empty());
+}
+
 TEST_CASE("step compiler: end_match fixes the winner kind") {
     const modload::StepCompileResult result =
         Compile(R"([{"end_match": {"player": "@next"}}])");

@@ -490,10 +490,10 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         }
         const std::string responders_source =
             body["responders"].get<std::string>();
-        constexpr std::array<std::string_view, 9> kKnownWindowKeys{
+        constexpr std::array<std::string_view, 10> kKnownWindowKeys{
             "responders", "respond_with", "accepts", "duration_ms", "reopen",
             "hold_turn", "deflect", "if_nobody_responds",
-            "if_someone_responds"};
+            "if_someone_responds", "kind"};
         for (auto it = body.begin(); it != body.end(); ++it) {
             if (std::find(kKnownWindowKeys.begin(), kKnownWindowKeys.end(),
                           it.key())
@@ -533,6 +533,16 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         json window =
             json{{"responders", json{{"$expression", responders_source}}},
                  {"filter_digest", "response"}};
+        if (body.contains("kind")) {
+            const json& kind = body["kind"];
+            if (!kind.is_string()
+                || !IsValidWindowKind(kind.get<std::string>())) {
+                Error(Pointer(step_pointer, "kind"),
+                      "window kind must match ^[a-z0-9_:.-]{1,32}$");
+                return;
+            }
+            window["kind"] = kind;
+        }
         if (body.contains("respond_with")) {
             window["respond_with"] = body["respond_with"];
         }

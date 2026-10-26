@@ -1025,22 +1025,13 @@ void ReadWindowDuration(const nlohmann::json& holder, WindowRequest& request) {
     request.duration = "env";
 }
 
-bool IsValidWindowKind(const std::string& kind) {
-    if (kind.empty() || kind.size() > 32) return false;
-    for (const char c : kind) {
-        const bool allowed = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
-                             || c == '_' || c == ':' || c == '.' || c == '-';
-        if (!allowed) return false;
-    }
-    return true;
-}
-
 // INFO: an absent or malformed `kind` keeps `generic`; it is a presentation
 //       tag only, so a bad value must not break the window.
 void ReadWindowKind(const nlohmann::json& holder, WindowRequest& request) {
     const auto found = holder.find("kind");
     if (found == holder.end()) return;
-    if (found->is_string() && IsValidWindowKind(found->get<std::string>())) {
+    if (found->is_string()
+        && modload::IsValidWindowKind(found->get<std::string>())) {
         request.kind = found->get<std::string>();
         return;
     }

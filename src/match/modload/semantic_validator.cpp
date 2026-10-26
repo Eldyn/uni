@@ -40,12 +40,6 @@ namespace match::modload {
 
 namespace {
 
-bool IsValidWindowKind(const nlohmann::json& kind) {
-    static const std::regex pattern("^[a-z0-9_:.-]{1,32}$");
-    return kind.is_string()
-           && std::regex_match(kind.get<std::string>(), pattern);
-}
-
 /** INFO: a v1 manifest stores its body with `identifier`; the legacy form uses
  *        `id` and `api`. Cross-mod metadata only exists in the v1 form. */
 bool IsV1Manifest(const ModManifest& manifest) {
@@ -3977,7 +3971,8 @@ class Checker {
 
         const nlohmann::json* kind = field("kind");
         if (kind != nullptr
-            && !IsValidWindowKind(*kind)) {
+            && (!kind->is_string()
+                || !IsValidWindowKind(kind->get<std::string>()))) {
             buckets_.ops.push_back(Err(
                 "op.type", ctx.artifact, ctx.path,
                 "window kind must match ^[a-z0-9_:.-]{1,32}$"));

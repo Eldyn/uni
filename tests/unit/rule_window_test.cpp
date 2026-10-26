@@ -435,6 +435,85 @@ TEST_CASE("open_window: an unknown argument is rejected") {
           == "unknown argument 'duration' for step 'open_window'");
 }
 
+TEST_CASE("open_window: kind compiles as a presentation label") {
+    const auto compile = [](const json& body) {
+        return modload::CompileSteps(
+            json::array({json{{"open_window", body}}}),
+            modload::RuleSchema("play"), "rules/x.json", "/steps");
+    };
+
+    const modload::StepCompileResult labelled = compile(
+        {{"responders", "@next"}, {"kind", "jump_in"}, {"duration_ms", 800}});
+    REQUIRE(labelled.diagnostics.empty());
+    CHECK(labelled.graph.nodes[0]["window"]["kind"] == "jump_in");
+    CHECK(labelled.graph.nodes[0]["window"]["duration_ms"] == 800);
+
+    const modload::StepCompileResult unlabelled =
+        compile({{"responders", "@next"}});
+    REQUIRE(unlabelled.diagnostics.empty());
+    CHECK_FALSE(unlabelled.graph.nodes[0]["window"].contains("kind"));
+    CHECK_FALSE(
+        unlabelled.graph.nodes[0]["window"].contains("duration_ms"));
+}
+
+TEST_CASE("open_window: a malformed kind is pointer-specific") {
+    const auto compile = [](const json& kind) {
+        return modload::CompileSteps(
+            json::array({json{{"open_window",
+                               {{"responders", "@next"}, {"kind", kind}}}}}),
+            modload::RuleSchema("play"), "rules/x.json", "/steps");
+    };
+
+    for (const json& value :
+         {json("Jump_In"), json(""), json("has space"), json(5), json(true),
+          json(nullptr), json(std::string(33, 'a'))}) {
+        CAPTURE(value.dump());
+        const modload::StepCompileResult result = compile(value);
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics[0].pointer == "/steps/0/open_window/kind");
+        CHECK(result.diagnostics[0].message
+              == "window kind must match ^[a-z0-9_:.-]{1,32}$");
+    }
+
+    const modload::StepCompileResult longest =
+        compile(std::string(32, 'a'));
+    CHECK(longest.diagnostics.empty());
+    CHECK(longest.graph.nodes[0]["window"]["kind"] == std::string(32, 'a'));
+}
+
+TEST_CASE("open_window: a canonical jump_in kind still holds without hold_turn") {
+    const modload::StepCompileResult compiled = modload::CompileSteps(
+        json::array({json{{"open_window",
+                           {{"responders", "@others"}, {"kind", "jump_in"}}}}}),
+        modload::RuleSchema("play"), "rules/x.json", "/steps");
+    REQUIRE(compiled.diagnostics.empty());
+
+    WindowFixture fixture;
+    const ResolveResult pause = fixture.Run(compiled.graph);
+    REQUIRE(pause.status == ResolveStatus::kWindow);
+    REQUIRE(pause.window.has_value());
+    CHECK(pause.window->kind == "jump_in");
+    CHECK_FALSE(pause.window->hold_turn);
+    // INFO: omitting `duration_ms` is the env window; the jump_in primitive
+    //       still arms the hold until 8b-2 removes the legacy fallback.
+    CHECK_FALSE(pause.window->duration_ms.has_value());
+    CHECK(match::engine::WindowRequestHoldMs(*pause.window, 5000) == 5000);
+
+    const modload::StepCompileResult timed = modload::CompileSteps(
+        json::array({json{{"open_window",
+                           {{"responders", "@others"},
+                            {"kind", "jump_in"},
+                            {"duration_ms", 800}}}}}),
+        modload::RuleSchema("play"), "rules/x.json", "/steps");
+    REQUIRE(timed.diagnostics.empty());
+    WindowFixture timed_fixture;
+    const ResolveResult timed_pause = timed_fixture.Run(timed.graph);
+    REQUIRE(timed_pause.status == ResolveStatus::kWindow);
+    REQUIRE(timed_pause.window.has_value());
+    CHECK(timed_pause.window->duration_ms == 800);
+    CHECK(match::engine::WindowRequestHoldMs(*timed_pause.window, 5000) == 800);
+}
+
 TEST_CASE("open_window: StepWindow carries hold_turn, deflect and duration") {
     WindowFixture fixture;
     const BehaviorGraph graph = MakeGraph(json::array(
