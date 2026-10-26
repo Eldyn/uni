@@ -9,6 +9,7 @@ import { storeLobby } from "$stores/lobby.svelte";
 import { storeGame } from "$stores/game.svelte";
 import { storeMenu } from "$stores/menu.svelte";
 import { chatStore } from "$stores/chat.svelte";
+import { storeShopSpace } from "$stores/shopSpace.svelte";
 import type { AppScreen } from "$stores/navigation.svelte";
 
 export type AcceleratorId = "home" | "browse" | "decks" | "shop" | "profile" | "chat" | "menu";
@@ -35,18 +36,19 @@ export function acceleratorKey(id: AcceleratorId): string {
 	return ACCELERATOR_KEYS[id];
 }
 
-const SCREEN_BY_ACCELERATOR: Partial<Record<AcceleratorId, AppScreen>> = {
-	home: "main",
-	browse: "lobbies",
-	decks: "decks",
-	shop: "shop",
-	profile: "profile"
+// Shop reopens whichever shop-space tab was used last, like the rail's Shop link.
+const SCREEN_BY_ACCELERATOR: Partial<Record<AcceleratorId, () => AppScreen>> = {
+	home: () => "main",
+	browse: () => "lobbies",
+	decks: () => "decks",
+	shop: () => storeShopSpace.lastTab,
+	profile: () => "profile"
 };
 
 /** Resolves a pressed (lowercased) key to a screen. */
 function screenForKey(key: string): AppScreen | undefined {
 	for (const id of Object.keys(SCREEN_BY_ACCELERATOR) as AcceleratorId[]) {
-		if (ACCELERATOR_KEYS[id].toLowerCase() === key) return SCREEN_BY_ACCELERATOR[id];
+		if (ACCELERATOR_KEYS[id].toLowerCase() === key) return SCREEN_BY_ACCELERATOR[id]?.();
 	}
 	return undefined;
 }

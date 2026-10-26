@@ -22,6 +22,7 @@ import { storeModal } from "$stores/modal.svelte";
 import { storeLobby } from "$stores/lobby.svelte";
 import { storeGame } from "$stores/game.svelte";
 import { storeMenu } from "$stores/menu.svelte";
+import { storeShopSpace } from "$stores/shopSpace.svelte";
 
 function press(key: string, target: EventTarget = document.body) {
 	const event = new KeyboardEvent("keydown", { key, bubbles: true });
@@ -55,6 +56,12 @@ describe("keyboard accelerators", () => {
 	it("2 navigates to browse", () => {
 		press("2");
 		expect(gotoMock).toHaveBeenCalledWith("lobbies");
+	});
+
+	it.each(["shop", "collection"] as const)("4 reopens the last shop tab (%s)", (tab) => {
+		storeShopSpace.lastTab = tab;
+		press("4");
+		expect(gotoMock).toHaveBeenCalledWith(tab);
 	});
 
 	it("5 toggles the menu grid", () => {
