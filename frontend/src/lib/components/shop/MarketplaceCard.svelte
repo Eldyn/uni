@@ -128,7 +128,7 @@
 				</span>
 				{#if showTypePlate}
 					<span
-						class="type-plate pixel-corners"
+						class="type-plate pixel-bordered"
 						data-type={shopType}
 						style="--type-colour: {typeMeta.color}"
 						aria-hidden="true"
@@ -312,13 +312,17 @@
 		align-items: center;
 		gap: 0.2rem;
 		padding: 0.1rem 0.3rem;
-		border: 2px solid var(--pixel-shadow);
 		font-family: var(--pypx);
 		font-weight: 800;
 		line-height: 1;
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
 		white-space: nowrap;
+	}
+
+	.sale-flag,
+	.new-flag {
+		border: 2px solid var(--pixel-shadow);
 	}
 
 	.sale-flag {
@@ -344,8 +348,10 @@
 		position: absolute;
 		bottom: calc(100% + 0.3rem);
 		left: 0.35rem;
+		padding: calc(0.1rem + 2px) calc(0.3rem + 2px);
 		font-size: 0.65rem;
-		background: var(--type-colour);
+		--pc-border: var(--pixel-shadow);
+		--pc-fill: var(--type-colour);
 		color: var(--blackCard);
 	}
 

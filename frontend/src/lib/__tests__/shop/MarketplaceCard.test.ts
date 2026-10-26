@@ -185,6 +185,22 @@ describe("MarketplaceCard type plate", () => {
 		expect(plate).toHaveAttribute("aria-hidden", "true");
 	});
 
+	it("draws the plate border with pixel-bordered, filled with the type colour", () => {
+		const { container } = renderCard(eyesItem(), { nowMs: NOW });
+
+		const plate = container.querySelector(".type-plate");
+		expect(plate).toHaveClass("pixel-bordered");
+		expect(plate).not.toHaveClass("pixel-corners");
+
+		const plateRules = [...cardSource.matchAll(/([^{}]*\.type-plate[^{}]*)\{([^}]*)\}/g)]
+			.filter(([, selector]) => !selector.includes("data-type"))
+			.map(([, , body]) => body)
+			.join("\n");
+		expect(plateRules).not.toMatch(/border:\s*2px solid/);
+		expect(plateRules).not.toMatch(/background:/);
+		expect(plateRules).toMatch(/--pc-fill:\s*var\(--type-colour\)/);
+	});
+
 	it("can hide the plate", () => {
 		const { container } = renderCard(eyesItem(), { nowMs: NOW, showTypePlate: false });
 
