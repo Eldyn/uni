@@ -88,6 +88,15 @@ struct BehaviorGraph {
     nlohmann::json raw;                 /**< Whole graph object, verbatim. */
     nlohmann::json nodes = nlohmann::json::array();
     /**
+     * Entry node of every top-level step, in source order.
+     *
+     * A compiled rule fills this so a step mutation can find the step that
+     * follows a target (its continuation) without guessing from routes. A
+     * legacy or hand-built graph leaves it empty; consumers then fall back to
+     * the node's own route.
+     */
+    std::vector<std::string> step_chain;
+    /**
      * Parsed expression arguments, keyed by `<node id>#arg.<runtime name>`: the
      * runtime name is the key the node's `args` object uses, not the canonical
      * author-facing name.

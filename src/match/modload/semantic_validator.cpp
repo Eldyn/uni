@@ -3193,8 +3193,18 @@ class Checker {
                              const std::string& ns,
                              const std::string& path) {
         /* INFO: a v1 mutation target is a rule expression with `$rule` bound,
-         *       not a kind identifier. */
+         *       not a kind identifier. An author who writes the old card id
+         *       gets a named error rather than a parse failure. */
         if (mut.canonical) {
+            if (kind_ids_.count(mut.target) != 0) {
+                buckets_.refs.push_back(Err(
+                    "mutation.target", "mutations",
+                    path + "#/mutation/target",
+                    "v1 mutation target '" + mut.target
+                        + "' is a card id; a mutation targets rules with a "
+                          "$rule expression"));
+                return;
+            }
             match::expr::Schema schema;
             schema.variables["rule"] =
                 match::expr::VariableInfo{match::expr::Type::kRule, false};

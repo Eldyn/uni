@@ -842,6 +842,18 @@ TEST_CASE("rule verify: two mutations on one step warn") {
     CHECK(HasWarning(warnings, "mutation.conflict"));
 }
 
+TEST_CASE("rule verify: a v1 mutation target cannot be a card id") {
+    LoadedMod mod = CanonicalMod();
+    MutationDef mutation = CanonicalMutation("alpha:c1");
+    mod.manifest.modifies.push_back(
+        ModModification{"rule", mutation.target, "", json::object()});
+    mod.mutations.push_back(mutation);
+    const auto errors =
+        SemanticValidator(SchemaDir()).ValidateMod(mod);
+    CHECK(HasError(errors, "mutation.target", "#/mutation/target"));
+    CHECK(HasMessage(errors, "mutation.target", "card id"));
+}
+
 // --- budgets ---------------------------------------------------------------
 
 TEST_CASE("rule verify: the 64-step and 256-node budgets are enforced") {

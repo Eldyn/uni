@@ -1,11 +1,16 @@
 #include <doctest/doctest.h>
 
+#include <match/ecs/components.hpp>
 #include <match/engine/mutation_compiler.hpp>
+#include <match/modload/rule_schema.hpp>
+#include <match/modload/step_compiler.hpp>
 #include <match/resolver.hpp>
 
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
+#include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -384,3 +389,441 @@ TEST_CASE("mutation compiler: filter, restriction target and malformed inert") {
     // INFO: only the well-formed malformed-case node and the original run.
     CHECK(RunTags(out) == "M,O");
 }
+
+// --- v1 step mutations -----------------------------------------------------
+
+namespace {
+
+namespace modload = match::modload;
+
+/** @brief Capture `std::cout` for the lifetime of the object (WARN checks). */
+class CaptureLog {
+   public:
+    CaptureLog() : previous_(std::cout.rdbuf(buffer_.rdbuf())) {}
+    ~CaptureLog() { std::cout.rdbuf(previous_); }
+    CaptureLog(const CaptureLog&) = delete;
+    CaptureLog& operator=(const CaptureLog&) = delete;
+
+    std::string Text() const { return buffer_.str(); }
+
+   private:
+    std::stringstream buffer_;
+    std::streambuf* previous_;
+};
+
+/** @brief Compile authored steps into a rule graph (optionally chained). */
+BehaviorGraph CompileRuleSteps(const json& steps,
+                               match::expr::Schema schema =
+                                   modload::RuleSchema("play"),
+                               const std::string& next = std::string()) {
+    const modload::StepCompileResult compiled = modload::CompileSteps(
+        steps, schema, "rules/x.json", "/steps",
+        match::expr::GuardState{}, next);
+    REQUIRE(compiled.diagnostics.empty());
+    return compiled.graph;
+}
+
+/** @brief A v1 step mutation with one action. */
+MutationDef StepMutation(const std::string& target, const std::string& action,
+                         const std::string& selector, bool by_id, json steps) {
+    MutationDef mutation;
+    mutation.id = "m";
+    mutation.namespace_id = "mod";
+    mutation.mutation_id = "mod:m";
+    mutation.canonical = true;
+    mutation.target = target;
+    mutation.action = action;
+    if (by_id) {
+        mutation.step_id = selector;
+    } else {
+        mutation.step_verb = selector;
+    }
+    mutation.steps = std::move(steps);
+    mutation.raw = json{{"identifier", "mod:m"}, {"target", target}};
+    return mutation;
+}
+
+/** @brief Options binding `$rule` and supplying the target rule's schema. */
+MutationCompileOptions RuleOptions(const std::string& id,
+                                   std::vector<std::string> tags) {
+    MutationCompileOptions options;
+    options.rule_id = id;
+    options.rule_tags = std::move(tags);
+    options.step_schema = modload::RuleSchema("play");
+    options.file = "mutations/x.json";
+    return options;
+}
+
+const json* FindNode(const BehaviorGraph& graph, const std::string& id) {
+    for (const json& node : graph.nodes) {
+        if (node.value("id", std::string()) == id) return &node;
+    }
+    return nullptr;
+}
+
+const json* FindNodeWithCount(const BehaviorGraph& graph, int64_t count) {
+    for (const json& node : graph.nodes) {
+        if (!node.is_object() || !node.contains("args")) continue;
+        const json& args = node["args"];
+        if (!args.is_object() || !args.contains("n")) continue;
+        if (!args["n"].is_number_integer()) continue;
+        if (args["n"].get<int64_t>() == count) return &node;
+    }
+    return nullptr;
+}
+
+/** @brief A draw_cards op that logs its `n` argument as a synthetic tag. */
+OpResult CountLog(EntityStore&, const OpArgs& args, OpContext&) {
+    std::string tag = "?";
+    if (const json* value = args.Find("n"); value != nullptr) {
+        tag = value->is_number_integer()
+                  ? std::to_string(value->get<int64_t>())
+                  : value->dump();
+    }
+    OpResult result = OpResult::Resolved();
+    result.events.push_back({{"type", "synthetic"}, {"tag", tag}});
+    return result;
+}
+
+/** @brief An apply_status op that logs its `magnitude` argument. */
+OpResult MagnitudeLog(EntityStore&, const OpArgs& args, OpContext&) {
+    std::string tag = "?";
+    if (const json* value = args.Find("magnitude"); value != nullptr) {
+        tag = value->is_number_integer()
+                  ? std::to_string(value->get<int64_t>())
+                  : value->dump();
+    }
+    OpResult result = OpResult::Resolved();
+    result.events.push_back({{"type", "synthetic"}, {"tag", tag}});
+    return result;
+}
+
+/** @brief Compile + walk `graph`, returning the comma-joined draw counts. */
+std::string RunInts(const BehaviorGraph& graph) {
+    EntityStore store;
+    BudgetLedger ledger;
+    EventBus bus({"m"});
+    ConditionRegistry conditions;
+    OpRuntime runtime;
+    runtime.Register("draw_cards", &CountLog);
+    runtime.Register("apply_status", &MagnitudeLog);
+    Resolver resolver(store, runtime, bus, ledger, conditions,
+                      nlohmann::json::object(), ResolverConfig{});
+    ResolutionFrame frame;
+    SelectorContext context;
+    // INFO: `@self` resolves through a seated player, not a bare entity.
+    const match::ecs::Entity seat = store.Create();
+    match::ecs::PlayerInfo info;
+    info.seat = 0;
+    store.Add(seat, std::move(info));
+    context.self = seat;
+    const ResolveResult result = resolver.Resolve(graph, "m", context, frame);
+
+    std::string joined;
+    for (const json& event : result.events) {
+        if (event.value("type", std::string()) != "synthetic") continue;
+        if (!joined.empty()) joined += ",";
+        joined += event.value("tag", std::string());
+    }
+    return joined;
+}
+
+bool NodeRoutesTo(const json& node, const std::string& target) {
+    json copy = node;
+    bool found = false;
+    const auto visit = [&target, &found](json& value) {
+        if (value.is_string() && value.get<std::string>() == target) {
+            found = true;
+        }
+    };
+    for (const char* key : {"next", "else", "default", "default_route"}) {
+        auto it = copy.find(key);
+        if (it != copy.end()) visit(*it);
+    }
+    auto cases = copy.find("cases");
+    if (cases != copy.end() && cases->is_array()) {
+        for (json& entry : *cases) {
+            if (!entry.is_object()) continue;
+            auto next = entry.find("next");
+            if (next != entry.end()) visit(*next);
+        }
+    }
+    auto branches = copy.find("branches");
+    if (branches != copy.end() && branches->is_array()) {
+        for (json& branch : *branches) visit(branch);
+    }
+    auto respond = copy.find("on_response");
+    if (respond != copy.end() && respond->is_object()) {
+        for (auto it = respond->begin(); it != respond->end(); ++it) {
+            visit(it.value());
+        }
+    }
+    auto window = copy.find("window");
+    if (window != copy.end() && window->is_object()) {
+        for (const char* key : {"default", "default_route"}) {
+            auto it = window->find(key);
+            if (it != window->end()) visit(*it);
+        }
+        auto responses = window->find("on_response");
+        if (responses != window->end() && responses->is_object()) {
+            for (auto it = responses->begin(); it != responses->end(); ++it) {
+                visit(it.value());
+            }
+        }
+    }
+    auto randomize = copy.find("randomize");
+    if (randomize != copy.end() && randomize->is_array()) {
+        for (json& branch : *randomize) {
+            if (!branch.is_object()) continue;
+            auto next = branch.find("next");
+            if (next != branch.end()) visit(*next);
+        }
+    }
+    return found;
+}
+
+bool HasRouteTo(const BehaviorGraph& graph, const std::string& target) {
+    for (const json& node : graph.nodes) {
+        if (NodeRoutesTo(node, target)) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+TEST_CASE("mutation compiler: a v1 replace_step patches a step by id") {
+    const BehaviorGraph original = CompileRuleSteps(json::parse(R"([
+        {"id": "one", "draw_cards": {"target": "@self", "count": 1}},
+        {"id": "two", "draw_cards": {"target": "@self", "count": 2}}])"));
+    MutationDef mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "replace_step", "one", true,
+        json::parse(R"([{"draw_cards": {"target": "@self", "count": 9}}])"));
+
+    const BehaviorGraph out = CompileMutations(
+        original, {&mutation}, RuleOptions("base:r", {"uni:marked"}));
+    CHECK(RunInts(out) == "9,2");
+
+    // INFO: the target expression binds $rule's tags; an unmatched rule is
+    //       untouched, and matching tags do not depend on the rule id.
+    const BehaviorGraph other = CompileMutations(
+        original, {&mutation}, RuleOptions("base:r", {"uni:other"}));
+    CHECK(RunInts(other) == "1,2");
+}
+
+TEST_CASE("mutation compiler: a v1 step selector matches by verb") {
+    const BehaviorGraph original = CompileRuleSteps(json::parse(R"([
+        {"id": "one", "draw_cards": {"target": "@self", "count": 1}},
+        {"id": "two", "draw_cards": {"target": "@self", "count": 2}}])"));
+    MutationDef mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "replace_step", "draw_cards", false,
+        json::parse(R"([{"draw_cards": {"target": "@self", "count": 9}}])"));
+
+    std::string log;
+    BehaviorGraph out;
+    {
+        CaptureLog capture;
+        out = CompileMutations(original, {&mutation},
+                               RuleOptions("base:r", {"uni:marked"}));
+        log = capture.Text();
+    }
+    CHECK(RunInts(out) == "9,2");
+    CHECK(log.find("matches more than one step") != std::string::npos);
+}
+
+TEST_CASE("mutation compiler: remove_step removes the guard node and routes") {
+    const BehaviorGraph original = CompileRuleSteps(json::parse(R"([
+        {"id": "g", "when": "1 == 1",
+         "draw_cards": {"target": "@self", "count": 1}},
+        {"draw_cards": {"target": "@self", "count": 2}}])"));
+    REQUIRE(FindNode(original, "g#guard") != nullptr);
+    MutationDef mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "remove_step", "g", true, json());
+
+    const BehaviorGraph out = CompileMutations(
+        original, {&mutation}, RuleOptions("base:r", {"uni:marked"}));
+
+    CHECK(RunInts(out) == "2");
+    CHECK(FindNode(out, "g#guard") == nullptr);
+    CHECK(FindNode(out, "g") == nullptr);
+    CHECK_FALSE(HasRouteTo(out, "g#guard"));
+}
+
+TEST_CASE("mutation compiler: insert lands outside a guarded step") {
+    const BehaviorGraph original = CompileRuleSteps(json::parse(R"([
+        {"id": "g", "when": "1 == 1",
+         "draw_cards": {"target": "@self", "count": 1}},
+        {"draw_cards": {"target": "@self", "count": 2}}])"));
+    const json seven =
+        json::parse(R"([{"draw_cards": {"target": "@self", "count": 7}}])");
+    const json eight =
+        json::parse(R"([{"draw_cards": {"target": "@self", "count": 8}}])");
+
+    MutationDef before = StepMutation("has_tag($rule, 'uni:marked')",
+                                      "insert_before", "g", true, seven);
+    const BehaviorGraph before_out = CompileMutations(
+        original, {&before}, RuleOptions("base:r", {"uni:marked"}));
+    CHECK(RunInts(before_out) == "7,1,2");
+    const json* inserted = FindNodeWithCount(before_out, 7);
+    REQUIRE(inserted != nullptr);
+    // INFO: the inserted step runs before the guard, not inside it.
+    CHECK((*inserted)["next"] == "g#guard");
+
+    MutationDef after = StepMutation("has_tag($rule, 'uni:marked')",
+                                     "insert_after", "g", true, eight);
+    const BehaviorGraph after_out = CompileMutations(
+        original, {&after}, RuleOptions("base:r", {"uni:marked"}));
+    CHECK(RunInts(after_out) == "1,8,2");
+    const json* appended = FindNodeWithCount(after_out, 8);
+    REQUIRE(appended != nullptr);
+    // INFO: the guard's fall-through runs the inserted step too, so it is not
+    //       gated by the target's `when`.
+    const json* guard = FindNode(after_out, "g#guard");
+    REQUIRE(guard != nullptr);
+    CHECK((*guard)["else"] == (*appended)["id"]);
+}
+
+TEST_CASE("mutation compiler: remove_step skips a flow step's branches") {
+    const BehaviorGraph original = CompileRuleSteps(json::parse(R"([
+        {"id": "cond", "if": {"when": "1 == 1", "then": [
+            {"draw_cards": {"target": "@self", "count": 1}}]}},
+        {"draw_cards": {"target": "@self", "count": 2}}])"));
+    MutationDef mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "remove_step", "cond", true, json());
+
+    const BehaviorGraph out = CompileMutations(
+        original, {&mutation}, RuleOptions("base:r", {"uni:marked"}));
+
+    CHECK(RunInts(out) == "2");
+    CHECK(FindNode(out, "cond") == nullptr);
+    CHECK(FindNode(out, "s1") == nullptr);  // the then-branch step is pruned too.
+}
+
+TEST_CASE("mutation compiler: $replaced carries the replaced step's arguments") {
+    const BehaviorGraph original = CompileRuleSteps(json::parse(R"([
+        {"id": "one", "draw_cards": {"target": "@self", "count": 2}}])"));
+    MutationDef mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "replace_step", "one", true,
+        json::parse(R"([{"add_status": {"target": "@self", "status": "uni:debt",
+                                       "magnitude": "$replaced.count"}}])"));
+
+    const BehaviorGraph out = CompileMutations(
+        original, {&mutation}, RuleOptions("base:r", {"uni:marked"}));
+
+    CHECK(RunInts(out) == "2");
+    const json* applied = FindNode(out, "m0_s0");
+    REQUIRE(applied != nullptr);
+    CHECK((*applied)["args"]["magnitude"] == 2);
+}
+
+TEST_CASE("mutation compiler: a v1 wrap runs its before and after lists") {
+    const BehaviorGraph original = CompileRuleSteps(json::parse(R"([
+        {"id": "one", "draw_cards": {"target": "@self", "count": 1}},
+        {"id": "two", "draw_cards": {"target": "@self", "count": 2}}])"));
+    MutationDef mutation = StepMutation("has_tag($rule, 'uni:marked')", "wrap",
+                                        "one", true, json::array());
+    mutation.before =
+        json::parse(R"([{"draw_cards": {"target": "@self", "count": 7}}])");
+    mutation.after =
+        json::parse(R"([{"draw_cards": {"target": "@self", "count": 8}}])");
+
+    const BehaviorGraph out = CompileMutations(
+        original, {&mutation}, RuleOptions("base:r", {"uni:marked"}));
+    CHECK(RunInts(out) == "7,1,8,2");
+}
+
+TEST_CASE("mutation compiler: two v1 mutations editing one step warn") {
+    const BehaviorGraph original = CompileRuleSteps(json::parse(R"([
+        {"id": "one", "draw_cards": {"target": "@self", "count": 1}},
+        {"id": "two", "draw_cards": {"target": "@self", "count": 2}}])"));
+    MutationDef first = StepMutation(
+        "has_tag($rule, 'uni:marked')", "insert_before", "one", true,
+        json::parse(R"([{"draw_cards": {"target": "@self", "count": 7}}])"));
+    MutationDef second = StepMutation(
+        "has_tag($rule, 'uni:marked')", "insert_after", "one", true,
+        json::parse(R"([{"draw_cards": {"target": "@self", "count": 8}}])"));
+
+    {
+        CaptureLog capture;
+        (void)CompileMutations(original, {&first, &second},
+                               RuleOptions("base:r", {"uni:marked"}));
+        CHECK(capture.Text().find("mutation.conflict") != std::string::npos);
+    }
+    // INFO: spec 5.11 exempts a pair when one mutation sets the `after`
+    //       ordering field.
+    second.raw["after"] = true;
+    {
+        CaptureLog capture;
+        (void)CompileMutations(original, {&first, &second},
+                               RuleOptions("base:r", {"uni:marked"}));
+        CHECK(capture.Text().find("mutation.conflict") == std::string::npos);
+    }
+}
+
+TEST_CASE("mutation compiler: a wrap remaps compiled step nodes and keys") {
+    match::expr::Schema schema = modload::RuleSchema("play");
+    schema.match_properties["uni:mark"] = match::expr::Type::kBool;
+    const modload::StepCompileResult compiled = modload::CompileSteps(
+        json::parse(R"([
+            {"id": "mark", "set": "@match.uni:mark = true"},
+            {"id": "half", "let": {"name": "half", "value": "1"}},
+            {"id": "roll", "randomize": {"branches": [{"weight": 1,
+                                                       "steps": []}]}},
+            {"id": "gate", "when": "1 == 1", "advance_turn": {}}])"),
+        schema, "mutations/x.json", "/mutation/wrap/before",
+        match::expr::GuardState{}, "marker");
+    REQUIRE(compiled.diagnostics.empty());
+    BehaviorGraph injected = compiled.graph;
+    injected.nodes.push_back(json{{"id", "marker"}, {"op", "call_original"}});
+
+    MutationDef mutation = MakeMutation("wrap", injected);
+    const BehaviorGraph out = CompileMutations(OneLogGraph(), {&mutation});
+
+    // INFO: a `set`, `let` and `randomize` node are routable steps; before this
+    //       task they were dropped as malformed while splicing.
+    CHECK(FindNode(out, "m0_mark") != nullptr);
+    CHECK(FindNode(out, "m0_half") != nullptr);
+    CHECK(FindNode(out, "m0_roll") != nullptr);
+    CHECK(FindNode(out, "m0_gate#guard") != nullptr);
+    CHECK(FindNode(out, "m0_gate") != nullptr);
+
+    CHECK(out.assignments.count("m0_mark#set") == 1);
+    CHECK(out.expressions.count("m0_half#let") == 1);
+    CHECK(out.conditions.count("m0_gate#when") == 1);
+
+    const json* mark = FindNode(out, "m0_mark");
+    REQUIRE(mark != nullptr);
+    CHECK((*mark)["set_key"] == "m0_mark#set");
+    const json* half = FindNode(out, "m0_half");
+    REQUIRE(half != nullptr);
+    CHECK((*half)["let"]["expr_key"] == "m0_half#let");
+    const json* guard = FindNode(out, "m0_gate#guard");
+    REQUIRE(guard != nullptr);
+    CHECK((*guard)["cases"][0]["when_key"] == "m0_gate#when");
+    CHECK((*guard)["cases"][0]["next"] == "m0_gate");
+    const json* roll = FindNode(out, "m0_roll");
+    REQUIRE(roll != nullptr);
+    CHECK((*roll)["randomize"][0]["next"] == "m0_gate#guard");
+}
+
+TEST_CASE("mutation compiler: a set node can be the graph entry") {
+    match::expr::Schema schema = modload::RuleSchema("play");
+    schema.match_properties["uni:mark"] = match::expr::Type::kBool;
+    const BehaviorGraph original = CompileRuleSteps(
+        json::parse(R"([
+            {"id": "seed", "set": "@match.uni:mark = true"},
+            {"draw_cards": {"target": "@self", "count": 1}}])"),
+        schema);
+
+    MutationDef mutation = MakeMutation(
+        "wrap", MakeGraph(json::array({json{{"id", "w1"},
+                                             {"op", "call_original"}}})));
+    const BehaviorGraph out = CompileMutations(original, {&mutation});
+
+    const json* fork = FindNode(out, "m0_w1");
+    REQUIRE(fork != nullptr);
+    REQUIRE((*fork)["branches"].size() == 1);
+    // INFO: the `set` node is the entry; skipping it would drop the assignment.
+    CHECK((*fork)["branches"][0] == "seed");
+    CHECK(out.step_chain == std::vector<std::string>{"seed", "s1"});
+}
+

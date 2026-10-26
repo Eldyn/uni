@@ -252,8 +252,18 @@ public:
 
     std::size_t StepCount() const { return sites_.size(); }
 
-    void Compile(const json& steps) {
-        CompileList(steps, std::string(), guard_, schema_);
+    void Compile(const json& steps, std::string_view next = {}) {
+        /* INFO: the top-level step entries, in source order, are what a step
+         *       mutation uses to find a step's continuation. Nested steps are
+         *       not chain entries: their fall-through is the enclosing list's
+         *       next node, which the step itself records. */
+        if (steps.is_array()) {
+            for (const json& step : steps) {
+                const StepSite* site = SiteOf(step);
+                if (site != nullptr) graph_.step_chain.push_back(site->entry);
+            }
+        }
+        CompileList(steps, std::string(next), guard_, schema_);
     }
 
     std::vector<Diagnostic> TakeDiagnostics() { return std::move(diagnostics_); }
@@ -935,7 +945,8 @@ std::optional<json> Compiler::CompileArgument(
 StepCompileResult CompileSteps(const json& steps,
                                const match::expr::Schema& schema,
                                std::string_view file, std::string_view pointer,
-                               const match::expr::GuardState& initial) {
+                               const match::expr::GuardState& initial,
+                               std::string_view next) {
     StepCompileResult result;
     if (!steps.is_array()) {
         result.diagnostics.push_back(Diagnostic{std::string(file),
@@ -955,7 +966,7 @@ StepCompileResult CompileSteps(const json& steps,
             ""});
         return result;
     }
-    compiler.Compile(steps);
+    compiler.Compile(steps, next);
     result.diagnostics = compiler.TakeDiagnostics();
     result.graph.raw = json{{"nodes", result.graph.nodes}};
     return result;

@@ -38,11 +38,15 @@ struct StepCompileResult {
  * against the pointer of the exact step or argument that failed. `initial`
  * carries the variables a surrounding guard has already bound (a rule-level
  * `when`, for instance), so an optional event variable may be read by a step
- * argument. The graph is only usable when `diagnostics` is empty.
+ * argument. `next` is the node the last compiled step continues to; a caller
+ * that splices the list into an existing graph (the mutation compiler) uses it
+ * to chain the list instead of rewriting the compiled exits. The graph is only
+ * usable when `diagnostics` is empty.
  */
 StepCompileResult CompileSteps(const nlohmann::json& steps,
                                const match::expr::Schema& schema,
                                std::string_view file, std::string_view pointer,
-                               const match::expr::GuardState& initial = {});
+                               const match::expr::GuardState& initial = {},
+                               std::string_view next = {});
 
 }  // namespace match::modload

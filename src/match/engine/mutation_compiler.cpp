@@ -1,13 +1,24 @@
 #include "match/engine/mutation_compiler.hpp"
 
+#include <match/expr/evaluator.hpp>
+#include <match/expr/parser.hpp>
+#include <match/modload/step_catalogue.hpp>
+#include <match/modload/step_compiler.hpp>
+
 #include <logger.hpp>
 
+#include <algorithm>
+#include <cctype>
 #include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 /**
@@ -26,6 +37,14 @@
  * on match it routes to an empty `fork` terminator (a no-op end), otherwise its
  * `else` routes to the accumulated graph's entry. Multiple vetoes AND together
  * because each fold prepends its own head in mod-list order.
+ *
+ * Step mutations: a compiled step list is spliced into the flat node list. A
+ * step is its verb node plus, when it has a `when`, the `<id>#guard` node in
+ * front of it; `insert_before`/`insert_after` therefore address the guard as
+ * the step entry and the step continuation respectively, so a spliced step
+ * never inherits the target's guard. `BehaviorGraph::step_chain` supplies the
+ * continuation of a top-level step; a graph without a chain falls back to the
+ * step's own route.
  */
 
 namespace match::engine {
@@ -36,9 +55,18 @@ using nlohmann::json;
 /** INFO: the reserved op name a `wrap` mutation uses as a splice marker. */
 constexpr const char* kCallOriginalOp = "call_original";
 
+/** INFO: the suffix the step compiler appends to a guarded step's entry. */
+constexpr std::string_view kGuardSuffix = "#guard";
+
 /** INFO: top-level route keys that hold a single node id. */
 constexpr const char* kSingleRoutes[] = {"next", "else", "default",
                                          "default_route"};
+
+/** @brief True when `id` names a compiled `<step>#guard` node. */
+bool IsGuardId(std::string_view id) {
+    return id.size() > kGuardSuffix.size()
+        && id.substr(id.size() - kGuardSuffix.size()) == kGuardSuffix;
+}
 
 /** @brief The graph's declared node list, preferring `nodes` over `raw`. */
 json NodesOf(const modload::BehaviorGraph& graph) {
@@ -61,7 +89,8 @@ bool IsRoutable(const json& node) {
     if (!node.is_object()) return false;
     return node.contains("op") || node.contains("cases")
         || node.contains("branches") || node.contains("window")
-        || node.contains("schedule");
+        || node.contains("schedule") || node.contains("set")
+        || node.contains("let") || node.contains("randomize");
 }
 
 /** @brief Id of the first routable node, i.e. the graph's entry node. */
@@ -95,41 +124,43 @@ void RewriteId(json& value, const std::map<std::string, std::string>& rename) {
 }
 
 /**
- * @brief Rewrite every routing reference in `node` through `rename`.
+ * @brief Call `visit` with every route value the Resolver can follow.
  *
  * Covers the router's vocabulary: single-route keys, a `fork` branch list, a
- * `branch` case list, an `on_response` map and a nested `window` object.
+ * `branch` case list, an `on_response` map, a nested `window` object, a
+ * `randomize` branch list and a `schedule` continuation. One table keeps
+ * rewriting and reachability from disagreeing about what a route is.
  */
-void RewriteRoutes(json& node,
-                   const std::map<std::string, std::string>& rename) {
+template <typename Visit>
+void ForEachRoute(json& node, Visit&& visit) {
     if (!node.is_object()) return;
     for (const char* key : kSingleRoutes) {
         auto it = node.find(key);
-        if (it != node.end()) RewriteId(*it, rename);
+        if (it != node.end()) visit(*it);
     }
     auto branches = node.find("branches");
     if (branches != node.end() && branches->is_array()) {
-        for (json& branch : *branches) RewriteId(branch, rename);
+        for (json& branch : *branches) visit(branch);
     }
     auto cases = node.find("cases");
     if (cases != node.end() && cases->is_array()) {
         for (json& entry : *cases) {
             if (!entry.is_object()) continue;
             auto next = entry.find("next");
-            if (next != entry.end()) RewriteId(*next, rename);
+            if (next != entry.end()) visit(*next);
         }
     }
     auto respond = node.find("on_response");
     if (respond != node.end() && respond->is_object()) {
         for (auto it = respond->begin(); it != respond->end(); ++it) {
-            RewriteId(it.value(), rename);
+            visit(it.value());
         }
     }
     auto window = node.find("window");
     if (window != node.end() && window->is_object()) {
         for (const char* key : {"default", "default_route"}) {
             auto it = window->find(key);
-            if (it != window->end()) RewriteId(*it, rename);
+            if (it != window->end()) visit(*it);
         }
         // INFO: a window may carry its response routes nested under `window`
         //       instead of at the node top level (resolver StepWindow reads
@@ -137,8 +168,71 @@ void RewriteRoutes(json& node,
         auto responses = window->find("on_response");
         if (responses != window->end() && responses->is_object()) {
             for (auto it = responses->begin(); it != responses->end(); ++it) {
-                RewriteId(it.value(), rename);
+                visit(it.value());
             }
+        }
+    }
+    auto randomize = node.find("randomize");
+    if (randomize != node.end() && randomize->is_array()) {
+        for (json& branch : *randomize) {
+            if (!branch.is_object()) continue;
+            auto next = branch.find("next");
+            if (next != branch.end()) visit(*next);
+        }
+    }
+    auto schedule = node.find("schedule");
+    if (schedule != node.end() && schedule->is_object()) {
+        auto next = schedule->find("next");
+        if (next != schedule->end()) visit(*next);
+    }
+}
+
+/** @brief Rename the node-id half of a table key through `rename`. */
+std::optional<std::string> RenameKey(
+    const std::string& key, const std::map<std::string, std::string>& rename) {
+    const std::size_t separator = key.find('#');
+    const std::string id =
+        separator == std::string::npos ? key : key.substr(0, separator);
+    const auto found = rename.find(id);
+    if (found == rename.end()) return std::nullopt;
+    if (separator == std::string::npos) return found->second;
+    return found->second + key.substr(separator);
+}
+
+/** @brief Rewrite a payload key reference (`<id>#when`, `<id>#let`, ...). */
+void RewriteKeyRef(json& value, const std::map<std::string, std::string>& rename) {
+    if (!value.is_string()) return;
+    const std::optional<std::string> renamed =
+        RenameKey(value.get<std::string>(), rename);
+    if (renamed.has_value()) value = *renamed;
+}
+
+/**
+ * @brief Rewrite every routing reference and payload key in `node`.
+ *
+ * Routes are the Resolver's business (see `ForEachRoute`). A node also names
+ * parsed payloads by key: a `branch`/`if` case names its condition through
+ * `when_key`, a `set` node its assignment through `set_key`, and a `let` node
+ * its expression through `let.expr_key`. Those keys carry the node id as their
+ * prefix, so a re-identified node needs them renamed too or the spliced graph
+ * reads the wrong (or no) parsed payload.
+ */
+void RewriteRoutes(json& node, const std::map<std::string, std::string>& rename) {
+    if (!node.is_object()) return;
+    ForEachRoute(node, [&rename](json& value) { RewriteId(value, rename); });
+    auto set_key = node.find("set_key");
+    if (set_key != node.end()) RewriteKeyRef(*set_key, rename);
+    auto let = node.find("let");
+    if (let != node.end() && let->is_object()) {
+        auto expr_key = let->find("expr_key");
+        if (expr_key != let->end()) RewriteKeyRef(*expr_key, rename);
+    }
+    auto cases = node.find("cases");
+    if (cases != node.end() && cases->is_array()) {
+        for (json& entry : *cases) {
+            if (!entry.is_object()) continue;
+            auto when_key = entry.find("when_key");
+            if (when_key != entry.end()) RewriteKeyRef(*when_key, rename);
         }
     }
 }
@@ -169,18 +263,6 @@ struct ParsedTables {
         assignments;
 };
 
-/** @brief Rename the node-id half of a table key through `rename`. */
-std::optional<std::string> RenameKey(
-    const std::string& key, const std::map<std::string, std::string>& rename) {
-    const std::size_t separator = key.find('#');
-    const std::string id =
-        separator == std::string::npos ? key : key.substr(0, separator);
-    const auto found = rename.find(id);
-    if (found == rename.end()) return std::nullopt;
-    if (separator == std::string::npos) return found->second;
-    return found->second + key.substr(separator);
-}
-
 /** @brief Copy `source` into `target` with every node id renamed. */
 template <typename Value>
 void RemapInto(const std::map<std::string, Value, std::less<>>& source,
@@ -209,6 +291,7 @@ void MergeInto(const ParsedTables& source, ParsedTables& target) {
 struct Prepared {
     json nodes = json::array();                /**< fresh-id copies. */
     std::string entry;                         /**< id of `nodes.front()`. */
+    std::vector<std::string> chain;            /**< renamed top-level steps. */
     std::vector<std::size_t> marker_indices;   /**< `call_original` positions. */
     ParsedTables tables;                       /**< remapped payload tables. */
 };
@@ -260,6 +343,11 @@ Prepared Prepare(const modload::BehaviorGraph& graph, const std::string& prefix,
         out.nodes.push_back(std::move(copy));
     }
     out.entry = EntryId(out.nodes);
+    for (const std::string& step : graph.step_chain) {
+        const auto found = rename.find(step);
+        if (found != rename.end()) out.chain.push_back(found->second);
+    }
+    if (out.chain.empty() && !out.entry.empty()) out.chain.push_back(out.entry);
     return out;
 }
 
@@ -379,6 +467,804 @@ json ApplyWrap(const json& current, ParsedTables& tables,
     return nodes;
 }
 
+// --- Step mutations --------------------------------------------------------
+
+/** @brief The verb a compiled step node implements, empty for non-steps. */
+std::string NodeVerb(const json& node) {
+    if (!node.is_object()) return std::string();
+    const std::string id = node.value("id", std::string());
+    if (IsGuardId(id)) return std::string();  // A guard is not a step.
+    if (node.contains("op")) {
+        const std::string op = node.value("op", std::string());
+        if (const modload::StepSignature* signature =
+                modload::FindStepByRuntimeOp(op);
+            signature != nullptr) {
+            return signature->verb;
+        }
+        return op;
+    }
+    if (node.contains("set")) return "set";
+    if (node.contains("let")) return "let";
+    if (node.contains("randomize")) return "randomize";
+    if (node.contains("window")) return "open_window";
+    if (node.contains("cases")) return "if";
+    return std::string();
+}
+
+/** @brief The compiled node a v1 step mutation addresses. */
+struct StepMatch {
+    std::size_t verb_index = 0;
+    std::size_t guard_index = static_cast<std::size_t>(-1);
+    std::string node_id;   /**< Public id on the verb node. */
+    std::string entry;     /**< `<id>#guard` when guarded, else the verb id. */
+    std::string verb;
+};
+
+/** @brief Locate the node a mutation's `id` or `verb` selector names. */
+std::optional<StepMatch> FindStep(const json& nodes,
+                                  const modload::MutationDef& mutation,
+                                  bool& ambiguous) {
+    ambiguous = false;
+    if (!nodes.is_array()) return std::nullopt;
+    std::vector<std::size_t> matches;
+    for (std::size_t index = 0; index < nodes.size(); ++index) {
+        const json& node = nodes[index];
+        if (!IsRoutable(node)) continue;
+        const std::string id = node.value("id", std::string());
+        if (IsGuardId(id)) continue;
+        if (mutation.step_id.has_value()) {
+            if (id == *mutation.step_id) matches.push_back(index);
+        } else if (mutation.step_verb.has_value()) {
+            if (NodeVerb(node) == *mutation.step_verb) matches.push_back(index);
+        }
+    }
+    if (matches.empty()) return std::nullopt;
+    ambiguous = matches.size() > 1 && mutation.step_verb.has_value();
+    StepMatch match;
+    match.verb_index = matches.front();
+    match.node_id = nodes[match.verb_index].value("id", std::string());
+    match.verb = NodeVerb(nodes[match.verb_index]);
+    match.entry = match.node_id;
+    const std::string guard = match.node_id + std::string(kGuardSuffix);
+    for (std::size_t index = 0; index < nodes.size(); ++index) {
+        if (nodes[index].value("id", std::string()) == guard) {
+            match.guard_index = index;
+            match.entry = guard;
+            break;
+        }
+    }
+    return match;
+}
+
+/** @brief Index of the chain entry, or npos when `entry` is not top-level. */
+std::size_t ChainIndex(const std::vector<std::string>& chain,
+                       const std::string& entry) {
+    const auto found = std::find(chain.begin(), chain.end(), entry);
+    if (found == chain.end()) return static_cast<std::size_t>(-1);
+    return static_cast<std::size_t>(found - chain.begin());
+}
+
+/** @brief The step after `entry`, from the compiled top-level chain. */
+std::string ChainContinuation(const std::vector<std::string>& chain,
+                              const std::string& entry) {
+    const std::size_t index = ChainIndex(chain, entry);
+    if (index == static_cast<std::size_t>(-1)) return std::string();
+    if (index + 1 >= chain.size()) return std::string();
+    return chain[index + 1];
+}
+
+/**
+ * @brief The step's continuation when the graph carries no top-level chain.
+ *
+ * Reads the step's own fall-through route. Flow steps whose branches diverge
+ * have no single route, so this is a documented fallback; a compiled rule
+ * always supplies `step_chain`, which is exact.
+ */
+std::string RouteContinuation(const json& nodes, const StepMatch& match) {
+    if (!nodes.is_array() || match.verb_index >= nodes.size()) {
+        return std::string();
+    }
+    const json& node = nodes[match.verb_index];
+    if (node.contains("next") && node["next"].is_string()) {
+        return node["next"].get<std::string>();
+    }
+    if (node.contains("else") && node["else"].is_string()) {
+        return node["else"].get<std::string>();
+    }
+    if (node.contains("window") && node["window"].is_object()) {
+        const auto found = node["window"].find("default");
+        if (found != node["window"].end() && found->is_string()) {
+            return found->get<std::string>();
+        }
+    }
+    if (node.contains("randomize") && node["randomize"].is_array()) {
+        std::string shared;
+        bool first = true;
+        for (const json& branch : node["randomize"]) {
+            if (!branch.is_object() || !branch.contains("next")
+                || !branch["next"].is_string()) {
+                return std::string();
+            }
+            const std::string next = branch["next"].get<std::string>();
+            if (first) {
+                shared = next;
+                first = false;
+            } else if (next != shared) {
+                return std::string();
+            }
+        }
+        return shared;
+    }
+    return std::string();
+}
+
+/** @brief The continuation a step mutation must chain its list to. */
+std::string StepContinuation(const std::vector<std::string>& chain,
+                             const json& nodes, const StepMatch& match) {
+    if (ChainIndex(chain, match.entry) != static_cast<std::size_t>(-1)) {
+        return ChainContinuation(chain, match.entry);
+    }
+    return RouteContinuation(nodes, match);
+}
+
+/** @brief Every node reachable from `entry` without crossing `stop`. */
+std::set<std::string> StepSubtree(const json& nodes, const std::string& entry,
+                                  const std::string& stop) {
+    std::set<std::string> visited;
+    if (entry.empty()) return visited;
+    std::vector<std::string> stack{entry};
+    while (!stack.empty()) {
+        const std::string id = std::move(stack.back());
+        stack.pop_back();
+        if (id.empty() || id == stop) continue;
+        if (!visited.insert(id).second) continue;
+        const json* node = nullptr;
+        for (const json& candidate : nodes) {
+            if (candidate.value("id", std::string()) == id) {
+                node = &candidate;
+                break;
+            }
+        }
+        if (node == nullptr) continue;
+        json copy = *node;
+        ForEachRoute(copy, [&stack](json& value) {
+            if (!value.is_string()) return;
+            const std::string target = value.get<std::string>();
+            if (!target.empty()) stack.push_back(target);
+        });
+    }
+    return visited;
+}
+
+/** @brief Rewrite every route equal to `from` into `to` (drop when empty). */
+void RedirectRoutes(json& nodes, const std::string& from,
+                    const std::string& to) {
+    if (from.empty()) return;
+    for (json& node : nodes) {
+        ForEachRoute(node, [&from, &to](json& value) {
+            if (!value.is_string()) return;
+            if (value.get<std::string>() != from) return;
+            value = to;
+        });
+    }
+}
+
+/**
+ * @brief Redirect the exits of the subtree `entry` to `to`.
+ *
+ * An exit is a route equal to the step's old continuation. When the step ended
+ * the graph (`old` empty), the fall-through routes of op/set/let nodes, an
+ * `if`/guard `else`, randomize branches and a window's nobody `default` become
+ * the exit; a window's `on_response` is an authored explicit stop and keeps its
+ * empty route.
+ */
+void RedirectExits(json& nodes, const std::set<std::string>& subtree,
+                   const std::string& old_continuation,
+                   const std::string& to) {
+    /* INFO: a window's `on_response` with an empty route is an authored
+     *       "stop here", not a fall-through. Collect those route values so the
+     *       empty-route pass below leaves them alone. */
+    std::set<const json*> response_routes;
+    for (json& node : nodes) {
+        if (subtree.count(node.value("id", std::string())) == 0) continue;
+        auto respond = node.find("on_response");
+        if (respond != node.end() && respond->is_object()) {
+            for (auto it = respond->begin(); it != respond->end(); ++it) {
+                response_routes.insert(&it.value());
+            }
+        }
+        auto window = node.find("window");
+        if (window == node.end() || !window->is_object()) continue;
+        auto nested = window->find("on_response");
+        if (nested == window->end() || !nested->is_object()) continue;
+        for (auto it = nested->begin(); it != nested->end(); ++it) {
+            response_routes.insert(&it.value());
+        }
+    }
+    for (json& node : nodes) {
+        if (subtree.count(node.value("id", std::string())) == 0) continue;
+        ForEachRoute(node, [&](json& value) {
+            if (!value.is_string()) return;
+            const std::string target = value.get<std::string>();
+            if (!old_continuation.empty() && target == old_continuation) {
+                value = to;
+                return;
+            }
+            if (old_continuation.empty() && target.empty()
+                && response_routes.count(&value) == 0) {
+                value = to;
+            }
+        });
+        if (!old_continuation.empty()) continue;
+        const std::string verb = NodeVerb(node);
+        if (verb == "open_window") continue;  // `on_response` is an explicit stop.
+        if ((node.contains("op") || node.contains("set")
+             || node.contains("let"))
+            && !node.contains("next")) {
+            node["next"] = to;
+        }
+    }
+}
+
+/** @brief Move the node named `id` to the front of `nodes`. */
+void MoveToFront(json& nodes, const std::string& id) {
+    if (!nodes.is_array() || id.empty()) return;
+    for (std::size_t index = 0; index < nodes.size(); ++index) {
+        if (nodes[index].value("id", std::string()) != id) continue;
+        if (index == 0) return;
+        json moved = nodes[index];
+        nodes.erase(nodes.begin() + static_cast<std::ptrdiff_t>(index));
+        nodes.insert(nodes.begin(), std::move(moved));
+        return;
+    }
+}
+
+/** @brief Drop every node unreachable from the first routable node. */
+void PruneUnreachable(json& nodes) {
+    const std::string entry = EntryId(nodes);
+    if (entry.empty()) {
+        if (nodes.is_array() && !nodes.empty()) nodes = json::array();
+        return;
+    }
+    const std::set<std::string> keep = StepSubtree(nodes, entry, std::string());
+    json kept = json::array();
+    for (const json& node : nodes) {
+        const std::string id = node.value("id", std::string());
+        if (keep.count(id) != 0) kept.push_back(node);
+    }
+    nodes = std::move(kept);
+}
+
+/** @brief Erase the nodes at `indices` from `nodes`. */
+void EraseNodes(json& nodes, std::vector<std::size_t> indices) {
+    std::sort(indices.begin(), indices.end(), std::greater<>());
+    for (std::size_t index : indices) {
+        if (index < nodes.size()) {
+            nodes.erase(nodes.begin() + static_cast<std::ptrdiff_t>(index));
+        }
+    }
+}
+
+/** @brief Insert the nodes of `prepared` at `index`, returning the new index. */
+std::size_t InsertNodes(json& nodes, std::size_t index, const json& inserted) {
+    if (!inserted.is_array() || inserted.empty()) return index;
+    if (index > nodes.size()) index = nodes.size();
+    for (const json& node : inserted) {
+        nodes.insert(nodes.begin() + static_cast<std::ptrdiff_t>(index), node);
+        ++index;
+    }
+    return index;
+}
+
+/** @brief True when the mutation sets the top-level `after` ordering field. */
+bool HasAfterOrdering(const modload::MutationDef& mutation) {
+    const auto after = mutation.raw.find("after");
+    if (after == mutation.raw.end()) return false;
+    if (after->is_string()) return !after->get<std::string>().empty();
+    if (after->is_array()) return !after->empty();
+    if (after->is_boolean()) return after->get<bool>();
+    return false;
+}
+
+/** @brief `$rule` bound to one rule's id and tags, for target expressions. */
+class RuleTargetContext : public match::expr::EvalContext {
+public:
+    RuleTargetContext(uint64_t id, const std::vector<std::string>& tags)
+        : id_(id), tags_(tags) {}
+
+    std::vector<match::expr::EntityRef> ResolveSelector(
+        std::string_view) const override {
+        return {};
+    }
+    std::optional<match::expr::Value> ReadProperty(
+        match::expr::EntityRef, std::string_view) const override {
+        return std::nullopt;
+    }
+    bool WriteProperty(match::expr::EntityRef, std::string_view,
+                       const match::expr::Value&) override {
+        return false;
+    }
+    std::optional<match::expr::Value> GetVariable(
+        std::string_view name) const override {
+        if (name != "rule") return std::nullopt;
+        return match::expr::Value(
+            match::expr::EntityRef{match::expr::Type::kRule, id_});
+    }
+    bool HasTag(match::expr::EntityRef entity,
+                std::string_view tag) const override {
+        if (entity.kind != match::expr::Type::kRule) return false;
+        return std::find(tags_.begin(), tags_.end(), tag) != tags_.end();
+    }
+    int64_t Random(int64_t low, int64_t) override { return low; }
+    int64_t StatusMagnitude(match::expr::EntityRef,
+                            std::string_view) const override {
+        return 0;
+    }
+
+private:
+    uint64_t id_;
+    const std::vector<std::string>& tags_;
+};
+
+/** @brief Evaluate a v1 mutation's `target` against one rule. */
+std::optional<bool> TargetMatches(const modload::MutationDef& mutation,
+                                  const MutationCompileOptions& options) {
+    if (options.rule_id.empty()) {
+        Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
+                     "' is a v1 step mutation but no rule is being compiled; "
+                     "inert");
+        return std::nullopt;
+    }
+    const match::expr::ParseResult parsed =
+        match::expr::ParseExpression(mutation.target);
+    if (parsed.error.has_value()) {
+        Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
+                     "' target is not an expression: ",
+                     match::expr::FormatParseError(*parsed.error), "; inert");
+        return std::nullopt;
+    }
+    RuleTargetContext context(0, options.rule_tags);
+    const match::expr::EvalResult evaluated =
+        match::expr::Evaluate(*parsed.root, context);
+    if (const auto* error = std::get_if<match::expr::EvalError>(&evaluated)) {
+        Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
+                     "' target failed: ", error->code, ": ", error->message,
+                     "; inert");
+        return std::nullopt;
+    }
+    const bool* matched = std::get_if<bool>(&std::get<match::expr::Value>(evaluated));
+    if (matched == nullptr) {
+        Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
+                     "' target is not a boolean; inert");
+        return std::nullopt;
+    }
+    return *matched;
+}
+
+/** @brief One JSON value rendered as expression source, or empty. */
+std::string RenderReplacedValue(const json& value) {
+    if (value.is_boolean()) return value.get<bool>() ? "true" : "false";
+    if (value.is_number_integer()) {
+        return std::to_string(value.get<int64_t>());
+    }
+    if (value.is_number()) {
+        return value.dump();
+    }
+    if (value.is_string()) {
+        std::string quoted = "'";
+        for (char character : value.get<std::string>()) {
+            if (character == '\\' || character == '\'') quoted += '\\';
+            quoted += character;
+        }
+        quoted += '\'';
+        return quoted;
+    }
+    if (value.is_object() && value.size() == 1
+        && value.contains("$expression") && value["$expression"].is_string()) {
+        return "(" + value["$expression"].get<std::string>() + ")";
+    }
+    return std::string();
+}
+
+/** @brief True when `text` starts with `prefix`. */
+bool StartsWith(std::string_view text, std::string_view prefix) {
+    return text.size() >= prefix.size() && text.substr(0, prefix.size()) == prefix;
+}
+
+/** @brief Replace every `$replaced.<arg>` mention in an expression string. */
+std::string SubstituteInline(const std::string& text, const json& args) {
+    constexpr std::string_view kPrefix = "$replaced.";
+    std::string out;
+    std::size_t cursor = 0;
+    while (cursor < text.size()) {
+        const std::size_t found = text.find(kPrefix, cursor);
+        if (found == std::string::npos) {
+            out.append(text, cursor, std::string::npos);
+            break;
+        }
+        out.append(text, cursor, found - cursor);
+        std::size_t end = found + kPrefix.size();
+        while (end < text.size()) {
+            const unsigned char character =
+                static_cast<unsigned char>(text[end]);
+            if (!(std::isalnum(character) || character == '_')) break;
+            ++end;
+        }
+        const std::string name = text.substr(found + kPrefix.size(),
+                                             end - found - kPrefix.size());
+        std::string rendered;
+        if (args.is_object() && args.contains(name)) {
+            rendered = RenderReplacedValue(args[name]);
+        }
+        if (rendered.empty()) {
+            out.append(text, found, end - found);
+        } else {
+            out += rendered;
+        }
+        cursor = end;
+    }
+    return out;
+}
+
+/**
+ * @brief Substitute the replaced step's arguments into a step list.
+ *
+ * `$replaced` holds the arguments of the replaced step as values (spec 5.11).
+ * A value that is exactly `"$replaced.<name>"` becomes the old argument's JSON
+ * (a literal or an `{"$expression": ...}` object, both legal argument forms);
+ * a mention inside a larger expression becomes the old value's expression
+ * source. An unknown name is left in place so the step compiler reports it and
+ * the mutation warns instead of silently dropping the reference.
+ */
+json SubstituteReplaced(json value, const json& args) {
+    if (value.is_string()) {
+        const std::string text = value.get<std::string>();
+        constexpr std::string_view kPrefix = "$replaced.";
+        if (StartsWith(text, kPrefix)) {
+            const std::string name = text.substr(kPrefix.size());
+            if (args.is_object() && args.contains(name)) return args[name];
+        }
+        const std::string replaced = SubstituteInline(text, args);
+        if (replaced == text) return value;
+        return json(replaced);
+    }
+    if (value.is_array()) {
+        for (json& item : value) item = SubstituteReplaced(std::move(item), args);
+        return value;
+    }
+    if (value.is_object()) {
+        for (auto it = value.begin(); it != value.end(); ++it) {
+            it.value() = SubstituteReplaced(std::move(it.value()), args);
+        }
+        return value;
+    }
+    return value;
+}
+
+/** @brief Compile one v1 action's step list, warning on any diagnostic. */
+std::optional<modload::BehaviorGraph> CompileStepList(
+    const json& steps, const std::string& next,
+    const modload::MutationDef& mutation, const std::string& key,
+    const MutationCompileOptions& options) {
+    if (!steps.is_array() || steps.empty()) return std::nullopt;
+    const std::string file =
+        mutation.path.empty() ? options.file : mutation.path;
+    const std::string pointer = "/mutation/" + mutation.action + "/" + key;
+    const match::expr::Schema schema =
+        options.step_schema.value_or(match::expr::Schema{});
+    const match::modload::StepCompileResult compiled = modload::CompileSteps(
+        steps, schema, file, pointer, match::expr::GuardState{}, next);
+    for (const match::expr::Diagnostic& diagnostic : compiled.diagnostics) {
+        Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
+                     "' step list is invalid at ", file, "#",
+                     diagnostic.pointer, ": ", diagnostic.message, "; inert");
+    }
+    if (!compiled.diagnostics.empty()) return std::nullopt;
+    return compiled.graph;
+}
+
+/** @brief Splice one prepared step list before `entry`. */
+void InsertBefore(json& nodes, std::vector<std::string>& chain,
+                  const std::string& entry, Prepared& injected) {
+    std::size_t index = nodes.size();
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        if (nodes[i].value("id", std::string()) == entry) {
+            index = i;
+            break;
+        }
+    }
+    RedirectRoutes(nodes, entry, injected.entry);
+    InsertNodes(nodes, index, injected.nodes);
+    const std::size_t chain_index = ChainIndex(chain, entry);
+    if (chain_index == static_cast<std::size_t>(-1)) return;
+    chain.insert(chain.begin() + static_cast<std::ptrdiff_t>(chain_index),
+                 injected.chain.begin(), injected.chain.end());
+}
+
+/** @brief Splice one prepared step list after the step at `entry`. */
+void InsertAfter(json& nodes, std::vector<std::string>& chain,
+                 const std::string& entry, const std::string& continuation,
+                 Prepared& injected) {
+    const std::set<std::string> subtree =
+        StepSubtree(nodes, entry, continuation);
+    RedirectExits(nodes, subtree, continuation, injected.entry);
+    std::size_t index = nodes.size();
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        if (subtree.count(nodes[i].value("id", std::string())) != 0) {
+            index = i + 1;
+        }
+    }
+    InsertNodes(nodes, index, injected.nodes);
+    const std::size_t chain_index = ChainIndex(chain, entry);
+    if (chain_index == static_cast<std::size_t>(-1)) return;
+    chain.insert(chain.begin() + static_cast<std::ptrdiff_t>(chain_index) + 1,
+                 injected.chain.begin(), injected.chain.end());
+}
+
+/** @brief Remove a step (and its guard) and route its entry to `next`. */
+void RemoveStep(json& nodes, std::vector<std::string>& chain,
+                const StepMatch& match, const std::string& continuation) {
+    const bool was_entry = EntryId(nodes) == match.entry;
+    std::vector<std::size_t> indices{match.verb_index};
+    if (match.guard_index != static_cast<std::size_t>(-1)) {
+        indices.push_back(match.guard_index);
+    }
+    std::sort(indices.begin(), indices.end());
+    indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+    EraseNodes(nodes, indices);
+    RedirectRoutes(nodes, match.entry, continuation);
+    if (was_entry) {
+        if (continuation.empty()) {
+            nodes = json::array();
+            chain.clear();
+            return;
+        }
+        MoveToFront(nodes, continuation);
+    }
+    const std::size_t chain_index = ChainIndex(chain, match.entry);
+    if (chain_index != static_cast<std::size_t>(-1)) {
+        chain.erase(chain.begin() + static_cast<std::ptrdiff_t>(chain_index));
+    }
+    PruneUnreachable(nodes);
+}
+
+/** @brief Replace a step (and its guard) with a prepared step list. */
+void ReplaceStep(json& nodes, std::vector<std::string>& chain,
+                 const StepMatch& match, const std::string& continuation,
+                 Prepared& injected) {
+    const bool was_entry = EntryId(nodes) == match.entry;
+    const std::set<std::string> subtree =
+        StepSubtree(nodes, match.entry, continuation);
+    std::vector<std::size_t> indices;
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        const std::string id = nodes[i].value("id", std::string());
+        if (subtree.count(id) != 0 || id == match.entry) indices.push_back(i);
+    }
+    std::size_t index = nodes.size();
+    for (std::size_t candidate : indices) index = std::min(index, candidate);
+    EraseNodes(nodes, indices);
+    if (index > nodes.size()) index = nodes.size();
+    RedirectRoutes(nodes, match.entry, injected.entry);
+    InsertNodes(nodes, index, injected.nodes);
+    if (was_entry) MoveToFront(nodes, injected.entry);
+    const std::size_t chain_index = ChainIndex(chain, match.entry);
+    if (chain_index != static_cast<std::size_t>(-1)) {
+        chain.erase(chain.begin() + static_cast<std::ptrdiff_t>(chain_index));
+        chain.insert(chain.begin() + static_cast<std::ptrdiff_t>(chain_index),
+                     injected.chain.begin(), injected.chain.end());
+    }
+    PruneUnreachable(nodes);
+}
+
+/** @brief Warn (`mutation.conflict`) on two v1 mutations editing one step. */
+void WarnConflicts(const std::vector<const modload::MutationDef*>& selected,
+                   const json& nodes) {
+    struct Edit {
+        const modload::MutationDef* mutation = nullptr;
+        std::string id;
+        std::string verb;
+    };
+    std::vector<Edit> edits;
+    for (const modload::MutationDef* mutation : selected) {
+        if (mutation == nullptr) continue;
+        Edit edit;
+        edit.mutation = mutation;
+        if (mutation->step_id.has_value()) {
+            edit.id = *mutation->step_id;
+            for (const json& node : nodes) {
+                if (node.value("id", std::string()) != edit.id) continue;
+                edit.verb = NodeVerb(node);
+                break;
+            }
+        } else if (mutation->step_verb.has_value()) {
+            edit.verb = *mutation->step_verb;
+        }
+        edits.push_back(std::move(edit));
+    }
+    const auto same_step = [](const Edit& left, const Edit& right) {
+        if (!left.id.empty() && !right.id.empty()) {
+            // INFO: an id names one step even when the other edit is by verb.
+            if (left.id != right.id) return false;
+            return left.verb.empty() || right.verb.empty()
+                || left.verb == right.verb;
+        }
+        if (!left.id.empty() || !right.id.empty()) {
+            const Edit& by_id = left.id.empty() ? right : left;
+            const Edit& by_verb = left.id.empty() ? left : right;
+            return by_id.verb == by_verb.verb;
+        }
+        return left.verb == right.verb;
+    };
+    for (std::size_t i = 0; i < edits.size(); ++i) {
+        for (std::size_t j = i + 1; j < edits.size(); ++j) {
+            if (!same_step(edits[i], edits[j])) continue;
+            if (HasAfterOrdering(*edits[i].mutation)
+                || HasAfterOrdering(*edits[j].mutation)) {
+                continue;
+            }
+            Logger::Warn("[MutationCompiler] mutation.conflict: mutations '",
+                         edits[i].mutation->mutation_id, "' and '",
+                         edits[j].mutation->mutation_id, "' edit step '",
+                         edits[j].id.empty() ? "verb:" + edits[j].verb
+                                             : "id:" + edits[j].id,
+                         "' of the same target");
+        }
+    }
+}
+
+/** @brief Apply one v1 step mutation to `nodes`. */
+void ApplyStepMutation(json& nodes, ParsedTables& tables,
+                       std::vector<std::string>& chain,
+                       const modload::MutationDef& mutation,
+                       std::size_t index,
+                       const MutationCompileOptions& options) {
+    bool ambiguous = false;
+    const std::optional<StepMatch> found =
+        FindStep(nodes, mutation, ambiguous);
+    if (!found.has_value()) {
+        Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
+                     "' selector '",
+                     mutation.step_id.has_value()
+                         ? "id:" + *mutation.step_id
+                         : "verb:" + mutation.step_verb.value_or(std::string()),
+                     "' matches no step; inert");
+        return;
+    }
+    if (ambiguous) {
+        Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
+                     "' verb '", mutation.step_verb.value_or(std::string()),
+                     "' matches more than one step; patching the first");
+    }
+    const StepMatch match = *found;
+    const std::string continuation =
+        StepContinuation(chain, nodes, match);
+
+    if (mutation.action == "remove_step") {
+        RemoveStep(nodes, chain, match, continuation);
+        return;
+    }
+
+    const std::string prefix = "m" + std::to_string(index) + "_";
+    std::set<std::string> used = CollectIds(nodes);
+    const auto prepare = [&](const modload::BehaviorGraph& graph) {
+        return Prepare(graph, prefix, used);
+    };
+
+    if (mutation.action == "replace_step") {
+        if (!mutation.steps.is_array() || mutation.steps.empty()) {
+            Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
+                         "' replacement step list is empty; inert");
+            return;
+        }
+        json steps = mutation.steps;
+        /* INFO: `$replaced` names the authored arguments, but a compiled node
+         *       keys them by runtime name (`count` is `n`). Map back through
+         *       the step catalogue before substituting. */
+        json replaced = json::object();
+        if (match.verb_index < nodes.size()) {
+            const json& verb_node = nodes[match.verb_index];
+            const auto args = verb_node.find("args");
+            if (args != verb_node.end() && args->is_object()) {
+                const modload::StepSignature* signature =
+                    modload::FindStepByRuntimeOp(
+                        verb_node.value("op", std::string()));
+                if (signature == nullptr) {
+                    replaced = *args;
+                } else {
+                    for (const modload::StepArgument& spec :
+                         signature->args) {
+                        const auto found = args->find(spec.runtime_name);
+                        if (found != args->end()) replaced[spec.name] = *found;
+                    }
+                }
+            }
+        }
+        steps = SubstituteReplaced(std::move(steps), replaced);
+        const std::optional<modload::BehaviorGraph> compiled = CompileStepList(
+            steps, continuation, mutation, "with", options);
+        if (!compiled.has_value()) return;
+        Prepared injected = prepare(*compiled);
+        if (injected.nodes.empty()) {
+            Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
+                         "' replacement has no usable nodes; inert");
+            return;
+        }
+        ReplaceStep(nodes, chain, match, continuation, injected);
+        MergeInto(injected.tables, tables);
+        return;
+    }
+
+    if (mutation.action == "insert_before" || mutation.action == "insert_after") {
+        if (!mutation.steps.is_array() || mutation.steps.empty()) {
+            Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
+                         "' inserted step list is empty; inert");
+            return;
+        }
+        const std::string next = mutation.action == "insert_before"
+                                     ? match.entry
+                                     : continuation;
+        const std::optional<modload::BehaviorGraph> compiled = CompileStepList(
+            mutation.steps, next, mutation, "steps", options);
+        if (!compiled.has_value()) return;
+        Prepared injected = prepare(*compiled);
+        if (injected.nodes.empty()) {
+            Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
+                         "' inserted steps have no usable nodes; inert");
+            return;
+        }
+        if (mutation.action == "insert_before") {
+            InsertBefore(nodes, chain, match.entry, injected);
+        } else {
+            InsertAfter(nodes, chain, match.entry, continuation, injected);
+        }
+        MergeInto(injected.tables, tables);
+        return;
+    }
+
+    if (mutation.action == "wrap") {
+        /* INFO: `wrap` runs its before list, the target step, then its after
+         *       list. Both lists are spliced outside the target's guard. */
+        const bool has_before = mutation.before.is_array()
+                                && !mutation.before.empty();
+        const bool has_after =
+            mutation.after.is_array() && !mutation.after.empty();
+        if (!has_before && !has_after) {
+            Logger::Warn("[MutationCompiler] wrap '", mutation.mutation_id,
+                         "' has neither 'before' nor 'after'; inert");
+            return;
+        }
+        if (has_after) {
+            const std::optional<modload::BehaviorGraph> compiled =
+                CompileStepList(mutation.after, continuation, mutation, "after",
+                                options);
+            if (compiled.has_value()) {
+                Prepared injected = prepare(*compiled);
+                if (!injected.nodes.empty()) {
+                    InsertAfter(nodes, chain, match.entry, continuation,
+                                injected);
+                    MergeInto(injected.tables, tables);
+                }
+            }
+        }
+        if (has_before) {
+            const std::optional<modload::BehaviorGraph> compiled =
+                CompileStepList(mutation.before, match.entry, mutation, "before",
+                                options);
+            if (compiled.has_value()) {
+                Prepared injected = prepare(*compiled);
+                if (!injected.nodes.empty()) {
+                    InsertBefore(nodes, chain, match.entry, injected);
+                    MergeInto(injected.tables, tables);
+                }
+            }
+        }
+        return;
+    }
+
+    Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
+                 "' has unknown v1 action '", mutation.action, "'; inert");
+}
+
 }  // namespace
 
 modload::BehaviorGraph CompileMutations(
@@ -391,6 +1277,7 @@ modload::BehaviorGraph CompileMutations(
     tables.expressions = original.expressions;
     tables.conditions = original.conditions;
     tables.assignments = original.assignments;
+    std::vector<std::string> chain = original.step_chain;
 
     // INFO: alterations fold so execution order equals mod order in BOTH
     //       directions. `replace` and before-wraps fold in
@@ -404,6 +1291,7 @@ modload::BehaviorGraph CompileMutations(
             Logger::Warn("[MutationCompiler] null mutation at index ", k);
             continue;
         }
+        if (mutation->canonical) continue;
         if (mutation->mode == "veto") continue;
         if (mutation->mode == "wrap"
             && mutation->position.value_or("before") == "after") {
@@ -431,6 +1319,9 @@ modload::BehaviorGraph CompileMutations(
             tables.expressions = mutation->replacement.expressions;
             tables.conditions = mutation->replacement.conditions;
             tables.assignments = mutation->replacement.assignments;
+            // INFO: a whole-graph swap invalidates the compiled step chain;
+            //       a later v1 step mutation falls back to route inference.
+            chain.clear();
         } else if (mode == "wrap") {
             current = ApplyWrap(current, tables, *mutation, k);
         } else if (mode == "filter") {
@@ -446,7 +1337,10 @@ modload::BehaviorGraph CompileMutations(
     //       injected graphs run in mod order after the core.
     for (std::size_t k = 0; k < mutations.size(); ++k) {
         const modload::MutationDef* mutation = mutations[k];
-        if (mutation == nullptr || mutation->mode != "wrap") continue;
+        if (mutation == nullptr || mutation->canonical
+            || mutation->mode != "wrap") {
+            continue;
+        }
         if (mutation->position.value_or("before") != "after") continue;
         if (options.restriction_targets.count(mutation->target) != 0) {
             Logger::Warn("[MutationCompiler] mutation '", mutation->mutation_id,
@@ -461,7 +1355,10 @@ modload::BehaviorGraph CompileMutations(
     //       effective graph whichever side of a replace/wrap they appear on.
     for (std::size_t k = 0; k < mutations.size(); ++k) {
         const modload::MutationDef* mutation = mutations[k];
-        if (mutation == nullptr || mutation->mode != "veto") continue;
+        if (mutation == nullptr || mutation->canonical
+            || mutation->mode != "veto") {
+            continue;
+        }
         if (options.restriction_targets.count(mutation->target) != 0) {
             Logger::Warn("[MutationCompiler] mutation '", mutation->mutation_id,
                          "' targets restriction entry '", mutation->target,
@@ -471,9 +1368,26 @@ modload::BehaviorGraph CompileMutations(
         current = ApplyVeto(current, *mutation, k);
     }
 
+    /* INFO: v1 step mutations are filtered by `$rule` and fold after the
+     *       whole-graph forms, in the caller's order (requires, then mod id).
+     *       Conflict warnings compare the mutations that actually select this
+     *       rule, using the graph's id->verb map for an id-vs-verb pair. */
+    std::vector<const modload::MutationDef*> selected;
+    for (const modload::MutationDef* mutation : mutations) {
+        if (mutation == nullptr || !mutation->canonical) continue;
+        const std::optional<bool> matched = TargetMatches(*mutation, options);
+        if (!matched.has_value() || !*matched) continue;
+        selected.push_back(mutation);
+    }
+    if (!selected.empty()) WarnConflicts(selected, current);
+    for (std::size_t k = 0; k < selected.size(); ++k) {
+        ApplyStepMutation(current, tables, chain, *selected[k], k, options);
+    }
+
     modload::BehaviorGraph out;
     out.nodes = std::move(current);
     out.raw = json{{"nodes", out.nodes}};
+    out.step_chain = std::move(chain);
     out.expressions = std::move(tables.expressions);
     out.conditions = std::move(tables.conditions);
     out.assignments = std::move(tables.assignments);

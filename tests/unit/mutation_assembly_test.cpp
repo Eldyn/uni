@@ -575,3 +575,138 @@ TEST_CASE("mutation assembly: filter mutation is inert and warns") {
     REQUIRE(signals.size() == 1);
     CHECK(signals[0] == "original");
 }
+
+// --- v1 step mutations -----------------------------------------------------
+
+namespace {
+
+/** @brief A mod-declared event definition with no payload fields. */
+EventDef MakeEvent(const std::string& ns, const std::string& local) {
+    EventDef event;
+    event.id = local;
+    event.namespace_id = ns;
+    event.event_id = ns + ":" + local;
+    event.retention = "log";
+    return event;
+}
+
+/** @brief A v1 step mutation carrying one action and a step list. */
+MutationDef StepMutation(const std::string& ns, const std::string& local,
+                         const std::string& target, const std::string& action,
+                         const std::string& verb, json steps) {
+    MutationDef mutation;
+    mutation.id = local;
+    mutation.namespace_id = ns;
+    mutation.mutation_id = ns + ":" + local;
+    mutation.canonical = true;
+    mutation.target = target;
+    mutation.action = action;
+    mutation.step_verb = verb;
+    mutation.steps = std::move(steps);
+    mutation.raw = {{"identifier", mutation.mutation_id}, {"target", target}};
+    return mutation;
+}
+
+/** @brief A rule whose only step emits `event` on `after:play`. */
+RuleDef EmitRule(const std::string& ns, const std::string& event) {
+    RuleDef rule;
+    rule.id = "on_any_play";
+    rule.namespace_id = ns;
+    rule.rule_id = ns + ":on_any_play";
+    rule.title = "on any play";
+    rule.tags = {ns + ":marked"};
+    BehaviorEntry hook;
+    hook.hook = "after:play";
+    hook.graph = MakeGraph(json::array({json{
+        {"id", "s0"},
+        {"op", "emit_event"},
+        {"args", {{"id", event}}}}}));
+    rule.hooks.push_back(std::move(hook));
+    return rule;
+}
+
+/** @brief Play the first card of `kind_id`; return the emitted event ids. */
+std::vector<std::string> PlayModEventIds(MatchInstance& engine,
+                                         const std::string& username,
+                                         const std::string& kind_id) {
+    const std::optional<ecs::Entity> player = engine.FindPlayer(username);
+    REQUIRE(player.has_value());
+    const std::optional<ecs::Entity> card = FindKindCard(engine, kind_id);
+    REQUIRE(card.has_value());
+    ForceHand(engine, *player, {*card});
+    REQUIRE(engine.PlayCard(username, *card));
+
+    std::vector<std::string> ids;
+    for (const json& event : engine.Events()) {
+        if (!event.is_object()) continue;
+        if (event.value("type", std::string()) != "mod_event") continue;
+        const auto payload = event.find("payload");
+        if (payload == event.end() || !payload->is_object()) continue;
+        ids.push_back(payload->value("id", std::string()));
+    }
+    return ids;
+}
+
+}  // namespace
+
+TEST_CASE("mutation assembly: a canonical replace_step patches a rule step") {
+    LoadedMod base;
+    base.manifest = Manifest("base");
+    base.cards.push_back(PlainCard("base", "wild"));
+    base.events = {MakeEvent("base", "original"),
+                   MakeEvent("base", "mutated")};
+    base.rules.push_back(EmitRule("base", "base:original"));
+
+    LoadedMod patcher;
+    patcher.manifest = Manifest("patcher");
+    patcher.mutations.push_back(StepMutation(
+        "patcher", "swap", "has_tag($rule, 'base:marked')", "replace_step",
+        "emit_event",
+        json::array({json{{"emit_event", {{"event", "base:mutated"}}}}})));
+
+    std::unique_ptr<MatchInstance> engine =
+        Assemble({base, patcher},
+                 FixtureDeck({"base", "patcher"}, "base:wild", 8));
+
+    const std::vector<std::string> ids =
+        PlayModEventIds(*engine, "player0", "base:wild");
+    REQUIRE(ids.size() == 1);
+    CHECK(ids[0] == "base:mutated");
+}
+
+TEST_CASE("mutation assembly: canonical mutations fold by requires then mod id") {
+    LoadedMod base;
+    base.manifest = Manifest("base");
+    base.cards.push_back(PlainCard("base", "wild"));
+    base.events = {MakeEvent("base", "original"),
+                   MakeEvent("base", "alpha"), MakeEvent("base", "zeta")};
+    base.rules.push_back(EmitRule("base", "base:original"));
+
+    LoadedMod alpha;
+    alpha.manifest = Manifest("alpha");
+    alpha.mutations.push_back(StepMutation(
+        "alpha", "swap", "has_tag($rule, 'base:marked')", "replace_step",
+        "emit_event",
+        json::array({json{{"emit_event", {{"event", "base:alpha"}}}}})));
+
+    LoadedMod zeta;
+    zeta.manifest = Manifest("zeta");
+    zeta.manifest.requirements.push_back(
+        ModRequirement{"alpha", "1.x", json::object()});
+    zeta.mutations.push_back(StepMutation(
+        "zeta", "swap2", "has_tag($rule, 'base:marked')", "replace_step",
+        "emit_event",
+        json::array({json{{"emit_event", {{"event", "base:zeta"}}}}})));
+
+    // INFO: the deck order is zeta, alpha. `zeta` requires `alpha`, so alpha's
+    //       mutation folds first and zeta's replacement is the last one to run.
+    std::unique_ptr<MatchInstance> engine =
+        Assemble({base, zeta, alpha},
+                 FixtureDeck({"base", "zeta", "alpha"}, "base:wild", 8));
+
+    const std::vector<std::string> ids =
+        PlayModEventIds(*engine, "player0", "base:wild");
+    REQUIRE(ids.size() == 1);
+    CHECK(ids[0] == "base:zeta");
+}
+
