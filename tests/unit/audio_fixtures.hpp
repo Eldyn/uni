@@ -87,7 +87,9 @@ inline Bytes EsDescriptor(std::uint8_t object_type) {
 inline Bytes AacFile(std::uint32_t timescale = 1000,
                      std::uint32_t duration = 1240,
                      std::uint8_t object_type = 0x40,
-                     bool use_64_bit_moov = false) {
+                     bool use_64_bit_moov = false,
+                     std::uint32_t sample_rate = 44100,
+                     std::uint16_t channels = 2) {
     Bytes ftyp;
     AppendType(ftyp, "M4A ");
     AppendU32(ftyp, 0);
@@ -117,11 +119,11 @@ inline Bytes AacFile(std::uint32_t timescale = 1000,
     AppendU16(entry, 0);  // version
     AppendU16(entry, 0);  // revision
     AppendU32(entry, 0);  // vendor
-    AppendU16(entry, 2);  // channels
+    AppendU16(entry, channels);
     AppendU16(entry, 16);  // sample size
     AppendU16(entry, 0);  // pre_defined
     AppendU16(entry, 0);  // reserved
-    AppendU32(entry, 44100u << 16);  // sample rate, 16.16
+    AppendU32(entry, sample_rate << 16);  // sample rate, 16.16
     Append(entry, esds);
 
     Bytes stsd_payload;

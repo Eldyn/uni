@@ -14,7 +14,9 @@ import {
 const FIXTURE_DIR = resolve(import.meta.dirname, "../../../../../tests/fixtures/play_log_parity");
 const SHIPPED_DIR = resolve(import.meta.dirname, "../../../../../mods/uni/presentations");
 const SEQUENCES = Array.from({ length: 80 }, (_, index) => index + 1);
-const VIEWER = { seat: "ann" };
+// INFO: the viewer is not the actor; `play.json` does not test self, so the
+//       play log case reads the same for the viewer and for another seat.
+const VIEWER = { seat: "bea" };
 const WILD_TAG = "uni:wild";
 
 const CARD_TABLE: Record<number, { kind: string; color: string }> = {

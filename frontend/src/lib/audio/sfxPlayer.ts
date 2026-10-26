@@ -15,6 +15,12 @@ import {
 
 export type SfxDefinitionResolver = (id: string) => SfxDef | undefined;
 
+/** Lifecycle of the caller-owned one-shot voices. */
+export interface SfxVoiceHooks {
+	/** One call per voice, when it ends, fails, or is evicted to free a slot. */
+	onVoiceEnd?: (id: string) => void;
+}
+
 const MAX_ONESHOT_VOICES = 24;
 
 function corePriority(id: string): number {
@@ -25,6 +31,7 @@ function corePriority(id: string): number {
 
 export class SfxPlayer {
 	#resolve: SfxDefinitionResolver;
+	#hooks: SfxVoiceHooks;
 	#lastPlayedAt = new Map<string, number>();
 	#inFlightCount = new Map<string, number>();
 	// Grows with the SFX catalog's unique variant count and is never evicted:
@@ -35,7 +42,10 @@ export class SfxPlayer {
 	// a one-shot bypasses loop bookkeeping entirely.
 	#loops = new Map<string, { howl: Howl; soundId: number }>();
 	// A one-shot voice counts towards the shared cap until it ends or fails.
-	#voices = new Map<number, { id: string; priority: number; howl: Howl; soundId: number }>();
+	#voices = new Map<
+		number,
+		{ id: string; priority: number; howl: Howl; soundId: number; release: () => void }
+	>();
 	#nextVoice = 0;
 	// Warn once per unknown id, not once per call, placeholder SFX ids are
 	// wired at real gameplay trigger points (e.g. every card animation) ahead
@@ -43,22 +53,25 @@ export class SfxPlayer {
 	// flood the console during normal play.
 	#warnedUnknownIds = new Set<string>();
 
-	constructor(resolve: SfxDefinitionResolver = (id) => SFX_CATALOG[id]) {
+	constructor(resolve: SfxDefinitionResolver = (id) => SFX_CATALOG[id], hooks: SfxVoiceHooks = {}) {
 		this.#resolve = resolve;
+		this.#hooks = hooks;
 	}
 
-	playSfx(id: string, opts?: { pitch?: number; volume?: number }): void {
+	/** @returns True when a voice actually started; false when the cue was
+	 *  unknown, throttled, capped, or the audio context refused it. */
+	playSfx(id: string, opts?: { pitch?: number; volume?: number }): boolean {
 		const def = this.#resolve(id);
 		if (!def) {
 			this.#warnUnknownId(id);
-			return;
+			return false;
 		}
 
 		const now = Date.now();
-		if (shouldThrottle(id, this.#lastPlayedAt, def, now)) return;
+		if (shouldThrottle(id, this.#lastPlayedAt, def, now)) return false;
 
 		const inFlight = this.#inFlightCount.get(id) ?? 0;
-		if (def.maxConcurrent !== undefined && inFlight >= def.maxConcurrent) return;
+		if (def.maxConcurrent !== undefined && inFlight >= def.maxConcurrent) return false;
 
 		let src: string;
 		try {
@@ -66,11 +79,11 @@ export class SfxPlayer {
 			src = def.format ? variant : playableAudioSource(variant);
 		} catch (error) {
 			console.warn(`SfxPlayer.playSfx: no variants available for "${id}"`, error);
-			return;
+			return false;
 		}
 
 		const priority = def.priority ?? corePriority(id);
-		if (!this.#admit(priority)) return;
+		if (!this.#admit(priority)) return false;
 
 		const howl = this.#getOrCreateHowl(src, def.format);
 		const pitch = opts?.pitch ?? randomPitch(def.pitchRange ?? [1, 1]);
@@ -81,27 +94,32 @@ export class SfxPlayer {
 		if (typeof soundId !== "number" || soundId < 0) {
 			// A locked or suspended context drops the cue; it is never queued.
 			this.#inFlightCount.set(id, inFlight);
-			return;
+			return false;
 		}
 		const voice = this.#nextVoice++;
-		this.#voices.set(voice, { id, priority, howl, soundId });
-		howl.rate(pitch, soundId);
-		howl.volume(volume, soundId);
-
 		// Release the in-flight slot on completion OR failure, without the
 		// error listeners, a broken/missing source (404, decode error) never
 		// fires "end", permanently leaking one in-flight slot for that id and
 		// eventually starving it once maxConcurrent is reached.
+		let released = false;
 		const release = () => {
+			if (released) return;
+			released = true;
 			this.#voices.delete(voice);
 			const remaining = (this.#inFlightCount.get(id) ?? 1) - 1;
 			this.#inFlightCount.set(id, Math.max(0, remaining));
+			this.#hooks.onVoiceEnd?.(id);
 		};
+		this.#voices.set(voice, { id, priority, howl, soundId, release });
+		howl.rate(pitch, soundId);
+		howl.volume(volume, soundId);
+
 		howl.once("end", release, soundId);
 		howl.once("loaderror", release, soundId);
 		howl.once("playerror", release, soundId);
 
 		this.#lastPlayedAt.set(id, now);
+		return true;
 	}
 
 	/**
@@ -114,14 +132,14 @@ export class SfxPlayer {
 		let lowest = Infinity;
 		for (const voice of this.#voices.values()) lowest = Math.min(lowest, voice.priority);
 		if (priority < lowest) return false;
-		let victim: [number, { howl: Howl; soundId: number }] | null = null;
+		let victim: [number, { howl: Howl; soundId: number; release: () => void }] | null = null;
 		for (const [key, voice] of this.#voices) {
 			if (voice.priority !== lowest) continue;
 			if (victim === null || key < victim[0]) victim = [key, voice];
 		}
 		if (victim !== null) {
-			this.#voices.delete(victim[0]);
 			victim[1].howl.stop(victim[1].soundId);
+			victim[1].release();
 		}
 		return true;
 	}
@@ -184,6 +202,21 @@ export class SfxPlayer {
 		const howl = new Howl(format ? { src: [src], format } : { src: [src] });
 		this.#howlCache.set(src, howl);
 		return howl;
+	}
+
+	/**
+	 * @brief Drops the cached Howl of a source that is no longer valid, e.g. a
+	 *        mod blob URL that was just revoked. The next play rebuilds it.
+	 */
+	forgetSource(src: string): void {
+		const howl = this.#howlCache.get(src);
+		if (howl === undefined) return;
+		this.#howlCache.delete(src);
+		try {
+			howl.unload();
+		} catch {
+			// INFO: A Howl that never started may not own an audio node to free.
+		}
 	}
 
 	#warnUnknownId(id: string): void {

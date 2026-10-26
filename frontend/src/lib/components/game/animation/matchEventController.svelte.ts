@@ -1243,19 +1243,19 @@ export function createMatchEventBeatController(deps: {
 		presentSkips(beat.from, freshSkips);
 	}
 
-	/** Plays the skip sound and stamps the X over the skipped seats. */
+	/**
+	 * @brief Stamps the X over the skipped seats and nothing else. The moment's
+	 *        cue is the `uni:skip` presentation binding of the same event, so
+	 *        the controller must not play one of its own: one moment, one cue.
+	 */
 	function presentSkips(from: string, skippedSeats: string[]): void {
-		const localSkipped = skippedSeats.includes(storeGame.localPlayer?.username ?? "");
-		playBoardSfx("sfx.invalid", {
-			gain: localSkipped && !storeGame.isSpectator ? 1 : OPPONENT_ACTION_SFX_GAIN
-		});
 		if (!storeAnimation.enabled) return;
 		const durationMs = SKIP_MARK_DURATION_MS / Math.max(0.1, storeAnimation.speedMultiplier);
 		const keptMarks = storeTurnSkip.marks.filter((seat) => !skippedSeats.includes(seat));
 		storeTurnSkip.present(from, [...keptMarks, ...skippedSeats], durationMs);
 	}
 
-	/** Presents the X of a skipped seat from the `turn_skipped` event. The
+	/** Presents the skipped-seat X from the `turn_skipped` event. The
 	 *  `turn_advance` that follows names the same seat and presents nothing
 	 *  more. */
 	function handleSkip(beat: Extract<MatchEventBeat, { kind: "skip" }>): void {

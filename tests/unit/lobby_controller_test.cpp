@@ -4,6 +4,7 @@
 #include <avatar/rules.hpp>
 #include <controllers/lobby_controller.hpp>
 #include <controllers/match_controller.hpp>
+#include <http_router.hpp>
 #include <common/payloads.hpp>
 #include <common/ws.hpp>
 #include <common/env.hpp>
@@ -13,18 +14,24 @@
 #include <match/ecs/compact_card.hpp>
 #include <match/ecs/components.hpp>
 #include <match/engine/match_instance.hpp>
+#include <match/modload/asset_index.hpp>
 #include <match/modload/mod_loader.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/server/match_session.hpp>
 #include <match/server/stats_gate.hpp>
 #include <nlohmann/json.hpp>
+#include <App.h>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 #include "support/fake_broadcaster.hpp"
 #include "support/fake_timer_service.hpp"
@@ -2993,3 +3000,100 @@ TEST_CASE("loadout_changed reaches no room other than the user's") {
 }
 
 }  // TEST_SUITE("LobbyController::AvatarLoadouts")
+
+namespace {
+
+constexpr int kAssetRoutePort = 49163;
+
+std::string ProjectSchemaDir() {
+    return (std::filesystem::path(ProjectModsRoot()).parent_path()
+            / "contract" / "schemas")
+        .string();
+}
+
+std::string CurlAsset(const std::string& path) {
+    const std::string cmd = "curl -s -i -k https://127.0.0.1:"
+        + std::to_string(kAssetRoutePort) + path;
+    std::array<char, 256> buffer{};
+    std::string output;
+    FILE* pipe = popen(cmd.c_str(), "r");
+    if (pipe == nullptr) return {};
+    while (fgets(buffer.data(), buffer.size(), pipe) != nullptr) {
+        output += buffer.data();
+    }
+    pclose(pipe);
+    return output;
+}
+
+/* INFO: the real HTTP route registered by the controller; the handler needs
+ *       live uWS request/response objects, so this drives one request. */
+struct AssetRouteServer {
+    std::thread thread;
+    uWS::Loop* loop{nullptr};
+    us_listen_socket_t* listen_socket{nullptr};
+
+    ActionRouter router;
+    FakeBroadcaster bus;
+    FakeTimerService timers;
+    PresenceRegistry presence;
+    HttpRouter http_router;
+    LobbyController lobby;
+
+    AssetRouteServer()
+        : lobby(router, bus, timers, presence, &http_router,
+                ProjectModsRoot()) {
+        setenv("UNI_SCHEMA_DIR", ProjectSchemaDir().c_str(), 1);
+        std::promise<void> bound;
+        thread = std::thread([this, &bound] {
+            loop = uWS::Loop::get();
+            uWS::SocketContextOptions options;
+            options.key_file_name = "key.pem";
+            options.cert_file_name = "cert.pem";
+            AppHttp app(options);
+            http_router.Attach(app);
+            app.listen(kAssetRoutePort, [this, &bound](auto* token) {
+                if (token != nullptr) listen_socket = token;
+                bound.set_value();
+            });
+            app.run();
+        });
+        bound.get_future().wait();
+    }
+
+    ~AssetRouteServer() {
+        if (listen_socket != nullptr && loop != nullptr) {
+            loop->defer([this]() {
+                us_listen_socket_close(kAppSSL, listen_socket);
+            });
+        }
+        if (thread.joinable()) thread.join();
+    }
+};
+
+}  // namespace
+
+TEST_CASE("asset route: a served sound file is nosniff") {
+    const match::modload::LoadResult loaded =
+        match::modload::ScanModsDirectory(ProjectModsRoot());
+    REQUIRE(loaded.ok());
+    const match::modload::AssetIndex index =
+        match::modload::AssetIndex::Build(loaded);
+    const match::modload::AssetEntry* sound = nullptr;
+    for (const match::modload::AssetEntry& entry : index.entries()) {
+        if (entry.mod_id == "uni" && entry.slot == "sound") {
+            sound = &entry;
+            break;
+        }
+    }
+    REQUIRE(sound != nullptr);
+    const std::string path = match::modload::AssetIndex::Url(
+        sound->mod_id, sound->bundle_id, sound->slot, sound->tier,
+        sound->hash);
+
+    AssetRouteServer server;
+    const std::string response = CurlAsset(path);
+    CAPTURE(response);
+    CHECK(response.rfind("HTTP/1.1 200", 0) == 0);
+    CHECK(response.find("X-Content-Type-Options: nosniff")
+          != std::string::npos);
+}

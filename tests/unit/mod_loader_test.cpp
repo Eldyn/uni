@@ -1078,4 +1078,161 @@ TEST_CASE("modloader: a cue file over 512 KiB is rejected") {
     CHECK(result.mods.empty());
 }
 
+namespace {
+
+/* INFO: an AAC container padded to exactly `total_bytes` so the per-file cap
+ *       can be reached without tripping it. */
+test_audio::Bytes AacPaddedTo(std::size_t total_bytes) {
+    test_audio::Bytes bytes = test_audio::AacFile();
+    constexpr std::size_t kBoxHeader = 8;
+    if (total_bytes <= bytes.size() + kBoxHeader) return bytes;
+    const std::size_t padding =
+        total_bytes - bytes.size() - kBoxHeader;
+    test_audio::Append(bytes,
+                       test_audio::Box("mdat", test_audio::Bytes(padding, 0)));
+    return bytes;
+}
+
+std::string SoundBundle(const nlohmann::json& cues) {
+    return nlohmann::json{{"id", "sfx"},
+                          {"license", "CC0-1.0"},
+                          {"author", "eldyn"},
+                          {"slots", nlohmann::json::object()},
+                          {"uni:sounds",
+                           {{"format_version", "1.0.0"}, {"cues", cues}}}}
+        .dump();
+}
+
+bool HasErrorMentioning(const std::vector<LoadError>& errors,
+                        const std::string& check,
+                        const std::string& needle) {
+    for (const LoadError& error : errors) {
+        if (error.check != check) continue;
+        if (error.message.find(needle) != std::string::npos) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+TEST_CASE("modloader: more than 32 cues is rejected") {
+    TempModsRoot tmp;
+    nlohmann::json cues = nlohmann::json::object();
+    for (int index = 0; index < 33; ++index) {
+        const std::string id = "c" + std::to_string(index);
+        const std::string src = id + ".m4a";
+        cues[id] = {{"takes", nlohmann::json::array({{{"src", src}}})}};
+        WriteAudioFile(tmp, "sfxmod/assets/sfx", src, test_audio::AacFile());
+    }
+    WriteSfxMod(tmp, SoundBundle(cues));
+
+    const LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.sound.count"));
+    CHECK(result.mods.empty());
+}
+
+TEST_CASE("modloader: more than 128 audio files is rejected") {
+    TempModsRoot tmp;
+    nlohmann::json cues = nlohmann::json::object();
+    // INFO: a cue carries at most four takes, so with 32 cues the 128-file cap
+    //       cannot be exceeded without also exceeding the 32-cue cap. This
+    //       test therefore asserts the shared count code and the file-limit
+    //       message, which is the check that fires for the file total.
+    for (int index = 0; index < 33; ++index) {
+        const std::string id = "c" + std::to_string(index);
+        nlohmann::json takes = nlohmann::json::array();
+        for (const char* suffix : {"a.m4a", "b.m4a", "a.ogg", "b.ogg"}) {
+            const std::string src = id + suffix;
+            takes.push_back({{"src", src}});
+            if (std::string(suffix).find(".ogg") != std::string::npos) {
+                WriteAudioFile(tmp, "sfxmod/assets/sfx", src,
+                               test_audio::OpusFile());
+            } else {
+                WriteAudioFile(tmp, "sfxmod/assets/sfx", src,
+                               test_audio::AacFile());
+            }
+        }
+        cues[id] = {{"takes", takes}};
+    }
+    WriteSfxMod(tmp, SoundBundle(cues));
+
+    const LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.sound.count"));
+    CHECK(HasErrorMentioning(result.errors, "asset.sound.count", "audio files"));
+    CHECK(result.mods.empty());
+}
+
+TEST_CASE("modloader: a cue over the 1 MiB cue budget is rejected") {
+    TempModsRoot tmp;
+    nlohmann::json takes = nlohmann::json::array();
+    takes.push_back({{"src", "a.m4a"}});
+    takes.push_back({{"src", "b.m4a"}});
+    takes.push_back({{"src", "a.ogg"}});
+    WriteSfxMod(tmp, SoundBundle(
+        {{"apple", {{"takes", takes}}}}));
+    WriteAudioFile(tmp, "sfxmod/assets/sfx", "a.m4a",
+                   AacPaddedTo(512 * 1024));
+    WriteAudioFile(tmp, "sfxmod/assets/sfx", "b.m4a",
+                   AacPaddedTo(512 * 1024));
+    WriteAudioFile(tmp, "sfxmod/assets/sfx", "a.ogg",
+                   test_audio::OpusFile());
+
+    const LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.sound.budget"));
+    CHECK(HasErrorMentioning(result.errors, "asset.sound.budget",
+                             "cue 'apple' uses"));
+    CHECK(result.mods.empty());
+}
+
+TEST_CASE("modloader: mod audio over the 1 MiB mod budget is rejected") {
+    TempModsRoot tmp;
+    nlohmann::json cues = nlohmann::json::object();
+    for (const char* id : {"a", "b", "c"}) {
+        const std::string src = std::string(id) + ".m4a";
+        cues[id] = {{"takes", nlohmann::json::array({{{"src", src}}})}};
+        WriteAudioFile(tmp, "sfxmod/assets/sfx", src,
+                       AacPaddedTo(400 * 1024));
+    }
+    WriteSfxMod(tmp, SoundBundle(cues));
+
+    const LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.sound.budget"));
+    CHECK(HasErrorMentioning(result.errors, "asset.sound.budget",
+                             "mod audio total"));
+    CHECK(result.mods.empty());
+}
+
+TEST_CASE("modloader: a cue longer than 30 seconds is rejected") {
+    TempModsRoot tmp;
+    WriteSfxMod(tmp, SfxBundle(R"({ "takes": [ { "src": "long.m4a" } ] })"));
+    WriteAudioFile(tmp, "sfxmod/assets/sfx", "long.m4a",
+                   test_audio::AacFile(1000, 30'001));
+
+    const LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.sound.duration"));
+    CHECK(result.mods.empty());
+}
+
+TEST_CASE("modloader: a sample rate outside 8-48 kHz is rejected") {
+    TempModsRoot tmp;
+    WriteSfxMod(tmp, SfxBundle(R"({ "takes": [ { "src": "rate.m4a" } ] })"));
+    WriteAudioFile(tmp, "sfxmod/assets/sfx", "rate.m4a",
+                   test_audio::AacFile(1000, 1240, 0x40, false, 64'000, 2));
+
+    const LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.sound.rate"));
+    CHECK(result.mods.empty());
+}
+
+TEST_CASE("modloader: more than two channels is rejected") {
+    TempModsRoot tmp;
+    WriteSfxMod(tmp, SfxBundle(R"({ "takes": [ { "src": "wide.m4a" } ] })"));
+    WriteAudioFile(tmp, "sfxmod/assets/sfx", "wide.m4a",
+                   test_audio::AacFile(1000, 1240, 0x40, false, 44'100, 3));
+
+    const LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.sound.channels"));
+    CHECK(result.mods.empty());
+}
+
 

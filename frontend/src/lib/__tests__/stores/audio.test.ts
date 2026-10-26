@@ -2,14 +2,32 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const { FakeHowl, HowlerMock } = vi.hoisted(() => {
 	class FakeHowl {
-		play = vi.fn();
+		static instances: FakeHowl[] = [];
+
+		src: string[];
+		#soundIdCounter = 0;
+		#onceCallbacks = new Map<string, Map<number, () => void>>();
+
+		play = vi.fn(() => ++this.#soundIdCounter);
 		stop = vi.fn();
 		fade = vi.fn();
 		unload = vi.fn();
 		rate = vi.fn();
 		volume = vi.fn();
-		once = vi.fn();
-		constructor(_opts: unknown) {}
+		loop = vi.fn();
+		once = vi.fn((event: string, cb: () => void, id: number) => {
+			if (!this.#onceCallbacks.has(event)) this.#onceCallbacks.set(event, new Map());
+			this.#onceCallbacks.get(event)!.set(id, cb);
+		});
+		constructor(opts: { src: string[] }) {
+			this.src = opts.src;
+			FakeHowl.instances.push(this);
+		}
+
+		/** Test helper: simulate the given sound instance finishing playback. */
+		triggerEnd(soundId: number) {
+			this.#onceCallbacks.get("end")?.get(soundId)?.();
+		}
 	}
 
 	const HowlerMock = {
@@ -295,5 +313,91 @@ describe("storeAudio", () => {
 		storeAudio.setSfxVolume(0.3);
 
 		expect(retune).not.toHaveBeenCalled();
+	});
+});
+
+describe("storeAudio mod cue pins", () => {
+	beforeEach(() => {
+		localStorage.clear();
+		FakeHowl.instances = [];
+		HowlerMock.ctx = null;
+		setHidden(false);
+		vi.resetModules();
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	const modDef = {
+		id: "sfxmod:cue",
+		variants: ["blob:mod"],
+		volume: 1,
+		pitchRange: [1, 1] as [number, number],
+		format: ["m4a"],
+		maxConcurrent: 1
+	};
+
+	async function modStore() {
+		const { storeModSounds } = await import("$stores/modSounds.svelte");
+		vi.spyOn(storeModSounds, "has").mockReturnValue(true);
+		vi.spyOn(storeModSounds, "failed").mockReturnValue(false);
+		vi.spyOn(storeModSounds, "definitionFor").mockReturnValue(modDef);
+		return storeModSounds;
+	}
+
+	it("pins a mod cue before the play and unpins it when the voice ends", async () => {
+		const { storeAudio } = await import("$stores/audio.svelte");
+		const storeModSounds = await modStore();
+		const pin = vi.spyOn(storeModSounds, "pin").mockImplementation(() => {});
+		const unpin = vi.spyOn(storeModSounds, "unpin").mockImplementation(() => {});
+
+		storeAudio.playSfx("sfxmod:cue");
+
+		expect(pin).toHaveBeenCalledWith("sfxmod:cue");
+		expect(unpin).not.toHaveBeenCalled();
+
+		FakeHowl.instances[0].triggerEnd(1);
+
+		expect(unpin).toHaveBeenCalledWith("sfxmod:cue");
+	});
+
+	it("unpins a mod cue whose voice never started", async () => {
+		const { storeAudio } = await import("$stores/audio.svelte");
+		const storeModSounds = await modStore();
+		const pin = vi.spyOn(storeModSounds, "pin").mockImplementation(() => {});
+		const unpin = vi.spyOn(storeModSounds, "unpin").mockImplementation(() => {});
+
+		storeAudio.playSfx("sfxmod:cue");
+		storeAudio.playSfx("sfxmod:cue");
+
+		expect(pin).toHaveBeenCalledTimes(2);
+		expect(unpin).toHaveBeenCalledWith("sfxmod:cue");
+	});
+
+	it("never pins a core cue", async () => {
+		const { storeAudio } = await import("$stores/audio.svelte");
+		const { storeModSounds } = await import("$stores/modSounds.svelte");
+		const pin = vi.spyOn(storeModSounds, "pin");
+
+		storeAudio.playSfx("sfx.ui.tick");
+
+		expect(pin).not.toHaveBeenCalled();
+	});
+
+	it("forgetSource unloads the cached Howl so the next play rebuilds it", async () => {
+		const { storeAudio } = await import("$stores/audio.svelte");
+		const { SFX_CATALOG } = await import("$data/audioCatalogs");
+		const { playableAudioSource } = await import("$lib/audio/audioLogic");
+		const src = playableAudioSource(SFX_CATALOG["sfx.action.play-card"]!.variants[0]!);
+
+		storeAudio.playSfx("sfx.action.play-card");
+		expect(FakeHowl.instances).toHaveLength(1);
+
+		storeAudio.forgetSource(src);
+		expect(FakeHowl.instances[0].unload).toHaveBeenCalledOnce();
+
+		storeAudio.playSfx("sfx.action.play-card");
+		expect(FakeHowl.instances).toHaveLength(2);
 	});
 });
