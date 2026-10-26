@@ -118,6 +118,11 @@ describe("TopBar", () => {
 		expect(screen.getByText("eldyn")).toBeInTheDocument();
 	});
 
+	it("names the identity button after the user even when its label is hidden", () => {
+		render(TopBar);
+		expect(screen.getByRole("button", { name: /eldyn/ })).toHaveClass("shell-topbar-identity");
+	});
+
 	it("shows the Blank balance chip at the far right, after the identity button", () => {
 		const { container } = render(TopBar);
 
@@ -249,6 +254,20 @@ describe("TopBar title CSS", () => {
 			.flatMap((block) => rulesFor(".shell-topbar-title", block))
 			.join("\n");
 		expect(compactTitle).toMatch(/font-size:/);
+	});
+
+	it("hides the username label on the bottom-bar layout only", () => {
+		const compactUsername = bottomBarBlocks
+			.flatMap((block) => rulesFor(".shell-topbar-username", block))
+			.join("\n");
+		expect(compactUsername).toMatch(/display:\s*none/);
+		const outsideBottomBar = bottomBarBlocks.reduce((css, block) => css.replace(block, ""), source);
+		expect(rulesFor(".shell-topbar-username", outsideBottomBar)).toEqual([]);
+	});
+
+	it("draws the swap glyph in the heading colour", () => {
+		const swapRule = rulesFor(".shell-topbar-swap").join("\n");
+		expect(swapRule).toMatch(/color:\s*var\(--text-h\)/);
 	});
 
 	it("gives the chromeless swap button a visible keyboard focus ring", () => {

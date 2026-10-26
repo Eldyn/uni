@@ -130,17 +130,20 @@
 		<button
 			class="shell-topbar-identity"
 			onclick={openProfile}
+			aria-label={storeAuth.username}
 			aria-keyshortcuts={acceleratorKey("profile")}
 		>
 			<Avatar loadout={storeAvatar.loadout} size={32} />
-			<TextEffects
-				text={storeAuth.username}
-				effect="undulate"
-				class="font-tiny text-accent"
-				amplitude={6}
-				speed={2}
-				frequency={0.15}
-			/>
+			<span class="shell-topbar-username">
+				<TextEffects
+					text={storeAuth.username}
+					effect="undulate"
+					class="font-tiny text-accent"
+					amplitude={6}
+					speed={2}
+					frequency={0.15}
+				/>
+			</span>
 		</button>
 		{#if showBalance}
 			<BalanceChip balance={storeShop.balance} />
@@ -187,7 +190,7 @@
 		padding: 0;
 		background: transparent;
 		border: none;
-		color: var(--text);
+		color: var(--text-h);
 		font-size: var(--swap-glyph-size);
 		cursor: pointer;
 	}
@@ -238,12 +241,16 @@
 	}
 	@media (max-width: 767px) and (min-height: 600px) {
 		/* The phone row shares its width with the swap and identity buttons, so
-		   long titles ("My Collection") step down a size instead of wrapping. */
+		   the identity drops to its avatar and long titles ("My Collection")
+		   step down a size instead of wrapping. */
 		.shell-topbar {
 			--swap-glyph-size: 1.25rem;
 		}
 		.shell-topbar-title {
-			font-size: clamp(1rem, 2.5vw + 0.25rem, 1.25rem);
+			font-size: clamp(0.875rem, 4vw - 0.125rem, 1.25rem);
+		}
+		.shell-topbar-username {
+			display: none;
 		}
 		.shell-topbar-right {
 			flex-shrink: 0;
