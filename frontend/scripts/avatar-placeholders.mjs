@@ -7,10 +7,9 @@
  * paths listed in `avatar/catalogue/` that do not exist yet are written.
  *
  * Run standalone from the repo root: `node frontend/scripts/avatar-placeholders.mjs`.
- * It uses only Node built-ins (node:zlib for the deflate stream, a local CRC32
- * for the PNG chunks). A strip is 5 frames of 96x96 (480x96) with a 1 px bob
- * per frame; a still is a single 96x96 frame. The palette is hard-edged: every
- * pixel is fully transparent or fully opaque.
+ * It encodes PNGs with `pngjs` (a dev dependency). A strip is 5 frames of
+ * 96x96 (480x96) with a 1 px bob per frame; a still is a single 96x96 frame.
+ * The palette is hard-edged: every pixel is fully transparent or fully opaque.
  *
  * The tint mask is painted as `(shade, 0, 0)` for region 1, `(0, shade, 0)`
  * for region 2 and `(0, 0, shade)` for region 3, so the per-channel tint in the
@@ -21,7 +20,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { deflateSync } from "node:zlib";
+import { PNG } from "pngjs";
 import { readMergedCatalogue } from "./lib/avatarCatalogue.mjs";
 
 const FRAME_SIZE = 96;
@@ -48,30 +47,6 @@ export const REGION_COLOURS = [
 ];
 const WHITE = [255, 255, 255];
 
-const CRC_TABLE = new Uint32Array(256);
-for (let n = 0; n < 256; n++) {
-	let c = n;
-	for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-	CRC_TABLE[n] = c >>> 0;
-}
-
-/** CRC32 of one PNG chunk (type + data). */
-function crc32(bytes) {
-	let c = 0xffffffff;
-	for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
-	return (c ^ 0xffffffff) >>> 0;
-}
-
-/** One length-prefixed, CRC-suffixed PNG chunk. */
-function chunk(type, data) {
-	const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
-	const out = Buffer.alloc(12 + data.length);
-	out.writeUInt32BE(data.length, 0);
-	body.copy(out, 4);
-	out.writeUInt32BE(crc32(body), 8 + data.length);
-	return out;
-}
-
 /**
  * @brief Encode raw RGBA pixels as a PNG buffer (8-bit, colour type 6).
  * @param {number} width
@@ -80,27 +55,9 @@ function chunk(type, data) {
  * @returns {Buffer}
  */
 export function encodePng(width, height, rgba) {
-	const stride = width * 4;
-	const raw = Buffer.alloc((stride + 1) * height);
-	for (let y = 0; y < height; y++) {
-		const rowStart = y * (stride + 1);
-		raw[rowStart] = 0; // filter: none
-		for (let x = 0; x < stride; x++) raw[rowStart + 1 + x] = rgba[y * stride + x];
-	}
-	const ihdr = Buffer.alloc(13);
-	ihdr.writeUInt32BE(width, 0);
-	ihdr.writeUInt32BE(height, 4);
-	ihdr[8] = 8; // bit depth
-	ihdr[9] = 6; // colour type: truecolour + alpha
-	ihdr[10] = 0; // compression: deflate
-	ihdr[11] = 0; // filter method: adaptive
-	ihdr[12] = 0; // interlace: none
-	return Buffer.concat([
-		Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-		chunk("IHDR", ihdr),
-		chunk("IDAT", deflateSync(raw, { level: 9 })),
-		chunk("IEND", Buffer.alloc(0))
-	]);
+	const png = new PNG({ width, height });
+	png.data = Buffer.from(rgba);
+	return PNG.sync.write(png);
 }
 
 /** A fully transparent 96x96 frame. */
