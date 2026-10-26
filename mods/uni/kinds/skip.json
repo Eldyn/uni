@@ -21,19 +21,6 @@
       "color": "{color}",
       "label": "skip",
       "art_version": 1
-    },
-    "behavior": {
-      "on_play": {
-        "nodes": [
-          {
-            "id": "n1",
-            "op": "skip_turn",
-            "args": {
-              "target": "@next_player"
-            }
-          }
-        ]
-      }
     }
   }
 }

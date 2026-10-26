@@ -20,8 +20,8 @@
  * Example file (format version 1):
  *
  *     {
- *       "uni:format_version": "1.0.0",
- *       "uni:event": {
+ *       "format_version": "1.0.0",
+ *       "event": {
  *         "uni:description": { "uni:identifier": "my_mod:apple_eaten" },
  *         "uni:retention": "log",
  *         "uni:payload": { "uni:fields": {
@@ -33,8 +33,8 @@
 
 namespace match::modload::event_keys {
 
-inline constexpr std::string_view kFormatVersion = "uni:format_version";
-inline constexpr std::string_view kEvent = "uni:event";
+inline constexpr std::string_view kFormatVersion = "format_version";
+inline constexpr std::string_view kEvent = "event";
 inline constexpr std::string_view kDescription = "uni:description";
 inline constexpr std::string_view kIdentifier = "uni:identifier";
 inline constexpr std::string_view kRetention = "uni:retention";

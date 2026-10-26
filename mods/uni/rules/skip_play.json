@@ -1,0 +1,15 @@
+{
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "uni:skip_play",
+    "event": "after:play",
+    "when": "has_tag($played, 'skip')",
+    "steps": [
+      {
+        "skip_turn": {
+          "target": "@next"
+        }
+      }
+    ]
+  }
+}

@@ -10,7 +10,6 @@
 #include "match/modload/derived_definition_keys.hpp"
 #include "match/modload/event_definition_keys.hpp"
 #include "match/modload/glossary_entries.hpp"
-#include "match/modload/legacy_rule_adapter.hpp"
 #include "match/modload/rule_schema.hpp"
 #include "match/modload/step_compiler.hpp"
 #include "match/modload/streak_definition_keys.hpp"
@@ -148,23 +147,14 @@ inline constexpr std::array<std::string_view, 17> kRootKeys = {
 
 /** INFO: what an envelope-shaped file turned out to be. */
 enum class EnvelopeRead {
-    kLegacy,    /**< No envelope keys: the old reader owns this file. */
     kEnvelope,  /**< `body` holds the one root object. */
-    kError,     /**< The file tried to be an envelope and failed. */
+    kError,     /**< The file is not a well-formed v1 envelope. */
 };
 
 bool IsEnvelopeRootKey(std::string_view key) {
     return std::find(envelope_keys::kRootKeys.begin(),
                      envelope_keys::kRootKeys.end(), key)
            != envelope_keys::kRootKeys.end();
-}
-
-/** INFO: the four root keys this task routes. Only these make a file with no
- *        `format_version` a broken envelope: a legacy manifest may carry a
- *        top-level `settings` key, which is also a v1 root key. */
-bool IsEnvelopeArtifactRootKey(std::string_view key) {
-    return key == envelope_keys::kMod || key == envelope_keys::kRule
-           || key == envelope_keys::kStatus || key == envelope_keys::kMutation;
 }
 
 /** INFO: append a JSON pointer the same way the expression diagnostics do. */
@@ -177,10 +167,8 @@ std::string PointerPath(const std::string& path, std::string_view pointer) {
  * @brief Read one schema v1 envelope from a file.
  *
  * A v1 file is `{format_version, <one root key>}`. The root key decides the
- * type; the folder does not. A file with no envelope keys at all is left to
- * the legacy reader, because shipped content migrates in Task 8. A file that
- * carries a root key without `format_version` is a broken envelope, not
- * legacy content.
+ * type; the folder does not. Every file is an envelope; a file without
+ * `format_version` is a named error, not legacy content.
  *
  * The four envelope errors are reported by name against a JSON pointer:
  * `envelope.format_version`, `envelope.root.missing`,
@@ -193,15 +181,10 @@ EnvelopeRead ReadEnvelope(const nlohmann::json& file,
                           const std::string& path,
                           nlohmann::json& body,
                           std::vector<LoadError>& errors) {
-    if (!file.is_object()) return EnvelopeRead::kLegacy;
+    if (!file.is_object()) return EnvelopeRead::kError;
 
     const auto version = file.find(std::string(envelope_keys::kFormatVersion));
     if (version == file.end()) {
-        bool envelope_shaped = false;
-        for (auto it = file.begin(); it != file.end(); ++it) {
-            if (IsEnvelopeArtifactRootKey(it.key())) envelope_shaped = true;
-        }
-        if (!envelope_shaped) return EnvelopeRead::kLegacy;
         AddError(errors, "envelope.format_version", artifact,
                  PointerPath(path, "/format_version"),
                  "v1 file needs 'format_version' with major version 1");
@@ -530,39 +513,6 @@ bool ParseOptionalStringField(const nlohmann::json& obj,
     return true;
 }
 
-BehaviorGraph ParseGraph(const nlohmann::json& value) {
-    BehaviorGraph graph;
-    graph.raw = value;
-    if (value.is_object() && value.contains("nodes") && value["nodes"].is_array()) {
-        graph.nodes = value["nodes"];
-    }
-    return graph;
-}
-
-bool ParseBehaviorEntry(const nlohmann::json& value,
-                        BehaviorEntry& out,
-                        std::vector<LoadError>& errors,
-                        const std::string& artifact,
-                        const std::string& path,
-                        const std::string& hook_name) {
-    if (!value.is_object()) {
-        AddError(errors, "behavior.shape", artifact, path,
-                 "behavior entry '" + hook_name + "' must be an object");
-        return false;
-    }
-    out.hook = hook_name;
-    (void)ParseOptionalStringField(value, "phase", out.phase);
-    if (value.contains("where")) out.where = value["where"];
-    if (value.contains("nodes")) {
-        out.graph = ParseGraph(value);
-    } else if (value.contains("graph")) {
-        out.graph = ParseGraph(value["graph"]);
-    } else {
-        out.graph = ParseGraph(nlohmann::json::object());
-    }
-    return true;
-}
-
 bool ParseFace(const nlohmann::json& value,
                FaceSpec& out,
                std::vector<LoadError>& errors,
@@ -719,51 +669,44 @@ bool ParseManifest(const fs::path& path,
     const EnvelopeRead read = ReadEnvelope(
         json, envelope_keys::kMod, "mod", file, body, errors);
     if (read == EnvelopeRead::kError) return false;
-    const bool canonical = read == EnvelopeRead::kEnvelope;
-    if (!canonical) body = json;
     /* INFO: `raw` holds the manifest body, not the envelope wrapper, so the
-     *       schema and the settings readers see the same shape they did for
-     *       the legacy form. */
+     *       schema and the settings readers see the same shape. */
     out.raw = body;
 
-    if (canonical && body.contains("api")) {
+    if (body.contains("api")) {
         AddError(errors, "manifest.api", "mod", PointerPath(file, "/mod/api"),
                  "the v1 manifest has no 'api'; declare 'format_version' in the "
                  "file envelope instead");
         return false;
     }
-    if (canonical && body.contains("dev_only")) {
+    if (body.contains("dev_only")) {
         AddError(errors, "manifest.dev_only", "mod",
                  PointerPath(file, "/mod/dev_only"),
                  "the v1 manifest uses 'development_only', not 'dev_only'");
         return false;
     }
 
-    static const char* kLegacyRequired[] = {"id", "name", "version", "api"};
-    static const char* kCanonicalRequired[] = {"identifier", "name", "version"};
-    const char* const* required =
-        canonical ? kCanonicalRequired : kLegacyRequired;
-    const std::size_t required_count = canonical ? 3 : 4;
+    static const char* kRequired[] = {"identifier", "name", "version"};
     bool had_required_error = false;
-    for (std::size_t index = 0; index < required_count; ++index) {
+    for (std::size_t index = 0; index < 3; ++index) {
+        const char* required = kRequired[index];
         std::string value;
-        if (!ParseStringField(body, required[index], value)) {
+        if (!ParseStringField(body, required, value)) {
             AddError(errors, "manifest.required", "mod", file,
-                     std::string("mod.json requires a string '")
-                         + required[index] + "'");
+                     std::string("mod.json requires a string '") + required
+                         + "'");
             had_required_error = true;
         }
     }
     if (had_required_error) return false;
 
-    (void)ParseStringField(body, canonical ? "identifier" : "id", out.id);
+    (void)ParseStringField(body, "identifier", out.id);
     (void)ParseStringField(body, "name", out.name);
     (void)ParseStringField(body, "version", out.version);
-    (void)ParseStringField(body, "api", out.api);
     (void)ParseStringField(body, "description", out.description);
     (void)ParseStringField(body, "author", out.author);
     out.development_only = false;
-    if (canonical) {
+    {
         const auto flag = body.find("development_only");
         if (flag != body.end()) {
             if (!flag->is_boolean()) {
@@ -775,12 +718,9 @@ bool ParseManifest(const fs::path& path,
             out.development_only = flag->get<bool>();
         }
     }
-    out.dev_only = out.development_only
-                   || (!canonical && body.contains("dev_only")
-                       && body["dev_only"].is_boolean()
-                       && body["dev_only"].get<bool>());
+    out.dev_only = out.development_only;
 
-    if (canonical) {
+    {
         auto requirement_list = body.find("requires");
         if (requirement_list != body.end()) {
             if (!requirement_list->is_array()) {
@@ -942,18 +882,6 @@ bool ParseCardObject(const nlohmann::json& entry,
             if (tag.is_string()) out.tags.push_back(tag.get<std::string>());
         }
     }
-    auto behavior = entry.find("behavior");
-    if (behavior != entry.end() && behavior->is_object()) {
-        for (auto it = behavior->begin(); it != behavior->end(); ++it) {
-            BehaviorEntry be;
-            if (ParseBehaviorEntry(it.value(), be, errors, "cards",
-                                   source_label, it.key())) {
-                out.behaviors.push_back(std::move(be));
-            } else {
-                ok = false;
-            }
-        }
-    }
     auto window = entry.find("window");
     if (window != entry.end()) {
         WindowSpec spec;
@@ -979,144 +907,123 @@ bool ParseStatusEntry(const nlohmann::json& entry,
                       const std::string& ns,
                       StatusDef& out,
                       std::vector<LoadError>& errors,
-                      const std::string& path,
-                      bool canonical) {
+                      const std::string& path) {
     if (!entry.is_object()) {
         AddError(errors, "status.shape", "statuses", path,
                  "status entry must be an object");
         return false;
     }
     out.path = path;
-    if (canonical) {
-        std::string identifier;
-        if (!ParseStringField(entry, "identifier", identifier)) {
-            AddError(errors, "status.identifier", "statuses",
-                     PointerPath(path, "/status/identifier"),
-                     "v1 status needs a namespaced 'identifier'");
-            return false;
-        }
-        const std::string violation = NamespaceRuleViolation(ns, identifier);
-        if (!violation.empty()) {
-            AddError(errors, "status.id.namespace", "statuses",
-                     PointerPath(path, "/status/identifier"), violation);
-            return false;
-        }
-        out.id = identifier.substr(ns.size() + 1);
-        out.namespace_id = ns;
-        out.status_id = identifier;
-        out.raw = entry;
-        (void)ParseStringField(entry, "title", out.title);
-        if (!ParseStringField(entry, "stack", out.stack_policy)) {
-            AddError(errors, "status.stack", "statuses",
-                     PointerPath(path, "/status/stack"),
-                     "v1 status needs a string 'stack' policy");
-            return false;
-        }
-        /* INFO: the v1 dialect is closed (spec §5.7): accumulate, replace,
-         *       refresh, ignore. `stack_policy` holds the raw v1 token for
-         *       Task 7 to map onto the engine `StackPolicy`; it is not one
-         *       today, so the legacy `independent`/`cap:N` tokens are not
-         *       legal here. */
-        static constexpr std::array<std::string_view, 4> kStackTokens = {
-            "accumulate", "replace", "refresh", "ignore"};
-        if (std::find(kStackTokens.begin(), kStackTokens.end(),
-                      std::string_view(out.stack_policy))
-            == kStackTokens.end()) {
-            AddError(errors, "status.stack", "statuses",
-                     PointerPath(path, "/status/stack"),
-                     "v1 status 'stack' must be 'accumulate', 'replace', "
-                     "'refresh' or 'ignore'");
-            return false;
-        }
-        /* INFO: a status instance lives on one entity, which is the `seat`
-         *       scope. `match` has no match-level status list in the engine,
-         *       so it is rejected by name rather than loaded and ignored. */
-        const auto scope = entry.find("scope");
-        if (scope != entry.end()) {
-            if (!scope->is_string()) {
-                AddError(errors, "status.scope", "statuses",
-                         PointerPath(path, "/status/scope"),
-                         "v1 status 'scope' must be a string");
-                return false;
-            }
-            out.scope = scope->get<std::string>();
-            if (!match::status::IsStatusScopeSupported(out.scope)) {
-                AddError(errors, "status.scope", "statuses",
-                         PointerPath(path, "/status/scope"),
-                         "v1 status 'scope' '" + out.scope
-                             + "' has no engine representation; only 'seat' "
-                               "is implemented");
-                return false;
-            }
-        } else {
-            out.scope = "seat";
-        }
-        /* INFO: `until_removed` is the only duration the v1 dialect defines;
-         *       it maps to the engine's no-expiry leg. Everything else is
-         *       rejected rather than stored and silently ignored. */
-        const auto duration = entry.find("duration");
-        if (duration != entry.end()) {
-            if (!duration->is_string()) {
-                AddError(errors, "status.duration", "statuses",
-                         PointerPath(path, "/status/duration"),
-                         "v1 status 'duration' must be a string");
-                return false;
-            }
-            out.duration = duration->get<std::string>();
-            if (!match::status::ParseStatusDuration(out.duration)
-                     .has_value()) {
-                AddError(errors, "status.duration", "statuses",
-                         PointerPath(path, "/status/duration"),
-                         "v1 status 'duration' must be 'until_removed'");
-                return false;
-            }
-        } else {
-            out.duration = "until_removed";
-        }
-        /* INFO: the visibility enum is checked here so a typo is a named load
-         *       error, not a status that loads and becomes invisible. */
-        const auto visibility = entry.find("visibility");
-        if (visibility != entry.end()) {
-            if (!visibility->is_string()) {
-                AddError(errors, "status.visibility", "statuses",
-                         PointerPath(path, "/status/visibility"),
-                         "v1 status 'visibility' must be a string");
-                return false;
-            }
-            out.visibility = visibility->get<std::string>();
-            if (!IsStatusVisibilityToken(out.visibility)) {
-                AddError(errors, "status.visibility", "statuses",
-                         PointerPath(path, "/status/visibility"),
-                         "v1 status 'visibility' must be 'public', 'owner', "
-                         "'strict_owner' or 'hidden'");
-                return false;
-            }
-        }
-        auto display = entry.find("display");
-        if (display != entry.end()) {
-            if (!display->is_object()) {
-                AddError(errors, "status.display", "statuses",
-                         PointerPath(path, "/status/display"),
-                         "status 'display' must be an object");
-                return false;
-            }
-            out.display = *display;
-        }
-        out.hidden = out.visibility == "hidden";
-        return true;
-    }
-    if (!ParseStringField(entry, "id", out.id) || !IsValidLocalId(out.id)) {
+    std::string identifier;
+    if (!ParseStringField(entry, "identifier", identifier)) {
+        AddError(errors, "status.identifier", "statuses",
+                 PointerPath(path, "/status/identifier"),
+                 "v1 status needs a namespaced 'identifier'");
         return false;
     }
+    const std::string violation = NamespaceRuleViolation(ns, identifier);
+    if (!violation.empty()) {
+        AddError(errors, "status.id.namespace", "statuses",
+                 PointerPath(path, "/status/identifier"), violation);
+        return false;
+    }
+    out.id = identifier.substr(ns.size() + 1);
     out.namespace_id = ns;
-    out.status_id = ns + ":" + out.id;
+    out.status_id = identifier;
     out.raw = entry;
     (void)ParseStringField(entry, "title", out.title);
-    (void)ParseStringField(entry, "stack_policy", out.stack_policy);
-    auto hidden = entry.find("hidden");
-    if (hidden != entry.end() && hidden->is_boolean()) {
-        out.hidden = hidden->get<bool>();
+    if (!ParseStringField(entry, "stack", out.stack_policy)) {
+        AddError(errors, "status.stack", "statuses",
+                 PointerPath(path, "/status/stack"),
+                 "v1 status needs a string 'stack' policy");
+        return false;
     }
+    /* INFO: the v1 dialect is closed (spec §5.7): accumulate, replace,
+     *       refresh, ignore. */
+    static constexpr std::array<std::string_view, 4> kStackTokens = {
+        "accumulate", "replace", "refresh", "ignore"};
+    if (std::find(kStackTokens.begin(), kStackTokens.end(),
+                  std::string_view(out.stack_policy))
+        == kStackTokens.end()) {
+        AddError(errors, "status.stack", "statuses",
+                 PointerPath(path, "/status/stack"),
+                 "v1 status 'stack' must be 'accumulate', 'replace', "
+                 "'refresh' or 'ignore'");
+        return false;
+    }
+    /* INFO: a status instance lives on one entity, which is the `seat`
+     *       scope. `match` has no match-level status list in the engine, so
+     *       it is rejected by name rather than loaded and ignored. */
+    const auto scope = entry.find("scope");
+    if (scope != entry.end()) {
+        if (!scope->is_string()) {
+            AddError(errors, "status.scope", "statuses",
+                     PointerPath(path, "/status/scope"),
+                     "v1 status 'scope' must be a string");
+            return false;
+        }
+        out.scope = scope->get<std::string>();
+        if (!match::status::IsStatusScopeSupported(out.scope)) {
+            AddError(errors, "status.scope", "statuses",
+                     PointerPath(path, "/status/scope"),
+                     "v1 status 'scope' '" + out.scope
+                         + "' has no engine representation; only 'seat' "
+                           "is implemented");
+            return false;
+        }
+    } else {
+        out.scope = "seat";
+    }
+    /* INFO: `until_removed` is the only duration the v1 dialect defines;
+     *       it maps to the engine's no-expiry leg. */
+    const auto duration = entry.find("duration");
+    if (duration != entry.end()) {
+        if (!duration->is_string()) {
+            AddError(errors, "status.duration", "statuses",
+                     PointerPath(path, "/status/duration"),
+                     "v1 status 'duration' must be a string");
+            return false;
+        }
+        out.duration = duration->get<std::string>();
+        if (!match::status::ParseStatusDuration(out.duration).has_value()) {
+            AddError(errors, "status.duration", "statuses",
+                     PointerPath(path, "/status/duration"),
+                     "v1 status 'duration' must be 'until_removed'");
+            return false;
+        }
+    } else {
+        out.duration = "until_removed";
+    }
+    /* INFO: the visibility enum is checked here so a typo is a named load
+     *       error, not a status that loads and becomes invisible. */
+    const auto visibility = entry.find("visibility");
+    if (visibility != entry.end()) {
+        if (!visibility->is_string()) {
+            AddError(errors, "status.visibility", "statuses",
+                     PointerPath(path, "/status/visibility"),
+                     "v1 status 'visibility' must be a string");
+            return false;
+        }
+        out.visibility = visibility->get<std::string>();
+        if (!IsStatusVisibilityToken(out.visibility)) {
+            AddError(errors, "status.visibility", "statuses",
+                     PointerPath(path, "/status/visibility"),
+                     "v1 status 'visibility' must be 'public', 'owner', "
+                     "'strict_owner' or 'hidden'");
+            return false;
+        }
+    }
+    auto display = entry.find("display");
+    if (display != entry.end()) {
+        if (!display->is_object()) {
+            AddError(errors, "status.display", "statuses",
+                     PointerPath(path, "/status/display"),
+                     "status 'display' must be an object");
+            return false;
+        }
+        out.display = *display;
+    }
+    out.hidden = out.visibility == "hidden";
     return true;
 }
 
@@ -1125,95 +1032,81 @@ bool ParseRuleEntry(const nlohmann::json& entry,
                     const cardschema::ModSchema& card_schema,
                     RuleDef& out,
                     std::vector<LoadError>& errors,
-                    const std::string& path,
-                    bool canonical) {
+                    const std::string& path) {
     if (!entry.is_object()) {
         AddError(errors, "rule.shape", "rules", path,
                  "rule entry must be an object");
         return false;
     }
-    if (canonical) {
-        std::string identifier;
-        if (!ParseStringField(entry, "identifier", identifier)) {
-            AddError(errors, "rule.identifier", "rules",
-                     PointerPath(path, "/rule/identifier"),
-                     "v1 rule needs a namespaced 'identifier'");
+    std::string identifier;
+    if (!ParseStringField(entry, "identifier", identifier)) {
+        AddError(errors, "rule.identifier", "rules",
+                 PointerPath(path, "/rule/identifier"),
+                 "v1 rule needs a namespaced 'identifier'");
+        return false;
+    }
+    const std::string violation =
+        NamespaceRuleViolation(manifest.id, identifier);
+    if (!violation.empty()) {
+        AddError(errors, "rule.id.namespace", "rules",
+                 PointerPath(path, "/rule/identifier"), violation);
+        return false;
+    }
+    out.id = identifier.substr(manifest.id.size() + 1);
+    /* INFO: the v1 rule body is closed. A legacy `hooks` body would load a
+     *       rule that never runs, so a stray legacy key is a named error. */
+    for (const char* key : {"id", "hooks", "where", "nodes", "graph"}) {
+        if (!entry.contains(key)) continue;
+        std::string message =
+            std::string("v1 rule must not carry legacy '") + key
+            + "'; use 'event', 'when' and 'steps'";
+        if (std::string_view(key) == "id") {
+            message = "v1 rule uses 'identifier', not legacy 'id'";
+        }
+        AddError(errors, "rule.shape", "rules",
+                 PointerPath(path, "/rule/" + std::string(key)),
+                 std::move(message));
+        return false;
+    }
+    std::string event_name;
+    std::string event_phase;
+    const auto event = entry.find("event");
+    const bool event_prefixed =
+        event != entry.end() && event->is_string()
+        && (event->get_ref<const std::string&>().rfind("before:", 0) == 0
+            || event->get_ref<const std::string&>().rfind("after:", 0) == 0);
+    if (!event_prefixed
+        || !ResolveHook(event->get<std::string>(), event_name, event_phase)
+        || event_phase.empty()) {
+        AddError(errors, "rule.event", "rules",
+                 PointerPath(path, "/rule/event"),
+                 "v1 rule needs an 'event' of the form 'before:<hook>' or "
+                 "'after:<hook>'");
+        return false;
+    }
+    const auto steps = entry.find("steps");
+    if (steps == entry.end() || !steps->is_array()) {
+        AddError(errors, "rule.steps", "rules",
+                 PointerPath(path, "/rule/steps"),
+                 "v1 rule needs a 'steps' array");
+        return false;
+    }
+    auto tags = entry.find("tags");
+    if (tags != entry.end()) {
+        if (!tags->is_array()) {
+            AddError(errors, "rule.tags", "rules",
+                     PointerPath(path, "/rule/tags"),
+                     "rule 'tags' must be an array of tag strings");
             return false;
         }
-        const std::string violation =
-            NamespaceRuleViolation(manifest.id, identifier);
-        if (!violation.empty()) {
-            AddError(errors, "rule.id.namespace", "rules",
-                     PointerPath(path, "/rule/identifier"), violation);
-            return false;
-        }
-        out.id = identifier.substr(manifest.id.size() + 1);
-        /* INFO: an envelope file must carry the canonical body. A legacy
-         *       `hooks` body or a body without `event`/`steps` would load a
-         *       rule that never runs, so it is a named error here instead of a
-         *       silent empty rule or a fallback to the legacy adapter. The
-         *       legacy keys are rejected even beside a valid `event`/`steps`
-         *       pair, and `id` is the legacy spelling of `identifier`. */
-        for (const char* key : {"id", "hooks", "where", "nodes", "graph"}) {
-            if (!entry.contains(key)) continue;
-            std::string message =
-                std::string("v1 rule must not carry legacy '") + key
-                + "'; use 'event', 'when' and 'steps'";
-            if (std::string_view(key) == "id") {
-                message = "v1 rule uses 'identifier', not legacy 'id'";
-            }
-            AddError(errors, "rule.shape", "rules",
-                     PointerPath(path, "/rule/" + std::string(key)),
-                     std::move(message));
-            return false;
-        }
-        std::string event_name;
-        std::string event_phase;
-        const auto event = entry.find("event");
-        const bool event_prefixed =
-            event != entry.end() && event->is_string()
-            && (event->get_ref<const std::string&>().rfind("before:", 0) == 0
-                || event->get_ref<const std::string&>().rfind("after:", 0) == 0);
-        if (!event_prefixed
-            || !ResolveHook(event->get<std::string>(), event_name, event_phase)
-            || event_phase.empty()) {
-            AddError(errors, "rule.event", "rules",
-                     PointerPath(path, "/rule/event"),
-                     "v1 rule needs an 'event' of the form 'before:<hook>' or "
-                     "'after:<hook>'");
-            return false;
-        }
-        const auto steps = entry.find("steps");
-        if (steps == entry.end() || !steps->is_array()) {
-            AddError(errors, "rule.steps", "rules",
-                     PointerPath(path, "/rule/steps"),
-                     "v1 rule needs a 'steps' array");
-            return false;
-        }
-        auto tags = entry.find("tags");
-        if (tags != entry.end()) {
-            if (!tags->is_array()) {
+        for (const nlohmann::json& tag : *tags) {
+            if (!tag.is_string()) {
                 AddError(errors, "rule.tags", "rules",
                          PointerPath(path, "/rule/tags"),
-                         "rule 'tags' must be an array of tag strings");
+                         "rule 'tags' entries must be strings");
                 return false;
             }
-            for (const nlohmann::json& tag : *tags) {
-                if (!tag.is_string()) {
-                    AddError(errors, "rule.tags", "rules",
-                             PointerPath(path, "/rule/tags"),
-                             "rule 'tags' entries must be strings");
-                    return false;
-                }
-                out.tags.push_back(tag.get<std::string>());
-            }
-        }
-    } else {
-        if (!ParseStringField(entry, "id", out.id)
-            || !IsValidLocalId(out.id)) {
-            AddError(errors, "rule.id", "rules", path,
-                     "rule entry needs an id matching [a-z0-9_]+ (1-32)");
-            return false;
+            out.tags.push_back(tag.get<std::string>());
         }
     }
     out.namespace_id = manifest.id;
@@ -1223,69 +1116,42 @@ bool ParseRuleEntry(const nlohmann::json& entry,
     (void)ParseStringField(entry, "title", out.title);
     (void)ParseStringField(entry, "description", out.description);
 
-    bool ok = true;
-    const std::size_t adapter_errors = errors.size();
-    const std::vector<AdaptedRuleEntry> adapted =
-        AdaptRuleEntry(entry, out.id, path, errors);
-    if (errors.size() != adapter_errors) ok = false;
-    if (adapted.empty() && entry.contains("event")) return false;
-    for (const AdaptedRuleEntry& hook : adapted) {
-        BehaviorEntry be;
-        be.hook = hook.event;
-        be.phase = hook.phase;
-        if (hook.canonical) {
-            std::string name;
-            std::string phase;
-            (void)ResolveHook(hook.event, name, phase);
-            const match::expr::Schema schema = RuleSchema(
-                name, SettingsSchema(manifest),
-                CardPropertySchema(card_schema),
-                CardSlotSchema(card_schema),
-                MatchPropertySchema(card_schema));
-            match::expr::GuardState guard;
-            const std::string when_pointer =
-                canonical ? "/rule/when" : "/when";
-            const std::string steps_pointer =
-                canonical ? "/rule/steps" : "/steps";
-            if (hook.when.has_value()) {
-                const match::expr::ConditionParseResult parsed =
-                    match::expr::ParseCondition(*hook.when, path, when_pointer);
-                for (const match::expr::Diagnostic& diagnostic : parsed.diagnostics) {
-                    AddError(errors, "rule.when", "rules",
-                             DiagnosticPath(path, diagnostic),
-                             diagnostic.message);
-                }
-                if (!parsed.condition.has_value()) {
-                    ok = false;
-                    continue;
-                }
-                be.when = *parsed.condition;
-                /* INFO: the verifier owns `rule.when` diagnostics; here the
-                 *       checked tree only supplies the variables a `when`
-                 *       guarantees to bind, so a step may read them (I4). */
-                const match::expr::ConditionCheckResult checked =
-                    match::expr::CheckCondition(*be.when, schema, path,
-                                                when_pointer);
-                guard.bound = checked.bound_when_true;
-            }
-            const StepCompileResult compiled = CompileSteps(
-                hook.steps, schema, path, steps_pointer, guard);
-            for (const match::expr::Diagnostic& diagnostic : compiled.diagnostics) {
-                AddError(errors, "step.invalid", "rules",
-                         DiagnosticPath(path, diagnostic),
-                         diagnostic.message);
-            }
-            if (!compiled.diagnostics.empty()) {
-                ok = false;
-                continue;
-            }
-            be.graph = compiled.graph;
-        } else {
-            be.where = hook.where;
-            be.graph = ParseGraph(hook.nodes);
+    BehaviorEntry be;
+    be.hook = event->get<std::string>();
+    be.phase = event_phase;
+    std::string name;
+    std::string phase;
+    (void)ResolveHook(be.hook, name, phase);
+    const match::expr::Schema schema = RuleSchema(
+        name, SettingsSchema(manifest), CardPropertySchema(card_schema),
+        CardSlotSchema(card_schema), MatchPropertySchema(card_schema));
+    match::expr::GuardState guard;
+    if (entry.contains("when")) {
+        const match::expr::ConditionParseResult parsed =
+            match::expr::ParseCondition(entry["when"], path, "/rule/when");
+        for (const match::expr::Diagnostic& diagnostic : parsed.diagnostics) {
+            AddError(errors, "rule.when", "rules",
+                     DiagnosticPath(path, diagnostic), diagnostic.message);
         }
-        out.hooks.push_back(std::move(be));
+        if (!parsed.condition.has_value()) return false;
+        be.when = *parsed.condition;
+        /* INFO: the verifier owns `rule.when` diagnostics; here the checked
+         *       tree only supplies the variables a `when` guarantees to bind,
+         *       so a step may read them (I4). */
+        const match::expr::ConditionCheckResult checked =
+            match::expr::CheckCondition(*be.when, schema, path, "/rule/when");
+        guard.bound = checked.bound_when_true;
     }
+    bool ok = true;
+    const StepCompileResult compiled =
+        CompileSteps(*steps, schema, path, "/rule/steps", guard);
+    for (const match::expr::Diagnostic& diagnostic : compiled.diagnostics) {
+        AddError(errors, "step.invalid", "rules",
+                 DiagnosticPath(path, diagnostic), diagnostic.message);
+    }
+    if (!compiled.diagnostics.empty()) ok = false;
+    be.graph = compiled.graph;
+    out.hooks.push_back(std::move(be));
     return ok;
 }
 
@@ -1309,12 +1175,10 @@ bool ScanRulesDirectory(const fs::path& dir,
             ok = false;
             continue;
         }
-        const bool canonical = read == EnvelopeRead::kEnvelope;
-        if (!canonical) entry = std::move(json);
         RuleDef rule;
         std::size_t before = errors.size();
         if (!ParseRuleEntry(entry, manifest, card_schema, rule, errors,
-                            file.string(), canonical)) {
+                            file.string())) {
             if (errors.size() == before) {
                 AddError(errors, "rules.id", "rules", file.string(),
                          "rule entry needs an id matching [a-z0-9_]+ (1-32)");
@@ -1353,12 +1217,9 @@ bool ScanStatusesDirectory(const fs::path& dir,
             ok = false;
             continue;
         }
-        const bool canonical = read == EnvelopeRead::kEnvelope;
-        if (!canonical) entry = std::move(json);
         StatusDef status;
         std::size_t before = errors.size();
-        if (!ParseStatusEntry(entry, ns, status, errors, file.string(),
-                              canonical)) {
+        if (!ParseStatusEntry(entry, ns, status, errors, file.string())) {
             if (errors.size() == before) {
                 AddError(errors, "status.id", "statuses", file.string(),
                          "status entry needs an id matching [a-z0-9_]+ (1-32)");
@@ -1381,188 +1242,162 @@ bool ParseMutationEntry(const nlohmann::json& entry,
                         const std::string& ns,
                         MutationDef& out,
                         std::vector<LoadError>& errors,
-                        const std::string& path,
-                        bool canonical) {
+                        const std::string& path) {
     if (!entry.is_object()) {
         AddError(errors, "mutation.shape", "mutations", path,
                  "mutation entry must be an object");
         return false;
     }
     out.path = path;
-    if (canonical) {
-        std::string identifier;
-        if (!ParseStringField(entry, "identifier", identifier)) {
-            AddError(errors, "mutation.identifier", "mutations",
-                     PointerPath(path, "/mutation/identifier"),
-                     "v1 mutation needs a namespaced 'identifier'");
-            return false;
-        }
-        const std::string violation = NamespaceRuleViolation(ns, identifier);
-        if (!violation.empty()) {
-            AddError(errors, "mutation.id.namespace", "mutations",
-                     PointerPath(path, "/mutation/identifier"), violation);
-            return false;
-        }
-        out.id = identifier.substr(ns.size() + 1);
-        out.namespace_id = ns;
-        out.mutation_id = identifier;
-        out.canonical = true;
-        out.raw = entry;
-        if (!ParseStringField(entry, "target", out.target)) {
-            AddError(errors, "mutation.target", "mutations",
-                     PointerPath(path, "/mutation/target"),
-                     "v1 mutation needs a string 'target' expression");
-            return false;
-        }
+    std::string identifier;
+    if (!ParseStringField(entry, "identifier", identifier)) {
+        AddError(errors, "mutation.identifier", "mutations",
+                 PointerPath(path, "/mutation/identifier"),
+                 "v1 mutation needs a namespaced 'identifier'");
+        return false;
+    }
+    const std::string violation = NamespaceRuleViolation(ns, identifier);
+    if (!violation.empty()) {
+        AddError(errors, "mutation.id.namespace", "mutations",
+                 PointerPath(path, "/mutation/identifier"), violation);
+        return false;
+    }
+    out.id = identifier.substr(ns.size() + 1);
+    out.namespace_id = ns;
+    out.mutation_id = identifier;
+    out.canonical = true;
+    out.raw = entry;
+    if (!ParseStringField(entry, "target", out.target)) {
+        AddError(errors, "mutation.target", "mutations",
+                 PointerPath(path, "/mutation/target"),
+                 "v1 mutation needs a string 'target' expression");
+        return false;
+    }
 
-        static constexpr std::array<std::string_view, 5> kActions = {
-            "replace_step", "insert_before", "insert_after", "remove_step",
-            "wrap"};
-        std::size_t found_actions = 0;
-        for (std::string_view action : kActions) {
-            const auto body = entry.find(std::string(action));
-            if (body == entry.end()) continue;
-            ++found_actions;
-            out.action = std::string(action);
-            if (!body->is_object()) {
-                AddError(errors, "mutation.action", "mutations",
-                         PointerPath(path, "/mutation/" + out.action),
-                         "mutation '" + out.action + "' must hold an object");
-                return false;
-            }
-            out.action_body = *body;
-        }
-        if (found_actions != 1) {
+    static constexpr std::array<std::string_view, 5> kActions = {
+        "replace_step", "insert_before", "insert_after", "remove_step",
+        "wrap"};
+    std::size_t found_actions = 0;
+    for (std::string_view action : kActions) {
+        const auto body = entry.find(std::string(action));
+        if (body == entry.end()) continue;
+        ++found_actions;
+        out.action = std::string(action);
+        if (!body->is_object()) {
             AddError(errors, "mutation.action", "mutations",
-                     PointerPath(path, "/mutation"),
-                     found_actions == 0
-                         ? "v1 mutation needs one action: replace_step, "
-                           "insert_before, insert_after, remove_step or wrap"
-                         : "v1 mutation may declare only one action");
-            return false;
-        }
-
-        const auto id = out.action_body.find("id");
-        const auto verb = out.action_body.find("verb");
-        if ((id == out.action_body.end()) == (verb == out.action_body.end())) {
-            AddError(errors, "mutation.selector", "mutations",
                      PointerPath(path, "/mutation/" + out.action),
-                     "a step mutation matches exactly one of 'id' or 'verb'");
+                     "mutation '" + out.action + "' must hold an object");
             return false;
         }
-        if (id != out.action_body.end()) {
-            if (!id->is_string()) {
-                AddError(errors, "mutation.selector", "mutations",
-                         PointerPath(path, "/mutation/" + out.action + "/id"),
-                         "mutation step 'id' must be a string");
-                return false;
-            }
-            const std::string violation =
-                StepIdViolation(id->get<std::string>());
-            if (!violation.empty()) {
-                AddError(errors, "mutation.selector", "mutations",
-                         PointerPath(path, "/mutation/" + out.action + "/id"),
-                         violation);
-                return false;
-            }
-            out.step_id = id->get<std::string>();
-        } else if (!verb->is_string()) {
-            AddError(errors, "mutation.selector", "mutations",
-                     PointerPath(path, "/mutation/" + out.action + "/verb"),
-                     "mutation step 'verb' must be a string");
-            return false;
-        } else {
-            out.step_verb = verb->get<std::string>();
-        }
+        out.action_body = *body;
+    }
+    if (found_actions != 1) {
+        AddError(errors, "mutation.action", "mutations",
+                 PointerPath(path, "/mutation"),
+                 found_actions == 0
+                     ? "v1 mutation needs one action: replace_step, "
+                       "insert_before, insert_after, remove_step or wrap"
+                     : "v1 mutation may declare only one action");
+        return false;
+    }
 
-        if (out.action == "remove_step") {
-            if (out.action_body.contains("with")
-                || out.action_body.contains("steps")
-                || out.action_body.contains("before")
-                || out.action_body.contains("after")) {
-                AddError(errors, "mutation.action", "mutations",
-                         PointerPath(path, "/mutation/remove_step"),
-                         "remove_step takes only 'id' or 'verb'");
-                return false;
-            }
-            return true;
-        }
-        if (out.action == "wrap") {
-            for (const char* key : {"with", "steps"}) {
-                if (!out.action_body.contains(key)) continue;
-                AddError(errors, "mutation.action", "mutations",
-                         PointerPath(path, "/mutation/wrap/" + std::string(key)),
-                         "wrap takes only 'before' and 'after' step lists");
-                return false;
-            }
-            for (const char* key : {"before", "after"}) {
-                auto list = out.action_body.find(key);
-                if (list == out.action_body.end()) continue;
-                if (!list->is_array()) {
-                    AddError(errors, "mutation.steps", "mutations",
-                             PointerPath(path, "/mutation/wrap/" + std::string(key)),
-                             "wrap '" + std::string(key)
-                                 + "' must be a step array");
-                    return false;
-                }
-                if (std::string_view(key) == "before") {
-                    out.before = *list;
-                } else {
-                    out.after = *list;
-                }
-            }
-            return true;
-        }
-        const char* preferred =
-            out.action == "replace_step" ? "with" : "steps";
-        const char* alternate =
-            out.action == "replace_step" ? "steps" : "with";
-        const auto preferred_list = out.action_body.find(preferred);
-        const auto alternate_list = out.action_body.find(alternate);
-        if (preferred_list != out.action_body.end()
-            && alternate_list != out.action_body.end()) {
-            AddError(errors, "mutation.steps", "mutations",
-                     PointerPath(path, "/mutation/" + out.action),
-                     "mutation '" + out.action + "' takes one step list, not '"
-                         + preferred + "' and '" + alternate + "'");
+    const auto id = out.action_body.find("id");
+    const auto verb = out.action_body.find("verb");
+    if ((id == out.action_body.end()) == (verb == out.action_body.end())) {
+        AddError(errors, "mutation.selector", "mutations",
+                 PointerPath(path, "/mutation/" + out.action),
+                 "a step mutation matches exactly one of 'id' or 'verb'");
+        return false;
+    }
+    if (id != out.action_body.end()) {
+        if (!id->is_string()) {
+            AddError(errors, "mutation.selector", "mutations",
+                     PointerPath(path, "/mutation/" + out.action + "/id"),
+                     "mutation step 'id' must be a string");
             return false;
         }
-        const auto list = preferred_list != out.action_body.end()
-                              ? preferred_list
-                              : alternate_list;
-        if (list == out.action_body.end() || !list->is_array()) {
-            AddError(errors, "mutation.steps", "mutations",
-                     PointerPath(path, "/mutation/" + out.action + "/"
-                                            + preferred),
-                     "mutation '" + out.action + "' needs a '" + preferred
-                         + "' step array");
+        const std::string violation =
+            StepIdViolation(id->get<std::string>());
+        if (!violation.empty()) {
+            AddError(errors, "mutation.selector", "mutations",
+                     PointerPath(path, "/mutation/" + out.action + "/id"),
+                     violation);
             return false;
         }
-        out.steps = *list;
+        out.step_id = id->get<std::string>();
+    } else if (!verb->is_string()) {
+        AddError(errors, "mutation.selector", "mutations",
+                 PointerPath(path, "/mutation/" + out.action + "/verb"),
+                 "mutation step 'verb' must be a string");
+        return false;
+    } else {
+        out.step_verb = verb->get<std::string>();
+    }
+
+    if (out.action == "remove_step") {
+        if (out.action_body.contains("with")
+            || out.action_body.contains("steps")
+            || out.action_body.contains("before")
+            || out.action_body.contains("after")) {
+            AddError(errors, "mutation.action", "mutations",
+                     PointerPath(path, "/mutation/remove_step"),
+                     "remove_step takes only 'id' or 'verb'");
+            return false;
+        }
         return true;
     }
-
-    if (!ParseStringField(entry, "id", out.id) || !IsValidLocalId(out.id)) {
-        AddError(errors, "mutation.id", "mutations", path,
-                 "every mutation needs an id matching [a-z0-9_]+ (1-32)");
+    if (out.action == "wrap") {
+        for (const char* key : {"with", "steps"}) {
+            if (!out.action_body.contains(key)) continue;
+            AddError(errors, "mutation.action", "mutations",
+                     PointerPath(path, "/mutation/wrap/" + std::string(key)),
+                     "wrap takes only 'before' and 'after' step lists");
+            return false;
+        }
+        for (const char* key : {"before", "after"}) {
+            auto list = out.action_body.find(key);
+            if (list == out.action_body.end()) continue;
+            if (!list->is_array()) {
+                AddError(errors, "mutation.steps", "mutations",
+                         PointerPath(path, "/mutation/wrap/" + std::string(key)),
+                         "wrap '" + std::string(key)
+                             + "' must be a step array");
+                return false;
+            }
+            if (std::string_view(key) == "before") {
+                out.before = *list;
+            } else {
+                out.after = *list;
+            }
+        }
+        return true;
+    }
+    const char* preferred =
+        out.action == "replace_step" ? "with" : "steps";
+    const char* alternate =
+        out.action == "replace_step" ? "steps" : "with";
+    const auto preferred_list = out.action_body.find(preferred);
+    const auto alternate_list = out.action_body.find(alternate);
+    if (preferred_list != out.action_body.end()
+        && alternate_list != out.action_body.end()) {
+        AddError(errors, "mutation.steps", "mutations",
+                 PointerPath(path, "/mutation/" + out.action),
+                 "mutation '" + out.action + "' takes one step list, not '"
+                     + preferred + "' and '" + alternate + "'");
         return false;
     }
-    out.namespace_id = ns;
-    out.mutation_id = ns + ":" + out.id;
-    out.raw = entry;
-    (void)ParseStringField(entry, "target", out.target);
-    if (!ParseStringField(entry, "mode", out.mode)) {
-        AddError(errors, "mutation.mode", "mutations", path,
-                 "mutation '" + out.id + "' requires a string 'mode'");
+    const auto list = preferred_list != out.action_body.end()
+                          ? preferred_list
+                          : alternate_list;
+    if (list == out.action_body.end() || !list->is_array()) {
+        AddError(errors, "mutation.steps", "mutations",
+                 PointerPath(path, "/mutation/" + out.action + "/"
+                                        + preferred),
+                 "mutation '" + out.action + "' needs a '" + preferred
+                     + "' step array");
         return false;
     }
-    (void)ParseOptionalStringField(entry, "position", out.position);
-    auto where = entry.find("where");
-    if (where != entry.end()) out.where = *where;
-    auto replacement = entry.find("replacement");
-    if (replacement != entry.end()) {
-        out.replacement = ParseGraph(*replacement);
-    }
+    out.steps = *list;
     return true;
 }
 
@@ -1586,11 +1421,8 @@ bool ScanMutationsDirectory(const fs::path& dir,
             ok = false;
             continue;
         }
-        const bool canonical = read == EnvelopeRead::kEnvelope;
-        if (!canonical) entry = std::move(json);
         MutationDef mut;
-        if (!ParseMutationEntry(entry, ns, mut, errors, file.string(),
-                                canonical)) {
+        if (!ParseMutationEntry(entry, ns, mut, errors, file.string())) {
             ok = false;
             continue;
         }
@@ -3914,24 +3746,6 @@ bool ParseModFolder(const std::string& folder_path,
         AddError(errors, "manifest.version", "mod", manifest_path.string(),
                  "manifest version '" + manifest.version
                      + "' may hold only letters, digits, '.', '+' and '-'");
-        return false;
-    }
-
-    int api = 0;
-    const bool has_api = manifest.raw.contains("api");
-    if ((has_api || !manifest.api.empty())
-        && !ParseApiVersion(has_api ? manifest.raw.at("api")
-                                    : nlohmann::json(manifest.api),
-                            api)) {
-        AddError(errors, "manifest.api", "mod", manifest_path.string(),
-                 "manifest 'api' must be an integer or an integer string");
-        return false;
-    }
-    if (api > EngineModApiVersion()) {
-        AddError(errors, "manifest.api", "mod", manifest_path.string(),
-                 "mod targets api " + std::to_string(api)
-                     + " but this engine supports at most "
-                     + std::to_string(EngineModApiVersion()));
         return false;
     }
 

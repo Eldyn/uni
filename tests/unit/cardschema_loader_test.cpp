@@ -676,7 +676,7 @@ TEST_CASE("loads_kind") {
     CHECK(kind.face["label"] == "{value}");
 }
 
-TEST_CASE("behavior_passthrough") {
+TEST_CASE("kind_behavior_is_rejected") {
     CardSchemaTempDir dir;
     dir.Write("uni/kinds/jump.json",
               R"({"format_version":"1.0.0","kind":{"identifier":"uni:jump",)"
@@ -685,11 +685,10 @@ TEST_CASE("behavior_passthrough") {
 
     const match::cardschema::LoadOutcome outcome = LoadModSchema(dir.root / "uni", "uni");
 
-    REQUIRE(outcome.ok());
-    REQUIRE(outcome.schema.kinds.size() == 1);
-    CHECK(outcome.schema.kinds[0].behavior ==
-          match::cardschema::json::parse(
-              R"({"on_play":{"nodes":[{"id":"n1","op":"skip_turn","args":{}}]}})"));
+    REQUIRE_FALSE(outcome.ok());
+    REQUIRE(outcome.diagnostics.size() == 1);
+    CHECK(FormatDiagnostic(outcome.diagnostics[0]).find(
+              "unknown key \"behavior\"") != std::string::npos);
 }
 
 TEST_CASE("duplicate_slot_name") {

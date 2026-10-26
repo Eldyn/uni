@@ -1,0 +1,22 @@
+{
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "reverse_deflection:match_start",
+    "title": "Reverse Deflection",
+    "description": "Enables deflecting draw debt back to the attacker using a matching-colour Reverse card.",
+    "event": "after:match_start",
+    "steps": [
+      {
+        "add_restriction": {
+          "entry": {
+            "id": "reverse_deflection:reverse_response",
+            "phase": "allow",
+            "condition": {
+              "plays_reverse_response": {}
+            }
+          }
+        }
+      }
+    ]
+  }
+}

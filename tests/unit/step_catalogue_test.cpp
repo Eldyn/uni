@@ -55,9 +55,10 @@ std::vector<ExpectedStep> ExpectedCatalogue() {
          modload::StepKind::kOp,
          "draw_cards",
          {{"target", modload::ArgType::kSelector, true, "target", true, {}},
-          {"count", modload::ArgType::kInt, true, "n", true, {}},
+          {"count", modload::ArgType::kInt, false, "n", true, {}},
           {"from", modload::ArgType::kPileRef, false, "from", false, {}},
-          {"filter", modload::ArgType::kCondition, false, "filter", false, {}}}},
+          {"filter", modload::ArgType::kCondition, false, "filter", false, {}},
+          {"from_debt", modload::ArgType::kBool, false, "n_from_debt", false, {}}}},
         {"draw_until_playable",
          modload::StepKind::kOp,
          "draw_until_playable",
@@ -150,12 +151,16 @@ TEST_CASE("step catalogue: draw_cards uses count and keeps runtime n") {
     REQUIRE(step != nullptr);
     CHECK(step->kind == modload::StepKind::kOp);
     CHECK(step->runtime_op == "draw_cards");
-    REQUIRE(step->args.size() == 4);
+    REQUIRE(step->args.size() == 5);
     CHECK(step->args[0].name == "target");
     CHECK(step->args[1].name == "count");
     CHECK(step->args[1].runtime_name == "n");
     CHECK(step->args[1].type == modload::ArgType::kInt);
     CHECK(step->args[1].expression);
+    CHECK_FALSE(step->args[1].required);
+    CHECK(step->args[4].name == "from_debt");
+    CHECK(step->args[4].runtime_name == "n_from_debt");
+    CHECK(step->args[4].type == modload::ArgType::kBool);
 }
 
 TEST_CASE("step catalogue: canonical renames are declared") {

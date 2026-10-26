@@ -1,6 +1,11 @@
 {
-  "id": "draw_debt",
-  "title": "Draw Debt",
-  "stack_policy": "accumulate",
-  "hidden": false
+  "format_version": "1.0.0",
+  "status": {
+    "identifier": "uni:draw_debt",
+    "title": "Draw Debt",
+    "scope": "seat",
+    "stack": "accumulate",
+    "duration": "until_removed",
+    "visibility": "public"
+  }
 }

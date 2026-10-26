@@ -1,0 +1,24 @@
+{
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "draw_stacking:allow_stack_response",
+    "title": "Draw Stacking",
+    "description": "Allow a stackable draw card as a window reply over a tagged draw-penalty top. It never makes a +2 playable on an unrelated card.",
+    "event": "after:match_start",
+    "steps": [
+      {
+        "add_restriction": {
+          "entry": {
+            "id": "draw_stacking:stackable_response",
+            "phase": "allow",
+            "condition": {
+              "plays_stack_response": {
+                "tag": "stackable"
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

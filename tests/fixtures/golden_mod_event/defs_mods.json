@@ -1,5 +1,5 @@
 {
-  "defs_digest": "d19e3f22cb79a225",
+  "defs_digest": "eb001d4281538e05",
   "events": [
     {
       "context": [],
@@ -28,7 +28,7 @@
   ],
   "mods": [
     {
-      "hash": "8f86d43d698ce56de006f52ff3935d8c2780ab46033471ba8624334e74e42adc",
+      "hash": "88d977374d81a61e08d8ea6e099414cbbd0e8b66321daa28a5396457eed40c57",
       "id": "fixture_mod",
       "index": 0,
       "version": "2.5.0"

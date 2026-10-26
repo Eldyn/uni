@@ -497,9 +497,6 @@ std::optional<GeneratedCard> BuildCard(
     entry["title"] = card.title;
     entry["face"] = card.face;
     entry["tags"] = card.tags;
-    if (!kind.behavior.is_null()) {
-        entry["behavior"] = kind.behavior;
-    }
     if (!kind.window.is_null()) {
         entry["window"] = kind.window;
     }

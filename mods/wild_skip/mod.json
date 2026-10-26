@@ -1,8 +1,10 @@
 {
-  "id": "wild_skip",
-  "name": "Wild Skip",
-  "version": "1.0.0",
-  "api": "1",
-  "description": "Rule-only mod: a Wild also skips the next player.",
-  "author": "eldyn"
+  "format_version": "1.0.0",
+  "mod": {
+    "identifier": "wild_skip",
+    "name": "Wild Skip",
+    "version": "1.0.0",
+    "description": "Rule-only mod: a Wild also skips the next player.",
+    "author": "eldyn"
+  }
 }

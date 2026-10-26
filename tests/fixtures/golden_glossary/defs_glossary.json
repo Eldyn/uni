@@ -1,5 +1,5 @@
 {
-  "defs_digest": "4bf803e89ce49365",
+  "defs_digest": "5e64037b3fff2de5",
   "mods": [
     {
       "glossary": [
@@ -28,7 +28,7 @@
           "source": "explicit"
         }
       ],
-      "hash": "fdc7fec7b17cc817b174aa9782a7283c8a8dff752c694ce1d6aec818ee25fd6b",
+      "hash": "fa3df5d41c0851f0edf4beccaa13cfcd94d2ab6673bd11c1671358ad7d4bc875",
       "id": "gloss_mod",
       "index": 0,
       "texts": [

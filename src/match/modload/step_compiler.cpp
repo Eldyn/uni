@@ -900,6 +900,14 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
                   "unknown argument '" + it.key() + "' for step '" + verb + "'");
         }
     }
+    /* INFO: `draw_cards` draws either a static count or the target's
+     *       accumulated debt. The two are exclusive; one is required. */
+    if (verb == "draw_cards" && !body.contains("count")
+        && !body.contains("from_debt")) {
+        Error(step_pointer,
+              "step 'draw_cards' requires 'count' or 'from_debt'");
+        return;
+    }
     for (const auto& [name, value] : signature->fixed_args) {
         args[name] = value;
     }

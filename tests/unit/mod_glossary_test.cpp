@@ -78,7 +78,7 @@ struct TempModsRoot {
 };
 
 std::string ManifestFor(const std::string& id) {
-    return R"({"id":")" + id + R"(","name":"t","version":"1","api":"1"})";
+    return R"({"format_version":"1.0.0","mod":{"identifier":")" + id + R"(","name":"t","version":"1"}})";
 }
 
 std::string EntryFile(const std::string& identifier,
@@ -86,8 +86,8 @@ std::string EntryFile(const std::string& identifier,
       "uni:label_key": "my_mod:foo.label",
       "uni:description_key": "my_mod:foo.description")") {
     return R"({
-  "uni:format_version": "1.0.0",
-  "uni:glossary_entry": {
+  "format_version": "1.0.0",
+  "glossary_entry": {
     "uni:description": { "uni:identifier": ")" + identifier + R"(" },)"
            + body + R"(
   }
@@ -288,8 +288,8 @@ TEST_CASE("glossary file: a key field that is no string is rejected") {
 
 TEST_CASE("glossary file: a wrong format version is rejected") {
     const LoadResult loaded = LoadMod({{"glossary/foo.json", R"({
-  "uni:format_version": "2.0.0",
-  "uni:glossary_entry": {
+  "format_version": "2.0.0",
+  "glossary_entry": {
     "uni:description": { "uni:identifier": "my_mod:foo" },
     "uni:label_key": "my_mod:foo.label",
     "uni:description_key": "my_mod:foo.description"
@@ -300,7 +300,7 @@ TEST_CASE("glossary file: a wrong format version is rejected") {
 
 TEST_CASE("glossary file: a file without the entry object is rejected") {
     const LoadResult loaded = LoadMod(
-        {{"glossary/foo.json", R"({ "uni:format_version": "1.0.0" })"}});
+        {{"glossary/foo.json", R"({ "format_version": "1.0.0" })"}});
     CHECK(HasCheck(loaded.errors, "glossary.shape"));
     const LoadResult not_object =
         LoadMod({{"glossary/foo.json", R"([1, 2])"}});
@@ -309,8 +309,8 @@ TEST_CASE("glossary file: a file without the entry object is rejected") {
 
 TEST_CASE("glossary file: an entry without an identifier is rejected") {
     const LoadResult loaded = LoadMod({{"glossary/foo.json", R"({
-  "uni:format_version": "1.0.0",
-  "uni:glossary_entry": {
+  "format_version": "1.0.0",
+  "glossary_entry": {
     "uni:label_key": "my_mod:foo.label",
     "uni:description_key": "my_mod:foo.description"
   }

@@ -1,91 +1,50 @@
 {
-  "id": "draw_stacking",
-  "title": "Draw Stacking",
-  "description": "Stack +2 and +4 draw cards to pass the penalty to the next player. A draw-penalty (+2/+4) play records its N as uni:draw_debt on the next seat and opens a response window for that victim only (`responders` `@next_player`). The victim may answer with any stackable draw card, a +2 or a +4 in any combination and colour (`plays_stack_response`): the engine carries the accumulated debt on to the seat after the responder, hands the responder the turn and re-opens the window (`reopen`). When the victim does not stack, the default route has them draw the whole debt, clears it and skips their turn. The match_start allow rescues only such a window reply from uni:turn_order; it never makes a +2 playable on an unrelated card. The +2/+4 cards' own immediate draw is removed by this mod's mutations, so the penalty lives only as debt.",
-  "hooks": [
-    {
-      "on": "after:match_start",
-      "nodes": [
-        {
-          "id": "a1",
-          "op": "add_restriction",
-          "args": {
-            "entry_def": {
-              "id": "draw_stacking:stackable_response",
-              "phase": "allow",
-              "condition": {
-                "plays_stack_response": {
-                  "tag": "stackable"
-                }
-              }
-            }
-          }
-        }
-      ]
-    },
-    {
-      "on": "after:play",
-      "where": {
-        "top_of_discard": {
-          "tag": "draw_penalty"
-        }
-      },
-      "nodes": [
-        {
-          "id": "n1",
-          "window": {
-            "responders": "@next_player",
-            "respond_with": {
-              "any_tag": [
-                "stackable"
-              ],
-              "condition": {
-                "plays_stack_response": {
-                  "tag": "stackable"
-                }
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "draw_stacking:stack_penalty",
+    "title": "Draw Stacking",
+    "description": "Stack +2 and +4 draw cards to pass the penalty to the next player. A draw-penalty play records its N as uni:draw_debt on the next seat and opens a response window for that victim only. The victim may answer with any stackable draw card in any combination and colour: the engine carries the accumulated debt on to the seat after the responder, hands the responder the turn and re-opens the window. When the victim does not stack, the default route has them draw the whole debt, clears it and skips their turn.",
+    "event": "after:play",
+    "when": "has_tag(@match.top, 'draw_penalty')",
+    "steps": [
+      {
+        "open_window": {
+          "responders": "@next",
+          "respond_with": {
+            "any_tag": [
+              "stackable"
+            ]
+          },
+          "accepts": "has_tag($response, 'stackable')",
+          "reopen": true,
+          "if_nobody_responds": [
+            {
+              "draw_cards": {
+                "target": "@next",
+                "from_debt": true
               }
             },
-            "duration": "env"
-          },
-          "reopen": true,
-          "default": "n2",
-          "on_response": {
-            "plays_stack_response": "n3"
-          }
-        },
-        {
-          "id": "n2",
-          "op": "draw_cards",
-          "args": {
-            "target": "@next_player",
-            "n_from_debt": true
-          },
-          "next": "n2b"
-        },
-        {
-          "id": "n2b",
-          "op": "remove_status",
-          "args": {
-            "target": "@next_player",
-            "status_kind": "uni:draw_debt"
-          },
-          "next": "n2c"
-        },
-        {
-          "id": "n2c",
-          "op": "skip_turn",
-          "args": {
-            "target": "@next_player"
-          }
-        },
-        {
-          "id": "n3",
-          "op": "redirect_turn",
-          "args": {
-            "target": "@responder"
-          }
+            {
+              "remove_status": {
+                "target": "@next",
+                "status": "uni:draw_debt"
+              }
+            },
+            {
+              "skip_turn": {
+                "target": "@next"
+              }
+            }
+          ],
+          "if_someone_responds": [
+            {
+              "redirect_turn": {
+                "target": "$responder"
+              }
+            }
+          ]
         }
-      ]
-    }
-  ]
+      }
+    ]
+  }
 }

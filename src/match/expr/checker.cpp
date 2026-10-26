@@ -64,9 +64,9 @@ std::string SetReadMessage(Type set_type) {
 }
 
 const std::vector<std::string>& SelectorNames() {
-    static const std::vector<std::string> names = {"self",    "next",    "prev",
-                                                   "rand_all", "rand",    "all",
-                                                   "others",  "match",   "settings"};
+    static const std::vector<std::string> names = {
+        "self", "target", "next",  "prev",    "rand_all", "rand",
+        "all",  "others", "match", "settings"};
     return names;
 }
 

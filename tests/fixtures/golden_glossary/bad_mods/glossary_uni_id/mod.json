@@ -1,1 +1,8 @@
-{"id":"glossary_uni_id","name":"Bad","version":"1.0.0","api":"1"}
+{
+  "format_version": "1.0.0",
+  "mod": {
+    "identifier": "glossary_uni_id",
+    "name": "Bad",
+    "version": "1.0.0"
+  }
+}

@@ -164,7 +164,7 @@ TEST_CASE("inactive_mod_members_absent") {
     fs::copy(FixtureCleanUni(), temp.root / "uni",
              fs::copy_options::recursive);
     temp.Write("magenta/mod.json",
-               R"({"id":"magenta","name":"M","version":"1.0.0","api":"1"})");
+               R"({"format_version":"1.0.0","mod":{"identifier":"magenta","name":"M","version":"1.0.0"}})");
     temp.Write(
         "magenta/attributes/color/magenta.json",
         R"({"format_version":"1.0.0","attribute_member":{"attribute":"uni:color",)"

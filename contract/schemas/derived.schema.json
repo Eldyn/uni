@@ -5,17 +5,17 @@
   "description": "One derived event. The key names are listed in include/match/modload/derived_definition_keys.hpp; a test compares both. A derived event is a core client event that the engine emits right after a base client event. It carries a cause: the base event. A window definition opens a window for a seat (uni:open_on) and closes it (uni:close_on). A block definition (uni:window_of, uni:block_on) fires when an event concerns the seat of the open window; the engine reads the window as it was before the base event. Only the uni mod defines derived events (loader check derived.id.namespace). A matcher and a seat field may read a payload field with the audience all only (semantic check derived.field.audience).",
   "type": "object",
   "required": [
-    "uni:format_version",
-    "uni:derived_event"
+    "format_version",
+    "derived_event"
   ],
   "additionalProperties": false,
   "properties": {
-    "uni:format_version": {
+    "format_version": {
       "type": "string",
       "pattern": "^1(\\.[0-9]+){0,2}$",
       "description": "Version of the file style. This build reads major version 1."
     },
-    "uni:derived_event": {
+    "derived_event": {
       "type": "object",
       "required": [
         "uni:description",

@@ -1,1 +1,8 @@
-{"id":"texts_missing_it_key","name":"Bad","version":"1.0.0","api":"1"}
+{
+  "format_version": "1.0.0",
+  "mod": {
+    "identifier": "texts_missing_it_key",
+    "name": "Bad",
+    "version": "1.0.0"
+  }
+}

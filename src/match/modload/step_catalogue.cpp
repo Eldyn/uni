@@ -57,9 +57,13 @@ const std::vector<StepSignature>& StepCatalogue() {
            {StepArg("entry", ArgType::kRestrictionEntry, true, "entry_def")}),
         OpStep("draw_cards", "draw_cards",
            {StepArg("target", ArgType::kSelector, true, {}, true),
-            StepArg("count", ArgType::kInt, true, "n", true),
+            StepArg("count", ArgType::kInt, false, "n", true),
             StepArg("from", ArgType::kPileRef, false),
-            StepArg("filter", ArgType::kCondition, false)}),
+            StepArg("filter", ArgType::kCondition, false),
+            // INFO: the draw-debt bridge: `from_debt` draws each target's
+            //       accumulated uni:draw_debt and keeps the `from_debt` wire
+            //       flag the legacy op emitted (Phase 4 removes the bridge).
+            StepArg("from_debt", ArgType::kBool, false, "n_from_debt")}),
         OpStep("draw_until_playable", "draw_until_playable",
            {StepArg("target", ArgType::kSelector, true, {}, true),
             StepArg("from", ArgType::kPileRef, false)}),

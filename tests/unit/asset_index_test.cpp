@@ -52,7 +52,7 @@ struct TempRoot {
 
 void WriteImageMod(TempRoot& tmp, const std::string& bundle) {
     tmp.Write("artmod", "mod.json",
-              R"({ "id": "artmod", "name": "A", "version": "1.0.0", "api": "1" })");
+              R"({"format_version":"1.0.0","mod":{"identifier":"artmod","name":"A","version":"1.0.0"}})");
     tmp.Write("artmod", "kinds/bomb.json",
               R"({ "format_version": "1.0.0", "kind": { "identifier": "artmod:bomb",
                    "face": { "kind": "image", "art": "bomb" } } })");
@@ -133,7 +133,7 @@ TEST_CASE("asset index: content types follow the allowlist") {
 TEST_CASE("asset index: a cue take is indexed under sound/low") {
     TempRoot tmp;
     tmp.Write("sfxmod", "mod.json",
-              R"({ "id": "sfxmod", "name": "S", "version": "1.0.0", "api": "1" })");
+              R"({"format_version":"1.0.0","mod":{"identifier":"sfxmod","name":"S","version":"1.0.0"}})");
     tmp.Write("sfxmod", "assets/sfx/index.json",
               R"({ "id": "sfx", "slots": {},
                    "uni:sounds": { "format_version": "1.0.0",

@@ -381,7 +381,7 @@ const std::vector<std::string>& MemberKeys(bool allow_attribute) {
 const std::vector<std::string>& KindKeys() {
     static const std::vector<std::string> keys = {
         "identifier", "abstract", "extends", "tags", "attributes", "symmetric",
-        "slot_order", "identifier_format", "title_format", "face", "behavior",
+        "slot_order", "identifier_format", "title_format", "face",
         "window", "auto_trigger", "label_key", "description_key", "properties",
         "contribute"};
     return keys;
@@ -716,9 +716,6 @@ bool ParseKind(const json& value, const std::string& mod_id, const std::string& 
         }
     }
 
-    if (const auto entry = value.find("behavior"); entry != value.end()) {
-        kind.behavior = *entry;
-    }
     if (const auto entry = value.find("window"); entry != value.end()) {
         kind.window = *entry;
     }

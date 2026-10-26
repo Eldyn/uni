@@ -1,0 +1,22 @@
+{
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "jump_in:jump_in",
+    "title": "Jump In",
+    "description": "Play an identical card out of turn to steal the turn. A deny on out-of-turn plays is shipped by uni as uni:turn_order plus an allow entry rescuing an identical card played out of turn. The response is offered through a window opened after a play; the allow entry is what makes the out-of-turn response legal.",
+    "event": "after:match_start",
+    "steps": [
+      {
+        "add_restriction": {
+          "entry": {
+            "id": "jump_in:identical_out_of_turn",
+            "phase": "allow",
+            "condition": {
+              "plays_identical_out_of_turn": {}
+            }
+          }
+        }
+      }
+    ]
+  }
+}

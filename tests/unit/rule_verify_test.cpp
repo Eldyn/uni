@@ -356,9 +356,9 @@ TEST_CASE("rule verify: unknown verbs and argument shapes point into the steps")
                    RuleFile("r", "after:play", json(), json::array({step})));
         const LoadResult loaded = ScanModsDirectory(mods.root.string());
         CHECK(HasError(loaded.errors, "step.invalid",
-                       "#/rule/steps/0/draw_cards/count"));
+                       "#/rule/steps/0/draw_cards"));
         CHECK(HasMessage(loaded.errors, "step.invalid",
-                         "missing required argument 'count'"));
+                         "requires 'count' or 'from_debt'"));
     }
     SUBCASE("extra argument") {
         const json step =

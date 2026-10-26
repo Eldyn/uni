@@ -71,20 +71,17 @@ struct TempModsRoot {
 };
 
 const char* kValidManifest = R"({
-  "id": "uni",
-  "name": "UNI",
-  "version": "1.0.0",
-  "api": "1",
-  "description": "The standard UNI card set.",
-  "author": "eldyn"
+  "format_version": "1.0.0",
+  "mod": {
+    "identifier": "uni",
+    "name": "UNI",
+    "version": "1.0.0",
+    "description": "The standard UNI card set.",
+    "author": "eldyn"
+  }
 })";
 
-const char* kMinimalManifest = R"({
-  "id": "minimal",
-  "name": "Minimal",
-  "version": "0.0.1",
-  "api": "1"
-})";
+const char* kMinimalManifest = R"({"format_version":"1.0.0","mod":{"identifier":"minimal","name":"Minimal","version":"0.0.1"}})";
 
 const char* kValidCards = R"([
   {
@@ -94,14 +91,6 @@ const char* kValidCards = R"([
       "title_format": "+4",
       "face": { "kind": "text", "color": "white", "label": "+4", "art_version": 2 },
       "tags": ["draw_penalty", "stackable"],
-      "behavior": {
-        "on_play": {
-          "nodes": [
-            { "id": "n1", "op": "draw_cards", "args": { "target": "@next_player", "n": 4 }, "next": "n2" },
-            { "id": "n2", "op": "advance_turn", "args": {} }
-          ]
-        }
-      },
       "window": {
         "when_played": {
           "responders": "@others",
@@ -126,24 +115,42 @@ const char* kValidCards = R"([
 
 const char* kValidRules = R"([
   {
-    "id": "draw_stacking",
-    "title": "Draw Stacking",
-    "description": "+2/+4 stack.",
-    "hooks": [
-      { "on": "before:play", "where": { "card_has_tag": "stackable" },
-        "nodes": [ { "id": "n1", "op": "advance_turn", "args": {} } ] }
-    ]
+    "format_version": "1.0.0",
+    "rule": {
+      "identifier": "uni:draw_stacking",
+      "title": "Draw Stacking",
+      "description": "+2/+4 stack.",
+      "event": "before:play",
+      "steps": [ { "advance_turn": {} } ]
+    }
   }
 ])";
 
 const char* kValidStatuses = R"([
-  { "id": "shielded", "title": "Shielded", "stack_policy": "replace", "hidden": false }
+  {
+    "format_version": "1.0.0",
+    "status": {
+      "identifier": "uni:shielded",
+      "title": "Shielded",
+      "stack": "replace",
+      "visibility": "public"
+    }
+  }
 ])";
 
-const char* kValidMutations = R"([
-  { "id": "nerf_plus4", "target": "uni:plus4", "mode": "replace",
-    "replacement": { "nodes": [ { "id": "n1", "op": "advance_turn", "args": {} } ] } }
-])";
+const char* kValidMutations = R"json([
+  {
+    "format_version": "1.0.0",
+    "mutation": {
+      "identifier": "uni:nerf_plus4",
+      "target": "has_tag($rule, 'uni:stackable')",
+      "replace_step": {
+        "verb": "advance_turn",
+        "with": [ { "advance_turn": {} } ]
+      }
+    }
+  }
+])json";
 
 const char* kValidDeck = R"({
   "format_version": "1.0.0",
@@ -181,7 +188,7 @@ TEST_CASE("modloader: valid mod folder loads all artifacts") {
     const LoadedMod& mod = result.mods[0];
     CHECK(mod.manifest.id == "uni");
     CHECK(mod.manifest.name == "UNI");
-    CHECK(mod.manifest.api == "1");
+    CHECK(mod.manifest.api.empty());
 
     REQUIRE(mod.cards.size() == 2);
     CHECK(mod.cards[0].id == "plus4");
@@ -191,9 +198,7 @@ TEST_CASE("modloader: valid mod folder loads all artifacts") {
     CHECK(mod.cards[0].face.art_version == 2);
     REQUIRE(mod.cards[0].tags.size() == 2);
     CHECK(mod.cards[0].tags[1] == "stackable");
-    REQUIRE(mod.cards[0].behaviors.size() == 1);
-    CHECK(mod.cards[0].behaviors[0].hook == "on_play");
-    REQUIRE(mod.cards[0].behaviors[0].graph.nodes.size() == 2);
+    CHECK(mod.cards[0].behaviors.empty());
     REQUIRE(mod.cards[0].window.has_value());
     CHECK(mod.cards[0].window->responders == "@others");
     CHECK(mod.cards[0].window->default_route == "resolve_stack");
@@ -202,15 +207,15 @@ TEST_CASE("modloader: valid mod folder loads all artifacts") {
     CHECK(mod.rules[0].rule_id == "uni:draw_stacking");
     REQUIRE(mod.rules[0].hooks.size() == 1);
     CHECK(mod.rules[0].hooks[0].hook == "before:play");
-    CHECK(mod.rules[0].hooks[0].where.has_value());
 
     REQUIRE(mod.statuses.size() == 1);
     CHECK(mod.statuses[0].status_id == "uni:shielded");
     CHECK(mod.statuses[0].stack_policy == "replace");
 
     REQUIRE(mod.mutations.size() == 1);
-    CHECK(mod.mutations[0].mode == "replace");
-    CHECK(mod.mutations[0].target == "uni:plus4");
+    CHECK(mod.mutations[0].canonical);
+    CHECK(mod.mutations[0].action == "replace_step");
+    CHECK(mod.mutations[0].target == "has_tag($rule, 'uni:stackable')");
 
     REQUIRE(mod.decks.size() == 1);
     CHECK(mod.decks[0].deck_id == "uni:classic");
@@ -245,9 +250,7 @@ TEST_CASE("modloader: malformed JSON yields parse error") {
 
 TEST_CASE("modloader: bad id syntax is rejected") {
     TempModsRoot tmp;
-    tmp.Write("bad", "mod.json", R"({
-      "id": "Bad-ID", "name": "x", "version": "1.0.0", "api": "1"
-    })");
+    tmp.Write("bad", "mod.json", R"({"format_version":"1.0.0","mod":{"identifier":"Bad-ID","name":"x","version":"1.0.0"}})");
 
     LoadResult result = ScanModsDirectory(tmp.root.string());
     REQUIRE(result.errors.size() == 1);
@@ -257,10 +260,7 @@ TEST_CASE("modloader: bad id syntax is rejected") {
 
 TEST_CASE("modloader: id longer than 32 chars is rejected") {
     TempModsRoot tmp;
-    tmp.Write("bad", "mod.json", R"({
-      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "name": "x",
-      "version": "1.0.0", "api": "1"
-    })");
+    tmp.Write("bad", "mod.json", R"({"format_version":"1.0.0","mod":{"identifier":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"x","version":"1.0.0"}})");
 
     LoadResult result = ScanModsDirectory(tmp.root.string());
     REQUIRE(result.errors.size() == 1);
@@ -279,28 +279,6 @@ TEST_CASE("modloader: duplicate mod ids across folders are rejected") {
      *       is reported and dropped rather than failing the whole scan. */
     CHECK(result.mods.size() == 1);
     REQUIRE(result.reports.size() == 2);
-}
-
-TEST_CASE("modloader: api greater than engine version is rejected") {
-    TempModsRoot tmp;
-    tmp.Write("future", "mod.json", R"({
-      "id": "future", "name": "Future", "version": "9.0.0", "api": "999"
-    })");
-
-    LoadResult result = ScanModsDirectory(tmp.root.string());
-    REQUIRE(result.errors.size() == 1);
-    CHECK(result.errors[0].check == "manifest.api");
-    CHECK(result.errors[0].message.find("999") != std::string::npos);
-}
-
-TEST_CASE("modloader: api equal to engine version is accepted") {
-    TempModsRoot tmp;
-    tmp.Write("ok", "mod.json", R"({
-      "id": "ok", "name": "Ok", "version": "1.0.0", "api": "2"
-    })");
-
-    LoadResult result = ScanModsDirectory(tmp.root.string());
-    CHECK(result.ok());
 }
 
 TEST_CASE("modloader: absent entry-set directories are fine") {
@@ -374,9 +352,7 @@ TEST_CASE("modloader: deeply nested JSON is rejected") {
 
 TEST_CASE("modloader: a kind identifier must match its file name") {
     TempModsRoot tmp;
-    tmp.Write("dup", "mod.json", R"({
-      "id": "dup", "name": "Dup", "version": "1.0.0", "api": "1"
-    })");
+    tmp.Write("dup", "mod.json", R"({"format_version":"1.0.0","mod":{"identifier":"dup","name":"Dup","version":"1.0.0"}})");
     /* INFO: the file stem keys a kind, so a mismatched identifier is a schema
      *       error rather than a second definition of the same name. */
     tmp.Write("dup", "kinds/0.json", R"({
@@ -391,9 +367,7 @@ TEST_CASE("modloader: a kind identifier must match its file name") {
 
 TEST_CASE("modloader: unknown face kind is rejected") {
     TempModsRoot tmp;
-    tmp.Write("faces", "mod.json", R"({
-      "id": "faces", "name": "Faces", "version": "1.0.0", "api": "1"
-    })");
+    tmp.Write("faces", "mod.json", R"({"format_version":"1.0.0","mod":{"identifier":"faces","name":"Faces","version":"1.0.0"}})");
     tmp.WriteEntrySet("faces", "kinds", R"([
       { "format_version": "1.0.0",
         "kind": { "identifier": "faces:weird",
@@ -406,9 +380,7 @@ TEST_CASE("modloader: unknown face kind is rejected") {
 
 TEST_CASE("modloader: card auto_trigger loads with must_apply") {
     TempModsRoot tmp;
-    tmp.Write("totem", "mod.json", R"({
-      "id": "totem", "name": "Totem", "version": "1.0.0", "api": "1"
-    })");
+    tmp.Write("totem", "mod.json", R"({"format_version":"1.0.0","mod":{"identifier":"totem","name":"Totem","version":"1.0.0"}})");
     tmp.WriteEntrySet("totem", "kinds", R"([
       { "format_version": "1.0.0",
         "kind": { "identifier": "totem:totem", "face": { "kind": "blank" },
@@ -436,9 +408,7 @@ TEST_CASE("modloader: card auto_trigger loads with must_apply") {
 
 TEST_CASE("modloader: auto_trigger must_apply defaults to false") {
     TempModsRoot tmp;
-    tmp.Write("opt", "mod.json", R"({
-      "id": "opt", "name": "Opt", "version": "1.0.0", "api": "1"
-    })");
+    tmp.Write("opt", "mod.json", R"({"format_version":"1.0.0","mod":{"identifier":"opt","name":"Opt","version":"1.0.0"}})");
     tmp.WriteEntrySet("opt", "kinds", R"([
       { "format_version": "1.0.0",
         "kind": { "identifier": "opt:c1", "face": { "kind": "blank" },
@@ -458,9 +428,7 @@ TEST_CASE("modloader: auto_trigger must_apply defaults to false") {
 
 TEST_CASE("modloader: non-object auto_trigger condition is rejected") {
     TempModsRoot tmp;
-    tmp.Write("bad", "mod.json", R"({
-      "id": "bad", "name": "Bad", "version": "1.0.0", "api": "1"
-    })");
+    tmp.Write("bad", "mod.json", R"({"format_version":"1.0.0","mod":{"identifier":"bad","name":"Bad","version":"1.0.0"}})");
     tmp.WriteEntrySet("bad", "kinds", R"([
       { "format_version": "1.0.0",
         "kind": { "identifier": "bad:c1", "face": { "kind": "blank" },
@@ -475,9 +443,7 @@ TEST_CASE("modloader: non-object auto_trigger condition is rejected") {
 
 TEST_CASE("modloader: auto_trigger graph without nodes is rejected") {
     TempModsRoot tmp;
-    tmp.Write("bad", "mod.json", R"({
-      "id": "bad", "name": "Bad", "version": "1.0.0", "api": "1"
-    })");
+    tmp.Write("bad", "mod.json", R"({"format_version":"1.0.0","mod":{"identifier":"bad","name":"Bad","version":"1.0.0"}})");
     tmp.WriteEntrySet("bad", "kinds", R"([
       { "format_version": "1.0.0",
         "kind": { "identifier": "bad:c1", "face": { "kind": "blank" },
@@ -493,9 +459,7 @@ TEST_CASE("modloader: auto_trigger graph without nodes is rejected") {
 
 TEST_CASE("modloader: non-bool auto_trigger must_apply is rejected") {
     TempModsRoot tmp;
-    tmp.Write("bad", "mod.json", R"({
-      "id": "bad", "name": "Bad", "version": "1.0.0", "api": "1"
-    })");
+    tmp.Write("bad", "mod.json", R"({"format_version":"1.0.0","mod":{"identifier":"bad","name":"Bad","version":"1.0.0"}})");
     tmp.WriteEntrySet("bad", "kinds", R"([
       { "format_version": "1.0.0",
         "kind": { "identifier": "bad:c1", "face": { "kind": "blank" },
@@ -514,68 +478,23 @@ TEST_CASE("modloader: rules and statuses load from their entry sets") {
     TempModsRoot tmp;
     tmp.Write("arr", "mod.json", kMinimalManifest);
     tmp.WriteEntrySet("arr", "rules", R"([
-      { "id": "r1", "hooks": [] },
-      { "id": "r2", "hooks": [ { "on": "after:play", "nodes": [] } ] }
+      { "format_version": "1.0.0",
+        "rule": { "identifier": "minimal:r1", "event": "after:play",
+                  "steps": [] } },
+      { "format_version": "1.0.0",
+        "rule": { "identifier": "minimal:r2", "event": "after:play",
+                  "steps": [ { "advance_turn": {} } ] } }
     ])");
     tmp.WriteEntrySet("arr", "statuses", R"([
-      { "id": "s1", "stack_policy": "cap:3" }
+      { "format_version": "1.0.0",
+        "status": { "identifier": "minimal:s1", "stack": "replace" } }
     ])");
     LoadResult arr = ScanModsDirectory(tmp.root.string());
     REQUIRE(arr.ok());
     REQUIRE(arr.mods[0].rules.size() == 2);
     CHECK(arr.mods[0].rules[1].hooks[0].hook == "after:play");
     REQUIRE(arr.mods[0].statuses.size() == 1);
-    CHECK(arr.mods[0].statuses[0].stack_policy == "cap:3");
-}
-
-TEST_CASE("modloader: rule hook accepts the nested graph form") {
-    TempModsRoot tmp;
-    tmp.Write("g", "mod.json", kMinimalManifest);
-    tmp.Write("g", "rules/r1.json", R"({
-      "id": "r1", "hooks": [
-        { "on": "before:play", "phase": "before",
-          "graph": { "nodes": [
-            { "id": "n1", "op": "advance_turn", "args": {} }
-          ] } }
-      ]
-    })");
-
-    LoadResult result = ScanModsDirectory(tmp.root.string());
-    REQUIRE(result.ok());
-    REQUIRE(result.mods[0].rules.size() == 1);
-    REQUIRE(result.mods[0].rules[0].hooks.size() == 1);
-    const BehaviorEntry& hook = result.mods[0].rules[0].hooks[0];
-    CHECK(hook.hook == "before:play");
-    REQUIRE(hook.phase.has_value());
-    CHECK(*hook.phase == "before");
-    REQUIRE(hook.graph.nodes.size() == 1);
-    CHECK(hook.graph.nodes[0]["op"] == "advance_turn");
-}
-
-TEST_CASE("modloader: a non-object rule hook is a structured error") {
-    TempModsRoot tmp;
-    tmp.Write("bad", "mod.json", kMinimalManifest);
-    tmp.Write("bad", "rules/r1.json", R"({
-      "id": "r1", "hooks": [ "not-an-object" ]
-    })");
-
-    LoadResult result = ScanModsDirectory(tmp.root.string());
-    CHECK_FALSE(result.ok());
-    CHECK(HasCheck(result.errors, "rules.hook"));
-    CHECK(result.mods.empty());
-}
-
-TEST_CASE("modloader: a rule hook missing 'on' is a structured error") {
-    TempModsRoot tmp;
-    tmp.Write("noon", "mod.json", kMinimalManifest);
-    tmp.Write("noon", "rules/r1.json", R"({
-      "id": "r1", "hooks": [ { "nodes": [] } ]
-    })");
-
-    LoadResult result = ScanModsDirectory(tmp.root.string());
-    CHECK_FALSE(result.ok());
-    CHECK(HasCheck(result.errors, "rules.hook"));
-    CHECK(result.mods.empty());
+    CHECK(arr.mods[0].statuses[0].stack_policy == "replace");
 }
 
 namespace {
@@ -1280,17 +1199,6 @@ TEST_CASE("modloader: a v1 manifest rejects api") {
     CHECK(HasCheckPath(result.errors, "manifest.api", "#/mod/api"));
 }
 
-TEST_CASE("modloader: a legacy manifest rejects an empty api") {
-    TempModsRoot tmp;
-    tmp.Write("apiempty", "mod.json", R"json({
-      "id": "apiempty", "name": "Api", "version": "1.0.0", "api": ""
-    })json");
-
-    LoadResult result = ScanModsDirectory(tmp.root.string());
-    CHECK_FALSE(result.ok());
-    CHECK(HasCheck(result.errors, "manifest.api"));
-}
-
 TEST_CASE("modloader: a v1 manifest rejects dev_only") {
     TempModsRoot tmp;
     tmp.Write("devonly", "mod.json", R"json({
@@ -1368,9 +1276,7 @@ TEST_CASE("modloader: open_window accepts an expression and keeps respond_with")
 
 TEST_CASE("modloader: pre-existing errors do not poison ParseModFolder") {
     TempModsRoot tmp;
-    tmp.Write("good", "mod.json", R"({
-      "id": "good", "name": "Good", "version": "1.0.0", "api": "1"
-    })");
+    tmp.Write("good", "mod.json", R"({"format_version":"1.0.0","mod":{"identifier":"good","name":"Good","version":"1.0.0"}})");
     tmp.WriteEntrySet("good", "kinds", R"([
       { "format_version": "1.0.0",
         "kind": { "identifier": "good:c1", "face": { "kind": "blank" } } }
@@ -1398,11 +1304,10 @@ TEST_CASE("modloader: a valid folder after a failing folder still loads") {
     /* INFO: "bad" sorts before "good"; its manifest errors must not leak into
      *       the shared error vector and poison the valid folder's parse. */
     tmp.Write("bad", "mod.json", R"({
-      "id": "bad", "name": "x", "version": "1.0.0"
+      "format_version": "1.0.0",
+      "mod": { "name": "x", "version": "1.0.0" }
     })");
-    tmp.Write("good", "mod.json", R"({
-      "id": "good", "name": "Good", "version": "1.0.0", "api": "1"
-    })");
+    tmp.Write("good", "mod.json", R"({"format_version":"1.0.0","mod":{"identifier":"good","name":"Good","version":"1.0.0"}})");
 
     LoadResult result = ScanModsDirectory(tmp.root.string());
     CHECK_FALSE(result.ok());
@@ -1415,15 +1320,9 @@ TEST_CASE("modloader: a valid folder after a failing folder still loads") {
 
 TEST_CASE("modloader: mods are returned sorted by manifest id") {
     TempModsRoot tmp;
-    tmp.Write("zulu", "mod.json", R"({
-      "id": "zulu", "name": "Z", "version": "1.0.0", "api": "1"
-    })");
-    tmp.Write("alpha", "mod.json", R"({
-      "id": "alpha", "name": "A", "version": "1.0.0", "api": "1"
-    })");
-    tmp.Write("mike", "mod.json", R"({
-      "id": "mike", "name": "M", "version": "1.0.0", "api": "1"
-    })");
+    tmp.Write("zulu", "mod.json", R"({"format_version":"1.0.0","mod":{"identifier":"zulu","name":"Z","version":"1.0.0"}})");
+    tmp.Write("alpha", "mod.json", R"({"format_version":"1.0.0","mod":{"identifier":"alpha","name":"A","version":"1.0.0"}})");
+    tmp.Write("mike", "mod.json", R"({"format_version":"1.0.0","mod":{"identifier":"mike","name":"M","version":"1.0.0"}})");
 
     LoadResult result = ScanModsDirectory(tmp.root.string());
     REQUIRE(result.ok());
@@ -1464,9 +1363,7 @@ TEST_CASE("modloader: unreadable mods root is a structured error") {
 
 namespace {
 
-const char* kAssetManifest = R"({
-  "id": "artmod", "name": "Art", "version": "1.0.0", "api": "1"
-})";
+const char* kAssetManifest = R"({"format_version":"1.0.0","mod":{"identifier":"artmod","name":"Art","version":"1.0.0"}})";
 
 const char* kImageCard = R"({
   "format_version": "1.0.0",
@@ -1689,9 +1586,7 @@ void WriteAudioFile(const TempModsRoot& tmp,
               static_cast<std::streamsize>(bytes.size()));
 }
 
-const char* kSfxManifest = R"({
-  "id": "sfxmod", "name": "SFX", "version": "1.0.0", "api": "1"
-})";
+const char* kSfxManifest = R"({"format_version":"1.0.0","mod":{"identifier":"sfxmod","name":"SFX","version":"1.0.0"}})";
 
 std::string SfxBundle(const std::string& cue_body,
                       const std::string& cue_id = "apple",

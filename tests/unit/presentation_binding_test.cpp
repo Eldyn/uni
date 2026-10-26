@@ -83,7 +83,7 @@ struct TempModsRoot {
 };
 
 std::string ManifestFor(const std::string& id) {
-    return R"({"id":")" + id + R"(","name":"t","version":"1","api":"1"})";
+    return R"({"format_version":"1.0.0","mod":{"identifier":")" + id + R"(","name":"t","version":"1"}})";
 }
 
 bool HasCheck(const std::vector<LoadError>& errors, const std::string& check) {
@@ -105,8 +105,8 @@ std::string ReadText(const fs::path& path) {
 }
 
 const char* kAppleEvent = R"({
-  "uni:format_version": "1.0.0",
-  "uni:event": {
+  "format_version": "1.0.0",
+  "event": {
     "uni:description": { "uni:identifier": "my_mod:apple_eaten" },
     "uni:payload": {
       "uni:fields": {
@@ -647,8 +647,8 @@ TEST_CASE("binding validation: a streak cannot use relation") {
     TempModsRoot root;
     root.Write("my_mod/mod.json", ManifestFor("my_mod"));
     root.Write("my_mod/streaks/s.json", R"({
-  "uni:format_version": "1.0.0",
-  "uni:streak": {
+  "format_version": "1.0.0",
+  "streak": {
     "uni:description": { "uni:identifier": "my_mod:s" },
     "uni:type": "total",
     "uni:matcher": { "uni:event": "turn_skipped", "uni:tests": [
@@ -763,8 +763,8 @@ TEST_CASE("binding validation: a presentation error never hides an earlier "
     TempModsRoot root;
     root.Write("my_mod/mod.json", ManifestFor("my_mod"));
     root.Write("my_mod/streaks/s.json", R"({
-  "uni:format_version": "1.0.0",
-  "uni:streak": {
+  "format_version": "1.0.0",
+  "streak": {
     "uni:description": { "uni:identifier": "my_mod:s" },
     "uni:type": "total",
     "uni:matcher": { "uni:event": "no_such_event" } } })");
@@ -782,8 +782,8 @@ TEST_CASE("binding validation: a derived error comes before a binding "
     TempModsRoot root;
     root.Write("uni/mod.json", ManifestFor("uni"));
     root.Write("uni/derived/d.json", R"({
-  "uni:format_version": "1.0.0",
-  "uni:derived_event": {
+  "format_version": "1.0.0",
+  "derived_event": {
     "uni:description": { "uni:identifier": "uni:near_win_entered" },
     "uni:emits": "no_such_event",
     "uni:open_on": [ { "uni:event": "card_played",
@@ -1788,8 +1788,8 @@ void WriteStreakMod(TempModsRoot& root) {
                R"("title_format":"F","face":{"kind":"blank"},)"
                R"("tags":["my_mod:fruit"]}})");
     root.Write("my_mod/streaks/run.json", R"({
-  "uni:format_version": "1.0.0",
-  "uni:streak": {
+  "format_version": "1.0.0",
+  "streak": {
     "uni:description": { "uni:identifier": "my_mod:run" },
     "uni:type": "run",
     "uni:matcher": { "uni:event": "turn_skipped" } } })");

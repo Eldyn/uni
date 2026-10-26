@@ -442,14 +442,15 @@ TEST_CASE("set step: a canonical rule loads, validates and resolves") {
     std::filesystem::create_directories(root / "phase3a" / "rules");
     {
         std::ofstream manifest(root / "phase3a" / "mod.json");
-        manifest << R"({"id":"phase3a","name":"p","version":"1","api":"1"})";
+        manifest << R"({"format_version":"1.0.0","mod":{"identifier":"phase3a","name":"p","version":"1"}})";
         std::ofstream property(root / "phase3a" / "properties" / "stunned.json");
         property << R"({"format_version":"1.0.0","property":{
             "identifier":"phase3a:stunned","scope":"card","type":"boolean",
             "default":false}})";
         std::ofstream rule(root / "phase3a" / "rules" / "stun.json");
-        rule << R"({"id":"stun","event":"after:play",
-            "steps":[{"set":"$played.phase3a:stunned = true"}]})";
+        rule << R"({"format_version":"1.0.0","rule":{
+            "identifier":"phase3a:stun","event":"after:play",
+            "steps":[{"set":"$played.phase3a:stunned = true"}]}})";
     }
     const modload::LoadResult loaded =
         modload::ScanModsDirectory(root.string());
@@ -481,53 +482,6 @@ TEST_CASE("set step: a canonical rule loads, validates and resolves") {
     CHECK(state->properties.at("phase3a:stunned") == true);
     REQUIRE(result.events.size() == 1);
     CHECK(result.events[0]["payload"]["property"] == "phase3a:stunned");
-}
-
-TEST_CASE("set step: a hand-written node needs its parsed assignment") {
-    const std::filesystem::path root =
-        std::filesystem::temp_directory_path()
-        / ("uni_rule_set_key_" + std::to_string(::getpid()));
-    std::filesystem::remove_all(root);
-    for (const std::string& id : {"nokey", "badkey"}) {
-        std::filesystem::create_directories(root / id / "rules");
-        std::ofstream manifest(root / id / "mod.json");
-        manifest << R"({"id":")" << id
-                 << R"(","name":"p","version":"1","api":"1"})";
-    }
-    {
-        std::ofstream rule(root / "nokey" / "rules" / "legacy.json");
-        rule << R"({"id":"legacy","hooks":[{"on":"draw","nodes":[
-            {"id":"s0","set":"$event = 'x'"}]}]})";
-        std::ofstream bad(root / "badkey" / "rules" / "legacy.json");
-        bad << R"({"id":"legacy","hooks":[{"on":"draw","nodes":[
-            {"id":"s0","set":"$event = 'y'","set_key":"s0#set"}]}]})";
-    }
-    const modload::LoadResult loaded =
-        modload::ScanModsDirectory(root.string());
-    std::filesystem::remove_all(root);
-    REQUIRE(loaded.ok());
-    REQUIRE(loaded.mods.size() == 2);
-
-    const auto messages = [](const modload::LoadedMod& mod) {
-        std::string joined;
-        for (const modload::LoadError& error :
-             modload::SemanticValidator(RuleSchemaDir()).ValidateMod(mod)) {
-            joined += error.message + "\n";
-        }
-        return joined;
-    };
-    const auto find = [&loaded](const std::string& id)
-        -> const modload::LoadedMod& {
-        for (const modload::LoadedMod& mod : loaded.mods) {
-            if (mod.manifest.id == id) return mod;
-        }
-        FAIL("mod not found: " << id);
-        return loaded.mods.front();
-    };
-    CHECK(messages(find("nokey")).find("requires a string 'set_key'")
-          != std::string::npos);
-    CHECK(messages(find("badkey")).find("unknown assignment")
-          != std::string::npos);
 }
 
 TEST_CASE("set step: an unguarded optional variable is rejected") {

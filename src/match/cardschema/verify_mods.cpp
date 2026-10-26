@@ -176,6 +176,15 @@ ManifestRead ReadManifest(const fs::path& path, const std::string& label, json& 
         return ManifestRead::ok;
     }
     manifest = *parsed;
+    /* INFO: the verify tool still reads the flat manifest shape; accept the
+     *       v1 `{format_version, mod}` envelope and map its identifier onto
+     *       the legacy `id` key until Task 10 links the shared loader. */
+    if (manifest.is_object() && manifest.contains("mod")
+        && manifest["mod"].is_object()) {
+        json body = manifest["mod"];
+        if (body.contains("identifier")) body["id"] = body["identifier"];
+        manifest = std::move(body);
+    }
     return ManifestRead::ok;
 }
 

@@ -1,0 +1,54 @@
+{
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "reverse_deflection:window",
+    "title": "Reverse Deflection",
+    "description": "After a draw penalty, the victim may answer with a matching-colour Reverse to deflect the debt back to the attacker.",
+    "event": "after:play",
+    "when": "has_tag(@match.top, 'draw_penalty')",
+    "steps": [
+      {
+        "open_window": {
+          "responders": "@next",
+          "respond_with": {
+            "any_tag": [
+              "reverse"
+            ],
+            "condition": {
+              "plays_reverse_response": {}
+            }
+          },
+          "deflect": true,
+          "kind": "reverse_deflection",
+          "reopen": true,
+          "if_nobody_responds": [
+            {
+              "draw_cards": {
+                "target": "@target",
+                "from_debt": true
+              }
+            },
+            {
+              "remove_status": {
+                "target": "@target",
+                "status": "uni:draw_debt"
+              }
+            },
+            {
+              "skip_turn": {
+                "target": "@target"
+              }
+            }
+          ],
+          "if_someone_responds": [
+            {
+              "redirect_turn": {
+                "target": "$responder"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

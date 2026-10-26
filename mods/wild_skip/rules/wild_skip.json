@@ -1,24 +1,17 @@
 {
-  "id": "wild_skip",
-  "title": "Wild Skip",
-  "description": "A Wild also skips the next player.",
-  "hooks": [
-    {
-      "on": "after:play",
-      "where": {
-        "top_of_discard": {
-          "kind": "uni:wild"
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "wild_skip:wild_skip",
+    "title": "Wild Skip",
+    "description": "A Wild also skips the next player.",
+    "event": "after:play",
+    "when": "$played.kind == 'uni:wild'",
+    "steps": [
+      {
+        "skip_turn": {
+          "target": "@next"
         }
-      },
-      "nodes": [
-        {
-          "id": "n1",
-          "op": "skip_turn",
-          "args": {
-            "target": "@next_player"
-          }
-        }
-      ]
-    }
-  ]
+      }
+    ]
+  }
 }

@@ -6,7 +6,6 @@
 #include <match/engine/mutation_compiler.hpp>
 #include <match/expr/condition.hpp>
 #include <match/expr/parser.hpp>
-#include <match/modload/legacy_rule_adapter.hpp>
 #include <match/modload/mod_loader.hpp>
 #include <match/modload/semantic_validator.hpp>
 
@@ -68,7 +67,7 @@ std::string SchemaDir() {
 }
 
 std::string Manifest() {
-    return R"({"id":"phase3a","name":"p","version":"1","api":"1"})";
+    return R"({"format_version":"1.0.0","mod":{"identifier":"phase3a","name":"p","version":"1"}})";
 }
 
 std::shared_ptr<const match::expr::Node> ParseAst(const std::string& source) {
@@ -81,36 +80,41 @@ std::shared_ptr<const match::expr::Node> ParseAst(const std::string& source) {
 /** @brief The three group forms as separate canonical rules of one mod. */
 void WriteGroupRuleMod(const TempMods& root) {
     root.Write("canon/mod.json",
-               R"({"id":"canon","name":"C","version":"1.0.0","api":"1"})");
+               R"({"format_version":"1.0.0","mod":{"identifier":"canon","name":"C","version":"1.0.0"}})");
     root.Write("canon/rules/all.json", R"({
-        "id": "group_all", "event": "after:play",
+        "format_version": "1.0.0",
+        "rule": {"identifier": "canon:group_all", "event": "after:play",
         "when": {"all_of": ["$event == 'after:play'",
                             "$player.hand_size >= 0"]},
-        "steps": [{"draw_cards": {"target": "@self", "count": 1}}]})");
+        "steps": [{"draw_cards": {"target": "@self", "count": 1}}]}})");
     root.Write("canon/rules/any.json", R"({
-        "id": "group_any", "event": "after:play",
+        "format_version": "1.0.0",
+        "rule": {"identifier": "canon:group_any", "event": "after:play",
         "when": {"any_of": ["$event == 'before:play'",
                             "$event == 'after:play'"]},
-        "steps": [{"draw_cards": {"target": "@self", "count": 1}}]})");
+        "steps": [{"draw_cards": {"target": "@self", "count": 1}}]}})");
     root.Write("canon/rules/none.json", R"({
-        "id": "group_none", "event": "after:play",
+        "format_version": "1.0.0",
+        "rule": {"identifier": "canon:group_none", "event": "after:play",
         "when": {"none_of": ["$event == 'after:play'"]},
-        "steps": [{"draw_cards": {"target": "@self", "count": 1}}]})");
+        "steps": [{"draw_cards": {"target": "@self", "count": 1}}]}})");
 }
 
 /** @brief Two canonical `after:play` rules whose guards are decided by `$event`. */
 void WriteDispatchRuleMod(const TempMods& root) {
     root.Write("canon/mod.json",
-               R"({"id":"canon","name":"C","version":"1.0.0","api":"1"})");
+               R"({"format_version":"1.0.0","mod":{"identifier":"canon","name":"C","version":"1.0.0"}})");
     root.Write("canon/rules/match.json", R"({
-        "id": "event_match", "event": "after:play",
+        "format_version": "1.0.0",
+        "rule": {"identifier": "canon:event_match", "event": "after:play",
         "when": {"all_of": ["$event == 'after:play'",
                             "$event == 'after:play'"]},
-        "steps": [{"advance_turn": {}}]})");
+        "steps": [{"advance_turn": {}}]}})");
     root.Write("canon/rules/miss.json", R"({
-        "id": "event_miss", "event": "after:play",
+        "format_version": "1.0.0",
+        "rule": {"identifier": "canon:event_miss", "event": "after:play",
         "when": "$event == 'before:play'",
-        "steps": [{"advance_turn": {}}]})");
+        "steps": [{"advance_turn": {}}]}})");
 }
 
 const modload::RuleDef* FindRule(const modload::LoadedMod& mod,
@@ -163,58 +167,6 @@ const modload::DeckDef* FindDeck(const modload::LoadedMod& mod,
 
 }  // namespace
 
-TEST_CASE("rule adapter: canonical event and when normalize") {
-    std::vector<modload::LoadError> errors;
-    const json entry = json::parse(R"({
-        "id": "draw_two", "event": "after:play",
-        "when": "$played.kind == 'uni:draw2'",
-        "steps": [{"draw_cards": {"target": "@next", "count": 2}}]})");
-    const std::vector<modload::AdaptedRuleEntry> adapted =
-        modload::AdaptRuleEntry(entry, "draw_two", "/rules/draw_two.json", errors);
-    REQUIRE(errors.empty());
-    REQUIRE(adapted.size() == 1);
-    CHECK(adapted[0].canonical);
-    CHECK(adapted[0].event == "after:play");
-    CHECK(adapted[0].when.has_value());
-}
-
-TEST_CASE("rule adapter: a bare canonical event is rejected") {
-    std::vector<modload::LoadError> errors;
-    const json entry = json::parse(R"({"id": "x", "event": "play", "steps": []})");
-    CHECK(modload::AdaptRuleEntry(entry, "x", "/rules/x.json", errors).empty());
-    REQUIRE(errors.size() == 1);
-    CHECK(errors[0].check == "hook.name");
-}
-
-TEST_CASE("rule adapter: legacy hooks keep phase and where") {
-    std::vector<modload::LoadError> errors;
-    const json entry = json::parse(R"({
-        "id": "legacy", "hooks": [{"on": "draw", "phase": "after",
-        "where": {"draw_cause": {"is": "effect"}},
-        "nodes": [{"id": "n1", "op": "advance_turn"}]}]})");
-    const std::vector<modload::AdaptedRuleEntry> adapted =
-        modload::AdaptRuleEntry(entry, "legacy", "/rules/legacy.json", errors);
-    REQUIRE(errors.empty());
-    REQUIRE(adapted.size() == 1);
-    CHECK_FALSE(adapted[0].canonical);
-    CHECK(adapted[0].event == "draw");
-    CHECK(adapted[0].phase == "after");
-    CHECK(adapted[0].where.has_value());
-}
-
-TEST_CASE("rule adapter: a canonical entry rejects stray legacy keys") {
-    std::vector<modload::LoadError> errors;
-    const json entry = json::parse(R"({
-        "id": "mixed", "event": "after:play", "when": "true",
-        "where": {"draw_cause": {"is": "effect"}},
-        "steps": []})");
-    CHECK(modload::AdaptRuleEntry(entry, "mixed", "/rules/mixed.json", errors)
-              .empty());
-    REQUIRE(errors.size() == 1);
-    CHECK(errors[0].check == "rules.shape");
-    CHECK(errors[0].message.find("where") != std::string::npos);
-}
-
 TEST_CASE("rule loader: a canonical rule loads and validates") {
     TempMods root;
     root.Write("phase3a/mod.json", Manifest());
@@ -223,10 +175,11 @@ TEST_CASE("rule loader: a canonical rule loads and validates") {
         "property": {"identifier": "phase3a:stunned", "scope": "card",
                      "type": "boolean", "default": false}})");
     root.Write("phase3a/rules/draw_two.json", R"({
-        "id": "draw_two", "event": "after:play",
+        "format_version": "1.0.0",
+        "rule": {"identifier": "phase3a:draw_two", "event": "after:play",
         "when": "$played.kind == 'uni:draw2' && $played.phase3a:stunned == false",
         "steps": [
-          {"draw_cards": {"target": "@next", "count": "@next.hand_size / 2"}}]})");
+          {"draw_cards": {"target": "@next", "count": "@next.hand_size / 2"}}]}})");
     const modload::LoadResult loaded = modload::ScanModsDirectory(root.root.string());
     REQUIRE(loaded.ok());
     REQUIRE(loaded.mods.size() == 1);
@@ -250,10 +203,11 @@ TEST_CASE("rule loader: a when guard binds optional variables for its steps") {
     TempMods root;
     root.Write("phase3a/mod.json", Manifest());
     root.Write("phase3a/rules/guarded.json", R"json({
-        "id": "guarded", "event": "before:win_check",
+        "format_version": "1.0.0",
+        "rule": {"identifier": "phase3a:guarded", "event": "before:win_check",
         "when": "defined($player)",
         "steps": [{"draw_cards": {"target": "@self",
-                                  "count": "$player.hand_size"}}]})json");
+                                  "count": "$player.hand_size"}}]}})json");
     const modload::LoadResult loaded = modload::ScanModsDirectory(root.root.string());
     REQUIRE(loaded.ok());
     REQUIRE(loaded.mods.size() == 1);
@@ -305,21 +259,24 @@ TEST_CASE("rule loader: step and when diagnostics keep their JSON pointer") {
     TempMods root;
     root.Write("phase3a/mod.json", Manifest());
     root.Write("phase3a/rules/bad_step.json", R"({
-        "id": "bad_step", "event": "after:play",
-        "steps": [{"draw_cards": {"target": "@self", "count": "missing"}}]})");
+        "format_version": "1.0.0",
+        "rule": {"identifier": "phase3a:bad_step", "event": "after:play",
+        "steps": [{"draw_cards": {"target": "@self", "count": "missing"}}]}})");
     root.Write("phase3a/rules/bad_when.json", R"({
-        "id": "bad_when", "event": "after:play",
-        "when": {"all_of": []}, "steps": []})");
+        "format_version": "1.0.0",
+        "rule": {"identifier": "phase3a:bad_when", "event": "after:play",
+        "when": {"all_of": []}, "steps": []}})");
+
     const modload::LoadResult loaded = modload::ScanModsDirectory(root.root.string());
     CHECK_FALSE(loaded.ok());
 
     const modload::LoadError* step = FindError(loaded, "step.invalid");
     REQUIRE(step != nullptr);
-    CHECK(step->path.find("#/steps/0/draw_cards/count") != std::string::npos);
+    CHECK(step->path.find("#/rule/steps/0/draw_cards/count") != std::string::npos);
 
     const modload::LoadError* when = FindError(loaded, "rule.when");
     REQUIRE(when != nullptr);
-    CHECK(when->path.find("#/when/all_of") != std::string::npos);
+    CHECK(when->path.find("#/rule/when/all_of") != std::string::npos);
 }
 
 TEST_CASE("rule dispatch: a loaded when gates the rule graph on $event") {
@@ -468,8 +425,9 @@ TEST_CASE("rule loader: an unguarded optional variable is a verifier error") {
     TempMods root;
     root.Write("phase3a/mod.json", Manifest());
     root.Write("phase3a/rules/win.json", R"({
-        "id": "win", "event": "before:win_check",
-        "when": "$player.hand_size > 0", "steps": []})");
+        "format_version": "1.0.0",
+        "rule": {"identifier": "phase3a:win", "event": "before:win_check",
+        "when": "$player.hand_size > 0", "steps": []}})");
     const modload::LoadResult loaded = modload::ScanModsDirectory(root.root.string());
     REQUIRE(loaded.ok());
     const auto errors = modload::SemanticValidator(SchemaDir())
@@ -477,5 +435,5 @@ TEST_CASE("rule loader: an unguarded optional variable is a verifier error") {
     REQUIRE_FALSE(errors.empty());
     CHECK(errors[0].check == "rule.when");
     CHECK(errors[0].message.find("guard") != std::string::npos);
-    CHECK(errors[0].path.find("#/when") != std::string::npos);
+    CHECK(errors[0].path.find("#/rule/when") != std::string::npos);
 }

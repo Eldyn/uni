@@ -81,9 +81,7 @@ struct TempModsRoot {
     }
 };
 
-const char* kManifest = R"({
-  "id": "test", "name": "Test", "version": "1.0.0", "api": "1"
-})";
+const char* kManifest = R"({"format_version":"1.0.0","mod":{"identifier":"test","name":"Test","version":"1.0.0"}})";
 
 /** INFO: one table per file; `entries` sorted by key on load. */
 const char* kLootTable = R"({
@@ -334,8 +332,9 @@ TEST_CASE("outcome_tables: a roll_table ref to an unknown table is rejected") {
     tmp.Write("test", "mod.json", kManifest);
     tmp.Write("test", "tables/loot.json", kLootTable);
     tmp.Write("test", "rules/r.json", R"(
-      { "id": "r", "hooks": [ { "on": "after:play", "nodes": [
-        { "id": "n1", "op": "roll_table", "args": { "table": "missing" } } ] } ] }
+      { "format_version": "1.0.0",
+        "rule": { "identifier": "test:r", "event": "after:play",
+                  "steps": [ { "roll_table": { "table": "missing" } } ] } }
     )");
     LoadResult loaded = ScanModsDirectory(tmp.root.string());
     REQUIRE(loaded.mods.size() == 1);

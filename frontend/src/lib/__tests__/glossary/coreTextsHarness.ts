@@ -24,7 +24,7 @@ const textsFiles = import.meta.glob<string>("../../../../../mods/uni/texts/*.jso
 	import: "default"
 });
 const glossaryFiles = import.meta.glob<{
-	"uni:glossary_entry": {
+	glossary_entry: {
 		"uni:description": { "uni:identifier": string };
 		"uni:label_key": string;
 		"uni:description_key": string;
@@ -236,7 +236,7 @@ export function uniGlossaryListing(): GlossaryListingEntry[] {
 		});
 	}
 	for (const file of Object.values(glossaryFiles)) {
-		const entry = file["uni:glossary_entry"];
+		const entry = file.glossary_entry;
 		const id = entry["uni:description"]["uni:identifier"];
 		byId.set(id, {
 			id,

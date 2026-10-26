@@ -52,7 +52,7 @@ struct TempModsRoot {
 };
 
 std::string ManifestFor(const std::string& id) {
-    return R"({"id":")" + id + R"(","name":"t","version":"1","api":"1"})";
+    return R"({"format_version":"1.0.0","mod":{"identifier":")" + id + R"(","name":"t","version":"1"}})";
 }
 
 std::string SchemaDir() {
@@ -79,8 +79,8 @@ bool HasCheck(const std::vector<LoadError>& errors, const std::string& check) {
 std::string StreakFile(const std::string& identifier,
                        const std::string& body) {
     return R"({
-  "uni:format_version": "1.0.0",
-  "uni:streak": {
+  "format_version": "1.0.0",
+  "streak": {
     "uni:description": { "uni:identifier": ")" + identifier + R"(" },
     )" + body + R"(
   }
@@ -95,8 +95,8 @@ const char* kSkipRunBody = R"(
 
 std::string SecretEventFile() {
     return R"({
-  "uni:format_version": "1.0.0",
-  "uni:event": {
+  "format_version": "1.0.0",
+  "event": {
     "uni:description": { "uni:identifier": "my_mod:secret_seen" },
     "uni:payload": { "uni:fields": {
       "target": { "uni:type": "seat", "uni:audience": "all" },
@@ -203,7 +203,7 @@ TEST_CASE("streak namespace rule: the uni mod may define a uni streak") {
 TEST_CASE("streak file: a bad shape is a loader error") {
     TempModsRoot root;
     root.Write("my_mod/mod.json", ManifestFor("my_mod"));
-    root.Write("my_mod/streaks/a.json", R"({"uni:streak": {}})");
+    root.Write("my_mod/streaks/a.json", R"({"streak": {}})");
     const LoadResult loaded = ScanModsDirectory(root.root.string());
     CHECK_FALSE(loaded.ok());
     CHECK(HasCheck(loaded.errors, "streak.format_version"));
@@ -438,8 +438,8 @@ TEST_CASE("streak context: a name in another namespace waits for the set") {
     root.Write("my_mod/mod.json", ManifestFor("my_mod"));
     root.Write("my_mod/events/secret_seen.json",
                R"({
-  "uni:format_version": "1.0.0",
-  "uni:event": {
+  "format_version": "1.0.0",
+  "event": {
     "uni:description": { "uni:identifier": "my_mod:secret_seen" },
     "uni:context": ["uni:skip_run"]
   }
@@ -454,8 +454,8 @@ TEST_CASE("streak context: the match set resolves a name of another mod") {
     root.Write("my_mod/mod.json", ManifestFor("my_mod"));
     root.Write("my_mod/events/secret_seen.json",
                R"({
-  "uni:format_version": "1.0.0",
-  "uni:event": {
+  "format_version": "1.0.0",
+  "event": {
     "uni:description": { "uni:identifier": "my_mod:secret_seen" },
     "uni:context": ["uni:skip_run"]
   }

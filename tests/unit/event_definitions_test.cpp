@@ -52,14 +52,14 @@ struct TempModsRoot {
 };
 
 std::string ManifestFor(const std::string& id) {
-    return R"({"id":")" + id + R"(","name":"t","version":"1","api":"1"})";
+    return R"({"format_version":"1.0.0","mod":{"identifier":")" + id + R"(","name":"t","version":"1"}})";
 }
 
 std::string EventFile(const std::string& identifier,
                       const std::string& extra_event_keys = "") {
     return R"({
-  "uni:format_version": "1.0.0",
-  "uni:event": {
+  "format_version": "1.0.0",
+  "event": {
     "uni:description": { "uni:identifier": ")" + identifier + R"(" },
     "uni:payload": {
       "uni:fields": {
@@ -205,19 +205,18 @@ TEST_CASE("namespace rule: a restriction id in a foreign namespace is "
           "rejected, a reference to a uni id is allowed") {
     const auto restriction_rule = [](const std::string& restriction_id) {
         return R"({
-  "id": "limit",
-  "hooks": [{
-    "on": "after:play",
-    "nodes": [{
-      "id": "n1",
-      "op": "add_restriction",
-      "args": { "entry_def": {
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "my_mod:limit",
+    "event": "after:play",
+    "steps": [{
+      "add_restriction": { "entry": {
         "id": ")" + restriction_id + R"(",
         "phase": "play",
         "condition": { "outcome_is": { "key": "never" } }
       } }
     }]
-  }]
+  }
 })";
     };
     {
@@ -255,22 +254,22 @@ TEST_CASE("event definition: a bad format version, a missing identifier "
           "and a bad audience are rejected") {
     TempModsRoot root;
     root.Write("my_mod/mod.json", ManifestFor("my_mod"));
-    root.Write("my_mod/events/a.json", R"({"uni:event":{}})");
+    root.Write("my_mod/events/a.json", R"({"event":{}})");
     CHECK(HasCheck(ScanModsDirectory(root.root.string()).errors,
                    "event.format_version"));
 
     TempModsRoot second;
     second.Write("my_mod/mod.json", ManifestFor("my_mod"));
     second.Write("my_mod/events/a.json",
-                 R"({"uni:format_version":"1.0.0","uni:event":{}})");
+                 R"({"format_version":"1.0.0","event":{}})");
     CHECK(HasCheck(ScanModsDirectory(second.root.string()).errors,
                    "event.identifier"));
 
     TempModsRoot third;
     third.Write("my_mod/mod.json", ManifestFor("my_mod"));
     third.Write("my_mod/events/a.json", R"({
-      "uni:format_version":"1.0.0",
-      "uni:event":{
+      "format_version":"1.0.0",
+      "event":{
         "uni:description":{"uni:identifier":"my_mod:a"},
         "uni:payload":{"uni:fields":{
           "x":{"uni:type":"seat","uni:audience":"everybody"}}}}})");
@@ -360,15 +359,12 @@ TEST_CASE("validation order: the uni mod errors come first") {
 TEST_CASE("emit_event: the validator checks the event reference") {
     const auto rule_emitting = [](const std::string& event_id) {
         return R"({
-  "id": "eat",
-  "hooks": [{
-    "on": "after:play",
-    "nodes": [{
-      "id": "n1",
-      "op": "emit_event",
-      "args": { "id": ")" + event_id + R"(" }
-    }]
-  }]
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "my_mod:eat",
+    "event": "after:play",
+    "steps": [{ "emit_event": { "event": ")" + event_id + R"(" } }]
+  }
 })";
     };
     const auto validate = [&](const std::string& event_id) {
@@ -385,42 +381,6 @@ TEST_CASE("emit_event: the validator checks the event reference") {
     CHECK(validate("my_mod:apple_eaten").empty());
     CHECK(HasCheck(validate("my_mod:missing"), "ref.event"));
     CHECK(HasCheck(validate("uni:cards_drawn"), "ref.event.namespace"));
-}
-
-TEST_CASE("emit_signal: the validator checks the optional event "
-          "reference") {
-    const auto validate = [&](const std::string& signal_args) {
-        const std::string rule = R"({
-  "id": "eat",
-  "hooks": [{
-    "on": "after:play",
-    "nodes": [{
-      "id": "n1",
-      "op": "emit_signal",
-      "args": )" + signal_args + R"(
-    }]
-  }]
-})";
-        TempModsRoot root;
-        root.Write("my_mod/mod.json", ManifestFor("my_mod"));
-        root.Write("my_mod/events/apple_eaten.json",
-                   EventFile("my_mod:apple_eaten"));
-        root.Write("my_mod/rules/eat.json", rule);
-        const LoadResult loaded = ScanModsDirectory(root.root.string());
-        REQUIRE(loaded.ok());
-        match::modload::SemanticValidator validator(SchemaDir());
-        return validator.ValidateMod(loaded.mods[0]);
-    };
-    CHECK(validate(R"({"name":"ping"})").empty());
-    CHECK(validate(R"({"name":"ping","event":"my_mod:apple_eaten",)"
-                   R"("fields":{"count":1}})")
-              .empty());
-    CHECK(HasCheck(validate(R"({"name":"ping","event":"my_mod:missing"})"),
-                   "ref.event"));
-    CHECK(HasCheck(validate(R"({"name":"ping","event":"uni:cards_drawn"})"),
-                   "ref.event.namespace"));
-    CHECK(HasCheck(validate(R"({"name":"ping","event":5})"), "op.type"));
-    CHECK(HasCheck(validate(R"({"name":"ping","fields":5})"), "op.type"));
 }
 
 TEST_CASE("emit_event: the shipped test mod validates") {
@@ -446,8 +406,8 @@ std::string EventWithFields(int field_count) {
         fields["f" + std::to_string(index)] = {{"uni:type", "integer"}};
     }
     json file = {
-        {"uni:format_version", "1.0.0"},
-        {"uni:event",
+        {"format_version", "1.0.0"},
+        {"event",
          {{"uni:description", {{"uni:identifier", "my_mod:many"}}},
           {"uni:payload", {{"uni:fields", fields}}}}}};
     return file.dump();
@@ -473,8 +433,8 @@ TEST_CASE("event limits: the field count is capped by the loader") {
 TEST_CASE("event roles: a field named target or owner must be a seat") {
     for (const std::string role : {"target", "owner"}) {
         const std::string text = R"({
-  "uni:format_version": "1.0.0",
-  "uni:event": {
+  "format_version": "1.0.0",
+  "event": {
     "uni:description": { "uni:identifier": "my_mod:a" },
     "uni:payload": { "uni:fields": {
       ")" + role + R"(": { "uni:type": "string", "uni:audience": "all" } } }
@@ -499,7 +459,7 @@ TEST_CASE("event roles: the validator rejects a non-seat role field too") {
 
 TEST_CASE("event file: a wrong JSON type is an error, not ignored") {
     const auto with_field = [](const std::string& field_body) {
-        return R"({"uni:format_version":"1.0.0","uni:event":{
+        return R"({"format_version":"1.0.0","event":{
           "uni:description":{"uni:identifier":"my_mod:a"},
           "uni:payload":{"uni:fields":{"x":)" + field_body + "}}}}";
     };
@@ -510,16 +470,16 @@ TEST_CASE("event file: a wrong JSON type is an error, not ignored") {
             .errors,
         "event.field.audience"));
     CHECK(HasCheck(LoadEventText(with_field("5")).errors, "event.field.shape"));
-    const std::string bad_retention = R"({"uni:format_version":"1.0.0",
-      "uni:event":{"uni:description":{"uni:identifier":"my_mod:a"},
+    const std::string bad_retention = R"({"format_version":"1.0.0",
+      "event":{"uni:description":{"uni:identifier":"my_mod:a"},
       "uni:retention":3}})";
     CHECK(HasCheck(LoadEventText(bad_retention).errors, "event.retention"));
 }
 
 TEST_CASE("event file: the format version is parsed strictly") {
     const auto with_version = [](const std::string& version) {
-        return R"({"uni:format_version":")" + version
-               + R"(","uni:event":{"uni:description":)"
+        return R"({"format_version":")" + version
+               + R"(","event":{"uni:description":)"
                  R"({"uni:identifier":"my_mod:a"}}})";
     };
     CHECK(LoadEventText(with_version("1")).ok());
@@ -535,15 +495,15 @@ TEST_CASE("mod manifest: a version with a cache key separator is rejected") {
     for (const std::string version : {"1.0.0", "1.2.3-beta+5", "7"}) {
         TempModsRoot root;
         root.Write("my_mod/mod.json",
-                   R"({"id":"my_mod","name":"t","version":")" + version
-                       + R"(","api":"1"})");
+                   R"({"format_version":"1.0.0","mod":{"identifier":"my_mod","name":"t","version":")" + version
+                       + R"("}})");
         CHECK(ScanModsDirectory(root.root.string()).ok());
     }
     for (const std::string version : {"1|2", "1#a", "a b", ""}) {
         TempModsRoot root;
         root.Write("my_mod/mod.json",
-                   R"({"id":"my_mod","name":"t","version":")" + version
-                       + R"(","api":"1"})");
+                   R"({"format_version":"1.0.0","mod":{"identifier":"my_mod","name":"t","version":")" + version
+                       + R"("}})");
         CAPTURE(version);
         CHECK(HasCheck(ScanModsDirectory(root.root.string()).errors,
                        "manifest.version"));
@@ -569,13 +529,15 @@ TEST_CASE("load validation: the ordered stages run on the loaded mods") {
         TempModsRoot root;
         root.Write("my_mod/mod.json", ManifestFor("my_mod"));
         root.Write("my_mod/events/a.json",
-                   R"({"uni:format_version":"1.0.0","uni:event":{
+                   R"({"format_version":"1.0.0","event":{
                      "uni:description":{"uni:identifier":"my_mod:a"},
                      "uni:payload":{"uni:fields":{"x":{"uni:type":"seat",
                      "uni:audience":")" + audience + R"("}}}}})");
-        root.Write("my_mod/rules/r.json", R"({"id":"r","hooks":[{
-          "on":"after:play","nodes":[{"id":"n1","op":"emit_event",
-          "args":{"id":")" + rule_event_id + R"("}}]}]})");
+        root.Write("my_mod/rules/r.json",
+                   R"({"format_version":"1.0.0","rule":{
+                     "identifier":"my_mod:r","event":"after:play",
+                     "steps":[{"emit_event":{"event":")" + rule_event_id
+                       + R"("}}]}})");
         LoadResult result = ScanModsDirectory(root.root.string());
         REQUIRE(result.ok());
         match::modload::SemanticValidator validator(SchemaDir());

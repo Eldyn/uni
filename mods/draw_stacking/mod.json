@@ -1,8 +1,28 @@
 {
-  "id": "draw_stacking",
-  "name": "Draw Stacking",
-  "version": "1.0.0",
-  "api": "1",
-  "description": "Rule-only mod: +2/+4 stack through a response window; each response appends draw debt and re-opens the window.",
-  "author": "eldyn"
+  "format_version": "1.0.0",
+  "mod": {
+    "identifier": "draw_stacking",
+    "name": "Draw Stacking",
+    "version": "1.0.0",
+    "description": "Rule-only mod: +2/+4 stack through a response window; each response appends draw debt and re-opens the window.",
+    "author": "eldyn",
+    "requires": [
+      {
+        "mod": "uni",
+        "version": "1.x"
+      }
+    ],
+    "tags": {
+      "uses": [
+        "uni:draw_penalty"
+      ]
+    },
+    "modifies": [
+      {
+        "kind": "rule",
+        "selector": "has_tag($rule, 'uni:draw_penalty')",
+        "reason": "draw_stacking.debt_not_draw"
+      }
+    ]
+  }
 }

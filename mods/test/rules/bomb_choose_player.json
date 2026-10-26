@@ -1,0 +1,25 @@
+{
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "test:bomb_choose_player",
+    "title": "Bomb",
+    "description": "After a Bomb is played, its owner chooses a seat and that seat draws two.",
+    "event": "after:play",
+    "when": "$played.kind == 'test:bomb'",
+    "steps": [
+      {
+        "prompt": {
+          "kind": "choose_player",
+          "target": "@self"
+        },
+        "id": "pick_player"
+      },
+      {
+        "draw_cards": {
+          "target": "$pick_player",
+          "count": 2
+        }
+      }
+    ]
+  }
+}

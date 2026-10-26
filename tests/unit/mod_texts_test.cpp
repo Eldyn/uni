@@ -86,7 +86,7 @@ struct TempModsRoot {
 };
 
 std::string ManifestFor(const std::string& id) {
-    return R"({"id":")" + id + R"(","name":"t","version":"1","api":"1"})";
+    return R"({"format_version":"1.0.0","mod":{"identifier":")" + id + R"(","name":"t","version":"1"}})";
 }
 
 std::string LogBinding(const std::string& mod_id, const std::string& variants) {

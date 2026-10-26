@@ -174,7 +174,6 @@ struct KindTemplate {
     std::string identifier_format;      // empty: default format
     std::string title_format;           // empty: default title
     json face = json::object();         // transitional (Open question 5)
-    json behavior = json();             // verbatim "behavior" object or null
     json window = json();
     json auto_trigger = json();
     std::string label_key, description_key;

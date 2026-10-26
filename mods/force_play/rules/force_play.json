@@ -1,68 +1,45 @@
 {
-  "id": "force_play",
-  "title": "Force Play",
-  "description": "Transcribed from src/match/rules/force_play.cpp. Legacy OnCardDrawn sets CardDrawnEvent::force_play, so the draw flow auto-plays a just-drawn playable card instead of prompting DecideDrawnCardEffect (src/match/match_instance.cpp:699-727). Phase-1 equivalent: an after:draw hook branches on the  drawn_card_playable predicate; when the drawn card is playable the  play_card op submits the frame-bound @drawn_card as @self, and the engine routes that through the normal play pipeline (restriction -> before:play -> move -> after:play). When it is not playable the card stays in hand.",
-  "hooks": [
-    {
-      "on": "after:draw",
-      "nodes": [
-        {
-          "id": "n0",
-          "cases": [
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "force_play:forced_play",
+    "title": "Force Play",
+    "description": "A just-drawn playable card is played immediately instead of being kept. When the drawn card is not playable an effect-draw signal is emitted; a card drawn for any other cause emits force_play:effect_draw.",
+    "event": "after:draw",
+    "steps": [
+      {
+        "if": {
+          "when": "$cause == 'action' || $cause == 'until_playable'",
+          "then": [
             {
-              "when": {
-                "draw_cause": {
-                  "is": "action"
-                }
-              },
-              "next": "n1"
-            },
-            {
-              "when": {
-                "draw_cause": {
-                  "is": "until_playable"
-                }
-              },
-              "next": "n1"
+              "if": {
+                "when": "playable($card)",
+                "then": [
+                  {
+                    "play_card": {
+                      "card": "$card",
+                      "player": "@self"
+                    }
+                  }
+                ],
+                "else": [
+                  {
+                    "emit_signal": {
+                      "name": "force_play:not_playable"
+                    }
+                  }
+                ]
+              }
             }
           ],
-          "else": "skip"
-        },
-        {
-          "id": "n1",
-          "cases": [
+          "else": [
             {
-              "when": {
-                "drawn_card_playable": {}
-              },
-              "next": "forced_play"
+              "emit_signal": {
+                "name": "force_play:effect_draw"
+              }
             }
-          ],
-          "else": "not_playable"
-        },
-        {
-          "id": "forced_play",
-          "op": "play_card",
-          "args": {
-            "card": "@drawn_card",
-            "player": "@self"
-          }
-        },
-        {
-          "id": "not_playable",
-          "op": "emit_signal",
-          "args": {
-            "name": "force_play:not_playable"
-          }
-        },
-        {
-          "id": "skip",
-          "op": "emit_signal",
-          "args": {
-            "name": "force_play:effect_draw"
-          }
+          ]
         }
-      ]
-    }
-  ]
+      }
+    ]
+  }
 }

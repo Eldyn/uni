@@ -29,8 +29,8 @@
  * Example file (format version 1):
  *
  *     {
- *       "uni:format_version": "1.0.0",
- *       "uni:derived_event": {
+ *       "format_version": "1.0.0",
+ *       "derived_event": {
  *         "uni:description": { "uni:identifier": "uni:near_win_entered" },
  *         "uni:emits": "near_win_entered",
  *         "uni:open_on": [ { "uni:event": "card_played",
@@ -45,7 +45,7 @@
 
 namespace match::modload::derived_keys {
 
-inline constexpr std::string_view kDerivedEvent = "uni:derived_event";
+inline constexpr std::string_view kDerivedEvent = "derived_event";
 inline constexpr std::string_view kEmits = "uni:emits";
 inline constexpr std::string_view kOpenOn = "uni:open_on";
 inline constexpr std::string_view kCloseOn = "uni:close_on";

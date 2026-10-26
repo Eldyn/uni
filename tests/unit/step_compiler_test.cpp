@@ -301,8 +301,8 @@ TEST_CASE("step compiler: a missing required argument is a diagnostic") {
     const modload::StepCompileResult result =
         Compile(R"([{"draw_cards": {"target": "@next"}}])");
     REQUIRE_FALSE(result.diagnostics.empty());
-    CHECK(result.diagnostics[0].pointer == "/steps/0/draw_cards/count");
-    CHECK(result.diagnostics[0].message.find("missing required argument")
+    CHECK(result.diagnostics[0].pointer == "/steps/0/draw_cards");
+    CHECK(result.diagnostics[0].message.find("'count' or 'from_debt'")
           != std::string::npos);
 }
 
