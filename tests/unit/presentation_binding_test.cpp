@@ -972,6 +972,34 @@ TEST_CASE("defs: the presentations manifest matches the golden file") {
     CHECK(json::parse(input) == actual);
 }
 
+TEST_CASE("defs: the mod SFX fixture matches the golden file") {
+    const fs::path mods_root = ProjectRoot() / "tests" / "fixtures"
+                               / "golden_mod_sfx" / "mods";
+    FixtureDefs fixture = LoadFixtureDefs(mods_root);
+    const json defs = match::view::DefsBuilder::Build(fixture.registries,
+                                                      fixture.loaded.mods);
+    const json actual = {{"mods", defs["mods"]},
+                         {"presentations", defs["presentations"]},
+                         {"defs_digest", defs["defs_digest"]}};
+    const fs::path golden = ProjectRoot() / "tests" / "fixtures"
+                            / "golden_mod_sfx" / "defs_sfx.json";
+    if (std::getenv("UNI_UPDATE_GOLDEN") != nullptr) {
+        fs::create_directories(golden.parent_path());
+        std::ofstream(golden) << actual.dump(2) << "\n";
+    }
+    std::ifstream input(golden);
+    REQUIRE_MESSAGE(input.good(), "missing golden file " << golden);
+    CHECK(json::parse(input) == actual);
+
+    REQUIRE(defs["mods"].size() == 1);
+    const json& sounds = defs["mods"][0]["sounds"];
+    REQUIRE(sounds.size() == 1);
+    CHECK(sounds[0]["id"] == "sfx_fixture:apple");
+    CHECK(sounds[0]["channel"] == "ui");
+    CHECK(sounds[0]["gain"] == 0.8);
+    REQUIRE(sounds[0]["takes"].size() == 2);
+}
+
 // --- the test mod ----------------------------------------------------------
 
 namespace {

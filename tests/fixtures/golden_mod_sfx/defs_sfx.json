@@ -1,0 +1,65 @@
+{
+  "defs_digest": "a79ddf14249decfd",
+  "mods": [
+    {
+      "hash": "33a6ab1a5baeddd288f21235b05caea9704a98802b6938e508a3ad05d32b1a31",
+      "id": "sfx_fixture",
+      "index": 0,
+      "sounds": [
+        {
+          "channel": "ui",
+          "cooldown_ms": 0,
+          "gain": 0.8,
+          "id": "sfx_fixture:apple",
+          "max_concurrent": 2,
+          "pitch_range": [
+            1.0,
+            1.0
+          ],
+          "priority": 5,
+          "takes": [
+            {
+              "bytes": 1924,
+              "codec": "aac",
+              "duration_ms": 55,
+              "hash": "606a65e030fbe8b1382052f3f4cbb73f35ecf0611c5276667d2d4493a62d75a0",
+              "url": "/assets/sfx_fixture/sfx/sound/low/606a65e030fbe8b1"
+            },
+            {
+              "bytes": 1720,
+              "codec": "opus",
+              "duration_ms": 69,
+              "hash": "322a0622e078857701dfc821ca901a37452f82b7bfba8db731498d192f61f067",
+              "url": "/assets/sfx_fixture/sfx/sound/low/322a0622e0788577"
+            }
+          ]
+        }
+      ],
+      "version": "1.0.0"
+    }
+  ],
+  "presentations": [
+    {
+      "def_hash": "8ac43926b9bc8942",
+      "id": "sfx_fixture:apple_shown",
+      "uni:binding": {
+        "uni:cases": [
+          {
+            "uni:present": {
+              "uni:sounds": [
+                {
+                  "uni:sound": "apple"
+                }
+              ]
+            }
+          }
+        ],
+        "uni:description": {
+          "uni:identifier": "sfx_fixture:apple_shown"
+        },
+        "uni:event": "turn_skipped"
+      },
+      "uni:format_version": "1.0.0"
+    }
+  ]
+}
