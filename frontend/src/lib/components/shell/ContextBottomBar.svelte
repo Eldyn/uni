@@ -50,7 +50,9 @@
 			onclick={context.search.onOpen}
 		>
 			<i class="pia pixelart-icons-font-search text-xl leading-none" aria-hidden="true"></i>
-			<span class="shell-context-bar-label">{m.nav_ctx_search({}, { locale: storeI18n.locale })}</span>
+			<span class="shell-context-bar-label"
+				>{m.nav_ctx_search({}, { locale: storeI18n.locale })}</span
+			>
 		</button>
 	{/if}
 
@@ -82,7 +84,9 @@
 			>
 				<i class="pia pixelart-icons-font-more-horizontal text-xl leading-none" aria-hidden="true"
 				></i>
-				<span class="shell-context-bar-label">{m.nav_ctx_more({}, { locale: storeI18n.locale })}</span>
+				<span class="shell-context-bar-label"
+					>{m.nav_ctx_more({}, { locale: storeI18n.locale })}</span
+				>
 			</button>
 			{#if moreOpen}
 				<div class="shell-context-more-sheet">
@@ -96,7 +100,11 @@
 		</div>
 	{/if}
 
-	<button type="button" class="shell-context-bar-item shell-context-bar-back" onclick={context.onBack}>
+	<button
+		type="button"
+		class="shell-context-bar-item shell-context-bar-back"
+		onclick={context.onBack}
+	>
 		<i class="pia pixelart-icons-font-corner-up-left text-xl leading-none" aria-hidden="true"></i>
 		<span class="shell-context-bar-label">{m.nav_ctx_back({}, { locale: storeI18n.locale })}</span>
 	</button>

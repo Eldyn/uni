@@ -31,11 +31,11 @@ export const BOTTOM_BAR_PRIMARY_COUNT = 4;
 
 export function splitNavItems(
 	items: NavContextItem[],
-	primaryCount: number = BOTTOM_BAR_PRIMARY_COUNT,
+	primaryCount: number = BOTTOM_BAR_PRIMARY_COUNT
 ): { primary: NavContextItem[]; overflow: NavContextItem[] } {
 	return {
 		primary: items.slice(0, primaryCount),
-		overflow: items.slice(primaryCount),
+		overflow: items.slice(primaryCount)
 	};
 }
 

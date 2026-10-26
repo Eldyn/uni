@@ -8,13 +8,7 @@
 export type ShopSpaceTab = "shop" | "collection";
 export type ShopFeed = "home" | "new" | "popular" | "sale" | "cheapest" | "wishlist";
 export type CollectionSection =
-	| "avatar"
-	| "cards"
-	| "board"
-	| "rules"
-	| "background"
-	| "palettes"
-	| "fx";
+	"avatar" | "cards" | "board" | "rules" | "background" | "palettes" | "fx";
 
 export const SHOP_SPACE_STORAGE_KEY = "uni:shop-space-tab";
 

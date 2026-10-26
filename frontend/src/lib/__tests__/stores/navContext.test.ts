@@ -3,14 +3,14 @@ import {
 	splitNavItems,
 	storeNavContext,
 	type NavContext,
-	type NavContextItem,
+	type NavContextItem
 } from "$stores/navContext.svelte";
 
 function makeItems(count: number): NavContextItem[] {
 	return Array.from({ length: count }, (_, index) => ({
 		id: `item-${index}`,
 		label: `Item ${index}`,
-		icon: "folder",
+		icon: "folder"
 	}));
 }
 
@@ -49,7 +49,7 @@ describe("storeNavContext", () => {
 			items: makeItems(2),
 			activeId: "item-0",
 			onSelect: () => {},
-			onBack: () => {},
+			onBack: () => {}
 		};
 		storeNavContext.current = context;
 		expect(storeNavContext.current).toEqual(context);
