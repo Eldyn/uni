@@ -82,6 +82,9 @@ class RuleContext final : public match::expr::EvalContext {
         return 0;
     }
     bool IsPlayable(match::expr::EntityRef) const override { return false; }
+    std::optional<std::string> OutcomeKey() const override {
+        return std::nullopt;
+    }
 
    private:
     const std::vector<std::string>& tags_;

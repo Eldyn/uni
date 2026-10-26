@@ -571,6 +571,17 @@ TEST_CASE("rule context: variables decode frame facts") {
     CHECK_FALSE(context.GetVariable("ungenerated").has_value());
 }
 
+TEST_CASE("rule context: the outcome key reads the frame binding") {
+    RuleWorld world;
+    RuleContext context(world.Deps());
+    CHECK_FALSE(context.OutcomeKey().has_value());
+
+    match::ops::BindLastOutcome(world.frame, "uni:loot", "uni:six", 6);
+    const std::optional<std::string> key = context.OutcomeKey();
+    REQUIRE(key.has_value());
+    CHECK(*key == "uni:six");
+}
+
 TEST_CASE("rule context: status magnitude") {
     RuleWorld world;
     RuleContext context(world.Deps());

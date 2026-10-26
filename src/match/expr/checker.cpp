@@ -573,6 +573,22 @@ private:
         return Narrowed{Type::kBool, bound, bound};
     }
 
+    // INFO: `outcome_is(key)` reads the frame's most recent `roll_table`
+    // outcome (spec §5.9 amendment, Decision D5); a bare local key and a full
+    // `namespace:key` are both strings.
+    std::optional<Narrowed> CheckOutcomeIs(const Node& node, Scope scope, Type candidate,
+                                           const std::set<std::string>& bound) {
+        const std::optional<Narrowed> key = Check(*node.children[0], scope, candidate, bound);
+        if (!key) {
+            return std::nullopt;
+        }
+        if (key->type != Type::kString) {
+            Error("outcome_is needs a string key");
+            return std::nullopt;
+        }
+        return Narrowed{Type::kBool, bound, bound};
+    }
+
     // INFO: `defined($x)` is the guard that binds `$x`; its argument is allowed
     // to be unbound, and when the call is false the variable stays unbound.
     std::optional<Narrowed> CheckDefined(const Node& node, Scope scope, Type candidate,
@@ -922,6 +938,7 @@ private:
             {"shares", 2, 2, &Checker::CheckShares},
             {"has_tag", 2, 2, &Checker::CheckHasTag},
             {"playable", 1, 1, &Checker::CheckPlayable},
+            {"outcome_is", 1, 1, &Checker::CheckOutcomeIs},
             {"defined", 1, 1, &Checker::CheckDefined},
             {"default", 2, 2, &Checker::CheckDefault},
             {"status_magnitude", 2, 2, &Checker::CheckStatusMagnitude},

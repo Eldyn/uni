@@ -895,6 +895,23 @@ EvalResult CallValue(const Node& node, EvalContext& context,
         return Value(context.IsPlayable(card));
     }
 
+    if (name == "outcome_is") {
+        if (node.children.size() != 1) {
+            return Fail("type_mismatch", "outcome_is takes 1 argument, got " +
+                                            std::to_string(node.children.size()));
+        }
+        const EvalResult key_result = EvaluateNode(*node.children[0], context, candidate);
+        if (std::holds_alternative<EvalError>(key_result)) {
+            return key_result;
+        }
+        const std::string* key = std::get_if<std::string>(&std::get<Value>(key_result));
+        if (key == nullptr) {
+            return Fail("type_mismatch", "outcome_is needs a string key");
+        }
+        const std::optional<std::string> bound = context.OutcomeKey();
+        return Value(bound.has_value() && OutcomeKeyMatches(*bound, *key));
+    }
+
     if (name == "status_magnitude") {
         if (node.children.size() != 2) {
             return Fail("type_mismatch", "status_magnitude takes 2 arguments, got " +

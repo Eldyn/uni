@@ -9,6 +9,23 @@
 
 namespace match::expr {
 
+/**
+ * @brief True when a bound outcome key satisfies an authored `outcome_is` key.
+ *
+ * The one resolution rule shared by the legacy `outcome_is` condition and the
+ * canonical `outcome_is(key)` expression function (spec §5.9 amendment,
+ * Decision D5): a full `namespace:key` must match exactly, while a bare local
+ * key tail-matches the bound key's `namespace:key` tail — the same rule kind
+ * refs use in card contexts.
+ */
+inline bool OutcomeKeyMatches(std::string_view bound, std::string_view key) {
+    if (bound == key) return true;
+    if (key.find(':') != std::string_view::npos) return false;
+    if (bound.size() <= key.size()) return false;
+    const std::size_t offset = bound.size() - key.size();
+    return bound[offset - 1] == ':' && bound.substr(offset) == key;
+}
+
 // INFO: the runtime side of an expression: which entities the selectors
 // resolve to, what properties and variables hold, and the seeded match RNG.
 // An empty selector result means "none"; a runtime error skips the step, it
@@ -32,6 +49,10 @@ public:
     // false for a dead card or unknown face facts; the checker rejects a
     // non-card argument, so the body always receives a card.
     virtual bool IsPlayable(EntityRef card) const = 0;
+    // INFO: the key of the frame's most recent `roll_table` outcome, as the
+    // full `namespace:key` token; nullopt when no roll happened or the binding
+    // is malformed. `outcome_is(key)` compares through OutcomeKeyMatches.
+    virtual std::optional<std::string> OutcomeKey() const = 0;
 };
 
 }  // namespace match::expr

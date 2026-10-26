@@ -589,6 +589,26 @@ TEST_CASE("rule verify: a non-card playable argument is a load error") {
     CHECK(HasMessage(errors, "rule.when", "playable needs a card"));
 }
 
+// --- roll_table and outcome_is --------------------------------------------
+
+TEST_CASE("rule verify: roll_table and outcome_is load together") {
+    LoadedMod mod = CanonicalMod();
+    TableDef loot;
+    loot.id = "loot";
+    loot.namespace_id = "alpha";
+    loot.table_id = "alpha:loot";
+    mod.tables.push_back(loot);
+
+    AddCanonicalRule(
+        mod, "r", "after:play", "outcome_is('six')",
+        json::array({json{{"roll_table", json{{"table", "loot"}}}},
+                     json{{"emit_signal", json{{"name", "rolled"}}}}}));
+    const auto errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
+    for (const char* check : {"rule.when", "step.invalid", "ref.table", "op.type"}) {
+        CHECK_FALSE(HasError(errors, check));
+    }
+}
+
 // --- optional event variables and short-circuit guards --------------------
 
 // --- optional event variables and short-circuit guards --------------------

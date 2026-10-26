@@ -384,6 +384,31 @@ TEST_CASE("condition_eval: playable agrees with drawn_card_playable") {
         match::expr::Type::kSeat, f.self.index}));
 }
 
+TEST_CASE("condition_eval: outcome_is agrees with the bound outcome") {
+    Fixture f;
+    match::engine::RuleContext context(match::engine::RuleContextDeps{
+        f.store, &f.registries, {}, json::object(), nullptr, nullptr,
+        &f.frame});
+
+    // INFO: no roll yet -> both surfaces are false.
+    CHECK_FALSE(f.Eval(Cond("outcome_is", {{"key", "six"}})));
+    CHECK_FALSE(EvalBool("outcome_is('six')", context));
+
+    match::ops::BindLastOutcome(f.frame, "test:loot", "test:six", 6);
+
+    // A bare local key tail-matches `test:six`; the full ref matches exactly.
+    CHECK(f.Eval(Cond("outcome_is", {{"key", "six"}})));
+    CHECK(EvalBool("outcome_is('six')", context));
+    CHECK(f.Eval(Cond("outcome_is", {{"key", "test:six"}})));
+    CHECK(EvalBool("outcome_is('test:six')", context));
+
+    // A different local key and a different namespace are both false.
+    CHECK_FALSE(f.Eval(Cond("outcome_is", {{"key", "rare"}})));
+    CHECK_FALSE(EvalBool("outcome_is('rare')", context));
+    CHECK_FALSE(f.Eval(Cond("outcome_is", {{"key", "other:six"}})));
+    CHECK_FALSE(EvalBool("outcome_is('other:six')", context));
+}
+
 TEST_CASE("condition_eval: active_type_is") {
     Fixture f;
     CHECK(f.Eval(Cond("active_type_is", {{"type", "red"}})));

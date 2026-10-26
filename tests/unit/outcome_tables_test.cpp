@@ -1,6 +1,9 @@
 #include <doctest/doctest.h>
 
 #include <match/engine/match_assembler.hpp>
+#include <match/engine/rule_context.hpp>
+#include <match/expr/evaluator.hpp>
+#include <match/expr/parser.hpp>
 #include <match/modload/mod_loader.hpp>
 #include <match/modload/semantic_validator.hpp>
 #include <match/ops/op_helpers.hpp>
@@ -13,6 +16,7 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include <unistd.h>
@@ -169,6 +173,22 @@ bool HasCheck(const std::vector<match::modload::LoadError>& errors,
         if (e.check == check) return true;
     }
     return false;
+}
+
+/** @brief Evaluate `outcome_is('<key>')` against a rule context. */
+bool OutcomeIsExpression(match::engine::RuleContext& context,
+                         const std::string& key) {
+    const match::expr::ParseResult parsed =
+        match::expr::ParseExpression("outcome_is('" + key + "')");
+    REQUIRE_FALSE(parsed.error.has_value());
+    REQUIRE(parsed.root != nullptr);
+    const match::expr::EvalResult evaluated =
+        match::expr::Evaluate(*parsed.root, context);
+    REQUIRE(std::holds_alternative<match::expr::Value>(evaluated));
+    const bool* flag =
+        std::get_if<bool>(&std::get<match::expr::Value>(evaluated));
+    REQUIRE(flag != nullptr);
+    return *flag;
 }
 
 }  // namespace
@@ -514,6 +534,32 @@ TEST_CASE("outcome_tables: accessors are false without an outcome") {
     CHECK_FALSE(conditions.Evaluate(
         h.store,
         json{{"outcome_value", json{{"cmp", "gte"}, {"n", 1}}}}, ctx));
+}
+
+TEST_CASE("outcome_tables: outcome_is expression reads a real forced roll") {
+    Harness h;
+    AddMatch(h.store, 123);
+    // INFO: one entry, so the roll always lands on `six`.
+    h.SetEntries("test:loot", {
+        match::modload::TableEntry{"six", 1, 6, std::nullopt, std::nullopt,
+                                   json::object()},
+    });
+    match::engine::RuleContext context(match::engine::RuleContextDeps{
+        h.store, &h.registries, {}, json::object(), nullptr, nullptr,
+        &h.frame});
+
+    // INFO: before any roll the function is false, matching the legacy
+    // condition's fail-safe.
+    CHECK_FALSE(OutcomeIsExpression(context, "six"));
+
+    const OpResult result = h.Invoke("roll_table", json{{"table", "loot"}});
+    REQUIRE(result.value.is_object());
+    CHECK(result.value["key"] == "test:six");
+
+    CHECK(OutcomeIsExpression(context, "six"));
+    CHECK(OutcomeIsExpression(context, "test:six"));
+    CHECK_FALSE(OutcomeIsExpression(context, "rare"));
+    CHECK_FALSE(OutcomeIsExpression(context, "test:rare"));
 }
 
 TEST_CASE("outcome_tables: LastOutcomeTable reports the full table id") {

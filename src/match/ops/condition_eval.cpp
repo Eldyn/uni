@@ -1,3 +1,4 @@
+#include <match/expr/context.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/status.hpp>
 
@@ -291,20 +292,15 @@ bool EvalRolled(ecs::EntityStore&, const json& args, OpContext& ctx) {
 /**
  * @brief The last `roll_table` outcome key equals `key`.
  *
- * `key` may be the full `namespace:key` (exact) or a bare local key, which
- * tail-matches the bound key's `namespace:key` tail — the same resolution rule
- * kind refs use in card contexts.
+ * Delegates the key resolution to `expr::OutcomeKeyMatches`, the same rule the
+ * canonical `outcome_is(key)` expression function uses, so the keyword and the
+ * function cannot drift.
  */
 bool EvalOutcomeIs(ecs::EntityStore&, const json& args, OpContext& ctx) {
     const std::optional<std::string> key = ArgString(args, "key");
     const std::optional<std::string> bound = LastOutcomeKey(ctx.frame);
     if (!key.has_value() || !bound.has_value()) return false;
-    if (*key == *bound) return true;
-    if (key->find(':') != std::string::npos) return false;
-    if (bound->size() <= key->size()) return false;
-    const std::size_t offset = bound->size() - key->size();
-    return (*bound)[offset - 1] == ':'
-        && bound->compare(offset, key->size(), *key) == 0;
+    return expr::OutcomeKeyMatches(*bound, *key);
 }
 
 /** @brief The last `roll_table` outcome value compared with `cmp`/`n`. */

@@ -131,6 +131,10 @@ std::vector<ExpectedStep> ExpectedCatalogue() {
          modload::StepKind::kOp,
          "declare_winner",
          {{"player", modload::ArgType::kSelector, true, "player", true, {}}}},
+        {"roll_table",
+         modload::StepKind::kOp,
+         "roll_table",
+         {{"table", modload::ArgType::kTableRef, true, "table", false, {}}}},
         {"set", modload::StepKind::kSet, "", {}},
         {"if", modload::StepKind::kIf, "", {}},
         {"randomize", modload::StepKind::kRandomize, "", {}},
@@ -208,7 +212,7 @@ TEST_CASE("step catalogue: the spec's verbs are present") {
           "draw_until_playable", "remove_status", "skip_turn", "redirect_turn",
           "pass_hands", "swap_hands", "reverse_direction", "advance_turn",
           "prompt", "add_status", "transfer_status", "set_member", "choose",
-          "end_match"}) {
+          "end_match", "roll_table"}) {
         CHECK_MESSAGE(modload::FindStep(verb) != nullptr, verb);
     }
     CHECK(modload::FindStep("nope") == nullptr);
@@ -252,8 +256,8 @@ TEST_CASE("step catalogue: every row and argument matches the table") {
     const std::vector<modload::StepSignature>& actual = modload::StepCatalogue();
     const std::vector<ExpectedStep> expected = ExpectedCatalogue();
 
-    REQUIRE(actual.size() == 24);
-    REQUIRE(expected.size() == 24);
+    REQUIRE(actual.size() == 25);
+    REQUIRE(expected.size() == 25);
     REQUIRE(actual.size() == expected.size());
 
     std::set<std::string> actual_verbs;

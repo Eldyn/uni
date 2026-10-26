@@ -604,6 +604,11 @@ bool RuleContext::IsPlayable(EntityRef card) const {
     return ops::IsCardPlayable(deps_.store, *resolved);
 }
 
+std::optional<std::string> RuleContext::OutcomeKey() const {
+    if (deps_.frame == nullptr) return std::nullopt;
+    return ops::LastOutcomeKey(*deps_.frame);
+}
+
 std::vector<PropertyChange> RuleContext::TakeChanges() {
     std::vector<PropertyChange> out = std::move(changes_);
     changes_.clear();

@@ -44,7 +44,8 @@ inline std::string ValueText(const Value& value) {
 // `random_queue` scripts the values Random pops. Di's hand holds `hand_cards`;
 // `played_card` carries `card_colors` and `card_tags`; the match reads
 // `match_colors`; `status_magnitudes` scripts status_magnitude; `rand_entity`
-// scripts what @rand resolves to; `playable_cards` scripts playable(card).
+// scripts what @rand resolves to; `playable_cards` scripts playable(card)
+// and `outcome_key` scripts outcome_is(key).
 class FakeContext : public EvalContext {
 public:
     static constexpr EntityRef kAna{Type::kSeat, 0};
@@ -66,6 +67,7 @@ public:
     std::set<std::string> match_colors{"uni:red"};
     std::set<std::string> card_tags{"uni:wild"};
     std::set<uint64_t> playable_cards;
+    std::optional<std::string> outcome_key;
     std::map<std::string, int64_t> status_magnitudes;
     EntityRef rand_entity{kBo};
 
@@ -144,6 +146,8 @@ public:
     bool IsPlayable(EntityRef card) const override {
         return playable_cards.count(card.id) > 0;
     }
+
+    std::optional<std::string> OutcomeKey() const override { return outcome_key; }
 
     int64_t Random(int64_t low, int64_t /*high*/) override { return NextRandom(low); }
 

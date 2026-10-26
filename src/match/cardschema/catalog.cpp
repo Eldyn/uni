@@ -736,6 +736,8 @@ public:
 
     bool IsPlayable(match::expr::EntityRef) const override { return false; }
 
+    std::optional<std::string> OutcomeKey() const override { return std::nullopt; }
+
 private:
     const std::map<std::string, int64_t>& settings_;
 };

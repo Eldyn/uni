@@ -146,6 +146,16 @@ TEST_CASE("step compiler: a structural argument rejects an expression") {
           != std::string::npos);
 }
 
+TEST_CASE("step compiler: roll_table maps to the runtime op") {
+    const modload::StepCompileResult result =
+        Compile(R"([{"roll_table": {"table": "loot"}}])");
+    REQUIRE(result.diagnostics.empty());
+    REQUIRE(result.graph.nodes.size() == 1);
+    CHECK(result.graph.nodes[0]["op"] == "roll_table");
+    CHECK(result.graph.nodes[0]["args"]["table"] == "loot");
+    CHECK_FALSE(result.graph.nodes[0]["args"].contains("into"));
+}
+
 TEST_CASE("step compiler: open_window copies a kind label") {
     const modload::StepCompileResult labelled = Compile(
         R"([{"open_window": {"responders": "@next", "kind": "reverse_deflection"}}])");

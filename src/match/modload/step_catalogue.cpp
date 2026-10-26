@@ -108,6 +108,12 @@ const std::vector<StepSignature>& StepCatalogue() {
         OpStep("end_match", "declare_winner",
            {StepArg("player", ArgType::kSelector, true, {}, true)},
            {{"kind", "normal"}}),
+        // INFO: `roll_table` binds the outcome under the frame's reserved key;
+        //       the function `outcome_is(key)` reads it back, so there is no
+        //       author-facing `into` binding to declare (spec §5.10 amendment,
+        //       Decision D5).
+        OpStep("roll_table", "roll_table",
+           {StepArg("table", ArgType::kTableRef, true)}),
         FlowStep("set", StepKind::kSet),
         FlowStep("if", StepKind::kIf),
         FlowStep("randomize", StepKind::kRandomize),

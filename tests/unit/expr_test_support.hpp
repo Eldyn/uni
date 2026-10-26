@@ -195,6 +195,10 @@ public:
     // state the world has no vocabulary for, so it reads as false here.
     bool IsPlayable(EntityRef) const override { return false; }
 
+    // INFO: `roll_table` is a resolution-time op; the corpus world has no
+    // outcome binding, so `outcome_is` reads false.
+    std::optional<std::string> OutcomeKey() const override { return std::nullopt; }
+
     // INFO: decodes a JSON value with the type the checker gave the expression;
     // the runner uses it to read the `expect.value` of a case.
     bool Decode(Type type, const json& value, Value& out, std::string& error) {

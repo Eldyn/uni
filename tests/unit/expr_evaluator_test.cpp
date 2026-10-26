@@ -220,6 +220,20 @@ TEST_CASE("playable_forwards_the_card_to_the_context") {
           std::string::npos);
 }
 
+TEST_CASE("outcome_is_compares_the_context_key") {
+    match::expr::testing::FakeContext context;
+    CHECK(std::get<bool>(ValueOf("outcome_is('six')", context)) == false);
+
+    context.outcome_key = "test:six";
+    CHECK(std::get<bool>(ValueOf("outcome_is('six')", context)) == true);
+    CHECK(std::get<bool>(ValueOf("outcome_is('test:six')", context)) == true);
+    CHECK(std::get<bool>(ValueOf("outcome_is('rare')", context)) == false);
+    CHECK(std::get<bool>(ValueOf("outcome_is('other:six')", context)) == false);
+
+    CHECK(ErrorOf("outcome_is(1)", context).message.find("outcome_is needs a string key") !=
+          std::string::npos);
+}
+
 TEST_CASE("rounding_a_not_a_number_reports_not_a_number") {
     match::expr::testing::FakeContext context;
     context.variables["x"] = Value{std::numeric_limits<double>::quiet_NaN()};

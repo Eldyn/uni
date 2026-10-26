@@ -371,6 +371,16 @@ TEST_CASE("playable_takes_one_card_and_returns_bool") {
     CHECK(Mentions(Check("playable()"), "playable takes 1 argument, got 0"));
 }
 
+TEST_CASE("outcome_is_takes_one_string_and_returns_bool") {
+    const CheckResult keyed = Check("outcome_is('six')");
+    REQUIRE(keyed.diagnostics.empty());
+    CHECK(keyed.type == Type::kBool);
+
+    CHECK(Mentions(Check("outcome_is(1)"), "outcome_is needs a string key"));
+    CHECK(Mentions(Check("outcome_is('six', 'rare')"),
+                   "outcome_is takes 1 argument, got 2"));
+}
+
 TEST_CASE("defined_and_default_follow_their_arguments") {
     const CheckResult bound = Check("defined($responder)");
     REQUIRE(bound.diagnostics.empty());
