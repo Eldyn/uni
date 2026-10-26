@@ -25,7 +25,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Fixed
 
-- **Card face rebake on composed state** — the atlas slot key now includes the composed-face cache key, so a card whose members or properties change repaints that card instead of serving the stale bake, while unchanged faces stay cached.
+- **Card face atlas scope** — the atlas slot key stays on the baked face (colour, value, art version, skin) and ignores composed state, so a member, property or tint change updates its layers and material without evicting and re-baking the card, while a real face or art change still rebakes.
 - **Blank balance follows the session** — the top-bar chip reads the account balance after login or session restore instead of showing `0` until the Shop is opened, and it clears on logout. No balance was lost; the values were correct on the server.
 - **Lobby browse avatars** — the player-count row always renders the default body shape.
 - **Guest profile** — the register prompt sits under Account, with tiny text, a centered primary Register button and an unclipped avatar; guests still get no logout.

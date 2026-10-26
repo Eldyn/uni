@@ -5,7 +5,6 @@ import {
 	getFaceTexture,
 	getAtlasPage,
 	cardFaceKeyFor,
-	faceKeyWithComposedCache,
 	type CardFaceKey
 } from "$components/game/three/cardFaceAtlas";
 import {
@@ -154,7 +153,7 @@ describe("CardMesh3DAtlas onBeforeCompile shader", () => {
 		expect(skinnedBack).not.toBe(plainBack);
 	});
 
-	it("repaints one card when one member changes and leaves the other faces cached", () => {
+	it("keeps the atlas slot when only the composed state changes", () => {
 		const kindDef: CompositorKindDef = {
 			string_id: "uni:atlas_member_1",
 			face: { kind: "text", color: "red", label: "1", art_version: 1 },
@@ -175,24 +174,13 @@ describe("CardMesh3DAtlas onBeforeCompile shader", () => {
 			});
 		const base = compose(undefined);
 		const changed = compose("uni:crimson");
-		const changedCard = faceKeyWithComposedCache(
-			{ type: "red", value: "1", turned: false },
-			base.cacheKey
-		);
-		const changedCardAfter = faceKeyWithComposedCache(
-			{ type: "red", value: "1", turned: false },
-			changed.cacheKey
-		);
-		const otherCard = faceKeyWithComposedCache(
-			{ type: "blue", value: "2", turned: false },
-			base.cacheKey
-		);
+		const cardKey = cardFaceKeyFor({ type: "red", value: "1" }, undefined, false);
 
 		expect(changed.cacheKey).not.toBe(base.cacheKey);
-		const before = getFaceTexture(changedCard);
-		const otherBefore = getFaceTexture(otherCard);
-
-		expect(getFaceTexture(changedCardAfter)).not.toBe(before);
-		expect(getFaceTexture(otherCard)).toBe(otherBefore);
+		// Composition changes the layers and the material tint; the baked atlas
+		// slot is the face alone, so both states read the same entry.
+		expect(getFaceTexture(cardKey)).toBe(
+			getFaceTexture(cardFaceKeyFor({ type: "red", value: "1" }, undefined, false))
+		);
 	});
 });

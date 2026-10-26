@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import {
 	faceKeyHash,
-	faceKeyWithComposedCache,
 	getFaceTexture,
 	getAtlasPage,
 	atlasPageCount,
@@ -32,19 +31,11 @@ describe("cardFaceAtlas", () => {
 		expect(faceKeyHash(turned1)).not.toBe(faceKeyHash(front));
 	});
 
-	it("hashes the composed face cache key", () => {
+	it("ignores fields outside the baked face", () => {
 		const plain: CardFaceKey = { type: "red", value: "5", turned: false };
-		const first = faceKeyWithComposedCache(plain, "face:one");
+		const composed = { ...plain, cacheKey: "face:different" } as CardFaceKey;
 
-		expect(faceKeyHash(first)).not.toBe(faceKeyHash(plain));
-		expect(faceKeyHash(faceKeyWithComposedCache(plain, "face:one"))).toBe(faceKeyHash(first));
-		expect(faceKeyHash(faceKeyWithComposedCache(plain, "face:two"))).not.toBe(faceKeyHash(first));
-	});
-
-	it("leaves a turned card's back key free of the composed key", () => {
-		const back: CardFaceKey = { type: "wild", value: "0", turned: true };
-
-		expect(faceKeyHash(faceKeyWithComposedCache(back, "face:one"))).toBe(faceKeyHash(back));
+		expect(faceKeyHash(composed)).toBe(faceKeyHash(plain));
 	});
 
 	it("hashes wild colors and art versions distinctly", () => {
