@@ -10,6 +10,8 @@
  * count as live.
  */
 
+import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+
 export interface StoredFace {
 	/** Card-definition content hash (`faceKeyHash`, plus a layer suffix). */
 	hash: string;
@@ -67,11 +69,8 @@ export function createMemoryFaceStoreBackend(): FaceStoreBackend {
 const FACE_DB_NAME = "uni-card-faces";
 const FACE_STORE_NAME = "faces";
 
-function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
-	return new Promise((resolve, reject) => {
-		request.onsuccess = () => resolve(request.result);
-		request.onerror = () => reject(request.error ?? new Error("indexeddb request failed"));
-	});
+interface FaceDatabase extends DBSchema {
+	faces: { key: string; value: StoredFace };
 }
 
 /**
@@ -83,34 +82,26 @@ function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
 export function createIndexedDbFaceStoreBackend(): FaceStoreBackend {
 	if (typeof indexedDB === "undefined") return createMemoryFaceStoreBackend();
 
-	let dbPromise: Promise<IDBDatabase> | null = null;
-	const openDb = (): Promise<IDBDatabase> => {
-		dbPromise ??= new Promise((resolve, reject) => {
-			const open = indexedDB.open(FACE_DB_NAME, 1);
-			open.onupgradeneeded = () => {
-				open.result.createObjectStore(FACE_STORE_NAME, { keyPath: "hash" });
-			};
-			open.onsuccess = () => resolve(open.result);
-			open.onerror = () => reject(open.error ?? new Error("indexeddb open failed"));
+	let dbPromise: Promise<IDBPDatabase<FaceDatabase>> | null = null;
+	const openDb = (): Promise<IDBPDatabase<FaceDatabase>> => {
+		// INFO: version 1 is the shipped schema; a store written by the old
+		//       hand-rolled opener has the same name and key path, so it opens
+		//       without an upgrade and keeps its rows.
+		dbPromise ??= openDB<FaceDatabase>(FACE_DB_NAME, 1, {
+			upgrade(db) {
+				db.createObjectStore(FACE_STORE_NAME, { keyPath: "hash" });
+			}
 		});
 		return dbPromise;
 	};
-	const withStore = async <T>(
-		mode: IDBTransactionMode,
-		run: (store: IDBObjectStore) => IDBRequest<T>
-	): Promise<T> => {
-		const db = await openDb();
-		const tx = db.transaction(FACE_STORE_NAME, mode);
-		return requestToPromise(run(tx.objectStore(FACE_STORE_NAME)));
-	};
 	return {
-		read: (hash) => withStore("readonly", (store) => store.get(hash) as IDBRequest<StoredFace>),
-		readAll: () => withStore("readonly", (store) => store.getAll() as IDBRequest<StoredFace[]>),
+		read: async (hash) => (await openDb()).get(FACE_STORE_NAME, hash),
+		readAll: async () => (await openDb()).getAll(FACE_STORE_NAME),
 		write: async (record) => {
-			await withStore("readwrite", (store) => store.put(record));
+			await (await openDb()).put(FACE_STORE_NAME, record);
 		},
 		remove: async (hash) => {
-			await withStore("readwrite", (store) => store.delete(hash));
+			await (await openDb()).delete(FACE_STORE_NAME, hash);
 		}
 	};
 }

@@ -16,6 +16,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "fs";
 import { resolve, dirname } from "path";
 import { fileURLToPath } from "url";
 import yaml from "js-yaml";
+import { jsonSchemaToZod } from "json-schema-to-zod";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CONTRACT = resolve(__dirname, "../../contract/asyncapi.yaml");
@@ -93,68 +94,66 @@ function collectActions() {
 }
 
 /**
- * Resolve a property that may be a $ref to a named constraint schema.
- * Returns the resolved schema object.
+ * Drop `default` values: the previous generator ignored them, so a field with a
+ * default stayed optional unless the contract also listed it as required.
+ * `json-schema-to-zod` would otherwise treat the default as a present value.
  */
-function resolveRef(prop) {
-	if (!prop.$ref) return prop;
-	const name = prop.$ref.split("/").pop();
-	return schemas[name] ?? prop;
+function stripDefaults(node) {
+	if (Array.isArray(node)) return node.map(stripDefaults);
+	if (!node || typeof node !== "object") return node;
+
+	const stripped = {};
+	for (const [key, value] of Object.entries(node)) {
+		if (key === "default") continue;
+		stripped[key] = stripDefaults(value);
+	}
+	return stripped;
 }
 
 /**
- * Map a JSON Schema property to a Zod chain string (without 'z.' prefix call).
+ * `json-schema-to-zod` options shared by every conversion. Defaults and
+ * descriptions are off to keep the output to validation alone.
  *
- * A property marked `x-any: true` is a permissive pass-through: its concrete
- * shape is validated elsewhere (e.g. server-side against a prompt's
- * response_schema), so it must accept any JSON value → `z.unknown()`.
+ * The override keeps the two conventions the hand-written generator had:
+ * `x-any` is a pass-through, and an object below the root (inline or behind a
+ * `$ref`) is opaque — the server owns that shape and the client only validates
+ * the envelope, so `z.looseObject({})` stays. A `$ref` to a scalar resolves to
+ * the constraint schema.
  */
-function propToZod(prop) {
-	const resolved = resolveRef(prop);
-	if (resolved["x-any"] === true) return "z.unknown()";
-	const t = resolved.type ?? "string";
-
-	let chain = "";
-	if (resolved.enum) {
-		const values = resolved.enum.map((value) => JSON.stringify(value)).join(", ");
-		chain = `z.enum([${values}])`;
-	} else if (t === "string") {
-		chain = "z.string()";
-		if (resolved.minLength !== undefined) chain += `.min(${resolved.minLength})`;
-		if (resolved.maxLength !== undefined) chain += `.max(${resolved.maxLength})`;
-		if (resolved.pattern) chain += `.regex(/${resolved.pattern}/)`;
-	} else if (t === "integer" || t === "number") {
-		chain = "z.number().int()";
-		if (resolved.minimum !== undefined) chain += `.min(${resolved.minimum})`;
-		if (resolved.maximum !== undefined) chain += `.max(${resolved.maximum})`;
-	} else if (t === "boolean") {
-		chain = "z.boolean()";
-	} else if (t === "array") {
-		const items = resolved.items ? propToZod(resolved.items) : "z.unknown()";
-		chain = `z.array(${items})`;
-		if (resolved.maxItems !== undefined) chain += `.max(${resolved.maxItems})`;
-	} else if (t === "object") {
-		chain = "z.looseObject({})";
-	} else {
-		chain = "z.unknown()";
+const ZOD_OPTIONS = {
+	module: "none",
+	noImport: true,
+	zodVersion: 4,
+	withoutDefaults: true,
+	withoutDescribes: true,
+	parserOverride: (node, refs) => {
+		if (node["x-any"] === true) return "z.unknown()";
+		if (typeof node.$ref === "string") {
+			const name = node.$ref.split("/").pop();
+			const target = schemas[name];
+			if (!target) return undefined;
+			return target.type === "object" ? "z.looseObject({})" : propToZod(target);
+		}
+		if (refs.path.length > 0 && node.type === "object") return "z.looseObject({})";
+		return undefined;
 	}
-	return chain;
+};
+
+/** One JSON Schema fragment as a Zod expression (no `z.`-less prefix). */
+function propToZod(prop) {
+	return jsonSchemaToZod(stripDefaults(prop), ZOD_OPTIONS);
 }
 
-/** Generate a z.object({...}) string from a schema definition. */
+/** Generate a z.object({...}) expression from a schema definition. */
 function schemaToZod(_schemaName, schema) {
-	const props = schema.properties ?? {};
-	const required = new Set(schema.required ?? []);
-
-	const fields = Object.entries(props)
-		.filter(([k]) => k !== "action" && k !== "request_id") // envelope fields excluded
-		.map(([k, prop]) => {
-			let zodExpr = propToZod(prop);
-			if (!required.has(k)) zodExpr += ".optional()";
-			return `    ${k}: ${zodExpr}`;
-		});
-
-	return `z.object({\n${fields.join(",\n")}\n})`;
+	// Envelope fields are added by the message schema, never by the payload.
+	const properties = Object.fromEntries(
+		Object.entries(schema.properties ?? {}).filter(
+			([key]) => key !== "action" && key !== "request_id"
+		)
+	);
+	const required = (schema.required ?? []).filter((key) => key in properties);
+	return propToZod({ ...schema, properties, required });
 }
 
 // Constraint schemas: named scalar schemas (not objects/arrays) reused inside
