@@ -63,7 +63,10 @@ export function activeSale(
 	return { price: sale.price, percentOff: Math.round((1 - sale.price / item.price) * 100) };
 }
 
-/** The price a buyer pays now: the sale price in its window, else the list price. */
+/**
+ * The display price: the sale price inside the item's sale window, else the
+ * list price. Display only; the purchase path still charges the list price.
+ */
 export function effectivePrice(item: CatalogueItem, nowMs: number): number {
 	return activeSale(item, nowMs)?.price ?? item.price;
 }

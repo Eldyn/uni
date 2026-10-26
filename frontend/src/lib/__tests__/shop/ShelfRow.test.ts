@@ -26,6 +26,11 @@ const renderItem = createRawSnippet((item: () => CatalogueItem) => ({
 	render: () => `<span class="probe-item">${item().id}</span>`
 }));
 
+function accessibleDescription(element: HTMLElement): string {
+	const ids = element.getAttribute("aria-describedby")?.split(" ") ?? [];
+	return ids.map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+}
+
 function makeSpec(overrides: Partial<ShelfRowSpec> = {}): ShelfRowSpec {
 	return {
 		id: "new",
@@ -72,6 +77,24 @@ describe("ShelfRow", () => {
 
 		await fireEvent.click(screen.getByRole("button", { name: /See all/ }));
 		expect(onseeall).toHaveBeenCalledTimes(1);
+	});
+
+	it("describes each See all button by its own row title", () => {
+		render(ShelfRow, { props: { spec: makeSpec(), render: renderItem, onseeall: vi.fn() } });
+		render(ShelfRow, {
+			props: {
+				spec: makeSpec({ id: "popular", title: { kind: "literal", text: "Hat week" } }),
+				render: renderItem,
+				onseeall: vi.fn()
+			}
+		});
+
+		const buttons = screen.getAllByRole("button", { name: /See all/ });
+		expect(buttons.map((button) => button.getAttribute("aria-describedby"))).toEqual([
+			"shelf-row-title-new",
+			"shelf-row-title-popular"
+		]);
+		expect(buttons.map((button) => accessibleDescription(button))).toEqual(["New", "Hat week"]);
 	});
 
 	it("renders nothing for an empty row", () => {

@@ -33,7 +33,12 @@
 	<section class="shelf-row" data-row-id={spec.id} aria-labelledby={headingId}>
 		<header class="shelf-header">
 			<h2 class="shelf-title" id={headingId}>{title}</h2>
-			<button type="button" class="shelf-see-all pixel-corners" onclick={onseeall}>
+			<button
+				type="button"
+				class="shelf-see-all pixel-corners"
+				aria-describedby={headingId}
+				onclick={onseeall}
+			>
 				<span>{seeAllLabel}</span>
 				<span class="pixelart-icons-font-chevron-right" aria-hidden="true"></span>
 			</button>

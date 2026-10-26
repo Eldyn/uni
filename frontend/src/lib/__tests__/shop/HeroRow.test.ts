@@ -198,7 +198,7 @@ describe("HeroRow", () => {
 		expect(dots).toHaveLength(6);
 		expect(dots[0].getAttribute("aria-current")).toBe("true");
 		expect(dots[1].getAttribute("aria-current")).toBeNull();
-		expect(screen.getByRole("button", { name: "Hero 2 of 6" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Featured 2 of 6" })).toBeTruthy();
 	});
 
 	it("follows the scroll position with the current dot", async () => {

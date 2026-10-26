@@ -13,7 +13,7 @@
 
 	/**
 	 * Resolve a shop message key, falling back to the English default when the
-	 * key does not exist yet (the i18n catalogue lands after the components).
+	 * key does not exist, such as a catalogue item without a translated name.
 	 */
 	export function shopItemText(
 		key: string,

@@ -620,7 +620,7 @@
 	"shop_hero_prev": "Previous",
 	"shop_hero_next": "Next",
 	"shop_hero_label": "Featured",
-	"shop_hero_dot": "Hero {index} of {count}",
+	"shop_hero_dot": "Featured {index} of {count}",
 	"shop_see_all": "See all",
 	"shop_types_label": "Browse by type",
 	"shop_row_new": "New",
