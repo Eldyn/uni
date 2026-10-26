@@ -165,7 +165,7 @@
 	/* Exit, not a section: set apart from the items by a divider. */
 	.shell-context-bar-back {
 		flex: none;
-		min-width: 56px;
+		min-width: var(--navbar-height, 56px);
 		border-left: 2px solid var(--border);
 	}
 
