@@ -19,9 +19,9 @@
  * @brief Content gate for the shipped sound packs.
  *
  * The `uni` pack owns seven match cues, each with an AAC-LC `.m4a` and an Ogg
- * Opus `.ogg` take, and `mods/test` keeps its dice click reachable through the
- * deprecated `sound` slot reference. The assertions live at the loader and
- * `defs` seams so a content edit cannot pass by changing a fixture.
+ * Opus `.ogg` take, and `mods/test` keeps its dice click in an explicit
+ * `uni:sounds` cue. The assertions live at the loader and `defs` seams so a
+ * content edit cannot pass by changing a fixture.
  */
 
 namespace fs = std::filesystem;
@@ -213,6 +213,7 @@ TEST_CASE("mod sfx: the test mod's roll cue resolves to both codecs") {
 
     const SoundCueDef* roll = FindCue(*bundle, "roll");
     REQUIRE(roll != nullptr);
+    CHECK_FALSE(roll->from_slot);
     REQUIRE(roll->takes.size() == 2);
     CHECK(Codecs(*roll) == kBothCodecs);
     for (const auto& take : roll->takes) {
@@ -221,11 +222,9 @@ TEST_CASE("mod sfx: the test mod's roll cue resolves to both codecs") {
         CHECK(take.duration_ms > 0);
     }
 
-    /* INFO: the legacy `sound` slot keeps its bare `value` reference; the
-     *       explicit cue supplies the two takes that play. Do not pin the
-     *       coexistence warning: it is a migration detail, not this gate. */
     const ModReport* report = FindReport(load, "test");
     REQUIRE(report != nullptr);
+    CHECK_FALSE(HasWarning(report->warnings, "asset.sound.slot_form"));
     CHECK_FALSE(HasWarning(report->warnings, "asset.sound.silent"));
     CHECK_FALSE(HasWarning(report->warnings, "asset.sound.cover"));
 }

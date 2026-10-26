@@ -2,9 +2,7 @@
   "id": "sfx",
   "license": "CC0-1.0",
   "author": "eldyn",
-  "slots": {
-    "sound": [{ "tier": "low", "value": "roll" }]
-  },
+  "slots": {},
   "uni:sounds": {
     "format_version": "1.0.0",
     "cues": {
