@@ -1172,13 +1172,55 @@ describe("ShopScreen nav context", () => {
 		expect(storeNavContext.current?.activeId).toBe("sale");
 	});
 
-	it("goes back through the navigation store", () => {
+	it("goes back through the navigation store from Home", () => {
 		render(ShopScreen);
 		flushSync();
 
 		storeNavContext.current?.onBack();
 
 		expect(storeNavigation.back).toHaveBeenCalledOnce();
+	});
+
+	it("goes back from a type grid to Home without leaving the Shop", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(container.querySelector('.type-tile[data-type="avatar"]')!);
+		expect(container.querySelector("[data-hero-id]")).toBeNull();
+
+		storeNavContext.current?.onBack();
+		flushSync();
+
+		expect(storeNavigation.back).not.toHaveBeenCalled();
+		expect(storeShopSpace.feed).toBe("home");
+		expect(container.querySelector("[data-hero-id]")).toBeTruthy();
+		await vi.waitFor(() =>
+			expect(container.querySelector(".shop-main")?.contains(document.activeElement)).toBe(true)
+		);
+	});
+
+	it("goes back from a themed row grid to Home without leaving the Shop", async () => {
+		setCatalogueForTest(
+			fixture({ curation: { hero: [], rows: [{ title: "Hat week", itemIds: ["uni:hat_cap"] }] } })
+		);
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(container.querySelector('[data-row-id="theme-0"] .shelf-see-all')!);
+
+		storeNavContext.current?.onBack();
+		flushSync();
+
+		expect(storeNavigation.back).not.toHaveBeenCalled();
+		expect(container.querySelector('[data-row-id="theme-0"]')).toBeTruthy();
+	});
+
+	it("marks no feed active while a type grid is open", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		expect(storeNavContext.current?.activeId).toBe("home");
+
+		await fireEvent.click(container.querySelector('.type-tile[data-type="avatar"]')!);
+
+		expect(storeNavContext.current?.activeId).toBeNull();
 	});
 
 	it("clears the nav context on unmount", () => {

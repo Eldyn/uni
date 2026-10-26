@@ -146,7 +146,9 @@
 	);
 
 	const feed = $derived(storeShopSpace.feed);
-	const showHome = $derived(feed === "home" && typeFeed === null && themeRowId === null);
+	/** True while a type tile or a See all grid sits over the current feed. */
+	const drilledIn = $derived(typeFeed !== null || themeRowId !== null);
+	const showHome = $derived(feed === "home" && !drilledIn);
 
 	const previewLabel = $derived(shopItemText("shop_preview", "Preview", locale));
 	const emptyLabel = $derived(shopItemText("shop_empty_slot", "Nothing here yet.", locale));
@@ -261,6 +263,25 @@
 	async function focusGridTitle(): Promise<void> {
 		await tick();
 		mainEl?.querySelector<HTMLElement>(".feed-title")?.focus();
+	}
+
+	/** Back from a type or themed grid shows Home; from a feed it leaves the Shop. */
+	function goBack(): void {
+		if (!drilledIn) {
+			storeNavigation.back();
+			return;
+		}
+		selectFeed("home");
+		void focusHome();
+	}
+
+	/** Back on Home lands on the first shelf card, else the first type tile. */
+	async function focusHome(): Promise<void> {
+		await tick();
+		const target =
+			mainEl?.querySelector<HTMLElement>('[data-row-id] [data-item-id][tabindex="0"]') ??
+			mainEl?.querySelector<HTMLElement>(".type-tile");
+		target?.focus();
 	}
 
 	function openType(type: ShopType): void {
@@ -418,10 +439,10 @@
 			// INFO: a getter, so picking a feed restyles the nav without
 			// re-registering the whole context.
 			get activeId() {
-				return storeShopSpace.feed;
+				return drilledIn ? null : storeShopSpace.feed;
 			},
 			onSelect: (id) => selectFeed(id as ShopFeed),
-			onBack: () => storeNavigation.back()
+			onBack: goBack
 		};
 		return () => (storeNavContext.current = undefined);
 	});
