@@ -716,7 +716,12 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         json cases = json::array();
         cases.push_back(
             json{{"when_key", site.id + "#when"}, {"next", then_entry}});
-        AddNode(json{{"id", site.id}, {"cases", cases}, {"else", else_entry}});
+        // INFO: `when_source` retains the authored condition so a mutation's
+        //       `$replaced.when` can copy it; the Resolver reads `when_key`.
+        AddNode(json{{"id", site.id},
+                     {"cases", cases},
+                     {"else", else_entry},
+                     {"when_source", body["when"]}});
         // INFO: each branch is its own scope: a `let` inside one branch binds
         //       only the steps that follow it in that branch. A `when` that is
         //       true guarantees the variables it narrowed, so `then` may read
@@ -825,8 +830,12 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         schema.variables[name] = match::expr::VariableInfo{*checked.type, false};
         guard.bound.insert(name);
         step_guard.bound.insert(name);
+        // INFO: `value` retains the authored source for `$replaced.value`; the
+        //       parsed expression lives in `expr_key`.
         json node = json{{"id", site.id},
-                         {"let", {{"name", name}, {"expr_key", site.id + "#let"}}}};
+                         {"let", {{"name", name},
+                                  {"expr_key", site.id + "#let"},
+                                  {"value", source}}}};
         if (!next.empty()) node["next"] = next;
         AddNode(std::move(node));
         return;

@@ -43,8 +43,10 @@
  * front of it; `insert_before`/`insert_after` therefore address the guard as
  * the step entry and the step continuation respectively, so a spliced step
  * never inherits the target's guard. `BehaviorGraph::step_chain` supplies the
- * continuation of a top-level step; a graph without a chain falls back to the
- * step's own route.
+ * continuation of a top-level step. A list is compiled against a sentinel next
+ * and resolved only after prefixing, so an injected id cannot capture the
+ * external edge. Without a chain, a continuation is inferred only when the
+ * step has a single unambiguous route; otherwise the splice is refused.
  */
 
 namespace match::engine {
@@ -61,6 +63,37 @@ constexpr std::string_view kGuardSuffix = "#guard";
 /** INFO: top-level route keys that hold a single node id. */
 constexpr const char* kSingleRoutes[] = {"next", "else", "default",
                                          "default_route"};
+
+/**
+ * INFO: the continuation a spliced step list is compiled against.
+ *
+ * A compiled list numbers its nodes `s0`, `s1`, ... and restarts for every
+ * list, so any real continuation id can collide with one of the list's own
+ * ids. Substituting the real next only after the list is prefixed keeps the
+ * external edge out of the rename domain. The sentinel cannot be a node id:
+ * authored step ids are `[a-z0-9_]+` and generated ids are `s<N>`/`#guard`.
+ */
+constexpr std::string_view kExternalNext = "\x1f" "external-next";
+
+/** @brief A `std::size_t` sentinel for "not found". */
+constexpr std::size_t kNpos = static_cast<std::size_t>(-1);
+
+/** @brief `node[key]` as a string when it holds one, else empty. */
+std::string StringField(const json& node, std::string_view key) {
+    if (!node.is_object()) return std::string();
+    const auto found = node.find(std::string(key));
+    if (found == node.end() || !found->is_string()) return std::string();
+    return found->get<std::string>();
+}
+
+/** @brief Index of the node whose `id` is `id`, or `kNpos`. */
+std::size_t IndexOfId(const json& nodes, const std::string& id) {
+    if (!nodes.is_array() || id.empty()) return kNpos;
+    for (std::size_t index = 0; index < nodes.size(); ++index) {
+        if (StringField(nodes[index], "id") == id) return index;
+    }
+    return kNpos;
+}
 
 /** @brief True when `id` names a compiled `<step>#guard` node. */
 bool IsGuardId(std::string_view id) {
@@ -80,8 +113,7 @@ json NodesOf(const modload::BehaviorGraph& graph) {
 
 /** @brief True when `node` is the `call_original` splice marker. */
 bool IsMarker(const json& node) {
-    return node.is_object()
-        && node.value("op", std::string()) == kCallOriginalOp;
+    return node.is_object() && StringField(node, "op") == kCallOriginalOp;
 }
 
 /** @brief True when `node` carries one of the Resolver's node kinds. */
@@ -98,7 +130,7 @@ std::string EntryId(const json& nodes) {
     if (!nodes.is_array()) return std::string();
     for (const json& node : nodes) {
         if (!IsRoutable(node)) continue;
-        std::string id = node.value("id", std::string());
+        std::string id = StringField(node, "id");
         if (!id.empty()) return id;
     }
     return std::string();
@@ -110,7 +142,7 @@ std::set<std::string> CollectIds(const json& nodes) {
     if (!nodes.is_array()) return ids;
     for (const json& node : nodes) {
         if (!node.is_object()) continue;
-        std::string id = node.value("id", std::string());
+        std::string id = StringField(node, "id");
         if (!id.empty()) ids.insert(id);
     }
     return ids;
@@ -320,7 +352,7 @@ Prepared Prepare(const modload::BehaviorGraph& graph, const std::string& prefix,
                          "splicing a mutation graph");
             continue;
         }
-        std::string old = node.value("id", std::string());
+        std::string old = StringField(node, "id");
         std::string base = prefix + (old.empty() ? std::string("anon") : old);
         ids.emplace_back(old, UniqueId(base, used));
         kept.push_back(index);
@@ -364,8 +396,8 @@ void SpliceMarkers(Prepared& injected, const std::string& original_entry) {
     bool first = true;
     for (std::size_t index : injected.marker_indices) {
         json& marker = injected.nodes[index];
-        const std::string id = marker.value("id", std::string());
-        const std::string next = marker.value("next", std::string());
+        const std::string id = StringField(marker, "id");
+        const std::string next = StringField(marker, "next");
         json fork = json::object();
         fork["id"] = id;
         fork["branches"] = json::array();
@@ -469,13 +501,31 @@ json ApplyWrap(const json& current, ParsedTables& tables,
 
 // --- Step mutations --------------------------------------------------------
 
+/**
+ * @brief True when `node` is a synthetic veto head, not an `if` step.
+ *
+ * A veto head is a `cases` node whose cases carry the inline `when` condition;
+ * a compiled `if` step carries `when_key` into the parsed-condition table. The
+ * head has no public step verb, so a by-verb mutation cannot select it.
+ */
+bool IsVetoHead(const json& node) {
+    if (!node.is_object()) return false;
+    const auto cases = node.find("cases");
+    if (cases == node.end() || !cases->is_array()) return false;
+    for (const json& entry : *cases) {
+        if (!entry.is_object()) continue;
+        if (entry.contains("when") && !entry.contains("when_key")) return true;
+    }
+    return false;
+}
+
 /** @brief The verb a compiled step node implements, empty for non-steps. */
 std::string NodeVerb(const json& node) {
     if (!node.is_object()) return std::string();
-    const std::string id = node.value("id", std::string());
+    const std::string id = StringField(node, "id");
     if (IsGuardId(id)) return std::string();  // A guard is not a step.
     if (node.contains("op")) {
-        const std::string op = node.value("op", std::string());
+        const std::string op = StringField(node, "op");
         if (const modload::StepSignature* signature =
                 modload::FindStepByRuntimeOp(op);
             signature != nullptr) {
@@ -487,7 +537,9 @@ std::string NodeVerb(const json& node) {
     if (node.contains("let")) return "let";
     if (node.contains("randomize")) return "randomize";
     if (node.contains("window")) return "open_window";
-    if (node.contains("cases")) return "if";
+    if (node.contains("cases")) {
+        return IsVetoHead(node) ? std::string() : std::string("if");
+    }
     return std::string();
 }
 
@@ -500,34 +552,137 @@ struct StepMatch {
     std::string verb;
 };
 
+/**
+ * @brief Node ids a flow step owns as branch entries.
+ *
+ * A step nested in an `if`/`randomize`/window branch is targeted by one of
+ * these routes, never by a top-level fall-through. Guard `cases[].next` is
+ * excluded: a guard routes to its own verb node and to the step's
+ * continuation, both of which are top-level.
+ *
+ * Used only for a graph with no `step_chain` (legacy or hand-built); a
+ * compiled graph answers "top-level" from the chain itself.
+ */
+std::set<std::string> NestedBranchEntries(const json& nodes) {
+    std::set<std::string> nested;
+    if (!nodes.is_array()) return nested;
+    const auto add = [&nested](const json* value) {
+        if (value == nullptr || !value->is_string()) return;
+        const std::string target = value->get<std::string>();
+        if (!target.empty()) nested.insert(target);
+    };
+    for (const json& node : nodes) {
+        if (!node.is_object()) continue;
+        if (!IsGuardId(StringField(node, "id"))) {
+            const auto cases = node.find("cases");
+            if (cases != node.end() && cases->is_array()) {
+                for (const json& entry : *cases) {
+                    if (!entry.is_object()) continue;
+                    const auto next = entry.find("next");
+                    if (next != entry.end()) add(&*next);
+                }
+            }
+        }
+        const auto randomize = node.find("randomize");
+        if (randomize != node.end() && randomize->is_array()) {
+            for (const json& branch : *randomize) {
+                if (!branch.is_object()) continue;
+                if (branch.contains("next")) add(&branch["next"]);
+            }
+        }
+        const auto respond = node.find("on_response");
+        if (respond != node.end() && respond->is_object()) {
+            for (auto it = respond->begin(); it != respond->end(); ++it) {
+                add(&it.value());
+            }
+        }
+        const auto window = node.find("window");
+        if (window != node.end() && window->is_object()) {
+            const auto nested_respond = window->find("on_response");
+            if (nested_respond != window->end()
+                && nested_respond->is_object()) {
+                for (auto it = nested_respond->begin();
+                     it != nested_respond->end(); ++it) {
+                    add(&it.value());
+                }
+            }
+        }
+    }
+    return nested;
+}
+
+/**
+ * @brief Candidate verb-node indices for a by-verb selector.
+ *
+ * A compiled graph supplies `step_chain`, the authoritative top-level entries
+ * in source order; a guarded entry names the `<id>#guard` node, so resolve it
+ * to the verb node. Without a chain, every routable non-guard node is a
+ * candidate except nodes a flow step owns as a branch entry.
+ */
+std::vector<std::size_t> VerbCandidates(const json& nodes,
+                                        const std::vector<std::string>& chain) {
+    std::vector<std::size_t> candidates;
+    if (!nodes.is_array()) return candidates;
+    if (!chain.empty()) {
+        const auto consider = [&candidates, &nodes](std::string id) {
+            if (IsGuardId(id)) {
+                id = id.substr(0, id.size() - kGuardSuffix.size());
+            }
+            const std::size_t index = IndexOfId(nodes, id);
+            if (index == kNpos) return;
+            if (std::find(candidates.begin(), candidates.end(), index)
+                != candidates.end()) {
+                return;
+            }
+            candidates.push_back(index);
+        };
+        for (const std::string& entry : chain) consider(entry);
+        return candidates;
+    }
+    const std::set<std::string> nested = NestedBranchEntries(nodes);
+    for (std::size_t index = 0; index < nodes.size(); ++index) {
+        const json& node = nodes[index];
+        if (!IsRoutable(node)) continue;
+        const std::string id = StringField(node, "id");
+        if (IsGuardId(id)) continue;
+        if (!nested.empty() && nested.count(id) != 0) continue;
+        if (NodeVerb(node).empty()) continue;
+        candidates.push_back(index);
+    }
+    return candidates;
+}
+
 /** @brief Locate the node a mutation's `id` or `verb` selector names. */
 std::optional<StepMatch> FindStep(const json& nodes,
+                                  const std::vector<std::string>& chain,
                                   const modload::MutationDef& mutation,
                                   bool& ambiguous) {
     ambiguous = false;
     if (!nodes.is_array()) return std::nullopt;
     std::vector<std::size_t> matches;
-    for (std::size_t index = 0; index < nodes.size(); ++index) {
-        const json& node = nodes[index];
-        if (!IsRoutable(node)) continue;
-        const std::string id = node.value("id", std::string());
-        if (IsGuardId(id)) continue;
-        if (mutation.step_id.has_value()) {
-            if (id == *mutation.step_id) matches.push_back(index);
-        } else if (mutation.step_verb.has_value()) {
-            if (NodeVerb(node) == *mutation.step_verb) matches.push_back(index);
+    if (mutation.step_id.has_value()) {
+        const std::size_t index = IndexOfId(nodes, *mutation.step_id);
+        if (index != kNpos && IsRoutable(nodes[index])
+            && !IsGuardId(StringField(nodes[index], "id"))) {
+            matches.push_back(index);
+        }
+    } else if (mutation.step_verb.has_value()) {
+        for (std::size_t index : VerbCandidates(nodes, chain)) {
+            if (NodeVerb(nodes[index]) == *mutation.step_verb) {
+                matches.push_back(index);
+            }
         }
     }
     if (matches.empty()) return std::nullopt;
     ambiguous = matches.size() > 1 && mutation.step_verb.has_value();
     StepMatch match;
     match.verb_index = matches.front();
-    match.node_id = nodes[match.verb_index].value("id", std::string());
+    match.node_id = StringField(nodes[match.verb_index], "id");
     match.verb = NodeVerb(nodes[match.verb_index]);
     match.entry = match.node_id;
     const std::string guard = match.node_id + std::string(kGuardSuffix);
     for (std::size_t index = 0; index < nodes.size(); ++index) {
-        if (nodes[index].value("id", std::string()) == guard) {
+        if (StringField(nodes[index], "id") == guard) {
             match.guard_index = index;
             match.entry = guard;
             break;
@@ -553,58 +708,72 @@ std::string ChainContinuation(const std::vector<std::string>& chain,
     return chain[index + 1];
 }
 
+/** @brief A step's continuation plus whether it could be determined exactly. */
+struct Continuation {
+    std::string entry;
+    bool exact = true;
+};
+
+/** @brief Every route value of `node`, when all of them are strings. */
+std::optional<std::vector<std::string>> RouteTargets(const json& node) {
+    if (!node.is_object()) return std::nullopt;
+    std::vector<std::string> targets;
+    bool valid = true;
+    json copy = node;
+    ForEachRoute(copy, [&targets, &valid](json& value) {
+        if (!value.is_string()) {
+            valid = false;
+            return;
+        }
+        targets.push_back(value.get<std::string>());
+    });
+    if (!valid) return std::nullopt;
+    return targets;
+}
+
 /**
  * @brief The step's continuation when the graph carries no top-level chain.
  *
- * Reads the step's own fall-through route. Flow steps whose branches diverge
- * have no single route, so this is a documented fallback; a compiled rule
- * always supplies `step_chain`, which is exact.
+ * A non-flow node has exactly one fall-through (`next`, or end of graph). A
+ * flow node's routes are its *branch entries*, not necessarily the next
+ * top-level step: an `if`'s `else`, a window's `default`/`on_response` and a
+ * `randomize` branch all point into the step. Those are exact only when every
+ * route agrees and the shared target is not a branch entry owned by another
+ * flow step (i.e. all branches are empty). Otherwise the continuation cannot
+ * be inferred and the caller must refuse the mutation.
  */
-std::string RouteContinuation(const json& nodes, const StepMatch& match) {
+Continuation RouteContinuation(const json& nodes, const StepMatch& match,
+                               const std::set<std::string>& nested) {
     if (!nodes.is_array() || match.verb_index >= nodes.size()) {
-        return std::string();
+        return Continuation{std::string(), false};
     }
     const json& node = nodes[match.verb_index];
-    if (node.contains("next") && node["next"].is_string()) {
-        return node["next"].get<std::string>();
+    if (!node.is_object()) return Continuation{std::string(), false};
+    if (node.contains("op") || node.contains("set") || node.contains("let")) {
+        const auto next = node.find("next");
+        if (next == node.end()) return Continuation{std::string(), true};
+        if (!next->is_string()) return Continuation{std::string(), false};
+        return Continuation{next->get<std::string>(), true};
     }
-    if (node.contains("else") && node["else"].is_string()) {
-        return node["else"].get<std::string>();
+    const std::optional<std::vector<std::string>> targets = RouteTargets(node);
+    if (!targets.has_value() || targets->empty()) {
+        return Continuation{std::string(), false};
     }
-    if (node.contains("window") && node["window"].is_object()) {
-        const auto found = node["window"].find("default");
-        if (found != node["window"].end() && found->is_string()) {
-            return found->get<std::string>();
-        }
+    const std::string& first = targets->front();
+    for (const std::string& target : *targets) {
+        if (target != first) return Continuation{first, false};
     }
-    if (node.contains("randomize") && node["randomize"].is_array()) {
-        std::string shared;
-        bool first = true;
-        for (const json& branch : node["randomize"]) {
-            if (!branch.is_object() || !branch.contains("next")
-                || !branch["next"].is_string()) {
-                return std::string();
-            }
-            const std::string next = branch["next"].get<std::string>();
-            if (first) {
-                shared = next;
-                first = false;
-            } else if (next != shared) {
-                return std::string();
-            }
-        }
-        return shared;
-    }
-    return std::string();
+    if (nested.count(first) != 0) return Continuation{first, false};
+    return Continuation{first, true};
 }
 
 /** @brief The continuation a step mutation must chain its list to. */
-std::string StepContinuation(const std::vector<std::string>& chain,
-                             const json& nodes, const StepMatch& match) {
-    if (ChainIndex(chain, match.entry) != static_cast<std::size_t>(-1)) {
-        return ChainContinuation(chain, match.entry);
+Continuation StepContinuation(const std::vector<std::string>& chain,
+                              const json& nodes, const StepMatch& match) {
+    if (ChainIndex(chain, match.entry) != kNpos) {
+        return Continuation{ChainContinuation(chain, match.entry), true};
     }
-    return RouteContinuation(nodes, match);
+    return RouteContinuation(nodes, match, NestedBranchEntries(nodes));
 }
 
 /** @brief Every node reachable from `entry` without crossing `stop`. */
@@ -620,7 +789,8 @@ std::set<std::string> StepSubtree(const json& nodes, const std::string& entry,
         if (!visited.insert(id).second) continue;
         const json* node = nullptr;
         for (const json& candidate : nodes) {
-            if (candidate.value("id", std::string()) == id) {
+            if (!candidate.is_object()) continue;
+            if (StringField(candidate, "id") == id) {
                 node = &candidate;
                 break;
             }
@@ -666,7 +836,8 @@ void RedirectExits(json& nodes, const std::set<std::string>& subtree,
      *       empty-route pass below leaves them alone. */
     std::set<const json*> response_routes;
     for (json& node : nodes) {
-        if (subtree.count(node.value("id", std::string())) == 0) continue;
+        if (!node.is_object()) continue;
+        if (subtree.count(StringField(node, "id")) == 0) continue;
         auto respond = node.find("on_response");
         if (respond != node.end() && respond->is_object()) {
             for (auto it = respond->begin(); it != respond->end(); ++it) {
@@ -682,7 +853,8 @@ void RedirectExits(json& nodes, const std::set<std::string>& subtree,
         }
     }
     for (json& node : nodes) {
-        if (subtree.count(node.value("id", std::string())) == 0) continue;
+        if (!node.is_object()) continue;
+        if (subtree.count(StringField(node, "id")) == 0) continue;
         ForEachRoute(node, [&](json& value) {
             if (!value.is_string()) return;
             const std::string target = value.get<std::string>();
@@ -710,7 +882,7 @@ void RedirectExits(json& nodes, const std::set<std::string>& subtree,
 void MoveToFront(json& nodes, const std::string& id) {
     if (!nodes.is_array() || id.empty()) return;
     for (std::size_t index = 0; index < nodes.size(); ++index) {
-        if (nodes[index].value("id", std::string()) != id) continue;
+        if (StringField(nodes[index], "id") != id) continue;
         if (index == 0) return;
         json moved = nodes[index];
         nodes.erase(nodes.begin() + static_cast<std::ptrdiff_t>(index));
@@ -726,10 +898,11 @@ void PruneUnreachable(json& nodes) {
         if (nodes.is_array() && !nodes.empty()) nodes = json::array();
         return;
     }
-    const std::set<std::string> keep = StepSubtree(nodes, entry, std::string());
+    std::set<std::string> keep = StepSubtree(nodes, entry, std::string());
     json kept = json::array();
     for (const json& node : nodes) {
-        const std::string id = node.value("id", std::string());
+        if (!node.is_object()) continue;
+        const std::string id = StringField(node, "id");
         if (keep.count(id) != 0) kept.push_back(node);
     }
     nodes = std::move(kept);
@@ -841,15 +1014,104 @@ std::optional<bool> TargetMatches(const modload::MutationDef& mutation,
     return *matched;
 }
 
-/** @brief One JSON value rendered as expression source, or empty. */
-std::string RenderReplacedValue(const json& value) {
+/** @brief Normalise a compiled argument into a `$replaced` value. */
+json ReplacedValue(const json& value) {
+    if (value.is_object() && value.size() == 1
+        && value.contains("$expression") && value["$expression"].is_string()) {
+        return value["$expression"].get<std::string>();
+    }
+    return value;
+}
+
+/**
+ * @brief The `$replaced` map for a compiled step node.
+ *
+ * Op steps map runtime argument names back to authored names through the step
+ * catalogue. Flow and string-bodied steps keep their arguments outside `args`,
+ * so each kind reads its own fields: window options and branch presence, the
+ * `set` assignment source, the `let` name/value, the `if` condition and the
+ * `randomize` branch descriptors. Objects/arrays stay as values: an exact
+ * `$replaced.<key>` can carry them, an inline mention is rejected by
+ * `SubstituteInline`.
+ */
+json ReplacedArguments(const json& node) {
+    json replaced = json::object();
+    if (!node.is_object()) return replaced;
+    if (const auto args = node.find("args");
+        args != node.end() && args->is_object()) {
+        const modload::StepSignature* signature =
+            modload::FindStepByRuntimeOp(StringField(node, "op"));
+        if (signature == nullptr) {
+            for (auto it = args->begin(); it != args->end(); ++it) {
+                replaced[it.key()] = ReplacedValue(it.value());
+            }
+        } else {
+            for (const modload::StepArgument& spec : signature->args) {
+                const auto found = args->find(spec.runtime_name);
+                if (found != args->end()) {
+                    replaced[spec.name] = ReplacedValue(*found);
+                }
+            }
+        }
+        return replaced;
+    }
+    if (const auto window = node.find("window");
+        window != node.end() && window->is_object()) {
+        for (const char* key : {"responders", "respond_with", "accepts",
+                                "duration_ms", "hold_turn", "deflect",
+                                "reopen"}) {
+            const auto found = window->find(key);
+            if (found != window->end()) {
+                replaced[key] = ReplacedValue(*found);
+            }
+        }
+        bool nobody = !StringField(node, "default").empty();
+        if (!nobody) nobody = !StringField(*window, "default").empty();
+        bool someone = false;
+        if (const auto respond = node.find("on_response");
+            respond != node.end() && respond->is_object()) {
+            someone = !StringField(*respond, "response").empty();
+        }
+        replaced["if_nobody_responds"] = nobody;
+        replaced["if_someone_responds"] = someone;
+        return replaced;
+    }
+    if (const auto set = node.find("set"); set != node.end()) {
+        replaced["set"] = ReplacedValue(*set);
+        return replaced;
+    }
+    if (const auto let = node.find("let");
+        let != node.end() && let->is_object()) {
+        const auto name = let->find("name");
+        if (name != let->end()) replaced["name"] = *name;
+        const auto value = let->find("value");
+        if (value != let->end()) replaced["value"] = ReplacedValue(*value);
+        return replaced;
+    }
+    if (const auto cases = node.find("cases");
+        cases != node.end() && cases->is_array()) {
+        const auto when = node.find("when_source");
+        if (when != node.end()) replaced["when"] = *when;
+        replaced["cases"] = *cases;
+        replaced["else"] = StringField(node, "else");
+        return replaced;
+    }
+    if (const auto randomize = node.find("randomize");
+        randomize != node.end() && randomize->is_array()) {
+        replaced["branches"] = *randomize;
+        replaced["branch_count"] = randomize->size();
+        return replaced;
+    }
+    return replaced;
+}
+
+/** @brief Render a scalar `$replaced` value as expression source. */
+std::optional<std::string> RenderReplacedValue(const json& value) {
     if (value.is_boolean()) return value.get<bool>() ? "true" : "false";
     if (value.is_number_integer()) {
         return std::to_string(value.get<int64_t>());
     }
-    if (value.is_number()) {
-        return value.dump();
-    }
+    if (value.is_number()) return value.dump();
     if (value.is_string()) {
         std::string quoted = "'";
         for (char character : value.get<std::string>()) {
@@ -863,7 +1125,7 @@ std::string RenderReplacedValue(const json& value) {
         && value.contains("$expression") && value["$expression"].is_string()) {
         return "(" + value["$expression"].get<std::string>() + ")";
     }
-    return std::string();
+    return std::nullopt;  // object/array cannot be inlined.
 }
 
 /** @brief True when `text` starts with `prefix`. */
@@ -871,8 +1133,15 @@ bool StartsWith(std::string_view text, std::string_view prefix) {
     return text.size() >= prefix.size() && text.substr(0, prefix.size()) == prefix;
 }
 
-/** @brief Replace every `$replaced.<arg>` mention in an expression string. */
-std::string SubstituteInline(const std::string& text, const json& args) {
+/**
+ * @brief Replace every `$replaced.<arg>` mention in an expression string.
+ *
+ * `failure` names a referenced argument whose value is an object or array and
+ * therefore cannot be rendered into an expression. An unknown name is left in
+ * place so the step compiler reports it.
+ */
+std::string SubstituteInline(const std::string& text, const json& args,
+                             std::string& failure) {
     constexpr std::string_view kPrefix = "$replaced.";
     std::string out;
     std::size_t cursor = 0;
@@ -892,14 +1161,18 @@ std::string SubstituteInline(const std::string& text, const json& args) {
         }
         const std::string name = text.substr(found + kPrefix.size(),
                                              end - found - kPrefix.size());
-        std::string rendered;
+        std::optional<std::string> rendered;
         if (args.is_object() && args.contains(name)) {
             rendered = RenderReplacedValue(args[name]);
+            if (!rendered.has_value()) {
+                failure = name;
+                return text;
+            }
         }
-        if (rendered.empty()) {
+        if (!rendered.has_value() || rendered->empty()) {
             out.append(text, found, end - found);
         } else {
-            out += rendered;
+            out += *rendered;
         }
         cursor = end;
     }
@@ -910,31 +1183,49 @@ std::string SubstituteInline(const std::string& text, const json& args) {
  * @brief Substitute the replaced step's arguments into a step list.
  *
  * `$replaced` holds the arguments of the replaced step as values (spec 5.11).
- * A value that is exactly `"$replaced.<name>"` becomes the old argument's JSON
- * (a literal or an `{"$expression": ...}` object, both legal argument forms);
+ * A value that is exactly `"$replaced.<name>"` becomes the old argument JSON;
  * a mention inside a larger expression becomes the old value's expression
- * source. An unknown name is left in place so the step compiler reports it and
- * the mutation warns instead of silently dropping the reference.
+ * source. An unknown name is left in place so the step compiler reports it.
+ *
+ * @return The substituted list, or `nullopt` when a referenced value is an
+ *         object/array that cannot be rendered inline. `failure` names it.
  */
-json SubstituteReplaced(json value, const json& args) {
+std::optional<json> SubstituteReplaced(json value, const json& args,
+                                       std::string& failure) {
     if (value.is_string()) {
         const std::string text = value.get<std::string>();
         constexpr std::string_view kPrefix = "$replaced.";
         if (StartsWith(text, kPrefix)) {
             const std::string name = text.substr(kPrefix.size());
-            if (args.is_object() && args.contains(name)) return args[name];
+            if (args.is_object() && args.contains(name)) {
+                return ReplacedValue(args[name]);
+            }
         }
-        const std::string replaced = SubstituteInline(text, args);
+        std::string inline_failure;
+        const std::string replaced =
+            SubstituteInline(text, args, inline_failure);
+        if (!inline_failure.empty()) {
+            failure = inline_failure;
+            return std::nullopt;
+        }
         if (replaced == text) return value;
         return json(replaced);
     }
     if (value.is_array()) {
-        for (json& item : value) item = SubstituteReplaced(std::move(item), args);
+        for (json& item : value) {
+            std::optional<json> substituted =
+                SubstituteReplaced(std::move(item), args, failure);
+            if (!substituted.has_value()) return std::nullopt;
+            item = std::move(*substituted);
+        }
         return value;
     }
     if (value.is_object()) {
         for (auto it = value.begin(); it != value.end(); ++it) {
-            it.value() = SubstituteReplaced(std::move(it.value()), args);
+            std::optional<json> substituted =
+                SubstituteReplaced(std::move(it.value()), args, failure);
+            if (!substituted.has_value()) return std::nullopt;
+            it.value() = std::move(*substituted);
         }
         return value;
     }
@@ -943,9 +1234,8 @@ json SubstituteReplaced(json value, const json& args) {
 
 /** @brief Compile one v1 action's step list, warning on any diagnostic. */
 std::optional<modload::BehaviorGraph> CompileStepList(
-    const json& steps, const std::string& next,
-    const modload::MutationDef& mutation, const std::string& key,
-    const MutationCompileOptions& options) {
+    const json& steps, const modload::MutationDef& mutation,
+    const std::string& key, const MutationCompileOptions& options) {
     if (!steps.is_array() || steps.empty()) return std::nullopt;
     const std::string file =
         mutation.path.empty() ? options.file : mutation.path;
@@ -953,7 +1243,8 @@ std::optional<modload::BehaviorGraph> CompileStepList(
     const match::expr::Schema schema =
         options.step_schema.value_or(match::expr::Schema{});
     const match::modload::StepCompileResult compiled = modload::CompileSteps(
-        steps, schema, file, pointer, match::expr::GuardState{}, next);
+        steps, schema, file, pointer, match::expr::GuardState{},
+        kExternalNext);
     for (const match::expr::Diagnostic& diagnostic : compiled.diagnostics) {
         Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
                      "' step list is invalid at ", file, "#",
@@ -963,12 +1254,68 @@ std::optional<modload::BehaviorGraph> CompileStepList(
     return compiled.graph;
 }
 
+/**
+ * @brief Point an injected list's external edge at its real continuation.
+ *
+ * The list was compiled against `kExternalNext` so prefixing/renaming could
+ * not treat it as an internal edge; this is the only place it becomes a node
+ * id. An empty `next` means the list ends the graph.
+ */
+void ResolveExternalNext(Prepared& injected, const std::string& next) {
+    for (json& node : injected.nodes) {
+        ForEachRoute(node, [&next](json& value) {
+            if (value.is_string()
+                && value.get<std::string>() == kExternalNext) {
+                value = next;
+            }
+        });
+    }
+}
+
+/** @brief Rename one already-prepared node id, its guard and its payloads. */
+void RenamePrepared(Prepared& prepared, const std::string& from,
+                    const std::string& to) {
+    if (from.empty() || to.empty() || from == to) return;
+    std::map<std::string, std::string> rename{{from, to}};
+    const std::string from_guard = from + std::string(kGuardSuffix);
+    const std::string to_guard = to + std::string(kGuardSuffix);
+    rename[from_guard] = to_guard;
+    for (json& node : prepared.nodes) {
+        if (!node.is_object()) continue;
+        const std::string id = StringField(node, "id");
+        if (id == from) {
+            node["id"] = to;
+        } else if (id == from_guard) {
+            node["id"] = to_guard;
+        }
+        RewriteRoutes(node, rename);
+    }
+    ParsedTables tables;
+    const auto remap = [&rename](const auto& source, auto& target) {
+        for (const auto& [key, value] : source) {
+            const std::optional<std::string> renamed =
+                RenameKey(key, rename);
+            target.insert_or_assign(
+                renamed.has_value() ? *renamed : key, value);
+        }
+    };
+    remap(prepared.tables.expressions, tables.expressions);
+    remap(prepared.tables.conditions, tables.conditions);
+    remap(prepared.tables.assignments, tables.assignments);
+    prepared.tables = std::move(tables);
+    for (std::string& entry : prepared.chain) {
+        const auto found = rename.find(entry);
+        if (found != rename.end()) entry = found->second;
+    }
+    if (prepared.entry == from) prepared.entry = to;
+}
+
 /** @brief Splice one prepared step list before `entry`. */
 void InsertBefore(json& nodes, std::vector<std::string>& chain,
                   const std::string& entry, Prepared& injected) {
     std::size_t index = nodes.size();
     for (std::size_t i = 0; i < nodes.size(); ++i) {
-        if (nodes[i].value("id", std::string()) == entry) {
+        if (StringField(nodes[i], "id") == entry) {
             index = i;
             break;
         }
@@ -990,7 +1337,7 @@ void InsertAfter(json& nodes, std::vector<std::string>& chain,
     RedirectExits(nodes, subtree, continuation, injected.entry);
     std::size_t index = nodes.size();
     for (std::size_t i = 0; i < nodes.size(); ++i) {
-        if (subtree.count(nodes[i].value("id", std::string())) != 0) {
+        if (subtree.count(StringField(nodes[i], "id")) != 0) {
             index = i + 1;
         }
     }
@@ -1037,7 +1384,7 @@ void ReplaceStep(json& nodes, std::vector<std::string>& chain,
         StepSubtree(nodes, match.entry, continuation);
     std::vector<std::size_t> indices;
     for (std::size_t i = 0; i < nodes.size(); ++i) {
-        const std::string id = nodes[i].value("id", std::string());
+        const std::string id = StringField(nodes[i], "id");
         if (subtree.count(id) != 0 || id == match.entry) indices.push_back(i);
     }
     std::size_t index = nodes.size();
@@ -1072,7 +1419,8 @@ void WarnConflicts(const std::vector<const modload::MutationDef*>& selected,
         if (mutation->step_id.has_value()) {
             edit.id = *mutation->step_id;
             for (const json& node : nodes) {
-                if (node.value("id", std::string()) != edit.id) continue;
+                if (!node.is_object()) continue;
+                if (StringField(node, "id") != edit.id) continue;
                 edit.verb = NodeVerb(node);
                 break;
             }
@@ -1120,7 +1468,7 @@ void ApplyStepMutation(json& nodes, ParsedTables& tables,
                        const MutationCompileOptions& options) {
     bool ambiguous = false;
     const std::optional<StepMatch> found =
-        FindStep(nodes, mutation, ambiguous);
+        FindStep(nodes, chain, mutation, ambiguous);
     if (!found.has_value()) {
         Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
                      "' selector '",
@@ -1136,11 +1484,26 @@ void ApplyStepMutation(json& nodes, ParsedTables& tables,
                      "' matches more than one step; patching the first");
     }
     const StepMatch match = *found;
-    const std::string continuation =
-        StepContinuation(chain, nodes, match);
+    const Continuation continuation = StepContinuation(chain, nodes, match);
 
     if (mutation.action == "remove_step") {
-        RemoveStep(nodes, chain, match, continuation);
+        RemoveStep(nodes, chain, match, continuation.entry);
+        return;
+    }
+
+    /* INFO: an action that splices a list after the step needs an exact
+     *       continuation. Without a compiled step chain a flow step's own
+     *       route is a branch entry, so the list would run on one branch only;
+     *       refuse before mutating anything. `insert_before` only needs the
+     *       step's entry, which is always known. */
+    const bool has_after = mutation.after.is_array() && !mutation.after.empty();
+    const bool needs_continuation = mutation.action == "replace_step"
+                                    || mutation.action == "insert_after"
+                                    || (mutation.action == "wrap" && has_after);
+    if (needs_continuation && !continuation.exact) {
+        Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
+                     "' cannot determine the step's continuation without a "
+                     "compiled step chain; ", mutation.action, " is inert");
         return;
     }
 
@@ -1156,32 +1519,25 @@ void ApplyStepMutation(json& nodes, ParsedTables& tables,
                          "' replacement step list is empty; inert");
             return;
         }
-        json steps = mutation.steps;
         /* INFO: `$replaced` names the authored arguments, but a compiled node
-         *       keys them by runtime name (`count` is `n`). Map back through
-         *       the step catalogue before substituting. */
-        json replaced = json::object();
-        if (match.verb_index < nodes.size()) {
-            const json& verb_node = nodes[match.verb_index];
-            const auto args = verb_node.find("args");
-            if (args != verb_node.end() && args->is_object()) {
-                const modload::StepSignature* signature =
-                    modload::FindStepByRuntimeOp(
-                        verb_node.value("op", std::string()));
-                if (signature == nullptr) {
-                    replaced = *args;
-                } else {
-                    for (const modload::StepArgument& spec :
-                         signature->args) {
-                        const auto found = args->find(spec.runtime_name);
-                        if (found != args->end()) replaced[spec.name] = *found;
-                    }
-                }
-            }
+         *       keys them by runtime name (`count` is `n`). `ReplacedArguments`
+         *       maps back through the step catalogue and reads the flow/string
+         *       body for non-op steps. */
+        const json replaced = match.verb_index < nodes.size()
+                                  ? ReplacedArguments(nodes[match.verb_index])
+                                  : json::object();
+        std::string failure;
+        const std::optional<json> steps =
+            SubstituteReplaced(mutation.steps, replaced, failure);
+        if (!steps.has_value()) {
+            Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
+                         "' $replaced.", failure,
+                         " is an object or array and cannot be inlined into an "
+                         "expression; inert");
+            return;
         }
-        steps = SubstituteReplaced(std::move(steps), replaced);
         const std::optional<modload::BehaviorGraph> compiled = CompileStepList(
-            steps, continuation, mutation, "with", options);
+            *steps, mutation, "with", options);
         if (!compiled.has_value()) return;
         Prepared injected = prepare(*compiled);
         if (injected.nodes.empty()) {
@@ -1189,7 +1545,17 @@ void ApplyStepMutation(json& nodes, ParsedTables& tables,
                          "' replacement has no usable nodes; inert");
             return;
         }
-        ReplaceStep(nodes, chain, match, continuation, injected);
+        /* INFO: the first replacement step is the replaced step, so it keeps
+         *       the public id; a later mutation ordered by id still matches. */
+        const std::string first_entry =
+            injected.chain.empty() ? injected.entry : injected.chain.front();
+        const std::string first_public =
+            IsGuardId(first_entry)
+                ? first_entry.substr(0, first_entry.size() - kGuardSuffix.size())
+                : first_entry;
+        RenamePrepared(injected, first_public, match.node_id);
+        ResolveExternalNext(injected, continuation.entry);
+        ReplaceStep(nodes, chain, match, continuation.entry, injected);
         MergeInto(injected.tables, tables);
         return;
     }
@@ -1200,11 +1566,8 @@ void ApplyStepMutation(json& nodes, ParsedTables& tables,
                          "' inserted step list is empty; inert");
             return;
         }
-        const std::string next = mutation.action == "insert_before"
-                                     ? match.entry
-                                     : continuation;
-        const std::optional<modload::BehaviorGraph> compiled = CompileStepList(
-            mutation.steps, next, mutation, "steps", options);
+        const std::optional<modload::BehaviorGraph> compiled =
+            CompileStepList(mutation.steps, mutation, "steps", options);
         if (!compiled.has_value()) return;
         Prepared injected = prepare(*compiled);
         if (injected.nodes.empty()) {
@@ -1213,9 +1576,12 @@ void ApplyStepMutation(json& nodes, ParsedTables& tables,
             return;
         }
         if (mutation.action == "insert_before") {
+            ResolveExternalNext(injected, match.entry);
             InsertBefore(nodes, chain, match.entry, injected);
         } else {
-            InsertAfter(nodes, chain, match.entry, continuation, injected);
+            ResolveExternalNext(injected, continuation.entry);
+            InsertAfter(nodes, chain, match.entry, continuation.entry,
+                        injected);
         }
         MergeInto(injected.tables, tables);
         return;
@@ -1223,40 +1589,67 @@ void ApplyStepMutation(json& nodes, ParsedTables& tables,
 
     if (mutation.action == "wrap") {
         /* INFO: `wrap` runs its before list, the target step, then its after
-         *       list. Both lists are spliced outside the target's guard. */
-        const bool has_before = mutation.before.is_array()
-                                && !mutation.before.empty();
-        const bool has_after =
-            mutation.after.is_array() && !mutation.after.empty();
+         *       list. Both lists are compiled and prepared first, so a failure
+         *       in one applies neither: no half-mutated graph. */
+        const bool has_before =
+            mutation.before.is_array() && !mutation.before.empty();
         if (!has_before && !has_after) {
             Logger::Warn("[MutationCompiler] wrap '", mutation.mutation_id,
                          "' has neither 'before' nor 'after'; inert");
             return;
         }
-        if (has_after) {
-            const std::optional<modload::BehaviorGraph> compiled =
-                CompileStepList(mutation.after, continuation, mutation, "after",
-                                options);
-            if (compiled.has_value()) {
-                Prepared injected = prepare(*compiled);
-                if (!injected.nodes.empty()) {
-                    InsertAfter(nodes, chain, match.entry, continuation,
-                                injected);
-                    MergeInto(injected.tables, tables);
-                }
+        std::optional<modload::BehaviorGraph> before_graph;
+        std::optional<modload::BehaviorGraph> after_graph;
+        if (has_before) {
+            before_graph =
+                CompileStepList(mutation.before, mutation, "before", options);
+            if (!before_graph.has_value()) {
+                Logger::Warn("[MutationCompiler] wrap '",
+                             mutation.mutation_id,
+                             "' has an invalid 'before' list; inert");
+                return;
             }
         }
-        if (has_before) {
-            const std::optional<modload::BehaviorGraph> compiled =
-                CompileStepList(mutation.before, match.entry, mutation, "before",
-                                options);
-            if (compiled.has_value()) {
-                Prepared injected = prepare(*compiled);
-                if (!injected.nodes.empty()) {
-                    InsertBefore(nodes, chain, match.entry, injected);
-                    MergeInto(injected.tables, tables);
-                }
+        if (has_after) {
+            after_graph =
+                CompileStepList(mutation.after, mutation, "after", options);
+            if (!after_graph.has_value()) {
+                Logger::Warn("[MutationCompiler] wrap '",
+                             mutation.mutation_id,
+                             "' has an invalid 'after' list; inert");
+                return;
             }
+        }
+        Prepared before_injected;
+        Prepared after_injected;
+        if (has_before) {
+            before_injected = prepare(*before_graph);
+            if (before_injected.nodes.empty()) {
+                Logger::Warn("[MutationCompiler] wrap '",
+                             mutation.mutation_id,
+                             "' 'before' steps have no usable nodes; inert");
+                return;
+            }
+        }
+        if (has_after) {
+            after_injected = prepare(*after_graph);
+            if (after_injected.nodes.empty()) {
+                Logger::Warn("[MutationCompiler] wrap '",
+                             mutation.mutation_id,
+                             "' 'after' steps have no usable nodes; inert");
+                return;
+            }
+        }
+        if (has_after) {
+            ResolveExternalNext(after_injected, continuation.entry);
+            InsertAfter(nodes, chain, match.entry, continuation.entry,
+                        after_injected);
+            MergeInto(after_injected.tables, tables);
+        }
+        if (has_before) {
+            ResolveExternalNext(before_injected, match.entry);
+            InsertBefore(nodes, chain, match.entry, before_injected);
+            MergeInto(before_injected.tables, tables);
         }
         return;
     }
