@@ -1,6 +1,8 @@
 #include "match/engine/match_instance.hpp"
 
+#include "match/engine/rule_context.hpp"
 #include "match/engine/window_options.hpp"
+#include "match/expr/evaluator.hpp"
 #include "match/modload/play_conditions.hpp"
 #include "match/modload/restriction.hpp"
 #include "match/ops/op_helpers.hpp"
@@ -1138,6 +1140,45 @@ bool MatchInstance::ResponseEligible(
     return MakePlayEvaluator().IsEligible(respond_with, attempt);
 }
 
+bool MatchInstance::WindowAccepts(
+    const match::expr::Node& expression, ecs::Entity responder,
+    ecs::Entity response,
+    const std::map<std::string, nlohmann::json, std::less<>>& facts,
+    const resolver::SelectorContext& context) const {
+    resolver::SelectorContext responder_context = context;
+    responder_context.responder = responder;
+    responder_context.response = response;
+    responder_context.in_window = true;
+    ops::ResolutionFrame accepts_frame;
+    for (const auto& [name, value] : facts) {
+        accepts_frame.BindFact(name, value);
+    }
+    accepts_frame.BindFact("responder",
+                           ops::EntityFactJson(responder, "seat"));
+    accepts_frame.BindFact("response", ops::EntityFactJson(response, "card"));
+
+    RuleContext rule_context =
+        BuildRuleContext(assembly_->store, &assembly_->registries,
+                         responder_context, accepts_frame,
+                         *assembly_->resolver);
+    rule_context.SetSettings(assembly_->Deck().settings);
+    const match::expr::EvalResult evaluated =
+        match::expr::Evaluate(expression, rule_context);
+    if (const auto* error = std::get_if<match::expr::EvalError>(&evaluated)) {
+        Logger::Warn("[Match] window accepts failed: ", error->code, ": ",
+                     error->message, "; rejecting the response");
+        return false;
+    }
+    const auto* allowed = std::get_if<bool>(
+        &std::get<match::expr::Value>(evaluated));
+    if (allowed == nullptr) {
+        Logger::Warn("[Match] window accepts did not yield a bool; rejecting "
+                     "the response");
+        return false;
+    }
+    return *allowed;
+}
+
 std::string MatchInstance::ResponseDigest(
     const resolver::WindowRequest& request, ecs::Entity card) const {
     if (!request.filter_digest.empty()) return request.filter_digest;
@@ -1915,6 +1956,8 @@ bool MatchInstance::RespondWindow(const std::string& username,
     // INFO: the first member (mod load order) whose filter accepts the card
     //       owns the response and supplies its `on_response` route.
     std::optional<std::size_t> owner;
+    const std::vector<PlayEvaluator::WindowView::Member> filters =
+        WindowFilters();
     for (std::size_t member = 0; member < pending_window_->MemberCount();
          ++member) {
         const resolver::WindowRequest& request =
@@ -1922,7 +1965,8 @@ bool MatchInstance::RespondWindow(const std::string& username,
         if (std::find(request.responders.begin(), request.responders.end(),
                       *player)
                 != request.responders.end()
-            && evaluator.IsEligible(request.respond_with, attempt)) {
+            && evaluator.IsEligible(filters[member], *player, card,
+                                    attempt)) {
             owner = member;
             break;
         }
@@ -3001,9 +3045,10 @@ std::vector<PlayEvaluator::WindowView::Member> MatchInstance::WindowFilters()
     if (!pending_window_.has_value()) return filters;
     for (std::size_t member = 0; member < pending_window_->MemberCount();
          ++member) {
-        const resolver::WindowRequest& request =
-            pending_window_->Member(member).request;
-        filters.push_back({request.responders, request.respond_with});
+        const WindowPause& pause = pending_window_->Member(member);
+        const resolver::WindowRequest& request = pause.request;
+        filters.push_back({request.responders, request.respond_with,
+                           request.accepts, &pause.facts, &pause.context});
     }
     return filters;
 }

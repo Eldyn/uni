@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -126,6 +127,14 @@ struct WindowRequest {
     std::string responders_selector; /**< raw selector token. */
     std::vector<ecs::Entity> responders; /**< resolved responder set. */
     nlohmann::json respond_with = nlohmann::json::object(); /**< filter. */
+    /**
+     * Parsed canonical `accepts` expression, or null for a legacy window.
+     *
+     * The compiled window carries `accepts_key`; the Resolver resolves it
+     * against the graph's parsed expressions when the window opens. The
+     * response path evaluates it with `$responder`/`$response` bound.
+     */
+    std::shared_ptr<const match::expr::Node> accepts;
     std::string filter_digest;      /**< optional filter digest key. */
     std::string default_route;      /**< timeout / default node id. */
     std::string resume_node;        /**< fallback continuation node id. */

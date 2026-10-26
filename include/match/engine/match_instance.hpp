@@ -280,6 +280,19 @@ public:
     bool CanRespondWindow(ecs::Entity player, ecs::Entity card) const;
 
     /**
+     * @brief Evaluate a window's canonical `accepts` expression.
+     *
+     * Rebuilds the member's parked facts, binds `$responder` and `$response`
+     * and runs the shared `RuleContext` path. An evaluation error or a
+     * non-boolean result rejects the response (fail closed).
+     */
+    bool WindowAccepts(
+        const match::expr::Node& expression, ecs::Entity responder,
+        ecs::Entity response,
+        const std::map<std::string, nlohmann::json, std::less<>>& facts,
+        const resolver::SelectorContext& context) const;
+
+    /**
      * @brief Build the single play-legality authority for this state.
      *
      * Captures the restriction pipeline, the discard top, the active type and

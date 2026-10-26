@@ -1071,6 +1071,26 @@ Resolver::WalkCode Resolver::StepWindow(WalkState& state,
         if (window->contains("respond_with")) {
             request.respond_with = (*window)["respond_with"];
         }
+        if (window->contains("accepts")) {
+            const nlohmann::json& accepts = (*window)["accepts"];
+            if (!accepts.is_object() || !accepts.contains("$expression")
+                || !accepts["$expression"].is_string()) {
+                state.result->error =
+                    "window accepts is not a compiled expression";
+                return WalkCode::kError;
+            }
+            std::string key = window->value("accepts_key", std::string());
+            if (key.empty()) {
+                key = node.value("id", std::string()) + "#arg.accepts";
+            }
+            const auto expression = state.graph->expressions.find(key);
+            if (expression == state.graph->expressions.end()) {
+                state.result->error =
+                    "window node has no parsed accepts";
+                return WalkCode::kError;
+            }
+            request.accepts = expression->second;
+        }
         ReadWindowDuration(*window, request);
         ReadWindowKind(*window, request);
         const auto read_flag = [window](const char* flag, bool& target) {

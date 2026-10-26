@@ -588,6 +588,7 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
                 std::shared_ptr<const match::expr::Node>(
                     std::move(parsed.root));
             window["accepts"] = json{{"$expression", source}};
+            window["accepts_key"] = site.id + "#arg.accepts";
         }
         for (const char* flag : {"hold_turn", "deflect", "reopen"}) {
             if (!body.contains(flag)) continue;

@@ -514,6 +514,26 @@ TEST_CASE("open_window: a canonical jump_in kind still holds without hold_turn")
     CHECK(match::engine::WindowRequestHoldMs(*timed_pause.window, 5000) == 800);
 }
 
+TEST_CASE("open_window: accepts compiles to a stored expression key") {
+    const modload::StepCompileResult compiled = modload::CompileSteps(
+        json::array({json{{"open_window",
+                           {{"responders", "@others"},
+                            {"accepts", "$response.kind == 'uni:red_5'"}}}}}),
+        modload::RuleSchema("play"), "rules/x.json", "/steps");
+    REQUIRE(compiled.diagnostics.empty());
+    const json& window = compiled.graph.nodes[0]["window"];
+    CHECK(window["accepts"]
+          == json{{"$expression", "$response.kind == 'uni:red_5'"}});
+    CHECK(window["accepts_key"] == "s0#arg.accepts");
+    CHECK(compiled.graph.expressions.contains("s0#arg.accepts"));
+
+    WindowFixture fixture;
+    const ResolveResult pause = fixture.Run(compiled.graph);
+    REQUIRE(pause.status == ResolveStatus::kWindow);
+    REQUIRE(pause.window.has_value());
+    REQUIRE(pause.window->accepts != nullptr);
+}
+
 TEST_CASE("open_window: StepWindow carries hold_turn, deflect and duration") {
     WindowFixture fixture;
     const BehaviorGraph graph = MakeGraph(json::array(

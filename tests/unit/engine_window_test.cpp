@@ -518,6 +518,23 @@ std::vector<ecs::Entity> OtherCards(
     return out;
 }
 
+/** @brief Two cards of one coloured kind, or nullopt when the deal has none. */
+std::optional<std::pair<ecs::Entity, ecs::Entity>> FindDuplicateColouredKind(
+    MatchInstance& engine) {
+    std::map<std::string, ecs::Entity> seen;
+    for (ecs::Entity card : engine.Registries().cards) {
+        const std::string kind = ops::CardKindId(engine.Store(), card);
+        if (kind.empty()) continue;
+        const ecs::FaceSpec* face = engine.Store().Get<ecs::FaceSpec>(card);
+        if (face == nullptr || face->color.empty()) continue;
+        const auto [found, inserted] = seen.emplace(kind, card);
+        if (!inserted && found->second != card) {
+            return std::make_pair(found->second, card);
+        }
+    }
+    return std::nullopt;
+}
+
 /** @brief The magnitude of `player`'s draw-debt status, 0 when absent. */
 int64_t DebtOf(const MatchInstance& engine, ecs::Entity player) {
     const ecs::Status* debt = match::status::Find(
@@ -693,6 +710,138 @@ TEST_CASE("engine window: the response route binds responder, response and event
     CHECK_FALSE(engine->WindowOpen());
     CHECK(HasSignal(*engine, "window:vars-ok"));
     CHECK_FALSE(HasSignal(*engine, "window:vars-missing"));
+}
+
+// ---------------------------------------------------------------------------
+// 8b-1g: the canonical `accepts` expression is evaluated at response time.
+// ---------------------------------------------------------------------------
+TEST_CASE("engine window: canonical accepts rejects and admits at response time") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const std::optional<std::pair<ecs::Entity, ecs::Entity>> duplicate =
+        FindDuplicateColouredKind(*engine);
+    REQUIRE(duplicate.has_value());
+    const ecs::Entity opener_card = duplicate->first;
+    const ecs::Entity eligible = duplicate->second;
+    const std::string opener_kind =
+        ops::CardKindId(engine->Store(), opener_card);
+    const ecs::FaceSpec* opener_face =
+        engine->Store().Get<ecs::FaceSpec>(opener_card);
+    REQUIRE(opener_face != nullptr);
+    REQUIRE_FALSE(opener_face->color.empty());
+    engine->Store()
+        .Get<ecs::ActiveTypeReq>(engine->Registries().match)
+        ->type = opener_face->color;
+
+    std::optional<ecs::Entity> ineligible;
+    for (ecs::Entity card : engine->Registries().cards) {
+        if (card == opener_card || card == eligible) continue;
+        if (ops::CardKindId(engine->Store(), card) != opener_kind) {
+            ineligible = card;
+            break;
+        }
+    }
+    REQUIRE(ineligible.has_value());
+
+    const std::string accepts = "$responder.seat == 1 && $response.kind == '"
+                                + opener_kind + "'";
+    const StepCompileResult compiled = CompileWindow(
+        json{{"responders", "@others"}, {"accepts", accepts},
+             {"if_nobody_responds", json::array()},
+             {"if_someone_responds", json::array()}});
+    REQUIRE(compiled.diagnostics.empty());
+    AttachWindowSystem(*engine, compiled.graph);
+    AllowAllPlays(*engine);
+
+    ForceHand(*engine, player0, {opener_card});
+    ForceHand(*engine, player1, {*ineligible, eligible});
+    REQUIRE(engine->PlayCard("player0", opener_card));
+    REQUIRE(engine->WindowOpen());
+
+    CHECK_FALSE(engine->CanRespondWindow(player1, *ineligible));
+    CHECK_FALSE(engine->RespondWindow("player1", *ineligible));
+    CHECK(engine->WindowOpen());
+    CHECK(CountEvents(*engine, "window_responded") == 0);
+
+    CHECK(engine->CanRespondWindow(player1, eligible));
+    CHECK(engine->RespondWindow("player1", eligible));
+}
+
+TEST_CASE("engine window: a canonical window with no filters stays permissive") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const std::vector<ecs::Entity> opener = LegalNumbered(*engine, 2);
+    REQUIRE(opener.size() == 2);
+    const StepCompileResult compiled =
+        CompileWindow(json{{"responders", "@others"}});
+    REQUIRE(compiled.diagnostics.empty());
+    AttachWindowSystem(*engine, compiled.graph);
+    AllowAllPlays(*engine);
+
+    ForceHand(*engine, player0, {opener[0]});
+    ForceHand(*engine, player1, {opener[1]});
+    REQUIRE(engine->PlayCard("player0", opener[0]));
+    REQUIRE(engine->WindowOpen());
+    CHECK(engine->CanRespondWindow(player1, opener[1]));
+    CHECK(engine->RespondWindow("player1", opener[1]));
+}
+
+TEST_CASE("engine window: a failing accepts expression rejects the response") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    BehaviorGraph graph;
+    graph.nodes = json::array(
+        {json{{"id", "n0"},
+              {"window",
+               json{{"responders", "@others"},
+                    {"accepts", json{{"$expression",
+                                      "$response.no_such_property == 1"}}},
+                    {"accepts_key", "n0#arg.accepts"},
+                    {"filter_digest", "response"}}},
+              {"default", "n1"},
+              {"on_response", json{{"response", "n1"}}}},
+         json{{"id", "n1"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "window:accepted"}}}}});
+    graph.raw = json{{"nodes", graph.nodes}};
+    match::expr::ParseResult parsed =
+        match::expr::ParseExpression("$response.no_such_property == 1");
+    REQUIRE(parsed.root != nullptr);
+    graph.expressions["n0#arg.accepts"] =
+        std::shared_ptr<const match::expr::Node>(std::move(parsed.root));
+    AttachWindowSystem(*engine, graph);
+    AllowAllPlays(*engine);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const std::vector<ecs::Entity> opener = LegalNumbered(*engine, 2);
+    REQUIRE(opener.size() == 2);
+    ForceHand(*engine, player0, {opener[0]});
+    ForceHand(*engine, player1, {opener[1]});
+    REQUIRE(engine->PlayCard("player0", opener[0]));
+    REQUIRE(engine->WindowOpen());
+
+    CHECK_FALSE(engine->CanRespondWindow(player1, opener[1]));
+    CHECK_FALSE(engine->RespondWindow("player1", opener[1]));
+    CHECK(engine->WindowOpen());
+    CHECK(CountEvents(*engine, "window_responded") == 0);
+    CHECK_FALSE(HasSignal(*engine, "window:accepted"));
 }
 
 TEST_CASE("engine window: turn clock pauses while open and resumes on close") {
