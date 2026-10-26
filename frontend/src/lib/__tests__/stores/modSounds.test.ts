@@ -35,6 +35,7 @@ function payload(): unknown {
 
 describe("storeModSounds", () => {
 	beforeEach(() => {
+		vi.unstubAllGlobals();
 		storeModSounds.clear();
 	});
 
@@ -83,5 +84,24 @@ describe("storeModSounds", () => {
 
 		expect(storeModSounds.has("sfxmod:apple")).toBe(true);
 		expect(storeModSounds.failed("sfxmod:apple")).toBe(false);
+	});
+
+	it("forwards an abort signal to the fetch of a cue", () => {
+		const response = { ok: true, arrayBuffer: async () => new ArrayBuffer(5) };
+		const fetchSpy = vi.fn(async () => response);
+		vi.stubGlobal("fetch", fetchSpy);
+		const opus = payload() as {
+			mods: { sounds: { takes: { codec: string }[] }[] }[];
+		};
+		opus.mods[0].sounds[0].takes[0].codec = "opus";
+
+		storeModSounds.ingestDefs(opus);
+		storeModSounds.load("sfxmod:apple");
+
+		expect(fetchSpy).toHaveBeenCalledWith(
+			"/assets/sfxmod/sfx/sound/low/abcd1234",
+			expect.objectContaining({ credentials: "omit", signal: expect.any(AbortSignal) })
+		);
+		vi.unstubAllGlobals();
 	});
 });

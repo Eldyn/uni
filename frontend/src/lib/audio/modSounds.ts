@@ -37,7 +37,7 @@ export interface ModSoundCue {
 }
 
 export interface ModSoundsDeps {
-	fetchBytes: (url: string) => Promise<ArrayBuffer>;
+	fetchBytes: (url: string, signal?: AbortSignal) => Promise<ArrayBuffer>;
 	/** Decode for the post-fetch duration/channel check. */
 	decode?: (bytes: ArrayBuffer) => Promise<{ durationMs: number; channels: number }>;
 	createObjectUrl?: (blob: Blob) => string;
@@ -120,6 +120,8 @@ export class ModSounds {
 	/** Cache key of the installed registry, or null when none was given. */
 	#cacheKey: string | null = null;
 	#generation = 0;
+	/** Aborts the fetches of the current generation; replaced on clear. */
+	#aborts = new AbortController();
 
 	constructor(deps: ModSoundsDeps) {
 		this.#deps = deps;
@@ -319,6 +321,7 @@ export class ModSounds {
 
 	async #load(cue: ModSoundCue): Promise<void> {
 		const generation = this.#generation;
+		const signal = this.#aborts.signal;
 		const take = this.#pickTake(cue);
 		if (take === null) {
 			this.#fail(cue.id, generation, "no take of a codec this engine decodes");
@@ -326,7 +329,7 @@ export class ModSounds {
 		}
 		let held: HeldSound | null = null;
 		try {
-			const bytes = await this.#deps.fetchBytes(take.url);
+			const bytes = await this.#deps.fetchBytes(take.url, signal);
 			if (!(await verifyAssetBytes(bytes, take.hash))) {
 				this.#fail(cue.id, generation, "the bytes do not match the hash of the defs");
 				return;
@@ -438,6 +441,8 @@ export class ModSounds {
 	/** Drops the registry, aborts the generation and unloads every mod blob. */
 	clear(): void {
 		this.#generation += 1;
+		this.#aborts.abort();
+		this.#aborts = new AbortController();
 		this.#cues.clear();
 		this.#states.clear();
 		this.#logged.clear();

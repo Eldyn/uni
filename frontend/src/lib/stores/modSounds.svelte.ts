@@ -11,8 +11,8 @@ import { ModSounds, type ModSoundCue } from "$lib/audio/modSounds";
 import type { SfxDef } from "$data/audioCatalogs";
 import { storeAudio } from "$stores/audio.svelte";
 
-async function fetchSoundBytes(url: string): Promise<ArrayBuffer> {
-	const response = await fetch(url, { credentials: "omit" });
+async function fetchSoundBytes(url: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+	const response = await fetch(url, { credentials: "omit", signal });
 	if (!response.ok) throw new Error(`HTTP ${response.status}`);
 	return response.arrayBuffer();
 }

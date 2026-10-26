@@ -10,6 +10,8 @@ function hash(_bytes: ArrayBuffer): string {
 
 const BYTES = new Uint8Array([1, 2, 3, 4, 5]).buffer;
 
+const flushMicrotasks = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 interface Harness {
 	layer: ModSounds;
 	fetch: ReturnType<typeof vi.fn>;
@@ -138,7 +140,10 @@ describe("ModSounds", () => {
 		h.layer.load("sfxmod:apple");
 		await vi.waitFor(() => expect(h.layer.definitionFor("sfxmod:apple")).toBeDefined());
 		expect(h.layer.definitionFor("sfxmod:apple")?.format).toEqual(["ogg"]);
-		expect(h.fetch).toHaveBeenCalledWith("/assets/sfxmod/sfx/sound/low/beef5678");
+		expect(h.fetch).toHaveBeenCalledWith(
+			"/assets/sfxmod/sfx/sound/low/beef5678",
+			expect.any(AbortSignal)
+		);
 	});
 
 	it("drops a result that arrives after clear() and revokes it", async () => {
@@ -153,6 +158,45 @@ describe("ModSounds", () => {
 		resolveFetch(BYTES.slice(0));
 		await vi.waitFor(() => expect(h.revoked.length).toBe(1));
 		expect(h.layer.has("sfxmod:apple")).toBe(false);
+		expect(h.layer.definitionFor("sfxmod:apple")).toBeUndefined();
+	});
+
+	it("aborts an in-flight fetch on clear and starts a fresh signal next generation", async () => {
+		const signals: (AbortSignal | undefined)[] = [];
+		const pending = (signal?: AbortSignal) => {
+			signals.push(signal);
+			return new Promise<ArrayBuffer>(() => undefined);
+		};
+		const h = harness({ fetchBytes: (_url, signal) => pending(signal) });
+		h.layer.ingestDefs(h.payload());
+		h.layer.load("sfxmod:apple");
+		expect(signals).toHaveLength(1);
+		expect(signals[0]?.aborted).toBe(false);
+
+		h.layer.clear();
+		expect(signals[0]?.aborted).toBe(true);
+
+		h.layer.ingestDefs(h.payload());
+		h.layer.load("sfxmod:apple");
+		expect(signals).toHaveLength(2);
+		expect(signals[1]).not.toBe(signals[0]);
+		expect(signals[1]?.aborted).toBe(false);
+	});
+
+	it("never registers a result whose fetch was aborted", async () => {
+		const h = harness({
+			fetchBytes: (_url, signal) =>
+				new Promise<ArrayBuffer>((_resolve, reject) => {
+					signal?.addEventListener("abort", () => reject(new Error("aborted")));
+				})
+		});
+		h.layer.ingestDefs(h.payload());
+		h.layer.load("sfxmod:apple");
+
+		h.layer.clear();
+		await flushMicrotasks();
+
+		expect(h.create).not.toHaveBeenCalled();
 		expect(h.layer.definitionFor("sfxmod:apple")).toBeUndefined();
 	});
 
