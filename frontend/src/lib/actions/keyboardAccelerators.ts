@@ -10,6 +10,7 @@ import { storeGame } from "$stores/game.svelte";
 import { storeMenu } from "$stores/menu.svelte";
 import { chatStore } from "$stores/chat.svelte";
 import { storeShopSpace } from "$stores/shopSpace.svelte";
+import { storeNavContext } from "$stores/navContext.svelte";
 import type { AppScreen } from "$stores/navigation.svelte";
 
 export type AcceleratorId = "home" | "browse" | "decks" | "shop" | "profile" | "chat" | "menu";
@@ -61,6 +62,14 @@ function isTextInput(target: EventTarget | null): boolean {
 	return target.isContentEditable;
 }
 
+const BOTTOM_BAR_QUERY = "(max-width: 767px) and (min-height: 600px)";
+
+// A screen nav context replaces the phone bottom bar, Menu included, so the
+// grid it would open has no visible entry point to close it from.
+function isMenuHidden(): boolean {
+	return storeNavContext.current !== undefined && window.matchMedia(BOTTOM_BAR_QUERY).matches;
+}
+
 function onKeydown(event: KeyboardEvent): void {
 	if (storeModal.isAnyOpen) return;
 	if (isTextInput(event.target)) return;
@@ -95,7 +104,7 @@ function onKeydown(event: KeyboardEvent): void {
 
 	// Key 5 no longer goes to a screen: it toggles the Menu tile grid.
 	if (key === ACCELERATOR_KEYS.menu.toLowerCase()) {
-		storeMenu.toggle();
+		if (!isMenuHidden()) storeMenu.toggle();
 		return;
 	}
 
