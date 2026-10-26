@@ -5,6 +5,7 @@
 // only the narrow base style, which hides the arrows, so tests find them by
 // their aria-label.
 
+import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import type { CatalogueItem } from "$lib/avatar/types";
@@ -22,7 +23,7 @@ vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 	})
 }));
 
-import HeroRow from "$components/shop/HeroRow.svelte";
+import HeroRow, { MEDIUM_MIN_WIDTH, WIDE_MIN_WIDTH } from "$components/shop/HeroRow.svelte";
 import heroRowSource from "../../components/shop/HeroRow.svelte?raw";
 
 function makeItem(index: number): CatalogueItem {
@@ -106,17 +107,68 @@ describe("HeroRow", () => {
 		const next = arrow("Next")!;
 
 		expect(row.getAttribute("data-page")).toBe("0");
-		expect(previous).toBeDisabled();
-		expect(next).toBeEnabled();
+		expect(previous.getAttribute("aria-disabled")).toBe("true");
+		expect(next.getAttribute("aria-disabled")).toBe("false");
 
 		await fireEvent.click(next);
 
 		expect(row.getAttribute("data-page")).toBe("1");
-		expect(previous).toBeEnabled();
-		expect(next).toBeDisabled();
+		expect(previous.getAttribute("aria-disabled")).toBe("false");
+		expect(next.getAttribute("aria-disabled")).toBe("true");
 
 		await fireEvent.click(previous);
 		expect(row.getAttribute("data-page")).toBe("0");
+	});
+
+	it("keeps the end arrows focusable and makes them do nothing", async () => {
+		const { container } = renderRow(makeItems(6));
+		const row = container.querySelector(".hero-row")!;
+		const previous = arrow("Previous")!;
+		const next = arrow("Next")!;
+
+		expect(previous).toBeEnabled();
+		await fireEvent.click(previous);
+		expect(row.getAttribute("data-page")).toBe("0");
+
+		await fireEvent.click(next);
+		next.focus();
+		await fireEvent.click(next);
+
+		expect(row.getAttribute("data-page")).toBe("1");
+		expect(next).toBeEnabled();
+		expect(document.activeElement).toBe(next);
+	});
+
+	it("tells the CSS how many small tiles the current page holds", async () => {
+		const { container } = renderRow(makeItems(6));
+		const row = container.querySelector(".hero-row")!;
+		const positions = () =>
+			Array.from(container.querySelectorAll('.hero-slot[data-on-page="true"]')).map((slot) =>
+				slot.getAttribute("data-page-position")
+			);
+
+		expect(row.getAttribute("data-page-smalls")).toBe("4");
+		expect(positions()).toEqual(["0", "1", "2", "3", "4"]);
+
+		await fireEvent.click(arrow("Next")!);
+
+		expect(row.getAttribute("data-page-smalls")).toBe("1");
+		expect(positions()).toEqual(["0", "1"]);
+	});
+
+	it("reports no small tiles for a lone item", () => {
+		const { container } = renderRow(makeItems(1));
+
+		expect(container.querySelector(".hero-row")?.getAttribute("data-page-smalls")).toBe("0");
+	});
+
+	it("names itself a carousel only in the narrow layout", () => {
+		const { container } = renderRow(makeItems(3));
+
+		expect(container.querySelector(".hero-row")?.hasAttribute("aria-roledescription")).toBe(false);
+		expect(container.querySelector(".hero-slot")?.hasAttribute("aria-roledescription")).toBe(false);
+		expect(heroRowSource).toMatch(/isCarousel \? "carousel" : undefined/);
+		expect(heroRowSource).toMatch(/isCarousel \? "slide" : undefined/);
 	});
 
 	it("marks only the small tiles of the current page as on page", async () => {
@@ -162,6 +214,49 @@ describe("HeroRow", () => {
 		expect(dots[0].getAttribute("aria-current")).toBeNull();
 	});
 
+	it("keeps the current dot in range when the items shrink", async () => {
+		const { container, rerender } = renderRow(makeItems(3));
+		const track = container.querySelector<HTMLElement>(".hero-track")!;
+		Object.defineProperty(track, "clientWidth", { configurable: true, value: 300 });
+		track.scrollLeft = 600;
+		await fireEvent.scroll(track);
+
+		await rerender({ items: makeItems(2) });
+
+		const dots = container.querySelectorAll(".hero-dots .hero-dot");
+		expect(dots).toHaveLength(2);
+		expect(dots[1].getAttribute("aria-current")).toBe("true");
+	});
+
+	it("goes back to the first page when the layout changes", async () => {
+		let resize: ((entries: { contentRect: { width: number } }[]) => void) | null = null;
+		vi.stubGlobal(
+			"ResizeObserver",
+			class {
+				constructor(callback: typeof resize) {
+					resize = callback;
+				}
+				observe() {}
+				disconnect() {}
+			}
+		);
+		try {
+			const { container } = renderRow(makeItems(6));
+			const row = container.querySelector(".hero-row")!;
+			resize!([{ contentRect: { width: WIDE_MIN_WIDTH } }]);
+			await fireEvent.click(arrow("Next")!);
+			expect(row.getAttribute("data-page")).toBe("1");
+
+			resize!([{ contentRect: { width: MEDIUM_MIN_WIDTH } }]);
+			await tick();
+
+			expect(row.getAttribute("data-page")).toBe("0");
+			expect(row.getAttribute("data-page-smalls")).toBe("2");
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("asks the screen to open the pressed tile", async () => {
 		const onselect = vi.fn();
 		const items = makeItems(3);
@@ -183,5 +278,41 @@ describe("HeroRow", () => {
 		expect(css).toMatch(/scroll-snap-type:\s*x mandatory/);
 		expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)/);
 		expect(heroRowSource).not.toMatch(/setInterval|setTimeout|autoplay/i);
+	});
+
+	it("keeps the @container widths equal to the JS layout widths", () => {
+		const css = styleSource(heroRowSource);
+
+		expect(css).toContain(`@container shop-hero (min-width: ${WIDE_MIN_WIDTH}px)`);
+		expect(css).toContain(`@container shop-hero (min-width: ${MEDIUM_MIN_WIDTH}px)`);
+	});
+
+	it("fills the row when a page holds fewer tiles than the grid", () => {
+		const css = styleSource(heroRowSource);
+
+		expect(css).toMatch(/\.hero-slot\.hero-lead:only-child\s*\{\s*grid-column:\s*1 \/ -1;/);
+		expect(css).toMatch(
+			/\[data-page-smalls="1"\] \.hero-slot\[data-page-position="1"\]\s*\{\s*grid-row:\s*span 2;/
+		);
+		expect(css).toMatch(
+			/\[data-page-smalls="1"\] \.hero-slot\[data-page-position="1"\]\s*\{\s*grid-column:\s*span 2;/
+		);
+		expect(css).toMatch(
+			/\[data-page-smalls="2"\] \.hero-slot:not\(\.hero-lead\)\s*\{\s*grid-row:\s*span 2;/
+		);
+		expect(css).toMatch(
+			/\[data-page-smalls="3"\] \.hero-slot\[data-page-position="3"\]\s*\{\s*grid-column:\s*span 2;/
+		);
+	});
+
+	it("puts the snap stop on the slides, outside the motion block", () => {
+		const css = styleSource(heroRowSource);
+		const reducedMotion = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
+
+		expect(css).toMatch(/\.hero-slot\s*\{[^}]*scroll-snap-stop:\s*always;/);
+		expect(css).not.toMatch(/\.hero-track\s*\{[^}]*scroll-snap-stop/);
+		expect(reducedMotion.slice(0, reducedMotion.indexOf("@container"))).not.toContain(
+			"scroll-snap-stop"
+		);
 	});
 });

@@ -4,6 +4,12 @@
      them, narrow turns every tile into a full-width swipe carousel with dots.
      All tiles stay in the DOM; the arrows only page the small tiles. The
      carousel never moves on its own. -->
+<script module lang="ts">
+	/* INFO: these widths mirror the @container queries in the style block. */
+	export const WIDE_MIN_WIDTH = 720;
+	export const MEDIUM_MIN_WIDTH = 480;
+</script>
+
 <script lang="ts">
 	import ShopHero from "$components/shop/ShopHero.svelte";
 	import { shopItemText } from "$components/shop/ItemCard.svelte";
@@ -25,9 +31,6 @@
 		owned?: Set<string>;
 	} = $props();
 
-	/* INFO: these widths mirror the @container queries in the style block. */
-	const WIDE_MIN_WIDTH = 720;
-	const MEDIUM_MIN_WIDTH = 480;
 	const SMALLS_PER_PAGE: Record<HeroLayout, number> = { wide: 4, medium: 2, narrow: 4 };
 
 	let row = $state<HTMLElement | null>(null);
@@ -46,6 +49,11 @@
 	const pageCount = $derived(Math.max(Math.ceil(smallCount / smallsPerPage), 1));
 	const lastPage = $derived(pageCount - 1);
 	const currentPage = $derived(Math.min(page, lastPage));
+	const pageSmallCount = $derived(
+		Math.max(Math.min(smallsPerPage, smallCount - currentPage * smallsPerPage), 0)
+	);
+	const currentSlide = $derived(Math.min(activeSlide, items.length - 1));
+	const isCarousel = $derived(layout === "narrow");
 
 	function slideLabel(index: number): string {
 		return shopItemText("shop_hero_dot", "Hero {index} of {count}", locale)
@@ -62,6 +70,12 @@
 		return Math.floor((index - 1) / smallsPerPage) === currentPage;
 	}
 
+	/** 1-based place of a small tile on its page; 0 for the lead tile. */
+	function pagePosition(index: number): number {
+		if (index === 0) return 0;
+		return ((index - 1) % smallsPerPage) + 1;
+	}
+
 	function layoutForWidth(width: number): HeroLayout {
 		if (width >= WIDE_MIN_WIDTH) return "wide";
 		if (width >= MEDIUM_MIN_WIDTH) return "medium";
@@ -71,7 +85,10 @@
 	$effect(() => {
 		if (!row || typeof ResizeObserver === "undefined") return;
 		const observer = new ResizeObserver(([entry]) => {
-			layout = layoutForWidth(entry.contentRect.width);
+			const nextLayout = layoutForWidth(entry.contentRect.width);
+			if (nextLayout === layout) return;
+			layout = nextLayout;
+			page = 0;
 		});
 		observer.observe(row);
 		return () => observer.disconnect();
@@ -108,9 +125,10 @@
 	<section
 		class="hero-row"
 		bind:this={row}
-		aria-roledescription="carousel"
+		aria-roledescription={isCarousel ? "carousel" : undefined}
 		aria-label={rowLabel}
 		data-page={currentPage}
+		data-page-smalls={pageSmallCount}
 	>
 		<div class="hero-track" bind:this={track} onscroll={followScroll}>
 			{#each items as item, index (item.id)}
@@ -118,9 +136,10 @@
 					class="hero-slot"
 					class:hero-lead={index === 0}
 					role="group"
-					aria-roledescription="slide"
+					aria-roledescription={isCarousel ? "slide" : undefined}
 					aria-label={slideLabel(index)}
 					data-on-page={isOnPage(index)}
+					data-page-position={pagePosition(index)}
 				>
 					<ShopHero
 						{item}
@@ -140,7 +159,7 @@
 						type="button"
 						class="hero-arrow pixel-corners"
 						aria-label={previousLabel}
-						disabled={currentPage === 0}
+						aria-disabled={currentPage === 0}
 						onclick={showPreviousPage}
 					>
 						<span aria-hidden="true">&lt;</span>
@@ -149,7 +168,7 @@
 						type="button"
 						class="hero-arrow pixel-corners"
 						aria-label={nextLabel}
-						disabled={currentPage === lastPage}
+						aria-disabled={currentPage === lastPage}
 						onclick={showNextPage}
 					>
 						<span aria-hidden="true">&gt;</span>
@@ -162,7 +181,7 @@
 							type="button"
 							class="hero-dot"
 							aria-label={slideLabel(index)}
-							aria-current={index === activeSlide ? "true" : undefined}
+							aria-current={index === currentSlide ? "true" : undefined}
 							onclick={() => showSlide(index)}
 						>
 							<span class="hero-dot-mark pixel-corners" aria-hidden="true"></span>
@@ -234,7 +253,7 @@
 		cursor: pointer;
 	}
 
-	.hero-arrow:hover:not(:disabled) {
+	.hero-arrow:hover:not([aria-disabled="true"]) {
 		background: var(--accent-bg);
 		color: var(--accent-h);
 	}
@@ -244,7 +263,7 @@
 		outline-offset: 2px;
 	}
 
-	.hero-arrow:disabled {
+	.hero-arrow[aria-disabled="true"] {
 		border-color: var(--border);
 		color: var(--text);
 		cursor: default;
@@ -294,7 +313,6 @@
 	@media (prefers-reduced-motion: reduce) {
 		.hero-track {
 			scroll-behavior: auto;
-			scroll-snap-stop: normal;
 		}
 	}
 
@@ -316,6 +334,14 @@
 		.hero-lead {
 			grid-row: span 2;
 			grid-column: 1;
+		}
+
+		.hero-slot.hero-lead:only-child {
+			grid-column: 1 / -1;
+		}
+
+		.hero-row[data-page-smalls="1"] .hero-slot[data-page-position="1"] {
+			grid-row: span 2;
 		}
 
 		.hero-slot[data-on-page="false"] {
@@ -344,6 +370,19 @@
 		.hero-track {
 			grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
 			gap: 0.5rem;
+		}
+
+		/* Fewer than four small tiles stretch to fill the 2x2 block. */
+		.hero-row[data-page-smalls="1"] .hero-slot[data-page-position="1"] {
+			grid-column: span 2;
+		}
+
+		.hero-row[data-page-smalls="2"] .hero-slot:not(.hero-lead) {
+			grid-row: span 2;
+		}
+
+		.hero-row[data-page-smalls="3"] .hero-slot[data-page-position="3"] {
+			grid-column: span 2;
 		}
 	}
 </style>
