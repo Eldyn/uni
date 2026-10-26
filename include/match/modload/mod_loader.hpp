@@ -70,9 +70,6 @@ bool ParseModFolder(const std::string& folder_path,
                     LoadedMod& out,
                     std::vector<LoadError>& errors);
 
-/** @brief Engine mod-content api version this build understands. */
-int EngineModApiVersion();
-
 /** @brief True when `id` matches `[a-z0-9_]+` in 1..32 chars. */
 bool IsValidLocalId(const std::string& id);
 
@@ -129,9 +126,6 @@ std::map<std::string, std::int64_t> DefaultSettings(const LoadedMod& mod);
  */
 std::string NamespaceRuleViolation(const std::string& mod_id,
                                    const std::string& full_id);
-
-/** @brief Parses an integer from a JSON scalar (int or numeric string). */
-bool ParseApiVersion(const nlohmann::json& value, int& out);
 
 /**
  * @brief The mod a cardschema diagnostic belongs to, read from its

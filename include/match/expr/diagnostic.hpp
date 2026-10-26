@@ -15,6 +15,9 @@ struct Diagnostic {
     std::string pointer;
     std::string message;
     std::string suggestion;
+    /**< Optional check code shared with the loader (`envelope.root.missing`).
+     *   Empty for diagnostics produced by the expression checker. */
+    std::string code;
 };
 
 std::string FormatDiagnostic(const Diagnostic& diagnostic);

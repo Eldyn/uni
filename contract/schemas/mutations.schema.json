@@ -135,33 +135,10 @@
       "type": "string",
       "pattern": "^[a-z0-9_]{1,32}:[a-z0-9_]{1,32}$"
     },
-    "graph": {
-      "type": "object",
-      "required": [
-        "nodes"
-      ],
-      "additionalProperties": true,
-      "properties": {
-        "nodes": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        }
-      }
-    },
     "mutation": {
       "type": "object",
       "additionalProperties": true,
       "oneOf": [
-        {
-          "type": "object",
-          "required": [
-            "id",
-            "target",
-            "mode"
-          ]
-        },
         {
           "type": "object",
           "required": [
@@ -207,33 +184,13 @@
         "identifier": {
           "$ref": "#/$defs/namespacedId"
         },
-        "id": {
-          "$ref": "#/$defs/localId"
-        },
+        "id": false,
+        "mode": false,
+        "position": false,
+        "where": false,
+        "replacement": false,
         "target": {
           "type": "string"
-        },
-        "mode": {
-          "type": "string",
-          "enum": [
-            "replace",
-            "wrap",
-            "veto",
-            "filter"
-          ]
-        },
-        "position": {
-          "type": "string",
-          "enum": [
-            "before",
-            "after"
-          ]
-        },
-        "where": {
-          "type": "object"
-        },
-        "replacement": {
-          "$ref": "#/$defs/graph"
         },
         "replace_step": {
           "$ref": "#/$defs/listStepMatch"

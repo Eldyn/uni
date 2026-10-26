@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://playuni.app/contract/schemas/rules.schema.json",
   "title": "Rule definitions (rules.json)",
-  "description": "Rules are pure hooks + graphs with no card. A rule is either canonical (`event` + `steps`, with an optional `when` guard) or legacy (`hooks` with `on`, `phase`, `where` and `nodes`). A `when` is an expression string or exactly one all_of/any_of/none_of group. Status definitions share the file under the `statuses` key. The loader accepts the object form {\"rules\": [...], \"statuses\": [...]} and a bare rule-entry object.",
+  "description": "Rules are pure event + step lists with no card. A rule is canonical (`identifier` + `event` + `steps`, with an optional `when` guard). A `when` is an expression string or exactly one all_of/any_of/none_of group. Status definitions share the file under the `statuses` key. The loader accepts the object form {\"rules\": [...], \"statuses\": [...]} and a bare rule-entry object.",
   "oneOf": [
     {
       "type": "array",
@@ -54,45 +54,6 @@
         }
       },
       "additionalProperties": true
-    },
-    "graph": {
-      "type": "object",
-      "required": [
-        "nodes"
-      ],
-      "additionalProperties": true,
-      "properties": {
-        "nodes": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        }
-      }
-    },
-    "hook": {
-      "type": "object",
-      "required": [
-        "on"
-      ],
-      "additionalProperties": true,
-      "properties": {
-        "on": {
-          "type": "string"
-        },
-        "where": {
-          "type": "object"
-        },
-        "nodes": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "graph": {
-          "$ref": "#/$defs/graph"
-        }
-      }
     },
     "condition": {
       "oneOf": [
@@ -149,43 +110,19 @@
     "rule": {
       "type": "object",
       "additionalProperties": true,
-      "oneOf": [
-        {
-          "type": "object",
-          "required": [
-            "id",
-            "hooks"
-          ]
-        },
-        {
-          "type": "object",
-          "required": [
-            "id",
-            "event",
-            "steps"
-          ]
-        },
-        {
-          "type": "object",
-          "required": [
-            "identifier",
-            "event",
-            "steps"
-          ],
-          "properties": {
-            "hooks": false,
-            "where": false,
-            "nodes": false,
-            "graph": false
-          }
-        }
+      "required": [
+        "identifier",
+        "event",
+        "steps"
       ],
       "properties": {
+        "id": false,
+        "hooks": false,
+        "where": false,
+        "nodes": false,
+        "graph": false,
         "identifier": {
           "$ref": "#/$defs/namespacedId"
-        },
-        "id": {
-          "$ref": "#/$defs/localId"
         },
         "title": {
           "type": "string"
@@ -197,12 +134,6 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/namespacedId"
-          }
-        },
-        "hooks": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/hook"
           }
         },
         "event": {
@@ -223,35 +154,19 @@
     "status": {
       "type": "object",
       "additionalProperties": true,
-      "oneOf": [
-        {
-          "type": "object",
-          "required": [
-            "id",
-            "stack_policy"
-          ]
-        },
-        {
-          "type": "object",
-          "required": [
-            "identifier",
-            "stack"
-          ]
-        }
+      "required": [
+        "identifier",
+        "stack"
       ],
       "properties": {
+        "id": false,
+        "stack_policy": false,
+        "hidden": false,
         "identifier": {
           "$ref": "#/$defs/namespacedId"
         },
-        "id": {
-          "$ref": "#/$defs/localId"
-        },
         "title": {
           "type": "string"
-        },
-        "stack_policy": {
-          "type": "string",
-          "pattern": "^(replace|accumulate|independent|cap:[0-9]+)$"
         },
         "stack": {
           "type": "string",
@@ -260,12 +175,15 @@
         "scope": {
           "type": "string",
           "enum": [
-            "seat",
-            "match"
-          ]
+            "seat"
+          ],
+          "description": "Only seat-scoped statuses have an engine representation."
         },
         "duration": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "until_removed"
+          ]
         },
         "display": {
           "type": "object",
@@ -279,9 +197,6 @@
             "strict_owner",
             "hidden"
           ]
-        },
-        "hidden": {
-          "type": "boolean"
         }
       }
     }

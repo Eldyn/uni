@@ -1,1 +1,13 @@
-{"id": "beta", "settings": [{"id": "count_wild", "type": "int", "default": 3}]}
+{
+  "format_version": "1.0.0",
+  "mod": {
+    "identifier": "beta",
+    "settings": [
+      {
+        "id": "count_wild",
+        "type": "int",
+        "default": 3
+      }
+    ]
+  }
+}

@@ -5,6 +5,12 @@
     "name": "Wild Skip",
     "version": "1.0.0",
     "description": "Rule-only mod: a Wild also skips the next player.",
-    "author": "eldyn"
+    "author": "eldyn",
+    "requires": [
+      {
+        "mod": "uni",
+        "version": "1.x"
+      }
+    ]
   }
 }

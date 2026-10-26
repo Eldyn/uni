@@ -320,9 +320,11 @@ TEST_CASE("rules schema: a when is a string or exactly one named group") {
 
     const auto rejected = [&](const json& when) {
         const json document = {
-            {"rules", json::array({json{{"id", "x"}, {"event", "after:play"},
-                                        {"steps", json::array()},
-                                        {"when", when}}})}};
+            {"rules",
+             json::array({json{{"identifier", "alpha:x"},
+                               {"event", "after:play"},
+                               {"steps", json::array()},
+                               {"when", when}}})}};
         return !compiled.validator.Validate(document).empty();
     };
     CHECK(rejected(json::object()));
@@ -334,7 +336,7 @@ TEST_CASE("rules schema: a when is a string or exactly one named group") {
 
     const json legacy = {{"rules", json::array({json{
         {"id", "y"}, {"hooks", json::array()}}})}};
-    CHECK(compiled.validator.Validate(legacy).empty());
+    CHECK_FALSE(compiled.validator.Validate(legacy).empty());
 }
 
 TEST_CASE("mutation compiler: parsed tables survive a no-op compile") {

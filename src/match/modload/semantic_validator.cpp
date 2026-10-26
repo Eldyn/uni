@@ -40,12 +40,6 @@ namespace match::modload {
 
 namespace {
 
-/** INFO: a v1 manifest stores its body with `identifier`; the legacy form uses
- *        `id` and `api`. Cross-mod metadata only exists in the v1 form. */
-bool IsV1Manifest(const ModManifest& manifest) {
-    return manifest.raw.is_object() && manifest.raw.contains("identifier");
-}
-
 /** INFO: a canonical rule body is `event` + `steps`, not a legacy `hooks`
  *        body. The v1 envelope spells its id `identifier`; the 3a canonical
  *        form (pre-envelope) spells it `id`. */
@@ -1179,10 +1173,9 @@ class Checker {
 
     /* INFO: the cross-mod metadata of a v1 manifest: `requires` is satisfiable
      *       in the active set, `tags.uses` names a definer, and every foreign
-     *       edit is declared in `modifies`. */
+     *       edit is declared in `modifies`. Every manifest is v1 now. */
     void CheckManifest() {
         for (const LoadedMod* mod : mods_) {
-            if (!IsV1Manifest(mod->manifest)) continue;
             CheckRequires(*mod);
             CheckTagUses(*mod);
             CheckModifies(*mod);
@@ -1251,9 +1244,7 @@ class Checker {
         if (!match_set_) return;
         std::map<std::string, const LoadedMod*> by_id;
         for (const LoadedMod* mod : mods_) {
-            if (IsV1Manifest(mod->manifest)) {
-                by_id.insert_or_assign(mod->manifest.id, mod);
-            }
+            by_id.insert_or_assign(mod->manifest.id, mod);
         }
 
         // INFO: 1 = on the current DFS path, 2 = finished.
@@ -1528,7 +1519,6 @@ class Checker {
                              const std::string& kind,
                              const std::string& selector,
                              const EditSite& site) {
-        if (!IsV1Manifest(mod.manifest)) return;
         if (selector.empty()) return;
         const std::string canonical = CanonicalSelector(kind, selector);
         for (const ModModification& declared : mod.manifest.modifies) {
@@ -5161,6 +5151,9 @@ std::vector<LoadError> SchemaErrors(
     const std::vector<std::string>& active_mod_ids) {
     std::vector<LoadError> errors;
     for (const LoadedMod* mod : mods) {
+        /* INFO: the contract schemas describe file bodies. A test-built
+         *       artifact model has no file body, so it is out of scope here. */
+        if (!mod->file_backed) continue;
         const std::string base = mod->path;
         {
             const auto& compiled = validator.Schema(schema_files::kMod);

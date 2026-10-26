@@ -145,11 +145,9 @@ LoadedMod ValidMod(const std::string& id = "alpha") {
     mod.manifest.id = id;
     mod.manifest.name = id;
     mod.manifest.version = "1.0.0";
-    mod.manifest.api = "1";
-    mod.manifest.raw = {{"id", id},
+    mod.manifest.raw = {{"identifier", id},
                         {"name", id},
-                        {"version", "1.0.0"},
-                        {"api", "1"}};
+                        {"version", "1.0.0"}};
 
     CardDef card;
     card.id = "c1";
@@ -168,7 +166,6 @@ LoadedMod ValidMod(const std::string& id = "alpha") {
 
 LoadedMod CanonicalMod(const std::string& id = "alpha") {
     LoadedMod mod = ValidMod(id);
-    mod.manifest.api.clear();
     mod.manifest.raw = {{"identifier", id}, {"name", id},
                         {"version", "1.0.0"}};
     return mod;
@@ -359,6 +356,44 @@ TEST_CASE("rule verify: unknown verbs and argument shapes point into the steps")
                        "#/rule/steps/0/draw_cards"));
         CHECK(HasMessage(loaded.errors, "step.invalid",
                          "requires 'count' or 'from_debt'"));
+    }
+    SUBCASE("draw_cards rejects count beside from_debt") {
+        const json step = json{{"draw_cards",
+                                json{{"target", "@next"},
+                                     {"count", 2},
+                                     {"from_debt", true}}}};
+        TempMods mods;
+        mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+        mods.Write("alpha", "rules/r.json",
+                   RuleFile("r", "after:play", json(), json::array({step})));
+        const LoadResult loaded = ScanModsDirectory(mods.root.string());
+        CHECK(HasError(loaded.errors, "step.invalid",
+                       "#/rule/steps/0/draw_cards/from_debt"));
+        CHECK(HasMessage(loaded.errors, "step.invalid", "not both"));
+    }
+    SUBCASE("draw_cards rejects from_debt false without count") {
+        const json step = json{{"draw_cards",
+                                json{{"target", "@next"},
+                                     {"from_debt", false}}}};
+        TempMods mods;
+        mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+        mods.Write("alpha", "rules/r.json",
+                   RuleFile("r", "after:play", json(), json::array({step})));
+        const LoadResult loaded = ScanModsDirectory(mods.root.string());
+        CHECK(HasError(loaded.errors, "step.invalid",
+                       "#/rule/steps/0/draw_cards/from_debt"));
+        CHECK(HasMessage(loaded.errors, "step.invalid", "must be true"));
+    }
+    SUBCASE("draw_cards accepts from_debt true alone") {
+        const json step = json{{"draw_cards",
+                                json{{"target", "@next"},
+                                     {"from_debt", true}}}};
+        TempMods mods;
+        mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+        mods.Write("alpha", "rules/r.json",
+                   RuleFile("r", "after:play", json(), json::array({step})));
+        const LoadResult loaded = ScanModsDirectory(mods.root.string());
+        CHECK(loaded.ok());
     }
     SUBCASE("extra argument") {
         const json step =

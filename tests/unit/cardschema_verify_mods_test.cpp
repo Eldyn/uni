@@ -1,8 +1,11 @@
 #include <doctest/doctest.h>
 
+#include <nlohmann/json.hpp>
+
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -285,12 +288,68 @@ TEST_CASE("non_object_manifest_returns_1") {
     CHECK(result.err == "mods/uni/mod.json#/: file must be a JSON object\n");
 }
 
+TEST_CASE("legacy_manifest_returns_1") {
+    ScratchDirectory scratch("legacy_manifest");
+    WriteText(scratch.path() / "uni" / "mod.json", "{\"id\":\"uni\"}\n");
+
+    const RunResult result =
+        RunMods({"verify", "--mods-root", scratch.path().generic_string()});
+
+    CHECK(result.code == 1);
+    CHECK(result.err ==
+          "mods/uni/mod.json#/format_version: v1 file needs 'format_version' with "
+          "major version 1\n"
+          "mods/uni/mod.json#/id: unknown v1 root key 'id'\n");
+}
+
+TEST_CASE("no_manifest_under_fixtures_or_mods_is_legacy") {
+    const fs::path root = ProjectRoot();
+    REQUIRE(!root.empty());
+
+    std::size_t checked = 0;
+    for (const char* folder : {"tests/fixtures", "mods"}) {
+        std::error_code error;
+        for (const fs::directory_entry& entry :
+             fs::recursive_directory_iterator(root / folder, error)) {
+            if (error) break;
+            if (!entry.is_regular_file() || entry.path().filename() != "mod.json") {
+                continue;
+            }
+            std::ifstream stream(entry.path(), std::ios::binary);
+            const std::string text((std::istreambuf_iterator<char>(stream)),
+                                   std::istreambuf_iterator<char>());
+            nlohmann::json document;
+            try {
+                document = nlohmann::json::parse(text);
+            } catch (const nlohmann::json::exception&) {
+                // INFO: `invalid_json` is the verify tool's deliberate
+                //       unparseable fixture, not a legacy manifest.
+                CHECK(entry.path().generic_string().find("invalid_json")
+                      != std::string::npos);
+                continue;
+            }
+            if (!document.is_object()) {
+                // INFO: `non_object` is the verify tool's deliberate shape
+                //       fixture, not a legacy manifest.
+                CHECK(entry.path().generic_string().find("non_object")
+                      != std::string::npos);
+                continue;
+            }
+            CAPTURE(entry.path().generic_string());
+            CHECK(document.contains("format_version"));
+            CHECK(document.contains("mod"));
+            ++checked;
+        }
+    }
+    CHECK(checked > 20);
+}
+
 TEST_CASE("non_string_id_returns_1") {
     const RunResult result =
         RunMods({"verify", "--mods-root", Fixture("non_string_id")});
 
     CHECK(result.code == 1);
-    CHECK(result.err == "mods/uni/mod.json#/id: mod \"id\" must be a string\n");
+    CHECK(result.err == "mods/uni/mod.json#/mod/identifier: mod \"identifier\" must be a string\n");
 }
 
 TEST_CASE("mismatched_id_returns_1") {
@@ -299,7 +358,7 @@ TEST_CASE("mismatched_id_returns_1") {
 
     CHECK(result.code == 1);
     CHECK(result.err ==
-          "mods/uni/mod.json#/id: mod id \"other\" does not match the folder name "
+          "mods/uni/mod.json#/mod/identifier: mod id \"other\" does not match the folder name "
           "\"uni\"\n");
 }
 
@@ -315,7 +374,7 @@ TEST_CASE("empty_id_returns_1") {
     const RunResult result = RunMods({"verify", "--mods-root", Fixture("empty_id")});
 
     CHECK(result.code == 1);
-    CHECK(result.err == "mods/uni/mod.json#/id: mod \"id\" must not be empty\n");
+    CHECK(result.err == "mods/uni/mod.json#/mod/identifier: mod \"identifier\" must not be empty\n");
 }
 
 TEST_CASE("oversized_manifest_returns_1") {
@@ -337,11 +396,11 @@ TEST_CASE("malformed_settings_return_1") {
 
     CHECK(result.code == 1);
     CHECK(result.err ==
-          "mods/uni/mod.json#/settings/0: setting \"no_default\" must have an integer "
+          "mods/uni/mod.json#/mod/settings/0: setting \"no_default\" must have an integer "
           "default\n"
-          "mods/uni/mod.json#/settings/1: setting \"id\" must be a non-empty string\n"
-          "mods/uni/mod.json#/settings/2: setting \"bad_type\" must have type \"int\"\n"
-          "mods/uni/mod.json#/settings/3: setting \"bad_default\" must have an integer "
+          "mods/uni/mod.json#/mod/settings/1: setting \"id\" must be a non-empty string\n"
+          "mods/uni/mod.json#/mod/settings/2: setting \"bad_type\" must have type \"int\"\n"
+          "mods/uni/mod.json#/mod/settings/3: setting \"bad_default\" must have an integer "
           "default\n");
 }
 
@@ -351,7 +410,7 @@ TEST_CASE("duplicate_setting_id_names_both_mods") {
 
     CHECK(result.code == 1);
     CHECK(result.err ==
-          "mods/beta/mod.json#/settings/0: setting id \"count_wild\" is declared by "
+          "mods/beta/mod.json#/mod/settings/0: setting id \"count_wild\" is declared by "
           "mods \"alpha\" and \"beta\"\n");
 }
 
@@ -424,7 +483,8 @@ TEST_CASE("too_many_mods_returns_1") {
     for (int index = 0; index < 65; ++index) {
         const std::string name = "m" + std::to_string(index);
         WriteText(scratch.path() / name / "mod.json",
-                  "{\"id\":\"" + name + "\"}\n");
+                  "{\"format_version\":\"1.0.0\",\"mod\":{\"identifier\":\"" +
+              name + "\"}}\n");
     }
 
     const RunResult result =
@@ -438,7 +498,8 @@ TEST_CASE("too_many_mods_returns_1") {
 TEST_CASE("too_many_decks_returns_1") {
     ScratchDirectory scratch("many_decks");
     const fs::path folder = scratch.path() / "uni";
-    WriteText(folder / "mod.json", "{\"id\":\"uni\"}\n");
+    WriteText(folder / "mod.json",
+              "{\"format_version\":\"1.0.0\",\"mod\":{\"identifier\":\"uni\"}}\n");
     for (int index = 0; index < 257; ++index) {
         const std::string name = "d" + std::to_string(index);
         WriteText(folder / "decks" / (name + ".json"),
@@ -456,7 +517,8 @@ TEST_CASE("too_many_decks_returns_1") {
 
 TEST_CASE("symlinked_mod_folder_is_not_allowed") {
     ScratchDirectory scratch("symlink");
-    WriteText(scratch.path() / "real" / "mod.json", "{\"id\":\"real\"}\n");
+    WriteText(scratch.path() / "real" / "mod.json",
+              "{\"format_version\":\"1.0.0\",\"mod\":{\"identifier\":\"real\"}}\n");
     std::error_code error;
     fs::create_directory_symlink(scratch.path() / "real", scratch.path() / "linked",
                                  error);

@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <map>
 #include <optional>
@@ -603,7 +604,7 @@ private:
      * @brief True when `bits` is one of the parked prompt's offered options.
      *
      * S-4: `choose_card` answers are restricted to the revealed subset the
-     * prompt advertised (`pending_input_->payload["options"]`), not the whole
+     * prompt advertised (`pending_inputs_.front().payload["options"]`), not the
      * frozen index map, so a player cannot name an unoffered card. False when
      * no prompt is parked or the payload carries no option array.
      */
@@ -1038,7 +1039,7 @@ private:
     std::size_t collected_runs_ = 0;   /**< drained `assembly.runs` prefix. */
     bool collecting_runs_ = false;     /**< CollectRuns re-entry guard. */
     bool must_apply_active_ = false;   /**< RunMustApply re-entry guard. */
-    std::optional<InputPause> pending_input_;
+    std::deque<InputPause> pending_inputs_;  /**< queued prompts, one per run. */
     std::optional<WindowPause> pending_window_;
     std::vector<WindowPause> deferred_windows_;  /**< queued. */
     /** Member routes still to resume after a group close (merged windows). */

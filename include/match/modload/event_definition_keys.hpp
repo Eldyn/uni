@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <string_view>
 
+#include <match/expr/envelope.hpp>
+
 /**
  * @file event_definition_keys.hpp
  * @brief The key names and the closed word lists of an event definition file.
@@ -45,7 +47,7 @@ inline constexpr std::string_view kAudience = "uni:audience";
 inline constexpr std::string_view kContext = "uni:context";
 
 /** @brief The major version of the file style that this build reads. */
-inline constexpr int kSupportedFormatMajor = 1;
+inline constexpr int kSupportedFormatMajor = match::expr::envelope::kSupportedMajor;
 
 /** @brief Payload field names that name a seat role; their type is `seat`. */
 inline constexpr std::string_view kTargetRole = "target";

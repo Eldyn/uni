@@ -73,7 +73,7 @@ TEST_CASE("missing_format_version") {
     REQUIRE(outcome.diagnostics.size() == 1);
     CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
           "mods/uni/attributes/color.json#/format_version: "
-          "missing required key \"format_version\"");
+          "v1 file needs 'format_version' with major version 1");
 }
 
 TEST_CASE("unknown_root_key") {
@@ -85,7 +85,7 @@ TEST_CASE("unknown_root_key") {
 
     REQUIRE(outcome.diagnostics.size() == 1);
     CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
-          "mods/uni/attributes/color.json#/atribute: unknown key \"atribute\" "
+          "mods/uni/attributes/color.json#/atribute: unknown v1 root key 'atribute' "
           "(did you mean \"attribute\")");
 }
 
@@ -179,7 +179,8 @@ TEST_CASE("wrong_format_version") {
 
     REQUIRE(outcome.diagnostics.size() == 1);
     CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
-          "mods/uni/attributes/color.json#/format_version: format_version must be \"1.0.0\"");
+          "mods/uni/attributes/color.json#/format_version: 'format_version' must be "
+          "a version string with major version 1");
 }
 
 TEST_CASE("multiple_roots") {
@@ -193,7 +194,7 @@ TEST_CASE("multiple_roots") {
     REQUIRE(outcome.diagnostics.size() == 1);
     CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
           "mods/uni/attributes/color.json#/: "
-          "exactly one root key is allowed besides \"format_version\"");
+          "v1 file needs exactly one root key; found 'attribute', 'attribute_member'");
 }
 
 TEST_CASE("unknown_attribute_key") {
@@ -511,7 +512,7 @@ TEST_CASE("missing_format_version_and_wrong_root") {
     REQUIRE(outcome.diagnostics.size() == 2);
     CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
           "mods/uni/kinds/color.json#/format_version: "
-          "missing required key \"format_version\"");
+          "v1 file needs 'format_version' with major version 1");
     CHECK(FormatDiagnostic(outcome.diagnostics[1]) ==
           "mods/uni/kinds/color.json#/attribute: "
           "root key 'attribute' is not allowed in kinds/");
@@ -592,7 +593,7 @@ TEST_CASE("root_key_suggestion_is_folder_scoped") {
 
     REQUIRE(outcome.diagnostics.size() == 1);
     CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
-          "mods/uni/kinds/color.json#/attribut: unknown key \"attribut\"");
+          "mods/uni/kinds/color.json#/attribut: unknown v1 root key 'attribut'");
 }
 
 TEST_CASE("diagnostics_are_capped") {
@@ -2454,7 +2455,8 @@ TEST_CASE("property_root_must_be_object") {
 
     REQUIRE(outcome.diagnostics.size() == 1);
     CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
-          "mods/tree/properties/growth.json#/property: property must be an object");
+          "mods/tree/properties/growth.json#/property: "
+          "root key 'property' must hold an object");
 }
 
 TEST_CASE("property_values_loaded") {

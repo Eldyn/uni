@@ -93,11 +93,9 @@ LoadedMod ValidMod(const std::string& id = "alpha") {
     mod.manifest.id = id;
     mod.manifest.name = "Alpha";
     mod.manifest.version = "1.0.0";
-    mod.manifest.api = "1";
-    mod.manifest.raw = {{"id", id},
+    mod.manifest.raw = {{"identifier", id},
                         {"name", "Alpha"},
-                        {"version", "1.0.0"},
-                        {"api", "1"}};
+                        {"version", "1.0.0"}};
 
     CardDef card;
     card.id = "c1";
@@ -415,6 +413,7 @@ TEST_CASE("validator: v1 schemas mirror the loader step and mutation rules") {
 
 TEST_CASE("validator: schema.invalid for a card missing required id") {
     LoadedMod mod = ValidMod();
+    mod.file_backed = true;
     mod.cards[0].raw.erase("id");
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMod(mod);
@@ -422,8 +421,10 @@ TEST_CASE("validator: schema.invalid for a card missing required id") {
 }
 
 TEST_CASE("validator: schema.missing when the schema directory is empty") {
+    LoadedMod mod = ValidMod();
+    mod.file_backed = true;
     SemanticValidator v("");
-    auto errors = v.ValidateMod(ValidMod());
+    auto errors = v.ValidateMod(mod);
     CHECK(HasCheck(errors, "schema.missing"));
 }
 
@@ -896,6 +897,8 @@ TEST_CASE("validator: call_original inside a wrap mutation is allowed") {
 TEST_CASE("validator: replace plus replace on one target conflicts") {
     LoadedMod alpha = ValidMod("alpha");
     LoadedMod beta = ValidMod("beta");
+    beta.manifest.modifies.push_back(
+        ModModification{"kind", "alpha:c1", "", json::object()});
     alpha.mutations.push_back(MakeMutation(
         "alpha", "m1", "alpha:c1", "replace",
         {Op("n1", "advance_turn", json::object())}));
@@ -920,6 +923,8 @@ TEST_CASE("validator: replace plus replace on one target conflicts") {
 TEST_CASE("validator: replace plus wrap on one target conflicts") {
     LoadedMod alpha = ValidMod("alpha");
     LoadedMod beta = ValidMod("beta");
+    beta.manifest.modifies.push_back(
+        ModModification{"kind", "alpha:c1", "", json::object()});
     alpha.mutations.push_back(MakeMutation(
         "alpha", "m1", "alpha:c1", "replace",
         {Op("n1", "advance_turn", json::object())}));
@@ -937,6 +942,8 @@ TEST_CASE("validator: replace plus wrap on one target conflicts") {
 TEST_CASE("validator: wrap plus wrap composes") {
     LoadedMod alpha = ValidMod("alpha");
     LoadedMod beta = ValidMod("beta");
+    beta.manifest.modifies.push_back(
+        ModModification{"kind", "alpha:c1", "", json::object()});
     alpha.mutations.push_back(MakeMutation(
         "alpha", "m1", "alpha:c1", "wrap",
         {Op("n1", "call_original", json::object())}));
@@ -955,6 +962,8 @@ TEST_CASE("validator: wrap plus wrap composes") {
 TEST_CASE("validator: filter plus filter composes") {
     LoadedMod alpha = ValidMod("alpha");
     LoadedMod beta = ValidMod("beta");
+    beta.manifest.modifies.push_back(
+        ModModification{"kind", "alpha:c1", "", json::object()});
     alpha.mutations.push_back(MakeMutation(
         "alpha", "m1", "alpha:c1", "filter",
         {Op("n1", "advance_turn", json::object())}));
@@ -973,6 +982,8 @@ TEST_CASE("validator: filter plus filter composes") {
 TEST_CASE("validator: veto coexists with replace") {
     LoadedMod alpha = ValidMod("alpha");
     LoadedMod beta = ValidMod("beta");
+    beta.manifest.modifies.push_back(
+        ModModification{"kind", "alpha:c1", "", json::object()});
     alpha.mutations.push_back(MakeMutation(
         "alpha", "m1", "alpha:c1", "replace",
         {Op("n1", "advance_turn", json::object())}));
@@ -1679,6 +1690,8 @@ TEST_CASE("validator: local-form remove_restriction fires the conflict gate") {
          Op("n2", "remove_restriction", {{"entry_id", "turn_order"}})});
     beta.cards[0].raw["behavior"] = json{
         {"on_play", beta.cards[0].behaviors[0].graph.raw}};
+    alpha.manifest.modifies.push_back(
+        ModModification{"kind", "beta:turn_order", "", json::object()});
     alpha.mutations.push_back(MakeMutation(
         "alpha", "m1", "beta:turn_order", "replace",
         {Op("n1", "advance_turn", json::object())}));

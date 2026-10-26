@@ -134,7 +134,6 @@ ModManifest Manifest(const std::string& id) {
     manifest.id = id;
     manifest.name = id;
     manifest.version = "1.0.0";
-    manifest.api = "1";
     return manifest;
 }
 

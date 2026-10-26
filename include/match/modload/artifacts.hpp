@@ -706,15 +706,13 @@ struct ModModification {
  * @struct ModManifest
  * @brief Parsed `mod.json`.
  *
- * The legacy form uses top-level `id` and `api`; the v1 envelope uses
- * `{format_version, mod:{identifier, ...}}`. `api` stays populated for the
- * legacy form only, because the v1 form rejects it.
+ * The v1 envelope is `{format_version, mod:{identifier, ...}}`; `raw` holds the
+ * `mod` body.
  */
 struct ModManifest {
     std::string id;
     std::string name;
     std::string version;
-    std::string api;
     std::string description;
     std::string author;
     std::vector<SettingDecl> settings;
@@ -798,6 +796,10 @@ struct GlossaryEntryDef {
 struct LoadedMod {
     std::string folder;                 /**< Folder name on disk. */
     std::string path;                   /**< Absolute/relative folder path. */
+    /**< True when a loader parsed this mod from files. The contract schemas
+     *   describe file bodies, so they validate only file-backed mods; tests
+     *   that hand-build artifact models carry no file body. */
+    bool file_backed = false;
     ModManifest manifest;
     std::string content_hash;           /**< SHA-256 hex of the folder. */
     match::cardschema::ModSchema card_schema;  /**< Schema v1 card sources. */

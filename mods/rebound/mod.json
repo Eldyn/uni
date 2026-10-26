@@ -5,6 +5,12 @@
     "name": "Rebound",
     "version": "1.0.0",
     "description": "Rule-only mod: a Draw Two also reverses the play direction.",
-    "author": "eldyn"
+    "author": "eldyn",
+    "requires": [
+      {
+        "mod": "uni",
+        "version": "1.x"
+      }
+    ]
   }
 }

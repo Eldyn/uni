@@ -2,23 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://playuni.app/contract/schemas/mod.schema.json",
   "title": "Mod manifest (mod.json)",
-  "description": "One mod folder's manifest. The folder name is a suggested id, the manifest id is authoritative. Metadata only; content lives in entry-set directories (cards/, rules/, statuses/, mutations/, decks/, assets/, tables/, entities/, presentations/) auto-detected by the loader.",
+  "description": "One mod folder's manifest body. The file is the v1 envelope `{format_version, mod}`; this schema validates the `mod` body. The folder name is a suggested id, the manifest identifier is authoritative. Metadata only; content lives in entry-set directories (kinds/, rules/, statuses/, mutations/, decks/, attributes/, assets/, tables/, entities/, presentations/) auto-detected by the loader.",
   "type": "object",
-  "oneOf": [
-    {
-      "required": ["id", "name", "version", "api"],
-      "properties": {
-        "identifier": false
-      }
-    },
-    {
-      "required": ["identifier", "name", "version"],
-      "properties": {
-        "api": false,
-        "dev_only": false
-      }
-    }
-  ],
+  "required": ["identifier", "name", "version"],
   "additionalProperties": true,
   "properties": {
     "identifier": {
@@ -26,11 +12,8 @@
       "pattern": "^[a-z0-9_]{1,32}$",
       "description": "v1 manifest id. Globally unique namespace across the mods folder."
     },
-    "id": {
-      "type": "string",
-      "pattern": "^[a-z0-9_]{1,32}$",
-      "description": "Legacy manifest id. Globally unique namespace across the mods folder."
-    },
+    "api": false,
+    "dev_only": false,
     "name": {
       "type": "string",
       "minLength": 1
@@ -39,11 +22,6 @@
       "type": "string",
       "minLength": 1,
       "description": "Semver of the content, not the schema."
-    },
-    "api": {
-      "type": "string",
-      "pattern": "^[0-9]+$",
-      "description": "Legacy schema/contract version. The v1 manifest rejects it."
     },
     "requires": {
       "type": "array",
@@ -89,10 +67,6 @@
     },
     "author": {
       "type": "string"
-    },
-    "dev_only": {
-      "type": "boolean",
-      "description": "When true the loader omits this mod from production builds (UNI_PROD_BUILD or UNI_ENV=production)."
     },
     "settings": {
       "type": "array",

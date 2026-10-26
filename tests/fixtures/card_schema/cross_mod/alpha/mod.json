@@ -1,1 +1,6 @@
-{"id":"alpha"}
+{
+  "format_version": "1.0.0",
+  "mod": {
+    "identifier": "alpha"
+  }
+}

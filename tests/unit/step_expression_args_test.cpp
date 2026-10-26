@@ -213,8 +213,8 @@ TEST_CASE("step args: an empty set selector skips the step") {
     CHECK(result.events[0]["payload"]["targets"] == 1);
 }
 
-TEST_CASE("step args: an empty single selector skips the step") {
-    Fixture fixture;  // no `@target` bound
+TEST_CASE("step args: an unbound @target selects nothing") {
+    Fixture fixture;  // no `@target` bound, and not in a window
     BehaviorGraph graph;
     graph.nodes = json::array({
         {{"id", "s0"}, {"op", "skip_turn"},

@@ -1,1 +1,13 @@
-{"id": "alpha", "settings": [{"id": "count_wild", "type": "int", "default": 2}]}
+{
+  "format_version": "1.0.0",
+  "mod": {
+    "identifier": "alpha",
+    "settings": [
+      {
+        "id": "count_wild",
+        "type": "int",
+        "default": 2
+      }
+    ]
+  }
+}

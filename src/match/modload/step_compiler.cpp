@@ -901,12 +901,31 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         }
     }
     /* INFO: `draw_cards` draws either a static count or the target's
-     *       accumulated debt. The two are exclusive; one is required. */
-    if (verb == "draw_cards" && !body.contains("count")
-        && !body.contains("from_debt")) {
-        Error(step_pointer,
-              "step 'draw_cards' requires 'count' or 'from_debt'");
-        return;
+     *       accumulated debt. Exactly one form is allowed: a `from_debt` flag
+     *       beside `count` is ambiguous, and `from_debt: false` with no count
+     *       would leave no draw count at run time. */
+    if (verb == "draw_cards") {
+        const bool has_count = body.contains("count");
+        const bool has_from_debt = body.contains("from_debt");
+        if (has_count && has_from_debt) {
+            Error(Pointer(step_pointer, "from_debt"),
+                  "step 'draw_cards' takes 'count' or 'from_debt', not both");
+            return;
+        }
+        if (!has_count && !has_from_debt) {
+            Error(step_pointer,
+                  "step 'draw_cards' requires 'count' or 'from_debt'");
+            return;
+        }
+        if (has_from_debt) {
+            const json& flag = body["from_debt"];
+            if (flag.is_boolean() && !flag.get<bool>()) {
+                Error(Pointer(step_pointer, "from_debt"),
+                      "step 'draw_cards' 'from_debt' must be true; use 'count' "
+                      "for a fixed draw");
+                return;
+            }
+        }
     }
     for (const auto& [name, value] : signature->fixed_args) {
         args[name] = value;

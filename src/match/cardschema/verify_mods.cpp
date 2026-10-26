@@ -8,6 +8,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <string>
@@ -25,6 +26,7 @@
 #include <match/cardschema/resolve.hpp>
 #include <match/cardschema/validate.hpp>
 #include <match/expr/diagnostic.hpp>
+#include <match/expr/envelope.hpp>
 #include <match/expr/schema_json.hpp>
 #include <match/expr/verify_command.hpp>
 
@@ -176,40 +178,44 @@ ManifestRead ReadManifest(const fs::path& path, const std::string& label, json& 
         return ManifestRead::ok;
     }
     manifest = *parsed;
-    /* INFO: the verify tool still reads the flat manifest shape; accept the
-     *       v1 `{format_version, mod}` envelope and map its identifier onto
-     *       the legacy `id` key until Task 10 links the shared loader. */
-    if (manifest.is_object() && manifest.contains("mod")
-        && manifest["mod"].is_object()) {
-        json body = manifest["mod"];
-        if (body.contains("identifier")) body["id"] = body["identifier"];
-        manifest = std::move(body);
-    }
+    std::vector<Diagnostic> envelope_diagnostics;
+    const match::expr::envelope::Spec spec{match::expr::envelope::kModRoot,
+                                           nullptr, std::string_view()};
+    const match::expr::envelope::ReadResult envelope =
+        match::expr::envelope::ReadEnvelope(manifest, spec, label,
+                                            envelope_diagnostics);
+    diagnostics.insert(diagnostics.end(),
+                       std::make_move_iterator(envelope_diagnostics.begin()),
+                       std::make_move_iterator(envelope_diagnostics.end()));
+    manifest = envelope.ok ? std::move(envelope.body) : json();
     return ManifestRead::ok;
 }
 
-// INFO: the mod id of a manifest. A missing `id` falls back to the folder name.
-// A present `id` that is not a string, is empty, or differs from the folder name
-// is a diagnostic; the folder name is used anyway so every later label still
-// names the real folder.
+// INFO: the mod id of a manifest body. A missing `identifier` falls back to the
+// folder name. A present `identifier` that is not a string, is empty, or differs
+// from the folder name is a diagnostic; the folder name is used anyway so every
+// later label still names the real folder.
 std::string ManifestId(const json& manifest, const std::string& folder_name,
                        const std::string& label, std::vector<Diagnostic>& diagnostics) {
     if (!manifest.is_object()) {
         return folder_name;
     }
-    const auto id = manifest.find("id");
+    const auto id = manifest.find("identifier");
     if (id == manifest.end()) {
         return folder_name;
     }
-    const std::string pointer =
-        match::expr::AppendPointerToken(match::expr::kRootPointer, "id");
+    const std::string pointer = match::expr::AppendPointerToken(
+        match::expr::AppendPointerToken(match::expr::kRootPointer, "mod"),
+        "identifier");
     if (!id->is_string()) {
-        internal::AddError(diagnostics, label, pointer, "mod \"id\" must be a string");
+        internal::AddError(diagnostics, label, pointer,
+                           "mod \"identifier\" must be a string");
         return folder_name;
     }
     const std::string text = id->get<std::string>();
     if (text.empty()) {
-        internal::AddError(diagnostics, label, pointer, "mod \"id\" must not be empty");
+        internal::AddError(diagnostics, label, pointer,
+                           "mod \"identifier\" must not be empty");
         return folder_name;
     }
     if (text != folder_name) {
@@ -236,15 +242,16 @@ void CollectSettings(const json& manifest, const std::string& mod_id, const std:
     if (entries == manifest.end()) {
         return;
     }
+    const std::string settings_pointer = match::expr::AppendPointerToken(
+        match::expr::AppendPointerToken(match::expr::kRootPointer, "mod"),
+        "settings");
     if (!entries->is_array()) {
-        internal::AddError(diagnostics, label,
-                           match::expr::AppendPointerToken(match::expr::kRootPointer, "settings"),
+        internal::AddError(diagnostics, label, settings_pointer,
                            "setting list must be an array");
         return;
     }
     std::size_t position = 0;
-    const std::string list =
-        match::expr::AppendPointerToken(match::expr::kRootPointer, "settings");
+    const std::string list = settings_pointer;
     for (const json& entry : *entries) {
         const std::string pointer =
             match::expr::AppendPointerToken(list, std::to_string(position));

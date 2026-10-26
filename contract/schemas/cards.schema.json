@@ -116,31 +116,6 @@
         }
       }
     },
-    "behaviorEntry": {
-      "type": "object",
-      "additionalProperties": true,
-      "properties": {
-        "phase": {
-          "type": "string",
-          "enum": [
-            "before",
-            "after"
-          ]
-        },
-        "where": {
-          "type": "object"
-        },
-        "nodes": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "graph": {
-          "$ref": "#/$defs/graph"
-        }
-      }
-    },
     "window": {
       "type": "object",
       "required": [

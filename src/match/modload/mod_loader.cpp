@@ -23,8 +23,7 @@
 #include "match/cardschema/model.hpp"
 #include "match/cardschema/validate.hpp"
 #include "match/expr/diagnostic.hpp"
-
-#include <common/contract.hpp>
+#include "match/expr/envelope.hpp"
 
 #include <algorithm>
 #include <array>
@@ -81,7 +80,7 @@ bool DepthGuardCallback(int depth, nlohmann::json::parse_event_t,
     return true;
 }
 
-/* INFO: dev-only mods (manifest "dev_only": true) carry test content that must
+/* INFO: dev-only mods (manifest "development_only": true) carry test content that must
  *       never ship. A production build defines UNI_PROD_BUILD, and
  *       UNI_ENV=production also excludes them, so a stray test mod cannot
  *       reach a release even when only one of the two is set. */
@@ -124,9 +123,6 @@ struct PendingMod {
     bool ok = true;
 };
 
-/** INFO: defined with the other format-version checks below. */
-bool IsSupportedFormatVersion(const std::string& text);
-
 namespace envelope_keys {
 
 inline constexpr std::string_view kFormatVersion = "format_version";
@@ -135,14 +131,6 @@ inline constexpr std::string_view kRule = "rule";
 inline constexpr std::string_view kStatus = "status";
 inline constexpr std::string_view kMutation = "mutation";
 
-/** INFO: every plain root key of schema v1. The loader routes the four keys
- *        this task owns; the other keys stay readable through their legacy
- *        readers until Task 8 deletes them. */
-inline constexpr std::array<std::string_view, 17> kRootKeys = {
-    "attribute", "attribute_member", "kind", "deck", "property", "status",
-    "rule", "mutation", "presentation", "streak", "derived", "glossary",
-    "table", "entity", "event_definition", "settings", "mod"};
-
 }  // namespace envelope_keys
 
 /** INFO: what an envelope-shaped file turned out to be. */
@@ -150,12 +138,6 @@ enum class EnvelopeRead {
     kEnvelope,  /**< `body` holds the one root object. */
     kError,     /**< The file is not a well-formed v1 envelope. */
 };
-
-bool IsEnvelopeRootKey(std::string_view key) {
-    return std::find(envelope_keys::kRootKeys.begin(),
-                     envelope_keys::kRootKeys.end(), key)
-           != envelope_keys::kRootKeys.end();
-}
 
 /** INFO: append a JSON pointer the same way the expression diagnostics do. */
 std::string PointerPath(const std::string& path, std::string_view pointer) {
@@ -166,14 +148,9 @@ std::string PointerPath(const std::string& path, std::string_view pointer) {
 /**
  * @brief Read one schema v1 envelope from a file.
  *
- * A v1 file is `{format_version, <one root key>}`. The root key decides the
- * type; the folder does not. Every file is an envelope; a file without
- * `format_version` is a named error, not legacy content.
- *
- * The four envelope errors are reported by name against a JSON pointer:
- * `envelope.format_version`, `envelope.root.missing`,
- * `envelope.root.multiple` and `envelope.root.unknown`. A well-formed
- * envelope whose root key names another artifact is `envelope.type`.
+ * Delegates to the one shared envelope reader in `match::expr::envelope`, so
+ * the mod loader, the card-schema loader and the verify tool share the major-1
+ * version policy, the root-key table and the check vocabulary.
  */
 EnvelopeRead ReadEnvelope(const nlohmann::json& file,
                           std::string_view expected_root,
@@ -181,64 +158,18 @@ EnvelopeRead ReadEnvelope(const nlohmann::json& file,
                           const std::string& path,
                           nlohmann::json& body,
                           std::vector<LoadError>& errors) {
-    if (!file.is_object()) return EnvelopeRead::kError;
-
-    const auto version = file.find(std::string(envelope_keys::kFormatVersion));
-    if (version == file.end()) {
-        AddError(errors, "envelope.format_version", artifact,
-                 PointerPath(path, "/format_version"),
-                 "v1 file needs 'format_version' with major version 1");
-        return EnvelopeRead::kError;
+    std::vector<match::expr::Diagnostic> diagnostics;
+    const match::expr::envelope::Spec spec{expected_root, nullptr,
+                                           std::string_view()};
+    match::expr::envelope::ReadResult result =
+        match::expr::envelope::ReadEnvelope(file, spec, path, diagnostics);
+    for (match::expr::Diagnostic& diagnostic : diagnostics) {
+        AddError(errors, diagnostic.code, artifact,
+                 PointerPath(path, diagnostic.pointer),
+                 std::move(diagnostic.message));
     }
-    if (!version->is_string()
-        || !IsSupportedFormatVersion(version->get<std::string>())) {
-        AddError(errors, "envelope.format_version", artifact,
-                 PointerPath(path, "/format_version"),
-                 "'format_version' must be a version string with major version "
-                 "1");
-        return EnvelopeRead::kError;
-    }
-
-    std::vector<std::string> roots;
-    for (auto it = file.begin(); it != file.end(); ++it) {
-        if (it.key() != envelope_keys::kFormatVersion) roots.push_back(it.key());
-    }
-    if (roots.empty()) {
-        AddError(errors, "envelope.root.missing", artifact, PointerPath(path, "/"),
-                 "v1 file needs exactly one root key ('"
-                     + std::string(expected_root) + "')");
-        return EnvelopeRead::kError;
-    }
-    if (roots.size() > 1) {
-        std::string names;
-        for (std::size_t index = 0; index < roots.size(); ++index) {
-            if (index != 0) names += ", ";
-            names += "'" + roots[index] + "'";
-        }
-        AddError(errors, "envelope.root.multiple", artifact, PointerPath(path, "/"),
-                 "v1 file needs exactly one root key; found " + names);
-        return EnvelopeRead::kError;
-    }
-    const std::string& root = roots.front();
-    if (!IsEnvelopeRootKey(root)) {
-        AddError(errors, "envelope.root.unknown", artifact,
-                 PointerPath(path, "/" + root),
-                 "unknown v1 root key '" + root + "'");
-        return EnvelopeRead::kError;
-    }
-    if (root != expected_root) {
-        AddError(errors, "envelope.type", artifact, PointerPath(path, "/" + root),
-                 "expected root key '" + std::string(expected_root)
-                     + "' but the file declares '" + root + "'");
-        return EnvelopeRead::kError;
-    }
-    const auto found = file.find(root);
-    if (found == file.end() || !found->is_object()) {
-        AddError(errors, "envelope.type", artifact, PointerPath(path, "/" + root),
-                 "root key '" + root + "' must hold an object");
-        return EnvelopeRead::kError;
-    }
-    body = *found;
+    if (!result.ok) return EnvelopeRead::kError;
+    body = std::move(result.body);
     return EnvelopeRead::kEnvelope;
 }
 
@@ -1730,29 +1661,6 @@ bool ScanPresentationsDirectory(const fs::path& dir,
     return ok;
 }
 
-/* INFO: `major[.minor[.patch]]`, each part digits only, major supported. */
-bool IsSupportedFormatVersion(const std::string& text) {
-    std::size_t start = 0;
-    int parts = 0;
-    int major = -1;
-    while (start <= text.size()) {
-        const std::size_t dot = text.find('.', start);
-        const std::size_t end = dot == std::string::npos ? text.size() : dot;
-        if (end == start) return false;
-        int value = 0;
-        const auto parsed =
-            std::from_chars(text.data() + start, text.data() + end, value);
-        if (parsed.ec != std::errc() || parsed.ptr != text.data() + end) {
-            return false;
-        }
-        if (parts == 0) major = value;
-        ++parts;
-        if (dot == std::string::npos) break;
-        start = dot + 1;
-    }
-    return parts <= 3 && major == event_keys::kSupportedFormatMajor;
-}
-
 /* INFO: a mod version enters the client cache key `id@version#hash|...`, so
  *       it may not hold `|` or `#`. */
 bool IsValidModVersion(const std::string& version) {
@@ -1778,11 +1686,11 @@ bool ParseEventEntry(const nlohmann::json& entry,
     }
     const auto version = entry.find(std::string(keys::kFormatVersion));
     if (version == entry.end() || !version->is_string()
-        || !IsSupportedFormatVersion(version->get<std::string>())) {
+        || !match::expr::envelope::IsSupportedFormatVersion(version->get<std::string>())) {
         AddError(errors, "event.format_version", "events", path,
                  "event file needs '" + std::string(keys::kFormatVersion)
                      + "' with major version "
-                     + std::to_string(keys::kSupportedFormatMajor));
+                     + std::to_string(match::expr::envelope::kSupportedMajor));
         return false;
     }
     const auto event = entry.find(std::string(keys::kEvent));
@@ -2173,11 +2081,11 @@ bool ParseBindingEntry(const nlohmann::json& entry, const std::string& mod_id,
     namespace keys = binding_keys;
     const auto version = entry.find(std::string(keys::kFormatVersion));
     if (version == entry.end() || !version->is_string()
-        || !IsSupportedFormatVersion(version->get<std::string>())) {
+        || !match::expr::envelope::IsSupportedFormatVersion(version->get<std::string>())) {
         AddError(errors, "binding.format_version", "presentations", path,
                  "binding file needs '" + std::string(keys::kFormatVersion)
                      + "' with major version "
-                     + std::to_string(event_keys::kSupportedFormatMajor));
+                     + std::to_string(match::expr::envelope::kSupportedMajor));
         return false;
     }
     const auto binding = entry.find(std::string(keys::kBinding));
@@ -2332,11 +2240,11 @@ bool ParseStreakEntry(const nlohmann::json& entry, const std::string& mod_id,
     }
     const auto version = entry.find(std::string(keys::kFormatVersion));
     if (version == entry.end() || !version->is_string()
-        || !IsSupportedFormatVersion(version->get<std::string>())) {
+        || !match::expr::envelope::IsSupportedFormatVersion(version->get<std::string>())) {
         AddError(errors, "streak.format_version", "streaks", path,
                  "streak file needs '" + std::string(keys::kFormatVersion)
                      + "' with major version "
-                     + std::to_string(event_keys::kSupportedFormatMajor));
+                     + std::to_string(match::expr::envelope::kSupportedMajor));
         return false;
     }
     const auto streak = entry.find(std::string(keys::kStreak));
@@ -2481,12 +2389,12 @@ bool ParseDerivedEntry(const nlohmann::json& entry, const std::string& mod_id,
     const auto version =
         entry.find(std::string(streak_keys::kFormatVersion));
     if (version == entry.end() || !version->is_string()
-        || !IsSupportedFormatVersion(version->get<std::string>())) {
+        || !match::expr::envelope::IsSupportedFormatVersion(version->get<std::string>())) {
         AddError(errors, "derived.format_version", "derived", path,
                  "derived event file needs '"
                      + std::string(streak_keys::kFormatVersion)
                      + "' with major version "
-                     + std::to_string(event_keys::kSupportedFormatMajor));
+                     + std::to_string(match::expr::envelope::kSupportedMajor));
         return false;
     }
     const auto body = entry.find(std::string(keys::kDerivedEvent));
@@ -2598,11 +2506,11 @@ bool ParseGlossaryEntry(const nlohmann::json& entry, const std::string& mod_id,
     }
     const auto version = entry.find(std::string(keys::kFormatVersion));
     if (version == entry.end() || !version->is_string()
-        || !IsSupportedFormatVersion(version->get<std::string>())) {
+        || !match::expr::envelope::IsSupportedFormatVersion(version->get<std::string>())) {
         AddError(errors, "glossary.format_version", "glossary", path,
                  "glossary file needs '" + std::string(keys::kFormatVersion)
                      + "' with major version "
-                     + std::to_string(event_keys::kSupportedFormatMajor));
+                     + std::to_string(match::expr::envelope::kSupportedMajor));
         return false;
     }
     const auto body = entry.find(std::string(keys::kGlossaryEntry));
@@ -3654,10 +3562,6 @@ std::optional<AssetTier> AssetTierFromString(const std::string& token) {
     return std::nullopt;
 }
 
-int EngineModApiVersion() {
-    return contract::kModApiVersion;
-}
-
 bool IsValidLocalId(const std::string& id) {
     return !id.empty() && id.size() <= kLocalIdMaxLength && HasValidIdChars(id);
 }
@@ -3698,27 +3602,6 @@ std::string NamespaceRuleViolation(const std::string& mod_id,
            + "' outside its own namespace";
 }
 
-bool ParseApiVersion(const nlohmann::json& value, int& out) {
-    if (value.is_number_integer()) {
-        out = value.get<int>();
-        return true;
-    }
-    if (value.is_string()) {
-        const auto& text = value.get_ref<const std::string&>();
-        if (text.empty()) return false;
-        try {
-            size_t consumed = 0;
-            int parsed = std::stoi(text, &consumed);
-            if (consumed != text.size()) return false;
-            out = parsed;
-            return true;
-        } catch (...) {
-            return false;
-        }
-    }
-    return false;
-}
-
 bool ParseModFolder(const std::string& folder_path,
                     const std::string& folder_name,
                     LoadedMod& out,
@@ -3750,6 +3633,7 @@ bool ParseModFolder(const std::string& folder_path,
     }
 
     LoadedMod loaded;
+    loaded.file_backed = true;
     loaded.folder = folder_name;
     loaded.path = folder_path;
     loaded.manifest = std::move(manifest);

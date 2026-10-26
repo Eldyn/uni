@@ -5,6 +5,17 @@
     "name": "Reverse Deflection",
     "version": "1.0.0",
     "description": "Rule-only mod: play a matching-color Reverse card during a draw-debt window to deflect the penalty back to the attacker.",
-    "author": "eldyn"
+    "author": "eldyn",
+    "requires": [
+      {
+        "mod": "uni",
+        "version": "1.x"
+      }
+    ],
+    "tags": {
+      "uses": [
+        "uni:draw_penalty"
+      ]
+    }
   }
 }

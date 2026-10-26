@@ -1,4 +1,5 @@
 #include <doctest/doctest.h>
+#include <match/cardschema/loader.hpp>
 #include <match/modload/mod_loader.hpp>
 #include <match/modload/sound_definition_keys.hpp>
 
@@ -188,7 +189,6 @@ TEST_CASE("modloader: valid mod folder loads all artifacts") {
     const LoadedMod& mod = result.mods[0];
     CHECK(mod.manifest.id == "uni");
     CHECK(mod.manifest.name == "UNI");
-    CHECK(mod.manifest.api.empty());
 
     REQUIRE(mod.cards.size() == 2);
     CHECK(mod.cards[0].id == "plus4");
@@ -769,6 +769,93 @@ TEST_CASE("modloader: v1 envelope errors are named and pointed") {
     }
 }
 
+TEST_CASE("modloader: card and mod loaders share the envelope reader") {
+    const char* kValidKind = R"json({
+      "format_version": "1.2",
+      "kind": {"identifier": "shared:k", "face": {"kind": "blank"}}
+    })json";
+
+    const char* kSharedManifest =
+        R"json({"format_version": "1.0.0",
+                "mod": {"identifier": "shared", "name": "Shared",
+                        "version": "1.0.0"}})json";
+
+    SUBCASE("the same major-1 version loads in both loaders") {
+        TempModsRoot tmp;
+        tmp.Write("shared", "mod.json", kSharedManifest);
+        tmp.Write("shared", "rules/r.json", R"json({
+          "format_version": "1.2",
+          "rule": {"identifier": "shared:r", "event": "after:play",
+                   "steps": []}
+        })json");
+        tmp.Write("shared", "kinds/k.json", kValidKind);
+
+        const LoadResult loaded = ScanModsDirectory(tmp.root.string());
+        std::string load_errors;
+        for (const LoadError& error : loaded.errors) {
+            load_errors += error.message + "|";
+        }
+        INFO(load_errors);
+        CHECK(loaded.ok());
+        const match::cardschema::LoadOutcome schema =
+            match::cardschema::LoadModSchema(tmp.root / "shared", "shared");
+        std::string schema_errors;
+        for (const auto& diagnostic : schema.diagnostics) {
+            schema_errors += diagnostic.message + "|";
+        }
+        INFO(schema_errors);
+        CHECK(schema.ok());
+        CHECK(schema.schema.kinds.size() == 1);
+    }
+
+    SUBCASE("a missing format_version has one code, pointer and message") {
+        TempModsRoot tmp;
+        tmp.Write("shared", "mod.json", kSharedManifest);
+        tmp.Write("shared", "rules/r.json",
+                  R"json({"rule": {"identifier": "shared:r",
+                       "event": "after:play", "steps": []}})json");
+        tmp.Write("shared", "kinds/k.json",
+                  R"json({"kind": {"identifier": "shared:k",
+                       "face": {"kind": "blank"}}})json");
+
+        const LoadResult loaded = ScanModsDirectory(tmp.root.string());
+        CHECK(HasCheckPath(loaded.errors, "envelope.format_version",
+                           "#/format_version"));
+        const match::cardschema::LoadOutcome schema =
+            match::cardschema::LoadModSchema(tmp.root / "shared", "shared");
+        REQUIRE_FALSE(schema.diagnostics.empty());
+        CHECK(schema.diagnostics[0].code == "envelope.format_version");
+        CHECK(schema.diagnostics[0].pointer == "/format_version");
+
+        bool same_message = false;
+        for (const LoadError& error : loaded.errors) {
+            if (error.check == "envelope.format_version"
+                && error.message == schema.diagnostics[0].message) {
+                same_message = true;
+            }
+        }
+        CHECK(same_message);
+    }
+
+    SUBCASE("multiple roots have one code and pointer") {
+        const char* body = R"json({"format_version": "1.0.0",
+            "kind": {"identifier": "shared:k", "face": {"kind": "blank"}},
+            "deck": {"identifier": "shared:d"}})json";
+        TempModsRoot tmp;
+        tmp.Write("shared", "mod.json", kSharedManifest);
+        tmp.Write("shared", "kinds/k.json", body);
+        tmp.Write("shared", "rules/r.json", body);
+
+        const LoadResult loaded = ScanModsDirectory(tmp.root.string());
+        CHECK(HasCheckPath(loaded.errors, "envelope.root.multiple", "#/"));
+        const match::cardschema::LoadOutcome schema =
+            match::cardschema::LoadModSchema(tmp.root / "shared", "shared");
+        REQUIRE_FALSE(schema.diagnostics.empty());
+        CHECK(schema.diagnostics[0].code == "envelope.root.multiple");
+        CHECK(schema.diagnostics[0].pointer == "/");
+    }
+}
+
 TEST_CASE("modloader: v1 step ids are unique and reject reserved shapes") {
     TempModsRoot tmp;
     tmp.Write("ids", "mod.json", kMinimalManifest);
@@ -1172,7 +1259,6 @@ TEST_CASE("modloader: v1 manifest maps requires, tags.uses and modifies") {
     REQUIRE(result.ok());
     const ModManifest& manifest = result.mods[0].manifest;
     CHECK(manifest.id == "v1");
-    CHECK(manifest.api.empty());
     REQUIRE(manifest.requirements.size() == 1);
     CHECK(manifest.requirements[0].mod == "uni");
     CHECK(manifest.requirements[0].version == "1.x");
@@ -1345,10 +1431,6 @@ TEST_CASE("modloader: id helpers enforce the syntax") {
     CHECK_FALSE(IsValidKindId("plus4"));
     CHECK_FALSE(IsValidKindId("a:b:c"));
     CHECK_FALSE(IsValidKindId(":plus4"));
-}
-
-TEST_CASE("modloader: engine api version") {
-    CHECK(EngineModApiVersion() == 2);
 }
 
 TEST_CASE("modloader: unreadable mods root is a structured error") {

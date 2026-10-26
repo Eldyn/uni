@@ -123,7 +123,6 @@ LoadedMod AutoTriggerMod(const json& nodes = SignalNodes("wp9x_auto_fired"),
     mod.manifest.id = "wp9x_auto";
     mod.manifest.name = "auto-trigger test";
     mod.manifest.version = "1.0.0";
-    mod.manifest.api = "1";
     mod.cards.push_back(std::move(card));
     return mod;
 }
