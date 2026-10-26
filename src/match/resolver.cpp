@@ -802,6 +802,38 @@ ResolveStatus Resolver::Walk(WalkState& state,
     return ResolveStatus::kComplete;
 }
 
+Resolver::FieldRead Resolver::ReadField(const nlohmann::json& object,
+                                        const char* key, std::string& out) {
+    const auto found = object.find(key);
+    if (found == object.end()) return FieldRead::kAbsent;
+    if (!found->is_string()) return FieldRead::kInvalid;
+    out = found->get<std::string>();
+    return FieldRead::kRead;
+}
+
+Resolver::WalkCode Resolver::InvalidField(WalkState& state,
+                                          const nlohmann::json& node,
+                                          const char* key) {
+    std::string id;
+    (void)ReadField(node, "id", id);
+    if (id.empty()) id = "<unknown>";
+    state.result->error =
+        "node '" + id + "' has a non-string '" + std::string(key) + "'";
+    Logger::Error("[Resolver] ", state.result->error);
+    return WalkCode::kError;
+}
+
+Resolver::WalkCode Resolver::PushRoute(WalkState& state,
+                                       const nlohmann::json& node,
+                                       const char* key,
+                                       std::vector<std::string>& stack) {
+    std::string target;
+    const FieldRead read = ReadField(node, key, target);
+    if (read == FieldRead::kInvalid) return InvalidField(state, node, key);
+    if (read == FieldRead::kRead && !target.empty()) stack.push_back(target);
+    return WalkCode::kContinue;
+}
+
 Resolver::WalkCode Resolver::StepOp(WalkState& state,
                                     const nlohmann::json& node,
                                     std::vector<std::string>& stack) {
@@ -849,8 +881,8 @@ Resolver::WalkCode Resolver::StepOp(WalkState& state,
     const ArgEvalStatus evaluated =
         EvalExpressionArgs(state, op_name, node, raw, evaluated_args);
     if (evaluated == ArgEvalStatus::kSkip) {
-        const std::string next = node.value("next", std::string());
-        if (!next.empty()) stack.push_back(next);
+        const WalkCode pushed = PushRoute(state, node, "next", stack);
+        if (pushed == WalkCode::kError) return pushed;
         return WalkCode::kContinue;
     }
     if (evaluated == ArgEvalStatus::kError) {
@@ -899,7 +931,11 @@ Resolver::WalkCode Resolver::StepOp(WalkState& state,
         }
         ResumeToken token;
         token.prompt = node.value("id", std::string());
-        token.node = node.value("next", std::string());
+        std::string next;
+        if (ReadField(node, "next", next) == FieldRead::kInvalid) {
+            return InvalidField(state, node, "next");
+        }
+        token.node = next;
         token.pending = stack;
         token.prompt_kind = state.result->input_request.has_value()
                                 ? state.result->input_request->kind
@@ -914,8 +950,8 @@ Resolver::WalkCode Resolver::StepOp(WalkState& state,
     BindStepResult(*state.frame, state.mod_id, node.value("id", std::string()),
                    result.value);
 
-    const std::string next = node.value("next", std::string());
-    if (!next.empty()) stack.push_back(next);
+    const WalkCode pushed = PushRoute(state, node, "next", stack);
+    if (pushed == WalkCode::kError) return pushed;
     return WalkCode::kContinue;
 }
 
@@ -975,13 +1011,18 @@ Resolver::WalkCode Resolver::StepBranch(WalkState& state,
                 match = conditions_.Evaluate(store_, when, ctx);
             }
             if (match) {
-                chosen = branch.value("next", std::string());
+                if (ReadField(branch, "next", chosen) == FieldRead::kInvalid) {
+                    return InvalidField(state, branch, "next");
+                }
                 matched = true;
                 break;
             }
         }
     }
-    if (!matched) chosen = node.value("else", std::string());
+    if (!matched
+        && ReadField(node, "else", chosen) == FieldRead::kInvalid) {
+        return InvalidField(state, node, "else");
+    }
     if (!chosen.empty()) stack.push_back(chosen);
     return WalkCode::kContinue;
 }
@@ -995,8 +1036,8 @@ Resolver::WalkCode Resolver::StepFork(WalkState& state,
     //       first and the fork's `next` runs after all branches. Because the
     //       continuations live on the shared stack, pausing inside a branch
     //       preserves the remaining branches and the fork's `next`.
-    const std::string next = node.value("next", std::string());
-    if (!next.empty()) stack.push_back(next);
+    const WalkCode pushed = PushRoute(state, node, "next", stack);
+    if (pushed == WalkCode::kError) return pushed;
     if (node.contains("branches") && node["branches"].is_array()) {
         const nlohmann::json& branches = node["branches"];
         for (auto it = branches.rbegin(); it != branches.rend(); ++it) {
@@ -1202,10 +1243,15 @@ Resolver::WalkCode Resolver::StepWindow(WalkState& state,
         ReadWindowDuration(node, request);
     }
     if (request.kind == "generic") ReadWindowKind(node, request);
-    request.default_route = node.value("default", std::string());
+    if (ReadField(node, "default", request.default_route)
+        == FieldRead::kInvalid) {
+        return InvalidField(state, node, "default");
+    }
     if (request.default_route.empty() && window != nullptr) {
-        request.default_route =
-            window->value("default_route", std::string());
+        if (ReadField(*window, "default_route", request.default_route)
+            == FieldRead::kInvalid) {
+            return InvalidField(state, *window, "default_route");
+        }
     }
 
     const nlohmann::json* on_response = nullptr;
@@ -1245,7 +1291,10 @@ Resolver::WalkCode Resolver::StepSchedule(WalkState& state,
     request.duration = node.contains("duration")
                            ? node["duration"]
                            : nlohmann::json::object();
-    request.resume_node = node.value("next", std::string());
+    if (ReadField(node, "next", request.resume_node)
+        == FieldRead::kInvalid) {
+        return InvalidField(state, node, "next");
+    }
     request.pending = stack;
 
     ResumeToken token;
@@ -1327,12 +1376,12 @@ Resolver::WalkCode Resolver::StepSet(WalkState& state,
             Logger::Error("[Resolver] mod '", state.mod_id, "' set '", node_id,
                           "' failed: ", error->code, ": ", error->message);
         }
-        const std::string next = node.value("next", std::string());
-        if (!next.empty()) stack.push_back(next);
+        const WalkCode pushed = PushRoute(state, node, "next", stack);
+        if (pushed == WalkCode::kError) return pushed;
         return WalkCode::kContinue;
     }
-    const std::string next = node.value("next", std::string());
-    if (!next.empty()) stack.push_back(next);
+    const WalkCode pushed = PushRoute(state, node, "next", stack);
+    if (pushed == WalkCode::kError) return pushed;
     return WalkCode::kContinue;
 }
 
@@ -1376,8 +1425,8 @@ Resolver::WalkCode Resolver::StepRandomize(WalkState& state,
         if (!modload::PositiveWeight(branch, weight)) continue;
         cursor = SaturatingAdd(cursor, weight);
         if (pick < static_cast<uint64_t>(cursor)) {
-            const std::string next = branch.value("next", std::string());
-            if (!next.empty()) stack.push_back(next);
+            const WalkCode pushed = PushRoute(state, branch, "next", stack);
+            if (pushed == WalkCode::kError) return pushed;
             break;
         }
     }
@@ -1388,7 +1437,17 @@ Resolver::WalkCode Resolver::StepLet(WalkState& state,
                                      const nlohmann::json& node,
                                      std::vector<std::string>& stack) {
     const std::string node_id = node.value("id", std::string());
-    const std::string key = node["let"].value("expr_key", std::string());
+    const auto let = node.find("let");
+    if (let == node.end() || !let->is_object()) {
+        state.result->error =
+            "let node '" + node_id + "' has no 'let' object";
+        Logger::Error("[Resolver] ", state.result->error);
+        return WalkCode::kError;
+    }
+    std::string key;
+    if (ReadField(*let, "expr_key", key) == FieldRead::kInvalid) {
+        return InvalidField(state, *let, "expr_key");
+    }
     const auto found = state.graph->expressions.find(key);
     if (found == state.graph->expressions.end()) {
         state.result->error =
@@ -1396,7 +1455,10 @@ Resolver::WalkCode Resolver::StepLet(WalkState& state,
         Logger::Error("[Resolver] ", state.result->error);
         return WalkCode::kError;
     }
-    const std::string name = node["let"].value("name", std::string());
+    std::string name;
+    if (ReadField(*let, "name", name) == FieldRead::kInvalid) {
+        return InvalidField(state, *let, "name");
+    }
     engine::RuleContext context =
         BuildRuleContext(store_, registries_, state.context, *state.frame, *this);
     context.SetSettings(settings_);
@@ -1446,8 +1508,8 @@ Resolver::WalkCode Resolver::StepLet(WalkState& state,
         }
         if (bound) state.frame->BindFact(name, std::move(value));
     }
-    const std::string next = node.value("next", std::string());
-    if (!next.empty()) stack.push_back(next);
+    const WalkCode pushed = PushRoute(state, node, "next", stack);
+    if (pushed == WalkCode::kError) return pushed;
     return WalkCode::kContinue;
 }
 

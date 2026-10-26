@@ -1,11 +1,13 @@
 #include <doctest/doctest.h>
 
+#include <match/expr/parser.hpp>
 #include <match/resolver.hpp>
 
 #include <common/env.hpp>
 
 #include <nlohmann/json.hpp>
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -743,4 +745,129 @@ TEST_CASE("resolver: non-object first node is a structural error") {
     ResolveResult second = resolver.Resolve(ok, "m", context, frame);
     CHECK(second.status == ResolveStatus::kComplete);
     CHECK(TagString(second) == "S");
+}
+
+TEST_CASE("resolver: a non-string op next is a diagnostic") {
+    EntityStore store;
+    BudgetLedger ledger;
+    EventBus bus({"m"});
+    ConditionRegistry conditions;
+    OpRuntime runtime;
+    runtime.Register("synthetic_log", &LogOp);
+    Resolver resolver(store, runtime, bus, ledger, conditions,
+                      nlohmann::json::object(), ResolverConfig{});
+    ResolutionFrame frame;
+    SelectorContext context;
+
+    BehaviorGraph graph = MakeGraph(json::array({
+        {{"id", "n0"}, {"op", "synthetic_log"}, {"args", {{"tag", "A"}}},
+         {"next", 7}},
+    }));
+    ResolveResult result = resolver.Resolve(graph, "m", context, frame);
+    CHECK(result.status == ResolveStatus::kError);
+    CHECK(result.error.find("non-string 'next'") != std::string::npos);
+}
+
+TEST_CASE("resolver: a non-string branch case next and else are diagnostics") {
+    EntityStore store;
+    BudgetLedger ledger;
+    EventBus bus({"m"});
+    ConditionRegistry conditions;
+    OpRuntime runtime;
+    runtime.Register("synthetic_log", &LogOp);
+    Resolver resolver(store, runtime, bus, ledger, conditions,
+                      nlohmann::json::object(), ResolverConfig{});
+    ResolutionFrame frame;
+    SelectorContext context;
+
+    BehaviorGraph case_next = MakeGraph(json::array({
+        {{"id", "n0"},
+         {"cases", json::array({{{"when", true}, {"next", 7}}})},
+         {"else", "e"}},
+        {{"id", "e"}, {"op", "synthetic_log"}, {"args", {{"tag", "E"}}}},
+    }));
+    ResolveResult bad_case = resolver.Resolve(case_next, "m", context, frame);
+    CHECK(bad_case.status == ResolveStatus::kError);
+    CHECK(bad_case.error.find("non-string 'next'") != std::string::npos);
+
+    BehaviorGraph bad_else = MakeGraph(json::array({
+        {{"id", "n0"},
+         {"cases", json::array({{{"when", false}, {"next", "a"}}})},
+         {"else", 7}},
+        {{"id", "a"}, {"op", "synthetic_log"}, {"args", {{"tag", "A"}}}},
+    }));
+    ResolveResult else_result = resolver.Resolve(bad_else, "m", context, frame);
+    CHECK(else_result.status == ResolveStatus::kError);
+    CHECK(else_result.error.find("non-string 'else'") != std::string::npos);
+}
+
+TEST_CASE("resolver: non-string let fields and next are diagnostics") {
+    EntityStore store;
+    BudgetLedger ledger;
+    EventBus bus({"m"});
+    ConditionRegistry conditions;
+    OpRuntime runtime;
+    runtime.Register("synthetic_log", &LogOp);
+    Resolver resolver(store, runtime, bus, ledger, conditions,
+                      nlohmann::json::object(), ResolverConfig{});
+    ResolutionFrame frame;
+    SelectorContext context;
+
+    auto run = [&](const json& let, const json& next) {
+        BehaviorGraph graph;
+        graph.nodes = json::array({
+            json{{"id", "n0"}, {"let", let}, {"next", next}},
+        });
+        graph.raw = json{{"nodes", graph.nodes}};
+        auto parsed = match::expr::ParseExpression("1");
+        graph.expressions["n0#let"] =
+            std::shared_ptr<const match::expr::Node>(std::move(parsed.root));
+        return resolver.Resolve(graph, "m", context, frame);
+    };
+
+    ResolveResult bad_key =
+        run(json{{"name", "x"}, {"expr_key", 7}}, "end");
+    CHECK(bad_key.status == ResolveStatus::kError);
+    CHECK(bad_key.error.find("non-string 'expr_key'") != std::string::npos);
+
+    ResolveResult bad_name =
+        run(json{{"name", 7}, {"expr_key", "n0#let"}}, "end");
+    CHECK(bad_name.status == ResolveStatus::kError);
+    CHECK(bad_name.error.find("non-string 'name'") != std::string::npos);
+
+    ResolveResult bad_next =
+        run(json{{"name", "x"}, {"expr_key", "n0#let"}}, 7);
+    CHECK(bad_next.status == ResolveStatus::kError);
+    CHECK(bad_next.error.find("non-string 'next'") != std::string::npos);
+}
+
+TEST_CASE("resolver: a non-string window default is a diagnostic") {
+    EntityStore store;
+    AddPlayer(store, "self", 0);
+    AddPlayer(store, "other", 1);
+    BudgetLedger ledger;
+    EventBus bus({"m"});
+    ConditionRegistry conditions;
+    OpRuntime runtime;
+    runtime.Register("synthetic_log", &LogOp);
+    Resolver resolver(store, runtime, bus, ledger, conditions,
+                      nlohmann::json::object(), ResolverConfig{});
+    ResolutionFrame frame;
+    SelectorContext context;
+
+    BehaviorGraph bad_default = MakeGraph(json::array({
+        {{"id", "n0"}, {"window", {{"responders", "@others"}}},
+         {"default", 7}},
+    }));
+    ResolveResult result = resolver.Resolve(bad_default, "m", context, frame);
+    CHECK(result.status == ResolveStatus::kError);
+    CHECK(result.error.find("non-string 'default'") != std::string::npos);
+
+    BehaviorGraph bad_nested = MakeGraph(json::array({
+        {{"id", "n0"},
+         {"window", {{"responders", "@others"}, {"default_route", 7}}}},
+    }));
+    ResolveResult nested = resolver.Resolve(bad_nested, "m", context, frame);
+    CHECK(nested.status == ResolveStatus::kError);
+    CHECK(nested.error.find("non-string 'default_route'") != std::string::npos);
 }

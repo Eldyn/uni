@@ -28,7 +28,10 @@
  *   hook.name                                            (check 4)
  *   graph.cycle, graph.unreachable, graph.call_original,
  *   window.default                                       (check 5)
- *   mutation.conflict                                    (check 6)
+ *   mutation.conflict, manifest.requires, manifest.modifies,
+ *   manifest.tags, tag.undefined                         (check 6)
+ *   rule.event, rule.when, step.invalid, mutation.target,
+ *   mutation.selector                                    (check 4)
  *   deck.kind, deck.count, deck.mod, deck.setting        (check 7)
  *   selector.unknown, selector.scope                     (check 8)
  */
@@ -148,6 +151,13 @@ class SemanticValidator {
      *        field with a partial audience). A warning never removes a mod.
      */
     std::vector<LoadWarning> WarningsOf(const LoadedMod& mod) const;
+
+    /**
+     * @brief The warnings of a whole active set, including cross-mod tag
+     *        definer checks that a single-mod scan must defer.
+     */
+    std::vector<LoadWarning> WarningsOfSet(
+        const std::vector<LoadedMod>& mods) const;
 
     /**
      * @brief Checks 1-8 across the active mod set plus the selected deck.

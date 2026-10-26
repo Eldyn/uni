@@ -13,8 +13,13 @@
 #include "match/view/event_audience.hpp"
 #include "match/modload/vocabulary.hpp"
 
+#include <match/expr/checker.hpp>
 #include <match/expr/condition.hpp>
+#include <match/expr/evaluator.hpp>
+#include <match/modload/event_catalogue.hpp>
 #include <match/modload/rule_schema.hpp>
+#include <match/modload/step_catalogue.hpp>
+#include <match/modload/step_compiler.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -38,6 +43,59 @@ bool IsValidWindowKind(const nlohmann::json& kind) {
     static const std::regex pattern("^[a-z0-9_:.-]{1,32}$");
     return kind.is_string()
            && std::regex_match(kind.get<std::string>(), pattern);
+}
+
+/** INFO: a v1 manifest stores its body with `identifier`; the legacy form uses
+ *        `id` and `api`. Cross-mod metadata only exists in the v1 form. */
+bool IsV1Manifest(const ModManifest& manifest) {
+    return manifest.raw.is_object() && manifest.raw.contains("identifier");
+}
+
+/** INFO: a canonical rule body is `event` + `steps`, not a legacy `hooks`
+ *        body. The v1 envelope spells its id `identifier`; the 3a canonical
+ *        form (pre-envelope) spells it `id`. */
+bool IsCanonicalRule(const RuleDef& rule) {
+    return rule.raw.is_object() && rule.raw.contains("event")
+           && rule.raw.contains("steps");
+}
+
+/** @brief True when the canonical body came through the v1 `rule` envelope. */
+bool IsV1RuleBody(const RuleDef& rule) {
+    return IsCanonicalRule(rule) && rule.raw.contains("identifier");
+}
+
+bool IsWellFormedTag(const std::string& tag) {
+    const std::size_t colon = tag.find(':');
+    return colon != std::string::npos && colon > 0
+           && IsValidLocalId(tag.substr(0, colon))
+           && IsValidLocalId(tag.substr(colon + 1));
+}
+
+std::vector<std::string> VersionParts(const std::string& version) {
+    std::vector<std::string> parts;
+    std::size_t start = 0;
+    while (start <= version.size()) {
+        const std::size_t dot = version.find('.', start);
+        parts.push_back(version.substr(
+            start, dot == std::string::npos ? std::string::npos : dot - start));
+        if (dot == std::string::npos) break;
+        start = dot + 1;
+    }
+    return parts;
+}
+
+/** INFO: `requires.version` uses the design's `1.x` wildcard form; a missing
+ *        component matches anything below it. */
+bool VersionSatisfies(const std::string& required, const std::string& actual) {
+    if (required.empty()) return true;
+    const std::vector<std::string> want = VersionParts(required);
+    const std::vector<std::string> have = VersionParts(actual);
+    for (std::size_t i = 0; i < want.size(); ++i) {
+        if (want[i] == "*" || want[i] == "x" || want[i] == "X") continue;
+        if (i >= have.size()) return false;
+        if (want[i] != have[i]) return false;
+    }
+    return true;
 }
 
 LoadError Err(const std::string& check,
@@ -685,6 +743,7 @@ class Checker {
     void Run() {
         CollectDeclarations();
         CheckIds();
+        CheckManifest();
         CheckTables();
         WalkAllGraphs();
         CheckConflicts();
@@ -704,6 +763,15 @@ class Checker {
     const Buckets& buckets() const { return buckets_; }
 
    private:
+    /* INFO: legacy card tags are bare local names; the v1 manifest spells a
+     *       foreign tag `namespace:name`. Record both forms so either spelling
+     *       finds the definer. */
+    void InsertTag(const std::string& tag, const std::string& ns) {
+        if (tag.empty()) return;
+        tags_.insert(tag);
+        if (tag.find(':') == std::string::npos) tags_.insert(ns + ":" + tag);
+    }
+
     std::string ArtifactPathFor(const std::string& ns,
                                 const std::string& filename) const {
         for (const LoadedMod* mod : mods_) {
@@ -727,7 +795,7 @@ class Checker {
                 // skip the ones whose mods are not active.
                 if (!CardActive(card, active_mod_ids_)) continue;
                 kind_ids_.insert(card.kind_id);
-                for (const auto& tag : card.tags) tags_.insert(tag);
+                for (const auto& tag : card.tags) InsertTag(tag, ns);
                 for (const auto& be : card.behaviors) {
                     CollectGraphDecls(be.graph, ns, "cards");
                 }
@@ -737,6 +805,7 @@ class Checker {
             }
             for (const auto& rule : mod->rules) {
                 rule_ids_.insert(rule.rule_id);
+                for (const auto& tag : rule.tags) InsertTag(tag, ns);
                 for (const auto& hook : rule.hooks) {
                     CollectGraphDecls(hook.graph, ns, "rules");
                 }
@@ -853,6 +922,293 @@ class Checker {
                         "id.syntax", "tables", mod->path,
                         "invalid table id '" + table.id + "'"));
                 }
+            }
+
+            /* INFO: a v1 artifact identifier must stay inside the owning
+             *       mod's namespace. The loader checks the raw identifier; this
+             *       also covers a hand-built artifact model. */
+            const auto check_namespace = [&](const std::string& full,
+                                             const std::string& artifact) {
+                if (full.empty()) return;
+                const std::string violation =
+                    NamespaceRuleViolation(mod->manifest.id, full);
+                if (violation.empty()) return;
+                buckets_.ids.push_back(Err(
+                    "id.namespace", artifact,
+                    mod->path + "/" + artifact + ".json", violation));
+            };
+            for (const auto& rule : mod->rules) {
+                check_namespace(rule.rule_id, "rules");
+            }
+            for (const auto& status : mod->statuses) {
+                check_namespace(status.status_id, "rules");
+            }
+            for (const auto& mut : mod->mutations) {
+                check_namespace(mut.mutation_id, "mutations");
+            }
+            for (const auto& table : mod->tables) {
+                check_namespace(table.table_id, "tables");
+            }
+        }
+    }
+
+    /* INFO: the cross-mod metadata of a v1 manifest: `requires` is satisfiable
+     *       in the active set, `tags.uses` names a definer, and every foreign
+     *       edit is declared in `modifies`. */
+    void CheckManifest() {
+        for (const LoadedMod* mod : mods_) {
+            if (!IsV1Manifest(mod->manifest)) continue;
+            CheckRequires(*mod);
+            CheckTagUses(*mod);
+            CheckModifies(*mod);
+        }
+    }
+
+    void CheckRequires(const LoadedMod& mod) {
+        const std::string path = mod.path + "/mod.json";
+        for (std::size_t index = 0; index < mod.manifest.requirements.size();
+             ++index) {
+            const ModRequirement& requirement =
+                mod.manifest.requirements[index];
+            const std::string pointer =
+                path + "#/mod/requires/" + std::to_string(index);
+            if (requirement.mod.empty()) {
+                buckets_.refs.push_back(Err(
+                    "manifest.requires", "mod", pointer,
+                    "requires entry names no mod"));
+                continue;
+            }
+            if (requirement.mod == mod.manifest.id) {
+                buckets_.refs.push_back(Err(
+                    "manifest.requires", "mod", pointer,
+                    "mod '" + mod.manifest.id + "' requires itself"));
+                continue;
+            }
+            if (!match_set_) continue;  // The active set is unknown.
+            const LoadedMod* found = nullptr;
+            for (const LoadedMod* candidate : mods_) {
+                if (candidate->manifest.id == requirement.mod) {
+                    found = candidate;
+                    break;
+                }
+            }
+            if (found == nullptr) {
+                buckets_.refs.push_back(Err(
+                    "manifest.requires", "mod", pointer,
+                    "mod '" + mod.manifest.id + "' requires '"
+                        + requirement.mod + "', which is not active"));
+                continue;
+            }
+            if (!VersionSatisfies(requirement.version,
+                                  found->manifest.version)) {
+                buckets_.refs.push_back(Err(
+                    "manifest.requires", "mod", pointer,
+                    "mod '" + mod.manifest.id + "' requires '"
+                        + requirement.mod + "' "
+                        + requirement.version + "; active version is '"
+                        + found->manifest.version + "'"));
+            }
+        }
+    }
+
+    void CheckTagUses(const LoadedMod& mod) {
+        const std::string path = mod.path + "/mod.json";
+        for (std::size_t index = 0; index < mod.manifest.tag_uses.size();
+             ++index) {
+            const std::string& tag = mod.manifest.tag_uses[index];
+            const std::string pointer =
+                path + "#/mod/tags/uses/" + std::to_string(index);
+            if (!IsWellFormedTag(tag)) {
+                buckets_.ids.push_back(Err(
+                    "manifest.tags", "mod", pointer,
+                    "tag '" + tag + "' must be 'namespace:name'"));
+                continue;
+            }
+            if (TagExists(tag)) continue;
+            /* INFO: a single-mod scan cannot see a foreign definer, so only a
+             *       tag of the mod's own namespace can be judged there. */
+            if (!match_set_ && RefNamespace(tag) != mod.manifest.id) continue;
+            buckets_.warnings.push_back(LoadWarning{
+                "tag.undefined", "mod", pointer,
+                "tag '" + tag + "' is carried by no card or rule"});
+        }
+    }
+
+    void CheckModifies(const LoadedMod& mod) {
+        static const std::set<std::string> kKinds = {
+            "rule", "property", "attribute", "status", "kind"};
+        const std::string path = mod.path + "/mod.json";
+        for (std::size_t index = 0; index < mod.manifest.modifies.size();
+             ++index) {
+            const ModModification& modification = mod.manifest.modifies[index];
+            if (kKinds.count(modification.kind) != 0) continue;
+            buckets_.ids.push_back(Err(
+                "manifest.modifies", "mod",
+                path + "#/mod/modifies/" + std::to_string(index),
+                "unknown modifies kind '" + modification.kind + "'"));
+        }
+
+        for (const MutationDef& mut : mod.mutations) {
+            if (mut.canonical) {
+                RequireDeclaredEdit(mod, "rule", mut.target);
+                continue;
+            }
+            if (mut.target.empty()) continue;
+            const std::string target = NormalizeRef(mut.target, mod.manifest.id);
+            if (RefNamespace(target) == mod.manifest.id) continue;
+            const std::string kind =
+                rule_ids_.count(target) != 0 ? "rule" : "kind";
+            RequireDeclaredEdit(mod, kind, target);
+        }
+
+        for (const RuleDef& rule : mod.rules) {
+            for (const BehaviorEntry& hook : rule.hooks) {
+                for (const auto& [key, assignment] : hook.graph.assignments) {
+                    (void)key;
+                    for (const std::string& written :
+                         match::expr::CollectWrittenKeys(*assignment)) {
+                        const std::size_t colon = written.find(':');
+                        if (colon == std::string::npos) continue;
+                        if (written.substr(0, colon) == mod.manifest.id) continue;
+                        RequireDeclaredEdit(mod, "property", written);
+                    }
+                }
+            }
+        }
+    }
+
+    /* INFO: one foreign edit must appear in `modifies`. The selector match is
+     *       deliberately permissive: a property selector may be the expression
+     *       that names the key (`@match.uni:active_color`). */
+    void RequireDeclaredEdit(const LoadedMod& mod,
+                             const std::string& kind,
+                             const std::string& selector) {
+        if (!IsV1Manifest(mod.manifest)) return;
+        if (selector.empty()) return;
+        for (const ModModification& declared : mod.manifest.modifies) {
+            if (declared.kind != kind) continue;
+            if (declared.selector == selector) return;
+            if (kind == "property"
+                && declared.selector.find(selector) != std::string::npos) {
+                return;
+            }
+        }
+        const std::string key =
+            mod.manifest.id + "|" + kind + "|" + selector;
+        if (!reported_edits_.insert(key).second) return;
+        buckets_.refs.push_back(Err(
+            "manifest.modifies", "mod", mod.path + "/mod.json#/mod/modifies",
+            "mod '" + mod.manifest.id + "' edits " + kind + " '" + selector
+                + "' without declaring it in 'modifies'"));
+    }
+
+    /* INFO: a v1 rule body is checked here, not only by the loader: it names a
+     *       catalogue event in the canonical phase form and its `when`/`steps`
+     *       are checked against the mod's own schema. Running `CompileSteps`
+     *       again keeps the verifier and the parser agreeing on guards, types,
+     *       expression node budget and the 64-step budget. */
+    void CheckRuleBody(const RuleDef& rule,
+                       const LoadedMod& mod,
+                       const std::string& path) {
+        if (!IsCanonicalRule(rule)) return;
+        const bool v1_body = IsV1RuleBody(rule);
+        const std::string event_pointer =
+            v1_body ? "#/rule/event" : "#/event";
+        const std::string when_pointer =
+            v1_body ? "/rule/when" : "/when";
+        const std::string steps_pointer =
+            v1_body ? "/rule/steps" : "/steps";
+
+        const auto event = rule.raw.find("event");
+        std::string event_name;
+        std::string event_phase;
+        bool event_ok = false;
+        if (event != rule.raw.end() && event->is_string()) {
+            const std::string token = event->get<std::string>();
+            const bool prefixed =
+                token.rfind("before:", 0) == 0 || token.rfind("after:", 0) == 0;
+            event_ok = prefixed
+                       && ResolveHook(token, event_name, event_phase)
+                       && FindEventBinding(event_name) != nullptr;
+            if (!event_ok) {
+                buckets_.ops.push_back(Err(
+                    "rule.event", "rules", path + event_pointer,
+                    "event '" + token
+                        + "' is not a known 'before:<hook>' or 'after:<hook>' "
+                          "catalogue event"));
+            }
+        } else {
+            buckets_.ops.push_back(Err(
+                "rule.event", "rules", path + event_pointer,
+                "rule needs a string 'event'"));
+        }
+        for (const BehaviorEntry& hook : rule.hooks) {
+            if (!event_ok) break;
+            if (hook.hook == event->get<std::string>()) continue;
+            buckets_.ops.push_back(Err(
+                "rule.event", "rules", path + event_pointer,
+                "rule event '" + event->get<std::string>()
+                    + "' does not match its hook '" + hook.hook + "'"));
+        }
+        if (!event_ok) return;
+
+        const match::expr::Schema schema = RuleSchema(
+            event_name, SettingsSchema(mod.manifest),
+            CardPropertySchema(mod.card_schema),
+            CardSlotSchema(mod.card_schema));
+
+        match::expr::GuardState guard;
+        const auto when = rule.raw.find("when");
+        if (when != rule.raw.end()) {
+            const match::expr::ConditionParseResult parsed =
+                match::expr::ParseCondition(*when, path, when_pointer);
+            const bool hook_checked =
+                !rule.hooks.empty() && rule.hooks.front().when.has_value();
+            if (!hook_checked) {
+                for (const match::expr::Diagnostic& diagnostic :
+                     parsed.diagnostics) {
+                    buckets_.ops.push_back(Err(
+                        "rule.when", "rules",
+                        DiagnosticPath(path, diagnostic), diagnostic.message));
+                }
+            }
+            if (parsed.condition.has_value()) {
+                const match::expr::ConditionCheckResult checked =
+                    match::expr::CheckCondition(*parsed.condition, schema, path,
+                                                when_pointer);
+                guard.bound = checked.bound_when_true;
+                if (!hook_checked) {
+                    for (const match::expr::Diagnostic& diagnostic :
+                         checked.diagnostics) {
+                        buckets_.ops.push_back(Err(
+                            "rule.when", "rules",
+                            DiagnosticPath(path, diagnostic),
+                            diagnostic.message));
+                    }
+                }
+            }
+        }
+
+        const auto steps = rule.raw.find("steps");
+        if (steps == rule.raw.end()) return;
+        const StepCompileResult compiled =
+            CompileSteps(*steps, schema, path, steps_pointer, guard);
+        for (const match::expr::Diagnostic& diagnostic :
+             compiled.diagnostics) {
+            buckets_.ops.push_back(Err(
+                "step.invalid", "rules", DiagnosticPath(path, diagnostic),
+                diagnostic.message));
+        }
+        if (!compiled.diagnostics.empty()) return;
+
+        for (const auto& [key, assignment] : compiled.graph.assignments) {
+            (void)key;
+            for (const std::string& written :
+                 match::expr::CollectWrittenKeys(*assignment)) {
+                const std::size_t colon = written.find(':');
+                if (colon == std::string::npos) continue;
+                if (written.substr(0, colon) == mod.manifest.id) continue;
+                RequireDeclaredEdit(mod, "property", written);
             }
         }
     }
@@ -2518,20 +2874,28 @@ class Checker {
                 }
             }
             for (const auto& rule : mod->rules) {
+                const std::string rule_path = mod->path + "/rules.json";
+                const bool canonical_body = IsCanonicalRule(rule);
+                const bool v1_body = IsV1RuleBody(rule);
+                CheckRuleBody(rule, *mod, rule_path);
                 for (const auto& hook : rule.hooks) {
-                    CheckHook(hook, ns, "rules");
+                    /* INFO: a canonical rule's event is checked against the
+                     *       catalogue by CheckRuleBody; the legacy adapter's
+                     *       aliases must not make it back in. */
+                    if (!canonical_body) CheckHook(hook, ns, "rules");
                     if (hook.when.has_value()) {
                         std::string name;
                         std::string phase;
                         (void)ResolveHook(hook.hook, name, phase);
-                        const std::string rule_path = mod->path + "/rules.json";
                         const match::expr::Schema schema = RuleSchema(
                             name, SettingsSchema(mod->manifest),
                             CardPropertySchema(mod->card_schema),
                             CardSlotSchema(mod->card_schema));
+                        const std::string when_pointer =
+                            v1_body ? "/rule/when" : "/when";
                         const match::expr::ConditionCheckResult checked =
                             match::expr::CheckCondition(*hook.when, schema,
-                                                        rule_path, "/when");
+                                                        rule_path, when_pointer);
                         for (const match::expr::Diagnostic& diagnostic :
                              checked.diagnostics) {
                             buckets_.ops.push_back(Err(
@@ -2561,6 +2925,24 @@ class Checker {
     void CheckMutationTarget(const MutationDef& mut,
                              const std::string& ns,
                              const std::string& path) {
+        /* INFO: a v1 mutation target is a rule expression with `$rule` bound,
+         *       not a kind identifier. */
+        if (mut.canonical) {
+            match::expr::Schema schema;
+            schema.variables["rule"] =
+                match::expr::VariableInfo{match::expr::Type::kRule, false};
+            const match::expr::CheckResult checked =
+                match::expr::CheckExpression(mut.target, schema,
+                                             match::expr::Type::kBool, path,
+                                             "/mutation/target");
+            for (const match::expr::Diagnostic& diagnostic :
+                 checked.diagnostics) {
+                buckets_.ops.push_back(Err(
+                    "mutation.target", "mutations",
+                    DiagnosticPath(path, diagnostic), diagnostic.message));
+            }
+            return;
+        }
         const std::string& target = mut.target;
         if (!IsValidKindId(target)) {
             buckets_.refs.push_back(Err(
@@ -2601,6 +2983,21 @@ class Checker {
                        const std::string& ns,
                        const std::string& path) {
         const std::string artifact = "mutations";
+        if (mut.canonical) {
+            if (mut.action.empty()) {
+                buckets_.ops.push_back(Err(
+                    "mutation.action", artifact, path + "#/mutation",
+                    "v1 mutation needs one step action"));
+            }
+            if (mut.step_verb.has_value()
+                && FindStep(*mut.step_verb) == nullptr) {
+                buckets_.ops.push_back(Err(
+                    "mutation.selector", artifact,
+                    path + "#/mutation/" + mut.action + "/verb",
+                    "unknown step verb '" + *mut.step_verb + "'"));
+            }
+            return;
+        }
         if (mut.mode != "replace" && mut.mode != "wrap" && mut.mode != "veto"
             && mut.mode != "filter") {
             buckets_.ops.push_back(Err("op.type", artifact, path,
@@ -2856,6 +3253,21 @@ class Checker {
                         "ref.graph", ctx.artifact, ctx.path,
                         "set node '" + info.id + "' refers to unknown assignment '"
                             + set_key->get<std::string>() + "'"));
+                }
+            }
+            if (info.type == NodeType::kLet) {
+                const auto let = raw.find("let");
+                if (let != raw.end() && let->is_object()) {
+                    const auto expr_key = let->find("expr_key");
+                    if (expr_key != let->end() && expr_key->is_string()
+                        && !graph.expressions.contains(
+                            expr_key->get<std::string>())) {
+                        buckets_.refs.push_back(Err(
+                            "ref.graph", ctx.artifact, ctx.path,
+                            "let node '" + info.id
+                                + "' refers to unknown expression '"
+                                + expr_key->get<std::string>() + "'"));
+                    }
                 }
             }
             index_by_id[info.id] = i;
@@ -3235,7 +3647,16 @@ class Checker {
                 || !(*let)["expr_key"].is_string()) {
                 buckets_.ops.push_back(Err(
                     "graph.node", ctx.artifact, ctx.path,
-                    "let node requires name and expr_key"));
+                    "let node '" + info.id
+                        + "' requires string 'name' and 'expr_key'"));
+                return;
+            }
+            const std::string name = (*let)["name"].get<std::string>();
+            if (!IsValidLocalId(name)) {
+                buckets_.ops.push_back(Err(
+                    "graph.node", ctx.artifact, ctx.path,
+                    "let node '" + info.id + "' name '" + name
+                        + "' is not an identifier"));
             }
         }
     }
@@ -3840,6 +4261,32 @@ class Checker {
     }
 
     void CheckConflicts() {
+        /* INFO: two v1 mutations that edit one target step are a warning, not a
+         *       load failure (spec 5.11); the mutation compiler orders them. */
+        std::map<std::string, const MutationDef*> canonical_steps;
+        for (const LoadedMod* mod : mods_) {
+            for (const MutationDef& mut : mod->mutations) {
+                if (!mut.canonical) continue;
+                std::string selector;
+                if (mut.step_id.has_value()) {
+                    selector = "id:" + *mut.step_id;
+                } else if (mut.step_verb.has_value()) {
+                    selector = "verb:" + *mut.step_verb;
+                } else {
+                    continue;
+                }
+                const std::string key = mut.target + "\x1f" + selector;
+                const auto [it, inserted] = canonical_steps.emplace(key, &mut);
+                if (inserted) continue;
+                buckets_.warnings.push_back(LoadWarning{
+                    "mutation.conflict", "mutations",
+                    mod->path + "/mutations.json",
+                    "mutations '" + it->second->mutation_id + "' and '"
+                        + mut.mutation_id + "' edit step " + selector
+                        + " of the same target"});
+            }
+        }
+
         for (const auto& [target, list] : mutations_by_target_) {
             const MutationDef* repl = nullptr;
             for (const MutationDef* m : list) {
@@ -4051,6 +4498,8 @@ class Checker {
     std::set<std::string> streak_ids_;
     std::vector<std::pair<std::string, std::string>> removed_restrictions_;
     std::map<std::string, std::vector<const MutationDef*>> mutations_by_target_;
+    /** @brief `mod|kind|selector` keys already reported by RequireDeclaredEdit. */
+    std::set<std::string> reported_edits_;
 };
 
 std::string DeckPath(const DeckDef& deck) {
@@ -4337,6 +4786,16 @@ std::vector<LoadWarning> SemanticValidator::WarningsOf(
     return checker.buckets().warnings;
 }
 
+std::vector<LoadWarning> SemanticValidator::WarningsOfSet(
+    const std::vector<LoadedMod>& mods) const {
+    std::vector<const LoadedMod*> mod_ptrs;
+    mod_ptrs.reserve(mods.size());
+    for (const LoadedMod& mod : mods) mod_ptrs.push_back(&mod);
+    Checker checker(mod_ptrs, /*match_set=*/true, nullptr);
+    checker.Run();
+    return checker.buckets().warnings;
+}
+
 std::vector<LoadError> SemanticValidator::ValidateMatchSet(
     const std::vector<LoadedMod>& mods,
     const DeckDef& deck) const {
@@ -4368,10 +4827,26 @@ void ValidateLoadedMods(LoadResult& result,
                       "stages are skipped: ", mod_schema.error);
         return;
     }
+    /* INFO: tag definers are a property of the whole loaded set, so collect
+     *       those warnings once and attach them to the owning mod below. */
+    const std::vector<LoadWarning> set_warnings =
+        validator.WarningsOfSet(result.mods);
     std::vector<LoadedMod> kept;
     for (LoadedMod& mod : result.mods) {
         std::vector<LoadError> errors = validator.ValidateMod(mod);
         std::vector<LoadWarning> warnings = validator.WarningsOf(mod);
+        const std::string prefix = mod.path + "/";
+        for (const LoadWarning& warning : set_warnings) {
+            if (warning.check != "tag.undefined") continue;
+            if (warning.path.rfind(prefix, 0) != 0) continue;
+            const bool duplicate =
+                std::any_of(warnings.begin(), warnings.end(),
+                            [&](const LoadWarning& existing) {
+                                return existing.check == warning.check
+                                       && existing.path == warning.path;
+                            });
+            if (!duplicate) warnings.push_back(warning);
+        }
         for (ModReport& report : result.reports) {
             if (report.mod_id != mod.manifest.id) continue;
             report.warnings.insert(report.warnings.end(), warnings.begin(),

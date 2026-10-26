@@ -393,6 +393,25 @@ private:
 
     ResolveStatus Abort(WalkState& state, const std::string& node);
 
+    /**
+     * @brief Read a string route/field without letting nlohmann throw.
+     *
+     * A hand-built graph can carry any JSON where the validator expects a
+     * string. An absent key is `kAbsent`, a string is `kRead`, anything else is
+     * `kInvalid` and the caller reports a diagnostic.
+     */
+    enum class FieldRead { kAbsent, kRead, kInvalid };
+    static FieldRead ReadField(const nlohmann::json& object,
+                               const char* key, std::string& out);
+
+    /** @brief Push `key`'s route on `stack`; a non-string value is an error. */
+    WalkCode PushRoute(WalkState& state, const nlohmann::json& node,
+                       const char* key, std::vector<std::string>& stack);
+
+    /** @brief Set the structural error for a non-string route/field. */
+    WalkCode InvalidField(WalkState& state, const nlohmann::json& node,
+                          const char* key);
+
     void BindStandardSelectors(WalkState& state);
 
     /**

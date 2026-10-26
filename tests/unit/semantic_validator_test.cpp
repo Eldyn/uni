@@ -8,6 +8,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -1421,6 +1422,10 @@ TEST_CASE("validator: when_key branch and flow nodes validate clean") {
              json{{"id", "n7"}, {"op", "advance_turn"}}});
     mod.rules.back().hooks[0].graph.conditions["n1#when"] =
         TestCondition("true");
+    auto expression = match::expr::ParseExpression("1");
+    REQUIRE(expression.error == std::nullopt);
+    mod.rules.back().hooks[0].graph.expressions["n5#let"] =
+        std::shared_ptr<const match::expr::Node>(std::move(expression.root));
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMod(mod);
     CHECK(errors.empty());
