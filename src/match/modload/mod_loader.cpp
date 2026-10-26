@@ -1156,6 +1156,7 @@ bool ParseRuleEntry(const nlohmann::json& entry,
     }
     out.namespace_id = manifest.id;
     out.rule_id = manifest.id + ":" + out.id;
+    out.path = path;
     out.raw = entry;
     (void)ParseStringField(entry, "title", out.title);
     (void)ParseStringField(entry, "description", out.description);

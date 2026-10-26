@@ -30,6 +30,7 @@
  *   window.default                                       (check 5)
  *   mutation.conflict, manifest.requires, manifest.modifies,
  *   manifest.tags, tag.undefined                         (check 6)
+ *   property.writable_by                                 (check 6)
  *   rule.event, rule.when, step.invalid, mutation.target,
  *   mutation.selector                                    (check 4)
  *   deck.kind, deck.count, deck.mod, deck.setting        (check 7)
@@ -128,6 +129,12 @@ class SemanticValidator {
         JsonSchemaSubsetValidator validator;
     };
 
+    /** @brief Errors and warnings of a set-level check. */
+    struct SetValidation {
+        std::vector<LoadError> errors;
+        std::vector<LoadWarning> warnings;
+    };
+
     /**
      * @param schema_dir Directory holding `contract/schemas/*.schema.json`.
      *                   An empty or unreadable directory makes check 1 emit
@@ -158,6 +165,38 @@ class SemanticValidator {
      */
     std::vector<LoadWarning> WarningsOfSet(
         const std::vector<LoadedMod>& mods) const;
+
+    /**
+     * @brief Cross-mod checks over a loaded set, without a deck.
+     *
+     * Runs `requires` satisfiability, tag definers, `modifies` coverage and
+     * mutation conflicts for the set as if every mod were active. The load path
+     * uses this so a missing requirement or cross-mod conflict cannot be
+     * silently dropped.
+     */
+    SetValidation ValidateSet(const std::vector<LoadedMod>& mods) const;
+
+    /**
+     * @brief Checks 1-8 across the active mod set plus the selected deck,
+     *        returning both errors and warnings.
+     *
+     * The match-start path uses this so an unsatisfied `requires` is an error
+     * and a cross-mod mutation conflict is surfaced as a warning.
+     */
+    SetValidation ValidateMatchSetDetailed(
+        const std::vector<LoadedMod>& mods,
+        const DeckDef& deck) const;
+
+    /**
+     * @brief Semantic checks across an active set and deck, without re-running
+     *        the JSON schemas.
+     *
+     * Used at match start, where the mods were schema-checked at load and the
+     * deck is a lobby snapshot rather than a `decks/*.json` file.
+     */
+    SetValidation ValidateMatchSetChecks(
+        const std::vector<LoadedMod>& mods,
+        const DeckDef& deck) const;
 
     /**
      * @brief Checks 1-8 across the active mod set plus the selected deck.

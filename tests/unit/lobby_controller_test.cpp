@@ -169,29 +169,28 @@ constexpr const char* kLobbySoldMod = "progressive";
  * `LoadGlobal` runs on every fixture construction because other test files
  * also own the process-wide catalogue.
  */
-void InstallLobbyRuleCatalogue() {
-    static const std::filesystem::path root = [] {
-        const std::filesystem::path root =
-            std::filesystem::temp_directory_path() / "uni_lobby_rules";
-        std::error_code error;
-        std::filesystem::remove_all(root, error);
-        std::filesystem::create_directories(root / "rules", error);
+void InstallLobbyRuleCatalogue(
+    const std::vector<std::string>& extra_official = {}) {
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / "uni_lobby_rules";
+    std::error_code error;
+    std::filesystem::remove_all(root, error);
+    std::filesystem::create_directories(root / "rules", error);
 
-        std::ofstream(root / "rules" / "official.json", std::ios::binary)
-            << json{{"mods", json::array({"draw_stacking", "force_play",
-                                          "jump_in", "no_bluffing",
-                                          "reverse_deflection", "seven_zero"})}}
-                   .dump();
-        std::ofstream(root / "rules" / "party.json", std::ios::binary)
-            << json{{"id", kLobbyRuleItem},
-                    {"order", 10},
-                    {"name", "Party Rules"},
-                    {"mods", json::array({kLobbySoldMod})},
-                    {"rarity", "rare"},
-                    {"price", 250}}
-                   .dump();
-        return root;
-    }();
+    json official = json::array({"draw_stacking", "force_play", "jump_in",
+                                 "no_bluffing", "reverse_deflection",
+                                 "seven_zero"});
+    for (const std::string& mod : extra_official) official.push_back(mod);
+    std::ofstream(root / "rules" / "official.json", std::ios::binary)
+        << json{{"mods", official}}.dump();
+    std::ofstream(root / "rules" / "party.json", std::ios::binary)
+        << json{{"id", kLobbyRuleItem},
+                {"order", 10},
+                {"name", "Party Rules"},
+                {"mods", json::array({kLobbySoldMod})},
+                {"rarity", "rare"},
+                {"price", 250}}
+               .dump();
     uni::avatar::RuleCatalogue::LoadGlobal(root.string());
 }
 
@@ -222,6 +221,52 @@ std::string PaidDeckModsRoot() {
     json document;
     input >> document;
     document["deck"]["mods"] = json::array({"uni", kLobbySoldMod});
+    std::ofstream(deck, std::ios::binary) << document.dump();
+    return root.string();
+}
+
+/**
+ * @brief A mods root whose deck activates a v1 mod whose `requires` names a
+ *        loaded mod that the deck does not activate; the match-set check must
+ *        refuse the start.
+ */
+std::string MissingRequiresModsRoot() {
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / "uni_lobby_missing_requires";
+    std::error_code error;
+    std::filesystem::remove_all(root, error);
+    std::filesystem::create_directories(root, error);
+
+    const std::filesystem::path source = ProjectModsRoot();
+    std::filesystem::copy(source / "uni", root / "uni",
+                          std::filesystem::copy_options::recursive, error);
+    REQUIRE_FALSE(error);
+    std::filesystem::create_directories(root / "alpha", error);
+    std::filesystem::create_directories(root / "beta", error);
+    REQUIRE_FALSE(error);
+    std::ofstream(root / "alpha" / "mod.json", std::ios::binary)
+        << json{{"format_version", "1.0.0"},
+                {"mod",
+                 {{"identifier", "alpha"},
+                  {"name", "Alpha"},
+                  {"version", "1.0.0"},
+                  {"requires", json::array({json{{"mod", "beta"},
+                                                 {"version", "1.x"}}})}}}}
+               .dump();
+    std::ofstream(root / "beta" / "mod.json", std::ios::binary)
+        << json{{"format_version", "1.0.0"},
+                {"mod",
+                 {{"identifier", "beta"},
+                  {"name", "Beta"},
+                  {"version", "1.0.0"}}}}
+               .dump();
+
+    const std::filesystem::path deck = root / "uni" / "decks" / "classic.json";
+    std::ifstream input(deck, std::ios::binary);
+    REQUIRE(input.good());
+    json document;
+    input >> document;
+    document["deck"]["mods"] = json::array({"uni", "alpha"});
     std::ofstream(deck, std::ios::binary) << document.dump();
     return root.string();
 }
@@ -516,6 +561,35 @@ TEST_CASE("start: succeeds once every human member is ready") {
     Lobby* lp = f.lobby.GetLobbyByCode(code);
     REQUIRE(lp);
     CHECK(lp->session != nullptr);
+}
+
+TEST_CASE("start: an unsatisfied requires fails closed") {
+    LobbyFixture f{MissingRequiresModsRoot()};
+    InstallLobbyRuleCatalogue({"alpha", "beta"});
+    std::string code = f.alice_creates();
+    f.bob_joins(code);
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-deck"},
+             {"deck_id", "uni:classic"}});
+    f.bus.Clear();
+
+    f.router.Dispatch(f.actx(), toggle_ready_msg());
+    f.router.Dispatch(f.bctx(), toggle_ready_msg());
+    f.bus.Clear();
+
+    f.router.Dispatch(f.actx(), start_msg());
+
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    CHECK(lp->session == nullptr);
+    bool reported = false;
+    for (const auto& frame : f.bus.FramesFor(f.alice_sock)) {
+        const json resp = json::parse(frame.payload);
+        if (resp.value("action", "") == "error") reported = true;
+    }
+    CHECK(reported);
 }
 
 /* INFO: cards live in the draw pile, the discard pile and the hands; the

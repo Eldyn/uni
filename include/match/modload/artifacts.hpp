@@ -205,6 +205,8 @@ struct RuleDef {
     std::string description;
     std::vector<std::string> tags;      /**< v1 tags, verbatim. */
     std::vector<BehaviorEntry> hooks;
+    /** Source file this rule was read from, for verifier diagnostics. */
+    std::string path;
     nlohmann::json raw;
 };
 

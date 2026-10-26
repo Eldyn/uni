@@ -67,6 +67,32 @@ std::string ManifestV1(const std::string& id) {
         .dump();
 }
 
+std::string ManifestV1WithRequires(const std::string& id,
+                                   const std::string& required,
+                                   const std::string& selector = {}) {
+    json body = {{"identifier", id}, {"name", id}, {"version", "1.0.0"}};
+    if (!required.empty()) {
+        body["requires"] = json::array(
+            {json{{"mod", required}, {"version", "1.x"}}});
+    }
+    if (!selector.empty()) {
+        body["modifies"] = json::array(
+            {json{{"kind", "rule"}, {"selector", selector}}});
+    }
+    return json{{"format_version", "1.0.0"}, {"mod", body}}.dump();
+}
+
+std::string MutationFile(const std::string& id, const std::string& target,
+                         const std::string& selector_verb) {
+    return json{{"format_version", "1.0.0"},
+                {"mutation",
+                 {{"identifier", id},
+                  {"target", target},
+                  {"replace_step",
+                   {{"verb", selector_verb}, {"with", json::array()}}}}}}
+        .dump();
+}
+
 std::string RuleFile(const std::string& id, const std::string& event,
                      const json& when, const json& steps) {
     json body = {{"identifier", "alpha:" + id}, {"event", event},
@@ -210,6 +236,28 @@ MutationDef CanonicalMutation(const std::string& target,
                     {"target", target},
                     {"replace_step",
                      {{"verb", verb}, {"with", json::array()}}}};
+    return mutation;
+}
+
+MutationDef MutationOn(const std::string& mod, const std::string& id,
+                       const std::string& target) {
+    MutationDef mutation = CanonicalMutation(target);
+    mutation.id = id;
+    mutation.namespace_id = mod;
+    mutation.mutation_id = mod + ":" + id;
+    mutation.raw["identifier"] = mutation.mutation_id;
+    return mutation;
+}
+
+MutationDef MutationById(const std::string& mod, const std::string& id,
+                         const std::string& target, const std::string& step) {
+    MutationDef mutation = MutationOn(mod, id, target);
+    mutation.step_verb.reset();
+    mutation.step_id = step;
+    mutation.action = "remove_step";
+    mutation.raw = {{"identifier", mutation.mutation_id},
+                    {"target", target},
+                    {"remove_step", {{"id", step}}}};
     return mutation;
 }
 
@@ -882,4 +930,292 @@ TEST_CASE("rule verify: canonical if/let/open_window loads and validates") {
     const auto errors =
         SemanticValidator(SchemaDir()).ValidateMod(loaded.mods[0]);
     CHECK(errors.empty());
+}
+
+// --- writable_by and the five edit categories -------------------------------
+
+TEST_CASE("rule verify: a property's writable_by bounds foreign writers") {
+    const auto add_property = [](LoadedMod& mod,
+                                 const std::vector<std::string>& writers) {
+        cardschema::PropertyDef property;
+        property.identifier = "axe:mark";
+        property.scope = "card";
+        property.type = "bool";
+        property.writable_by = writers;
+        mod.card_schema.properties.push_back(property);
+        mod.manifest.modifies.push_back(
+            ModModification{"property", "axe:mark", "", json::object()});
+        AddCanonicalRule(
+            mod, "r", "after:play", json(),
+            json::array({json{{"set", "$played.axe:mark = true"}}}));
+    };
+
+    SUBCASE("the owner only denies a foreign writer") {
+        LoadedMod mod = CanonicalMod("beta");
+        add_property(mod, {"axe"});
+        const auto errors =
+            SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK(HasError(errors, "property.writable_by", "/rule/steps/0/set"));
+    }
+    SUBCASE("a writer named in writable_by may write") {
+        LoadedMod mod = CanonicalMod("beta");
+        add_property(mod, {"beta"});
+        const auto errors =
+            SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK_FALSE(HasError(errors, "property.writable_by"));
+    }
+    SUBCASE("an empty writable_by means the owner only") {
+        LoadedMod mod = CanonicalMod("beta");
+        add_property(mod, {});
+        const auto errors =
+            SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK(HasError(errors, "property.writable_by"));
+    }
+}
+
+TEST_CASE("rule verify: member additions, status and kind overrides are edits") {
+    SUBCASE("a foreign member addition needs an attribute declaration") {
+        LoadedMod mod = CanonicalMod("beta");
+        cardschema::MemberDef member;
+        member.identifier = "axe:red";
+        member.attribute = "axe:color";
+        mod.card_schema.members.push_back(member);
+        AddCanonicalRule(
+            mod, "r", "after:play", "defined($played)",
+            json::array({json{{"set_member",
+                               {{"card", "$played"},
+                                {"slot", "color"},
+                                {"member", "axe:red"}}}}}));
+        auto errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK(HasError(errors, "manifest.modifies", "#/mod/modifies"));
+        CHECK(HasMessage(errors, "manifest.modifies", "axe:color"));
+
+        mod.manifest.modifies.push_back(
+            ModModification{"attribute", "axe:color", "", json::object()});
+        errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK_FALSE(HasError(errors, "manifest.modifies"));
+    }
+    SUBCASE("choosing a member of a foreign attribute needs it too") {
+        LoadedMod mod = CanonicalMod("beta");
+        AddCanonicalRule(
+            mod, "r", "after:play", "defined($played)",
+            json::array({json{{"choose",
+                               {{"card", "$played"},
+                                {"attribute", "axe:color"}}}}}));
+        auto errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK(HasError(errors, "manifest.modifies", "#/mod/modifies"));
+        CHECK(HasMessage(errors, "manifest.modifies", "axe:color"));
+
+        mod.manifest.modifies.push_back(
+            ModModification{"attribute", "axe:color", "", json::object()});
+        errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK_FALSE(HasError(errors, "manifest.modifies"));
+    }
+    SUBCASE("a foreign status needs a status declaration") {
+        LoadedMod mod = CanonicalMod("beta");
+        AddCanonicalRule(
+            mod, "r", "after:play", json(),
+            json::array({json{{"add_status",
+                               {{"target", "@next"},
+                                {"status", "axe:debt"}}}}}));
+        auto errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK(HasError(errors, "manifest.modifies", "#/mod/modifies"));
+        CHECK(HasMessage(errors, "manifest.modifies", "axe:debt"));
+
+        mod.manifest.modifies.push_back(
+            ModModification{"status", "axe:debt", "", json::object()});
+        errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK_FALSE(HasError(errors, "manifest.modifies"));
+    }
+    SUBCASE("extending a foreign kind needs a kind declaration") {
+        LoadedMod mod = CanonicalMod("beta");
+        cardschema::KindTemplate kind;
+        kind.identifier = "beta:fancy";
+        kind.extends = "axe:base";
+        mod.card_schema.kinds.push_back(kind);
+        auto errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK(HasError(errors, "manifest.modifies", "#/mod/modifies"));
+        CHECK(HasMessage(errors, "manifest.modifies", "axe:base"));
+
+        mod.manifest.modifies.push_back(
+            ModModification{"kind", "axe:base", "", json::object()});
+        errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK_FALSE(HasError(errors, "manifest.modifies"));
+    }
+}
+
+// --- modifies matching ------------------------------------------------------
+
+TEST_CASE("rule verify: modifies selectors compare canonically, not as text") {
+    SUBCASE("a property substring does not authorize a shorter key") {
+        LoadedMod mod = CanonicalMod();
+        cardschema::PropertyDef property;
+        property.identifier = "uni:mark";
+        property.scope = "card";
+        property.type = "bool";
+        mod.card_schema.properties.push_back(property);
+        mod.manifest.modifies.push_back(
+            ModModification{"property", "uni:mark_extra", "", json::object()});
+        AddCanonicalRule(
+            mod, "r", "after:play", json(),
+            json::array({json{{"set", "$played.uni:mark = true"}}}));
+        const auto errors =
+            SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK(HasError(errors, "manifest.modifies", "#/mod/modifies"));
+        CHECK(HasMessage(errors, "manifest.modifies", "uni:mark"));
+    }
+    SUBCASE("whitespace differences in one rule expression authorize it") {
+        LoadedMod mod = CanonicalMod();
+        MutationDef mutation =
+            CanonicalMutation("has_tag($rule,'uni:draw_penalty')");
+        mod.manifest.modifies.push_back(ModModification{
+            "rule", "has_tag( $rule , 'uni:draw_penalty' )", "", json::object()});
+        mod.mutations.push_back(mutation);
+        const auto errors =
+            SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK_FALSE(HasError(errors, "manifest.modifies"));
+    }
+    SUBCASE("whitespace inside a quoted literal is significant") {
+        LoadedMod mod = CanonicalMod();
+        MutationDef mutation =
+            CanonicalMutation("has_tag($rule, 'uni:draw penalty')");
+        mod.manifest.modifies.push_back(ModModification{
+            "rule", "has_tag($rule,'uni:drawpenalty')", "", json::object()});
+        mod.mutations.push_back(mutation);
+        const auto errors =
+            SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK(HasError(errors, "manifest.modifies"));
+    }
+}
+
+// --- rule source paths ------------------------------------------------------
+
+TEST_CASE("rule verify: diagnostics name the rule's real source file") {
+    SUBCASE("a deferred when error points at the rule file") {
+        TempMods mods;
+        mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+        mods.Write("alpha", "rules/r.json",
+                   RuleFile("r", "after:play", "$played.ghost > 0",
+                            json::array()));
+        const LoadResult loaded = ScanModsDirectory(mods.root.string());
+        REQUIRE(loaded.ok());
+        REQUIRE(loaded.mods.size() == 1);
+        const auto errors =
+            SemanticValidator(SchemaDir()).ValidateMod(loaded.mods[0]);
+        const std::string expected =
+            (mods.root / "alpha" / "rules" / "r.json").string();
+        bool found = false;
+        for (const LoadError& error : errors) {
+            if (error.check == "rule.when"
+                && error.path.rfind(expected + "#", 0) == 0) {
+                found = true;
+            }
+        }
+        CHECK(found);
+    }
+    SUBCASE("a step error points at the rule file") {
+        TempMods mods;
+        mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+        mods.Write("alpha", "rules/r.json",
+                   RuleFile("r", "after:play", json(),
+                            json::array({json{{"advance_turn", json::object()}}})));
+        LoadResult loaded = ScanModsDirectory(mods.root.string());
+        REQUIRE(loaded.ok());
+        REQUIRE(loaded.mods.size() == 1);
+        REQUIRE(loaded.mods[0].rules.size() == 1);
+        loaded.mods[0].rules[0].raw["steps"] =
+            json::array({json{{"frobnicate", json::object()}}});
+        const auto errors =
+            SemanticValidator(SchemaDir()).ValidateMod(loaded.mods[0]);
+        const std::string expected =
+            (mods.root / "alpha" / "rules" / "r.json").string();
+        bool found = false;
+        for (const LoadError& error : errors) {
+            if (error.check == "step.invalid"
+                && error.path.rfind(expected + "#", 0) == 0) {
+                found = true;
+            }
+        }
+        CHECK(found);
+    }
+}
+
+// --- conflict warnings ------------------------------------------------------
+
+TEST_CASE("rule verify: conflicts match id against verb and equivalent targets") {
+    const std::string target = "has_tag($rule, 'uni:draw_penalty')";
+    SUBCASE("an id selector matches the same step addressed by verb") {
+        LoadedMod game = CanonicalMod("game");
+        AddCanonicalRule(
+            game, "debt", "after:play", json(),
+            json::array({json{{"id", "debt"},
+                              {"draw_cards",
+                               {{"target", "@next"}, {"count", 1}}}}}));
+        LoadedMod alpha = CanonicalMod("alpha");
+        alpha.mutations.push_back(
+            MutationById("alpha", "m1", target, "debt"));
+        LoadedMod beta = CanonicalMod("beta");
+        beta.mutations.push_back(MutationOn("beta", "m2", target));
+        const auto warnings = SemanticValidator(SchemaDir()).WarningsOfSet(
+            {game, alpha, beta});
+        CHECK(HasWarning(warnings, "mutation.conflict"));
+    }
+    SUBCASE("equivalent targets with different spacing conflict") {
+        LoadedMod alpha = CanonicalMod("alpha");
+        alpha.mutations.push_back(
+            MutationOn("alpha", "m1", "has_tag($rule,'uni:draw_penalty')"));
+        LoadedMod beta = CanonicalMod("beta");
+        beta.mutations.push_back(
+            MutationOn("beta", "m2", "has_tag( $rule , 'uni:draw_penalty' )"));
+        const auto warnings = SemanticValidator(SchemaDir()).WarningsOfSet(
+            {alpha, beta});
+        CHECK(HasWarning(warnings, "mutation.conflict"));
+    }
+    SUBCASE("an after ordering exempts the pair") {
+        LoadedMod alpha = CanonicalMod("alpha");
+        alpha.mutations.push_back(MutationOn("alpha", "m1", target));
+        LoadedMod beta = CanonicalMod("beta");
+        MutationDef ordered = MutationOn("beta", "m2", target);
+        ordered.raw["after"] = "alpha:m1";
+        beta.mutations.push_back(ordered);
+        const auto warnings = SemanticValidator(SchemaDir()).WarningsOfSet(
+            {alpha, beta});
+        CHECK_FALSE(HasWarning(warnings, "mutation.conflict"));
+    }
+}
+
+// --- load-path wiring -------------------------------------------------------
+
+TEST_CASE("rule verify: ValidateLoadedMods runs the set-level checks") {
+    SUBCASE("a missing requires rejects the requiring mod") {
+        TempMods mods;
+        mods.Write("alpha", "mod.json",
+                   ManifestV1WithRequires("alpha", "ghost"));
+        LoadResult loaded = ScanModsDirectory(mods.root.string());
+        REQUIRE(loaded.ok());
+        REQUIRE(loaded.mods.size() == 1);
+        ValidateLoadedMods(loaded, SemanticValidator(SchemaDir()));
+        CHECK(loaded.mods.empty());
+        CHECK(HasError(loaded.errors, "manifest.requires", "#/mod/requires/0"));
+        REQUIRE(loaded.reports.size() == 1);
+        CHECK_FALSE(loaded.reports[0].ok);
+        CHECK(HasError(loaded.reports[0].errors, "manifest.requires"));
+    }
+    SUBCASE("a cross-mod mutation conflict is attached to the load result") {
+        const std::string target = "has_tag($rule, 'uni:draw_penalty')";
+        TempMods mods;
+        mods.Write("alpha", "mod.json",
+                   ManifestV1WithRequires("alpha", "", target));
+        mods.Write("alpha", "mutations/m.json",
+                   MutationFile("alpha:m1", target, "draw_cards"));
+        mods.Write("beta", "mod.json",
+                   ManifestV1WithRequires("beta", "", target));
+        mods.Write("beta", "mutations/m.json",
+                   MutationFile("beta:m2", target, "draw_cards"));
+        LoadResult loaded = ScanModsDirectory(mods.root.string());
+        REQUIRE(loaded.ok());
+        REQUIRE(loaded.mods.size() == 2);
+        ValidateLoadedMods(loaded, SemanticValidator(SchemaDir()));
+        CHECK(HasWarning(loaded.warnings, "mutation.conflict"));
+    }
 }
