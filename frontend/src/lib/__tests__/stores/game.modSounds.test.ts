@@ -118,4 +118,55 @@ describe("storeGame wires the mod sound registry", () => {
 		expect(storeCardDefs.cacheKey).toBe(modCacheKey(MODS));
 		expect(ingest).toHaveBeenCalledWith(expect.anything(), storeCardDefs.cacheKey);
 	});
+
+	it("prefetches the qualified cue ids of the bindings once idle", async () => {
+		const prefetch = vi.spyOn(storeModSounds, "prefetch").mockImplementation(() => {});
+		const play = vi.spyOn(storeAudio, "playSfx").mockImplementation(() => {});
+
+		handler("match_event")(frame(1, "defs", defs([binding("test:play_log", "play")])));
+		await flush();
+
+		expect(prefetch).toHaveBeenCalledWith(["test:play"]);
+		expect(play).not.toHaveBeenCalled();
+	});
+
+	it("prefetches a binding's core cue under its dotted id", async () => {
+		const prefetch = vi.spyOn(storeModSounds, "prefetch").mockImplementation(() => {});
+
+		handler("match_event")(frame(1, "defs", defs([binding("test:tick", "sfx.ui.tick")])));
+		await flush();
+
+		expect(prefetch).toHaveBeenCalledWith(["sfx.ui.tick"]);
+	});
+
+	it("prefetches nothing while the SFX volume is muted", async () => {
+		const prefetch = vi.spyOn(storeModSounds, "prefetch").mockImplementation(() => {});
+		storeAudio.setSfxVolume(0);
+
+		handler("match_event")(frame(1, "defs", defs([binding("test:play_log", "play")])));
+		await flush();
+
+		expect(prefetch).not.toHaveBeenCalled();
+	});
+
+	it("never plays a cue it prefetches", async () => {
+		const play = vi.spyOn(storeAudio, "playSfx").mockImplementation(() => {});
+
+		handler("match_event")(frame(1, "defs", defs([binding("test:play_log", "play")])));
+		await flush();
+
+		expect(play).not.toHaveBeenCalled();
+	});
+
+	it("lists every binding case sound once, qualified for its mod", () => {
+		bindingRegistry.ingestDefs({
+			presentations: [
+				binding("test:play_log", "play"),
+				binding("test:draw_log", "draw"),
+				binding("test:play_again", "play", "auto_played")
+			]
+		});
+
+		expect(bindingRegistry.soundIds().sort()).toEqual(["test:draw", "test:play"]);
+	});
 });

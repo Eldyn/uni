@@ -218,9 +218,7 @@ function parseTest(raw: unknown): BindingTest | null {
 
 /** The step count of an `ancestor` test; anything but a positive integer gives the default. */
 function causeDepthOf(raw: unknown): number {
-	return typeof raw === "number" && Number.isInteger(raw) && raw > 0
-		? raw
-		: DEFAULT_CAUSE_DEPTH;
+	return typeof raw === "number" && Number.isInteger(raw) && raw > 0 ? raw : DEFAULT_CAUSE_DEPTH;
 }
 
 function parseStep(raw: unknown): AnimationStep | null {
@@ -395,6 +393,25 @@ export class BindingRegistry {
 
 	forEvent(eventId: string): Binding[] {
 		return this.#byEvent.get(eventId) ?? [];
+	}
+
+	/**
+	 * @brief The qualified cue ids of every sound a binding case names, in
+	 *        first-seen order and each once. A dotless sound is qualified with
+	 *        its binding's mod, exactly as `presentEvent` plays it.
+	 */
+	soundIds(): string[] {
+		const ids = new Set<string>();
+		for (const bindings of this.#byEvent.values()) {
+			for (const binding of bindings) {
+				for (const bindingCase of binding.cases) {
+					for (const cue of bindingCase.sounds) {
+						ids.add(qualifySound(binding.id, cue.sound));
+					}
+				}
+			}
+		}
+		return [...ids];
 	}
 }
 
