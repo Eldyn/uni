@@ -17,11 +17,14 @@
 	let {
 		rarity = $bindable("all"),
 		query = $bindable(""),
-		sort = $bindable("popular")
+		sort = $bindable("popular"),
+		showSort = true
 	}: {
 		rarity?: ShopRarityFilter;
 		query?: string;
 		sort?: ShopSort;
+		/** False when the list already has its own order, such as a shop feed. */
+		showSort?: boolean;
 	} = $props();
 
 	const locale = $derived(storeI18n.locale);
@@ -66,14 +69,16 @@
 		/>
 	</label>
 
-	<label class="shop-filter">
-		<span class="shop-filter-label font-tiny">{sortLabel}</span>
-		<select class="shop-filter-select font-tiny" data-filter="sort" bind:value={sort}>
-			{#each sortOptions as option (option.value)}
-				<option value={option.value}>{option.label}</option>
-			{/each}
-		</select>
-	</label>
+	{#if showSort}
+		<label class="shop-filter">
+			<span class="shop-filter-label font-tiny">{sortLabel}</span>
+			<select class="shop-filter-select font-tiny" data-filter="sort" bind:value={sort}>
+				{#each sortOptions as option (option.value)}
+					<option value={option.value}>{option.label}</option>
+				{/each}
+			</select>
+		</label>
+	{/if}
 </div>
 
 <style>

@@ -9,6 +9,7 @@ import type { Catalogue, CatalogueItem } from "$lib/avatar/types";
 import type { ShopFeed } from "$stores/shopSpace.svelte";
 import { SHOP_TYPES, SHOP_TYPE_META, shopTypeOf, type ShopType } from "./itemTypes";
 import { compareRarity } from "./rarity";
+import { isBuyableNow } from "./shopBackend";
 
 export type ShelfRowTitle =
 	{ kind: "message"; key: string; fallback: string } | { kind: "literal"; text: string };
@@ -32,9 +33,33 @@ export type HomeRowsInput = {
 export type FeedInput = {
 	visible: CatalogueItem[];
 	popularOrder: string[];
-	wishlist: Set<string>;
+	wishlist: ReadonlySet<string>;
 	nowMs: number;
 };
+
+/** Whether the item carries a secret hint; secret items never show in the shop. */
+function isSecret(item: CatalogueItem): boolean {
+	return "secret" in item && item.secret != null;
+}
+
+/**
+ * The items the shop may list: for sale now or owned, and never a starter,
+ * hidden, unlisted or secret item.
+ */
+export function shopVisibleItems(
+	items: readonly CatalogueItem[],
+	owned: ReadonlySet<string>,
+	nowMs: number
+): CatalogueItem[] {
+	return items.filter(
+		(item) =>
+			(isBuyableNow(item, nowMs) || owned.has(item.id)) &&
+			item.starter !== true &&
+			item.hidden !== true &&
+			item.unlisted !== true &&
+			!isSecret(item)
+	);
+}
 
 function addedMs(item: CatalogueItem): number {
 	return item.added ? Date.parse(item.added) : 0;

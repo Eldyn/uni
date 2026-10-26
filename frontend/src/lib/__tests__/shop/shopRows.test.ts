@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildFeedItems, buildHeroItems, buildHomeRows, buildTypeItems } from "$lib/shop/shopRows";
+import {
+	buildFeedItems,
+	buildHeroItems,
+	buildHomeRows,
+	buildTypeItems,
+	shopVisibleItems
+} from "$lib/shop/shopRows";
 import type { Catalogue, CatalogueItem, Curation } from "$lib/avatar/types";
 
 const NOW = Date.parse("2026-10-26T00:00:00Z");
@@ -250,5 +256,31 @@ describe("buildTypeItems", () => {
 		expect(ids(buildTypeItems("avatar", [epic, card, common]))).toEqual([common.id, epic.id]);
 		expect(ids(buildTypeItems("cards", [epic, card, common]))).toEqual([card.id]);
 		expect(buildTypeItems("rules", [epic, card])).toEqual([]);
+	});
+});
+
+describe("shopVisibleItems", () => {
+	const buyable = makeItem("buyable");
+	const starter = makeItem("starter", { starter: true, price: 0 });
+	const hidden = makeItem("hidden", { hidden: true });
+	const unlisted = makeItem("unlisted", { unlisted: true });
+	const expired = makeItem("expired", { available_until: isoDaysAgo(1) });
+	const secret = { ...makeItem("secret"), secret: { hint: "find me" } } as CatalogueItem;
+	const all = [buyable, starter, hidden, unlisted, expired, secret];
+
+	it("keeps only items for sale now", () => {
+		expect(ids(shopVisibleItems(all, new Set(), NOW))).toEqual(["uni:buyable"]);
+	});
+
+	it("keeps an owned item whose window has closed", () => {
+		expect(ids(shopVisibleItems(all, new Set(["uni:expired"]), NOW))).toEqual([
+			"uni:buyable",
+			"uni:expired"
+		]);
+	});
+
+	it("never lists starter, hidden, unlisted or secret items, even when owned", () => {
+		const owned = new Set(["uni:starter", "uni:hidden", "uni:unlisted", "uni:secret"]);
+		expect(ids(shopVisibleItems(all, owned, NOW))).toEqual(["uni:buyable"]);
 	});
 });
