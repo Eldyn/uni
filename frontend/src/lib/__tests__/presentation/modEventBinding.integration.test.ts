@@ -299,7 +299,7 @@ describe("a mod event through the presentation binding", () => {
 	});
 
 	it("plays exactly one play cue for the actor and leaves the core click cue out", async () => {
-		ingestUni("play.json");
+		ingestUni("play.json", "play_sound.json");
 		seatAs("player0");
 		const h = harness();
 
@@ -318,7 +318,7 @@ describe("a mod event through the presentation binding", () => {
 	});
 
 	it("plays exactly one play cue for the viewer's own play that carries uni:own_log", async () => {
-		ingestUni("play.json");
+		ingestUni("play.json", "play_sound.json");
 		seatAs("player0");
 		const h = harness();
 
@@ -342,7 +342,7 @@ describe("a mod event through the presentation binding", () => {
 	});
 
 	it("plays exactly one play cue for another seat's card_played", async () => {
-		ingestUni("play.json");
+		ingestUni("play.json", "play_sound.json");
 		seatAs("player0");
 		const h = harness();
 
@@ -361,7 +361,7 @@ describe("a mod event through the presentation binding", () => {
 	});
 
 	it("plays exactly one play cue for a wild card_played", async () => {
-		ingestUni("play.json");
+		ingestUni("play.json", "play_sound.json");
 		seatAs("player0");
 		const h = harness();
 
@@ -408,7 +408,7 @@ describe("a mod event through the presentation binding", () => {
 		["normal", []],
 		["wild", ["wild", "action", "uni:wild"]]
 	])("plays exactly one play cue across a %s auto play's card_played + auto_played pair", async (_label, tags) => {
-		ingestUni("play.json", "auto_play.json");
+		ingestUni("play.json", "play_sound.json", "auto_play.json");
 		seatAs("player0");
 		const h = harness();
 

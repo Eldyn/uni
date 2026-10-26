@@ -1894,6 +1894,9 @@ struct CueBinding {
     const char* event;
     std::size_t cases;
     std::vector<bool> log_cases;
+    /* INFO: nullptr when the binding carries no sound; the play cue lives in
+     *       its own `uni:play_sound` binding so the log case never depends on
+     *       the tag tests that pick the line. */
     const char* cue;
 };
 
@@ -1945,7 +1948,8 @@ TEST_CASE("uni sfx: each moment names its cue once per case") {
     REQUIRE(uni != nullptr);
 
     const CueBinding expected[] = {
-        {"uni:play_log", "card_played", 3, {false, true, false}, "play"},
+        {"uni:play_log", "card_played", 1, {true}, nullptr},
+        {"uni:play_sound", "card_played", 1, {false}, "play"},
         {"uni:draw_log", "cards_drawn", 6, {true, true, true, true, true, true},
          "draw"},
         {"uni:skip_log", "turn_skipped", 4, {true, true, true, true}, "skip"},
@@ -1964,8 +1968,12 @@ TEST_CASE("uni sfx: each moment names its cue once per case") {
         for (std::size_t index = 0; index < binding->cases.size(); ++index) {
             CAPTURE(index);
             const auto& binding_case = binding->cases[index];
-            REQUIRE(binding_case.sounds.size() == 1);
-            CHECK(binding_case.sounds[0].sound == row.cue);
+            if (row.cue == nullptr) {
+                CHECK(binding_case.sounds.empty());
+            } else {
+                REQUIRE(binding_case.sounds.size() == 1);
+                CHECK(binding_case.sounds[0].sound == row.cue);
+            }
             CHECK(binding_case.log.has_value() == row.log_cases[index]);
         }
     }

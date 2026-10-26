@@ -9,14 +9,6 @@
     "uni:cases": [
       {
         "uni:tests": [
-          { "uni:test": "relation", "uni:role": "actor", "uni:relation": "self" }
-        ],
-        "uni:present": {
-          "uni:sounds": [ { "uni:sound": "play" } ]
-        }
-      },
-      {
-        "uni:tests": [
           {
             "uni:test": "has_tag",
             "uni:tag": "uni:wild",
@@ -25,7 +17,6 @@
           { "uni:test": "has_tag", "uni:tag": "uni:own_log", "uni:negate": true }
         ],
         "uni:present": {
-          "uni:sounds": [ { "uni:sound": "play" } ],
           "uni:log": {
             "uni:variants": [
               "uni:log.play"
@@ -44,14 +35,6 @@
               }
             }
           }
-        }
-      },
-      {
-        "uni:tests": [
-          { "uni:test": "has_tag", "uni:tag": "uni:wild" }
-        ],
-        "uni:present": {
-          "uni:sounds": [ { "uni:sound": "play" } ]
         }
       }
     ]

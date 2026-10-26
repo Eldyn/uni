@@ -4,9 +4,9 @@ import { describe, expect, it } from "vitest";
 import { BindingRegistry, presentEvent, type CardResolver } from "$lib/presentation/eventBindings";
 
 const SHIPPED_DIR = resolve(import.meta.dirname, "../../../../../mods/uni/presentations");
-// INFO: the viewer is not the actor. `play.json` gives the actor's own play a
-//       sound-only case (the log line is for the other seats), so the log
-//       cases below read a play by someone else.
+// INFO: the viewer is not the actor, so a play by another seat exercises the
+//       same log case a play by the viewer does (`play.json` does not test
+//       self; the play cue lives in `play_sound.json`).
 const VIEWER = { seat: "bea" };
 
 const resolveCard: CardResolver = () => undefined;
@@ -20,7 +20,7 @@ const resolveCard: CardResolver = () => undefined;
  */
 function shippedFiles(): Record<string, unknown>[] {
 	return readdirSync(SHIPPED_DIR)
-		.filter((file) => /^(skip|reverse|draw|blocked|reshuffle|keep|near_win|elimination|win|play|play_wild|auto_play|auto_play_wild|wild)\.json$/.test(file))
+		.filter((file) => /^(skip|reverse|draw|blocked|reshuffle|keep|near_win|elimination|win|play|play_sound|play_wild|auto_play|auto_play_wild|wild)\.json$/.test(file))
 		.map((file) => {
 			const binding = JSON.parse(readFileSync(resolve(SHIPPED_DIR, file), "utf8")) as {
 				"uni:binding": { "uni:description": { "uni:identifier": string } };
@@ -56,9 +56,10 @@ function recallOf(
 function lineKeys(
 	registry: BindingRegistry,
 	event: Parameters<typeof presentEvent>[1],
-	recall?: (sequence: number | undefined) => unknown
+	recall?: (sequence: number | undefined) => unknown,
+	viewer = VIEWER
 ): string[] {
-	return presentEvent(registry, event, VIEWER, resolveCard, recall as never)
+	return presentEvent(registry, event, viewer, resolveCard, recall as never)
 		.map((output) => output.line)
 		.filter((line) => line !== null)
 		.map((line) => line.key);
@@ -205,6 +206,21 @@ describe("shipped uni log bindings: the card rules", () => {
 		expect(lines).toHaveLength(1);
 		expect(lines[0]!.key).toBe("uni:log.play");
 		expect(lines[0]!.params).toMatchObject({ name: "ann", kind: "uni:number", color: "red" });
+	});
+
+	it("a viewer's own play still posts uni:log.play", () => {
+		const keys = lineKeys(
+			shippedRegistry(),
+			{
+				sequence: 20,
+				id: "card_played",
+				actor: "ann",
+				payload: { player: "ann", card: 42, tags: [] }
+			},
+			undefined,
+			{ seat: "ann" }
+		);
+		expect(keys).toEqual(["uni:log.play"]);
 	});
 
 	it("an own_log play posts nothing from play.json", () => {
