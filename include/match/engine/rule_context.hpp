@@ -74,4 +74,22 @@ private:
     std::vector<PropertyChange> changes_;
 };
 
+/**
+ * @brief A rule-expression context over one live walk.
+ *
+ * The one owner of the engine-side dependency bundle: turn order comes from
+ * the resolver (which owns the direction and race rules), facts from the
+ * chain's own frame. The resolver and the assembly hook guard both build their
+ * context here so a new dependency cannot be wired in only one place.
+ *
+ * @param settings  The deck's setting bag; empty when the caller sets it later
+ *                  through `RuleContext::SetSettings`.
+ */
+RuleContext BuildRuleContext(ecs::EntityStore& store,
+                             const MatchRegistries* registries,
+                             const resolver::SelectorContext& selectors,
+                             const ops::ResolutionFrame& frame,
+                             const resolver::Resolver& resolver,
+                             nlohmann::json settings = nlohmann::json::object());
+
 }  // namespace match::engine

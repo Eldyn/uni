@@ -246,40 +246,22 @@ bool IsNumbered(const modload::CardDef& card) {
 std::vector<const modload::LoadedMod*> MutationFoldOrder(
     const std::vector<const modload::LoadedMod*>& active) {
     std::map<std::string, const modload::LoadedMod*, std::less<>> by_id;
+    std::map<std::string, std::vector<std::string>> requirements;
     for (const modload::LoadedMod* mod : active) {
         by_id[mod->manifest.id] = mod;
+        std::vector<std::string> required;
+        required.reserve(mod->manifest.requirements.size());
+        for (const modload::ModRequirement& entry :
+             mod->manifest.requirements) {
+            required.push_back(entry.mod);
+        }
+        requirements.emplace(mod->manifest.id, std::move(required));
     }
-    std::set<std::string, std::less<>> remaining;
-    for (const modload::LoadedMod* mod : active) {
-        remaining.insert(mod->manifest.id);
-    }
-    std::set<std::string, std::less<>> emitted;
     std::vector<const modload::LoadedMod*> ordered;
     ordered.reserve(active.size());
-    while (!remaining.empty()) {
-        std::string chosen;
-        for (const std::string& id : remaining) {
-            const modload::LoadedMod& mod = *by_id.at(id);
-            bool ready = true;
-            for (const modload::ModRequirement& requirement :
-                 mod.manifest.requirements) {
-                if (by_id.count(requirement.mod) == 0) continue;
-                if (emitted.count(requirement.mod) != 0) continue;
-                ready = false;
-                break;
-            }
-            if (!ready) continue;
-            chosen = id;  // INFO: the set iterates in id order.
-            break;
-        }
-        if (chosen.empty()) {
-            // INFO: a cycle cannot be ordered; take the lowest id and move on
-            //       so assembly never hangs on malformed content.
-            chosen = *remaining.begin();
-        }
-        ordered.push_back(by_id.at(chosen));
-        emitted.insert(chosen);
-        remaining.erase(chosen);
+    for (const std::string& id :
+         modload::TopologicalModOrder(requirements)) {
+        ordered.push_back(by_id.at(id));
     }
     return ordered;
 }
@@ -601,15 +583,8 @@ void MatchAssembly::RunSystem(std::size_t index, ecs::HookPayload& payload) {
         // INFO: `$event` is declared always-bound; the Resolver binds it before
         //       walking a graph, so the guard frame must bind it too.
         frame.BindFact("event", context.event);
-        auto next = [this](ecs::Entity seat) {
-            return resolver->NextInTurnOrder(seat);
-        };
-        auto previous = [this](ecs::Entity seat) {
-            return resolver->PreviousInTurnOrder(seat);
-        };
-        RuleContextDeps deps{store, &registries, context, Deck().settings,
-                             std::move(next), std::move(previous), &frame};
-        RuleContext rule_context(std::move(deps));
+        RuleContext rule_context = BuildRuleContext(
+            store, &registries, context, frame, *resolver, Deck().settings);
         const match::expr::EvalResult evaluated =
             match::expr::EvaluateCondition(*system.when, rule_context);
         if (const auto* error = std::get_if<match::expr::EvalError>(&evaluated)) {
@@ -640,8 +615,7 @@ void MatchAssembly::RunSystem(std::size_t index, ecs::HookPayload& payload) {
     run.window = result.window;
     run.schedule = result.schedule;
     run.resume = result.resume;
-    if (result.status == resolver::ResolveStatus::kSchedule
-        || result.status == resolver::ResolveStatus::kNeedsInput) {
+    if (result.status != resolver::ResolveStatus::kComplete) {
         run.facts = frame.facts;
     }
 
@@ -744,9 +718,26 @@ AssemblyContentResult MatchAssembler::PrepareContent(
                 content->card_properties[property.identifier] = property;
             }
         }
+        for (const modload::StatusDef& status : mod->statuses) {
+            if (!status.status_id.empty()) {
+                content->status_defs[status.status_id] = status;
+            }
+        }
     }
     for (const modload::CardDef& card : active_cards) {
         content->kind_slot_members[card.kind_id] = card.slot_members;
+    }
+
+    /* INFO: match-scoped property declarations from every active mod reach the
+     *       rule schema as one table, so a rule in one mod can read a match
+     *       property another active mod declares (`uni:active_color`). The
+     *       hardcoded fallback row is gone: only loaded data declares it. */
+    modload::ExprTypeMap match_properties;
+    for (const modload::LoadedMod* mod : active) {
+        for (const auto& [name, type] :
+             modload::MatchPropertySchema(mod->card_schema)) {
+            match_properties.insert_or_assign(name, type);
+        }
     }
 
     // INFO: mutations are applied at assembly, not walk time.
@@ -946,7 +937,8 @@ AssemblyContentResult MatchAssembler::PrepareContent(
                         rule_options.step_schema = modload::RuleSchema(
                             event_name, modload::SettingsSchema(mod->manifest),
                             modload::CardPropertySchema(mod->card_schema),
-                            modload::CardSlotSchema(mod->card_schema));
+                            modload::CardSlotSchema(mod->card_schema),
+                            match_properties);
                     }
                     std::vector<const modload::MutationDef*> applicable;
                     if (mutated != mutations_by_target.end()) {

@@ -1,3 +1,4 @@
+#include <match/engine/match_assembler.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/ops/ops.hpp>
 #include <match/status.hpp>
@@ -125,42 +126,17 @@ bool ParseDuration(const json& duration, ecs::DurationSpec& out) {
 /**
  * @brief Parse a `kStackPolicy` token into its enum plus `cap:N` ceiling.
  *
- * The token grammar is frozen by `modload::IsValidStackPolicy`; this re-checks
- * it so a bad token is a fail-safe no-op rather than a silent default. `cap`
- * is saturated at `UINT32_MAX`. `cap == 0` means "no ceiling".
+ * The token grammar is frozen by `modload::IsValidStackPolicy`; the shared
+ * `status::ParseStackToken` owns it so the `add_status` definition path and the
+ * explicit-arg path cannot drift apart.
  */
 bool ParseStackPolicy(const std::string& token, ecs::StackPolicy& policy,
                       uint32_t& cap) {
-    cap = 0;
-    if (token == "replace") {
-        policy = ecs::StackPolicy::kReplace;
-        return true;
-    }
-    if (token == "accumulate") {
-        policy = ecs::StackPolicy::kAccumulate;
-        return true;
-    }
-    if (token == "independent") {
-        policy = ecs::StackPolicy::kIndependent;
-        return true;
-    }
-    if (token.rfind("cap:", 0) != 0) return false;
-    const std::string digits = token.substr(4);
-    if (digits.empty()) return false;
-    uint64_t value = 0;
-    for (char c : digits) {
-        if (c < '0' || c > '9') return false;
-        if (value > std::numeric_limits<uint32_t>::max() / 10u) {
-            value = std::numeric_limits<uint32_t>::max();
-            break;
-        }
-        value = value * 10u + static_cast<uint64_t>(c - '0');
-    }
-    if (value > std::numeric_limits<uint32_t>::max()) {
-        value = std::numeric_limits<uint32_t>::max();
-    }
-    policy = ecs::StackPolicy::kCap;
-    cap = static_cast<uint32_t>(value);
+    const std::optional<status::StackSpec> spec =
+        status::ParseStackToken(token);
+    if (!spec.has_value()) return false;
+    policy = spec->policy;
+    cap = spec->cap;
     return true;
 }
 
@@ -238,18 +214,40 @@ OpResult OpApplyStatus(ecs::EntityStore& store, const OpArgs& args,
     }
     request.duration = duration;
 
-    // INFO: stack_policy is optional; absent falls back to the stored policy
-    //       (then "replace") inside `status::Apply`, a present-but-invalid
-    //       token is a fail-safe no-op. A present arg is authoritative.
+    // INFO: stack_policy is optional; an explicit arg wins. Absent, the loaded
+    //       status definition supplies its `stack`/`stack_policy` token and
+    //       privacy flag; without a definition the stored policy (then
+    //       "replace") applies inside `status::Apply`. A present-but-invalid
+    //       token is a fail-safe no-op.
+    const modload::StatusDef* definition = nullptr;
+    if (ctx.registries != nullptr && ctx.registries->content != nullptr) {
+        const auto it = ctx.registries->content->status_defs.find(kind);
+        if (it != ctx.registries->content->status_defs.end()) {
+            definition = &it->second;
+        }
+    }
     std::string policy_token;
     if (!args.GetString("stack_policy", policy_token)) {
         if (args.Has("stack_policy")) return OpResult::Resolved();
+        if (definition != nullptr) {
+            const std::optional<status::StackSpec> spec =
+                status::ParseStackToken(definition->stack_policy);
+            if (spec.has_value()) {
+                request.stack_policy = spec->policy;
+                request.cap = spec->cap;
+                request.has_stack_policy = true;
+            }
+        }
     } else {
         if (!ParseStackPolicy(policy_token, request.stack_policy,
                               request.cap)) {
             return OpResult::Resolved();
         }
         request.has_stack_policy = true;
+    }
+    if (definition != nullptr) {
+        request.hidden = definition->hidden;
+        request.has_hidden = true;
     }
 
     const status::ApplyResult applied = status::Apply(store, *target, request);

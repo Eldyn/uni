@@ -310,7 +310,7 @@ TEST_CASE("set step: an empty selector skip stays a warning") {
 TEST_CASE("set step: a write clamps through the declared range") {
     SetFixture fixture;
     match::cardschema::PropertyDef charges = CardProperty("uni:charges", "int");
-    charges.range = std::pair<double, double>{0.0, 5.0};
+    charges.range = match::cardschema::PropertyRange::Integer(0, 5);
     fixture.Declare(charges);
     fixture.BindPlayed(fixture.world.card);
 

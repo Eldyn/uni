@@ -3,10 +3,12 @@
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
 #include <match/ecs/components.hpp>
+#include <match/expr/parser.hpp>
 #include <match/modload/mod_loader.hpp>
 #include <match/modload/rule_schema.hpp>
 #include <match/modload/step_compiler.hpp>
 #include <match/ops/op_helpers.hpp>
+#include <match/status.hpp>
 #include <match/timers.hpp>
 
 #include <nlohmann/json.hpp>
@@ -371,6 +373,54 @@ BehaviorGraph WindowVarsGraph(const json& checks) {
 }
 
 /**
+ * @brief Graph: a `let` binding then a window; the response route checks it.
+ *
+ * The window route starts a fresh resolution frame, so it only sees `carry`
+ * (and the hook facts `$player` / `$played`) when the engine carries the
+ * opener's frame facts into the pause and back.
+ */
+BehaviorGraph WindowCarryGraph(const json& checks) {
+    BehaviorGraph graph;
+    const json window = json{{"responders", "@others"},
+                             {"respond_with", json::object()},
+                             {"duration", json("env")}};
+    graph.nodes = json::array(
+        {json{{"id", "n0"},
+              {"let", json{{"name", "carry"}, {"expr_key", "n0#let"}}},
+              {"next", "n1"}},
+         json{{"id", "n1"},
+              {"window", window},
+              {"default", "n2"},
+              {"on_response", json{{"any", "n3"}}}},
+         json{{"id", "n2"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "window:carry-missing"}}}},
+         json{{"id", "n3"},
+              {"cases",
+               json::array({json{{"when", json{{"test_frame_facts", checks}}},
+                                 {"next", "n4"}}})},
+              {"else", "n2"}},
+         json{{"id", "n4"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "window:carry-ok"}}}}});
+    graph.raw = json{{"nodes", graph.nodes}};
+    match::expr::ParseResult parsed = match::expr::ParseExpression("1 + 1");
+    if (parsed.root) {
+        graph.expressions["n0#let"] =
+            std::shared_ptr<const match::expr::Node>(std::move(parsed.root));
+    }
+    return graph;
+}
+
+/** @brief Compile one canonical `open_window` step plus a trailing draw. */
+StepCompileResult CompileWindow(const json& body) {
+    json steps = json::array();
+    steps.push_back(json{{"open_window", body}});
+    steps.push_back(json{{"draw_cards", json{{"target", "@self"}, {"count", 1}}}});
+    return CompileSteps(steps, RuleSchema("play"), "rules/x.json", "/steps");
+}
+
+/**
  * @brief Attach a synthetic window system to the live bus.
  *
  * Mirrors what the engine does for a mod system so the engine's open/collect
@@ -422,6 +472,13 @@ std::vector<ecs::Entity> OtherCards(
         if (out.size() == 2) break;
     }
     return out;
+}
+
+/** @brief The magnitude of `player`'s draw-debt status, 0 when absent. */
+int64_t DebtOf(const MatchInstance& engine, ecs::Entity player) {
+    const ecs::Status* debt = match::status::Find(
+        engine.Store(), player, ops::kDrawDebtStatusId);
+    return debt == nullptr ? 0 : debt->magnitude;
 }
 
 }  // namespace
@@ -969,4 +1026,172 @@ TEST_CASE("engine window: a hand-built non-boolean reopen is ignored") {
     // INFO: a non-boolean `reopen` is ignored rather than throwing, so the
     //       window closes once instead of re-opening.
     CHECK(CountEvents(*engine, "window_opened") == 1);
+}
+
+// ---------------------------------------------------------------------------
+// Task 7: the window continuation carries the opener's frame facts, and the
+// compiled canonical `hold_turn` / `deflect` options reach the engine.
+// ---------------------------------------------------------------------------
+TEST_CASE("engine window: the resume route keeps the opener's frame facts") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const ecs::Entity player2 = *engine->FindPlayer("player2");
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 2);
+    REQUIRE(cards.size() == 2);
+    ForceHand(*engine, player0, cards);
+    const std::vector<ecs::Entity> others = OtherCards(*engine, cards);
+    REQUIRE(others.size() == 2);
+    ForceHand(*engine, player1, {others[0]});
+    ForceHand(*engine, player2, {others[1]});
+
+    engine->Assembly().conditions.Register(
+        "test_frame_facts", &testing::FrameFactProbe);
+    const json checks = json::array(
+        {json{{"fact", "event"}, {"equals", "after:play"}},
+         json{{"fact", "player"},
+              {"equals", ops::EntityFactJson(player0, "seat")}},
+         json{{"fact", "played"},
+              {"equals", ops::EntityFactJson(cards[0], "card")}},
+         json{{"fact", "carry"}, {"equals", 2}}});
+    AttachWindowSystem(*engine, WindowCarryGraph(checks));
+    AllowAllPlays(*engine);
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    REQUIRE(engine->WindowOpen());
+    REQUIRE(engine->RespondWindow("player1", others[0]));
+    REQUIRE(engine->PassWindow("player2"));
+
+    CHECK_FALSE(engine->WindowOpen());
+    CHECK(HasSignal(*engine, "window:carry-ok"));
+    CHECK_FALSE(HasSignal(*engine, "window:carry-missing"));
+}
+
+TEST_CASE("engine window: a compiled hold_turn window arms hold_ms") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const StepCompileResult compiled = CompileWindow(
+        json{{"responders", "@others"},
+             {"hold_turn", true},
+             {"duration_ms", 400}});
+    REQUIRE(compiled.diagnostics.empty());
+    AttachWindowSystem(*engine, compiled.graph);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 1);
+    REQUIRE(cards.size() == 1);
+    ForceHand(*engine, player0, cards);
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    REQUIRE(engine->WindowOpen());
+    const json window = engine->ExportWindow();
+    CHECK(window["hold_ms"] == 400);
+    const ecs::WindowState* state =
+        engine->Store().Get<ecs::WindowState>(engine->Registries().match);
+    REQUIRE(state != nullptr);
+    CHECK(state->hold_ms == 400);
+}
+
+TEST_CASE("engine window: a deflect window deflects a reverse response") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const StepCompileResult compiled = CompileWindow(
+        json{{"responders", "@others"},
+             {"deflect", true},
+             {"duration_ms", 400}});
+    REQUIRE(compiled.diagnostics.empty());
+    AttachWindowSystem(*engine, compiled.graph);
+    AllowAllPlays(*engine);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const ecs::Entity player2 = *engine->FindPlayer("player2");
+
+    const std::optional<ecs::Entity> reverse = FindCard(*engine, "red", "reverse");
+    REQUIRE(reverse.has_value());
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 1);
+    REQUIRE(cards.size() == 1);
+    ForceHand(*engine, player0, cards);
+    ForceHand(*engine, player1, {*reverse});
+    const std::vector<ecs::Entity> others = OtherCards(*engine, {*reverse, cards[0]});
+    REQUIRE(!others.empty());
+    ForceHand(*engine, player2, {others[0]});
+
+    // INFO: the victim already carries the debt the deflection moves away.
+    match::status::ApplyRequest debt;
+    debt.status_id = std::string(ops::kDrawDebtStatusId);
+    debt.magnitude = 2;
+    debt.has_stack_policy = true;
+    debt.stack_policy = ecs::StackPolicy::kAccumulate;
+    REQUIRE(match::status::Apply(engine->Store(), player1, debt).applied);
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    REQUIRE(engine->WindowOpen());
+    REQUIRE(engine->RespondWindow("player1", *reverse));
+    REQUIRE(engine->PassWindow("player2"));
+    CHECK_FALSE(engine->WindowOpen());
+
+    // INFO: the reverse response delegated every other seat's debt to the
+    //       attacker, so the responder is clear and the attacker carries it.
+    CHECK(DebtOf(*engine, player1) == 0);
+    CHECK(DebtOf(*engine, player0) == 2);
+}
+
+TEST_CASE("engine window: a non-reverse response in a deflect window does not deflect") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const StepCompileResult compiled = CompileWindow(
+        json{{"responders", "@others"},
+             {"deflect", true},
+             {"duration_ms", 400}});
+    REQUIRE(compiled.diagnostics.empty());
+    AttachWindowSystem(*engine, compiled.graph);
+    AllowAllPlays(*engine);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const ecs::Entity player2 = *engine->FindPlayer("player2");
+
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 2);
+    REQUIRE(cards.size() == 2);
+    ForceHand(*engine, player0, {cards[0]});
+    ForceHand(*engine, player1, {cards[1]});
+    const std::vector<ecs::Entity> others = OtherCards(*engine, cards);
+    REQUIRE(!others.empty());
+    ForceHand(*engine, player2, {others[0]});
+
+    match::status::ApplyRequest debt;
+    debt.status_id = std::string(ops::kDrawDebtStatusId);
+    debt.magnitude = 2;
+    debt.has_stack_policy = true;
+    debt.stack_policy = ecs::StackPolicy::kAccumulate;
+    REQUIRE(match::status::Apply(engine->Store(), player1, debt).applied);
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    REQUIRE(engine->WindowOpen());
+    REQUIRE(engine->RespondWindow("player1", cards[1]));
+    REQUIRE(engine->PassWindow("player2"));
+    CHECK_FALSE(engine->WindowOpen());
+
+    // INFO: `WindowDeflectsPenalty` short-circuits on the non-reverse card, so
+    //       the debt stays where it was instead of moving to the attacker.
+    CHECK(DebtOf(*engine, player1) == 2);
+    CHECK(DebtOf(*engine, player0) == 0);
 }

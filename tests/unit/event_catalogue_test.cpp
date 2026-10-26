@@ -239,6 +239,37 @@ TEST_CASE("rule schema: a settings manifest maps namespaced names") {
     CHECK(modload::RuleSchema("play", settings).settings.at("uni:wild_count") == Type::kInt);
 }
 
+TEST_CASE("rule schema: the runtime settings key is the bare deck-bag key") {
+    CHECK(modload::RuntimeSettingKey("uni:wild_count") == "wild_count");
+    CHECK(modload::RuntimeSettingKey("wild_count") == "wild_count");
+}
+
+TEST_CASE("rule schema: match properties come from the loaded schema") {
+    match::cardschema::ModSchema schema;
+    match::cardschema::PropertyDef active_color;
+    active_color.identifier = "uni:active_color";
+    active_color.scope = "match";
+    active_color.type = "member";
+    schema.properties.push_back(active_color);
+    match::cardschema::PropertyDef charges;
+    charges.identifier = "uni:charges";
+    charges.scope = "card";
+    charges.type = "int";
+    schema.properties.push_back(charges);
+
+    const modload::ExprTypeMap properties =
+        modload::MatchPropertySchema(schema);
+    REQUIRE(properties.size() == 1);
+    CHECK(properties.at("uni:active_color") == Type::kMemberSet);
+    CHECK_FALSE(properties.contains("uni:charges"));
+    // INFO: the hardcoded fallback row is gone; only the data declares it.
+    CHECK_FALSE(modload::RuleSchema("play")
+                    .match_properties.contains("uni:active_color"));
+    CHECK(modload::RuleSchema("play", {}, {}, {}, properties)
+              .match_properties.at("uni:active_color")
+          == Type::kMemberSet);
+}
+
 TEST_CASE("rule schema: an unknown hook still declares event only") {
     const match::expr::Schema schema = modload::RuleSchema("not_a_hook");
     CHECK(schema.variables.size() == 1);

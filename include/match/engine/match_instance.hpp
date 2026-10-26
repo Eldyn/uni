@@ -509,6 +509,13 @@ private:
         uint64_t next_arrival = 0;   /**< server arrival counter. */
         bool settle_play = false;  /**< settle the interrupted play on close. */
         ecs::Entity actor{};       /**< play actor to settle. */
+        /**
+         * Frame facts bound before the window opened (`$player`, `$played`,
+         * `let` results, step results). The resume routes start a fresh frame,
+         * so these are re-seeded from here or the resumed graph reads them
+         * unbound.
+         */
+        std::map<std::string, nlohmann::json, std::less<>> facts;
         /** The play event that started the chain, kept across the window. */
         std::optional<int64_t> cause_event;
         /** Members merged into this group's window, in mod load order. */

@@ -1179,7 +1179,8 @@ bool ParseRuleEntry(const nlohmann::json& entry,
             const match::expr::Schema schema = RuleSchema(
                 name, SettingsSchema(manifest),
                 CardPropertySchema(card_schema),
-                CardSlotSchema(card_schema));
+                CardSlotSchema(card_schema),
+                MatchPropertySchema(card_schema));
             match::expr::GuardState guard;
             const std::string when_pointer =
                 canonical ? "/rule/when" : "/when";
@@ -3967,6 +3968,42 @@ bool ParseModFolder(const std::string& folder_path,
     return true;
 }
 
+std::vector<std::string> TopologicalModOrder(
+    const std::map<std::string, std::vector<std::string>>& requirements) {
+    std::set<std::string, std::less<>> remaining;
+    for (const auto& [id, required] : requirements) remaining.insert(id);
+    std::set<std::string, std::less<>> emitted;
+    std::vector<std::string> ordered;
+    ordered.reserve(requirements.size());
+    while (!remaining.empty()) {
+        std::string chosen;
+        for (const std::string& id : remaining) {
+            bool ready = true;
+            const auto requirements_of = requirements.find(id);
+            if (requirements_of != requirements.end()) {
+                for (const std::string& required : requirements_of->second) {
+                    if (requirements.count(required) == 0) continue;
+                    if (emitted.count(required) != 0) continue;
+                    ready = false;
+                    break;
+                }
+            }
+            if (!ready) continue;
+            chosen = id;  // INFO: the set iterates in id order.
+            break;
+        }
+        if (chosen.empty()) {
+            // INFO: a cycle cannot be ordered; take the lowest id and move on
+            //       so assembly never hangs on malformed content.
+            chosen = *remaining.begin();
+        }
+        ordered.push_back(chosen);
+        emitted.insert(chosen);
+        remaining.erase(chosen);
+    }
+    return ordered;
+}
+
 LoadResult ScanModsDirectory(const std::string& root) {
     LoadResult result;
     std::error_code ec;
@@ -4223,12 +4260,27 @@ LoadResult ScanModsDirectory(const std::string& root) {
         result.reports.push_back(std::move(entry.report));
     }
 
-    /* INFO: deterministic ordering: sort by manifest id so match assembly
-     *       sees a stable mod list regardless of filesystem enumeration. */
-    std::sort(result.mods.begin(), result.mods.end(),
-              [](const LoadedMod& a, const LoadedMod& b) {
-                  return a.manifest.id < b.manifest.id;
-              });
+    /* INFO: deterministic, spec §5.14 order: topological by `requires`, then
+     *       by manifest id, so match assembly sees a stable mod list regardless
+     *       of filesystem enumeration. */
+    std::map<std::string, std::vector<std::string>> requirements;
+    for (const LoadedMod& mod : result.mods) {
+        std::vector<std::string> required;
+        required.reserve(mod.manifest.requirements.size());
+        for (const ModRequirement& entry : mod.manifest.requirements) {
+            required.push_back(entry.mod);
+        }
+        requirements.emplace(mod.manifest.id, std::move(required));
+    }
+    std::map<std::string, LoadedMod*, std::less<>> by_id;
+    for (LoadedMod& mod : result.mods) by_id[mod.manifest.id] = &mod;
+    std::vector<LoadedMod> ordered;
+    ordered.reserve(result.mods.size());
+    for (const std::string& id : TopologicalModOrder(requirements)) {
+        LoadedMod* mod = by_id.at(id);
+        ordered.push_back(std::move(*mod));
+    }
+    result.mods = std::move(ordered);
     return result;
 }
 

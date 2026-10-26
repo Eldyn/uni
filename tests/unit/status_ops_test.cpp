@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <match/engine/match_assembler.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/ops/ops.hpp>
 #include <match/status.hpp>
@@ -8,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -53,12 +55,14 @@ struct Harness {
     OpResult Invoke(
         const std::string& op, json raw,
         std::initializer_list<std::pair<std::string, std::vector<Entity>>>
-            bindings = {}) {
+            bindings = {},
+        const match::engine::MatchRegistries* registries = nullptr) {
         OpArgs args(op, std::move(raw));
         for (const auto& binding : bindings) {
             args.BindSelector(binding.first, binding.second);
         }
         OpContext ctx(bus, ledger, frame);
+        ctx.registries = registries;
         return runtime.Invoke(op, store, args, ctx);
     }
 };
@@ -596,4 +600,123 @@ TEST_CASE("status_ops: modify_status fail-safe paths are no-ops") {
         CHECK(result.status == OpStatus::kResolved);
         CHECK(FindStatus(h.store, target, "uni:draw_debt")->magnitude == 2);
     }
+}
+
+namespace {
+
+/** @brief A registries fixture whose content declares one `StatusDef`. */
+struct DefFixture {
+    match::engine::MatchRegistries registries;
+    std::shared_ptr<match::engine::AssemblyContent> content =
+        std::make_shared<match::engine::AssemblyContent>();
+
+    explicit DefFixture(match::modload::StatusDef def) {
+        content->status_defs[def.status_id] = std::move(def);
+        registries.content = content;
+    }
+};
+
+match::modload::StatusDef MakeStatusDef(const std::string& status_id,
+                                        const std::string& stack) {
+    match::modload::StatusDef def;
+    def.id = status_id.substr(status_id.find(':') + 1);
+    def.namespace_id = status_id.substr(0, status_id.find(':'));
+    def.status_id = status_id;
+    def.stack_policy = stack;
+    return def;
+}
+
+}  // namespace
+
+TEST_CASE("status_ops: add_status resolves the loaded status definition") {
+    Harness h;
+    Entity target = AddPlayer(h.store, "p0", 0);
+    DefFixture fixture(MakeStatusDef("space:frozen", "refresh"));
+
+    const OpResult first = h.Invoke(
+        "apply_status",
+        json{{"status_kind", "space:frozen"},
+             {"magnitude", 2},
+             {"duration", {{"unit", "turns"}, {"value", 3}}}},
+        {{"target", {target}}}, &fixture.registries);
+    CHECK(first.status == OpStatus::kResolved);
+    const Status* status = FindStatus(h.store, target, "space:frozen");
+    REQUIRE(status != nullptr);
+    CHECK(status->stack_policy == StackPolicy::kRefresh);
+    CHECK(status->magnitude == 2);
+
+    // INFO: no explicit policy this time: the definition's `refresh` applies,
+    //       so the magnitude stays and only the duration resets.
+    const OpResult second = h.Invoke(
+        "apply_status",
+        json{{"status_kind", "space:frozen"},
+             {"magnitude", 9},
+             {"duration", {{"unit", "rounds"}, {"value", 7}}}},
+        {{"target", {target}}}, &fixture.registries);
+    CHECK(second.status == OpStatus::kResolved);
+    status = FindStatus(h.store, target, "space:frozen");
+    REQUIRE(status != nullptr);
+    CHECK(status->magnitude == 2);
+    CHECK(status->duration.unit == DurationUnit::kRounds);
+    CHECK(status->duration.value == 7);
+}
+
+TEST_CASE("status_ops: an ignore definition leaves the instance unchanged") {
+    Harness h;
+    Entity target = AddPlayer(h.store, "p0", 0);
+    DefFixture fixture(MakeStatusDef("space:ward", "ignore"));
+
+    h.Invoke("apply_status",
+             json{{"status_kind", "space:ward"},
+                  {"magnitude", 3},
+                  {"duration", {{"unit", "turns"}, {"value", 2}}}},
+             {{"target", {target}}}, &fixture.registries);
+
+    const OpResult second = h.Invoke(
+        "apply_status",
+        json{{"status_kind", "space:ward"},
+             {"magnitude", 8},
+             {"duration", {{"unit", "rounds"}, {"value", 9}}}},
+        {{"target", {target}}}, &fixture.registries);
+    CHECK(second.status == OpStatus::kResolved);
+    const Status* status = FindStatus(h.store, target, "space:ward");
+    REQUIRE(status != nullptr);
+    CHECK(status->magnitude == 3);
+    CHECK(status->duration.unit == DurationUnit::kTurns);
+    CHECK(status->duration.value == 2);
+    CHECK(status->stack_policy == StackPolicy::kIgnore);
+}
+
+TEST_CASE("status_ops: an explicit stack_policy arg beats the definition") {
+    Harness h;
+    Entity target = AddPlayer(h.store, "p0", 0);
+    DefFixture fixture(MakeStatusDef("space:ward", "ignore"));
+
+    const OpResult result = h.Invoke(
+        "apply_status",
+        json{{"status_kind", "space:ward"},
+             {"magnitude", 4},
+             {"stack_policy", "accumulate"}},
+        {{"target", {target}}}, &fixture.registries);
+    CHECK(result.status == OpStatus::kResolved);
+    const Status* status = FindStatus(h.store, target, "space:ward");
+    REQUIRE(status != nullptr);
+    CHECK(status->stack_policy == StackPolicy::kAccumulate);
+}
+
+TEST_CASE("status_ops: a hidden definition marks the applied instance") {
+    Harness h;
+    Entity target = AddPlayer(h.store, "p0", 0);
+    match::modload::StatusDef def = MakeStatusDef("space:curse", "replace");
+    def.visibility = "hidden";
+    def.hidden = true;
+    DefFixture fixture(def);
+
+    h.Invoke("apply_status",
+             json{{"status_kind", "space:curse"}, {"magnitude", 1}},
+             {{"target", {target}}}, &fixture.registries);
+    const Status* status = FindStatus(h.store, target, "space:curse");
+    REQUIRE(status != nullptr);
+    CHECK(status->hidden);
+    CHECK(match::status::IsHidden(h.store, target, "space:curse"));
 }

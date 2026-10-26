@@ -9,6 +9,7 @@
 #include <match/cardschema/resolve.hpp>
 #include <match/cardschema/validate.hpp>
 #include <match/expr/diagnostic.hpp>
+#include <match/modload/rule_schema.hpp>
 
 #include "cardschema_test_support.hpp"
 
@@ -1901,8 +1902,10 @@ TEST_CASE("loads_property") {
     CHECK(property.type == "int");
     CHECK(property.default_value == 0);
     REQUIRE(property.range.has_value());
-    CHECK(property.range->first == 0.0);
-    CHECK(property.range->second == 5.0);
+    CHECK(property.range->is_integer);
+    CHECK(property.range->int_low == 0);
+    CHECK(property.range->int_high == 5);
+    CHECK(property.range->ToJson() == nlohmann::json::array({0, 5}));
     CHECK(property.visibility == "public");
     CHECK(property.sync_to_clients);
     CHECK(property.writable_by == std::vector<std::string>{"tree", "axe"});
@@ -2573,6 +2576,43 @@ TEST_CASE("kind_identifier_format_syntax_errors") {
         CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
               "mods/uni/kinds/draw2.json#/kind/identifier_format: " + syntax.message);
     }
+}
+
+/** @brief Walk up from this test file to the repository root. */
+std::filesystem::path ProjectRoot() {
+    std::filesystem::path path(__FILE__);
+    while (!path.empty()) {
+        std::error_code error;
+        if (std::filesystem::is_directory(path / "contract" / "schemas",
+                                          error)) {
+            return path;
+        }
+        const std::filesystem::path parent = path.parent_path();
+        if (parent == path) break;
+        path = parent;
+    }
+    return {};
+}
+
+TEST_CASE("the shipped uni match property comes from the property file") {
+    const std::filesystem::path root = ProjectRoot();
+    REQUIRE_FALSE(root.empty());
+    const match::cardschema::LoadOutcome outcome =
+        LoadModSchema(root / "mods" / "uni", "uni");
+    REQUIRE(outcome.ok());
+
+    const match::cardschema::PropertyDef* active_color = nullptr;
+    for (const match::cardschema::PropertyDef& property :
+         outcome.schema.properties) {
+        if (property.identifier == "uni:active_color") active_color = &property;
+    }
+    REQUIRE(active_color != nullptr);
+    CHECK(active_color->scope == "match");
+    CHECK(active_color->type == "member");
+    CHECK(active_color->member_attribute == "uni:color");
+    CHECK(match::modload::MatchPropertySchema(outcome.schema)
+              .at("uni:active_color")
+          == match::expr::Type::kMemberSet);
 }
 
 }  // TEST_SUITE("cardschema loader")

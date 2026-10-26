@@ -1428,7 +1428,8 @@ class Checker {
         const match::expr::Schema schema = RuleSchema(
             event_name, SettingsSchema(mod.manifest),
             CardPropertySchema(mod.card_schema),
-            CardSlotSchema(mod.card_schema));
+            CardSlotSchema(mod.card_schema),
+            MatchPropertySchema(mod.card_schema));
 
         match::expr::GuardState guard;
         const auto when = rule.raw.find("when");
@@ -3155,7 +3156,8 @@ class Checker {
                         const match::expr::Schema schema = RuleSchema(
                             name, SettingsSchema(mod->manifest),
                             CardPropertySchema(mod->card_schema),
-                            CardSlotSchema(mod->card_schema));
+                            CardSlotSchema(mod->card_schema),
+                            MatchPropertySchema(mod->card_schema));
                         const std::string when_pointer =
                             v1_body ? "/rule/when" : "/when";
                         const match::expr::ConditionCheckResult checked =

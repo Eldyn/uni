@@ -3,10 +3,12 @@
 #include <match/engine/rule_context.hpp>
 #include <match/expr/condition.hpp>
 #include <match/expr/evaluator.hpp>
+#include <match/expr/value_json.hpp>
 #include <match/modload/event_catalogue.hpp>
 #include <match/modload/step_catalogue.hpp>
 #include <match/modload/step_weight.hpp>
 #include <match/ops/op_helpers.hpp>
+#include <match/saturate.hpp>
 
 #include <common/env.hpp>
 #include <logger.hpp>
@@ -63,60 +65,11 @@ void BindStepResult(ops::ResolutionFrame& frame, std::string_view mod_id,
 /**
  * @brief A rule-expression context over this walking chain's live state.
  *
- * Built per op node that carries an expression arg, so a graph without one
- * pays nothing. Turn order comes from the resolver, which owns the direction
- * and race rules; facts come from the chain's own frame.
+ * One owner: `engine::BuildRuleContext`, shared with the assembly hook guard.
+ * Turn order comes from the resolver, which owns the direction and race rules;
+ * facts come from the chain's own frame.
  */
-engine::RuleContext BuildRuleContext(ecs::EntityStore& store,
-                                     const engine::MatchRegistries* registries,
-                                     const SelectorContext& selectors,
-                                     const ops::ResolutionFrame& frame,
-                                     const Resolver& resolver) {
-    auto next = [&resolver](ecs::Entity seat) {
-        return resolver.NextInTurnOrder(seat);
-    };
-    auto previous = [&resolver](ecs::Entity seat) {
-        return resolver.PreviousInTurnOrder(seat);
-    };
-    engine::RuleContextDeps deps{store, registries, selectors,
-                                 nlohmann::json::object(), std::move(next),
-                                 std::move(previous), &frame};
-    return engine::RuleContext(std::move(deps));
-}
-
-/** @brief A scalar expression value as the JSON an op arg carries. */
-bool ValueToJson(const match::expr::Value& value, nlohmann::json& out) {
-    if (const bool* flag = std::get_if<bool>(&value)) {
-        out = *flag;
-        return true;
-    }
-    if (const int64_t* number = std::get_if<int64_t>(&value)) {
-        out = *number;
-        return true;
-    }
-    if (const double* number = std::get_if<double>(&value)) {
-        out = *number;
-        return true;
-    }
-    if (const std::string* text = std::get_if<std::string>(&value)) {
-        out = *text;
-        return true;
-    }
-    if (const std::set<std::string>* members =
-            std::get_if<std::set<std::string>>(&value)) {
-        out = *members;
-        return true;
-    }
-    return false;
-}
-
-/**
- * @brief Add two positive weights, clamping at `INT64_MAX` instead of wrapping.
- */
-int64_t SaturatingAdd(int64_t total, int64_t weight) {
-    const int64_t maximum = std::numeric_limits<int64_t>::max();
-    return weight > maximum - total ? maximum : total + weight;
-}
+using engine::BuildRuleContext;
 
 /**
  * @brief The JSON one property value carries into a `card_changed` event.
@@ -529,8 +482,9 @@ ArgEvalStatus Resolver::EvalExpressionArgs(WalkState& state,
             evaluated.selectors[name] = std::move(entities);
             continue;
         }
-        nlohmann::json literal;
-        if (!ValueToJson(result, literal)) {
+        nlohmann::json literal =
+            match::expr::ValueToJson(result);
+        if (literal.is_null()) {
             Logger::Warn("[Resolver] step '", node_id, "' arg '", name,
                          "' is not a scalar value; skipping the step");
             return ArgEvalStatus::kSkip;
@@ -1400,7 +1354,7 @@ Resolver::WalkCode Resolver::StepRandomize(WalkState& state,
     for (const nlohmann::json& branch : *branches) {
         int64_t weight = 0;
         if (!modload::PositiveWeight(branch, weight)) continue;
-        total = SaturatingAdd(total, weight);
+        total = match::SaturatingAdd(total, weight);
     }
     if (total <= 0) {
         Logger::Warn("[Resolver] randomize '", node_id,
@@ -1423,7 +1377,7 @@ Resolver::WalkCode Resolver::StepRandomize(WalkState& state,
     for (const nlohmann::json& branch : *branches) {
         int64_t weight = 0;
         if (!modload::PositiveWeight(branch, weight)) continue;
-        cursor = SaturatingAdd(cursor, weight);
+        cursor = match::SaturatingAdd(cursor, weight);
         if (pick < static_cast<uint64_t>(cursor)) {
             const WalkCode pushed = PushRoute(state, branch, "next", stack);
             if (pushed == WalkCode::kError) return pushed;

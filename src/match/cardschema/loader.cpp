@@ -1172,8 +1172,7 @@ void ParsePropertyRange(const json& value, const std::string& file, const std::s
             AddError(diagnostics, file, range_pointer, "key \"range\" must have low <= high");
             return;
         }
-        property.range =
-            std::make_pair(static_cast<double>(low), static_cast<double>(high));
+        property.range = PropertyRange::Integer(low, high);
         return;
     }
     const double low = (*range)[0].get<double>();
@@ -1182,7 +1181,7 @@ void ParsePropertyRange(const json& value, const std::string& file, const std::s
         AddError(diagnostics, file, range_pointer, "key \"range\" must have low <= high");
         return;
     }
-    property.range = std::make_pair(low, high);
+    property.range = PropertyRange::Number(low, high);
 }
 
 // INFO: an int default is compared with its int range as 64-bit integers. Going
@@ -1251,11 +1250,12 @@ void ParsePropertyDefault(const json& value, const std::string& file, const std:
         return;
     }
     const double number = entry->get<double>();
-    if (number < property.range->first || number > property.range->second) {
+    if (number < property.range->number_low
+        || number > property.range->number_high) {
         AddError(diagnostics, file, default_pointer,
                  "key \"default\" is outside the range [" +
-                     FormatNumber(property.range->first) + ", " +
-                     FormatNumber(property.range->second) + "]");
+                     FormatNumber(property.range->number_low) + ", " +
+                     FormatNumber(property.range->number_high) + "]");
     }
 }
 

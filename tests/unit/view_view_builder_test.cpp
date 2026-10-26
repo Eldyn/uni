@@ -313,6 +313,53 @@ TEST_CASE("view filter: hidden statuses are owner only") {
               .has_value());
 }
 
+TEST_CASE("view filter: statuses read the v1 visibility and display") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    std::unique_ptr<MatchInstance> engine = MakeEngine(content, 4, 42);
+
+    LoadedMod mod;
+    mod.manifest.id = "v1mod";
+    mod.manifest.version = "1.0.0";
+    StatusDef secret;
+    secret.id = "secret";
+    secret.namespace_id = "v1mod";
+    secret.status_id = "v1mod:secret";
+    secret.visibility = "hidden";
+    secret.display = json{{"icon", "ui/debt"}, {"badge", "magnitude"}};
+    mod.statuses.push_back(secret);
+    StatusDef open;
+    open.id = "open";
+    open.namespace_id = "v1mod";
+    open.status_id = "v1mod:open";
+    open.visibility = "public";
+    mod.statuses.push_back(open);
+
+    std::vector<LoadedMod> mods = content.mods;
+    mods.push_back(std::move(mod));
+    ViewBuilder builder(*engine, mods);
+
+    // INFO: the UI reads the loaded definition, not a hardcoded status table.
+    const StatusDef* definition = builder.StatusDefinition("v1mod:secret");
+    REQUIRE(definition != nullptr);
+    CHECK(definition->display["icon"] == "ui/debt");
+    CHECK(builder.StatusHidden("v1mod:secret"));
+    CHECK_FALSE(builder.StatusHidden("v1mod:open"));
+    CHECK(builder.StatusDefinition("v1mod:missing") == nullptr);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const json secret_event =
+        json{{"type", "status_applied"},
+             {"payload", json{{"target", EntityRef(player0)},
+                              {"status_kind", "v1mod:secret"},
+                              {"magnitude", 2},
+                              {"duration_unit", "turns"},
+                              {"instance", 1}}}};
+    CHECK_FALSE(
+        WrapOne(builder, Viewer::Player("player1"), secret_event).has_value());
+    CHECK(WrapOne(builder, Viewer::Player("player0"), secret_event).has_value());
+}
+
 TEST_CASE("view filter: window_open projects kinds and hold_ms") {
     Content content;
     REQUIRE(LoadContent(content));

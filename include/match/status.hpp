@@ -23,15 +23,42 @@
  * Policies, applied against the existing same-kind instance(s):
  * - `replace`     re-apply overwrites magnitude and duration in place;
  * - `accumulate`  magnitudes add (saturating), duration retained;
+ * - `refresh`     magnitude retained, duration reset to the incoming leg;
+ * - `ignore`      an existing instance is left completely unchanged;
  * - `independent` a new instance is appended with its own duration and a
  *                 freshly minted `instance_id`;
  * - `cap:N`       magnitudes add up to `N`, duration retained.
+ *
+ * `refresh` and `ignore` are the v1 `stack` tokens (spec §5.7); the v1 status
+ * definition supplies them and `add_status` maps the token here. They are not
+ * aliases for `replace` or `accumulate`.
  *
  * Every function is total over the store: a dead entity, a missing
  * `status_list` or an empty status id is a structured miss, never a crash.
  */
 
 namespace match::status {
+
+/**
+ * @struct StackSpec
+ * @brief A parsed `stack` / `stack_policy` token.
+ *
+ * `cap` is the `cap:N` ceiling; `0` means "no ceiling".
+ */
+struct StackSpec {
+    ecs::StackPolicy policy = ecs::StackPolicy::kReplace;
+    uint32_t cap = 0;
+};
+
+/**
+ * @brief Parse a stack token into its engine policy.
+ *
+ * Accepts the v1 closed set (`accumulate|replace|refresh|ignore`), the legacy
+ * `independent` and `cap:N`. The token grammar is the one the loader and the
+ * step catalogue validate; this re-checks it so a bad token is a fail-safe
+ * miss rather than a silent default.
+ */
+std::optional<StackSpec> ParseStackToken(std::string_view token);
 
 /**
  * @struct ApplyRequest
@@ -41,6 +68,9 @@ namespace match::status {
  * existing same-kind instance's stored policy and cap are used instead (then
  * `replace` when no instance exists). This encodes the fix-round-1 rule
  * that a present `stack_policy` arg is authoritative.
+ *
+ * `refresh` keeps the existing magnitude and resets the duration; `ignore`
+ * returns the existing instance untouched.
  *
  * `hidden` is the status definition's privacy flag, resolved by the
  * caller. `has_hidden` gates it: when false (the op path, which cannot

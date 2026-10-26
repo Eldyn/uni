@@ -35,6 +35,18 @@ namespace match::modload {
 LoadResult ScanModsDirectory(const std::string& root);
 
 /**
+ * @brief Order mod ids by `requires`, then by id (spec §5.14).
+ *
+ * `requirements` maps every id to the ids it requires. A requirement that is
+ * not a key in the map is not part of the order and is ignored (the verifier
+ * reports it). The result is deterministic: among the ids whose requirements
+ * are already emitted, the lowest id goes next. A cycle cannot be ordered; the
+ * lowest remaining id is taken first so a malformed mod set never hangs.
+ */
+std::vector<std::string> TopologicalModOrder(
+    const std::map<std::string, std::vector<std::string>>& requirements);
+
+/**
  * @brief False in production builds (UNI_PROD_BUILD or UNI_ENV=production):
  *        dev-only mods and freestyle lobbies must not be reachable.
  */

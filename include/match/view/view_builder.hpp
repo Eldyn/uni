@@ -1,5 +1,6 @@
 #pragma once
 
+#include <match/modload/artifacts.hpp>
 #include <match/view/event_sink.hpp>
 
 #include <nlohmann/json.hpp>
@@ -41,10 +42,6 @@
 namespace match::engine {
 class MatchInstance;
 }  // namespace match::engine
-
-namespace match::modload {
-struct LoadedMod;
-}  // namespace match::modload
 
 namespace match::view {
 
@@ -280,7 +277,19 @@ public:
                                  const SnapshotOptions& options) const;
 
     /**
+     * @brief The loaded status definition for `status_id`, or nullptr.
+     *
+     * The UI reads the v1 definition (visibility and display) rather than a
+     * hardcoded status table; a legacy definition still answers `hidden`.
+     */
+    const match::modload::StatusDef* StatusDefinition(
+        const std::string& status_id) const;
+
+    /**
      * @brief True when `status_id` is declared `hidden` by any loaded mod.
+     *
+     * A v1 definition hides on `visibility: "hidden"`; the legacy `hidden`
+     * flag keeps hiding for a definition that predates v1.
      */
     bool StatusHidden(const std::string& status_id) const;
 
@@ -304,8 +313,8 @@ private:
         const Viewer& viewer, EventSink& sink) const;
 
     const match::engine::MatchInstance& match_;
-    /** status_id -> declared `hidden`. */
-    std::unordered_map<std::string, bool> hidden_status_;
+    /** status_id -> loaded definition (the UI's status source of truth). */
+    std::unordered_map<std::string, match::modload::StatusDef> status_defs_;
     /** signal name -> declared `audience` token. */
     std::unordered_map<std::string, std::string> signal_audience_;
 };

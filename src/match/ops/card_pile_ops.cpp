@@ -298,21 +298,7 @@ bool CoercePropertyValue(
         }
         std::int64_t value = raw.get<std::int64_t>();
         if (property.range.has_value()) {
-            // INFO: a double bound outside the int64 domain must saturate
-            //       first; casting 2^63 to int64 is undefined behaviour.
-            const double low = property.range->first;
-            const double high = property.range->second;
-            const std::int64_t lower =
-                low <= static_cast<double>(
-                           std::numeric_limits<std::int64_t>::min())
-                    ? std::numeric_limits<std::int64_t>::min()
-                    : static_cast<std::int64_t>(low);
-            const std::int64_t upper =
-                high >= static_cast<double>(
-                            std::numeric_limits<std::int64_t>::max())
-                    ? std::numeric_limits<std::int64_t>::max()
-                    : static_cast<std::int64_t>(high);
-            value = std::clamp(value, lower, upper);
+            value = property.range->ClampInteger(value);
         }
         out = value;
         return true;
@@ -321,8 +307,7 @@ bool CoercePropertyValue(
         if (!raw.is_number()) return false;
         double value = raw.get<double>();
         if (property.range.has_value()) {
-            value = std::clamp(value, property.range->first,
-                               property.range->second);
+            value = property.range->ClampNumber(value);
         }
         out = value;
         return true;

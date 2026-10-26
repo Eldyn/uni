@@ -175,7 +175,12 @@ TEST_CASE("view defs: publishes the additive card schema sections") {
     REQUIRE(defs["attributes"].is_array());
     REQUIRE(defs["members"].is_array());
     REQUIRE(defs["properties"].is_array());
-    CHECK(defs["properties"].empty());
+    // INFO: the shipped uni mod declares its match-active colour as a
+    //       property file, so it is the one public schema property.
+    REQUIRE(defs["properties"].size() == 1u);
+    CHECK(defs["properties"][0]["id"] == "uni:active_color");
+    CHECK(defs["properties"][0]["scope"] == "match");
+    CHECK(defs["properties"][0]["type"] == "member");
 
     const nlohmann::json* color =
         FindSchemaEntry(defs["attributes"], "uni:color");
@@ -245,7 +250,7 @@ TEST_CASE("view defs: serializes contributions and properties") {
     power.scope = "card";
     power.type = "int";
     power.default_value = 0;
-    power.range = std::make_pair(0.0, 5.0);
+    power.range = match::cardschema::PropertyRange::Integer(0, 5);
     power.visibility = "public";
     power.sync_to_clients = false;
     uni->card_schema.properties.push_back(power);

@@ -1,12 +1,10 @@
 #include <match/engine/rule_context.hpp>
 
+#include <match/expr/value_json.hpp>
 #include <match/modload/rule_schema.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/status.hpp>
 
-#include <algorithm>
-#include <cmath>
-#include <limits>
 #include <set>
 
 namespace match::engine {
@@ -124,55 +122,27 @@ std::optional<Value> DecodePropertyValue(const nlohmann::json& raw,
 }
 
 /**
- * @brief A real-valued range bound as the int closest to it on its own side.
- *
- * `PropertyDef::range` is a pair of doubles, so a bound can sit between two
- * integers or outside `int64_t` altogether. Clamping an integer through
- * `double` would lose precision above 2^53 and is undefined at `INT64_MAX`, so
- * the bound itself is rounded inward (`ceil` for the low end, `floor` for the
- * high end) and saturated at the representable limits.
- */
-int64_t Int64Bound(double bound, bool round_up) {
-    constexpr double kLowest =
-        static_cast<double>(std::numeric_limits<int64_t>::min());
-    constexpr double kPastHighest = 9223372036854775808.0;  // 2^63
-    if (bound <= kLowest) return std::numeric_limits<int64_t>::min();
-    if (bound >= kPastHighest) return std::numeric_limits<int64_t>::max();
-    return static_cast<int64_t>(round_up ? std::ceil(bound) : std::floor(bound));
-}
-
-/**
  * @brief `value` clamped to `range` when it is numeric; unchanged otherwise.
  *
- * `PropertyDef::range` is a `[low, high]` pair; the clamped value is what gets
- * stored and recorded, never the out-of-range input. An integer already inside
- * the range is passed through untouched.
+ * `PropertyDef::range` carries integer bounds exactly, so an int property's
+ * clamp never round-trips through a double; the clamped value is what gets
+ * stored and recorded, never the out-of-range input.
  */
-Value ClampedValue(const std::optional<std::pair<double, double>>& range,
-                   const Value& value) {
+Value ClampedValue(
+    const std::optional<match::cardschema::PropertyRange>& range,
+    const Value& value) {
     if (!range.has_value()) return value;
     if (const int64_t* number = std::get_if<int64_t>(&value)) {
-        const int64_t lowest = Int64Bound(range->first, true);
-        const int64_t highest = Int64Bound(range->second, false);
-        if (*number < lowest) return Value(lowest);
-        if (*number > highest) return Value(highest);
-        return value;
+        return Value(range->ClampInteger(*number));
     }
     if (const double* number = std::get_if<double>(&value)) {
-        return Value(std::clamp(*number, range->first, range->second));
+        return Value(range->ClampNumber(*number));
     }
     return value;
 }
 
 nlohmann::json ToJson(const Value& value) {
-    if (const bool* flag = std::get_if<bool>(&value)) return *flag;
-    if (const int64_t* number = std::get_if<int64_t>(&value)) return *number;
-    if (const double* number = std::get_if<double>(&value)) return *number;
-    if (const std::string* text = std::get_if<std::string>(&value)) return *text;
-    if (const std::set<std::string>* members = std::get_if<std::set<std::string>>(&value)) {
-        return *members;
-    }
-    return nullptr;
+    return match::expr::ValueToJson(value);
 }
 
 Type ValueType(const Value& value) {
@@ -317,7 +287,10 @@ std::optional<Value> RuleContext::ReadProperty(EntityRef entity,
                                                std::string_view key) const {
     if (entity.kind == Type::kSettings) {
         if (!deps_.settings.is_object()) return std::nullopt;
-        const auto found = deps_.settings.find(std::string(key));
+        // INFO: the schema declares `uni:<setting>`; the deck bag stores the
+        //       bare setting id. `RuntimeSettingKey` is the one mapping.
+        const auto found = deps_.settings.find(
+            modload::RuntimeSettingKey(key));
         if (found == deps_.settings.end()) return std::nullopt;
         return DecodeStoredFact(*found);
     }
@@ -552,6 +525,23 @@ std::vector<PropertyChange> RuleContext::TakeChanges() {
     std::vector<PropertyChange> out = std::move(changes_);
     changes_.clear();
     return out;
+}
+
+RuleContext BuildRuleContext(ecs::EntityStore& store,
+                             const MatchRegistries* registries,
+                             const resolver::SelectorContext& selectors,
+                             const ops::ResolutionFrame& frame,
+                             const resolver::Resolver& resolver,
+                             nlohmann::json settings) {
+    auto next = [&resolver](ecs::Entity seat) {
+        return resolver.NextInTurnOrder(seat);
+    };
+    auto previous = [&resolver](ecs::Entity seat) {
+        return resolver.PreviousInTurnOrder(seat);
+    };
+    RuleContextDeps deps{store, registries, selectors, std::move(settings),
+                         std::move(next), std::move(previous), &frame};
+    return RuleContext(std::move(deps));
 }
 
 }  // namespace match::engine

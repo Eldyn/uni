@@ -198,12 +198,15 @@ TEST_CASE("rule context: card slots and kind") {
 TEST_CASE("rule context: settings are read-only") {
     RuleWorld world;
     auto deps = world.Deps();
-    deps.settings = nlohmann::json{{"uni:wild_count", 4}};
+    deps.settings = nlohmann::json{{"wild_count", 4}};
     RuleContext context(deps);
+    // INFO: the schema declares `uni:wild_count`; the deck bag is bare. The
+    //       one lookup path maps the declared name onto the bag key.
     const auto value = context.ReadProperty(EntityRef{Type::kSettings, 0}, "uni:wild_count");
     REQUIRE(value.has_value());
     CHECK(std::get<int64_t>(*value) == 4);
     CHECK_FALSE(context.WriteProperty(EntityRef{Type::kSettings, 0}, "uni:wild_count", Value(int64_t{5})));
+    CHECK_FALSE(context.ReadProperty(EntityRef{Type::kSettings, 0}, "uni:missing").has_value());
 }
 
 TEST_CASE("rule context: take changes drains the log") {
@@ -271,10 +274,10 @@ TEST_CASE("rule context: previous is the declared type's zero") {
 TEST_CASE("rule context: numeric writes clamp to the declared range") {
     RuleWorld world;
     match::cardschema::PropertyDef count = Property("uni:charges", "int");
-    count.range = std::pair<double, double>{0.0, 5.0};
+    count.range = match::cardschema::PropertyRange::Integer(0, 5);
     world.content->card_properties["uni:charges"] = count;
     match::cardschema::PropertyDef ratio = Property("uni:ratio", "float");
-    ratio.range = std::pair<double, double>{0.0, 1.0};
+    ratio.range = match::cardschema::PropertyRange::Number(0.0, 1.0);
     world.content->card_properties["uni:ratio"] = ratio;
 
     RuleContext context(world.Deps());
@@ -309,7 +312,7 @@ TEST_CASE("rule context: numeric writes clamp to the declared range") {
 TEST_CASE("rule context: an in-range int is not rounded through double") {
     RuleWorld world;
     match::cardschema::PropertyDef def = Property("uni:charges", "int");
-    def.range = std::pair<double, double>{0.0, 1.0e19};
+    def.range = match::cardschema::PropertyRange::Integer(0, std::numeric_limits<int64_t>::max());
     world.content->card_properties["uni:charges"] = def;
 
     RuleContext context(world.Deps());
@@ -328,7 +331,7 @@ TEST_CASE("rule context: an in-range int is not rounded through double") {
 TEST_CASE("rule context: clamping a huge int stays defined") {
     RuleWorld world;
     match::cardschema::PropertyDef def = Property("uni:charges", "int");
-    def.range = std::pair<double, double>{0.0, 9.3e18};  // above INT64_MAX
+    def.range = match::cardschema::PropertyRange::Integer(0, std::numeric_limits<int64_t>::max());
     world.content->card_properties["uni:charges"] = def;
 
     RuleContext context(world.Deps());
@@ -344,7 +347,7 @@ TEST_CASE("rule context: clamping a huge int stays defined") {
 TEST_CASE("rule context: an in-range write matching the clamped value is a no-op") {
     RuleWorld world;
     match::cardschema::PropertyDef def = Property("uni:charges", "int");
-    def.range = std::pair<double, double>{0.0, 5.0};
+    def.range = match::cardschema::PropertyRange::Integer(0, 5);
     world.content->card_properties["uni:charges"] = def;
 
     RuleContext context(world.Deps());

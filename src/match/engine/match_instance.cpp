@@ -1455,12 +1455,14 @@ bool MatchInstance::WindowStacksPenalty(
 
 bool MatchInstance::WindowDeflectsPenalty(
     const resolver::WindowRequest& request, ecs::Entity card) const {
-    if (WindowRequestDeflects(request)) return true;
     const std::string kind = ops::CardKindId(assembly_->store, card);
     if (kind.empty()) return false;
     const bool is_reverse = ops::CardHasTag(&assembly_->registries, kind, "reverse")
         || ops::CardHasTag(&assembly_->registries, kind, "uni:reverse");
+    // INFO: a `deflect` window only deflects a reverse card; a non-reverse
+    //       response short-circuits here and never reads as a deflection.
     if (!is_reverse) return false;
+    if (WindowRequestDeflects(request)) return true;
     if (request.kind == "reverse_deflection") return true;
     if (request.on_response.contains("plays_reverse_response")) return true;
     return false;
@@ -1722,6 +1724,7 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
         //       so its events and any prompt it parks keep that play's cause.
         const ResumeCauseScope resume_cause(causal_frame_, pause.cause_event);
         ops::ResolutionFrame frame;
+        frame.facts = pause.facts;
         const resolver::ResolveResult result =
             assembly_->resolver->ResumeWindow(graph, pause.mod_id, context,
                                               frame, pause.pause,
@@ -1773,6 +1776,7 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
                 }
 
                 ops::ResolutionFrame reopen_frame;
+                reopen_frame.facts = pause.facts;
                 const resolver::ResolveResult reopened =
                     assembly_->resolver->ResumeWindow(
                         graph, pause.mod_id, reopen_context, reopen_frame,
@@ -1787,6 +1791,7 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
                     next.mod_id = pause.mod_id;
                     next.settle_play = pause.settle_play;
                     next.actor = pause.actor;
+                    next.facts = reopen_frame.facts;
                     next.cause_event = pause.cause_event;
 
                     if (reopen_context.target.has_value()
@@ -1800,6 +1805,7 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
                             const modload::BehaviorGraph& f_graph =
                                 assembly_->systems[follower.system_index].graph;
                             ops::ResolutionFrame f_frame;
+                            f_frame.facts = follower.facts;
                             resolver::SelectorContext f_ctx = reopen_context;
                             f_ctx.responder = pause.winner;
                             f_ctx.self = pause.winner;
@@ -1819,6 +1825,7 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
                                 f_next.mod_id = follower.mod_id;
                                 f_next.settle_play = follower.settle_play;
                                 f_next.actor = follower.actor;
+                                f_next.facts = f_frame.facts;
                                 f_next.cause_event = follower.cause_event;
                                 if (reopen_context.target.has_value()
                                     && *reopen_context.target != pause.winner) {
@@ -2211,6 +2218,7 @@ void MatchInstance::CollectRuns() {
             window.context = run.context;
             window.system_index = run.system_index;
             window.mod_id = run.mod_id;
+            window.facts = run.facts;
             window.cause_event = causal_frame_.cause_event;
             if (!pending_window_.has_value()
                 && !pending_input_.has_value()) {

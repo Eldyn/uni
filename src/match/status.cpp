@@ -1,5 +1,7 @@
 #include <match/status.hpp>
 
+#include <match/saturate.hpp>
+
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -21,21 +23,9 @@
 namespace match::status {
 namespace {
 
-/** @brief Saturating 32-bit add (magnitudes are `int32_t`). */
-int32_t SaturateAdd(int32_t a, int32_t b) {
-    const int64_t sum = static_cast<int64_t>(a) + static_cast<int64_t>(b);
-    if (sum > std::numeric_limits<int32_t>::max()) {
-        return std::numeric_limits<int32_t>::max();
-    }
-    if (sum < std::numeric_limits<int32_t>::min()) {
-        return std::numeric_limits<int32_t>::min();
-    }
-    return static_cast<int32_t>(sum);
-}
-
 /** @brief Accumulate toward `cap` (`cap == 0` = no ceiling). */
 int32_t CapAccumulate(int32_t current, int32_t add, uint32_t cap) {
-    const int32_t summed = SaturateAdd(current, add);
+    const int32_t summed = match::SaturatingAdd32(current, add);
     if (cap == 0) return summed;
     if (cap > static_cast<uint32_t>(std::numeric_limits<int32_t>::max())) {
         return summed;
@@ -85,6 +75,51 @@ ApplyResult ToResult(const ecs::Status& instance, bool created) {
 }
 
 }  // namespace
+
+std::optional<StackSpec> ParseStackToken(std::string_view token) {
+    StackSpec spec;
+    if (token == "replace") {
+        spec.policy = ecs::StackPolicy::kReplace;
+        return spec;
+    }
+    if (token == "accumulate") {
+        spec.policy = ecs::StackPolicy::kAccumulate;
+        return spec;
+    }
+    if (token == "refresh") {
+        spec.policy = ecs::StackPolicy::kRefresh;
+        return spec;
+    }
+    if (token == "ignore") {
+        spec.policy = ecs::StackPolicy::kIgnore;
+        return spec;
+    }
+    if (token == "independent") {
+        spec.policy = ecs::StackPolicy::kIndependent;
+        return spec;
+    }
+    constexpr std::string_view kCapPrefix = "cap:";
+    if (token.substr(0, kCapPrefix.size()) != kCapPrefix) {
+        return std::nullopt;
+    }
+    const std::string_view digits = token.substr(kCapPrefix.size());
+    if (digits.empty()) return std::nullopt;
+    uint64_t value = 0;
+    for (char c : digits) {
+        if (c < '0' || c > '9') return std::nullopt;
+        if (value > std::numeric_limits<uint32_t>::max() / 10u) {
+            value = std::numeric_limits<uint32_t>::max();
+            break;
+        }
+        value = value * 10u + static_cast<uint64_t>(c - '0');
+    }
+    if (value > std::numeric_limits<uint32_t>::max()) {
+        value = std::numeric_limits<uint32_t>::max();
+    }
+    spec.policy = ecs::StackPolicy::kCap;
+    spec.cap = static_cast<uint32_t>(value);
+    return spec;
+}
 
 uint32_t MintInstanceId(const ecs::StatusList& list) {
     uint32_t max_id = 0;
@@ -210,12 +245,20 @@ ApplyResult Apply(ecs::EntityStore& store, ecs::Entity entity,
             break;
         case ecs::StackPolicy::kAccumulate:
             existing->magnitude =
-                SaturateAdd(existing->magnitude, request.magnitude);
+                match::SaturatingAdd32(existing->magnitude, request.magnitude);
             break;
         case ecs::StackPolicy::kCap:
             existing->magnitude =
                 CapAccumulate(existing->magnitude, request.magnitude, cap);
             break;
+        case ecs::StackPolicy::kRefresh:
+            // INFO: refresh keeps the magnitude and starts a new duration leg.
+            existing->duration = request.duration;
+            break;
+        case ecs::StackPolicy::kIgnore:
+            // INFO: ignore leaves the instance exactly as it was, including its
+            //       stored policy, duration and privacy flag.
+            return ToResult(*existing, false);
         case ecs::StackPolicy::kIndependent:
             break;  // handled above
     }

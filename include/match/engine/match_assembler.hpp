@@ -255,6 +255,8 @@ struct AssemblyContent {
     std::map<std::string, std::string> attribute_visibility;
     std::map<std::string, std::string> member_attribute;
     std::map<std::string, cardschema::PropertyDef> card_properties;
+    /** Full-`namespace:id` -> loaded status definition (`add_status` reads it). */
+    std::map<std::string, modload::StatusDef, std::less<>> status_defs;
     /** Full-`namespace:id` -> entity / presentation / event defs. */
     modload::EntityRegistry entities;
     modload::PresentationRegistry presentations;
@@ -300,11 +302,12 @@ struct HookRun {
     std::optional<resolver::ScheduleRequest> schedule;
     std::optional<resolver::ResumeToken> resume;
     /**
-     * @brief Facts bound at a `kSchedule` or `kNeedsInput` pause.
+     * @brief Frame facts captured when the walk paused.
      *
-     * Both continuations resume as fresh chains, so their continuation state
-     * carries the catalogue variables, `$event` and step results the paused
-     * chain bound; without them the resumed graph reads them unbound.
+     * Every continuation (`kNeedsInput`, `kWindow`, `kSchedule`) resumes as a
+     * fresh chain, so it carries the catalogue variables, `$event`, prior
+     * `let` bindings and step results the paused chain bound; without them the
+     * resumed graph reads them unbound.
      */
     std::map<std::string, nlohmann::json, std::less<>> facts;
 };

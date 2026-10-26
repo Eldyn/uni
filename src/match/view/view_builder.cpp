@@ -496,11 +496,20 @@ json BuildStatuses(const ViewBuilder& builder,
             visible = *viewer_entity == player;
         }
         if (!visible) continue;
-        out.push_back(
+        json entry =
             json{{"status_kind", status.status_id},
                  {"magnitude", status.magnitude},
                  {"duration_unit", DurationUnitToken(status.duration.unit)},
-                 {"instance_id", status.instance_id}});
+                 {"instance_id", status.instance_id}};
+        // INFO: the client renders the badge from the loaded definition
+        //       (`icon`/`label`/`badge`), not a hardcoded status table.
+        if (const match::modload::StatusDef* definition =
+                builder.StatusDefinition(status.status_id);
+            definition != nullptr && definition->display.is_object()
+            && !definition->display.empty()) {
+            entry["display"] = definition->display;
+        }
+        out.push_back(std::move(entry));
     }
     return out;
 }
@@ -753,7 +762,7 @@ ViewBuilder::ViewBuilder(
     : match_(match) {
     for (const match::modload::LoadedMod& mod : mods) {
         for (const match::modload::StatusDef& status : mod.statuses) {
-            hidden_status_[status.status_id] = status.hidden;
+            status_defs_[status.status_id] = status;
         }
         if (!mod.manifest.signals.is_array()) continue;
         for (const json& signal : mod.manifest.signals) {
@@ -1076,9 +1085,19 @@ nlohmann::json ViewBuilder::BuildSnapshot(
                 {"match_state", std::move(state)}};
 }
 
+const match::modload::StatusDef* ViewBuilder::StatusDefinition(
+    const std::string& status_id) const {
+    const auto it = status_defs_.find(status_id);
+    return it == status_defs_.end() ? nullptr : &it->second;
+}
+
 bool ViewBuilder::StatusHidden(const std::string& status_id) const {
-    const auto it = hidden_status_.find(status_id);
-    return it != hidden_status_.end() && it->second;
+    const match::modload::StatusDef* definition =
+        StatusDefinition(status_id);
+    if (definition == nullptr) return false;
+    // INFO: the v1 definition declares visibility; the legacy flag keeps
+    //       hiding a definition that predates it.
+    return definition->hidden || definition->visibility == "hidden";
 }
 
 std::string ViewBuilder::SignalAudience(const std::string& name) const {

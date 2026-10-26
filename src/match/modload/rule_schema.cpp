@@ -26,6 +26,12 @@ ExprTypeMap SettingsSchema(const ModManifest& manifest) {
     return out;
 }
 
+std::string RuntimeSettingKey(std::string_view declared) {
+    const std::size_t colon = declared.find(':');
+    if (colon == std::string_view::npos) return std::string(declared);
+    return std::string(declared.substr(colon + 1));
+}
+
 ExprTypeMap CardPropertySchema(const cardschema::ModSchema& schema) {
     ExprTypeMap out;
     for (const cardschema::PropertyDef& property : schema.properties) {
@@ -53,6 +59,19 @@ ExprTypeMap CardSlotSchema(const cardschema::ModSchema& schema) {
     return out;
 }
 
+ExprTypeMap MatchPropertySchema(const cardschema::ModSchema& schema) {
+    ExprTypeMap out;
+    for (const cardschema::PropertyDef& property : schema.properties) {
+        if (property.scope != "match") continue;
+        if (const std::optional<match::expr::Type> type =
+                ExprTypeOfPropertyType(property.type);
+            type.has_value()) {
+            out[property.identifier] = *type;
+        }
+    }
+    return out;
+}
+
 match::expr::Schema RuleSchema(std::string_view hook, const ExprTypeMap& settings,
                                const ExprTypeMap& card_properties,
                                const ExprTypeMap& card_slots,
@@ -74,12 +93,14 @@ match::expr::Schema RuleSchema(std::string_view hook, const ExprTypeMap& setting
     //       caller entry overwrites a colliding built-in name.
     schema.card_slots = {{"color", Type::kMemberSet}, {"value", Type::kMemberSet}};
     schema.card_properties = {{"kind", Type::kString}};
+    // INFO: `uni:active_color` is a match property declared by the `uni`
+    //       property file, so it reaches this table through the caller's
+    //       schema like every other match property; no hardcoded row remains.
     schema.match_properties = {{"top", Type::kCard},
                                {"direction", Type::kString},
                                {"turn", Type::kInt},
                                {"deck_size", Type::kInt},
-                               {"discard_size", Type::kInt},
-                               {"uni:active_color", Type::kMemberSet}};
+                               {"discard_size", Type::kInt}};
     auto overwrite = [](std::map<std::string, Type>& target,
                         const ExprTypeMap& declared) {
         for (const auto& [name, type] : declared) {

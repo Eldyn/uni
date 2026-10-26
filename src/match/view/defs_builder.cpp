@@ -323,8 +323,7 @@ json PropertyJson(const match::cardschema::PropertyDef& property) {
              {"visibility", property.visibility},
              {"sync_to_clients", property.sync_to_clients}};
     if (property.range.has_value()) {
-        out["range"] = json::array(
-            {property.range->first, property.range->second});
+        out["range"] = property.range->ToJson();
     }
     if (!property.values.empty()) out["values"] = property.values;
     if (!property.member_attribute.empty()) {
