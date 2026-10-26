@@ -78,7 +78,7 @@
 		{#if swapTarget}
 			<button
 				class="shell-topbar-swap"
-				onclick={() => storeNavigation.goto(swapTarget)}
+				onclick={() => storeNavigation.goto(swapTarget, { replace: true })}
 				title={swapLabel}
 				aria-label={swapLabel}
 			>

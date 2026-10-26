@@ -422,9 +422,11 @@ export class StoreNavigation {
 	 * caller passing a screen the app isn't actually in (no active lobby, no
 	 * live match) could land on a dead screen with no way out — the exact
 	 * corrupted-relogin symptom this fixes.
+	 * @param options.replace Swap the current history entry (same depth)
+	 * instead of pushing one, for tab-like moves such as Shop ⇄ My Collection.
 	 * @returns True if the navigation was applied, false if a guard refused it.
 	 */
-	goto(screen: AppScreen): boolean {
+	goto(screen: AppScreen, { replace = false }: { replace?: boolean } = {}): boolean {
 		if (screen === this.current) return true;
 		if (this.#leaveGuard && !this.#leaveGuard(screen)) return false;
 
@@ -444,7 +446,11 @@ export class StoreNavigation {
 			account_type: this.#accountType,
 			locale: storeI18n.locale
 		});
-		this.#pushHistory();
+		if (replace) {
+			window.history.replaceState(this.#historyState, "", pathForScreen(this.current));
+		} else {
+			this.#pushHistory();
+		}
 		return true;
 	}
 

@@ -104,7 +104,7 @@ describe("TopBar", () => {
 
 		await fireEvent.click(screen.getByRole("button", { name: label }));
 
-		expect(storeNavigation.goto).toHaveBeenCalledWith(target);
+		expect(storeNavigation.goto).toHaveBeenCalledWith(target, { replace: true });
 	});
 
 	it.each(["main", "decks"])("has no title swap on %s", (current) => {
