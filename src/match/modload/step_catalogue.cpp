@@ -47,6 +47,12 @@ const std::vector<StepSignature>& StepCatalogue() {
         OpStep("emit_event", "emit_event",
            {StepArg("event", ArgType::kEventRef, true, "id"),
             StepArg("payload", ArgType::kObject, false)}),
+        // INFO: `emit_signal` stays the untyped presentation packet while
+        //       `emit_event` is the typed route; a signal needs no event
+        //       definition (spec §5.10 amendment, Decision D1).
+        OpStep("emit_signal", "emit_signal",
+           {StepArg("name", ArgType::kString),
+            StepArg("payload", ArgType::kObject, false)}),
         OpStep("add_restriction", "add_restriction",
            {StepArg("entry", ArgType::kRestrictionEntry, true, "entry_def")}),
         OpStep("draw_cards", "draw_cards",

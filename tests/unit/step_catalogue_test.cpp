@@ -41,6 +41,11 @@ std::vector<ExpectedStep> ExpectedCatalogue() {
          "emit_event",
          {{"event", modload::ArgType::kEventRef, true, "id", false, {}},
           {"payload", modload::ArgType::kObject, false, "payload", false, {}}}},
+        {"emit_signal",
+         modload::StepKind::kOp,
+         "emit_signal",
+         {{"name", modload::ArgType::kString, true, "name", false, {}},
+          {"payload", modload::ArgType::kObject, false, "payload", false, {}}}},
         {"add_restriction",
          modload::StepKind::kOp,
          "add_restriction",
@@ -173,6 +178,22 @@ TEST_CASE("step catalogue: canonical renames are declared") {
     REQUIRE(emit_event->args.size() == 2);
     CHECK(emit_event->args[0].runtime_name == "id");
 
+    const modload::StepSignature* emit_signal =
+        modload::FindStep("emit_signal");
+    REQUIRE(emit_signal != nullptr);
+    CHECK(emit_signal->runtime_op == "emit_signal");
+    REQUIRE(emit_signal->args.size() == 2);
+    CHECK(emit_signal->args[0].name == "name");
+    CHECK(emit_signal->args[0].type == modload::ArgType::kString);
+    CHECK(emit_signal->args[0].required);
+    CHECK(emit_signal->args[1].name == "payload");
+    CHECK(emit_signal->args[1].type == modload::ArgType::kObject);
+    CHECK_FALSE(emit_signal->args[1].required);
+    // INFO: the legacy `event`/`fields` pair stays off the canonical surface;
+    //       a typed event uses `emit_event`.
+    CHECK(modload::FindStepArgument("emit_signal", "event") == nullptr);
+    CHECK(modload::FindStepArgument("emit_signal", "fields") == nullptr);
+
     const modload::StepSignature* add_restriction =
         modload::FindStep("add_restriction");
     REQUIRE(add_restriction != nullptr);
@@ -182,7 +203,8 @@ TEST_CASE("step catalogue: canonical renames are declared") {
 
 TEST_CASE("step catalogue: the spec's verbs are present") {
     for (const char* verb :
-         {"play_card", "emit_event", "add_restriction", "draw_cards",
+         {"play_card", "emit_event", "emit_signal", "add_restriction",
+          "draw_cards",
           "draw_until_playable", "remove_status", "skip_turn", "redirect_turn",
           "pass_hands", "swap_hands", "reverse_direction", "advance_turn",
           "prompt", "add_status", "transfer_status", "set_member", "choose",
@@ -230,8 +252,8 @@ TEST_CASE("step catalogue: every row and argument matches the table") {
     const std::vector<modload::StepSignature>& actual = modload::StepCatalogue();
     const std::vector<ExpectedStep> expected = ExpectedCatalogue();
 
-    REQUIRE(actual.size() == 23);
-    REQUIRE(expected.size() == 23);
+    REQUIRE(actual.size() == 24);
+    REQUIRE(expected.size() == 24);
     REQUIRE(actual.size() == expected.size());
 
     std::set<std::string> actual_verbs;

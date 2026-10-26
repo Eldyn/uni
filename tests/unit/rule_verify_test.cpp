@@ -372,6 +372,21 @@ TEST_CASE("rule verify: unknown verbs and argument shapes point into the steps")
                        "#/rule/steps/0/reverse_direction/bogus"));
         CHECK(HasMessage(loaded.errors, "step.invalid", "unknown argument"));
     }
+    SUBCASE("emit_signal is accepted") {
+        const json step = json{
+            {"emit_signal",
+             json{{"name", "dice_rolled"},
+                  {"payload", json{{"source", "dice_roll"}}}}}};
+        TempMods mods;
+        mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+        mods.Write("alpha", "rules/r.json",
+                   RuleFile("r", "after:play", json(), json::array({step})));
+        const LoadResult loaded = ScanModsDirectory(mods.root.string());
+        CHECK_FALSE(HasError(loaded.errors, "step.invalid",
+                             "#/rule/steps/0/emit_signal"));
+        CHECK_FALSE(HasMessage(loaded.errors, "step.invalid",
+                               "unknown step verb"));
+    }
     SUBCASE("typed expression argument") {
         const json step = json{
             {"draw_cards",

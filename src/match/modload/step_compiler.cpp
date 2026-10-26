@@ -859,6 +859,13 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         return;
     }
     json args = json::object();
+    if (verb == "emit_signal" && body.contains("name")
+        && body["name"].is_string()
+        && body["name"].get<std::string>().empty()) {
+        Error(Pointer(step_pointer, "name"),
+              "step 'emit_signal' requires a non-empty 'name'");
+        return;
+    }
     for (const StepArgument& spec : signature->args) {
         const auto found = body.find(spec.name);
         if (found == body.end()) {
