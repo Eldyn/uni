@@ -150,7 +150,14 @@ describe("buildHeroItems", () => {
 		expect(ids(buildHeroItems(makeCatalogue([only]), [only], 3))).toEqual([only.id]);
 	});
 
-	it("puts curated ids first, then sets and playmats, then the rest", () => {
+	it("returns both items of a two-item shop without padding or duplicates", () => {
+		const first = makeItem("first");
+		const second = makeItem("second", { slot: "set" });
+		const catalogue = makeCatalogue([first, second], { hero: [second.id] });
+		expect(ids(buildHeroItems(catalogue, [first, second], 5))).toEqual([second.id, first.id]);
+	});
+
+	it("puts curated ids first, then sets and non-avatar types, then the rest", () => {
 		const plain = makeItem("plain");
 		const set = makeItem("set", { slot: "set" });
 		const mat = makeItem("mat", { slot: "playmat" });

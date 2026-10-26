@@ -31,19 +31,19 @@ export const SHOP_TYPE_META: Record<
 		fallback: "Avatar"
 	},
 	cards: {
-		color: "var(--yellowCard)",
+		color: "var(--redCard)",
 		glyph: "card",
 		labelKey: "shop_type_cards",
 		fallback: "Cards"
 	},
 	board: {
-		color: "var(--yellowCard)",
+		color: "var(--greenCard)",
 		glyph: "grid-2x2-2",
 		labelKey: "shop_type_board",
 		fallback: "Board"
 	},
 	rules: {
-		color: "var(--yellowCard)",
+		color: "var(--blueCard)",
 		glyph: "book-open",
 		labelKey: "shop_type_rules",
 		fallback: "Rules"

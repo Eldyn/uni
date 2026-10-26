@@ -43,6 +43,11 @@ describe("SHOP_TYPE_META", () => {
 		expect(glyphCss).toContain(`.pixelart-icons-font-${glyph}::before`);
 	});
 
+	it("gives each type its own colour", () => {
+		const colours = SHOP_TYPES.map((type) => SHOP_TYPE_META[type].color);
+		expect(new Set(colours).size).toBe(SHOP_TYPES.length);
+	});
+
 	it.each(SHOP_TYPES)("names the %s label key", (type) => {
 		expect(SHOP_TYPE_META[type].labelKey).toBe(`shop_type_${type}`);
 	});
