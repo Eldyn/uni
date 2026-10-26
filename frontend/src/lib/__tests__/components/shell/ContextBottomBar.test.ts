@@ -90,6 +90,18 @@ describe("ContextBottomBar", () => {
 		);
 	});
 
+	it("returns focus to More after a tile is selected", async () => {
+		renderBar(makeContext());
+		await fireEvent.click(moreButton());
+		const tile = screen.getByRole("menuitem", { name: "Wishlist" });
+		tile.focus();
+
+		await fireEvent.click(tile);
+
+		expect(screen.queryByRole("menu")).toBeNull();
+		expect(document.activeElement).toBe(moreButton());
+	});
+
 	it("closes the sheet on Escape and returns focus to More", async () => {
 		renderBar(makeContext());
 		await fireEvent.click(moreButton());

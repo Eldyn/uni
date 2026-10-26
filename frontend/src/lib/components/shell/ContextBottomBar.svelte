@@ -27,15 +27,20 @@
 		moreOpen = false;
 	}
 
-	function selectOverflow(id: string) {
+	// The sheet unmounts on close, so focus inside it would fall to <body>.
+	function closeMoreToButton() {
 		closeMore();
+		moreButton?.focus();
+	}
+
+	function selectOverflow(id: string) {
+		closeMoreToButton();
 		context.onSelect(id);
 	}
 
 	function handleMoreKeydown(event: KeyboardEvent) {
 		if (event.key !== "Escape" || !moreOpen) return;
-		closeMore();
-		moreButton?.focus();
+		closeMoreToButton();
 	}
 </script>
 
