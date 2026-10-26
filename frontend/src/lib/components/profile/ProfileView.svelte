@@ -51,7 +51,7 @@
 	const loading = $derived(status === "loading");
 	const groups = $derived(profile.stats ? cardsPlayedGroups(profile.stats) : []);
 
-	const customiseLabel = $derived(m.nav_customisation({}, options));
+	const customiseLabel = $derived(m.collection_title({}, options));
 
 	/** A stat number, or an em dash while loading or without data. */
 	function statValue(value: number | undefined): string {
