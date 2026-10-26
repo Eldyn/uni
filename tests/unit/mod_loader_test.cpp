@@ -650,6 +650,89 @@ TEST_CASE("modloader: v1 rule envelope maps identifier, tags and steps") {
     CHECK(graph.conditions.count("guarded#when") == 1);
 }
 
+TEST_CASE("modloader: a v1 prompt-to-set rule loads and validates") {
+    const char* kColorAttribute = R"json({
+      "format_version": "1.0.0",
+      "attribute": {"identifier": "uni:color", "visibility": "public"}
+    })json";
+    const char* kRedMember = R"json({
+      "format_version": "1.0.0",
+      "attribute_member": {
+        "attribute": "uni:color", "identifier": "uni:red",
+        "display_name": "uni:color.red", "order": 0
+      }
+    })json";
+    const char* kActiveColor = R"json({
+      "format_version": "1.0.0",
+      "property": {
+        "identifier": "uni:active_color", "scope": "match",
+        "type": "member", "attribute": "uni:color"
+      }
+    })json";
+
+    const auto rule = [](const std::string& prompt_kind) {
+        return nlohmann::json{
+            {"format_version", "1.0.0"},
+            {"rule",
+             {{"identifier", "uni:wild_choose_color"},
+              {"event", "after:play"},
+              {"steps",
+               nlohmann::json::array(
+                   {nlohmann::json{
+                        {"prompt",
+                         {{"kind", prompt_kind}, {"target", "@self"}}},
+                        {"id", "pick"}},
+                    nlohmann::json{
+                        {"set", "@match.uni:active_color = $pick"}}})}}}}
+            .dump();
+    };
+
+    SUBCASE("a known prompt kind loads, compiles and verifies") {
+        TempModsRoot tmp;
+        tmp.Write("uni", "mod.json", kValidManifest);
+        tmp.Write("uni", "attributes/color.json", kColorAttribute);
+        tmp.Write("uni", "attributes/color/red.json", kRedMember);
+        tmp.Write("uni", "properties/active_color.json", kActiveColor);
+        tmp.Write("uni", "rules/wild.json", rule("choose_color"));
+
+        LoadResult result = ScanModsDirectory(tmp.root.string());
+        REQUIRE(result.ok());
+        REQUIRE(result.mods.size() == 1);
+        REQUIRE(result.mods[0].rules.size() == 1);
+        REQUIRE(result.mods[0].rules[0].hooks.size() == 1);
+        const BehaviorGraph& graph =
+            result.mods[0].rules[0].hooks[0].graph;
+        bool saw_prompt = false;
+        bool saw_set = false;
+        for (const nlohmann::json& node : graph.nodes) {
+            if (node.value("id", std::string()) == "pick") {
+                saw_prompt = node.value("op", std::string()) == "prompt";
+            }
+            if (node.value("id", std::string()) == "s1") {
+                saw_set = node.contains("set_key");
+            }
+        }
+        CHECK(saw_prompt);
+        CHECK(saw_set);
+    }
+
+    SUBCASE("an unknown prompt kind leaves its step id unknown") {
+        TempModsRoot tmp;
+        tmp.Write("uni", "mod.json", kValidManifest);
+        tmp.Write("uni", "attributes/color.json", kColorAttribute);
+        tmp.Write("uni", "attributes/color/red.json", kRedMember);
+        tmp.Write("uni", "properties/active_color.json", kActiveColor);
+        tmp.Write("uni", "rules/wild.json", rule("choose_card"));
+
+        LoadResult result = ScanModsDirectory(tmp.root.string());
+        CHECK_FALSE(result.ok());
+        CHECK(HasCheckPath(result.errors, "step.invalid",
+                           "#/rule/steps/1/set"));
+        CHECK(HasMessage(result.errors, "step.invalid",
+                         "unknown variable $pick"));
+    }
+}
+
 TEST_CASE("modloader: a v1 rule envelope requires the canonical body") {
     TempModsRoot tmp;
     tmp.Write("body", "mod.json", kMinimalManifest);

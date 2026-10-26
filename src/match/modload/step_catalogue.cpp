@@ -143,4 +143,12 @@ const StepArgument* FindStepArgument(std::string_view runtime_op,
     return nullptr;
 }
 
+std::optional<match::expr::Type> PromptAnswerType(std::string_view kind) {
+    using match::expr::Type;
+    if (kind == "choose_color") return Type::kString;
+    if (kind == "choose_yes_no") return Type::kBool;
+    if (kind == "choose_player") return Type::kSeat;
+    return std::nullopt;
+}
+
 }  // namespace match::modload

@@ -156,6 +156,54 @@ Type ValueType(const Value& value) {
     return Type::kSeatSet;
 }
 
+/** @brief The attribute a match-scoped member property declares, or empty. */
+std::string AttributeOfMatchProperty(const MatchRegistries* registries,
+                                     std::string_view property) {
+    if (registries == nullptr || registries->content == nullptr) return {};
+    const auto& attributes = registries->content->match_property_attributes;
+    const auto found = attributes.find(std::string(property));
+    return found == attributes.end() ? std::string() : found->second;
+}
+
+/** @brief The declared member `token` names under `attribute`, or nullptr. */
+const AttributeMember* FindAttributeMember(const MatchRegistries* registries,
+                                           const std::string& attribute,
+                                           std::string_view token) {
+    if (attribute.empty() || registries == nullptr
+        || registries->content == nullptr) {
+        return nullptr;
+    }
+    const auto& members = registries->content->attribute_members;
+    const auto found = members.find(attribute);
+    if (found == members.end()) return nullptr;
+    for (const AttributeMember& member : found->second) {
+        if (member.identifier == token
+            || (!member.alias.empty() && member.alias == token)
+            || member.local == token) {
+            return &member;
+        }
+    }
+    return nullptr;
+}
+
+/**
+ * @brief The member identifier a stored token names, or the token unchanged.
+ *
+ * `ActiveTypeReq` holds the legacy local token (`red`); a rule reads the
+ * member identifier (`uni:red`). A value that already names a declared member
+ * identifier (or has no attribute metadata) passes through as is.
+ */
+std::string CanonicalMemberToken(const MatchRegistries* registries,
+                                 const std::string& attribute,
+                                 const std::string& stored) {
+    if (const AttributeMember* member =
+            FindAttributeMember(registries, attribute, stored);
+        member != nullptr) {
+        return member->identifier;
+    }
+    return stored;
+}
+
 }  // namespace
 
 RuleContext::RuleContext(RuleContextDeps deps) : deps_(std::move(deps)) {
@@ -388,7 +436,10 @@ std::optional<Value> RuleContext::ReadProperty(EntityRef entity,
             const ecs::ActiveTypeReq* req = deps_.store.Get<ecs::ActiveTypeReq>(target);
             std::set<std::string> colors;
             if (req != nullptr && req->type.has_value() && !req->type->empty()) {
-                colors.insert(*req->type);
+                colors.insert(CanonicalMemberToken(
+                    deps_.registries,
+                    AttributeOfMatchProperty(deps_.registries, key),
+                    *req->type));
             }
             return Value(std::move(colors));
         }
@@ -461,23 +512,48 @@ bool RuleContext::WriteProperty(EntityRef entity, std::string_view key,
     }
 
     if (entity.kind == Type::kMatch && key == "uni:active_color") {
-        const std::set<std::string>* members = std::get_if<std::set<std::string>>(&value);
-        if (members == nullptr || members->size() > 1) return false;
+        const std::string attribute =
+            AttributeOfMatchProperty(deps_.registries, key);
+        std::string token;
+        if (const std::string* text = std::get_if<std::string>(&value)) {
+            token = *text;
+            // INFO: an empty string is not a member answer; only an empty
+            //       member set clears the active colour.
+            if (token.empty()) return false;
+        } else if (const std::set<std::string>* members =
+                       std::get_if<std::set<std::string>>(&value)) {
+            if (members->size() > 1) return false;
+            if (!members->empty()) token = *members->begin();
+        } else {
+            return false;
+        }
+        std::set<std::string> stored;
+        if (!token.empty()) {
+            if (!attribute.empty()) {
+                const AttributeMember* member =
+                    FindAttributeMember(deps_.registries, attribute, token);
+                // INFO: an answer the attribute does not declare is refused;
+                //       there is no default member.
+                if (member == nullptr) return false;
+                token = member->local;
+            }
+            stored.insert(token);
+        }
         ecs::ActiveTypeReq* req = deps_.store.Get<ecs::ActiveTypeReq>(target);
         std::set<std::string> previous;
         if (req != nullptr && req->type.has_value() && !req->type->empty()) {
             previous.insert(*req->type);
         }
-        if (previous == *members) return true;
+        if (previous == stored) return true;
         if (req == nullptr) req = deps_.store.Add(target, ecs::ActiveTypeReq{});
         if (req == nullptr) return false;
-        req->type = members->empty() ? std::nullopt
-                                     : std::optional<std::string>(*members->begin());
+        req->type = stored.empty() ? std::nullopt
+                                   : std::optional<std::string>(*stored.begin());
         PropertyChange change;
         change.entity = entity;
         change.key = std::string(key);
         change.previous = Value(std::move(previous));
-        change.value = value;
+        change.value = Value(std::move(stored));
         changes_.push_back(std::move(change));
         return true;
     }

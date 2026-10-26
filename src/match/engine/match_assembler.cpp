@@ -711,11 +711,18 @@ AssemblyContentResult MatchAssembler::PrepareContent(
         }
         for (const cardschema::MemberDef& member : mod->card_schema.members) {
             content->member_attribute[member.identifier] = member.attribute;
+            content->attribute_members[member.attribute].push_back(
+                AttributeMember{member.identifier, member.identifier_alias,
+                                cardschema::LocalNameOf(member.identifier)});
         }
         for (const cardschema::PropertyDef& property :
              mod->card_schema.properties) {
             if (property.scope == "card") {
                 content->card_properties[property.identifier] = property;
+            } else if (property.scope == "match"
+                       && !property.member_attribute.empty()) {
+                content->match_property_attributes[property.identifier] =
+                    property.member_attribute;
             }
         }
         for (const modload::StatusDef& status : mod->statuses) {

@@ -92,6 +92,16 @@ struct SetFixture {
         : resolver(world.store, runtime, bus, budgets, conditions,
                    nlohmann::json::object()) {
         resolver.SetRegistries(&world.registries);
+        // INFO: the active-colour bridge needs the attribute catalogue the
+        //       assembler publishes; `uni:red` carries the `ruby` alias so the
+        //       identifier/local/alias spellings are all exercised.
+        world.content->match_property_attributes["uni:active_color"] =
+            "uni:color";
+        world.content->attribute_members["uni:color"] = {
+            {"uni:red", "ruby", "red"},
+            {"uni:blue", "", "blue"},
+            {"uni:green", "", "green"},
+            {"uni:yellow", "", "yellow"}};
     }
 
     void Declare(match::cardschema::PropertyDef def) {
@@ -183,11 +193,72 @@ TEST_CASE("set step: an active colour write emits active_type_changed") {
     REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
     REQUIRE(result.events.size() == 1);
     CHECK(result.events[0]["type"] == "active_type_changed");
-    CHECK(result.events[0]["payload"]["color"] == "uni:red");
+    // INFO: the wire keeps the legacy local token; the rule read translates
+    //       it back to the member identifier.
+    CHECK(result.events[0]["payload"]["color"] == "red");
     CHECK(result.events[0]["payload"]["previous_color"] == "");
     CHECK(fixture.world.store.Get<match::ecs::ActiveTypeReq>(fixture.world.match)
               ->type
-          == std::optional<std::string>("uni:red"));
+          == std::optional<std::string>("red"));
+}
+
+TEST_CASE("rule set step: a member answer stores the legacy token") {
+    SetFixture fixture;
+    fixture.world.frame.BindFact("pick", json("red"));
+
+    const match::resolver::ResolveResult result =
+        fixture.Run(SetSteps({"@match.uni:active_color = $pick"}));
+    REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
+    REQUIRE(result.events.size() == 1);
+    CHECK(result.events[0]["type"] == "active_type_changed");
+    CHECK(result.events[0]["payload"]["color"] == "red");
+    CHECK(fixture.world.store.Get<match::ecs::ActiveTypeReq>(fixture.world.match)
+              ->type
+          == std::optional<std::string>("red"));
+
+    // INFO: the canonical read exposes the member identifier, the domain the
+    //       shared legality rule compares against.
+    match::engine::RuleContext context(fixture.world.Deps());
+    const auto written = context.ReadProperty(
+        match::expr::EntityRef{match::expr::Type::kMatch, 0},
+        "uni:active_color");
+    REQUIRE(written.has_value());
+    CHECK(std::get<std::set<std::string>>(*written)
+          == std::set<std::string>{"uni:red"});
+}
+
+TEST_CASE("rule set step: a member answer accepts identifier, local and alias") {
+    for (const std::string& answer : {"uni:red", "red", "ruby"}) {
+        CAPTURE(answer);
+        SetFixture fixture;
+        fixture.world.frame.BindFact("pick", json(answer));
+
+        const match::resolver::ResolveResult result =
+            fixture.Run(SetSteps({"@match.uni:active_color = $pick"}));
+        REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
+        REQUIRE(result.events.size() == 1);
+        CHECK(result.events[0]["payload"]["color"] == "red");
+        CHECK(fixture.world.store
+                  .Get<match::ecs::ActiveTypeReq>(fixture.world.match)
+                  ->type
+              == std::optional<std::string>("red"));
+    }
+}
+
+TEST_CASE("rule set step: an unknown member answer refuses the write") {
+    SetFixture fixture;
+    fixture.world.frame.BindFact("pick", json("purple"));
+
+    LogCapture log;
+    const match::resolver::ResolveResult result =
+        fixture.Run(SetSteps({"@match.uni:active_color = $pick"}));
+    REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
+    CHECK(result.events.empty());
+    // INFO: no default and no write; the step is skipped with a mod warning.
+    CHECK(fixture.world.store.Get<match::ecs::ActiveTypeReq>(
+              fixture.world.match)
+          == nullptr);
+    CHECK(log.Text().find("WARN") != std::string::npos);
 }
 
 TEST_CASE("set step: re-setting the current value emits nothing") {

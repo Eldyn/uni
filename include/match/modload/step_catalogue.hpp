@@ -1,10 +1,12 @@
 #pragma once
 
+#include <match/expr/types.hpp>
 #include <match/modload/vocabulary.hpp>
 
 #include <nlohmann/json.hpp>
 
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -48,5 +50,15 @@ const StepSignature* FindStep(std::string_view verb);
 const StepSignature* FindStepByRuntimeOp(std::string_view runtime_op);
 const StepArgument* FindStepArgument(std::string_view runtime_op,
                                      std::string_view runtime_name);
+
+/**
+ * @brief The expression type a prompt's answer binds as `$<step id>`.
+ *
+ * One closed table: `choose_color` answers a string, `choose_yes_no` a bool
+ * and `choose_player` a seat. Every other kind (including a custom kind) has
+ * no entry, so a rule that reads its step id is an unknown-variable load
+ * error rather than a value with no declared type.
+ */
+std::optional<match::expr::Type> PromptAnswerType(std::string_view kind);
 
 }  // namespace match::modload

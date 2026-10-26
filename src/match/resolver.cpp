@@ -275,18 +275,33 @@ ResolveResult Resolver::ResumeInput(const modload::BehaviorGraph& graph,
 
     WalkState state = MakeState(graph, mod_id, context, frame, result);
     // INFO: Sugar - bind the answered seat to `@choose_player` before
-    //       the raw answer is consumed by any `from_prompt` handler.
-    if (pause.resume->prompt_kind == "choose_player" && value.is_string()) {
-        if (const std::optional<ecs::Entity> chosen =
-                FindPlayerByUsername(value.get<std::string>());
-            chosen.has_value()) {
+    //       the raw answer is consumed by any `from_prompt` handler. A
+    //       `choose_player` answer binds its step id as the seat entity, not
+    //       the username string; the legacy prompt value still carries the
+    //       raw answer for `from_prompt`.
+    const bool is_choose_player =
+        pause.resume->prompt_kind == "choose_player";
+    std::optional<ecs::Entity> chosen;
+    if (is_choose_player && value.is_string()) {
+        chosen = FindPlayerByUsername(value.get<std::string>());
+        if (chosen.has_value()) {
             frame.BindSelector("@choose_player", {*chosen});
         }
     }
     if (!pause.resume->prompt.empty()) {
         const nlohmann::json answer = value;
         frame.BindPromptValue(pause.resume->prompt, std::move(value));
-        BindStepResult(frame, mod_id, pause.resume->prompt, answer);
+        // INFO: one `if`/`else`: binding the raw string after the seat fact
+        //       would overwrite the seat for the rest of the chain. A
+        //       `choose_player` answer that names no seat binds no fact.
+        if (is_choose_player) {
+            if (chosen.has_value()) {
+                BindStepResult(frame, mod_id, pause.resume->prompt,
+                               ops::EntityFactJson(*chosen, "seat"));
+            }
+        } else {
+            BindStepResult(frame, mod_id, pause.resume->prompt, answer);
+        }
     }
     std::vector<std::string> stack = pause.resume->pending;
     if (!pause.resume->node.empty()) stack.push_back(pause.resume->node);
@@ -1331,10 +1346,20 @@ Resolver::WalkCode Resolver::StepSet(WalkState& state,
         AppendEvent(state, ops::MakeEvent("card_changed", std::move(payload)));
     }
     if (error.has_value()) {
-        // INFO: an empty selector is the author's deliberate "nobody" case, so
-        //       it stays a warning (§5.8). Every other eval failure — a math
-        //       error, an overflow, a refused write — is a mod error (§5.9).
-        if (error->code == "empty_selector") {
+        // INFO: an empty selector is the author's deliberate "nobody" case and
+        //       an unbound variable is a skipped step (§5.8), so both stay a
+        //       warning. A refused write to the active colour is an unknown
+        //       member answer and is also a skip, not a default (§5.8). Every
+        //       other eval failure — a math error, an overflow — is a mod
+        //       error (§5.9).
+        const bool member_target =
+            found->second->target != nullptr
+            && found->second->target->kind
+                   == match::expr::NodeKind::kProperty
+            && found->second->target->text == "uni:active_color";
+        if (error->code == "empty_selector"
+            || error->code == "unbound_variable"
+            || (error->code == "write_failed" && member_target)) {
             Logger::Warn("[Resolver] set '", node_id, "' skipped: ",
                          error->code, ": ", error->message);
         } else {

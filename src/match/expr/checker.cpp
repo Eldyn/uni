@@ -211,7 +211,11 @@ public:
         if (!value) {
             return TakeDiagnostics();
         }
-        if (!Accepts(*property, value->type)) {
+        // INFO: a `member` property is written by a member set or, in an
+        //       assignment only, by one member token (the prompt-answer
+        //       bridge); no other context accepts a string there.
+        if (!Accepts(*property, value->type)
+            && !(*property == Type::kMemberSet && value->type == Type::kString)) {
             Error(ExpectedMessage(*property, value->type));
         } else {
             // INFO: a float property receives an int value as a double, even

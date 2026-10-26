@@ -404,6 +404,122 @@ TEST_CASE("rule verify: unknown verbs and argument shapes point into the steps")
     }
 }
 
+// --- prompt answers as typed step variables -------------------------------
+
+TEST_CASE("rule verify: a prompt answer binds the step id as a typed variable") {
+    const auto write_choice = [](TempMods& mods) {
+        mods.Write("alpha", "properties/choice.json",
+                   R"({"format_version":"1.0.0","property":)"
+                   R"({"identifier":"alpha:choice","scope":"match",)"
+                   R"("type":"string"}})");
+    };
+
+    SUBCASE("choose_color answers a string for the following steps") {
+        TempMods mods;
+        mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+        write_choice(mods);
+        mods.Write("alpha", "rules/r.json",
+                   RuleFile("r", "after:play", json(),
+                            json::array(
+                                {json{{"prompt",
+                                       json{{"kind", "choose_color"},
+                                            {"target", "@self"}}},
+                                      {"id", "pick"}},
+                                 json{{"set",
+                                       "@match.alpha:choice = $pick"}}})));
+        const LoadResult loaded = ScanModsDirectory(mods.root.string());
+        CHECK_FALSE(HasError(loaded.errors, "step.invalid"));
+        CHECK(loaded.ok());
+    }
+
+    SUBCASE("choose_player answers a seat usable as a selector") {
+        TempMods mods;
+        mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+        mods.Write("alpha", "rules/r.json",
+                   RuleFile(
+                       "r", "after:play", json(),
+                       json::array(
+                           {json{{"prompt",
+                                  json{{"kind", "choose_player"},
+                                       {"target", "@self"}}},
+                                 {"id", "pick_player"}},
+                            json{{"draw_cards",
+                                  json{{"target", "$pick_player"},
+                                       {"count", 1}}}},
+                            json{{"swap_hands",
+                                  json{{"a", "$pick_player"},
+                                       {"b", "@self"}}}}})));
+        const LoadResult loaded = ScanModsDirectory(mods.root.string());
+        CHECK_FALSE(HasError(loaded.errors, "step.invalid"));
+        CHECK(loaded.ok());
+    }
+
+    SUBCASE("a read before the prompt is an unknown variable") {
+        TempMods mods;
+        mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+        write_choice(mods);
+        mods.Write("alpha", "rules/r.json",
+                   RuleFile("r", "after:play", json(),
+                            json::array(
+                                {json{{"set",
+                                       "@match.alpha:choice = $pick"}},
+                                 json{{"prompt",
+                                       json{{"kind", "choose_color"},
+                                            {"target", "@self"}}},
+                                      {"id", "pick"}}})));
+        const LoadResult loaded = ScanModsDirectory(mods.root.string());
+        CHECK(HasError(loaded.errors, "step.invalid",
+                       "#/rule/steps/0/set"));
+        CHECK(HasMessage(loaded.errors, "step.invalid",
+                         "unknown variable $pick"));
+    }
+
+    SUBCASE("a choose_yes_no answer is not a selector") {
+        TempMods mods;
+        mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+        mods.Write("alpha", "rules/r.json",
+                   RuleFile("r", "after:play", json(),
+                            json::array(
+                                {json{{"prompt",
+                                       json{{"kind", "choose_yes_no"},
+                                            {"target", "@self"}}},
+                                      {"id", "pick"}},
+                                 json{{"draw_cards",
+                                       json{{"target", "$pick"},
+                                            {"count", 1}}}}})));
+        const LoadResult loaded = ScanModsDirectory(mods.root.string());
+        CHECK(HasError(loaded.errors, "step.invalid",
+                       "#/rule/steps/1/draw_cards/target"));
+        CHECK(HasMessage(loaded.errors, "step.invalid",
+                         "must select a seat or a card"));
+    }
+
+    SUBCASE("a branch-local prompt does not leak into its sibling") {
+        TempMods mods;
+        mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+        write_choice(mods);
+        const json branch = json{
+            {"if",
+             json{{"when", "@match.turn >= 0"},
+                  {"then",
+                   json::array({json{{"prompt",
+                                      json{{"kind", "choose_color"},
+                                           {"target", "@self"}}},
+                                     {"id", "pick"}}})},
+                  {"else",
+                   json::array({json{{"set",
+                                      "@match.alpha:choice = $pick"}}})}}}};
+        mods.Write("alpha", "rules/r.json",
+                   RuleFile("r", "after:play", json(),
+                            json::array({branch})));
+        const LoadResult loaded = ScanModsDirectory(mods.root.string());
+        CHECK(HasError(loaded.errors, "step.invalid",
+                       "#/rule/steps/0/if/else/0/set"));
+        CHECK(HasMessage(loaded.errors, "step.invalid",
+                         "unknown variable $pick"));
+    }
+}
+
 // --- `when` schema with the mod's own data --------------------------------
 
 TEST_CASE("rule verify: when reads the mod slots, properties and settings") {

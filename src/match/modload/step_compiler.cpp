@@ -899,6 +899,26 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
         json{{"id", site.id}, {"op", signature->runtime_op}, {"args", args}};
     if (!next.empty()) node["next"] = next;
     AddNode(std::move(node));
+
+    /* INFO: a prompt with an authored step id declares that id as a typed
+     *       variable for the rest of its step list. A prompt without an id
+     *       binds nothing, and a kind with no answer type (choose_card, ...)
+     *       leaves the id unknown, so reading it fails at load. */
+    if (signature->runtime_op == "prompt") {
+        const auto authored = step.find("id");
+        const auto kind = body.find("kind");
+        if (authored != step.end() && authored->is_string()
+            && authored->get<std::string>() == site.id
+            && kind != body.end() && kind->is_string()) {
+            if (const std::optional<match::expr::Type> answer =
+                    PromptAnswerType(kind->get<std::string>());
+                answer.has_value()) {
+                schema.variables[site.id] =
+                    match::expr::VariableInfo{*answer, false};
+                guard.bound.insert(site.id);
+            }
+        }
+    }
 }
 
 std::optional<json> Compiler::CompileArgument(
