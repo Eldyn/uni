@@ -1,6 +1,6 @@
 {
-  "uni:format_version": "1.0.0",
-  "uni:binding": {
+  "format_version": "1.0.0",
+  "binding": {
     "uni:description": { "uni:identifier": "fixture_mod:apple_shown" },
     "uni:event": "fixture_mod:apple_eaten",
     "uni:cases": [

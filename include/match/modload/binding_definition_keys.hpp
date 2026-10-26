@@ -20,7 +20,7 @@
  * event id, no matcher, and no output other than modifiers. A binding is a
  * second, new kind in version 1 style. It lives in the same directory
  * `presentations/`, because a modder looks there for presentations. The top
- * level key `uni:binding` tells the two kinds apart. The old kind stays
+ * level key `binding` tells the two kinds apart. The old kind stays
  * unchanged. The new kind needs no change of the old client code: the `defs`
  * packet lists both kinds in `presentations[]`, and the affliction store
  * skips an entry that has no `target`.
@@ -106,8 +106,8 @@
  * Example file (format version 1):
  *
  *     {
- *       "uni:format_version": "1.0.0",
- *       "uni:binding": {
+ *       "format_version": "1.0.0",
+ *       "binding": {
  *         "uni:description": { "uni:identifier": "my_mod:apple_shown" },
  *         "uni:event": "my_mod:apple_eaten",
  *         "uni:cases": [ {
@@ -128,8 +128,19 @@
 
 namespace match::modload::binding_keys {
 
-inline constexpr std::string_view kFormatVersion = "uni:format_version";
-inline constexpr std::string_view kBinding = "uni:binding";
+/* INFO: the v1 envelope keys. The payload inside `binding` keeps the `uni:`
+ *       spelling until Task 9, because the client reads that spelling and
+ *       moves with it (design §8, ruling D2). */
+inline constexpr std::string_view kFormatVersion = "format_version";
+inline constexpr std::string_view kBinding = "binding";
+
+/* INFO: the envelope keys of the `defs` compatibility projection. They keep
+ *       the legacy spelling until Task 9 deletes the projection along with
+ *       the payload `uni:` keys. */
+inline constexpr std::string_view kProjectedFormatVersion =
+    "uni:format_version";
+inline constexpr std::string_view kProjectedBinding = "uni:binding";
+
 inline constexpr std::string_view kDescription = "uni:description";
 inline constexpr std::string_view kIdentifier = "uni:identifier";
 inline constexpr std::string_view kEvent = "uni:event";

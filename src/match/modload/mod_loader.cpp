@@ -2161,12 +2161,11 @@ bool ParseStreakMatcher(const nlohmann::json& entry, StreakMatcherDef& out,
 }
 
 /* INFO: a file of `presentations/` is a binding (new kind) when it has the
- *       top level key `uni:binding` or `uni:format_version`. Everything else
- *       is the old presentation kind. */
+ *       bare v1 root key `binding`. Everything else is the old presentation
+ *       kind. */
 bool IsBindingFile(const nlohmann::json& entry) {
     return entry.is_object()
-           && (entry.contains(std::string(binding_keys::kBinding))
-               || entry.contains(std::string(binding_keys::kFormatVersion)));
+           && entry.contains(std::string(binding_keys::kBinding));
 }
 
 bool ParseBindingSounds(const nlohmann::json& present, BindingCaseDef& out,

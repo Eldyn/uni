@@ -2,17 +2,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://playuni.app/contract/schemas/bindings.schema.json",
   "title": "Presentation binding (presentations/<name>.json), format version 1",
-  "description": "One binding of a client event id to a presentation. The key names are listed in include/match/modload/binding_definition_keys.hpp; a test compares both. The file lives in presentations/ next to the old presentation kind; the top level key uni:binding tells them apart. A case lists tests (the matcher, plus relation, which only a binding may use) and a uni:present block. The client runs every case whose tests are all true. The matcher runs on the client, on the event as the server projected it for the viewer: a binding cannot read a field with the audience none (semantic check binding.field.audience) and gets a warning for a field with another audience than all (binding.field.audience.partial). A mod defines binding ids only in its own namespace (loader check binding.id.namespace) and may bind to its own events and to core events (binding.event.foreign).",
+  "description": "One binding of a client event id to a presentation. The key names are listed in include/match/modload/binding_definition_keys.hpp; a test compares both. The file lives in presentations/ next to the old presentation kind; the top level key binding tells them apart. A case lists tests (the matcher, plus relation, which only a binding may use) and a uni:present block. The client runs every case whose tests are all true. The matcher runs on the client, on the event as the server projected it for the viewer: a binding cannot read a field with the audience none (semantic check binding.field.audience) and gets a warning for a field with another audience than all (binding.field.audience.partial). A mod defines binding ids only in its own namespace (loader check binding.id.namespace) and may bind to its own events and to core events (binding.event.foreign).",
   "type": "object",
-  "required": ["uni:format_version", "uni:binding"],
+  "required": ["format_version", "binding"],
   "additionalProperties": false,
   "properties": {
-    "uni:format_version": {
+    "format_version": {
       "type": "string",
       "pattern": "^1(\\.[0-9]+){0,2}$",
       "description": "Version of the file style. This build reads major version 1."
     },
-    "uni:binding": {
+    "binding": {
       "type": "object",
       "required": ["uni:description", "uni:event", "uni:cases"],
       "additionalProperties": false,

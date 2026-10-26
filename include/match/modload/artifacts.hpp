@@ -622,7 +622,7 @@ struct BindingCaseDef {
 /**
  * @struct BindingDef
  * @brief One presentation binding (`presentations/<name>.json`, format
- *        version 1, top level key `uni:binding`).
+ *        version 1, top level key `binding`).
  */
 struct BindingDef {
     std::string id;                      /**< Local id `[a-z0-9_]+`. */

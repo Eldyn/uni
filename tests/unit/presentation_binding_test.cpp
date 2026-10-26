@@ -139,8 +139,8 @@ std::string BindingFile(const std::string& identifier,
                         const std::string& event,
                         const std::string& cases) {
     return R"({
-  "uni:format_version": "1.0.0",
-  "uni:binding": {
+  "format_version": "1.0.0",
+  "binding": {
     "uni:description": { "uni:identifier": ")" + identifier + R"(" },
     "uni:event": ")" + event + R"(",
     "uni:cases": )" + cases + R"(
@@ -222,6 +222,22 @@ TEST_CASE("binding: a version 1 file loads with its cases") {
     CHECK(binding_case.glossary == "my_mod:apple");
 }
 
+TEST_CASE("binding: raw is the v1 file object, not the legacy envelope") {
+    const LoadResult loaded = LoadApple();
+    REQUIRE(loaded.ok());
+    const json& raw = loaded.mods[0].bindings[0].raw;
+    REQUIRE(raw.is_object());
+    CHECK(raw.contains(std::string(keys::kFormatVersion)));
+    CHECK(raw.contains(std::string(keys::kBinding)));
+    CHECK_FALSE(raw.contains(std::string(keys::kProjectedFormatVersion)));
+    CHECK_FALSE(raw.contains(std::string(keys::kProjectedBinding)));
+    CHECK(raw.at(std::string(keys::kFormatVersion)) == "1.0.0");
+    const json& body = raw.at(std::string(keys::kBinding));
+    CHECK(body.contains(std::string(keys::kDescription)));
+    CHECK(body.contains(std::string(keys::kEvent)));
+    CHECK(body.contains(std::string(keys::kCases)));
+}
+
 TEST_CASE("binding: the old presentation kind loads next to a binding") {
     TempModsRoot root;
     root.Write("my_mod/mod.json", ManifestFor("my_mod"));
@@ -284,23 +300,23 @@ TEST_CASE("binding file: a bad shape is a loader error") {
     const auto load = [](const std::string& text) {
         return LoadMod(text).errors;
     };
-    CHECK(HasCheck(load(R"({"uni:format_version":"1.0.0",)"
-                        R"("uni:binding":[]})"),
+    CHECK(HasCheck(load(R"({"format_version":"1.0.0",)"
+                        R"("binding":[]})"),
                    "binding.shape"));
-    CHECK(HasCheck(load(R"({"uni:format_version":"9.0.0",)"
-                        R"("uni:binding":{}})"),
+    CHECK(HasCheck(load(R"({"format_version":"9.0.0",)"
+                        R"("binding":{}})"),
                    "binding.format_version"));
-    CHECK(HasCheck(load(R"({"uni:format_version":"1.0.0",)"
-                        R"("uni:binding":{"uni:description":{}}})"),
+    CHECK(HasCheck(load(R"({"format_version":"1.0.0",)"
+                        R"("binding":{"uni:description":{}}})"),
                    "binding.identifier"));
-    CHECK(HasCheck(load(R"({"uni:format_version":"1.0.0","uni:binding":{)"
+    CHECK(HasCheck(load(R"({"format_version":"1.0.0","binding":{)"
                         R"("uni:description":{"uni:identifier":"my_mod:s"}}})"),
                    "binding.event"));
-    CHECK(HasCheck(load(R"({"uni:format_version":"1.0.0","uni:binding":{)"
+    CHECK(HasCheck(load(R"({"format_version":"1.0.0","binding":{)"
                         R"("uni:description":{"uni:identifier":"my_mod:s"},)"
                         R"("uni:event":"turn_skipped"}})"),
                    "binding.cases"));
-    CHECK(HasCheck(load(R"({"uni:format_version":"1.0.0","uni:binding":{)"
+    CHECK(HasCheck(load(R"({"format_version":"1.0.0","binding":{)"
                         R"("uni:description":{"uni:identifier":"my_mod:s"},)"
                         R"("uni:event":"turn_skipped",)"
                         R"("uni:cases":[{"uni:present":[]}]}})"),
@@ -327,6 +343,9 @@ TEST_CASE("binding: the schema and the key table agree") {
     const json schema = json::parse(in);
     const json& top = schema.at("properties");
     CHECK(top.contains(std::string(keys::kFormatVersion)));
+    CHECK(schema.at("required")
+          == json::array({keys::kFormatVersion, keys::kBinding}));
+    CHECK_FALSE(top.contains(std::string(keys::kProjectedBinding)));
     const json& binding =
         top.at(std::string(keys::kBinding)).at("properties");
     for (const std::string_view key :
@@ -917,12 +936,12 @@ TEST_CASE("defs: the presentations manifest lists a binding with its id and "
     REQUIRE(presentations.size() == 2);
     const json* binding = nullptr;
     for (const json& entry : presentations) {
-        if (entry.contains(std::string(keys::kBinding))) binding = &entry;
+        if (entry.contains(std::string(keys::kProjectedBinding))) binding = &entry;
     }
     REQUIRE(binding != nullptr);
     CHECK((*binding)["id"] == "fixture_mod:apple_shown");
     CHECK((*binding)["def_hash"].get<std::string>().size() == 16);
-    CHECK((*binding)[std::string(keys::kBinding)]
+    CHECK((*binding)[std::string(keys::kProjectedBinding)]
                     [std::string(keys::kEvent)]
           == "fixture_mod:apple_eaten");
 }
@@ -948,6 +967,15 @@ TEST_CASE("defs: a changed binding changes the entry hash and the digest") {
     before.registries.content = std::move(mutated);
     const json second = match::view::DefsBuilder::Build(before.registries,
                                                         before.loaded.mods);
+    const auto binding_hash = [](const json& defs) {
+        for (const json& entry : defs["presentations"]) {
+            if (entry.contains(std::string(keys::kProjectedBinding))) {
+                return entry["def_hash"].get<std::string>();
+            }
+        }
+        return std::string();
+    };
+    CHECK(binding_hash(first) != binding_hash(second));
     CHECK(first["defs_digest"] != second["defs_digest"]);
     CHECK(first["presentations"] != second["presentations"]);
 }
@@ -1053,7 +1081,7 @@ TEST_CASE("test mod: the bindings manifest matches the golden file") {
     const json defs = match::view::DefsBuilder::Build(registries, {mod});
     json bindings = json::array();
     for (const json& entry : defs["presentations"]) {
-        if (entry.contains(std::string(keys::kBinding))) {
+        if (entry.contains(std::string(keys::kProjectedBinding))) {
             bindings.push_back(entry);
         }
     }

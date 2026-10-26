@@ -91,8 +91,8 @@ std::string ManifestFor(const std::string& id) {
 
 std::string LogBinding(const std::string& mod_id, const std::string& variants) {
     return R"({
-  "uni:format_version": "1.0.0",
-  "uni:binding": {
+  "format_version": "1.0.0",
+  "binding": {
     "uni:description": { "uni:identifier": ")" + mod_id + R"(:shown" },
     "uni:event": "turn_skipped",
     "uni:cases": [ { "uni:tests": [],
@@ -492,8 +492,8 @@ TEST_CASE("texts: an earlier stage reports before the texts stage") {
     root.Write("my_mod/presentations/shown.json",
                LogBinding("my_mod", R"(["my_mod:missing"])"));
     root.Write("my_mod/presentations/broken.json", R"({
-  "uni:format_version": "1.0.0",
-  "uni:binding": {
+  "format_version": "1.0.0",
+  "binding": {
     "uni:description": { "uni:identifier": "my_mod:broken" },
     "uni:event": "no_such_event",
     "uni:cases": [ { "uni:tests": [], "uni:present": {} } ]

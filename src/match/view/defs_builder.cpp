@@ -2,6 +2,7 @@
 
 #include <match/engine/match_assembler.hpp>
 #include <match/modload/asset_index.hpp>
+#include <match/modload/binding_definition_keys.hpp>
 #include <match/modload/glossary_entries.hpp>
 #include <match/view/event_sink.hpp>
 
@@ -112,6 +113,33 @@ json ManifestArray(const Registry& registry) {
         out.push_back(ManifestEntry(def.raw, full_id));
     }
     return out;
+}
+
+/**
+ * @brief The `defs` manifest entry of a presentation binding.
+ *
+ * A binding file is now `{format_version, binding}`; the client still reads
+ * the legacy `uni:binding` envelope. Project the envelope only and reuse the
+ * payload inside verbatim, so the client contract and the golden stay
+ * unchanged.
+ *
+ * Delete this function in Task 9, when the payload keys and the client move
+ * to the v1 spelling together: the entry then becomes `binding.raw`.
+ */
+json BindingManifestEntry(const match::modload::BindingDef& binding) {
+    namespace keys = match::modload::binding_keys;
+    json entry = json::object();
+    const auto version = binding.raw.find(std::string(keys::kFormatVersion));
+    if (version != binding.raw.end()) {
+        entry[std::string(keys::kProjectedFormatVersion)] = *version;
+    }
+    const auto body = binding.raw.find(std::string(keys::kBinding));
+    if (body != binding.raw.end()) {
+        entry[std::string(keys::kProjectedBinding)] = *body;
+    }
+    entry["id"] = binding.binding_id;
+    entry["def_hash"] = StableDigest(entry.dump());
+    return entry;
 }
 
 /**
@@ -513,13 +541,14 @@ nlohmann::json DefsBuilder::Build(
     // INFO: entities/presentations are client-consumed, so unlike
     //       tables they are published here, hash-addressed per def.
     defs["entities"] = ManifestArray(content.entities);
-    // INFO: a presentation binding (file kind `uni:binding`) shares the
+    // INFO: a presentation binding (v1 file root `binding`) shares the
     //       `presentations` array with the old kind. The old kind has a
-    //       `target`; the client tells them apart by the `uni:binding` key.
-    //       A binding is static: it holds no audience and no event value.
+    //       `target`; the client tells them apart by the projected
+    //       `uni:binding` key. A binding is static: it holds no audience and
+    //       no event value.
     json presentations = ManifestArray(content.presentations);
-    for (const json& binding : ManifestArray(content.bindings)) {
-        presentations.push_back(binding);
+    for (const auto& entry : content.bindings) {
+        presentations.push_back(BindingManifestEntry(entry.second));
     }
     defs["presentations"] = std::move(presentations);
     json events_json = json::array();
