@@ -5,8 +5,14 @@ import {
 	getFaceTexture,
 	getAtlasPage,
 	cardFaceKeyFor,
+	faceKeyWithComposedCache,
 	type CardFaceKey
 } from "$components/game/three/cardFaceAtlas";
+import {
+	composeCardFace,
+	type CompositorKindDef,
+	type CompositorLookups
+} from "$components/game/three/faceCompositor";
 
 describe("CardMesh3DAtlas onBeforeCompile shader", () => {
 	it("injects uniforms and replaces map_fragment chunk in fragmentShader", () => {
@@ -146,5 +152,47 @@ describe("CardMesh3DAtlas onBeforeCompile shader", () => {
 			cardFaceKeyFor(card, undefined, true, null, "uni:card_back_stars")
 		);
 		expect(skinnedBack).not.toBe(plainBack);
+	});
+
+	it("repaints one card when one member changes and leaves the other faces cached", () => {
+		const kindDef: CompositorKindDef = {
+			string_id: "uni:atlas_member_1",
+			face: { kind: "text", color: "red", label: "1", art_version: 1 },
+			slots: [{ name: "color", attribute: "uni:color" }],
+			slot_members: { color: "uni:red" },
+			contribute: null
+		};
+		const lookups: CompositorLookups = { member: () => undefined };
+		const compose = (color: string | undefined) =>
+			composeCardFace({
+				kind: kindDef.string_id,
+				kindDef,
+				members: color === undefined ? {} : { color },
+				properties: {},
+				defsGeneration: "gen-atlas",
+				tier: "high",
+				lookups
+			});
+		const base = compose(undefined);
+		const changed = compose("uni:crimson");
+		const changedCard = faceKeyWithComposedCache(
+			{ type: "red", value: "1", turned: false },
+			base.cacheKey
+		);
+		const changedCardAfter = faceKeyWithComposedCache(
+			{ type: "red", value: "1", turned: false },
+			changed.cacheKey
+		);
+		const otherCard = faceKeyWithComposedCache(
+			{ type: "blue", value: "2", turned: false },
+			base.cacheKey
+		);
+
+		expect(changed.cacheKey).not.toBe(base.cacheKey);
+		const before = getFaceTexture(changedCard);
+		const otherBefore = getFaceTexture(otherCard);
+
+		expect(getFaceTexture(changedCardAfter)).not.toBe(before);
+		expect(getFaceTexture(otherCard)).toBe(otherBefore);
 	});
 });
