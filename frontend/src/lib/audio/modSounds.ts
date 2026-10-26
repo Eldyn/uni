@@ -96,9 +96,7 @@ function finiteNumber(value: unknown, fallback: number): number {
 	return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-async function defaultDecode(
-	bytes: ArrayBuffer
-): Promise<{ durationMs: number; channels: number }> {
+async function defaultDecode(bytes: ArrayBuffer): Promise<{ durationMs: number; channels: number }> {
 	const Ctor = globalThis.AudioContext;
 	if (!Ctor) throw new Error("no AudioContext decoder");
 	const context = new Ctor();
@@ -172,11 +170,7 @@ export class ModSounds {
 		// D11: a cue is only ever owned by the listing mod, and a dotted or
 		// foreign id can never become a core id.
 		if (owner !== modId || !MOD_ID.test(owner) || !CUE_ID.test(local)) {
-			this.#logOnce(
-				`id:${raw.id}`,
-				"error",
-				`Sound "${raw.id}" is ignored: its id is not owned by "${modId}".`
-			);
+			this.#logOnce(`id:${raw.id}`, "error", `Sound "${raw.id}" is ignored: its id is not owned by "${modId}".`);
 			return null;
 		}
 		if (!Array.isArray(raw.takes) || raw.takes.length === 0 || raw.takes.length > MAX_TAKES) {
@@ -209,11 +203,7 @@ export class ModSounds {
 		if (!isRecord(raw)) return null;
 		const { url, hash, codec, bytes, duration_ms } = raw;
 		if (typeof url !== "string" || !isAllowedAssetUrl(url, this.#origin)) {
-			this.#logOnce(
-				`url:${String(url)}`,
-				"error",
-				"A mod sound take is ignored: its URL is not same-origin."
-			);
+			this.#logOnce(`url:${String(url)}`, "error", "A mod sound take is ignored: its URL is not same-origin.");
 			return null;
 		}
 		if (typeof hash !== "string" || !FULL_HASH.test(hash)) return null;
@@ -335,25 +325,15 @@ export class ModSounds {
 				return;
 			}
 			if (bytes.byteLength !== take.bytes) {
-				this.#fail(
-					cue.id,
-					generation,
-					`size ${bytes.byteLength} differs from the listed ${take.bytes}`
-				);
+				this.#fail(cue.id, generation, `size ${bytes.byteLength} differs from the listed ${take.bytes}`);
 				return;
 			}
 			const decode = this.#deps.decode ?? defaultDecode;
 			const decoded = await decode(bytes);
-			if (
-				Math.abs(decoded.durationMs - take.duration_ms) > DECODE_DURATION_TOLERANCE_MS ||
-				decoded.channels < 1 ||
-				decoded.channels > 2
-			) {
-				this.#fail(
-					cue.id,
-					generation,
-					"the decoded duration or channel count differs from the defs"
-				);
+			if (Math.abs(decoded.durationMs - take.duration_ms) > DECODE_DURATION_TOLERANCE_MS
+				|| decoded.channels < 1
+				|| decoded.channels > 2) {
+				this.#fail(cue.id, generation, "the decoded duration or channel count differs from the defs");
 				return;
 			}
 			const type = take.codec === "aac" ? AAC_TYPE : OPUS_TYPE;
@@ -378,8 +358,7 @@ export class ModSounds {
 		}
 		if (held === null || generation !== this.#generation) {
 			if (held !== null) {
-				const revoke =
-					this.#deps.revokeObjectUrl ?? ((value: string) => URL.revokeObjectURL(value));
+				const revoke = this.#deps.revokeObjectUrl ?? ((value: string) => URL.revokeObjectURL(value));
 				revoke(held.url);
 				this.#held.delete(take.hash);
 			}
@@ -392,9 +371,7 @@ export class ModSounds {
 	#pickTake(cue: ModSoundCue): ModSoundTake | null {
 		const canPlay = this.#deps.canPlayType ?? ((type: string) => new Audio().canPlayType(type));
 		const supportsAac = canPlay(AAC_MIME) !== "";
-		const group = cue.takes.filter((take) =>
-			supportsAac ? take.codec === "aac" : take.codec === "opus"
-		);
+		const group = cue.takes.filter((take) => (supportsAac ? take.codec === "aac" : take.codec === "opus"));
 		if (group.length === 0) return null;
 		return group[Math.floor(Math.random() * group.length)];
 	}

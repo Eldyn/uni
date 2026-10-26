@@ -218,7 +218,9 @@ function parseTest(raw: unknown): BindingTest | null {
 
 /** The step count of an `ancestor` test; anything but a positive integer gives the default. */
 function causeDepthOf(raw: unknown): number {
-	return typeof raw === "number" && Number.isInteger(raw) && raw > 0 ? raw : DEFAULT_CAUSE_DEPTH;
+	return typeof raw === "number" && Number.isInteger(raw) && raw > 0
+		? raw
+		: DEFAULT_CAUSE_DEPTH;
 }
 
 function parseStep(raw: unknown): AnimationStep | null {
