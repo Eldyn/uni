@@ -31,9 +31,10 @@ class StoreModSounds {
 		}
 	});
 
-	/** Installs the sounds listing of a `defs` packet. Replaces the registry. */
-	ingestDefs(payload: unknown): void {
-		this.#layer.ingestDefs(payload);
+	/** Installs the sounds listing of a `defs` packet. Replaces the registry
+	 *  unless the same cache key arrives again with a live registry. */
+	ingestDefs(payload: unknown, cacheKey?: string | null): void {
+		this.#layer.ingestDefs(payload, cacheKey);
 		this.revision += 1;
 	}
 

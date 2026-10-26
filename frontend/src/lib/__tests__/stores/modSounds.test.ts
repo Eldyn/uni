@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 import { storeModSounds } from "$stores/modSounds.svelte";
 
 const HASH = "74f81fe167d99b4cb41d6d0ccda82278caee9f3e2f25d5e5a3936ff3dcec60d0";
@@ -62,5 +62,26 @@ describe("storeModSounds", () => {
 			]
 		});
 		expect(storeModSounds.has("sfxmod:sfx.ui.tick")).toBe(false);
+	});
+
+	it("keeps the registry when the cache key is unchanged", async () => {
+		storeModSounds.ingestDefs(payload(), "key-1");
+		storeModSounds.load("sfxmod:apple");
+		await vi.waitFor(() => expect(storeModSounds.failed("sfxmod:apple")).toBe(true));
+
+		storeModSounds.ingestDefs(payload(), "key-1");
+
+		expect(storeModSounds.failed("sfxmod:apple")).toBe(true);
+	});
+
+	it("replaces the registry when the cache key changes", async () => {
+		storeModSounds.ingestDefs(payload(), "key-1");
+		storeModSounds.load("sfxmod:apple");
+		await vi.waitFor(() => expect(storeModSounds.failed("sfxmod:apple")).toBe(true));
+
+		storeModSounds.ingestDefs(payload(), "key-2");
+
+		expect(storeModSounds.has("sfxmod:apple")).toBe(true);
+		expect(storeModSounds.failed("sfxmod:apple")).toBe(false);
 	});
 });

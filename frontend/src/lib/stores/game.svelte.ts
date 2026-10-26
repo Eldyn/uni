@@ -1132,7 +1132,10 @@ class StoreGame implements SessionStore {
 				bindingRegistry.ingestDefs(env.data.payload);
 				storeModTexts.ingestDefs(env.data.payload);
 				storeModGlossary.ingestDefs(env.data.payload);
-				storeModSounds.ingestDefs(env.data.payload);
+				// INFO: the card-defs store installs first, so its cache key names
+				// the mod content this defs frame carries. A repeated key lets the
+				// sound registry keep its verified blobs across a redial.
+				storeModSounds.ingestDefs(env.data.payload, storeCardDefs.cacheKey);
 				break;
 			}
 			case "match_start": {

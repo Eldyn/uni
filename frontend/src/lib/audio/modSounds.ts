@@ -117,6 +117,8 @@ export class ModSounds {
 	#held = new Map<string, HeldSound>();
 	#logged = new Set<string>();
 	#pins = new Map<string, number>();
+	/** Cache key of the installed registry, or null when none was given. */
+	#cacheKey: string | null = null;
 	#generation = 0;
 
 	constructor(deps: ModSoundsDeps) {
@@ -131,9 +133,22 @@ export class ModSounds {
 		return this.#deps.now?.() ?? Date.now();
 	}
 
-	/** Reads `mods[].sounds` of a `defs` packet. Replaces the previous registry. */
-	ingestDefs(payload: unknown): void {
+	/**
+	 * @brief Reads `mods[].sounds` of a `defs` packet. Replaces the previous
+	 *        registry, unless the same `cacheKey` arrives again while a
+	 *        registry is installed: the decodable blobs are already right.
+	 */
+	ingestDefs(payload: unknown, cacheKey?: string | null): void {
+		if (
+			cacheKey !== undefined &&
+			cacheKey !== null &&
+			cacheKey === this.#cacheKey &&
+			this.#cues.size > 0
+		) {
+			return;
+		}
 		this.clear();
+		this.#cacheKey = cacheKey ?? null;
 		if (!isRecord(payload) || !Array.isArray(payload.mods)) return;
 		for (const rawMod of payload.mods) {
 			if (!isRecord(rawMod) || typeof rawMod.id !== "string") continue;
@@ -427,6 +442,7 @@ export class ModSounds {
 		this.#states.clear();
 		this.#logged.clear();
 		this.#pins.clear();
+		this.#cacheKey = null;
 		const revoke = this.#deps.revokeObjectUrl ?? ((url: string) => URL.revokeObjectURL(url));
 		for (const held of this.#held.values()) {
 			revoke(held.url);

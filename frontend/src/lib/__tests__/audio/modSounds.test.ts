@@ -285,6 +285,55 @@ function evictionHarness(): EvictionHarness {
 	};
 }
 
+describe("ModSounds cache generation", () => {
+	it("keeps a loaded cue when the cache key is unchanged", async () => {
+		const h = harness();
+		h.layer.ingestDefs(h.payload(), "key-1");
+		h.layer.load("sfxmod:apple");
+		await vi.waitFor(() => expect(h.layer.definitionFor("sfxmod:apple")).toBeDefined());
+
+		h.layer.ingestDefs(h.payload(), "key-1");
+
+		expect(h.layer.definitionFor("sfxmod:apple")).toBeDefined();
+		expect(h.revoked).toEqual([]);
+		expect(h.fetch).toHaveBeenCalledOnce();
+	});
+
+	it("replaces the registry and revokes its blobs when the cache key changes", async () => {
+		const h = harness();
+		h.layer.ingestDefs(h.payload(), "key-1");
+		h.layer.load("sfxmod:apple");
+		await vi.waitFor(() => expect(h.layer.definitionFor("sfxmod:apple")).toBeDefined());
+
+		h.layer.ingestDefs(h.payload(), "key-2");
+
+		expect(h.revoked).toEqual(["blob:0"]);
+		expect(h.layer.has("sfxmod:apple")).toBe(true);
+		expect(h.layer.definitionFor("sfxmod:apple")).toBeUndefined();
+	});
+
+	it("replaces a keyed registry when the next frame carries no key", async () => {
+		const h = harness();
+		h.layer.ingestDefs(h.payload(), "key-1");
+		h.layer.load("sfxmod:apple");
+		await vi.waitFor(() => expect(h.layer.definitionFor("sfxmod:apple")).toBeDefined());
+
+		h.layer.ingestDefs(h.payload());
+
+		expect(h.revoked).toEqual(["blob:0"]);
+		expect(h.layer.definitionFor("sfxmod:apple")).toBeUndefined();
+	});
+
+	it("installs a payload under an unchanged key when the registry is empty", () => {
+		const h = harness();
+		h.layer.ingestDefs({ mods: [] }, "key-1");
+
+		h.layer.ingestDefs(h.payload(), "key-1");
+
+		expect(h.layer.has("sfxmod:apple")).toBe(true);
+	});
+});
+
 describe("ModSounds eviction pins", () => {
 	it("keeps a pinned cue under budget pressure", async () => {
 		const h = evictionHarness();
