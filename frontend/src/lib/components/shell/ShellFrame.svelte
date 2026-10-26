@@ -1,11 +1,39 @@
 <script lang="ts">
 	import TopBar from "./TopBar.svelte";
 	import NavBar from "./NavBar.svelte";
+	import ContextSidebar from "./ContextSidebar.svelte";
+	import ContextBottomBar from "./ContextBottomBar.svelte";
 	import type { Snippet } from "svelte";
 	import { onMount } from "svelte";
 	import { initKeyboardAccelerators } from "$lib/actions/keyboardAccelerators";
+	import { storeNavContext } from "$stores/navContext.svelte";
+	import { storeMenu } from "$stores/menu.svelte";
+	import { storeNavigation } from "$stores/navigation.svelte";
 
 	let { children }: { children: Snippet } = $props();
+
+	const hasContext = $derived(storeNavContext.current !== undefined);
+	let contextMoreOpen = $state(false);
+
+	// The bar unmounts with its context, so its bound sheet state must not
+	// outlive it (or reopen the sheet when the next context mounts).
+	$effect(() => {
+		if (!hasContext) contextMoreOpen = false;
+	});
+
+	// INFO: the title swap jumps Shop -> Collection with the More sheet open;
+	// the next screen's sheet must not open with the last screen's items.
+	$effect(() => {
+		void storeNavigation.current;
+		contextMoreOpen = false;
+	});
+
+	// INFO: the chat launcher is fixed bottom-right and would cover the menu
+	// grid or the More sheet. Single owner so neither clears the other's flag.
+	$effect(() => {
+		document.body.toggleAttribute("data-menu-open", storeMenu.isOpen || contextMoreOpen);
+		return () => document.body.removeAttribute("data-menu-open");
+	});
 
 	onMount(() => initKeyboardAccelerators());
 </script>
@@ -13,7 +41,19 @@
 <div class="shell-frame">
 	<TopBar />
 	<div class="shell-body">
-		<NavBar />
+		<NavBar {hasContext} />
+		{#if storeNavContext.current}
+			<!-- Before the rail in source so column-reverse puts it at the very
+			     bottom; only one of the two is ever visible. -->
+			<div class="shell-context-bottom">
+				{#key storeNavigation.current}
+					<ContextBottomBar context={storeNavContext.current} bind:moreOpen={contextMoreOpen} />
+				{/key}
+			</div>
+			<div class="shell-context-rail">
+				<ContextSidebar context={storeNavContext.current} />
+			</div>
+		{/if}
 		<main class="shell-content">
 			{@render children()}
 		</main>
@@ -41,10 +81,24 @@
 		min-height: 0;
 		overflow-y: auto;
 	}
+	.shell-context-rail,
+	.shell-context-bottom {
+		flex: none;
+		min-height: 0;
+	}
+
+	@media (max-width: 767px) and (min-height: 600px) {
+		.shell-context-rail {
+			display: none;
+		}
+	}
 
 	@media (min-width: 768px), (max-height: 599px) {
 		.shell-body {
 			flex-direction: row;
+		}
+		.shell-context-bottom {
+			display: none;
 		}
 	}
 </style>

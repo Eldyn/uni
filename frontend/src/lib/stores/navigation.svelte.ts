@@ -27,7 +27,7 @@ export type AppScreen =
 	| "decks"
 	| "shop"
 	| "wardrobe"
-	| "customisation"
+	| "collection"
 	| "settings";
 
 const SCREEN_PATHS: Record<AppScreen, string> = {
@@ -40,7 +40,7 @@ const SCREEN_PATHS: Record<AppScreen, string> = {
 	decks: "/decks",
 	shop: "/shop",
 	wardrobe: "/wardrobe",
-	customisation: "/customisation",
+	collection: "/collection",
 	settings: "/settings"
 };
 
@@ -50,11 +50,14 @@ const PATH_SCREENS: Record<string, AppScreen> = Object.fromEntries(
 
 /**
  * Old paths that now land on a different screen. The Wardrobe is part of
- * Customisation, so `/wardrobe` opens the hub and keeps it the single entry
- * point; the editor stays reachable in-app with its slot preselected.
+ * My Collection, so `/wardrobe` opens the hub and keeps it the single entry
+ * point; the editor stays reachable in-app with its slot preselected. The hub
+ * itself used to live at `/customisation`. A screen name persisted in
+ * localStorage goes through the same map, keyed by its old path.
  */
 const PATH_REDIRECTS: Record<string, AppScreen> = {
-	"/wardrobe": "customisation"
+	"/wardrobe": "collection",
+	"/customisation": "collection"
 };
 
 /** Maps a screen to the URL path it should be reachable at. */
@@ -95,6 +98,8 @@ interface HistoryState {
 	settingsOpen: boolean;
 	verifyModalOpen?: boolean;
 	resetModalOpen?: boolean;
+	/** In-app entries below this one; 0 is the entry the app loaded on. */
+	depth?: number;
 }
 
 /**
@@ -113,7 +118,7 @@ const SCREEN_GUARDS: Partial<Record<AppScreen, () => boolean>> = {
 	profile: () => storeAuth.isLoggedIn || storeAuth.isGuest,
 	stats: () => storeAuth.isLoggedIn || storeAuth.isGuest,
 	wardrobe: () => storeAuth.isLoggedIn || storeAuth.isGuest,
-	customisation: () => storeAuth.isLoggedIn || storeAuth.isGuest
+	collection: () => storeAuth.isLoggedIn || storeAuth.isGuest
 };
 
 /**
@@ -130,7 +135,7 @@ const PERSISTED_SCREENS = new Set<AppScreen>([
 	"decks",
 	"shop",
 	"wardrobe",
-	"customisation"
+	"collection"
 ]);
 
 /** A screen's veto on leaving it: false keeps the user on the screen. */
@@ -206,7 +211,7 @@ export class StoreNavigation {
 	activeResetToken = $state<string | null>(null);
 
 	/**
-	 * The slot the Wardrobe should open on. The customisation hub sets it when
+	 * The slot the Wardrobe should open on. The collection hub sets it when
 	 * it hands an avatar category over to the editor, and the Wardrobe consumes
 	 * it on mount.
 	 */
@@ -237,6 +242,8 @@ export class StoreNavigation {
 	openCreateLobbyOnArrival = $state(false);
 
 	#screenRestored = false;
+
+	#historyDepth = 0;
 
 	#leaveGuard: LeaveGuard | null = null;
 
@@ -291,6 +298,8 @@ export class StoreNavigation {
 		// have nothing to restore from and the *next* back would skip straight
 		// past the app (closing the tab/going to the real previous page).
 		if (typeof window !== "undefined") {
+			// A reload keeps the entries below it, so keep counting from them.
+			this.#historyDepth = (window.history.state as HistoryState | null)?.depth ?? 0;
 			window.history.replaceState(
 				this.#historyState,
 				"",
@@ -315,8 +324,9 @@ export class StoreNavigation {
 				return;
 			}
 
-			const localScreen = localStorage.getItem("currentScreen");
-			if (!localScreen) return;
+			const storedScreen = localStorage.getItem("currentScreen");
+			if (!storedScreen) return;
+			const localScreen = PATH_REDIRECTS[`/${storedScreen}`] ?? storedScreen;
 			if (!storeAuth.isLoggedIn) {
 				localStorage.removeItem("currentScreen");
 				return;
@@ -337,8 +347,14 @@ export class StoreNavigation {
 			authTab: this.authTab,
 			settingsOpen: this.isSettingsOpen,
 			verifyModalOpen: this.isVerifyModalOpen,
-			resetModalOpen: this.isResetModalOpen
+			resetModalOpen: this.isResetModalOpen,
+			depth: this.#historyDepth
 		};
+	}
+
+	#pushHistory(): void {
+		this.#historyDepth++;
+		window.history.pushState(this.#historyState, "", pathForScreen(this.current));
 	}
 
 	/** Restores a screen/modal state popped off `window.history` by a back or
@@ -346,6 +362,7 @@ export class StoreNavigation {
 	#onPopState = (event: PopStateEvent): void => {
 		const state = event.state as HistoryState | null;
 		if (!state) return;
+		this.#historyDepth = state.depth ?? 0;
 
 		const from = this.current;
 		const to = state.screen;
@@ -367,7 +384,7 @@ export class StoreNavigation {
 		}
 
 		if (this.#leaveGuard && !this.#leaveGuard(to)) {
-			window.history.pushState(this.#historyState, "", pathForScreen(this.current));
+			this.#pushHistory();
 			return;
 		}
 
@@ -378,7 +395,7 @@ export class StoreNavigation {
 		// browser's own pop, instead of applying an invalid destination.
 		const guard = SCREEN_GUARDS[to];
 		if (guard && !guard()) {
-			window.history.pushState(this.#historyState, "", pathForScreen(this.current));
+			this.#pushHistory();
 			return;
 		}
 
@@ -407,9 +424,11 @@ export class StoreNavigation {
 	 * caller passing a screen the app isn't actually in (no active lobby, no
 	 * live match) could land on a dead screen with no way out — the exact
 	 * corrupted-relogin symptom this fixes.
+	 * @param options.replace Swap the current history entry (same depth)
+	 * instead of pushing one, for tab-like moves such as Shop ⇄ My Collection.
 	 * @returns True if the navigation was applied, false if a guard refused it.
 	 */
-	goto(screen: AppScreen): boolean {
+	goto(screen: AppScreen, { replace = false }: { replace?: boolean } = {}): boolean {
 		if (screen === this.current) return true;
 		if (this.#leaveGuard && !this.#leaveGuard(screen)) return false;
 
@@ -429,7 +448,11 @@ export class StoreNavigation {
 			account_type: this.#accountType,
 			locale: storeI18n.locale
 		});
-		window.history.pushState(this.#historyState, "", pathForScreen(this.current));
+		if (replace) {
+			window.history.replaceState(this.#historyState, "", pathForScreen(this.current));
+		} else {
+			this.#pushHistory();
+		}
 		return true;
 	}
 
@@ -459,7 +482,7 @@ export class StoreNavigation {
 	gotoAuth(tab: "login" | "register" = "login"): void {
 		this.authTab = tab;
 		this.isAuthModalOpen = true;
-		window.history.pushState(this.#historyState, "", pathForScreen(this.current));
+		this.#pushHistory();
 	}
 
 	/**
@@ -476,9 +499,12 @@ export class StoreNavigation {
 
 	/**
 	 * @brief Returns to the previous screen, mirroring the back gesture.
+	 * With no in-app entry to return to (a deep link or reload opened this
+	 * screen), goes to Home instead of leaving the app.
 	 */
 	back(): void {
-		window.history.back();
+		if (this.#historyDepth > 0) window.history.back();
+		else this.goto("main");
 	}
 
 	/**
@@ -488,7 +514,7 @@ export class StoreNavigation {
 	 */
 	openSettings(): void {
 		this.isSettingsOpen = true;
-		window.history.pushState(this.#historyState, "", pathForScreen(this.current));
+		this.#pushHistory();
 	}
 
 	/**
@@ -509,7 +535,7 @@ export class StoreNavigation {
 	openVerifyModal(): void {
 		this.isVerifyModalOpen = true;
 		if (typeof window !== "undefined") {
-			window.history.pushState(this.#historyState, "", pathForScreen(this.current));
+			this.#pushHistory();
 		}
 	}
 
@@ -535,7 +561,7 @@ export class StoreNavigation {
 	openResetModal(): void {
 		this.isResetModalOpen = true;
 		if (typeof window !== "undefined") {
-			window.history.pushState(this.#historyState, "", pathForScreen(this.current));
+			this.#pushHistory();
 		}
 	}
 

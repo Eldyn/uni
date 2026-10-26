@@ -19,6 +19,10 @@
 	import { storeAuth } from "$stores/auth.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import { storeNavigation } from "$stores/navigation.svelte";
+	import { storeNavContext } from "$stores/navContext.svelte";
+	import { storeShopSpace } from "$stores/shopSpace.svelte";
+	import type { CollectionSection } from "$stores/shopSpace.svelte";
+	import { collectionNavItems } from "$lib/shop/navItems";
 	import { storeShop } from "$stores/shop.svelte";
 	import * as messages from "$lib/paraglide/messages.js";
 
@@ -153,6 +157,21 @@
 		if (storeAvatar.loadout !== null && !userEdited) {
 			draft = cloneLoadout(storeAvatar.loadout);
 		}
+	});
+
+	$effect(() => {
+		storeShopSpace.remember("collection");
+		storeNavContext.current = {
+			items: collectionNavItems(locale),
+			// INFO: a getter, so picking a section restyles the nav without
+			// re-registering the whole context.
+			get activeId() {
+				return storeShopSpace.section;
+			},
+			onSelect: (id) => (storeShopSpace.section = id as CollectionSection),
+			onBack: () => storeNavigation.back()
+		};
+		return () => (storeNavContext.current = undefined);
 	});
 
 	const dirty = $derived(isDirty(draft, saved));

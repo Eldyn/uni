@@ -22,6 +22,8 @@ import { storeModal } from "$stores/modal.svelte";
 import { storeLobby } from "$stores/lobby.svelte";
 import { storeGame } from "$stores/game.svelte";
 import { storeMenu } from "$stores/menu.svelte";
+import { storeShopSpace } from "$stores/shopSpace.svelte";
+import { storeNavContext } from "$stores/navContext.svelte";
 
 function press(key: string, target: EventTarget = document.body) {
 	const event = new KeyboardEvent("keydown", { key, bubbles: true });
@@ -57,6 +59,12 @@ describe("keyboard accelerators", () => {
 		expect(gotoMock).toHaveBeenCalledWith("lobbies");
 	});
 
+	it.each(["shop", "collection"] as const)("4 reopens the last shop tab (%s)", (tab) => {
+		storeShopSpace.lastTab = tab;
+		press("4");
+		expect(gotoMock).toHaveBeenCalledWith(tab);
+	});
+
 	it("5 toggles the menu grid", () => {
 		press("5");
 		expect(storeMenu.isOpen).toBe(true);
@@ -64,6 +72,56 @@ describe("keyboard accelerators", () => {
 
 		press("5");
 		expect(storeMenu.isOpen).toBe(false);
+	});
+
+	describe("5 with a screen nav context", () => {
+		const BOTTOM_BAR_QUERY = "(max-width: 767px) and (min-height: 600px)";
+
+		function stubLayout(bottomBar: boolean) {
+			vi.stubGlobal("matchMedia", (query: string) => ({
+				matches: bottomBar && query === BOTTOM_BAR_QUERY,
+				media: query,
+				onchange: null,
+				addListener: vi.fn(),
+				removeListener: vi.fn(),
+				addEventListener: vi.fn(),
+				removeEventListener: vi.fn(),
+				dispatchEvent: vi.fn()
+			}));
+		}
+
+		beforeEach(() => {
+			storeNavContext.current = {
+				items: [],
+				activeId: "",
+				onSelect: () => {},
+				onBack: () => {}
+			};
+		});
+
+		afterEach(() => {
+			storeNavContext.current = undefined;
+			vi.unstubAllGlobals();
+		});
+
+		it("does nothing on the bottom-bar layout, where the menu is hidden", () => {
+			stubLayout(true);
+			press("5");
+			expect(storeMenu.isOpen).toBe(false);
+		});
+
+		it("still toggles the menu on the rail layout", () => {
+			stubLayout(false);
+			press("5");
+			expect(storeMenu.isOpen).toBe(true);
+		});
+
+		it("still toggles the menu on the bottom-bar layout without a context", () => {
+			stubLayout(true);
+			storeNavContext.current = undefined;
+			press("5");
+			expect(storeMenu.isOpen).toBe(true);
+		});
 	});
 
 	it("C opens chat", () => {

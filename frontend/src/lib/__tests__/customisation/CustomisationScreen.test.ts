@@ -12,6 +12,8 @@ import { setShopBackend, storeShop } from "$lib/stores/shop.svelte";
 import { avatarFixture, FIXTURE_BOB } from "$lib/__tests__/avatar/avatarFixture";
 import type { Catalogue, CatalogueItem, CosmeticSlot } from "$lib/avatar/types";
 import type { PopularItem } from "$lib/shop/shopBackend";
+import { storeNavContext } from "$stores/navContext.svelte";
+import { storeShopSpace } from "$stores/shopSpace.svelte";
 
 vi.mock("@threlte/core", () => ({
 	Canvas: MockThrelte,
@@ -32,7 +34,7 @@ const { storeAvatar } = vi.hoisted(() => ({
 }));
 
 const { storeNavigation } = vi.hoisted(() => ({
-	storeNavigation: { goto: vi.fn(), openWardrobe: vi.fn() }
+	storeNavigation: { goto: vi.fn(), openWardrobe: vi.fn(), back: vi.fn() }
 }));
 
 const { shopMock } = vi.hoisted(() => ({
@@ -327,5 +329,62 @@ describe("CustomisationScreen", () => {
 		};
 		expect(saved.slots.eyes?.item).toBe("uni:eyes_wide");
 		expect(saved.slots.eyes?.colours).toEqual(["basic:green"]);
+	});
+});
+
+describe("CustomisationScreen nav context", () => {
+	const COLLECTION_SECTION_IDS = [
+		"avatar",
+		"cards",
+		"board",
+		"rules",
+		"background",
+		"palettes",
+		"fx"
+	];
+
+	beforeEach(() => {
+		storeShopSpace.section = "avatar";
+		storeShopSpace.remember("shop");
+		storeNavContext.current = undefined;
+		storeNavigation.back.mockReset();
+	});
+
+	it("registers the collection sections and remembers the collection tab on mount", () => {
+		render(CustomisationScreen);
+		flushSync();
+
+		expect(storeNavContext.current?.items.map((item) => item.id)).toEqual(COLLECTION_SECTION_IDS);
+		expect(storeNavContext.current?.activeId).toBe("avatar");
+		expect(storeShopSpace.lastTab).toBe("collection");
+	});
+
+	it("selecting a section stores it and marks it active", () => {
+		render(CustomisationScreen);
+		flushSync();
+
+		storeNavContext.current?.onSelect("palettes");
+		flushSync();
+
+		expect(storeShopSpace.section).toBe("palettes");
+		expect(storeNavContext.current?.activeId).toBe("palettes");
+	});
+
+	it("goes back through the navigation store", () => {
+		render(CustomisationScreen);
+		flushSync();
+
+		storeNavContext.current?.onBack();
+
+		expect(storeNavigation.back).toHaveBeenCalledOnce();
+	});
+
+	it("clears the nav context on unmount", () => {
+		const { unmount } = render(CustomisationScreen);
+		flushSync();
+
+		unmount();
+
+		expect(storeNavContext.current).toBeUndefined();
 	});
 });

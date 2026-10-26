@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { storeNavigation } from "$stores/navigation.svelte";
+	import { storeNavigation, type AppScreen } from "$stores/navigation.svelte";
 	import { storeAuth } from "$stores/auth.svelte";
 	import { storeAvatar } from "$stores/avatar.svelte";
 	import { storeLobby } from "$stores/lobby.svelte";
@@ -19,13 +19,28 @@
 		decks: () => m.decks_title({}, { locale: storeI18n.locale }),
 		shop: () => m.shop_title({}, { locale: storeI18n.locale }),
 		wardrobe: () => m.wardrobe_title({}, { locale: storeI18n.locale }),
-		customisation: () => m.customisation_title({}, { locale: storeI18n.locale }),
+		collection: () => m.collection_title({}, { locale: storeI18n.locale }),
 		profile: () => m.profile_title({}, { locale: storeI18n.locale }),
 		stats: () => m.leaderboard_title({}, { locale: storeI18n.locale }),
 		settings: () => m.settings_title({}, { locale: storeI18n.locale })
 	};
 
+	// Shop and My Collection are two tabs of one space; the title flips between them.
+	const TITLE_SWAPS: Partial<Record<AppScreen, AppScreen>> = {
+		shop: "collection",
+		collection: "shop"
+	};
+
 	const title = $derived(SCREEN_TITLES[storeNavigation.current]?.() ?? "");
+	const swapTarget = $derived(TITLE_SWAPS[storeNavigation.current]);
+	const swapLabel = $derived(
+		swapTarget
+			? m.title_swap_to(
+					{ target: SCREEN_TITLES[swapTarget]?.() ?? "" },
+					{ locale: storeI18n.locale }
+				)
+			: ""
+	);
 	// The lobby screen promotes its settings control into the topbar on mobile
 	// (the secondary header keeps it on desktop), so the topbar needs to know
 	// when to make room for it.
@@ -60,6 +75,16 @@
 <header class="shell-topbar">
 	<div class="shell-topbar-left">
 		<h1 class="shell-topbar-title" class:hide-mobile-title={isLobbyScreen}>{title}</h1>
+		{#if swapTarget}
+			<button
+				class="shell-topbar-swap pixel-corners"
+				onclick={() => storeNavigation.goto(swapTarget, { replace: true })}
+				title={swapLabel}
+				aria-label={swapLabel}
+			>
+				<i class="pia pixelart-icons-font-arrows-horizontal" aria-hidden="true"></i>
+			</button>
+		{/if}
 		{#if storeTopbarContent.actions}
 			<div class="shell-topbar-actions">
 				{@render storeTopbarContent.actions()}
@@ -105,17 +130,20 @@
 		<button
 			class="shell-topbar-identity"
 			onclick={openProfile}
+			aria-label={storeAuth.username}
 			aria-keyshortcuts={acceleratorKey("profile")}
 		>
 			<Avatar loadout={storeAvatar.loadout} size={32} />
-			<TextEffects
-				text={storeAuth.username}
-				effect="undulate"
-				class="font-tiny text-accent"
-				amplitude={6}
-				speed={2}
-				frequency={0.15}
-			/>
+			<span class="shell-topbar-username">
+				<TextEffects
+					text={storeAuth.username}
+					effect="undulate"
+					class="font-tiny text-accent"
+					amplitude={6}
+					speed={2}
+					frequency={0.15}
+				/>
+			</span>
 		</button>
 		{#if showBalance}
 			<BalanceChip balance={storeShop.balance} />
@@ -135,6 +163,7 @@
 		padding: var(--space-2) var(--space-4);
 		background: var(--bg);
 		border-bottom: 2px solid var(--border);
+		--swap-glyph-size: 1.75rem;
 	}
 	.shell-topbar-left {
 		display: flex;
@@ -146,6 +175,36 @@
 		font-family: var(--heading);
 		font-size: var(--text-title);
 		margin: 0;
+		min-width: 0;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.shell-topbar-swap {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		min-width: 44px;
+		min-height: 44px;
+		padding: 0;
+		background: transparent;
+		border: 2px solid var(--border);
+		color: var(--text-h);
+		font-size: var(--swap-glyph-size);
+		cursor: pointer;
+	}
+	.shell-topbar-swap:hover {
+		border-color: var(--accent);
+		color: var(--accent);
+	}
+	/* The pixel-corners clip hides any outline drawn outside the box, so the
+	   focus ring sits inside the border. */
+	.shell-topbar-swap:focus-visible {
+		border-color: var(--accent);
+		color: var(--accent);
+		outline: 2px solid var(--accent);
+		outline-offset: -6px;
 	}
 	.shell-topbar-exit {
 		display: flex;
@@ -185,6 +244,21 @@
 		}
 	}
 	@media (max-width: 767px) and (min-height: 600px) {
+		/* The phone row shares its width with the swap and identity buttons, so
+		   the identity drops to its avatar and long titles ("My Collection")
+		   step down a size instead of wrapping. */
+		.shell-topbar {
+			--swap-glyph-size: 28px;
+		}
+		.shell-topbar-title {
+			font-size: clamp(0.875rem, 4vw - 0.125rem, 1.25rem);
+		}
+		.shell-topbar-username {
+			display: none;
+		}
+		.shell-topbar-right {
+			flex-shrink: 0;
+		}
 		.shell-topbar-title.hide-mobile-title {
 			display: none;
 		}

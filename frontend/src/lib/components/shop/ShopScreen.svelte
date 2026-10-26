@@ -25,6 +25,10 @@
 	import { storeAvatar } from "$stores/avatar.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import { storeNavigation } from "$stores/navigation.svelte";
+	import { storeNavContext } from "$stores/navContext.svelte";
+	import { storeShopSpace } from "$stores/shopSpace.svelte";
+	import type { ShopFeed } from "$stores/shopSpace.svelte";
+	import { shopNavItems } from "$lib/shop/navItems";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import MarketplaceCard from "$components/shop/MarketplaceCard.svelte";
 	import ShopFilters from "$components/shop/ShopFilters.svelte";
@@ -432,6 +436,21 @@
 	$effect(() => {
 		// INFO: an expired session goes to the login flow, not a blank shop.
 		if (needsLogin) storeNavigation.gotoAuth("login");
+	});
+
+	$effect(() => {
+		storeShopSpace.remember("shop");
+		storeNavContext.current = {
+			items: shopNavItems(locale),
+			// INFO: a getter, so picking a feed restyles the nav without
+			// re-registering the whole context.
+			get activeId() {
+				return storeShopSpace.feed;
+			},
+			onSelect: (id) => (storeShopSpace.feed = id as ShopFeed),
+			onBack: () => storeNavigation.back()
+		};
+		return () => (storeNavContext.current = undefined);
 	});
 
 	function focusCard(index: number): void {

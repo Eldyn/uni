@@ -14,6 +14,8 @@ import { setShopBackend, storeShop } from "$lib/stores/shop.svelte";
 import { storeAuth } from "$stores/auth.svelte";
 import { storeAvatar } from "$stores/avatar.svelte";
 import { storeNavigation } from "$stores/navigation.svelte";
+import { storeNavContext } from "$stores/navContext.svelte";
+import { storeShopSpace } from "$stores/shopSpace.svelte";
 import type { BuyResult, PopularItem } from "$lib/shop/shopBackend";
 import type { Catalogue } from "$lib/avatar/types";
 import type { RuleSetItem } from "$lib/shop/rules";
@@ -74,7 +76,9 @@ vi.mock("@threlte/core", () => ({
 	useThrelte: () => ({ invalidate: vi.fn() })
 }));
 
-vi.mock("$stores/navigation.svelte", () => ({ storeNavigation: { gotoAuth: vi.fn() } }));
+vi.mock("$stores/navigation.svelte", () => ({
+	storeNavigation: { gotoAuth: vi.fn(), back: vi.fn() }
+}));
 
 vi.mock("$stores/auth.svelte", () => ({
 	storeAuth: { isGuest: false, isLoggedIn: true }
@@ -910,5 +914,54 @@ describe("ShopScreen", () => {
 
 		expect(previewStage(container).dataset.previewSkin).toBe("uni:neon:volt");
 		expect(previewStage(container).dataset.previewShape).toBe("uni:round");
+	});
+});
+
+describe("ShopScreen nav context", () => {
+	const SHOP_FEED_IDS = ["home", "new", "popular", "sale", "cheapest", "wishlist"];
+
+	beforeEach(() => {
+		storeShopSpace.feed = "home";
+		storeShopSpace.remember("collection");
+		storeNavContext.current = undefined;
+		storeNavigation.back.mockReset();
+	});
+
+	it("registers the shop feeds and remembers the shop tab on mount", () => {
+		render(ShopScreen);
+		flushSync();
+
+		expect(storeNavContext.current?.items.map((item) => item.id)).toEqual(SHOP_FEED_IDS);
+		expect(storeNavContext.current?.activeId).toBe("home");
+		expect(storeShopSpace.lastTab).toBe("shop");
+	});
+
+	it("selecting a feed stores it and marks it active", () => {
+		render(ShopScreen);
+		flushSync();
+
+		storeNavContext.current?.onSelect("sale");
+		flushSync();
+
+		expect(storeShopSpace.feed).toBe("sale");
+		expect(storeNavContext.current?.activeId).toBe("sale");
+	});
+
+	it("goes back through the navigation store", () => {
+		render(ShopScreen);
+		flushSync();
+
+		storeNavContext.current?.onBack();
+
+		expect(storeNavigation.back).toHaveBeenCalledOnce();
+	});
+
+	it("clears the nav context on unmount", () => {
+		const { unmount } = render(ShopScreen);
+		flushSync();
+
+		unmount();
+
+		expect(storeNavContext.current).toBeUndefined();
 	});
 });
