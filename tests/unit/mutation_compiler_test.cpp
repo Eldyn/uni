@@ -1496,6 +1496,75 @@ TEST_CASE("mutation compiler: chain-less by-verb sees the step after an empty th
     CHECK(RunInts(out) == "3");
 }
 
+TEST_CASE("mutation compiler: chain-less by-verb sees the steps under a veto") {
+    ConditionRegistry conditions;
+    conditions.Register(
+        "yes", [](EntityStore&, const json&, OpContext&) { return true; });
+    conditions.Register(
+        "no", [](EntityStore&, const json&, OpContext&) { return false; });
+
+    const BehaviorGraph compiled = CompileRuleSteps(json::parse(R"([
+        {"draw_cards": {"target": "@self", "count": 1}},
+        {"draw_cards": {"target": "@self", "count": 2}}])"));
+    MutationDef veto = MakeMutation("veto", BehaviorGraph{});
+    veto.where = json{{"no", json::object()}};
+    BehaviorGraph original = CompileMutations(compiled, {&veto});
+    const bool tagged = original.nodes.front().value("veto_head", false);
+    original.step_chain.clear();
+    MutationDef mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "remove_step", "draw_cards", false,
+        json());
+
+    std::string log;
+    BehaviorGraph out;
+    {
+        CaptureLog capture;
+        out = CompileMutations(original, {&mutation},
+                               RuleOptions("base:r", {"uni:marked"}));
+        log = capture.Text();
+    }
+
+    // INFO: a synthetic veto head is a condition guard; its `else` is the
+    //       guarded graph's entry, not a branch. It owns no step, so the
+    //       top-level count-1 step stays selectable by verb.
+    CHECK(tagged);
+    CHECK(log.find("only a nested branch step") == std::string::npos);
+    CHECK(log.find("inert") == std::string::npos);
+    CHECK(FindNodeWithCount(out, 1) == nullptr);
+    CHECK(FindNodeWithCount(out, 2) != nullptr);
+    CHECK(RunInts(out, &conditions) == "2");
+}
+
+TEST_CASE("mutation compiler: a single-route empty branch refuses by verb") {
+    const BehaviorGraph compiled = CompileRuleSteps(json::parse(R"([
+        {"id": "roll", "randomize": {"branches": [
+            {"weight": 1, "steps": []}]}},
+        {"draw_cards": {"target": "@self", "count": 2}}])"));
+    BehaviorGraph original = compiled;
+    original.step_chain.clear();
+    MutationDef mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "remove_step", "draw_cards", false,
+        json());
+
+    std::string log;
+    BehaviorGraph out;
+    {
+        CaptureLog capture;
+        out = CompileMutations(original, {&mutation},
+                               RuleOptions("base:r", {"uni:marked"}));
+        log = capture.Text();
+    }
+
+    // INFO: without a chain, one route is either a real single branch or an
+    //       empty branch falling through to the next top-level step. Refuse
+    //       by verb with a specific diagnostic instead of hiding or patching
+    //       that step.
+    CHECK(log.find("single-route flow") != std::string::npos);
+    CHECK(log.find("only a nested branch step") == std::string::npos);
+    CHECK(FindNodeWithCount(out, 2) != nullptr);
+    CHECK(out.nodes == original.nodes);
+}
+
 TEST_CASE("mutation compiler: a chain-less flow remove refuses") {
     const BehaviorGraph compiled = CompileRuleSteps(json::parse(R"([
         {"id": "gate", "if": {"when": "1 == 1",
@@ -1559,5 +1628,41 @@ TEST_CASE("mutation compiler: a legacy if with an inline when is a flow head") {
     CHECK(log.find("matches no step") == std::string::npos);
     CHECK(log.find("only a nested branch step") == std::string::npos);
     CHECK(WalkInts(out, &conditions).tags == "7,1");
+}
+
+TEST_CASE("mutation compiler: a legacy if with an empty fork is a flow head") {
+    BehaviorGraph original;
+    original.nodes = json::array({
+        json{{"id", "gate"},
+             {"cases", json::array({json{{"when", {{"yes", json::object()}}},
+                                         {"next", "empty"}}})},
+             {"else", "empty"}},
+        json{{"id", "empty"}, {"branches", json::array()}},
+    });
+    original.raw = json{{"nodes", original.nodes}};
+    MutationDef mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "insert_before", "if", false,
+        json::parse(
+            R"([{"draw_cards": {"target": "@self", "count": 7}}])"));
+
+    ConditionRegistry conditions;
+    conditions.Register(
+        "yes", [](EntityStore&, const json&, OpContext&) { return true; });
+
+    std::string log;
+    BehaviorGraph out;
+    {
+        CaptureLog capture;
+        out = CompileMutations(original, {&mutation},
+                               RuleOptions("base:r", {"uni:marked"}));
+        log = capture.Text();
+    }
+
+    // INFO: only a head tagged by `ApplyVeto` is synthetic. A legacy flow whose
+    //       branch happens to be an empty fork is an authored `if`, so it stays
+    //       selectable instead of being misclassified as a veto.
+    CHECK(log.find("matches no step") == std::string::npos);
+    CHECK(FindNodeWithCount(out, 7) != nullptr);
+    CHECK(WalkInts(out, &conditions).tags == "7");
 }
 

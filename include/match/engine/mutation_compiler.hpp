@@ -104,9 +104,12 @@ struct MutationCompileOptions {
  * (its `<id>#guard` too); by `verb` it addresses a *top-level* step only: the
  * graph's `step_chain` entries when present, otherwise nodes that no flow step
  * owns as a branch entry. A nested branch step and a synthetic veto head
- * are never selectable by verb. A verb that matches more than one top-level
- * step is warned about and the first is used; a verb that matches only a
- * nested branch step is refused with a diagnostic. `insert_before`/
+ * (tagged by the compiler when a `veto` is folded) are never selectable by
+ * verb. A verb that matches more than one top-level step is warned about and
+ * the first is used; a verb that matches only a nested branch step is refused
+ * with a diagnostic; when a chain-less graph has a single-route flow, whose
+ * route may be an empty branch's fall-through, the by-verb match is refused
+ * with a diagnostic rather than guessing. `insert_before`/
  * `insert_after` land outside the target's guard. A `remove_step` removes the
  * guard node and every route into it. `replace_step` keeps the replaced step's
  * public id on the first replacement node. Two v1 mutations that edit one step

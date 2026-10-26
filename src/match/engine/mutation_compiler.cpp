@@ -37,7 +37,9 @@
  * Veto shape: a `branch` head node whose single case tests the veto `where`;
  * on match it routes to an empty `fork` terminator (a no-op end), otherwise its
  * `else` routes to the accumulated graph's entry. Multiple vetoes AND together
- * because each fold prepends its own head in mod-list order.
+ * because each fold prepends its own head in mod-list order. Every head carries
+ * the `veto_head` marker so a step mutation can tell it from an authored `if`
+ * whose branch happens to be an empty fork.
  *
  * Step mutations: a compiled step list is spliced into the flat node list. A
  * step is its verb node plus, when it has a `when`, the `<id>#guard` node in
@@ -60,6 +62,17 @@ constexpr const char* kCallOriginalOp = "call_original";
 
 /** INFO: the suffix the step compiler appends to a guarded step's entry. */
 constexpr std::string_view kGuardSuffix = "#guard";
+
+/**
+ * INFO: the node field `ApplyVeto` writes on the synthetic veto head.
+ *
+ * Tagging at creation is the only robust discriminator: an authored `if` whose
+ * branch is encoded as an empty `branches` fork has the same node shape. No
+ * production path creates a veto head other than `ApplyVeto`, so an untagged
+ * graph is always an authored flow (a hand-built copy of the synthetic shape is
+ * treated as one too).
+ */
+constexpr const char* kVetoHeadField = "veto_head";
 
 /** INFO: top-level route keys that hold a single node id. */
 constexpr const char* kSingleRoutes[] = {"next", "else", "default",
@@ -429,6 +442,7 @@ json ApplyVeto(const json& current, const modload::MutationDef& mutation,
     head["cases"] = json::array(
         {json{{"when", *mutation.where}, {"next", end_id}}});
     head["else"] = EntryId(current);
+    head[kVetoHeadField] = true;
 
     json terminator = json::object();
     terminator["id"] = end_id;
@@ -517,33 +531,20 @@ const json* FindNodePointer(const json& nodes, const std::string& id) {
 /**
  * @brief True when `node` is a synthetic veto head, not a flow step.
  *
- * A veto head is a single-case `cases` node whose inline `when` routes to a
- * synthetic empty `branches` fork (the veto terminator). A legacy flow head
- * carries an inline `when` too, but its case routes into a real step, so the
- * terminator shape is what identifies the synthetic node. The head has no
- * public step verb, so a by-verb mutation cannot select it.
+ * `ApplyVeto` tags every head it creates with `kVetoHeadField`. The marker is
+ * the only discriminator: a legacy `if` whose branch is encoded as an empty
+ * `branches` fork has the same shape and is an authored flow head, so shape
+ * inference would misclassify it. A veto head has no public step verb, so a
+ * by-verb mutation cannot select it.
  */
-bool IsVetoHead(const json& node, const json& nodes) {
+bool IsVetoHead(const json& node) {
     if (!node.is_object()) return false;
-    const auto cases = node.find("cases");
-    if (cases == node.end() || !cases->is_array() || cases->size() != 1) {
-        return false;
-    }
-    const json& entry = cases->front();
-    if (!entry.is_object()) return false;
-    if (!entry.contains("when") || entry.contains("when_key")) return false;
-    const auto next = entry.find("next");
-    if (next == entry.end() || !next->is_string()) return false;
-    const json* terminator =
-        FindNodePointer(nodes, next->get<std::string>());
-    if (terminator == nullptr || !terminator->is_object()) return false;
-    const auto branches = terminator->find("branches");
-    return branches != terminator->end() && branches->is_array()
-           && branches->empty();
+    const auto found = node.find(kVetoHeadField);
+    return found != node.end() && found->is_boolean() && found->get<bool>();
 }
 
 /** @brief The verb a compiled step node implements, empty for non-steps. */
-std::string NodeVerb(const json& node, const json& nodes) {
+std::string NodeVerb(const json& node) {
     if (!node.is_object()) return std::string();
     const std::string id = StringField(node, "id");
     if (IsGuardId(id)) return std::string();  // A guard is not a step.
@@ -561,7 +562,7 @@ std::string NodeVerb(const json& node, const json& nodes) {
     if (node.contains("randomize")) return "randomize";
     if (node.contains("window")) return "open_window";
     if (node.contains("cases")) {
-        return IsVetoHead(node, nodes) ? std::string() : std::string("if");
+        return IsVetoHead(node) ? std::string() : std::string("if");
     }
     return std::string();
 }
@@ -613,6 +614,9 @@ std::set<std::string> ReachableFrom(const json& nodes, const std::string& entry)
 std::vector<std::string> FlowBranchTargets(const json& node) {
     std::vector<std::string> targets;
     if (!node.is_object()) return targets;
+    // INFO: a veto head is a condition guard, not a flow step. Its `else` is
+    //       the guarded graph's entry, not a branch, so it owns no step.
+    if (IsVetoHead(node)) return targets;
     const auto add = [&targets](const json* value) {
         if (value == nullptr || !value->is_string()) return;
         const std::string target = value->get<std::string>();
@@ -665,6 +669,26 @@ std::vector<std::string> FlowBranchTargets(const json& node) {
         }
     }
     return targets;
+}
+
+/**
+ * @brief True when a chain-less graph has a flow whose only route is ambiguous.
+ *
+ * Without `step_chain`, a flow node with exactly one route may be a real
+ * single-branch flow or an empty branch whose route is the continuation. A
+ * by-verb selector cannot tell whether the route target is a nested branch step
+ * or the next top-level step, so it must refuse rather than hide or patch one.
+ * Two routes to one target are not this shape: every branch is empty and the
+ * target is a shared fall-through continuation.
+ */
+bool HasAmbiguousSingleRouteFlow(const json& nodes) {
+    if (!nodes.is_array()) return false;
+    for (const json& node : nodes) {
+        if (!node.is_object()) continue;
+        if (IsGuardId(StringField(node, "id"))) continue;
+        if (FlowBranchTargets(node).size() == 1) return true;
+    }
+    return false;
 }
 
 /**
@@ -794,7 +818,7 @@ std::vector<std::size_t> VerbCandidates(const json& nodes,
         const std::string id = StringField(node, "id");
         if (IsGuardId(id)) continue;
         if (!nested.empty() && nested.count(id) != 0) continue;
-        if (NodeVerb(node, nodes).empty()) continue;
+        if (NodeVerb(node).empty()) continue;
         candidates.push_back(index);
     }
     return candidates;
@@ -815,7 +839,7 @@ bool MatchesOnlyNestedStep(const json& nodes,
             != candidates.end()) {
             continue;
         }
-        if (NodeVerb(nodes[index], nodes) == verb) return true;
+        if (NodeVerb(nodes[index]) == verb) return true;
     }
     return false;
 }
@@ -836,7 +860,7 @@ std::optional<StepMatch> FindStep(const json& nodes,
         }
     } else if (mutation.step_verb.has_value()) {
         for (std::size_t index : VerbCandidates(nodes, chain)) {
-            if (NodeVerb(nodes[index], nodes) == *mutation.step_verb) {
+            if (NodeVerb(nodes[index]) == *mutation.step_verb) {
                 matches.push_back(index);
             }
         }
@@ -846,7 +870,7 @@ std::optional<StepMatch> FindStep(const json& nodes,
     StepMatch match;
     match.verb_index = matches.front();
     match.node_id = StringField(nodes[match.verb_index], "id");
-    match.verb = NodeVerb(nodes[match.verb_index], nodes);
+    match.verb = NodeVerb(nodes[match.verb_index]);
     match.entry = match.node_id;
     const std::string guard = match.node_id + std::string(kGuardSuffix);
     for (std::size_t index = 0; index < nodes.size(); ++index) {
@@ -1036,7 +1060,7 @@ void RedirectExits(json& nodes, const std::set<std::string>& subtree,
             }
         });
         if (!old_continuation.empty()) continue;
-        const std::string verb = NodeVerb(node, nodes);
+        const std::string verb = NodeVerb(node);
         if (verb == "open_window") continue;  // `on_response` is an explicit stop.
         if ((node.contains("op") || node.contains("set")
              || node.contains("let"))
@@ -1623,7 +1647,7 @@ void WarnConflicts(const std::vector<const modload::MutationDef*>& selected,
             for (const json& node : nodes) {
                 if (!node.is_object()) continue;
                 if (StringField(node, "id") != edit.id) continue;
-                edit.verb = NodeVerb(node, nodes);
+                edit.verb = NodeVerb(node);
                 break;
             }
         } else if (mutation->step_verb.has_value()) {
@@ -1682,6 +1706,20 @@ void ApplyStepMutation(json& nodes, ParsedTables& tables,
         const bool nested_only =
             mutation.step_verb.has_value()
             && MatchesOnlyNestedStep(nodes, chain, *mutation.step_verb);
+        /* INFO: a chain-less flow with one route may be an empty branch whose
+         *       route is the continuation, so the step the verb names may be
+         *       top-level after all. Refuse with a reason instead of claiming
+         *       it is nested or absent. */
+        if (nested_only && chain.empty()
+            && HasAmbiguousSingleRouteFlow(nodes)) {
+            Logger::Warn(
+                "[MutationCompiler] mutation '", mutation.mutation_id,
+                "' verb '", *mutation.step_verb,
+                "' may name a step hidden by a single-route flow: without a "
+                "compiled step chain an empty branch's fall-through is "
+                "indistinguishable from a top-level step; inert");
+            return;
+        }
         Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
                      "' selector '",
                      mutation.step_id.has_value()
