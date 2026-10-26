@@ -1273,3 +1273,291 @@ TEST_CASE("mutation compiler: a guarded replace keeps the guard id") {
     CHECK(RunInts(out) == "9,8,2");
 }
 
+TEST_CASE("mutation compiler: a guarded non-first replace keeps the tail") {
+    const BehaviorGraph original = CompileRuleSteps(json::parse(R"([
+        {"id": "a", "draw_cards": {"target": "@self", "count": 1}},
+        {"id": "g", "when": "1 == 1",
+         "draw_cards": {"target": "@self", "count": 2}},
+        {"draw_cards": {"target": "@self", "count": 3}}])"));
+    REQUIRE(FindNode(original, "g#guard") != nullptr);
+    MutationDef mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "replace_step", "g", true,
+        json::parse(R"([{"when": "1 == 1",
+                         "draw_cards": {"target": "@self", "count": 9}}])"));
+
+    const BehaviorGraph out = CompileMutations(
+        original, {&mutation}, RuleOptions("base:r", {"uni:marked"}));
+
+    // INFO: the replacement starts at `<id>#guard`, so the splice must redirect
+    //       the incoming route to the *renamed* guard; the stale injected guard
+    //       id left the replacement and the tail unreachable.
+    const Walk walk = WalkInts(out);
+    CHECK(walk.tags == "1,9,3");
+    CHECK_FALSE(walk.aborted);
+    const json* previous = FindNode(out, "a");
+    REQUIRE(previous != nullptr);
+    CHECK((*previous)["next"] == "g#guard");
+    REQUIRE(FindNode(out, "g#guard") != nullptr);
+    CHECK(FindNode(out, "m0_s0#guard") == nullptr);
+    CHECK_FALSE(HasRouteTo(out, "m0_s0#guard"));
+}
+
+TEST_CASE("mutation compiler: $replaced keeps an inline expression unquoted") {
+    const BehaviorGraph original = CompileRuleSteps(json::parse(R"([
+        {"id": "one",
+         "draw_cards": {"target": "@self", "count": "@match.deck_size"}}])"));
+    MutationDef inline_mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "replace_step", "one", true,
+        json::parse(R"([{"draw_cards": {"target": "@self",
+                                        "count": "$replaced.count + 1"}}])"));
+    std::string log;
+    BehaviorGraph out;
+    {
+        CaptureLog capture;
+        out = CompileMutations(original, {&inline_mutation},
+                               RuleOptions("base:r", {"uni:marked"}));
+        log = capture.Text();
+    }
+    // INFO: the old count is an expression, so the mention must splice its
+    //       source; quoting it produced `'@match.deck_size' + 1`, which does
+    //       not type check and silently inerts the mutation.
+    CHECK(log.find("inert") == std::string::npos);
+    const json* applied = FindNode(out, "one");
+    REQUIRE(applied != nullptr);
+    CHECK((*applied)["args"]["n"] == json{{"$expression",
+                                           "(@match.deck_size) + 1"}});
+
+    // INFO: the exact form still unwraps to the old expression.
+    MutationDef exact_mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "replace_step", "one", true,
+        json::parse(R"([{"add_status": {"target": "@self",
+                                        "status": "uni:debt",
+                                        "magnitude": "$replaced.count"}}])"));
+    const BehaviorGraph exact = CompileMutations(
+        original, {&exact_mutation}, RuleOptions("base:r", {"uni:marked"}));
+    const json* replaced = FindNode(exact, "one");
+    REQUIRE(replaced != nullptr);
+    CHECK((*replaced)["args"]["magnitude"]
+          == json{{"$expression", "@match.deck_size"}});
+}
+
+TEST_CASE("mutation compiler: $replaced inlines source-valued flow arguments") {
+    // INFO: `let.value` is stored as its authored source.
+    const BehaviorGraph let_original = CompileRuleSteps(json::parse(R"([
+        {"id": "half", "let": {"name": "half", "value": "@match.deck_size"}},
+        {"draw_cards": {"target": "@self", "count": 2}}])"));
+    MutationDef let_mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "replace_step", "half", true,
+        json::parse(
+            R"([{"let": {"name": "copy", "value": "$replaced.value + 1"}}])"));
+    std::string let_log;
+    BehaviorGraph let_out;
+    {
+        CaptureLog capture;
+        let_out = CompileMutations(let_original, {&let_mutation},
+                                   RuleOptions("base:r", {"uni:marked"}));
+        let_log = capture.Text();
+    }
+    CHECK(let_log.find("inert") == std::string::npos);
+    CHECK(let_out.expressions.count("half#let") == 1);
+
+    // INFO: an `if` condition keeps its authored source on `when_source`.
+    const BehaviorGraph if_original = CompileRuleSteps(json::parse(R"([
+        {"id": "gate", "if": {"when": "@match.deck_size > 5", "then": [
+            {"draw_cards": {"target": "@self", "count": 1}}]}},
+        {"draw_cards": {"target": "@self", "count": 2}}])"));
+    MutationDef if_mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "replace_step", "gate", true,
+        json::parse(R"([{"if": {"when": "$replaced.when && @match.turn >= 0",
+                               "then": [], "else": []}}])"));
+    std::string if_log;
+    BehaviorGraph if_out;
+    {
+        CaptureLog capture;
+        if_out = CompileMutations(if_original, {&if_mutation},
+                                  RuleOptions("base:r", {"uni:marked"}));
+        if_log = capture.Text();
+    }
+    CHECK(if_log.find("inert") == std::string::npos);
+    CHECK(if_out.conditions.count("gate#when") == 1);
+
+    // INFO: a window option may be an expression source too.
+    const BehaviorGraph window_original = CompileRuleSteps(json::parse(R"([
+        {"id": "win", "open_window": {
+            "responders": "@next", "duration_ms": "@match.deck_size"}},
+        {"draw_cards": {"target": "@self", "count": 2}}])"));
+    MutationDef window_mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "replace_step", "win", true,
+        json::parse(R"([{"open_window": {
+            "responders": "$replaced.responders",
+            "duration_ms": "$replaced.duration_ms + 1"}}])"));
+    std::string window_log;
+    BehaviorGraph window_out;
+    {
+        CaptureLog capture;
+        window_out = CompileMutations(window_original, {&window_mutation},
+                                      RuleOptions("base:r", {"uni:marked"}));
+        window_log = capture.Text();
+    }
+    CHECK(window_log.find("inert") == std::string::npos);
+    const json* window = FindNode(window_out, "win");
+    REQUIRE(window != nullptr);
+    CHECK((*window)["window"]["duration_ms"]
+          == json{{"$expression", "(@match.deck_size) + 1"}});
+    CHECK((*window)["window"]["responders"] == json{{"$expression", "@next"}});
+}
+
+TEST_CASE("mutation compiler: chain-less by-verb skips an if else branch") {
+    const BehaviorGraph compiled = CompileRuleSteps(json::parse(R"([
+        {"id": "gate", "if": {"when": "1 == 1",
+            "then": [{"draw_cards": {"target": "@self", "count": 1}}],
+            "else": [{"draw_cards": {"target": "@self", "count": 6}}]}},
+        {"draw_cards": {"target": "@self", "count": 2}},
+        {"draw_cards": {"target": "@self", "count": 3}}])"));
+    BehaviorGraph original = compiled;
+    original.step_chain.clear();
+    MutationDef mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "remove_step", "draw_cards", false,
+        json());
+
+    std::string log;
+    BehaviorGraph out;
+    {
+        CaptureLog capture;
+        out = CompileMutations(original, {&mutation},
+                               RuleOptions("base:r", {"uni:marked"}));
+        log = capture.Text();
+    }
+
+    // INFO: the else branch is a nested step even without a chain; the first
+    //       top-level draw_cards is the count-2 step.
+    CHECK(FindNodeWithCount(out, 6) != nullptr);
+    CHECK(FindNodeWithCount(out, 2) == nullptr);
+    CHECK(RunInts(out) == "1,3");
+    CHECK(log.find("only a nested branch step") == std::string::npos);
+}
+
+TEST_CASE("mutation compiler: chain-less by-verb skips a window nobody branch") {
+    const BehaviorGraph compiled = CompileRuleSteps(json::parse(R"([
+        {"id": "win", "open_window": {"responders": "@next",
+            "if_nobody_responds": [
+                {"draw_cards": {"target": "@self", "count": 6}}]}},
+        {"draw_cards": {"target": "@self", "count": 2}},
+        {"draw_cards": {"target": "@self", "count": 3}}])"));
+    BehaviorGraph original = compiled;
+    original.step_chain.clear();
+    MutationDef mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "remove_step", "draw_cards", false,
+        json());
+
+    std::string log;
+    BehaviorGraph out;
+    {
+        CaptureLog capture;
+        out = CompileMutations(original, {&mutation},
+                               RuleOptions("base:r", {"uni:marked"}));
+        log = capture.Text();
+    }
+
+    // INFO: a window's nobody branch (`default`) is a nested step. The
+    //       top-level step after the window is the one the selector picks.
+    CHECK(FindNodeWithCount(out, 6) != nullptr);
+    CHECK(FindNodeWithCount(out, 2) == nullptr);
+    CHECK(FindNode(out, "win") != nullptr);
+    CHECK(log.find("only a nested branch step") == std::string::npos);
+}
+
+TEST_CASE("mutation compiler: chain-less by-verb sees the step after an empty then") {
+    const BehaviorGraph compiled = CompileRuleSteps(json::parse(R"([
+        {"id": "gate", "if": {"when": "1 == 1", "then": [],
+            "else": [{"draw_cards": {"target": "@self", "count": 6}}]}},
+        {"draw_cards": {"target": "@self", "count": 2}},
+        {"draw_cards": {"target": "@self", "count": 3}}])"));
+    BehaviorGraph original = compiled;
+    original.step_chain.clear();
+    MutationDef mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "remove_step", "draw_cards", false,
+        json());
+
+    std::string log;
+    BehaviorGraph out;
+    {
+        CaptureLog capture;
+        out = CompileMutations(original, {&mutation},
+                               RuleOptions("base:r", {"uni:marked"}));
+        log = capture.Text();
+    }
+
+    // INFO: an empty `then` stores the continuation as its branch route, so
+    //       the following top-level step must not be treated as nested.
+    CHECK(log.find("matches no step") == std::string::npos);
+    CHECK(FindNodeWithCount(out, 2) == nullptr);
+    CHECK(FindNodeWithCount(out, 6) != nullptr);
+    CHECK(RunInts(out) == "3");
+}
+
+TEST_CASE("mutation compiler: a chain-less flow remove refuses") {
+    const BehaviorGraph compiled = CompileRuleSteps(json::parse(R"([
+        {"id": "gate", "if": {"when": "1 == 1",
+            "then": [{"draw_cards": {"target": "@self", "count": 5}}],
+            "else": [{"draw_cards": {"target": "@self", "count": 6}}]}},
+        {"draw_cards": {"target": "@self", "count": 2}}])"));
+    BehaviorGraph original = compiled;
+    original.step_chain.clear();
+    MutationDef mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "remove_step", "gate", true, json());
+
+    std::string log;
+    BehaviorGraph out;
+    {
+        CaptureLog capture;
+        out = CompileMutations(original, {&mutation},
+                               RuleOptions("base:r", {"uni:marked"}));
+        log = capture.Text();
+    }
+
+    // INFO: redirecting a flow head to one of its own branch entries would run
+    //       that branch and drop the other, so the removal is refused whole.
+    CHECK(log.find("step chain") != std::string::npos);
+    CHECK(FindNode(out, "gate") != nullptr);
+    CHECK(FindNodeWithCount(out, 5) != nullptr);
+    CHECK(FindNodeWithCount(out, 6) != nullptr);
+    CHECK(RunInts(out) == "5,2");
+}
+
+TEST_CASE("mutation compiler: a legacy if with an inline when is a flow head") {
+    BehaviorGraph original;
+    original.nodes = json::array({
+        json{{"id", "gate"},
+             {"cases", json::array({json{{"when", {{"yes", json::object()}}},
+                                         {"next", "one"}}})},
+             {"else", "one"}},
+        json{{"id", "one"}, {"op", "draw_cards"}, {"args", {{"n", 1}}}},
+    });
+    original.raw = json{{"nodes", original.nodes}};
+    MutationDef mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "insert_before", "if", false,
+        json::parse(
+            R"([{"draw_cards": {"target": "@self", "count": 7}}])"));
+
+    ConditionRegistry conditions;
+    conditions.Register(
+        "yes", [](EntityStore&, const json&, OpContext&) { return true; });
+
+    std::string log;
+    BehaviorGraph out;
+    {
+        CaptureLog capture;
+        out = CompileMutations(original, {&mutation},
+                               RuleOptions("base:r", {"uni:marked"}));
+        log = capture.Text();
+    }
+
+    // INFO: an inline `when` alone does not make a veto head; the synthetic
+    //       veto routes its case to an empty fork. A legacy flow head stays
+    //       selectable by its declared verb.
+    CHECK(log.find("matches no step") == std::string::npos);
+    CHECK(log.find("only a nested branch step") == std::string::npos);
+    CHECK(WalkInts(out, &conditions).tags == "7,1");
+}
+

@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -68,6 +69,15 @@ struct MutationCompileOptions {
     std::optional<match::expr::Schema> step_schema;
     /** @brief Source file used in mutation step diagnostics. */
     std::string file;
+    /**
+     * @brief Conflict pairs already reported, shared across one rule's hooks.
+     *
+     * The assembler compiles the ordered mutation list once per rule hook, so
+     * without a shared sink a two-mutation `mutation.conflict` is logged once
+     * per hook. The caller owns one set per rule and passes the same pointer to
+     * every hook of that rule. A null pointer logs every pair.
+     */
+    std::shared_ptr<std::set<std::string>> reported_conflicts;
 };
 
 /**
@@ -93,24 +103,29 @@ struct MutationCompileOptions {
  * v1 step ordering: a step mutation by `id` addresses the compiled verb node
  * (its `<id>#guard` too); by `verb` it addresses a *top-level* step only: the
  * graph's `step_chain` entries when present, otherwise nodes that no flow step
- * owns as a branch entry. A nested branch step and a synthetic veto head are
- * never selectable by verb. A verb that matches more than one top-level step
- * is warned about and the first is used. `insert_before`/`insert_after` land
- * outside the target's guard. A `remove_step` removes the guard node and every
- * route into it. `replace_step` keeps the replaced step's public id on the
- * first replacement node. Two v1 mutations that edit one step warn
- * (`mutation.conflict`) unless one sets the top-level `after` ordering field.
+ * owns as a branch entry. A nested branch step and a synthetic veto head
+ * are never selectable by verb. A verb that matches more than one top-level
+ * step is warned about and the first is used; a verb that matches only a
+ * nested branch step is refused with a diagnostic. `insert_before`/
+ * `insert_after` land outside the target's guard. A `remove_step` removes the
+ * guard node and every route into it. `replace_step` keeps the replaced step's
+ * public id on the first replacement node. Two v1 mutations that edit one step
+ * warn (`mutation.conflict`) unless one sets the top-level `after` ordering
+ * field; a pair is reported once even when a rule has several hooks.
  *
  * Flow continuation: a step list spliced *after* a step is compiled against a
  * sentinel and only then resolved to the step's continuation, so an injected
  * id can never capture the external edge. When the graph has no `step_chain`
  * and the target is a flow step whose continuation is a branch entry, the
- * splice is refused as inert rather than running on one branch only. A `wrap`
- * compiles and prepares both lists before applying either, so an invalid list
- * applies nothing. `$replaced` carries op arguments and flow/string bodies
- * (window options, `set`, `let`, `if` condition, `randomize` branches); an
- * object/array value may be substituted exactly but not inlined into an
- * expression, which rejects the mutation with a diagnostic.
+ * splice is refused as inert rather than running on one branch only; that
+ * refusal also covers `remove_step`, which would otherwise leave one branch
+ * running. A `wrap` compiles and prepares both lists before applying either,
+ * so an invalid list applies nothing. `$replaced` carries op arguments and
+ * flow/string bodies (window options, `set`, `let`, `if` condition, `randomize`
+ * branches); an object/array value may be substituted exactly but not inlined
+ * into an expression, which rejects the mutation with a diagnostic. An
+ * expression-valued argument stays unquoted when inlined into a larger
+ * expression and unwraps to its source only for an exact `$replaced.<name>`.
  */
 modload::BehaviorGraph CompileMutations(
     const modload::BehaviorGraph& original,

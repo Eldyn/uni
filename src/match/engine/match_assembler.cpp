@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -909,6 +910,11 @@ AssemblyContentResult MatchAssembler::PrepareContent(
     for (const modload::LoadedMod* mod : active) {
         uint32_t registration = 0;
         for (const modload::RuleDef& rule : mod->rules) {
+            /* INFO: a rule's hooks all compile the same ordered mutation list,
+             *       so a conflicting pair must be reported once for the rule,
+             *       not once per hook. */
+            std::shared_ptr<std::set<std::string>> reported_conflicts =
+                std::make_shared<std::set<std::string>>();
             for (const modload::BehaviorEntry& entry : rule.hooks) {
                 const std::optional<ecs::HookId> hook =
                     ResolveEntryHook(entry);
@@ -933,6 +939,7 @@ AssemblyContentResult MatchAssembler::PrepareContent(
                     rule_options.rule_id = rule.rule_id;
                     rule_options.rule_tags = rule.tags;
                     rule_options.file = rule.path;
+                    rule_options.reported_conflicts = reported_conflicts;
                     std::string event_name;
                     std::string phase;
                     if (modload::ResolveHook(entry.hook, event_name, phase)) {

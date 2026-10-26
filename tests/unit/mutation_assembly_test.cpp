@@ -674,6 +674,54 @@ TEST_CASE("mutation assembly: a canonical replace_step patches a rule step") {
     CHECK(ids[0] == "base:mutated");
 }
 
+TEST_CASE("mutation assembly: a conflict pair is logged once for a rule") {
+    LoadedMod base;
+    base.manifest = Manifest("base");
+    base.cards.push_back(PlainCard("base", "wild"));
+    base.events = {MakeEvent("base", "original"),
+                   MakeEvent("base", "mutated")};
+    RuleDef rule = EmitRule("base", "base:original");
+    // INFO: a second hook on the same rule compiles the same mutation list.
+    BehaviorEntry second;
+    second.hook = "before:play";
+    second.graph = MakeGraph(json::array({json{
+        {"id", "s0"},
+        {"op", "emit_event"},
+        {"args", {{"id", "base:original"}}}}}));
+    rule.hooks.push_back(std::move(second));
+    base.rules.push_back(std::move(rule));
+
+    LoadedMod patcher;
+    patcher.manifest = Manifest("patcher");
+    patcher.mutations.push_back(StepMutation(
+        "patcher", "first", "has_tag($rule, 'base:marked')", "replace_step",
+        "emit_event",
+        json::array({json{{"emit_event", {{"event", "base:mutated"}}}}})));
+    patcher.mutations.push_back(StepMutation(
+        "patcher", "second", "has_tag($rule, 'base:marked')", "replace_step",
+        "emit_event",
+        json::array({json{{"emit_event", {{"event", "base:mutated"}}}}})));
+
+    std::string log;
+    {
+        CaptureStdout capture;
+        std::unique_ptr<MatchInstance> engine =
+            Assemble({base, patcher},
+                     FixtureDeck({"base", "patcher"}, "base:wild", 8));
+        log = capture.Text();
+    }
+
+    // INFO: both hooks warn about the same mutation pair; the rule reports it
+    //       once so the log does not scale with the hook count.
+    std::size_t count = 0;
+    const std::string needle = "mutation.conflict";
+    for (std::size_t found = log.find(needle); found != std::string::npos;
+         found = log.find(needle, found + needle.size())) {
+        ++count;
+    }
+    CHECK(count == 1);
+}
+
 TEST_CASE("mutation assembly: canonical mutations fold by requires then mod id") {
     LoadedMod base;
     base.manifest = Manifest("base");
