@@ -56,8 +56,8 @@
 		text-align: left;
 	}
 
-	/* Reads as a text field, not a nav row: inset box with a muted
-	   placeholder-style label. The real search UI arrives in a later phase. */
+	/* Reads as a text field, not a nav row: inset box with a placeholder-style
+	   label. The real search UI arrives in a later phase. */
 	.shell-context-search {
 		margin-bottom: var(--space-2);
 		padding: var(--space-2) var(--space-3);
