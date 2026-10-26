@@ -412,6 +412,50 @@ BehaviorGraph WindowCarryGraph(const json& checks) {
     return graph;
 }
 
+/** @brief Graph: a `let` binding then two windows; the second route checks it.
+ *
+ * The first window's response route opens the second window, so the second
+ * pause is created by the `kWindow` branch of the resume path. Its response
+ * route only sees `carry`, `$player` and `$played` when that branch carries
+ * the resumed frame's facts into the nested pause.
+ */
+BehaviorGraph WindowNestedCarryGraph(const json& checks) {
+    BehaviorGraph graph;
+    const json window = json{{"responders", "@others"},
+                             {"respond_with", json::object()},
+                             {"duration", json("env")}};
+    graph.nodes = json::array(
+        {json{{"id", "n0"},
+              {"let", json{{"name", "carry"}, {"expr_key", "n0#let"}}},
+              {"next", "n1"}},
+         json{{"id", "n1"},
+              {"window", window},
+              {"default", "n2"},
+              {"on_response", json{{"any", "n3"}}}},
+         json{{"id", "n2"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "window:nested-missing"}}}},
+         json{{"id", "n3"},
+              {"window", window},
+              {"default", "n2"},
+              {"on_response", json{{"any", "n4"}}}},
+         json{{"id", "n4"},
+              {"cases",
+               json::array({json{{"when", json{{"test_frame_facts", checks}}},
+                                 {"next", "n5"}}})},
+              {"else", "n2"}},
+         json{{"id", "n5"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "window:nested-ok"}}}}});
+    graph.raw = json{{"nodes", graph.nodes}};
+    match::expr::ParseResult parsed = match::expr::ParseExpression("1 + 1");
+    if (parsed.root) {
+        graph.expressions["n0#let"] =
+            std::shared_ptr<const match::expr::Node>(std::move(parsed.root));
+    }
+    return graph;
+}
+
 /** @brief Compile one canonical `open_window` step plus a trailing draw. */
 StepCompileResult CompileWindow(const json& body) {
     json steps = json::array();
@@ -1070,6 +1114,52 @@ TEST_CASE("engine window: the resume route keeps the opener's frame facts") {
     CHECK_FALSE(engine->WindowOpen());
     CHECK(HasSignal(*engine, "window:carry-ok"));
     CHECK_FALSE(HasSignal(*engine, "window:carry-missing"));
+}
+
+TEST_CASE("engine window: a window opened by a resume route keeps the facts") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const ecs::Entity player2 = *engine->FindPlayer("player2");
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 2);
+    REQUIRE(cards.size() == 2);
+    ForceHand(*engine, player0, cards);
+    const std::vector<ecs::Entity> others = OtherCards(*engine, cards);
+    REQUIRE(others.size() == 2);
+    // INFO: the same responder answers both windows, so it needs two cards.
+    ForceHand(*engine, player1, {others[0], others[1]});
+    ForceHand(*engine, player2, {});
+
+    engine->Assembly().conditions.Register(
+        "test_frame_facts", &testing::FrameFactProbe);
+    const json checks = json::array(
+        {json{{"fact", "event"}, {"equals", "after:play"}},
+         json{{"fact", "player"},
+              {"equals", ops::EntityFactJson(player0, "seat")}},
+         json{{"fact", "played"},
+              {"equals", ops::EntityFactJson(cards[0], "card")}},
+         json{{"fact", "carry"}, {"equals", 2}}});
+    AttachWindowSystem(*engine, WindowNestedCarryGraph(checks));
+    AllowAllPlays(*engine);
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    REQUIRE(engine->WindowOpen());
+    REQUIRE(engine->RespondWindow("player1", others[0]));
+    REQUIRE(engine->PassWindow("player2"));
+
+    // INFO: the first window's response route opened the nested window.
+    REQUIRE(engine->WindowOpen());
+    REQUIRE(engine->RespondWindow("player1", others[1]));
+    REQUIRE(engine->PassWindow("player2"));
+
+    CHECK_FALSE(engine->WindowOpen());
+    CHECK(HasSignal(*engine, "window:nested-ok"));
+    CHECK_FALSE(HasSignal(*engine, "window:nested-missing"));
 }
 
 TEST_CASE("engine window: a compiled hold_turn window arms hold_ms") {

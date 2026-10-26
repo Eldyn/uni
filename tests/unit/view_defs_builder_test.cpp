@@ -264,6 +264,18 @@ TEST_CASE("view defs: serializes contributions and properties") {
     target.member_attribute = "uni:color";
     uni->card_schema.properties.push_back(target);
 
+    // INFO: a bound above 2^53 must survive `defs` as an exact JSON integer.
+    match::cardschema::PropertyDef huge;
+    huge.identifier = "uni:huge";
+    huge.scope = "card";
+    huge.type = "int";
+    huge.default_value = 0;
+    huge.range = match::cardschema::PropertyRange::Integer(
+        0, 9007199254740993LL);
+    huge.visibility = "public";
+    huge.sync_to_clients = true;
+    uni->card_schema.properties.push_back(huge);
+
     const nlohmann::json defs =
         match::view::DefsBuilder::Build(assembly->registries, content.mods);
 
@@ -306,6 +318,15 @@ TEST_CASE("view defs: serializes contributions and properties") {
     CHECK((*target_json)["type"] == "member");
     CHECK((*target_json)["default"] == "uni:red");
     CHECK((*target_json)["member_attribute"] == "uni:color");
+
+    const nlohmann::json* huge_json =
+        FindSchemaEntry(defs["properties"], "uni:huge");
+    REQUIRE(huge_json != nullptr);
+    REQUIRE((*huge_json)["range"].is_array());
+    CHECK((*huge_json)["range"][1].is_number_integer());
+    CHECK((*huge_json)["range"][1].get<int64_t>() == 9007199254740993LL);
+    CHECK((*huge_json)["range"]
+          == nlohmann::json::array({0, 9007199254740993LL}));
 }
 
 TEST_CASE("view defs: digest covers attributes, members and properties") {

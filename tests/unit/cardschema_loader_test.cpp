@@ -1911,6 +1911,29 @@ TEST_CASE("loads_property") {
     CHECK(property.writable_by == std::vector<std::string>{"tree", "axe"});
 }
 
+TEST_CASE("loads_property_range_above_2_53_exactly") {
+    CardSchemaTempDir dir;
+    dir.Write("tree/properties/growth.json",
+              R"({"format_version":"1.0.0","property":{"identifier":"tree:growth",)"
+              R"("scope":"match","type":"int","default":0,)"
+              R"("range":[0,9007199254740993],)"
+              R"("visibility":"public","sync_to_clients":true}})");
+
+    const match::cardschema::LoadOutcome outcome =
+        LoadModSchema(dir.root / "tree", "tree");
+
+    REQUIRE(outcome.ok());
+    REQUIRE(outcome.schema.properties.size() == 1);
+    const match::cardschema::PropertyDef& property =
+        outcome.schema.properties[0];
+    REQUIRE(property.range.has_value());
+    CHECK(property.range->is_integer);
+    CHECK(property.range->int_low == 0);
+    CHECK(property.range->int_high == 9007199254740993LL);
+    CHECK(property.range->ToJson()
+          == nlohmann::json::array({0, 9007199254740993LL}));
+}
+
 TEST_CASE("loads_strict_owner_visibility") {
     CardSchemaTempDir dir;
     dir.Write("tree/attributes/secret.json",

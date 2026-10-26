@@ -823,6 +823,40 @@ TEST_CASE("rule verify: requires must be satisfiable in the active set") {
         CHECK(HasError(errors, "manifest.requires", "#/mod/requires/0"));
         CHECK(HasMessage(errors, "manifest.requires", "2.0.0"));
     }
+    SUBCASE("a two-mod cycle is manifest.requires.cycle") {
+        LoadedMod alpha = CanonicalMod("alpha");
+        alpha.manifest.requirements.push_back(
+            ModRequirement{"beta", "1.x", json::object()});
+        alpha.manifest.raw["requires"] =
+            json::array({json{{"mod", "beta"}, {"version", "1.x"}}});
+        LoadedMod beta = CanonicalMod("beta");
+        beta.manifest.requirements.push_back(
+            ModRequirement{"alpha", "1.x", json::object()});
+        beta.manifest.raw["requires"] =
+            json::array({json{{"mod", "alpha"}, {"version", "1.x"}}});
+        std::vector<LoadedMod> mods = {alpha, beta};
+        const auto errors = SemanticValidator(SchemaDir()).ValidateMatchSet(
+            mods, MakeDeck({"alpha", "beta"}, {{"alpha:c1", 1}}));
+        std::size_t cycles = 0;
+        for (const LoadError& error : errors) {
+            if (error.check == "manifest.requires.cycle") ++cycles;
+        }
+        CHECK(cycles == 1);
+        CHECK(HasMessage(errors, "manifest.requires.cycle",
+                         "alpha -> beta -> alpha"));
+    }
+    SUBCASE("a self-cycle is manifest.requires.cycle") {
+        LoadedMod alpha = CanonicalMod("alpha");
+        alpha.manifest.requirements.push_back(
+            ModRequirement{"alpha", "1.x", json::object()});
+        alpha.manifest.raw["requires"] =
+            json::array({json{{"mod", "alpha"}, {"version", "1.x"}}});
+        std::vector<LoadedMod> mods = {alpha};
+        const auto errors = SemanticValidator(SchemaDir()).ValidateMatchSet(
+            mods, MakeDeck({"alpha"}, {{"alpha:c1", 1}}));
+        CHECK(HasError(errors, "manifest.requires.cycle", "#/mod/requires/0"));
+        CHECK(HasMessage(errors, "manifest.requires.cycle", "alpha -> alpha"));
+    }
 }
 
 TEST_CASE("rule verify: two mutations on one step warn") {

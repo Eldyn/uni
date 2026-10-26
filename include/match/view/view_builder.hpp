@@ -286,6 +286,16 @@ public:
         const std::string& status_id) const;
 
     /**
+     * @brief Declared visibility of `status_id` (`public`, `owner`,
+     *        `strict_owner` or `hidden`).
+     *
+     * A v1 definition supplies its `visibility`; a missing token is `public`,
+     * and the legacy `hidden` flag keeps hiding a definition that predates v1.
+     * An unrecognised token is `hidden`, so a future vocabulary never leaks.
+     */
+    std::string StatusVisibility(const std::string& status_id) const;
+
+    /**
      * @brief True when `status_id` is declared `hidden` by any loaded mod.
      *
      * A v1 definition hides on `visibility: "hidden"`; the legacy `hidden`

@@ -1107,6 +1107,7 @@ class Checker {
             CheckTagUses(*mod);
             CheckModifies(*mod);
         }
+        CheckRequiresCycles();
     }
 
     void CheckRequires(const LoadedMod& mod) {
@@ -1125,8 +1126,9 @@ class Checker {
             }
             if (requirement.mod == mod.manifest.id) {
                 buckets_.refs.push_back(Err(
-                    "manifest.requires", "mod", pointer,
-                    "mod '" + mod.manifest.id + "' requires itself"));
+                    "manifest.requires.cycle", "mod", pointer,
+                    "requires cycle '" + mod.manifest.id + " -> "
+                        + mod.manifest.id + "'"));
                 continue;
             }
             if (!match_set_) continue;  // The active set is unknown.
@@ -1154,6 +1156,98 @@ class Checker {
                         + found->manifest.version + "'"));
             }
         }
+    }
+
+    /**
+     * @brief Report one error per distinct `requires` cycle in the active set.
+     *
+     * A cycle is a set property, so this runs once after the per-mod checks
+     * (which already report empty, self, inactive and version-mismatched
+     * requirements). The cycle path is rotated to its lowest id so the
+     * diagnostic does not depend on mod iteration order; the loader's
+     * lowest-id fallback only keeps assembly from hanging.
+     */
+    void CheckRequiresCycles() {
+        if (!match_set_) return;
+        std::map<std::string, const LoadedMod*> by_id;
+        for (const LoadedMod* mod : mods_) {
+            if (IsV1Manifest(mod->manifest)) {
+                by_id.insert_or_assign(mod->manifest.id, mod);
+            }
+        }
+
+        // INFO: 1 = on the current DFS path, 2 = finished.
+        std::map<std::string, int> state;
+        std::vector<std::string> path;
+        std::set<std::string> reported;
+
+        std::function<void(const std::string&)> visit =
+            [&](const std::string& id) {
+                state[id] = 1;
+                path.push_back(id);
+                const auto node = by_id.find(id);
+                if (node != by_id.end()) {
+                    for (const ModRequirement& requirement :
+                         node->second->manifest.requirements) {
+                        // INFO: self-requirements are reported per entry.
+                        if (requirement.mod.empty()
+                            || requirement.mod == id) {
+                            continue;
+                        }
+                        if (by_id.count(requirement.mod) == 0) continue;
+                        const auto visited = state.find(requirement.mod);
+                        const int mark =
+                            visited == state.end() ? 0 : visited->second;
+                        if (mark == 0) {
+                            visit(requirement.mod);
+                        } else if (mark == 1) {
+                            ReportRequiresCycle(requirement.mod, path,
+                                                reported);
+                        }
+                    }
+                }
+                path.pop_back();
+                state[id] = 2;
+            };
+
+        for (const auto& entry : by_id) {
+            if (state[entry.first] == 0) visit(entry.first);
+        }
+    }
+
+    /** @brief Emit one rotated cycle path unless it was already reported. */
+    void ReportRequiresCycle(const std::string& start,
+                             const std::vector<std::string>& path,
+                             std::set<std::string>& reported) {
+        const auto begin = std::find(path.begin(), path.end(), start);
+        if (begin == path.end()) return;
+        std::vector<std::string> cycle(begin, path.end());
+        std::rotate(cycle.begin(),
+                    std::min_element(cycle.begin(), cycle.end()),
+                    cycle.end());
+
+        std::string key;
+        for (const std::string& id : cycle) key += id + ">";
+        if (!reported.insert(key).second) return;
+
+        std::string message;
+        for (const std::string& id : cycle) {
+            if (!message.empty()) message += " -> ";
+            message += id;
+        }
+        message += " -> " + cycle.front();
+
+        std::string mod_path;
+        for (const LoadedMod* mod : mods_) {
+            if (mod->manifest.id == cycle.front()) {
+                mod_path = mod->path;
+                break;
+            }
+        }
+        buckets_.refs.push_back(Err(
+            "manifest.requires.cycle", "mod",
+            mod_path + "/mod.json#/mod/requires",
+            "requires cycle '" + message + "'"));
     }
 
     void CheckTagUses(const LoadedMod& mod) {

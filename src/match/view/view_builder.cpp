@@ -143,18 +143,44 @@ std::optional<json> ProjectDrawnCardKept(
     return out;
 }
 
+/**
+ * @brief True when `viewer` may see a status of `visibility` on `owner`.
+ *
+ * The contract's visibility table, shared by the snapshot and the event
+ * projection: `public` reaches everyone, `owner` the holder and a privacy-off
+ * spectator, `strict_owner` only the holder and `hidden` nobody. An
+ * unrecognised token is `hidden`.
+ */
+bool StatusVisibleTo(const std::string& visibility, const std::string& owner,
+                     const Viewer& viewer) {
+    if (visibility == "public") return true;
+    if (visibility == "owner") {
+        SeatRoles roles;
+        roles.owner = owner;
+        return AudienceAllows(Audience::kOwner, roles, viewer);
+    }
+    if (visibility == "strict_owner") return ViewerIs(viewer, owner);
+    return false;
+}
+
+/** @brief The visibility an engine descriptor claims, defensively hidden. */
+std::string StatusEventVisibility(const ViewBuilder& builder,
+                                  const std::string& kind,
+                                  const json& payload) {
+    if (payload.value("hidden", false)) return "hidden";
+    return builder.StatusVisibility(kind);
+}
+
 std::optional<json> ProjectStatusApplied(
     const ViewBuilder& builder, const match::engine::MatchInstance& match,
     const json& payload, const Viewer& viewer) {
     const std::string kind = payload.value("status_kind", std::string());
-    // INFO: Hidden is a definition property; the engine never sets a
-    //       hidden flag on the instance, so the loaded-mod def table is the
-    //       source. A descriptor `hidden` hint is OR-ed in defensively.
-    const bool hidden =
-        builder.StatusHidden(kind) || payload.value("hidden", false);
     const std::string target =
         ResolvePlayer(match, payload.value("target", json()));
-    if (hidden && !ViewerIs(viewer, target)) return std::nullopt;
+    if (!StatusVisibleTo(StatusEventVisibility(builder, kind, payload), target,
+                         viewer)) {
+        return std::nullopt;
+    }
     json out = json::object();
     out["target"] = target;
     out["status_kind"] = kind;
@@ -168,11 +194,12 @@ std::optional<json> ProjectStatusModified(
     const ViewBuilder& builder, const match::engine::MatchInstance& match,
     const json& payload, const Viewer& viewer) {
     const std::string kind = payload.value("status_kind", std::string());
-    const bool hidden =
-        builder.StatusHidden(kind) || payload.value("hidden", false);
     const std::string target =
         ResolvePlayer(match, payload.value("target", json()));
-    if (hidden && !ViewerIs(viewer, target)) return std::nullopt;
+    if (!StatusVisibleTo(StatusEventVisibility(builder, kind, payload), target,
+                         viewer)) {
+        return std::nullopt;
+    }
     json out = json::object();
     out["target"] = target;
     out["status_kind"] = kind;
@@ -186,11 +213,12 @@ std::optional<json> ProjectStatusRemoved(
     const ViewBuilder& builder, const match::engine::MatchInstance& match,
     const json& payload, const Viewer& viewer) {
     const std::string kind = payload.value("status_kind", std::string());
-    const bool hidden =
-        builder.StatusHidden(kind) || payload.value("hidden", false);
     const std::string target =
         ResolvePlayer(match, payload.value("target", json()));
-    if (hidden && !ViewerIs(viewer, target)) return std::nullopt;
+    if (!StatusVisibleTo(StatusEventVisibility(builder, kind, payload), target,
+                         viewer)) {
+        return std::nullopt;
+    }
     json out = json::object();
     out["target"] = target;
     out["status_kind"] = kind;
@@ -485,17 +513,12 @@ json BuildStatuses(const ViewBuilder& builder,
     json out = json::array();
     for (const ecs::Status& status :
          match::status::List(match.Store(), player)) {
-        const bool hidden =
-            builder.StatusHidden(status.status_id) || status.hidden;
-        bool visible = !hidden;
-        if (hidden && viewer.director) {
-            visible = true;
-        } else if (hidden && viewer.is_spectator) {
-            visible = !viewer.SeesCardBacksOf(owner);
-        } else if (hidden && viewer_entity.has_value()) {
-            visible = *viewer_entity == player;
-        }
-        if (!visible) continue;
+        // INFO: the definition's visibility owns who sees the badge; an
+        //       instance-level hidden flag keeps the legacy meaning.
+        const std::string visibility =
+            status.hidden ? "hidden"
+                          : builder.StatusVisibility(status.status_id);
+        if (!StatusVisibleTo(visibility, owner, viewer)) continue;
         json entry =
             json{{"status_kind", status.status_id},
                  {"magnitude", status.magnitude},
@@ -1091,13 +1114,19 @@ const match::modload::StatusDef* ViewBuilder::StatusDefinition(
     return it == status_defs_.end() ? nullptr : &it->second;
 }
 
-bool ViewBuilder::StatusHidden(const std::string& status_id) const {
+std::string ViewBuilder::StatusVisibility(const std::string& status_id) const {
     const match::modload::StatusDef* definition =
         StatusDefinition(status_id);
-    if (definition == nullptr) return false;
-    // INFO: the v1 definition declares visibility; the legacy flag keeps
-    //       hiding a definition that predates it.
-    return definition->hidden || definition->visibility == "hidden";
+    if (definition == nullptr) return "public";
+    // INFO: the legacy flag hides a definition that predates v1; an empty
+    //       visibility is `public`, and an unknown token fails closed.
+    if (definition->hidden) return "hidden";
+    if (definition->visibility.empty()) return "public";
+    return definition->visibility;
+}
+
+bool ViewBuilder::StatusHidden(const std::string& status_id) const {
+    return StatusVisibility(status_id) == "hidden";
 }
 
 std::string ViewBuilder::SignalAudience(const std::string& name) const {

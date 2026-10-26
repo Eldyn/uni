@@ -318,7 +318,7 @@ TEST_CASE("chance: outcome_rolled counts the public ordinal one time") {
     }
 }
 
-TEST_CASE("status: status_modified hides a hidden status from other seats") {
+TEST_CASE("status: status_modified hides a hidden status from every seat") {
     Content content = LoadContent();
     std::unique_ptr<MatchInstance> engine = MakeEngine(content, {"uni"});
     LoadedMod stub;
@@ -343,11 +343,9 @@ TEST_CASE("status: status_modified hides a hidden status from other seats") {
                               {"delta", 3},
                               {"instance", 2}}}};
     EventSink sink;
-    const std::optional<json> owner =
-        builder.Wrap(modified, Viewer::Player("player0"), sink);
-    REQUIRE(owner.has_value());
-    CHECK((*owner)["payload"]["delta"] == 3);
-    CHECK((*owner)["payload"]["instance_id"] == 2);
+    // INFO: the contract's `hidden` reaches nobody, not even the target seat.
+    CHECK_FALSE(builder.Wrap(modified, Viewer::Player("player0"), sink)
+                    .has_value());
     CHECK_FALSE(builder.Wrap(modified, Viewer::Player("player1"), sink)
                     .has_value());
     CHECK_FALSE(

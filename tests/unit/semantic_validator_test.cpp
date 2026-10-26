@@ -1739,6 +1739,24 @@ TEST_CASE("validator: valid cap:N stack policy passes") {
     CHECK(errors.empty());
 }
 
+TEST_CASE("validator: the v1 add_status stack tokens are valid") {
+    for (const char* token : {"replace", "accumulate", "refresh", "ignore"}) {
+        CAPTURE(token);
+        const json steps = json::array(
+            {json{{"add_status",
+                   {{"target", "@self"},
+                    {"status", "axe:debt"},
+                    {"stack_policy", token}}}}});
+        CHECK_FALSE(HasCheck(ValidateCompiledSteps(steps), "op.type"));
+    }
+    const json bogus = json::array(
+        {json{{"add_status",
+               {{"target", "@self"},
+                {"status", "axe:debt"},
+                {"stack_policy", "banana"}}}}});
+    CHECK(HasCheck(ValidateCompiledSteps(bogus), "op.type"));
+}
+
 TEST_CASE("validator: card window routes resolve against on_play nodes") {
     LoadedMod mod = ValidMod();
     WindowSpec window;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <match/status.hpp>
+
 #include <nlohmann/json.hpp>
 
 #include <string>
@@ -74,7 +76,7 @@ enum class ArgType {
     kZone,              /**< hand | draw_pile | discard_pile | limbo. */
     kPileRef,           /**< draw | discard | @draw_pile | @discard_pile. */
     kComparison,        /**< comparison token (lt/lte/eq/ne/gt/gte). */
-    kStackPolicy,       /**< replace|accumulate|independent|cap:N. */
+    kStackPolicy,       /**< replace|accumulate|refresh|ignore|independent|cap:N. */
     kTableRef,          /**< outcome table ref: local id or `namespace:id`. */
     kEventRef,          /**< event definition ref: `namespace:id`. */
     kBindingName,       /**< frame binding key, e.g. "$last_outcome". */
@@ -833,22 +835,15 @@ inline bool IsDurationUnit(const std::string& token) {
 }
 
 /**
- * @brief True when `policy` is `replace|accumulate|independent|cap:N`.
+ * @brief True when `policy` is a stack token the engine can honour.
+ *
+ * One grammar owns both the v1 step arg and the status definition's `stack`:
+ * the v1 closed set (`replace|accumulate|refresh|ignore`) plus the legacy
+ * `independent` and `cap:N`. The runtime parser in `match/status.hpp` is the
+ * single implementation; this delegate keeps the verifier from drifting.
  */
 inline bool IsValidStackPolicy(const std::string& policy) {
-    if (policy == "replace" || policy == "accumulate"
-        || policy == "independent") {
-        return true;
-    }
-    if (policy.rfind("cap:", 0) == 0) {
-        std::string n = policy.substr(4);
-        if (n.empty()) return false;
-        for (char c : n) {
-            if (c < '0' || c > '9') return false;
-        }
-        return true;
-    }
-    return false;
+    return match::status::ParseStackToken(policy).has_value();
 }
 
 /** @brief Comparison tokens accepted in condition args. */

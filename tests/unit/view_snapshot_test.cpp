@@ -531,7 +531,7 @@ TEST_CASE("view snapshot: spectator is omniscient") {
     ViewBuilder builder(*engine, content.mods);
 
     const ecs::Entity player1 = *engine->FindPlayer("player1");
-    ApplyStatus(*engine, player1, "uni:draw_debt", true);
+    ApplyStatus(*engine, player1, "uni:draw_debt", false);
 
     EventSink sink;
     const json snapshot = builder.BuildSnapshot(Viewer::Spectator(), sink);
@@ -559,7 +559,7 @@ TEST_CASE("view snapshot: a private seat is stripped for a spectator") {
 
     const ecs::Entity player0 = *engine->FindPlayer("player0");
     const ecs::Entity player1 = *engine->FindPlayer("player1");
-    ApplyStatus(*engine, player0, "uni:draw_debt", true);
+    ApplyStatus(*engine, player0, "uni:draw_debt", false);
     ApplyStatus(*engine, player1, "uni:draw_debt", true);
 
     EventSink sink;
@@ -585,7 +585,7 @@ TEST_CASE("view snapshot: a private seat is stripped for a spectator") {
     CHECK(hidden_seen);
 }
 
-TEST_CASE("view snapshot: hidden statuses are owner-only for players") {
+TEST_CASE("view snapshot: hidden statuses reach nobody") {
     Content content;
     REQUIRE(LoadContent(content));
     std::unique_ptr<MatchInstance> engine = MakeEngine(content, 4, 42);
@@ -610,7 +610,9 @@ TEST_CASE("view snapshot: hidden statuses are owner-only for players") {
         builder.BuildSnapshot(Viewer::Player("player1"), own_sink);
     const json* seen_own = FindPlayerState(own["match_state"], "player1");
     REQUIRE(seen_own != nullptr);
-    CHECK((*seen_own)["statuses"].size() == 2u);
+    // INFO: the contract's `hidden` reaches nobody, not even the holder.
+    REQUIRE((*seen_own)["statuses"].size() == 1u);
+    CHECK((*seen_own)["statuses"][0]["status_kind"] == "uni:draw_debt");
 }
 
 TEST_CASE("view snapshot: open prompt reaches only its target") {

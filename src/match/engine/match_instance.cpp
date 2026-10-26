@@ -2491,6 +2491,7 @@ void MatchInstance::AppendResult(const resolver::ResolveResult& result,
         next.settle_play = settle_play;
         next.actor = actor;
         next.cause_event = frame.causal.cause_event;
+        next.facts = frame.facts;
         OpenWindow(std::move(next), /*fresh_situation=*/false);
         return;
     }

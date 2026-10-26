@@ -304,7 +304,7 @@ json MarkNodes(const std::string& signal) {
         {json{{"id", "n1"},
               {"op", "apply_status"},
               {"args", json{{"target", "@self"},
-                            {"status_kind", "wp9x_auto_marked"}}},
+                            {"status_kind", "wp9x:auto_marked"}}},
               {"next", "n2"}},
          json{{"id", "n2"},
               {"op", "emit_signal"},

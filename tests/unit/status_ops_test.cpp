@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include <match/engine/match_assembler.hpp>
+#include <match/modload/mod_loader.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/ops/ops.hpp>
 #include <match/status.hpp>
@@ -9,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -56,13 +58,15 @@ struct Harness {
         const std::string& op, json raw,
         std::initializer_list<std::pair<std::string, std::vector<Entity>>>
             bindings = {},
-        const match::engine::MatchRegistries* registries = nullptr) {
+        const match::engine::MatchRegistries* registries = nullptr,
+        const std::string& mod_id = {}) {
         OpArgs args(op, std::move(raw));
         for (const auto& binding : bindings) {
             args.BindSelector(binding.first, binding.second);
         }
         OpContext ctx(bus, ledger, frame);
         ctx.registries = registries;
+        if (!mod_id.empty()) ctx.mod_id = &mod_id;
         return runtime.Invoke(op, store, args, ctx);
     }
 };
@@ -626,6 +630,39 @@ match::modload::StatusDef MakeStatusDef(const std::string& status_id,
     return def;
 }
 
+/** @brief Locate the project root from this file, for the shipped mods. */
+std::filesystem::path ProjectRoot() {
+    std::filesystem::path path(__FILE__);
+    while (!path.empty()) {
+        std::error_code error;
+        if (std::filesystem::is_directory(path / "contract" / "schemas",
+                                          error)) {
+            return path;
+        }
+        std::filesystem::path parent = path.parent_path();
+        if (parent == path) break;
+        path = parent;
+    }
+    return {};
+}
+
+/** @brief Load the shipped mods and the `uni:classic` deck snapshot. */
+bool LoadClassicContent(std::vector<match::modload::LoadedMod>& mods,
+                        match::modload::DeckDef& deck) {
+    const std::filesystem::path root = ProjectRoot();
+    if (root.empty()) return false;
+    match::modload::LoadResult load =
+        match::modload::ScanModsDirectory((root / "mods").string());
+    if (!load.ok()) return false;
+    mods = std::move(load.mods);
+    for (const match::modload::LoadedMod& mod : mods) {
+        for (const match::modload::DeckDef& candidate : mod.decks) {
+            if (candidate.deck_id == "uni:classic") deck = candidate;
+        }
+    }
+    return !deck.deck_id.empty();
+}
+
 }  // namespace
 
 TEST_CASE("status_ops: add_status resolves the loaded status definition") {
@@ -719,4 +756,89 @@ TEST_CASE("status_ops: a hidden definition marks the applied instance") {
     REQUIRE(status != nullptr);
     CHECK(status->hidden);
     CHECK(match::status::IsHidden(h.store, target, "space:curse"));
+}
+
+TEST_CASE("status_ops: a bare status ref resolves the loaded definition") {
+    Harness h;
+    Entity target = AddPlayer(h.store, "p0", 0);
+    DefFixture fixture(MakeStatusDef("space:frozen", "refresh"));
+
+    const OpResult first = h.Invoke(
+        "apply_status",
+        json{{"status_kind", "frozen"},
+             {"magnitude", 2},
+             {"duration", {{"unit", "turns"}, {"value", 3}}}},
+        {{"target", {target}}}, &fixture.registries, "space");
+    CHECK(first.status == OpStatus::kResolved);
+    const Status* status = FindStatus(h.store, target, "space:frozen");
+    REQUIRE(status != nullptr);
+    CHECK(status->status_id == "space:frozen");
+    CHECK(status->stack_policy == StackPolicy::kRefresh);
+    CHECK(status->magnitude == 2);
+
+    // INFO: the definition's `refresh` applies through the bare ref too.
+    h.Invoke("apply_status",
+             json{{"status_kind", "frozen"}, {"magnitude", 9}},
+             {{"target", {target}}}, &fixture.registries, "space");
+    status = FindStatus(h.store, target, "space:frozen");
+    REQUIRE(status != nullptr);
+    CHECK(status->magnitude == 2);
+    CHECK(StatusCount(h.store, target) == 1);
+}
+
+TEST_CASE("status_ops: an unresolvable bare status ref is rejected") {
+    Harness h;
+    Entity target = AddPlayer(h.store, "p0", 0);
+    DefFixture fixture(MakeStatusDef("space:frozen", "replace"));
+
+    const OpResult bare = h.Invoke(
+        "apply_status", json{{"status_kind", "missing"}, {"magnitude", 1}},
+        {{"target", {target}}}, &fixture.registries, "space");
+    CHECK(bare.status == OpStatus::kResolved);
+    CHECK(bare.value.is_null());
+    CHECK(bare.events.empty());
+    CHECK(StatusCount(h.store, target) == 0);
+
+    // INFO: a qualified ref without a definition stays usable, as legacy
+    //       content predates the status registry.
+    h.Invoke("apply_status",
+             json{{"status_kind", "space:legacy"}, {"magnitude", 1}},
+             {{"target", {target}}}, &fixture.registries, "space");
+    const Status* legacy = FindStatus(h.store, target, "space:legacy");
+    REQUIRE(legacy != nullptr);
+    CHECK(legacy->status_id == "space:legacy");
+}
+
+TEST_CASE("status_ops: a loaded mod status definition drives add_status") {
+    std::vector<match::modload::LoadedMod> mods;
+    match::modload::DeckDef deck;
+    REQUIRE(LoadClassicContent(mods, deck));
+
+    match::engine::AssemblyContentResult prepared =
+        match::engine::MatchAssembler::PrepareContent(mods, deck);
+    REQUIRE(prepared.ok());
+    const auto debt = prepared.content->status_defs.find("uni:draw_debt");
+    REQUIRE(debt != prepared.content->status_defs.end());
+    CHECK(debt->second.stack_policy == "accumulate");
+
+    match::engine::MatchRegistries registries;
+    registries.content = prepared.content;
+
+    Harness h;
+    Entity target = AddPlayer(h.store, "p0", 0);
+    // INFO: the bare v1 ref resolves through the invoking mod, so the loaded
+    //       `accumulate` definition (not the stored default) applies.
+    h.Invoke("apply_status",
+             json{{"status_kind", "draw_debt"}, {"magnitude", 2}},
+             {{"target", {target}}}, &registries, "uni");
+    h.Invoke("apply_status",
+             json{{"status_kind", "draw_debt"}, {"magnitude", 9}},
+             {{"target", {target}}}, &registries, "uni");
+
+    const Status* status = FindStatus(h.store, target, "uni:draw_debt");
+    REQUIRE(status != nullptr);
+    CHECK(status->status_id == "uni:draw_debt");
+    CHECK(status->stack_policy == StackPolicy::kAccumulate);
+    CHECK(status->magnitude == 11);
+    CHECK(StatusCount(h.store, target) == 1);
 }
