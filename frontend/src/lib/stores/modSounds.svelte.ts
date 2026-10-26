@@ -9,6 +9,7 @@
 
 import { ModSounds, type ModSoundCue } from "$lib/audio/modSounds";
 import type { SfxDef } from "$data/audioCatalogs";
+import { storeAudio } from "$stores/audio.svelte";
 
 async function fetchSoundBytes(url: string): Promise<ArrayBuffer> {
 	const response = await fetch(url, { credentials: "omit" });
@@ -22,6 +23,9 @@ class StoreModSounds {
 
 	#layer = new ModSounds({
 		fetchBytes: fetchSoundBytes,
+		// INFO: a revoked blob URL must not stay cached in the player: the
+		//       decoded Howl still points at bytes the browser has freed.
+		onEvict: (url) => storeAudio.forgetSource(url),
 		onChange: () => {
 			this.revision += 1;
 		}
@@ -58,6 +62,16 @@ class StoreModSounds {
 	/** Starts the lazy fetch of a cue; the shot that triggered it is dropped. */
 	load(id: string): void {
 		this.#layer.load(id);
+	}
+
+	/** Holds the blob of a playing cue against eviction until `unpin`. */
+	pin(id: string): void {
+		this.#layer.pin(id);
+	}
+
+	/** Releases one pin of the cue; the last one makes it evictable again. */
+	unpin(id: string): void {
+		this.#layer.unpin(id);
 	}
 
 	/** The cue listing, for tests and prefetch consumers. */

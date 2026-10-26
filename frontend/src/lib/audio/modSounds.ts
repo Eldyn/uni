@@ -46,11 +46,16 @@ export interface ModSoundsDeps {
 	origin?: () => string;
 	report?: { warn: (...args: unknown[]) => void; error: (...args: unknown[]) => void };
 	onChange?: () => void;
+	/** Called with the blob URL of a held sound that leaves the registry, so a
+	 *  player can drop the decoded Howl that still points at it. */
+	onEvict?: (url: string) => void;
 	now?: () => number;
 }
 
 interface HeldSound {
 	url: string;
+	/** The cue that holds the blob; a pin on it keeps the blob alive. */
+	cueId: string;
 	format: string[];
 	codec: ModSoundCodec;
 	compressedBytes: number;
@@ -91,7 +96,9 @@ function finiteNumber(value: unknown, fallback: number): number {
 	return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-async function defaultDecode(bytes: ArrayBuffer): Promise<{ durationMs: number; channels: number }> {
+async function defaultDecode(
+	bytes: ArrayBuffer
+): Promise<{ durationMs: number; channels: number }> {
 	const Ctor = globalThis.AudioContext;
 	if (!Ctor) throw new Error("no AudioContext decoder");
 	const context = new Ctor();
@@ -109,6 +116,7 @@ export class ModSounds {
 	#states = new Map<string, CueState>();
 	#held = new Map<string, HeldSound>();
 	#logged = new Set<string>();
+	#pins = new Map<string, number>();
 	#generation = 0;
 
 	constructor(deps: ModSoundsDeps) {
@@ -147,7 +155,11 @@ export class ModSounds {
 		// D11: a cue is only ever owned by the listing mod, and a dotted or
 		// foreign id can never become a core id.
 		if (owner !== modId || !MOD_ID.test(owner) || !CUE_ID.test(local)) {
-			this.#logOnce(`id:${raw.id}`, "error", `Sound "${raw.id}" is ignored: its id is not owned by "${modId}".`);
+			this.#logOnce(
+				`id:${raw.id}`,
+				"error",
+				`Sound "${raw.id}" is ignored: its id is not owned by "${modId}".`
+			);
 			return null;
 		}
 		if (!Array.isArray(raw.takes) || raw.takes.length === 0 || raw.takes.length > MAX_TAKES) {
@@ -180,7 +192,11 @@ export class ModSounds {
 		if (!isRecord(raw)) return null;
 		const { url, hash, codec, bytes, duration_ms } = raw;
 		if (typeof url !== "string" || !isAllowedAssetUrl(url, this.#origin)) {
-			this.#logOnce(`url:${String(url)}`, "error", "A mod sound take is ignored: its URL is not same-origin.");
+			this.#logOnce(
+				`url:${String(url)}`,
+				"error",
+				"A mod sound take is ignored: its URL is not same-origin."
+			);
 			return null;
 		}
 		if (typeof hash !== "string" || !FULL_HASH.test(hash)) return null;
@@ -199,6 +215,26 @@ export class ModSounds {
 	/** True when the cue belongs to the active `defs`. */
 	has(id: string): boolean {
 		return this.#cues.has(id);
+	}
+
+	/**
+	 * @brief Holds the blob of a playing cue against eviction. Pins nest, so
+	 *        every `pin` needs its own `unpin`.
+	 */
+	pin(id: string): void {
+		this.#pins.set(id, (this.#pins.get(id) ?? 0) + 1);
+	}
+
+	/** Releases one pin of the cue; the last one makes it evictable again. */
+	unpin(id: string): void {
+		const count = this.#pins.get(id);
+		if (count === undefined) return;
+		if (count <= 1) this.#pins.delete(id);
+		else this.#pins.set(id, count - 1);
+	}
+
+	#isPinned(id: string): boolean {
+		return (this.#pins.get(id) ?? 0) > 0;
 	}
 
 	/** The validated cue listing, if the active `defs` declares it. */
@@ -281,15 +317,25 @@ export class ModSounds {
 				return;
 			}
 			if (bytes.byteLength !== take.bytes) {
-				this.#fail(cue.id, generation, `size ${bytes.byteLength} differs from the listed ${take.bytes}`);
+				this.#fail(
+					cue.id,
+					generation,
+					`size ${bytes.byteLength} differs from the listed ${take.bytes}`
+				);
 				return;
 			}
 			const decode = this.#deps.decode ?? defaultDecode;
 			const decoded = await decode(bytes);
-			if (Math.abs(decoded.durationMs - take.duration_ms) > DECODE_DURATION_TOLERANCE_MS
-				|| decoded.channels < 1
-				|| decoded.channels > 2) {
-				this.#fail(cue.id, generation, "the decoded duration or channel count differs from the defs");
+			if (
+				Math.abs(decoded.durationMs - take.duration_ms) > DECODE_DURATION_TOLERANCE_MS ||
+				decoded.channels < 1 ||
+				decoded.channels > 2
+			) {
+				this.#fail(
+					cue.id,
+					generation,
+					"the decoded duration or channel count differs from the defs"
+				);
 				return;
 			}
 			const type = take.codec === "aac" ? AAC_TYPE : OPUS_TYPE;
@@ -299,6 +345,7 @@ export class ModSounds {
 			const url = create(blob);
 			held = {
 				url,
+				cueId: cue.id,
 				format: [take.codec === "aac" ? AAC_FORMAT : OPUS_FORMAT],
 				codec: take.codec,
 				compressedBytes: bytes.byteLength,
@@ -313,7 +360,8 @@ export class ModSounds {
 		}
 		if (held === null || generation !== this.#generation) {
 			if (held !== null) {
-				const revoke = this.#deps.revokeObjectUrl ?? ((value: string) => URL.revokeObjectURL(value));
+				const revoke =
+					this.#deps.revokeObjectUrl ?? ((value: string) => URL.revokeObjectURL(value));
 				revoke(held.url);
 				this.#held.delete(take.hash);
 			}
@@ -326,7 +374,9 @@ export class ModSounds {
 	#pickTake(cue: ModSoundCue): ModSoundTake | null {
 		const canPlay = this.#deps.canPlayType ?? ((type: string) => new Audio().canPlayType(type));
 		const supportsAac = canPlay(AAC_MIME) !== "";
-		const group = cue.takes.filter((take) => (supportsAac ? take.codec === "aac" : take.codec === "opus"));
+		const group = cue.takes.filter((take) =>
+			supportsAac ? take.codec === "aac" : take.codec === "opus"
+		);
 		if (group.length === 0) return null;
 		return group[Math.floor(Math.random() * group.length)];
 	}
@@ -341,11 +391,13 @@ export class ModSounds {
 		if (compressed <= MAX_COMPRESSED_HELD && decoded <= MAX_DECODED_HELD) return;
 		const candidates = [...this.#held.entries()]
 			.filter(([hash]) => hash !== keepHash)
+			.filter(([hash, held]) => !this.#isPinned(held.cueId))
 			.filter(([, held]) => this.#now - held.lastUsed >= MIN_EVICTION_AGE_MS)
 			.sort((a, b) => a[1].lastUsed - b[1].lastUsed);
 		for (const [hash, held] of candidates) {
 			if (compressed <= MAX_COMPRESSED_HELD && decoded <= MAX_DECODED_HELD) break;
 			revoke(held.url);
+			this.#deps.onEvict?.(held.url);
 			this.#held.delete(hash);
 			compressed -= held.compressedBytes;
 			decoded -= held.decodedBytes;
@@ -374,8 +426,12 @@ export class ModSounds {
 		this.#cues.clear();
 		this.#states.clear();
 		this.#logged.clear();
+		this.#pins.clear();
 		const revoke = this.#deps.revokeObjectUrl ?? ((url: string) => URL.revokeObjectURL(url));
-		for (const held of this.#held.values()) revoke(held.url);
+		for (const held of this.#held.values()) {
+			revoke(held.url);
+			this.#deps.onEvict?.(held.url);
+		}
 		this.#held.clear();
 		this.#deps.onChange?.();
 	}
