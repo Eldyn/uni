@@ -11,13 +11,14 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Added
 
-- **Customisation hub** — the Wardrobe entry point becomes Customisation at `/customisation`, a Bedrock-style shelf with a left category list and a right live preview: avatar slots, Table cosmetics (card face, card back, playmat) and rule sets. Avatar categories open the wardrobe editor with the slot preselected, table items equip through `/cosmetics/me`, unowned rules link to the Shop, and every category starts with a "For you" row from `/shop/popular`. Item tiles are squares with the rarity colour darkened behind the art.
+- **Customisation hub** — the Wardrobe entry point becomes My Collection at `/collection`, a Bedrock-style shelf with a left category list and a right live preview: avatar slots, Table cosmetics (card face, card back, playmat) and rule sets. Avatar categories open the wardrobe editor with the slot preselected, table items equip through `/cosmetics/me`, unowned rules link to the Shop, and every category starts with a "For you" row from `/shop/popular`. Item tiles are squares with the rarity colour darkened behind the art.
 - **Shop purchase confirmation** — selecting an item opens a modal with name, rarity, price, balance and balance after, CONFIRM and CANCEL; a guest sees Register. TRY ON is removed because the shop stage previews live.
 - **Creative card control** — give, move, transfer, remove, replace and swap hands now change the match, with a host-only Cards panel. The director flag follows host transfer, x-ray is a server-backed director op, scenes apply active colour, turn owner, direction and pending debt, and script `draw`/`pass` intents run.
 
 ### Changed
 
 - **Shop layout** — the section list is an icon rail on the secondary sidebar colour, and item cards are square with the name centered at the top of the bottom strip, above price and wishlist. The grid is six columns wide, four at the medium breakpoint and three at the narrow one.
+- **Contextual Shop navigation** — Shop and My Collection share one space with its own navigation: a secondary sidebar on wide and landscape screens, and a contextual bottom bar with More and Back on phones. The top bar title swaps between Shop and My Collection. Customisation is renamed My Collection at `/collection`; old `/customisation` and `/wardrobe` links redirect there. Back returns to the home screen when there is no in-app history.
 - **Shop preview** — the storefront keeps the display body and wears the player's own decorations plus the viewed item, and it no longer changes after a purchase.
 
 ### Fixed
