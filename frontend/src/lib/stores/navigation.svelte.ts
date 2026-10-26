@@ -52,7 +52,8 @@ const PATH_SCREENS: Record<string, AppScreen> = Object.fromEntries(
  * Old paths that now land on a different screen. The Wardrobe is part of
  * My Collection, so `/wardrobe` opens the hub and keeps it the single entry
  * point; the editor stays reachable in-app with its slot preselected. The hub
- * itself used to live at `/customisation`.
+ * itself used to live at `/customisation`. A screen name persisted in
+ * localStorage goes through the same map, keyed by its old path.
  */
 const PATH_REDIRECTS: Record<string, AppScreen> = {
 	"/wardrobe": "collection",
@@ -323,8 +324,9 @@ export class StoreNavigation {
 				return;
 			}
 
-			const localScreen = localStorage.getItem("currentScreen");
-			if (!localScreen) return;
+			const storedScreen = localStorage.getItem("currentScreen");
+			if (!storedScreen) return;
+			const localScreen = PATH_REDIRECTS[`/${storedScreen}`] ?? storedScreen;
 			if (!storeAuth.isLoggedIn) {
 				localStorage.removeItem("currentScreen");
 				return;
