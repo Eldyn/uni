@@ -9,6 +9,14 @@
     "uni:cases": [
       {
         "uni:tests": [
+          { "uni:test": "relation", "uni:role": "actor", "uni:relation": "self" }
+        ],
+        "uni:present": {
+          "uni:sounds": [ { "uni:sound": "play" } ]
+        }
+      },
+      {
+        "uni:tests": [
           {
             "uni:test": "has_tag",
             "uni:tag": "uni:wild",
