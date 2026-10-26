@@ -38,12 +38,6 @@ export interface CardFaceKey {
 	skinId?: string | null;
 	/** Equipped `card_back` item id; part of the turned (back) hash. */
 	backId?: string | null;
-	/**
-	 * Composed-face cache key (`face:<...>`): the defs kind, bound members,
-	 * property state and defs generation. Part of the front hash, so state the
-	 * plain face key cannot see still re-bakes instead of serving a stale slot.
-	 */
-	cacheKey?: string;
 }
 
 /** @brief A single composited layer of a default face. */
@@ -331,25 +325,7 @@ export function faceKeyHash(key: CardFaceKey): string {
 	if (key.turned) {
 		return `back:${key.artVersion ?? ""}${back}`;
 	}
-	const composed = key.cacheKey ? `:${key.cacheKey}` : "";
-	return `front:${key.type}:${key.value}:${key.wildColor ?? ""}:${key.artVersion ?? ""}${skin}${composed}`;
-}
-
-/**
- * @brief Attaches a composed-face cache key to an atlas face key.
- *
- * The composed key folds the defs kind, bound members, property state and defs
- * generation into one string. A change the plain face key cannot see (a member
- * or property that changes the face) therefore allocates a fresh slot instead of
- * serving the stale bake. A turned card shows the back, which composition never
- * touches, so its key is returned unchanged.
- */
-export function faceKeyWithComposedCache(
-	key: CardFaceKey,
-	cacheKey: string | undefined
-): CardFaceKey {
-	if (cacheKey === undefined || key.turned) return key;
-	return { ...key, cacheKey };
+	return `front:${key.type}:${key.value}:${key.wildColor ?? ""}:${key.artVersion ?? ""}${skin}`;
 }
 
 export function atlasPageCount(): number {

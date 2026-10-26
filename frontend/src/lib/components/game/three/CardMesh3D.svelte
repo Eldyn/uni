@@ -60,7 +60,6 @@
 		ATLAS_PAGE_VERSION,
 		cardFaceKeyFor,
 		faceKeyForOverride,
-		faceKeyWithComposedCache,
 		entryWithOverride
 	} from "./cardFaceAtlas";
 	import { resolveFace, type ResolvedFace } from "./faceResolution";
@@ -273,13 +272,11 @@
 		});
 	});
 
-	// The composed key joins the front key so a member or property change that
-	// keeps the same colour/art still allocates a fresh slot.
+	// The atlas bakes the base face only; composition tints the material and
+	// draws its sprites as separate planes, so a member or property change must
+	// not evict the slot. A face/art change already changes this key.
 	let baseFrontKey = $derived(
-		faceKeyWithComposedCache(
-			cardFaceKeyFor({ ...card, face: resolvedFace }, wildColor, false, faceSkinId, backSkinId),
-			composedFace?.cacheKey
-		)
+		cardFaceKeyFor({ ...card, face: resolvedFace }, wildColor, false, faceSkinId, backSkinId)
 	);
 
 	let frontEntry = $derived(
