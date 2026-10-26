@@ -56,9 +56,10 @@
 	const isCarousel = $derived(layout === "narrow");
 
 	function slideLabel(index: number): string {
-		return shopItemText("shop_hero_dot", "Hero {index} of {count}", locale)
-			.replace("{index}", String(index + 1))
-			.replace("{count}", String(items.length));
+		return shopItemText("shop_hero_dot", `Hero ${index + 1} of ${items.length}`, locale, {
+			index: index + 1,
+			count: items.length
+		});
 	}
 
 	function loadoutFor(item: CatalogueItem): Loadout | null {

@@ -15,13 +15,17 @@
 	 * Resolve a shop message key, falling back to the English default when the
 	 * key does not exist yet (the i18n catalogue lands after the components).
 	 */
-	export function shopItemText(key: string, fallback: string, locale: string): string {
+	export function shopItemText(
+		key: string,
+		fallback: string,
+		locale: string,
+		inputs: Record<string, string | number> = {}
+	): string {
 		const translate = (messages as Record<string, unknown>)[key];
 		if (typeof translate !== "function") return fallback;
-		const value = (translate as (inputs: object, options: { locale: string }) => unknown)(
-			{},
-			{ locale }
-		);
+		const value = (translate as (inputs: object, options: { locale: string }) => unknown)(inputs, {
+			locale
+		});
 		return typeof value === "string" && value.length > 0 ? value : fallback;
 	}
 </script>
