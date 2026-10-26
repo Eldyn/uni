@@ -3,6 +3,7 @@ import { resolveLogText } from "$lib/presentation/logText";
 import { prepareCoreTexts } from "../glossary/coreTextsHarness";
 import { SHIPPED_LOCALES, codeKeyOf, legacyKeyOf, templateOf } from "./logGoldenSupport";
 import { PALETTE_COLORS } from "./richTagProblems";
+import { bindingBody } from "../bindingProjection";
 
 /**
  * The golden files hold the play log texts as they were BEFORE they moved into
@@ -57,7 +58,7 @@ function caseParams(params: object): Record<string, string | number> {
 function variantKeys(): { key: string; params: Record<string, string | number> }[] {
 	const variants: { key: string; params: Record<string, string | number> }[] = [];
 	for (const presentation of Object.values(presentationFiles)) {
-		const binding = (presentation as Record<string, unknown>)["uni:binding"] as {
+		const binding = bindingBody(presentation as Record<string, unknown>) as {
 			"uni:cases": {
 				"uni:present": { "uni:log"?: { "uni:variants"?: string[]; "uni:params"?: object } };
 			}[];

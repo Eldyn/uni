@@ -817,6 +817,14 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
                   "expression parser can read as $name");
             return;
         }
+        const auto rebound = schema.variables.find(name);
+        if (rebound != schema.variables.end()
+            && rebound->second.prompt_answer) {
+            Error(Pointer(step_pointer, "name"),
+                  "step 'let' cannot rebind the prompt answer '$" + name
+                      + "'; a prompt answer is immutable for one rule run");
+            return;
+        }
         const std::string source = body["value"].get<std::string>();
         match::expr::ParseResult parsed =
             match::expr::ParseExpression(source);
@@ -903,7 +911,10 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
     /* INFO: a prompt with an authored step id declares that id as a typed
      *       variable for the rest of its step list. A prompt without an id
      *       binds nothing, and a kind with no answer type (choose_card, ...)
-     *       leaves the id unknown, so reading it fails at load. */
+     *       leaves the id unknown, so reading it fails at load. A prompt id is
+     *       a new binding: it cannot shadow the event or an earlier step, and
+     *       a later `let` cannot overwrite it (§5.8: the answer is immutable
+     *       for one rule run). */
     if (signature->runtime_op == "prompt") {
         const auto authored = step.find("id");
         const auto kind = body.find("kind");
@@ -913,9 +924,20 @@ void Compiler::CompileStep(const json& step, const StepSite& site,
             if (const std::optional<match::expr::Type> answer =
                     PromptAnswerType(kind->get<std::string>());
                 answer.has_value()) {
+                if (schema.variables.count(site.id) != 0) {
+                    Error(Pointer(site.pointer, "id"),
+                          "prompt id '" + site.id
+                              + "' is already bound by the event or an "
+                                "earlier step");
+                    return;
+                }
+                /* INFO: a step `when` can skip the prompt, so a guarded prompt
+                 *       binds its answer only on the guard-true path; the read
+                 *       that follows must guard it with `defined()`. */
+                const bool guarded = step.contains("when");
                 schema.variables[site.id] =
-                    match::expr::VariableInfo{*answer, false};
-                guard.bound.insert(site.id);
+                    match::expr::VariableInfo{*answer, guarded, true};
+                if (!guarded) guard.bound.insert(site.id);
             }
         }
     }

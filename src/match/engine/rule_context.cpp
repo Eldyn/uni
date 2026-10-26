@@ -1,6 +1,7 @@
 #include <match/engine/rule_context.hpp>
 
 #include <match/expr/value_json.hpp>
+#include <match/member_bridge.hpp>
 #include <match/modload/rule_schema.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/status.hpp>
@@ -432,7 +433,7 @@ std::optional<Value> RuleContext::ReadProperty(EntityRef entity,
             if (cards.empty()) return std::nullopt;
             return Value(ToEntityRef(cards.back(), Type::kCard));
         }
-        if (key == "uni:active_color") {
+        if (match::HasMemberBridge(key)) {
             const ecs::ActiveTypeReq* req = deps_.store.Get<ecs::ActiveTypeReq>(target);
             std::set<std::string> colors;
             if (req != nullptr && req->type.has_value() && !req->type->empty()) {
@@ -511,7 +512,7 @@ bool RuleContext::WriteProperty(EntityRef entity, std::string_view key,
         return true;
     }
 
-    if (entity.kind == Type::kMatch && key == "uni:active_color") {
+    if (entity.kind == Type::kMatch && match::HasMemberBridge(key)) {
         const std::string attribute =
             AttributeOfMatchProperty(deps_.registries, key);
         std::string token;

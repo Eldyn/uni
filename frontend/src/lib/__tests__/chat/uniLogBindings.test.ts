@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BindingRegistry, presentEvent, type CardResolver } from "$lib/presentation/eventBindings";
+import { bindingBody, projectBinding } from "../bindingProjection";
 
 const SHIPPED_DIR = resolve(import.meta.dirname, "../../../../../mods/uni/presentations");
 const VIEWER = { seat: "ann" };
@@ -19,12 +20,13 @@ function shippedFiles(): Record<string, unknown>[] {
 	return readdirSync(SHIPPED_DIR)
 		.filter((file) => /^(skip|reverse|draw|blocked|reshuffle|keep|near_win|elimination|win|play|play_wild|auto_play|auto_play_wild|wild)\.json$/.test(file))
 		.map((file) => {
-			const binding = JSON.parse(readFileSync(resolve(SHIPPED_DIR, file), "utf8")) as {
-				"uni:binding": { "uni:description": { "uni:identifier": string } };
+			const raw = JSON.parse(readFileSync(resolve(SHIPPED_DIR, file), "utf8")) as Record<string, unknown>;
+			const binding = bindingBody(raw) as {
+				"uni:description": { "uni:identifier": string };
 			};
-			const id = binding["uni:binding"]["uni:description"]["uni:identifier"];
+			const id = binding["uni:description"]["uni:identifier"];
 			expect(id, `${file} declares no uni:identifier`).toBeTruthy();
-			return { id, ...binding };
+			return { id, ...projectBinding(raw) };
 		});
 }
 

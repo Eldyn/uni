@@ -26,6 +26,9 @@ enum class Type {
 struct VariableInfo {
     Type type;
     bool optional;
+    // INFO: a prompt answer is immutable for one rule run (§5.8), so a later
+    //       `let` cannot rebind it.
+    bool prompt_answer = false;
 };
 
 struct Schema {

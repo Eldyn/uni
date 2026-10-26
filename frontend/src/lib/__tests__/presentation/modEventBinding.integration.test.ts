@@ -13,6 +13,7 @@ import { storeSpectator } from "$stores/spectator.svelte";
 import { storeAudio } from "$stores/audio.svelte";
 import { bindingRegistry } from "$lib/presentation/eventBindings";
 import { stableIndex } from "$lib/chat/playLog/stableIndex";
+import { bindingBody, projectBinding } from "../bindingProjection";
 
 type WirePackets = Record<"actor" | "other_seat" | "public_spectator", Record<string, unknown>>;
 type DefsGolden = { presentations: Record<string, unknown>[] };
@@ -34,12 +35,12 @@ const wire = Object.values(wireFiles)[0]!;
 const defsGolden = Object.values(defsFiles)[0]!;
 const uniPresentations = Object.fromEntries(
 	Object.entries(uniPresentationFiles).map(([path, file]) => {
-		const binding = file["uni:binding"] as {
+		const binding = bindingBody(file) as {
 			"uni:description": { "uni:identifier": string };
 		};
 		return [
 			path.split("/").pop()!,
-			{ id: binding["uni:description"]["uni:identifier"], ...file }
+			{ id: binding["uni:description"]["uni:identifier"], ...projectBinding(file) }
 		];
 	})
 ) as Record<string, Record<string, unknown>>;

@@ -8,6 +8,7 @@ import {
 	type EventEnvelope,
 	type Viewer
 } from "$lib/presentation/eventBindings";
+import { projectBinding } from "../bindingProjection";
 
 const presentationFiles = import.meta.glob<Record<string, unknown>>(
 	"../../../../../mods/uni/presentations/*.json",
@@ -34,7 +35,7 @@ function shippedRegistry(): BindingRegistry {
 	registry.ingestDefs({
 		presentations: Object.entries(presentationFiles).map(([path, binding]) => ({
 			id: `uni:${path.slice(path.lastIndexOf("/") + 1).replace(/\.json$/, "")}`,
-			...(binding as Record<string, unknown>)
+			...projectBinding(binding as Record<string, unknown>)
 		}))
 	});
 	return registry;

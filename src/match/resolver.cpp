@@ -4,6 +4,7 @@
 #include <match/expr/condition.hpp>
 #include <match/expr/evaluator.hpp>
 #include <match/expr/value_json.hpp>
+#include <match/member_bridge.hpp>
 #include <match/modload/event_catalogue.hpp>
 #include <match/modload/step_catalogue.hpp>
 #include <match/modload/step_weight.hpp>
@@ -1310,7 +1311,7 @@ Resolver::WalkCode Resolver::StepSet(WalkState& state,
     //       a partial write still reaches clients instead of being lost.
     for (const engine::PropertyChange& change : context.TakeChanges()) {
         if (change.entity.kind == match::expr::Type::kMatch
-            && change.key == "uni:active_color") {
+            && change.key == match::kActiveColorProperty) {
             const auto colour = [](const match::expr::Value& value) {
                 const auto* members =
                     std::get_if<std::set<std::string>>(&value);
@@ -1356,7 +1357,7 @@ Resolver::WalkCode Resolver::StepSet(WalkState& state,
             found->second->target != nullptr
             && found->second->target->kind
                    == match::expr::NodeKind::kProperty
-            && found->second->target->text == "uni:active_color";
+            && match::HasMemberBridge(found->second->target->text);
         if (error->code == "empty_selector"
             || error->code == "unbound_variable"
             || (error->code == "write_failed" && member_target)) {

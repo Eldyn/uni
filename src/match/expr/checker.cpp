@@ -1,5 +1,7 @@
 #include <match/expr/checker.hpp>
 
+#include <match/member_bridge.hpp>
+
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -212,10 +214,15 @@ public:
             return TakeDiagnostics();
         }
         // INFO: a `member` property is written by a member set or, in an
-        //       assignment only, by one member token (the prompt-answer
-        //       bridge); no other context accepts a string there.
+        //       assignment only, by one member token for a property that has a
+        //       runtime bridge (`uni:active_color`); no other context accepts a
+        //       string there, and an unbridged member property rejects one.
+        const bool member_bridge =
+            assignment.target->kind == NodeKind::kProperty
+            && match::HasMemberBridge(assignment.target->text);
         if (!Accepts(*property, value->type)
-            && !(*property == Type::kMemberSet && value->type == Type::kString)) {
+            && !(*property == Type::kMemberSet && value->type == Type::kString
+                 && member_bridge)) {
             Error(ExpectedMessage(*property, value->type));
         } else {
             // INFO: a float property receives an int value as a double, even

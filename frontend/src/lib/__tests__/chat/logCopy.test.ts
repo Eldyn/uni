@@ -3,6 +3,7 @@ import { resolveLogText } from "$lib/presentation/logText";
 import { getGlossaryEntry } from "$lib/glossary/glossary";
 import { prepareCoreTexts } from "../glossary/coreTextsHarness";
 import { PALETTE_COLORS, tagProblem as richTagProblem } from "./richTagProblems";
+import { bindingBody } from "../bindingProjection";
 
 beforeEach(async () => {
 	await prepareCoreTexts("en");
@@ -52,7 +53,7 @@ interface ShippedCase {
 function shippedCases(): ShippedCase[] {
 	const cases: ShippedCase[] = [];
 	for (const presentation of Object.values(presentationFiles)) {
-		const binding = (presentation as Record<string, unknown>)["uni:binding"] as {
+		const binding = bindingBody(presentation as Record<string, unknown>) as {
 			"uni:cases": {
 				"uni:present": { "uni:log"?: { "uni:variants"?: string[]; "uni:params"?: object } };
 			}[];

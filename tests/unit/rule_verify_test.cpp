@@ -520,6 +520,177 @@ TEST_CASE("rule verify: a prompt answer binds the step id as a typed variable") 
     }
 }
 
+// --- prompt ids are new and immutable bindings -----------------------------
+
+TEST_CASE("rule verify: a prompt id is a new, immutable binding") {
+    const auto write_choice = [](TempMods& mods) {
+        mods.Write("alpha", "properties/choice.json",
+                   R"({"format_version":"1.0.0","property":)"
+                   R"({"identifier":"alpha:choice","scope":"match",)"
+                   R"("type":"string"}})");
+    };
+
+    SUBCASE("a prompt id colliding with the drawn card is a load error") {
+        TempMods mods;
+        mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+        write_choice(mods);
+        mods.Write("alpha", "rules/r.json",
+                   RuleFile("r", "after:draw", json(),
+                            json::array(
+                                {json{{"prompt",
+                                       json{{"kind", "choose_color"},
+                                            {"target", "@self"}}},
+                                      {"id", "card"}},
+                                 json{{"set",
+                                       "@match.alpha:choice = $card"}}})));
+        const LoadResult loaded = ScanModsDirectory(mods.root.string());
+        CHECK(HasError(loaded.errors, "step.invalid", "#/rule/steps/0/id"));
+        CHECK(HasMessage(loaded.errors, "step.invalid",
+                         "prompt id 'card' is already bound"));
+    }
+
+    SUBCASE("a prompt id cannot retype an optional event variable") {
+        TempMods mods;
+        mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+        write_choice(mods);
+        mods.Write("alpha", "rules/r.json",
+                   RuleFile("r", "after:draw", json(),
+                            json::array(
+                                {json{{"prompt",
+                                       json{{"kind", "choose_color"},
+                                            {"target", "@self"}}},
+                                      {"id", "player"}},
+                                 json{{"set",
+                                       "@match.alpha:choice = $player"}}})));
+        const LoadResult loaded = ScanModsDirectory(mods.root.string());
+        CHECK(HasError(loaded.errors, "step.invalid", "#/rule/steps/0/id"));
+        CHECK(HasMessage(loaded.errors, "step.invalid",
+                         "prompt id 'player' is already bound"));
+    }
+
+    SUBCASE("a prompt id cannot collide with an earlier step") {
+        TempMods mods;
+        mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+        write_choice(mods);
+        mods.Write("alpha", "rules/r.json",
+                   RuleFile("r", "after:play", json(),
+                            json::array(
+                                {json{{"let",
+                                       json{{"name", "pick"},
+                                            {"value", "'red'"}}}},
+                                 json{{"prompt",
+                                       json{{"kind", "choose_color"},
+                                            {"target", "@self"}}},
+                                      {"id", "pick"}}})));
+        const LoadResult loaded = ScanModsDirectory(mods.root.string());
+        CHECK(HasError(loaded.errors, "step.invalid", "#/rule/steps/1/id"));
+        CHECK(HasMessage(loaded.errors, "step.invalid",
+                         "prompt id 'pick' is already bound"));
+    }
+
+    SUBCASE("a later let cannot rebind the answer") {
+        TempMods mods;
+        mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+        write_choice(mods);
+        mods.Write("alpha", "rules/r.json",
+                   RuleFile("r", "after:play", json(),
+                            json::array(
+                                {json{{"prompt",
+                                       json{{"kind", "choose_color"},
+                                            {"target", "@self"}}},
+                                      {"id", "pick"}},
+                                 json{{"let",
+                                       json{{"name", "pick"},
+                                            {"value", "'blue'"}}}},
+                                 json{{"set",
+                                       "@match.alpha:choice = $pick"}}})));
+        const LoadResult loaded = ScanModsDirectory(mods.root.string());
+        CHECK(HasError(loaded.errors, "step.invalid",
+                       "#/rule/steps/1/let/name"));
+        CHECK(HasMessage(loaded.errors, "step.invalid",
+                         "cannot rebind the prompt answer '$pick'"));
+    }
+}
+
+// --- a guarded prompt binds only on the guard-true path --------------------
+
+TEST_CASE("rule verify: a guarded prompt answer is optional") {
+    const auto write_choice = [](TempMods& mods) {
+        mods.Write("alpha", "properties/choice.json",
+                   R"({"format_version":"1.0.0","property":)"
+                   R"({"identifier":"alpha:choice","scope":"match",)"
+                   R"("type":"string"}})");
+    };
+    const json prompt = json{
+        {"prompt", json{{"kind", "choose_color"}, {"target", "@self"}}},
+        {"id", "pick"},
+        {"when", "@match.turn > 5"}};
+
+    SUBCASE("an unguarded read after the guarded prompt is a load error") {
+        TempMods mods;
+        mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+        write_choice(mods);
+        mods.Write("alpha", "rules/r.json",
+                   RuleFile("r", "after:play", json(),
+                            json::array(
+                                {prompt,
+                                 json{{"set",
+                                       "@match.alpha:choice = $pick"}}})));
+        const LoadResult loaded = ScanModsDirectory(mods.root.string());
+        CHECK(HasError(loaded.errors, "step.invalid", "#/rule/steps/1/set"));
+        CHECK(HasMessage(loaded.errors, "step.invalid",
+                         "variable $pick may be unbound; guard it with "
+                         "defined($pick)"));
+    }
+
+    SUBCASE("a defined() guard lets the following step read it") {
+        TempMods mods;
+        mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+        write_choice(mods);
+        mods.Write("alpha", "rules/r.json",
+                   RuleFile("r", "after:play", json(),
+                            json::array(
+                                {prompt,
+                                 json{{"set",
+                                       "@match.alpha:choice = $pick"},
+                                      {"when", "defined($pick)"}}})));
+        const LoadResult loaded = ScanModsDirectory(mods.root.string());
+        CHECK_FALSE(HasError(loaded.errors, "step.invalid"));
+        CHECK(loaded.ok());
+    }
+}
+
+// --- only a bridged member property takes a string answer -----------------
+
+TEST_CASE("rule verify: a string cannot be written to an unbridged member property") {
+    TempMods mods;
+    mods.Write("alpha", "mod.json", ManifestV1("alpha"));
+    mods.Write("alpha", "attributes/color.json",
+               R"({"format_version":"1.0.0","attribute":)"
+               R"({"identifier":"alpha:color","visibility":"public"}})");
+    mods.Write("alpha", "attributes/color/red.json",
+               R"({"format_version":"1.0.0","attribute_member":)"
+               R"({"attribute":"alpha:color","identifier":"alpha:red",)"
+               R"("order":0}})");
+    mods.Write("alpha", "properties/choice.json",
+               R"({"format_version":"1.0.0","property":)"
+               R"({"identifier":"alpha:choice","scope":"match",)"
+               R"("type":"member","attribute":"alpha:color"}})");
+    mods.Write("alpha", "rules/r.json",
+               RuleFile("r", "after:play", json(),
+                        json::array(
+                            {json{{"prompt",
+                                   json{{"kind", "choose_color"},
+                                        {"target", "@self"}}},
+                                  {"id", "pick"}},
+                             json{{"set",
+                                   "@match.alpha:choice = $pick"}}})));
+    const LoadResult loaded = ScanModsDirectory(mods.root.string());
+    CHECK(HasError(loaded.errors, "step.invalid", "#/rule/steps/1/set"));
+    CHECK(HasMessage(loaded.errors, "step.invalid",
+                     "expected member_set, got string"));
+}
+
 // --- `when` schema with the mod's own data --------------------------------
 
 TEST_CASE("rule verify: when reads the mod slots, properties and settings") {

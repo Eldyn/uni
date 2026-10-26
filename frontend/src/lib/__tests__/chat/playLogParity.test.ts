@@ -10,6 +10,7 @@ import {
 	type ClientEvent,
 	type EventEnvelope
 } from "$lib/presentation/eventBindings";
+import { bindingBody, projectBinding } from "../bindingProjection";
 
 const FIXTURE_DIR = resolve(import.meta.dirname, "../../../../../tests/fixtures/play_log_parity");
 const SHIPPED_DIR = resolve(import.meta.dirname, "../../../../../mods/uni/presentations");
@@ -60,7 +61,12 @@ function registryOfFiles(files: string[]): BindingRegistry {
 	const registry = new BindingRegistry();
 	const presentations = files.map((file) => ({
 		id: `parity:${file}`,
-		...JSON.parse(readFileSync(resolve(FIXTURE_DIR, `${file}.json`), "utf8"))
+		...projectBinding(
+			JSON.parse(readFileSync(resolve(FIXTURE_DIR, `${file}.json`), "utf8")) as Record<
+				string,
+				unknown
+			>
+		)
 	}));
 	registry.ingestDefs({ presentations });
 	return registry;
@@ -87,12 +93,16 @@ function registryOf(row: string): BindingRegistry {
 function shippedRegistryOfFiles(files: string[]): BindingRegistry {
 	const registry = new BindingRegistry();
 	const presentations = files.map((file) => {
-		const binding = JSON.parse(readFileSync(resolve(SHIPPED_DIR, `${file}.json`), "utf8")) as {
-			"uni:binding": { "uni:description": { "uni:identifier": string } };
+		const raw = JSON.parse(readFileSync(resolve(SHIPPED_DIR, `${file}.json`), "utf8")) as Record<
+			string,
+			unknown
+		>;
+		const binding = bindingBody(raw) as {
+			"uni:description": { "uni:identifier": string };
 		};
-		const id = binding["uni:binding"]["uni:description"]["uni:identifier"];
+		const id = binding["uni:description"]["uni:identifier"];
 		expect(id, `${file}.json declares no uni:identifier`).toBeTruthy();
-		return { id, ...binding };
+		return { id, ...projectBinding(raw) };
 	});
 	registry.ingestDefs({ presentations });
 	return registry;

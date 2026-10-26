@@ -10,6 +10,7 @@ import {
 import { createBindingRunner } from "$lib/presentation/bindingRunner";
 import { bindingOnlyBeat, clientEventOfBeat, mapMatchEventPacket } from "$lib/stores/matchEventMap";
 import type { LogLine } from "$lib/chat/playLog/logEvent";
+import { bindingBody, projectBinding } from "../bindingProjection";
 
 const MODS_ROOT = resolve(__dirname, "../../../../../mods");
 
@@ -21,7 +22,11 @@ function registryOfMod(modId: string, bindingFile: string, bindingId: string): B
 	const registry = new BindingRegistry();
 	registry.ingestDefs({
 		presentations: [
-			{ id: bindingId, def_hash: "0123456789abcdef", ...readModJson(modId, bindingFile) }
+			{
+				id: bindingId,
+				def_hash: "0123456789abcdef",
+				...projectBinding(readModJson(modId, bindingFile))
+			}
 		]
 	});
 	return registry;
@@ -100,7 +105,7 @@ describe("draw_stacking play log line", () => {
 	});
 
 	it("names every variant key in the English texts", () => {
-		const binding = readModJson("draw_stacking", "presentations/play_log.json")["uni:binding"] as {
+		const binding = bindingBody(readModJson("draw_stacking", "presentations/play_log.json")) as {
 			"uni:cases": { "uni:present": { "uni:log": { "uni:variants": string[] } } }[];
 		};
 		const variantKeys = binding["uni:cases"].flatMap(
@@ -155,7 +160,7 @@ describe("draw_stacking stack answered line", () => {
 });
 
 function bindingVariantKeys(modId: string, bindingFile: string): string[] {
-	const binding = readModJson(modId, bindingFile)["uni:binding"] as {
+	const binding = bindingBody(readModJson(modId, bindingFile)) as {
 		"uni:cases": { "uni:present": { "uni:log": { "uni:variants": string[] } } }[];
 	};
 	return binding["uni:cases"].flatMap(
@@ -229,7 +234,7 @@ describe("seven_zero play log lines", () => {
 		presentations: Object.entries(bindingFiles).map(([file, id]) => ({
 			id,
 			def_hash: "0123456789abcdef",
-			...readModJson("seven_zero", file)
+			...projectBinding(readModJson("seven_zero", file))
 		}))
 	});
 	const texts = readModJson("seven_zero", "texts/en.json");
