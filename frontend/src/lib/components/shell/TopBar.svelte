@@ -160,6 +160,7 @@
 		padding: var(--space-2) var(--space-4);
 		background: var(--bg);
 		border-bottom: 2px solid var(--border);
+		--swap-glyph-size: 1.75rem;
 	}
 	.shell-topbar-left {
 		display: flex;
@@ -171,9 +172,14 @@
 		font-family: var(--heading);
 		font-size: var(--text-title);
 		margin: 0;
+		min-width: 0;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.shell-topbar-swap {
 		display: flex;
+		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
 		min-width: 44px;
@@ -182,10 +188,16 @@
 		background: transparent;
 		border: none;
 		color: var(--text);
+		font-size: var(--swap-glyph-size);
 		cursor: pointer;
 	}
 	.shell-topbar-swap:hover {
 		color: var(--accent);
+	}
+	.shell-topbar-swap:focus-visible {
+		color: var(--accent);
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
 	}
 	.shell-topbar-exit {
 		display: flex;
@@ -225,6 +237,17 @@
 		}
 	}
 	@media (max-width: 767px) and (min-height: 600px) {
+		/* The phone row shares its width with the swap and identity buttons, so
+		   long titles ("My Collection") step down a size instead of wrapping. */
+		.shell-topbar {
+			--swap-glyph-size: 1.25rem;
+		}
+		.shell-topbar-title {
+			font-size: clamp(1rem, 2.5vw + 0.25rem, 1.25rem);
+		}
+		.shell-topbar-right {
+			flex-shrink: 0;
+		}
 		.shell-topbar-title.hide-mobile-title {
 			display: none;
 		}

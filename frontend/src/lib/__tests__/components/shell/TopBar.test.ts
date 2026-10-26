@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 
@@ -216,5 +218,46 @@ describe("TopBar", () => {
 		const glyph = container.querySelector(".pixelart-icons-font-clock");
 		expect(glyph).toBeInTheDocument();
 		expect(glyph).toHaveClass("text-gold");
+	});
+});
+
+describe("TopBar title CSS", () => {
+	const source = readFileSync(
+		resolve(__dirname, "../../../components/shell/TopBar.svelte"),
+		"utf8"
+	);
+	const rulesFor = (selector: string, css: string = source) =>
+		[...css.matchAll(new RegExp(`${selector.replace(/[.]/g, "\\.")}\\s*\\{([^}]*)\\}`, "g"))].map(
+			(match) => match[1]
+		);
+	const bottomBarBlocks = [
+		...source.matchAll(
+			/@media \(max-width: 767px\) and \(min-height: 600px\)\s*\{([\s\S]*?)\n\t\}/g
+		)
+	].map((match) => match[1]);
+
+	it("keeps the title on one line and ellipsizes it as a last resort", () => {
+		const titleRule = rulesFor(".shell-topbar-title").join("\n");
+		expect(titleRule).toMatch(/white-space:\s*nowrap/);
+		expect(titleRule).toMatch(/min-width:\s*0/);
+		expect(titleRule).toMatch(/overflow:\s*hidden/);
+		expect(titleRule).toMatch(/text-overflow:\s*ellipsis/);
+	});
+
+	it("shrinks the title on the bottom-bar layout", () => {
+		const compactTitle = bottomBarBlocks
+			.flatMap((block) => rulesFor(".shell-topbar-title", block))
+			.join("\n");
+		expect(compactTitle).toMatch(/font-size:/);
+	});
+
+	it("gives the chromeless swap button a visible keyboard focus ring", () => {
+		const focusRule = rulesFor(".shell-topbar-swap:focus-visible").join("\n");
+		expect(focusRule).toMatch(/outline:\s*2px solid var\(--accent\)/);
+	});
+
+	it("sizes the swap glyph proportionally to the title", () => {
+		const swapRule = rulesFor(".shell-topbar-swap").join("\n");
+		expect(swapRule).toMatch(/font-size:/);
 	});
 });
