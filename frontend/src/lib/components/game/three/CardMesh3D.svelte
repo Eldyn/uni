@@ -60,6 +60,7 @@
 		ATLAS_PAGE_VERSION,
 		cardFaceKeyFor,
 		faceKeyForOverride,
+		faceKeyWithComposedCache,
 		entryWithOverride
 	} from "./cardFaceAtlas";
 	import { resolveFace, type ResolvedFace } from "./faceResolution";
@@ -247,20 +248,6 @@
 	// fresh atlas slots (filled by Scene3D's re-preload).
 	let faceSkinId = $derived(storeCosmetics.slots.card_face);
 	let backSkinId = $derived(storeCosmetics.slots.card_back);
-	let baseFrontKey = $derived(
-		cardFaceKeyFor({ ...card, face: resolvedFace }, wildColor, false, faceSkinId, backSkinId)
-	);
-
-	let frontEntry = $derived(
-		entryWithOverride(getFaceTexture(faceKeyForOverride(baseFrontKey, cardOverride)), cardOverride)
-	);
-	let backEntry = $derived(
-		getFaceTexture(cardFaceKeyFor(card, wildColor, true, faceSkinId, backSkinId))
-	);
-
-	let activeFront = $derived(turned ? backEntry : frontEntry);
-	let activeBack = $derived(turned ? frontEntry : backEntry);
-
 	// Compose this card's live state against the defs kind. `digest` and
 	// `cacheGeneration` are dependencies: a late or replaced defs table must
 	// recompose, and the compositor's own cache keys on the generation.
@@ -283,6 +270,25 @@
 			lookups: compositorLookups
 		});
 	});
+
+	// The composed key joins the front key so a member or property change that
+	// keeps the same colour/art still allocates a fresh slot.
+	let baseFrontKey = $derived(
+		faceKeyWithComposedCache(
+			cardFaceKeyFor({ ...card, face: resolvedFace }, wildColor, false, faceSkinId, backSkinId),
+			composedFace?.cacheKey
+		)
+	);
+
+	let frontEntry = $derived(
+		entryWithOverride(getFaceTexture(faceKeyForOverride(baseFrontKey, cardOverride)), cardOverride)
+	);
+	let backEntry = $derived(
+		getFaceTexture(cardFaceKeyFor(card, wildColor, true, faceSkinId, backSkinId))
+	);
+
+	let activeFront = $derived(turned ? backEntry : frontEntry);
+	let activeBack = $derived(turned ? frontEntry : backEntry);
 
 	// A bad `when`, an unresolvable property or a same-band conflict drops a
 	// contribution silently; report it once per composition in development.
