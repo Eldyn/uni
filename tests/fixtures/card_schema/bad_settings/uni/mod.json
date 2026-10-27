@@ -21,6 +21,8 @@
         "type": "int",
         "default": "four"
       }
-    ]
+    ],
+    "name": "Uni",
+    "version": "1.0.0"
   }
 }

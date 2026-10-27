@@ -1684,22 +1684,12 @@ bool ParseEventEntry(const nlohmann::json& entry,
                  "event file must be a JSON object");
         return false;
     }
-    const auto version = entry.find(std::string(keys::kFormatVersion));
-    if (version == entry.end() || !version->is_string()
-        || !match::expr::envelope::IsSupportedFormatVersion(version->get<std::string>())) {
-        AddError(errors, "event.format_version", "events", path,
-                 "event file needs '" + std::string(keys::kFormatVersion)
-                     + "' with major version "
-                     + std::to_string(match::expr::envelope::kSupportedMajor));
+    nlohmann::json event_body;
+    if (ReadEnvelope(entry, keys::kEvent, "events", path, event_body, errors)
+        == EnvelopeRead::kError) {
         return false;
     }
-    const auto event = entry.find(std::string(keys::kEvent));
-    if (event == entry.end() || !event->is_object()) {
-        AddError(errors, "event.shape", "events", path,
-                 "event file needs a '" + std::string(keys::kEvent)
-                     + "' object");
-        return false;
-    }
+    const nlohmann::json* event = &event_body;
     const auto description = event->find(std::string(keys::kDescription));
     std::string identifier;
     if (description == event->end() || !description->is_object()
@@ -2130,22 +2120,13 @@ bool ParseBindingEntry(const nlohmann::json& entry, const std::string& mod_id,
                        BindingDef& out, std::vector<LoadError>& errors,
                        const std::string& path) {
     namespace keys = binding_keys;
-    const auto version = entry.find(std::string(keys::kFormatVersion));
-    if (version == entry.end() || !version->is_string()
-        || !match::expr::envelope::IsSupportedFormatVersion(version->get<std::string>())) {
-        AddError(errors, "binding.format_version", "presentations", path,
-                 "binding file needs '" + std::string(keys::kFormatVersion)
-                     + "' with major version "
-                     + std::to_string(match::expr::envelope::kSupportedMajor));
+    nlohmann::json binding_body;
+    if (ReadEnvelope(entry, keys::kBinding, "presentations", path, binding_body,
+                     errors)
+        == EnvelopeRead::kError) {
         return false;
     }
-    const auto binding = entry.find(std::string(keys::kBinding));
-    if (binding == entry.end() || !binding->is_object()) {
-        AddError(errors, "binding.shape", "presentations", path,
-                 "binding file needs a '" + std::string(keys::kBinding)
-                     + "' object");
-        return false;
-    }
+    const nlohmann::json* binding = &binding_body;
     const auto description = binding->find(std::string(keys::kDescription));
     std::string identifier;
     if (description == binding->end() || !description->is_object()
@@ -2289,22 +2270,12 @@ bool ParseStreakEntry(const nlohmann::json& entry, const std::string& mod_id,
                  "streak file must be a JSON object");
         return false;
     }
-    const auto version = entry.find(std::string(keys::kFormatVersion));
-    if (version == entry.end() || !version->is_string()
-        || !match::expr::envelope::IsSupportedFormatVersion(version->get<std::string>())) {
-        AddError(errors, "streak.format_version", "streaks", path,
-                 "streak file needs '" + std::string(keys::kFormatVersion)
-                     + "' with major version "
-                     + std::to_string(match::expr::envelope::kSupportedMajor));
+    nlohmann::json streak_body;
+    if (ReadEnvelope(entry, keys::kStreak, "streaks", path, streak_body, errors)
+        == EnvelopeRead::kError) {
         return false;
     }
-    const auto streak = entry.find(std::string(keys::kStreak));
-    if (streak == entry.end() || !streak->is_object()) {
-        AddError(errors, "streak.shape", "streaks", path,
-                 "streak file needs a '" + std::string(keys::kStreak)
-                     + "' object");
-        return false;
-    }
+    const nlohmann::json* streak = &streak_body;
     const auto description = streak->find(std::string(keys::kDescription));
     std::string identifier;
     if (description == streak->end() || !description->is_object()
@@ -2437,24 +2408,13 @@ bool ParseDerivedEntry(const nlohmann::json& entry, const std::string& mod_id,
                  "derived event file must be a JSON object");
         return false;
     }
-    const auto version =
-        entry.find(std::string(streak_keys::kFormatVersion));
-    if (version == entry.end() || !version->is_string()
-        || !match::expr::envelope::IsSupportedFormatVersion(version->get<std::string>())) {
-        AddError(errors, "derived.format_version", "derived", path,
-                 "derived event file needs '"
-                     + std::string(streak_keys::kFormatVersion)
-                     + "' with major version "
-                     + std::to_string(match::expr::envelope::kSupportedMajor));
+    nlohmann::json derived_body;
+    if (ReadEnvelope(entry, keys::kDerivedEvent, "derived", path, derived_body,
+                     errors)
+        == EnvelopeRead::kError) {
         return false;
     }
-    const auto body = entry.find(std::string(keys::kDerivedEvent));
-    if (body == entry.end() || !body->is_object()) {
-        AddError(errors, "derived.shape", "derived", path,
-                 "derived event file needs a '"
-                     + std::string(keys::kDerivedEvent) + "' object");
-        return false;
-    }
+    const nlohmann::json* body = &derived_body;
     const auto description =
         body->find(std::string(streak_keys::kDescription));
     std::string identifier;
@@ -2555,22 +2515,13 @@ bool ParseGlossaryEntry(const nlohmann::json& entry, const std::string& mod_id,
                  "glossary file must be a JSON object");
         return false;
     }
-    const auto version = entry.find(std::string(keys::kFormatVersion));
-    if (version == entry.end() || !version->is_string()
-        || !match::expr::envelope::IsSupportedFormatVersion(version->get<std::string>())) {
-        AddError(errors, "glossary.format_version", "glossary", path,
-                 "glossary file needs '" + std::string(keys::kFormatVersion)
-                     + "' with major version "
-                     + std::to_string(match::expr::envelope::kSupportedMajor));
+    nlohmann::json glossary_body;
+    if (ReadEnvelope(entry, keys::kGlossaryEntry, "glossary", path,
+                     glossary_body, errors)
+        == EnvelopeRead::kError) {
         return false;
     }
-    const auto body = entry.find(std::string(keys::kGlossaryEntry));
-    if (body == entry.end() || !body->is_object()) {
-        AddError(errors, "glossary.shape", "glossary", path,
-                 "glossary file needs a '"
-                     + std::string(keys::kGlossaryEntry) + "' object");
-        return false;
-    }
+    const nlohmann::json* body = &glossary_body;
     const auto description = body->find(std::string(keys::kDescription));
     std::string identifier;
     if (description == body->end() || !description->is_object()
@@ -3813,7 +3764,8 @@ std::vector<std::string> TopologicalModOrder(
     return ordered;
 }
 
-LoadResult ScanModsDirectory(const std::string& root) {
+LoadResult ScanModsDirectory(const std::string& root,
+                             const ScanOptions& options) {
     LoadResult result;
     std::error_code ec;
     if (!fs::is_directory(root, ec)) {
@@ -3825,7 +3777,33 @@ LoadResult ScanModsDirectory(const std::string& root) {
 
     std::vector<fs::path> folders;
     for (const auto& entry : fs::directory_iterator(root, ec)) {
-        if (entry.is_directory()) folders.push_back(entry.path());
+        std::error_code link_error;
+        const fs::file_status link_status = entry.symlink_status(link_error);
+        if (link_error) {
+            AddError(result.errors, "root.scan", "mods", entry.path().string(),
+                     "cannot read the folder: " + link_error.message());
+            continue;
+        }
+        if (fs::is_symlink(link_status)) {
+            std::error_code target_error;
+            const fs::file_status target_status = entry.status(target_error);
+            if (target_error || !fs::is_directory(target_status)) continue;
+            if (options.reject_symlinked_folders) {
+                AddError(result.errors, "root.symlink", "mods",
+                         entry.path().string() + "#/",
+                         "symbolic links are not allowed");
+            } else {
+                folders.push_back(entry.path());
+            }
+            continue;
+        }
+        if (!entry.is_directory()) continue;
+        if (options.skip_folders_without_manifest) {
+            std::error_code manifest_error;
+            const fs::path manifest = entry.path() / "mod.json";
+            if (!fs::is_regular_file(manifest, manifest_error)) continue;
+        }
+        folders.push_back(entry.path());
     }
     std::sort(folders.begin(), folders.end());
 

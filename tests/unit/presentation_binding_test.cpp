@@ -302,10 +302,10 @@ TEST_CASE("binding file: a bad shape is a loader error") {
     };
     CHECK(HasCheck(load(R"({"format_version":"1.0.0",)"
                         R"("binding":[]})"),
-                   "binding.shape"));
+                   "envelope.type"));
     CHECK(HasCheck(load(R"({"format_version":"9.0.0",)"
                         R"("binding":{}})"),
-                   "binding.format_version"));
+                   "envelope.format_version"));
     CHECK(HasCheck(load(R"({"format_version":"1.0.0",)"
                         R"("binding":{"description":{}}})"),
                    "binding.identifier"));

@@ -256,7 +256,7 @@ TEST_CASE("event definition: a bad format version, a missing identifier "
     root.Write("my_mod/mod.json", ManifestFor("my_mod"));
     root.Write("my_mod/events/a.json", R"({"event":{}})");
     CHECK(HasCheck(ScanModsDirectory(root.root.string()).errors,
-                   "event.format_version"));
+                   "envelope.format_version"));
 
     TempModsRoot second;
     second.Write("my_mod/mod.json", ManifestFor("my_mod"));
@@ -487,7 +487,7 @@ TEST_CASE("event file: the format version is parsed strictly") {
     for (const std::string bad : {"1abc", "1.x", "2.0.0", "", "1..0", "1.0.0.0"}) {
         CAPTURE(bad);
         CHECK(HasCheck(LoadEventText(with_version(bad)).errors,
-                       "event.format_version"));
+                       "envelope.format_version"));
     }
 }
 

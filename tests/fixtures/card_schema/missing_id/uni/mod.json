@@ -1,6 +1,7 @@
 {
   "format_version": "1.0.0",
   "mod": {
-    "name": "U"
+    "name": "U",
+    "version": "1.0.0"
   }
 }

@@ -769,6 +769,45 @@ TEST_CASE("modloader: v1 envelope errors are named and pointed") {
     }
 }
 
+TEST_CASE("modloader: every artifact folder uses the shared envelope reader") {
+    // INFO: spec §5.1 allows exactly one root key. These five parsers used to
+    //       find their own root and ignore the rest, so a file that declared
+    //       two roots loaded. Each must now report `envelope.root.multiple`.
+    const char* kManifest =
+        R"json({"format_version": "1.0.0",
+                "mod": {"identifier": "shared", "name": "Shared",
+                        "version": "1.0.0"}})json";
+
+    struct Artifact {
+        const char* folder;
+        const char* file;
+        const char* body;
+    };
+    const Artifact artifacts[] = {
+        {"events", "events/e.json",
+         R"json({"format_version":"1.0.0","event":{"uni:description":
+                  {"uni:identifier":"shared:e"}},"streak":{}})json"},
+        {"presentations", "presentations/b.json",
+         R"json({"format_version":"1.0.0","binding":{"description":
+                  {"identifier":"shared:b"}},"event":{}})json"},
+        {"streaks", "streaks/s.json",
+         R"json({"format_version":"1.0.0","streak":{},"event":{}})json"},
+        {"derived", "derived/d.json",
+         R"json({"format_version":"1.0.0","derived_event":{},"streak":{}})json"},
+        {"glossary", "glossary/g.json",
+         R"json({"format_version":"1.0.0","glossary_entry":{},"event":{}})json"},
+    };
+
+    for (const Artifact& artifact : artifacts) {
+        CAPTURE(artifact.folder);
+        TempModsRoot tmp;
+        tmp.Write("shared", "mod.json", kManifest);
+        tmp.Write("shared", artifact.file, artifact.body);
+        const LoadResult loaded = ScanModsDirectory(tmp.root.string());
+        CHECK(HasCheckPath(loaded.errors, "envelope.root.multiple", "#/"));
+    }
+}
+
 TEST_CASE("modloader: card and mod loaders share the envelope reader") {
     const char* kValidKind = R"json({
       "format_version": "1.2",

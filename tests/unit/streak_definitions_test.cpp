@@ -206,7 +206,7 @@ TEST_CASE("streak file: a bad shape is a loader error") {
     root.Write("my_mod/streaks/a.json", R"({"streak": {}})");
     const LoadResult loaded = ScanModsDirectory(root.root.string());
     CHECK_FALSE(loaded.ok());
-    CHECK(HasCheck(loaded.errors, "streak.format_version"));
+    CHECK(HasCheck(loaded.errors, "envelope.format_version"));
 }
 
 TEST_CASE("streak definition: the schema and the key table agree") {

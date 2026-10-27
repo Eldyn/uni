@@ -160,6 +160,18 @@ private:
 
 public:
     /**
+     * @brief Sets the print threshold explicitly.
+     *
+     * Used by command-line tools whose stdout is a contract (the mod tool), so
+     * a library log line cannot corrupt `ok`/diagnostic output. It also marks
+     * the logger initialized; the environment is not read afterwards.
+     */
+    static void SetLevel(LogLevel level) {
+        threshold = level;
+        is_initialized = true;
+    }
+
+    /**
      * @brief Logs a generic informational message (Green).
      */
     template<typename... Args>

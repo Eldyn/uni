@@ -12,6 +12,7 @@
       "pattern": "^[a-z0-9_]{1,32}$",
       "description": "v1 manifest id. Globally unique namespace across the mods folder."
     },
+    "id": false,
     "api": false,
     "dev_only": false,
     "name": {
@@ -73,7 +74,7 @@
       "description": "Named settings this mod declares, validated against deck settings values.",
       "items": {
         "type": "object",
-        "required": ["id", "type"],
+        "required": ["id", "type", "default"],
         "additionalProperties": true,
         "properties": {
           "id": {
@@ -82,9 +83,12 @@
           },
           "type": {
             "type": "string",
-            "enum": ["int", "number", "bool", "string"]
+            "enum": ["int"],
+            "description": "v1 settings are integers; every other type is ignored by the loader, so it is rejected here."
           },
-          "default": {},
+          "default": {
+            "type": "integer"
+          },
           "range": {},
           "description": {
             "type": "string"

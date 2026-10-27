@@ -1,6 +1,8 @@
 {
   "format_version": "1.0.0",
   "mod": {
-    "identifier": "other"
+    "identifier": "other",
+    "name": "Uni",
+    "version": "1.0.0"
   }
 }

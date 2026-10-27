@@ -23,16 +23,34 @@
 namespace match::modload {
 
 /**
+ * @brief How a scan treats folders that are not mods.
+ *
+ * The server scan defaults: a folder without `mod.json` is a broken mod (it is
+ * reported), and a symlinked folder is followed like any other directory.
+ */
+struct ScanOptions {
+    /** @brief Skip a folder that holds no regular `mod.json` instead of
+     *         reporting it. The verify tool uses this: an author's scratch
+     *         folder is not a broken mod. */
+    bool skip_folders_without_manifest = false;
+    /** @brief Report a symlinked folder at its `#/` root instead of following
+     *         it. The verify tool refuses to let a run depend on link targets. */
+    bool reject_symlinked_folders = false;
+};
+
+/**
  * @brief Scans `root` for mod folders and parses every one it finds.
  *
  * Folders are visited in deterministic (sorted) order so the emitted
  * `LoadResult::mods` is stable across filesystems, and finally sorted by
  * manifest id (see `LoadModsFromDirectory`).
  *
- * @param root  Directory holding one folder per mod.
+ * @param root    Directory holding one folder per mod.
+ * @param options Folder handling; see `ScanOptions`.
  * @return LoadResult  Parsed mods on success; structured errors otherwise.
  */
-LoadResult ScanModsDirectory(const std::string& root);
+LoadResult ScanModsDirectory(const std::string& root,
+                             const ScanOptions& options = {});
 
 /**
  * @brief Order mod ids by `requires`, then by id (spec §5.14).

@@ -8,6 +8,8 @@
         "type": "int",
         "default": 2
       }
-    ]
+    ],
+    "name": "Alpha",
+    "version": "1.0.0"
   }
 }

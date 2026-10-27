@@ -40,10 +40,10 @@ inline constexpr int kSupportedMajor = 1;
 
 /// @brief Every plain root key of schema v1 (spec §5.1), one source of truth.
 inline constexpr std::array<std::string_view, 18> kRootKeys = {
-    "attribute",     "attribute_member", "kind",     "deck",
-    "property",      "status",           "rule",     "mutation",
-    "presentation",  "binding",          "streak",   "derived",
-    "glossary",      "table",            "entity",   "event_definition",
+    "attribute",     "attribute_member", "kind",          "deck",
+    "property",      "status",           "rule",          "mutation",
+    "presentation",  "binding",          "streak",        "derived_event",
+    "glossary_entry", "table",           "entity",        "event",
     "settings",      "mod"};
 
 /// @brief True when `key` is one of the v1 root keys.

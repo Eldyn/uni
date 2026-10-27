@@ -142,9 +142,26 @@ add_library(uni_cardschema STATIC ${UNI_CARDSCHEMA_SOURCES})
 target_include_directories(uni_cardschema PRIVATE include src "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(uni_cardschema PUBLIC uni_expr nlohmann_json::nlohmann_json)
 
+# --- Shared content library ---
+# The one loader the server and the mod tool run: mod_loader + semantic
+# validator and their modload helpers. `uni_tests` and `uni_mods` link this
+# target so `uni_mods verify` cannot drift from the server's scan.
+file(GLOB UNI_MODLOAD_SOURCES CONFIGURE_DEPENDS "src/match/modload/*.cpp")
+add_library(uni_modload STATIC ${UNI_MODLOAD_SOURCES} src/common/crypto_hash.cpp
+    src/match/status_tokens.cpp)
+target_include_directories(uni_modload PUBLIC include PRIVATE src "${CMAKE_BINARY_DIR}/generated")
+target_link_libraries(uni_modload PUBLIC uni_expr uni_cardschema nlohmann_json::nlohmann_json OpenSSL::Crypto)
+
 # --- Mod tooling ---
-add_executable(uni_mods tools/uni_mods/main.cpp)
-target_link_libraries(uni_mods PRIVATE uni_expr uni_cardschema)
+add_executable(uni_mods
+    tools/uni_mods/main.cpp
+    tools/uni_mods/content.cpp
+    tools/uni_mods/verify_mods.cpp
+    tools/uni_mods/explain.cpp
+    tools/uni_mods/schema_export.cpp
+    tools/uni_mods/schema_documents.cpp)
+target_include_directories(uni_mods PRIVATE tools)
+target_link_libraries(uni_mods PRIVATE uni_modload uni_expr uni_cardschema nlohmann_json::nlohmann_json)
 
 add_executable(uni_server ${SOURCES})
 
@@ -245,19 +262,11 @@ if(UNI_BUILD_TESTS)
         src/common/login_throttle.cpp
         src/common/lobby.cpp
         src/common/mod_access.cpp
-        src/match/modload/mod_loader.cpp
-        src/match/modload/semantic_validator.cpp
-        src/match/modload/play_conditions.cpp
-        src/match/modload/asset_index.cpp
-        src/match/modload/mod_hash.cpp
-        src/match/modload/texts_limits.cpp
-        src/match/modload/audio_probe.cpp
-        src/match/modload/event_catalogue.cpp
-        src/match/modload/rule_schema.cpp
-        src/match/modload/glossary_entries.cpp
-        src/match/modload/step_catalogue.cpp
-        src/match/modload/step_compiler.cpp
-        src/match/modload/step_weight.cpp
+        tools/uni_mods/content.cpp
+        tools/uni_mods/verify_mods.cpp
+        tools/uni_mods/explain.cpp
+        tools/uni_mods/schema_export.cpp
+        tools/uni_mods/schema_documents.cpp
         src/match/ecs/entity_store.cpp
         src/match/ecs/component_catalog.cpp
         src/match/ecs/event_bus.cpp
@@ -286,6 +295,7 @@ if(UNI_BUILD_TESTS)
         src/match/rng.cpp
         src/match/scheduler.cpp
         src/match/status.cpp
+        src/match/status_tokens.cpp
         src/match/status_system.cpp
         src/match/content_wiring.cpp
         src/match/timers.cpp
@@ -320,7 +330,6 @@ if(UNI_BUILD_TESTS)
         src/common/db_worker.cpp
         src/common/email_templates.cpp
         src/common/email_send_log.cpp
-        src/common/crypto_hash.cpp
         src/common/crypto_pool.cpp
         src/services/stats_service.cpp
         src/services/friend_service.cpp
@@ -334,13 +343,14 @@ if(UNI_BUILD_TESTS)
         src/transport/presence_registry.cpp
         src/webserver.cpp
     )
-    target_include_directories(uni_tests PRIVATE include src "${CMAKE_BINARY_DIR}/generated")
+    target_include_directories(uni_tests PRIVATE include src tools "${CMAKE_BINARY_DIR}/generated")
     target_link_libraries(uni_tests PRIVATE
         doctest::doctest
         Threads::Threads
         nlohmann_json::nlohmann_json
         uni_expr
         uni_cardschema
+        uni_modload
         uwebsockets::uwebsockets
         usockets::usockets
         libuv::uv_a

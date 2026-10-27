@@ -189,7 +189,7 @@ TEST_CASE("derived file: a bad shape is a loader error") {
     const LoadResult no_version =
         LoadUni({{"a", R"({"derived_event": {}})"}});
     CHECK_FALSE(no_version.ok());
-    CHECK(HasCheck(no_version.errors, "derived.format_version"));
+    CHECK(HasCheck(no_version.errors, "envelope.format_version"));
 
     const LoadResult no_emits = LoadWindow(R"(
       "uni:open_on": [ { "uni:event": "card_played",

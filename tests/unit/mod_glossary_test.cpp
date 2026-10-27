@@ -295,13 +295,13 @@ TEST_CASE("glossary file: a wrong format version is rejected") {
     "uni:description_key": "my_mod:foo.description"
   }
 })"}});
-    CHECK(HasCheck(loaded.errors, "glossary.format_version"));
+    CHECK(HasCheck(loaded.errors, "envelope.format_version"));
 }
 
 TEST_CASE("glossary file: a file without the entry object is rejected") {
     const LoadResult loaded = LoadMod(
         {{"glossary/foo.json", R"({ "format_version": "1.0.0" })"}});
-    CHECK(HasCheck(loaded.errors, "glossary.shape"));
+    CHECK(HasCheck(loaded.errors, "envelope.root.missing"));
     const LoadResult not_object =
         LoadMod({{"glossary/foo.json", R"([1, 2])"}});
     CHECK(HasCheck(not_object.errors, "glossary.shape"));
