@@ -702,8 +702,6 @@
 		height: 38vh;
 		height: 38svh;
 		min-height: 12rem;
-		border: 2px solid var(--border);
-		background: var(--surface-deep);
 	}
 
 	.avatar-main {
