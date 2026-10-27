@@ -428,7 +428,9 @@
 			if (storeAvatar.loadout === null && storeAvatar.status === "idle") {
 				void storeAvatar.fetchMine();
 			}
-			void storeShop.fetchMine?.()?.then(() => ownedVersion++);
+			if (storeShop.status === "idle") {
+				void storeShop.fetchMine?.()?.then(() => ownedVersion++);
+			}
 		}
 		return () => {
 			tryOns = {};

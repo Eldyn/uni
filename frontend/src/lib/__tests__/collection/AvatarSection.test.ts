@@ -108,6 +108,7 @@ beforeEach(() => {
 	shopMock.balance = 1500;
 	shopMock.buy.mockReset();
 	shopMock.fetchMine.mockReset();
+	(shopMock as { status?: string }).status = "idle";
 	storeAuth.isGuest = false;
 	storeAuth.isLoggedIn = true;
 	storeAvatar.loadout = savedLook();
@@ -488,6 +489,19 @@ describe("AvatarSection focus and semantics", () => {
 		const panel = screen.getByRole("tabpanel", { name: "Eyes" });
 		expect(tab).toHaveAttribute("aria-controls", panel.id);
 		expect(within(panel).getByRole("heading", { name: "Owned" })).toBeInTheDocument();
+	});
+
+	it("fetches ownership only while the shop store has not loaded it", () => {
+		render(AvatarSection);
+		flushSync();
+		expect(shopMock.fetchMine).toHaveBeenCalledTimes(1);
+		cleanup();
+
+		shopMock.fetchMine.mockClear();
+		(shopMock as { status?: string }).status = "ready";
+		render(AvatarSection);
+		flushSync();
+		expect(shopMock.fetchMine).not.toHaveBeenCalled();
 	});
 
 	it("never puts a locked secret's real id in the page", () => {
