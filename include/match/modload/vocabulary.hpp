@@ -55,9 +55,9 @@ namespace match::modload {
 /**
  * @brief True when `kind` is a window presentation label.
  *
- * The one rule for the canonical compiler, the legacy validator and the
- * resolver: `^[a-z0-9_:.-]{1,32}$`. A label one reader accepts and another
- * drops would make the wire kind depend on which reader saw the file first.
+ * The one rule for the canonical compiler and the resolver:
+ * `^[a-z0-9_:.-]{1,32}$`. A label one reader accepts and another drops would
+ * make the wire kind depend on which reader saw the file first.
  */
 inline bool IsValidWindowKind(std::string_view kind) {
     if (kind.empty() || kind.size() > 32) return false;
