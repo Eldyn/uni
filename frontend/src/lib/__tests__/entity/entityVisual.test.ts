@@ -5,6 +5,7 @@ import {
 	entityPose,
 	entityVisual
 } from "$components/game/entity/entityVisual";
+import { contentHashFromUrl } from "$components/game/assetHash";
 import { EntityRuntime } from "$components/game/entity/entityRuntime.svelte";
 import type { Entity } from "$components/game/entity/registry";
 
@@ -26,54 +27,91 @@ describe("entityVisual", () => {
 		});
 	});
 
-	it("reads a sprite URL and its size", () => {
-		expect(
-			entityVisual(entity({ "visual.sprite": { sprite: "/assets/mod/a/b/c/hash", size: 2 } }))
-		).toEqual({ kind: "sprite", url: "/assets/mod/a/b/c/hash", size: 2 });
-		expect(entityVisual(entity({ "visual.sprite": { sprite: "/assets/mod/a/b/c/hash" } }))).toEqual(
-			{ kind: "sprite", url: "/assets/mod/a/b/c/hash", size: DEFAULT_SPRITE_SIZE }
-		);
+	const SPRITE_URL = "/assets/uni/base/sprite/2/0123456789abcdef";
+	const SPRITE_HASH = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+	const LEGACY_URL = "/assets/mod/a/b/sprite/2/fedcba9876543210";
+
+	it("reads a legacy hash-suffixed sprite URL and its size", () => {
+		expect(entityVisual(entity({ "visual.sprite": { sprite: LEGACY_URL, size: 2 } }))).toEqual({
+			kind: "sprite",
+			url: LEGACY_URL,
+			size: 2
+		});
+		expect(entityVisual(entity({ "visual.sprite": { sprite: LEGACY_URL } }))).toEqual({
+			kind: "sprite",
+			url: LEGACY_URL,
+			size: DEFAULT_SPRITE_SIZE
+		});
 	});
 
 	it("prefers the server-resolved URL and carries its hash", () => {
 		const visual = entityVisual(
 			entity({
-				"visual.sprite": {
-					sprite: "dice",
-					url: "https://assets.example/mods/a/b/sprite/2/0123456789abcdef",
-					hash: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-					size: 2
-				}
+				"visual.sprite": { sprite: "coin", url: SPRITE_URL, hash: SPRITE_HASH, size: 2 }
 			})
 		);
 
 		expect(visual).toEqual({
 			kind: "sprite",
-			url: "https://assets.example/mods/a/b/sprite/2/0123456789abcdef",
-			hash: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			url: SPRITE_URL,
+			hash: SPRITE_HASH,
 			size: 2
 		});
 	});
 
-	it("falls back to the authored sprite token when the URL is unusable", () => {
+	it("falls back to the authored URL when the resolved URL is unusable", () => {
 		for (const url of [undefined, null, "", 7, {}]) {
-			expect(
-				entityVisual(entity({ "visual.sprite": { sprite: "/assets/mod/a/b/c/hash", url } }))
-			).toEqual({ kind: "sprite", url: "/assets/mod/a/b/c/hash", size: DEFAULT_SPRITE_SIZE });
+			expect(entityVisual(entity({ "visual.sprite": { sprite: LEGACY_URL, url } }))).toEqual({
+				kind: "sprite",
+				url: LEGACY_URL,
+				size: DEFAULT_SPRITE_SIZE
+			});
 		}
 	});
 
-	it("omits a hash that is not a non-empty string", () => {
-		for (const hash of [undefined, null, "", 7, {}]) {
-			const visual = entityVisual(
-				entity({ "visual.sprite": { sprite: "/assets/mod/a/b/c/hash", hash } })
-			);
-			expect(visual).toEqual({
-				kind: "sprite",
-				url: "/assets/mod/a/b/c/hash",
-				size: DEFAULT_SPRITE_SIZE
-			});
+	it("rejects a bare authored token as unrenderable", () => {
+		expect(entityVisual(entity({ "visual.sprite": { sprite: "coin" } }))).toBeNull();
+		expect(entityVisual(entity({ "visual.sprite": { sprite: "coin", size: 2 } }))).toBeNull();
+		expect(
+			entityVisual(entity({ "visual.sprite": { sprite: "/assets/cards/base.png" } }))
+		).toBeNull();
+	});
+
+	it("returns null when only a hash is present", () => {
+		expect(entityVisual(entity({ "visual.sprite": { hash: SPRITE_HASH } }))).toBeNull();
+		expect(entityVisual(entity({ "visual.sprite": { hash: SPRITE_HASH, size: 2 } }))).toBeNull();
+	});
+
+	it("omits a non-verifiable hash so the URL prefix is used", () => {
+		const malformed = [
+			undefined,
+			null,
+			"",
+			"   ",
+			7,
+			{},
+			"0123456789abcde", // odd length
+			"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef00", // too long
+			"zzzzzzzzzzzzzzzz" // not hex
+		];
+		for (const hash of malformed) {
+			const visual = entityVisual(entity({ "visual.sprite": { url: SPRITE_URL, hash } }));
+			expect(visual).toEqual({ kind: "sprite", url: SPRITE_URL, size: DEFAULT_SPRITE_SIZE });
 			expect(visual).not.toHaveProperty("hash");
+			if (visual?.kind !== "sprite") throw new Error("expected a sprite visual");
+			expect(contentHashFromUrl(visual.url)).toBe("0123456789abcdef");
+		}
+	});
+
+	it("accepts uppercase hex and base64url hashes", () => {
+		for (const hash of [
+			SPRITE_HASH.toUpperCase(),
+			"A".repeat(43) // 32-byte digest as unpadded base64url
+		]) {
+			expect(entityVisual(entity({ "visual.sprite": { url: SPRITE_URL, hash } }))).toMatchObject({
+				url: SPRITE_URL,
+				hash
+			});
 		}
 	});
 
@@ -91,9 +129,9 @@ describe("entityVisual", () => {
 		expect(entityVisual(entity({ "visual.emoji": { glyph: "🎲", size: 0 } }))).toMatchObject({
 			size: DEFAULT_EMOJI_SIZE
 		});
-		expect(entityVisual(entity({ "visual.sprite": { sprite: "/a", size: -2 } }))).toMatchObject({
-			size: DEFAULT_SPRITE_SIZE
-		});
+		expect(
+			entityVisual(entity({ "visual.sprite": { sprite: LEGACY_URL, size: -2 } }))
+		).toMatchObject({ size: DEFAULT_SPRITE_SIZE });
 	});
 });
 

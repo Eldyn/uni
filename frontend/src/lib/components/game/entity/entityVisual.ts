@@ -8,13 +8,29 @@
  * rules are testable without WebGL.
  */
 
+import { contentHashFromUrl, isVerifiableHash } from "../assetHash";
 import type { Entity, Vec3 } from "./registry";
 import { readNumber, readVec3 } from "./systems/util";
 
 /** @brief What the entity layer should draw for one entity. */
 export type EntityVisual =
 	| { kind: "emoji"; glyph: string; size: number }
-	| { kind: "sprite"; url: string; hash?: string; size: number }
+	| {
+			kind: "sprite";
+			/**
+			 * Resolved asset URL when the server supplied one, else a legacy
+			 * same-origin URL whose trailing segment pins the content hash. A
+			 * bare authored token is not an address and is never stored here.
+			 */
+			url: string;
+			/**
+			 * Server-declared SHA-256 (even-length 16-64 hex, or base64url).
+			 * Absent when the URL suffix is the only pin, or when the declared
+			 * value is not a shape the verifier understands.
+			 */
+			hash?: string;
+			size: number;
+	  }
 	| null;
 
 export const DEFAULT_EMOJI_SIZE = 0.4;
@@ -45,13 +61,19 @@ export function entityVisual(entity: Entity): EntityVisual {
 
 	const sprite = entity.components["visual.sprite"] as
 		{ sprite?: unknown; url?: unknown; hash?: unknown; size?: unknown } | undefined;
-	const url = nonEmptyString(sprite?.url) ?? nonEmptyString(sprite?.sprite);
+	const resolvedUrl = nonEmptyString(sprite?.url);
+	const authored = nonEmptyString(sprite?.sprite);
+	// A bare authored token is not an address; only a legacy URL carrying a
+	// content-hash suffix may be fetched.
+	const legacyUrl =
+		authored !== undefined && contentHashFromUrl(authored) !== null ? authored : undefined;
+	const url = resolvedUrl ?? legacyUrl;
 	if (url !== undefined) {
-		const hash = nonEmptyString(sprite?.hash);
+		const declaredHash = nonEmptyString(sprite?.hash);
+		const hash =
+			declaredHash !== undefined && isVerifiableHash(declaredHash) ? declaredHash : undefined;
 		const size = positive(sprite?.size, DEFAULT_SPRITE_SIZE);
-		return hash === undefined
-			? { kind: "sprite", url, size }
-			: { kind: "sprite", url, hash, size };
+		return hash === undefined ? { kind: "sprite", url, size } : { kind: "sprite", url, hash, size };
 	}
 
 	return null;
