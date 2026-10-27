@@ -181,6 +181,23 @@ describe("ItemView preview modes", () => {
 		expect(mods).toHaveLength(2);
 		expect(container.querySelector(".type-plate")?.getAttribute("data-type")).toBe("rules");
 	});
+
+	it("names a rule set's mods by their label, else by a readable id", () => {
+		const { container } = renderView({ ...ruleSetItem(), mods: ["seven_zero", "wild_skip"] });
+
+		const mods = [...container.querySelectorAll(".view-mods li")].map((entry) =>
+			entry.textContent?.trim()
+		);
+		expect(mods).toEqual(["Seven-Zero", "Wild Skip"]);
+	});
+
+	it("shows a rules plate in the stage slot of a rule set", () => {
+		const { container } = renderView(ruleSetItem());
+
+		const plate = container.querySelector(".view-stage .rule-plate");
+		expect(plate).not.toBeNull();
+		expect(plate).toHaveAttribute("aria-hidden", "true");
+	});
 });
 
 describe("ItemView action bar", () => {

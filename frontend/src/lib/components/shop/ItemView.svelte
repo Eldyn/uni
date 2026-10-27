@@ -1,8 +1,9 @@
 <!-- The shop item view: the preview stage with its mode toggle, the info
      column (type plate, NEW flag, name, rarity, a rule set's mods) and the
-     action bar (wishlist toggle, then buy / use / owned). Wide containers put
-     the stage left and the info right; narrow ones stack them and keep the
-     action bar stuck to the bottom. Rule sets have no stage. -->
+     action bar (wishlist toggle, then buy / use / owned). Wide or landscape
+     containers put the stage left and the info right; narrow ones stack them
+     and keep the action bar stuck to the bottom. A rule set has no art, so a
+     rules plate takes the stage slot. -->
 <script lang="ts">
 	import { onMount } from "svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
@@ -13,7 +14,8 @@
 	import { previewModesFor, type PreviewMode } from "$lib/shop/itemView";
 	import { SHOP_TYPE_META, shopTypeOf, type ShopType } from "$lib/shop/itemTypes";
 	import { rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
-	import type { RuleSetItem } from "$lib/shop/rules";
+	import { readableModId, type RuleSetItem } from "$lib/shop/rules";
+	import { ruleIcon } from "$lib/data/lobbyCatalogs";
 	import { storeI18n } from "$stores/i18n.svelte";
 
 	type ShopEntry = CatalogueItem | RuleSetItem;
@@ -108,7 +110,7 @@
 	}
 
 	function modName(id: string): string {
-		return shopItemText(`rule_label_${id}`, id, locale);
+		return shopItemText(`rule_label_${id}`, readableModId(id), locale);
 	}
 
 	function moveMode(event: KeyboardEvent, index: number): void {
@@ -130,11 +132,7 @@
 </script>
 
 <section class="item-view" aria-label={name}>
-	<div
-		class="view-scroll"
-		class:has-stage={catalogueItem !== null}
-		class:has-toggle={modes.length > 1}
-	>
+	<div class="view-scroll" class:has-toggle={modes.length > 1}>
 		<div class="view-top">
 			<button type="button" class="btn-ghost view-close" onclick={onclose}>
 				<span class="pixelart-icons-font-chevron-left-2" aria-hidden="true"></span>
@@ -142,32 +140,36 @@
 			</button>
 		</div>
 
-		{#if catalogueItem}
-			<div class="view-stage-column">
-				<div class="view-stage">
+		<div class="view-stage-column">
+			<div class="view-stage">
+				{#if catalogueItem}
 					<ItemStage item={catalogueItem} {viewer} {owned} {mode} />
-				</div>
-
-				{#if modes.length > 1}
-					<div class="mode-toggle" role="radiogroup" aria-label={modesLabel}>
-						{#each modes as entry, index (entry)}
-							<button
-								type="button"
-								class="mode-option"
-								role="radio"
-								aria-checked={entry === mode}
-								tabindex={entry === mode ? 0 : -1}
-								bind:this={modeButtons[index]}
-								onclick={() => (chosenMode = entry)}
-								onkeydown={(event) => moveMode(event, index)}
-							>
-								{modeLabel(entry)}
-							</button>
-						{/each}
+				{:else}
+					<div class="rule-plate" aria-hidden="true" style="--type-colour: {typeMeta.color}">
+						<span class="rule-plate-glyph pixelart-icons-font-{typeMeta.glyph}"></span>
 					</div>
 				{/if}
 			</div>
-		{/if}
+
+			{#if modes.length > 1}
+				<div class="mode-toggle" role="radiogroup" aria-label={modesLabel}>
+					{#each modes as entry, index (entry)}
+						<button
+							type="button"
+							class="mode-option"
+							role="radio"
+							aria-checked={entry === mode}
+							tabindex={entry === mode ? 0 : -1}
+							bind:this={modeButtons[index]}
+							onclick={() => (chosenMode = entry)}
+							onkeydown={(event) => moveMode(event, index)}
+						>
+							{modeLabel(entry)}
+						</button>
+					{/each}
+				</div>
+			{/if}
+		</div>
 
 		<div class="view-info">
 			<div class="view-labels">
@@ -192,7 +194,10 @@
 			{#if ruleSet}
 				<ul class="view-mods font-tiny">
 					{#each ruleSet.mods as mod (mod)}
-						<li>{modName(mod)}</li>
+						<li>
+							<span class="mod-icon {ruleIcon(mod)}" aria-hidden="true"></span>
+							{modName(mod)}
+						</li>
 					{/each}
 				</ul>
 			{/if}
@@ -294,6 +299,30 @@
 		aspect-ratio: 1;
 	}
 
+	/* INFO: a rule set has no art; its plate keeps the stage slot, so the
+	   view has the same shape as for any other item. */
+	.rule-plate {
+		--stage-dot: color-mix(in srgb, var(--text) 16%, transparent);
+
+		container-type: inline-size;
+		display: grid;
+		place-items: center;
+		width: 100%;
+		height: 100%;
+		border: 2px solid var(--border);
+		background-color: var(--surface-deep);
+		background-image: radial-gradient(var(--stage-dot) 1px, transparent 1px);
+		background-size: 12px 12px;
+		background-position: 6px 6px;
+		box-sizing: border-box;
+		color: var(--type-colour);
+	}
+
+	.rule-plate-glyph {
+		font-size: 40cqi;
+		line-height: 1;
+	}
+
 	.mode-toggle {
 		display: flex;
 		gap: 0.25rem;
@@ -377,6 +406,16 @@
 		padding: 0;
 		list-style: none;
 		color: var(--text);
+	}
+
+	.view-mods li {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+	}
+
+	.mod-icon {
+		color: var(--accent);
 	}
 
 	.type-plate,
@@ -507,7 +546,7 @@
 	   allows, and the close button, the info and the action bar right. Only
 	   the info scrolls, so the action bar stays in view. */
 	@container item-view (min-width: 640px) or ((orientation: landscape) and (min-width: 480px)) {
-		.view-scroll.has-stage {
+		.view-scroll {
 			--toggle-space: 0px;
 			--stage-size: min(calc(100cqh - 1.25rem - var(--toggle-space)), 50cqw);
 
@@ -522,30 +561,30 @@
 			overflow: hidden;
 		}
 
-		.view-scroll.has-stage.has-toggle {
+		.view-scroll.has-toggle {
 			--toggle-space: 4rem;
 		}
 
-		.has-stage .view-top {
+		.view-top {
 			grid-area: top;
 		}
 
-		.has-stage .view-stage-column {
+		.view-stage-column {
 			grid-area: stage;
 			align-self: start;
 		}
 
-		.has-stage .view-stage {
+		.view-stage {
 			width: var(--stage-size);
 		}
 
-		.has-stage .view-info {
+		.view-info {
 			grid-area: info;
 			min-height: 0;
 			overflow-y: auto;
 		}
 
-		.has-stage .action-bar {
+		.action-bar {
 			grid-area: bar;
 		}
 	}
