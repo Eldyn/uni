@@ -21,7 +21,10 @@
 		}
 		if (!isAllowedAssetUrl(value.url, assetOrigin())) return null;
 		try {
-			return assetTextures.getImage(contentHashFromUrl(value.url) ?? value.url, value.url);
+			return assetTextures.getImage(
+				value.hash ?? contentHashFromUrl(value.url) ?? value.url,
+				value.url
+			);
 		} catch {
 			return null;
 		}

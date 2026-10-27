@@ -14,7 +14,7 @@ import { readNumber, readVec3 } from "./systems/util";
 /** @brief What the entity layer should draw for one entity. */
 export type EntityVisual =
 	| { kind: "emoji"; glyph: string; size: number }
-	| { kind: "sprite"; url: string; size: number }
+	| { kind: "sprite"; url: string; hash?: string; size: number }
 	| null;
 
 export const DEFAULT_EMOJI_SIZE = 0.4;
@@ -44,10 +44,14 @@ export function entityVisual(entity: Entity): EntityVisual {
 	}
 
 	const sprite = entity.components["visual.sprite"] as
-		{ sprite?: unknown; size?: unknown } | undefined;
-	const url = nonEmptyString(sprite?.sprite);
+		{ sprite?: unknown; url?: unknown; hash?: unknown; size?: unknown } | undefined;
+	const url = nonEmptyString(sprite?.url) ?? nonEmptyString(sprite?.sprite);
 	if (url !== undefined) {
-		return { kind: "sprite", url, size: positive(sprite?.size, DEFAULT_SPRITE_SIZE) };
+		const hash = nonEmptyString(sprite?.hash);
+		const size = positive(sprite?.size, DEFAULT_SPRITE_SIZE);
+		return hash === undefined
+			? { kind: "sprite", url, size }
+			: { kind: "sprite", url, hash, size };
 	}
 
 	return null;
