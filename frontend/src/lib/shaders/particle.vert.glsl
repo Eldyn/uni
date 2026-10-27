@@ -34,7 +34,12 @@ void main() {
 	vec3 cameraRight = vec3(viewMatrix[0].x, viewMatrix[1].x, viewMatrix[2].x);
 	vec3 cameraUp = vec3(viewMatrix[0].y, viewMatrix[1].y, viewMatrix[2].y);
 
-	vec3 worldPosition = aPosition
+	// The field is mounted at the scene root today, so modelMatrix is the
+	// identity — but the pool writes positions into the attributes while the
+	// billboard offsets are applied here. Folding the instance position through
+	// the model matrix means the shader honours whatever transform the field is
+	// mounted under instead of silently ignoring it.
+	vec3 worldPosition = (modelMatrix * vec4(aPosition, 1.0)).xyz
 		+ cameraRight * position.x * aSize
 		+ cameraUp * position.y * aSize;
 

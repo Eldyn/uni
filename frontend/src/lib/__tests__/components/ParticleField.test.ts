@@ -202,6 +202,9 @@ describe("particle shader sources", () => {
 		expect(vertex).toContain("attribute float aProgress;");
 		expect(vertex).toContain("cameraRight");
 		expect(vertex).toContain("cameraUp");
+		// World-space placement must survive the field being mounted under a
+		// transform: the instance position goes through modelMatrix.
+		expect(vertex).toContain("modelMatrix * vec4(aPosition, 1.0)");
 	});
 
 	it("resolves every build-time token and avoids bare-int float consts", () => {

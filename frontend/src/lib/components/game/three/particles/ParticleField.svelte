@@ -6,9 +6,12 @@
      over its normalized life. Geometry and material are built once and the
      attributes mutated in place, so the compiled GPU program never changes.
 
-     Mounted by Scene3D under the board group. This component itself does not
-     gate on storeRenderSettings.particlesActive; the gate lives at the mount
-     site, so the per-frame work here is only paid while particles are wanted.
+     Mounted by Scene3D as a sibling of AllCards3D, outside the rotating board
+     group: bursts are placed in world space (the step renderer resolves its
+     target through RenderContext, which already folds the board's yaw). This
+     component itself does not gate on storeRenderSettings.particlesActive; the
+     gate lives at the mount site, so the per-frame work here is only paid while
+     particles are wanted.
      It registers with storeParticles as the burst sink; with no field mounted
      spawn/clear are no-ops. -->
 <script lang="ts">

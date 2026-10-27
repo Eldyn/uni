@@ -8,7 +8,6 @@ import { spawnEntityRenderer } from "$components/game/animation/stepRenderers/sp
 import { despawnEntityRenderer } from "$components/game/animation/stepRenderers/despawnEntity";
 import { setEntityStateRenderer } from "$components/game/animation/stepRenderers/setEntityState";
 import { attachToRenderer } from "$components/game/animation/stepRenderers/attachTo";
-import { emitParticlesRenderer } from "$components/game/animation/stepRenderers/emitParticles";
 import { emitSoundRenderer } from "$components/game/animation/stepRenderers/emitSound";
 import { storeAudio } from "$stores/audio.svelte";
 
@@ -167,18 +166,5 @@ describe("emitSound renderer", () => {
 		expect(warn).toHaveBeenCalled();
 		warn.mockRestore();
 		playSfx.mockRestore();
-	});
-});
-
-describe("emitParticles renderer", () => {
-	it("is a tolerated stub that resolves immediately", () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const timeline = emitParticlesRenderer(
-			{ op: "emitParticles", target: "screen", payload: { emitter: "spark" } },
-			ctxWith(runtimeWithDice())
-		);
-		expect(timeline.progress()).toBe(1);
-		expect(warn).toHaveBeenCalled();
-		warn.mockRestore();
 	});
 });
