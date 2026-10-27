@@ -6,8 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import type { CatalogueItem, Loadout } from "$lib/avatar/types";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
+import { wholePixelScale } from "$lib/avatar/pixelScale";
 import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
-import { isolatedLoadout, type PreviewMode } from "$lib/shop/itemView";
+import {
+	isolatedLoadout,
+	isolatedPixelScale,
+	isolatedViewport,
+	type PreviewMode
+} from "$lib/shop/itemView";
 import { avatarFixture, fullLoadout } from "$lib/__tests__/avatar/avatarFixture";
 
 const baked = vi.hoisted(() => ({
@@ -51,14 +57,24 @@ function renderStage(item: CatalogueItem, mode: PreviewMode, viewer: Loadout = f
 	return render(ItemStage, { props: { item, viewer, owned: false, mode } });
 }
 
+const STAGE_WIDTH = 360;
+
 beforeEach(() => {
+	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+		this: HTMLElement
+	) {
+		return this.classList.contains("item-stage") ? STAGE_WIDTH : 0;
+	});
 	setCatalogueForTest(avatarFixture());
 	baked.url = "blob:avatar";
 	baked.set.mockClear();
 	baked.destroy.mockClear();
 });
 
-afterEach(cleanup);
+afterEach(() => {
+	cleanup();
+	vi.restoreAllMocks();
+});
 
 describe("ItemStage", () => {
 	it("bakes the isolated dummy and zooms on the item socket", () => {
@@ -68,12 +84,29 @@ describe("ItemStage", () => {
 		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("isolated");
 		expect(baked.set).toHaveBeenLastCalledWith(isolatedLoadout(item, avatarFixture()));
 
+		const viewport = isolatedViewport(item, "uni:round", avatarFixture());
 		const sprite = container.querySelector<HTMLElement>(".stage-sprite");
-		const scale = Number(sprite?.getAttribute("data-scale"));
-		expect(Number.isInteger(scale)).toBe(true);
-		expect(scale).toBeGreaterThanOrEqual(2);
+		expect(sprite?.getAttribute("data-scale")).toBe(
+			String(isolatedPixelScale(STAGE_WIDTH, viewport.span))
+		);
 		expect(sprite?.style.transform).toMatch(/translate/);
 	});
+
+	it.each(["uni:eyes_wide", "uni:hat_cap", "uni:body_scarf", "uni:motif_patches"])(
+		"covers the whole stage with the zoomed %s sprite",
+		(id) => {
+			const { container } = renderStage(catalogueItem(id), "isolated");
+			const sprite = container.querySelector<HTMLElement>(".stage-sprite")!;
+			const size = parseFloat(sprite.style.width);
+			const [x, y] = (sprite.style.transform.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+
+			expect(size).toBeGreaterThanOrEqual(STAGE_WIDTH);
+			expect(x).toBeLessThanOrEqual(0);
+			expect(y).toBeLessThanOrEqual(0);
+			expect(x + size).toBeGreaterThanOrEqual(STAGE_WIDTH);
+			expect(y + size).toBeGreaterThanOrEqual(STAGE_WIDTH);
+		}
+	);
 
 	it("bakes the item on the viewer in on-me mode at full frame", () => {
 		const item = catalogueItem("uni:eyes_wide");
@@ -81,7 +114,9 @@ describe("ItemStage", () => {
 		const { container } = renderStage(item, "onme", viewer);
 
 		expect(baked.set).toHaveBeenLastCalledWith(itemPreviewLoadout(item, viewer, false));
-		expect(container.querySelector(".stage-sprite")?.getAttribute("data-scale")).toBe("1");
+		expect(container.querySelector(".stage-sprite")?.getAttribute("data-scale")).toBe(
+			String(wholePixelScale(STAGE_WIDTH))
+		);
 	});
 
 	it("shows the art of a card face as a poster", () => {

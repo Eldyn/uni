@@ -52,6 +52,14 @@ export function isolatedLoadout(item: CatalogueItem, catalogue: Catalogue): Load
 	return wearItem(dummy, item, false);
 }
 
+/** The whole pixel scale at which the viewport span fills the stage; 1 at minimum. */
+export function isolatedPixelScale(stageWidth: number, span: number): number {
+	if (!Number.isFinite(stageWidth) || !Number.isFinite(span) || stageWidth <= 0 || span <= 0) {
+		return 1;
+	}
+	return Math.max(1, Math.floor(stageWidth / span));
+}
+
 function defaultSocketFor(slot: AvatarSlot): Socket {
 	return SLOT_SOCKET[slot] ?? "body_center";
 }

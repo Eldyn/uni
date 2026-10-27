@@ -16,6 +16,7 @@
 	import { assetUrl } from "$lib/utils/assetUrl";
 	import {
 		isolatedLoadout,
+		isolatedPixelScale,
 		isolatedViewport,
 		type PreviewMode,
 		type StageViewport
@@ -70,11 +71,22 @@
 	const viewport = $derived(
 		isolated ? isolatedViewport(item, isolated.shape, getCatalogue()) : WHOLE_FRAME
 	);
-	const zoom = $derived(Math.max(1, Math.floor(FRAME_SIZE / viewport.span)));
-	const pixel = $derived(wholePixelScale(stageWidth) * zoom);
+	const pixel = $derived(
+		isolated ? isolatedPixelScale(stageWidth, viewport.span) : wholePixelScale(stageWidth)
+	);
 	const spriteSize = $derived(FRAME_SIZE * pixel);
-	const offsetX = $derived(Math.round(stageWidth / 2 - viewport.centerX * pixel));
-	const offsetY = $derived(Math.round(stageWidth / 2 - viewport.centerY * pixel));
+	const offsetX = $derived(stageOffset(viewport.centerX));
+	const offsetY = $derived(stageOffset(viewport.centerY));
+
+	/**
+	 * Puts the viewport centre on the stage centre. A sprite larger than the
+	 * stage is kept over every stage edge so no empty band shows.
+	 */
+	function stageOffset(centre: number): number {
+		const centred = Math.round(stageWidth / 2 - centre * pixel);
+		if (spriteSize < stageWidth) return centred;
+		return Math.min(0, Math.max(stageWidth - spriteSize, centred));
+	}
 
 	$effect(() => {
 		baked.set(bakeLoadout);
@@ -103,7 +115,7 @@
 	{:else if baked.url}
 		<div
 			class="stage-sprite"
-			data-scale={zoom}
+			data-scale={pixel}
 			aria-hidden="true"
 			style="
 				--strip-width: {FRAME_COUNT * spriteSize}px;

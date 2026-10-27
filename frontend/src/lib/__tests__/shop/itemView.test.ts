@@ -6,6 +6,7 @@ import { storefrontBase } from "$lib/avatar/previewLoadout";
 import {
 	DUMMY_SKIN_SWATCH,
 	isolatedLoadout,
+	isolatedPixelScale,
 	isolatedViewport,
 	previewModesFor
 } from "$lib/shop/itemView";
@@ -120,5 +121,23 @@ describe("DUMMY_SKIN_SWATCH", () => {
 		const lowest = Math.min(...visible.map((swatch) => saturationOf(swatch.hex)));
 		const chosen = visible.find((swatch) => swatch.id === DUMMY_SKIN_SWATCH);
 		expect(saturationOf(chosen?.hex ?? "#ff0000")).toBe(lowest);
+	});
+});
+
+describe("isolatedPixelScale", () => {
+	it("fills the stage with the viewport span at a whole pixel scale", () => {
+		expect(isolatedPixelScale(360, 40)).toBe(9);
+		expect(isolatedPixelScale(360, 56)).toBe(6);
+		expect(isolatedPixelScale(356, 72)).toBe(4);
+		expect(isolatedPixelScale(160, 56)).toBe(2);
+		expect(isolatedPixelScale(160, FRAME_SIZE)).toBe(1);
+	});
+
+	it("never drops below one", () => {
+		expect(isolatedPixelScale(0, 40)).toBe(1);
+		expect(isolatedPixelScale(-10, 40)).toBe(1);
+		expect(isolatedPixelScale(360, 0)).toBe(1);
+		expect(isolatedPixelScale(Number.NaN, 40)).toBe(1);
+		expect(isolatedPixelScale(Number.POSITIVE_INFINITY, 40)).toBe(1);
 	});
 });
