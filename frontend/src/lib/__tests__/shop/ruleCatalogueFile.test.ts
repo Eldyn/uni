@@ -50,7 +50,7 @@ describe("rule catalogue file", () => {
 		const shopMods = new Set(catalogue.items.flatMap((item) => item.mods));
 		for (const mod of shopMods) {
 			const manifest = JSON.parse(readFileSync(join(modsDirectory, mod, "mod.json"), "utf8"));
-			expect(readableModId(mod), mod).toBe(manifest.name);
+			expect(readableModId(mod), mod).toBe(manifest.mod.name);
 		}
 	});
 
