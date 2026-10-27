@@ -4,6 +4,7 @@
  */
 import { storeWebglCapability } from "./webglCapability.svelte";
 import { storeAnimation } from "./animation.svelte";
+import { storePresentation } from "./presentation.svelte";
 
 export const SETTINGS_STORAGE_KEY = "uni:render:settings";
 
@@ -15,6 +16,7 @@ export interface RenderSettingsState {
 	autoScrollOnEdgeCreep: boolean;
 	matRipple: boolean;
 	ambientDust: boolean;
+	particles: boolean;
 }
 
 export class RenderSettings {
@@ -29,6 +31,7 @@ export class RenderSettings {
 	#ambientDust = $state<boolean>(
 		typeof window !== "undefined" && storeWebglCapability.deviceTier === "high"
 	);
+	#particles = $state<boolean>(true);
 
 	constructor() {
 		try {
@@ -60,6 +63,9 @@ export class RenderSettings {
 				}
 				if (typeof parsed.ambientDust === "boolean") {
 					this.#ambientDust = parsed.ambientDust;
+				}
+				if (typeof parsed.particles === "boolean") {
+					this.#particles = parsed.particles;
 				}
 			}
 		} catch {
@@ -130,6 +136,15 @@ export class RenderSettings {
 		this.#persist();
 	}
 
+	get particles(): boolean {
+		return this.#particles;
+	}
+
+	set particles(v: boolean) {
+		this.#particles = v;
+		this.#persist();
+	}
+
 	/** Combines the saved toggle with the reduced-motion and animation-enabled
 	 *  runtime gates. Reduced motion never mutates `#matRipple` itself. */
 	get matRippleActive(): boolean {
@@ -142,6 +157,18 @@ export class RenderSettings {
 		return this.#ambientDust && !storeWebglCapability.reducedMotion && storeAnimation.enabled;
 	}
 
+	/** Combines the saved toggle with the reduced-motion, animation-enabled and
+	 *  quality-tier gates: particles are never rendered on the `low` tier.
+	 *  None of the gates mutate `#particles` itself. */
+	get particlesActive(): boolean {
+		return (
+			this.#particles &&
+			!storeWebglCapability.reducedMotion &&
+			storeAnimation.enabled &&
+			storePresentation.tier !== "low"
+		);
+	}
+
 	#persist(): void {
 		try {
 			if (typeof localStorage === "undefined") return;
@@ -152,7 +179,8 @@ export class RenderSettings {
 				syncCursorOnClick: this.#syncCursorOnClick,
 				autoScrollOnEdgeCreep: this.#autoScrollOnEdgeCreep,
 				matRipple: this.#matRipple,
-				ambientDust: this.#ambientDust
+				ambientDust: this.#ambientDust,
+				particles: this.#particles
 			};
 			localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(data));
 		} catch {
@@ -186,6 +214,10 @@ export class RenderSettings {
 
 	setAmbientDust(v: boolean): void {
 		this.ambientDust = v;
+	}
+
+	setParticles(v: boolean): void {
+		this.particles = v;
 	}
 }
 
