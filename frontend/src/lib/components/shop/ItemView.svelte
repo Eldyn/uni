@@ -314,7 +314,16 @@
 
 	.mode-option[aria-checked="true"] {
 		background: var(--accent);
-		color: #fff;
+		color: var(--bg);
+	}
+
+	/* INFO: the global inset accent ring vanishes on the accent-filled checked
+	   option, which keeps focus under roving tabindex; two rings in text and
+	   page colour stay visible on both the fill and the dark panel. */
+	.mode-option:focus-visible {
+		box-shadow:
+			inset 0 0 0 2px var(--text-h),
+			inset 0 0 0 4px var(--bg);
 	}
 
 	.mode-option:hover:not([aria-checked="true"]) {

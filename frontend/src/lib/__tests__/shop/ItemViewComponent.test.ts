@@ -261,4 +261,14 @@ describe("ItemView source", () => {
 		expect(viewSource).toMatch(/class="type-plate pixel-bordered"/);
 		expect(viewSource).toMatch(/prefers-reduced-motion/);
 	});
+
+	it("shows keyboard focus on the mode toggle, also on the accent-filled option", () => {
+		const focusRule = viewSource.match(/\.mode-option:focus-visible\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(focusRule).toMatch(/box-shadow:[^;]*var\(--text-h\)/);
+		expect(focusRule).not.toMatch(/var\(--accent\)/);
+
+		const checkedRule = viewSource.match(/\.mode-option\[aria-checked="true"\]\s*\{([^}]*)\}/)?.[1];
+		expect(checkedRule).toMatch(/color:\s*var\(--/);
+		expect(viewSource).not.toMatch(/#fff\b/);
+	});
 });
