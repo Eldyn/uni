@@ -674,6 +674,17 @@ private:
     void SettleAfterPlay(ecs::Entity player);
 
     /**
+     * @brief Mark every parked pause as belonging to `actor`'s play.
+     *
+     * A play can park several prompts (one per pausing rule) and a window in
+     * the same dispatch. Every one of them resumes the same play, so all of
+     * them must settle when the last one drains: marking only the front
+     * prompt drops the flag on its early `Paused()` return and the turn never
+     * advances.
+     */
+    void MarkSettleOnPause(ecs::Entity actor);
+
+    /**
      * @brief The actor if its hand is empty, else the first active seat
      *        with an empty hand; nullopt when every hand holds cards.
      */

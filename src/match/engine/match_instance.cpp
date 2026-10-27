@@ -392,30 +392,14 @@ bool MatchInstance::PlayCard(const std::string& username, ecs::Entity card) {
     ExecuteScheduled(scheduler_.OnCardPlayed(store, registries.match));
 
     if (Paused()) {
-        if (!pending_inputs_.empty()) {
-            for (InputPause& prompt : pending_inputs_) {
-                prompt.settle_play = true;
-                prompt.actor = *player;
-            }
-        } else if (pending_window_.has_value()) {
-            pending_window_->settle_play = true;
-            pending_window_->actor = *player;
-        }
+        MarkSettleOnPause(*player);
         return true;
     }
 
     // INFO: Must-apply auto cards fire before a window would open.
     RunMustApply("play");
     if (Paused()) {
-        if (!pending_inputs_.empty()) {
-            for (InputPause& prompt : pending_inputs_) {
-                prompt.settle_play = true;
-                prompt.actor = *player;
-            }
-        } else if (pending_window_.has_value()) {
-            pending_window_->settle_play = true;
-            pending_window_->actor = *player;
-        }
+        MarkSettleOnPause(*player);
         return true;
     }
 
@@ -910,6 +894,17 @@ std::optional<ecs::Entity> MatchInstance::FindEmptyHandSeat(
     return std::nullopt;
 }
 
+void MatchInstance::MarkSettleOnPause(ecs::Entity actor) {
+    for (InputPause& prompt : pending_inputs_) {
+        prompt.settle_play = true;
+        prompt.actor = actor;
+    }
+    if (pending_window_.has_value()) {
+        pending_window_->settle_play = true;
+        pending_window_->actor = actor;
+    }
+}
+
 void MatchInstance::SettleAfterPlay(ecs::Entity player) {
     ecs::EntityStore& store = assembly_->store;
 
@@ -928,10 +923,7 @@ void MatchInstance::SettleAfterPlay(ecs::Entity player) {
     const bool block_hand = Before("hand_empty", hand_data);
     After("hand_empty", hand_data);
     if (Paused()) {
-        if (!pending_inputs_.empty()) {
-            pending_inputs_.front().settle_play = true;
-            pending_inputs_.front().actor = player;
-        }
+        MarkSettleOnPause(player);
         return;
     }
     if (block_hand) {
@@ -945,10 +937,7 @@ void MatchInstance::SettleAfterPlay(ecs::Entity player) {
     const bool block_win = Before("win_check", win_data);
     After("win_check", win_data);
     if (Paused()) {
-        if (!pending_inputs_.empty()) {
-            pending_inputs_.front().settle_play = true;
-            pending_inputs_.front().actor = player;
-        }
+        MarkSettleOnPause(player);
         return;
     }
 
