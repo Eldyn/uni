@@ -6,7 +6,7 @@
      only ever sends the worn look, and leaving the section drops every
      try-on, so nothing the account does not own is saved. -->
 <script lang="ts">
-	import { onMount } from "svelte";
+	import { onMount, untrack } from "svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import CollectionTile from "$components/collection/CollectionTile.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
@@ -34,6 +34,11 @@
 		Swatch
 	} from "$lib/avatar/types";
 	import { revertUnowned, tryOnLoadout, wearChoice } from "$lib/collection/avatarDraft";
+	import {
+		AVATAR_SLOT_DEFS,
+		OPTIONAL_SLOTS,
+		type AvatarSlotDef
+	} from "$lib/collection/avatarSlots";
 	import { buildSectionItems, isLockedSecret, slotCount } from "$lib/collection/collectionRows";
 	import { previewModesFor } from "$lib/shop/itemView";
 	import { rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
@@ -48,40 +53,18 @@
 	type Block = "featured" | "owned" | "all";
 	type TryOns = Partial<Record<AvatarSlot, SlotChoice>>;
 
-	interface AvatarSlotDef {
-		id: AvatarSlot;
-		key: string;
-		fallback: string;
-		glyph: string;
-	}
-
-	const SLOT_DEFS: readonly AvatarSlotDef[] = [
-		{ id: "shape", key: "wardrobe_tab_shape", fallback: "Shape", glyph: "shapes" },
-		{ id: "eyes", key: "wardrobe_tab_eyes", fallback: "Eyes", glyph: "eye" },
-		{ id: "mouth", key: "wardrobe_tab_mouth", fallback: "Mouth", glyph: "smile" },
-		{ id: "head_top", key: "wardrobe_tab_hat", fallback: "Hat", glyph: "crown" },
-		{ id: "mask", key: "wardrobe_tab_mask", fallback: "Mask", glyph: "sunglasses" },
-		{ id: "bodywear", key: "wardrobe_tab_body", fallback: "Body", glyph: "shirt" },
-		{ id: "set", key: "wardrobe_tab_set", fallback: "Set", glyph: "human" },
-		{ id: "motif", key: "wardrobe_tab_motif", fallback: "Motif", glyph: "spray" }
-	];
-
-	/** Slots a wearer may empty; shape, eyes and mouth always keep a starter. */
-	const OPTIONAL_SLOTS: readonly AvatarSlot[] = ["head_top", "mask", "bodywear", "set", "motif"];
-
 	/** The selection id of the None tile, which no catalogue item uses. */
 	const NONE_ID = "";
+	const SLOT_DEFS = AVATAR_SLOT_DEFS;
 
 	let {
-		initialSlot = null,
-		slot = $bindable(null),
+		activeSlot = null,
 		onslotchange,
 		onleave
 	}: {
-		/** The slot the section opens on; null opens the slot list. */
-		initialSlot?: AvatarSlot | null;
-		/** The open slot, or null on the slot list. */
-		slot?: AvatarSlot | null;
+		/** The open slot, or null for the slot list. A change re-opens the view. */
+		activeSlot?: AvatarSlot | null;
+		/** Called when the player opens a slot or goes back to the slot list. */
 		onslotchange?: (slot: AvatarSlot | null) => void;
 		/** Called when the section unmounts, after the try-ons are dropped. */
 		onleave?: () => void;
@@ -93,9 +76,8 @@
 	const locale = $derived(storeI18n.locale);
 	const guest = $derived(storeAuth.isGuest);
 
-	// INFO: a prop is a one-shot start value; later slot changes stay local.
 	// svelte-ignore state_referenced_locally
-	if (slot === null && initialSlot !== null) slot = initialSlot;
+	let slot = $state<AvatarSlot | null>(activeSlot);
 
 	/** Bumped after a fetch or a purchase, so the owned list is read again. */
 	let ownedVersion = $state(0);
@@ -267,13 +249,18 @@
 		return shopItemText("collection_slot_count", `${count.owned}/${count.total}`, locale, count);
 	}
 
-	/** The one path into a slot or the list. */
+	/** The one path into a slot or the list, for a tap and for the parent alike. */
 	function applySlot(next: AvatarSlot | null): void {
 		slot = next;
 		selectedId = null;
 		equipFailed = false;
 		activeIndex = { featured: 0, owned: 0, all: 0 };
 	}
+
+	$effect(() => {
+		const next = activeSlot;
+		untrack(() => applySlot(next));
+	});
 
 	function openSlot(next: AvatarSlot | null): void {
 		applySlot(next);

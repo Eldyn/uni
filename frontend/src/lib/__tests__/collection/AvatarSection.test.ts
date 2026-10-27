@@ -191,8 +191,21 @@ describe("AvatarSection landing", () => {
 		expect(container.querySelectorAll(".slot-row")).toHaveLength(8);
 	});
 
-	it("starts on the initial slot", () => {
-		const { container } = render(AvatarSection, { props: { initialSlot: "mouth" } });
+	it("resets the selection when the parent changes the active slot", async () => {
+		const { container, rerender } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+		await fireEvent.click(tile(container, "uni:eyes_wide"));
+		expect(tile(container, "uni:eyes_wide")).toHaveAttribute("aria-pressed", "true");
+
+		await rerender({ activeSlot: null });
+		expect(container.querySelectorAll(".slot-row")).toHaveLength(8);
+
+		await rerender({ activeSlot: "eyes" });
+		expect(tile(container, "uni:eyes_wide")).toHaveAttribute("aria-pressed", "false");
+	});
+
+	it("starts on the active slot", () => {
+		const { container } = render(AvatarSection, { props: { activeSlot: "mouth" } });
 		flushSync();
 		expect(screen.getByRole("tab", { name: "Mouth" })).toHaveAttribute("aria-selected", "true");
 		expect(tile(container, "uni:mouth_smile")).toBeInTheDocument();
@@ -201,7 +214,7 @@ describe("AvatarSection landing", () => {
 
 describe("AvatarSection slot grid", () => {
 	it("gives an optional slot a None tile and the required shape slot none", async () => {
-		const { container } = render(AvatarSection, { props: { initialSlot: "shape" } });
+		const { container } = render(AvatarSection, { props: { activeSlot: "shape" } });
 		flushSync();
 		expect(container.querySelector(".none-tile")).toBeNull();
 
@@ -211,7 +224,7 @@ describe("AvatarSection slot grid", () => {
 
 	it("equips an owned tile and saves the new loadout once", async () => {
 		shopMock.owned = new Set([...STARTERS, "uni:hat_cap"]);
-		const { container } = render(AvatarSection, { props: { initialSlot: "head_top" } });
+		const { container } = render(AvatarSection, { props: { activeSlot: "head_top" } });
 		flushSync();
 
 		await fireEvent.click(tile(container, "uni:hat_cap"));
@@ -225,7 +238,7 @@ describe("AvatarSection slot grid", () => {
 	it("reverts the draft and shows an error when the save fails", async () => {
 		shopMock.owned = new Set([...STARTERS, "uni:hat_cap"]);
 		vi.mocked(storeAvatar.save).mockResolvedValue({ ok: false, code: "network" });
-		const { container } = render(AvatarSection, { props: { initialSlot: "head_top" } });
+		const { container } = render(AvatarSection, { props: { activeSlot: "head_top" } });
 		flushSync();
 
 		await fireEvent.click(tile(container, "uni:hat_cap"));
@@ -244,7 +257,7 @@ describe("AvatarSection slot grid", () => {
 		vi.mocked(storeAvatar.save)
 			.mockReturnValueOnce(first.promise)
 			.mockReturnValueOnce(second.promise);
-		const { container } = render(AvatarSection, { props: { initialSlot: "head_top" } });
+		const { container } = render(AvatarSection, { props: { activeSlot: "head_top" } });
 		flushSync();
 
 		await fireEvent.click(tile(container, "uni:hat_cap"));
@@ -270,7 +283,7 @@ describe("AvatarSection slot grid", () => {
 			.mockReturnValueOnce(first.promise)
 			.mockReturnValueOnce(second.promise)
 			.mockResolvedValue({ ok: true });
-		const { container } = render(AvatarSection, { props: { initialSlot: "head_top" } });
+		const { container } = render(AvatarSection, { props: { activeSlot: "head_top" } });
 		flushSync();
 
 		await fireEvent.click(tile(container, "uni:hat_cap"));
@@ -295,7 +308,7 @@ describe("AvatarSection slot grid", () => {
 	});
 
 	it("tries on an unowned tile without saving and offers Buy", async () => {
-		const { container } = render(AvatarSection, { props: { initialSlot: "eyes" } });
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
 		flushSync();
 
 		await fireEvent.click(tile(container, "uni:eyes_wide"));
@@ -316,7 +329,7 @@ describe("AvatarSection slot grid", () => {
 			shopMock.owned = new Set([...shopMock.owned, id]);
 			return { ok: true, balance: 1450 };
 		});
-		const { container } = render(AvatarSection, { props: { initialSlot: "eyes" } });
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
 		flushSync();
 
 		await fireEvent.click(tile(container, "uni:eyes_wide"));
@@ -333,7 +346,7 @@ describe("AvatarSection slot grid", () => {
 
 	it("never saves a try-on in another slot with an owned equip", async () => {
 		shopMock.owned = new Set([...STARTERS, "uni:hat_cap"]);
-		const { container } = render(AvatarSection, { props: { initialSlot: "eyes" } });
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
 		flushSync();
 
 		await fireEvent.click(tile(container, "uni:eyes_wide"));
@@ -346,7 +359,7 @@ describe("AvatarSection slot grid", () => {
 	});
 
 	it("discards an unowned try-on on unmount without saving", async () => {
-		const { container, unmount } = render(AvatarSection, { props: { initialSlot: "eyes" } });
+		const { container, unmount } = render(AvatarSection, { props: { activeSlot: "eyes" } });
 		flushSync();
 		await fireEvent.click(tile(container, "uni:eyes_wide"));
 
@@ -358,7 +371,7 @@ describe("AvatarSection slot grid", () => {
 	it("never saves the parts a tried-on set cleared after None in the Set slot", async () => {
 		shopMock.owned = new Set([...STARTERS, "uni:hat_cap", "uni:eyes_wide"]);
 		storeAvatar.loadout = savedLook({ head_top: { item: "uni:hat_cap", colours: [] } });
-		const { container } = render(AvatarSection, { props: { initialSlot: "set" } });
+		const { container } = render(AvatarSection, { props: { activeSlot: "set" } });
 		flushSync();
 
 		await fireEvent.click(tile(container, "uni:set_suit"));
@@ -375,7 +388,7 @@ describe("AvatarSection slot grid", () => {
 	});
 
 	it("does not save again for a tile that is already worn", async () => {
-		const { container } = render(AvatarSection, { props: { initialSlot: "eyes" } });
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
 		flushSync();
 
 		await fireEvent.click(tile(container, "uni:eyes_dot"));
@@ -385,7 +398,7 @@ describe("AvatarSection slot grid", () => {
 	});
 
 	it("keeps a colour pick on a tried-on part out of any save", async () => {
-		const { container } = render(AvatarSection, { props: { initialSlot: "eyes" } });
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
 		flushSync();
 		await fireEvent.click(tile(container, "uni:eyes_wide"));
 
@@ -403,7 +416,7 @@ describe("AvatarSection slot grid", () => {
 	it("disables the tiles of a slot the worn set blocks and says why", async () => {
 		shopMock.owned = new Set([...STARTERS, "uni:hat_cap", "uni:set_suit"]);
 		storeAvatar.loadout = savedLook({ set: { item: "uni:set_suit", colours: [] } });
-		const { container } = render(AvatarSection, { props: { initialSlot: "head_top" } });
+		const { container } = render(AvatarSection, { props: { activeSlot: "head_top" } });
 		flushSync();
 
 		expect(screen.getByText(/blocked by set/i)).toBeInTheDocument();
@@ -412,7 +425,7 @@ describe("AvatarSection slot grid", () => {
 	});
 
 	it("applies a colour pick to the draft and saves it", async () => {
-		const { container } = render(AvatarSection, { props: { initialSlot: "eyes" } });
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
 		flushSync();
 
 		const colours = screen.getByRole("group", { name: "Colours" });
@@ -427,7 +440,7 @@ describe("AvatarSection slot grid", () => {
 	});
 
 	it("opens the Shop from a locked swatch", async () => {
-		const { container } = render(AvatarSection, { props: { initialSlot: "shape" } });
+		const { container } = render(AvatarSection, { props: { activeSlot: "shape" } });
 		flushSync();
 
 		await fireEvent.click(container.querySelector('[data-palette-id="uni:neon"]')!);
