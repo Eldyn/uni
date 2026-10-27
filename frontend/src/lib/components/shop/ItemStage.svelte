@@ -1,0 +1,183 @@
+<!-- The item view preview stage: a square dark panel that shows one item. An
+     avatar part shows alone on a grey dummy, zoomed on its socket (isolated),
+     or worn on the viewer (on me). A table cosmetic shows its own art and a set
+     its hero image (poster); a missing hero image falls back to the avatar.
+     The baked strip is always drawn at whole pixel scales. -->
+<script lang="ts">
+	import { BOB_LOOP_MS, bobDelayMs } from "$components/common/AvatarSprite.svelte";
+	import { shopItemText } from "$components/shop/ItemCard.svelte";
+	import { getCatalogue } from "$lib/avatar/catalogue";
+	import { cosmeticArtUrl } from "$lib/avatar/cosmeticArt";
+	import { wholePixelScale } from "$lib/avatar/pixelScale";
+	import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
+	import { FRAME_COUNT, FRAME_SIZE } from "$lib/avatar/types";
+	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
+	import { createBakedAvatar } from "$lib/avatar/useBakedAvatar.svelte";
+	import { assetUrl } from "$lib/utils/assetUrl";
+	import {
+		isolatedLoadout,
+		isolatedViewport,
+		type PreviewMode,
+		type StageViewport
+	} from "$lib/shop/itemView";
+	import { storeI18n } from "$stores/i18n.svelte";
+
+	let {
+		item,
+		viewer,
+		owned,
+		mode
+	}: {
+		item: CatalogueItem;
+		/** The viewer's saved look: the on-me preview wears the item on it. */
+		viewer: Loadout;
+		owned: boolean;
+		mode: PreviewMode;
+	} = $props();
+
+	const WHOLE_FRAME: StageViewport = {
+		centerX: FRAME_SIZE / 2,
+		centerY: FRAME_SIZE / 2,
+		span: FRAME_SIZE
+	};
+
+	const baked = createBakedAvatar();
+	const delayMs = bobDelayMs(Date.now());
+
+	let stageWidth = $state(0);
+	/** The item whose hero image failed to load; it falls back to the avatar. */
+	let failedId = $state<string | null>(null);
+
+	const locale = $derived(storeI18n.locale);
+	const stageLabel = $derived(shopItemText("shop_view_stage", "Item preview", locale));
+
+	const cosmeticArt = $derived(cosmeticArtUrl(item));
+	const heroUrl = $derived(assetUrl(`/assets/shop/heroes/${item.id.replaceAll(":", "_")}.png`));
+	const posterUrl = $derived.by(() => {
+		if (mode !== "poster") return null;
+		if (cosmeticArt) return cosmeticArt;
+		if (item.slot === "set" && failedId !== item.id) return heroUrl;
+		return null;
+	});
+
+	const isolated = $derived(mode === "isolated" ? isolatedLoadout(item, getCatalogue()) : null);
+	const bakeLoadout = $derived.by((): Loadout | null => {
+		if (isolated) return isolated;
+		if (posterUrl) return null;
+		return itemPreviewLoadout(item, viewer, owned);
+	});
+
+	const viewport = $derived(
+		isolated ? isolatedViewport(item, isolated.shape, getCatalogue()) : WHOLE_FRAME
+	);
+	const zoom = $derived(Math.max(1, Math.floor(FRAME_SIZE / viewport.span)));
+	const pixel = $derived(wholePixelScale(stageWidth) * zoom);
+	const spriteSize = $derived(FRAME_SIZE * pixel);
+	const offsetX = $derived(Math.round(stageWidth / 2 - viewport.centerX * pixel));
+	const offsetY = $derived(Math.round(stageWidth / 2 - viewport.centerY * pixel));
+
+	$effect(() => {
+		baked.set(bakeLoadout);
+	});
+
+	$effect(() => {
+		return () => baked.destroy();
+	});
+</script>
+
+<div
+	class="item-stage"
+	data-mode={mode}
+	role="img"
+	aria-label={stageLabel}
+	bind:clientWidth={stageWidth}
+>
+	{#if posterUrl}
+		<img
+			class="stage-poster"
+			src={posterUrl}
+			alt=""
+			aria-hidden="true"
+			onerror={() => (failedId = item.id)}
+		/>
+	{:else if baked.url}
+		<div
+			class="stage-sprite"
+			data-scale={zoom}
+			aria-hidden="true"
+			style="
+				--strip-width: {FRAME_COUNT * spriteSize}px;
+				width: {spriteSize}px;
+				height: {spriteSize}px;
+				transform: translate({offsetX}px, {offsetY}px);
+				background-image: url('{baked.url}');
+				background-size: {FRAME_COUNT * spriteSize}px {spriteSize}px;
+				animation-duration: {BOB_LOOP_MS}ms;
+				animation-timing-function: steps({FRAME_COUNT});
+				animation-delay: {delayMs}ms;
+			"
+		></div>
+	{:else}
+		<div class="stage-skeleton" aria-hidden="true"></div>
+	{/if}
+</div>
+
+<style>
+	.item-stage {
+		--stage-dot: color-mix(in srgb, var(--text) 16%, transparent);
+
+		position: relative;
+		width: 100%;
+		aspect-ratio: 1;
+		overflow: hidden;
+		border: 2px solid var(--border);
+		background-color: var(--surface-deep);
+		background-image: radial-gradient(var(--stage-dot) 1px, transparent 1px);
+		background-size: 12px 12px;
+		background-position: 6px 6px;
+		box-sizing: border-box;
+	}
+
+	.stage-sprite {
+		position: absolute;
+		top: 0;
+		left: 0;
+		background-repeat: no-repeat;
+		background-position-x: 0;
+		image-rendering: pixelated;
+		animation-name: stage-bob;
+		animation-iteration-count: infinite;
+	}
+
+	@keyframes stage-bob {
+		from {
+			background-position-x: 0;
+		}
+		to {
+			background-position-x: calc(-1 * var(--strip-width));
+		}
+	}
+
+	.stage-poster {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		padding: 8%;
+		box-sizing: border-box;
+		object-fit: contain;
+		image-rendering: pixelated;
+	}
+
+	.stage-skeleton {
+		position: absolute;
+		inset: 0;
+		background: color-mix(in srgb, var(--surface) 60%, transparent);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.stage-sprite {
+			animation: none !important;
+		}
+	}
+</style>
