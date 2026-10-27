@@ -51,10 +51,10 @@
 	/** Owned items of these slots stay actionable: the modal equips them. */
 	const USABLE_SLOTS: ReadonlySet<AvatarSlot> = new Set(["card_face", "card_back", "playmat"]);
 
-	const MODE_LABELS: Record<PreviewMode, { key: string; fallback: string }> = {
+	/** The toggle's labels; a poster is always the only mode, so never toggled. */
+	const MODE_LABELS: Partial<Record<PreviewMode, { key: string; fallback: string }>> = {
 		isolated: { key: "shop_view_isolated", fallback: "Isolated" },
-		onme: { key: "shop_view_onme", fallback: "On me" },
-		poster: { key: "shop_view_stage", fallback: "Item preview" }
+		onme: { key: "shop_view_onme", fallback: "On me" }
 	};
 
 	const MODE_STEP: Record<string, number> = {
@@ -105,8 +105,8 @@
 	const usable = $derived(owned && catalogueItem !== null && USABLE_SLOTS.has(catalogueItem.slot));
 
 	function modeLabel(entry: PreviewMode): string {
-		const { key, fallback } = MODE_LABELS[entry];
-		return shopItemText(key, fallback, locale);
+		const label = MODE_LABELS[entry];
+		return label ? shopItemText(label.key, label.fallback, locale) : entry;
 	}
 
 	function modName(id: string): string {
