@@ -19,6 +19,7 @@ vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 
 import ItemView from "$components/shop/ItemView.svelte";
 import viewSource from "../../components/shop/ItemView.svelte?raw";
+import chatDockSource from "../../components/chat/ChatDock.svelte?raw";
 
 const NOW = Date.parse("2026-10-27T12:00:00Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -297,6 +298,22 @@ describe("ItemView source", () => {
 
 	it("puts the stage beside the info on a landscape view", () => {
 		expect(viewSource).toMatch(/@container item-view \([^)]*\) or \(\(orientation: landscape\)/);
+	});
+
+	it("keeps the action bar clear of the chat launcher's footprint", () => {
+		const launcher = chatDockSource.match(/class="chat-launcher [^"]*"/)?.[0] ?? "";
+		expect(launcher).toMatch(/\bw-12\b/);
+		expect(launcher).toMatch(/\bright-4\b/);
+		expect(chatDockSource).toMatch(
+			/\.chat-launcher\s*\{[^}]*right:\s*calc\(1rem \+ env\(safe-area-inset-right, 0px\)\)/
+		);
+
+		expect(viewSource).toMatch(
+			/--chat-launcher-reserve:\s*calc\(3rem \+ 1rem \+ env\(safe-area-inset-right, 0px\)\)/
+		);
+		expect(viewSource).toMatch(
+			/\.action-bar\s*\{[^}]*padding-inline-end:\s*var\(--chat-launcher-reserve\)/
+		);
 	});
 
 	it("draws no focus ring on the programmatically focused title", () => {

@@ -455,7 +455,12 @@
 		color: var(--whiteCard);
 	}
 
+	/* INFO: the chat launcher (ChatDock.svelte: w-12, right-4 plus the right
+	   safe area) floats over the bottom-right corner on every layout, so the
+	   bar keeps that footprint free and the price is never covered. */
 	.action-bar {
+		--chat-launcher-reserve: calc(3rem + 1rem + env(safe-area-inset-right, 0px));
+
 		position: sticky;
 		bottom: 0;
 		z-index: 2;
@@ -464,6 +469,7 @@
 		gap: 0.5rem;
 		margin-top: auto;
 		padding: 0.75rem 0 calc(0.75rem + env(safe-area-inset-bottom, 0px));
+		padding-inline-end: var(--chat-launcher-reserve);
 		background: var(--bg);
 		border-top: 2px solid var(--border);
 	}
