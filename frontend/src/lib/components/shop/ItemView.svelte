@@ -1,8 +1,9 @@
 <!-- The shop item view: the preview stage with its mode toggle, the info
      column (type plate, NEW flag, name, rarity, a rule set's mods) and the
-     action bar (wishlist toggle, then buy / use / owned). Wide containers put
-     the stage left and the info right; narrow ones stack them and keep the
-     action bar stuck to the bottom. Rule sets have no stage. -->
+     action bar (wishlist toggle, then buy / use / owned). Wide or landscape
+     containers put the stage left and the info right; narrow ones stack them
+     and keep the action bar stuck to the bottom. A rule set has no art, so a
+     rules plate takes the stage slot. -->
 <script lang="ts">
 	import { onMount } from "svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
@@ -13,7 +14,8 @@
 	import { previewModesFor, type PreviewMode } from "$lib/shop/itemView";
 	import { SHOP_TYPE_META, shopTypeOf, type ShopType } from "$lib/shop/itemTypes";
 	import { rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
-	import type { RuleSetItem } from "$lib/shop/rules";
+	import { readableModId, type RuleSetItem } from "$lib/shop/rules";
+	import { ruleIcon } from "$lib/data/lobbyCatalogs";
 	import { storeI18n } from "$stores/i18n.svelte";
 
 	type ShopEntry = CatalogueItem | RuleSetItem;
@@ -49,10 +51,10 @@
 	/** Owned items of these slots stay actionable: the modal equips them. */
 	const USABLE_SLOTS: ReadonlySet<AvatarSlot> = new Set(["card_face", "card_back", "playmat"]);
 
-	const MODE_LABELS: Record<PreviewMode, { key: string; fallback: string }> = {
+	/** The toggle's labels; a poster is always the only mode, so never toggled. */
+	const MODE_LABELS: Partial<Record<PreviewMode, { key: string; fallback: string }>> = {
 		isolated: { key: "shop_view_isolated", fallback: "Isolated" },
-		onme: { key: "shop_view_onme", fallback: "On me" },
-		poster: { key: "shop_view_stage", fallback: "Item preview" }
+		onme: { key: "shop_view_onme", fallback: "On me" }
 	};
 
 	const MODE_STEP: Record<string, number> = {
@@ -74,9 +76,7 @@
 	const ruleSet = $derived(isRuleSetItem(item) ? item : null);
 	const catalogueItem = $derived(isRuleSetItem(item) ? null : item);
 
-	const name = $derived(
-		shopItemText(itemLabelKey(item.id), ruleSet ? ruleSet.name : item.id, locale)
-	);
+	const name = $derived(shopItemText(itemLabelKey(item.id), item.name, locale));
 	const rarityName = $derived(shopItemText(rarityLabelKey(item.rarity), item.rarity, locale));
 	const shopType = $derived<ShopType>(catalogueItem ? shopTypeOf(catalogueItem) : "rules");
 	const typeMeta = $derived(SHOP_TYPE_META[shopType]);
@@ -103,12 +103,12 @@
 	const usable = $derived(owned && catalogueItem !== null && USABLE_SLOTS.has(catalogueItem.slot));
 
 	function modeLabel(entry: PreviewMode): string {
-		const { key, fallback } = MODE_LABELS[entry];
-		return shopItemText(key, fallback, locale);
+		const label = MODE_LABELS[entry];
+		return label ? shopItemText(label.key, label.fallback, locale) : entry;
 	}
 
 	function modName(id: string): string {
-		return shopItemText(`rule_label_${id}`, id, locale);
+		return shopItemText(`rule_label_${id}`, readableModId(id), locale);
 	}
 
 	function moveMode(event: KeyboardEvent, index: number): void {
@@ -130,7 +130,7 @@
 </script>
 
 <section class="item-view" aria-label={name}>
-	<div class="view-scroll">
+	<div class="view-scroll" class:has-toggle={modes.length > 1}>
 		<div class="view-top">
 			<button type="button" class="btn-ghost view-close" onclick={onclose}>
 				<span class="pixelart-icons-font-chevron-left-2" aria-hidden="true"></span>
@@ -138,102 +138,105 @@
 			</button>
 		</div>
 
-		<div class="view-layout" class:has-stage={catalogueItem !== null}>
-			{#if catalogueItem}
-				<div class="view-stage-column">
-					<div class="view-stage">
-						<ItemStage item={catalogueItem} {viewer} {owned} {mode} />
+		<div class="view-stage-column">
+			<div class="view-stage">
+				{#if catalogueItem}
+					<ItemStage item={catalogueItem} {viewer} {owned} {mode} />
+				{:else}
+					<div class="rule-plate" aria-hidden="true" style="--type-colour: {typeMeta.color}">
+						<span class="rule-plate-glyph pixelart-icons-font-{typeMeta.glyph}"></span>
 					</div>
+				{/if}
+			</div>
 
-					{#if modes.length > 1}
-						<div class="mode-toggle" role="radiogroup" aria-label={modesLabel}>
-							{#each modes as entry, index (entry)}
-								<button
-									type="button"
-									class="mode-option"
-									role="radio"
-									aria-checked={entry === mode}
-									tabindex={entry === mode ? 0 : -1}
-									bind:this={modeButtons[index]}
-									onclick={() => (chosenMode = entry)}
-									onkeydown={(event) => moveMode(event, index)}
-								>
-									{modeLabel(entry)}
-								</button>
-							{/each}
-						</div>
-					{/if}
-				</div>
-			{/if}
-
-			<div class="view-info-column">
-				<div class="view-info">
-					<div class="view-labels">
-						<span
-							class="type-plate pixel-bordered"
-							data-type={shopType}
-							style="--type-colour: {typeMeta.color}"
-						>
-							<span class="pixelart-icons-font-{typeMeta.glyph}" aria-hidden="true"></span>
-							{typeLabel}
-						</span>
-						{#if flaggedNew}
-							<span class="new-flag pixel-bordered">{newLabel}</span>
-						{/if}
-					</div>
-
-					<h2 class="view-name font-heading" tabindex="-1" bind:this={heading}>{name}</h2>
-					<p class="view-rarity font-tiny" style="color: {rarityLabelColour(item.rarity)}">
-						{rarityName}
-					</p>
-
-					{#if ruleSet}
-						<ul class="view-mods font-tiny">
-							{#each ruleSet.mods as mod (mod)}
-								<li>{modName(mod)}</li>
-							{/each}
-						</ul>
-					{/if}
-				</div>
-
-				<div class="action-bar">
-					{#if showWishlist}
+			{#if modes.length > 1}
+				<div class="mode-toggle" role="radiogroup" aria-label={modesLabel}>
+					{#each modes as entry, index (entry)}
 						<button
 							type="button"
-							class="wishlist-toggle pixel-bordered"
-							aria-pressed={wishlisted}
-							aria-label={wishlisted ? removeLabel : addLabel}
-							onclick={ontoggle}
+							class="mode-option"
+							role="radio"
+							aria-checked={entry === mode}
+							tabindex={entry === mode ? 0 : -1}
+							bind:this={modeButtons[index]}
+							onclick={() => (chosenMode = entry)}
+							onkeydown={(event) => moveMode(event, index)}
 						>
-							<svg class="wishlist-bookmark" viewBox="0 0 10 10" aria-hidden="true">
-								<path d="M2 1h6v8L5 6.5 2 9z" />
-							</svg>
-							<span class="wishlist-count" aria-hidden="true">{wishlistCount}</span>
+							{modeLabel(entry)}
 						</button>
-					{/if}
-
-					{#if !owned}
-						<button type="button" class="btn item-action" data-state="buy" onclick={onbuy}>
-							<span class="action-label">{buyLabel}</span>
-							<span class="action-price">
-								{#if sale}
-									<s class="price-old">{item.price}</s>
-									<span class="sale-flag pixel-bordered">-{sale.percentOff}%</span>
-								{/if}
-								<span class="price-current"><BlankIcon label={currencyName} />{currentPrice}</span>
-							</span>
-						</button>
-					{:else if usable}
-						<button type="button" class="btn item-action" data-state="owned" onclick={onbuy}>
-							<span class="action-label">{useLabel}</span>
-						</button>
-					{:else}
-						<button type="button" class="btn item-action" data-state="owned" disabled>
-							<span class="action-label">{ownedLabel}</span>
-						</button>
-					{/if}
+					{/each}
 				</div>
+			{/if}
+		</div>
+
+		<div class="view-info">
+			<div class="view-labels">
+				<span
+					class="type-plate pixel-bordered"
+					data-type={shopType}
+					style="--type-colour: {typeMeta.color}"
+				>
+					<span class="pixelart-icons-font-{typeMeta.glyph}" aria-hidden="true"></span>
+					{typeLabel}
+				</span>
+				{#if flaggedNew}
+					<span class="new-flag pixel-bordered">{newLabel}</span>
+				{/if}
 			</div>
+
+			<h2 class="view-name font-heading" tabindex="-1" bind:this={heading}>{name}</h2>
+			<p class="view-rarity font-tiny" style="color: {rarityLabelColour(item.rarity)}">
+				{rarityName}
+			</p>
+
+			{#if ruleSet}
+				<ul class="view-mods font-tiny">
+					{#each ruleSet.mods as mod (mod)}
+						<li>
+							<span class="mod-icon {ruleIcon(mod)}" aria-hidden="true"></span>
+							{modName(mod)}
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</div>
+
+		<div class="action-bar">
+			{#if showWishlist}
+				<button
+					type="button"
+					class="wishlist-toggle pixel-bordered"
+					aria-pressed={wishlisted}
+					aria-label={wishlisted ? removeLabel : addLabel}
+					onclick={ontoggle}
+				>
+					<svg class="wishlist-bookmark" viewBox="0 0 10 10" aria-hidden="true">
+						<path d="M2 1h6v8L5 6.5 2 9z" />
+					</svg>
+					<span class="wishlist-count" aria-hidden="true">{wishlistCount}</span>
+				</button>
+			{/if}
+
+			{#if !owned}
+				<button type="button" class="btn item-action" data-state="buy" onclick={onbuy}>
+					<span class="action-label">{buyLabel}</span>
+					<span class="action-price">
+						{#if sale}
+							<s class="price-old">{item.price}</s>
+							<span class="sale-flag pixel-bordered">-{sale.percentOff}%</span>
+						{/if}
+						<span class="price-current"><BlankIcon label={currencyName} />{currentPrice}</span>
+					</span>
+				</button>
+			{:else if usable}
+				<button type="button" class="btn item-action" data-state="owned" onclick={onbuy}>
+					<span class="action-label">{useLabel}</span>
+				</button>
+			{:else}
+				<button type="button" class="btn item-action" data-state="owned" disabled>
+					<span class="action-label">{ownedLabel}</span>
+				</button>
+			{/if}
 		</div>
 	</div>
 </section>
@@ -241,9 +244,10 @@
 <style>
 	/* INFO: the view flexes into the shop pane instead of trusting a percent
 	   height, so its own scroller (and the sticky action bar) is always bounded
-	   by the pane, also on short landscape screens. */
+	   by the pane. It is a size container: the stage is sized by the pane's
+	   height (cqh), not the window's, which also counts the shell chrome. */
 	.item-view {
-		container-type: inline-size;
+		container-type: size;
 		container-name: item-view;
 		display: flex;
 		flex: 1 1 0;
@@ -254,18 +258,22 @@
 		min-height: 0;
 	}
 
+	/* INFO: the action bar is a direct child of this scroller, so its sticky
+	   range is the whole scroll content and it can always reach the bottom
+	   edge; inside a column it could not rise above that column's top. */
 	.view-scroll {
 		display: flex;
 		flex: 1 1 0;
 		flex-direction: column;
+		gap: 1rem;
 		min-height: 0;
+		padding: 0.5rem 0.75rem 0;
 		overflow-x: hidden;
 		overflow-y: auto;
 	}
 
 	.view-top {
 		display: flex;
-		padding: 0.5rem 0.75rem 0;
 	}
 
 	.view-close {
@@ -274,15 +282,6 @@
 		gap: 0.4rem;
 		min-height: 44px;
 		padding: 0.5rem 0.75rem;
-	}
-
-	.view-layout {
-		display: flex;
-		flex: 1;
-		flex-direction: column;
-		gap: 1rem;
-		min-width: 0;
-		padding: 0.5rem 0.75rem 0;
 	}
 
 	.view-stage-column {
@@ -294,8 +293,32 @@
 	}
 
 	.view-stage {
-		width: min(100%, 45vh);
+		width: min(100%, 50cqh);
 		aspect-ratio: 1;
+	}
+
+	/* INFO: a rule set has no art; its plate keeps the stage slot, so the
+	   view has the same shape as for any other item. */
+	.rule-plate {
+		--stage-dot: color-mix(in srgb, var(--text) 16%, transparent);
+
+		container-type: inline-size;
+		display: grid;
+		place-items: center;
+		width: 100%;
+		height: 100%;
+		border: 2px solid var(--border);
+		background-color: var(--surface-deep);
+		background-image: radial-gradient(var(--stage-dot) 1px, transparent 1px);
+		background-size: 12px 12px;
+		background-position: 6px 6px;
+		box-sizing: border-box;
+		color: var(--type-colour);
+	}
+
+	.rule-plate-glyph {
+		font-size: 40cqi;
+		line-height: 1;
 	}
 
 	.mode-toggle {
@@ -315,6 +338,7 @@
 		font-family: var(--pixel);
 		font-size: 0.8rem;
 		text-transform: uppercase;
+		white-space: nowrap;
 		cursor: pointer;
 		transition: background-color 0.12s ease;
 	}
@@ -335,13 +359,6 @@
 
 	.mode-option:hover:not([aria-checked="true"]) {
 		color: var(--accent);
-	}
-
-	.view-info-column {
-		display: flex;
-		flex: 1;
-		flex-direction: column;
-		min-width: 0;
 	}
 
 	.view-info {
@@ -389,6 +406,16 @@
 		color: var(--text);
 	}
 
+	.view-mods li {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+	}
+
+	.mod-icon {
+		color: var(--accent);
+	}
+
 	.type-plate,
 	.new-flag,
 	.sale-flag {
@@ -426,7 +453,12 @@
 		color: var(--whiteCard);
 	}
 
+	/* INFO: the chat launcher (ChatDock.svelte: w-12, right-4 plus the right
+	   safe area) floats over the bottom-right corner on every layout, so the
+	   bar keeps that footprint free and the price is never covered. */
 	.action-bar {
+		--chat-launcher-reserve: calc(3rem + 1rem + env(safe-area-inset-right, 0px));
+
 		position: sticky;
 		bottom: 0;
 		z-index: 2;
@@ -435,6 +467,7 @@
 		gap: 0.5rem;
 		margin-top: auto;
 		padding: 0.75rem 0 calc(0.75rem + env(safe-area-inset-bottom, 0px));
+		padding-inline-end: var(--chat-launcher-reserve);
 		background: var(--bg);
 		border-top: 2px solid var(--border);
 	}
@@ -513,20 +546,50 @@
 		gap: 0.3rem;
 	}
 
-	@container item-view (min-width: 640px) {
-		.view-layout.has-stage {
+	/* INFO: wide or landscape views put the stage left, as tall as the view
+	   allows, and the close button, the info and the action bar right. Only
+	   the info scrolls, so the action bar stays in view. */
+	@container item-view (min-width: 640px) or ((orientation: landscape) and (min-width: 480px)) {
+		.view-scroll {
+			--toggle-space: 0px;
+			--stage-size: min(calc(100cqh - 1.25rem - var(--toggle-space)), 50cqw);
+
 			display: grid;
-			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-			align-items: stretch;
-			gap: 1.5rem;
+			grid-template-columns: auto minmax(0, 1fr);
+			grid-template-rows: auto minmax(0, 1fr) auto;
+			grid-template-areas:
+				"stage top"
+				"stage info"
+				"stage bar";
+			gap: 0.5rem 1.5rem;
+			overflow: hidden;
+		}
+
+		.view-scroll.has-toggle {
+			--toggle-space: 4rem;
+		}
+
+		.view-top {
+			grid-area: top;
+		}
+
+		.view-stage-column {
+			grid-area: stage;
+			align-self: start;
 		}
 
 		.view-stage {
-			width: min(100%, 70vh);
+			width: var(--stage-size);
 		}
 
 		.view-info {
-			padding-top: 0.5rem;
+			grid-area: info;
+			min-height: 0;
+			overflow-y: auto;
+		}
+
+		.action-bar {
+			grid-area: bar;
 		}
 	}
 
