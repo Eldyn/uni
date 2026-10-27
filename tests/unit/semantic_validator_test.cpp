@@ -160,25 +160,6 @@ void AddStatus(LoadedMod& mod,
     mod.statuses.push_back(std::move(status));
 }
 
-MutationDef MakeMutation(const std::string& ns,
-                         const std::string& id,
-                         const std::string& target,
-                         const std::string& mode,
-                         std::initializer_list<json> nodes) {
-    MutationDef mut;
-    mut.id = id;
-    mut.namespace_id = ns;
-    mut.mutation_id = ns + ":" + id;
-    mut.target = target;
-    mut.mode = mode;
-    mut.replacement = MakeGraph(nodes);
-    mut.raw = {{"id", id},
-               {"target", target},
-               {"mode", mode},
-               {"replacement", mut.replacement.raw}};
-    return mut;
-}
-
 DeckDef MakeDeck(const std::string& ns,
                  const std::string& id,
                  std::vector<std::string> mods,
@@ -557,38 +538,6 @@ TEST_CASE("validator: id.syntax for a bad restriction entry id") {
 
 // --- check 3: reference resolution -----------------------------------------
 
-TEST_CASE("validator: unknown mutation target kind is ref.kind") {
-    LoadedMod mod = ValidMod();
-    mod.mutations.push_back(MakeMutation(
-        "alpha", "m1", "alpha:missing", "replace",
-        {Op("n1", "advance_turn", json::object())}));
-    SemanticValidator v(SchemaDir());
-    auto errors = v.ValidateMod(mod);
-    CHECK(HasCheck(errors, "ref.kind"));
-}
-
-TEST_CASE("validator: known mutation target kind passes") {
-    LoadedMod mod = ValidMod();
-    mod.mutations.push_back(MakeMutation(
-        "alpha", "m1", "alpha:c1", "replace",
-        {Op("n1", "advance_turn", json::object())}));
-    SemanticValidator v(SchemaDir());
-    auto errors = v.ValidateMod(mod);
-    CHECK(errors.empty());
-}
-
-TEST_CASE("validator: known mutation target rule hook id passes") {
-    LoadedMod mod = ValidMod();
-    AddRule(mod, "r1", "after:play", "", json(),
-            {Op("n1", "advance_turn", json::object())});
-    mod.mutations.push_back(MakeMutation(
-        "alpha", "m1", "alpha:r1", "replace",
-        {Op("n1", "advance_turn", json::object())}));
-    SemanticValidator v(SchemaDir());
-    auto errors = v.ValidateMod(mod);
-    CHECK(errors.empty());
-}
-
 TEST_CASE("validator: unknown status ref is ref.status") {
     LoadedMod mod = ValidMod();
     mod.cards[0].behaviors[0].graph = MakeGraph(
@@ -862,7 +811,7 @@ TEST_CASE("validator: a window node may end the graph without a default route") 
     CHECK(errors.empty());
 }
 
-TEST_CASE("validator: call_original outside a wrap mutation") {
+TEST_CASE("validator: call_original in an authored graph is an error") {
     LoadedMod mod = ValidMod();
     mod.cards[0].behaviors[0].graph =
         MakeGraph({Op("n1", "call_original", json::object())});
@@ -873,155 +822,19 @@ TEST_CASE("validator: call_original outside a wrap mutation") {
     CHECK(HasCheck(errors, "graph.call_original"));
 }
 
-TEST_CASE("validator: call_original inside a wrap mutation is allowed") {
+TEST_CASE("validator: a mutation without the v1 form is mutation.form") {
     LoadedMod mod = ValidMod();
-    mod.mutations.push_back(MakeMutation(
-        "alpha", "m1", "alpha:c1", "wrap",
-        {Op("n1", "call_original", json::object())}));
+    MutationDef hand_built;
+    hand_built.id = "m1";
+    hand_built.namespace_id = "alpha";
+    hand_built.mutation_id = "alpha:m1";
+    hand_built.target = "alpha:c1";
+    mod.mutations.push_back(std::move(hand_built));
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMod(mod);
-    CHECK(errors.empty());
+    REQUIRE(HasCheck(errors, "mutation.form"));
+    CHECK(errors.size() == 1);
 }
-
-// --- check 6: mutation conflicts -------------------------------------------
-
-TEST_CASE("validator: replace plus replace on one target conflicts") {
-    LoadedMod alpha = ValidMod("alpha");
-    LoadedMod beta = ValidMod("beta");
-    beta.manifest.modifies.push_back(
-        ModModification{"kind", "alpha:c1", "", json::object()});
-    alpha.mutations.push_back(MakeMutation(
-        "alpha", "m1", "alpha:c1", "replace",
-        {Op("n1", "advance_turn", json::object())}));
-    beta.mutations.push_back(MakeMutation(
-        "beta", "m2", "alpha:c1", "replace",
-        {Op("n1", "advance_turn", json::object())}));
-    std::vector<LoadedMod> mods = {alpha, beta};
-    DeckDef deck = MakeDeck("alpha", "d", {"alpha", "beta"},
-                            {{"alpha:c1", 1}, {"beta:c1", 1}}, json::object());
-    SemanticValidator v(SchemaDir());
-    auto errors = v.ValidateMatchSet(mods, deck);
-    REQUIRE(HasCheck(errors, "mutation.conflict"));
-    std::string message;
-    for (const auto& e : errors) {
-        if (e.check == "mutation.conflict") message = e.message;
-    }
-    CHECK(message.find("alpha") != std::string::npos);
-    CHECK(message.find("beta") != std::string::npos);
-    CHECK(message.find("alpha:c1") != std::string::npos);
-}
-
-TEST_CASE("validator: replace plus wrap on one target conflicts") {
-    LoadedMod alpha = ValidMod("alpha");
-    LoadedMod beta = ValidMod("beta");
-    beta.manifest.modifies.push_back(
-        ModModification{"kind", "alpha:c1", "", json::object()});
-    alpha.mutations.push_back(MakeMutation(
-        "alpha", "m1", "alpha:c1", "replace",
-        {Op("n1", "advance_turn", json::object())}));
-    beta.mutations.push_back(MakeMutation(
-        "beta", "m2", "alpha:c1", "wrap",
-        {Op("n1", "call_original", json::object())}));
-    std::vector<LoadedMod> mods = {alpha, beta};
-    DeckDef deck = MakeDeck("alpha", "d", {"alpha", "beta"},
-                            {{"alpha:c1", 1}, {"beta:c1", 1}}, json::object());
-    SemanticValidator v(SchemaDir());
-    auto errors = v.ValidateMatchSet(mods, deck);
-    CHECK(HasCheck(errors, "mutation.conflict"));
-}
-
-TEST_CASE("validator: wrap plus wrap composes") {
-    LoadedMod alpha = ValidMod("alpha");
-    LoadedMod beta = ValidMod("beta");
-    beta.manifest.modifies.push_back(
-        ModModification{"kind", "alpha:c1", "", json::object()});
-    alpha.mutations.push_back(MakeMutation(
-        "alpha", "m1", "alpha:c1", "wrap",
-        {Op("n1", "call_original", json::object())}));
-    beta.mutations.push_back(MakeMutation(
-        "beta", "m2", "alpha:c1", "wrap",
-        {Op("n1", "call_original", json::object())}));
-    std::vector<LoadedMod> mods = {alpha, beta};
-    DeckDef deck = MakeDeck("alpha", "d", {"alpha", "beta"},
-                            {{"alpha:c1", 1}, {"beta:c1", 1}}, json::object());
-    SemanticValidator v(SchemaDir());
-    auto errors = v.ValidateMatchSet(mods, deck);
-    CHECK_FALSE(HasCheck(errors, "mutation.conflict"));
-    CHECK(errors.empty());
-}
-
-TEST_CASE("validator: filter plus filter composes") {
-    LoadedMod alpha = ValidMod("alpha");
-    LoadedMod beta = ValidMod("beta");
-    beta.manifest.modifies.push_back(
-        ModModification{"kind", "alpha:c1", "", json::object()});
-    alpha.mutations.push_back(MakeMutation(
-        "alpha", "m1", "alpha:c1", "filter",
-        {Op("n1", "advance_turn", json::object())}));
-    beta.mutations.push_back(MakeMutation(
-        "beta", "m2", "alpha:c1", "filter",
-        {Op("n1", "advance_turn", json::object())}));
-    std::vector<LoadedMod> mods = {alpha, beta};
-    DeckDef deck = MakeDeck("alpha", "d", {"alpha", "beta"},
-                            {{"alpha:c1", 1}, {"beta:c1", 1}}, json::object());
-    SemanticValidator v(SchemaDir());
-    auto errors = v.ValidateMatchSet(mods, deck);
-    CHECK_FALSE(HasCheck(errors, "mutation.conflict"));
-    CHECK(errors.empty());
-}
-
-TEST_CASE("validator: veto coexists with replace") {
-    LoadedMod alpha = ValidMod("alpha");
-    LoadedMod beta = ValidMod("beta");
-    beta.manifest.modifies.push_back(
-        ModModification{"kind", "alpha:c1", "", json::object()});
-    alpha.mutations.push_back(MakeMutation(
-        "alpha", "m1", "alpha:c1", "replace",
-        {Op("n1", "advance_turn", json::object())}));
-    MutationDef veto = MakeMutation(
-        "beta", "m2", "alpha:c1", "veto",
-        {Op("n1", "advance_turn", json::object())});
-    veto.where = json{{"always", json::object()}};
-    veto.raw["where"] = *veto.where;
-    beta.mutations.push_back(veto);
-    std::vector<LoadedMod> mods = {alpha, beta};
-    DeckDef deck = MakeDeck("alpha", "d", {"alpha", "beta"},
-                            {{"alpha:c1", 1}, {"beta:c1", 1}}, json::object());
-    SemanticValidator v(SchemaDir());
-    auto errors = v.ValidateMatchSet(mods, deck);
-    CHECK_FALSE(HasCheck(errors, "mutation.conflict"));
-    CHECK(errors.empty());
-}
-
-TEST_CASE("validator: mutation targeting a restriction another mod removes") {
-    LoadedMod alpha = ValidMod("alpha");
-    LoadedMod beta = ValidMod("beta");
-    /* INFO: beta declares the entry and mutates it; alpha removes it, so the
-     *       mutation targets an entry another mod removes. */
-    alpha.cards[0].behaviors[0].graph = MakeGraph(
-        {Op("n1", "remove_restriction", {{"entry_id", "beta:turn_order"}})});
-    alpha.cards[0].raw["behavior"] = json{
-        {"on_play", alpha.cards[0].behaviors[0].graph.raw}};
-    beta.cards[0].behaviors[0].graph = MakeGraph(
-        {Op("n1", "add_restriction",
-            {{"entry_def",
-              {{"id", "beta:turn_order"},
-               {"phase", "deny"},
-               {"condition", json{{"always", json::object()}}}}}})});
-    beta.cards[0].raw["behavior"] = json{
-        {"on_play", beta.cards[0].behaviors[0].graph.raw}};
-    beta.mutations.push_back(MakeMutation(
-        "beta", "m2", "beta:turn_order", "replace",
-        {Op("n1", "advance_turn", json::object())}));
-    std::vector<LoadedMod> mods = {alpha, beta};
-    DeckDef deck = MakeDeck("alpha", "d", {"alpha", "beta"},
-                            {{"alpha:c1", 1}, {"beta:c1", 1}}, json::object());
-    SemanticValidator v(SchemaDir());
-    auto errors = v.ValidateMatchSet(mods, deck);
-    CHECK(HasCheck(errors, "mutation.conflict"));
-}
-
-// --- check 7: deck validation ----------------------------------------------
 
 TEST_CASE("validator: unknown deck kind is deck.kind") {
     LoadedMod alpha = ValidMod("alpha");
@@ -1633,19 +1446,6 @@ TEST_CASE("validator: no engine-embedded restriction ids (undeclared uni)") {
     CHECK(HasCheck(errors, "ref.restriction"));
 }
 
-TEST_CASE("validator: mutation target cannot be an engine-embedded restriction") {
-    LoadedMod mod = ValidMod();
-    mod.mutations.push_back(MakeMutation(
-        "alpha", "m1", "uni:turn_order", "replace",
-        {Op("n1", "advance_turn", json::object())}));
-    std::vector<LoadedMod> mods = {mod};
-    DeckDef deck = MakeDeck("alpha", "d", {"alpha"}, {{"alpha:c1", 1}},
-                            json::object());
-    SemanticValidator v(SchemaDir());
-    auto errors = v.ValidateMatchSet(mods, deck);
-    CHECK(HasCheck(errors, "ref.kind"));
-}
-
 TEST_CASE("validator: mod-declared restriction entry still resolves") {
     LoadedMod mod = ValidMod();
     mod.cards[0].behaviors[0].graph = MakeGraph(
@@ -1664,53 +1464,6 @@ TEST_CASE("validator: mod-declared restriction entry still resolves") {
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMatchSet(mods, deck);
     CHECK(errors.empty());
-}
-
-TEST_CASE("validator: local-form remove_restriction fires the conflict gate") {
-    LoadedMod alpha = ValidMod("alpha");
-    LoadedMod beta = ValidMod("beta");
-    /* INFO: beta declares `beta:turn_order` and removes it via the local form
-     *       `"turn_order"`; alpha mutates the entry, so the gate must fire. */
-    beta.cards[0].behaviors[0].graph = MakeGraph(
-        {Op("n1", "add_restriction",
-            {{"entry_def",
-              {{"id", "beta:turn_order"},
-               {"phase", "deny"},
-               {"condition", json{{"always", json::object()}}}}}},
-            "n2"),
-         Op("n2", "remove_restriction", {{"entry_id", "turn_order"}})});
-    beta.cards[0].raw["behavior"] = json{
-        {"on_play", beta.cards[0].behaviors[0].graph.raw}};
-    alpha.manifest.modifies.push_back(
-        ModModification{"kind", "beta:turn_order", "", json::object()});
-    alpha.mutations.push_back(MakeMutation(
-        "alpha", "m1", "beta:turn_order", "replace",
-        {Op("n1", "advance_turn", json::object())}));
-    std::vector<LoadedMod> mods = {alpha, beta};
-    DeckDef deck = MakeDeck("alpha", "d", {"alpha", "beta"},
-                            {{"alpha:c1", 1}, {"beta:c1", 1}}, json::object());
-    SemanticValidator v(SchemaDir());
-    auto errors = v.ValidateMatchSet(mods, deck);
-    CHECK(HasCheck(errors, "mutation.conflict"));
-}
-
-TEST_CASE("validator: same-mod replace plus replace conflicts") {
-    LoadedMod mod = ValidMod();
-    mod.mutations.push_back(MakeMutation(
-        "alpha", "m1", "alpha:c1", "replace",
-        {Op("n1", "advance_turn", json::object())}));
-    mod.mutations.push_back(MakeMutation(
-        "alpha", "m2", "alpha:c1", "replace",
-        {Op("n1", "advance_turn", json::object())}));
-    SemanticValidator v(SchemaDir());
-    auto errors = v.ValidateMod(mod);
-    REQUIRE(HasCheck(errors, "mutation.conflict"));
-    std::string message;
-    for (const auto& e : errors) {
-        if (e.check == "mutation.conflict") message = e.message;
-    }
-    CHECK(message.find("alpha:m1") != std::string::npos);
-    CHECK(message.find("alpha:m2") != std::string::npos);
 }
 
 TEST_CASE("validator: invalid stack policy is op.type") {

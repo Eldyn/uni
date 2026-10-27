@@ -225,9 +225,8 @@ struct RuleDef {
  * @struct MutationDef
  * @brief One entry of a mod's `mutations.json`.
  *
- * The legacy form uses `target`, `mode`, `position`, `where` and
- * `replacement`. The v1 form (`canonical`) uses an expression `target`, one
- * action key and a step selector:
+ * The only form is the v1 step mutation: an expression `target`, one action
+ * key and a step selector:
  *
  * - `replace_step`: `{ id|verb, with: [steps] }`
  * - `insert_before` / `insert_after`: `{ id|verb, steps: [steps] }`
@@ -241,12 +240,15 @@ struct MutationDef {
     std::string id;
     std::string namespace_id;
     std::string mutation_id;            /**< Full `namespace:id`. */
-    std::string target;                 /**< Legacy kind/hook id or v1 expression. */
-    std::string mode;                   /**< replace|wrap|veto|filter. */
-    std::optional<std::string> position; /**< wrap: "before" | "after". */
-    std::optional<nlohmann::json> where; /**< veto: deny condition. */
-    BehaviorGraph replacement;
-    bool canonical = false;             /**< v1 step-mutation form. */
+    std::string target;                 /**< `$rule` selector expression. */
+    /**
+     * @brief True when the v1 envelope produced this definition.
+     *
+     * The loader is the only producer and always sets it. It stays so a
+     * hand-built definition without a v1 shape is rejected loudly
+     * (`mutation.form`) instead of being compiled as an empty mutation.
+     */
+    bool canonical = false;
     std::string action;                 /**< v1 action key, e.g. replace_step. */
     std::optional<std::string> step_id; /**< v1 step matched by id. */
     std::optional<std::string> step_verb; /**< v1 step matched by verb. */

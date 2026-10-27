@@ -218,11 +218,10 @@ OpResult OpEmitEvent(ecs::EntityStore& store, const OpArgs& args,
 }
 
 /**
- * WARN: `call_original` is special. It is not a normal op body; it is only
- *       meaningful inside a `wrap` mutation, where it invokes the wrapped
- *       original behavior. The stub keeps it registered for
- *       catalog parity and returns an explanatory error; the Resolver's
- *       `wrap` path is what gives it meaning.
+ * WARN: `call_original` is reserved. It is not a normal op body: the mutation
+ *       compiler splices ordinary steps and the validator rejects it in every
+ *       authored graph. The stub keeps it registered for catalog parity and
+ *       returns an explanatory error, so reaching it is always a bug.
  */
 OpResult OpCallOriginal(ecs::EntityStore&, const OpArgs&, OpContext&) {
     return OpResult::Error("not implemented");

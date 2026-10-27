@@ -97,7 +97,7 @@ TEST_CASE("meta_ops: emit_signal fail-safe on a non-object payload") {
     CHECK(result.events.empty());
 }
 
-TEST_CASE("meta_ops: call_original stays the wrap-mutation marker") {
+TEST_CASE("meta_ops: call_original is reserved and never implemented") {
     Harness h;
     const OpResult result = h.Invoke("call_original", json::object());
     CHECK(result.status == OpStatus::kError);

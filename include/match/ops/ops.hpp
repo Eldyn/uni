@@ -41,11 +41,11 @@
  * - `OpRuntime` registers op bodies by `OpCatalog()` name. Production stubs are
  *   wired in exactly one place (`RegisterDefaultOps` / `MakeDefaultRuntime`).
  *
- * `call_original` is special: it is not a normal op body. It is
- * only meaningful inside a `wrap` mutation, where it invokes the wrapped
- * original behavior. It still has an `OpCatalog()` row and therefore still
- * receives a "not implemented" stub here; the op layer owns its real wrapping
- * body.
+ * `call_original` is reserved: it is not a normal op body and nothing produces
+ * it. The mutation compiler only splices ordinary steps, and the validator
+ * rejects `call_original` in every authored graph (`graph.call_original`). It
+ * keeps an `OpCatalog()` row and therefore a "not implemented" stub so the
+ * catalog stays total.
  */
 
 namespace match::engine {

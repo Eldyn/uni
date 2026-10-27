@@ -19,10 +19,9 @@
  * @brief `CompileMutations` acceptance tests.
  *
  * Every case builds a small graph whose ops log a tag, compiles the ordered
- * mutations, then either inspects the emitted node shape or walks the result
- * through the real Resolver to assert execution order. The `filter`,
- * restriction-target and malformed cases only require that compilation stays
- * inert and does not corrupt the graph.
+ * step mutations, then either inspects the emitted node shape or walks the
+ * result through the real Resolver to assert execution order. A malformed
+ * mutation only has to stay inert without corrupting the graph.
  */
 
 namespace {
@@ -52,17 +51,6 @@ BehaviorGraph MakeGraph(json nodes) {
     graph.nodes = std::move(nodes);
     graph.raw = json{{"nodes", graph.nodes}};
     return graph;
-}
-
-MutationDef MakeMutation(const std::string& mode, BehaviorGraph replacement) {
-    MutationDef mutation;
-    mutation.id = mode;
-    mutation.mutation_id = "mod:" + mode;
-    mutation.target = "mod:kind";
-    mutation.mode = mode;
-    mutation.replacement = std::move(replacement);
-    mutation.raw = json::object();
-    return mutation;
 }
 
 json LogNode(const std::string& id, const std::string& tag,
@@ -115,280 +103,7 @@ bool HasNodeId(const BehaviorGraph& graph, const std::string& id) {
     return false;
 }
 
-std::size_t CountMarkers(const BehaviorGraph& graph) {
-    std::size_t count = 0;
-    for (const json& node : graph.nodes) {
-        if (node.value("op", std::string()) == "call_original") ++count;
-    }
-    return count;
-}
-
-BehaviorGraph OneLogGraph() {
-    return MakeGraph(json::array({LogNode("o1", "O")}));
-}
-
 }  // namespace
-
-TEST_CASE("mutation compiler: replace returns the replacement verbatim") {
-    BehaviorGraph original = OneLogGraph();
-    MutationDef mutation =
-        MakeMutation("replace", MakeGraph(json::array({LogNode("r1", "R")})));
-
-    BehaviorGraph out = CompileMutations(original, {&mutation});
-
-    CHECK(out.nodes == mutation.replacement.nodes);
-    CHECK(out.nodes.front().value("id", std::string()) == "r1");
-    CHECK(out.raw.is_object());
-    CHECK(out.raw["nodes"] == out.nodes);
-    CHECK(RunTags(out) == "R");
-}
-
-TEST_CASE("mutation compiler: wrap before splices call_original in place") {
-    BehaviorGraph original = OneLogGraph();
-    const json injected = json::array({
-        LogNode("w1", "W1", "w2"),
-        json{{"id", "w2"}, {"op", "call_original"}, {"next", "w3"}},
-        LogNode("w3", "W2"),
-    });
-    MutationDef mutation = MakeMutation("wrap", MakeGraph(injected));
-
-    BehaviorGraph out = CompileMutations(original, {&mutation});
-
-    CHECK(CountMarkers(out) == 0);
-    CHECK(RunTags(out) == "W1,O,W2");
-}
-
-TEST_CASE("mutation compiler: wrap before without marker runs injected first") {
-    BehaviorGraph original = OneLogGraph();
-    const json injected =
-        json::array({LogNode("w1", "W1", "w2"), LogNode("w2", "W2")});
-    MutationDef mutation = MakeMutation("wrap", MakeGraph(injected));
-
-    BehaviorGraph out = CompileMutations(original, {&mutation});
-
-    CHECK(RunTags(out) == "W1,W2,O");
-}
-
-TEST_CASE("mutation compiler: wrap after runs the injected graph last") {
-    BehaviorGraph original = OneLogGraph();
-    const json injected =
-        json::array({LogNode("w1", "W1", "w2"), LogNode("w2", "W2")});
-    MutationDef mutation = MakeMutation("wrap", MakeGraph(injected));
-    mutation.position = std::string("after");
-
-    BehaviorGraph out = CompileMutations(original, {&mutation});
-
-    CHECK(RunTags(out) == "O,W1,W2");
-}
-
-TEST_CASE("mutation compiler: wraps fold in mod-list order") {
-    BehaviorGraph original = OneLogGraph();
-    MutationDef first =
-        MakeMutation("wrap", MakeGraph(json::array({LogNode("a1", "A")})));
-    MutationDef second =
-        MakeMutation("wrap", MakeGraph(json::array({LogNode("b1", "B")})));
-
-    BehaviorGraph out = CompileMutations(original, {&first, &second});
-
-    // INFO: mod-list order is execution order: the first mod wraps outermost,
-    //       so A's injected graph runs, then B's, then the base.
-    CHECK(RunTags(out) == "A,B,O");
-}
-
-TEST_CASE("mutation compiler: after-wraps fold in mod-list order") {
-    BehaviorGraph original = OneLogGraph();
-    MutationDef first =
-        MakeMutation("wrap", MakeGraph(json::array({LogNode("a1", "A")})));
-    first.position = std::string("after");
-    MutationDef second =
-        MakeMutation("wrap", MakeGraph(json::array({LogNode("b1", "B")})));
-    second.position = std::string("after");
-
-    BehaviorGraph out = CompileMutations(original, {&first, &second});
-
-    // INFO: after-wraps run after the base in mod order: base, then A, then B.
-    CHECK(RunTags(out) == "O,A,B");
-}
-
-TEST_CASE("mutation compiler: mixed before and after wraps keep mod order") {
-    BehaviorGraph original = OneLogGraph();
-    MutationDef before =
-        MakeMutation("wrap", MakeGraph(json::array({LogNode("a1", "A")})));
-    MutationDef after =
-        MakeMutation("wrap", MakeGraph(json::array({LogNode("b1", "B")})));
-    after.position = std::string("after");
-
-    // INFO: mod order [before, after]: the before graph runs first, then the
-    //       base, then the after graph.
-    CHECK(RunTags(CompileMutations(original, {&before, &after})) == "A,O,B");
-    // INFO: list order does not move a wrap across the base: the before graph
-    //       still precedes the core and the after graph still follows it.
-    CHECK(RunTags(CompileMutations(original, {&after, &before})) == "A,O,B");
-}
-
-TEST_CASE("mutation compiler: veto guards a replace in either order") {
-    BehaviorGraph original = OneLogGraph();
-    ConditionRegistry conditions;
-    conditions.Register(
-        "yes", [](EntityStore&, const json&, OpContext&) { return true; });
-    conditions.Register(
-        "no", [](EntityStore&, const json&, OpContext&) { return false; });
-
-    MutationDef veto = MakeMutation("veto", BehaviorGraph{});
-    veto.where = json{{"yes", json::object()}};
-    MutationDef replace =
-        MakeMutation("replace", MakeGraph(json::array({LogNode("r1", "R")})));
-
-    // INFO: a matching veto suppresses the effective graph regardless of where
-    //       it sits relative to the replace.
-    CHECK(RunTags(CompileMutations(original, {&veto, &replace}), &conditions)
-          == "");
-    CHECK(RunTags(CompileMutations(original, {&replace, &veto}), &conditions)
-          == "");
-
-    // INFO: a non-matching veto lets the replacement run in either order.
-    veto.where = json{{"no", json::object()}};
-    CHECK(RunTags(CompileMutations(original, {&veto, &replace}), &conditions)
-          == "R");
-    CHECK(RunTags(CompileMutations(original, {&replace, &veto}), &conditions)
-          == "R");
-}
-
-TEST_CASE("mutation compiler: veto composes with a wrap in either order") {
-    BehaviorGraph original = OneLogGraph();
-    ConditionRegistry conditions;
-    conditions.Register(
-        "yes", [](EntityStore&, const json&, OpContext&) { return true; });
-    conditions.Register(
-        "no", [](EntityStore&, const json&, OpContext&) { return false; });
-
-    MutationDef veto = MakeMutation("veto", BehaviorGraph{});
-    veto.where = json{{"yes", json::object()}};
-    MutationDef wrap =
-        MakeMutation("wrap", MakeGraph(json::array({LogNode("w1", "W")})));
-
-    // INFO: a matching veto suppresses the wrapped graph in either order.
-    CHECK(RunTags(CompileMutations(original, {&veto, &wrap}), &conditions)
-          == "");
-    CHECK(RunTags(CompileMutations(original, {&wrap, &veto}), &conditions)
-          == "");
-
-    // INFO: a non-matching veto leaves the wrap's output untouched.
-    veto.where = json{{"no", json::object()}};
-    CHECK(RunTags(CompileMutations(original, {&veto, &wrap}), &conditions)
-          == "W,O");
-    CHECK(RunTags(CompileMutations(original, {&wrap, &veto}), &conditions)
-          == "W,O");
-}
-
-TEST_CASE("mutation compiler: wrap rewrites window on_response routes") {
-    BehaviorGraph original = OneLogGraph();
-    const json injected = json::array({
-        json{{"id", "w1"},
-             {"window",
-              {{"responders", "@others"},
-               {"duration", "env"},
-               {"on_response", {{"stackable", "w2"}}}}},
-             {"default", "w3"}},
-        LogNode("w2", "W2"),
-        LogNode("w3", "W3"),
-    });
-    MutationDef mutation = MakeMutation("wrap", MakeGraph(injected));
-
-    BehaviorGraph out = CompileMutations(original, {&mutation});
-
-    std::string response_route;
-    std::string default_route;
-    for (const json& node : out.nodes) {
-        if (!node.is_object() || !node.contains("window")) continue;
-        const json& window = node["window"];
-        response_route =
-            window["on_response"].value("stackable", std::string());
-        default_route = node.value("default", std::string());
-    }
-    // INFO: both the top-level `default` and the nested `window.on_response`
-    //       must be rewritten to the spliced node ids, or the Resolver sees a
-    //       dangling route when the window resumes.
-    CHECK(default_route == "m0_w3");
-    CHECK(response_route == "m0_w2");
-    CHECK(HasNodeId(out, default_route));
-    CHECK(HasNodeId(out, response_route));
-}
-
-TEST_CASE("mutation compiler: veto guards the original on where match") {
-    BehaviorGraph original = OneLogGraph();
-    ConditionRegistry conditions;
-    conditions.Register(
-        "deny", [](EntityStore&, const json&, OpContext&) { return true; });
-    conditions.Register(
-        "allow", [](EntityStore&, const json&, OpContext&) { return false; });
-
-    MutationDef veto = MakeMutation("veto", BehaviorGraph{});
-    veto.where = json{{"deny", json::object()}};
-
-    BehaviorGraph blocked = CompileMutations(original, {&veto});
-    REQUIRE(blocked.nodes.front().contains("cases"));
-    CHECK(blocked.nodes.front()["cases"].size() == 1);
-    const std::string end_id =
-        blocked.nodes.front()["cases"][0].value("next", std::string());
-    CHECK(blocked.nodes.front().value("else", std::string()) == "o1");
-    CHECK(HasNodeId(blocked, end_id));
-    CHECK(RunTags(blocked, &conditions) == "");
-
-    veto.where = json{{"allow", json::object()}};
-    BehaviorGraph allowed = CompileMutations(original, {&veto});
-    CHECK(RunTags(allowed, &conditions) == "O");
-}
-
-TEST_CASE("mutation compiler: multiple vetoes AND together") {
-    BehaviorGraph original = OneLogGraph();
-    ConditionRegistry conditions;
-    conditions.Register(
-        "yes", [](EntityStore&, const json&, OpContext&) { return true; });
-    conditions.Register(
-        "no", [](EntityStore&, const json&, OpContext&) { return false; });
-
-    MutationDef yes = MakeMutation("veto", BehaviorGraph{});
-    yes.where = json{{"yes", json::object()}};
-    MutationDef no = MakeMutation("veto", BehaviorGraph{});
-    no.where = json{{"no", json::object()}};
-
-    // INFO: either veto alone suppresses the original; both must pass through.
-    CHECK(RunTags(CompileMutations(original, {&yes, &no}), &conditions) == "");
-    CHECK(RunTags(CompileMutations(original, {&no, &yes}), &conditions) == "");
-    CHECK(RunTags(CompileMutations(original, {&no}), &conditions) == "O");
-}
-
-TEST_CASE("mutation compiler: filter, restriction target and malformed inert") {
-    BehaviorGraph original = OneLogGraph();
-    MutationDef filter =
-        MakeMutation("filter", MakeGraph(json::array({LogNode("f1", "F")})));
-    MutationDef unknown =
-        MakeMutation("explode", MakeGraph(json::array({LogNode("x1", "X")})));
-    MutationDef empty_wrap = MakeMutation("wrap", BehaviorGraph{});
-    MutationDef restriction =
-        MakeMutation("wrap", MakeGraph(json::array({LogNode("s1", "S")})));
-    restriction.target = "mod:restriction_entry";
-    MutationDef malformed = MakeMutation("wrap", BehaviorGraph{});
-    malformed.replacement.nodes = json::array(
-        {json::object(), LogNode("m1", "M")});
-
-    std::vector<const MutationDef*> mutations = {
-        nullptr,    &filter,      &unknown,
-        &empty_wrap, &restriction, &malformed,
-    };
-    MutationCompileOptions options;
-    options.restriction_targets.insert("mod:restriction_entry");
-
-    BehaviorGraph out = CompileMutations(original, mutations, options);
-
-    CHECK(out.nodes.is_array());
-    CHECK(!out.nodes.empty());
-    CHECK(out.raw.is_object());
-    CHECK(out.raw["nodes"] == out.nodes);
-    // INFO: only the well-formed malformed-case node and the original run.
-    CHECK(RunTags(out) == "M,O");
-}
 
 // --- v1 step mutations -----------------------------------------------------
 
@@ -780,21 +495,20 @@ TEST_CASE("mutation compiler: two v1 mutations editing one step warn") {
 TEST_CASE("mutation compiler: a wrap remaps compiled step nodes and keys") {
     match::expr::Schema schema = modload::RuleSchema("play");
     schema.match_properties["uni:mark"] = match::expr::Type::kBool;
-    const modload::StepCompileResult compiled = modload::CompileSteps(
-        json::parse(R"([
-            {"id": "mark", "set": "@match.uni:mark = true"},
-            {"id": "half", "let": {"name": "half", "value": "1"}},
-            {"id": "roll", "randomize": {"branches": [{"weight": 1,
-                                                       "steps": []}]}},
-            {"id": "gate", "when": "1 == 1", "advance_turn": {}}])"),
-        schema, "mutations/x.json", "/mutation/wrap/before",
-        match::expr::GuardState{}, "marker");
-    REQUIRE(compiled.diagnostics.empty());
-    BehaviorGraph injected = compiled.graph;
-    injected.nodes.push_back(json{{"id", "marker"}, {"op", "call_original"}});
+    const BehaviorGraph original = CompileRuleSteps(json::parse(R"([
+        {"id": "one", "draw_cards": {"target": "@self", "count": 1}}])"),
+        schema);
 
-    MutationDef mutation = MakeMutation("wrap", injected);
-    const BehaviorGraph out = CompileMutations(OneLogGraph(), {&mutation});
+    MutationDef mutation = StepMutation("has_tag($rule, 'uni:marked')", "wrap",
+                                        "one", true, json::array());
+    mutation.before = json::parse(R"([
+        {"id": "mark", "set": "@match.uni:mark = true"},
+        {"id": "half", "let": {"name": "half", "value": "1"}},
+        {"id": "roll", "randomize": {"branches": [{"weight": 1,
+                                                   "steps": []}]}},
+        {"id": "gate", "when": "1 == 1", "advance_turn": {}}])");
+    const BehaviorGraph out = CompileMutations(
+        original, {&mutation}, RuleOptions("base:r", {"uni:marked"}, schema));
 
     // INFO: a `set`, `let` and `randomize` node are routable steps; before this
     //       task they were dropped as malformed while splicing.
@@ -823,28 +537,6 @@ TEST_CASE("mutation compiler: a wrap remaps compiled step nodes and keys") {
     CHECK((*roll)["randomize"][0]["next"] == "m0_gate#guard");
 }
 
-TEST_CASE("mutation compiler: a set node can be the graph entry") {
-    match::expr::Schema schema = modload::RuleSchema("play");
-    schema.match_properties["uni:mark"] = match::expr::Type::kBool;
-    const BehaviorGraph original = CompileRuleSteps(
-        json::parse(R"([
-            {"id": "seed", "set": "@match.uni:mark = true"},
-            {"draw_cards": {"target": "@self", "count": 1}}])"),
-        schema);
-
-    MutationDef mutation = MakeMutation(
-        "wrap", MakeGraph(json::array({json{{"id", "w1"},
-                                             {"op", "call_original"}}})));
-    const BehaviorGraph out = CompileMutations(original, {&mutation});
-
-    const json* fork = FindNode(out, "m0_w1");
-    REQUIRE(fork != nullptr);
-    REQUIRE((*fork)["branches"].size() == 1);
-    // INFO: the `set` node is the entry; skipping it would drop the assignment.
-    CHECK((*fork)["branches"][0] == "seed");
-    CHECK(out.step_chain == std::vector<std::string>{"seed", "s1"});
-}
-
 TEST_CASE("mutation compiler: insert_before by verb keeps the generated tail") {
     const BehaviorGraph original = CompileRuleSteps(json::parse(R"([
         {"draw_cards": {"target": "@self", "count": 1}},
@@ -864,6 +556,31 @@ TEST_CASE("mutation compiler: insert_before by verb keeps the generated tail") {
     CHECK(walk.tags == "7,1,2");
     CHECK_FALSE(walk.aborted);
     CHECK(walk.aborted_node.empty());
+}
+
+TEST_CASE("mutation compiler: an injected id colliding with an authored one "
+          "is renamed") {
+    const BehaviorGraph original = CompileRuleSteps(json::parse(R"([
+        {"id": "m0_a", "draw_cards": {"target": "@self", "count": 1}},
+        {"draw_cards": {"target": "@self", "count": 2}}])"));
+    MutationDef mutation = StepMutation(
+        "has_tag($rule, 'uni:marked')", "insert_before", "m0_a", true,
+        json::parse(
+            R"([{"id": "a", "draw_cards": {"target": "@self", "count": 7}}])"));
+
+    const BehaviorGraph out = CompileMutations(
+        original, {&mutation}, RuleOptions("base:r", {"uni:marked"}));
+
+    // INFO: the injected step would become `m0_a`, which the rule already uses;
+    //       the suffix keeps both nodes and the authored one keeps its id.
+    CHECK(FindNode(out, "m0_a") != nullptr);
+    CHECK(FindNodeWithCount(out, 1) != nullptr);
+    CHECK(FindNode(out, "m0_a_2") != nullptr);
+    CHECK(FindNodeWithCount(out, 7) != nullptr);
+
+    const Walk walk = WalkInts(out);
+    CHECK(walk.tags == "7,1,2");
+    CHECK_FALSE(walk.aborted);
 }
 
 TEST_CASE("mutation compiler: insert_after a two-step list keeps the tail") {
@@ -992,32 +709,6 @@ TEST_CASE("mutation compiler: verb matching stays at the top level") {
     //       top-level count-2 step is the one removed.
     CHECK(RunInts(out) == "1");
     CHECK(log.find("matches more than one step") == std::string::npos);
-}
-
-TEST_CASE("mutation compiler: a veto head is not selectable as a verb") {
-    ConditionRegistry conditions;
-    conditions.Register(
-        "yes", [](EntityStore&, const json&, OpContext&) { return true; });
-    MutationDef veto = MakeMutation("veto", BehaviorGraph{});
-    veto.where = json{{"yes", json::object()}};
-    const BehaviorGraph vetoed =
-        CompileMutations(OneLogGraph(), {&veto});
-
-    MutationDef mutation = StepMutation("has_tag($rule, 'uni:marked')",
-                                        "remove_step", "if", false, json());
-    std::string log;
-    BehaviorGraph out;
-    {
-        CaptureLog capture;
-        out = CompileMutations(vetoed, {&mutation},
-                               RuleOptions("base:r", {"uni:marked"}));
-        log = capture.Text();
-    }
-
-    // INFO: the synthetic veto head is a `cases` node but not a step, so a
-    //       by-verb mutation cannot delete the veto.
-    CHECK(log.find("matches no step") != std::string::npos);
-    CHECK(RunInts(out, &conditions).empty());
 }
 
 TEST_CASE("mutation compiler: an invalid wrap list applies nothing") {
@@ -1496,45 +1187,6 @@ TEST_CASE("mutation compiler: chain-less by-verb sees the step after an empty th
     CHECK(RunInts(out) == "3");
 }
 
-TEST_CASE("mutation compiler: chain-less by-verb sees the steps under a veto") {
-    ConditionRegistry conditions;
-    conditions.Register(
-        "yes", [](EntityStore&, const json&, OpContext&) { return true; });
-    conditions.Register(
-        "no", [](EntityStore&, const json&, OpContext&) { return false; });
-
-    const BehaviorGraph compiled = CompileRuleSteps(json::parse(R"([
-        {"draw_cards": {"target": "@self", "count": 1}},
-        {"draw_cards": {"target": "@self", "count": 2}}])"));
-    MutationDef veto = MakeMutation("veto", BehaviorGraph{});
-    veto.where = json{{"no", json::object()}};
-    BehaviorGraph original = CompileMutations(compiled, {&veto});
-    const bool tagged = original.nodes.front().value("veto_head", false);
-    original.step_chain.clear();
-    MutationDef mutation = StepMutation(
-        "has_tag($rule, 'uni:marked')", "remove_step", "draw_cards", false,
-        json());
-
-    std::string log;
-    BehaviorGraph out;
-    {
-        CaptureLog capture;
-        out = CompileMutations(original, {&mutation},
-                               RuleOptions("base:r", {"uni:marked"}));
-        log = capture.Text();
-    }
-
-    // INFO: a synthetic veto head is a condition guard; its `else` is the
-    //       guarded graph's entry, not a branch. It owns no step, so the
-    //       top-level count-1 step stays selectable by verb.
-    CHECK(tagged);
-    CHECK(log.find("only a nested branch step") == std::string::npos);
-    CHECK(log.find("inert") == std::string::npos);
-    CHECK(FindNodeWithCount(out, 1) == nullptr);
-    CHECK(FindNodeWithCount(out, 2) != nullptr);
-    CHECK(RunInts(out, &conditions) == "2");
-}
-
 TEST_CASE("mutation compiler: a single-route empty branch refuses by verb") {
     const BehaviorGraph compiled = CompileRuleSteps(json::parse(R"([
         {"id": "roll", "randomize": {"branches": [
@@ -1626,7 +1278,7 @@ TEST_CASE("mutation compiler: a chain-less flow remove refuses") {
     CHECK(RunInts(out) == "5,2");
 }
 
-TEST_CASE("mutation compiler: a legacy if with an inline when is a flow head") {
+TEST_CASE("mutation compiler: an if with an inline when is a flow head") {
     BehaviorGraph original;
     original.nodes = json::array({
         json{{"id", "gate"},
@@ -1654,15 +1306,14 @@ TEST_CASE("mutation compiler: a legacy if with an inline when is a flow head") {
         log = capture.Text();
     }
 
-    // INFO: an inline `when` alone does not make a veto head; the synthetic
-    //       veto routes its case to an empty fork. A legacy flow head stays
-    //       selectable by its declared verb.
+    // INFO: an authored flow head is selectable by its declared verb; an
+    //       inline `when` alone does not hide it.
     CHECK(log.find("matches no step") == std::string::npos);
     CHECK(log.find("only a nested branch step") == std::string::npos);
     CHECK(WalkInts(out, &conditions).tags == "7,1");
 }
 
-TEST_CASE("mutation compiler: a legacy if with an empty fork is a flow head") {
+TEST_CASE("mutation compiler: an if with an empty fork is a flow head") {
     BehaviorGraph original;
     original.nodes = json::array({
         json{{"id", "gate"},
@@ -1690,9 +1341,8 @@ TEST_CASE("mutation compiler: a legacy if with an empty fork is a flow head") {
         log = capture.Text();
     }
 
-    // INFO: only a head tagged by `ApplyVeto` is synthetic. A legacy flow whose
-    //       branch happens to be an empty fork is an authored `if`, so it stays
-    //       selectable instead of being misclassified as a veto.
+    // INFO: a flow whose branch happens to be an empty fork is an authored
+    //       `if`, so it stays selectable by its declared verb.
     CHECK(log.find("matches no step") == std::string::npos);
     CHECK(FindNodeWithCount(out, 7) != nullptr);
     CHECK(WalkInts(out, &conditions).tags == "7");
