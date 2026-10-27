@@ -5,7 +5,7 @@
      The baked strip is always drawn at whole pixel scales. -->
 <script lang="ts">
 	import { BOB_LOOP_MS, bobDelayMs } from "$components/common/AvatarSprite.svelte";
-	import { shopItemText } from "$components/shop/ItemCard.svelte";
+	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import type { ArtBounds } from "$lib/avatar/artBounds";
 	import { loadItemArtBounds } from "$lib/avatar/artBoundsLoader";
 	import { getCatalogue } from "$lib/avatar/catalogue";
@@ -46,7 +46,13 @@
 	let failedId = $state<string | null>(null);
 
 	const locale = $derived(storeI18n.locale);
-	const stageLabel = $derived(shopItemText("shop_view_stage", "Item preview", locale));
+	const itemName = $derived(shopItemText(itemLabelKey(item.id), item.name, locale));
+	const modeName = $derived.by(() => {
+		if (mode === "isolated") return shopItemText("shop_view_isolated", "Isolated", locale);
+		if (mode === "onme") return shopItemText("shop_view_onme", "On me", locale);
+		return null;
+	});
+	const stageLabel = $derived(modeName ? `${itemName}, ${modeName}` : itemName);
 
 	const cosmeticArt = $derived(cosmeticArtUrl(item));
 	const heroUrl = $derived(assetUrl(`/assets/shop/heroes/${item.id.replaceAll(":", "_")}.png`));

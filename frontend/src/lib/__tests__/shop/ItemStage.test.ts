@@ -223,10 +223,19 @@ describe("ItemStage", () => {
 		expect(baked.destroy).toHaveBeenCalledTimes(1);
 	});
 
-	it("names the stage for assistive technology", () => {
-		renderStage(catalogueItem("uni:eyes_wide"), "isolated");
+	it("names the stage with the item and the preview mode", async () => {
+		const item = catalogueItem("uni:eyes_wide");
+		const { rerender } = renderStage(item, "isolated");
+		expect(screen.getByRole("img", { name: "Wide eyes, Isolated" })).toBeTruthy();
 
-		expect(screen.getByRole("img", { name: "Item preview" })).toBeTruthy();
+		await rerender({ item, viewer: fullLoadout(), owned: false, mode: "onme" });
+		expect(screen.getByRole("img", { name: "Wide eyes, On me" })).toBeTruthy();
+	});
+
+	it("names a poster stage with the item alone", () => {
+		renderStage(cardFaceItem(), "poster");
+
+		expect(screen.getByRole("img", { name: "Neon" })).toBeTruthy();
 	});
 
 	it("draws the pixel art without smoothing", () => {
