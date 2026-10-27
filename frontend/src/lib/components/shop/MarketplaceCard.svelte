@@ -97,7 +97,7 @@
 				<span class="marketplace-art" aria-hidden="true"><AvatarFit loadout={preview} /></span>
 			</span>
 			{#if flaggedNew}
-				<span class="new-flag pixel-corners" class:beside-toggle={showWishlist} aria-hidden="true"
+				<span class="new-flag pixel-bordered" class:beside-toggle={showWishlist} aria-hidden="true"
 					>{newLabel}</span
 				>
 			{/if}
@@ -111,7 +111,7 @@
 							{#if sale}
 								<span class="price-sale-line">
 									<s class="price-old">{item.price}</s>
-									<span class="sale-flag pixel-corners">{saleText}</span>
+									<span class="sale-flag pixel-bordered">{saleText}</span>
 								</span>
 							{/if}
 							<span class="price-current"><BlankIcon label={currencyName} />{currentPrice}</span>
@@ -311,22 +311,18 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 0.2rem;
-		padding: 0.1rem 0.3rem;
+		padding: calc(0.1rem + 2px) calc(0.3rem + 2px);
 		font-family: var(--pypx);
 		font-weight: 800;
 		line-height: 1;
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
 		white-space: nowrap;
-	}
-
-	.sale-flag,
-	.new-flag {
-		border: 2px solid var(--pixel-shadow);
+		--pc-border: var(--pixel-shadow);
 	}
 
 	.sale-flag {
-		background: var(--redCard);
+		--pc-fill: var(--redCard);
 		color: var(--whiteCard);
 	}
 
@@ -336,7 +332,7 @@
 		right: 0.45rem;
 		z-index: 3;
 		font-size: 0.7rem;
-		background: var(--greenCard);
+		--pc-fill: var(--greenCard);
 		color: var(--blackCard);
 	}
 
@@ -348,9 +344,7 @@
 		position: absolute;
 		bottom: calc(100% + 0.3rem);
 		left: 0.35rem;
-		padding: calc(0.1rem + 2px) calc(0.3rem + 2px);
 		font-size: 0.65rem;
-		--pc-border: var(--pixel-shadow);
 		--pc-fill: var(--type-colour);
 		color: var(--blackCard);
 	}
