@@ -173,10 +173,33 @@ function shownIds(container: HTMLElement): string[] {
 	return [...heroes, ...cardIds(container)];
 }
 
-function previewStage(container: HTMLElement): HTMLElement {
-	const stage = container.querySelector<HTMLElement>(".shop-preview");
-	if (!stage) throw new Error("no preview stage");
-	return stage;
+function itemView(container: HTMLElement): HTMLElement {
+	const view = container.querySelector<HTMLElement>(".item-view");
+	if (!view) throw new Error("no item view");
+	return view;
+}
+
+/** The item view's buy / use / owned button. */
+function itemAction(container: HTMLElement): HTMLButtonElement {
+	const action = itemView(container).querySelector<HTMLButtonElement>(".item-action");
+	if (!action) throw new Error("no item action");
+	return action;
+}
+
+/** Opens the item view from a card, then the purchase modal from its Buy. */
+async function openPurchase(container: HTMLElement, id: string): Promise<HTMLElement> {
+	await fireEvent.click(cardFor(container, id));
+	await fireEvent.click(itemAction(container));
+	return screen.getByRole("dialog");
+}
+
+async function closeItemView(container: HTMLElement): Promise<void> {
+	await fireEvent.click(within(itemView(container)).getByRole("button", { name: "Back to shop" }));
+}
+
+/** True while the Home or grid content is on screen. */
+function feedShown(container: HTMLElement): boolean {
+	return container.querySelector("[data-hero-id], [data-row-id], .type-tile, .feed-title") !== null;
 }
 
 /** Picks a feed the way the shell's nav does. */
@@ -641,7 +664,7 @@ describe("ShopScreen", () => {
 		expect(within(card).queryByText("250")).toBeNull();
 	});
 
-	it("shows a rule set in the purchase modal and lists its mods", async () => {
+	it("opens a rule set in an item view with its mods and no stage", async () => {
 		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
 		const { container } = render(ShopScreen);
 		flushSync();
@@ -649,7 +672,22 @@ describe("ShopScreen", () => {
 		await fireEvent.click(typeTile(container, "rules"));
 		await fireEvent.click(cardFor(container, RULE_ITEM.id));
 
-		const dialog = screen.getByRole("dialog");
+		const view = itemView(container);
+		expect(within(view).getByRole("heading", { name: "Party Rules" })).toBeInTheDocument();
+		expect(within(view).getByText("Progressive")).toBeInTheDocument();
+		expect(view.querySelector(".item-stage")).toBeNull();
+		expect(view.querySelector('[role="radiogroup"]')).toBeNull();
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+
+	it("shows a rule set in the purchase modal and lists its mods", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(typeTile(container, "rules"));
+		const dialog = await openPurchase(container, RULE_ITEM.id);
+
 		expect(within(dialog).getByRole("button", { name: "CONFIRM" })).toBeInTheDocument();
 		expect(within(dialog).getByRole("button", { name: "CANCEL" })).toBeInTheDocument();
 		expect(within(dialog).queryByRole("button", { name: "TRY ON" })).toBeNull();
@@ -670,12 +708,12 @@ describe("ShopScreen", () => {
 		flushSync();
 
 		await fireEvent.click(typeTile(container, "rules"));
-		await fireEvent.click(cardFor(container, RULE_ITEM.id));
-		await fireEvent.click(
-			within(screen.getByRole("dialog")).getByRole("button", { name: "CONFIRM" })
-		);
+		const dialog = await openPurchase(container, RULE_ITEM.id);
+		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
 		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith(RULE_ITEM.id));
+		await vi.waitFor(() => expect(itemAction(container)).toHaveTextContent("OWNED"));
+		await closeItemView(container);
 		expect(within(cardFor(container, RULE_ITEM.id)).getByText("OWNED")).toBeInTheDocument();
 	});
 
@@ -815,60 +853,87 @@ describe("ShopScreen", () => {
 		expect(document.activeElement).toBe(cards[1]);
 	});
 
-	it("opens the purchase modal when a card is selected", async () => {
+	it("opens the item view when a card is selected and hides the feed", async () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
 		await fireEvent.click(cardFor(container, "uni:hat_cap"));
 
-		const dialog = screen.getByRole("dialog");
+		const view = itemView(container);
+		expect(within(view).getByRole("heading", { name: "Cap" })).toBeInTheDocument();
+		expect(view.querySelector(".item-stage")).toBeTruthy();
+		expect(feedShown(container)).toBe(false);
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+
+	it("never renders the grey preview panel", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		expect(container.querySelector(".shop-preview")).toBeNull();
+
+		await fireEvent.click(cardFor(container, "uni:hat_cap"));
+		expect(container.querySelector(".shop-preview")).toBeNull();
+		expect(shopSource).not.toMatch(/shop-preview|AvatarStage/);
+	});
+
+	it("opens the purchase modal over the item view from Buy", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		const dialog = await openPurchase(container, "uni:hat_cap");
+
 		expect(within(dialog).getByRole("button", { name: "CONFIRM" })).toBeInTheDocument();
 		expect(within(dialog).getByRole("button", { name: "CANCEL" })).toBeInTheDocument();
 		expect(within(dialog).getByText("Cap")).toBeInTheDocument();
-		expect(previewStage(container).dataset.previewItem).toBe("uni:hat_cap");
+		expect(itemView(container)).toBeInTheDocument();
 	});
 
-	it("closes the modal without buying on cancel", async () => {
+	it("closes the modal without buying on cancel and keeps the item view", async () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(cardFor(container, "uni:hat_cap"));
-		await fireEvent.click(
-			within(screen.getByRole("dialog")).getByRole("button", { name: "CANCEL" })
-		);
+		const dialog = await openPurchase(container, "uni:hat_cap");
+		await fireEvent.click(within(dialog).getByRole("button", { name: "CANCEL" }));
 
 		expect(screen.queryByRole("dialog")).toBeNull();
 		expect(shopMock.buy).not.toHaveBeenCalled();
-		expect(previewStage(container).dataset.previewItem).toBe("");
+		expect(itemAction(container).dataset.state).toBe("buy");
 	});
 
-	it("returns focus to the card when the purchase modal closes", async () => {
+	it("returns focus to the card when the item view closes", async () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		const card = cardFor(container, "uni:hat_cap");
-		await fireEvent.click(card);
-		expect(screen.getByRole("dialog")).toBeInTheDocument();
+		await fireEvent.click(
+			row(container, "type-avatar").querySelector('[data-item-id="uni:hat_cap"]')!
+		);
+		await closeItemView(container);
 
-		await fireEvent.keyDown(document, { key: "Escape" });
-
-		await vi.waitFor(() => expect(document.activeElement).toBe(card));
-		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(container.querySelector(".item-view")).toBeNull();
+		await vi.waitFor(() =>
+			expect(document.activeElement).toBe(
+				row(container, "type-avatar").querySelector('[data-item-id="uni:hat_cap"]')
+			)
+		);
 	});
 
-	it("returns focus to the exact control that opened the modal", async () => {
+	it("returns focus to the hero that opened the item view", async () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
 		const hero = container.querySelector<HTMLElement>('[data-hero-id="uni:hat_cap"] button')!;
 		hero.focus();
 		await fireEvent.click(hero);
-		await fireEvent.keyDown(document, { key: "Escape" });
+		await closeItemView(container);
 
-		await vi.waitFor(() => expect(document.activeElement).toBe(hero));
+		await vi.waitFor(() =>
+			expect(document.activeElement).toBe(
+				container.querySelector('[data-hero-id="uni:hat_cap"] button')
+			)
+		);
 	});
 
-	it("buys an item and marks the card owned", async () => {
+	it("buys an item, shows it owned in the item view and marks the card owned", async () => {
 		shopMock.buy.mockImplementation(async (id: string): Promise<BuyResult> => {
 			shopMock.owned.add(id);
 			shopMock.balance = 1420;
@@ -877,15 +942,17 @@ describe("ShopScreen", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(cardFor(container, "uni:hat_cap"));
-		await fireEvent.click(
-			within(screen.getByRole("dialog")).getByRole("button", { name: "CONFIRM" })
-		);
+		const dialog = await openPurchase(container, "uni:hat_cap");
+		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
 		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith("uni:hat_cap"));
+		await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(itemAction(container)).toHaveTextContent("OWNED");
+		expect(itemAction(container).dataset.state).toBe("owned");
+
+		await closeItemView(container);
 		expect(within(row(container, "type-avatar")).getAllByText("OWNED")).toHaveLength(1);
 		expect(within(cardFor(container, "uni:hat_cap")).getByText("OWNED")).toBeInTheDocument();
-		expect(screen.queryByRole("dialog")).toBeNull();
 	});
 
 	it("shows the failure reason and leaves the modal open when a buy fails", async () => {
@@ -893,8 +960,7 @@ describe("ShopScreen", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(cardFor(container, "uni:set_suit"));
-		const dialog = screen.getByRole("dialog");
+		const dialog = await openPurchase(container, "uni:set_suit");
 		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
 		await vi.waitFor(() =>
@@ -909,14 +975,17 @@ describe("ShopScreen", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(cardFor(container, "uni:hat_cap"));
-		const dialog = screen.getByRole("dialog");
+		const dialog = await openPurchase(container, "uni:hat_cap");
 		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
 		await vi.waitFor(() =>
 			expect(within(dialog).getByRole("alert")).toHaveTextContent(/could not reach/i)
 		);
 		expect(container.querySelector("[data-balance]")).toBeNull();
+		expect(itemAction(container).dataset.state).toBe("buy");
+
+		await fireEvent.click(within(dialog).getByRole("button", { name: "CANCEL" }));
+		await closeItemView(container);
 		expect(within(row(container, "type-avatar")).queryAllByText("OWNED")).toHaveLength(0);
 	});
 
@@ -982,7 +1051,7 @@ describe("ShopScreen", () => {
 		);
 	});
 
-	it("keeps the display body and saved decoration for the whole visit", async () => {
+	it("wears the item on the visit's saved look in the On me stage", async () => {
 		storeAvatar.loadout = {
 			shape: "uni:tall",
 			skin: "basic:green",
@@ -994,12 +1063,6 @@ describe("ShopScreen", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		const stage = previewStage(container);
-		expect(stage.dataset.previewShape).toBe("uni:round");
-		expect(stage.dataset.previewSkin).toBe("basic:green");
-		expect(stage.dataset.previewEyes).toBe("uni:eyes_wide");
-		expect(stage.dataset.previewHeadTop).toBe("uni:hat_cap");
-
 		// INFO: a refetch that replaces the saved look must not move the base.
 		storeAvatar.loadout = {
 			shape: "uni:round",
@@ -1008,12 +1071,24 @@ describe("ShopScreen", () => {
 		};
 		flushSync();
 
-		expect(stage.dataset.previewShape).toBe("uni:round");
-		expect(stage.dataset.previewSkin).toBe("basic:green");
-		expect(stage.dataset.previewEyes).toBe("uni:eyes_wide");
+		await fireEvent.click(cardFor(container, "uni:mask_bandit"));
+		await fireEvent.click(within(itemView(container)).getByRole("radio", { name: "On me" }));
+
+		await vi.waitFor(() =>
+			expect(bakedSets.at(-1)).toEqual(
+				expect.objectContaining({
+					shape: "uni:round",
+					skin: "basic:green",
+					slots: expect.objectContaining({
+						eyes: expect.objectContaining({ item: "uni:eyes_wide" })
+					})
+				})
+			)
+		);
+		expect(bakedSets).not.toContainEqual(expect.objectContaining({ skin: "basic:red" }));
 	});
 
-	it("opens the purchase modal from a hero and previews it on the stage", async () => {
+	it("opens the item view from a hero", async () => {
 		setCatalogueForTest(fixture({ curation: { hero: ["uni:hat_cap"], rows: [] } }));
 		const { container } = render(ShopScreen);
 		flushSync();
@@ -1021,9 +1096,10 @@ describe("ShopScreen", () => {
 		const hero = container.querySelector<HTMLElement>('[data-hero-id="uni:hat_cap"]')!;
 		await fireEvent.click(within(hero).getByRole("button", { name: "Cap" }));
 
-		expect(screen.getByRole("dialog")).toBeInTheDocument();
-		expect(previewStage(container).dataset.previewItem).toBe("uni:hat_cap");
-		expect(previewStage(container).dataset.previewShape).toBe("uni:round");
+		const view = itemView(container);
+		expect(within(view).getByRole("heading", { name: "Cap" })).toBeInTheDocument();
+		expect(view.querySelector('.item-stage[data-mode="isolated"]')).toBeTruthy();
+		expect(screen.queryByRole("dialog")).toBeNull();
 	});
 
 	it("renders no TRY ON button anywhere", async () => {
@@ -1036,13 +1112,39 @@ describe("ShopScreen", () => {
 		expect(screen.queryByRole("button", { name: /try on/i })).toBeNull();
 	});
 
-	it("shows Register instead of CONFIRM for a guest", async () => {
+	it("shows a guest the item view without a wishlist toggle but with Buy", async () => {
 		storeAuth.isGuest = true;
 		const { container } = render(ShopScreen);
 		flushSync();
 
 		await fireEvent.click(cardFor(container, "uni:hat_cap"));
-		const dialog = screen.getByRole("dialog");
+
+		expect(itemView(container).querySelector(".wishlist-toggle")).toBeNull();
+		await fireEvent.click(itemAction(container));
+		expect(screen.getByRole("dialog")).toBeInTheDocument();
+	});
+
+	it("shows the wishlist toggle in the item view to a signed-in viewer", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await vi.waitFor(() => expect(shopMock.wishlist).toHaveBeenCalledTimes(2));
+
+		await fireEvent.click(cardFor(container, "uni:hat_cap"));
+		const toggle = itemView(container).querySelector<HTMLElement>(".wishlist-toggle")!;
+		expect(toggle.getAttribute("aria-pressed")).toBe("false");
+
+		await fireEvent.click(toggle);
+
+		await vi.waitFor(() => expect(shopMock.toggleWishlist).toHaveBeenCalledWith("uni:hat_cap"));
+		await vi.waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("true"));
+	});
+
+	it("shows Register instead of CONFIRM for a guest", async () => {
+		storeAuth.isGuest = true;
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		const dialog = await openPurchase(container, "uni:hat_cap");
 
 		expect(within(dialog).queryByRole("button", { name: "CONFIRM" })).toBeNull();
 		await fireEvent.click(within(dialog).getByRole("button", { name: "Register" }));
@@ -1064,25 +1166,32 @@ describe("ShopScreen", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(cardFor(container, "uni:hat_cap"));
-		await fireEvent.click(
-			within(screen.getByRole("dialog")).getByRole("button", { name: "CONFIRM" })
-		);
+		const dialog = await openPurchase(container, "uni:hat_cap");
+		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith("uni:hat_cap"));
 
 		// INFO: a refetch that replaces the saved look must not move the base.
 		storeAvatar.loadout = { shape: "uni:round", skin: "basic:red", slots: {} };
 		flushSync();
+		await fireEvent.click(within(itemView(container)).getByRole("radio", { name: "On me" }));
 
-		expect(previewStage(container).dataset.previewShape).toBe("uni:round");
-		expect(previewStage(container).dataset.previewSkin).toBe("basic:green");
-		expect(previewStage(container).dataset.previewEyes).toBe("uni:eyes_wide");
+		await vi.waitFor(() =>
+			expect(bakedSets.at(-1)).toEqual(
+				expect.objectContaining({
+					shape: "uni:round",
+					skin: "basic:green",
+					slots: expect.objectContaining({
+						eyes: expect.objectContaining({ item: "uni:eyes_wide" })
+					})
+				})
+			)
+		);
 	});
 
-	it("lays the shell out as content beside the preview stage", () => {
+	it("lays the shell out as one full-width column", () => {
 		// jsdom has no layout, so the rules are pinned in the component source.
-		expect(shopSource).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(14rem/);
-		expect(shopSource).toMatch(/@media \(max-width: 900px\) \{/);
+		expect(shopSource).not.toMatch(/grid-template-columns/);
+		expect(shopSource).not.toMatch(/minmax\(14rem/);
 	});
 
 	it("keeps a rule-set card square with the strip overlaid", () => {
@@ -1126,7 +1235,7 @@ describe("ShopScreen", () => {
 		expect(within(dialog).getByText("You already own this.")).toBeInTheDocument();
 	});
 
-	it("previews a palette color on the stage", async () => {
+	it("previews a palette color on the palette detail's avatar", async () => {
 		setCatalogueForTest(fixture({ curation: { hero: ["uni:hat_cap"], rows: [] } }));
 		const { container } = render(ShopScreen);
 		flushSync();
@@ -1137,8 +1246,29 @@ describe("ShopScreen", () => {
 			screen.getByRole("dialog").querySelector('[data-swatch-id="uni:neon:volt"]')!
 		);
 
-		expect(previewStage(container).dataset.previewSkin).toBe("uni:neon:volt");
-		expect(previewStage(container).dataset.previewShape).toBe("uni:round");
+		await vi.waitFor(() =>
+			expect(bakedSets).toContainEqual(
+				expect.objectContaining({ shape: "uni:round", skin: "uni:neon:volt" })
+			)
+		);
+		expect(container.querySelector(".item-view")).toBeNull();
+	});
+
+	it("keeps the item view open when the locale changes", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(cardFor(container, "uni:hat_cap"));
+
+		try {
+			await storeI18n.setLocale("it");
+			flushSync();
+
+			expect(itemView(container)).toBeInTheDocument();
+			expect(itemView(container).querySelector(".item-stage")).toBeTruthy();
+			expect(feedShown(container)).toBe(false);
+		} finally {
+			await storeI18n.setLocale("en");
+		}
 	});
 });
 
@@ -1221,6 +1351,76 @@ describe("ShopScreen nav context", () => {
 		await fireEvent.click(container.querySelector('.type-tile[data-type="avatar"]')!);
 
 		expect(storeNavContext.current?.activeId).toBeNull();
+	});
+
+	it("closes the item view on Back, then leaves the Shop on a second Back", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(cardFor(container, "uni:hat_cap"));
+
+		storeNavContext.current?.onBack();
+		flushSync();
+
+		expect(storeNavigation.back).not.toHaveBeenCalled();
+		expect(container.querySelector(".item-view")).toBeNull();
+		expect(container.querySelector("[data-hero-id]")).toBeTruthy();
+
+		storeNavContext.current?.onBack();
+
+		expect(storeNavigation.back).toHaveBeenCalledOnce();
+	});
+
+	it("goes back from an item view opened in a type grid to that grid", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(container.querySelector('.type-tile[data-type="avatar"]')!);
+		await fireEvent.click(cardFor(container, "uni:hat_cap"));
+
+		storeNavContext.current?.onBack();
+		flushSync();
+
+		expect(storeNavigation.back).not.toHaveBeenCalled();
+		expect(container.querySelector(".item-view")).toBeNull();
+		expect(screen.getByRole("heading", { level: 2, name: "Avatar" })).toBeInTheDocument();
+		expect(container.querySelector("[data-hero-id]")).toBeNull();
+		await vi.waitFor(() => expect(document.activeElement).toBe(cardFor(container, "uni:hat_cap")));
+	});
+
+	it("closes the item view when a feed is picked", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(cardFor(container, "uni:hat_cap"));
+
+		storeNavContext.current?.onSelect("cheapest");
+		flushSync();
+
+		expect(container.querySelector(".item-view")).toBeNull();
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(screen.getByRole("heading", { level: 2, name: "Cheapest" })).toBeInTheDocument();
+	});
+
+	it("closes the purchase modal too when a feed is picked", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await openPurchase(container, "uni:hat_cap");
+
+		storeNavContext.current?.onSelect("sale");
+		flushSync();
+
+		expect(container.querySelector(".item-view")).toBeNull();
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+
+	it("marks no feed active while an item view is open", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(cardFor(container, "uni:hat_cap"));
+		expect(storeNavContext.current?.activeId).toBeNull();
+
+		storeNavContext.current?.onBack();
+		flushSync();
+		expect(storeNavContext.current?.activeId).toBe("home");
 	});
 
 	it("clears the nav context on unmount", () => {

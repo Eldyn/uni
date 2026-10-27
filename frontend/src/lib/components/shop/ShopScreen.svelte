@@ -1,9 +1,9 @@
 <!-- The Shop screen. The Home feed shows the hero row, the type tiles and the
      shelf rows; every other feed, a type tile or a See all opens one titled
-     grid with the rarity and name filters above it. The detail panels sit over
-     the top. It reads the catalogue and the mock economy. The balance lives in
-     the TopBar's chip; the screen keeps a local copy only to dress the detail
-     panels. -->
+     grid with the rarity and name filters above it. A card opens the item view
+     in place of the feed; its Buy and the palette detail open modals over the
+     top. It reads the catalogue and the mock economy. The balance lives in the
+     TopBar's chip; the screen keeps a local copy only to dress the modals. -->
 <script lang="ts">
 	import { getCatalogue } from "$lib/avatar/catalogue";
 	import { itemPreviewLoadout, storefrontBase } from "$lib/avatar/previewLoadout";
@@ -39,7 +39,7 @@
 	import type { ShopRarityFilter } from "$components/shop/ShopFilters.svelte";
 	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
 	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
-	import AvatarStage from "$components/shop/AvatarStage.svelte";
+	import ItemView from "$components/shop/ItemView.svelte";
 	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
 	import ShopHome from "$components/shop/ShopHome.svelte";
 	import FeedGrid from "$components/shop/FeedGrid.svelte";
@@ -96,7 +96,10 @@
 	/** Grid filters: they apply to every grid view, not only the type ones. */
 	let rarity = $state<ShopRarityFilter>("all");
 	let query = $state("");
-	let selected = $state<ShopEntry | null>(null);
+	/** The entry the item view shows in place of the feed, or null. */
+	let itemView = $state<ShopEntry | null>(null);
+	/** The entry the purchase modal confirms, over the item view. */
+	let confirming = $state<ShopEntry | null>(null);
 	let selectedPalette = $state<Palette | null>(null);
 	let buyError = $state<BuyFailure | null>(null);
 	/** True while a purchase request is in flight, so CONFIRM cannot double-fire. */
@@ -105,23 +108,12 @@
 	/** The entry that opened a panel, so closing it can return focus. */
 	let triggerId = $state<string | null>(null);
 	let triggerEl: HTMLElement | null = null;
+	/** The shelf row or hero the trigger sat in, to find it again after a remount. */
+	let triggerRowId: string | null = null;
+	let triggerHero = false;
 
 	/** The frozen storefront base: the display body with the saved decoration. */
 	const storefront = storefrontBase(storeAvatar.loadout);
-
-	/** The live stage look: the storefront base plus the item being tried. */
-	let previewLoadout = $state<Loadout>(storefrontPreview());
-	/** The item shown on the stage, or null for the bare base. */
-	let previewItemId = $state<string | null>(null);
-
-	/** A fresh copy of the base, so the stage can never write through to it. */
-	function storefrontPreview(): Loadout {
-		return {
-			shape: storefront.shape,
-			skin: storefront.skin,
-			slots: { ...storefront.slots }
-		};
-	}
 
 	/** Rule sets the shop may list, in catalogue order. */
 	const visibleRuleItems = $derived(
@@ -150,7 +142,6 @@
 	const drilledIn = $derived(typeFeed !== null || themeRowId !== null);
 	const showHome = $derived(feed === "home" && !drilledIn);
 
-	const previewLabel = $derived(shopItemText("shop_preview", "Preview", locale));
 	const emptyLabel = $derived(shopItemText("shop_empty_slot", "Nothing here yet.", locale));
 	const noResultsLabel = $derived(shopItemText("shop_no_results", "No items match.", locale));
 
@@ -252,6 +243,8 @@
 	 * grid and clears the filters, so a stale search cannot hide the new feed.
 	 */
 	function selectFeed(next: ShopFeed): void {
+		itemView = null;
+		confirming = null;
 		typeFeed = null;
 		themeRowId = null;
 		rarity = "all";
@@ -265,8 +258,15 @@
 		mainEl?.querySelector<HTMLElement>(".feed-title")?.focus();
 	}
 
-	/** Back from a type or themed grid shows Home; from a feed it leaves the Shop. */
+	/**
+	 * Back closes the item view first, then a type or themed grid shows Home;
+	 * from a feed it leaves the Shop.
+	 */
 	function goBack(): void {
+		if (itemView) {
+			void closeItemView();
+			return;
+		}
 		if (!drilledIn) {
 			storeNavigation.back();
 			return;
@@ -308,6 +308,23 @@
 		triggerId = id;
 		const active = document.activeElement;
 		triggerEl = active instanceof HTMLElement && mainEl?.contains(active) ? active : null;
+		triggerRowId = triggerEl?.closest<HTMLElement>("[data-row-id]")?.dataset.rowId ?? null;
+		triggerHero = triggerEl?.closest("[data-hero-id]") != null;
+	}
+
+	/** The control for the trigger after the feed remounted: same row or hero. */
+	function findTrigger(id: string | null): HTMLElement | undefined {
+		if (id === null || !mainEl) return undefined;
+		if (triggerHero) {
+			const heroes = [...mainEl.querySelectorAll<HTMLElement>("[data-hero-id]")];
+			return (
+				heroes.find((hero) => hero.dataset.heroId === id)?.querySelector("button") ?? undefined
+			);
+		}
+		const rows = [...mainEl.querySelectorAll<HTMLElement>("[data-row-id]")];
+		const scope = rows.find((shelf) => shelf.dataset.rowId === triggerRowId) ?? mainEl;
+		const cards = [...scope.querySelectorAll<HTMLElement>("[data-item-id]")];
+		return cards.find((entry) => entry.dataset.itemId === id);
 	}
 
 	async function returnFocus(): Promise<void> {
@@ -318,50 +335,52 @@
 			triggerEl.focus();
 			return;
 		}
-		const cards = [...(mainEl?.querySelectorAll<HTMLElement>("[data-item-id]") ?? [])];
-		cards.find((entry) => entry.dataset.itemId === id)?.focus();
+		findTrigger(id)?.focus();
 	}
 
-	function openDetail(item: ShopEntry): void {
-		rememberTrigger(item.id);
+	/** Shows the entry in the item view in place of the feed. */
+	function openItemView(entry: ShopEntry): void {
+		rememberTrigger(entry.id);
 		selectedPalette = null;
-		selected = item;
+		confirming = null;
 		buyError = null;
 		buying = false;
-		if (isRuleSetItem(item)) {
-			previewLoadout = storefrontPreview();
-			previewItemId = null;
-		} else {
-			previewLoadout = itemPreviewLoadout(item, storefront, owned.has(item.id));
-			previewItemId = item.id;
-		}
+		itemView = entry;
+		const scroller = mainEl?.closest<HTMLElement>(".shop-screen");
+		if (scroller) scroller.scrollTop = 0;
 	}
 
-	async function closeDetail(): Promise<void> {
-		selected = null;
+	async function closeItemView(): Promise<void> {
+		itemView = null;
+		closeConfirm();
+		await returnFocus();
+	}
+
+	/** The item view's Buy (or Use): the purchase modal opens over it. */
+	function openConfirm(): void {
 		buyError = null;
 		buying = false;
-		previewLoadout = storefrontPreview();
-		previewItemId = null;
-		await returnFocus();
+		confirming = itemView;
+	}
+
+	function closeConfirm(): void {
+		confirming = null;
+		buyError = null;
+		buying = false;
 	}
 
 	function openPalette(palette: Palette): void {
 		rememberTrigger(palette.id);
-		selected = null;
+		confirming = null;
 		selectedPalette = palette;
 		buyError = null;
 		buying = false;
-		previewLoadout = storefrontPreview();
-		previewItemId = null;
 	}
 
 	async function closePalette(): Promise<void> {
 		selectedPalette = null;
 		buyError = null;
 		buying = false;
-		previewLoadout = storefrontPreview();
-		previewItemId = null;
 		await returnFocus();
 	}
 
@@ -381,15 +400,21 @@
 		return itemPreviewLoadout(item, storefront, owned.has(item.id));
 	}
 
-	/** The live stage wears the picked color as its skin. */
-	function previewColour(swatchId: string): void {
-		previewLoadout = { ...previewLoadout, skin: swatchId };
+	/** The palette detail previews the picked color itself; a new pick clears a failure. */
+	function previewColour(): void {
 		buyError = null;
 	}
 
-	/** CONFIRM: buy the selected entry and close on success, else keep the reason. */
+	/** After a buy the action turns to Owned, so focus moves to the item name. */
+	async function focusItemView(): Promise<void> {
+		await tick();
+		if (document.activeElement && document.activeElement !== document.body) return;
+		mainEl?.querySelector<HTMLElement>(".item-view .view-name")?.focus();
+	}
+
+	/** CONFIRM: buy the confirmed entry and close on success, else keep the reason. */
 	async function confirmPurchase(): Promise<void> {
-		const item = selected;
+		const item = confirming;
 		if (!item || buying) return;
 
 		buying = true;
@@ -400,20 +425,20 @@
 			balance = result.balance;
 			// INFO: a fresh Set, so the cards' OWNED ribbons re-render.
 			owned = new Set(storeShop.owned);
-			buyError = null;
-			await closeDetail();
+			closeConfirm();
+			await focusItemView();
 		} else {
 			buyError = result.reason;
 		}
 	}
 
-	async function registerFromShop(): Promise<void> {
-		await closeDetail();
+	function registerFromShop(): void {
+		closeConfirm();
 		storeNavigation.gotoAuth("register");
 	}
 
-	/** The card's wishlist control; the store updates optimistically. */
-	function toggleWishlist(item: CatalogueItem): void {
+	/** The wishlist control on a card or the item view; the store updates optimistically. */
+	function toggleWishlist(item: ShopEntry): void {
 		void storeShop.toggleWishlist(item.id);
 	}
 
@@ -439,7 +464,7 @@
 			// INFO: a getter, so picking a feed restyles the nav without
 			// re-registering the whole context.
 			get activeId() {
-				return drilledIn ? null : storeShopSpace.feed;
+				return drilledIn || itemView !== null ? null : storeShopSpace.feed;
 			},
 			onSelect: (id) => selectFeed(id as ShopFeed),
 			onBack: goBack
@@ -459,7 +484,7 @@
 		wishlisted={storeShop.wishlist.has(item.id)}
 		wishlistCount={storeShop.wishlistCount(item.id)}
 		showWishlist={!guest}
-		onselect={() => openDetail(item)}
+		onselect={() => openItemView(item)}
 		ontoggle={() => toggleWishlist(item)}
 	/>
 {/snippet}
@@ -481,7 +506,7 @@
 			item={entry}
 			owned={owned.has(entry.id)}
 			selected={tabbable}
-			onselect={() => openDetail(entry)}
+			onselect={() => openItemView(entry)}
 		/>
 	{:else}
 		{@render marketCard(entry, tabbable, typeFeed === null)}
@@ -491,49 +516,52 @@
 <div class="shop-screen" style:background-color={HOME_BACKGROUND_HINT_CSS}>
 	<ShopBackdrop dim={0.15} />
 
-	<div class="shop-layout">
-		<main class="shop-main" bind:this={mainEl} data-shop-view={showHome ? "home" : "grid"}>
-			{#if showHome}
-				<ShopHome
-					rows={homeRows}
-					{heroItems}
-					types={shopTypes}
-					loadout={heroLoadout}
-					{owned}
-					cardFor={homeCard}
-					onhero={openDetail}
-					ontype={openType}
-					onseeall={openRow}
-				/>
-			{:else}
-				<ShopFilters bind:rarity bind:query showSort={false} />
-				<FeedGrid title={gridTitle} items={gridEntries} card={gridCard} empty={gridEmptyLabel} />
-			{/if}
-		</main>
+	<main
+		class="shop-main"
+		bind:this={mainEl}
+		data-shop-view={itemView ? "item" : showHome ? "home" : "grid"}
+	>
+		{#if itemView}
+			<ItemView
+				item={itemView}
+				owned={owned.has(itemView.id)}
+				viewer={storefront}
+				wishlisted={storeShop.wishlist.has(itemView.id)}
+				wishlistCount={storeShop.wishlistCount(itemView.id)}
+				showWishlist={!guest && !isRuleSetItem(itemView)}
+				{nowMs}
+				onbuy={openConfirm}
+				ontoggle={() => itemView && toggleWishlist(itemView)}
+				onclose={closeItemView}
+			/>
+		{:else if showHome}
+			<ShopHome
+				rows={homeRows}
+				{heroItems}
+				types={shopTypes}
+				loadout={heroLoadout}
+				{owned}
+				cardFor={homeCard}
+				onhero={openItemView}
+				ontype={openType}
+				onseeall={openRow}
+			/>
+		{:else}
+			<ShopFilters bind:rarity bind:query showSort={false} />
+			<FeedGrid title={gridTitle} items={gridEntries} card={gridCard} empty={gridEmptyLabel} />
+		{/if}
+	</main>
 
-		<aside
-			class="shop-preview"
-			aria-label={previewLabel}
-			data-preview-item={previewItemId ?? ""}
-			data-preview-shape={previewLoadout.shape}
-			data-preview-skin={previewLoadout.skin}
-			data-preview-eyes={previewLoadout.slots.eyes?.item ?? ""}
-			data-preview-head-top={previewLoadout.slots.head_top?.item ?? ""}
-		>
-			<AvatarStage loadout={previewLoadout} />
-		</aside>
-	</div>
-
-	{#if selected}
+	{#if confirming}
 		<PurchaseModal
-			item={selected}
-			owned={owned.has(selected.id)}
+			item={confirming}
+			owned={owned.has(confirming.id)}
 			{balance}
 			{guest}
 			loadout={storefront}
 			pending={buying}
 			onconfirm={confirmPurchase}
-			oncancel={closeDetail}
+			oncancel={closeConfirm}
 			onregister={registerFromShop}
 			error={buyError}
 		/>
@@ -568,42 +596,14 @@
 		padding: 1rem;
 	}
 
-	.shop-layout {
+	.shop-main {
 		position: relative;
 		z-index: 1;
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(14rem, 18rem);
-		gap: 1rem;
-		align-items: start;
-	}
-
-	.shop-main {
 		display: flex;
+		flex: 1;
 		flex-direction: column;
 		gap: 1rem;
 		min-width: 0;
-	}
-
-	.shop-preview {
-		position: sticky;
-		top: 0.5rem;
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-		min-height: clamp(16rem, 42vh, 30rem);
-		overflow: hidden;
-		border: 2px solid var(--border);
-		background: color-mix(in srgb, var(--surface-deep) 82%, transparent);
-	}
-
-	@media (max-width: 900px) {
-		.shop-layout {
-			grid-template-columns: minmax(0, 1fr);
-		}
-
-		.shop-preview {
-			position: static;
-			min-height: 18rem;
-		}
+		min-height: 0;
 	}
 </style>
