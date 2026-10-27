@@ -14,7 +14,8 @@ To find an element, run fzf over the folder:
 
 | Path | Content |
 | --- | --- |
-| `meta.json` | `version` and `featured` (the shop shelf). |
+| `meta.json` | `version`. |
+| `featured.json` | Shop curation: `hero` ids and themed `rows`. |
 | `sockets/<stem>.json` | One shape socket table: `shape`, `eyes`, `mouth`, `head_top` and `body_center`. |
 | `palettes/<stem>.json` | One palette: `id`, `order`, `name`, `price`, `starter` and `swatches`. |
 | `items/<slot>/<stem>.json` | One item: `id`, `order`, `slot` and the item fields. |
@@ -35,9 +36,9 @@ nine rules. Change both together.
 
 1. Read every `*.json` file under the folder, recursively. Ignore other files.
    Sort the relative paths as plain byte strings.
-2. `meta.json` must exist once. It must be an object with only `version` and
-   `featured`.
-3. A file must sit at `meta.json`, `sockets/<file>.json`,
+2. `meta.json` must exist once. It must be an object with only `version`.
+   `featured.json` is optional: `hero` and `rows`.
+3. A file must sit at `meta.json`, `featured.json`, `sockets/<file>.json`,
    `palettes/<file>.json` or `items/<slot>/<file>.json`. Any other path is an
    error: `unexpected file '<path>'`.
 4. Every file must be a JSON object. A socket file needs `shape`. A palette or

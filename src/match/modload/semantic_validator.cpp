@@ -949,6 +949,7 @@ class Checker {
         CheckBindings();
         CheckTexts();
         CheckOutcomeResolvers();
+        CheckOutcomeResolverSounds();
         CheckAssetDependencies();
         CheckSoundCues();
     }
@@ -3134,6 +3135,47 @@ class Checker {
                         "outcome key '" + key + "' emitted by table '"
                             + table.table_id
                             + "' has no entity resolver and no '*' catch-all"));
+                }
+            }
+        }
+    }
+
+    /* INFO: an `outcome.resolver` sound must name a core sound id or a cue
+     *       the owning mod ships; the resolver cannot reach another mod's
+     *       cue table. */
+    void CheckOutcomeResolverSounds() {
+        namespace keys = binding_keys;
+        for (const LoadedMod* mod : mods_) {
+            const std::set<std::string> own_cues = CueIdsOf(*mod);
+            for (const auto& entity : mod->entities) {
+                const std::string path =
+                    mod->path + "/entities/" + entity.id + ".json";
+                for (const auto& component : entity.components) {
+                    if (component.name != "outcome.resolver"
+                        || !component.params.is_object()) {
+                        continue;
+                    }
+                    for (auto it = component.params.begin();
+                         it != component.params.end(); ++it) {
+                        if (!it.value().is_object()) continue;
+                        auto sound = it.value().find("sound");
+                        if (sound == it.value().end()
+                            || !sound->is_string()) {
+                            continue;
+                        }
+                        const std::string id = sound->get<std::string>();
+                        const bool core =
+                            std::find(keys::kCoreSoundIds.begin(),
+                                      keys::kCoreSoundIds.end(), id)
+                            != keys::kCoreSoundIds.end();
+                        if (core || own_cues.count(id) != 0) continue;
+                        buckets_.outcome.push_back(Err(
+                            "outcome.resolver.sound.missing", "entities", path,
+                            "outcome resolver '" + it.key() + "' of entity '"
+                                + entity.entity_id + "' uses the sound '" + id
+                                + "', which is no core sound and no cue of "
+                                  "this mod"));
+                    }
                 }
             }
         }

@@ -1,98 +1,80 @@
-<!-- The Shop screen: a marketplace shell with a secondary sidebar, a hero row, a
-     section tab row, three category tiles and the shelf, with the detail panels
-     over the top. It reads the catalogue and the mock economy. The balance lives
-     in the TopBar's chip; the screen keeps a local copy only to dress the detail
-     panels. -->
+<!-- The Shop screen. The Home feed shows the hero row, the type tiles and the
+     shelf rows; every other feed, a type tile or a See all opens one titled
+     grid with the rarity and name filters above it. A card opens the item view
+     in place of the feed; its Buy and the palette detail open modals over the
+     top. It reads the catalogue and the mock economy. The balance lives in the
+     TopBar's chip; the screen keeps a local copy only to dress the modals. -->
 <script lang="ts">
 	import { getCatalogue } from "$lib/avatar/catalogue";
 	import { itemPreviewLoadout, storefrontBase } from "$lib/avatar/previewLoadout";
 	import { onMount, tick } from "svelte";
-	import { isBuyableNow, isSwatchBuyable } from "$lib/shop/shopBackend";
+	import { isSwatchBuyable } from "$lib/shop/shopBackend";
 	import { compareRarity, paletteRarity } from "$lib/shop/rarity";
 	import { getRuleCatalogue, isRuleSetAvailable } from "$lib/shop/rules";
 	import type { RuleSetItem } from "$lib/shop/rules";
 	import type { BuyFailure } from "$lib/shop/shopBackend";
-	import type {
-		AvatarSlot,
-		CatalogueItem,
-		Loadout,
-		Palette,
-		Rarity,
-		Swatch
-	} from "$lib/avatar/types";
+	import type { CatalogueItem, Loadout, Palette, Rarity, Swatch } from "$lib/avatar/types";
+	import { SHOP_TYPES, SHOP_TYPE_META } from "$lib/shop/itemTypes";
+	import type { ShopType } from "$lib/shop/itemTypes";
+	import {
+		buildFeedItems,
+		buildHeroItems,
+		buildHomeRows,
+		buildTypeItems,
+		shopVisibleItems
+	} from "$lib/shop/shopRows";
+	import type { ShelfRowSpec, ShelfRowTitle } from "$lib/shop/shopRows";
 	import { storeShop } from "$lib/stores/shop.svelte";
 	import { storeAuth } from "$stores/auth.svelte";
 	import { storeAvatar } from "$stores/avatar.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import { storeNavigation } from "$stores/navigation.svelte";
+	import { storeNavContext } from "$stores/navContext.svelte";
+	import { storeShopSpace } from "$stores/shopSpace.svelte";
+	import type { ShopFeed } from "$stores/shopSpace.svelte";
+	import { shopNavItems } from "$lib/shop/navItems";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import MarketplaceCard from "$components/shop/MarketplaceCard.svelte";
 	import ShopFilters from "$components/shop/ShopFilters.svelte";
-	import type { ShopRarityFilter, ShopSort } from "$components/shop/ShopFilters.svelte";
+	import type { ShopRarityFilter } from "$components/shop/ShopFilters.svelte";
 	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
 	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
-	import AvatarStage from "$components/shop/AvatarStage.svelte";
+	import ItemView from "$components/shop/ItemView.svelte";
 	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
-	import ShopSidebar from "$components/shop/ShopSidebar.svelte";
-	import ShopHero from "$components/shop/ShopHero.svelte";
-	import CategoryTile from "$components/shop/CategoryTile.svelte";
-	import SlotTabs from "$components/shop/SlotTabs.svelte";
+	import ShopHome from "$components/shop/ShopHome.svelte";
+	import FeedGrid from "$components/shop/FeedGrid.svelte";
 	import PaletteCard from "$components/shop/PaletteCard.svelte";
 	import PaletteDetail from "$components/shop/PaletteDetail.svelte";
 	import RuleSetCard from "$components/shop/RuleSetCard.svelte";
 
-	/** The marketplace sections: curated shelves, then the catalogue's groups. */
-	type ShopSection =
-		"featured" | "popular" | "new" | "wishlist" | "character" | "table" | "collections" | "rules";
-
-	type ShopCategory = "character" | "table" | "collections";
-
-	/** A shelf entry: an avatar/cosmetic item or a rule-set item. */
+	/** An entry the purchase modal opens: an avatar/cosmetic item or a rule set. */
 	type ShopEntry = CatalogueItem | RuleSetItem;
 
-	function isRuleSetItem(entry: ShopEntry): entry is RuleSetItem {
+	/** One card in a feed grid: a shop entry or a paid palette. */
+	type GridEntry = ShopEntry | Palette;
+
+	function isRuleSetItem(entry: GridEntry): entry is RuleSetItem {
 		return "mods" in entry;
 	}
 
-	interface SectionDef {
-		id: ShopSection;
-		key: string;
-		fallback: string;
+	function isPalette(entry: GridEntry): entry is Palette {
+		return "swatches" in entry;
 	}
 
-	const SECTION_DEFS: SectionDef[] = [
-		{ id: "featured", key: "shop_nav_featured", fallback: "Featured" },
-		{ id: "popular", key: "shop_nav_popular", fallback: "Popular" },
-		{ id: "new", key: "shop_nav_new", fallback: "New" },
-		{ id: "wishlist", key: "shop_nav_wishlist", fallback: "Wishlist" },
-		{ id: "character", key: "shop_nav_character", fallback: "Character" },
-		{ id: "table", key: "shop_nav_table", fallback: "Table" },
-		{ id: "collections", key: "shop_nav_collections", fallback: "Collections" },
-		{ id: "rules", key: "shop_nav_rules", fallback: "Rules" }
-	];
-
-	/** The hero row: one large tile plus a 2x2 grid of small ones. */
+	/** The hero row: one large tile plus up to four small ones. */
 	const HERO_COUNT = 5;
 
-	/** Shelf cards per row at the widest breakpoint; the vertical arrow keys step a row. */
-	const COLUMNS = 6;
+	/** Cards per home shelf row; See all opens the rest. */
+	const ROW_LIMIT = 12;
 
-	const CHARACTER_SLOTS: ReadonlySet<AvatarSlot> = new Set([
-		"shape",
-		"eyes",
-		"mouth",
-		"head_top",
-		"mask",
-		"bodywear",
-		"motif"
-	]);
-	const TABLE_SLOTS: ReadonlySet<AvatarSlot> = new Set(["card_face", "card_back", "playmat"]);
-
-	const CATEGORY_TILES: Array<{ id: ShopCategory; art: string; sprite: boolean }> = [
-		{ id: "character", art: "/assets/base_player_strip.png", sprite: true },
-		{ id: "table", art: "/assets/playmat.png", sprite: false },
-		{ id: "collections", art: "/assets/avatar/set/uni_set_astronaut.png", sprite: true }
-	];
+	const FEED_TITLE_FALLBACKS: Record<ShopFeed, string> = {
+		home: "Home",
+		new: "New",
+		popular: "Popular",
+		sale: "Sale",
+		cheapest: "Cheapest",
+		wishlist: "Wishlist"
+	};
 
 	const catalogue = getCatalogue();
 	const ruleCatalogue = getRuleCatalogue();
@@ -102,41 +84,39 @@
 	const guest = $derived(storeAuth.isGuest);
 
 	let balance = $state(storeShop.balance);
-	let owned = $state<ReadonlySet<string>>(storeShop.owned);
+	let owned = $state<Set<string>>(new Set(storeShop.owned));
 	/** True once the account's session was rejected, so the screen hands off to login. */
 	let needsLogin = $state(false);
 
-	let section = $state<ShopSection>("featured");
-	/** Shelf filters: they apply to every section, not only the catalogue ones. */
+	/** The type a tile or a type row's See all opened; null shows the feed. */
+	let typeFeed = $state<ShopType | null>(null);
+	/** The themed row whose See all is open; null shows the feed. */
+	let themeRowId = $state<string | null>(null);
+
+	/** Grid filters: they apply to every grid view, not only the type ones. */
 	let rarity = $state<ShopRarityFilter>("all");
 	let query = $state("");
-	let sort = $state<ShopSort>("popular");
-	let selected = $state<ShopEntry | null>(null);
+	/** The entry the item view shows in place of the feed, or null. */
+	let itemView = $state<ShopEntry | null>(null);
+	type ScrollMark = { element: HTMLElement; top: number };
+	/** The list's scroll offsets from before the item view opened. */
+	let listScroll: ScrollMark[] = [];
+	/** The entry the purchase modal confirms, over the item view. */
+	let confirming = $state<ShopEntry | null>(null);
 	let selectedPalette = $state<Palette | null>(null);
 	let buyError = $state<BuyFailure | null>(null);
 	/** True while a purchase request is in flight, so CONFIRM cannot double-fire. */
 	let buying = $state(false);
-	let focusedCard = $state(0);
-	let gridEl: HTMLDivElement | undefined = $state();
-	/** The card that opened the drawer, so closing it can return focus. */
+	let mainEl: HTMLElement | undefined = $state();
+	/** The entry that opened a panel, so closing it can return focus. */
 	let triggerId = $state<string | null>(null);
+	let triggerEl: HTMLElement | null = null;
+	/** The shelf row or hero the trigger sat in, to find it again after a remount. */
+	let triggerRowId: string | null = null;
+	let triggerHero = false;
 
 	/** The frozen storefront base: the display body with the saved decoration. */
 	const storefront = storefrontBase(storeAvatar.loadout);
-
-	/** The live stage look: the storefront base plus the item being tried. */
-	let previewLoadout = $state<Loadout>(storefrontPreview());
-	/** The item shown on the stage, or null for the bare base. */
-	let previewItemId = $state<string | null>(null);
-
-	/** A fresh copy of the base, so the stage can never write through to it. */
-	function storefrontPreview(): Loadout {
-		return {
-			shape: storefront.shape,
-			skin: storefront.skin,
-			slots: { ...storefront.slots }
-		};
-	}
 
 	/** Rule sets the shop may list, in catalogue order. */
 	const visibleRuleItems = $derived(
@@ -147,63 +127,64 @@
 			.sort((a, b) => a.order - b.order)
 	);
 
-	const sectionLinks = $derived(
-		SECTION_DEFS.filter((def) => def.id !== "rules" || visibleRuleItems.length > 0).map((def) => ({
-			id: def.id,
-			label: shopItemText(def.key, def.fallback, locale)
-		}))
+	/** Every catalogue item the shop may list: for sale now, or owned. */
+	const visible = $derived(shopVisibleItems(catalogue.items, owned, nowMs));
+	const popularOrder = $derived(storeShop.popular.map((entry) => entry.item));
+
+	const heroItems = $derived(buildHeroItems(catalogue, visible, HERO_COUNT));
+	const homeRows = $derived(
+		buildHomeRows({ catalogue, visible, popularOrder, nowMs, perRow: ROW_LIMIT })
 	);
-	const tabsLabel = $derived(shopItemText("shop_tabs_label", "Shop categories", locale));
-	const gridLabel = $derived(shopItemText("shop_grid_label", "Shop items", locale));
-	const previewLabel = $derived(shopItemText("shop_preview", "Preview", locale));
+	/** Every type has a tile; Rules only once a rule set is for sale. */
+	const shopTypes = $derived(
+		SHOP_TYPES.filter((type) => type !== "rules" || visibleRuleItems.length > 0)
+	);
+
+	const feed = $derived(storeShopSpace.feed);
+	/** True while a type tile or a See all grid sits over the current feed. */
+	const drilledIn = $derived(typeFeed !== null || themeRowId !== null);
+	const showHome = $derived(feed === "home" && !drilledIn);
+
 	const emptyLabel = $derived(shopItemText("shop_empty_slot", "Nothing here yet.", locale));
+	const noResultsLabel = $derived(shopItemText("shop_no_results", "No items match.", locale));
 
-	const tabs = $derived(sectionLinks.map((link) => ({ id: link.id, label: link.label })));
-
-	function categoryLabel(id: ShopCategory): string {
-		return sectionLinks.find((link) => link.id === id)?.label ?? id;
+	function rowTitle(title: ShelfRowTitle): string {
+		return title.kind === "message" ? shopItemText(title.key, title.fallback, locale) : title.text;
 	}
 
-	/** Every item for sale now, plus every owned item, in catalogue order. */
-	const catalogueOrderItems = $derived(
-		catalogue.items.filter((item) => isBuyableNow(item, nowMs) || owned.has(item.id))
-	);
+	/** The open themed row with every item, not only the shelf's first few. */
+	const themeRow = $derived.by(() => {
+		if (themeRowId === null) return null;
+		const rows = buildHomeRows({
+			catalogue,
+			visible,
+			popularOrder,
+			nowMs,
+			perRow: Number.POSITIVE_INFINITY
+		});
+		return rows.find((row) => row.id === themeRowId) ?? null;
+	});
 
-	/** The same items, lowest rarity first. The shelves read this by default. */
-	const baseItems = $derived(
-		[...catalogueOrderItems].sort((a, b) => compareRarity(a.rarity, b.rarity))
-	);
-
-	/** The section's buyable-now items, plus every owned item, as OWNED. */
-	const sectionItems = $derived.by(() => {
-		switch (section) {
-			case "featured": {
-				const featuredIds = new Set(catalogue.featured);
-				return baseItems.filter((item) => featuredIds.has(item.id));
-			}
-			case "popular": {
-				const order = new Map(storeShop.popular.map((entry, index) => [entry.item, index]));
-				// INFO: an empty popular shelf falls back to the catalogue's order.
-				if (order.size === 0) return catalogueOrderItems;
-				return [...catalogueOrderItems].sort(
-					(a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity)
-				);
-			}
-			case "new":
-				return catalogueOrderItems.filter((item) => item.starter !== true);
-			case "wishlist": {
-				const wanted = storeShop.wishlist;
-				return baseItems.filter((item) => wanted.has(item.id));
-			}
-			case "character":
-				return baseItems.filter((item) => CHARACTER_SLOTS.has(item.slot));
-			case "table":
-				return baseItems.filter((item) => TABLE_SLOTS.has(item.slot));
-			case "collections":
-				return baseItems.filter((item) => item.slot === "set");
-			case "rules":
-				return visibleRuleItems;
+	const gridTitle = $derived.by(() => {
+		if (typeFeed !== null) {
+			const meta = SHOP_TYPE_META[typeFeed];
+			return shopItemText(meta.labelKey, meta.fallback, locale);
 		}
+		if (themeRow !== null) return rowTitle(themeRow.title);
+		return shopItemText(`shop_feed_${feed}`, FEED_TITLE_FALLBACKS[feed], locale);
+	});
+
+	/** The grid's items and rule sets before the toolbar filters, in view order. */
+	const gridSource = $derived.by((): ShopEntry[] => {
+		if (typeFeed === "rules") return visibleRuleItems;
+		if (typeFeed !== null) return buildTypeItems(typeFeed, visible);
+		if (themeRowId !== null) return themeRow?.items ?? [];
+		return buildFeedItems(feed, {
+			visible,
+			popularOrder,
+			wishlist: storeShop.wishlist,
+			nowMs
+		});
 	});
 
 	/** The shelf name shown to the viewer: its localized label, else the id. */
@@ -225,32 +206,6 @@
 		return rarity === "all" || value === rarity;
 	}
 
-	/** The section's items after the toolbar's rarity and name filters. */
-	const filteredItems = $derived(
-		sectionItems.filter((item) => matchesRarity(item.rarity) && matchesQuery(itemName(item)))
-	);
-
-	/** The filtered items in the chosen sort order. */
-	const visibleItems = $derived.by(() => {
-		const list = filteredItems;
-		switch (sort) {
-			case "popular": {
-				const order = new Map(storeShop.popular.map((entry, index) => [entry.item, index]));
-				return [...list].sort(
-					(a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity)
-				);
-			}
-			case "wishlist":
-				return [...list].sort(
-					(a, b) => storeShop.wishlistCount(b.id) - storeShop.wishlistCount(a.id)
-				);
-			case "price":
-				return [...list].sort((a, b) => a.price - b.price);
-			case "name":
-				return [...list].sort((a, b) => itemName(a).localeCompare(itemName(b), locale));
-		}
-	});
-
 	/** Paid palettes with a swatch for sale or owned, lowest rarity first. */
 	const paletteCards = $derived(
 		catalogue.palettes
@@ -271,100 +226,187 @@
 		return prices.length > 0 ? Math.min(...prices) : null;
 	}
 
-	/** Palettes are character colours, so they shelf beside the avatar items. */
-	const paletteShelf = $derived(section === "character" ? paletteCards : []);
+	/** Palettes are character colours, so they shelf after the Avatar items. */
+	const paletteShelf = $derived(typeFeed === "avatar" ? paletteCards : []);
 
-	/** The character palettes after the same rarity and name filters. */
-	const visiblePalettes = $derived(
-		paletteShelf.filter(
+	/** The grid's cards after the toolbar's rarity and name filters. */
+	const gridEntries = $derived<GridEntry[]>([
+		...gridSource.filter((item) => matchesRarity(item.rarity) && matchesQuery(itemName(item))),
+		...paletteShelf.filter(
 			(palette) => matchesRarity(paletteRarity(palette)) && matchesQuery(paletteName(palette))
 		)
+	]);
+
+	const gridEmptyLabel = $derived(
+		gridSource.length + paletteShelf.length > 0 ? noResultsLabel : emptyLabel
 	);
 
-	const cardCount = $derived(visibleItems.length + visiblePalettes.length);
-	const noResultsLabel = $derived(shopItemText("shop_no_results", "No items match.", locale));
-
-	/** The hero row: featured first, then sets and collections, then the catalogue. */
-	const heroItems = $derived.by(() => {
-		const picked: CatalogueItem[] = [];
-		const push = (item: CatalogueItem | undefined): void => {
-			if (!item || picked.length >= HERO_COUNT) return;
-			if (picked.some((entry) => entry.id === item.id)) return;
-			picked.push(item);
-		};
-
-		for (const id of catalogue.featured) {
-			push(baseItems.find((item) => item.id === id));
-		}
-		for (const item of baseItems) {
-			if (item.slot === "set" || TABLE_SLOTS.has(item.slot)) push(item);
-		}
-		for (const item of baseItems) {
-			push(item);
-		}
-		return picked;
-	});
-
-	const leadHero = $derived(heroItems[0] ?? null);
-	const smallHeroes = $derived(heroItems.slice(1, HERO_COUNT));
-
-	function selectSection(id: string): void {
-		section = id as ShopSection;
-		focusedCard = 0;
+	/**
+	 * The one place a feed changes: it also closes an open type or themed
+	 * grid and clears the filters, so a stale search cannot hide the new feed.
+	 */
+	function selectFeed(next: ShopFeed): void {
+		itemView = null;
+		confirming = null;
+		typeFeed = null;
+		themeRowId = null;
+		rarity = "all";
+		query = "";
+		storeShopSpace.feed = next;
 	}
 
-	function openDetail(item: ShopEntry): void {
-		triggerId = item.id;
-		selectedPalette = null;
-		selected = item;
-		buyError = null;
-		buying = false;
-		if (isRuleSetItem(item)) {
-			previewLoadout = storefrontPreview();
-			previewItemId = null;
-		} else {
-			previewLoadout = itemPreviewLoadout(item, storefront, owned.has(item.id));
-			previewItemId = item.id;
-		}
-	}
-
-	async function closeDetail(): Promise<void> {
-		selected = null;
-		buyError = null;
-		buying = false;
-		previewLoadout = storefrontPreview();
-		previewItemId = null;
-		const id = triggerId;
-		// INFO: let the modal unmount before moving focus back to the grid.
+	/** A drill-in unmounts Home, so focus moves to the new grid's title. */
+	async function focusGridTitle(): Promise<void> {
 		await tick();
-		const card = [...(gridEl?.querySelectorAll<HTMLElement>("[data-item-id]") ?? [])].find(
-			(entry) => entry.dataset.itemId === id
-		);
-		card?.focus();
+		mainEl?.querySelector<HTMLElement>(".feed-title")?.focus();
+	}
+
+	/**
+	 * Back closes the item view first, then a type or themed grid shows Home;
+	 * from a feed it leaves the Shop.
+	 */
+	function goBack(): void {
+		if (itemView) {
+			void closeItemView();
+			return;
+		}
+		if (!drilledIn) {
+			storeNavigation.back();
+			return;
+		}
+		selectFeed("home");
+		void focusHome();
+	}
+
+	/** Back on Home lands on the first shelf card, else the first type tile. */
+	async function focusHome(): Promise<void> {
+		await tick();
+		const target =
+			mainEl?.querySelector<HTMLElement>('[data-row-id] [data-item-id][tabindex="0"]') ??
+			mainEl?.querySelector<HTMLElement>(".type-tile");
+		target?.focus();
+	}
+
+	function openType(type: ShopType): void {
+		themeRowId = null;
+		typeFeed = type;
+		void focusGridTitle();
+	}
+
+	function openRow(row: ShelfRowSpec): void {
+		if (row.feed) {
+			selectFeed(row.feed);
+			void focusGridTitle();
+		} else if (row.type) {
+			openType(row.type);
+		} else {
+			typeFeed = null;
+			themeRowId = row.id;
+			void focusGridTitle();
+		}
+	}
+
+	/** Remembers what opened a panel, so closing it can hand focus back. */
+	function rememberTrigger(id: string): void {
+		triggerId = id;
+		const active = document.activeElement;
+		triggerEl = active instanceof HTMLElement && mainEl?.contains(active) ? active : null;
+		triggerRowId = triggerEl?.closest<HTMLElement>("[data-row-id]")?.dataset.rowId ?? null;
+		triggerHero = triggerEl?.closest("[data-hero-id]") != null;
+	}
+
+	/** The control for the trigger after the feed remounted: same row or hero. */
+	function findTrigger(id: string | null): HTMLElement | undefined {
+		if (id === null || !mainEl) return undefined;
+		if (triggerHero) {
+			const heroes = [...mainEl.querySelectorAll<HTMLElement>("[data-hero-id]")];
+			return (
+				heroes.find((hero) => hero.dataset.heroId === id)?.querySelector("button") ?? undefined
+			);
+		}
+		const rows = [...mainEl.querySelectorAll<HTMLElement>("[data-row-id]")];
+		const scope = rows.find((shelf) => shelf.dataset.rowId === triggerRowId) ?? mainEl;
+		const cards = [...scope.querySelectorAll<HTMLElement>("[data-item-id]")];
+		return cards.find((entry) => entry.dataset.itemId === id);
+	}
+
+	async function returnFocus(): Promise<void> {
+		const id = triggerId;
+		// INFO: let the panel unmount before moving focus back to the shelf.
+		await tick();
+		if (triggerEl?.isConnected) {
+			triggerEl.focus();
+			return;
+		}
+		findTrigger(id)?.focus();
+	}
+
+	/** Shows the entry in the item view in place of the feed. */
+	function openItemView(entry: ShopEntry): void {
+		rememberTrigger(entry.id);
+		selectedPalette = null;
+		confirming = null;
+		buyError = null;
+		buying = false;
+		listScroll = resetScrollers();
+		itemView = entry;
+	}
+
+	async function closeItemView(): Promise<void> {
+		itemView = null;
+		closeConfirm();
+		await returnFocus();
+		restoreScrollers(listScroll);
+		listScroll = [];
+	}
+
+	/**
+	 * Scrolls every scrolled ancestor of the feed to the top, so the item view
+	 * opens at its stage whichever pane scrolls (shell or shop screen), and
+	 * returns their offsets so closing can put the list back.
+	 */
+	function resetScrollers(): ScrollMark[] {
+		const marks: ScrollMark[] = [];
+		for (let element = mainEl?.parentElement; element; element = element.parentElement) {
+			if (element.scrollTop <= 0) continue;
+			marks.push({ element, top: element.scrollTop });
+			element.scrollTop = 0;
+		}
+		return marks;
+	}
+
+	function restoreScrollers(marks: ScrollMark[]): void {
+		for (const { element, top } of marks) {
+			if (element.isConnected) element.scrollTop = top;
+		}
+	}
+
+	/** The item view's Buy (or Use): the purchase modal opens over it. */
+	function openConfirm(): void {
+		buyError = null;
+		buying = false;
+		confirming = itemView;
+	}
+
+	function closeConfirm(): void {
+		confirming = null;
+		buyError = null;
+		buying = false;
 	}
 
 	function openPalette(palette: Palette): void {
-		triggerId = palette.id;
-		selected = null;
+		rememberTrigger(palette.id);
+		confirming = null;
 		selectedPalette = palette;
 		buyError = null;
 		buying = false;
-		previewLoadout = storefrontPreview();
-		previewItemId = null;
 	}
 
 	async function closePalette(): Promise<void> {
 		selectedPalette = null;
 		buyError = null;
 		buying = false;
-		previewLoadout = storefrontPreview();
-		previewItemId = null;
-		const id = triggerId;
-		await tick();
-		const card = [...(gridEl?.querySelectorAll<HTMLElement>("[data-item-id]") ?? [])].find(
-			(entry) => entry.dataset.itemId === id
-		);
-		card?.focus();
+		await returnFocus();
 	}
 
 	async function buySwatch(swatch: Swatch): Promise<void> {
@@ -383,15 +425,21 @@
 		return itemPreviewLoadout(item, storefront, owned.has(item.id));
 	}
 
-	/** The live stage wears the picked color as its skin. */
-	function previewColour(swatchId: string): void {
-		previewLoadout = { ...previewLoadout, skin: swatchId };
+	/** The palette detail previews the picked color itself; a new pick clears a failure. */
+	function previewColour(): void {
 		buyError = null;
 	}
 
-	/** CONFIRM: buy the selected entry and close on success, else keep the reason. */
+	/** After a buy the action turns to Owned, so focus moves to the item name. */
+	async function focusItemView(): Promise<void> {
+		await tick();
+		if (document.activeElement && document.activeElement !== document.body) return;
+		mainEl?.querySelector<HTMLElement>(".item-view .view-name")?.focus({ preventScroll: true });
+	}
+
+	/** CONFIRM: buy the confirmed entry and close on success, else keep the reason. */
 	async function confirmPurchase(): Promise<void> {
-		const item = selected;
+		const item = confirming;
 		if (!item || buying) return;
 
 		buying = true;
@@ -400,22 +448,22 @@
 
 		if (result.ok) {
 			balance = result.balance;
-			// INFO: a fresh Set, so the grid's OWNED ribbons re-render.
+			// INFO: a fresh Set, so the cards' OWNED ribbons re-render.
 			owned = new Set(storeShop.owned);
-			buyError = null;
-			await closeDetail();
+			closeConfirm();
+			await focusItemView();
 		} else {
 			buyError = result.reason;
 		}
 	}
 
-	async function registerFromShop(): Promise<void> {
-		await closeDetail();
+	function registerFromShop(): void {
+		closeConfirm();
 		storeNavigation.gotoAuth("register");
 	}
 
-	/** The card's wishlist control; the store updates optimistically. */
-	function toggleWishlist(item: CatalogueItem): void {
+	/** The wishlist control on a card or the item view; the store updates optimistically. */
+	function toggleWishlist(item: ShopEntry): void {
 		void storeShop.toggleWishlist(item.id);
 	}
 
@@ -434,177 +482,111 @@
 		if (needsLogin) storeNavigation.gotoAuth("login");
 	});
 
-	function focusCard(index: number): void {
-		const cards = gridEl?.querySelectorAll<HTMLElement>("[data-item-id]");
-		if (!cards || cards.length === 0) return;
-		const next = (index + cards.length) % cards.length;
-		focusedCard = next;
-		cards[next]?.focus();
-	}
-
-	function handleGridFocus(event: FocusEvent): void {
-		const cards = gridEl?.querySelectorAll<HTMLElement>("[data-item-id]");
-		if (!cards) return;
-		const index = [...cards].indexOf(event.target as HTMLElement);
-		if (index >= 0) focusedCard = index;
-	}
-
-	function handleGridKeydown(event: KeyboardEvent): void {
-		switch (event.key) {
-			case "ArrowRight":
-				event.preventDefault();
-				focusCard(focusedCard + 1);
-				break;
-			case "ArrowLeft":
-				event.preventDefault();
-				focusCard(focusedCard - 1);
-				break;
-			case "ArrowDown":
-				event.preventDefault();
-				focusCard(focusedCard + COLUMNS);
-				break;
-			case "ArrowUp":
-				event.preventDefault();
-				focusCard(focusedCard - COLUMNS);
-				break;
-			case "Home":
-				event.preventDefault();
-				focusCard(0);
-				break;
-			case "End":
-				event.preventDefault();
-				focusCard(cardCount - 1);
-				break;
-		}
-	}
+	$effect(() => {
+		storeShopSpace.remember("shop");
+		storeNavContext.current = {
+			items: shopNavItems(locale),
+			// INFO: a getter, so picking a feed restyles the nav without
+			// re-registering the whole context.
+			get activeId() {
+				return drilledIn || itemView !== null ? null : storeShopSpace.feed;
+			},
+			onSelect: (id) => selectFeed(id as ShopFeed),
+			onBack: goBack
+		};
+		return () => (storeNavContext.current = undefined);
+	});
 </script>
+
+{#snippet marketCard(item: CatalogueItem, tabbable: boolean, showTypePlate: boolean)}
+	<MarketplaceCard
+		{item}
+		owned={owned.has(item.id)}
+		selected={tabbable}
+		loadout={storefront}
+		{nowMs}
+		{showTypePlate}
+		wishlisted={storeShop.wishlist.has(item.id)}
+		wishlistCount={storeShop.wishlistCount(item.id)}
+		showWishlist={!guest}
+		onselect={() => openItemView(item)}
+		ontoggle={() => toggleWishlist(item)}
+	/>
+{/snippet}
+
+{#snippet homeCard(item: CatalogueItem, tabbable: boolean)}
+	{@render marketCard(item, tabbable, true)}
+{/snippet}
+
+{#snippet gridCard(entry: GridEntry, tabbable: boolean)}
+	{#if isPalette(entry)}
+		<PaletteCard
+			palette={entry}
+			price={lowestPrice(entry)}
+			selected={tabbable}
+			onselect={() => openPalette(entry)}
+		/>
+	{:else if isRuleSetItem(entry)}
+		<RuleSetCard
+			item={entry}
+			owned={owned.has(entry.id)}
+			selected={tabbable}
+			onselect={() => openItemView(entry)}
+		/>
+	{:else}
+		{@render marketCard(entry, tabbable, typeFeed === null)}
+	{/if}
+{/snippet}
 
 <div class="shop-screen" style:background-color={HOME_BACKGROUND_HINT_CSS}>
 	<ShopBackdrop dim={0.15} />
 
-	<div class="shop-layout">
-		<div class="shop-sidebar-slot">
-			<ShopSidebar
-				active={section}
-				onselect={selectSection}
-				label={tabsLabel}
-				links={sectionLinks}
+	<main
+		class="shop-main"
+		bind:this={mainEl}
+		data-shop-view={itemView ? "item" : showHome ? "home" : "grid"}
+	>
+		{#if itemView}
+			<ItemView
+				item={itemView}
+				owned={owned.has(itemView.id)}
+				viewer={storefront}
+				wishlisted={storeShop.wishlist.has(itemView.id)}
+				wishlistCount={storeShop.wishlistCount(itemView.id)}
+				showWishlist={!guest && !isRuleSetItem(itemView)}
+				{nowMs}
+				onbuy={openConfirm}
+				ontoggle={() => itemView && toggleWishlist(itemView)}
+				onclose={closeItemView}
 			/>
-		</div>
+		{:else if showHome}
+			<ShopHome
+				rows={homeRows}
+				{heroItems}
+				types={shopTypes}
+				loadout={heroLoadout}
+				{owned}
+				cardFor={homeCard}
+				onhero={openItemView}
+				ontype={openType}
+				onseeall={openRow}
+			/>
+		{:else}
+			<ShopFilters bind:rarity bind:query showSort={false} />
+			<FeedGrid title={gridTitle} items={gridEntries} card={gridCard} empty={gridEmptyLabel} />
+		{/if}
+	</main>
 
-		<main class="shop-main">
-			{#if heroItems.length > 0}
-				<div class="shop-hero-row">
-					{#if leadHero}
-						<ShopHero
-							item={leadHero}
-							size="large"
-							owned={owned.has(leadHero.id)}
-							loadout={heroLoadout(leadHero)}
-							onselect={() => openDetail(leadHero)}
-						/>
-					{/if}
-					<div class="shop-hero-grid">
-						{#each smallHeroes as hero (hero.id)}
-							<ShopHero
-								item={hero}
-								size="small"
-								owned={owned.has(hero.id)}
-								loadout={heroLoadout(hero)}
-								onselect={() => openDetail(hero)}
-							/>
-						{/each}
-					</div>
-				</div>
-			{/if}
-
-			<SlotTabs {tabs} active={section} onselect={selectSection} label={tabsLabel} />
-
-			<div class="shop-categories">
-				{#each CATEGORY_TILES as tile (tile.id)}
-					<CategoryTile
-						category={tile.id}
-						label={categoryLabel(tile.id)}
-						art={tile.art}
-						sprite={tile.sprite}
-						onselect={() => selectSection(tile.id)}
-					/>
-				{/each}
-			</div>
-
-			<ShopFilters bind:rarity bind:query bind:sort />
-
-			{#if cardCount > 0}
-				<div
-					class="shop-grid"
-					role="grid"
-					tabindex="-1"
-					aria-label={gridLabel}
-					bind:this={gridEl}
-					onfocusin={handleGridFocus}
-					onkeydown={handleGridKeydown}
-				>
-					{#each visibleItems as item, index (item.id)}
-						{#if isRuleSetItem(item)}
-							<RuleSetCard
-								{item}
-								owned={owned.has(item.id)}
-								selected={index === focusedCard}
-								onselect={() => openDetail(item)}
-							/>
-						{:else}
-							<MarketplaceCard
-								{item}
-								owned={owned.has(item.id)}
-								selected={index === focusedCard}
-								loadout={storefront}
-								wishlisted={storeShop.wishlist.has(item.id)}
-								wishlistCount={storeShop.wishlistCount(item.id)}
-								showWishlist={!guest}
-								onselect={() => openDetail(item)}
-								ontoggle={() => toggleWishlist(item)}
-							/>
-						{/if}
-					{/each}
-					{#each visiblePalettes as palette, index (palette.id)}
-						<PaletteCard
-							{palette}
-							price={lowestPrice(palette)}
-							selected={visibleItems.length + index === focusedCard}
-							onselect={() => openPalette(palette)}
-						/>
-					{/each}
-				</div>
-			{:else}
-				<p class="shop-empty font-tiny">
-					{sectionItems.length + paletteShelf.length > 0 ? noResultsLabel : emptyLabel}
-				</p>
-			{/if}
-		</main>
-
-		<aside
-			class="shop-preview"
-			aria-label={previewLabel}
-			data-preview-item={previewItemId ?? ""}
-			data-preview-shape={previewLoadout.shape}
-			data-preview-skin={previewLoadout.skin}
-			data-preview-eyes={previewLoadout.slots.eyes?.item ?? ""}
-			data-preview-head-top={previewLoadout.slots.head_top?.item ?? ""}
-		>
-			<AvatarStage loadout={previewLoadout} />
-		</aside>
-	</div>
-
-	{#if selected}
+	{#if confirming}
 		<PurchaseModal
-			item={selected}
-			owned={owned.has(selected.id)}
+			item={confirming}
+			owned={owned.has(confirming.id)}
 			{balance}
 			{guest}
 			loadout={storefront}
 			pending={buying}
 			onconfirm={confirmPurchase}
-			oncancel={closeDetail}
+			oncancel={closeConfirm}
 			onregister={registerFromShop}
 			error={buyError}
 		/>
@@ -639,109 +621,14 @@
 		padding: 1rem;
 	}
 
-	.shop-layout {
-		position: relative;
-		z-index: 1;
-		display: grid;
-		grid-template-columns: 3.5rem minmax(0, 1fr) minmax(14rem, 18rem);
-		gap: 1rem;
-		align-items: start;
-	}
-
-	.shop-sidebar-slot {
-		min-width: 0;
-	}
-
-	.shop-preview {
-		position: sticky;
-		top: 0.5rem;
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-		min-height: clamp(16rem, 42vh, 30rem);
-		overflow: hidden;
-		border: 2px solid var(--border);
-		background: color-mix(in srgb, var(--surface-deep) 82%, transparent);
-	}
-
 	.shop-main {
+		position: relative;
+		z-index: 1;
 		display: flex;
+		flex: 1;
 		flex-direction: column;
 		gap: 1rem;
 		min-width: 0;
-	}
-
-	.shop-hero-row {
-		display: grid;
-		grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-		gap: 0.75rem;
-		align-items: stretch;
-	}
-
-	.shop-hero-grid {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		grid-template-rows: repeat(2, minmax(0, 1fr));
-		gap: 0.5rem;
-	}
-
-	.shop-categories {
-		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-		gap: 0.75rem;
-	}
-
-	.shop-grid {
-		display: grid;
-		grid-template-columns: repeat(6, minmax(0, 1fr));
-		gap: 0.75rem;
-	}
-
-	.shop-empty {
-		position: relative;
-		z-index: 1;
-		margin: 0;
-		padding: 2rem 1rem;
-		text-align: center;
-		color: var(--text);
-	}
-
-	@media (max-width: 1200px) {
-		.shop-grid {
-			grid-template-columns: repeat(4, minmax(0, 1fr));
-		}
-	}
-
-	@media (max-width: 900px) {
-		.shop-layout {
-			grid-template-columns: minmax(0, 1fr);
-		}
-
-		.shop-sidebar-slot {
-			display: none;
-		}
-
-		.shop-preview {
-			position: static;
-			min-height: 18rem;
-		}
-
-		.shop-hero-row {
-			grid-template-columns: minmax(0, 1fr);
-		}
-
-		.shop-categories {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
-		}
-
-		.shop-grid {
-			grid-template-columns: repeat(3, minmax(0, 1fr));
-		}
-	}
-
-	@media (max-width: 600px) {
-		.shop-categories {
-			grid-template-columns: minmax(0, 1fr);
-		}
+		min-height: 0;
 	}
 </style>

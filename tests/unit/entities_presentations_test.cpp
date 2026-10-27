@@ -507,6 +507,57 @@ TEST_CASE("entities_presentations: exact key and star catch-all pass") {
     }
 }
 
+TEST_CASE("entities_presentations: a core sound id resolves a resolver sound") {
+    auto errors = ValidateEntity(R"({
+      "id": "dice",
+      "components": {
+        "outcome.resolver": {
+          "test_mod:six": { "sound": "sfx.action.play-card" }
+        }
+      }
+    })");
+    CHECK_FALSE(HasCheck(errors, "outcome.resolver.sound.missing"));
+}
+
+TEST_CASE("entities_presentations: a cue id resolves a resolver sound") {
+    TempModsRoot root;
+    WriteMod(root, "test_mod", kManifest);
+    WriteFile(root.root / "test_mod/assets/sfx/index.json", R"({
+      "id": "sfx", "license": "CC0-1.0", "author": "t", "slots": {},
+      "uni:sounds": { "format_version": "1.0.0",
+        "cues": { "roll": { "takes": [ { "src": "roll.m4a" } ] } } }
+    })");
+    const auto bytes = test_audio::AacFile();
+    std::ofstream out(root.root / "test_mod/assets/sfx/roll.m4a",
+                      std::ios::binary);
+    out.write(reinterpret_cast<const char*>(bytes.data()),
+              static_cast<std::streamsize>(bytes.size()));
+    out.close();
+    WriteFile(root.root / "test_mod/entities/dice.json", R"({
+      "id": "dice",
+      "components": {
+        "outcome.resolver": {
+          "test_mod:six": { "sound": "roll" }
+        }
+      }
+    })");
+
+    auto errors = ValidateModFrom(root);
+    CHECK_FALSE(HasCheck(errors, "outcome.resolver.sound.missing"));
+}
+
+TEST_CASE("entities_presentations: an unknown resolver sound is an error") {
+    auto errors = ValidateEntity(R"({
+      "id": "dice",
+      "components": {
+        "outcome.resolver": {
+          "test_mod:six": { "sound": "clack" }
+        }
+      }
+    })");
+    CHECK(HasCheck(errors, "outcome.resolver.sound.missing"));
+}
+
 // --- acceptance: dice_roll -> outcome_result -> outcome.resolver --------
 
 TEST_CASE("entities_presentations: dice_roll binds the loot outcome and the dice resolver covers it") {

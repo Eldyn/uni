@@ -38,8 +38,8 @@ describe("wardrobe navigation", () => {
 		expect(pathForScreen("wardrobe")).toBe("/wardrobe");
 	});
 
-	it("redirects the old /wardrobe entry to customisation", () => {
-		expect(screenForPath("/wardrobe")).toBe("customisation");
+	it("redirects the old /wardrobe entry to collection", () => {
+		expect(screenForPath("/wardrobe")).toBe("collection");
 	});
 
 	it("reaches the wardrobe editor for a logged-in account", () => {
@@ -65,24 +65,24 @@ describe("wardrobe navigation", () => {
 		expect(nav.current).not.toBe("wardrobe");
 	});
 
-	it("lands a cold load of /wardrobe on customisation once the session resolves", () => {
+	it("lands a cold load of /wardrobe on collection once the session resolves", () => {
 		const nav = new StoreNavigation("/wardrobe");
-		// The customisation guard fails at construction: auth is not restored yet.
+		// The collection guard fails at construction: auth is not restored yet.
 		expect(nav.current).toBe("main");
-		expect(nav.initialScreen).toBe("customisation");
+		expect(nav.initialScreen).toBe("collection");
 
 		authState.isLoggedIn = true;
 		nav.applyInitialScreen();
 
-		expect(nav.current).toBe("customisation");
+		expect(nav.current).toBe("collection");
 	});
 
-	it("lands a guest who cold loads /wardrobe on customisation", () => {
+	it("lands a guest who cold loads /wardrobe on collection", () => {
 		const nav = new StoreNavigation("/wardrobe");
 		authState.isGuest = true;
 		nav.applyInitialScreen();
 
-		expect(nav.current).toBe("customisation");
+		expect(nav.current).toBe("collection");
 	});
 
 	it("keeps an anonymous cold load of /wardrobe on home", () => {

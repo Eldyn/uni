@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PNG } from "pngjs";
 import { REGION_COLOURS, encodePng } from "../../../../scripts/avatar-placeholders.mjs";
 import { buildAsepriteArgs, checkStrip } from "../../../../scripts/avatar-export.mjs";
 
@@ -6,6 +7,29 @@ import { buildAsepriteArgs, checkStrip } from "../../../../scripts/avatar-export
 function blankRgba(width: number, height: number): Uint8Array {
 	return new Uint8Array(width * height * 4);
 }
+
+/** Every channel value appears, so a byte-order or alpha slip cannot hide. */
+function patternRgba(width: number, height: number): Uint8Array {
+	const rgba = new Uint8Array(width * height * 4);
+	for (let index = 0; index < rgba.length; index++) rgba[index] = (index * 37 + 11) & 0xff;
+	return rgba;
+}
+
+describe("encodePng", () => {
+	it("round-trips the RGBA pixels", () => {
+		const rgba = patternRgba(5, 3);
+		const decoded = PNG.sync.read(encodePng(5, 3, rgba));
+
+		expect([decoded.width, decoded.height]).toEqual([5, 3]);
+		expect([...decoded.data]).toEqual([...rgba]);
+	});
+
+	it("writes the same bytes for the same pixels", () => {
+		const rgba = patternRgba(5, 3);
+
+		expect(encodePng(5, 3, rgba).equals(encodePng(5, 3, rgba))).toBe(true);
+	});
+});
 
 describe("buildAsepriteArgs", () => {
 	it("returns the batch sheet arguments", () => {

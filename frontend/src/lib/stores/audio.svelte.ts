@@ -35,7 +35,9 @@ class StoreAudio {
 	sfxVolume = $state<number>(DEFAULT_SFX_VOLUME);
 
 	#music = new MusicPlayer();
-	#sfx = new SfxPlayer((id) => this.#definition(id));
+	#sfx = new SfxPlayer((id) => this.#definition(id), {
+		onVoiceEnd: (id) => this.#onVoiceEnd(id)
+	});
 	#loops = new Map<string, LoopHandle>();
 	#initialized = false;
 	#musicReady = $state(false);
@@ -198,6 +200,7 @@ class StoreAudio {
 	 * volume applies, e.g. to play an opponent's action quieter.
 	 */
 	playSfx(id: string, opts?: { pitch?: number; volume?: number; gain?: number }): void {
+		let pinned = false;
 		try {
 			const def = this.#definition(id);
 			const catalogGain = def?.volume ?? 1;
@@ -205,15 +208,45 @@ class StoreAudio {
 			// INFO: SFX files load on first play, so a muted sound is skipped
 			//       before it is ever fetched.
 			if (volume <= 0) return;
+			const modCue = storeModSounds.has(id);
 			// INFO: a mod cue loads lazily; the shot that triggered the fetch is
 			//       dropped, exactly like the core catalog on first play.
-			if (def === undefined && storeModSounds.has(id)) {
+			if (def === undefined && modCue) {
 				if (!storeModSounds.failed(id)) storeModSounds.load(id);
 				return;
 			}
-			this.#sfx.playSfx(id, { pitch: opts?.pitch, volume });
+			// INFO: the blob of a playing mod cue must survive eviction, so it is
+			//       pinned for the life of the voice. A core cue is never pinned.
+			if (modCue) {
+				storeModSounds.pin(id);
+				pinned = true;
+			}
+			const started = this.#sfx.playSfx(id, { pitch: opts?.pitch, volume });
+			if (!started) {
+				if (pinned) storeModSounds.unpin(id);
+				pinned = false;
+			}
 		} catch {
 			// INFO: Audio backend unavailable, silently drop the SFX.
+			if (pinned) storeModSounds.unpin(id);
+		}
+	}
+
+	/** Releases one voice's pins when the voice ends or fails. */
+	#onVoiceEnd(id: string): void {
+		if (!storeModSounds.has(id)) return;
+		storeModSounds.unpin(id);
+	}
+
+	/**
+	 * @brief Drops the cached Howl of a mod blob URL that the registry just
+	 *        revoked. The next play of that cue rebuilds it from a fresh blob.
+	 */
+	forgetSource(url: string): void {
+		try {
+			this.#sfx.forgetSource(url);
+		} catch {
+			// INFO: Audio backend unavailable, the stale Howl is already gone.
 		}
 	}
 

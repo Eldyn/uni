@@ -9,7 +9,7 @@ describe("pathForScreen / screenForPath", () => {
 		["lobby", "/lobby"],
 		["game", "/play"],
 		["stats", "/profile/stats"],
-		["customisation", "/customisation"]
+		["collection", "/collection"]
 	] satisfies Array<[AppScreen, string]>)("%s maps to %s and back", (screen, path) => {
 		expect(pathForScreen(screen)).toBe(path);
 		expect(screenForPath(path)).toBe(screen);
@@ -19,8 +19,12 @@ describe("pathForScreen / screenForPath", () => {
 		expect(screenForPath("/nonexistent")).toBeNull();
 	});
 
-	it("redirects the old wardrobe path to customisation", () => {
-		expect(screenForPath("/wardrobe")).toBe("customisation");
-		expect(pathForScreen("customisation")).toBe("/customisation");
+	it("redirects the old wardrobe path to collection", () => {
+		expect(screenForPath("/wardrobe")).toBe("collection");
+		expect(pathForScreen("collection")).toBe("/collection");
+	});
+
+	it("redirects the old customisation path to collection", () => {
+		expect(screenForPath("/customisation")).toBe("collection");
 	});
 });

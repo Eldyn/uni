@@ -97,18 +97,20 @@
 	<div class="purchase-modal">
 		<ItemDetail {item} {owned} {loadout} {error} />
 
-		<div class="purchase-balance">
-			<span class="purchase-balance-label font-tiny">{balanceLabel}</span>
-			<span class="purchase-balance-value" data-purchase-balance>
-				<BlankIcon label={currencyName} />{balance}
-			</span>
-		</div>
-		<div class="purchase-balance">
-			<span class="purchase-balance-label font-tiny">{balanceAfterLabel}</span>
-			<span class="purchase-balance-value" data-purchase-balance-after>
-				<BlankIcon label={currencyName} />{balanceAfter}
-			</span>
-		</div>
+		{#if !showUse}
+			<div class="purchase-balance">
+				<span class="purchase-balance-label font-tiny">{balanceLabel}</span>
+				<span class="purchase-balance-value" data-purchase-balance>
+					<BlankIcon label={currencyName} />{balance}
+				</span>
+			</div>
+			<div class="purchase-balance">
+				<span class="purchase-balance-label font-tiny">{balanceAfterLabel}</span>
+				<span class="purchase-balance-value" data-purchase-balance-after>
+					<BlankIcon label={currencyName} />{balanceAfter}
+				</span>
+			</div>
+		{/if}
 
 		<div class="purchase-actions">
 			{#if showUse}

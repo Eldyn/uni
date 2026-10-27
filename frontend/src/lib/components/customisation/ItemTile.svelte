@@ -1,28 +1,11 @@
 <!-- One square customisation tile: the item art on its rarity-tinted square and
      the accent outline when selected. An item the account does not own shows
      only the Blanks icon in the bottom-left corner; the tile carries no text. -->
-<script module lang="ts">
-	import { assetUrl } from "$lib/utils/assetUrl";
-	import type { CatalogueItem } from "$lib/avatar/types";
-
-	/** The art URL of a table cosmetic, or null for an avatar item. */
-	export function cosmeticArtUrl(item: CatalogueItem): string | null {
-		switch (item.slot) {
-			case "card_face":
-				return assetUrl(`/assets/${item.asset.path}/7.png`);
-			case "card_back":
-			case "playmat":
-				return assetUrl(`/assets/${item.asset.path}`);
-			default:
-				return null;
-		}
-	}
-</script>
-
 <script lang="ts">
 	import AvatarFit from "$components/common/AvatarFit.svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
+	import { cosmeticArtUrl } from "$lib/avatar/cosmeticArt";
 	import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
 	import { RARITY_COLOURS, rarityTileBackground } from "$lib/shop/rarity";
 	import type { CatalogueItem, Loadout } from "$lib/avatar/types";

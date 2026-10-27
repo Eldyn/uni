@@ -37,7 +37,7 @@ export interface ModSoundCue {
 }
 
 export interface ModSoundsDeps {
-	fetchBytes: (url: string) => Promise<ArrayBuffer>;
+	fetchBytes: (url: string, signal?: AbortSignal) => Promise<ArrayBuffer>;
 	/** Decode for the post-fetch duration/channel check. */
 	decode?: (bytes: ArrayBuffer) => Promise<{ durationMs: number; channels: number }>;
 	createObjectUrl?: (blob: Blob) => string;
@@ -46,11 +46,16 @@ export interface ModSoundsDeps {
 	origin?: () => string;
 	report?: { warn: (...args: unknown[]) => void; error: (...args: unknown[]) => void };
 	onChange?: () => void;
+	/** Called with the blob URL of a held sound that leaves the registry, so a
+	 *  player can drop the decoded Howl that still points at it. */
+	onEvict?: (url: string) => void;
 	now?: () => number;
 }
 
 interface HeldSound {
 	url: string;
+	/** The cue that holds the blob; a pin on it keeps the blob alive. */
+	cueId: string;
 	format: string[];
 	codec: ModSoundCodec;
 	compressedBytes: number;
@@ -109,7 +114,12 @@ export class ModSounds {
 	#states = new Map<string, CueState>();
 	#held = new Map<string, HeldSound>();
 	#logged = new Set<string>();
+	#pins = new Map<string, number>();
+	/** Cache key of the installed registry, or null when none was given. */
+	#cacheKey: string | null = null;
 	#generation = 0;
+	/** Aborts the fetches of the current generation; replaced on clear. */
+	#aborts = new AbortController();
 
 	constructor(deps: ModSoundsDeps) {
 		this.#deps = deps;
@@ -123,9 +133,22 @@ export class ModSounds {
 		return this.#deps.now?.() ?? Date.now();
 	}
 
-	/** Reads `mods[].sounds` of a `defs` packet. Replaces the previous registry. */
-	ingestDefs(payload: unknown): void {
+	/**
+	 * @brief Reads `mods[].sounds` of a `defs` packet. Replaces the previous
+	 *        registry, unless the same `cacheKey` arrives again while a
+	 *        registry is installed: the decodable blobs are already right.
+	 */
+	ingestDefs(payload: unknown, cacheKey?: string | null): void {
+		if (
+			cacheKey !== undefined &&
+			cacheKey !== null &&
+			cacheKey === this.#cacheKey &&
+			this.#cues.size > 0
+		) {
+			return;
+		}
 		this.clear();
+		this.#cacheKey = cacheKey ?? null;
 		if (!isRecord(payload) || !Array.isArray(payload.mods)) return;
 		for (const rawMod of payload.mods) {
 			if (!isRecord(rawMod) || typeof rawMod.id !== "string") continue;
@@ -201,6 +224,26 @@ export class ModSounds {
 		return this.#cues.has(id);
 	}
 
+	/**
+	 * @brief Holds the blob of a playing cue against eviction. Pins nest, so
+	 *        every `pin` needs its own `unpin`.
+	 */
+	pin(id: string): void {
+		this.#pins.set(id, (this.#pins.get(id) ?? 0) + 1);
+	}
+
+	/** Releases one pin of the cue; the last one makes it evictable again. */
+	unpin(id: string): void {
+		const count = this.#pins.get(id);
+		if (count === undefined) return;
+		if (count <= 1) this.#pins.delete(id);
+		else this.#pins.set(id, count - 1);
+	}
+
+	#isPinned(id: string): boolean {
+		return (this.#pins.get(id) ?? 0) > 0;
+	}
+
 	/** The validated cue listing, if the active `defs` declares it. */
 	cue(id: string): ModSoundCue | undefined {
 		return this.#cues.get(id);
@@ -268,6 +311,7 @@ export class ModSounds {
 
 	async #load(cue: ModSoundCue): Promise<void> {
 		const generation = this.#generation;
+		const signal = this.#aborts.signal;
 		const take = this.#pickTake(cue);
 		if (take === null) {
 			this.#fail(cue.id, generation, "no take of a codec this engine decodes");
@@ -275,7 +319,7 @@ export class ModSounds {
 		}
 		let held: HeldSound | null = null;
 		try {
-			const bytes = await this.#deps.fetchBytes(take.url);
+			const bytes = await this.#deps.fetchBytes(take.url, signal);
 			if (!(await verifyAssetBytes(bytes, take.hash))) {
 				this.#fail(cue.id, generation, "the bytes do not match the hash of the defs");
 				return;
@@ -299,6 +343,7 @@ export class ModSounds {
 			const url = create(blob);
 			held = {
 				url,
+				cueId: cue.id,
 				format: [take.codec === "aac" ? AAC_FORMAT : OPUS_FORMAT],
 				codec: take.codec,
 				compressedBytes: bytes.byteLength,
@@ -341,11 +386,13 @@ export class ModSounds {
 		if (compressed <= MAX_COMPRESSED_HELD && decoded <= MAX_DECODED_HELD) return;
 		const candidates = [...this.#held.entries()]
 			.filter(([hash]) => hash !== keepHash)
+			.filter(([hash, held]) => !this.#isPinned(held.cueId))
 			.filter(([, held]) => this.#now - held.lastUsed >= MIN_EVICTION_AGE_MS)
 			.sort((a, b) => a[1].lastUsed - b[1].lastUsed);
 		for (const [hash, held] of candidates) {
 			if (compressed <= MAX_COMPRESSED_HELD && decoded <= MAX_DECODED_HELD) break;
 			revoke(held.url);
+			this.#deps.onEvict?.(held.url);
 			this.#held.delete(hash);
 			compressed -= held.compressedBytes;
 			decoded -= held.decodedBytes;
@@ -371,11 +418,18 @@ export class ModSounds {
 	/** Drops the registry, aborts the generation and unloads every mod blob. */
 	clear(): void {
 		this.#generation += 1;
+		this.#aborts.abort();
+		this.#aborts = new AbortController();
 		this.#cues.clear();
 		this.#states.clear();
 		this.#logged.clear();
+		this.#pins.clear();
+		this.#cacheKey = null;
 		const revoke = this.#deps.revokeObjectUrl ?? ((url: string) => URL.revokeObjectURL(url));
-		for (const held of this.#held.values()) revoke(held.url);
+		for (const held of this.#held.values()) {
+			revoke(held.url);
+			this.#deps.onEvict?.(held.url);
+		}
 		this.#held.clear();
 		this.#deps.onChange?.();
 	}

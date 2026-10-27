@@ -1,10 +1,15 @@
 import { describe, it, expect } from "vitest";
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
 import {
 	PersistentFaceStore,
 	createIndexedDbFaceStoreBackend,
 	createMemoryFaceStoreBackend,
 	type StoredFace
 } from "$components/game/three/atlasFaceStore";
+
+const FACE_DB_NAME = "uni-card-faces";
+const FACE_STORE_NAME = "faces";
 
 const FACE_BYTES = 43 * 60 * 4;
 
@@ -88,12 +93,36 @@ describe("atlasFaceStore", () => {
 	});
 
 	it("round-trips through the IndexedDB backend", async () => {
-		// INFO: vitest runs without IndexedDB and fake-indexeddb is not a
-		// dependency, so this exercises the backend's in-memory fallback.
+		globalThis.indexedDB = new IDBFactory();
 		const backend = createIndexedDbFaceStoreBackend();
 		await backend.write(record("x", 4, { k: 1 }));
 		expect((await backend.read("x"))?.data.byteLength).toBe(4);
 		await backend.remove("x");
 		expect(await backend.read("x")).toBeUndefined();
+	});
+
+	it("opens a store written by the previous opener without an upgrade", async () => {
+		globalThis.indexedDB = new IDBFactory();
+		const oldStore = record("old", 4);
+		const old = await new Promise<IDBDatabase>((resolve, reject) => {
+			const request = indexedDB.open(FACE_DB_NAME, 1);
+			request.onupgradeneeded = () => {
+				request.result.createObjectStore(FACE_STORE_NAME, { keyPath: "hash" });
+			};
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = () => reject(request.error);
+		});
+		await new Promise<void>((resolve, reject) => {
+			const tx = old.transaction(FACE_STORE_NAME, "readwrite");
+			tx.objectStore(FACE_STORE_NAME).put({ ...oldStore, lastUsed: 7 });
+			tx.oncomplete = () => resolve();
+			tx.onerror = () => reject(tx.error);
+		});
+		old.close();
+
+		const row = await createIndexedDbFaceStoreBackend().read("old");
+
+		expect(row?.lastUsed).toBe(7);
+		expect([...(row?.data ?? [])]).toEqual([...oldStore.data]);
 	});
 });

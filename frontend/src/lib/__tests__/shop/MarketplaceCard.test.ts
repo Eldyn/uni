@@ -156,3 +156,139 @@ describe("MarketplaceCard", () => {
 		expect(footer).toMatch(/bottom:\s*0/);
 	});
 });
+
+const NOW = Date.parse("2026-10-26T12:00:00Z");
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function isoAt(offsetMs: number): string {
+	return new Date(NOW + offsetMs).toISOString();
+}
+
+function eyesItem(overrides: Partial<CatalogueItem> = {}): CatalogueItem {
+	return makeItem({ id: "uni:eyes_dot", slot: "eyes", name: "Dot", ...overrides });
+}
+
+function saleItem(untilOffsetMs: number): CatalogueItem {
+	return eyesItem({
+		price: 100,
+		sale: { price: 60, from: isoAt(-DAY_MS), until: isoAt(untilOffsetMs) }
+	});
+}
+
+describe("MarketplaceCard type plate", () => {
+	it("shows the item type with its localized label", () => {
+		const { container } = renderCard(eyesItem(), { nowMs: NOW });
+
+		const plate = container.querySelector(".type-plate");
+		expect(plate).toHaveAttribute("data-type", "avatar");
+		expect(plate).toHaveTextContent("Avatar");
+		expect(plate).toHaveAttribute("aria-hidden", "true");
+	});
+
+	it("draws the plate border with pixel-bordered, filled with the type colour", () => {
+		const { container } = renderCard(eyesItem(), { nowMs: NOW });
+
+		const plate = container.querySelector(".type-plate");
+		expect(plate).toHaveClass("pixel-bordered");
+		expect(plate).not.toHaveClass("pixel-corners");
+
+		const plateRules = [...cardSource.matchAll(/([^{}]*\.type-plate[^{}]*)\{([^}]*)\}/g)]
+			.filter(([, selector]) => !selector.includes("data-type"))
+			.map(([, , body]) => body)
+			.join("\n");
+		expect(plateRules).not.toMatch(/border:\s*2px solid/);
+		expect(plateRules).not.toMatch(/background:/);
+		expect(plateRules).toMatch(/--pc-fill:\s*var\(--type-colour\)/);
+	});
+
+	it("can hide the plate", () => {
+		const { container } = renderCard(eyesItem(), { nowMs: NOW, showTypePlate: false });
+
+		expect(container.querySelector(".type-plate")).toBeNull();
+	});
+});
+
+describe("MarketplaceCard NEW flag", () => {
+	it("flags an item added three days ago", () => {
+		const { container } = renderCard(eyesItem({ added: isoAt(-3 * DAY_MS) }), { nowMs: NOW });
+
+		const flag = container.querySelector(".new-flag");
+		expect(flag).toHaveTextContent("NEW");
+		expect(flag).toHaveAttribute("aria-hidden", "true");
+	});
+
+	it("does not flag an old item", () => {
+		const { container } = renderCard(eyesItem({ added: isoAt(-90 * DAY_MS) }), { nowMs: NOW });
+
+		expect(container.querySelector(".new-flag")).toBeNull();
+	});
+
+	it("does not flag an owned item", () => {
+		const { container } = renderCard(eyesItem({ added: isoAt(-3 * DAY_MS) }), {
+			nowMs: NOW,
+			owned: true
+		});
+
+		expect(container.querySelector(".new-flag")).toBeNull();
+	});
+});
+
+describe("MarketplaceCard sale price", () => {
+	it("strikes the old price and shows the sale price and the percent off", () => {
+		const { container } = renderCard(saleItem(DAY_MS), { nowMs: NOW });
+
+		expect(container.querySelector("s.price-old")).toHaveTextContent("100");
+		expect(container.querySelector(".price-current")).toHaveTextContent("60");
+		expect(container.querySelector(".marketplace-price")).toContainElement(
+			screen.getByRole("img", { name: "Blank" })
+		);
+		expect(container.querySelector(".sale-flag")).toHaveTextContent("-40%");
+	});
+
+	it("shows the plain price when the sale has ended", () => {
+		const { container } = renderCard(saleItem(-60 * 60 * 1000), { nowMs: NOW });
+
+		expect(container.querySelector("s.price-old")).toBeNull();
+		expect(container.querySelector(".sale-flag")).toBeNull();
+		expect(container.querySelector(".price-current")).toHaveTextContent("100");
+	});
+
+	it("shows only OWNED for an owned item on sale", () => {
+		const { container } = renderCard(saleItem(DAY_MS), { nowMs: NOW, owned: true });
+
+		expect(container.querySelector(".marketplace-owned")).toHaveTextContent("OWNED");
+		expect(container.querySelector(".marketplace-price")).toBeNull();
+		expect(container.querySelector(".sale-flag")).toBeNull();
+	});
+
+	it("colours the sale flag red", () => {
+		expect(cssBlock(cardSource, ".sale-flag")).toMatch(/var\(--redCard\)/);
+	});
+});
+
+describe("MarketplaceCard open button", () => {
+	it("names the item, its type and its price", () => {
+		renderCard(saleItem(DAY_MS), { nowMs: NOW });
+
+		const button = screen.getByRole("button", { name: /dot/i });
+		expect(button).toHaveAccessibleName(expect.stringContaining("Avatar"));
+		expect(button).toHaveAccessibleName(expect.stringContaining("60"));
+		expect(button).toHaveAccessibleName(expect.stringContaining("-40%"));
+	});
+
+	it("names OWNED instead of a price for an owned item", () => {
+		renderCard(eyesItem(), { nowMs: NOW, owned: true });
+
+		const button = screen.getByRole("button", { name: /dot/i });
+		expect(button).toHaveAccessibleName(expect.stringContaining("OWNED"));
+		expect(button).not.toHaveAccessibleName(expect.stringContaining("80"));
+	});
+
+	it("opens once on Enter", async () => {
+		const { onselect } = renderCard(eyesItem(), { nowMs: NOW });
+
+		await fireEvent.keyDown(screen.getByRole("button", { name: /dot/i }), { key: "Enter" });
+
+		expect(onselect).toHaveBeenCalledTimes(1);
+	});
+});

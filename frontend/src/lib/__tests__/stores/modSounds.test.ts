@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 import { storeModSounds } from "$stores/modSounds.svelte";
 
 const HASH = "74f81fe167d99b4cb41d6d0ccda82278caee9f3e2f25d5e5a3936ff3dcec60d0";
@@ -35,6 +35,7 @@ function payload(): unknown {
 
 describe("storeModSounds", () => {
 	beforeEach(() => {
+		vi.unstubAllGlobals();
 		storeModSounds.clear();
 	});
 
@@ -62,5 +63,45 @@ describe("storeModSounds", () => {
 			]
 		});
 		expect(storeModSounds.has("sfxmod:sfx.ui.tick")).toBe(false);
+	});
+
+	it("keeps the registry when the cache key is unchanged", async () => {
+		storeModSounds.ingestDefs(payload(), "key-1");
+		storeModSounds.load("sfxmod:apple");
+		await vi.waitFor(() => expect(storeModSounds.failed("sfxmod:apple")).toBe(true));
+
+		storeModSounds.ingestDefs(payload(), "key-1");
+
+		expect(storeModSounds.failed("sfxmod:apple")).toBe(true);
+	});
+
+	it("replaces the registry when the cache key changes", async () => {
+		storeModSounds.ingestDefs(payload(), "key-1");
+		storeModSounds.load("sfxmod:apple");
+		await vi.waitFor(() => expect(storeModSounds.failed("sfxmod:apple")).toBe(true));
+
+		storeModSounds.ingestDefs(payload(), "key-2");
+
+		expect(storeModSounds.has("sfxmod:apple")).toBe(true);
+		expect(storeModSounds.failed("sfxmod:apple")).toBe(false);
+	});
+
+	it("forwards an abort signal to the fetch of a cue", () => {
+		const response = { ok: true, arrayBuffer: async () => new ArrayBuffer(5) };
+		const fetchSpy = vi.fn(async () => response);
+		vi.stubGlobal("fetch", fetchSpy);
+		const opus = payload() as {
+			mods: { sounds: { takes: { codec: string }[] }[] }[];
+		};
+		opus.mods[0].sounds[0].takes[0].codec = "opus";
+
+		storeModSounds.ingestDefs(opus);
+		storeModSounds.load("sfxmod:apple");
+
+		expect(fetchSpy).toHaveBeenCalledWith(
+			"/assets/sfxmod/sfx/sound/low/abcd1234",
+			expect.objectContaining({ credentials: "omit", signal: expect.any(AbortSignal) })
+		);
+		vi.unstubAllGlobals();
 	});
 });

@@ -1232,39 +1232,36 @@ describe("createMatchEventBeatController", () => {
 
 			expect(h.cardRegistry.enqueue).not.toHaveBeenCalled();
 		});
-	});
 
-	it("stays silent for animation sounds while the tab is hidden or fast-forwarding", () => {
-		storeAuth.username = "me";
-		storeGame.state = baseState();
-		storeAnimation.enabled = true;
-		const h = harness();
-		const playSfx = vi.spyOn(storeAudio, "playSfx").mockImplementation(() => {});
-		const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
-		const skipBeat = (seq: number): MatchEventBeat => ({
-			seq,
-			kind: "turn",
-			from: "me",
-			to: "bob",
-			direction: 1,
-			deadlineMs: 1000,
-			skipped: ["carol"]
+		it("stays silent for animation sounds while the tab is hidden or fast-forwarding", () => {
+			storeAuth.username = "me";
+			storeGame.state = threeSeatState([7]);
+			const h = harness();
+			const playSfx = vi.spyOn(storeAudio, "playSfx").mockImplementation(() => {});
+			const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+			const swap = (seq: number): MatchEventBeat => ({
+				seq,
+				kind: "hands_swap",
+				a: "bob",
+				b: "cara",
+				aSize: 2,
+				bSize: 1
+			});
+
+			h.fire(swap(30));
+			expect(playSfx).not.toHaveBeenCalled();
+
+			hidden.mockReturnValue(false);
+			(h.cardRegistry as unknown as { isFastForwarding: boolean }).isFastForwarding = true;
+			h.fire(swap(31));
+			expect(playSfx).not.toHaveBeenCalled();
+
+			(h.cardRegistry as unknown as { isFastForwarding: boolean }).isFastForwarding = false;
+			h.fire(swap(32));
+			expect(playSfx).toHaveBeenCalledWith("sfx.hands.swap", expect.anything());
+			hidden.mockRestore();
+			playSfx.mockRestore();
 		});
-
-		h.fire(skipBeat(30));
-		expect(playSfx).not.toHaveBeenCalled();
-
-		hidden.mockReturnValue(false);
-		(h.cardRegistry as unknown as { isFastForwarding: boolean }).isFastForwarding = true;
-		h.fire(skipBeat(31));
-		expect(playSfx).not.toHaveBeenCalled();
-
-		(h.cardRegistry as unknown as { isFastForwarding: boolean }).isFastForwarding = false;
-		h.fire(skipBeat(32));
-		expect(playSfx).toHaveBeenCalledWith("sfx.invalid", expect.anything());
-		hidden.mockRestore();
-		playSfx.mockRestore();
-		storeTurnSkip.finish();
 	});
 
 	it("enqueues synthetic staggered moves for an opponent draw", () => {

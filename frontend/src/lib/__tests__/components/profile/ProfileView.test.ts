@@ -204,22 +204,22 @@ describe("ProfileView", () => {
 		expect(screen.queryByRole("button", { name: /verify/i })).not.toBeInTheDocument();
 	});
 
-	it("shows the Customisation button for the owner and calls oncustomise", async () => {
+	it("shows the My Collection button for the owner and calls oncustomise", async () => {
 		const oncustomise = vi.fn();
 		render(ProfileView, {
 			props: { profile: makeProfile(makeStats()), isOwn: true, status: "ready", oncustomise }
 		});
 
-		await fireEvent.click(screen.getByRole("button", { name: "Customisation" }));
+		await fireEvent.click(screen.getByRole("button", { name: "My Collection" }));
 		expect(oncustomise).toHaveBeenCalledTimes(1);
 	});
 
-	it("hides the Customisation button on another player's profile", () => {
+	it("hides the My Collection button on another player's profile", () => {
 		render(ProfileView, {
 			props: { profile: makeProfile(makeStats()), isOwn: false, status: "ready" }
 		});
 
-		expect(screen.queryByRole("button", { name: "Customisation" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "My Collection" })).not.toBeInTheDocument();
 	});
 
 	it("marks the four plain stat numbers white and leaves the rank number alone", () => {

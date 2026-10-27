@@ -19,6 +19,18 @@ export interface TextureLoaderLike {
 const GLYPH_PX = 128;
 
 /**
+ * @brief The declared content-hash prefix at the end of a server asset URL.
+ *
+ * `AssetIndex::Url` ends in the 16-hex prefix of the file's SHA-256, which the
+ * verifier accepts as a 64-bit pin. Returns null when the URL carries no such
+ * segment (an older or hand-written URL), so the caller can key by URL instead.
+ */
+export function contentHashFromUrl(url: string): string | null {
+	const segment = url.split(/[?#]/, 1)[0]?.split("/").pop() ?? "";
+	return /^[0-9a-f]{16,64}$/i.test(segment) ? segment.toLowerCase() : null;
+}
+
+/**
  * @class TrustedImageLoader
  * @brief Loads mod art through the trust pipeline: origin allowlist, a
  * credential-free fetch, and a SHA-256 check against the declared hash before

@@ -31,6 +31,13 @@ describe("cardFaceAtlas", () => {
 		expect(faceKeyHash(turned1)).not.toBe(faceKeyHash(front));
 	});
 
+	it("ignores fields outside the baked face", () => {
+		const plain: CardFaceKey = { type: "red", value: "5", turned: false };
+		const composed = { ...plain, cacheKey: "face:different" } as CardFaceKey;
+
+		expect(faceKeyHash(composed)).toBe(faceKeyHash(plain));
+	});
+
 	it("hashes wild colors and art versions distinctly", () => {
 		const wild1: CardFaceKey = { type: "white", value: "jolly", wildColor: "red", turned: false };
 		const wild2: CardFaceKey = { type: "white", value: "jolly", wildColor: "blue", turned: false };

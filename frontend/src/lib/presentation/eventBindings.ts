@@ -394,6 +394,25 @@ export class BindingRegistry {
 	forEvent(eventId: string): Binding[] {
 		return this.#byEvent.get(eventId) ?? [];
 	}
+
+	/**
+	 * @brief The qualified cue ids of every sound a binding case names, in
+	 *        first-seen order and each once. A dotless sound is qualified with
+	 *        its binding's mod, exactly as `presentEvent` plays it.
+	 */
+	soundIds(): string[] {
+		const ids = new Set<string>();
+		for (const bindings of this.#byEvent.values()) {
+			for (const binding of bindings) {
+				for (const bindingCase of binding.cases) {
+					for (const cue of bindingCase.sounds) {
+						ids.add(qualifySound(binding.id, cue.sound));
+					}
+				}
+			}
+		}
+		return [...ids];
+	}
 }
 
 /**

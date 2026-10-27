@@ -55,7 +55,7 @@
 		onRetry={loadStats}
 		onLeaderboard={() => storeNavigation.goto("stats")}
 		onRegister={() => storeNavigation.gotoAuth("register")}
-		oncustomise={() => storeNavigation.goto("customisation")}
+		oncustomise={() => storeNavigation.goto("collection")}
 	>
 		{#snippet account()}
 			<ProfileAccount />

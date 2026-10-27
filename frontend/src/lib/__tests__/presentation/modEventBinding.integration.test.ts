@@ -295,7 +295,7 @@ describe("a mod event through the presentation binding", () => {
 	});
 
 	it("plays exactly one play cue for the actor and leaves the core click cue out", async () => {
-		ingestUni("play.json");
+		ingestUni("play.json", "play_sound.json");
 		seatAs("player0");
 		const h = harness();
 
@@ -313,8 +313,32 @@ describe("a mod event through the presentation binding", () => {
 		expect(playSfx.mock.calls.some(([id]) => id === "sfx.action.play-card")).toBe(false);
 	});
 
+	it("plays exactly one play cue for the viewer's own play that carries uni:own_log", async () => {
+		ingestUni("play.json", "play_sound.json");
+		seatAs("player0");
+		const h = harness();
+
+		h.deliver({
+			id: "card_played",
+			actor: "player0",
+			sequence: 36,
+			round: 0,
+			turn: 0,
+			payload: {
+				player: "player0",
+				card: 42,
+				from_zone_ordinal: 0,
+				tags: ["uni:own_log"]
+			}
+		});
+		await flush();
+
+		expect(playSfx.mock.calls.filter(([id]) => id === "uni:play")).toHaveLength(1);
+		expect(playSfx.mock.calls.some(([id]) => id === "sfx.action.play-card")).toBe(false);
+	});
+
 	it("plays exactly one play cue for another seat's card_played", async () => {
-		ingestUni("play.json");
+		ingestUni("play.json", "play_sound.json");
 		seatAs("player0");
 		const h = harness();
 
@@ -329,10 +353,11 @@ describe("a mod event through the presentation binding", () => {
 		await flush();
 
 		expect(playSfx.mock.calls.filter(([id]) => id === "uni:play")).toHaveLength(1);
+		expect(partyLines().map((line) => line.logKey)).toEqual(["uni:log.play"]);
 	});
 
 	it("plays exactly one play cue for a wild card_played", async () => {
-		ingestUni("play.json");
+		ingestUni("play.json", "play_sound.json");
 		seatAs("player0");
 		const h = harness();
 
@@ -381,7 +406,7 @@ describe("a mod event through the presentation binding", () => {
 	])(
 		"plays exactly one play cue across a %s auto play's card_played + auto_played pair",
 		async (_label, tags) => {
-			ingestUni("play.json", "auto_play.json");
+			ingestUni("play.json", "play_sound.json", "auto_play.json");
 			seatAs("player0");
 			const h = harness();
 
@@ -406,6 +431,25 @@ describe("a mod event through the presentation binding", () => {
 			expect(playSfx.mock.calls.filter(([id]) => id === "uni:play")).toHaveLength(1);
 		}
 	);
+
+	it("plays exactly one skip cue and leaves the core invalid cue out", async () => {
+		ingestUni("skip.json");
+		seatAs("player0");
+		const h = harness();
+
+		h.deliver({
+			id: "turn_skipped",
+			actor: "player1",
+			sequence: 80,
+			round: 0,
+			turn: 0,
+			payload: { target: "player0" }
+		});
+		await flush();
+
+		expect(playSfx.mock.calls.filter(([id]) => id === "uni:skip")).toHaveLength(1);
+		expect(playSfx.mock.calls.some(([id]) => id === "sfx.invalid")).toBe(false);
+	});
 
 	it("plays exactly one reverse cue per direction_changed", async () => {
 		ingestUni("reverse.json");

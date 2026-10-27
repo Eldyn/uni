@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { beforeEach, describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 
 const lobbyState = { current: null as { invite_code: string; members: unknown[] } | null };
 
@@ -14,8 +16,15 @@ const { avatarState } = vi.hoisted(() => ({
 	avatarState: { loadout: null as { shape: string; skin: string; slots: object } | null }
 }));
 
+const { navState } = vi.hoisted(() => ({ navState: { current: "lobbies" } }));
+
 vi.mock("$lib/stores/navigation.svelte", () => ({
-	storeNavigation: { current: "lobbies", goto: vi.fn(() => true) }
+	storeNavigation: {
+		get current() {
+			return navState.current;
+		},
+		goto: vi.fn(() => true)
+	}
 }));
 vi.mock("$lib/stores/auth.svelte", () => ({
 	storeAuth: { username: "eldyn", avatar: "", isGuest: false }
@@ -64,6 +73,7 @@ vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 
 import TopBar from "$components/shell/TopBar.svelte";
 import { storeAuth } from "$stores/auth.svelte";
+import { storeNavigation } from "$stores/navigation.svelte";
 
 describe("TopBar", () => {
 	beforeEach(() => {
@@ -75,11 +85,42 @@ describe("TopBar", () => {
 		balanceState.balance = 1500;
 		balanceState.status = "ready";
 		storeAuth.isGuest = false;
+		navState.current = "lobbies";
+	});
+
+	it("titles the collection screen My Collection", () => {
+		navState.current = "collection";
+		render(TopBar);
+		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("My Collection");
+	});
+
+	it.each([
+		{ from: "shop", label: "Switch to My Collection", target: "collection" },
+		{ from: "collection", label: "Switch to Shop", target: "shop" }
+	])("swaps $from to $target from the title", async ({ from, label, target }) => {
+		navState.current = from;
+		vi.mocked(storeNavigation.goto).mockClear();
+		render(TopBar);
+
+		await fireEvent.click(screen.getByRole("button", { name: label }));
+
+		expect(storeNavigation.goto).toHaveBeenCalledWith(target, { replace: true });
+	});
+
+	it.each(["main", "decks"])("has no title swap on %s", (current) => {
+		navState.current = current;
+		render(TopBar);
+		expect(screen.queryByRole("button", { name: /^Switch to/ })).not.toBeInTheDocument();
 	});
 
 	it("shows the username", () => {
 		render(TopBar);
 		expect(screen.getByText("eldyn")).toBeInTheDocument();
+	});
+
+	it("names the identity button after the user even when its label is hidden", () => {
+		render(TopBar);
+		expect(screen.getByRole("button", { name: /eldyn/ })).toHaveClass("shell-topbar-identity");
 	});
 
 	it("shows the Blank balance chip at the far right, after the identity button", () => {
@@ -182,5 +223,82 @@ describe("TopBar", () => {
 		const glyph = container.querySelector(".pixelart-icons-font-clock");
 		expect(glyph).toBeInTheDocument();
 		expect(glyph).toHaveClass("text-gold");
+	});
+});
+
+describe("TopBar title CSS", () => {
+	const source = readFileSync(
+		resolve(__dirname, "../../../components/shell/TopBar.svelte"),
+		"utf8"
+	);
+	const rulesFor = (selector: string, css: string = source) =>
+		[...css.matchAll(new RegExp(`${selector.replace(/[.]/g, "\\.")}\\s*\\{([^}]*)\\}`, "g"))].map(
+			(match) => match[1]
+		);
+	const bottomBarBlocks = [
+		...source.matchAll(
+			/@media \(max-width: 767px\) and \(min-height: 600px\)\s*\{([\s\S]*?)\n\t\}/g
+		)
+	].map((match) => match[1]);
+
+	it("keeps the title on one line and ellipsizes it as a last resort", () => {
+		const titleRule = rulesFor(".shell-topbar-title").join("\n");
+		expect(titleRule).toMatch(/white-space:\s*nowrap/);
+		expect(titleRule).toMatch(/min-width:\s*0/);
+		expect(titleRule).toMatch(/overflow:\s*hidden/);
+		expect(titleRule).toMatch(/text-overflow:\s*ellipsis/);
+	});
+
+	it("shrinks the title on the bottom-bar layout", () => {
+		const compactTitle = bottomBarBlocks
+			.flatMap((block) => rulesFor(".shell-topbar-title", block))
+			.join("\n");
+		expect(compactTitle).toMatch(/font-size:/);
+	});
+
+	it("hides the username label on the bottom-bar layout only", () => {
+		const compactUsername = bottomBarBlocks
+			.flatMap((block) => rulesFor(".shell-topbar-username", block))
+			.join("\n");
+		expect(compactUsername).toMatch(/display:\s*none/);
+		const outsideBottomBar = bottomBarBlocks.reduce((css, block) => css.replace(block, ""), source);
+		expect(rulesFor(".shell-topbar-username", outsideBottomBar)).toEqual([]);
+	});
+
+	it("draws the swap glyph in the heading colour", () => {
+		const swapRule = rulesFor(".shell-topbar-swap").join("\n");
+		expect(swapRule).toMatch(/color:\s*var\(--text-h\)/);
+	});
+
+	it("gives the chromeless swap button a visible keyboard focus ring", () => {
+		const focusRule = rulesFor(".shell-topbar-swap:focus-visible").join("\n");
+		expect(focusRule).toMatch(/outline:\s*2px solid var\(--accent\)/);
+	});
+
+	it("sizes the swap glyph proportionally to the title", () => {
+		const swapRule = rulesFor(".shell-topbar-swap").join("\n");
+		expect(swapRule).toMatch(/font-size:/);
+	});
+
+	it("boxes the swap button with the shell's 2px pixel border", () => {
+		const swapRule = rulesFor(".shell-topbar-swap").join("\n");
+		expect(swapRule).toMatch(/border:\s*2px solid var\(--border\)/);
+		expect(source).toMatch(/class="shell-topbar-swap pixel-corners"/);
+	});
+
+	it("turns the swap box accent on hover and focus", () => {
+		for (const state of [":hover", ":focus-visible"]) {
+			const stateRule = rulesFor(`.shell-topbar-swap${state}`).join("\n");
+			expect(stateRule).toMatch(/border-color:\s*var\(--accent\)/);
+			expect(stateRule).toMatch(/color:\s*var\(--accent\)/);
+		}
+	});
+
+	it("draws the swap glyph at 24px or more on the bottom-bar layout", () => {
+		const compactSize = bottomBarBlocks
+			.flatMap((block) => rulesFor(".shell-topbar", block))
+			.join("\n")
+			.match(/--swap-glyph-size:\s*(\d+)px/);
+		expect(Number(compactSize?.[1])).toBeGreaterThanOrEqual(24);
 	});
 });

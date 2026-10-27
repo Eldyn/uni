@@ -2,6 +2,7 @@
 	import { storeNavigation, pathForScreen } from "$stores/navigation.svelte";
 	import type { AppScreen } from "$stores/navigation.svelte";
 	import { storeMenu } from "$stores/menu.svelte";
+	import { storeShopSpace } from "$stores/shopSpace.svelte";
 	import { acceleratorKey } from "$lib/actions/keyboardAccelerators";
 	import { clickOutside } from "$components/common/actions/clickOutside";
 	import MenuGrid from "./MenuGrid.svelte";
@@ -9,16 +10,25 @@
 	import * as m from "$lib/paraglide/messages.js";
 
 	interface Destination {
+		/** Stable `{#each}` key: the shop entry's `screen` follows the last shop space tab. */
+		id: string;
 		screen: AppScreen;
 		label: string;
 		icon: string;
 		/** Permanent per-item color (CSS custom property value), independent of active state. */
 		color: string;
 		key: string;
+		/** Screens that highlight this destination; defaults to `[screen]`. */
+		activeScreens?: AppScreen[];
 	}
+
+	let { hasContext = false }: { hasContext?: boolean } = $props();
+
+	const SHOP_SPACE_SCREENS: AppScreen[] = ["shop", "collection"];
 
 	const DESTINATIONS = $derived<Destination[]>([
 		{
+			id: "home",
 			screen: "main",
 			label: m.nav_home({}, { locale: storeI18n.locale }),
 			icon: "pixelart-icons-font-home",
@@ -26,6 +36,7 @@
 			key: acceleratorKey("home")
 		},
 		{
+			id: "browse",
 			screen: "lobbies",
 			label: m.nav_browse({}, { locale: storeI18n.locale }),
 			icon: "pixelart-icons-font-search",
@@ -33,6 +44,7 @@
 			key: acceleratorKey("browse")
 		},
 		{
+			id: "decks",
 			screen: "decks",
 			label: m.nav_decks({}, { locale: storeI18n.locale }),
 			icon: "pixelart-icons-font-grid-3x3",
@@ -40,13 +52,19 @@
 			key: acceleratorKey("decks")
 		},
 		{
-			screen: "shop",
+			id: "shop",
+			screen: storeShopSpace.lastTab,
 			label: m.nav_shop({}, { locale: storeI18n.locale }),
 			icon: "pixelart-icons-font-credit-card",
 			color: "var(--yellowCard)",
-			key: acceleratorKey("shop")
+			key: acceleratorKey("shop"),
+			activeScreens: SHOP_SPACE_SCREENS
 		}
 	]);
+
+	function isActive(dest: Destination): boolean {
+		return (dest.activeScreens ?? [dest.screen]).includes(storeNavigation.current);
+	}
 
 	function go(event: MouseEvent, screen: AppScreen) {
 		event.preventDefault();
@@ -58,12 +76,6 @@
 	}
 
 	let menuButton = $state<HTMLButtonElement>();
-
-	// INFO: the chat launcher is fixed bottom-right and would cover the grid.
-	$effect(() => {
-		document.body.toggleAttribute("data-menu-open", storeMenu.isOpen);
-		return () => document.body.removeAttribute("data-menu-open");
-	});
 
 	function handleMenuKeydown(event: KeyboardEvent) {
 		if (event.key !== "Escape") return;
@@ -85,7 +97,12 @@
 	declare const __APP_VERSION__: string;
 </script>
 
-<nav aria-label="Primary" class="shell-navbar" class:shell-navbar-collapsed={collapsed}>
+<nav
+	aria-label="Primary"
+	class="shell-navbar"
+	class:shell-navbar-collapsed={collapsed}
+	class:shell-navbar-has-context={hasContext}
+>
 	<button
 		type="button"
 		class="shell-navbar-collapse-toggle text-2xl"
@@ -105,12 +122,12 @@
 		></i>
 	</button>
 
-	{#each DESTINATIONS as dest (dest.screen)}
+	{#each DESTINATIONS as dest (dest.id)}
 		<a
 			href={pathForScreen(dest.screen)}
 			class="shell-navbar-item"
 			style="--nav-item-color: {dest.color}"
-			aria-current={storeNavigation.current === dest.screen ? "page" : undefined}
+			aria-current={isActive(dest) ? "page" : undefined}
 			aria-keyshortcuts={dest.key}
 			title={collapsed ? dest.label : undefined}
 			onclick={(e) => go(e, dest.screen)}
@@ -250,6 +267,13 @@
 		   regardless of how long that row's own label is, rather than sitting
 		   right after the label at a different x-position on every row. */
 		margin-left: auto;
+	}
+
+	/* A screen's ContextBottomBar takes over the bottom-bar slot. */
+	@media (max-width: 767px) and (min-height: 600px) {
+		.shell-navbar-has-context {
+			display: none;
+		}
 	}
 
 	@media (min-width: 768px), (max-height: 599px) {

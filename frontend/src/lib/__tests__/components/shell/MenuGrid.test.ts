@@ -15,7 +15,6 @@ import { storeNavigation } from "$lib/stores/navigation.svelte";
 const goto = vi.mocked(storeNavigation.goto);
 
 const leaderboard = () => screen.getByRole("menuitem", { name: /leaderboard/i });
-const customisation = () => screen.getByRole("menuitem", { name: /customisation/i });
 const settings = () => screen.getByRole("menuitem", { name: /settings/i });
 
 beforeEach(() => {
@@ -24,13 +23,18 @@ beforeEach(() => {
 });
 
 describe("MenuGrid", () => {
-	it("renders three tiles named Settings, Customisation, Leaderboard", () => {
+	it("renders two tiles named Settings and Leaderboard", () => {
 		render(MenuGrid);
 
-		expect(screen.getAllByRole("menuitem")).toHaveLength(3);
+		expect(screen.getAllByRole("menuitem")).toHaveLength(2);
 		expect(leaderboard()).toBeInTheDocument();
-		expect(customisation()).toBeInTheDocument();
 		expect(settings()).toBeInTheDocument();
+	});
+
+	it("has no customisation tile, since My Collection is reached from the Shop", () => {
+		render(MenuGrid);
+
+		expect(screen.queryByRole("menuitem", { name: /customis/i })).not.toBeInTheDocument();
 	});
 
 	it("leaderboard tile goes to stats and closes the menu", async () => {
@@ -53,28 +57,23 @@ describe("MenuGrid", () => {
 		expect(storeMenu.isOpen).toBe(false);
 	});
 
-	it("customisation tile is enabled, has no Soon badge, and navigates", async () => {
-		storeMenu.open();
+	it("tiles are enabled and carry no Soon badge", () => {
 		render(MenuGrid);
-		const tile = customisation();
 
-		expect(tile).not.toHaveAttribute("aria-disabled", "true");
-		expect(within(tile).queryByText(/soon/i)).not.toBeInTheDocument();
-
-		await fireEvent.click(tile);
-
-		expect(goto).toHaveBeenCalledWith("customisation");
-		expect(storeMenu.isOpen).toBe(false);
+		for (const tile of screen.getAllByRole("menuitem")) {
+			expect(tile).not.toHaveAttribute("aria-disabled", "true");
+			expect(within(tile).queryByText(/soon/i)).not.toBeInTheDocument();
+		}
 	});
 
-	it("enter on the customisation tile navigates and closes the grid", async () => {
+	it("enter on the leaderboard tile navigates and closes the grid", async () => {
 		storeMenu.open();
 		render(MenuGrid);
 		await tick();
 
-		await fireEvent.keyDown(customisation(), { key: "Enter" });
+		await fireEvent.keyDown(leaderboard(), { key: "Enter" });
 
-		expect(goto).toHaveBeenCalledWith("customisation");
+		expect(goto).toHaveBeenCalledWith("stats");
 		expect(storeMenu.isOpen).toBe(false);
 	});
 
@@ -98,9 +97,6 @@ describe("MenuGrid", () => {
 		await tick();
 
 		await fireEvent.keyDown(settings(), { key: "ArrowRight" });
-		expect(customisation()).toHaveFocus();
-
-		await fireEvent.keyDown(customisation(), { key: "ArrowRight" });
 		expect(leaderboard()).toHaveFocus();
 
 		await fireEvent.keyDown(leaderboard(), { key: "ArrowRight" });
@@ -156,7 +152,7 @@ describe("MenuGrid", () => {
 		render(MenuGrid);
 
 		const labels = document.querySelectorAll<HTMLElement>(".menu-tile-label");
-		expect(labels).toHaveLength(3);
+		expect(labels).toHaveLength(2);
 		for (const label of labels) {
 			expect(label.style.fontSize).toMatch(/^\d+(\.\d+)?px$/);
 		}

@@ -132,3 +132,46 @@ describe("navigation restore on connect", () => {
 		expect(storeNavigation.current).toBe("main");
 	});
 });
+
+describe("navigation restore of legacy screen names", () => {
+	beforeEach(() => {
+		vi.doMock("$lib/stores/lobby.svelte", () => ({
+			storeLobby: {
+				get isInLobby() {
+					return false;
+				},
+				leave: vi.fn()
+			}
+		}));
+		vi.doMock("$lib/stores/auth.svelte", () => ({
+			storeAuth: { isLoggedIn: true, isGuest: false }
+		}));
+	});
+
+	async function restore(stored: string) {
+		window.localStorage.setItem("currentScreen", stored);
+		const { storeNavigation } = await import("$lib/stores/navigation.svelte");
+		for (const handler of openHandlers) handler();
+		return storeNavigation;
+	}
+
+	it.each(["customisation", "wardrobe"])("restores a stored '%s' as collection", async (stored) => {
+		const storeNavigation = await restore(stored);
+
+		expect(storeNavigation.current).toBe("collection");
+		expect(window.localStorage.getItem("currentScreen")).toBe("collection");
+	});
+
+	it.each(["shop", "collection", "decks"])("restores a stored '%s' unchanged", async (stored) => {
+		const storeNavigation = await restore(stored);
+
+		expect(storeNavigation.current).toBe(stored);
+	});
+
+	it("drops an unknown stored screen", async () => {
+		const storeNavigation = await restore("armoury");
+
+		expect(storeNavigation.current).toBe("main");
+		expect(window.localStorage.getItem("currentScreen")).toBeNull();
+	});
+});

@@ -1,0 +1,4 @@
+{
+	"hero": ["uni:eyes_wide", "uni:hat_crown", "uni:set_astronaut"],
+	"rows": [{ "title": "Space Cadets", "itemIds": ["uni:set_astronaut"] }]
+}

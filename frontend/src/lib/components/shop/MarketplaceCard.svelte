@@ -1,13 +1,16 @@
 <!-- One marketplace card: the art in a square tile, then the bottom strip with
-     the name centred on its own line above a row of price left and wishlist
-     right. The whole card opens the purchase modal; the wishlist toggle is a
-     separate control in the corner that never opens it. -->
+     the name centred on its own line above a row of wishlist count left and
+     price right. A type plate sits bottom-left on the art and a NEW flag
+     top-right. The whole card opens the purchase modal; the wishlist toggle is
+     a separate control in the corner that never opens it. -->
 <script lang="ts">
 	import AvatarFit from "$components/common/AvatarFit.svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import RarityFrame from "$components/shop/RarityFrame.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
+	import { activeSale, isNew } from "$lib/avatar/catalogue";
 	import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
+	import { SHOP_TYPE_META, shopTypeOf } from "$lib/shop/itemTypes";
 	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
 	import { storeI18n } from "$stores/i18n.svelte";
 
@@ -19,6 +22,8 @@
 		wishlisted = false,
 		wishlistCount = 0,
 		showWishlist = true,
+		nowMs = Date.now(),
+		showTypePlate = true,
 		onselect,
 		ontoggle
 	}: {
@@ -31,6 +36,9 @@
 		wishlistCount?: number;
 		/** False for guests: the count is hidden and the toggle is not rendered. */
 		showWishlist?: boolean;
+		/** The clock for the NEW flag and the sale window. */
+		nowMs?: number;
+		showTypePlate?: boolean;
 		onselect: () => void;
 		ontoggle: () => void;
 	} = $props();
@@ -44,6 +52,20 @@
 		shopItemText("shop_wishlist_remove", "Remove from wishlist", locale)
 	);
 	const preview = $derived(itemPreviewLoadout(item, loadout, owned));
+	const shopType = $derived(shopTypeOf(item));
+	const typeMeta = $derived(SHOP_TYPE_META[shopType]);
+	const typeLabel = $derived(shopItemText(typeMeta.labelKey, typeMeta.fallback, locale));
+	const newLabel = $derived(shopItemText("shop_flag_new", "NEW", locale));
+	const flaggedNew = $derived(!owned && isNew(item, nowMs));
+	const sale = $derived(owned ? null : activeSale(item, nowMs));
+	const currentPrice = $derived(sale?.price ?? item.price);
+	const saleText = $derived(sale ? `-${sale.percentOff}%` : "");
+	const priceSummary = $derived(
+		owned ? ownedLabel : [`${currentPrice} ${currencyName}`, saleText].filter(Boolean).join(" ")
+	);
+	const openLabel = $derived(
+		[name, typeLabel, flaggedNew ? newLabel : "", priceSummary].filter(Boolean).join(", ")
+	);
 
 	function activate(event: KeyboardEvent): void {
 		if (event.key !== "Enter") return;
@@ -66,6 +88,7 @@
 		data-item-id={item.id}
 		data-selected={selected ? "true" : "false"}
 		tabindex={selected ? 0 : -1}
+		aria-label={openLabel}
 		onclick={onselect}
 		onkeydown={activate}
 	>
@@ -73,13 +96,26 @@
 			<span class="marketplace-art-tile pixel-bordered">
 				<span class="marketplace-art" aria-hidden="true"><AvatarFit loadout={preview} /></span>
 			</span>
+			{#if flaggedNew}
+				<span class="new-flag pixel-corners" class:beside-toggle={showWishlist} aria-hidden="true"
+					>{newLabel}</span
+				>
+			{/if}
 			<span class="marketplace-footer">
 				<span class="marketplace-name">{name}</span>
 				<span class="marketplace-meta">
 					{#if owned}
 						<span class="marketplace-owned">{ownedLabel}</span>
 					{:else}
-						<span class="marketplace-price"><BlankIcon label={currencyName} />{item.price}</span>
+						<span class="marketplace-price">
+							{#if sale}
+								<span class="price-sale-line">
+									<s class="price-old">{item.price}</s>
+									<span class="sale-flag pixel-corners">{saleText}</span>
+								</span>
+							{/if}
+							<span class="price-current"><BlankIcon label={currencyName} />{currentPrice}</span>
+						</span>
 					{/if}
 					{#if showWishlist}
 						<span class="marketplace-wishlist-count" data-wishlist-count={wishlistCount}>
@@ -90,6 +126,17 @@
 						</span>
 					{/if}
 				</span>
+				{#if showTypePlate}
+					<span
+						class="type-plate pixel-bordered"
+						data-type={shopType}
+						style="--type-colour: {typeMeta.color}"
+						aria-hidden="true"
+					>
+						<span class="pixelart-icons-font-{typeMeta.glyph}"></span>
+						{typeLabel}
+					</span>
+				{/if}
 			</span>
 		</RarityFrame>
 	</button>
@@ -103,9 +150,11 @@
 			aria-label={wishlisted ? removeLabel : addLabel}
 			onclick={toggleWishlist}
 		>
-			<svg class="marketplace-bookmark" viewBox="0 0 10 10" aria-hidden="true">
-				<path d="M2 1h6v8L5 6.5 2 9z" />
-			</svg>
+			<span class="marketplace-wishlist-face">
+				<svg class="marketplace-bookmark" viewBox="0 0 10 10" aria-hidden="true">
+					<path d="M2 1h6v8L5 6.5 2 9z" />
+				</svg>
+			</span>
 		</button>
 	{/if}
 </article>
@@ -194,7 +243,8 @@
 
 	.marketplace-meta {
 		display: flex;
-		align-items: center;
+		flex-direction: row-reverse;
+		align-items: flex-end;
 		justify-content: space-between;
 		gap: 0.4rem;
 	}
@@ -230,30 +280,134 @@
 		letter-spacing: 0.06em;
 	}
 
+	.marketplace-price {
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 0.15rem;
+	}
+
+	.price-current {
+		display: flex;
+		align-items: center;
+		gap: 0.3rem;
+	}
+
+	.price-sale-line {
+		display: flex;
+		align-items: center;
+		gap: 0.3rem;
+		font-size: 0.7rem;
+	}
+
+	.price-old {
+		color: var(--text);
+		text-decoration: line-through;
+		text-decoration-thickness: 2px;
+	}
+
+	.sale-flag,
+	.new-flag,
+	.type-plate {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.2rem;
+		padding: 0.1rem 0.3rem;
+		font-family: var(--pypx);
+		font-weight: 800;
+		line-height: 1;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		white-space: nowrap;
+	}
+
+	.sale-flag,
+	.new-flag {
+		border: 2px solid var(--pixel-shadow);
+	}
+
+	.sale-flag {
+		background: var(--redCard);
+		color: var(--whiteCard);
+	}
+
+	.new-flag {
+		position: absolute;
+		top: 0.45rem;
+		right: 0.45rem;
+		z-index: 3;
+		font-size: 0.7rem;
+		background: var(--greenCard);
+		color: var(--blackCard);
+	}
+
+	.new-flag.beside-toggle {
+		right: 2.75rem;
+	}
+
+	.type-plate {
+		position: absolute;
+		bottom: calc(100% + 0.3rem);
+		left: 0.35rem;
+		padding: calc(0.1rem + 2px) calc(0.3rem + 2px);
+		font-size: 0.65rem;
+		--pc-border: var(--pixel-shadow);
+		--pc-fill: var(--type-colour);
+		color: var(--blackCard);
+	}
+
+	.type-plate[data-type="cards"],
+	.type-plate[data-type="rules"] {
+		color: var(--whiteCard);
+	}
+
+	/* INFO: a 44px hit area around the small visible bookmark box. */
 	.marketplace-wishlist-toggle {
 		position: absolute;
-		top: 0.25rem;
-		right: 0.25rem;
+		top: 0;
+		right: 0;
 		z-index: 4;
 		display: grid;
 		place-items: center;
-		width: 1.6rem;
-		height: 1.6rem;
+		width: 2.75rem;
+		height: 2.75rem;
 		padding: 0;
-		border: 1px solid var(--surface-deep);
-		background: color-mix(in srgb, var(--surface) 85%, transparent);
+		border: none;
+		background: none;
 		color: var(--text);
 		cursor: pointer;
 		clip-path: none;
 	}
 
+	.marketplace-wishlist-face {
+		display: grid;
+		place-items: center;
+		width: 1.6rem;
+		height: 1.6rem;
+		border: 1px solid var(--surface-deep);
+		background: color-mix(in srgb, var(--surface) 85%, transparent);
+	}
+
 	.marketplace-wishlist-toggle[aria-pressed="true"] {
-		border-color: var(--accent);
 		color: var(--accent);
+	}
+
+	.marketplace-wishlist-toggle[aria-pressed="true"] .marketplace-wishlist-face {
+		border-color: var(--accent);
 	}
 
 	.marketplace-wishlist-toggle:hover,
 	.marketplace-wishlist-toggle:focus-visible {
 		color: var(--accent);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.marketplace-card-open :global(.rarity-frame) {
+			transition: none;
+		}
+
+		.marketplace-card-open:hover :global(.rarity-frame),
+		.marketplace-card-open:focus-visible :global(.rarity-frame) {
+			transform: none;
+		}
 	}
 </style>

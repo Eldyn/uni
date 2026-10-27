@@ -638,6 +638,7 @@ json Catalogue::MergeDirectory(const std::string& directory) {
         json node;
     };
     json meta;
+    json curation = json::object();
     bool has_meta = false;
     json sockets = json::object();
     std::vector<Ranked> palettes;
@@ -655,6 +656,8 @@ json Catalogue::MergeDirectory(const std::string& directory) {
         if (relative == "meta.json") {
             meta = node;
             has_meta = true;
+        } else if (relative == "featured.json") {
+            curation = node;
         } else if (parts[0] == "sockets" && parts.size() == 2) {
             const std::string shape = CheckedId(node, "shape", relative);
             ClaimId(socket_ids, shape, relative, "shape socket");
@@ -698,7 +701,7 @@ json Catalogue::MergeDirectory(const std::string& directory) {
 
     if (!has_meta) Reject("missing 'meta.json' in '" + directory + "'");
     for (const auto& [key, value] : meta.items()) {
-        if (key != "version" && key != "featured") {
+        if (key != "version") {
             Reject("meta.json: unknown key '" + key + "'");
         }
     }
@@ -716,7 +719,7 @@ json Catalogue::MergeDirectory(const std::string& directory) {
     for (const Ranked& palette : palettes) doc["palettes"].push_back(palette.node);
     doc["items"] = json::array();
     for (const Ranked& item : items) doc["items"].push_back(item.node);
-    if (meta.contains("featured")) doc["featured"] = meta["featured"];
+    doc["featured"] = curation.contains("hero") ? curation["hero"] : json::array();
     return doc;
 }
 

@@ -1,0 +1,14 @@
+{
+  "format_version": "1.0.0",
+  "binding": {
+    "description": { "identifier": "sfx_fixture:apple_shown" },
+    "event": "turn_skipped",
+    "cases": [
+      {
+        "present": {
+          "sounds": [{ "sound": "apple" }]
+        }
+      }
+    ]
+  }
+}

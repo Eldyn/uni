@@ -11,21 +11,27 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Added
 
-- **Customisation hub** — the Wardrobe entry point becomes Customisation at `/customisation`, a Bedrock-style shelf with a left category list and a right live preview: avatar slots, Table cosmetics (card face, card back, playmat) and rule sets. Avatar categories open the wardrobe editor with the slot preselected, table items equip through `/cosmetics/me`, unowned rules link to the Shop, and every category starts with a "For you" row from `/shop/popular`. Item tiles are squares with the rarity colour darkened behind the art.
+- **Customisation hub** — the Wardrobe entry point becomes My Collection at `/collection`, a Bedrock-style shelf with a left category list and a right live preview: avatar slots, Table cosmetics (card face, card back, playmat) and rule sets. Avatar categories open the wardrobe editor with the slot preselected, table items equip through `/cosmetics/me`, unowned rules link to the Shop, and every category starts with a "For you" row from `/shop/popular`. Item tiles are squares with the rarity colour darkened behind the art.
 - **Shop purchase confirmation** — selecting an item opens a modal with name, rarity, price, balance and balance after, CONFIRM and CANCEL; a guest sees Register. TRY ON is removed because the shop stage previews live.
 - **Creative card control** — give, move, transfer, remove, replace and swap hands now change the match, with a host-only Cards panel. The director flag follows host transfer, x-ray is a server-backed director op, scenes apply active colour, turn owner, direction and pending debt, and script `draw`/`pass` intents run.
+- **Internal: contribution sprite planes** — a composed contribution that names a sprite now renders as its own full-card plane, stacked in slot order between the art and the value layer, tinted by the contribution and loaded through the asset trust pipeline. The plane never renders until `defs` publishes a sprite URL, so every shipped mod is unchanged.
+- **Shop home** — the Shop opens on a rebuilt home: a hero row of featured items, type tiles (Avatar, Cards, Board, Rules), and shelf rows for New, On sale, Popular, themed picks and one per type. Cards show a type plate, a NEW flag and a sale flag. `avatar/catalogue/featured.json` curates the hero and themed rows, and catalogue items gain `added`, `sale` and `secret` fields (secret items stay out of the shop). The inner icon rail and the filter chips are removed.
+- **Shop item view** — tapping a shop item opens a full item view instead of the confirmation modal: a preview stage (Isolated on a grey dummy zoomed to the part, or On me), an info column, and a sticky buy bar. The always-on side preview panel is removed.
 
 ### Changed
 
 - **Shop layout** — the section list is an icon rail on the secondary sidebar colour, and item cards are square with the name centered at the top of the bottom strip, above price and wishlist. The grid is six columns wide, four at the medium breakpoint and three at the narrow one.
+- **Contextual Shop navigation** — Shop and My Collection share one space with its own navigation: a secondary sidebar on wide and landscape screens, and a contextual bottom bar with More and Back on phones. The top bar title swaps between Shop and My Collection. Customisation is renamed My Collection at `/collection`; old `/customisation` and `/wardrobe` links redirect there. Back returns to the home screen when there is no in-app history.
 - **Shop preview** — the storefront keeps the display body and wears the player's own decorations plus the viewed item, and it no longer changes after a purchase.
 
 ### Fixed
 
+- **Card face atlas scope** — the atlas slot key stays on the baked face (colour, value, art version, skin) and ignores composed state, so a member, property or tint change updates its layers and material without evicting and re-baking the card, while a real face or art change still rebakes.
 - **Blank balance follows the session** — the top-bar chip reads the account balance after login or session restore instead of showing `0` until the Shop is opened, and it clears on logout. No balance was lost; the values were correct on the server.
 - **Lobby browse avatars** — the player-count row always renders the default body shape.
 - **Guest profile** — the register prompt sits under Account, with tiny text, a centered primary Register button and an unclipped avatar; guests still get no logout.
 - **Creative pause and checkpoints** — pause is per lobby, re-arms timers on resume and is respected by timer callbacks; checkpoints are development only.
+- **Home horizontal scroll on phones** — the logo halo no longer widens the home screen past the viewport, so the sideways scrollbar is gone.
 
 ## [0.7.0] - 2026-10-21
 
@@ -149,6 +155,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 - **`window_responded` carries `window_kind` and `outcome`** — the fields are additive and the packet marker stays 1. `window_kind` is the kind of the window member that owns the response (`window->kind` for a pass). `outcome` is `winning`, `lost` or `pass`. A mod binding can read both fields. A lost response shows the group leader kind in `window_kind`, not the kind of its hidden card.
 - **Translated the standard mod log lines** (texts) — the four standard mods (`draw_stacking`, `jump_in`, `seven_zero`, `progressive`) now ship all nine locales, and `uni` gained the two `uni:log.stack_taken_*` keys in the eight non-English locales. The no-fallback test covers the four mods and each mod's key parity across locales. The ru/uk number forms match the shipped precedent; the keys flagged for native review are recorded in the follow-ups sweep report.
 - **The client cause memory comment names the server constant** — a comment on `REMEMBERED_EVENTS` (64) now names `EventSink::kCauseMemoryLimit` (512) and says why the client keeps far fewer: a cause chain caps at the 16 chained mod events plus the root `card_played` (`UNI_MOD_CAUSE_CHAIN_MAX`). Comment only, no value changed.
+
 ### Fixed
 
 - **Wardrobe and Shop UX** — the Wardrobe stage loops the idle animation (the on-demand canvas now renders each frame; reduced motion keeps one still frame) and is the largest element, drawn at a whole pixel scale; Shop cards, the item detail and Wardrobe cards draw the avatar larger at a whole pixel scale; a worn set is the full player, with no body or motif behind it; "Discard Changes" replaces Revert and shows only for a changed draft; the X button and the "Unsaved changes" text are gone; leaving the Wardrobe to any screen (menu, top bar, back gesture, locked swatch) with unsaved changes now asks first; locked swatches show the slash without a lock icon.

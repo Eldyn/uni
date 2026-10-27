@@ -1,11 +1,11 @@
-// The Shop screen: the marketplace shell (sidebar, hero row, category tiles,
-// section tabs and the shelf), the detail panel, the purchase flow, the
-// keyboard grid and the backdrop. The economy and avatar stores are mocked so
-// the screen runs without a server or a real bake.
+// The Shop screen: the Home feed (hero row, type tiles, shelf rows), the feed
+// and type grids, the detail panels, the purchase flow, the keyboard focus and
+// the backdrop. The economy and avatar stores are mocked so the screen runs
+// without a server or a real bake.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
-import { flushSync } from "svelte";
+import { flushSync, tick } from "svelte";
 import MockThrelte from "$lib/__tests__/components/MockThrelte.svelte";
 import ShopScreen from "$components/shop/ShopScreen.svelte";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
@@ -13,9 +13,12 @@ import { setRuleCatalogueForTest } from "$lib/shop/rules";
 import { setShopBackend, storeShop } from "$lib/stores/shop.svelte";
 import { storeAuth } from "$stores/auth.svelte";
 import { storeAvatar } from "$stores/avatar.svelte";
+import { storeI18n } from "$stores/i18n.svelte";
 import { storeNavigation } from "$stores/navigation.svelte";
+import { storeNavContext } from "$stores/navContext.svelte";
+import { storeShopSpace } from "$stores/shopSpace.svelte";
 import type { BuyResult, PopularItem } from "$lib/shop/shopBackend";
-import type { Catalogue } from "$lib/avatar/types";
+import type { Catalogue, CatalogueItem } from "$lib/avatar/types";
 import type { RuleSetItem } from "$lib/shop/rules";
 import { avatarFixture } from "$lib/__tests__/avatar/avatarFixture";
 import shopSource from "../../components/shop/ShopScreen.svelte?raw";
@@ -36,6 +39,26 @@ const ALL_IDS = [
 	"uni:motif_patches"
 ];
 
+/** The buyable fixture items in catalogue order; the starters are never listed. */
+const FOR_SALE_IDS = ALL_IDS.filter((id) => !STARTERS.includes(id));
+
+/** The Avatar type grid order: lowest rarity first, then by name. */
+const AVATAR_TYPE_IDS = [
+	"uni:hat_cap",
+	"uni:hat_float",
+	"uni:eyes_wide",
+	"uni:mask_bandit",
+	"uni:body_scarf",
+	"uni:motif_patches",
+	"uni:set_suit"
+];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function isoFromNow(days: number): string {
+	return new Date(Date.now() + days * DAY_MS).toISOString();
+}
+
 const RULE_ITEM: RuleSetItem = {
 	id: "uni:rules_party",
 	name: "Party Rules",
@@ -45,6 +68,7 @@ const RULE_ITEM: RuleSetItem = {
 	price: 250,
 	starter: false,
 	hidden: false,
+	unlisted: false,
 	order: 10
 };
 
@@ -74,7 +98,9 @@ vi.mock("@threlte/core", () => ({
 	useThrelte: () => ({ invalidate: vi.fn() })
 }));
 
-vi.mock("$stores/navigation.svelte", () => ({ storeNavigation: { gotoAuth: vi.fn() } }));
+vi.mock("$stores/navigation.svelte", () => ({
+	storeNavigation: { gotoAuth: vi.fn(), back: vi.fn() }
+}));
 
 vi.mock("$stores/auth.svelte", () => ({
 	storeAuth: { isGuest: false, isLoggedIn: true }
@@ -93,7 +119,19 @@ vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 }));
 
 function fixture(overrides: Partial<Catalogue> = {}): Catalogue {
-	return { ...avatarFixture(), featured: ALL_IDS, ...overrides };
+	return { ...avatarFixture(), curation: { hero: ALL_IDS, rows: [] }, ...overrides };
+}
+
+/** The fixture with per-item overrides merged in by id. */
+function fixtureWith(
+	patches: Record<string, Partial<CatalogueItem>>,
+	overrides: Partial<Catalogue> = {}
+): Catalogue {
+	const base = fixture(overrides);
+	return {
+		...base,
+		items: base.items.map((item) => ({ ...item, ...patches[item.id] }))
+	};
 }
 
 function cardIds(container: HTMLElement): string[] {
@@ -102,22 +140,72 @@ function cardIds(container: HTMLElement): string[] {
 	);
 }
 
+/** The first card for the item, wherever it shows. */
 function cardFor(container: HTMLElement, id: string): HTMLElement {
 	const card = container.querySelector<HTMLElement>(`[data-item-id="${id}"]`);
 	if (!card) throw new Error(`no card for ${id}`);
 	return card;
 }
 
-function sidebar(container: HTMLElement): HTMLElement {
-	const nav = container.querySelector<HTMLElement>(".shop-sidebar");
-	if (!nav) throw new Error("no sidebar");
-	return nav;
+function rowIds(container: HTMLElement): string[] {
+	return [...container.querySelectorAll<HTMLElement>("[data-row-id]")].map(
+		(row) => row.dataset.rowId ?? ""
+	);
 }
 
-function previewStage(container: HTMLElement): HTMLElement {
-	const stage = container.querySelector<HTMLElement>(".shop-preview");
-	if (!stage) throw new Error("no preview stage");
-	return stage;
+function row(container: HTMLElement, id: string): HTMLElement {
+	const found = container.querySelector<HTMLElement>(`[data-row-id="${id}"]`);
+	if (!found) throw new Error(`no row ${id}`);
+	return found;
+}
+
+function typeTile(container: HTMLElement, type: string): HTMLElement {
+	const tile = container.querySelector<HTMLElement>(`.type-tile[data-type="${type}"]`);
+	if (!tile) throw new Error(`no ${type} tile`);
+	return tile;
+}
+
+/** Every item id shown anywhere: hero tiles and cards. */
+function shownIds(container: HTMLElement): string[] {
+	const heroes = [...container.querySelectorAll<HTMLElement>("[data-hero-id]")].map(
+		(hero) => hero.dataset.heroId ?? ""
+	);
+	return [...heroes, ...cardIds(container)];
+}
+
+function itemView(container: HTMLElement): HTMLElement {
+	const view = container.querySelector<HTMLElement>(".item-view");
+	if (!view) throw new Error("no item view");
+	return view;
+}
+
+/** The item view's buy / use / owned button. */
+function itemAction(container: HTMLElement): HTMLButtonElement {
+	const action = itemView(container).querySelector<HTMLButtonElement>(".item-action");
+	if (!action) throw new Error("no item action");
+	return action;
+}
+
+/** Opens the item view from a card, then the purchase modal from its Buy. */
+async function openPurchase(container: HTMLElement, id: string): Promise<HTMLElement> {
+	await fireEvent.click(cardFor(container, id));
+	await fireEvent.click(itemAction(container));
+	return screen.getByRole("dialog");
+}
+
+async function closeItemView(container: HTMLElement): Promise<void> {
+	await fireEvent.click(within(itemView(container)).getByRole("button", { name: "Back to shop" }));
+}
+
+/** True while the Home or grid content is on screen. */
+function feedShown(container: HTMLElement): boolean {
+	return container.querySelector("[data-hero-id], [data-row-id], .type-tile, .feed-title") !== null;
+}
+
+/** Picks a feed the way the shell's nav does. */
+function setFeed(feed: typeof storeShopSpace.feed): void {
+	storeNavContext.current?.onSelect(feed);
+	flushSync();
 }
 
 beforeEach(async () => {
@@ -143,6 +231,7 @@ beforeEach(async () => {
 	storeAuth.isLoggedIn = true;
 	storeAvatar.loadout = null;
 	storeNavigation.gotoAuth.mockReset();
+	storeShopSpace.feed = "home";
 	bakedSets.length = 0;
 	// INFO: the wishlist and popular shelves live in the store module, so clear
 	// the previous test's state before the screen mounts.
@@ -180,53 +269,360 @@ describe("ShopScreen", () => {
 		expect(container.querySelectorAll(".shop-backdrop")).toHaveLength(1);
 	});
 
-	it("renders the icon rail with one button per section", () => {
+	it("renders no old sidebar, section chips or category tiles", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		const nav = sidebar(container);
-		const buttons = within(nav).getAllByRole("button");
-		expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
-			"Featured",
-			"Popular",
-			"New",
-			"Wishlist",
-			"Character",
-			"Table",
-			"Collections"
-		]);
-		expect(nav.textContent?.trim()).toBe("");
-		expect(within(nav).getByRole("button", { name: "Featured" })).toHaveAttribute(
-			"aria-current",
-			"page"
+		expect(container.querySelector(".shop-sidebar")).toBeNull();
+		expect(screen.queryByRole("tablist")).toBeNull();
+		expect(container.querySelector(".category-tile")).toBeNull();
+		expect(shopSource).not.toMatch(/ShopSidebar|SlotTabs|CategoryTile|SECTION_DEFS/);
+	});
+
+	it("shows the hero row, the type tiles and a NEW row on the Home feed", () => {
+		setCatalogueForTest(fixtureWith({ "uni:hat_cap": { added: isoFromNow(-2) } }));
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		expect(container.querySelectorAll("[data-hero-id]").length).toBeGreaterThan(0);
+		expect(
+			[...container.querySelectorAll<HTMLElement>(".type-tile")].map((tile) => tile.dataset.type)
+		).toEqual(["avatar", "cards", "board"]);
+		expect(rowIds(container)[0]).toBe("new");
+		expect(within(row(container, "new")).getByRole("heading", { name: "New" })).toBeTruthy();
+		expect(row(container, "new").querySelector('[data-item-id="uni:hat_cap"]')).toBeTruthy();
+		expect(container.querySelector('[data-filter="rarity"]')).toBeNull();
+	});
+
+	it("leads the hero row with one large tile and fills the rest small", () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		expect(container.querySelectorAll('.shop-hero[data-size="large"]')).toHaveLength(1);
+		expect(container.querySelectorAll('.shop-hero[data-size="small"]')).toHaveLength(4);
+	});
+
+	it("gives every shelf row exactly one tabbable card", () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		const rows = [...container.querySelectorAll<HTMLElement>("[data-row-id]")];
+		expect(rows.length).toBeGreaterThan(0);
+		for (const shelf of rows) {
+			const tabbable = [...shelf.querySelectorAll<HTMLElement>("[data-item-id]")].filter(
+				(card) => card.tabIndex === 0
+			);
+			expect(tabbable).toHaveLength(1);
+		}
+	});
+
+	it("moves along a shelf row with the arrow keys", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		const cards = [
+			...row(container, "type-avatar").querySelectorAll<HTMLElement>("[data-item-id]")
+		];
+		cards[0].focus();
+		await fireEvent.keyDown(cards[0], { key: "ArrowRight" });
+
+		expect(document.activeElement).toBe(cards[1]);
+		expect(cards[1].tabIndex).toBe(0);
+		expect(cards[0].tabIndex).toBe(-1);
+	});
+
+	it("passes the screen clock to the cards for the NEW flag", () => {
+		setCatalogueForTest(
+			fixtureWith({
+				"uni:hat_cap": { added: isoFromNow(-2) },
+				"uni:hat_float": { added: isoFromNow(-60) }
+			})
 		);
-		expect(nav.querySelectorAll(".shop-rail-marker")).toHaveLength(1);
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		expect(cardFor(container, "uni:hat_cap").querySelector(".new-flag")).toBeTruthy();
+		expect(cardFor(container, "uni:hat_float").querySelector(".new-flag")).toBeNull();
 	});
 
-	it("shows eight rail buttons once the Rules section is listed", () => {
+	it("lists only items with an active sale on the Sale feed", () => {
+		setCatalogueForTest(
+			fixtureWith({
+				"uni:hat_cap": { sale: { price: 40, from: isoFromNow(-1), until: isoFromNow(1) } },
+				"uni:hat_float": { sale: { price: 40, from: isoFromNow(-3), until: isoFromNow(-1) } },
+				"uni:mask_bandit": { sale: { price: 90, from: isoFromNow(1), until: isoFromNow(3) } }
+			})
+		);
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		setFeed("sale");
+
+		expect(screen.getByRole("heading", { level: 2, name: "Sale" })).toBeInTheDocument();
+		expect(cardIds(container)).toEqual(["uni:hat_cap"]);
+		expect(cardFor(container, "uni:hat_cap").querySelector(".sale-flag")).toHaveTextContent("-50%");
+	});
+
+	it("hides expired and future sales from every row and card", () => {
+		setCatalogueForTest(
+			fixtureWith({
+				"uni:hat_float": { sale: { price: 40, from: isoFromNow(-3), until: isoFromNow(-1) } },
+				"uni:mask_bandit": { sale: { price: 90, from: isoFromNow(1), until: isoFromNow(3) } }
+			})
+		);
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		expect(rowIds(container)).not.toContain("sale");
+		expect(container.querySelector(".sale-flag")).toBeNull();
+		expect(container.querySelector(".price-old")).toBeNull();
+	});
+
+	it("orders the Cheapest feed by the price paid now", () => {
+		setCatalogueForTest(
+			fixtureWith({
+				"uni:set_suit": { sale: { price: 10, from: isoFromNow(-1), until: isoFromNow(1) } }
+			})
+		);
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		setFeed("cheapest");
+
+		expect(cardIds(container)).toEqual([
+			"uni:set_suit",
+			"uni:eyes_wide",
+			"uni:hat_cap",
+			"uni:hat_float",
+			"uni:mask_bandit",
+			"uni:body_scarf",
+			"uni:motif_patches"
+		]);
+	});
+
+	it("orders the Popular feed by rank, the rest in catalogue order", async () => {
+		const popular: PopularItem[] = [
+			{ item: "uni:motif_patches", purchases: 4, wishlists: 2 },
+			{ item: "uni:hat_cap", purchases: 2, wishlists: 12 }
+		];
+		shopMock.popular.mockResolvedValue({ ok: true, items: popular });
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await vi.waitFor(() => expect(storeShop.popular).toHaveLength(2));
+		expect(rowIds(container)).toContain("popular");
+		setFeed("popular");
+
+		expect(cardIds(container)).toEqual([
+			"uni:motif_patches",
+			"uni:hat_cap",
+			"uni:eyes_wide",
+			"uni:hat_float",
+			"uni:mask_bandit",
+			"uni:body_scarf",
+			"uni:set_suit"
+		]);
+	});
+
+	it("uses the catalogue order on the Popular feed when nothing is ranked", () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		setFeed("popular");
+
+		expect(rowIds(container)).toEqual([]);
+		expect(cardIds(container)).toEqual(FOR_SALE_IDS);
+	});
+
+	it("lists recently added items, newest first, on the New feed", () => {
+		setCatalogueForTest(
+			fixtureWith({
+				"uni:hat_cap": { added: isoFromNow(-5) },
+				"uni:set_suit": { added: isoFromNow(-1) },
+				"uni:hat_float": { added: isoFromNow(-45) }
+			})
+		);
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		setFeed("new");
+
+		expect(cardIds(container)).toEqual(["uni:set_suit", "uni:hat_cap"]);
+	});
+
+	it("shows the empty-state line on an empty Wishlist feed", () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		setFeed("wishlist");
+
+		expect(cardIds(container)).toEqual([]);
+		expect(screen.getByText(/nothing here/i)).toBeInTheDocument();
+	});
+
+	it("lists only the wanted items on the Wishlist feed", async () => {
+		shopMock.wishlist.mockResolvedValue({ ok: true, items: ["uni:hat_cap"] });
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await vi.waitFor(() => expect(storeShop.wishlist.has("uni:hat_cap")).toBe(true));
+		setFeed("wishlist");
+
+		expect(cardIds(container)).toEqual(["uni:hat_cap"]);
+	});
+
+	it("opens a type grid from its tile and drops it when the feed changes", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(typeTile(container, "avatar"));
+
+		expect(screen.getByRole("heading", { level: 2, name: "Avatar" })).toBeInTheDocument();
+		expect(cardIds(container)).toEqual([...AVATAR_TYPE_IDS, "uni:neon"]);
+		expect(container.querySelector("[data-hero-id]")).toBeNull();
+		expect(container.querySelector(".type-plate")).toBeNull();
+
+		setFeed("cheapest");
+
+		expect(screen.getByRole("heading", { level: 2, name: "Cheapest" })).toBeInTheDocument();
+		expect(cardIds(container)).not.toContain("uni:neon");
+	});
+
+	it("returns from a type grid to Home when the Home feed is picked again", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(typeTile(container, "board"));
+		expect(screen.getByText(/nothing here/i)).toBeInTheDocument();
+
+		storeNavContext.current?.onSelect("home");
+		flushSync();
+
+		expect(container.querySelector("[data-hero-id]")).toBeTruthy();
+		expect(screen.queryByText(/nothing here/i)).toBeNull();
+	});
+
+	it("opens the row's feed from See all", async () => {
+		setCatalogueForTest(fixtureWith({ "uni:hat_cap": { added: isoFromNow(-2) } }));
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(row(container, "new").querySelector(".shelf-see-all")!);
+
+		expect(storeShopSpace.feed).toBe("new");
+		expect(cardIds(container)).toEqual(["uni:hat_cap"]);
+	});
+
+	it("opens the row's type grid from See all", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(row(container, "type-avatar").querySelector(".shelf-see-all")!);
+
+		expect(storeShopSpace.feed).toBe("home");
+		expect(cardIds(container)).toEqual([...AVATAR_TYPE_IDS, "uni:neon"]);
+	});
+
+	it("opens a themed row's full list from See all", async () => {
+		setCatalogueForTest(
+			fixture({
+				curation: {
+					hero: [],
+					rows: [{ title: "Hat week", itemIds: ["uni:hat_float", "uni:hat_cap", "uni:gone"] }]
+				}
+			})
+		);
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(row(container, "theme-0").querySelector(".shelf-see-all")!);
+
+		expect(screen.getByRole("heading", { level: 2, name: "Hat week" })).toBeInTheDocument();
+		expect(cardIds(container)).toEqual(["uni:hat_float", "uni:hat_cap"]);
+	});
+
+	it("keeps an item whose window has closed out of every row unless owned", () => {
+		setCatalogueForTest(
+			fixtureWith({
+				"uni:hat_cap": { available_until: isoFromNow(-1) },
+				"uni:hat_float": { available_until: isoFromNow(-1) }
+			})
+		);
+		shopMock.owned = new Set([...STARTERS, "uni:hat_float"]);
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		expect(shownIds(container)).not.toContain("uni:hat_cap");
+		expect(shownIds(container)).toContain("uni:hat_float");
+
+		setFeed("cheapest");
+		expect(cardIds(container)).not.toContain("uni:hat_cap");
+	});
+
+	it("never shows starter, hidden, unlisted or secret items", () => {
+		const base = fixtureWith({
+			"uni:hat_cap": { hidden: true },
+			"uni:hat_float": { unlisted: true }
+		});
+		const secret = {
+			...base.items.find((item) => item.id === "uni:mask_bandit")!,
+			secret: { hint: "a masked stranger" }
+		} as CatalogueItem;
+		setCatalogueForTest({
+			...base,
+			items: base.items.map((item) => (item.id === secret.id ? secret : item))
+		});
+		shopMock.owned = new Set([...STARTERS, "uni:hat_cap", "uni:mask_bandit"]);
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		for (const id of [...STARTERS, "uni:hat_cap", "uni:hat_float", "uni:mask_bandit"]) {
+			expect(shownIds(container)).not.toContain(id);
+		}
+		setFeed("cheapest");
+		expect(cardIds(container)).toEqual([
+			"uni:eyes_wide",
+			"uni:body_scarf",
+			"uni:motif_patches",
+			"uni:set_suit"
+		]);
+	});
+
+	it("keeps the feed and retitles it when the locale changes", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		setFeed("sale");
+
+		try {
+			await storeI18n.setLocale("it");
+			flushSync();
+
+			expect(storeShopSpace.feed).toBe("sale");
+			expect(screen.getByRole("heading", { level: 2, name: "Saldi" })).toBeInTheDocument();
+			expect(container.querySelector("[data-hero-id]")).toBeNull();
+		} finally {
+			await storeI18n.setLocale("en");
+		}
+	});
+
+	it("shows a Rules tile only when a rule set is for sale", () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		expect(container.querySelector('.type-tile[data-type="rules"]')).toBeNull();
+		cleanup();
+
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		const second = render(ShopScreen);
+		flushSync();
+		expect(typeTile(second.container, "rules")).toBeTruthy();
+	});
+
+	it("renders a rule-set card in the Rules type grid", async () => {
 		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		const nav = sidebar(container);
-		expect(within(nav).getAllByRole("button")).toHaveLength(8);
-		expect(within(nav).getByRole("button", { name: "Rules" })).toBeInTheDocument();
-	});
-
-	it("renders no Rules link when the rule catalogue is empty", () => {
-		const { container } = render(ShopScreen);
-		flushSync();
-
-		expect(within(sidebar(container)).queryByRole("button", { name: "Rules" })).toBeNull();
-	});
-
-	it("renders the Rules link and a rule-set card when one is visible", async () => {
-		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
-		const { container } = render(ShopScreen);
-		flushSync();
-
-		const nav = sidebar(container);
-		await fireEvent.click(within(nav).getByRole("button", { name: "Rules" }));
+		await fireEvent.click(typeTile(container, "rules"));
 
 		const card = cardFor(container, RULE_ITEM.id);
 		expect(card).toHaveTextContent("Party Rules");
@@ -235,38 +631,14 @@ describe("ShopScreen", () => {
 		expect(card.closest(".rule-set-card")).toBeTruthy();
 	});
 
-	it("hides a starter rule set from the shelf", async () => {
-		setRuleCatalogueForTest({
-			official: [],
-			items: [RULE_ITEM, { ...RULE_ITEM, id: "uni:rules_starter", starter: true }]
-		});
-		const { container } = render(ShopScreen);
-		flushSync();
-
-		await fireEvent.click(within(sidebar(container)).getByRole("button", { name: "Rules" }));
-
-		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
-	});
-
-	it("hides an unlisted rule set from the shelf", async () => {
-		setRuleCatalogueForTest({
-			official: [],
-			items: [RULE_ITEM, { ...RULE_ITEM, id: "uni:rules_unlisted", unlisted: true }]
-		});
-		const { container } = render(ShopScreen);
-		flushSync();
-
-		await fireEvent.click(within(sidebar(container)).getByRole("button", { name: "Rules" }));
-
-		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
-	});
-
-	it("hides rule sets outside their availability window", async () => {
+	it("hides starter, unlisted and out-of-window rule sets", async () => {
 		const nowSeconds = Math.floor(Date.now() / 1000);
 		setRuleCatalogueForTest({
 			official: [],
 			items: [
 				RULE_ITEM,
+				{ ...RULE_ITEM, id: "uni:rules_starter", starter: true },
+				{ ...RULE_ITEM, id: "uni:rules_unlisted", unlisted: true },
 				{ ...RULE_ITEM, id: "uni:rules_soon", available_from: nowSeconds + 3600 },
 				{ ...RULE_ITEM, id: "uni:rules_past", available_until: nowSeconds - 3600 }
 			]
@@ -274,7 +646,7 @@ describe("ShopScreen", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(within(sidebar(container)).getByRole("button", { name: "Rules" }));
+		await fireEvent.click(typeTile(container, "rules"));
 
 		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
 	});
@@ -285,11 +657,27 @@ describe("ShopScreen", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(within(sidebar(container)).getByRole("button", { name: "Rules" }));
+		await fireEvent.click(typeTile(container, "rules"));
 
 		const card = cardFor(container, RULE_ITEM.id);
 		expect(within(card).getByText("OWNED")).toBeInTheDocument();
 		expect(within(card).queryByText("250")).toBeNull();
+	});
+
+	it("opens a rule set in an item view with its mods and no stage", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(typeTile(container, "rules"));
+		await fireEvent.click(cardFor(container, RULE_ITEM.id));
+
+		const view = itemView(container);
+		expect(within(view).getByRole("heading", { name: "Party Rules" })).toBeInTheDocument();
+		expect(within(view).getByText("Progressive")).toBeInTheDocument();
+		expect(view.querySelector(".item-stage")).toBeNull();
+		expect(view.querySelector('[role="radiogroup"]')).toBeNull();
+		expect(screen.queryByRole("dialog")).toBeNull();
 	});
 
 	it("shows a rule set in the purchase modal and lists its mods", async () => {
@@ -297,10 +685,9 @@ describe("ShopScreen", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(within(sidebar(container)).getByRole("button", { name: "Rules" }));
-		await fireEvent.click(cardFor(container, RULE_ITEM.id));
+		await fireEvent.click(typeTile(container, "rules"));
+		const dialog = await openPurchase(container, RULE_ITEM.id);
 
-		const dialog = screen.getByRole("dialog");
 		expect(within(dialog).getByRole("button", { name: "CONFIRM" })).toBeInTheDocument();
 		expect(within(dialog).getByRole("button", { name: "CANCEL" })).toBeInTheDocument();
 		expect(within(dialog).queryByRole("button", { name: "TRY ON" })).toBeNull();
@@ -320,124 +707,24 @@ describe("ShopScreen", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(within(sidebar(container)).getByRole("button", { name: "Rules" }));
-		await fireEvent.click(cardFor(container, RULE_ITEM.id));
-		await fireEvent.click(
-			within(screen.getByRole("dialog")).getByRole("button", { name: "CONFIRM" })
-		);
+		await fireEvent.click(typeTile(container, "rules"));
+		const dialog = await openPurchase(container, RULE_ITEM.id);
+		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
 		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith(RULE_ITEM.id));
+		await vi.waitFor(() => expect(itemAction(container)).toHaveTextContent("OWNED"));
+		await closeItemView(container);
 		expect(within(cardFor(container, RULE_ITEM.id)).getByText("OWNED")).toBeInTheDocument();
 	});
 
-	it("renders one large hero and a 2x2 grid of small heroes", () => {
-		const { container } = render(ShopScreen);
-		flushSync();
-
-		const row = container.querySelector(".shop-hero-row");
-		expect(row).toBeTruthy();
-		expect(container.querySelectorAll('.shop-hero[data-size="large"]')).toHaveLength(1);
-		expect(
-			container.querySelectorAll('.shop-hero-grid .shop-hero[data-size="small"]')
-		).toHaveLength(4);
-	});
-
-	it("renders the three category tiles and selects their section", async () => {
-		const { container } = render(ShopScreen);
-		flushSync();
-
-		const tiles = [...container.querySelectorAll<HTMLElement>(".category-tile")];
-		expect(tiles.map((tile) => tile.dataset.category)).toEqual([
-			"character",
-			"table",
-			"collections"
-		]);
-
-		await fireEvent.click(container.querySelector('[data-category="collections"]')!);
-
-		expect(cardIds(container)).toEqual(["uni:set_suit"]);
-		expect(
-			within(sidebar(container))
-				.getByRole("button", { name: "Collections" })
-				.getAttribute("aria-current")
-		).toBe("page");
-		expect(screen.getByRole("tab", { name: "Collections" })).toHaveAttribute(
-			"aria-selected",
-			"true"
-		);
-	});
-
-	it("lists the buyable and owned items of the chosen section", async () => {
-		const { container } = render(ShopScreen);
-		flushSync();
-
-		expect(cardIds(container)).toEqual([
-			"uni:round",
-			"uni:eyes_dot",
-			"uni:mouth_smile",
-			"uni:eyes_wide",
-			"uni:hat_cap",
-			"uni:hat_float",
-			"uni:mask_bandit",
-			"uni:body_scarf",
-			"uni:set_suit",
-			"uni:motif_patches"
-		]);
-
-		await fireEvent.click(screen.getByRole("tab", { name: "Character" }));
-		expect(cardIds(container)).toEqual([
-			"uni:round",
-			"uni:eyes_dot",
-			"uni:mouth_smile",
-			"uni:eyes_wide",
-			"uni:hat_cap",
-			"uni:hat_float",
-			"uni:mask_bandit",
-			"uni:body_scarf",
-			"uni:motif_patches",
-			"uni:neon"
-		]);
-
-		await fireEvent.click(within(sidebar(container)).getByRole("button", { name: "Collections" }));
-		expect(cardIds(container)).toEqual(["uni:set_suit"]);
-	});
-
 	it("marks owned items with an OWNED ribbon", () => {
-		const { container } = render(ShopScreen);
-		flushSync();
-		const grid = container.querySelector<HTMLElement>(".shop-grid")!;
-		expect(within(grid).getAllByText("OWNED")).toHaveLength(STARTERS.length);
-	});
-
-	it("shows the empty-state line for a section with nothing to list", async () => {
+		shopMock.owned = new Set([...STARTERS, "uni:hat_cap"]);
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(screen.getByRole("tab", { name: "Table" }));
-
-		expect(cardIds(container)).toEqual([]);
-		expect(screen.getByText(/nothing here/i)).toBeInTheDocument();
-	});
-
-	it("shows the empty wishlist shelf when nothing is wanted", async () => {
-		const { container } = render(ShopScreen);
-		flushSync();
-
-		await fireEvent.click(screen.getByRole("tab", { name: "Wishlist" }));
-
-		expect(cardIds(container)).toEqual([]);
-		expect(screen.getByText(/nothing here/i)).toBeInTheDocument();
-	});
-
-	it("lists the wanted items on the Wishlist shelf", async () => {
-		shopMock.wishlist.mockResolvedValue({ ok: true, items: ["uni:hat_cap"] });
-		const { container } = render(ShopScreen);
-		flushSync();
-
-		await vi.waitFor(() => expect(storeShop.wishlist.has("uni:hat_cap")).toBe(true));
-		await fireEvent.click(screen.getByRole("tab", { name: "Wishlist" }));
-
-		expect(cardIds(container)).toEqual(["uni:hat_cap"]);
+		const shelf = row(container, "type-avatar");
+		expect(within(shelf).getAllByText("OWNED")).toHaveLength(1);
+		expect(within(cardFor(container, "uni:hat_cap")).getByText("OWNED")).toBeInTheDocument();
 	});
 
 	it("renders the marketplace card name, price and wishlist count", () => {
@@ -451,6 +738,7 @@ describe("ShopScreen", () => {
 			card.querySelector('.marketplace-price [role="img"][aria-label="Blank"]')
 		).toBeInTheDocument();
 		expect(card.querySelector("[data-wishlist-count]")).toHaveAttribute("data-wishlist-count", "0");
+		expect(card.querySelector('.type-plate[data-type="avatar"]')).toBeTruthy();
 	});
 
 	it("toggles the wishlist without opening the detail drawer", async () => {
@@ -471,23 +759,29 @@ describe("ShopScreen", () => {
 		await vi.waitFor(() => expect(toggle?.getAttribute("aria-pressed")).toBe("true"));
 	});
 
-	it("hides the wishlist controls from guests", () => {
+	it("hides the wishlist controls from guests on Home and in the grids", () => {
 		storeAuth.isGuest = true;
 		const { container } = render(ShopScreen);
 		flushSync();
 
+		expect(container.querySelectorAll("[data-item-id]").length).toBeGreaterThan(0);
 		expect(container.querySelector("[data-wishlist-toggle]")).toBeNull();
 		expect(container.querySelector("[data-wishlist-count]")).toBeNull();
+
+		setFeed("cheapest");
+		expect(container.querySelector("[data-wishlist-toggle]")).toBeNull();
 	});
 
-	it("filters the shelf by rarity and name", async () => {
+	it("filters a grid by rarity and name", async () => {
 		const { container } = render(ShopScreen);
 		flushSync();
+		await fireEvent.click(typeTile(container, "avatar"));
 
+		expect(container.querySelector('[data-filter="sort"]')).toBeNull();
 		const rarity = container.querySelector<HTMLSelectElement>('[data-filter="rarity"]')!;
 		await fireEvent.change(rarity, { target: { value: "common" } });
 
-		expect(cardIds(container)).toEqual(["uni:eyes_wide", "uni:hat_cap", "uni:hat_float"]);
+		expect(cardIds(container)).toEqual(["uni:hat_cap", "uni:hat_float", "uni:eyes_wide"]);
 
 		const name = container.querySelector<HTMLInputElement>('[data-filter="name"]')!;
 		await fireEvent.input(name, { target: { value: "cap" } });
@@ -495,111 +789,151 @@ describe("ShopScreen", () => {
 		expect(cardIds(container)).toEqual(["uni:hat_cap"]);
 	});
 
-	it("sorts the shelf by popular, price, name and wishlist count", async () => {
-		const popular: PopularItem[] = [
-			{ item: "uni:motif_patches", purchases: 4, wishlists: 2 },
-			{ item: "uni:eyes_dot", purchases: 2, wishlists: 12 }
-		];
-		shopMock.popular.mockResolvedValue({ ok: true, items: popular });
-		setCatalogueForTest(
-			fixture({ featured: ["uni:motif_patches", "uni:hat_cap", "uni:eyes_dot"] })
-		);
+	it("moves focus to the grid title after a type tile opens it", async () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await vi.waitFor(() => expect(storeShop.popular).toHaveLength(2));
-		expect(cardIds(container)).toEqual(["uni:motif_patches", "uni:eyes_dot", "uni:hat_cap"]);
+		await fireEvent.click(typeTile(container, "avatar"));
 
-		const sort = container.querySelector<HTMLSelectElement>('[data-filter="sort"]')!;
-		await fireEvent.change(sort, { target: { value: "price" } });
-		expect(cardIds(container)).toEqual(["uni:eyes_dot", "uni:hat_cap", "uni:motif_patches"]);
-
-		await fireEvent.change(sort, { target: { value: "name" } });
-		expect(cardIds(container)).toEqual(["uni:hat_cap", "uni:eyes_dot", "uni:motif_patches"]);
-
-		await fireEvent.change(sort, { target: { value: "wishlist" } });
-		expect(cardIds(container)).toEqual(["uni:eyes_dot", "uni:motif_patches", "uni:hat_cap"]);
+		const title = screen.getByRole("heading", { level: 2, name: "Avatar" });
+		await vi.waitFor(() => expect(document.activeElement).toBe(title));
 	});
 
-	it("uses the catalogue order for Popular when the shelf is empty", async () => {
+	it("moves focus to the grid title after See all opens a feed", async () => {
+		setCatalogueForTest(fixtureWith({ "uni:hat_cap": { added: isoFromNow(-2) } }));
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(screen.getByRole("tab", { name: "Popular" }));
+		await fireEvent.click(row(container, "new").querySelector(".shelf-see-all")!);
 
-		expect(cardIds(container)).toEqual([
-			"uni:round",
-			"uni:eyes_dot",
-			"uni:eyes_wide",
-			"uni:mouth_smile",
-			"uni:hat_cap",
-			"uni:hat_float",
-			"uni:mask_bandit",
-			"uni:body_scarf",
-			"uni:set_suit",
-			"uni:motif_patches"
-		]);
+		const title = screen.getByRole("heading", { level: 2, name: "New" });
+		await vi.waitFor(() => expect(document.activeElement).toBe(title));
 	});
 
-	it("lists non-starter items on the New shelf", async () => {
+	it("clears the rarity and name filters when another feed is picked", async () => {
 		const { container } = render(ShopScreen);
 		flushSync();
+		setFeed("cheapest");
 
-		await fireEvent.click(screen.getByRole("tab", { name: "New" }));
+		const rarity = container.querySelector<HTMLSelectElement>('[data-filter="rarity"]')!;
+		await fireEvent.change(rarity, { target: { value: "epic" } });
+		const name = container.querySelector<HTMLInputElement>('[data-filter="name"]')!;
+		await fireEvent.input(name, { target: { value: "zzz" } });
+		expect(cardIds(container)).toEqual([]);
 
-		expect(cardIds(container)).toEqual([
-			"uni:eyes_wide",
-			"uni:hat_cap",
-			"uni:hat_float",
-			"uni:mask_bandit",
-			"uni:body_scarf",
-			"uni:set_suit",
-			"uni:motif_patches"
-		]);
+		setFeed("popular");
+
+		expect(container.querySelector<HTMLInputElement>('[data-filter="name"]')!.value).toBe("");
+		expect(container.querySelector<HTMLSelectElement>('[data-filter="rarity"]')!.value).toBe("all");
+		expect(cardIds(container)).toEqual(FOR_SALE_IDS);
 	});
 
-	it("opens the purchase modal when a card is selected", async () => {
+	it("says no items match when the filters empty a full grid", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		setFeed("cheapest");
+
+		const name = container.querySelector<HTMLInputElement>('[data-filter="name"]')!;
+		await fireEvent.input(name, { target: { value: "zzz" } });
+
+		expect(cardIds(container)).toEqual([]);
+		expect(screen.getByText("No items match.")).toBeInTheDocument();
+	});
+
+	it("moves between grid cards with the arrow keys", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		setFeed("cheapest");
+
+		const cards = container.querySelectorAll<HTMLElement>("[data-item-id]");
+		expect(cards[0].tabIndex).toBe(0);
+		cards[0].focus();
+		await fireEvent.keyDown(cards[0], { key: "ArrowRight" });
+
+		expect(document.activeElement).toBe(cards[1]);
+	});
+
+	it("opens the item view when a card is selected and hides the feed", async () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
 		await fireEvent.click(cardFor(container, "uni:hat_cap"));
 
-		const dialog = screen.getByRole("dialog");
+		const view = itemView(container);
+		expect(within(view).getByRole("heading", { name: "Cap" })).toBeInTheDocument();
+		expect(view.querySelector(".item-stage")).toBeTruthy();
+		expect(feedShown(container)).toBe(false);
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+
+	it("never renders the grey preview panel", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		expect(container.querySelector(".shop-preview")).toBeNull();
+
+		await fireEvent.click(cardFor(container, "uni:hat_cap"));
+		expect(container.querySelector(".shop-preview")).toBeNull();
+		expect(shopSource).not.toMatch(/shop-preview|AvatarStage/);
+	});
+
+	it("opens the purchase modal over the item view from Buy", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		const dialog = await openPurchase(container, "uni:hat_cap");
+
 		expect(within(dialog).getByRole("button", { name: "CONFIRM" })).toBeInTheDocument();
 		expect(within(dialog).getByRole("button", { name: "CANCEL" })).toBeInTheDocument();
 		expect(within(dialog).getByText("Cap")).toBeInTheDocument();
-		expect(previewStage(container).dataset.previewItem).toBe("uni:hat_cap");
+		expect(itemView(container)).toBeInTheDocument();
 	});
 
-	it("closes the modal without buying on cancel", async () => {
+	it("closes the modal without buying on cancel and keeps the item view", async () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(cardFor(container, "uni:hat_cap"));
-		await fireEvent.click(
-			within(screen.getByRole("dialog")).getByRole("button", { name: "CANCEL" })
-		);
+		const dialog = await openPurchase(container, "uni:hat_cap");
+		await fireEvent.click(within(dialog).getByRole("button", { name: "CANCEL" }));
 
 		expect(screen.queryByRole("dialog")).toBeNull();
 		expect(shopMock.buy).not.toHaveBeenCalled();
-		expect(previewStage(container).dataset.previewItem).toBe("");
+		expect(itemAction(container).dataset.state).toBe("buy");
 	});
 
-	it("returns focus to the card when the purchase modal closes", async () => {
+	it("returns focus to the card when the item view closes", async () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		const card = cardFor(container, "uni:hat_cap");
-		await fireEvent.click(card);
-		expect(screen.getByRole("dialog")).toBeInTheDocument();
+		await fireEvent.click(
+			row(container, "type-avatar").querySelector('[data-item-id="uni:hat_cap"]')!
+		);
+		await closeItemView(container);
 
-		await fireEvent.keyDown(document, { key: "Escape" });
-
-		await vi.waitFor(() => expect(document.activeElement).toBe(card));
-		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(container.querySelector(".item-view")).toBeNull();
+		await vi.waitFor(() =>
+			expect(document.activeElement).toBe(
+				row(container, "type-avatar").querySelector('[data-item-id="uni:hat_cap"]')
+			)
+		);
 	});
 
-	it("buys an item and marks the card owned", async () => {
+	it("returns focus to the hero that opened the item view", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		const hero = container.querySelector<HTMLElement>('[data-hero-id="uni:hat_cap"] button')!;
+		hero.focus();
+		await fireEvent.click(hero);
+		await closeItemView(container);
+
+		await vi.waitFor(() =>
+			expect(document.activeElement).toBe(
+				container.querySelector('[data-hero-id="uni:hat_cap"] button')
+			)
+		);
+	});
+
+	it("buys an item, shows it owned in the item view and marks the card owned", async () => {
 		shopMock.buy.mockImplementation(async (id: string): Promise<BuyResult> => {
 			shopMock.owned.add(id);
 			shopMock.balance = 1420;
@@ -608,15 +942,17 @@ describe("ShopScreen", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(cardFor(container, "uni:hat_cap"));
-		await fireEvent.click(
-			within(screen.getByRole("dialog")).getByRole("button", { name: "CONFIRM" })
-		);
+		const dialog = await openPurchase(container, "uni:hat_cap");
+		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
 		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith("uni:hat_cap"));
-		const grid = container.querySelector<HTMLElement>(".shop-grid")!;
-		expect(within(grid).getAllByText("OWNED")).toHaveLength(STARTERS.length + 1);
-		expect(screen.queryByRole("dialog")).toBeNull();
+		await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(itemAction(container)).toHaveTextContent("OWNED");
+		expect(itemAction(container).dataset.state).toBe("owned");
+
+		await closeItemView(container);
+		expect(within(row(container, "type-avatar")).getAllByText("OWNED")).toHaveLength(1);
+		expect(within(cardFor(container, "uni:hat_cap")).getByText("OWNED")).toBeInTheDocument();
 	});
 
 	it("shows the failure reason and leaves the modal open when a buy fails", async () => {
@@ -624,8 +960,7 @@ describe("ShopScreen", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(cardFor(container, "uni:set_suit"));
-		const dialog = screen.getByRole("dialog");
+		const dialog = await openPurchase(container, "uni:set_suit");
 		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
 		await vi.waitFor(() =>
@@ -640,16 +975,18 @@ describe("ShopScreen", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(cardFor(container, "uni:hat_cap"));
-		const dialog = screen.getByRole("dialog");
+		const dialog = await openPurchase(container, "uni:hat_cap");
 		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
 		await vi.waitFor(() =>
 			expect(within(dialog).getByRole("alert")).toHaveTextContent(/could not reach/i)
 		);
 		expect(container.querySelector("[data-balance]")).toBeNull();
-		const grid = container.querySelector<HTMLElement>(".shop-grid")!;
-		expect(within(grid).getAllByText("OWNED")).toHaveLength(STARTERS.length);
+		expect(itemAction(container).dataset.state).toBe("buy");
+
+		await fireEvent.click(within(dialog).getByRole("button", { name: "CANCEL" }));
+		await closeItemView(container);
+		expect(within(row(container, "type-avatar")).queryAllByText("OWNED")).toHaveLength(0);
 	});
 
 	it("fetches the account economy once on mount", async () => {
@@ -678,7 +1015,9 @@ describe("ShopScreen", () => {
 	});
 
 	it("leads the hero row with the first featured item", () => {
-		setCatalogueForTest(fixture({ featured: ["uni:hat_cap", "uni:mask_bandit"] }));
+		setCatalogueForTest(
+			fixture({ curation: { hero: ["uni:hat_cap", "uni:mask_bandit"], rows: [] } })
+		);
 		const { container } = render(ShopScreen);
 		flushSync();
 		expect(container.querySelector("[data-featured-id]")?.getAttribute("data-featured-id")).toBe(
@@ -686,15 +1025,19 @@ describe("ShopScreen", () => {
 		);
 	});
 
-	it("renders no heroes when the catalogue has no items", () => {
-		setCatalogueForTest(fixture({ featured: [], items: [] }));
+	it("renders no heroes and no rows when the catalogue has no items", () => {
+		setCatalogueForTest(fixture({ curation: { hero: [], rows: [] }, items: [] }));
 		const { container } = render(ShopScreen);
 		flushSync();
+
 		expect(container.querySelector("[data-featured-id]")).toBeNull();
+		expect(container.querySelector(".hero-row")).toBeNull();
+		expect(rowIds(container)).toEqual([]);
+		expect(container.querySelector(".type-tiles")).toBeTruthy();
 	});
 
 	it("shows the featured item worn on the hero preview", () => {
-		setCatalogueForTest(fixture({ featured: ["uni:hat_cap"] }));
+		setCatalogueForTest(fixture({ curation: { hero: ["uni:hat_cap"], rows: [] } }));
 		render(ShopScreen);
 		flushSync();
 
@@ -708,7 +1051,7 @@ describe("ShopScreen", () => {
 		);
 	});
 
-	it("keeps the display body and saved decoration for the whole visit", async () => {
+	it("wears the item on the visit's saved look in the On me stage", async () => {
 		storeAvatar.loadout = {
 			shape: "uni:tall",
 			skin: "basic:green",
@@ -720,12 +1063,6 @@ describe("ShopScreen", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		const stage = previewStage(container);
-		expect(stage.dataset.previewShape).toBe("uni:round");
-		expect(stage.dataset.previewSkin).toBe("basic:green");
-		expect(stage.dataset.previewEyes).toBe("uni:eyes_wide");
-		expect(stage.dataset.previewHeadTop).toBe("uni:hat_cap");
-
 		// INFO: a refetch that replaces the saved look must not move the base.
 		storeAvatar.loadout = {
 			shape: "uni:round",
@@ -734,22 +1071,35 @@ describe("ShopScreen", () => {
 		};
 		flushSync();
 
-		expect(stage.dataset.previewShape).toBe("uni:round");
-		expect(stage.dataset.previewSkin).toBe("basic:green");
-		expect(stage.dataset.previewEyes).toBe("uni:eyes_wide");
+		await fireEvent.click(cardFor(container, "uni:mask_bandit"));
+		await fireEvent.click(within(itemView(container)).getByRole("radio", { name: "On me" }));
+
+		await vi.waitFor(() =>
+			expect(bakedSets.at(-1)).toEqual(
+				expect.objectContaining({
+					shape: "uni:round",
+					skin: "basic:green",
+					slots: expect.objectContaining({
+						eyes: expect.objectContaining({ item: "uni:eyes_wide" })
+					})
+				})
+			)
+		);
+		expect(bakedSets).not.toContainEqual(expect.objectContaining({ skin: "basic:red" }));
 	});
 
-	it("opens the purchase modal from a hero and previews it on the stage", async () => {
-		setCatalogueForTest(fixture({ featured: ["uni:hat_cap"] }));
+	it("opens the item view from a hero", async () => {
+		setCatalogueForTest(fixture({ curation: { hero: ["uni:hat_cap"], rows: [] } }));
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		const heroRow = container.querySelector<HTMLElement>(".shop-hero-row")!;
-		await fireEvent.click(within(heroRow).getByRole("button", { name: "Cap" }));
+		const hero = container.querySelector<HTMLElement>('[data-hero-id="uni:hat_cap"]')!;
+		await fireEvent.click(within(hero).getByRole("button", { name: "Cap" }));
 
-		expect(screen.getByRole("dialog")).toBeInTheDocument();
-		expect(previewStage(container).dataset.previewItem).toBe("uni:hat_cap");
-		expect(previewStage(container).dataset.previewShape).toBe("uni:round");
+		const view = itemView(container);
+		expect(within(view).getByRole("heading", { name: "Cap" })).toBeInTheDocument();
+		expect(view.querySelector('.item-stage[data-mode="isolated"]')).toBeTruthy();
+		expect(screen.queryByRole("dialog")).toBeNull();
 	});
 
 	it("renders no TRY ON button anywhere", async () => {
@@ -762,13 +1112,39 @@ describe("ShopScreen", () => {
 		expect(screen.queryByRole("button", { name: /try on/i })).toBeNull();
 	});
 
-	it("shows Register instead of CONFIRM for a guest", async () => {
+	it("shows a guest the item view without a wishlist toggle but with Buy", async () => {
 		storeAuth.isGuest = true;
 		const { container } = render(ShopScreen);
 		flushSync();
 
 		await fireEvent.click(cardFor(container, "uni:hat_cap"));
-		const dialog = screen.getByRole("dialog");
+
+		expect(itemView(container).querySelector(".wishlist-toggle")).toBeNull();
+		await fireEvent.click(itemAction(container));
+		expect(screen.getByRole("dialog")).toBeInTheDocument();
+	});
+
+	it("shows the wishlist toggle in the item view to a signed-in viewer", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await vi.waitFor(() => expect(shopMock.wishlist).toHaveBeenCalledTimes(2));
+
+		await fireEvent.click(cardFor(container, "uni:hat_cap"));
+		const toggle = itemView(container).querySelector<HTMLElement>(".wishlist-toggle")!;
+		expect(toggle.getAttribute("aria-pressed")).toBe("false");
+
+		await fireEvent.click(toggle);
+
+		await vi.waitFor(() => expect(shopMock.toggleWishlist).toHaveBeenCalledWith("uni:hat_cap"));
+		await vi.waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("true"));
+	});
+
+	it("shows Register instead of CONFIRM for a guest", async () => {
+		storeAuth.isGuest = true;
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		const dialog = await openPurchase(container, "uni:hat_cap");
 
 		expect(within(dialog).queryByRole("button", { name: "CONFIRM" })).toBeNull();
 		await fireEvent.click(within(dialog).getByRole("button", { name: "Register" }));
@@ -790,70 +1166,32 @@ describe("ShopScreen", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(cardFor(container, "uni:hat_cap"));
-		await fireEvent.click(
-			within(screen.getByRole("dialog")).getByRole("button", { name: "CONFIRM" })
-		);
+		const dialog = await openPurchase(container, "uni:hat_cap");
+		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith("uni:hat_cap"));
 
 		// INFO: a refetch that replaces the saved look must not move the base.
 		storeAvatar.loadout = { shape: "uni:round", skin: "basic:red", slots: {} };
 		flushSync();
+		await fireEvent.click(within(itemView(container)).getByRole("radio", { name: "On me" }));
 
-		expect(previewStage(container).dataset.previewShape).toBe("uni:round");
-		expect(previewStage(container).dataset.previewSkin).toBe("basic:green");
-		expect(previewStage(container).dataset.previewEyes).toBe("uni:eyes_wide");
+		await vi.waitFor(() =>
+			expect(bakedSets.at(-1)).toEqual(
+				expect.objectContaining({
+					shape: "uni:round",
+					skin: "basic:green",
+					slots: expect.objectContaining({
+						eyes: expect.objectContaining({ item: "uni:eyes_wide" })
+					})
+				})
+			)
+		);
 	});
 
-	it("moves between section tabs and cards with the arrow keys", async () => {
-		const { container } = render(ShopScreen);
-		flushSync();
-
-		const tabs = screen.getAllByRole("tab");
-		tabs[0].focus();
-		await fireEvent.keyDown(tabs[0], { key: "ArrowRight" });
-		expect(screen.getByRole("tab", { name: "Popular" })).toHaveAttribute("aria-selected", "true");
-
-		const cards = container.querySelectorAll<HTMLElement>("[data-item-id]");
-		cards[0].focus();
-		await fireEvent.keyDown(cards[0], { key: "ArrowRight" });
-		expect(document.activeElement).toBe(cards[1]);
-	});
-
-	it("lays the shell out with a narrow icon rail and a 2fr hero", () => {
+	it("lays the shell out as one full-width column", () => {
 		// jsdom has no layout, so the rules are pinned in the component source.
-		expect(shopSource).toMatch(/grid-template-columns:\s*3\.5rem\s+minmax\(0,\s*1fr\)/);
-		expect(shopSource).toMatch(/grid-template-columns:\s*minmax\(0,\s*2fr\)\s+minmax\(0,\s*1fr\)/);
-	});
-
-	it("stacks the shell on a narrow screen", () => {
-		expect(shopSource).toMatch(/@media \(max-width: 900px\) \{/);
-		expect(shopSource).toMatch(/\.shop-sidebar-slot \{\s*display: none;\s*\}/);
-	});
-
-	it("steps a whole shelf row down with the six-column stride", async () => {
-		const { container } = render(ShopScreen);
-		flushSync();
-
-		const cards = container.querySelectorAll<HTMLElement>("[data-item-id]");
-		expect(cards).toHaveLength(10);
-		cards[0].focus();
-		await fireEvent.keyDown(cards[0], { key: "ArrowDown" });
-
-		expect(document.activeElement).toBe(cards[6]);
-	});
-
-	it("lays the shelf out six columns wide, four at medium and three at narrow", () => {
-		// jsdom has no layout, so the breakpoints are pinned in the source.
-		expect(shopSource).toMatch(
-			/\.shop-grid\s*\{[^}]*grid-template-columns:\s*repeat\(6,\s*minmax\(0,\s*1fr\)\)/
-		);
-		expect(shopSource).toMatch(
-			/@media \(max-width: 1200px\)\s*\{[^@]*?\.shop-grid\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/
-		);
-		expect(shopSource).toMatch(
-			/@media \(max-width: 900px\)\s*\{[^@]*?\.shop-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/
-		);
+		expect(shopSource).not.toMatch(/grid-template-columns/);
+		expect(shopSource).not.toMatch(/minmax\(14rem/);
 	});
 
 	it("keeps a rule-set card square with the strip overlaid", () => {
@@ -863,11 +1201,11 @@ describe("ShopScreen", () => {
 		expect(ruleSetSource).toMatch(/\.rule-set-footer\s*\{[^}]*position:\s*absolute/);
 	});
 
-	it("shows each paid palette as one card with its colors", async () => {
+	it("shows each paid palette as one card with its colors in the Avatar grid", async () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(screen.getByRole("tab", { name: "Character" }));
+		await fireEvent.click(typeTile(container, "avatar"));
 
 		const palettes = [...container.querySelectorAll<HTMLElement>(".palette-card")];
 		expect(palettes.map((card) => card.dataset.itemId)).toEqual(["uni:neon"]);
@@ -887,7 +1225,7 @@ describe("ShopScreen", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(screen.getByRole("tab", { name: "Character" }));
+		await fireEvent.click(typeTile(container, "avatar"));
 		await fireEvent.click(cardFor(container, "uni:neon"));
 		const dialog = screen.getByRole("dialog");
 		await fireEvent.click(dialog.querySelector('[data-swatch-id="uni:neon:hot"]')!);
@@ -897,18 +1235,224 @@ describe("ShopScreen", () => {
 		expect(within(dialog).getByText("You already own this.")).toBeInTheDocument();
 	});
 
-	it("previews a palette color on the stage", async () => {
-		setCatalogueForTest(fixture({ featured: ["uni:hat_cap"] }));
+	it("previews a palette color on the palette detail's avatar", async () => {
+		setCatalogueForTest(fixture({ curation: { hero: ["uni:hat_cap"], rows: [] } }));
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(screen.getByRole("tab", { name: "Character" }));
+		await fireEvent.click(typeTile(container, "avatar"));
 		await fireEvent.click(cardFor(container, "uni:neon"));
 		await fireEvent.click(
 			screen.getByRole("dialog").querySelector('[data-swatch-id="uni:neon:volt"]')!
 		);
 
-		expect(previewStage(container).dataset.previewSkin).toBe("uni:neon:volt");
-		expect(previewStage(container).dataset.previewShape).toBe("uni:round");
+		await vi.waitFor(() =>
+			expect(bakedSets).toContainEqual(
+				expect.objectContaining({ shape: "uni:round", skin: "uni:neon:volt" })
+			)
+		);
+		expect(container.querySelector(".item-view")).toBeNull();
+	});
+
+	it("keeps the item view open when the locale changes", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(cardFor(container, "uni:hat_cap"));
+
+		try {
+			await storeI18n.setLocale("it");
+			flushSync();
+
+			expect(itemView(container)).toBeInTheDocument();
+			expect(itemView(container).querySelector(".item-stage")).toBeTruthy();
+			expect(feedShown(container)).toBe(false);
+		} finally {
+			await storeI18n.setLocale("en");
+		}
+	});
+});
+
+describe("ShopScreen nav context", () => {
+	const SHOP_FEED_IDS = ["home", "new", "popular", "sale", "cheapest", "wishlist"];
+
+	beforeEach(() => {
+		storeShopSpace.feed = "home";
+		storeShopSpace.remember("collection");
+		storeNavContext.current = undefined;
+		storeNavigation.back.mockReset();
+	});
+
+	it("registers the shop feeds and remembers the shop tab on mount", () => {
+		render(ShopScreen);
+		flushSync();
+
+		expect(storeNavContext.current?.items.map((item) => item.id)).toEqual(SHOP_FEED_IDS);
+		expect(storeNavContext.current?.activeId).toBe("home");
+		expect(storeShopSpace.lastTab).toBe("shop");
+	});
+
+	it("selecting a feed stores it and marks it active", () => {
+		render(ShopScreen);
+		flushSync();
+
+		storeNavContext.current?.onSelect("sale");
+		flushSync();
+
+		expect(storeShopSpace.feed).toBe("sale");
+		expect(storeNavContext.current?.activeId).toBe("sale");
+	});
+
+	it("goes back through the navigation store from Home", () => {
+		render(ShopScreen);
+		flushSync();
+
+		storeNavContext.current?.onBack();
+
+		expect(storeNavigation.back).toHaveBeenCalledOnce();
+	});
+
+	it("goes back from a type grid to Home without leaving the Shop", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(container.querySelector('.type-tile[data-type="avatar"]')!);
+		expect(container.querySelector("[data-hero-id]")).toBeNull();
+
+		storeNavContext.current?.onBack();
+		flushSync();
+
+		expect(storeNavigation.back).not.toHaveBeenCalled();
+		expect(storeShopSpace.feed).toBe("home");
+		expect(container.querySelector("[data-hero-id]")).toBeTruthy();
+		await vi.waitFor(() =>
+			expect(container.querySelector(".shop-main")?.contains(document.activeElement)).toBe(true)
+		);
+	});
+
+	it("goes back from a themed row grid to Home without leaving the Shop", async () => {
+		setCatalogueForTest(
+			fixture({ curation: { hero: [], rows: [{ title: "Hat week", itemIds: ["uni:hat_cap"] }] } })
+		);
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(container.querySelector('[data-row-id="theme-0"] .shelf-see-all')!);
+
+		storeNavContext.current?.onBack();
+		flushSync();
+
+		expect(storeNavigation.back).not.toHaveBeenCalled();
+		expect(container.querySelector('[data-row-id="theme-0"]')).toBeTruthy();
+	});
+
+	it("marks no feed active while a type grid is open", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		expect(storeNavContext.current?.activeId).toBe("home");
+
+		await fireEvent.click(container.querySelector('.type-tile[data-type="avatar"]')!);
+
+		expect(storeNavContext.current?.activeId).toBeNull();
+	});
+
+	it("opens an item at the top of every scroller and restores the list on close", async () => {
+		const shell = document.createElement("div");
+		document.body.append(shell);
+		const { container } = render(ShopScreen, { target: shell });
+		flushSync();
+		const screenEl = container.querySelector<HTMLElement>(".shop-screen")!;
+		shell.scrollTop = 120;
+		screenEl.scrollTop = 215;
+
+		await fireEvent.click(cardFor(container, "uni:hat_cap"));
+		flushSync();
+
+		expect(shell.scrollTop).toBe(0);
+		expect(screenEl.scrollTop).toBe(0);
+		expect(itemView(container).querySelector<HTMLElement>(".view-scroll")!.scrollTop).toBe(0);
+
+		await closeItemView(container);
+		await tick();
+
+		expect(shell.scrollTop).toBe(120);
+		expect(screenEl.scrollTop).toBe(215);
+		shell.remove();
+	});
+
+	it("closes the item view on Back, then leaves the Shop on a second Back", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(cardFor(container, "uni:hat_cap"));
+
+		storeNavContext.current?.onBack();
+		flushSync();
+
+		expect(storeNavigation.back).not.toHaveBeenCalled();
+		expect(container.querySelector(".item-view")).toBeNull();
+		expect(container.querySelector("[data-hero-id]")).toBeTruthy();
+
+		storeNavContext.current?.onBack();
+
+		expect(storeNavigation.back).toHaveBeenCalledOnce();
+	});
+
+	it("goes back from an item view opened in a type grid to that grid", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(container.querySelector('.type-tile[data-type="avatar"]')!);
+		await fireEvent.click(cardFor(container, "uni:hat_cap"));
+
+		storeNavContext.current?.onBack();
+		flushSync();
+
+		expect(storeNavigation.back).not.toHaveBeenCalled();
+		expect(container.querySelector(".item-view")).toBeNull();
+		expect(screen.getByRole("heading", { level: 2, name: "Avatar" })).toBeInTheDocument();
+		expect(container.querySelector("[data-hero-id]")).toBeNull();
+		await vi.waitFor(() => expect(document.activeElement).toBe(cardFor(container, "uni:hat_cap")));
+	});
+
+	it("closes the item view when a feed is picked", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(cardFor(container, "uni:hat_cap"));
+
+		storeNavContext.current?.onSelect("cheapest");
+		flushSync();
+
+		expect(container.querySelector(".item-view")).toBeNull();
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(screen.getByRole("heading", { level: 2, name: "Cheapest" })).toBeInTheDocument();
+	});
+
+	it("closes the purchase modal too when a feed is picked", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await openPurchase(container, "uni:hat_cap");
+
+		storeNavContext.current?.onSelect("sale");
+		flushSync();
+
+		expect(container.querySelector(".item-view")).toBeNull();
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+
+	it("marks no feed active while an item view is open", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(cardFor(container, "uni:hat_cap"));
+		expect(storeNavContext.current?.activeId).toBeNull();
+
+		storeNavContext.current?.onBack();
+		flushSync();
+		expect(storeNavContext.current?.activeId).toBe("home");
+	});
+
+	it("clears the nav context on unmount", () => {
+		const { unmount } = render(ShopScreen);
+		flushSync();
+
+		unmount();
+
+		expect(storeNavContext.current).toBeUndefined();
 	});
 });

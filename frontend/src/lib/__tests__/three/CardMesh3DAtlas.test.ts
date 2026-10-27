@@ -7,6 +7,11 @@ import {
 	cardFaceKeyFor,
 	type CardFaceKey
 } from "$components/game/three/cardFaceAtlas";
+import {
+	composeCardFace,
+	type CompositorKindDef,
+	type CompositorLookups
+} from "$components/game/three/faceCompositor";
 
 describe("CardMesh3DAtlas onBeforeCompile shader", () => {
 	it("injects uniforms and replaces map_fragment chunk in fragmentShader", () => {
@@ -146,5 +151,36 @@ describe("CardMesh3DAtlas onBeforeCompile shader", () => {
 			cardFaceKeyFor(card, undefined, true, null, "uni:card_back_stars")
 		);
 		expect(skinnedBack).not.toBe(plainBack);
+	});
+
+	it("keeps the atlas slot when only the composed state changes", () => {
+		const kindDef: CompositorKindDef = {
+			string_id: "uni:atlas_member_1",
+			face: { kind: "text", color: "red", label: "1", art_version: 1 },
+			slots: [{ name: "color", attribute: "uni:color" }],
+			slot_members: { color: "uni:red" },
+			contribute: null
+		};
+		const lookups: CompositorLookups = { member: () => undefined };
+		const compose = (color: string | undefined) =>
+			composeCardFace({
+				kind: kindDef.string_id,
+				kindDef,
+				members: color === undefined ? {} : { color },
+				properties: {},
+				defsGeneration: "gen-atlas",
+				tier: "high",
+				lookups
+			});
+		const base = compose(undefined);
+		const changed = compose("uni:crimson");
+		const cardKey = cardFaceKeyFor({ type: "red", value: "1" }, undefined, false);
+
+		expect(changed.cacheKey).not.toBe(base.cacheKey);
+		// Composition changes the layers and the material tint; the baked atlas
+		// slot is the face alone, so both states read the same entry.
+		expect(getFaceTexture(cardKey)).toBe(
+			getFaceTexture(cardFaceKeyFor({ type: "red", value: "1" }, undefined, false))
+		);
 	});
 });

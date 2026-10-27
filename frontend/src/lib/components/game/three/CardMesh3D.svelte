@@ -66,7 +66,9 @@
 	import { composeCardFace, type CompositorLookups } from "./faceCompositor";
 	import { reportCompositorDiagnostics } from "./compositorDiagnostics";
 	import { renderedFaceFromComposed } from "./renderedFace";
-	import { assetTextures } from "./assetTextures";
+	import { assetTextures, contentHashFromUrl } from "./assetTextures";
+	import { contributionSpritePlanes } from "./contributionSprites";
+	import { assetOrigin, isAllowedAssetUrl } from "./assetTrust";
 	import AtlasLayerMesh from "./AtlasLayerMesh.svelte";
 	import { CARD_COLOR_MAP } from "$lib/palette";
 	import { storePresentation } from "$stores/presentation.svelte";
@@ -247,20 +249,6 @@
 	// fresh atlas slots (filled by Scene3D's re-preload).
 	let faceSkinId = $derived(storeCosmetics.slots.card_face);
 	let backSkinId = $derived(storeCosmetics.slots.card_back);
-	let baseFrontKey = $derived(
-		cardFaceKeyFor({ ...card, face: resolvedFace }, wildColor, false, faceSkinId, backSkinId)
-	);
-
-	let frontEntry = $derived(
-		entryWithOverride(getFaceTexture(faceKeyForOverride(baseFrontKey, cardOverride)), cardOverride)
-	);
-	let backEntry = $derived(
-		getFaceTexture(cardFaceKeyFor(card, wildColor, true, faceSkinId, backSkinId))
-	);
-
-	let activeFront = $derived(turned ? backEntry : frontEntry);
-	let activeBack = $derived(turned ? frontEntry : backEntry);
-
 	// Compose this card's live state against the defs kind. `digest` and
 	// `cacheGeneration` are dependencies: a late or replaced defs table must
 	// recompose, and the compositor's own cache keys on the generation.
@@ -283,6 +271,23 @@
 			lookups: compositorLookups
 		});
 	});
+
+	// The atlas bakes the base face only; composition tints the material and
+	// draws its sprites as separate planes, so a member or property change must
+	// not evict the slot. A face/art change already changes this key.
+	let baseFrontKey = $derived(
+		cardFaceKeyFor({ ...card, face: resolvedFace }, wildColor, false, faceSkinId, backSkinId)
+	);
+
+	let frontEntry = $derived(
+		entryWithOverride(getFaceTexture(faceKeyForOverride(baseFrontKey, cardOverride)), cardOverride)
+	);
+	let backEntry = $derived(
+		getFaceTexture(cardFaceKeyFor(card, wildColor, true, faceSkinId, backSkinId))
+	);
+
+	let activeFront = $derived(turned ? backEntry : frontEntry);
+	let activeBack = $derived(turned ? frontEntry : backEntry);
 
 	// A bad `when`, an unresolvable property or a same-band conflict drops a
 	// contribution silently; report it once per composition in development.
@@ -340,6 +345,20 @@
 	const ART_Z = 0.003;
 	const VALUE_Z = 0.005;
 	const BORDER_Z = 0.007;
+
+	// One plane per winning contribution sprite, stacked between the art and
+	// the value layer. Until the sprite contract publishes URLs this is empty.
+	let spritePlanes = $derived(contributionSpritePlanes(composedFace, ART_Z, VALUE_Z));
+
+	function spriteTexture(url: string) {
+		if (!isAllowedAssetUrl(url, assetOrigin())) return null;
+		const hash = contentHashFromUrl(url);
+		try {
+			return assetTextures.getImage(hash ?? url, url);
+		} catch {
+			return null;
+		}
+	}
 	let artTarget = $derived.by(() =>
 		facePlan.art_mode === "replace" || facePlan.art_mode === "overlay"
 			? { w: CARD_WIDTH, h: CARD_HEIGHT }
@@ -706,6 +725,27 @@
 							side={DoubleSide}
 						/>
 					</T.Mesh>
+				{/if}
+				{#if !turned}
+					{#each spritePlanes as plane (plane.slot)}
+						{@const texture = spriteTexture(plane.sprite)}
+						{#if texture}
+							<T.Mesh position.z={plane.z} {renderOrder}>
+								<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} />
+								<T.MeshBasicMaterial
+									map={texture}
+									color={plane.tint ?? "#ffffff"}
+									alphaTest={0.5}
+									transparent={dragging || holdLifted}
+									depthTest={passesDepth}
+									depthWrite={false}
+									{opacity}
+									toneMapped={false}
+									side={DoubleSide}
+								/>
+							</T.Mesh>
+						{/if}
+					{/each}
 				{/if}
 			</T.Group>
 		</T.Group>

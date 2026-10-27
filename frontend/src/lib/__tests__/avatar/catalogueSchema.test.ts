@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { ZodError } from "zod";
 import { parseCatalogue } from "$lib/avatar/catalogueSchema";
+import { shopVisibleItems } from "$lib/shop/shopRows";
 
 function validCatalogue(): Record<string, unknown> {
 	return {
@@ -54,7 +55,7 @@ function validCatalogue(): Record<string, unknown> {
 				starter: true
 			}
 		],
-		featured: ["uni:eyes_dot"]
+		curation: { hero: ["uni:eyes_dot"], rows: [] }
 	};
 }
 
@@ -63,11 +64,33 @@ function items(catalogue: Record<string, unknown>): Record<string, unknown>[] {
 }
 
 describe("parseCatalogue", () => {
+	it("keeps a secret item's hint so the shop can leave it out", () => {
+		const raw = validCatalogue();
+		items(raw).push({
+			id: "uni:eyes_hidden_gem",
+			slot: "eyes",
+			name: "Hidden gem",
+			asset: { kind: "strip", path: "eyes/uni_eyes_hidden_gem.png" },
+			regions: 1,
+			rarity: "epic",
+			price: 300,
+			secret: { hint: "Win ten games in a row" }
+		});
+
+		const catalogue = parseCatalogue(raw);
+		const gem = catalogue.items.find((item) => item.id === "uni:eyes_hidden_gem");
+		expect(gem?.secret).toEqual({ hint: "Win ten games in a row" });
+
+		const owned = new Set(["uni:eyes_hidden_gem"]);
+		const shown = shopVisibleItems(catalogue.items, owned, Date.now());
+		expect(shown.map((item) => item.id)).not.toContain("uni:eyes_hidden_gem");
+	});
+
 	it("accepts a minimal valid catalogue", () => {
 		const catalogue = parseCatalogue(validCatalogue());
 		expect(catalogue.version).toBe(1);
 		expect(catalogue.items).toHaveLength(3);
-		expect(catalogue.featured).toEqual(["uni:eyes_dot"]);
+		expect(catalogue.curation.hero).toEqual(["uni:eyes_dot"]);
 	});
 
 	it("rejects an item id without a namespace colon", () => {
@@ -171,9 +194,9 @@ describe("parseCatalogue", () => {
 		expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
 	});
 
-	it("rejects a featured id that is not an item", () => {
+	it("rejects a hero id that is not an item", () => {
 		const catalogue = validCatalogue();
-		catalogue.featured = ["uni:eyes_dot", "uni:missing"];
+		catalogue.curation = { hero: ["uni:eyes_dot", "uni:missing"], rows: [] };
 		expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
 	});
 

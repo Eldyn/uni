@@ -13,6 +13,7 @@ const { FakeHowl } = vi.hoisted(() => {
 		rate = vi.fn();
 		volume = vi.fn();
 		loop = vi.fn();
+		unload = vi.fn();
 
 		once = vi.fn((event: string, cb: () => void, id: number) => {
 			if (!this.#onceCallbacks.has(event)) this.#onceCallbacks.set(event, new Map());
@@ -250,6 +251,118 @@ describe("SfxPlayer in-flight accounting", () => {
 		expect(howl.volume).toHaveBeenNthCalledWith(1, 0.5, 1);
 		expect(howl.rate).toHaveBeenNthCalledWith(2, 0.8, 2);
 		expect(howl.volume).toHaveBeenNthCalledWith(2, 0.3, 2);
+	});
+});
+
+describe("SfxPlayer voice lifecycle hooks", () => {
+	beforeEach(() => {
+		FakeHowl.instances = [];
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	function hookedPlayer(onVoiceEnd: (id: string) => void) {
+		return new SfxPlayer(
+			(id) => (id.startsWith("mod:") ? { id, variants: [`/${id}.mp3`] } : undefined),
+			{ onVoiceEnd }
+		);
+	}
+
+	it("reports the cue id once when its voice ends", () => {
+		const ended: string[] = [];
+		const player = hookedPlayer((id) => ended.push(id));
+
+		player.playSfx("mod:cue");
+		FakeHowl.instances[0].triggerEnd(1);
+
+		expect(ended).toEqual(["mod:cue"]);
+	});
+
+	it("reports a voice that fails to load, like one that ends", () => {
+		const ended: string[] = [];
+		const player = hookedPlayer((id) => ended.push(id));
+
+		player.playSfx("mod:cue");
+		FakeHowl.instances[0].triggerError("loaderror", 1);
+
+		expect(ended).toEqual(["mod:cue"]);
+	});
+
+	it("never reports the same voice twice when end and an error both arrive", () => {
+		const ended: string[] = [];
+		const player = hookedPlayer((id) => ended.push(id));
+
+		player.playSfx("mod:cue");
+		const howl = FakeHowl.instances[0];
+		howl.triggerError("playerror", 1);
+		howl.triggerEnd(1);
+
+		expect(ended).toEqual(["mod:cue"]);
+	});
+
+	it("reports every distinct voice of the same cue", () => {
+		const ended: string[] = [];
+		const player = hookedPlayer((id) => ended.push(id));
+
+		player.playSfx("mod:cue");
+		player.playSfx("mod:cue");
+		const howl = FakeHowl.instances[0];
+		howl.triggerEnd(1);
+		howl.triggerEnd(2);
+
+		expect(ended).toEqual(["mod:cue", "mod:cue"]);
+	});
+
+	it("reports a voice that admission stops, and drops nothing else", () => {
+		const ended: string[] = [];
+		const player = new SfxPlayer((id) => ({ id, variants: [`/${id}.mp3`], priority: 5 }), {
+			onVoiceEnd: (id) => ended.push(id)
+		});
+		for (let index = 0; index < 24; index += 1) player.playSfx(`mod:${index}`);
+		player.playSfx("mod:new");
+
+		expect(ended).toEqual(["mod:0"]);
+	});
+
+	it("stays silent about a cue that never starts", () => {
+		const ended: string[] = [];
+		const player = new SfxPlayer(
+			(id) =>
+				id === "mod:capped" ? { id, variants: ["/capped.mp3"], maxConcurrent: 1 } : undefined,
+			{ onVoiceEnd: (id) => ended.push(id) }
+		);
+
+		expect(player.playSfx("mod:unknown")).toBe(false);
+		expect(player.playSfx("mod:capped")).toBe(true);
+		expect(player.playSfx("mod:capped")).toBe(false);
+
+		expect(ended).toEqual([]);
+	});
+});
+
+describe("SfxPlayer.forgetSource", () => {
+	beforeEach(() => {
+		FakeHowl.instances = [];
+	});
+
+	it("unloads and drops the cached Howl of a revoked blob URL", () => {
+		const player = new SfxPlayer(() => ({ id: "mod:cue", variants: ["blob:revoked"] }));
+
+		player.playSfx("mod:cue");
+		player.forgetSource("blob:revoked");
+		player.playSfx("mod:cue");
+
+		expect(FakeHowl.instances).toHaveLength(2);
+		expect(FakeHowl.instances[0].unload).toHaveBeenCalledOnce();
+	});
+
+	it("is a no-op for a source it never cached", () => {
+		const player = new SfxPlayer();
+
+		expect(() => player.forgetSource("blob:absent")).not.toThrow();
+		expect(FakeHowl.instances).toHaveLength(0);
 	});
 });
 

@@ -190,17 +190,17 @@ const RESPONSE_BINDING = {
 };
 
 describe("replayTailToLog", () => {
-	it("turns a retained play into a play line", () => {
+	it("turns a retained play by another seat into a play line", () => {
 		const lines = replay([
 			envelope(
 				0,
 				"card_played",
-				{ player: "Ann", card: RED_FIVE_BITS, from_zone_ordinal: 0, tags: [] },
-				"Ann"
+				{ player: "Bob", card: RED_FIVE_BITS, from_zone_ordinal: 0, tags: [] },
+				"Bob"
 			)
 		]);
 		expect(lines.map((line) => line.key)).toEqual(["uni:log.play"]);
-		expect(lines[0].params).toEqual({ name: "Ann", kind: "uni:red_5", color: "red" });
+		expect(lines[0].params).toEqual({ name: "Bob", kind: "uni:red_5", color: "red" });
 	});
 
 	it("waits for the color of a wild and logs the play and the wild line", () => {
@@ -268,10 +268,10 @@ describe("replayTailToLog", () => {
 		//       unknown kind index, can reach this. See
 		//       docs/superpowers/tickets/mod-play-log/follow-ups.md#36.
 		const lines = replay([
-			envelope(2, "card_played", { player: "Ann", card: 7, from_zone_ordinal: 0, tags: [] }, "Ann")
+			envelope(2, "card_played", { player: "Bob", card: 7, from_zone_ordinal: 0, tags: [] }, "Bob")
 		]);
 		expect(lines.map((line) => line.key)).toEqual(["uni:log.play"]);
-		expect(lines[0].params).toEqual({ name: "Ann" });
+		expect(lines[0].params).toEqual({ name: "Bob" });
 	});
 
 	it("is deterministic: the same tail gives the same lines", () => {
@@ -304,8 +304,8 @@ describe("replayTailToLog", () => {
 			envelope(
 				0,
 				"card_played",
-				{ player: "Ann", card: RED_FIVE_BITS, from_zone_ordinal: 0, tags: [] },
-				"Ann"
+				{ player: "Bob", card: RED_FIVE_BITS, from_zone_ordinal: 0, tags: [] },
+				"Bob"
 			),
 			envelope(1, "near_win_entered", { target: "Ann" }, "Ann")
 		]);
@@ -409,8 +409,8 @@ describe("replayTailToLog", () => {
 			envelope(
 				0,
 				"card_played",
-				{ player: "Ann", card: RED_DRAW2_BITS, from_zone_ordinal: 0, tags: [] },
-				"Ann"
+				{ player: "Bob", card: RED_DRAW2_BITS, from_zone_ordinal: 0, tags: [] },
+				"Bob"
 			),
 			envelope(
 				1,

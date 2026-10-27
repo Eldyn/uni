@@ -230,10 +230,10 @@ describe("avatar catalogue file", () => {
 		expect(counts).toEqual(LAUNCH_COUNTS);
 	});
 
-	it("featured ids all exist", () => {
-		expect(catalogue.featured.length).toBe(3);
+	it("hero ids all exist", () => {
+		expect(catalogue.curation.hero.length).toBe(3);
 		const ids = new Set(catalogue.items.map((item) => item.id));
-		expect(catalogue.featured.filter((id) => !ids.has(id))).toEqual([]);
+		expect(catalogue.curation.hero.filter((id) => !ids.has(id))).toEqual([]);
 	});
 
 	it("the paid swatches use the rarity price table", () => {
