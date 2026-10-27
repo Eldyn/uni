@@ -33,7 +33,7 @@
 		SlotChoice,
 		Swatch
 	} from "$lib/avatar/types";
-	import { revertUnowned, tryOnLoadout, wearChoice } from "$lib/collection/avatarDraft";
+	import { hasTryOn, revertUnowned, tryOnLoadout, wearChoice } from "$lib/collection/avatarDraft";
 	import {
 		AVATAR_SLOT_DEFS,
 		OPTIONAL_SLOTS,
@@ -121,6 +121,7 @@
 		}
 		return look;
 	});
+	const tryingOn = $derived(hasTryOn(draft, ownedIds));
 	const blocked = $derived(blockedSlots(draft, catalogue));
 
 	let selectedId = $state<string | null>(null);
@@ -189,7 +190,7 @@
 		if (slotBlocked) return "none";
 		if (!focusItem) return wornItemId === null ? "equipped" : "equip";
 		if (isLockedSecret(focusItem, ownedIds)) return "none";
-		if (!ownedIds.has(focusItem.id)) return "buy";
+		if (!ownedIds.has(focusItem.id)) return tryingOn ? "buy" : "none";
 		return wornItemId === focusItem.id ? "equipped" : "equip";
 	});
 	const focusPrice = $derived(
@@ -230,6 +231,7 @@
 	const equipLabel = $derived(shopItemText("collection_equip", "Equip", locale));
 	const equippedLabel = $derived(shopItemText("collection_equipped", "Equipped", locale));
 	const buyLabel = $derived(shopItemText("collection_buy", "Buy", locale));
+	const tryingOnLabel = $derived(shopItemText("collection_trying_on", "Trying on", locale));
 	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
 	const equipFailedText = $derived(
 		shopItemText("collection_equip_failed", "Could not save your look.", locale)
@@ -517,6 +519,9 @@
 							{:else if focusItem?.secret}
 								<p class="action-hint">{focusItem.secret.hint}</p>
 							{/if}
+							{#if actionMode === "buy"}
+								<span class="action-trying">{tryingOnLabel}</span>
+							{/if}
 						</div>
 						{#if actionMode === "buy"}
 							<button
@@ -695,6 +700,7 @@
 		z-index: 2;
 		order: 0;
 		height: 38vh;
+		height: 38svh;
 		min-height: 12rem;
 		border: 2px solid var(--border);
 		background: var(--surface-deep);
@@ -704,12 +710,14 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
-		order: 1;
+		order: 2;
 		min-width: 0;
 	}
 
+	/* INFO: in portrait the colours sit right under the sticky stage, above
+	   the tile grids, so a pick never needs a scroll past every tile. */
 	.slot-colours {
-		order: 2;
+		order: 1;
 		min-width: 0;
 	}
 
@@ -793,6 +801,12 @@
 		text-transform: uppercase;
 		color: var(--blackCard);
 		--pc-border: var(--pixel-shadow);
+	}
+
+	.action-trying {
+		font-family: var(--tiny);
+		font-size: 0.8rem;
+		color: var(--accent);
 	}
 
 	.action-hint {
