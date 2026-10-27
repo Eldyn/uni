@@ -39,7 +39,12 @@
 		OPTIONAL_SLOTS,
 		type AvatarSlotDef
 	} from "$lib/collection/avatarSlots";
-	import { buildSectionItems, isLockedSecret, slotCount } from "$lib/collection/collectionRows";
+	import {
+		buildSectionItems,
+		isLockedSecret,
+		publicItemId,
+		slotCount
+	} from "$lib/collection/collectionRows";
 	import { previewModesFor } from "$lib/shop/itemView";
 	import { rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
 	import { rovingFocus } from "$lib/shop/rovingFocus";
@@ -142,6 +147,12 @@
 	function wornIn(loadout: Loadout, target: AvatarSlot): string | null {
 		if (target === "shape") return loadout.shape;
 		return loadout.slots[target]?.item ?? null;
+	}
+
+	/** An item id as the page may show it; a locked secret's stays hidden. */
+	function domIdOf(id: string | null): string | null {
+		const item = itemById(id);
+		return item ? publicItemId(item, ownedIds, catalogue) : id;
 	}
 
 	function slotLabel(def: AvatarSlotDef): string {
@@ -464,7 +475,7 @@
 	<div class="avatar-section" data-slot={slot ?? "list"}>
 		<div class="avatar-layout">
 			<div class="avatar-side">
-				<div class="avatar-stage-box" data-equipped={draftItemId}>
+				<div class="avatar-stage-box" data-equipped={domIdOf(draftItemId)}>
 					<AvatarStage loadout={draft} />
 				</div>
 
@@ -560,7 +571,10 @@
 								>
 									<span class="slot-row-thumb" aria-hidden="true">
 										{#if row.item}
-											<span class="slot-row-art" data-thumb-id={row.item.id}>
+											<span
+												class="slot-row-art"
+												data-thumb-id={publicItemId(row.item, ownedIds, catalogue)}
+											>
 												<ItemStage
 													item={row.item}
 													viewer={worn}

@@ -56,6 +56,19 @@ export function isLockedSecret(item: CatalogueItem, owned: ReadonlySet<string>):
 	return item.secret != null && !owned.has(item.id);
 }
 
+/**
+ * The id a tile may show in the page: a locked secret gets an opaque, stable
+ * one, so its real id never reaches the DOM before it is owned.
+ */
+export function publicItemId(
+	item: CatalogueItem,
+	owned: ReadonlySet<string>,
+	catalogue: Catalogue
+): string {
+	if (!isLockedSecret(item, owned)) return item.id;
+	return `secret:${catalogue.items.findIndex((entry) => entry.id === item.id)}`;
+}
+
 function isOwnedOrStarter(item: CatalogueItem, owned: ReadonlySet<string>): boolean {
 	return owned.has(item.id) || item.starter === true;
 }

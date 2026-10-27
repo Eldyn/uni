@@ -175,6 +175,14 @@ describe("CollectionTile", () => {
 		expect(baked.set).not.toHaveBeenCalled();
 		expect(container.querySelector("img")).toBeNull();
 		expect(container.innerHTML).not.toContain("uni_eyes_wide");
+		expect(container.innerHTML).not.toContain("uni:eyes_wide");
+		expect(tile.getAttribute("data-item-id")).toBe("secret:2");
+	});
+
+	it("shows the real id of a secret once it is owned", () => {
+		const item = eyesItem({ secret: { hint: "Win ten games" } });
+		const { container } = renderTile(item, { owned: true });
+		expect(tileButton(container).getAttribute("data-item-id")).toBe("uni:eyes_wide");
 	});
 
 	it("hides the poster art of a locked secret card face", () => {

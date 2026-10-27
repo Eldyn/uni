@@ -8,9 +8,9 @@
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import ItemStage from "$components/shop/ItemStage.svelte";
-	import { activeSale } from "$lib/avatar/catalogue";
+	import { activeSale, getCatalogue } from "$lib/avatar/catalogue";
 	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
-	import { isLockedSecret } from "$lib/collection/collectionRows";
+	import { isLockedSecret, publicItemId } from "$lib/collection/collectionRows";
 	import { previewModesFor } from "$lib/shop/itemView";
 	import { rarityTileBackground } from "$lib/shop/rarity";
 	import { storeI18n } from "$stores/i18n.svelte";
@@ -44,7 +44,9 @@
 	} = $props();
 
 	const locale = $derived(storeI18n.locale);
-	const lockedSecret = $derived(isLockedSecret(item, new Set(owned ? [item.id] : [])));
+	const ownedSet = $derived(new Set(owned ? [item.id] : []));
+	const lockedSecret = $derived(isLockedSecret(item, ownedSet));
+	const domId = $derived(publicItemId(item, ownedSet, getCatalogue()));
 	const tileState = $derived(lockedSecret ? "secret" : owned ? "owned" : "locked");
 	const stageMode = $derived(previewModesFor(item)[0]);
 
@@ -83,7 +85,7 @@
 <button
 	type="button"
 	class="collection-tile"
-	data-item-id={item.id}
+	data-item-id={domId}
 	data-state={tileState}
 	data-selected={selected ? "true" : "false"}
 	data-equipped={equipped ? "true" : "false"}

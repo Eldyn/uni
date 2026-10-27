@@ -451,6 +451,20 @@ describe("AvatarSection slot grid", () => {
 	});
 });
 
+describe("AvatarSection focus and semantics", () => {
+	it("never puts a locked secret's real id in the page", () => {
+		const catalogue = avatarFixture();
+		const wide = catalogue.items.find((entry) => entry.id === "uni:eyes_wide");
+		if (wide) wide.secret = { hint: "Win ten games" };
+		setCatalogueForTest(catalogue);
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+
+		expect(container.innerHTML).not.toContain("uni:eyes_wide");
+		expect(container.querySelector('[data-item-id="secret:2"]')).not.toBeNull();
+	});
+});
+
 describe("AvatarSection guest", () => {
 	it("shows the register prompt and no slots or stage", () => {
 		storeAuth.isGuest = true;
