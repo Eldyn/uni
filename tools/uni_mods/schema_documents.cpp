@@ -780,29 +780,73 @@ const std::vector<SchemaDocument>& SchemaDocuments() {
     },
     "camera.shake": {
       "type": "object",
+      "description": "Camera shake impulse: a short lateral displacement that decays back to zero. `intensity` is required; the client defaults and clamps the remaining fields.",
       "required": ["intensity"],
       "additionalProperties": true,
       "properties": {
-        "intensity": { "type": "number", "minimum": 0 },
-        "duration": { "type": "number", "minimum": 0 }
+        "intensity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.25,
+          "description": "Peak lateral displacement in world units."
+        },
+        "duration": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.35,
+          "description": "Shake duration in seconds. Must be > 0; a non-positive value clamps to a small positive floor on the client."
+        },
+        "hz": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 60,
+          "default": 18,
+          "description": "Shake oscillation frequency in hertz."
+        }
       }
     },
     "camera.zoom": {
       "type": "object",
+      "description": "Camera zoom impulse: a short dolly that eases in and back out. `factor` is required; the client defaults and clamps the remaining fields.",
       "required": ["factor"],
       "additionalProperties": true,
       "properties": {
-        "factor": { "type": "number" },
-        "duration": { "type": "number", "minimum": 0 }
+        "factor": {
+          "type": "number",
+          "default": 1.15,
+          "description": "Zoom multiplier: above 1 zooms in, below 1 zooms out. Clamped to 0.5..2 on the client."
+        },
+        "duration": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.5,
+          "description": "Zoom duration in seconds. Must be > 0; a non-positive value clamps to a small positive floor on the client."
+        }
       }
     },
     "camera.punch": {
       "type": "object",
+      "description": "Camera punch impulse: a short shove that attacks and settles. `axis` is required; the client defaults and clamps the remaining fields.",
       "required": ["axis"],
       "additionalProperties": true,
       "properties": {
-        "axis": { "type": "string" },
-        "strength": { "type": "number" }
+        "axis": {
+          "type": "string",
+          "enum": ["view", "x", "y", "z"],
+          "description": "Direction of the shove: `view` dollies toward the table along the camera axis, `x`/`y`/`z` push along that world axis."
+        },
+        "strength": {
+          "type": "number",
+          "default": 0.35,
+          "description": "Push distance in world units. Clamped to 0..2 on the client."
+        },
+        "duration": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.3,
+          "description": "Punch duration in seconds. Must be > 0; a non-positive value clamps to a small positive floor on the client."
+        }
       }
     },
     "screen.effect": {
