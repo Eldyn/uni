@@ -35,7 +35,9 @@ export function spawnEntityRenderer(step: AnimationStep, ctx: RenderContext): Ef
 	}
 
 	const as = typeof step.payload?.as === "string" ? step.payload.as : undefined;
-	const instanceId = runtime.spawn(entity, { as });
+	// A fast-forwarded spawn stays quiet: the queue is skipping the beat, so
+	// its one-shot spawn effects (a camera impulse) must not move the camera.
+	const instanceId = runtime.spawn(entity, { as, quiet: ctx.fastForwarding === true });
 	const committed = step.payload?.persistent === true;
 	let despawned = false;
 

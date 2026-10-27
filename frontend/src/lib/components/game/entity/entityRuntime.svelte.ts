@@ -7,7 +7,16 @@
  * degrade with a warning and never throw.
  */
 import { SvelteMap } from "svelte/reactivity";
-import { COMPONENT_FAMILIES, ComponentRegistry, type Entity, type Vec3 } from "./registry";
+import {
+	COMPONENT_FAMILIES,
+	ComponentRegistry,
+	type CameraImpulseSink,
+	type ComponentKind,
+	type Entity,
+	type SpawnContext,
+	type Vec3
+} from "./registry";
+import { registerCameraComponents } from "./cameraComponents";
 import { moveSystems } from "./systems/move";
 import { motionSystems } from "./systems/motion";
 import { lifetimeSystems } from "./systems/lifetime";
@@ -35,6 +44,9 @@ export interface EntityRuntimeOptions {
 	 *  renderer, so the runtime stays headless. */
 	renderer?: EntityRenderer;
 	registry?: ComponentRegistry;
+	/** Where the `camera.*` components fire their impulse. Absent means the
+	 *  runtime has no camera owner, and a camera component stays silent. */
+	impulses?: CameraImpulseSink;
 }
 
 /** A registry seeded with all component kinds plus the three system sets. */
@@ -43,6 +55,7 @@ function defaultRegistry(): ComponentRegistry {
 	for (const [name, family] of Object.entries(COMPONENT_FAMILIES)) {
 		registry.register(name, { family, create: () => ({}) });
 	}
+	registerCameraComponents(registry);
 	for (const set of [moveSystems, motionSystems, lifetimeSystems]) {
 		for (const [name, system] of Object.entries(set)) {
 			registry.registerSystem(name, system);
@@ -77,11 +90,13 @@ export class EntityRuntime {
 	#maxEntities: number;
 	#renderer: EntityRenderer;
 	#registry: ComponentRegistry;
+	#impulses?: CameraImpulseSink;
 
 	constructor(options: EntityRuntimeOptions = {}) {
 		this.#maxEntities = options.maxEntities ?? DEFAULT_FX_BUDGET.maxEntities;
 		this.#renderer = options.renderer ?? noopEntityRenderer;
 		this.#registry = options.registry ?? defaultRegistry();
+		this.#impulses = options.impulses;
 	}
 
 	/** Seed a def (the server `defs` packet feeds these). */
@@ -96,7 +111,13 @@ export class EntityRuntime {
 		return this.#entities.get(instanceId);
 	}
 
-	spawn(defId: string, opts: { as?: string } = {}): number {
+	/**
+	 * Spawns an entity from a seeded def. `as` names the handle the entity is
+	 * addressed by; `quiet` suppresses the one-shot spawn effects (a camera
+	 * impulse) while the entity itself still comes up — that is how a
+	 * fast-forwarded spawn stays silent.
+	 */
+	spawn(defId: string, opts: { as?: string; quiet?: boolean } = {}): number {
 		const def = this.#defs.get(defId);
 		if (!def) {
 			console.warn(`[entity] spawn of unknown def "${defId}" — dropped`);
@@ -129,12 +150,22 @@ export class EntityRuntime {
 		entity.handle = handle;
 		this.#handles.set(handle, instanceId);
 
+		const kinds = new Map<string, ComponentKind>();
 		for (const [name, params] of Object.entries(entity.components)) {
-			Object.assign(entity.state, this.#registry.get(name).create(params, entity));
+			const kind = this.#registry.get(name);
+			kinds.set(name, kind);
+			Object.assign(entity.state, kind.create(params, entity));
 		}
 
 		this.#entities.set(instanceId, entity);
 		this.#renderer.mount(entity);
+
+		if (!opts.quiet) {
+			const ctx: SpawnContext = { impulses: this.#impulses };
+			for (const [name, params] of Object.entries(entity.components)) {
+				kinds.get(name)?.onSpawn?.(params, entity, ctx);
+			}
+		}
 		return instanceId;
 	}
 

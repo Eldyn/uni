@@ -10,6 +10,7 @@ import { setEntityStateRenderer } from "$components/game/animation/stepRenderers
 import { attachToRenderer } from "$components/game/animation/stepRenderers/attachTo";
 import { emitSoundRenderer } from "$components/game/animation/stepRenderers/emitSound";
 import { storeAudio } from "$stores/audio.svelte";
+import type { CameraImpulse } from "$components/game/three/camera/cameraImpulse";
 
 function ctxWith(entityRuntime: EntityRuntime): RenderContext {
 	return {
@@ -35,9 +36,46 @@ describe("spawnEntity renderer", () => {
 			ctxWith(runtime)
 		);
 
-		expect(spawn).toHaveBeenCalledWith("dice", { as: "d1" });
+		expect(spawn).toHaveBeenCalledWith("dice", { as: "d1", quiet: false });
 		expect(handle.persistent).toBe(true);
 		expect(handle.blocking).toBeNull();
+	});
+
+	it("spawns quietly while the queue fast-forwards", () => {
+		const runtime = runtimeWithDice();
+		const spawn = vi.spyOn(runtime, "spawn");
+
+		spawnEntityRenderer(
+			{ op: "spawnEntity", target: "screen", payload: { entity: "dice", as: "d1" } },
+			{ ...ctxWith(runtime), fastForwarding: true }
+		);
+
+		expect(spawn).toHaveBeenCalledWith("dice", { as: "d1", quiet: true });
+	});
+
+	it("fires no camera impulse for a fast-forwarded spawn", () => {
+		const fired: CameraImpulse[] = [];
+		const runtime = new EntityRuntime({
+			impulses: {
+				fire(impulse: CameraImpulse): void {
+					fired.push(impulse);
+				}
+			}
+		});
+		runtime.define("shaker", { components: { "camera.shake": { intensity: 0.5 } } });
+
+		spawnEntityRenderer(
+			{ op: "spawnEntity", target: "screen", payload: { entity: "shaker" } },
+			{ ...ctxWith(runtime), fastForwarding: true }
+		);
+		expect(fired).toEqual([]);
+
+		spawnEntityRenderer(
+			{ op: "spawnEntity", target: "screen", payload: { entity: "shaker" } },
+			ctxWith(runtime)
+		);
+		expect(fired).toHaveLength(1);
+		expect(fired[0].kind).toBe("shake");
 	});
 
 	it("skip despawns a transient entity but leaves a committed-persistent one", () => {
