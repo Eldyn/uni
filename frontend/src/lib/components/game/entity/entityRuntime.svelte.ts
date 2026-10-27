@@ -30,6 +30,9 @@ export interface EntityDef {
 
 export interface EntityRuntimeOptions {
 	maxEntities?: number;
+	/** Reserved lifecycle hooks (see `entityRenderer.ts`). The Threlte
+	 *  `EntityLayer` renders from `live` instead; absent means the no-op
+	 *  renderer, so the runtime stays headless. */
 	renderer?: EntityRenderer;
 	registry?: ComponentRegistry;
 }
@@ -50,8 +53,9 @@ function defaultRegistry(): ComponentRegistry {
 
 export class EntityRuntime {
 	#nextId = 1;
-	/** Reactive map the renderer can observe (mirrors cardRegistry's
-	 *  SvelteSet idiom); a no-op renderer only needs the callbacks. */
+	/** Reactive map the Threlte entity layer observes: spawn/despawn drive what
+	 *  it mounts (mirrors cardRegistry's SvelteSet idiom). The optional
+	 *  `EntityRenderer` callbacks stay reserved for a non-Threlte renderer. */
 	#entities = new SvelteMap<number, Entity>();
 	#handles = new Map<string, number>();
 	/** Shared anchor map: anchor address -> entity instanceId, written by

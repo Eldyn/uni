@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import MockThrelte from "./MockThrelte.svelte";
 import MockAllCards3D from "./MockAllCards3D.svelte";
+import MockBillboard from "./MockBillboard.svelte";
 
 let preloadResolve: () => void;
 let preloadReject: (err: unknown) => void;
@@ -50,6 +51,7 @@ vi.mock("@threlte/core", () => ({
 
 vi.mock("@threlte/extras", () => ({
 	HTML: MockThrelte,
+	Billboard: MockBillboard,
 	interactivity: vi.fn(),
 	useInteractivity: () => ({ raycaster: { camera: null } })
 }));
@@ -68,6 +70,7 @@ import { computeSceneGeometry } from "$components/game/layout/sceneGeometry";
 import { CardBus, CARD_BUS_KEY } from "$components/game/card-bus.svelte";
 import { CardRegistry, CARD_REGISTRY_KEY } from "$components/game/animation/cardRegistry.svelte";
 import { preloadCardArt } from "$components/game/three/cardFaceAtlas";
+import { EntityRuntime } from "$components/game/entity/entityRuntime.svelte";
 import { storeGame } from "$lib/stores/game.svelte";
 import { tick } from "svelte";
 
@@ -244,5 +247,48 @@ describe("Scene3D card art preloading", () => {
 
 		// The cancelled guard must win over the rejection path too.
 		expect(readySpy).not.toHaveBeenCalled();
+	});
+});
+
+describe("Scene3D entity layer", () => {
+	afterEach(() => {
+		cleanup();
+		resetPreload();
+		resetWarmup();
+		vi.restoreAllMocks();
+	});
+
+	it("mounts a visual node per live entity and removes it on despawn", async () => {
+		const viewport = { width: 1200, height: 800, aspect: 1.5, orientation: "landscape" as const };
+		const runtime = new EntityRuntime();
+		runtime.define("test:dice", { components: { "visual.emoji": { glyph: "🎲" } } });
+
+		const { queryAllByTestId } = render(Scene3D, {
+			props: {
+				mappedOpponents: [],
+				viewport,
+				geometry: computeSceneGeometry(viewport, 0),
+				colorFor: () => "#ff0000",
+				selectedId: null,
+				onSelectionChange: vi.fn(),
+				onPlay: vi.fn(),
+				entityRuntime: runtime
+			},
+			context: new Map<any, any>([
+				[CARD_BUS_KEY, new CardBus()],
+				[CARD_REGISTRY_KEY, new CardRegistry()]
+			])
+		});
+
+		// With the runtime passed, the layer is mounted but draws nothing yet.
+		expect(queryAllByTestId("entity-visual")).toHaveLength(0);
+
+		const instanceId = runtime.spawn("test:dice");
+		await tick();
+		expect(queryAllByTestId("entity-visual")).toHaveLength(1);
+
+		runtime.despawn(instanceId);
+		await tick();
+		expect(queryAllByTestId("entity-visual")).toHaveLength(0);
 	});
 });

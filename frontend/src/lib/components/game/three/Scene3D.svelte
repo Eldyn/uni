@@ -332,7 +332,7 @@
 	</T.Group>
 
 	{#if entityRuntime}
-		<EntityLayer {entityRuntime} />
+		<EntityLayer runtime={entityRuntime} />
 	{/if}
 </T.Group>
 
