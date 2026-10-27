@@ -82,21 +82,22 @@ class StoreCameraImpulse {
 		this.#publish();
 
 		const driver = { p: 0 };
-		this.#tweens.set(
-			id,
-			gsap.to(driver, {
-				p: 1,
-				duration: impulse.duration,
-				ease: "none",
-				onUpdate: () => {
-					const contribution = this.#contributions.get(id);
-					if (!contribution) return;
-					contribution.progress = driver.p;
-					this.#publish();
-				},
-				onComplete: () => this.#remove(id)
-			})
-		);
+		const tween = gsap.to(driver, {
+			p: 1,
+			duration: impulse.duration,
+			ease: "none",
+			onUpdate: () => {
+				const contribution = this.#contributions.get(id);
+				if (!contribution) return;
+				contribution.progress = driver.p;
+				this.#publish();
+			},
+			onComplete: () => this.#remove(id)
+		});
+		// A zero-length tween finishes inside `gsap.to`, so its contribution is
+		// already gone by now: tracking the finished tween would leave a dead
+		// entry behind for the rest of the session.
+		if (this.#contributions.has(id)) this.#tweens.set(id, tween);
 		return id;
 	}
 

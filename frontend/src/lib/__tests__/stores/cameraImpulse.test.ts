@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { gsap } from "gsap";
 import { storeCameraImpulse } from "$stores/cameraImpulse.svelte";
 import { storeRenderSettings } from "$stores/renderSettings.svelte";
@@ -56,6 +56,7 @@ describe("storeCameraImpulse", () => {
 		storePresentation.quality = originalQuality;
 		storeRenderSettings.cameraImpulses = originalCameraImpulses;
 		storeFxBudget.maxCameraImpulses = originalMaxCameraImpulses;
+		vi.restoreAllMocks();
 	});
 
 	it("starts at rest with no live impulse", () => {
@@ -179,6 +180,27 @@ describe("storeCameraImpulse", () => {
 		expectAtRest();
 
 		advance(2);
+		expectAtRest();
+	});
+
+	it("retires a zero-duration impulse without keeping its finished tween", () => {
+		const toSpy = vi.spyOn(gsap, "to");
+		storeCameraImpulse.fire({ kind: "punch", axis: "view", strength: 0.5, duration: 0 });
+		const tween = toSpy.mock.results[toSpy.mock.results.length - 1]!.value as gsap.core.Tween;
+
+		// The zero-length tween finishes inside `fire`, so the impulse is
+		// retired at once: nothing is live and the camera never left its mark.
+		expect(storeCameraImpulse.activeCount).toBe(0);
+		expectAtRest();
+
+		// The finished tween must not be tracked: a dead entry would leak for
+		// the rest of the session, so `clear` has nothing left to kill.
+		const killSpy = vi.spyOn(tween, "kill");
+		storeCameraImpulse.clear();
+		expect(killSpy).not.toHaveBeenCalled();
+
+		advance(1);
+		expect(storeCameraImpulse.activeCount).toBe(0);
 		expectAtRest();
 	});
 
