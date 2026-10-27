@@ -70,8 +70,14 @@ function parseStepEmitter(step: AnimationStep): ParticleEmitter | null {
 /**
  * Spawns one mod-authored burst at the step's target and blocks the beat for
  * the emitter's lifetime, so the burst finishes with the beat that asked for
- * it. `skip()` clears the field and kills the timeline; a fast-forwarded beat
- * spawns nothing at all.
+ * it.
+ *
+ * The spawn lives on the timeline rather than at renderer-call time: the
+ * registry calls the renderer when the beat starts but places the blocking
+ * timeline at the step's `atS` (or its group's shared offset), so spawning
+ * eagerly would fire the burst early and then leave the queue waiting on an
+ * already-finished effect. `skip()` clears only a burst that actually spawned;
+ * a skip before the offset must not wipe unrelated particles.
  */
 export function emitParticlesRenderer(step: AnimationStep, ctx: RenderContext): EffectHandle {
 	const emitter = parseStepEmitter(step);
@@ -80,17 +86,25 @@ export function emitParticlesRenderer(step: AnimationStep, ctx: RenderContext): 
 
 	const origin = resolveBurstOrigin(step, ctx);
 	const timeline = gsap.timeline();
-	timeline.to({}, { duration: emitter.lifetime });
-	storeParticles.spawn(emitter, origin);
+	let spawned = false;
+	timeline.call(
+		() => {
+			spawned = true;
+			storeParticles.spawn(emitter, origin);
+		},
+		[],
+		0
+	);
+	timeline.to({}, { duration: emitter.lifetime }, 0);
 
-	let cleared = false;
 	return {
 		blocking: timeline,
 		persistent: false,
 		skip(): void {
-			if (cleared) return;
-			cleared = true;
-			storeParticles.clear();
+			if (spawned) {
+				spawned = false;
+				storeParticles.clear();
+			}
 			timeline.kill();
 		}
 	};
