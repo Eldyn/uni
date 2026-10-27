@@ -1,0 +1,1042 @@
+<!-- The My Collection Avatar section, the wardrobe. The landing lists the
+     eight slots with the worn item and the owned count; a slot opens its
+     Featured, Owned and All tiles under a strip of slot icons. The stage shows
+     the live draft. An owned tile is worn and saved at once; an unowned tile
+     is only tried on, and the action bar offers Buy. Leaving the section
+     drops every try-on, so nothing the account does not own is saved. -->
+<script lang="ts">
+	import { onMount } from "svelte";
+	import BlankIcon from "$components/common/BlankIcon.svelte";
+	import CollectionTile from "$components/collection/CollectionTile.svelte";
+	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
+	import AvatarStage from "$components/shop/AvatarStage.svelte";
+	import ItemStage from "$components/shop/ItemStage.svelte";
+	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
+	import ColourRow from "$components/wardrobe/ColourRow.svelte";
+	import { activeSale, getCatalogue, isNew as isNewItem } from "$lib/avatar/catalogue";
+	import { defaultLoadout } from "$lib/avatar/defaultLoadout";
+	import { blockedSlots, cloneLoadout, equip, setColour, unequip } from "$lib/avatar/draftLoadout";
+	import { storefrontBase } from "$lib/avatar/previewLoadout";
+	import type { AvatarSlot, CatalogueItem, Loadout, PartSlot, Swatch } from "$lib/avatar/types";
+	import { revertUnowned, tryOnLoadout } from "$lib/collection/avatarDraft";
+	import { buildSectionItems, isLockedSecret, slotCount } from "$lib/collection/collectionRows";
+	import { previewModesFor } from "$lib/shop/itemView";
+	import { rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
+	import { rovingFocus } from "$lib/shop/rovingFocus";
+	import type { BuyFailure } from "$lib/shop/shopBackend";
+	import { storeShop } from "$lib/stores/shop.svelte";
+	import { storeAuth } from "$stores/auth.svelte";
+	import { storeAvatar } from "$stores/avatar.svelte";
+	import { storeI18n } from "$stores/i18n.svelte";
+	import { storeNavigation } from "$stores/navigation.svelte";
+
+	type Block = "featured" | "owned" | "all";
+
+	interface SlotDef {
+		id: AvatarSlot;
+		key: string;
+		fallback: string;
+		glyph: string;
+	}
+
+	const SLOT_DEFS: readonly SlotDef[] = [
+		{ id: "shape", key: "wardrobe_tab_shape", fallback: "Shape", glyph: "shapes" },
+		{ id: "eyes", key: "wardrobe_tab_eyes", fallback: "Eyes", glyph: "eye" },
+		{ id: "mouth", key: "wardrobe_tab_mouth", fallback: "Mouth", glyph: "smile" },
+		{ id: "head_top", key: "wardrobe_tab_hat", fallback: "Hat", glyph: "crown" },
+		{ id: "mask", key: "wardrobe_tab_mask", fallback: "Mask", glyph: "sunglasses" },
+		{ id: "bodywear", key: "wardrobe_tab_body", fallback: "Body", glyph: "shirt" },
+		{ id: "set", key: "wardrobe_tab_set", fallback: "Set", glyph: "human" },
+		{ id: "motif", key: "wardrobe_tab_motif", fallback: "Motif", glyph: "spray" }
+	];
+
+	/** Slots a wearer may empty; shape, eyes and mouth always keep a starter. */
+	const OPTIONAL_SLOTS: readonly AvatarSlot[] = ["head_top", "mask", "bodywear", "set", "motif"];
+
+	/** The selection id of the None tile, which no catalogue item uses. */
+	const NONE_ID = "";
+
+	let {
+		initialSlot = null,
+		slot = $bindable(null),
+		onslotchange,
+		onleave
+	}: {
+		/** The slot the section opens on; null opens the slot list. */
+		initialSlot?: AvatarSlot | null;
+		/** The open slot, or null on the slot list. */
+		slot?: AvatarSlot | null;
+		onslotchange?: (slot: AvatarSlot | null) => void;
+		/** Called when the section unmounts, after the try-ons are dropped. */
+		onleave?: () => void;
+	} = $props();
+
+	// INFO: a prop is a one-shot start value; later slot changes stay local.
+	// svelte-ignore state_referenced_locally
+	if (slot === null && initialSlot !== null) slot = initialSlot;
+
+	const catalogue = getCatalogue();
+	const nowMs = Date.now();
+	const sectionId = $props.id();
+	const locale = $derived(storeI18n.locale);
+	const guest = $derived(storeAuth.isGuest);
+
+	/** Bumped after a fetch or a purchase, so the owned list is read again. */
+	let ownedVersion = $state(0);
+	const ownedIds = $derived.by(() => {
+		void ownedVersion;
+		const ids = new Set<string>(storeShop.owned);
+		for (const item of catalogue.items) if (item.starter === true) ids.add(item.id);
+		return ids;
+	});
+	const balance = $derived.by(() => {
+		void ownedVersion;
+		return storeShop.balance;
+	});
+
+	const saved = $derived<Loadout>(storeAvatar.loadout ?? defaultLoadout());
+	let draft = $state<Loadout>(cloneLoadout(storeAvatar.loadout ?? defaultLoadout()));
+	/** True once the player changes the draft, so a late loadout never overwrites it. */
+	let userEdited = $state(false);
+
+	// INFO: the App hydrates the loadout after the session check, so a section
+	// opened before that adopts the saved look for as long as the draft is untouched.
+	$effect(() => {
+		if (storeAvatar.loadout !== null && !userEdited) {
+			draft = cloneLoadout(storeAvatar.loadout);
+		}
+	});
+
+	/** The look the account may wear: the draft without its try-ons. */
+	const worn = $derived(revertUnowned(draft, saved, ownedIds));
+	const blocked = $derived(blockedSlots(draft, catalogue));
+
+	let selectedId = $state<string | null>(null);
+	let equipFailed = $state(false);
+	let saveToken = 0;
+
+	let confirming = $state<CatalogueItem | null>(null);
+	let buying = $state(false);
+	let buyError = $state<BuyFailure | null>(null);
+
+	let activeIndex = $state<Record<Block, number>>({ featured: 0, owned: 0, all: 0 });
+
+	function itemById(id: string | null | undefined): CatalogueItem | undefined {
+		return id ? catalogue.items.find((item) => item.id === id) : undefined;
+	}
+
+	function wornIn(loadout: Loadout, target: AvatarSlot): string | null {
+		if (target === "shape") return loadout.shape;
+		return loadout.slots[target]?.item ?? null;
+	}
+
+	function slotLabel(def: SlotDef): string {
+		return shopItemText(def.key, def.fallback, locale);
+	}
+
+	function itemName(item: CatalogueItem): string {
+		return isLockedSecret(item, ownedIds)
+			? shopItemText("collection_secret_name", "???", locale)
+			: shopItemText(itemLabelKey(item.id), item.name, locale);
+	}
+
+	const rows = $derived(
+		SLOT_DEFS.map((def) => ({
+			def,
+			label: slotLabel(def),
+			count: slotCount(def.id, catalogue, ownedIds, nowMs),
+			item: itemById(wornIn(worn, def.id))
+		}))
+	);
+
+	const openDef = $derived(SLOT_DEFS.find((def) => def.id === slot));
+	const slotBlocked = $derived(slot !== null && blocked.has(slot as PartSlot));
+	const allowNone = $derived(slot !== null && OPTIONAL_SLOTS.includes(slot));
+
+	const blocks = $derived(
+		slot === null
+			? { featured: [], owned: [], all: [] }
+			: buildSectionItems({
+					slots: [slot],
+					catalogue,
+					owned: ownedIds,
+					featuredIds: catalogue.curation.hero,
+					nowMs
+				})
+	);
+
+	const draftItemId = $derived(slot === null ? null : wornIn(draft, slot));
+	const wornItemId = $derived(slot === null ? null : wornIn(worn, slot));
+	/** The item the action bar describes: the tapped tile, else the drafted one. */
+	const focusId = $derived(selectedId ?? draftItemId ?? NONE_ID);
+	const focusItem = $derived(itemById(focusId));
+
+	type ActionMode = "equip" | "equipped" | "buy" | "none";
+	const actionMode = $derived.by((): ActionMode => {
+		if (slotBlocked) return "none";
+		if (!focusItem) return wornItemId === null ? "equipped" : "equip";
+		if (isLockedSecret(focusItem, ownedIds)) return "none";
+		if (!ownedIds.has(focusItem.id)) return "buy";
+		return wornItemId === focusItem.id ? "equipped" : "equip";
+	});
+	const focusPrice = $derived(
+		focusItem ? (activeSale(focusItem, nowMs)?.price ?? focusItem.price) : 0
+	);
+
+	const swatches = $derived<Swatch[]>(catalogue.palettes.flatMap((palette) => palette.swatches));
+	const skinHex = $derived(swatches.find((swatch) => swatch.id === draft.skin)?.hex ?? "#000000");
+
+	/** Swatches from a paid palette the account does not own yet. */
+	const lockedSwatches = $derived(
+		new Set(
+			catalogue.palettes
+				.filter((palette) => palette.starter !== true)
+				.flatMap((palette) =>
+					palette.swatches
+						.filter((swatch) => !ownedIds.has(swatch.id) && !ownedIds.has(palette.id))
+						.map((swatch) => swatch.id)
+				)
+		)
+	);
+
+	const colourSlot = $derived(slot === null || slot === "shape" ? null : slot);
+	const colourChoice = $derived(colourSlot === null ? undefined : draft.slots[colourSlot]);
+	const colourItem = $derived(itemById(colourChoice?.item));
+	const regionLabels = $derived(
+		Array.from({ length: Math.max(1, colourItem?.regions ?? 1) }, (_, index) => index + 1).map(
+			(region) => shopItemText(`wardrobe_region_${region}`, `Region ${region}`, locale)
+		)
+	);
+
+	const noneLabel = $derived(shopItemText("collection_none", "None", locale));
+	const backLabel = $derived(shopItemText("collection_slot_back", "All parts", locale));
+	const slotsLabel = $derived(shopItemText("collection_slots_label", "Parts", locale));
+	const featuredTitle = $derived(shopItemText("collection_featured", "Featured", locale));
+	const ownedTitle = $derived(shopItemText("collection_owned", "Owned", locale));
+	const allTitle = $derived(shopItemText("collection_all", "All", locale));
+	const equipLabel = $derived(shopItemText("collection_equip", "Equip", locale));
+	const equippedLabel = $derived(shopItemText("collection_equipped", "Equipped", locale));
+	const buyLabel = $derived(shopItemText("collection_buy", "Buy", locale));
+	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
+	const equipFailedText = $derived(
+		shopItemText("collection_equip_failed", "Could not save your look.", locale)
+	);
+	const blockNote = $derived(shopItemText("wardrobe_blocked_by_set", "Blocked by set", locale));
+	const guestLabel = $derived(
+		shopItemText("wardrobe_register_to_customise", "Register to customise", locale)
+	);
+	const skinLabel = $derived(shopItemText("wardrobe_skin", "Skin", locale));
+	const coloursLabel = $derived(shopItemText("wardrobe_colours", "Colours", locale));
+	const lockedLabel = $derived(
+		shopItemText("wardrobe_swatch_locked", "Buy this color in the Shop", locale)
+	);
+	const palettesLabel = $derived(shopItemText("wardrobe_palettes", "Palettes", locale));
+
+	function countText(count: { owned: number; total: number }): string {
+		return shopItemText("collection_slot_count", `${count.owned}/${count.total}`, locale, count);
+	}
+
+	function openSlot(next: AvatarSlot | null): void {
+		slot = next;
+		selectedId = null;
+		equipFailed = false;
+		activeIndex = { featured: 0, owned: 0, all: 0 };
+		onslotchange?.(next);
+	}
+
+	/** Wears an owned look on the draft and saves it; a failure puts the draft back. */
+	async function commit(next: Loadout): Promise<void> {
+		const previous = draft;
+		const token = ++saveToken;
+		userEdited = true;
+		equipFailed = false;
+		draft = next;
+
+		const result = await storeAvatar.save(revertUnowned(next, saved, ownedIds));
+		if (result.ok) return;
+		if (token === saveToken) draft = previous;
+		equipFailed = true;
+		if (result.code === "not_owned" || result.code === "swatch_not_owned") {
+			await storeShop.fetchMine?.();
+			ownedVersion++;
+		}
+	}
+
+	function tapItem(item: CatalogueItem): void {
+		selectedId = item.id;
+		if (isLockedSecret(item, ownedIds)) return;
+		if (ownedIds.has(item.id)) {
+			void commit(equip(draft, catalogue, item));
+			return;
+		}
+		userEdited = true;
+		equipFailed = false;
+		draft = tryOnLoadout(draft, item, ownedIds);
+	}
+
+	function tapNone(): void {
+		selectedId = NONE_ID;
+		if (slot === null || slot === "shape") return;
+		void commit(unequip(draft, slot));
+	}
+
+	function pickColour(target: AvatarSlot, region: number, swatchId: string): void {
+		const next = setColour(draft, target, region, swatchId);
+		const itemId = target === "shape" ? null : (draft.slots[target]?.item ?? null);
+		if (itemId === null || ownedIds.has(itemId)) {
+			void commit(next);
+			return;
+		}
+		userEdited = true;
+		draft = next;
+	}
+
+	function runAction(): void {
+		if (actionMode === "buy" && focusItem) {
+			buyError = null;
+			confirming = focusItem;
+		} else if (actionMode === "equip") {
+			if (focusItem) tapItem(focusItem);
+			else tapNone();
+		}
+	}
+
+	/** CONFIRM: buy the item, keep it on the draft and save the look. */
+	async function confirmPurchase(): Promise<void> {
+		const item = confirming;
+		if (!item || buying) return;
+
+		buying = true;
+		const result = await storeShop.buy(item.id);
+		buying = false;
+
+		if (!result.ok) {
+			buyError = result.reason;
+			return;
+		}
+		ownedVersion++;
+		confirming = null;
+		await commit(draft);
+	}
+
+	function closeConfirm(): void {
+		confirming = null;
+		buyError = null;
+	}
+
+	function registerFromCollection(): void {
+		closeConfirm();
+		storeNavigation.gotoAuth("register");
+	}
+
+	function isTabStop(block: Block, index: number, length: number): boolean {
+		return index === Math.min(activeIndex[block], length - 1);
+	}
+
+	onMount(() => {
+		if (!guest) {
+			// INFO: the deep-link fallback; the App's hydration is the primary path.
+			if (storeAvatar.loadout === null && storeAvatar.status === "idle") {
+				void storeAvatar.fetchMine();
+			}
+			void storeShop.fetchMine?.()?.then(() => ownedVersion++);
+		}
+		return () => {
+			draft = revertUnowned(draft, saved, ownedIds);
+			onleave?.();
+		};
+	});
+</script>
+
+{#snippet tile(item: CatalogueItem, block: Block, index: number, length: number)}
+	<CollectionTile
+		{item}
+		viewer={worn}
+		owned={ownedIds.has(item.id)}
+		equipped={wornItemId === item.id}
+		selected={selectedId === item.id}
+		isNew={isNewItem(item, nowMs)}
+		{nowMs}
+		tabStop={isTabStop(block, index, length)}
+		disabled={slotBlocked}
+		onselect={() => tapItem(item)}
+	/>
+{/snippet}
+
+{#snippet itemList(block: Block, items: CatalogueItem[], withNone: boolean)}
+	{@const length = items.length + (withNone ? 1 : 0)}
+	<div
+		class={block === "featured" ? "collection-row" : "collection-grid"}
+		role="list"
+		aria-labelledby="{sectionId}-{block}"
+		{@attach rovingFocus({
+			selector: "button",
+			grid: block !== "featured",
+			onactive: (index) => (activeIndex[block] = index)
+		})}
+	>
+		{#if withNone}
+			<div class="collection-slot" role="listitem">
+				<button
+					type="button"
+					class="none-tile"
+					data-equipped={wornItemId === null ? "true" : "false"}
+					aria-pressed={selectedId === NONE_ID}
+					tabindex={isTabStop(block, 0, length) ? 0 : -1}
+					disabled={slotBlocked}
+					onclick={tapNone}
+				>
+					<span class="none-art" aria-hidden="true">
+						<span class="pixelart-icons-font-close"></span>
+					</span>
+					<span class="none-name">{noneLabel}</span>
+				</button>
+			</div>
+		{/if}
+		{#each items as item, index (item.id)}
+			<div class="collection-slot" role="listitem">
+				{@render tile(item, block, index + (withNone ? 1 : 0), length)}
+			</div>
+		{/each}
+	</div>
+{/snippet}
+
+{#if guest}
+	<p class="avatar-guest">{guestLabel}</p>
+{:else}
+	<div class="avatar-section" data-slot={slot ?? "list"}>
+		<div class="avatar-layout">
+			<div class="avatar-side">
+				<div class="avatar-stage-box" data-equipped={draftItemId}>
+					<AvatarStage loadout={draft} />
+				</div>
+
+				{#if slot !== null}
+					<div class="slot-colours">
+						{#if slot === "shape"}
+							<ColourRow
+								regions={1}
+								colours={[draft.skin]}
+								palettes={catalogue.palettes}
+								locked={lockedSwatches}
+								{lockedLabel}
+								paletteLabel={palettesLabel}
+								{noneLabel}
+								allowReset={false}
+								onlocked={() => storeNavigation.goto("shop")}
+								regionLabels={[skinLabel]}
+								label={skinLabel}
+								onpick={(_region, swatchId) => pickColour("shape", 0, swatchId)}
+							/>
+						{:else if colourSlot && colourItem && colourItem.regions > 0 && colourItem.tint !== "none"}
+							{@const target = colourSlot}
+							<ColourRow
+								regions={colourItem.regions}
+								colours={colourChoice?.colours ?? []}
+								palettes={catalogue.palettes}
+								locked={lockedSwatches}
+								{lockedLabel}
+								paletteLabel={palettesLabel}
+								{noneLabel}
+								onlocked={() => storeNavigation.goto("shop")}
+								{regionLabels}
+								label={coloursLabel}
+								skinFirst={target === "motif"}
+								{skinHex}
+								{skinLabel}
+								onpick={(region, swatchId) => pickColour(target, region, swatchId)}
+							/>
+						{/if}
+					</div>
+
+					<div class="slot-action">
+						<div class="action-info">
+							<p class="action-name">{focusItem ? itemName(focusItem) : noneLabel}</p>
+							{#if focusItem && !isLockedSecret(focusItem, ownedIds)}
+								<span
+									class="action-rarity pixel-bordered"
+									style="--pc-fill: {rarityLabelColour(focusItem.rarity)}"
+								>
+									{shopItemText(rarityLabelKey(focusItem.rarity), focusItem.rarity, locale)}
+								</span>
+							{:else if focusItem?.secret}
+								<p class="action-hint">{focusItem.secret.hint}</p>
+							{/if}
+						</div>
+						{#if actionMode === "buy"}
+							<button
+								type="button"
+								class="btn action-primary"
+								aria-label="{buyLabel}, {focusPrice} {currencyName}"
+								onclick={runAction}
+							>
+								<span>{buyLabel}</span>
+								<BlankIcon />
+								<span>{focusPrice}</span>
+							</button>
+						{:else if actionMode === "equip"}
+							<button type="button" class="btn action-primary" onclick={runAction}>
+								{equipLabel}
+							</button>
+						{:else if actionMode === "equipped"}
+							<button type="button" class="btn-secondary action-primary" disabled>
+								{equippedLabel}
+							</button>
+						{/if}
+					</div>
+				{/if}
+			</div>
+
+			<div class="avatar-main">
+				{#if slot === null}
+					<ul class="slot-list">
+						{#each rows as row (row.def.id)}
+							<li>
+								<button
+									type="button"
+									class="slot-row"
+									data-slot={row.def.id}
+									onclick={() => openSlot(row.def.id)}
+								>
+									<span class="slot-row-thumb" aria-hidden="true">
+										{#if row.item}
+											<span class="slot-row-art" data-thumb-id={row.item.id}>
+												<ItemStage
+													item={row.item}
+													viewer={worn}
+													owned={true}
+													mode={previewModesFor(row.item)[0]}
+													decorative
+												/>
+											</span>
+										{:else}
+											<span class="slot-row-none pixelart-icons-font-close"></span>
+										{/if}
+									</span>
+									<span class="slot-row-text">
+										<span class="slot-row-name">{row.label}</span>
+										<span class="slot-row-worn">
+											{row.item ? itemName(row.item) : noneLabel}
+										</span>
+									</span>
+									{#if blocked.has(row.def.id as PartSlot)}
+										<span class="slot-row-note">{blockNote}</span>
+									{/if}
+									<span class="slot-row-count">{countText(row.count)}</span>
+									<span class="pixelart-icons-font-chevron-right" aria-hidden="true"></span>
+								</button>
+							</li>
+						{/each}
+					</ul>
+				{:else}
+					<div class="slot-nav">
+						<button type="button" class="slot-back" onclick={() => openSlot(null)}>
+							<span class="pixelart-icons-font-chevron-left" aria-hidden="true"></span>
+							<span>{backLabel}</span>
+						</button>
+						<div
+							class="slot-strip"
+							role="tablist"
+							aria-label={slotsLabel}
+							{@attach rovingFocus({ selector: '[role="tab"]', onactive: () => {} })}
+						>
+							{#each SLOT_DEFS as def (def.id)}
+								<button
+									type="button"
+									role="tab"
+									class="slot-icon"
+									aria-selected={def.id === slot}
+									aria-label={slotLabel(def)}
+									title={slotLabel(def)}
+									tabindex={def.id === slot ? 0 : -1}
+									onclick={() => openSlot(def.id)}
+								>
+									<span class="pixelart-icons-font-{def.glyph}" aria-hidden="true"></span>
+								</button>
+							{/each}
+						</div>
+					</div>
+
+					{#if openDef}
+						<h2 class="slot-title">{slotLabel(openDef)}</h2>
+					{/if}
+
+					{#if equipFailed}
+						<p class="slot-error" role="alert">{equipFailedText}</p>
+					{/if}
+					{#if slotBlocked}
+						<p class="slot-blocked">{blockNote}</p>
+					{/if}
+
+					{#key slot}
+						{#if blocks.featured.length > 0}
+							<section class="collection-block" aria-labelledby="{sectionId}-featured">
+								<h3 class="collection-heading" id="{sectionId}-featured">{featuredTitle}</h3>
+								{@render itemList("featured", blocks.featured, false)}
+							</section>
+						{/if}
+
+						<section class="collection-block" aria-labelledby="{sectionId}-owned">
+							<h3 class="collection-heading" id="{sectionId}-owned">{ownedTitle}</h3>
+							{@render itemList("owned", blocks.owned, allowNone)}
+						</section>
+
+						<section class="collection-block" aria-labelledby="{sectionId}-all">
+							<h3 class="collection-heading" id="{sectionId}-all">{allTitle}</h3>
+							{@render itemList("all", blocks.all, false)}
+						</section>
+					{/key}
+				{/if}
+			</div>
+		</div>
+	</div>
+{/if}
+
+{#if confirming}
+	<PurchaseModal
+		item={confirming}
+		owned={ownedIds.has(confirming.id)}
+		{balance}
+		{guest}
+		loadout={storefrontBase(storeAvatar.loadout)}
+		pending={buying}
+		error={buyError}
+		onconfirm={confirmPurchase}
+		oncancel={closeConfirm}
+		onregister={registerFromCollection}
+	/>
+{/if}
+
+<style>
+	.avatar-section {
+		container: avatar-section / inline-size;
+		min-width: 0;
+	}
+
+	.avatar-guest {
+		margin: 0;
+		padding: 2rem 1rem;
+		font-family: var(--tiny);
+		text-align: center;
+		color: var(--text);
+	}
+
+	/* INFO: portrait stacks one column; the side box dissolves so the stage
+	   sticks to the top and the action bar to the bottom of the section. */
+	.avatar-layout {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+		min-width: 0;
+	}
+
+	.avatar-side {
+		display: contents;
+	}
+
+	.avatar-stage-box {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+		order: 0;
+		height: 38vh;
+		min-height: 12rem;
+		border: 2px solid var(--border);
+		background: var(--surface-deep);
+	}
+
+	.avatar-main {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+		order: 1;
+		min-width: 0;
+	}
+
+	.slot-colours {
+		order: 2;
+		min-width: 0;
+	}
+
+	.slot-colours:empty {
+		display: none;
+	}
+
+	.slot-action {
+		position: sticky;
+		bottom: 0;
+		z-index: 2;
+		order: 3;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		padding: 0.75rem;
+		border: 2px solid var(--border);
+		background: var(--surface);
+	}
+
+	@container avatar-section (min-width: 640px) {
+		.avatar-layout {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) minmax(16rem, 38%);
+			align-items: start;
+		}
+
+		.avatar-side {
+			position: sticky;
+			top: 0;
+			grid-column: 2;
+			grid-row: 1;
+			display: flex;
+			flex-direction: column;
+			gap: 0.75rem;
+		}
+
+		.avatar-main {
+			grid-column: 1;
+			grid-row: 1;
+		}
+
+		.avatar-stage-box {
+			position: relative;
+			height: min(50vh, 28rem);
+		}
+
+		.slot-action {
+			position: static;
+		}
+	}
+
+	.action-info {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.3rem;
+		min-width: 0;
+	}
+
+	.action-name {
+		margin: 0;
+		font-family: var(--pypx);
+		font-weight: 800;
+		font-size: 1rem;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		overflow-wrap: anywhere;
+		color: var(--text-h);
+	}
+
+	.action-rarity {
+		padding: 2px calc(0.3rem + 2px);
+		font-family: var(--pypx);
+		font-weight: 800;
+		font-size: 0.7rem;
+		line-height: 1.2;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--blackCard);
+		--pc-border: var(--pixel-shadow);
+	}
+
+	.action-hint {
+		margin: 0;
+		font-family: var(--tiny);
+		font-size: 0.8rem;
+		color: var(--text);
+	}
+
+	.action-primary {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.35rem;
+		min-width: 44px;
+		min-height: 44px;
+	}
+
+	.slot-list {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.slot-row {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		width: 100%;
+		min-height: 44px;
+		padding: 0.5rem 0.75rem;
+		border: 2px solid var(--border);
+		background: var(--surface);
+		color: var(--text);
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.slot-row:hover {
+		border-color: var(--accent);
+	}
+
+	.slot-row:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -6px;
+	}
+
+	.slot-row-thumb {
+		position: relative;
+		display: grid;
+		flex: 0 0 auto;
+		place-items: center;
+		width: 3.5rem;
+		aspect-ratio: 1;
+		border: 2px solid var(--border);
+		background: var(--surface-deep);
+		overflow: hidden;
+		image-rendering: pixelated;
+	}
+
+	.slot-row-art {
+		position: absolute;
+		inset: 0;
+	}
+
+	.slot-row-art :global(.item-stage) {
+		border: none;
+		background-color: transparent;
+	}
+
+	.slot-row-none {
+		font-size: 1.25rem;
+		color: var(--text);
+	}
+
+	.slot-row-text {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 0.15rem;
+		min-width: 0;
+	}
+
+	.slot-row-name {
+		font-family: var(--pypx);
+		font-weight: 800;
+		font-size: 0.95rem;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--text-h);
+	}
+
+	.slot-row-worn,
+	.slot-row-note {
+		overflow: hidden;
+		font-family: var(--tiny);
+		font-size: 0.8rem;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.slot-row-note {
+		color: var(--danger, #ff6b6b);
+	}
+
+	.slot-row-count {
+		font-family: var(--pypx);
+		font-weight: 800;
+		font-size: 0.85rem;
+		color: var(--accent);
+	}
+
+	.slot-nav {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
+	.slot-back {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+		min-height: 44px;
+		padding: 0 0.75rem;
+		border: 2px solid var(--border);
+		background: var(--surface-deep);
+		color: var(--text-h);
+		font-family: var(--pypx);
+		font-weight: 800;
+		font-size: 0.8rem;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		cursor: pointer;
+	}
+
+	/* INFO: the strip scrolls inside itself, so the page never scrolls sideways. */
+	.slot-strip {
+		display: flex;
+		flex: 1 1 0;
+		gap: 0.375rem;
+		min-width: 0;
+		overflow-x: auto;
+		overscroll-behavior-x: contain;
+		scrollbar-width: thin;
+	}
+
+	.slot-icon {
+		display: grid;
+		flex: 0 0 auto;
+		place-items: center;
+		width: 44px;
+		height: 44px;
+		padding: 0;
+		border: 2px solid var(--border);
+		background: var(--surface-deep);
+		color: var(--text);
+		font-size: 1.25rem;
+		cursor: pointer;
+	}
+
+	.slot-icon[aria-selected="true"] {
+		border-color: var(--accent);
+		background: var(--accent-bg);
+		color: var(--accent-h);
+	}
+
+	.slot-back:focus-visible,
+	.slot-icon:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -6px;
+	}
+
+	.slot-title,
+	.collection-heading {
+		margin: 0;
+		font-family: var(--pypx);
+		font-weight: 800;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		overflow-wrap: anywhere;
+		color: var(--text-h);
+	}
+
+	.slot-title {
+		font-size: 1.25rem;
+	}
+
+	.collection-heading {
+		font-size: 1.05rem;
+	}
+
+	.slot-error,
+	.slot-blocked {
+		margin: 0;
+		font-family: var(--tiny);
+		font-size: 0.9rem;
+	}
+
+	.slot-error {
+		color: var(--danger, #ff6b6b);
+	}
+
+	.slot-blocked {
+		color: var(--text);
+	}
+
+	.collection-block {
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+		min-width: 0;
+	}
+
+	.collection-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+		gap: 0.75rem;
+	}
+
+	/* INFO: the row scrolls inside itself, so the page never scrolls sideways. */
+	.collection-row {
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: 7.5rem;
+		gap: 0.75rem;
+		padding: 0.25rem 0.125rem 0.5rem;
+		overflow-x: auto;
+		overscroll-behavior-x: contain;
+		scroll-snap-type: x mandatory;
+		scrollbar-width: thin;
+		scrollbar-color: var(--accent) transparent;
+	}
+
+	.collection-slot {
+		display: flex;
+		min-width: 0;
+		scroll-snap-align: start;
+	}
+
+	.collection-slot > :global(*) {
+		flex: 1;
+	}
+
+	.none-tile {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		min-height: 44px;
+		padding: 0;
+		border: 2px solid var(--border);
+		background: var(--surface-deep);
+		color: var(--text);
+		cursor: pointer;
+		clip-path: none;
+	}
+
+	.none-tile[data-equipped="true"] {
+		border-color: var(--greenCard);
+	}
+
+	.none-tile[aria-pressed="true"] {
+		border-color: var(--accent);
+	}
+
+	.none-tile:disabled {
+		cursor: not-allowed;
+		filter: grayscale(1) brightness(0.7);
+	}
+
+	.none-tile:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -6px;
+	}
+
+	.none-art {
+		display: grid;
+		place-items: center;
+		width: 100%;
+		aspect-ratio: 1;
+		font-size: 2rem;
+	}
+
+	.none-name {
+		padding: 0.25rem 0.3rem 0.3rem;
+		font-family: var(--pypx);
+		font-weight: 800;
+		font-size: 0.75rem;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		color: var(--text-h);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.collection-row {
+			scroll-behavior: auto;
+		}
+	}
+</style>

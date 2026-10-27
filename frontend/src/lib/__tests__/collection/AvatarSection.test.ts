@@ -1,0 +1,346 @@
+// The collection's Avatar section: the slot list landing, the slot grid with
+// its icon strip, equip-on-tap with save and revert, try-on with Buy, the
+// colour row, blocked slots and the guest view. The economy, auth and
+// navigation stores are mocked; the real avatar store is used with a spied
+// save. WebGL is absent, so the real AvatarStage renders its fallback.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { flushSync } from "svelte";
+import MockThrelte from "$lib/__tests__/components/MockThrelte.svelte";
+import AvatarSection from "$components/collection/AvatarSection.svelte";
+import { setShopBackend } from "$lib/stores/shop.svelte";
+import { setCatalogueForTest } from "$lib/avatar/catalogue";
+import { avatarFixture } from "$lib/__tests__/avatar/avatarFixture";
+import type { Loadout } from "$lib/avatar/types";
+import { revertUnowned } from "$lib/collection/avatarDraft";
+import { storeAvatar } from "$stores/avatar.svelte";
+
+vi.mock("@threlte/core", () => ({
+	Canvas: MockThrelte,
+	T: new Proxy({}, { get: () => MockThrelte })
+}));
+
+vi.mock("$lib/collection/avatarDraft", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("$lib/collection/avatarDraft")>();
+	return { ...actual, revertUnowned: vi.fn(actual.revertUnowned) };
+});
+
+const STARTERS = ["uni:round", "uni:eyes_dot", "uni:mouth_smile"];
+
+const { shopMock } = vi.hoisted(() => ({
+	shopMock: {
+		balance: 1500,
+		owned: new Set<string>(),
+		buy: vi.fn(),
+		fetchMine: vi.fn(),
+		needsLogin: false
+	}
+}));
+
+const { storeAuth } = vi.hoisted(() => ({
+	storeAuth: { isGuest: false, isLoggedIn: true }
+}));
+
+vi.mock("$stores/auth.svelte", () => ({ storeAuth }));
+
+const { storeNavigation } = vi.hoisted(() => ({
+	storeNavigation: { goto: vi.fn(), gotoAuth: vi.fn(), setLeaveGuard: vi.fn() }
+}));
+
+vi.mock("$stores/navigation.svelte", () => ({ storeNavigation }));
+
+vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
+	createBakedAvatar: () => ({
+		get url() {
+			return "blob:collection";
+		},
+		set: vi.fn(),
+		destroy: vi.fn()
+	})
+}));
+
+function savedLook(slots: Loadout["slots"] = {}): Loadout {
+	return {
+		shape: "uni:round",
+		skin: "basic:red",
+		slots: {
+			eyes: { item: "uni:eyes_dot", colours: ["basic:red"] },
+			mouth: { item: "uni:mouth_smile", colours: ["basic:red"] },
+			...slots
+		}
+	};
+}
+
+function row(container: HTMLElement, slot: string): HTMLElement {
+	const found = container.querySelector<HTMLElement>(`.slot-row[data-slot="${slot}"]`);
+	if (!found) throw new Error(`no row for ${slot}`);
+	return found;
+}
+
+function tile(container: HTMLElement, id: string): HTMLElement {
+	const found = container.querySelector<HTMLElement>(`.collection-tile[data-item-id="${id}"]`);
+	if (!found) throw new Error(`no tile for ${id}`);
+	return found;
+}
+
+function savedCalls(): Loadout[] {
+	return vi.mocked(storeAvatar.save).mock.calls.map((call) => call[0]);
+}
+
+async function openSlot(container: HTMLElement, slot: string): Promise<void> {
+	await fireEvent.click(row(container, slot));
+	flushSync();
+}
+
+beforeEach(() => {
+	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+	setCatalogueForTest(avatarFixture());
+	setShopBackend(shopMock);
+	shopMock.owned = new Set(STARTERS);
+	shopMock.balance = 1500;
+	shopMock.buy.mockReset();
+	shopMock.fetchMine.mockReset();
+	storeAuth.isGuest = false;
+	storeAuth.isLoggedIn = true;
+	storeAvatar.loadout = savedLook();
+	storeAvatar.status = "ready";
+	vi.spyOn(storeAvatar, "save").mockResolvedValue({ ok: true });
+	vi.spyOn(storeAvatar, "fetchMine").mockResolvedValue(undefined);
+	storeNavigation.goto.mockReset();
+	storeNavigation.gotoAuth.mockReset();
+	vi.mocked(revertUnowned).mockClear();
+});
+
+afterEach(() => {
+	cleanup();
+	vi.restoreAllMocks();
+});
+
+describe("AvatarSection landing", () => {
+	it("lists the eight slots with owned counts and the equipped thumbnail or None", () => {
+		shopMock.owned = new Set([...STARTERS, "uni:hat_cap"]);
+		storeAvatar.loadout = savedLook({ head_top: { item: "uni:hat_cap", colours: [] } });
+		const { container } = render(AvatarSection);
+		flushSync();
+
+		const rows = [...container.querySelectorAll<HTMLElement>(".slot-row")];
+		expect(rows.map((entry) => entry.dataset.slot)).toEqual([
+			"shape",
+			"eyes",
+			"mouth",
+			"head_top",
+			"mask",
+			"bodywear",
+			"set",
+			"motif"
+		]);
+		expect(row(container, "eyes")).toHaveTextContent("Eyes");
+		expect(row(container, "eyes").querySelector(".slot-row-count")).toHaveTextContent("1/2");
+		expect(row(container, "head_top").querySelector(".slot-row-count")).toHaveTextContent("1/2");
+		expect(row(container, "mask").querySelector(".slot-row-count")).toHaveTextContent("0/1");
+		expect(
+			row(container, "head_top").querySelector("[data-thumb-id]")?.getAttribute("data-thumb-id")
+		).toBe("uni:hat_cap");
+		expect(row(container, "mask").querySelector("[data-thumb-id]")).toBeNull();
+		expect(row(container, "mask")).toHaveTextContent("None");
+	});
+
+	it("opens a slot with its icon strip and Featured, Owned and All blocks", async () => {
+		const catalogue = avatarFixture();
+		catalogue.curation.hero = ["uni:eyes_wide"];
+		setCatalogueForTest(catalogue);
+		const { container } = render(AvatarSection);
+		flushSync();
+
+		await openSlot(container, "eyes");
+
+		expect(container.querySelector(".slot-row")).toBeNull();
+		const strip = screen.getByRole("tablist");
+		expect(within(strip).getAllByRole("tab")).toHaveLength(8);
+		expect(within(strip).getByRole("tab", { name: "Eyes" })).toHaveAttribute(
+			"aria-selected",
+			"true"
+		);
+		for (const title of ["Featured", "Owned", "All"]) {
+			expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+		}
+		expect(container.querySelector(".avatar-stage")).not.toBeNull();
+	});
+
+	it("reports the slot it opens and jumps sideways through the strip", async () => {
+		const onslotchange = vi.fn();
+		const { container } = render(AvatarSection, { props: { onslotchange } });
+		flushSync();
+
+		await openSlot(container, "eyes");
+		expect(onslotchange).toHaveBeenLastCalledWith("eyes");
+
+		await fireEvent.click(screen.getByRole("tab", { name: "Hat" }));
+		expect(onslotchange).toHaveBeenLastCalledWith("head_top");
+		expect(tile(container, "uni:hat_cap")).toBeInTheDocument();
+
+		await fireEvent.click(screen.getByRole("button", { name: /all parts/i }));
+		expect(onslotchange).toHaveBeenLastCalledWith(null);
+		expect(container.querySelectorAll(".slot-row")).toHaveLength(8);
+	});
+
+	it("starts on the initial slot", () => {
+		const { container } = render(AvatarSection, { props: { initialSlot: "mouth" } });
+		flushSync();
+		expect(screen.getByRole("tab", { name: "Mouth" })).toHaveAttribute("aria-selected", "true");
+		expect(tile(container, "uni:mouth_smile")).toBeInTheDocument();
+	});
+});
+
+describe("AvatarSection slot grid", () => {
+	it("gives an optional slot a None tile and the required shape slot none", async () => {
+		const { container } = render(AvatarSection, { props: { initialSlot: "shape" } });
+		flushSync();
+		expect(container.querySelector(".none-tile")).toBeNull();
+
+		await fireEvent.click(screen.getByRole("tab", { name: "Mask" }));
+		expect(container.querySelector(".none-tile")).not.toBeNull();
+	});
+
+	it("equips an owned tile and saves the new loadout once", async () => {
+		shopMock.owned = new Set([...STARTERS, "uni:hat_cap"]);
+		const { container } = render(AvatarSection, { props: { initialSlot: "head_top" } });
+		flushSync();
+
+		await fireEvent.click(tile(container, "uni:hat_cap"));
+
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		expect(savedCalls()[0].slots.head_top?.item).toBe("uni:hat_cap");
+		expect(tile(container, "uni:hat_cap")).toHaveAttribute("data-equipped", "true");
+		expect(screen.getByRole("button", { name: "Equipped" })).toBeDisabled();
+	});
+
+	it("reverts the draft and shows an error when the save fails", async () => {
+		shopMock.owned = new Set([...STARTERS, "uni:hat_cap"]);
+		vi.mocked(storeAvatar.save).mockResolvedValue({ ok: false, code: "network" });
+		const { container } = render(AvatarSection, { props: { initialSlot: "head_top" } });
+		flushSync();
+
+		await fireEvent.click(tile(container, "uni:hat_cap"));
+
+		await vi.waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent("Could not save your look.")
+		);
+		expect(tile(container, "uni:hat_cap")).toHaveAttribute("data-equipped", "false");
+		expect(container.querySelector(".none-tile")).toHaveAttribute("data-equipped", "true");
+	});
+
+	it("tries on an unowned tile without saving and offers Buy", async () => {
+		const { container } = render(AvatarSection, { props: { initialSlot: "eyes" } });
+		flushSync();
+
+		await fireEvent.click(tile(container, "uni:eyes_wide"));
+		flushSync();
+
+		expect(storeAvatar.save).not.toHaveBeenCalled();
+		expect(tile(container, "uni:eyes_wide")).toHaveAttribute("aria-pressed", "true");
+		const buy = screen.getByRole("button", { name: /buy/i });
+		expect(buy).toHaveTextContent("50");
+		expect(buy.querySelector(".blank-icon, svg, img")).not.toBeNull();
+
+		await fireEvent.click(buy);
+		expect(screen.getByRole("dialog")).toBeInTheDocument();
+	});
+
+	it("saves the bought part after a successful purchase", async () => {
+		shopMock.buy.mockImplementation(async (id: string) => {
+			shopMock.owned = new Set([...shopMock.owned, id]);
+			return { ok: true, balance: 1450 };
+		});
+		const { container } = render(AvatarSection, { props: { initialSlot: "eyes" } });
+		flushSync();
+
+		await fireEvent.click(tile(container, "uni:eyes_wide"));
+		await fireEvent.click(screen.getByRole("button", { name: /buy/i }));
+		await fireEvent.click(
+			within(screen.getByRole("dialog")).getByRole("button", { name: /confirm/i })
+		);
+
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		expect(shopMock.buy).toHaveBeenCalledWith("uni:eyes_wide");
+		expect(savedCalls()[0].slots.eyes?.item).toBe("uni:eyes_wide");
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+
+	it("never saves a try-on in another slot with an owned equip", async () => {
+		shopMock.owned = new Set([...STARTERS, "uni:hat_cap"]);
+		const { container } = render(AvatarSection, { props: { initialSlot: "eyes" } });
+		flushSync();
+
+		await fireEvent.click(tile(container, "uni:eyes_wide"));
+		await fireEvent.click(screen.getByRole("tab", { name: "Hat" }));
+		await fireEvent.click(tile(container, "uni:hat_cap"));
+
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		expect(savedCalls()[0].slots.eyes?.item).toBe("uni:eyes_dot");
+		expect(savedCalls()[0].slots.head_top?.item).toBe("uni:hat_cap");
+	});
+
+	it("discards an unowned try-on on unmount without saving", async () => {
+		const { container, unmount } = render(AvatarSection, { props: { initialSlot: "eyes" } });
+		flushSync();
+		await fireEvent.click(tile(container, "uni:eyes_wide"));
+		vi.mocked(revertUnowned).mockClear();
+
+		unmount();
+
+		expect(revertUnowned).toHaveBeenCalled();
+		expect(storeAvatar.save).not.toHaveBeenCalled();
+		expect(storeAvatar.loadout?.slots.eyes?.item).toBe("uni:eyes_dot");
+	});
+
+	it("disables the tiles of a slot the worn set blocks and says why", async () => {
+		shopMock.owned = new Set([...STARTERS, "uni:hat_cap", "uni:set_suit"]);
+		storeAvatar.loadout = savedLook({ set: { item: "uni:set_suit", colours: [] } });
+		const { container } = render(AvatarSection, { props: { initialSlot: "head_top" } });
+		flushSync();
+
+		expect(screen.getByText(/blocked by set/i)).toBeInTheDocument();
+		expect(tile(container, "uni:hat_cap")).toBeDisabled();
+		expect(container.querySelector(".none-tile")).toBeDisabled();
+	});
+
+	it("applies a colour pick to the draft and saves it", async () => {
+		const { container } = render(AvatarSection, { props: { initialSlot: "eyes" } });
+		flushSync();
+
+		const colours = screen.getByRole("group", { name: "Colours" });
+		await fireEvent.click(colours.querySelector('[data-swatch-id="basic:green"]')!);
+
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		expect(savedCalls()[0].slots.eyes?.colours).toEqual(["basic:green"]);
+		expect(container.querySelector('[data-swatch-id="basic:green"]')).toHaveAttribute(
+			"aria-pressed",
+			"true"
+		);
+	});
+
+	it("opens the Shop from a locked swatch", async () => {
+		const { container } = render(AvatarSection, { props: { initialSlot: "shape" } });
+		flushSync();
+
+		await fireEvent.click(container.querySelector('[data-palette-id="uni:neon"]')!);
+		await fireEvent.click(container.querySelector('[data-swatch-id="uni:neon:hot"]')!);
+
+		expect(storeNavigation.goto).toHaveBeenCalledWith("shop");
+		expect(storeAvatar.save).not.toHaveBeenCalled();
+	});
+});
+
+describe("AvatarSection guest", () => {
+	it("shows the register prompt and no slots or stage", () => {
+		storeAuth.isGuest = true;
+		const { container } = render(AvatarSection);
+		flushSync();
+
+		expect(screen.getByText(/register to customise/i)).toBeInTheDocument();
+		expect(container.querySelector(".slot-row")).toBeNull();
+		expect(container.querySelector(".avatar-stage")).toBeNull();
+	});
+});

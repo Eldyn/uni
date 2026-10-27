@@ -24,6 +24,7 @@
 		isNew,
 		nowMs = Date.now(),
 		tabStop,
+		disabled = false,
 		onselect
 	}: {
 		item: CatalogueItem;
@@ -37,6 +38,8 @@
 		nowMs?: number;
 		/** In a roving list: true for the one tile Tab reaches, false for the rest. */
 		tabStop?: boolean;
+		/** True while the slot is blocked, for example by a worn set. */
+		disabled?: boolean;
 		onselect: () => void;
 	} = $props();
 
@@ -87,6 +90,7 @@
 	aria-pressed={selected}
 	tabindex={tabStop === undefined ? undefined : tabStop ? 0 : -1}
 	aria-label={tileLabel}
+	{disabled}
 	style="--tile-background: {rarityTileBackground(item.rarity)}"
 	onclick={onselect}
 	onkeydown={activate}
@@ -152,10 +156,15 @@
 		--tile-border: var(--accent);
 	}
 
-	.collection-tile:hover,
+	.collection-tile:not(:disabled):hover,
 	.collection-tile:focus-visible {
 		filter: brightness(1.12);
 		transform: translateY(-2px);
+	}
+
+	.collection-tile:disabled {
+		cursor: not-allowed;
+		filter: grayscale(1) brightness(0.7);
 	}
 
 	.tile-art {
