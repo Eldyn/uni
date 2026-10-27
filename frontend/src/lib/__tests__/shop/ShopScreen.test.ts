@@ -5,7 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
-import { flushSync } from "svelte";
+import { flushSync, tick } from "svelte";
 import MockThrelte from "$lib/__tests__/components/MockThrelte.svelte";
 import ShopScreen from "$components/shop/ShopScreen.svelte";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
@@ -1351,6 +1351,30 @@ describe("ShopScreen nav context", () => {
 		await fireEvent.click(container.querySelector('.type-tile[data-type="avatar"]')!);
 
 		expect(storeNavContext.current?.activeId).toBeNull();
+	});
+
+	it("opens an item at the top of every scroller and restores the list on close", async () => {
+		const shell = document.createElement("div");
+		document.body.append(shell);
+		const { container } = render(ShopScreen, { target: shell });
+		flushSync();
+		const screenEl = container.querySelector<HTMLElement>(".shop-screen")!;
+		shell.scrollTop = 120;
+		screenEl.scrollTop = 215;
+
+		await fireEvent.click(cardFor(container, "uni:hat_cap"));
+		flushSync();
+
+		expect(shell.scrollTop).toBe(0);
+		expect(screenEl.scrollTop).toBe(0);
+		expect(itemView(container).querySelector<HTMLElement>(".view-scroll")!.scrollTop).toBe(0);
+
+		await closeItemView(container);
+		await tick();
+
+		expect(shell.scrollTop).toBe(120);
+		expect(screenEl.scrollTop).toBe(215);
+		shell.remove();
 	});
 
 	it("closes the item view on Back, then leaves the Shop on a second Back", async () => {

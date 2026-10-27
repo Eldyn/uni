@@ -258,8 +258,16 @@ describe("ItemView source", () => {
 		expect(viewSource).toMatch(/container-type:\s*inline-size/);
 		expect(viewSource).toMatch(/container-name:\s*item-view/);
 		expect(viewSource).toMatch(/\.action-bar\s*\{[^}]*position:\s*sticky/);
+		expect(viewSource).toMatch(/\.view-scroll\s*\{[^}]*flex:\s*1 1 0;[^}]*min-height:\s*0/);
 		expect(viewSource).toMatch(/class="type-plate pixel-bordered"/);
 		expect(viewSource).toMatch(/prefers-reduced-motion/);
+	});
+
+	it("draws no focus ring on the programmatically focused title", () => {
+		expect(viewSource).toMatch(
+			/\.view-name:focus,\s*\.view-name:focus-visible\s*\{[^}]*outline:\s*none/
+		);
+		expect(viewSource).not.toMatch(/\.view-name:focus-visible\s*\{[^}]*outline:\s*\d/);
 	});
 
 	it("shows keyboard focus on the mode toggle, also on the accent-filled option", () => {

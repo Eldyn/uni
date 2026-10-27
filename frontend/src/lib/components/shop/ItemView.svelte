@@ -239,9 +239,15 @@
 </section>
 
 <style>
+	/* INFO: the view flexes into the shop pane instead of trusting a percent
+	   height, so its own scroller (and the sticky action bar) is always bounded
+	   by the pane, also on short landscape screens. */
 	.item-view {
 		container-type: inline-size;
 		container-name: item-view;
+		display: flex;
+		flex: 1 1 0;
+		flex-direction: column;
 		width: 100%;
 		height: 100%;
 		min-width: 0;
@@ -250,8 +256,9 @@
 
 	.view-scroll {
 		display: flex;
+		flex: 1 1 0;
 		flex-direction: column;
-		height: 100%;
+		min-height: 0;
 		overflow-x: hidden;
 		overflow-y: auto;
 	}

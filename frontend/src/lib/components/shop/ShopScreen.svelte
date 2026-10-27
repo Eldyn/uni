@@ -98,6 +98,9 @@
 	let query = $state("");
 	/** The entry the item view shows in place of the feed, or null. */
 	let itemView = $state<ShopEntry | null>(null);
+	type ScrollMark = { element: HTMLElement; top: number };
+	/** The list's scroll offsets from before the item view opened. */
+	let listScroll: ScrollMark[] = [];
 	/** The entry the purchase modal confirms, over the item view. */
 	let confirming = $state<ShopEntry | null>(null);
 	let selectedPalette = $state<Palette | null>(null);
@@ -345,15 +348,37 @@
 		confirming = null;
 		buyError = null;
 		buying = false;
+		listScroll = resetScrollers();
 		itemView = entry;
-		const scroller = mainEl?.closest<HTMLElement>(".shop-screen");
-		if (scroller) scroller.scrollTop = 0;
 	}
 
 	async function closeItemView(): Promise<void> {
 		itemView = null;
 		closeConfirm();
 		await returnFocus();
+		restoreScrollers(listScroll);
+		listScroll = [];
+	}
+
+	/**
+	 * Scrolls every scrolled ancestor of the feed to the top, so the item view
+	 * opens at its stage whichever pane scrolls (shell or shop screen), and
+	 * returns their offsets so closing can put the list back.
+	 */
+	function resetScrollers(): ScrollMark[] {
+		const marks: ScrollMark[] = [];
+		for (let element = mainEl?.parentElement; element; element = element.parentElement) {
+			if (element.scrollTop <= 0) continue;
+			marks.push({ element, top: element.scrollTop });
+			element.scrollTop = 0;
+		}
+		return marks;
+	}
+
+	function restoreScrollers(marks: ScrollMark[]): void {
+		for (const { element, top } of marks) {
+			if (element.isConnected) element.scrollTop = top;
+		}
 	}
 
 	/** The item view's Buy (or Use): the purchase modal opens over it. */
@@ -409,7 +434,7 @@
 	async function focusItemView(): Promise<void> {
 		await tick();
 		if (document.activeElement && document.activeElement !== document.body) return;
-		mainEl?.querySelector<HTMLElement>(".item-view .view-name")?.focus();
+		mainEl?.querySelector<HTMLElement>(".item-view .view-name")?.focus({ preventScroll: true });
 	}
 
 	/** CONFIRM: buy the confirmed entry and close on success, else keep the reason. */
