@@ -4,7 +4,6 @@
 // sits inside the isolated viewport.
 
 import { afterAll, describe, expect, it } from "vitest";
-// @ts-expect-error pngjs ships no types
 import { PNG } from "pngjs";
 import { itemArtBounds } from "$lib/avatar/artBounds";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
