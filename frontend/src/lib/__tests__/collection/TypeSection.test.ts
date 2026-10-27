@@ -1,0 +1,243 @@
+// The generic My Collection section for cards, board and rules: a Featured
+// row, an Owned grid with an empty state that links to the Shop, and an All
+// grid. Each row or grid holds one tab stop that the arrow keys move.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { flushSync } from "svelte";
+import type { Catalogue, CatalogueItem } from "$lib/avatar/types";
+import { setCatalogueForTest } from "$lib/avatar/catalogue";
+import { setRuleCatalogueForTest, type RuleSetItem } from "$lib/shop/rules";
+import { fullLoadout } from "$lib/__tests__/avatar/avatarFixture";
+
+const navigation = vi.hoisted(() => ({ goto: vi.fn() }));
+
+vi.mock("$stores/navigation.svelte", () => ({
+	storeNavigation: navigation
+}));
+
+vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
+	createBakedAvatar: () => ({ url: null, set: vi.fn(), destroy: vi.fn() })
+}));
+
+vi.mock("$lib/avatar/artBoundsLoader", () => ({
+	loadItemArtBounds: () => Promise.resolve(null)
+}));
+
+import TypeSection from "$components/collection/TypeSection.svelte";
+
+const NOW = Date.parse("2026-10-26T12:00:00Z");
+
+function tableItem(id: string, slot: string, overrides: Partial<CatalogueItem> = {}) {
+	return {
+		id: `uni:${id}`,
+		slot,
+		name: id,
+		asset: { kind: "still", path: `cards/${id}` },
+		regions: 0,
+		rarity: "common",
+		price: 200,
+		...overrides
+	} as CatalogueItem;
+}
+
+const FACE_STARTER = tableItem("face_classic", "card_face", { starter: true, price: 0 });
+const FACE_NEON = tableItem("face_neon", "card_face", { rarity: "rare" });
+const BACK_STARS = tableItem("back_stars", "card_back");
+const BACK_GOLD = tableItem("back_gold", "card_back");
+const MAT_FELT = tableItem("mat_felt", "playmat");
+const EYES = tableItem("eyes_wide", "eyes");
+
+function catalogue(items: CatalogueItem[], hero: string[] = []): Catalogue {
+	return {
+		version: 1,
+		shape_sockets: {},
+		palettes: [],
+		items,
+		curation: { hero, rows: [] }
+	};
+}
+
+function ruleSet(id: string, overrides: Partial<RuleSetItem> = {}): RuleSetItem {
+	return {
+		id: `uni:${id}`,
+		name: id,
+		mods: ["progressive"],
+		requires_mods: [],
+		rarity: "rare",
+		price: 250,
+		starter: false,
+		hidden: false,
+		unlisted: false,
+		order: 10,
+		...overrides
+	};
+}
+
+type SectionProps = {
+	section?: "cards" | "board" | "rules";
+	owned?: string[];
+	equipped?: string[];
+	ontile?: (item: CatalogueItem) => void;
+	onruleset?: (item: RuleSetItem) => void;
+};
+
+function renderSection(props: SectionProps = {}) {
+	return render(TypeSection, {
+		props: {
+			section: props.section ?? "cards",
+			viewer: fullLoadout(),
+			owned: new Set(props.owned ?? []),
+			equippedIds: new Set(props.equipped ?? []),
+			nowMs: NOW,
+			ontile: props.ontile ?? vi.fn(),
+			onruleset: props.onruleset
+		}
+	});
+}
+
+function block(name: string): HTMLElement {
+	const heading = screen.getByRole("heading", { level: 2, name });
+	const section = heading.closest("section");
+	if (!section) throw new Error(`no section for heading ${name}`);
+	return section;
+}
+
+function tileIds(container: HTMLElement): string[] {
+	return [...container.querySelectorAll<HTMLElement>("[data-item-id]")].map(
+		(tile) => tile.dataset.itemId ?? ""
+	);
+}
+
+beforeEach(() => {
+	navigation.goto.mockClear();
+	setCatalogueForTest(
+		catalogue([FACE_STARTER, FACE_NEON, BACK_STARS, BACK_GOLD, MAT_FELT, EYES], [BACK_GOLD.id])
+	);
+	setRuleCatalogueForTest({ official: [], items: [] });
+});
+
+afterEach(cleanup);
+
+describe("TypeSection cards", () => {
+	it("splits card faces and backs into Featured, Owned and All", () => {
+		renderSection({ owned: [BACK_STARS.id] });
+
+		expect(tileIds(block("Featured"))).toEqual([BACK_GOLD.id]);
+		expect(tileIds(block("Owned")).sort()).toEqual([BACK_STARS.id, FACE_STARTER.id].sort());
+		expect(tileIds(block("All")).sort()).toEqual(
+			[FACE_STARTER.id, FACE_NEON.id, BACK_STARS.id, BACK_GOLD.id].sort()
+		);
+		expect(document.querySelector(`[data-item-id="${MAT_FELT.id}"]`)).toBeNull();
+		expect(document.querySelector(`[data-item-id="${EYES.id}"]`)).toBeNull();
+	});
+
+	it("marks the equipped tile and shows owned tiles as owned", () => {
+		renderSection({ owned: [BACK_STARS.id], equipped: [BACK_STARS.id] });
+		const tile = block("Owned").querySelector<HTMLElement>(`[data-item-id="${BACK_STARS.id}"]`);
+		expect(tile?.dataset.equipped).toBe("true");
+		expect(tile?.dataset.state).toBe("owned");
+		const locked = block("All").querySelector<HTMLElement>(`[data-item-id="${FACE_NEON.id}"]`);
+		expect(locked?.dataset.state).toBe("locked");
+	});
+
+	it("hides the Featured block when nothing is featured", () => {
+		setCatalogueForTest(catalogue([FACE_STARTER, FACE_NEON]));
+		renderSection();
+		expect(screen.queryByRole("heading", { name: "Featured" })).toBeNull();
+		expect(screen.getByRole("heading", { level: 2, name: "Owned" })).toBeTruthy();
+		expect(screen.getByRole("heading", { level: 2, name: "All" })).toBeTruthy();
+	});
+
+	it("shows the empty text and a Browse Shop button when nothing is owned", async () => {
+		setCatalogueForTest(catalogue([FACE_NEON, BACK_STARS]));
+		renderSection();
+		const owned = block("Owned");
+		expect(within(owned).getByText("Nothing yet.")).toBeTruthy();
+		expect(owned.querySelector("[data-item-id]")).toBeNull();
+		await fireEvent.click(within(owned).getByRole("button", { name: /Browse Shop/ }));
+		expect(navigation.goto).toHaveBeenCalledWith("shop");
+	});
+
+	it("gives each row and grid exactly one tab stop", () => {
+		renderSection({ owned: [BACK_STARS.id] });
+		for (const name of ["Featured", "Owned", "All"]) {
+			const tabStops = block(name).querySelectorAll('[data-item-id][tabindex="0"]');
+			expect(tabStops).toHaveLength(1);
+		}
+	});
+
+	it("moves the tab stop with the arrow keys", async () => {
+		renderSection();
+		const tiles = [...block("All").querySelectorAll<HTMLElement>("[data-item-id]")];
+		tiles[0].focus();
+		await fireEvent.keyDown(tiles[0], { key: "ArrowRight" });
+		flushSync();
+		expect(document.activeElement).toBe(tiles[1]);
+		expect(tiles[1].getAttribute("tabindex")).toBe("0");
+		expect(tiles[0].getAttribute("tabindex")).toBe("-1");
+		await fireEvent.keyDown(tiles[1], { key: "End" });
+		flushSync();
+		expect(document.activeElement).toBe(tiles[tiles.length - 1]);
+	});
+
+	it("calls ontile with the item when a tile is clicked", async () => {
+		const ontile = vi.fn();
+		renderSection({ ontile });
+		const tile = block("All").querySelector<HTMLElement>(`[data-item-id="${FACE_NEON.id}"]`);
+		if (!tile) throw new Error("missing tile");
+		await fireEvent.click(tile);
+		expect(ontile).toHaveBeenCalledWith(expect.objectContaining({ id: FACE_NEON.id }));
+	});
+});
+
+describe("TypeSection board", () => {
+	it("shows only playmats", () => {
+		renderSection({ section: "board" });
+		expect(tileIds(block("All"))).toEqual([MAT_FELT.id]);
+	});
+
+	it("shows the coming soon text when the section has no items", () => {
+		setCatalogueForTest(catalogue([FACE_NEON]));
+		renderSection({ section: "board" });
+		expect(screen.getByText("Coming soon")).toBeTruthy();
+		expect(document.querySelector("[data-item-id]")).toBeNull();
+	});
+});
+
+describe("TypeSection rules", () => {
+	const PARTY = ruleSet("rules_party", { order: 20 });
+	const CLASSIC = ruleSet("rules_classic", { starter: true, price: 0, order: 10 });
+	const HIDDEN = ruleSet("rules_hidden", { hidden: true, order: 30 });
+	const UNLISTED = ruleSet("rules_unlisted", { unlisted: true, order: 40 });
+
+	beforeEach(() => {
+		setRuleCatalogueForTest({ official: [], items: [PARTY, CLASSIC, HIDDEN, UNLISTED] });
+	});
+
+	it("renders rule-set cards in Owned and All without a Featured block", () => {
+		renderSection({ section: "rules" });
+		expect(screen.queryByRole("heading", { name: "Featured" })).toBeNull();
+		expect(tileIds(block("Owned"))).toEqual([CLASSIC.id]);
+		expect(tileIds(block("All"))).toEqual([CLASSIC.id, PARTY.id]);
+		expect(document.querySelector(".rule-set-card")).not.toBeNull();
+		expect(document.querySelector(".collection-tile")).toBeNull();
+	});
+
+	it("lists an owned hidden rule set", () => {
+		renderSection({ section: "rules", owned: [HIDDEN.id] });
+		expect(tileIds(block("Owned"))).toEqual([CLASSIC.id, HIDDEN.id]);
+	});
+
+	it("gives each rule grid one tab stop and calls onruleset on click", async () => {
+		const onruleset = vi.fn();
+		renderSection({ section: "rules", onruleset });
+		for (const name of ["Owned", "All"]) {
+			expect(block(name).querySelectorAll('[data-item-id][tabindex="0"]')).toHaveLength(1);
+		}
+		const card = block("All").querySelector<HTMLElement>(`[data-item-id="${PARTY.id}"]`);
+		if (!card) throw new Error("missing rule card");
+		await fireEvent.click(card);
+		expect(onruleset).toHaveBeenCalledWith(expect.objectContaining({ id: PARTY.id }));
+	});
+});

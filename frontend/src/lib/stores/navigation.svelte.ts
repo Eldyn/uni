@@ -10,6 +10,7 @@ import { storeAuth } from "./auth.svelte";
 import { storeGame } from "./game.svelte";
 import { storeI18n } from "./i18n.svelte";
 import { storeLobby } from "./lobby.svelte";
+import { storeShopSpace } from "./shopSpace.svelte";
 import { ws } from "./ws.svelte";
 import type { AvatarSlot } from "$lib/avatar/types";
 
@@ -49,16 +50,28 @@ const PATH_SCREENS: Record<string, AppScreen> = Object.fromEntries(
 );
 
 /**
- * Old paths that now land on a different screen. The Wardrobe is part of
- * My Collection, so `/wardrobe` opens the hub and keeps it the single entry
- * point; the editor stays reachable in-app with its slot preselected. The hub
- * itself used to live at `/customisation`. A screen name persisted in
- * localStorage goes through the same map, keyed by its old path.
+ * Old paths that now land on a different screen. The Wardrobe is the Avatar
+ * section of My Collection, so `/wardrobe` opens the collection. The
+ * collection itself used to live at `/customisation`. A screen name persisted
+ * in localStorage goes through the same map, keyed by its old path.
  */
 const PATH_REDIRECTS: Record<string, AppScreen> = {
 	"/wardrobe": "collection",
 	"/customisation": "collection"
 };
+
+/**
+ * Resolves a screen id that now opens another screen, for in-app and history
+ * moves. The old Wardrobe screen is the collection's Avatar section.
+ */
+function redirectScreen(screen: AppScreen): AppScreen {
+	return screen === "wardrobe" ? "collection" : screen;
+}
+
+/** The state a redirected screen id sets once its move is accepted. */
+function applyRedirect(requested: AppScreen): void {
+	if (requested === "wardrobe") storeShopSpace.section = "avatar";
+}
 
 /** Maps a screen to the URL path it should be reachable at. */
 export function pathForScreen(screen: AppScreen): string {
@@ -117,7 +130,6 @@ const SCREEN_GUARDS: Partial<Record<AppScreen, () => boolean>> = {
 	game: () => storeGame.state !== null,
 	profile: () => storeAuth.isLoggedIn || storeAuth.isGuest,
 	stats: () => storeAuth.isLoggedIn || storeAuth.isGuest,
-	wardrobe: () => storeAuth.isLoggedIn || storeAuth.isGuest,
 	collection: () => storeAuth.isLoggedIn || storeAuth.isGuest
 };
 
@@ -134,7 +146,6 @@ const PERSISTED_SCREENS = new Set<AppScreen>([
 	"stats",
 	"decks",
 	"shop",
-	"wardrobe",
 	"collection"
 ]);
 
@@ -211,22 +222,29 @@ export class StoreNavigation {
 	activeResetToken = $state<string | null>(null);
 
 	/**
-	 * The slot the Wardrobe should open on. The collection hub sets it when
-	 * it hands an avatar category over to the editor, and the Wardrobe consumes
-	 * it on mount.
+	 * The slot the collection's Avatar section should open on. Set by
+	 * `openWardrobe` and consumed by the collection screen.
 	 */
 	wardrobeSlot = $state<AvatarSlot | null>(null);
 
+	/** Counts `openWardrobe` calls, so an open collection screen sees each one. */
+	wardrobeRequest = $state(0);
+
 	/**
-	 * @brief Opens the Wardrobe editor, optionally preselected on `slot`.
-	 * @param slot The avatar slot to start on, or null for the default.
+	 * @brief Opens the wardrobe: My Collection's Avatar section, optionally
+	 * on `slot`.
+	 * @param slot The avatar slot to open, or null for the slot list.
 	 */
 	openWardrobe(slot: AvatarSlot | null = null): boolean {
+		// INFO: a refused move (a leave guard, a match) changes nothing.
+		if (!this.goto("collection")) return false;
 		this.wardrobeSlot = slot;
-		return this.goto("wardrobe");
+		this.wardrobeRequest++;
+		storeShopSpace.section = "avatar";
+		return true;
 	}
 
-	/** @brief Reads and clears the slot the Wardrobe should open on. */
+	/** @brief Reads and clears the slot the Avatar section should open on. */
 	consumeWardrobeSlot(): AvatarSlot | null {
 		const slot = this.wardrobeSlot;
 		this.wardrobeSlot = null;
@@ -365,7 +383,7 @@ export class StoreNavigation {
 		this.#historyDepth = state.depth ?? 0;
 
 		const from = this.current;
-		const to = state.screen;
+		const to = redirectScreen(state.screen);
 
 		// Backing out of an in-progress match isn't a plain screen swap, it's
 		// the same exit a player triggers by pressing "Leave"/"Return to
@@ -399,6 +417,7 @@ export class StoreNavigation {
 			return;
 		}
 
+		applyRedirect(state.screen);
 		this.current = to;
 		this.isAuthModalOpen = state.authModalOpen;
 		this.authTab = state.authTab;
@@ -428,12 +447,18 @@ export class StoreNavigation {
 	 * instead of pushing one, for tab-like moves such as Shop ⇄ My Collection.
 	 * @returns True if the navigation was applied, false if a guard refused it.
 	 */
-	goto(screen: AppScreen, { replace = false }: { replace?: boolean } = {}): boolean {
-		if (screen === this.current) return true;
+	goto(requested: AppScreen, { replace = false }: { replace?: boolean } = {}): boolean {
+		const screen = redirectScreen(requested);
+		if (screen === this.current) {
+			applyRedirect(requested);
+			return true;
+		}
 		if (this.#leaveGuard && !this.#leaveGuard(screen)) return false;
 
 		const guard = SCREEN_GUARDS[screen];
 		if (guard && !guard()) return false;
+
+		applyRedirect(requested);
 
 		if (screen === "game") {
 			this.closeVerifyModal();

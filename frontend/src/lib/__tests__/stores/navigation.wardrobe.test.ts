@@ -24,7 +24,8 @@ vi.mock("$lib/stores/auth.svelte", () => ({
 	}
 }));
 
-import { StoreNavigation, pathForScreen, screenForPath } from "$lib/stores/navigation.svelte";
+import { StoreNavigation, screenForPath } from "$lib/stores/navigation.svelte";
+import { storeShopSpace } from "$lib/stores/shopSpace.svelte";
 
 describe("wardrobe navigation", () => {
 	beforeEach(() => {
@@ -34,35 +35,125 @@ describe("wardrobe navigation", () => {
 		window.history.replaceState(null, "", "/");
 	});
 
-	it("keeps the wardrobe editor reachable in-app at /wardrobe", () => {
-		expect(pathForScreen("wardrobe")).toBe("/wardrobe");
-	});
-
 	it("redirects the old /wardrobe entry to collection", () => {
 		expect(screenForPath("/wardrobe")).toBe("collection");
 	});
 
-	it("reaches the wardrobe editor for a logged-in account", () => {
+	it("sends the wardrobe screen id to collection for a logged-in account", () => {
 		authState.isLoggedIn = true;
 		const nav = new StoreNavigation();
 
 		expect(nav.goto("wardrobe")).toBe(true);
-		expect(nav.current).toBe("wardrobe");
+		expect(nav.current).toBe("collection");
 	});
 
-	it("reaches the wardrobe editor for a guest, whose screen shows the register prompt", () => {
+	it("sends a guest to collection, whose Avatar section shows the register prompt", () => {
 		authState.isGuest = true;
 		const nav = new StoreNavigation();
 
 		expect(nav.goto("wardrobe")).toBe(true);
-		expect(nav.current).toBe("wardrobe");
+		expect(nav.current).toBe("collection");
 	});
 
-	it("refuses the wardrobe editor when neither logged in nor guest", () => {
+	it("refuses the wardrobe when neither logged in nor guest", () => {
 		const nav = new StoreNavigation();
 
 		expect(nav.goto("wardrobe")).toBe(false);
-		expect(nav.current).not.toBe("wardrobe");
+		expect(nav.current).toBe("main");
+	});
+
+	it("opens the wardrobe as the collection's Avatar section on the asked slot", () => {
+		authState.isLoggedIn = true;
+		storeShopSpace.section = "cards";
+		const nav = new StoreNavigation();
+
+		expect(nav.openWardrobe("eyes")).toBe(true);
+
+		expect(nav.current).toBe("collection");
+		expect(storeShopSpace.section).toBe("avatar");
+		expect(nav.consumeWardrobeSlot()).toBe("eyes");
+		expect(nav.consumeWardrobeSlot()).toBeNull();
+	});
+
+	it("opens the wardrobe on the slot list when no slot is asked for", () => {
+		authState.isLoggedIn = true;
+		const nav = new StoreNavigation();
+
+		nav.openWardrobe();
+
+		expect(nav.current).toBe("collection");
+		expect(nav.consumeWardrobeSlot()).toBeNull();
+	});
+
+	it("opens the Avatar section for the wardrobe screen id", () => {
+		authState.isLoggedIn = true;
+		storeShopSpace.section = "rules";
+		const nav = new StoreNavigation();
+
+		nav.goto("wardrobe");
+
+		expect(nav.current).toBe("collection");
+		expect(storeShopSpace.section).toBe("avatar");
+	});
+
+	it("counts each wardrobe request, also for the same slot on the open screen", () => {
+		authState.isLoggedIn = true;
+		const nav = new StoreNavigation();
+		const before = nav.wardrobeRequest;
+
+		nav.openWardrobe("eyes");
+		nav.openWardrobe("eyes");
+		nav.openWardrobe(null);
+
+		expect(nav.wardrobeRequest).toBe(before + 3);
+		expect(nav.current).toBe("collection");
+		expect(nav.consumeWardrobeSlot()).toBeNull();
+	});
+
+	it("changes no collection state when a leave guard refuses the wardrobe", () => {
+		authState.isLoggedIn = true;
+		storeShopSpace.section = "cards";
+		const nav = new StoreNavigation();
+		nav.consumeWardrobeSlot();
+		const before = nav.wardrobeRequest;
+		nav.setLeaveGuard(() => false);
+
+		expect(nav.openWardrobe("eyes")).toBe(false);
+		expect(nav.goto("wardrobe")).toBe(false);
+
+		expect(nav.current).toBe("main");
+		expect(storeShopSpace.section).toBe("cards");
+		expect(nav.wardrobeRequest).toBe(before);
+		expect(nav.consumeWardrobeSlot()).toBeNull();
+	});
+
+	it("keeps the section when the wardrobe screen guard refuses a history entry", () => {
+		storeShopSpace.section = "board";
+		const nav = new StoreNavigation();
+
+		window.dispatchEvent(
+			new PopStateEvent("popstate", {
+				state: { screen: "wardrobe", authModalOpen: false, authTab: "login", settingsOpen: false }
+			})
+		);
+
+		expect(nav.current).toBe("main");
+		expect(storeShopSpace.section).toBe("board");
+	});
+
+	it("restores an old wardrobe history entry as collection", () => {
+		authState.isLoggedIn = true;
+		storeShopSpace.section = "board";
+		const nav = new StoreNavigation();
+
+		window.dispatchEvent(
+			new PopStateEvent("popstate", {
+				state: { screen: "wardrobe", authModalOpen: false, authTab: "login", settingsOpen: false }
+			})
+		);
+
+		expect(nav.current).toBe("collection");
+		expect(storeShopSpace.section).toBe("avatar");
 	});
 
 	it("lands a cold load of /wardrobe on collection once the session resolves", () => {

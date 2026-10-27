@@ -12,6 +12,7 @@ vi.mock("$lib/stores/navigation.svelte", () => ({
 	storeNavigation: {
 		goto: vi.fn(),
 		gotoAuth: vi.fn(),
+		openWardrobe: vi.fn(),
 		openSettings: vi.fn(),
 		activeVerifyCode: null
 	}
@@ -81,6 +82,15 @@ describe("ProfileScreen", () => {
 
 		await fireEvent.click(leaderboard);
 		expect(storeNavigation.goto).toHaveBeenCalledWith("stats");
+	});
+
+	it("opens the Avatar section's slot list from Edit look", async () => {
+		const { container } = render(ProfileScreen);
+
+		await fireEvent.click(container.querySelector(".profile-edit-look")!);
+
+		expect(storeNavigation.openWardrobe).toHaveBeenCalledWith();
+		expect(storeNavigation.goto).not.toHaveBeenCalledWith("collection");
 	});
 
 	it("fetches stats on mount when they haven't loaded yet", () => {

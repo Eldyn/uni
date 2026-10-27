@@ -29,13 +29,16 @@
 		item,
 		viewer,
 		owned,
-		mode
+		mode,
+		decorative = false
 	}: {
 		item: CatalogueItem;
 		/** The viewer's saved look: the on-me preview wears the item on it. */
 		viewer: Loadout;
 		owned: boolean;
 		mode: PreviewMode;
+		/** Drawn inside a control that owns the name: no role, label or clicks. */
+		decorative?: boolean;
 	} = $props();
 
 	const baked = createBakedAvatar();
@@ -122,8 +125,10 @@
 <div
 	class="item-stage"
 	data-mode={mode}
-	role="img"
-	aria-label={stageLabel}
+	data-decorative={decorative ? "true" : undefined}
+	role={decorative ? undefined : "img"}
+	aria-label={decorative ? undefined : stageLabel}
+	aria-hidden={decorative ? "true" : undefined}
 	bind:clientWidth={stageWidth}
 >
 	{#if posterUrl}
@@ -170,6 +175,10 @@
 		background-size: 12px 12px;
 		background-position: 6px 6px;
 		box-sizing: border-box;
+	}
+
+	.item-stage[data-decorative="true"] {
+		pointer-events: none;
 	}
 
 	.stage-sprite {

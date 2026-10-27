@@ -7,8 +7,8 @@ const { fileURLToPath } = await nodeModule("url");
 
 const componentsRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../components");
 const stageSource: string = readFileSync(join(componentsRoot, "shop/AvatarStage.svelte"), "utf8");
-const wardrobeSource: string = readFileSync(
-	join(componentsRoot, "wardrobe/WardrobeScreen.svelte"),
+const avatarSectionSource: string = readFileSync(
+	join(componentsRoot, "collection/AvatarSection.svelte"),
 	"utf8"
 );
 
@@ -18,10 +18,28 @@ describe("AvatarStage frame", () => {
 		expect(stageSource).not.toContain("ShaderMaterial");
 	});
 
-	it("the stage box in the wardrobe has no border and no background", () => {
-		const rule = wardrobeSource.match(/\.wardrobe-stage\s*\{[^}]*\}/)?.[0] ?? "";
-		expect(rule).not.toBe("");
-		expect(rule).not.toMatch(/border|background/);
+	it("the stage box in the wardrobe has no frame in any layout", () => {
+		const rules = avatarSectionSource.match(/\.avatar-stage-box\s*\{[^}]*\}/g) ?? [];
+		expect(rules.length).toBeGreaterThan(0);
+		for (const rule of rules) {
+			expect(rule).not.toMatch(/border|background|box-shadow|outline/);
+		}
+	});
+
+	it("puts the sticky portrait stage on a full-width band, not on the stage box", () => {
+		const band = avatarSectionSource.match(/\.avatar-stage-band\s*\{[^}]*\}/)?.[0] ?? "";
+		expect(band).toMatch(/position:\s*sticky/);
+		expect(band).toMatch(
+			/background:\s*linear-gradient\([\s\S]*var\(--stage-band\)[\s\S]*transparent/
+		);
+		expect(band).not.toMatch(/border|box-shadow|outline/);
+		const box = avatarSectionSource.match(/\.avatar-stage-box\s*\{[^}]*\}/)?.[0] ?? "";
+		expect(box).not.toMatch(/position:\s*sticky/);
+	});
+
+	it("keeps the bottom action bar slightly translucent so the backdrop never shows a hole", () => {
+		const bar = avatarSectionSource.match(/\.slot-action\s*\{[^}]*\}/)?.[0] ?? "";
+		expect(bar).toMatch(/background:\s*color-mix\(in srgb, var\(--surface\) 97%, transparent\)/);
 	});
 
 	it("has no rotation, drag or tilt code", () => {
