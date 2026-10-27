@@ -84,13 +84,16 @@ const char* kDiceEntity = R"({
 })";
 
 const char* kLsdPresentation = R"({
-  "id": "lsd",
-  "target": "hand",
-  "priority": 10,
-  "modifiers": [ { "kind": "face.override", "source": "seeded-random-tile" } ],
-  "triggers": [
-    { "on": "play_rejected", "where": { "reason_id": "unplayable" }, "duration": 5 }
-  ]
+  "format_version": "1.0.0",
+  "presentation": {
+    "id": "lsd",
+    "target": "hand",
+    "priority": 10,
+    "modifiers": [ { "kind": "face.override", "source": "seeded-random-tile" } ],
+    "triggers": [
+      { "on": "play_rejected", "where": { "reason_id": "unplayable" }, "duration": 5 }
+    ]
+  }
 })";
 
 bool HasCheck(const std::vector<LoadError>& errors, const std::string& check) {
@@ -134,7 +137,11 @@ std::vector<LoadError> ValidatePresentation(
     const std::string& presentation_json) {
     TempModsRoot root;
     WriteMod(root, "test_mod", kManifest);
-    WriteFile(root.root / "test_mod/presentations/p.json", presentation_json);
+    /* INFO: the loader takes the v1 envelope; the cases below author the body
+     *       only, so the wrapper lives here once. */
+    WriteFile(root.root / "test_mod/presentations/p.json",
+              std::string(R"({"format_version":"1.0.0","presentation":)")
+                  + presentation_json + "}");
     return ValidateModFrom(root);
 }
 
@@ -333,7 +340,8 @@ TEST_CASE("entities_presentations: missing target or modifiers is rejected") {
     TempModsRoot root;
     WriteMod(root, "test_mod", kManifest);
     WriteFile(root.root / "test_mod/presentations/lsd.json",
-              R"({ "id": "lsd", "target": "hand" })");
+              R"({ "format_version": "1.0.0",
+                   "presentation": { "id": "lsd", "target": "hand" } })");
 
     LoadResult result = ScanModsDirectory(root.root.string());
     CHECK_FALSE(result.ok());

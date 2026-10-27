@@ -805,6 +805,59 @@ TEST_CASE("modloader: v1 envelope errors are named and pointed") {
     }
 }
 
+TEST_CASE("modloader: a presentation is a v1 artifact") {
+    // INFO: presentations were the last folder that read the pre-v1 shape at
+    //       the top level. The shared envelope reader must own them too, or
+    //       `presentation` stays a published root key no file can use.
+    const char* kManifest =
+        R"json({"format_version": "1.0.0",
+                "mod": {"identifier": "shared", "name": "Shared",
+                        "version": "1.0.0"}})json";
+
+    SUBCASE("the enveloped form loads") {
+        TempModsRoot tmp;
+        tmp.Write("shared", "mod.json", kManifest);
+        tmp.Write("shared", "presentations/p.json", R"json({
+          "format_version": "1.0.0",
+          "presentation": {"id": "p", "target": "hand",
+                           "modifiers": [{"kind": "face.override"}]}
+        })json");
+
+        const LoadResult loaded = ScanModsDirectory(tmp.root.string());
+        REQUIRE(loaded.ok());
+        REQUIRE(loaded.mods.size() == 1);
+        REQUIRE(loaded.mods[0].presentations.size() == 1);
+        CHECK(loaded.mods[0].presentations[0].presentation_id == "shared:p");
+        CHECK(loaded.mods[0].presentations[0].target == "hand");
+    }
+
+    SUBCASE("the raw pre-v1 shape is rejected") {
+        TempModsRoot tmp;
+        tmp.Write("shared", "mod.json", kManifest);
+        tmp.Write("shared", "presentations/raw.json", R"json({
+          "id": "raw", "target": "hand", "modifiers": []
+        })json");
+
+        const LoadResult loaded = ScanModsDirectory(tmp.root.string());
+        CHECK_FALSE(loaded.ok());
+        CHECK(HasCheckPath(loaded.errors, "envelope.format_version",
+                           "#/format_version"));
+    }
+
+    SUBCASE("another root key is a folder mismatch") {
+        TempModsRoot tmp;
+        tmp.Write("shared", "mod.json", kManifest);
+        tmp.Write("shared", "presentations/wrong.json", R"json({
+          "format_version": "1.0.0",
+          "status": {"identifier": "shared:s", "stack": "accumulate"}
+        })json");
+
+        const LoadResult loaded = ScanModsDirectory(tmp.root.string());
+        CHECK_FALSE(loaded.ok());
+        CHECK(HasCheckPath(loaded.errors, "envelope.type", "#/status"));
+    }
+}
+
 TEST_CASE("modloader: every artifact folder uses the shared envelope reader") {
     // INFO: spec §5.1 allows exactly one root key. These five parsers used to
     //       find their own root and ignore the rest, so a file that declared

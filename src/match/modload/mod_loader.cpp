@@ -130,6 +130,7 @@ inline constexpr std::string_view kMod = "mod";
 inline constexpr std::string_view kRule = "rule";
 inline constexpr std::string_view kStatus = "status";
 inline constexpr std::string_view kMutation = "mutation";
+inline constexpr std::string_view kPresentation = "presentation";
 
 }  // namespace envelope_keys
 
@@ -1630,15 +1631,25 @@ bool ScanPresentationsDirectory(const fs::path& dir,
     bool ok = true;
     std::set<std::string> seen;
     for (const fs::path& file : ListJsonFiles(dir, "presentations", errors)) {
-        nlohmann::json entry;
-        if (!ReadJsonFile(file, entry, errors, "presentations")) {
+        nlohmann::json document;
+        if (!ReadJsonFile(file, document, errors, "presentations")) {
             ok = false;
             continue;
         }
-        if (IsBindingFile(entry)) continue;
+        if (IsBindingFile(document)) continue;
+        /* INFO: a presentation is a v1 artifact like every other file: the
+         *       envelope carries `format_version` and the one `presentation`
+         *       root, and only the body is schema-checked. */
+        nlohmann::json body;
+        if (ReadEnvelope(document, envelope_keys::kPresentation, "presentations",
+                         file.string(), body, errors)
+            == EnvelopeRead::kError) {
+            ok = false;
+            continue;
+        }
         PresentationDef presentation;
         std::size_t before = errors.size();
-        if (!ParsePresentationEntry(entry, ns, presentation, errors,
+        if (!ParsePresentationEntry(body, ns, presentation, errors,
                                     file.string())) {
             if (errors.size() == before) {
                 AddError(errors, "presentation.id", "presentations",

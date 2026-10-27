@@ -146,8 +146,9 @@ TEST_CASE("event definition: old style files and a new style file share "
     root.Write("my_mod/entities/dice.json",
                R"({"id":"dice","components":{"lifetime.ttl":{"seconds":3.0}}})");
     root.Write("my_mod/presentations/glow.json",
+               R"({"format_version":"1.0.0","presentation":)"
                R"({"id":"glow","target":"hand","modifiers":[)"
-               R"({"kind":"face.override","source":"seeded-random-tile"}]})");
+               R"({"kind":"face.override","source":"seeded-random-tile"}]}})");
     root.Write("my_mod/events/apple_eaten.json",
                EventFile("my_mod:apple_eaten"));
     const LoadResult loaded = ScanModsDirectory(root.root.string());
@@ -310,8 +311,9 @@ TEST_CASE("validation order: an event error comes before a presentation "
     root.Write("my_mod/mod.json", ManifestFor("my_mod"));
     root.Write("my_mod/events/a.json", EventFile("my_mod:a"));
     root.Write("my_mod/presentations/p.json",
+               R"({"format_version":"1.0.0","presentation":)"
                R"({"id":"p","target":"hand","modifiers":[)"
-               R"({"kind":"no.such.kind"}]})");
+               R"({"kind":"no.such.kind"}]}})");
     LoadResult loaded = ScanModsDirectory(root.root.string());
     REQUIRE(loaded.ok());
     match::modload::SemanticValidator validator(SchemaDir());
@@ -334,12 +336,14 @@ TEST_CASE("validation order: the uni mod errors come first") {
     fs::copy(project / "mods" / "uni", root.root / "uni",
              fs::copy_options::recursive);
     root.Write("uni/presentations/p.json",
+               R"({"format_version":"1.0.0","presentation":)"
                R"({"id":"p","target":"hand","modifiers":[)"
-               R"({"kind":"no.such.kind"}]})");
+               R"({"kind":"no.such.kind"}]}})");
     root.Write("my_mod/mod.json", ManifestFor("my_mod"));
     root.Write("my_mod/presentations/q.json",
+               R"({"format_version":"1.0.0","presentation":)"
                R"({"id":"q","target":"hand","modifiers":[)"
-               R"({"kind":"no.such.kind"}]})");
+               R"({"kind":"no.such.kind"}]}})");
     LoadResult loaded = ScanModsDirectory(root.root.string());
     REQUIRE(loaded.ok());
     match::modload::DeckDef deck;
