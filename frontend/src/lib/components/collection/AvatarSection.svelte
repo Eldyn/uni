@@ -25,6 +25,7 @@
 		unequip
 	} from "$lib/avatar/draftLoadout";
 	import { storefrontBase } from "$lib/avatar/previewLoadout";
+	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
 	import type {
 		AvatarSlot,
 		CatalogueItem,
@@ -495,11 +496,18 @@
 {#if guest}
 	<p class="avatar-guest">{guestLabel}</p>
 {:else}
-	<div class="avatar-section" data-slot={slot ?? "list"} bind:this={sectionEl}>
+	<div
+		class="avatar-section"
+		data-slot={slot ?? "list"}
+		style:--stage-band={HOME_BACKGROUND_HINT_CSS}
+		bind:this={sectionEl}
+	>
 		<div class="avatar-layout">
 			<div class="avatar-side">
-				<div class="avatar-stage-box" data-equipped={domIdOf(draftItemId)}>
-					<AvatarStage loadout={draft} />
+				<div class="avatar-stage-band">
+					<div class="avatar-stage-box" data-equipped={domIdOf(draftItemId)}>
+						<AvatarStage loadout={draft} />
+					</div>
 				</div>
 
 				{#if slot !== null}
@@ -740,11 +748,22 @@
 		display: contents;
 	}
 
-	.avatar-stage-box {
+	/* INFO: in portrait the stage sticks to the top on a full-width band of
+	   the screen colour that fades out at its foot, so the tiles scroll under
+	   the band and never through the frameless avatar. The band also covers
+	   the screen's 1rem top padding, where the tiles would show above it. */
+	.avatar-stage-band {
 		position: sticky;
-		top: 0;
+		top: -1rem;
 		z-index: 2;
 		order: 0;
+		margin-top: -1rem;
+		padding-top: 1rem;
+		padding-bottom: 1.25rem;
+		background: linear-gradient(to bottom, var(--stage-band) calc(100% - 1.25rem), transparent);
+	}
+
+	.avatar-stage-box {
 		height: 38vh;
 		height: 38svh;
 		min-height: 12rem;
@@ -785,7 +804,9 @@
 		gap: 0.75rem;
 		padding: 0.75rem;
 		border: 2px solid var(--border);
-		background: var(--surface);
+		/* INFO: not fully opaque on purpose: Chrome culls the backdrop canvas
+		   under an opaque layer at a wrong offset and leaves a flat hole. */
+		background: color-mix(in srgb, var(--surface) 97%, transparent);
 	}
 
 	@container avatar-section (min-width: 640px) {
@@ -808,6 +829,13 @@
 		.avatar-main {
 			grid-column: 1;
 			grid-row: 1;
+		}
+
+		.avatar-stage-band {
+			position: static;
+			margin-top: 0;
+			padding: 0;
+			background: none;
 		}
 
 		.avatar-stage-box {
