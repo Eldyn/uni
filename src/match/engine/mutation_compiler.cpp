@@ -30,17 +30,8 @@
  * Node-id scheme: every node spliced in from a mutation is re-identified with
  * the prefix `m<index>_`, where `<index>` is the mutation's position in the
  * caller's ordered list. Intra-mutation route references are rewritten to the
- * new ids, so a fold never collides with the accumulated graph or with another
- * mutation. Synthetic helper nodes use the same prefix (`m<index>_wrap`,
- * `m<index>_veto`, `m<index>_veto_end`). Collisions with an author-chosen id
- * are broken with a numeric suffix.
- *
- * Veto shape: a `branch` head node whose single case tests the veto `where`;
- * on match it routes to an empty `fork` terminator (a no-op end), otherwise its
- * `else` routes to the accumulated graph's entry. Multiple vetoes AND together
- * because each fold prepends its own head in mod-list order. Every head carries
- * the `veto_head` marker so a step mutation can tell it from an authored `if`
- * whose branch happens to be an empty fork.
+ * new ids, so a splice never collides with the accumulated graph or with
+ * another mutation. Synthetic helper nodes use the same prefix.
  *
  * Step mutations: a compiled step list is spliced into the flat node list. A
  * step is its verb node plus, when it has a `when`, the `<id>#guard` node in
@@ -58,22 +49,8 @@ namespace {
 
 using nlohmann::json;
 
-/** INFO: the reserved op name a `wrap` mutation uses as a splice marker. */
-constexpr const char* kCallOriginalOp = "call_original";
-
 /** INFO: the suffix the step compiler appends to a guarded step's entry. */
 constexpr std::string_view kGuardSuffix = "#guard";
-
-/**
- * INFO: the node field `ApplyVeto` writes on the synthetic veto head.
- *
- * Tagging at creation is the only robust discriminator: an authored `if` whose
- * branch is encoded as an empty `branches` fork has the same node shape. No
- * production path creates a veto head other than `ApplyVeto`, so an untagged
- * graph is always an authored flow (a hand-built copy of the synthetic shape is
- * treated as one too).
- */
-constexpr const char* kVetoHeadField = "veto_head";
 
 /** INFO: top-level route keys that hold a single node id. */
 constexpr const char* kSingleRoutes[] = {"next", "else", "default",
@@ -124,11 +101,6 @@ json NodesOf(const modload::BehaviorGraph& graph) {
         return graph.raw["nodes"];
     }
     return json::array();
-}
-
-/** @brief True when `node` is the `call_original` splice marker. */
-bool IsMarker(const json& node) {
-    return node.is_object() && StringField(node, "op") == kCallOriginalOp;
 }
 
 /** @brief True when `node` carries one of the Resolver's node kinds. */
@@ -339,7 +311,6 @@ struct Prepared {
     json nodes = json::array();                /**< fresh-id copies. */
     std::string entry;                         /**< id of `nodes.front()`. */
     std::vector<std::string> chain;            /**< renamed top-level steps. */
-    std::vector<std::size_t> marker_indices;   /**< `call_original` positions. */
     ParsedTables tables;                       /**< remapped payload tables. */
 };
 
@@ -386,7 +357,6 @@ Prepared Prepare(const modload::BehaviorGraph& graph, const std::string& prefix,
         json copy = node;
         copy["id"] = ids[i].second;
         RewriteRoutes(copy, rename);
-        if (IsMarker(copy)) out.marker_indices.push_back(out.nodes.size());
         out.nodes.push_back(std::move(copy));
     }
     out.entry = EntryId(out.nodes);
@@ -396,123 +366,6 @@ Prepared Prepare(const modload::BehaviorGraph& graph, const std::string& prefix,
     }
     if (out.chain.empty() && !out.entry.empty()) out.chain.push_back(out.entry);
     return out;
-}
-
-/**
- * @brief Replace each `call_original` marker with a fork that runs the original.
- *
- * The marker becomes `{id, branches:[original_entry], next:<marker next>}` so
- * the accumulated graph runs in place of the marker and control returns to the
- * injected continuation. Only the first marker inlines the original; any extra
- * markers become pass-through forks (empty branch list) so a malformed graph
- * still walks deterministically.
- */
-void SpliceMarkers(Prepared& injected, const std::string& original_entry) {
-    bool first = true;
-    for (std::size_t index : injected.marker_indices) {
-        json& marker = injected.nodes[index];
-        const std::string id = StringField(marker, "id");
-        const std::string next = StringField(marker, "next");
-        json fork = json::object();
-        fork["id"] = id;
-        fork["branches"] = json::array();
-        if (first && !original_entry.empty()) {
-            fork["branches"].push_back(original_entry);
-        }
-        if (!next.empty()) fork["next"] = next;
-        marker = std::move(fork);
-        first = false;
-    }
-}
-
-/** @brief Fold one `veto` into `current` as a head guard. */
-json ApplyVeto(const json& current, const modload::MutationDef& mutation,
-               std::size_t index) {
-    if (!mutation.where.has_value()) {
-        Logger::Warn("[MutationCompiler] veto '", mutation.mutation_id,
-                     "' has no 'where'; inert");
-        return current;
-    }
-    const std::string prefix = "m" + std::to_string(index) + "_";
-    std::set<std::string> used = CollectIds(current);
-    const std::string head_id = UniqueId(prefix + "veto", used);
-    const std::string end_id = UniqueId(prefix + "veto_end", used);
-
-    json head = json::object();
-    head["id"] = head_id;
-    head["cases"] = json::array(
-        {json{{"when", *mutation.where}, {"next", end_id}}});
-    head["else"] = EntryId(current);
-    head[kVetoHeadField] = true;
-
-    json terminator = json::object();
-    terminator["id"] = end_id;
-    terminator["branches"] = json::array();
-
-    json nodes = json::array();
-    nodes.push_back(std::move(head));
-    for (const json& node : current) nodes.push_back(node);
-    nodes.push_back(std::move(terminator));
-    return nodes;
-}
-
-/** @brief Fold one `wrap` into `current`, splicing `call_original`. */
-json ApplyWrap(const json& current, ParsedTables& tables,
-               const modload::MutationDef& mutation, std::size_t index) {
-    json injected_nodes = NodesOf(mutation.replacement);
-    if (!injected_nodes.is_array() || injected_nodes.empty()) {
-        Logger::Warn("[MutationCompiler] wrap '", mutation.mutation_id,
-                     "' has no replacement nodes; inert");
-        return current;
-    }
-    const std::string prefix = "m" + std::to_string(index) + "_";
-    std::set<std::string> used = CollectIds(current);
-    Prepared injected = Prepare(mutation.replacement, prefix, used);
-    if (injected.nodes.empty()) {
-        Logger::Warn("[MutationCompiler] wrap '", mutation.mutation_id,
-                     "' replacement has no usable nodes; inert");
-        return current;
-    }
-
-    const std::string original_entry = EntryId(current);
-    // INFO: a marker pins the original's position; `position` only decides
-    //       marker-less wraps.
-    if (!injected.marker_indices.empty()) {
-        SpliceMarkers(injected, original_entry);
-        json nodes = injected.nodes;
-        for (const json& node : current) nodes.push_back(node);
-        MergeInto(injected.tables, tables);
-        return nodes;
-    }
-
-    if (current.empty()) {
-        MergeInto(injected.tables, tables);
-        return injected.nodes;
-    }
-
-    const bool after = mutation.position.value_or("before") == "after";
-    json fork = json::object();
-    fork["id"] = UniqueId(prefix + "wrap", used);
-    fork["branches"] = json::array();
-    if (after) {
-        if (!original_entry.empty()) fork["branches"].push_back(original_entry);
-        fork["branches"].push_back(injected.entry);
-    } else {
-        fork["branches"].push_back(injected.entry);
-        if (!original_entry.empty()) fork["branches"].push_back(original_entry);
-    }
-
-    json nodes = json::array();
-    nodes.push_back(std::move(fork));
-    if (after) {
-        for (const json& node : current) nodes.push_back(node);
-        for (const json& node : injected.nodes) nodes.push_back(node);
-    } else {
-        for (const json& node : injected.nodes) nodes.push_back(node);
-        for (const json& node : current) nodes.push_back(node);
-    }
-    MergeInto(injected.tables, tables);
-    return nodes;
 }
 
 // --- Step mutations --------------------------------------------------------
@@ -530,21 +383,8 @@ const json* FindNodePointer(const json& nodes, const std::string& id) {
 }
 
 /**
- * @brief True when `node` is a synthetic veto head, not a flow step.
- *
- * `ApplyVeto` tags every head it creates with `kVetoHeadField`. The marker is
- * the only discriminator: a legacy `if` whose branch is encoded as an empty
- * `branches` fork has the same shape and is an authored flow head, so shape
- * inference would misclassify it. A veto head has no public step verb, so a
- * by-verb mutation cannot select it.
+ * @brief The verb a compiled step node implements, empty for non-steps.
  */
-bool IsVetoHead(const json& node) {
-    if (!node.is_object()) return false;
-    const auto found = node.find(kVetoHeadField);
-    return found != node.end() && found->is_boolean() && found->get<bool>();
-}
-
-/** @brief The verb a compiled step node implements, empty for non-steps. */
 std::string NodeVerb(const json& node) {
     if (!node.is_object()) return std::string();
     const std::string id = StringField(node, "id");
@@ -562,9 +402,7 @@ std::string NodeVerb(const json& node) {
     if (node.contains("let")) return "let";
     if (node.contains("randomize")) return "randomize";
     if (node.contains("window")) return "open_window";
-    if (node.contains("cases")) {
-        return IsVetoHead(node) ? std::string() : std::string("if");
-    }
+    if (node.contains("cases")) return "if";
     return std::string();
 }
 
@@ -615,9 +453,6 @@ std::set<std::string> ReachableFrom(const json& nodes, const std::string& entry)
 std::vector<std::string> FlowBranchTargets(const json& node) {
     std::vector<std::string> targets;
     if (!node.is_object()) return targets;
-    // INFO: a veto head is a condition guard, not a flow step. Its `else` is
-    //       the guarded graph's entry, not a branch, so it owns no step.
-    if (IsVetoHead(node)) return targets;
     const auto add = [&targets](const json* value) {
         if (value == nullptr || !value->is_string()) return;
         const std::string target = value->get<std::string>();
@@ -1874,102 +1709,21 @@ modload::BehaviorGraph CompileMutations(
     tables.assignments = original.assignments;
     std::vector<std::string> chain = original.step_chain;
 
-    // INFO: alterations fold so execution order equals mod order in BOTH
-    //       directions. `replace` and before-wraps fold in
-    //       REVERSE so the earliest mod is outermost ([A,B] -> A_pre, B_pre,
-    //       core); after-wraps fold FORWARD so the earliest mod runs first
-    //       after the core ([A,B] -> core, A_post, B_post). `veto` is deferred
-    //       to a final pass so it always guards the effective graph.
-    for (std::size_t k = mutations.size(); k-- > 0;) {
-        const modload::MutationDef* mutation = mutations[k];
-        if (mutation == nullptr) {
-            Logger::Warn("[MutationCompiler] null mutation at index ", k);
-            continue;
-        }
-        if (mutation->canonical) continue;
-        if (mutation->mode == "veto") continue;
-        if (mutation->mode == "wrap"
-            && mutation->position.value_or("before") == "after") {
-            continue;  // INFO: handled by the forward after-wrap pass below.
-        }
-        if (options.restriction_targets.count(mutation->target) != 0) {
-            Logger::Warn("[MutationCompiler] mutation '", mutation->mutation_id,
-                         "' targets restriction entry '", mutation->target,
-                         "'; inert");
-            continue;
-        }
-
-        const std::string& mode = mutation->mode;
-        if (mode == "replace") {
-            json replacement = NodesOf(mutation->replacement);
-            if (!replacement.is_array() || replacement.empty()) {
-                Logger::Warn("[MutationCompiler] replace '",
-                             mutation->mutation_id,
-                             "' has no replacement nodes; inert");
-                continue;
-            }
-            // INFO: a replace swaps the whole node set, so its parsed tables
-            //       replace the accumulated ones rather than merging.
-            current = std::move(replacement);
-            tables.expressions = mutation->replacement.expressions;
-            tables.conditions = mutation->replacement.conditions;
-            tables.assignments = mutation->replacement.assignments;
-            // INFO: a whole-graph swap invalidates the compiled step chain;
-            //       a later v1 step mutation falls back to route inference.
-            chain.clear();
-        } else if (mode == "wrap") {
-            current = ApplyWrap(current, tables, *mutation, k);
-        } else if (mode == "filter") {
-            Logger::Warn("[MutationCompiler] mutation '", mutation->mutation_id,
-                         "' mode 'filter' is deferred; inert");
-        } else {
-            Logger::Warn("[MutationCompiler] mutation '", mutation->mutation_id,
-                         "' has unknown mode '", mode, "'; inert");
-        }
-    }
-
-    // INFO: after-wraps fold forward over the before/replace result so their
-    //       injected graphs run in mod order after the core.
-    for (std::size_t k = 0; k < mutations.size(); ++k) {
-        const modload::MutationDef* mutation = mutations[k];
-        if (mutation == nullptr || mutation->canonical
-            || mutation->mode != "wrap") {
-            continue;
-        }
-        if (mutation->position.value_or("before") != "after") continue;
-        if (options.restriction_targets.count(mutation->target) != 0) {
-            Logger::Warn("[MutationCompiler] mutation '", mutation->mutation_id,
-                         "' targets restriction entry '", mutation->target,
-                         "'; inert");
-            continue;
-        }
-        current = ApplyWrap(current, tables, *mutation, k);
-    }
-
-    // INFO: vetoes are conditions, not alterations; they guard the
-    //       effective graph whichever side of a replace/wrap they appear on.
-    for (std::size_t k = 0; k < mutations.size(); ++k) {
-        const modload::MutationDef* mutation = mutations[k];
-        if (mutation == nullptr || mutation->canonical
-            || mutation->mode != "veto") {
-            continue;
-        }
-        if (options.restriction_targets.count(mutation->target) != 0) {
-            Logger::Warn("[MutationCompiler] mutation '", mutation->mutation_id,
-                         "' targets restriction entry '", mutation->target,
-                         "'; inert");
-            continue;
-        }
-        current = ApplyVeto(current, *mutation, k);
-    }
-
-    /* INFO: v1 step mutations are filtered by `$rule` and fold after the
-     *       whole-graph forms, in the caller's order (requires, then mod id).
+    /* INFO: v1 step mutations are filtered by `$rule` and fold in the
+     *       caller's order (requires, then mod id).
      *       Conflict warnings compare the mutations that actually select this
      *       rule, using the graph's id->verb map for an id-vs-verb pair. */
     std::vector<const modload::MutationDef*> selected;
     for (const modload::MutationDef* mutation : mutations) {
-        if (mutation == nullptr || !mutation->canonical) continue;
+        if (mutation == nullptr) {
+            Logger::Warn("[MutationCompiler] null mutation; inert");
+            continue;
+        }
+        if (!mutation->canonical) {
+            Logger::Warn("[MutationCompiler] mutation '", mutation->mutation_id,
+                         "' is not the v1 step form; inert");
+            continue;
+        }
         const std::optional<bool> matched = TargetMatches(*mutation, options);
         if (!matched.has_value() || !*matched) continue;
         selected.push_back(mutation);

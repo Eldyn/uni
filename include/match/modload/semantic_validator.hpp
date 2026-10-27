@@ -32,7 +32,8 @@
  *   manifest.tags, tag.undefined                         (check 6)
  *   property.writable_by                                 (check 6)
  *   rule.event, rule.when, step.invalid, mutation.target,
- *   mutation.selector, mutation.steps, mutation.action     (check 4)
+ *   mutation.selector, mutation.steps, mutation.action,
+ *   mutation.form                                        (check 4)
  *   status.stack, status.scope, status.duration,
  *   status.visibility                                     (load-time)
  *   deck.kind, deck.count, deck.mod, deck.setting        (check 7)

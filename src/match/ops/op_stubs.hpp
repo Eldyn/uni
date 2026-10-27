@@ -11,8 +11,9 @@
  * the matching `src/match/ops/<family>.cpp`; the op layer replaces the bodies
  * with the real implementations, not these signatures.
  *
- * `OpCallOriginal` is special: `call_original` is a `wrap`-mutation marker,
- * not a normal op body.
+ * `OpCallOriginal` is reserved: `call_original` is never produced by the
+ * mutation compiler and is rejected in authored graphs, so it is not a normal
+ * op body.
  */
 
 namespace match::ops::detail {

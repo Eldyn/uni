@@ -183,89 +183,6 @@ std::optional<ecs::Entity> FindPlainNumberedCard(MatchInstance& engine) {
     return std::nullopt;
 }
 
-ModManifest Manifest(const std::string& id) {
-    ModManifest manifest;
-    manifest.id = id;
-    manifest.name = id;
-    manifest.version = "1.0.0";
-    return manifest;
-}
-
-CardDef ReverseCard(const std::string& ns, const std::string& local) {
-    CardDef card;
-    card.id = local;
-    card.namespace_id = ns;
-    card.kind_id = ns + ":" + local;
-    card.title = local;
-    card.face.kind = FaceKind::kText;
-    card.face.color = std::string("red");
-    card.face.label = std::string("1");
-    card.tags = {"numbered"};
-    BehaviorEntry entry;
-    entry.hook = "on_play";
-    entry.graph = MakeGraph(json::array({ReverseNode("n1")}));
-    card.behaviors.push_back(std::move(entry));
-    return card;
-}
-
-MutationDef Mutation(const std::string& mode, json nodes) {
-    MutationDef mutation;
-    mutation.id = "swap";
-    mutation.namespace_id = "fix";
-    mutation.mutation_id = "fix:swap";
-    mutation.target = "base:flipper";
-    mutation.mode = mode;
-    mutation.replacement = MakeGraph(std::move(nodes));
-    return mutation;
-}
-
-/** @brief Play the base:flipper card and return the engine events. */
-std::vector<json> PlayFlipperWith(const std::vector<MutationDef>& mutations) {
-    LoadedMod base;
-    base.manifest = Manifest("base");
-    base.cards.push_back(ReverseCard("base", "flipper"));
-    LoadedMod fix;
-    fix.manifest = Manifest("fix");
-    fix.mutations = mutations;
-
-    DeckDef deck;
-    deck.id = "fixture";
-    deck.namespace_id = "fixture";
-    deck.deck_id = "fixture:deck";
-    deck.name = "Fixture";
-    deck.mods = {"base", "fix"};
-    deck.cards = {{"base:flipper", 8}};
-
-    MatchAssemblyOptions options;
-    options.starting_cards = 2;
-    options.seed = 7;
-    for (int index = 0; index < 2; ++index) {
-        MatchPlayerSpec spec;
-        spec.username = "player" + std::to_string(index);
-        options.players.push_back(spec);
-    }
-    AssemblyResult result =
-        MatchAssembler::Assemble({base, fix}, deck, options);
-    REQUIRE(result.ok());
-    MatchInstance engine(std::move(result.assembly));
-
-    const ecs::Entity player = *engine.FindPlayer("player0");
-    std::optional<ecs::Entity> card;
-    for (ecs::Entity candidate : engine.Registries().cards) {
-        const ecs::CardIdentity* identity =
-            engine.Store().Get<ecs::CardIdentity>(candidate);
-        if (identity != nullptr && identity->kind_id == "base:flipper") {
-            card = candidate;
-            break;
-        }
-    }
-    REQUIRE(card.has_value());
-    ForceHand(engine, player, {*card});
-    engine.TakeEvents();
-    REQUIRE(engine.PlayCard("player0", *card));
-    return engine.Events();
-}
-
 }  // namespace
 
 TEST_CASE("direction_changed: a reverse card emits it with actor and "
@@ -306,28 +223,6 @@ TEST_CASE("direction_changed: a hook that calls the op emits it") {
     REQUIRE(changed.size() == 1);
     CHECK(changed[0]["payload"]["direction"] == CurrentDirection(*engine));
     CHECK(changed[0]["causal_frame"]["actor"] == "player0");
-}
-
-TEST_CASE("direction_changed: a replacing mutation still emits it") {
-    const std::vector<json> events = PlayFlipperWith({Mutation(
-        "replace", json::array({ReverseNode("r1", "r2"), ReverseNode("r2")}))});
-
-    const std::vector<json> changed = EventsOfType(events, kEventType);
-    REQUIRE(changed.size() == 2);
-    CHECK(changed[0]["payload"]["direction"] == -1);
-    CHECK(changed[1]["payload"]["direction"] == 1);
-    CHECK(changed[0]["causal_frame"]["actor"] == "player0");
-}
-
-TEST_CASE("direction_changed: a wrapping mutation emits it once per op") {
-    const std::vector<json> events = PlayFlipperWith({Mutation(
-        "wrap", json::array({ReverseNode("w1", "w2"),
-                             json{{"id", "w2"}, {"op", "call_original"}}}))});
-
-    const std::vector<json> changed = EventsOfType(events, kEventType);
-    REQUIRE(changed.size() == 2);
-    CHECK(changed[0]["payload"]["direction"] == -1);
-    CHECK(changed[1]["payload"]["direction"] == 1);
 }
 
 TEST_CASE("direction_changed: every seat and a spectator gets the client "

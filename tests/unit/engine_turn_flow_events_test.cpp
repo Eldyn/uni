@@ -154,17 +154,6 @@ CardDef FlipperCard(json nodes) {
     return card;
 }
 
-MutationDef Mutation(const std::string& mode, json nodes) {
-    MutationDef mutation;
-    mutation.id = "swap";
-    mutation.namespace_id = "fix";
-    mutation.mutation_id = "fix:swap";
-    mutation.target = "base:flipper";
-    mutation.mode = mode;
-    mutation.replacement = MakeGraph(std::move(nodes));
-    return mutation;
-}
-
 /** @brief A running match with the flipper card in the hand of player0. */
 struct Fixture {
     std::unique_ptr<MatchInstance> engine;
@@ -177,24 +166,20 @@ struct Fixture {
     }
 };
 
-Fixture MakeFixture(json card_nodes, const std::vector<MutationDef>& mutations,
-                    int player_count = 2) {
+Fixture MakeFixture(json card_nodes, int player_count = 2) {
     Fixture fixture;
     fixture.player_count = player_count;
     LoadedMod base;
     base.manifest = Manifest("base");
     base.cards.push_back(FlipperCard(std::move(card_nodes)));
-    LoadedMod fix;
-    fix.manifest = Manifest("fix");
-    fix.mutations = mutations;
-    fixture.mods = {base, fix};
+    fixture.mods = {base};
 
     DeckDef deck;
     deck.id = "fixture";
     deck.namespace_id = "fixture";
     deck.deck_id = "fixture:deck";
     deck.name = "Fixture";
-    deck.mods = {"base", "fix"};
+    deck.mods = {"base"};
     deck.cards = {{"base:flipper", 12}};
 
     MatchAssemblyOptions options;
@@ -256,22 +241,7 @@ int PlayerCountFor(const Scenario& scenario) {
 
 std::vector<json> PlayCardScenario(const Scenario& scenario) {
     Fixture fixture =
-        MakeFixture(scenario.nodes("o"), {}, PlayerCountFor(scenario));
-    REQUIRE(fixture.engine->PlayCard("player0", fixture.card));
-    return fixture.engine->Events();
-}
-
-std::vector<json> PlayMutatedScenario(const Scenario& scenario,
-                                      const std::string& mode) {
-    json nodes = scenario.nodes("m");
-    if (mode == "wrap") {
-        const std::string last_id = nodes[nodes.size() - 1]["id"];
-        nodes[nodes.size() - 1]["next"] = "call";
-        nodes.push_back(json{{"id", "call"}, {"op", "call_original"}});
-    }
-    Fixture fixture = MakeFixture(scenario.nodes("o"),
-                                  {Mutation(mode, nodes)},
-                                  PlayerCountFor(scenario));
+        MakeFixture(scenario.nodes("o"), PlayerCountFor(scenario));
     REQUIRE(fixture.engine->PlayCard("player0", fixture.card));
     return fixture.engine->Events();
 }
@@ -326,7 +296,7 @@ TEST_CASE("turn flow events: a hook that calls the op emits each event") {
         CAPTURE(scenario.event_type);
         Fixture fixture = MakeFixture(
             json::array({Node("n1", "reverse_direction", json::object())}),
-            {}, PlayerCountFor(scenario));
+            PlayerCountFor(scenario));
         // INFO: the card has no turn-flow op; the hook is the only source.
         AttachAfterPlaySystem(*fixture.engine,
                               MakeGraph(scenario.nodes("h")));
@@ -338,33 +308,8 @@ TEST_CASE("turn flow events: a hook that calls the op emits each event") {
     }
 }
 
-TEST_CASE("turn flow events: a replacing mutation still emits each event") {
-    for (const Scenario& scenario : Scenarios()) {
-        CAPTURE(scenario.event_type);
-        const std::vector<json> found = EventsOfType(
-            PlayMutatedScenario(scenario, "replace"), scenario.event_type);
-        REQUIRE(found.size() == scenario.events_per_run);
-    }
-}
-
-TEST_CASE("turn flow events: a wrapping mutation emits once per op") {
-    for (const Scenario& scenario : Scenarios()) {
-        CAPTURE(scenario.event_type);
-        const std::vector<json> found = EventsOfType(
-            PlayMutatedScenario(scenario, "wrap"), scenario.event_type);
-        // INFO: the wrapper and the original each run the op once. A skip
-        //       that stacks on one seat is consumed once.
-        // INFO: the original sets the same color again, which is no change.
-        const bool runs_once = scenario.event_type == "turn_skipped"
-                               || scenario.event_type == "active_type_changed";
-        const std::size_t expected =
-            runs_once ? 1 : 2 * scenario.events_per_run;
-        CHECK(found.size() == expected);
-    }
-}
-
 TEST_CASE("turn_skipped: the skip names the skipped seat and the causer") {
-    Fixture fixture = MakeFixture(Scenarios().back().nodes("o"), {}, 3);
+    Fixture fixture = MakeFixture(Scenarios().back().nodes("o"), 3);
     REQUIRE(fixture.engine->PlayCard("player0", fixture.card));
     const std::vector<json> skipped =
         EventsOfType(fixture.engine->Events(), "turn_skipped");
@@ -388,13 +333,13 @@ TEST_CASE("turn_skipped: two skips on one seat give one event") {
     json nodes = json::array(
         {Node("a", "skip_turn", json{{"target", "@next_player"}}, "b"),
          Node("b", "skip_turn", json{{"target", "@next_player"}})});
-    Fixture fixture = MakeFixture(nodes, {}, 3);
+    Fixture fixture = MakeFixture(nodes, 3);
     REQUIRE(fixture.engine->PlayCard("player0", fixture.card));
     CHECK(EventsOfType(fixture.engine->Events(), "turn_skipped").size() == 1);
 }
 
 TEST_CASE("turn_skipped: the flag clears, so a later advance skips nobody") {
-    Fixture fixture = MakeFixture(Scenarios().back().nodes("o"), {}, 3);
+    Fixture fixture = MakeFixture(Scenarios().back().nodes("o"), 3);
     REQUIRE(fixture.engine->PlayCard("player0", fixture.card));
     const std::vector<json> first =
         InvokeOp(fixture, "advance_turn", json::object(), std::nullopt);
@@ -402,7 +347,7 @@ TEST_CASE("turn_skipped: the flag clears, so a later advance skips nobody") {
 }
 
 TEST_CASE("turn_skipped: a skip remembers the last actor that set it") {
-    Fixture fixture = MakeFixture(json::array(), {}, 3);
+    Fixture fixture = MakeFixture(json::array(), 3);
     const ecs::Entity victim = fixture.Seat(1);
     InvokeOp(fixture, "skip_turn", json::object(), fixture.Seat(0), {victim});
     InvokeOp(fixture, "skip_turn", json::object(), fixture.Seat(2), {victim});
@@ -414,7 +359,7 @@ TEST_CASE("turn_skipped: a skip remembers the last actor that set it") {
 }
 
 TEST_CASE("turn_skipped: a skip with no actor names no actor") {
-    Fixture fixture = MakeFixture(json::array(), {}, 3);
+    Fixture fixture = MakeFixture(json::array(), 3);
     InvokeOp(fixture, "skip_turn", json::object(), std::nullopt,
              {fixture.Seat(1)});
     const std::vector<json> events =
@@ -426,8 +371,7 @@ TEST_CASE("turn_skipped: a skip with no actor names no actor") {
 
 TEST_CASE("turn flow events: payloads carry the changed values") {
     SUBCASE("active_type_changed") {
-        Fixture fixture = MakeFixture(
-            Scenarios()[1].nodes("o"), {}, 2);
+        Fixture fixture = MakeFixture(Scenarios()[1].nodes("o"), 2);
         REQUIRE(fixture.engine->PlayCard("player0", fixture.card));
         const std::vector<json> found =
             EventsOfType(fixture.engine->Events(), "active_type_changed");
@@ -453,8 +397,8 @@ TEST_CASE("turn flow events: payloads carry the changed values") {
 TEST_CASE("turn flow events: every seat and a spectator get the event") {
     for (const Scenario& scenario : Scenarios()) {
         CAPTURE(scenario.event_type);
-        Fixture fixture = MakeFixture(scenario.nodes("o"), {},
-                                      PlayerCountFor(scenario));
+        Fixture fixture =
+            MakeFixture(scenario.nodes("o"), PlayerCountFor(scenario));
         REQUIRE(fixture.engine->PlayCard("player0", fixture.card));
         const std::vector<json> found =
             EventsOfType(fixture.engine->Events(), scenario.event_type);
@@ -493,7 +437,7 @@ TEST_CASE("turn flow events: every seat and a spectator get the event") {
 }
 
 TEST_CASE("turn flow events: a restriction event sends no condition") {
-    Fixture fixture = MakeFixture(Scenarios()[2].nodes("o"), {}, 2);
+    Fixture fixture = MakeFixture(Scenarios()[2].nodes("o"), 2);
     REQUIRE(fixture.engine->PlayCard("player0", fixture.card));
     const std::vector<json> found =
         EventsOfType(fixture.engine->Events(), "restriction_added");
@@ -511,7 +455,7 @@ TEST_CASE("turn flow events: a restriction event sends no condition") {
 }
 
 TEST_CASE("active_type_changed: a change with no card play has no cause") {
-    Fixture fixture = MakeFixture(json::array(), {}, 2);
+    Fixture fixture = MakeFixture(json::array(), 2);
     const std::vector<json> events = EventsOfType(
         InvokeOp(fixture, "set_active_type", json{{"type", "blue"}},
                  std::nullopt),
@@ -537,7 +481,7 @@ TEST_CASE("active_type_changed: a second prompt keeps the play cause") {
     json nodes = json::array(
         {prompt("p1", "p2"), prompt("p2", "c"),
          Node("c", "set_active_type", json{{"type", "blue"}})});
-    Fixture fixture = MakeFixture(nodes, {}, 2);
+    Fixture fixture = MakeFixture(nodes, 2);
     REQUIRE(fixture.engine->PlayCard("player0", fixture.card));
     REQUIRE(fixture.engine->SubmitInput("player0", "red"));
     REQUIRE(fixture.engine->PendingInput().has_value());

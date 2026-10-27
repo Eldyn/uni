@@ -98,25 +98,12 @@ ecs::AutoTrigger ToEcsAutoTrigger(const modload::AutoTriggerDef& def) {
  * @brief Build the `card_behavior` trigger map from a card's defs.
  *
  * The resolver consumes `BehaviorGraph`, so the verbatim graph object is
- * stored; a graph with no raw object is wrapped from its node list. When the
- * card kind is a mutation target, each trigger graph is compiled first, so
- * the component carries the effective graph.
+ * stored; a graph with no raw object is wrapped from its node list.
  */
-ecs::CardBehavior ToEcsBehavior(
-    const modload::CardDef& card,
-    const std::map<std::string, std::vector<const modload::MutationDef*>>&
-        mutations_by_target,
-    const MutationCompileOptions& compile_options) {
+ecs::CardBehavior ToEcsBehavior(const modload::CardDef& card) {
     ecs::CardBehavior out;
-    const auto target = mutations_by_target.find(card.kind_id);
-    const bool mutated = target != mutations_by_target.end();
     for (const modload::BehaviorEntry& entry : card.behaviors) {
-        if (mutated) {
-            const modload::BehaviorGraph compiled = CompileMutations(
-                entry.graph, target->second, compile_options);
-            out.triggers[entry.hook] =
-                std::make_shared<const json>(compiled.raw);
-        } else if (entry.graph.raw.is_object()) {
+        if (entry.graph.raw.is_object()) {
             out.triggers[entry.hook] =
                 std::make_shared<const json>(entry.graph.raw);
         } else {
@@ -125,32 +112,6 @@ ecs::CardBehavior ToEcsBehavior(
         }
     }
     return out;
-}
-
-/**
- * @brief Insert every `add_restriction` entry id declared in `graph`.
- *
- * Mirrors the semantic validator's `CollectGraphDecls`: a mutation
- * `target` that names one of these entries and no behavior kind/rule is a
- * restriction-only mutation and must be WARN-no-opped
- * rather than folded into a colliding graph. Callers scan the same sources the
- * validator scans: card behaviors, rule hooks and mutation replacements.
- */
-void CollectRestrictionEntryIds(
-    const modload::BehaviorGraph& graph,
-    std::set<std::string, std::less<>>& out) {
-    for (const json& node : graph.nodes) {
-        if (!node.is_object()) continue;
-        if (node.value("op", std::string()) != "add_restriction") continue;
-        const auto args = node.find("args");
-        if (args == node.end() || !args->is_object()) continue;
-        const auto entry = args->find("entry_def");
-        if (entry == args->end() || !entry->is_object()) continue;
-        const auto id = entry->find("id");
-        if (id != entry->end() && id->is_string()) {
-            out.insert(id->get<std::string>());
-        }
-    }
 }
 
 /** @brief Parse a JSON integer as a `uint32_t`; rejects negatives/overflow. */
@@ -747,76 +708,31 @@ AssemblyContentResult MatchAssembler::PrepareContent(
         }
     }
 
-    // INFO: mutations are applied at assembly, not walk time.
-    //       Collect them per target in the frozen mod-list order (priority).
-    //       A v1 step mutation has an expression target, not a kind/rule id, so
-    //       it is collected separately and filtered per rule by `$rule`.
-    std::map<std::string, std::vector<const modload::MutationDef*>>
-        mutations_by_target;
-    for (const modload::LoadedMod* mod : active) {
-        for (const modload::MutationDef& mutation : mod->mutations) {
-            if (mutation.canonical) continue;
-            mutations_by_target[mutation.target].push_back(&mutation);
-        }
-    }
-
-    // INFO: classify targets. A target naming a card kind or a rule hook is a
-    //       graph mutation and is compiled; one naming only a restriction entry
-    //       is a WARN-no-op. Restriction entries are declared in
-    //       card behaviors, rule hooks and mutation replacements (the same
-    //       sources the validator scans); a kind/rule id always wins so a
-    //       colliding target is never mis-filed as a restriction.
+    // INFO: the card kinds the deck activates; used to reject a mutation target
+    //       that names a card kind instead of a `$rule` selector.
     std::set<std::string> kind_ids;
-    std::set<std::string> rule_ids;
-    std::set<std::string, std::less<>> declared_restrictions;
     for (const modload::LoadedMod* mod : active) {
         for (const modload::CardDef& card : mod->cards) {
             if (!modload::CardActive(card, deck.mods)) continue;
             kind_ids.insert(card.kind_id);
-            for (const modload::BehaviorEntry& entry : card.behaviors) {
-                CollectRestrictionEntryIds(entry.graph, declared_restrictions);
-            }
-        }
-        for (const modload::RuleDef& rule : mod->rules) {
-            rule_ids.insert(rule.rule_id);
-            for (const modload::BehaviorEntry& entry : rule.hooks) {
-                CollectRestrictionEntryIds(entry.graph, declared_restrictions);
-            }
-        }
-        for (const modload::MutationDef& mutation : mod->mutations) {
-            CollectRestrictionEntryIds(mutation.replacement,
-                                       declared_restrictions);
-        }
-    }
-    MutationCompileOptions compile_options;
-    for (const std::string& entry : declared_restrictions) {
-        if (kind_ids.count(entry) != 0) continue;
-        if (rule_ids.count(entry) != 0) continue;
-        compile_options.restriction_targets.insert(entry);
-    }
-    // INFO: a restriction-only target has no graph to compile, so the compiler
-    //       never sees it; warn here so the mutation is not silently dropped.
-    for (const modload::LoadedMod* mod : active) {
-        for (const modload::MutationDef& mutation : mod->mutations) {
-            if (compile_options.restriction_targets.count(mutation.target)
-                == 0) {
-                continue;
-            }
-            Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
-                         "' targets restriction entry '", mutation.target,
-                         "'; inert");
         }
     }
 
-    /* INFO: v1 step mutations fold in load order: topological by `requires`,
-     *       then by mod id. Each one is compiled per rule against that rule's
-     *       schema, so its steps see the same variables and properties the
-     *       target rule does. A target that is exactly a card id is rejected:
-     *       a v1 target binds `$rule` and never selects a kind. */
+    /* INFO: mutations are applied at assembly, not walk time. v1 step
+     *       mutations fold in load order: topological by `requires`, then by
+     *       mod id. Each one is compiled per rule against that rule's schema,
+     *       so its steps see the same variables and properties the target rule
+     *       does. A target that is exactly a card id is rejected: a v1 target
+     *       binds `$rule` and never selects a kind. */
     std::vector<const modload::MutationDef*> canonical_mutations;
     for (const modload::LoadedMod* mod : MutationFoldOrder(active)) {
         for (const modload::MutationDef& mutation : mod->mutations) {
-            if (!mutation.canonical) continue;
+            if (!mutation.canonical) {
+                Logger::Warn("[MutationCompiler] mutation '",
+                             mutation.mutation_id,
+                             "' is not the v1 step form; inert");
+                continue;
+            }
             if (kind_ids.count(mutation.target) != 0) {
                 Logger::Warn("[MutationCompiler] mutation '",
                              mutation.mutation_id, "' target '", mutation.target,
@@ -893,8 +809,7 @@ AssemblyContentResult MatchAssembler::PrepareContent(
     for (const modload::CardDef& card : active_cards) {
         CardKindContent kind;
         kind.face = ToEcsFace(card.face);
-        kind.behavior = ToEcsBehavior(card, mutations_by_target,
-                                      compile_options);
+        kind.behavior = ToEcsBehavior(card);
         if (card.window.has_value()) {
             kind.window = ToEcsWindow(*card.window);
         }
@@ -925,15 +840,12 @@ AssemblyContentResult MatchAssembler::PrepareContent(
                 system.where = entry.where;
                 system.when = entry.when;
                 system.graph = entry.graph;
-                const auto mutated = mutations_by_target.find(rule.rule_id);
-                if (mutated != mutations_by_target.end()
-                    || !canonical_mutations.empty()) {
+                if (!canonical_mutations.empty()) {
                     /* INFO: compiled here so the Resolver walks the effective
-                     *       graph; `call_original` never reaches it. A v1 step
-                     *       mutation is filtered by `$rule`, so every rule gets
-                     *       the same ordered list and only its own mutations
-                     *       apply. */
-                    MutationCompileOptions rule_options = compile_options;
+                     *       graph. A v1 step mutation is filtered by `$rule`,
+                     *       so every rule gets the same ordered list and only
+                     *       its own mutations apply. */
+                    MutationCompileOptions rule_options;
                     rule_options.rule_id = rule.rule_id;
                     rule_options.rule_tags = rule.tags;
                     rule_options.file = rule.path;
@@ -947,14 +859,8 @@ AssemblyContentResult MatchAssembler::PrepareContent(
                             modload::CardSlotSchema(mod->card_schema),
                             match_properties);
                     }
-                    std::vector<const modload::MutationDef*> applicable;
-                    if (mutated != mutations_by_target.end()) {
-                        applicable = mutated->second;
-                    }
-                    applicable.insert(applicable.end(),
-                                      canonical_mutations.begin(),
-                                      canonical_mutations.end());
-                    system.graph = CompileMutations(entry.graph, applicable,
+                    system.graph = CompileMutations(entry.graph,
+                                                    canonical_mutations,
                                                     rule_options);
                 }
                 content->systems.push_back(std::move(system));
@@ -973,13 +879,6 @@ AssemblyContentResult MatchAssembler::PrepareContent(
                 system.source_id = card.kind_id;
                 system.card_kind = card.kind_id;
                 system.graph = entry.graph;
-                if (const auto mutated = mutations_by_target.find(card.kind_id);
-                    mutated != mutations_by_target.end()) {
-                    // INFO: the subscribed card behavior graph is what the bus
-                    //       walks; compile it exactly like the component above.
-                    system.graph = CompileMutations(entry.graph, mutated->second,
-                                                    compile_options);
-                }
                 content->systems.push_back(std::move(system));
             }
         }

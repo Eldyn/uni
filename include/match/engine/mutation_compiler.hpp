@@ -4,7 +4,6 @@
 
 #include <nlohmann/json.hpp>
 
-#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -16,22 +15,16 @@
  * @brief Assembly-time mutation compiler.
  *
  * The compiler is the other half of the ruling: mutations are applied when
- * the match is assembled, not when a graph is walked. For one target graph it
- * consumes the mutations naming that target, in the caller's (mod-list) order,
- * and returns the effective `BehaviorGraph` the Resolver walks. The Resolver
- * therefore needs no mutation awareness, and `call_original` becomes an
- * assembly-time splice marker rather than a runtime op.
+ * the match is assembled, not when a graph is walked. For one rule hook it
+ * consumes the mutation list, keeps the mutations whose `$rule` selector
+ * matches, and returns the effective `BehaviorGraph` the Resolver walks. The
+ * Resolver therefore needs no mutation awareness.
  *
- * Two dialects are supported side by side:
- *
- * - Legacy whole-graph mutations: `replace`, `wrap` (before/after,
- *   `call_original` splice) and `veto`. `filter` and restriction-entry targets
- *   are deferred: they are inert and log a WARN.
- * - v1 step mutations: `replace_step`, `insert_before`, `insert_after`,
- *   `remove_step` and `wrap`, matched by step id or verb. Their `target` is a
- *   `$rule` expression evaluated per rule; the caller supplies the rule id and
- *   tags (see `MutationCompileOptions`). A v1 mutation therefore only takes
- *   effect when it is compiled for a rule.
+ * One dialect: v1 step mutations. `replace_step`, `insert_before`,
+ * `insert_after`, `remove_step` and `wrap` are matched by step id or verb.
+ * Their `target` is a `$rule` expression evaluated per rule; the caller
+ * supplies the rule id and tags (see `MutationCompileOptions`). A mutation
+ * therefore only takes effect when it is compiled for a rule.
  *
  * A malformed mutation is inert and warned about, never a crash.
  */
@@ -42,19 +35,11 @@ namespace match::engine {
  * @struct MutationCompileOptions
  * @brief Out-of-band facts the compiler cannot read off a `MutationDef`.
  *
- * Whether a mutation `target` names a behavior kind or a play-restriction
- * entry is known only to the semantic validator, which tracks
- * `restriction_ids_`. The caller passes that set, so
- * a mutation aimed at a restriction entry is skipped with a WARN instead of
- * being folded into the wrong graph.
- *
  * A v1 step mutation binds `$rule` to the rule being compiled, so the caller
  * passes that rule's id, tags and expression schema here. Without a `rule_id`
- * the compiler has no rule to target and skips every v1 mutation.
+ * the compiler has no rule to target and skips every mutation.
  */
 struct MutationCompileOptions {
-    /** @brief Ids that name play-restriction entries, not behavior kinds. */
-    std::set<std::string, std::less<>> restriction_targets;
     /** @brief Full `namespace:id` of the rule `$rule` binds to. */
     std::string rule_id;
     /** @brief Tags of that rule, for `has_tag($rule, ...)`. */
@@ -84,27 +69,18 @@ struct MutationCompileOptions {
  * @brief Fold `mutations` into one effective graph for `original`.
  *
  * @param original   Target graph as declared (its node list is the base).
- * @param mutations  Mutations naming this target, in fold order. Legacy
- *                   mutations keep the caller's mod-list order; v1 mutations
- *                   are filtered by their `target` expression and fold after
- *                   the whole-graph forms, in the order given (the assembler
- *                   orders them by `requires`, then mod id).
- * @param options    Out-of-band target/rule classification (see above).
+ * @param mutations  Mutations naming this target, in fold order. They are
+ *                   filtered by their `target` expression and fold in the
+ *                   order given (the assembler orders them by `requires`,
+ *                   then mod id).
+ * @param options    Out-of-band rule binding (see above).
  * @return A graph whose `nodes` is the compiled node list and whose `raw` is
  *         `{"nodes": <nodes>}`. The entry node is `nodes.front()`.
- *
- * Legacy ordering: execution order equals mod-list order in both directions.
- * Before-wraps and `replace` fold so the earliest mod is outermost
- * (`[A,B]` before -> `A_pre, B_pre, core`); after-wraps fold so the
- * earliest mod runs first after the core (`[A,B]` after -> `core, A_post,
- * B_post`). Every `veto` is applied after that fold, so it guards the
- * effective graph whichever side of a `replace`/`wrap` it appears on.
  *
  * v1 step ordering: a step mutation by `id` addresses the compiled verb node
  * (its `<id>#guard` too); by `verb` it addresses a *top-level* step only: the
  * graph's `step_chain` entries when present, otherwise nodes that no flow step
- * owns as a branch entry. A nested branch step and a synthetic veto head
- * (tagged by the compiler when a `veto` is folded) are never selectable by
+ * owns as a branch entry. A nested branch step is never selectable by
  * verb. A verb that matches more than one top-level step is warned about and
  * the first is used; a verb that matches only a nested branch step is refused
  * with a diagnostic; when a chain-less graph has a single-route flow, whose

@@ -219,33 +219,18 @@ CardDef ProbeCard(const json& node) {
     return card;
 }
 
-MutationDef Mutation(const std::string& mode, json nodes) {
-    MutationDef mutation;
-    mutation.id = "swap";
-    mutation.namespace_id = "fix";
-    mutation.mutation_id = "fix:swap";
-    mutation.target = "base:probe";
-    mutation.mode = mode;
-    mutation.replacement = MakeGraph(std::move(nodes));
-    return mutation;
-}
-
 /** @brief Play the base:probe card of player0; return the engine events. */
-std::vector<json> PlayProbeWith(const json& node,
-                                const std::vector<MutationDef>& mutations) {
+std::vector<json> PlayProbeWith(const json& node) {
     LoadedMod base;
     base.manifest = Manifest("base");
     base.cards.push_back(ProbeCard(node));
-    LoadedMod fix;
-    fix.manifest = Manifest("fix");
-    fix.mutations = mutations;
 
     DeckDef deck;
     deck.id = "fixture";
     deck.namespace_id = "fixture";
     deck.deck_id = "fixture:deck";
     deck.name = "Fixture";
-    deck.mods = {"base", "fix"};
+    deck.mods = {"base"};
     deck.cards = {{"base:probe", 24}};
 
     MatchAssemblyOptions options;
@@ -256,8 +241,7 @@ std::vector<json> PlayProbeWith(const json& node,
         spec.username = "player" + std::to_string(index);
         options.players.push_back(spec);
     }
-    AssemblyResult result =
-        MatchAssembler::Assemble({base, fix}, deck, options);
+    AssemblyResult result = MatchAssembler::Assemble({base}, deck, options);
     REQUIRE(result.ok());
     MatchInstance engine(std::move(result.assembly));
 
@@ -311,7 +295,7 @@ TEST_CASE("hand and card events: a card play emits one event per op") {
     for (const OpCase& op_case : OpCases()) {
         CAPTURE(op_case.event_type);
         const std::vector<json> events =
-            PlayProbeWith(op_case.node("@card"), {});
+            PlayProbeWith(op_case.node("@card"));
         const std::vector<json> found =
             EventsOfType(events, op_case.event_type);
         REQUIRE(found.size() == 1);
@@ -331,34 +315,6 @@ TEST_CASE("hand and card events: a hook emits one event per op") {
             EventsOfType(events, op_case.event_type);
         REQUIRE(found.size() == 1);
         CHECK(found[0]["causal_frame"]["actor"] == "player0");
-    }
-}
-
-TEST_CASE("hand and card events: a replacing mutation still emits them") {
-    for (const OpCase& op_case : OpCases()) {
-        CAPTURE(op_case.event_type);
-        const std::vector<json> events = PlayProbeWith(
-            OpNode("draw_cards", {{"target", "@self"}, {"n", 1}}),
-            {Mutation("replace", json::array({op_case.node("@card")}))});
-        const std::vector<json> found =
-            EventsOfType(events, op_case.event_type);
-        REQUIRE(found.size() == 1);
-        CHECK(found[0]["causal_frame"]["actor"] == "player0");
-    }
-}
-
-TEST_CASE("hand and card events: a wrapping mutation emits once per op") {
-    for (const OpCase& op_case : OpCases()) {
-        CAPTURE(op_case.event_type);
-        json wrap_nodes = json::array(
-            {op_case.node("@card"),
-             json{{"id", "n2"}, {"op", "call_original"}}});
-        wrap_nodes[0]["next"] = "n2";
-        const std::vector<json> events = PlayProbeWith(
-            op_case.node("@card"), {Mutation("wrap", wrap_nodes)});
-        const std::vector<json> found =
-            EventsOfType(events, op_case.event_type);
-        CHECK(found.size() == op_case.wrapped_events);
     }
 }
 

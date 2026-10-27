@@ -257,32 +257,18 @@ CardDef DrawerCard(const std::string& ns, const std::string& local) {
     return card;
 }
 
-MutationDef Mutation(const std::string& mode, json nodes) {
-    MutationDef mutation;
-    mutation.id = "swap";
-    mutation.namespace_id = "fix";
-    mutation.mutation_id = "fix:swap";
-    mutation.target = "base:drawer";
-    mutation.mode = mode;
-    mutation.replacement = MakeGraph(std::move(nodes));
-    return mutation;
-}
-
 /** @brief Play the base:drawer card and return the engine events. */
-std::vector<json> PlayDrawerWith(const std::vector<MutationDef>& mutations) {
+std::vector<json> PlayDrawerWith() {
     LoadedMod base;
     base.manifest = Manifest("base");
     base.cards.push_back(DrawerCard("base", "drawer"));
-    LoadedMod fix;
-    fix.manifest = Manifest("fix");
-    fix.mutations = mutations;
 
     DeckDef deck;
     deck.id = "fixture";
     deck.namespace_id = "fixture";
     deck.deck_id = "fixture:deck";
     deck.name = "Fixture";
-    deck.mods = {"base", "fix"};
+    deck.mods = {"base"};
     deck.cards = {{"base:drawer", 16}};
 
     MatchAssemblyOptions options;
@@ -293,8 +279,7 @@ std::vector<json> PlayDrawerWith(const std::vector<MutationDef>& mutations) {
         spec.username = "player" + std::to_string(index);
         options.players.push_back(spec);
     }
-    AssemblyResult result =
-        MatchAssembler::Assemble({base, fix}, deck, options);
+    AssemblyResult result = MatchAssembler::Assemble({base}, deck, options);
     REQUIRE(result.ok());
     MatchInstance engine(std::move(result.assembly));
 
@@ -331,7 +316,7 @@ TEST_CASE("cards_drawn: a voluntary draw carries target data, hand size "
 }
 
 TEST_CASE("cards_drawn: a card play that draws emits it with the actor") {
-    const std::vector<json> events = PlayDrawerWith({});
+    const std::vector<json> events = PlayDrawerWith();
 
     const std::vector<json> drawn = EventsOfType(events, kDrawnType);
     REQUIRE(drawn.size() == 1);
@@ -386,30 +371,6 @@ TEST_CASE("cards_drawn: a hook with a fixed count is not from_debt") {
     REQUIRE(drawn.size() == 1);
     CHECK(drawn[0]["payload"]["count"] == 2);
     CHECK(drawn[0]["payload"]["from_debt"] == false);
-}
-
-TEST_CASE("cards_drawn: a replacing mutation still emits it") {
-    const std::vector<json> events = PlayDrawerWith({Mutation(
-        "replace",
-        json::array({DrawNode("r1", json{{"n", 2}}, "r2"),
-                     DrawNode("r2", json{{"n", 3}})}))});
-
-    const std::vector<json> drawn = EventsOfType(events, kDrawnType);
-    REQUIRE(drawn.size() == 2);
-    CHECK(drawn[0]["payload"]["count"] == 2);
-    CHECK(drawn[1]["payload"]["count"] == 3);
-    CHECK(drawn[0]["causal_frame"]["actor"] == "player0");
-}
-
-TEST_CASE("cards_drawn: a wrapping mutation emits it once per op") {
-    const std::vector<json> events = PlayDrawerWith({Mutation(
-        "wrap", json::array({DrawNode("w1", json{{"n", 2}}, "w2"),
-                             json{{"id", "w2"}, {"op", "call_original"}}}))});
-
-    const std::vector<json> drawn = EventsOfType(events, kDrawnType);
-    REQUIRE(drawn.size() == 2);
-    CHECK(drawn[0]["payload"]["count"] == 2);
-    CHECK(drawn[1]["payload"]["count"] == 1);
 }
 
 TEST_CASE("cards_drawn: identities go to the drawer only, the rest is "

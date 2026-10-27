@@ -869,7 +869,6 @@ struct Buckets {
     std::vector<LoadError> refs;
     std::vector<LoadError> ops;
     std::vector<LoadError> graph;
-    std::vector<LoadError> conflicts;
     std::vector<LoadError> deck;
     std::vector<LoadError> selector;
     std::vector<LoadError> tables;
@@ -892,7 +891,6 @@ struct GraphCtx {
     std::string path;
     bool card_behavior = false;
     bool responder_ctx = false;
-    bool allow_call_original = false;
     const std::set<std::string>* node_ids = nullptr;
 };
 
@@ -1019,7 +1017,6 @@ class Checker {
                 status_ids_.insert(status.status_id);
             }
             for (const auto& rule : mod->rules) {
-                rule_ids_.insert(rule.rule_id);
                 for (const auto& tag : rule.tags) InsertTag(tag, ns);
                 for (const auto& hook : rule.hooks) {
                     CollectGraphDecls(hook.graph, ns, "rules");
@@ -1030,10 +1027,6 @@ class Checker {
                         CollectStepVerbs(*steps, step_verbs_);
                     }
                 }
-            }
-            for (const auto& mut : mod->mutations) {
-                CollectGraphDecls(mut.replacement, ns, "mutations");
-                mutations_by_target_[mut.target].push_back(&mut);
             }
             for (const auto& table : mod->tables) {
                 table_ids_.insert(table.table_id);
@@ -1077,11 +1070,6 @@ class Checker {
                         ArtifactPathFor(ns, artifact + ".json"),
                         "duplicate restriction entry id '" + entry_id + "'"));
                 }
-            } else if (op == "remove_restriction") {
-                auto id = args->find("entry_id");
-                if (id == args->end() || !id->is_string()) continue;
-                removed_restrictions_.push_back(
-                    {ns, NormalizeRef(id->get<std::string>(), ns)});
             }
         }
     }
@@ -1373,17 +1361,8 @@ class Checker {
         }
 
         for (const MutationDef& mut : mod.mutations) {
-            const std::string site = MutationSite(mut);
-            if (mut.canonical) {
-                RequireDeclaredEdit(mod, "rule", mut.target, {site, {}});
-                continue;
-            }
-            if (mut.target.empty()) continue;
-            const std::string target = NormalizeRef(mut.target, mod.manifest.id);
-            if (RefNamespace(target) == mod.manifest.id) continue;
-            const std::string kind =
-                rule_ids_.count(target) != 0 ? "rule" : "kind";
-            RequireDeclaredEdit(mod, kind, target, {site, {}});
+            if (!mut.canonical) continue;
+            RequireDeclaredEdit(mod, "rule", mut.target, {MutationSite(mut), {}});
         }
 
         /* INFO: §5.14's categories are edits to definitions. A member
@@ -1446,11 +1425,6 @@ class Checker {
                 CheckGraphPropertyWrites(mod, hook.graph, rule_path);
             }
         }
-        for (const MutationDef& mut : mod.mutations) {
-            if (mut.canonical) continue;
-            CheckGraphPropertyWrites(mod, mut.replacement,
-                                     mut.path.empty() ? mod.path : mut.path);
-        }
     }
 
     /* INFO: the real authored file of a generated card is the kind file it was
@@ -1469,8 +1443,7 @@ class Checker {
      *       mutation without one falls back to the manifest diagnostic. */
     static std::string MutationSite(const MutationDef& mutation) {
         if (mutation.path.empty()) return {};
-        return mutation.path
-               + (mutation.canonical ? "#/mutation/target" : "#/target");
+        return mutation.path + "#/mutation/target";
     }
 
     void CheckGraphPropertyWrites(const LoadedMod& mod,
@@ -1702,7 +1675,7 @@ class Checker {
                                     + entry.key + "' where must be an object"));
                         } else {
                             GraphCtx ctx{ns, "tables", path, false, false,
-                                         false, nullptr};
+                                         nullptr};
                             CheckCondition(*entry.where, ctx);
                         }
                     }
@@ -3319,12 +3292,12 @@ class Checker {
                     CheckHook(be, ns, "cards");
                     WalkGraph(be.graph,
                               GraphCtx{ns, "cards", mod->path + "/cards.json",
-                                       true, false, false, nullptr});
+                                       true, false, nullptr});
                     if (be.where) {
                         CheckCondition(*be.where,
                                        GraphCtx{ns, "cards",
                                                 mod->path + "/cards.json", true,
-                                                false, false, nullptr});
+                                                false, nullptr});
                     }
                 }
                 if (card.window) {
@@ -3335,7 +3308,7 @@ class Checker {
                      *       card-behavior context: same namespace, artifact
                      *       and card-context flags. */
                     GraphCtx ctx{ns, "cards", mod->path + "/cards.json",
-                                 true, false, false, nullptr};
+                                 true, false, nullptr};
                     CheckCondition(card.auto_trigger->condition, ctx);
                     BehaviorGraph graph;
                     graph.raw = card.auto_trigger->graph;
@@ -3381,72 +3354,52 @@ class Checker {
                     }
                     WalkGraph(hook.graph,
                               GraphCtx{ns, "rules", rule_path,
-                                       false, false, false, nullptr});
+                                       false, false, nullptr});
                     if (hook.where) {
                         CheckCondition(*hook.where,
                                        GraphCtx{ns, "rules",
                                                 rule_path,
-                                                false, false, false, nullptr});
+                                                false, false, nullptr});
                     }
                 }
             }
             for (const auto& mut : mod->mutations) {
                 const std::string mutation_path =
                     mut.path.empty() ? mod->path : mut.path;
-                CheckMutationTarget(mut, ns, mutation_path);
-                CheckMutation(mut, *mod, ns, mutation_path);
+                CheckMutationTarget(mut, mutation_path);
+                CheckMutation(mut, *mod, mutation_path);
             }
         }
     }
 
     void CheckMutationTarget(const MutationDef& mut,
-                             const std::string& ns,
                              const std::string& path) {
         /* INFO: a v1 mutation target is a rule expression with `$rule` bound,
-         *       not a kind identifier. An author who writes the old card id
-         *       gets a named error rather than a parse failure. */
-        if (mut.canonical) {
-            if (kind_ids_.count(mut.target) != 0) {
-                buckets_.refs.push_back(Err(
-                    "mutation.target", "mutations",
-                    path + "#/mutation/target",
-                    "v1 mutation target '" + mut.target
-                        + "' is a card id; a mutation targets rules with a "
-                          "$rule expression"));
-                return;
-            }
-            match::expr::Schema schema;
-            schema.variables["rule"] =
-                match::expr::VariableInfo{match::expr::Type::kRule, false};
-            const match::expr::CheckResult checked =
-                match::expr::CheckExpression(mut.target, schema,
-                                             match::expr::Type::kBool, path,
-                                             "/mutation/target");
-            for (const match::expr::Diagnostic& diagnostic :
-                 checked.diagnostics) {
-                buckets_.ops.push_back(Err(
-                    "mutation.target", "mutations",
-                    DiagnosticPath(path, diagnostic), diagnostic.message));
-            }
-            return;
-        }
-        const std::string& target = mut.target;
-        if (!IsValidKindId(target)) {
+         *       not a kind identifier. A non-canonical definition is reported
+         *       once by CheckMutation; there is no target to resolve. */
+        if (!mut.canonical) return;
+        if (kind_ids_.count(mut.target) != 0) {
             buckets_.refs.push_back(Err(
-                "ref.kind", "mutations", path,
-                "mutation target '" + target
-                    + "' must be a `namespace:local` kind id"));
+                "mutation.target", "mutations",
+                path + "#/mutation/target",
+                "v1 mutation target '" + mut.target
+                    + "' is a card id; a mutation targets rules with a "
+                      "$rule expression"));
             return;
         }
-        if (kind_ids_.count(target)) return;
-        // INFO: a mutation may also target a rule hook graph; the
-        //       assembler compiles that rule's graphs at assembly.
-        if (rule_ids_.count(target)) return;
-        if (restriction_ids_.count(target)) return;
-        if (!match_set_ && RefNamespace(target) != ns) return;
-        buckets_.refs.push_back(Err("ref.kind", "mutations", path,
-                                    "unresolved mutation target '" + target
-                                        + "'"));
+        match::expr::Schema schema;
+        schema.variables["rule"] =
+            match::expr::VariableInfo{match::expr::Type::kRule, false};
+        const match::expr::CheckResult checked =
+            match::expr::CheckExpression(mut.target, schema,
+                                         match::expr::Type::kBool, path,
+                                         "/mutation/target");
+        for (const match::expr::Diagnostic& diagnostic :
+             checked.diagnostics) {
+            buckets_.ops.push_back(Err(
+                "mutation.target", "mutations",
+                DiagnosticPath(path, diagnostic), diagnostic.message));
+        }
     }
 
     void CheckHook(const BehaviorEntry& entry,
@@ -3468,7 +3421,6 @@ class Checker {
 
     void CheckMutation(const MutationDef& mut,
                        const LoadedMod& mod,
-                       const std::string& ns,
                        const std::string& path) {
         const std::string artifact = "mutations";
         if (mut.canonical) {
@@ -3495,43 +3447,12 @@ class Checker {
             CheckMutationSteps(mut, mod, path);
             return;
         }
-        if (mut.mode != "replace" && mut.mode != "wrap" && mut.mode != "veto"
-            && mut.mode != "filter") {
-            buckets_.ops.push_back(Err("op.type", artifact, path,
-                                       "unknown mutation mode '" + mut.mode
-                                           + "'"));
-        }
-        if (mut.position && *mut.position != "before"
-            && *mut.position != "after") {
-            buckets_.ops.push_back(Err(
-                "op.type", artifact, path,
-                "mutation position must be 'before' or 'after'"));
-        }
-        const bool needs_graph = mut.mode == "replace" || mut.mode == "wrap"
-                                 || mut.mode == "filter";
-        if (needs_graph
-            && (!mut.replacement.raw.is_object()
-                || !mut.replacement.raw.contains("nodes")
-                || !mut.replacement.raw["nodes"].is_array()
-                || mut.replacement.raw["nodes"].empty())) {
-            buckets_.ops.push_back(Err(
-                "op.arity", artifact, path,
-                "mutation mode '" + mut.mode + "' requires a replacement graph"));
-        }
-        if (mut.mode == "veto" && !mut.where) {
-            buckets_.ops.push_back(Err(
-                "op.arity", artifact, path,
-                "veto mutation requires a 'where' condition"));
-        }
-
-        WalkGraph(mut.replacement,
-                  GraphCtx{ns, artifact, path, false, false,
-                           mut.mode == "wrap", nullptr});
-        if (mut.where) {
-            CheckCondition(*mut.where,
-                           GraphCtx{ns, artifact, path, false, false, false,
-                                    nullptr});
-        }
+        /* INFO: the loader emits the v1 form only; a hand-built definition
+         *       without it is malformed, not a second dialect. */
+        buckets_.ops.push_back(Err(
+            "mutation.form", "mutations", path + "#/mutation",
+            "a mutation must be the v1 form: 'identifier', a 'target' "
+            "expression and one step action"));
     }
 
     /**
@@ -3609,7 +3530,7 @@ class Checker {
                          const std::string& mod_path) {
         const std::string path = mod_path + "/cards.json";
         CheckSelectorValue(window.responders,
-                           GraphCtx{ns, "cards", path, true, false, false,
+                           GraphCtx{ns, "cards", path, true, false,
                                     nullptr},
                            "window responders");
         if (window.respond_with) {
@@ -4065,10 +3986,11 @@ class Checker {
                 return;
             }
             const std::string op_name = op->get<std::string>();
-            if (op_name == "call_original" && !ctx.allow_call_original) {
+            if (op_name == "call_original") {
                 buckets_.graph.push_back(Err(
                     "graph.call_original", ctx.artifact, ctx.path,
-                    "call_original is only legal inside a wrap mutation"));
+                    "call_original is reserved and never appears in an "
+                    "authored graph"));
             }
             const OpSignature* sig = FindOp(op_name);
             if (sig == nullptr) {
@@ -4726,7 +4648,7 @@ class Checker {
                      const std::string& path,
                      const std::string& artifact) {
         if (!match_set_) return;
-        GraphCtx ctx{"", artifact, path, false, false, false, nullptr};
+        GraphCtx ctx{"", artifact, path, false, false, nullptr};
         if (value.is_object()) {
             for (auto it = value.begin(); it != value.end(); ++it) {
                 if (it.key() == "tag" && it.value().is_string()) {
@@ -4892,58 +4814,6 @@ class Checker {
                     "mutations '" + edits[i].mutation->mutation_id + "' and '"
                         + edits[j].mutation->mutation_id + "' edit step "
                         + selector + " of the same target"});
-            }
-        }
-
-        for (const auto& [target, list] : mutations_by_target_) {
-            const MutationDef* repl = nullptr;
-            for (const MutationDef* m : list) {
-                if (m->mode == "replace") {
-                    repl = m;
-                    break;
-                }
-            }
-            if (repl == nullptr) continue;
-            for (const MutationDef* m : list) {
-                if (m == repl) continue;
-                if (m->mode != "replace" && m->mode != "wrap"
-                    && m->mode != "filter") {
-                    continue;
-                }
-                std::string message;
-                if (m->namespace_id == repl->namespace_id) {
-                    message = "mutation conflict on target '" + target
-                              + "': mod '" + repl->namespace_id
-                              + "' mutations '" + repl->mutation_id
-                              + "' (replace) and '" + m->mutation_id + "' ("
-                              + m->mode + ")";
-                } else {
-                    message = "mutation conflict on target '" + target
-                              + "': mod '" + repl->namespace_id
-                              + "' (replace) conflicts with mod '"
-                              + m->namespace_id + "' (" + m->mode + ")";
-                }
-                buckets_.conflicts.push_back(Err(
-                    "mutation.conflict", "mutations",
-                    repl->namespace_id + "/mutations.json", message));
-                break;
-            }
-        }
-
-        for (const auto& [target, list] : mutations_by_target_) {
-            for (const MutationDef* m : list) {
-                for (const auto& [remover_ns, removed] :
-                     removed_restrictions_) {
-                    if (removed != target) continue;
-                    if (remover_ns == m->namespace_id) continue;
-                    buckets_.conflicts.push_back(Err(
-                        "mutation.conflict", "mutations",
-                        m->namespace_id + "/mutations.json",
-                        "mutation conflict on target '" + target + "': mod '"
-                            + m->namespace_id + "' mutates an entry mod '"
-                            + remover_ns + "' removes"));
-                    break;
-                }
             }
         }
     }
@@ -5118,15 +4988,12 @@ class Checker {
 
     Buckets buckets_;
     std::set<std::string> kind_ids_;
-    std::set<std::string> rule_ids_;
     std::set<std::string> status_ids_;
     std::set<std::string> tags_;
     std::set<std::string> restriction_ids_;
     std::set<std::string> table_ids_;
     std::set<std::string> event_ids_;
     std::set<std::string> streak_ids_;
-    std::vector<std::pair<std::string, std::string>> removed_restrictions_;
-    std::map<std::string, std::vector<const MutationDef*>> mutations_by_target_;
     /** @brief Property identifier -> resolved property definition and owner. */
     struct PropertyOwner {
         const cardschema::PropertyDef* def = nullptr;
@@ -5352,8 +5219,8 @@ std::vector<const std::vector<LoadError>*> StageBuckets(
     const Buckets& buckets, std::string_view stage) {
     if (stage == "uni") {
         return {&buckets.ids,     &buckets.refs,      &buckets.tables,
-                &buckets.ops,     &buckets.graph,     &buckets.conflicts,
-                &buckets.deck,    &buckets.selector,  &buckets.entities,
+                &buckets.ops,     &buckets.graph,     &buckets.deck,
+                &buckets.selector, &buckets.entities,
                 &buckets.outcome, &buckets.asset};
     }
     if (stage == "events") return {&buckets.events};
