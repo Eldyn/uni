@@ -13,18 +13,12 @@ import { setShopBackend } from "$lib/stores/shop.svelte";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
 import { avatarFixture } from "$lib/__tests__/avatar/avatarFixture";
 import type { Loadout } from "$lib/avatar/types";
-import { revertUnowned } from "$lib/collection/avatarDraft";
 import { storeAvatar } from "$stores/avatar.svelte";
 
 vi.mock("@threlte/core", () => ({
 	Canvas: MockThrelte,
 	T: new Proxy({}, { get: () => MockThrelte })
 }));
-
-vi.mock("$lib/collection/avatarDraft", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("$lib/collection/avatarDraft")>();
-	return { ...actual, revertUnowned: vi.fn(actual.revertUnowned) };
-});
 
 const STARTERS = ["uni:round", "uni:eyes_dot", "uni:mouth_smile"];
 
@@ -109,7 +103,6 @@ beforeEach(() => {
 	vi.spyOn(storeAvatar, "fetchMine").mockResolvedValue(undefined);
 	storeNavigation.goto.mockReset();
 	storeNavigation.gotoAuth.mockReset();
-	vi.mocked(revertUnowned).mockClear();
 });
 
 afterEach(() => {
@@ -286,13 +279,55 @@ describe("AvatarSection slot grid", () => {
 		const { container, unmount } = render(AvatarSection, { props: { initialSlot: "eyes" } });
 		flushSync();
 		await fireEvent.click(tile(container, "uni:eyes_wide"));
-		vi.mocked(revertUnowned).mockClear();
 
 		unmount();
 
-		expect(revertUnowned).toHaveBeenCalled();
 		expect(storeAvatar.save).not.toHaveBeenCalled();
-		expect(storeAvatar.loadout?.slots.eyes?.item).toBe("uni:eyes_dot");
+	});
+
+	it("never saves the parts a tried-on set cleared after None in the Set slot", async () => {
+		shopMock.owned = new Set([...STARTERS, "uni:hat_cap", "uni:eyes_wide"]);
+		storeAvatar.loadout = savedLook({ head_top: { item: "uni:hat_cap", colours: [] } });
+		const { container } = render(AvatarSection, { props: { initialSlot: "set" } });
+		flushSync();
+
+		await fireEvent.click(tile(container, "uni:set_suit"));
+		await fireEvent.click(container.querySelector(".none-tile")!);
+		expect(storeAvatar.save).not.toHaveBeenCalled();
+
+		await fireEvent.click(screen.getByRole("tab", { name: "Eyes" }));
+		await fireEvent.click(tile(container, "uni:eyes_wide"));
+
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		expect(savedCalls()[0].slots.head_top?.item).toBe("uni:hat_cap");
+		expect(savedCalls()[0].slots.set).toBeUndefined();
+		expect(savedCalls()[0].slots.eyes?.item).toBe("uni:eyes_wide");
+	});
+
+	it("does not save again for a tile that is already worn", async () => {
+		const { container } = render(AvatarSection, { props: { initialSlot: "eyes" } });
+		flushSync();
+
+		await fireEvent.click(tile(container, "uni:eyes_dot"));
+		flushSync();
+
+		expect(storeAvatar.save).not.toHaveBeenCalled();
+	});
+
+	it("keeps a colour pick on a tried-on part out of any save", async () => {
+		const { container } = render(AvatarSection, { props: { initialSlot: "eyes" } });
+		flushSync();
+		await fireEvent.click(tile(container, "uni:eyes_wide"));
+
+		const colours = screen.getByRole("group", { name: "Colours" });
+		await fireEvent.click(colours.querySelector('[data-swatch-id="basic:green"]')!);
+		flushSync();
+
+		expect(storeAvatar.save).not.toHaveBeenCalled();
+		expect(container.querySelector('[data-swatch-id="basic:green"]')).toHaveAttribute(
+			"aria-pressed",
+			"true"
+		);
 	});
 
 	it("disables the tiles of a slot the worn set blocks and says why", async () => {

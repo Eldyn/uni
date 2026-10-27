@@ -1,9 +1,10 @@
 <!-- The My Collection Avatar section, the wardrobe. The landing lists the
      eight slots with the worn item and the owned count; a slot opens its
      Featured, Owned and All tiles under a strip of slot icons. The stage shows
-     the live draft. An owned tile is worn and saved at once; an unowned tile
-     is only tried on, and the action bar offers Buy. Leaving the section
-     drops every try-on, so nothing the account does not own is saved. -->
+     the worn look plus any try-ons. An owned tile is worn and saved at once;
+     an unowned tile is only tried on, and the action bar offers Buy. A save
+     only ever sends the worn look, and leaving the section drops every
+     try-on, so nothing the account does not own is saved. -->
 <script lang="ts">
 	import { onMount } from "svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
@@ -15,10 +16,24 @@
 	import ColourRow from "$components/wardrobe/ColourRow.svelte";
 	import { activeSale, getCatalogue, isNew as isNewItem } from "$lib/avatar/catalogue";
 	import { defaultLoadout } from "$lib/avatar/defaultLoadout";
-	import { blockedSlots, cloneLoadout, equip, setColour, unequip } from "$lib/avatar/draftLoadout";
+	import {
+		blockedSlots,
+		cloneLoadout,
+		equip,
+		SET_BLOCKED_PART_SLOTS,
+		setColour,
+		unequip
+	} from "$lib/avatar/draftLoadout";
 	import { storefrontBase } from "$lib/avatar/previewLoadout";
-	import type { AvatarSlot, CatalogueItem, Loadout, PartSlot, Swatch } from "$lib/avatar/types";
-	import { revertUnowned, tryOnLoadout } from "$lib/collection/avatarDraft";
+	import type {
+		AvatarSlot,
+		CatalogueItem,
+		Loadout,
+		PartSlot,
+		SlotChoice,
+		Swatch
+	} from "$lib/avatar/types";
+	import { revertUnowned, tryOnLoadout, wearChoice } from "$lib/collection/avatarDraft";
 	import { buildSectionItems, isLockedSecret, slotCount } from "$lib/collection/collectionRows";
 	import { previewModesFor } from "$lib/shop/itemView";
 	import { rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
@@ -31,15 +46,16 @@
 	import { storeNavigation } from "$stores/navigation.svelte";
 
 	type Block = "featured" | "owned" | "all";
+	type TryOns = Partial<Record<AvatarSlot, SlotChoice>>;
 
-	interface SlotDef {
+	interface AvatarSlotDef {
 		id: AvatarSlot;
 		key: string;
 		fallback: string;
 		glyph: string;
 	}
 
-	const SLOT_DEFS: readonly SlotDef[] = [
+	const SLOT_DEFS: readonly AvatarSlotDef[] = [
 		{ id: "shape", key: "wardrobe_tab_shape", fallback: "Shape", glyph: "shapes" },
 		{ id: "eyes", key: "wardrobe_tab_eyes", fallback: "Eyes", glyph: "eye" },
 		{ id: "mouth", key: "wardrobe_tab_mouth", fallback: "Mouth", glyph: "smile" },
@@ -71,15 +87,15 @@
 		onleave?: () => void;
 	} = $props();
 
-	// INFO: a prop is a one-shot start value; later slot changes stay local.
-	// svelte-ignore state_referenced_locally
-	if (slot === null && initialSlot !== null) slot = initialSlot;
-
 	const catalogue = getCatalogue();
 	const nowMs = Date.now();
 	const sectionId = $props.id();
 	const locale = $derived(storeI18n.locale);
 	const guest = $derived(storeAuth.isGuest);
+
+	// INFO: a prop is a one-shot start value; later slot changes stay local.
+	// svelte-ignore state_referenced_locally
+	if (slot === null && initialSlot !== null) slot = initialSlot;
 
 	/** Bumped after a fetch or a purchase, so the owned list is read again. */
 	let ownedVersion = $state(0);
@@ -94,26 +110,39 @@
 		return storeShop.balance;
 	});
 
-	const saved = $derived<Loadout>(storeAvatar.loadout ?? defaultLoadout());
-	let draft = $state<Loadout>(cloneLoadout(storeAvatar.loadout ?? defaultLoadout()));
-	/** True once the player changes the draft, so a late loadout never overwrites it. */
+	/** The last look the server accepted. */
+	let confirmed = $state<Loadout>(cloneLoadout(storeAvatar.loadout ?? defaultLoadout()));
+	/** The look the account wears: the confirmed look plus the saves in flight. */
+	let worn = $state<Loadout>(cloneLoadout(storeAvatar.loadout ?? defaultLoadout()));
+	/** Unowned choices on show per slot; never part of a save. */
+	let tryOns = $state<TryOns>({});
+	/** True once the player changes the look, so a late loadout never overwrites it. */
 	let userEdited = $state(false);
 
 	// INFO: the App hydrates the loadout after the session check, so a section
-	// opened before that adopts the saved look for as long as the draft is untouched.
+	// opened before that adopts the saved look for as long as it is untouched.
 	$effect(() => {
 		if (storeAvatar.loadout !== null && !userEdited) {
-			draft = cloneLoadout(storeAvatar.loadout);
+			confirmed = cloneLoadout(storeAvatar.loadout);
+			worn = cloneLoadout(storeAvatar.loadout);
 		}
 	});
 
-	/** The look the account may wear: the draft without its try-ons. */
-	const worn = $derived(revertUnowned(draft, saved, ownedIds));
+	/** The stage's look: the worn look with each try-on on top, the set first. */
+	const draft = $derived.by(() => {
+		let look = worn;
+		const ordered = Object.entries(tryOns).sort(([a], [b]) =>
+			a === "set" ? -1 : b === "set" ? 1 : 0
+		);
+		for (const [target, choice] of ordered) {
+			if (choice) look = wearChoice(look, target as AvatarSlot, choice);
+		}
+		return look;
+	});
 	const blocked = $derived(blockedSlots(draft, catalogue));
 
 	let selectedId = $state<string | null>(null);
 	let equipFailed = $state(false);
-	let saveToken = 0;
 
 	let confirming = $state<CatalogueItem | null>(null);
 	let buying = $state(false);
@@ -130,7 +159,7 @@
 		return loadout.slots[target]?.item ?? null;
 	}
 
-	function slotLabel(def: SlotDef): string {
+	function slotLabel(def: AvatarSlotDef): string {
 		return shopItemText(def.key, def.fallback, locale);
 	}
 
@@ -236,25 +265,40 @@
 		return shopItemText("collection_slot_count", `${count.owned}/${count.total}`, locale, count);
 	}
 
-	function openSlot(next: AvatarSlot | null): void {
+	/** The one path into a slot or the list. */
+	function applySlot(next: AvatarSlot | null): void {
 		slot = next;
 		selectedId = null;
 		equipFailed = false;
 		activeIndex = { featured: 0, owned: 0, all: 0 };
+	}
+
+	function openSlot(next: AvatarSlot | null): void {
+		applySlot(next);
 		onslotchange?.(next);
 	}
 
-	/** Wears an owned look on the draft and saves it; a failure puts the draft back. */
+	/** Drops the try-on of a slot, and of the parts a worn item there covers. */
+	function dropTryOns(target: AvatarSlot, covers: readonly AvatarSlot[] = []): void {
+		const next = { ...tryOns };
+		delete next[target];
+		for (const part of covers) delete next[part];
+		tryOns = next;
+	}
+
+	/** Wears an owned look and saves it; a failure goes back to the last saved look. */
 	async function commit(next: Loadout): Promise<void> {
-		const previous = draft;
-		const token = ++saveToken;
 		userEdited = true;
 		equipFailed = false;
-		draft = next;
+		worn = next;
 
-		const result = await storeAvatar.save(revertUnowned(next, saved, ownedIds));
-		if (result.ok) return;
-		if (token === saveToken) draft = previous;
+		const payload = revertUnowned(next, confirmed, ownedIds);
+		const result = await storeAvatar.save(cloneLoadout(payload));
+		if (result.ok) {
+			confirmed = payload;
+			return;
+		}
+		worn = cloneLoadout(confirmed);
 		equipFailed = true;
 		if (result.code === "not_owned" || result.code === "swatch_not_owned") {
 			await storeShop.fetchMine?.();
@@ -265,30 +309,39 @@
 	function tapItem(item: CatalogueItem): void {
 		selectedId = item.id;
 		if (isLockedSecret(item, ownedIds)) return;
-		if (ownedIds.has(item.id)) {
-			void commit(equip(draft, catalogue, item));
+		const target = item.slot as AvatarSlot;
+		const covers = target === "set" ? SET_BLOCKED_PART_SLOTS : [];
+		if (!ownedIds.has(item.id)) {
+			userEdited = true;
+			equipFailed = false;
+			const tried = tryOnLoadout(draft, item, ownedIds);
+			const choice = target === "shape" ? { item: item.id, colours: [] } : tried.slots[target];
+			if (!choice) return;
+			dropTryOns(target, covers);
+			tryOns = { ...tryOns, [target]: choice };
 			return;
 		}
-		userEdited = true;
-		equipFailed = false;
-		draft = tryOnLoadout(draft, item, ownedIds);
+		dropTryOns(target, covers);
+		if (wornIn(worn, target) === item.id) return;
+		void commit(equip(worn, catalogue, item));
 	}
 
 	function tapNone(): void {
 		selectedId = NONE_ID;
 		if (slot === null || slot === "shape") return;
-		void commit(unequip(draft, slot));
+		dropTryOns(slot);
+		if (wornIn(worn, slot) === null) return;
+		void commit(unequip(worn, slot));
 	}
 
 	function pickColour(target: AvatarSlot, region: number, swatchId: string): void {
-		const next = setColour(draft, target, region, swatchId);
-		const itemId = target === "shape" ? null : (draft.slots[target]?.item ?? null);
-		if (itemId === null || ownedIds.has(itemId)) {
-			void commit(next);
+		const tried = tryOns[target];
+		if (target !== "shape" && tried) {
+			const next = setColour(draft, target, region, swatchId).slots[target];
+			if (next) tryOns = { ...tryOns, [target]: next };
 			return;
 		}
-		userEdited = true;
-		draft = next;
+		void commit(setColour(worn, target, region, swatchId));
 	}
 
 	function runAction(): void {
@@ -301,7 +354,7 @@
 		}
 	}
 
-	/** CONFIRM: buy the item, keep it on the draft and save the look. */
+	/** CONFIRM: buy the item, wear the tried-on choice and save the look. */
 	async function confirmPurchase(): Promise<void> {
 		const item = confirming;
 		if (!item || buying) return;
@@ -316,7 +369,10 @@
 		}
 		ownedVersion++;
 		confirming = null;
-		await commit(draft);
+		const target = item.slot as AvatarSlot;
+		const choice = tryOns[target];
+		dropTryOns(target);
+		if (choice?.item === item.id) await commit(wearChoice(worn, target, choice));
 	}
 
 	function closeConfirm(): void {
@@ -342,7 +398,7 @@
 			void storeShop.fetchMine?.()?.then(() => ownedVersion++);
 		}
 		return () => {
-			draft = revertUnowned(draft, saved, ownedIds);
+			tryOns = {};
 			onleave?.();
 		};
 	});

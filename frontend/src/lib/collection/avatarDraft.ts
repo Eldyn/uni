@@ -8,7 +8,26 @@
 
 import { cloneLoadout, SET_BLOCKED_PART_SLOTS, type UnequipSlot } from "$lib/avatar/draftLoadout";
 import { defaultItemChoice } from "$lib/avatar/previewLoadout";
-import type { CatalogueItem, Loadout } from "$lib/avatar/types";
+import type { AvatarSlot, CatalogueItem, Loadout, SlotChoice } from "$lib/avatar/types";
+
+/**
+ * @brief Wears one slot choice, colours included, on a copy of the loadout.
+ * A shape choice replaces the shape; a set also clears the part slots it covers.
+ */
+export function wearChoice(loadout: Loadout, slot: AvatarSlot, choice: SlotChoice): Loadout {
+	const next = cloneLoadout(loadout);
+
+	if (slot === "shape") {
+		next.shape = choice.item;
+		return next;
+	}
+
+	if (slot === "set") {
+		for (const part of SET_BLOCKED_PART_SLOTS) delete next.slots[part];
+	}
+	next.slots[slot] = { item: choice.item, colours: [...choice.colours] };
+	return next;
+}
 
 /** Wears one item on a copy of the draft, whether the account owns it or not. */
 export function tryOnLoadout(
@@ -16,19 +35,12 @@ export function tryOnLoadout(
 	item: CatalogueItem,
 	owned: ReadonlySet<string>
 ): Loadout {
-	const next = cloneLoadout(draft);
-
-	if (item.slot === "shape") {
-		next.shape = item.id;
-		return next;
-	}
-
-	if (item.slot === "set") {
-		for (const slot of SET_BLOCKED_PART_SLOTS) delete next.slots[slot];
-	}
 	const isOwned = owned.has(item.id) || item.starter === true;
-	next.slots[item.slot as UnequipSlot] = defaultItemChoice(item, next.skin, isOwned);
-	return next;
+	const choice: SlotChoice =
+		item.slot === "shape"
+			? { item: item.id, colours: [] }
+			: defaultItemChoice(item, draft.skin, isOwned);
+	return wearChoice(draft, item.slot as AvatarSlot, choice);
 }
 
 /**
