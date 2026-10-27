@@ -2,6 +2,7 @@
 
 #include <match/engine/match_assembler.hpp>
 #include <match/modload/asset_index.hpp>
+#include <match/modload/asset_tokens.hpp>
 #include <match/modload/glossary_entries.hpp>
 #include <match/view/event_sink.hpp>
 
@@ -114,19 +115,6 @@ json ManifestArray(const Registry& registry) {
     return out;
 }
 
-/* INFO: a sprite token answers to the same spellings the semantic validator
- *       accepts: a variant's `value`, the file path, its basename, or the
- *       basename without extension. Only file variants can become a URL. */
-bool SpriteTokenMatches(const std::string& file, const std::string& token) {
-    if (file == token) return true;
-    const std::size_t slash = file.find_last_of('/');
-    const std::string base =
-        slash == std::string::npos ? file : file.substr(slash + 1);
-    if (base == token) return true;
-    const std::size_t dot = base.find_last_of('.');
-    return dot != std::string::npos && base.substr(0, dot) == token;
-}
-
 /** @brief True when `path` is `relative` or ends with it at a path boundary. */
 bool PathEndsWith(const std::string& path, const std::string& relative) {
     if (relative.empty() || relative.size() > path.size()) return false;
@@ -138,6 +126,9 @@ bool PathEndsWith(const std::string& path, const std::string& relative) {
         || path[path.size() - relative.size() - 1] == '/';
 }
 
+/* INFO: only a file variant can become a URL: a glyph `value` variant is a
+ *       validator-only spelling with no file to serve. The file-variant
+ *       spellings come from `modload` so this matches validation exactly. */
 /**
  * @brief The richest matching `sprite` file entry of a mod, or nullptr.
  *
@@ -161,7 +152,10 @@ const match::modload::AssetEntry* ResolveSpriteEntry(
                     if (variant.tier != tier || !variant.file.has_value()) {
                         continue;
                     }
-                    if (!SpriteTokenMatches(*variant.file, token)) continue;
+                    if (!match::modload::AssetFileMatchesToken(
+                            *variant.file, token)) {
+                        continue;
+                    }
                     for (const match::modload::AssetEntry& entry :
                          index.entries()) {
                         if (entry.mod_id != mod.manifest.id

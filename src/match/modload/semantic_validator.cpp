@@ -1,6 +1,7 @@
 #include "match/modload/semantic_validator.hpp"
 
 #include "logger.hpp"
+#include "match/modload/asset_tokens.hpp"
 #include "match/modload/base_mod.hpp"
 #include "match/modload/binding_definition_keys.hpp"
 #include "match/modload/derived_definition_keys.hpp"
@@ -3193,18 +3194,8 @@ class Checker {
                         if (variant.value.has_value()) {
                             values.insert(*variant.value);
                         }
-                        if (!variant.file.has_value()) continue;
-                        const std::string& file = *variant.file;
-                        values.insert(file);
-                        const auto slash = file.find_last_of('/');
-                        const std::string base =
-                            slash == std::string::npos
-                                ? file
-                                : file.substr(slash + 1);
-                        values.insert(base);
-                        const auto dot = base.find_last_of('.');
-                        if (dot != std::string::npos) {
-                            values.insert(base.substr(0, dot));
+                        if (variant.file.has_value()) {
+                            AddAssetFileSpellings(*variant.file, values);
                         }
                     }
                 }
