@@ -348,7 +348,8 @@ describe("CustomisationScreen table items", () => {
 		expect(screen.getByRole("button", { name: "Equip" })).toBeInTheDocument();
 	});
 
-	it("shows a selected rule set's name and mods with no action", async () => {
+	it("shows an owned rule set's name and mods with no action", async () => {
+		shopMock.owned = new Set([...STARTERS, FACE_ID, PARTY.id]);
 		const { container } = renderSection("rules");
 
 		const card = container.querySelector<HTMLElement>(`[data-item-id="${PARTY.id}"]`);
@@ -362,6 +363,31 @@ describe("CustomisationScreen table items", () => {
 		expect(info).toHaveTextContent("Progressive");
 		expect(info).toHaveTextContent("Seven-Zero");
 		expect(info.querySelector("button")).toBeNull();
+	});
+
+	it("buys an unowned rule set from its action bar", async () => {
+		shopMock.buy.mockImplementation(async (id: string) => {
+			shopMock.owned = new Set([...shopMock.owned, id]);
+			return { ok: true, balance: 1250 };
+		});
+		const { container } = renderSection("rules");
+
+		await fireEvent.click(container.querySelector<HTMLElement>(`[data-item-id="${PARTY.id}"]`)!);
+		flushSync();
+		const buy = screen.getByRole("button", { name: /^Buy/ });
+		expect(buy).toHaveTextContent("250");
+		await fireEvent.click(buy);
+		flushSync();
+
+		const confirm = container.ownerDocument.querySelector<HTMLElement>("[data-purchase-confirm]");
+		if (!confirm) throw new Error("no purchase modal");
+		await fireEvent.click(confirm);
+
+		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith(PARTY.id));
+		await vi.waitFor(() =>
+			expect(container.ownerDocument.querySelector("[data-purchase-confirm]")).toBeNull()
+		);
+		expect(screen.queryByRole("button", { name: /^Buy/ })).toBeNull();
 	});
 });
 

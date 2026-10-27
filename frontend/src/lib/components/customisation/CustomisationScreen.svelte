@@ -30,6 +30,7 @@
 	import { storeShopSpace, type CollectionSection } from "$stores/shopSpace.svelte";
 
 	type TableSection = "cards" | "board" | "rules";
+	type ShopEntry = CatalogueItem | RuleSetItem;
 
 	const TABLE_SECTIONS = new Set<CollectionSection>(["cards", "board", "rules"]);
 	const COSMETIC_SLOTS = new Set<string>(["card_face", "card_back", "playmat"]);
@@ -47,7 +48,7 @@
 	let selectedRuleSet = $state<RuleSetItem | null>(null);
 	let equipFailed = $state(false);
 
-	let confirming = $state<CatalogueItem | null>(null);
+	let confirming = $state<ShopEntry | null>(null);
 	let buying = $state(false);
 	let buyError = $state<BuyFailure | null>(null);
 
@@ -151,6 +152,10 @@
 			: shopItemText(itemLabelKey(item.id), item.name, locale);
 	}
 
+	function isRuleSetOwned(item: RuleSetItem): boolean {
+		return ownedIds.has(item.id) || item.starter;
+	}
+
 	function modName(id: string): string {
 		return shopItemText(`rule_label_${id}`, readableModId(id), locale);
 	}
@@ -178,9 +183,10 @@
 	}
 
 	function openPurchase(): void {
-		if (selectedItem === null) return;
+		const entry = selectedItem ?? selectedRuleSet;
+		if (entry === null) return;
 		buyError = null;
-		confirming = selectedItem;
+		confirming = entry;
 	}
 
 	/** CONFIRM: buy the item and close on success, else keep the reason. */
@@ -277,6 +283,18 @@
 			{/each}
 		</ul>
 	</div>
+	{#if !isRuleSetOwned(item)}
+		<button
+			type="button"
+			class="btn action-primary"
+			aria-label="{buyLabel}, {item.price} {currencyName}"
+			onclick={openPurchase}
+		>
+			<span>{buyLabel}</span>
+			<BlankIcon />
+			<span>{item.price}</span>
+		</button>
+	{/if}
 {/snippet}
 
 <div class="customisation-screen" style:background-color={HOME_BACKGROUND_HINT_CSS}>
