@@ -30,6 +30,9 @@ export interface EntityDef {
 
 export interface EntityRuntimeOptions {
 	maxEntities?: number;
+	/** Reserved lifecycle hooks (see `entityRenderer.ts`). The Threlte
+	 *  `EntityLayer` renders from `live` instead; absent means the no-op
+	 *  renderer, so the runtime stays headless. */
 	renderer?: EntityRenderer;
 	registry?: ComponentRegistry;
 }
@@ -48,10 +51,20 @@ function defaultRegistry(): ComponentRegistry {
 	return registry;
 }
 
+/**
+ * All positions in an `Entity`'s state — `position`, `offset` and every value
+ * in `state.anchors` — are **board-local and pre-yaw**. They use the same
+ * unrotated frame as the playmat, the seats and the table-bound card anchors,
+ * because `EntityLayer` is mounted inside `Scene3D`'s rotating board group:
+ * the spectator yaw is applied by that parent group and must never be folded
+ * into these values. Any future card/seat anchor resolution has to resolve
+ * into this same unrotated frame.
+ */
 export class EntityRuntime {
 	#nextId = 1;
-	/** Reactive map the renderer can observe (mirrors cardRegistry's
-	 *  SvelteSet idiom); a no-op renderer only needs the callbacks. */
+	/** Reactive map the Threlte entity layer observes: spawn/despawn drive what
+	 *  it mounts (mirrors cardRegistry's SvelteSet idiom). The optional
+	 *  `EntityRenderer` callbacks stay reserved for a non-Threlte renderer. */
 	#entities = new SvelteMap<number, Entity>();
 	#handles = new Map<string, number>();
 	/** Shared anchor map: anchor address -> entity instanceId, written by
@@ -186,6 +199,12 @@ export class EntityRuntime {
 		return this.#entities.size;
 	}
 
+	/** Read-only reactive view for the render layer (SvelteMap iteration tracks
+	 *  spawn/despawn; state changes are read per tick, not through this map). */
+	get live(): ReadonlyMap<number, Entity> {
+		return this.#entities;
+	}
+
 	#uniqueHandle(requested: string): string {
 		if (!this.#handles.has(requested)) return requested;
 		let suffix = 2;
@@ -205,8 +224,9 @@ export class EntityRuntime {
 		}
 	}
 
-	/** Resolve every anchor address this entity references into concrete world
-	 *  positions, stashing them on `state.anchors` for the pure systems. */
+	/** Resolve every anchor address this entity references into concrete
+	 *  board-local, pre-yaw positions (see the class doc), stashing them on
+	 *  `state.anchors` for the pure systems. */
 	#resolveAnchors(entity: Entity): void {
 		const refs = new Set<string>();
 		for (const name of ["movement.arc", "movement.linear", "movement.ballistic"]) {

@@ -7,7 +7,7 @@
  * throws, so a mod-authored def degrades instead of wedging the queue.
  */
 
-/** A world-space position/tuple. */
+/** A 3-component position/direction tuple in the board's local, pre-yaw frame. */
 export type Vec3 = [number, number, number];
 
 /** Mutable per-entity runtime state, produced by component `create`/systems. */

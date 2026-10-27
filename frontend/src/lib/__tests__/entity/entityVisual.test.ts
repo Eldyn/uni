@@ -1,0 +1,185 @@
+import { describe, expect, it } from "vitest";
+import {
+	DEFAULT_EMOJI_SIZE,
+	DEFAULT_SPRITE_SIZE,
+	entityPose,
+	entityVisual
+} from "$components/game/entity/entityVisual";
+import { contentHashFromUrl } from "$components/game/assetHash";
+import { EntityRuntime } from "$components/game/entity/entityRuntime.svelte";
+import type { Entity } from "$components/game/entity/registry";
+import { storeTableSpin } from "$stores/tableSpin.svelte";
+
+function entity(components: Record<string, unknown>, state: Record<string, unknown> = {}): Entity {
+	return { instanceId: 1, defId: "test:entity", components, state };
+}
+
+describe("entityVisual", () => {
+	it("reads an emoji glyph and its size", () => {
+		expect(entityVisual(entity({ "visual.emoji": { glyph: "🎲", size: 0.4 } }))).toEqual({
+			kind: "emoji",
+			glyph: "🎲",
+			size: 0.4
+		});
+		expect(entityVisual(entity({ "visual.emoji": { glyph: "🎲" } }))).toEqual({
+			kind: "emoji",
+			glyph: "🎲",
+			size: DEFAULT_EMOJI_SIZE
+		});
+	});
+
+	const SPRITE_URL = "/assets/uni/base/sprite/2/0123456789abcdef";
+	const SPRITE_HASH = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+	const LEGACY_URL = "/assets/mod/a/b/sprite/2/fedcba9876543210";
+
+	it("reads a legacy hash-suffixed sprite URL and its size", () => {
+		expect(entityVisual(entity({ "visual.sprite": { sprite: LEGACY_URL, size: 2 } }))).toEqual({
+			kind: "sprite",
+			url: LEGACY_URL,
+			size: 2
+		});
+		expect(entityVisual(entity({ "visual.sprite": { sprite: LEGACY_URL } }))).toEqual({
+			kind: "sprite",
+			url: LEGACY_URL,
+			size: DEFAULT_SPRITE_SIZE
+		});
+	});
+
+	it("prefers the server-resolved URL and carries its hash", () => {
+		const visual = entityVisual(
+			entity({
+				"visual.sprite": { sprite: "coin", url: SPRITE_URL, hash: SPRITE_HASH, size: 2 }
+			})
+		);
+
+		expect(visual).toEqual({
+			kind: "sprite",
+			url: SPRITE_URL,
+			hash: SPRITE_HASH,
+			size: 2
+		});
+	});
+
+	it("falls back to the authored URL when the resolved URL is unusable", () => {
+		for (const url of [undefined, null, "", 7, {}]) {
+			expect(entityVisual(entity({ "visual.sprite": { sprite: LEGACY_URL, url } }))).toEqual({
+				kind: "sprite",
+				url: LEGACY_URL,
+				size: DEFAULT_SPRITE_SIZE
+			});
+		}
+	});
+
+	it("rejects a bare authored token as unrenderable", () => {
+		expect(entityVisual(entity({ "visual.sprite": { sprite: "coin" } }))).toBeNull();
+		expect(entityVisual(entity({ "visual.sprite": { sprite: "coin", size: 2 } }))).toBeNull();
+		expect(
+			entityVisual(entity({ "visual.sprite": { sprite: "/assets/cards/base.png" } }))
+		).toBeNull();
+	});
+
+	it("returns null when only a hash is present", () => {
+		expect(entityVisual(entity({ "visual.sprite": { hash: SPRITE_HASH } }))).toBeNull();
+		expect(entityVisual(entity({ "visual.sprite": { hash: SPRITE_HASH, size: 2 } }))).toBeNull();
+	});
+
+	it("omits a non-verifiable hash so the URL prefix is used", () => {
+		const malformed = [
+			undefined,
+			null,
+			"",
+			"   ",
+			7,
+			{},
+			"0123456789abcde", // odd length
+			"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef00", // too long
+			"zzzzzzzzzzzzzzzz" // not hex
+		];
+		for (const hash of malformed) {
+			const visual = entityVisual(entity({ "visual.sprite": { url: SPRITE_URL, hash } }));
+			expect(visual).toEqual({ kind: "sprite", url: SPRITE_URL, size: DEFAULT_SPRITE_SIZE });
+			expect(visual).not.toHaveProperty("hash");
+			if (visual?.kind !== "sprite") throw new Error("expected a sprite visual");
+			expect(contentHashFromUrl(visual.url)).toBe("0123456789abcdef");
+		}
+	});
+
+	it("accepts uppercase hex and base64url hashes", () => {
+		for (const hash of [
+			SPRITE_HASH.toUpperCase(),
+			"A".repeat(43) // 32-byte digest as unpadded base64url
+		]) {
+			expect(entityVisual(entity({ "visual.sprite": { url: SPRITE_URL, hash } }))).toMatchObject({
+				url: SPRITE_URL,
+				hash
+			});
+		}
+	});
+
+	it("returns null for a model-only or malformed entity", () => {
+		expect(entityVisual(entity({ "visual.model": { model: "dice" } }))).toBeNull();
+		expect(entityVisual(entity({ "visual.emoji": { glyph: "" } }))).toBeNull();
+		expect(entityVisual(entity({ "visual.sprite": { sprite: 7 } }))).toBeNull();
+		expect(entityVisual(entity({ "visual.sprite": { sprite: "", url: "" } }))).toBeNull();
+		expect(entityVisual(entity({ "visual.sprite": { url: 7 } }))).toBeNull();
+		expect(entityVisual(entity({ "visual.sprite": {} }))).toBeNull();
+		expect(entityVisual(entity({}))).toBeNull();
+	});
+
+	it("falls back to sane sizes for non-positive values", () => {
+		expect(entityVisual(entity({ "visual.emoji": { glyph: "🎲", size: 0 } }))).toMatchObject({
+			size: DEFAULT_EMOJI_SIZE
+		});
+		expect(
+			entityVisual(entity({ "visual.sprite": { sprite: LEGACY_URL, size: -2 } }))
+		).toMatchObject({ size: DEFAULT_SPRITE_SIZE });
+	});
+});
+
+describe("entityPose", () => {
+	it("adds the motion offset to the position", () => {
+		const pose = entityPose(entity({}, { position: [1, 2, 3], offset: [0.5, -1, 2] }));
+
+		expect(pose.position).toEqual([1.5, 1, 5]);
+	});
+
+	it("rotates around the spin axis, defaulting to y", () => {
+		expect(entityPose(entity({}, { angle: Math.PI })).rotation).toEqual([0, Math.PI, 0]);
+		expect(entityPose(entity({}, { angle: 1, spinAxis: "x" })).rotation).toEqual([1, 0, 0]);
+		expect(entityPose(entity({}, { angle: 2, spinAxis: "z" })).rotation).toEqual([0, 0, 2]);
+	});
+
+	it("degrades a malformed state to the origin", () => {
+		expect(entityPose(entity({}, { position: "nowhere", angle: "fast" }))).toEqual({
+			position: [0, 0, 0],
+			rotation: [0, 0, 0]
+		});
+	});
+
+	it("leaves the board-local position unrotated whatever the board yaw", () => {
+		const previousYaw = storeTableSpin.boardRotationY;
+		storeTableSpin.boardRotationY = Math.PI / 2;
+		try {
+			const pose = entityPose(entity({}, { position: [1, 0, 0], offset: [0, 1, 0] }));
+			// Scene3D mounts EntityLayer inside the rotating board group, so the
+			// yaw belongs to the parent. Folding it in here would apply it twice.
+			expect(pose.position).toEqual([1, 1, 0]);
+		} finally {
+			storeTableSpin.boardRotationY = previousYaw;
+		}
+	});
+});
+
+describe("EntityRuntime live view", () => {
+	it("reflects spawn and despawn", () => {
+		const runtime = new EntityRuntime();
+		runtime.define("test:dice", { components: { "visual.emoji": { glyph: "🎲" } } });
+
+		const id = runtime.spawn("test:dice");
+		expect([...runtime.live.keys()]).toEqual([id]);
+		expect(runtime.live.get(id)?.defId).toBe("test:dice");
+
+		runtime.despawn(id);
+		expect(runtime.live.size).toBe(0);
+	});
+});

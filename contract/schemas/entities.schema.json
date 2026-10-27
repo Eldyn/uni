@@ -64,8 +64,23 @@
       "type": "object",
       "required": ["sprite"],
       "additionalProperties": true,
+      "description": "`url` and `hash` are server-owned: the server adds them when `sprite` resolves against the owning mod's asset bundle and drops any authored value, so a mod cannot point the client at an unverified address. `sprite` and `size` stay authored.",
       "properties": {
-        "sprite": { "type": "string" }
+        "sprite": {
+          "type": "string",
+          "description": "Asset slot token in the mod's `sprite` bundle; the server resolves it to a served URL plus content hash."
+        },
+        "url": {
+          "type": "string",
+          "readOnly": true,
+          "description": "Server-added resolved asset URL. Authored values are dropped from the published defs."
+        },
+        "hash": {
+          "type": "string",
+          "readOnly": true,
+          "description": "Server-added full content hash of the resolved file. Authored values are dropped from the published defs."
+        },
+        "size": { "type": "number", "minimum": 0 }
       }
     },
     "visual.emoji": {

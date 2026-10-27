@@ -2,6 +2,7 @@
 
 #include <match/engine/match_assembler.hpp>
 #include <match/modload/asset_index.hpp>
+#include <match/modload/asset_tokens.hpp>
 #include <match/modload/glossary_entries.hpp>
 #include <match/view/event_sink.hpp>
 
@@ -110,6 +111,120 @@ json ManifestArray(const Registry& registry) {
     json out = json::array();
     for (const auto& [full_id, def] : registry) {
         out.push_back(ManifestEntry(def.raw, full_id));
+    }
+    return out;
+}
+
+/** @brief True when `path` is `relative` or ends with it at a path boundary. */
+bool PathEndsWith(const std::string& path, const std::string& relative) {
+    if (relative.empty() || relative.size() > path.size()) return false;
+    if (path.compare(path.size() - relative.size(), relative.size(), relative)
+        != 0) {
+        return false;
+    }
+    return path.size() == relative.size()
+        || path[path.size() - relative.size() - 1] == '/';
+}
+
+/* INFO: only a file variant can become a URL: a glyph `value` variant is a
+ *       validator-only spelling with no file to serve. The file-variant
+ *       spellings come from `modload` so this matches validation exactly. */
+/**
+ * @brief The richest matching `sprite` file entry of a mod, or nullptr.
+ *
+ * The owning mod's bundles are searched high, medium, low; the first variant
+ * that answers to the token and has a servable file wins.
+ */
+const match::modload::AssetEntry* ResolveSpriteEntry(
+    const match::modload::LoadedMod& mod, const std::string& token,
+    const match::modload::AssetIndex& index) {
+    static constexpr match::modload::AssetTier kRichestFirst[] = {
+        match::modload::AssetTier::kHigh,
+        match::modload::AssetTier::kMedium,
+        match::modload::AssetTier::kLow,
+    };
+    for (const match::modload::AssetTier tier : kRichestFirst) {
+        for (const match::modload::AssetBundleDef& bundle : mod.assets) {
+            for (const match::modload::AssetSlot& slot : bundle.slots) {
+                if (slot.name != "sprite") continue;
+                for (const match::modload::AssetVariant& variant :
+                     slot.variants) {
+                    if (variant.tier != tier || !variant.file.has_value()) {
+                        continue;
+                    }
+                    if (!match::modload::AssetFileMatchesToken(
+                            *variant.file, token)) {
+                        continue;
+                    }
+                    for (const match::modload::AssetEntry& entry :
+                         index.entries()) {
+                        if (entry.mod_id != mod.manifest.id
+                            || entry.bundle_id != bundle.id
+                            || entry.slot != "sprite" || entry.tier != tier) {
+                            continue;
+                        }
+                        if (!PathEndsWith(entry.path, *variant.file)) continue;
+                        return &entry;
+                    }
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
+/**
+ * @brief One entity manifest entry with any `visual.sprite` URL resolved.
+ *
+ * The sprite token stays verbatim and an authored `size` is kept; `url` and
+ * `hash` are server-owned, so an authored value is always dropped before the
+ * resolved pair is added. That keeps a mod from pointing the client at an
+ * unverified address when its token does not resolve. An entity with no sprite
+ * component is returned unchanged, so emoji-only defs keep their old bytes and
+ * hash.
+ */
+json EntityManifestEntry(const match::modload::EntityDef& def,
+                         const std::string& full_id,
+                         const match::modload::LoadedMod* mod,
+                         const match::modload::AssetIndex& index) {
+    json raw = def.raw.is_object() ? def.raw : json::object();
+    auto components = raw.find("components");
+    if (components != raw.end() && components->is_object()) {
+        auto component = components->find("visual.sprite");
+        if (component != components->end() && component->is_object()) {
+            component->erase("url");
+            component->erase("hash");
+            auto token = component->find("sprite");
+            if (mod != nullptr && token != component->end()
+                && token->is_string()) {
+                const match::modload::AssetEntry* resolved = ResolveSpriteEntry(
+                    *mod, token->get<std::string>(), index);
+                if (resolved != nullptr) {
+                    (*component)["url"] = match::modload::AssetIndex::Url(
+                        resolved->mod_id, resolved->bundle_id, resolved->slot,
+                        resolved->tier, resolved->hash);
+                    (*component)["hash"] = resolved->full_hash;
+                }
+            }
+        }
+    }
+    return ManifestEntry(raw, full_id);
+}
+
+/** @brief The `defs` entity array, with sprite URLs resolved per owning mod. */
+json EntityManifestArray(const match::modload::EntityRegistry& entities,
+                         const std::vector<match::modload::LoadedMod>& mods,
+                         const match::modload::AssetIndex& index) {
+    std::unordered_map<std::string, const match::modload::LoadedMod*> by_mod;
+    by_mod.reserve(mods.size());
+    for (const match::modload::LoadedMod& mod : mods) {
+        by_mod[mod.manifest.id] = &mod;
+    }
+    json out = json::array();
+    for (const auto& [full_id, def] : entities) {
+        const auto it = by_mod.find(def.namespace_id);
+        out.push_back(EntityManifestEntry(
+            def, full_id, it == by_mod.end() ? nullptr : it->second, index));
     }
     return out;
 }
@@ -512,7 +627,7 @@ nlohmann::json DefsBuilder::Build(
     defs["properties"] = std::move(properties_json);
     // INFO: entities/presentations are client-consumed, so unlike
     //       tables they are published here, hash-addressed per def.
-    defs["entities"] = ManifestArray(content.entities);
+    defs["entities"] = EntityManifestArray(content.entities, mods, asset_index);
     // INFO: a presentation binding (v1 file root `binding`) shares the
     //       `presentations` array with the old kind. The old kind has a
     //       `target`; the client tells them apart by the bare `binding` root
