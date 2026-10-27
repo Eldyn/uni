@@ -17,6 +17,7 @@ export interface RenderSettingsState {
 	matRipple: boolean;
 	ambientDust: boolean;
 	particles: boolean;
+	cameraImpulses: boolean;
 }
 
 export class RenderSettings {
@@ -32,6 +33,7 @@ export class RenderSettings {
 		typeof window !== "undefined" && storeWebglCapability.deviceTier === "high"
 	);
 	#particles = $state<boolean>(true);
+	#cameraImpulses = $state<boolean>(true);
 
 	constructor() {
 		try {
@@ -66,6 +68,9 @@ export class RenderSettings {
 				}
 				if (typeof parsed.particles === "boolean") {
 					this.#particles = parsed.particles;
+				}
+				if (typeof parsed.cameraImpulses === "boolean") {
+					this.#cameraImpulses = parsed.cameraImpulses;
 				}
 			}
 		} catch {
@@ -145,6 +150,15 @@ export class RenderSettings {
 		this.#persist();
 	}
 
+	get cameraImpulses(): boolean {
+		return this.#cameraImpulses;
+	}
+
+	set cameraImpulses(v: boolean) {
+		this.#cameraImpulses = v;
+		this.#persist();
+	}
+
 	/** Combines the saved toggle with the reduced-motion and animation-enabled
 	 *  runtime gates. Reduced motion never mutates `#matRipple` itself. */
 	get matRippleActive(): boolean {
@@ -169,6 +183,18 @@ export class RenderSettings {
 		);
 	}
 
+	/** Combines the saved toggle with the reduced-motion, animation-enabled and
+	 *  quality-tier gates: camera impulses are never played on the `low` tier.
+	 *  None of the gates mutate `#cameraImpulses` itself. */
+	get cameraImpulsesActive(): boolean {
+		return (
+			this.#cameraImpulses &&
+			!storeWebglCapability.reducedMotion &&
+			storeAnimation.enabled &&
+			storePresentation.tier !== "low"
+		);
+	}
+
 	#persist(): void {
 		try {
 			if (typeof localStorage === "undefined") return;
@@ -180,7 +206,8 @@ export class RenderSettings {
 				autoScrollOnEdgeCreep: this.#autoScrollOnEdgeCreep,
 				matRipple: this.#matRipple,
 				ambientDust: this.#ambientDust,
-				particles: this.#particles
+				particles: this.#particles,
+				cameraImpulses: this.#cameraImpulses
 			};
 			localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(data));
 		} catch {
@@ -218,6 +245,10 @@ export class RenderSettings {
 
 	setParticles(v: boolean): void {
 		this.particles = v;
+	}
+
+	setCameraImpulses(v: boolean): void {
+		this.cameraImpulses = v;
 	}
 }
 

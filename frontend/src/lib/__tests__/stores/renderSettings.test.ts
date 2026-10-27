@@ -19,6 +19,7 @@ describe("RenderSettings store", () => {
 		expect(store.autoScrollOnEdgeCreep).toBe(true);
 		expect(store.matRipple).toBe(true);
 		expect(store.particles).toBe(true);
+		expect(store.cameraImpulses).toBe(true);
 	});
 
 	it("persists updates to localStorage via property assignments", () => {
@@ -45,6 +46,7 @@ describe("RenderSettings store", () => {
 		store.setMatRipple(false);
 		store.setAmbientDust(true);
 		store.setParticles(false);
+		store.setCameraImpulses(false);
 
 		const persisted = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY)!);
 		expect(persisted).toEqual({
@@ -55,7 +57,8 @@ describe("RenderSettings store", () => {
 			autoScrollOnEdgeCreep: false,
 			matRipple: false,
 			ambientDust: true,
-			particles: false
+			particles: false,
+			cameraImpulses: false
 		});
 	});
 
@@ -71,6 +74,7 @@ describe("RenderSettings store", () => {
 				matRipple: false,
 				ambientDust: true,
 				particles: false,
+				cameraImpulses: false,
 				removedSettingKey: "legacy-value"
 			})
 		);
@@ -83,6 +87,7 @@ describe("RenderSettings store", () => {
 		expect(store.matRipple).toBe(false);
 		expect(store.ambientDust).toBe(true);
 		expect(store.particles).toBe(false);
+		expect(store.cameraImpulses).toBe(false);
 	});
 
 	it("handles malformed JSON in localStorage gracefully", () => {
@@ -122,6 +127,7 @@ describe("RenderSettings store", () => {
 		expect(store.matRipple).toBe(true);
 		expect(typeof store.ambientDust).toBe("boolean");
 		expect(store.particles).toBe(true);
+		expect(store.cameraImpulses).toBe(true);
 	});
 
 	it("round-trips the particles toggle through the persistence key", () => {
@@ -132,6 +138,16 @@ describe("RenderSettings store", () => {
 		const reloaded = new RenderSettings();
 		expect(reloaded.particles).toBe(false);
 		expect(reloaded.particlesActive).toBe(false);
+	});
+
+	it("round-trips the cameraImpulses toggle through the persistence key", () => {
+		const store = new RenderSettings();
+		store.cameraImpulses = false;
+		expect(localStorage.getItem(SETTINGS_STORAGE_KEY)).toContain('"cameraImpulses":false');
+
+		const reloaded = new RenderSettings();
+		expect(reloaded.cameraImpulses).toBe(false);
+		expect(reloaded.cameraImpulsesActive).toBe(false);
 	});
 });
 
@@ -303,5 +319,84 @@ describe("RenderSettings particlesActive gates", () => {
 		storeAnimation.enabled = true;
 
 		expect(store.particlesActive).toBe(false);
+	});
+});
+
+describe("RenderSettings cameraImpulsesActive gates", () => {
+	const originalHardwareAccelerated = storeWebglCapability.hardwareAccelerated;
+	const originalReducedMotion = storeWebglCapability.reducedMotion;
+	const originalAnimationEnabled = storeAnimation.enabled;
+	const originalQuality = storePresentation.quality;
+
+	beforeEach(() => {
+		localStorage.clear();
+		storeWebglCapability.hardwareAccelerated = true;
+		storeWebglCapability.reducedMotion = false;
+		storeAnimation.enabled = true;
+		storePresentation.quality = "high";
+	});
+
+	afterEach(() => {
+		storeWebglCapability.hardwareAccelerated = originalHardwareAccelerated;
+		storeWebglCapability.reducedMotion = originalReducedMotion;
+		storeAnimation.enabled = originalAnimationEnabled;
+		storePresentation.quality = originalQuality;
+	});
+
+	it("is true when the toggle is on and no gate is engaged", () => {
+		const store = new RenderSettings();
+		expect(store.cameraImpulses).toBe(true);
+		expect(store.cameraImpulsesActive).toBe(true);
+	});
+
+	it("is false when the toggle is off and true again once it is switched back on", () => {
+		const store = new RenderSettings();
+		store.cameraImpulses = false;
+		expect(store.cameraImpulsesActive).toBe(false);
+
+		store.cameraImpulses = true;
+		expect(store.cameraImpulsesActive).toBe(true);
+	});
+
+	it("is false under reduced motion while the saved toggle stays true", () => {
+		const store = new RenderSettings();
+		storeWebglCapability.reducedMotion = true;
+
+		expect(store.cameraImpulsesActive).toBe(false);
+		expect(store.cameraImpulses).toBe(true);
+	});
+
+	it("is false when animations are disabled while the saved toggle stays true", () => {
+		const store = new RenderSettings();
+		storeAnimation.enabled = false;
+
+		expect(store.cameraImpulsesActive).toBe(false);
+		expect(store.cameraImpulses).toBe(true);
+	});
+
+	it("is false on the low quality tier while the saved toggle stays true", () => {
+		const store = new RenderSettings();
+		storePresentation.quality = "low";
+		expect(storePresentation.tier).toBe("low");
+
+		expect(store.cameraImpulsesActive).toBe(false);
+		expect(store.cameraImpulses).toBe(true);
+	});
+
+	it("is true on the medium quality tier", () => {
+		const store = new RenderSettings();
+		storePresentation.quality = "medium";
+		expect(storePresentation.tier).toBe("medium");
+
+		expect(store.cameraImpulsesActive).toBe(true);
+	});
+
+	it("is false on the low tier even when reduced motion and animation gates are clear", () => {
+		const store = new RenderSettings();
+		storePresentation.quality = "low";
+		storeWebglCapability.reducedMotion = false;
+		storeAnimation.enabled = true;
+
+		expect(store.cameraImpulsesActive).toBe(false);
 	});
 });
