@@ -452,6 +452,44 @@ describe("AvatarSection slot grid", () => {
 });
 
 describe("AvatarSection focus and semantics", () => {
+	it("moves focus to the open slot's tab, and back to its row on All parts", async () => {
+		const { container } = render(AvatarSection);
+		flushSync();
+
+		row(container, "eyes").focus();
+		await fireEvent.click(row(container, "eyes"));
+		await vi.waitFor(() =>
+			expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Eyes" }))
+		);
+
+		await fireEvent.click(screen.getByRole("button", { name: /all parts/i }));
+		await vi.waitFor(() => expect(document.activeElement).toBe(row(container, "eyes")));
+	});
+
+	it("keeps focus in the section when the parent changes the active slot", async () => {
+		const { container, rerender } = render(AvatarSection, { props: { activeSlot: "mask" } });
+		flushSync();
+		expect(document.activeElement).toBe(document.body);
+
+		await rerender({ activeSlot: null });
+		await vi.waitFor(() => expect(document.activeElement).toBe(row(container, "mask")));
+
+		await rerender({ activeSlot: "mouth" });
+		await vi.waitFor(() =>
+			expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Mouth" }))
+		);
+	});
+
+	it("labels the slot content as the panel of the selected tab", () => {
+		render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+
+		const tab = screen.getByRole("tab", { name: "Eyes" });
+		const panel = screen.getByRole("tabpanel", { name: "Eyes" });
+		expect(tab).toHaveAttribute("aria-controls", panel.id);
+		expect(within(panel).getByRole("heading", { name: "Owned" })).toBeInTheDocument();
+	});
+
 	it("never puts a locked secret's real id in the page", () => {
 		const catalogue = avatarFixture();
 		const wide = catalogue.items.find((entry) => entry.id === "uni:eyes_wide");

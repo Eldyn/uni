@@ -6,7 +6,7 @@
      only ever sends the worn look, and leaving the section drops every
      try-on, so nothing the account does not own is saved. -->
 <script lang="ts">
-	import { onMount, untrack } from "svelte";
+	import { onMount, tick, untrack } from "svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import CollectionTile from "$components/collection/CollectionTile.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
@@ -264,14 +264,35 @@
 
 	/** The one path into a slot or the list, for a tap and for the parent alike. */
 	function applySlot(next: AvatarSlot | null): void {
+		const previous = slot;
 		slot = next;
 		selectedId = null;
 		equipFailed = false;
 		activeIndex = { featured: 0, owned: 0, all: 0 };
+		if (previous !== next) void restoreFocus(previous, next);
 	}
+
+	/**
+	 * The button that moved the view is gone once it re-renders, so focus moves
+	 * to the open slot's tab, or back to the row of the slot just left.
+	 */
+	async function restoreFocus(previous: AvatarSlot | null, next: AvatarSlot | null): Promise<void> {
+		await tick();
+		const selector =
+			next !== null ? '[role="tab"][aria-selected="true"]' : `.slot-row[data-slot="${previous}"]`;
+		sectionEl?.querySelector<HTMLElement>(selector)?.focus();
+	}
+
+	let sectionEl = $state<HTMLElement | null>(null);
+	let slotSynced = false;
 
 	$effect(() => {
 		const next = activeSlot;
+		// INFO: the first run is the mount value, which must not take focus.
+		if (!slotSynced) {
+			slotSynced = true;
+			return;
+		}
 		untrack(() => applySlot(next));
 	});
 
@@ -472,7 +493,7 @@
 {#if guest}
 	<p class="avatar-guest">{guestLabel}</p>
 {:else}
-	<div class="avatar-section" data-slot={slot ?? "list"}>
+	<div class="avatar-section" data-slot={slot ?? "list"} bind:this={sectionEl}>
 		<div class="avatar-layout">
 			<div class="avatar-side">
 				<div class="avatar-stage-box" data-equipped={domIdOf(draftItemId)}>
@@ -619,6 +640,8 @@
 									type="button"
 									role="tab"
 									class="slot-icon"
+									id="{sectionId}-tab-{def.id}"
+									aria-controls="{sectionId}-panel"
 									aria-selected={def.id === slot}
 									aria-label={slotLabel(def)}
 									title={slotLabel(def)}
@@ -631,35 +654,42 @@
 						</div>
 					</div>
 
-					{#if openDef}
-						<h2 class="slot-title">{slotLabel(openDef)}</h2>
-					{/if}
-
-					{#if equipFailed}
-						<p class="slot-error" role="alert">{equipFailedText}</p>
-					{/if}
-					{#if slotBlocked}
-						<p class="slot-blocked">{blockNote}</p>
-					{/if}
-
-					{#key slot}
-						{#if blocks.featured.length > 0}
-							<section class="collection-block" aria-labelledby="{sectionId}-featured">
-								<h3 class="collection-heading" id="{sectionId}-featured">{featuredTitle}</h3>
-								{@render itemList("featured", blocks.featured, false)}
-							</section>
+					<div
+						class="slot-panel"
+						role="tabpanel"
+						id="{sectionId}-panel"
+						aria-labelledby="{sectionId}-tab-{slot}"
+					>
+						{#if openDef}
+							<h2 class="slot-title">{slotLabel(openDef)}</h2>
 						{/if}
 
-						<section class="collection-block" aria-labelledby="{sectionId}-owned">
-							<h3 class="collection-heading" id="{sectionId}-owned">{ownedTitle}</h3>
-							{@render itemList("owned", blocks.owned, allowNone)}
-						</section>
+						{#if equipFailed}
+							<p class="slot-error" role="alert">{equipFailedText}</p>
+						{/if}
+						{#if slotBlocked}
+							<p class="slot-blocked">{blockNote}</p>
+						{/if}
 
-						<section class="collection-block" aria-labelledby="{sectionId}-all">
-							<h3 class="collection-heading" id="{sectionId}-all">{allTitle}</h3>
-							{@render itemList("all", blocks.all, false)}
-						</section>
-					{/key}
+						{#key slot}
+							{#if blocks.featured.length > 0}
+								<section class="collection-block" aria-labelledby="{sectionId}-featured">
+									<h3 class="collection-heading" id="{sectionId}-featured">{featuredTitle}</h3>
+									{@render itemList("featured", blocks.featured, false)}
+								</section>
+							{/if}
+
+							<section class="collection-block" aria-labelledby="{sectionId}-owned">
+								<h3 class="collection-heading" id="{sectionId}-owned">{ownedTitle}</h3>
+								{@render itemList("owned", blocks.owned, allowNone)}
+							</section>
+
+							<section class="collection-block" aria-labelledby="{sectionId}-all">
+								<h3 class="collection-heading" id="{sectionId}-all">{allTitle}</h3>
+								{@render itemList("all", blocks.all, false)}
+							</section>
+						{/key}
+					</div>
 				{/if}
 			</div>
 		</div>
@@ -718,12 +748,16 @@
 		min-height: 12rem;
 	}
 
-	.avatar-main {
+	.avatar-main,
+	.slot-panel {
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
-		order: 2;
 		min-width: 0;
+	}
+
+	.avatar-main {
+		order: 2;
 	}
 
 	/* INFO: in portrait the colours sit right under the sticky stage, above
