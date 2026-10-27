@@ -9,6 +9,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { flushSync } from "svelte";
 import MockThrelte from "$lib/__tests__/components/MockThrelte.svelte";
 import CustomisationScreen from "$components/customisation/CustomisationScreen.svelte";
+import screenSource from "../../components/customisation/CustomisationScreen.svelte?raw";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
 import { setShopBackend, storeShop } from "$lib/stores/shop.svelte";
 import { avatarFixture, FIXTURE_BOB } from "$lib/__tests__/avatar/avatarFixture";
@@ -514,5 +515,24 @@ describe("CustomisationScreen nav context", () => {
 		unmount();
 
 		expect(storeNavContext.current).toBeUndefined();
+	});
+});
+
+describe("CustomisationScreen styles", () => {
+	function rule(selector: string): string {
+		const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		return screenSource.match(new RegExp(`${escaped}\\s*\\{[^}]*\\}`))?.[0] ?? "";
+	}
+
+	it("draws Coming soon on a theme panel so it reads on the dark backdrop", () => {
+		const comingSoon = rule(".collection-coming-soon");
+		expect(comingSoon).toMatch(/background:\s*color-mix\(in srgb, var\(--surface\)/);
+		expect(comingSoon).toMatch(/color:\s*var\(--text-h\)/);
+	});
+
+	it("keeps the action bar slightly translucent so the backdrop never shows a hole", () => {
+		expect(rule(".collection-action")).toMatch(
+			/background:\s*color-mix\(in srgb, var\(--surface\) 97%, transparent\)/
+		);
 	});
 });

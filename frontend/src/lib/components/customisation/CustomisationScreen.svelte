@@ -388,7 +388,9 @@
 		gap: 0.75rem;
 		padding: 0.75rem;
 		border: 2px solid var(--border);
-		background: var(--surface);
+		/* INFO: not fully opaque on purpose: Chrome culls the backdrop canvas
+		   under an opaque layer at a wrong offset and leaves a flat hole. */
+		background: color-mix(in srgb, var(--surface) 97%, transparent);
 	}
 
 	.action-info {
@@ -452,12 +454,14 @@
 		min-height: 44px;
 	}
 
+	/* INFO: the screen sits on the dark backdrop in both themes, so the line
+	   gets a theme panel to stay readable. */
 	.collection-coming-soon {
-		display: grid;
-		flex: 1;
-		place-items: center;
-		margin: 0;
-		padding: 2rem 1rem;
+		align-self: center;
+		margin: auto 0;
+		padding: 1.25rem 1.5rem;
+		border: 2px solid var(--border);
+		background: color-mix(in srgb, var(--surface) 97%, transparent);
 		font-family: var(--pypx);
 		font-weight: 800;
 		font-size: 1.1rem;
