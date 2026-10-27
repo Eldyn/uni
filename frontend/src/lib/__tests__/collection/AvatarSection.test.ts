@@ -13,6 +13,7 @@ import { setShopBackend } from "$lib/stores/shop.svelte";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
 import { avatarFixture } from "$lib/__tests__/avatar/avatarFixture";
 import type { Loadout } from "$lib/avatar/types";
+import type { AvatarSaveResult } from "$stores/avatar.svelte";
 import { storeAvatar } from "$stores/avatar.svelte";
 
 vi.mock("@threlte/core", () => ({
@@ -76,6 +77,18 @@ function tile(container: HTMLElement, id: string): HTMLElement {
 	const found = container.querySelector<HTMLElement>(`.collection-tile[data-item-id="${id}"]`);
 	if (!found) throw new Error(`no tile for ${id}`);
 	return found;
+}
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((done) => (resolve = done));
+	return { promise, resolve };
+}
+
+/** Lets every pending save continuation run. */
+async function settle(): Promise<void> {
+	await new Promise((done) => setTimeout(done, 0));
+	flushSync();
 }
 
 function savedCalls(): Loadout[] {
@@ -222,6 +235,63 @@ describe("AvatarSection slot grid", () => {
 		);
 		expect(tile(container, "uni:hat_cap")).toHaveAttribute("data-equipped", "false");
 		expect(container.querySelector(".none-tile")).toHaveAttribute("data-equipped", "true");
+	});
+
+	it("ignores an earlier failed save once a later save succeeds", async () => {
+		shopMock.owned = new Set([...STARTERS, "uni:hat_cap", "uni:hat_float"]);
+		const first = deferred<AvatarSaveResult>();
+		const second = deferred<AvatarSaveResult>();
+		vi.mocked(storeAvatar.save)
+			.mockReturnValueOnce(first.promise)
+			.mockReturnValueOnce(second.promise);
+		const { container } = render(AvatarSection, { props: { initialSlot: "head_top" } });
+		flushSync();
+
+		await fireEvent.click(tile(container, "uni:hat_cap"));
+		await fireEvent.click(tile(container, "uni:hat_float"));
+		first.resolve({ ok: false, code: "network" });
+		await settle();
+		expect(screen.queryByRole("alert")).toBeNull();
+
+		second.resolve({ ok: true });
+		await settle();
+		await vi.waitFor(() =>
+			expect(tile(container, "uni:hat_float")).toHaveAttribute("data-equipped", "true")
+		);
+		expect(screen.queryByRole("alert")).toBeNull();
+		expect(savedCalls()[1].slots.head_top?.item).toBe("uni:hat_float");
+	});
+
+	it("goes back to the last saved look when two quick saves both fail", async () => {
+		shopMock.owned = new Set([...STARTERS, "uni:hat_cap", "uni:mask_bandit"]);
+		const first = deferred<AvatarSaveResult>();
+		const second = deferred<AvatarSaveResult>();
+		vi.mocked(storeAvatar.save)
+			.mockReturnValueOnce(first.promise)
+			.mockReturnValueOnce(second.promise)
+			.mockResolvedValue({ ok: true });
+		const { container } = render(AvatarSection, { props: { initialSlot: "head_top" } });
+		flushSync();
+
+		await fireEvent.click(tile(container, "uni:hat_cap"));
+		await fireEvent.click(screen.getByRole("tab", { name: "Mask" }));
+		await fireEvent.click(tile(container, "uni:mask_bandit"));
+		first.resolve({ ok: false, code: "network" });
+		second.resolve({ ok: false, code: "network" });
+
+		await vi.waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent("Could not save your look.")
+		);
+		expect(tile(container, "uni:mask_bandit")).toHaveAttribute("data-equipped", "false");
+		await fireEvent.click(screen.getByRole("tab", { name: "Hat" }));
+		expect(tile(container, "uni:hat_cap")).toHaveAttribute("data-equipped", "false");
+
+		await fireEvent.click(screen.getByRole("tab", { name: "Mask" }));
+		await fireEvent.click(tile(container, "uni:mask_bandit"));
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(3));
+		expect(savedCalls()[2].slots.mask?.item).toBe("uni:mask_bandit");
+		expect(savedCalls()[2].slots.head_top).toBeUndefined();
+		await vi.waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 	});
 
 	it("tries on an unowned tile without saving and offers Buy", async () => {

@@ -143,6 +143,8 @@
 
 	let selectedId = $state<string | null>(null);
 	let equipFailed = $state(false);
+	let saveToken = 0;
+	let confirmedToken = 0;
 
 	let confirming = $state<CatalogueItem | null>(null);
 	let buying = $state(false);
@@ -286,16 +288,26 @@
 		tryOns = next;
 	}
 
-	/** Wears an owned look and saves it; a failure goes back to the last saved look. */
+	/**
+	 * @brief Wears an owned look and saves it.
+	 * Only the latest save may report: a failure goes back to the last look the
+	 * server accepted, the try-ons stay on show.
+	 */
 	async function commit(next: Loadout): Promise<void> {
+		const token = ++saveToken;
 		userEdited = true;
 		equipFailed = false;
 		worn = next;
 
 		const payload = revertUnowned(next, confirmed, ownedIds);
 		const result = await storeAvatar.save(cloneLoadout(payload));
-		if (result.ok) {
+		if (result.ok && token > confirmedToken) {
+			confirmedToken = token;
 			confirmed = payload;
+		}
+		if (token !== saveToken) return;
+		if (result.ok) {
+			equipFailed = false;
 			return;
 		}
 		worn = cloneLoadout(confirmed);
