@@ -65,9 +65,12 @@ const PATH_REDIRECTS: Record<string, AppScreen> = {
  * moves. The old Wardrobe screen is the collection's Avatar section.
  */
 function redirectScreen(screen: AppScreen): AppScreen {
-	if (screen !== "wardrobe") return screen;
-	storeShopSpace.section = "avatar";
-	return "collection";
+	return screen === "wardrobe" ? "collection" : screen;
+}
+
+/** The state a redirected screen id sets once its move is accepted. */
+function applyRedirect(requested: AppScreen): void {
+	if (requested === "wardrobe") storeShopSpace.section = "avatar";
 }
 
 /** Maps a screen to the URL path it should be reachable at. */
@@ -233,10 +236,12 @@ export class StoreNavigation {
 	 * @param slot The avatar slot to open, or null for the slot list.
 	 */
 	openWardrobe(slot: AvatarSlot | null = null): boolean {
+		// INFO: a refused move (a leave guard, a match) changes nothing.
+		if (!this.goto("collection")) return false;
 		this.wardrobeSlot = slot;
 		this.wardrobeRequest++;
 		storeShopSpace.section = "avatar";
-		return this.goto("collection");
+		return true;
 	}
 
 	/** @brief Reads and clears the slot the Avatar section should open on. */
@@ -412,6 +417,7 @@ export class StoreNavigation {
 			return;
 		}
 
+		applyRedirect(state.screen);
 		this.current = to;
 		this.isAuthModalOpen = state.authModalOpen;
 		this.authTab = state.authTab;
@@ -443,11 +449,16 @@ export class StoreNavigation {
 	 */
 	goto(requested: AppScreen, { replace = false }: { replace?: boolean } = {}): boolean {
 		const screen = redirectScreen(requested);
-		if (screen === this.current) return true;
+		if (screen === this.current) {
+			applyRedirect(requested);
+			return true;
+		}
 		if (this.#leaveGuard && !this.#leaveGuard(screen)) return false;
 
 		const guard = SCREEN_GUARDS[screen];
 		if (guard && !guard()) return false;
+
+		applyRedirect(requested);
 
 		if (screen === "game") {
 			this.closeVerifyModal();

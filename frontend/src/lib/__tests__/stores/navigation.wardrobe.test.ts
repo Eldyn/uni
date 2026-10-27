@@ -110,6 +110,37 @@ describe("wardrobe navigation", () => {
 		expect(nav.consumeWardrobeSlot()).toBeNull();
 	});
 
+	it("changes no collection state when a leave guard refuses the wardrobe", () => {
+		authState.isLoggedIn = true;
+		storeShopSpace.section = "cards";
+		const nav = new StoreNavigation();
+		nav.consumeWardrobeSlot();
+		const before = nav.wardrobeRequest;
+		nav.setLeaveGuard(() => false);
+
+		expect(nav.openWardrobe("eyes")).toBe(false);
+		expect(nav.goto("wardrobe")).toBe(false);
+
+		expect(nav.current).toBe("main");
+		expect(storeShopSpace.section).toBe("cards");
+		expect(nav.wardrobeRequest).toBe(before);
+		expect(nav.consumeWardrobeSlot()).toBeNull();
+	});
+
+	it("keeps the section when the wardrobe screen guard refuses a history entry", () => {
+		storeShopSpace.section = "board";
+		const nav = new StoreNavigation();
+
+		window.dispatchEvent(
+			new PopStateEvent("popstate", {
+				state: { screen: "wardrobe", authModalOpen: false, authTab: "login", settingsOpen: false }
+			})
+		);
+
+		expect(nav.current).toBe("main");
+		expect(storeShopSpace.section).toBe("board");
+	});
+
 	it("restores an old wardrobe history entry as collection", () => {
 		authState.isLoggedIn = true;
 		storeShopSpace.section = "board";
