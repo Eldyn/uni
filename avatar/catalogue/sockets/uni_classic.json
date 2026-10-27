@@ -1,7 +1,7 @@
 {
 	"shape": "uni:classic",
-	"eyes": [36, 26],
-	"mouth": [42, 40],
-	"head_top": [32, 12],
-	"body_center": [48, 62]
+	"eyes": [0, 0],
+	"mouth": [0, 0],
+	"head_top": [0, 2],
+	"body_center": [0, 0]
 }
