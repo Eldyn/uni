@@ -8,6 +8,7 @@ import {
 } from "$components/game/three/particles/particleEmitter";
 import type { ParticleOrigin } from "$components/game/three/particles/particlePool";
 import { storeParticles } from "$components/game/three/particles/particles.svelte";
+import { storeRenderSettings } from "$stores/renderSettings.svelte";
 
 /** Where a burst lands when the step has no resolvable target: the middle of
  *  the table, just above the felt so it reads as bursting out of the mat
@@ -78,10 +79,16 @@ function parseStepEmitter(step: AnimationStep): ParticleEmitter | null {
  * eagerly would fire the burst early and then leave the queue waiting on an
  * already-finished effect. `skip()` clears only a burst that actually spawned;
  * a skip before the offset must not wipe unrelated particles.
+ *
+ * A burst nobody will render — particles switched off by a gate, or no field
+ * mounted to receive it — is a no-op with no blocking timeline, so the beat
+ * never waits out a lifetime of nothing.
  */
 export function emitParticlesRenderer(step: AnimationStep, ctx: RenderContext): EffectHandle {
 	const emitter = parseStepEmitter(step);
 	if (!emitter) return noopEffectHandle();
+	if (!storeRenderSettings.particlesActive || storeParticles.sinkCount === 0)
+		return noopEffectHandle();
 	if (ctx.fastForwarding) return noopEffectHandle();
 
 	const origin = resolveBurstOrigin(step, ctx);

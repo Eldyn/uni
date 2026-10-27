@@ -1318,7 +1318,7 @@ components:
                 `emitParticles` only, reserved. A string id naming an emitter
                 def in a future registry. No such registry exists yet, so a
                 step that carries only `emitter` (with no inline `particles`
-                params) warns once and no-ops.
+                params) warns and no-ops.
         groupId:
           type: string
           description: >
