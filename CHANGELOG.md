@@ -17,6 +17,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 - **Internal: contribution sprite planes** — a composed contribution that names a sprite now renders as its own full-card plane, stacked in slot order between the art and the value layer, tinted by the contribution and loaded through the asset trust pipeline. The plane never renders until `defs` publishes a sprite URL, so every shipped mod is unchanged.
 - **Shop home** — the Shop opens on a rebuilt home: a hero row of featured items, type tiles (Avatar, Cards, Board, Rules), and shelf rows for New, On sale, Popular, themed picks and one per type. Cards show a type plate, a NEW flag and a sale flag. `avatar/catalogue/featured.json` curates the hero and themed rows, and catalogue items gain `added`, `sale` and `secret` fields (secret items stay out of the shop). The inner icon rail and the filter chips are removed.
 - **Shop item view** — tapping a shop item opens a full item view instead of the confirmation modal: a preview stage (Isolated on a grey dummy zoomed to the part, or On me), an info column, and a sticky buy bar. The always-on side preview panel is removed.
+- **My Collection rebuilt** — My Collection has a section per type (Avatar, Cards, Board, Rules), each with Featured, Owned and All views. The wardrobe now lives inside the Avatar section: a parts list with owned counts, try-on for parts you do not own, and one-tap equip for owned parts that saves at once. Cards and playmats equip from their own section.
 
 ### Changed
 
