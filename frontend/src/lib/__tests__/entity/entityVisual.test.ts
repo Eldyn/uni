@@ -8,6 +8,7 @@ import {
 import { contentHashFromUrl } from "$components/game/assetHash";
 import { EntityRuntime } from "$components/game/entity/entityRuntime.svelte";
 import type { Entity } from "$components/game/entity/registry";
+import { storeTableSpin } from "$stores/tableSpin.svelte";
 
 function entity(components: Record<string, unknown>, state: Record<string, unknown> = {}): Entity {
 	return { instanceId: 1, defId: "test:entity", components, state };
@@ -153,6 +154,19 @@ describe("entityPose", () => {
 			position: [0, 0, 0],
 			rotation: [0, 0, 0]
 		});
+	});
+
+	it("leaves the board-local position unrotated whatever the board yaw", () => {
+		const previousYaw = storeTableSpin.boardRotationY;
+		storeTableSpin.boardRotationY = Math.PI / 2;
+		try {
+			const pose = entityPose(entity({}, { position: [1, 0, 0], offset: [0, 1, 0] }));
+			// Scene3D mounts EntityLayer inside the rotating board group, so the
+			// yaw belongs to the parent. Folding it in here would apply it twice.
+			expect(pose.position).toEqual([1, 1, 0]);
+		} finally {
+			storeTableSpin.boardRotationY = previousYaw;
+		}
 	});
 });
 

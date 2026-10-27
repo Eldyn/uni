@@ -51,6 +51,15 @@ function defaultRegistry(): ComponentRegistry {
 	return registry;
 }
 
+/**
+ * All positions in an `Entity`'s state — `position`, `offset` and every value
+ * in `state.anchors` — are **board-local and pre-yaw**. They use the same
+ * unrotated frame as the playmat, the seats and the table-bound card anchors,
+ * because `EntityLayer` is mounted inside `Scene3D`'s rotating board group:
+ * the spectator yaw is applied by that parent group and must never be folded
+ * into these values. Any future card/seat anchor resolution has to resolve
+ * into this same unrotated frame.
+ */
 export class EntityRuntime {
 	#nextId = 1;
 	/** Reactive map the Threlte entity layer observes: spawn/despawn drive what
@@ -215,8 +224,9 @@ export class EntityRuntime {
 		}
 	}
 
-	/** Resolve every anchor address this entity references into concrete world
-	 *  positions, stashing them on `state.anchors` for the pure systems. */
+	/** Resolve every anchor address this entity references into concrete
+	 *  board-local, pre-yaw positions (see the class doc), stashing them on
+	 *  `state.anchors` for the pure systems. */
 	#resolveAnchors(entity: Entity): void {
 		const refs = new Set<string>();
 		for (const name of ["movement.arc", "movement.linear", "movement.ballistic"]) {

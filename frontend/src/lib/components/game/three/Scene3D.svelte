@@ -331,6 +331,11 @@
 		/>
 	</T.Group>
 
+	<!-- Entities are cosmetic table furniture, so they share the board's yaw
+	     instead of folding it into their own poses: this mount inside the
+	     rotating group IS the frame contract. `EntityLayer` must not rotate
+	     positions itself (they are board-local, pre-yaw), and it must not be
+	     moved outside this group without adding an anchor conversion. -->
 	{#if entityRuntime}
 		<EntityLayer runtime={entityRuntime} />
 	{/if}

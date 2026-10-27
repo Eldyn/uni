@@ -81,6 +81,8 @@ export function entityVisual(entity: Entity): EntityVisual {
 
 /** @brief Position and axis rotation the renderer applies each tick. */
 export interface EntityPose {
+	/** Board-local, pre-yaw: `EntityLayer`'s parent group applies the
+	 *  spectator board yaw, so the pose is never rotated here. */
 	position: Vec3;
 	/** Euler radians; only the system's spin axis is set. */
 	rotation: Vec3;
@@ -90,7 +92,9 @@ export interface EntityPose {
  * @brief Read one entity's pose from its state.
  *
  * `offset` is the jitter/oscillate channel and is added to `position`; `angle`
- * is radians around `spinAxis` (`y` when absent).
+ * is radians around `spinAxis` (`y` when absent). The result stays in the
+ * board's unrotated frame — the rotating board group above `EntityLayer`
+ * supplies the spectator yaw.
  */
 export function entityPose(entity: Entity): EntityPose {
 	const position = readVec3(entity.state.position, [0, 0, 0]);
