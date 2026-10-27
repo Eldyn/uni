@@ -50,6 +50,60 @@ describe("fxBudget env parsing (clamp + floor)", () => {
 	});
 });
 
+describe("fxBudget particle caps", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		storeFxBudget.maxParticles = DEFAULT_FX_BUDGET.maxParticles;
+		storeFxBudget.maxParticleSystems = DEFAULT_FX_BUDGET.maxParticleSystems;
+	});
+
+	it("documents the particle cap baselines", () => {
+		expect(DEFAULT_FX_BUDGET.maxParticles).toBe(2000);
+		expect(DEFAULT_FX_BUDGET.maxParticleSystems).toBe(8);
+	});
+
+	it("exposes particle caps on the store, floored at one", () => {
+		expect(storeFxBudget.maxParticles).toBeGreaterThanOrEqual(MIN_FX_BUDGET);
+		expect(storeFxBudget.maxParticleSystems).toBeGreaterThanOrEqual(MIN_FX_BUDGET);
+		expect(Number.isInteger(storeFxBudget.maxParticles)).toBe(true);
+		expect(Number.isInteger(storeFxBudget.maxParticleSystems)).toBe(true);
+	});
+
+	it("reads a VITE_-prefixed particle override and clamps it", () => {
+		vi.stubEnv("VITE_UNI_FX_MAX_PARTICLES", "0");
+		expect(readEnvInt("UNI_FX_MAX_PARTICLES", DEFAULT_FX_BUDGET.maxParticles)).toBe(MIN_FX_BUDGET);
+
+		vi.stubEnv("VITE_UNI_FX_MAX_PARTICLES", "-12");
+		expect(readEnvInt("UNI_FX_MAX_PARTICLES", DEFAULT_FX_BUDGET.maxParticles)).toBe(MIN_FX_BUDGET);
+
+		vi.stubEnv("VITE_UNI_FX_MAX_PARTICLES", "512.9");
+		expect(readEnvInt("UNI_FX_MAX_PARTICLES", DEFAULT_FX_BUDGET.maxParticles)).toBe(512);
+
+		vi.stubEnv("VITE_UNI_FX_MAX_PARTICLES", "");
+		expect(readEnvInt("UNI_FX_MAX_PARTICLES", DEFAULT_FX_BUDGET.maxParticles)).toBe(2000);
+	});
+
+	it("reads a VITE_-prefixed particle-systems override and clamps it", () => {
+		vi.stubEnv("VITE_UNI_FX_MAX_PARTICLE_SYSTEMS", "0");
+		expect(readEnvInt("UNI_FX_MAX_PARTICLE_SYSTEMS", DEFAULT_FX_BUDGET.maxParticleSystems)).toBe(
+			MIN_FX_BUDGET
+		);
+
+		vi.stubEnv("VITE_UNI_FX_MAX_PARTICLE_SYSTEMS", "4");
+		expect(readEnvInt("UNI_FX_MAX_PARTICLE_SYSTEMS", DEFAULT_FX_BUDGET.maxParticleSystems)).toBe(4);
+
+		vi.stubEnv("VITE_UNI_FX_MAX_PARTICLE_SYSTEMS", "not-a-number");
+		expect(readEnvInt("UNI_FX_MAX_PARTICLE_SYSTEMS", DEFAULT_FX_BUDGET.maxParticleSystems)).toBe(8);
+	});
+
+	it("a lowered particle budget is honoured by consumers reading the store", () => {
+		storeFxBudget.maxParticles = 1;
+		storeFxBudget.maxParticleSystems = 1;
+		expect(storeFxBudget.maxParticles).toBe(MIN_FX_BUDGET);
+		expect(storeFxBudget.maxParticleSystems).toBe(MIN_FX_BUDGET);
+	});
+});
+
 describe("fxBudget consumers honour injected budget values", () => {
 	afterEach(() => {
 		storeFxBudget.maxEntities = DEFAULT_FX_BUDGET.maxEntities;

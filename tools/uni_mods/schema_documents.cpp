@@ -882,7 +882,53 @@ const std::vector<SchemaDocument>& SchemaDocuments() {
     },
     "emitter.particles": {
       "type": "object",
-      "additionalProperties": true
+      "description": "Particle burst vocabulary shared with the `emitParticles` animation step. Every field is optional; the client defaults and clamps the parsed values.",
+      "additionalProperties": true,
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256,
+          "default": 24,
+          "description": "Particles per burst."
+        },
+        "lifetime": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.6,
+          "description": "Burst lifetime in seconds. Must be > 0; a non-positive value clamps to a small positive floor on the client."
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0,
+          "default": 4,
+          "description": "Initial speed in world units per second."
+        },
+        "spreadDeg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 360,
+          "default": 90,
+          "description": "Emission cone spread in degrees; 0 is straight ahead and 360 is a full sphere."
+        },
+        "gravity": {
+          "type": "number",
+          "default": -8,
+          "description": "Vertical acceleration in world units per second squared."
+        },
+        "size": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.08,
+          "description": "Particle quad size in world units. Must be > 0; a non-positive value clamps to a small positive floor on the client."
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "default": "#ffcc00",
+          "description": "Particle tint as `#rrggbb`."
+        }
+      }
     },
     "audio.sound": {
       "type": "object",

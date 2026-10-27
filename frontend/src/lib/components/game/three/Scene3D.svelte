@@ -13,6 +13,7 @@
 	import { storeGame, type GamePlayer } from "$stores/game.svelte";
 	import { storeSpectator } from "$stores/spectator.svelte";
 	import { storeRenderSettings } from "$stores/renderSettings.svelte";
+	import { storeFxBudget } from "$stores/fxBudget.svelte";
 	import { useCardBus } from "../card-bus.svelte";
 	import type { SceneGeometry } from "../layout/sceneGeometry";
 	import type { ViewportInfo } from "../layout/seatLayout";
@@ -32,6 +33,7 @@
 	import DrawPile3D from "./DrawPile3D.svelte";
 	import DiscardPile3D from "./DiscardPile3D.svelte";
 	import AllCards3D from "./AllCards3D.svelte";
+	import ParticleField from "./particles/ParticleField.svelte";
 	import EntityLayer from "./EntityLayer.svelte";
 	import type { EntityRuntime } from "../entity/entityRuntime.svelte";
 	import { preloadCardArt } from "./cardFaceAtlas";
@@ -363,4 +365,12 @@
 
 {#if artLoaded}
 	<AllCards3D />
+	<!-- Bursts are authored in world space: `emitParticles` resolves its target
+	     through RenderContext, which already folds the board's yaw, so the field
+	     must sit outside the rotating group — same frame as AllCards3D. Moving
+	     it under the group would apply that yaw a second time. The budget is
+	     snapshotted at mount, so this gate also decides when it re-mounts. -->
+	{#if storeRenderSettings.particlesActive && storeFxBudget.maxParticles > 0}
+		<ParticleField />
+	{/if}
 {/if}
