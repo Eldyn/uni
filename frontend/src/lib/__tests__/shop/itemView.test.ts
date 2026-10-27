@@ -4,7 +4,10 @@ import { FRAME_SIZE } from "$lib/avatar/types";
 import type { AvatarSlot, CatalogueItem, Socket } from "$lib/avatar/types";
 import { storefrontBase } from "$lib/avatar/previewLoadout";
 import {
+	ART_MARGIN,
 	DUMMY_SKIN_SWATCH,
+	MIN_SPAN,
+	WHOLE_FRAME,
 	isolatedLoadout,
 	isolatedPixelScale,
 	isolatedViewport,
@@ -65,47 +68,52 @@ describe("isolatedLoadout", () => {
 });
 
 describe("isolatedViewport", () => {
-	const catalogue = getCatalogue();
-	const shapeId = storefrontBase(null).shape;
-	const sockets = catalogue.shape_sockets[shapeId];
+	const eyesBox = { left: 26, top: 16, right: 71, bottom: 35 };
 
-	it("centres an item on its socket with the slot span", () => {
-		const view = isolatedViewport(itemInSlot("eyes", "eyes"), shapeId, catalogue);
-		expect(view.centerX).toBeCloseTo(sockets.eyes[0]);
-		expect(view.span).toBe(40);
+	it("centres on the art box with a margin", () => {
+		const view = isolatedViewport(itemInSlot("eyes"), eyesBox);
+		expect(view.centerX).toBe(48.5);
+		expect(view.span).toBe(45 + 2 * ART_MARGIN);
+		// INFO: the box centre (25.5) moves down so the square stays in the frame.
+		expect(view.centerY).toBe(view.span / 2);
 	});
 
-	it("keeps the viewport inside the frame", () => {
-		const tight = {
-			...catalogue,
-			shape_sockets: { s: { ...sockets, head_top: [2, 3] as [number, number] } }
-		};
-		const view = isolatedViewport(itemInSlot("head_top", "head_top"), "s", tight);
-		expect(view.centerY - view.span / 2).toBeGreaterThanOrEqual(0);
-		expect(view.centerX - view.span / 2).toBeGreaterThanOrEqual(0);
+	it("keeps a tiny part at the minimum span", () => {
+		const view = isolatedViewport(itemInSlot("mouth"), {
+			left: 41,
+			top: 28,
+			right: 55,
+			bottom: 33
+		});
+		expect(view.span).toBe(MIN_SPAN);
+	});
+
+	it("keeps the viewport inside the frame for art at the frame edge", () => {
+		const crown = { left: 64, top: 2, right: 96, bottom: 24 };
+		const view = isolatedViewport(itemInSlot("head_top", "head_top"), crown);
 		expect(view.centerX + view.span / 2).toBeLessThanOrEqual(FRAME_SIZE);
+		expect(view.centerY - view.span / 2).toBeGreaterThanOrEqual(0);
+		expect(view.centerX - view.span / 2).toBeLessThanOrEqual(crown.left);
+		expect(view.centerY + view.span / 2).toBeGreaterThanOrEqual(crown.bottom);
 	});
 
-	it("falls back to body_center for a bodywear item without a socket", () => {
-		const view = isolatedViewport(itemInSlot("bodywear"), shapeId, catalogue);
-		const [centerX, centerY] = sockets.body_center;
-		expect(view.span).toBe(72);
-		expect(view.centerX).toBeGreaterThanOrEqual(view.span / 2);
-		expect(Math.abs(view.centerX - centerX)).toBeLessThanOrEqual(view.span / 2);
-		expect(Math.abs(view.centerY - centerY)).toBeLessThanOrEqual(view.span / 2);
+	it("caps the span at the whole frame", () => {
+		const view = isolatedViewport(itemInSlot("motif"), {
+			left: 0,
+			top: 0,
+			right: FRAME_SIZE,
+			bottom: FRAME_SIZE
+		});
+		expect(view).toEqual(WHOLE_FRAME);
 	});
 
-	it("shows the whole frame for a shape item", () => {
-		expect(isolatedViewport(itemInSlot("shape"), shapeId, catalogue)).toEqual({
+	it("shows the whole frame for a shape item or an unknown art box", () => {
+		expect(isolatedViewport(itemInSlot("shape"), eyesBox)).toEqual(WHOLE_FRAME);
+		expect(isolatedViewport(itemInSlot("eyes"), null)).toEqual({
 			centerX: FRAME_SIZE / 2,
 			centerY: FRAME_SIZE / 2,
 			span: FRAME_SIZE
 		});
-	});
-
-	it("shows the whole frame when the shape has no socket positions", () => {
-		const view = isolatedViewport(itemInSlot("eyes", "eyes"), "missing_shape", catalogue);
-		expect(view).toEqual({ centerX: FRAME_SIZE / 2, centerY: FRAME_SIZE / 2, span: FRAME_SIZE });
 	});
 });
 

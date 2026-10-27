@@ -1,11 +1,13 @@
 <!-- The item view preview stage: a square dark panel that shows one item. An
-     avatar part shows alone on a grey dummy, zoomed on its socket (isolated),
+     avatar part shows alone on a grey dummy, zoomed on its art (isolated),
      or worn on the viewer (on me). A table cosmetic shows its own art and a set
      its hero image (poster); a missing hero image falls back to the avatar.
      The baked strip is always drawn at whole pixel scales. -->
 <script lang="ts">
 	import { BOB_LOOP_MS, bobDelayMs } from "$components/common/AvatarSprite.svelte";
 	import { shopItemText } from "$components/shop/ItemCard.svelte";
+	import type { ArtBounds } from "$lib/avatar/artBounds";
+	import { loadItemArtBounds } from "$lib/avatar/artBoundsLoader";
 	import { getCatalogue } from "$lib/avatar/catalogue";
 	import { cosmeticArtUrl } from "$lib/avatar/cosmeticArt";
 	import { wholePixelScale } from "$lib/avatar/pixelScale";
@@ -18,8 +20,8 @@
 		isolatedLoadout,
 		isolatedPixelScale,
 		isolatedViewport,
-		type PreviewMode,
-		type StageViewport
+		WHOLE_FRAME,
+		type PreviewMode
 	} from "$lib/shop/itemView";
 	import { storeI18n } from "$stores/i18n.svelte";
 
@@ -35,12 +37,6 @@
 		owned: boolean;
 		mode: PreviewMode;
 	} = $props();
-
-	const WHOLE_FRAME: StageViewport = {
-		centerX: FRAME_SIZE / 2,
-		centerY: FRAME_SIZE / 2,
-		span: FRAME_SIZE
-	};
 
 	const baked = createBakedAvatar();
 	const delayMs = bobDelayMs(Date.now());
@@ -68,8 +64,28 @@
 		return itemPreviewLoadout(item, viewer, owned);
 	});
 
+	/** The isolated item's art box: undefined while it loads, null when unknown. */
+	let artBounds = $state<{ key: string; bounds: ArtBounds | null } | undefined>(undefined);
+	const boundsKey = $derived(isolated ? `${item.id}@${isolated.shape}` : null);
+	const boundsReady = $derived(boundsKey === null || artBounds?.key === boundsKey);
+
+	$effect(() => {
+		const key = boundsKey;
+		if (!key || !isolated) return;
+		const target = item;
+		let current = true;
+		loadItemArtBounds(target, isolated.shape).then((bounds) => {
+			if (current) artBounds = { key, bounds };
+		});
+		return () => {
+			current = false;
+		};
+	});
+
 	const viewport = $derived(
-		isolated ? isolatedViewport(item, isolated.shape, getCatalogue()) : WHOLE_FRAME
+		isolated && artBounds?.key === boundsKey
+			? isolatedViewport(item, artBounds?.bounds ?? null)
+			: WHOLE_FRAME
 	);
 	const pixel = $derived(
 		isolated ? isolatedPixelScale(stageWidth, viewport.span) : wholePixelScale(stageWidth)
@@ -112,7 +128,7 @@
 			aria-hidden="true"
 			onerror={() => (failedId = item.id)}
 		/>
-	{:else if baked.url}
+	{:else if baked.url && boundsReady}
 		<div
 			class="stage-sprite"
 			data-scale={pixel}

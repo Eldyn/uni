@@ -1,9 +1,10 @@
 // The item view preview stage: an avatar part shows alone on a grey dummy
-// zoomed on its socket (isolated) or worn on the viewer (on me); a table
+// zoomed on its real art (isolated) or worn on the viewer (on me); a table
 // cosmetic shows its own art and a set its hero image (poster).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import type { ArtBounds } from "$lib/avatar/artBounds";
 import type { CatalogueItem, Loadout } from "$lib/avatar/types";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
 import { wholePixelScale } from "$lib/avatar/pixelScale";
@@ -32,6 +33,21 @@ vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 	})
 }));
 
+/** Art boxes as the real assets land on the round shape (see artBounds.test.ts). */
+const ART_BOUNDS: Record<string, ArtBounds | null> = {
+	"uni:eyes_wide": { left: 26, top: 16, right: 71, bottom: 35 },
+	"uni:hat_cap": { left: 58, top: 2, right: 96, bottom: 35 },
+	"uni:mask_bandit": { left: 62, top: 44, right: 96, bottom: 58 },
+	"uni:body_scarf": { left: 30, top: 40, right: 66, bottom: 66 },
+	"uni:motif_patches": { left: 0, top: 0, right: 96, bottom: 96 }
+};
+
+const boundsLoader = vi.hoisted(() => ({ load: vi.fn() }));
+
+vi.mock("$lib/avatar/artBoundsLoader", () => ({
+	loadItemArtBounds: boundsLoader.load
+}));
+
 import ItemStage from "$components/shop/ItemStage.svelte";
 import stageSource from "../../components/shop/ItemStage.svelte?raw";
 
@@ -53,6 +69,16 @@ function cardFaceItem(): CatalogueItem {
 	} as CatalogueItem;
 }
 
+async function isolatedSprite(container: HTMLElement): Promise<HTMLElement> {
+	await waitFor(() => expect(container.querySelector(".stage-sprite")).toBeTruthy());
+	return container.querySelector<HTMLElement>(".stage-sprite")!;
+}
+
+function spriteBox(sprite: HTMLElement): { size: number; x: number; y: number } {
+	const [x, y] = (sprite.style.transform.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+	return { size: parseFloat(sprite.style.width), x, y };
+}
+
 function renderStage(item: CatalogueItem, mode: PreviewMode, viewer: Loadout = fullLoadout()) {
 	return render(ItemStage, { props: { item, viewer, owned: false, mode } });
 }
@@ -67,6 +93,10 @@ beforeEach(() => {
 	});
 	setCatalogueForTest(avatarFixture());
 	baked.url = "blob:avatar";
+	boundsLoader.load.mockReset();
+	boundsLoader.load.mockImplementation((item: CatalogueItem) =>
+		Promise.resolve(ART_BOUNDS[item.id] ?? null)
+	);
 	baked.set.mockClear();
 	baked.destroy.mockClear();
 });
@@ -77,34 +107,61 @@ afterEach(() => {
 });
 
 describe("ItemStage", () => {
-	it("bakes the isolated dummy and zooms on the item socket", () => {
+	it("bakes the isolated dummy and zooms on the item art", async () => {
 		const item = catalogueItem("uni:eyes_wide");
 		const { container } = renderStage(item, "isolated");
 
 		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("isolated");
 		expect(baked.set).toHaveBeenLastCalledWith(isolatedLoadout(item, avatarFixture()));
+		expect(boundsLoader.load).toHaveBeenCalledWith(item, "uni:round");
 
-		const viewport = isolatedViewport(item, "uni:round", avatarFixture());
-		const sprite = container.querySelector<HTMLElement>(".stage-sprite");
-		expect(sprite?.getAttribute("data-scale")).toBe(
+		const viewport = isolatedViewport(item, ART_BOUNDS["uni:eyes_wide"]);
+		const sprite = await isolatedSprite(container);
+		expect(sprite.getAttribute("data-scale")).toBe(
 			String(isolatedPixelScale(STAGE_WIDTH, viewport.span))
 		);
-		expect(sprite?.style.transform).toMatch(/translate/);
+		expect(Number(sprite.getAttribute("data-scale"))).toBeGreaterThan(1);
 	});
 
-	it.each(["uni:eyes_wide", "uni:hat_cap", "uni:body_scarf", "uni:motif_patches"])(
-		"covers the whole stage with the zoomed %s sprite",
-		(id) => {
-			const { container } = renderStage(catalogueItem(id), "isolated");
-			const sprite = container.querySelector<HTMLElement>(".stage-sprite")!;
-			const size = parseFloat(sprite.style.width);
-			const [x, y] = (sprite.style.transform.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+	it("keeps the skeleton until the art box is known", () => {
+		boundsLoader.load.mockReturnValue(new Promise(() => {}));
+		const { container } = renderStage(catalogueItem("uni:eyes_wide"), "isolated");
 
-			expect(size).toBeGreaterThanOrEqual(STAGE_WIDTH);
-			expect(x).toBeLessThanOrEqual(0);
-			expect(y).toBeLessThanOrEqual(0);
-			expect(x + size).toBeGreaterThanOrEqual(STAGE_WIDTH);
-			expect(y + size).toBeGreaterThanOrEqual(STAGE_WIDTH);
+		expect(container.querySelector(".stage-skeleton")).toBeTruthy();
+		expect(container.querySelector(".stage-sprite")).toBeNull();
+	});
+
+	it("shows the whole frame when the art box cannot be loaded", async () => {
+		boundsLoader.load.mockResolvedValue(null);
+		const { container } = renderStage(catalogueItem("uni:eyes_wide"), "isolated");
+
+		const sprite = await isolatedSprite(container);
+		expect(sprite.getAttribute("data-scale")).toBe(String(wholePixelScale(STAGE_WIDTH)));
+	});
+
+	it.each(Object.keys(ART_BOUNDS))(
+		"shows all of the %s art and leaves no gap a zoom could fill",
+		async (id) => {
+			const bounds = ART_BOUNDS[id]!;
+			const { container } = renderStage(catalogueItem(id), "isolated");
+			const sprite = await isolatedSprite(container);
+			const { size, x, y } = spriteBox(sprite);
+			const pixel = Number(sprite.getAttribute("data-scale"));
+
+			if (size >= STAGE_WIDTH) {
+				expect(x).toBeLessThanOrEqual(0);
+				expect(y).toBeLessThanOrEqual(0);
+				expect(x + size).toBeGreaterThanOrEqual(STAGE_WIDTH);
+				expect(y + size).toBeGreaterThanOrEqual(STAGE_WIDTH);
+			} else {
+				expect(pixel).toBe(wholePixelScale(STAGE_WIDTH));
+				expect(x).toBe(Math.round((STAGE_WIDTH - size) / 2));
+			}
+
+			expect(x + bounds.left * pixel).toBeGreaterThanOrEqual(0);
+			expect(y + bounds.top * pixel).toBeGreaterThanOrEqual(0);
+			expect(x + bounds.right * pixel).toBeLessThanOrEqual(STAGE_WIDTH);
+			expect(y + bounds.bottom * pixel).toBeLessThanOrEqual(STAGE_WIDTH);
 		}
 	);
 

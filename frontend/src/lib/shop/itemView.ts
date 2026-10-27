@@ -4,9 +4,10 @@
  * item offers, the isolated dummy loadout and the stage viewport.
  */
 
+import type { ArtBounds } from "$lib/avatar/artBounds";
 import { storefrontBase, wearItem } from "$lib/avatar/previewLoadout";
 import { FRAME_SIZE } from "$lib/avatar/types";
-import type { AvatarSlot, Catalogue, CatalogueItem, Loadout, Socket } from "$lib/avatar/types";
+import type { Catalogue, CatalogueItem, Loadout } from "$lib/avatar/types";
 import { shopTypeOf } from "./itemTypes";
 
 export type PreviewMode = "isolated" | "onme" | "poster";
@@ -16,25 +17,13 @@ export type StageViewport = { centerX: number; centerY: number; span: number };
 /** INFO: the least saturated swatch of the `basic` palette (#8a8a8a). */
 export const DUMMY_SKIN_SWATCH = "basic:grey";
 
-const SLOT_SPAN: Partial<Record<AvatarSlot, number>> = {
-	eyes: 40,
-	mouth: 36,
-	head_top: 56,
-	mask: 48,
-	bodywear: 72,
-	motif: 64
-};
+/** Empty pixels kept around the art on each side of the isolated view. */
+export const ART_MARGIN = 4;
 
-const SLOT_SOCKET: Partial<Record<AvatarSlot, Socket>> = {
-	eyes: "eyes",
-	mask: "eyes",
-	mouth: "mouth",
-	head_top: "head_top",
-	bodywear: "body_center",
-	motif: "body_center"
-};
+/** The smallest isolated span, so a tiny part is not blown up past readability. */
+export const MIN_SPAN = 32;
 
-const WHOLE_FRAME: StageViewport = {
+export const WHOLE_FRAME: StageViewport = {
 	centerX: FRAME_SIZE / 2,
 	centerY: FRAME_SIZE / 2,
 	span: FRAME_SIZE
@@ -45,8 +34,9 @@ export function previewModesFor(item: CatalogueItem): PreviewMode[] {
 	return isAvatarPart ? ["isolated", "onme"] : ["poster"];
 }
 
-export function isolatedLoadout(item: CatalogueItem, catalogue: Catalogue): Loadout {
-	void catalogue;
+// INFO: `catalogue` stays in the signature so a later dummy can depend on
+// catalogue data (for example a per-shape grey) without changing callers.
+export function isolatedLoadout(item: CatalogueItem, _catalogue: Catalogue): Loadout {
 	const base = storefrontBase(null);
 	const dummy: Loadout = { shape: base.shape, skin: DUMMY_SKIN_SWATCH, slots: {} };
 	return wearItem(dummy, item, false);
@@ -60,28 +50,23 @@ export function isolatedPixelScale(stageWidth: number, span: number): number {
 	return Math.max(1, Math.floor(stageWidth / span));
 }
 
-function defaultSocketFor(slot: AvatarSlot): Socket {
-	return SLOT_SOCKET[slot] ?? "body_center";
-}
-
 function clampCentre(centre: number, span: number): number {
 	return Math.min(Math.max(centre, span / 2), FRAME_SIZE - span / 2);
 }
 
-export function isolatedViewport(
-	item: CatalogueItem,
-	shapeId: string,
-	catalogue: Catalogue
-): StageViewport {
-	if (item.slot === "shape") return WHOLE_FRAME;
-	const socket = item.socket ?? defaultSocketFor(item.slot);
-	const position = catalogue.shape_sockets[shapeId]?.[socket];
-	if (!position) return WHOLE_FRAME;
+/**
+ * The square of the frame the isolated stage zooms on: the item's real art
+ * box (see `itemArtBounds`) plus a margin. A body item, or art whose box is
+ * not known, shows the whole frame.
+ */
+export function isolatedViewport(item: CatalogueItem, bounds: ArtBounds | null): StageViewport {
+	if (item.slot === "shape" || !bounds) return WHOLE_FRAME;
 
-	const span = SLOT_SPAN[item.slot] ?? FRAME_SIZE;
+	const artSpan = Math.max(bounds.right - bounds.left, bounds.bottom - bounds.top);
+	const span = Math.min(FRAME_SIZE, Math.max(MIN_SPAN, artSpan + 2 * ART_MARGIN));
 	return {
-		centerX: clampCentre(position[0], span),
-		centerY: clampCentre(position[1], span),
+		centerX: clampCentre((bounds.left + bounds.right) / 2, span),
+		centerY: clampCentre((bounds.top + bounds.bottom) / 2, span),
 		span
 	};
 }
