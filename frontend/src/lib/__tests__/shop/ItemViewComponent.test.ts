@@ -108,6 +108,12 @@ describe("ItemView info", () => {
 		expect(plate).toHaveTextContent("Avatar");
 	});
 
+	it("falls back to the catalogue name when the item has no message", () => {
+		renderView(cardFaceItem());
+
+		expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Neon");
+	});
+
 	it("flags a new item", () => {
 		const item = { ...catalogueItem("uni:eyes_wide"), added: new Date(NOW - DAY_MS).toISOString() };
 		const { container } = renderView(item);

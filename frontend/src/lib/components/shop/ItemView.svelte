@@ -76,9 +76,7 @@
 	const ruleSet = $derived(isRuleSetItem(item) ? item : null);
 	const catalogueItem = $derived(isRuleSetItem(item) ? null : item);
 
-	const name = $derived(
-		shopItemText(itemLabelKey(item.id), ruleSet ? ruleSet.name : item.id, locale)
-	);
+	const name = $derived(shopItemText(itemLabelKey(item.id), item.name, locale));
 	const rarityName = $derived(shopItemText(rarityLabelKey(item.rarity), item.rarity, locale));
 	const shopType = $derived<ShopType>(catalogueItem ? shopTypeOf(catalogueItem) : "rules");
 	const typeMeta = $derived(SHOP_TYPE_META[shopType]);
