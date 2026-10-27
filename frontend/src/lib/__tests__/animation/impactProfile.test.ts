@@ -5,11 +5,13 @@ import {
 	MAX_HIT_STOP_MS
 } from "$components/game/animation/impactProfile";
 import {
+	addCameraOffsets,
 	cameraPunchOffset,
+	cameraZoomOffset,
 	computeCameraRig,
-	offsetCameraPosition
+	offsetCameraPosition,
+	ZERO_CAMERA_OFFSET
 } from "$components/game/layout/cameraRig";
-import { storeCameraOffset } from "$stores/cameraOffset.svelte";
 
 const SPECIAL_CARDS = [
 	{ type: "red", value: "skip" },
@@ -67,23 +69,20 @@ describe("camera offset", () => {
 	const rig = computeCameraRig({ width: 1200, height: 800, orientation: "landscape" }, 3);
 
 	it("leaves the base pose untouched with no offset", () => {
-		storeCameraOffset.clearOffset();
-		expect(offsetCameraPosition(rig, storeCameraOffset.offset)).toEqual(rig.position);
+		expect(offsetCameraPosition(rig, ZERO_CAMERA_OFFSET)).toEqual(rig.position);
 	});
 
-	it("moves the camera by the applied offset", () => {
-		storeCameraOffset.applyOffset({ x: 0.1, y: -0.2, z: 0.3 });
-		const [x, y, z] = offsetCameraPosition(rig, storeCameraOffset.offset);
+	it("moves the camera by the offset", () => {
+		const [x, y, z] = offsetCameraPosition(rig, { x: 0.1, y: -0.2, z: 0.3 });
 		expect(x).toBeCloseTo(rig.position[0] + 0.1);
 		expect(y).toBeCloseTo(rig.position[1] - 0.2);
 		expect(z).toBeCloseTo(rig.position[2] + 0.3);
-		storeCameraOffset.clearOffset();
 	});
 
-	it("returns to the exact base pose after applyOffset then clearOffset", () => {
-		storeCameraOffset.applyOffset(cameraPunchOffset(0.37));
-		storeCameraOffset.clearOffset();
-		const position = offsetCameraPosition(rig, storeCameraOffset.offset);
+	it("returns to the exact base pose once the offset is gone", () => {
+		const punched = offsetCameraPosition(rig, cameraPunchOffset(0.37));
+		expect(punched).not.toEqual(rig.position);
+		const position = offsetCameraPosition(rig, ZERO_CAMERA_OFFSET);
 		expect(position[0]).toBe(rig.position[0]);
 		expect(position[1]).toBe(rig.position[1]);
 		expect(position[2]).toBe(rig.position[2]);
@@ -102,5 +101,56 @@ describe("camera offset", () => {
 		expect(offset.x).toBeCloseTo(toLookAt[0] / length);
 		expect(offset.y).toBeCloseTo(toLookAt[1] / length);
 		expect(offset.z).toBeCloseTo(toLookAt[2] / length);
+	});
+});
+
+describe("camera offset and zoom composition", () => {
+	const rig = computeCameraRig({ width: 1200, height: 800, orientation: "landscape" }, 3);
+
+	function distanceToLookAt(position: readonly [number, number, number]): number {
+		return Math.hypot(
+			position[0] - rig.lookAt[0],
+			position[1] - rig.lookAt[1],
+			position[2] - rig.lookAt[2]
+		);
+	}
+
+	it("adds two offsets component-wise into a new object", () => {
+		const a = { x: 0.1, y: -0.2, z: 0.3 };
+		const b = cameraPunchOffset(0.5);
+		const sum = addCameraOffsets(a, b);
+		expect(sum).toEqual({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
+		expect(sum).not.toBe(a);
+		expect(sum).not.toBe(b);
+	});
+
+	it("is neutral at zoom factor 1", () => {
+		expect(cameraZoomOffset(rig, 1)).toEqual(ZERO_CAMERA_OFFSET);
+	});
+
+	it("dollies toward the look-at point by the zoom-in factor", () => {
+		const zoomed = offsetCameraPosition(rig, cameraZoomOffset(rig, 2));
+		expect(distanceToLookAt(zoomed)).toBeCloseTo(distanceToLookAt(rig.position) / 2, 5);
+	});
+
+	it("backs away from the look-at point for a zoom-out factor", () => {
+		const zoomed = offsetCameraPosition(rig, cameraZoomOffset(rig, 0.5));
+		expect(distanceToLookAt(zoomed)).toBeCloseTo(distanceToLookAt(rig.position) / 0.5, 5);
+	});
+
+	it("dollies along the view axis only, so the camera never re-aims", () => {
+		const offset = cameraZoomOffset(rig, 1.7);
+		const view = [
+			rig.position[0] - rig.lookAt[0],
+			rig.position[1] - rig.lookAt[1],
+			rig.position[2] - rig.lookAt[2]
+		];
+		// The offset is parallel to the view axis: their cross product is zero.
+		const cross = [
+			offset.y * view[2] - offset.z * view[1],
+			offset.z * view[0] - offset.x * view[2],
+			offset.x * view[1] - offset.y * view[0]
+		];
+		expect(Math.hypot(...cross)).toBeCloseTo(0, 5);
 	});
 });

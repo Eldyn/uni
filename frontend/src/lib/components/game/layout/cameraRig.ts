@@ -170,3 +170,25 @@ export function cameraPunchOffset(distance: number): CameraOffset {
 		z: -Math.sin(tiltRad) * distance
 	};
 }
+
+/** Sums two camera offsets into a NEW object. Scene3D composes several
+ *  contributions inside a $derived, so the inputs must never be mutated. */
+export function addCameraOffsets(
+	a: Readonly<CameraOffset>,
+	b: Readonly<CameraOffset>
+): CameraOffset {
+	return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
+}
+
+/** The dolly that zooms by `factor` about the rig's look-at point: moving the
+ *  camera to where a `factor`-sized frustum frames the same board. `factor`
+ *  > 1 moves toward the board, < 1 backs away; the look-at point, and with it
+ *  the camera's aim, is untouched. */
+export function cameraZoomOffset(rig: CameraRig, factor: number): CameraOffset {
+	const scale = 1 / factor - 1;
+	return {
+		x: (rig.position[0] - rig.lookAt[0]) * scale,
+		y: (rig.position[1] - rig.lookAt[1]) * scale,
+		z: (rig.position[2] - rig.lookAt[2]) * scale
+	};
+}

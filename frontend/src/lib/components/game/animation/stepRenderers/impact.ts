@@ -2,9 +2,8 @@ import { gsap } from "gsap";
 import type { AnimationStep } from "../types";
 import type { RenderContext } from "../renderContext";
 import { IMPACT_TUNING, MAX_HIT_STOP_MS, type ImpactProfile } from "../impactProfile";
-import { cameraPunchOffset } from "../../layout/cameraRig";
 import { storeAnimation } from "$stores/animation.svelte";
-import { storeCameraOffset } from "$stores/cameraOffset.svelte";
+import { storeCameraImpulse } from "$stores/cameraImpulse.svelte";
 
 const MIN_SPEED_MULTIPLIER = 0.1;
 
@@ -23,36 +22,18 @@ export function impactRenderer(step: AnimationStep, ctx: RenderContext): gsap.co
 	}
 
 	if (profile.cameraPunch > 0) {
-		const peak = cameraPunchOffset(profile.cameraPunch);
-		const punch = { amount: 0 };
-		const applyPunch = () =>
-			storeCameraOffset.applyOffset({
-				x: peak.x * punch.amount,
-				y: peak.y * punch.amount,
-				z: peak.z * punch.amount
-			});
-		timeline
-			.to(
-				punch,
-				{
-					amount: 1,
-					duration: IMPACT_TUNING.punchAttackS,
-					ease: "power2.out",
-					onUpdate: applyPunch
-				},
-				0
-			)
-			.to(
-				punch,
-				{
-					amount: 0,
-					duration: IMPACT_TUNING.punchReleaseS,
-					ease: "power2.inOut",
-					onUpdate: applyPunch,
-					onComplete: () => storeCameraOffset.clearOffset()
-				},
-				IMPACT_TUNING.punchAttackS
-			);
+		const strength = profile.cameraPunch;
+		timeline.call(
+			() =>
+				storeCameraImpulse.fire({
+					kind: "punch",
+					axis: "view",
+					strength,
+					duration: IMPACT_TUNING.punchAttackS + IMPACT_TUNING.punchReleaseS
+				}),
+			undefined,
+			0
+		);
 	}
 
 	return timeline;

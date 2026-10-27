@@ -12,9 +12,16 @@ import { storeGame } from "$stores/game.svelte";
 import { storeAuth } from "$stores/auth.svelte";
 import { storeAnimation } from "$stores/animation.svelte";
 import { storeWebglCapability } from "$stores/webglCapability.svelte";
-import { storeCameraOffset } from "$stores/cameraOffset.svelte";
+import { storeRenderSettings } from "$stores/renderSettings.svelte";
+import { storePresentation } from "$stores/presentation.svelte";
+import { storeCameraImpulse } from "$stores/cameraImpulse.svelte";
 
 const USER_SPEED = 2;
+
+const originalReducedMotion = storeWebglCapability.reducedMotion;
+const originalAnimationEnabled = storeAnimation.enabled;
+const originalQuality = storePresentation.quality;
+const originalCameraImpulses = storeRenderSettings.cameraImpulses;
 
 const placement: BoardPlacement = {
 	mat: {
@@ -108,18 +115,23 @@ function landingBeatFor(top: { id: number; type: string; value: string }): Anima
 describe("matchEventController — special-card impact", () => {
 	beforeEach(() => {
 		storeAuth.username = "me";
-		storeAnimation.enabled = true;
-		storeAnimation.speedMultiplier = USER_SPEED;
 		storeWebglCapability.reducedMotion = false;
-		storeCameraOffset.clearOffset();
+		storeAnimation.enabled = true;
+		storePresentation.quality = "high";
+		storeRenderSettings.cameraImpulses = true;
+		storeAnimation.speedMultiplier = USER_SPEED;
+		storeCameraImpulse.clear();
 	});
 
 	afterEach(() => {
 		storeGame.state = null;
 		storeAuth.username = "";
+		storeWebglCapability.reducedMotion = originalReducedMotion;
+		storeAnimation.enabled = originalAnimationEnabled;
+		storePresentation.quality = originalQuality;
+		storeRenderSettings.cameraImpulses = originalCameraImpulses;
 		storeAnimation.speedMultiplier = 1;
-		storeWebglCapability.reducedMotion = false;
-		storeCameraOffset.clearOffset();
+		storeCameraImpulse.clear();
 		vi.restoreAllMocks();
 	});
 
@@ -150,7 +162,7 @@ describe("matchEventController — special-card impact", () => {
 
 	it("leaves speed and camera at rest after a skip-forward through a real queue", async () => {
 		gsap.ticker.lagSmoothing(false);
-		const applySpy = vi.spyOn(storeCameraOffset, "applyOffset");
+		const fireSpy = vi.spyOn(storeCameraImpulse, "fire");
 		const createTimeline = gsap.timeline.bind(gsap);
 		const beatTimelines: gsap.core.Timeline[] = [];
 		const registry = new CardRegistry();
@@ -169,7 +181,7 @@ describe("matchEventController — special-card impact", () => {
 		const queueTimelines = beatTimelines.filter((timeline) => timeline.timeScale() !== 1);
 		expect(queueTimelines.length).toBeGreaterThanOrEqual(2);
 		for (const timeline of queueTimelines) expect(timeline.timeScale()).toBe(USER_SPEED);
-		expect(applySpy).not.toHaveBeenCalled();
-		expect(storeCameraOffset.offset).toEqual(ZERO_CAMERA_OFFSET);
+		expect(fireSpy).not.toHaveBeenCalled();
+		expect(storeCameraImpulse.offset).toEqual(ZERO_CAMERA_OFFSET);
 	});
 });

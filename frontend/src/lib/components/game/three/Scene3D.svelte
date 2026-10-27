@@ -21,9 +21,9 @@
 	import { storeTableSpin } from "$stores/tableSpin.svelte";
 	import { storeTurnSkip } from "$stores/turnSkip.svelte";
 	import { storeBoardCamera } from "$stores/boardCamera.svelte";
-	import { storeCameraOffset } from "$stores/cameraOffset.svelte";
+	import { storeCameraImpulse } from "$stores/cameraImpulse.svelte";
 	import { storeCosmetics } from "$stores/cosmetics.svelte";
-	import { offsetCameraPosition } from "../layout/cameraRig";
+	import { addCameraOffsets, cameraZoomOffset, offsetCameraPosition } from "../layout/cameraRig";
 	import { isChoosePlayerTarget } from "../prompts/promptTargets";
 	import Playmat3D from "./Playmat3D.svelte";
 	import AmbientDust3D from "./AmbientDust3D.svelte";
@@ -106,9 +106,17 @@
 	// to perspective has to wire it up explicitly.
 	let aspect = $derived(viewport.width / viewport.height);
 
-	// The landing impact's punch rides on top of the rig's base position. It
-	// only moves along the view axis, so the lookAt below stays valid.
-	let cameraPosition = $derived(offsetCameraPosition(rig, storeCameraOffset.offset));
+	// The transient camera impulses (punch, shake, zoom) ride on top of the
+	// rig's base position: their summed offset moves the camera, and their
+	// multiplied zoom factor dollies it toward the look-at point. Only the
+	// position composes — the lookAt, fov and near/far below stay keyed to the
+	// rig, so an offset along the view axis dollies without re-aiming.
+	let cameraPosition = $derived(
+		offsetCameraPosition(
+			rig,
+			addCameraOffsets(storeCameraImpulse.offset, cameraZoomOffset(rig, storeCameraImpulse.zoom))
+		)
+	);
 
 	let camRef = $state<PerspectiveCamera>();
 	$effect(() => {

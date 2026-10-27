@@ -32,23 +32,29 @@ import { flushSync } from "svelte";
 import { render, cleanup, screen } from "@testing-library/svelte";
 import Scene3D from "$components/game/three/Scene3D.svelte";
 import { computeSceneGeometry } from "$components/game/layout/sceneGeometry";
-import { cameraPunchOffset } from "$components/game/layout/cameraRig";
+import {
+	addCameraOffsets,
+	cameraPunchOffset,
+	cameraZoomOffset,
+	offsetCameraPosition,
+	ZERO_CAMERA_OFFSET
+} from "$components/game/layout/cameraRig";
 import { CardBus, CARD_BUS_KEY } from "$components/game/card-bus.svelte";
 import { CardRegistry, CARD_REGISTRY_KEY } from "$components/game/animation/cardRegistry.svelte";
-import { storeCameraOffset } from "$stores/cameraOffset.svelte";
+import { storeCameraImpulse } from "$stores/cameraImpulse.svelte";
 
 function renderedCameraPosition(): [number, number, number] {
 	return JSON.parse(screen.getByTestId("scene-camera").dataset.position!);
 }
 
-describe("Scene3D camera offset", () => {
+describe("Scene3D camera composition", () => {
 	afterEach(() => {
-		storeCameraOffset.clearOffset();
+		storeCameraImpulse.clear();
 		cleanup();
 		vi.restoreAllMocks();
 	});
 
-	it("moves the rendered camera by the transient offset and back", () => {
+	it("composes the impulse offset and the zoom dolly onto the base rig", () => {
 		const viewport = { width: 1200, height: 800, aspect: 1.5, orientation: "landscape" as const };
 		const geometry = computeSceneGeometry(viewport, 0);
 		render(Scene3D, {
@@ -69,15 +75,25 @@ describe("Scene3D camera offset", () => {
 		flushSync();
 		expect(renderedCameraPosition()).toEqual(geometry.rig.position);
 
+		// A live punch plus a zoom-in: the offset moves the camera, the zoom
+		// dollies it toward the look-at point on top of that.
 		const punch = cameraPunchOffset(0.5);
-		storeCameraOffset.applyOffset(punch);
+		storeCameraImpulse.offset = punch;
+		storeCameraImpulse.zoom = 1.25;
 		flushSync();
+		const expected = offsetCameraPosition(
+			geometry.rig,
+			addCameraOffsets(punch, cameraZoomOffset(geometry.rig, 1.25))
+		);
+		expect(expected).not.toEqual(geometry.rig.position);
 		const [x, y, z] = renderedCameraPosition();
-		expect(x).toBeCloseTo(geometry.rig.position[0] + punch.x);
-		expect(y).toBeCloseTo(geometry.rig.position[1] + punch.y);
-		expect(z).toBeCloseTo(geometry.rig.position[2] + punch.z);
+		expect(x).toBeCloseTo(expected[0], 5);
+		expect(y).toBeCloseTo(expected[1], 5);
+		expect(z).toBeCloseTo(expected[2], 5);
 
-		storeCameraOffset.clearOffset();
+		// Back at rest the camera returns to the base rig exactly.
+		storeCameraImpulse.offset = ZERO_CAMERA_OFFSET;
+		storeCameraImpulse.zoom = 1;
 		flushSync();
 		expect(renderedCameraPosition()).toEqual(geometry.rig.position);
 	});
