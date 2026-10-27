@@ -500,18 +500,31 @@ TEST_CASE("view defs: resolves entity sprite tokens to asset URLs") {
                R"({"format_version":"1.0.0","mod":{"identifier":"sprite_mod",)"
                R"("name":"t","version":"1"}})");
     write_file("sprite_mod/entities/coin.json",
-               R"({"id":"coin","components":{"visual.sprite":{"sprite":"coin"}}})");
+               R"({"id":"coin","components":{"visual.sprite":)"
+               R"({"sprite":"coin","size":2,)"
+               R"("url":"/assets/evil/coin.png","hash":"deadbeef"}}})");
+    write_file("sprite_mod/entities/ghost.json",
+               R"({"id":"ghost","components":{"visual.sprite":)"
+               R"({"sprite":"ghost",)"
+               R"("url":"/assets/evil/ghost.png","hash":"deadbeef"}}})");
     write_file("sprite_mod/entities/emoji.json",
                R"({"id":"emoji","components":{"visual.emoji":{"glyph":"🎲"}}})");
     write_file("sprite_mod/assets/art/index.json",
                R"({"id":"art","license":"CC0-1.0","author":"t","slots":{)"
                R"("sprite":[{"tier":"high","file":"high/coin.png"},)"
+               R"({"tier":"medium","value":"ghost"},)"
                R"({"tier":"low","file":"low/coin.png"}]}})");
     write_file("sprite_mod/assets/art/high/coin.png", high_bytes);
     write_file("sprite_mod/assets/art/low/coin.png", low_bytes);
 
     LoadResult loaded = ScanModsDirectory(tmp.root.string());
-    REQUIRE_MESSAGE(loaded.ok(), "scratch sprite mod must load");
+    std::string load_detail = "no errors reported";
+    if (!loaded.errors.empty()) {
+        load_detail = loaded.errors.front().check + ": "
+                      + loaded.errors.front().message;
+    }
+    REQUIRE_MESSAGE(loaded.ok(),
+                    "scratch sprite mod must load: " << load_detail);
     REQUIRE(loaded.mods.size() == 1);
     const LoadedMod& mod = loaded.mods[0];
 
@@ -519,20 +532,23 @@ TEST_CASE("view defs: resolves entity sprite tokens to asset URLs") {
     content.mods.push_back(
         match::ecs::ModRef{mod.manifest.id, mod.manifest.version});
     const EntityDef* coin_def = nullptr;
+    const EntityDef* ghost_def = nullptr;
     const EntityDef* emoji_def = nullptr;
     for (const EntityDef& entity : mod.entities) {
         content.entities[entity.entity_id] = entity;
         if (entity.id == "coin") coin_def = &entity;
+        if (entity.id == "ghost") ghost_def = &entity;
         if (entity.id == "emoji") emoji_def = &entity;
     }
     REQUIRE(coin_def != nullptr);
+    REQUIRE(ghost_def != nullptr);
     REQUIRE(emoji_def != nullptr);
     MatchRegistries registries;
     registries.content = std::make_shared<AssemblyContent>(content);
 
     const nlohmann::json defs =
         match::view::DefsBuilder::Build(registries, loaded.mods);
-    REQUIRE(defs["entities"].size() == 2);
+    REQUIRE(defs["entities"].size() == 3);
 
     auto find_entity = [](const nlohmann::json& payload,
                           const std::string& id) -> const nlohmann::json* {
@@ -555,8 +571,11 @@ TEST_CASE("view defs: resolves entity sprite tokens to asset URLs") {
     REQUIRE((*coin).contains("components"));
     const nlohmann::json& sprite = (*coin)["components"]["visual.sprite"];
     CHECK(sprite["sprite"] == "coin");
-    CHECK_FALSE(
-        coin_def->raw["components"]["visual.sprite"].contains("url"));
+    CHECK(sprite["size"] == 2);
+    // INFO: the builder works on a copy, so the mod's raw def keeps the
+    //       authored (bogus) values it loaded with.
+    CHECK(coin_def->raw["components"]["visual.sprite"]["url"]
+          == "/assets/evil/coin.png");
 
     const std::string full_hash = FullContentHash(high_bytes);
     REQUIRE(sprite["hash"].is_string());
@@ -564,16 +583,28 @@ TEST_CASE("view defs: resolves entity sprite tokens to asset URLs") {
     CHECK(hash.size() == 64);
     CHECK(hash.find_first_not_of("0123456789abcdef") == std::string::npos);
     CHECK(hash == full_hash);
+    CHECK(hash != "deadbeef");
     REQUIRE(sprite["url"].is_string());
     CHECK(sprite["url"] == "/assets/sprite_mod/art/sprite/high/"
                               + ShortContentHash(high_bytes));
     CHECK(sprite["url"].get<std::string>().find("/low/")
           == std::string::npos);
+    CHECK(sprite["url"] != "/assets/evil/coin.png");
 
     const std::string old_hash =
         legacy_entry(coin_def->raw, "sprite_mod:coin")["def_hash"]
             .get<std::string>();
     CHECK((*coin)["def_hash"] != old_hash);
+
+    // INFO: `url`/`hash` are server-owned, so they are dropped even when the
+    //       token is a validator-only glyph variant with no servable file.
+    const nlohmann::json* ghost = find_entity(defs, "sprite_mod:ghost");
+    REQUIRE(ghost != nullptr);
+    const nlohmann::json& ghost_sprite =
+        (*ghost)["components"]["visual.sprite"];
+    CHECK(ghost_sprite["sprite"] == "ghost");
+    CHECK_FALSE(ghost_sprite.contains("url"));
+    CHECK_FALSE(ghost_sprite.contains("hash"));
 
     // INFO: an emoji-only entity gains nothing, so its entry keeps the exact
     //       bytes the old manifest emitted.

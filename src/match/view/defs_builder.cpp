@@ -176,9 +176,12 @@ const match::modload::AssetEntry* ResolveSpriteEntry(
 /**
  * @brief One entity manifest entry with any `visual.sprite` URL resolved.
  *
- * The sprite token stays verbatim; a resolved file adds the served `url` and
- * the full content `hash` beside it. An entity with no sprite component is
- * returned unchanged, so emoji-only defs keep their old bytes and hash.
+ * The sprite token stays verbatim and an authored `size` is kept; `url` and
+ * `hash` are server-owned, so an authored value is always dropped before the
+ * resolved pair is added. That keeps a mod from pointing the client at an
+ * unverified address when its token does not resolve. An entity with no sprite
+ * component is returned unchanged, so emoji-only defs keep their old bytes and
+ * hash.
  */
 json EntityManifestEntry(const match::modload::EntityDef& def,
                          const std::string& full_id,
@@ -186,11 +189,14 @@ json EntityManifestEntry(const match::modload::EntityDef& def,
                          const match::modload::AssetIndex& index) {
     json raw = def.raw.is_object() ? def.raw : json::object();
     auto components = raw.find("components");
-    if (mod != nullptr && components != raw.end() && components->is_object()) {
+    if (components != raw.end() && components->is_object()) {
         auto component = components->find("visual.sprite");
         if (component != components->end() && component->is_object()) {
+            component->erase("url");
+            component->erase("hash");
             auto token = component->find("sprite");
-            if (token != component->end() && token->is_string()) {
+            if (mod != nullptr && token != component->end()
+                && token->is_string()) {
                 const match::modload::AssetEntry* resolved = ResolveSpriteEntry(
                     *mod, token->get<std::string>(), index);
                 if (resolved != nullptr) {
