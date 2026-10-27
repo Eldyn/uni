@@ -593,6 +593,7 @@
 				onPlay={play}
 				focusedId={keyboardFocusId}
 				onPointerHover={() => (keyboardFocusId = null)}
+				{entityRuntime}
 			/>
 		</Canvas>
 		<div

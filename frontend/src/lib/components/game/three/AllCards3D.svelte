@@ -27,11 +27,8 @@
 
 	useTask((delta) => {
 		cardRegistry.tick(delta);
-		// The shared entity runtime must advance on the same frame deltas as the
-		// card registry, or spawned entities never move and a `lifetime.ttl`
-		// entity never reaches its TTL. the entity renderer will
-		// replace this with its own <Entities3D> tick against the same instance.
-		cardRegistry.entityRuntime.tick(delta);
+		// The entity runtime ticks in <EntityLayer>, next to the entities it
+		// draws, against this same shared instance.
 	});
 
 	let shadowTexture = $state<import("three").Texture | null>(null);

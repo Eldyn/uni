@@ -32,6 +32,8 @@
 	import DrawPile3D from "./DrawPile3D.svelte";
 	import DiscardPile3D from "./DiscardPile3D.svelte";
 	import AllCards3D from "./AllCards3D.svelte";
+	import EntityLayer from "./EntityLayer.svelte";
+	import type { EntityRuntime } from "../entity/entityRuntime.svelte";
 	import { preloadCardArt } from "./cardFaceAtlas";
 	import { warmRenderer } from "./rendererWarmup";
 
@@ -53,7 +55,8 @@
 		onSelectionChange,
 		onPlay,
 		focusedId = null,
-		onPointerHover
+		onPointerHover,
+		entityRuntime
 	}: {
 		mappedOpponents: { player: GamePlayer }[];
 		viewport: ViewportInfo;
@@ -76,6 +79,10 @@
 		/** A real pointer entered the hand — tells GameBoard to drop keyboard
 		 *  focus so the two inputs can't both light up a card at once. */
 		onPointerHover?: () => void;
+		/** The shared cosmetic runtime GameBoard also hands to the card
+		 *  registry; the entity layer ticks it and draws its live entities.
+		 *  Optional so a scene can mount without the cosmetic subsystem. */
+		entityRuntime?: EntityRuntime;
 	} = $props();
 
 	const bus = useCardBus();
@@ -323,6 +330,10 @@
 			onConfirm={() => selectedId !== null && onPlay(selectedId)}
 		/>
 	</T.Group>
+
+	{#if entityRuntime}
+		<EntityLayer {entityRuntime} />
+	{/if}
 </T.Group>
 
 {#if handPlayer}

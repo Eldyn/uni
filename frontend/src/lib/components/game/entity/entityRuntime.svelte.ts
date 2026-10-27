@@ -186,6 +186,12 @@ export class EntityRuntime {
 		return this.#entities.size;
 	}
 
+	/** Read-only reactive view for the render layer (SvelteMap iteration tracks
+	 *  spawn/despawn; state changes are read per tick, not through this map). */
+	get live(): ReadonlyMap<number, Entity> {
+		return this.#entities;
+	}
+
 	#uniqueHandle(requested: string): string {
 		if (!this.#handles.has(requested)) return requested;
 		let suffix = 2;
