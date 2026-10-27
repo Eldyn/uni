@@ -1,0 +1,30 @@
+{
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "uni:draw2_penalty",
+    "tags": [
+      "uni:draw_penalty"
+    ],
+    "event": "after:play",
+    "steps": [
+      {
+        "if": {
+          "when": "$played.kind == 'uni:blue_draw2' || $played.kind == 'uni:green_draw2' || $played.kind == 'uni:red_draw2' || $played.kind == 'uni:yellow_draw2'",
+          "then": [
+            {
+              "draw_cards": {
+                "target": "@next",
+                "count": 2
+              }
+            },
+            {
+              "skip_turn": {
+                "target": "@next"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

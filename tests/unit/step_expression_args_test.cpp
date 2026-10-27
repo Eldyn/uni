@@ -213,8 +213,8 @@ TEST_CASE("step args: an empty set selector skips the step") {
     CHECK(result.events[0]["payload"]["targets"] == 1);
 }
 
-TEST_CASE("step args: an empty single selector skips the step") {
-    Fixture fixture;  // no `@target` bound
+TEST_CASE("step args: an unbound @target selects nothing") {
+    Fixture fixture;  // no `@target` bound, and not in a window
     BehaviorGraph graph;
     graph.nodes = json::array({
         {{"id", "s0"}, {"op", "skip_turn"},
@@ -374,7 +374,7 @@ TEST_CASE("step args: a prompting node evaluates its expression once") {
     CHECK(fixture.RngDraws() == 1);  // exactly one draw for the whole node
 }
 
-TEST_CASE("step args: a prompting node can read its own resume-bound $id") {
+TEST_CASE("step args: a prompting node can read its own resume-bound seat") {
     Fixture fixture;
     fixture.AddPlayer("ben", 1);
     BehaviorGraph graph;
@@ -382,8 +382,8 @@ TEST_CASE("step args: a prompting node can read its own resume-bound $id") {
         {{"id", "p"}, {"op", "prompt"},
          {"args", {{"kind", "choose_player"},
                    {"target", "@choose_player"},
-                   {"default", {{"$expression", "$p"}}}}}}});
-    graph.expressions["p#arg.default"] = Parse("$p");
+                   {"default", {{"$expression", "$p.seat"}}}}}}});
+    graph.expressions["p#arg.default"] = Parse("$p.seat");
     const ResolveResult pause = fixture.resolver.Resolve(
         graph, "m", fixture.context, fixture.frame);
     // The unbound `$p` must not skip the step before it can prompt.
@@ -392,7 +392,10 @@ TEST_CASE("step args: a prompting node can read its own resume-bound $id") {
         graph, "m", fixture.context, fixture.frame, pause, json("ben"));
     REQUIRE(resumed.status == ResolveStatus::kComplete);
     REQUIRE(resumed.events.size() == 1);
-    CHECK(resumed.events[0]["payload"]["default"] == "ben");
+    // INFO: the choose_player answer binds `$p` as the seat entity, so a seat
+    //       property reads through it; the raw username stays on the prompt
+    //       value for `from_prompt`.
+    CHECK(resumed.events[0]["payload"]["default"] == 1);
     CHECK(resumed.events[0]["payload"]["targets"] == 1);
 }
 

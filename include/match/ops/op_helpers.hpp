@@ -313,6 +313,23 @@ std::optional<std::string> LastOutcomeTable(
     const ResolutionFrame& frame,
     std::string_view into = kLastOutcomeFrameKey);
 
+// --- card legality (legacy drawn-card bridge) ------------------------------
+
+/**
+ * @brief True when `card` is playable under the uni colour/value rules.
+ *
+ * The one implementation of the legacy `drawn_card_playable` predicate, shared
+ * by that condition and the canonical `playable(card)` expression function
+ * (spec §5.9 amendment, Decision D5), so the two cannot drift. Playable means
+ * the face is wild (`white`), or its colour is the active type, or its face
+ * label equals the discard top's label. Fail-safe false when the card is dead
+ * or its face facts are unknown.
+ *
+ * This is a Phase-4 bridge: deck legality is still hardcoded (§5.12), and the
+ * real rule replaces this once legality is canonical.
+ */
+bool IsCardPlayable(ecs::EntityStore& store, ecs::Entity card);
+
 // --- card tag table (`has_card_tag`) ---------------------------------------
 
 /**

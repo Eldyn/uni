@@ -72,21 +72,19 @@ function replay(tail: TailEnvelope[], bindings: TailBindings = SHIPPED_BINDINGS)
 const OWN_LOG_WILD_BINDING = {
 	id: "test:own_log_wild",
 	def_hash: "0123456789abcdef",
-	"uni:format_version": "1.0.0",
-	"uni:binding": {
-		"uni:event": "active_type_changed",
-		"uni:select": "first",
-		"uni:cases": [
+	format_version: "1.0.0",
+	binding: {
+		event: "active_type_changed",
+		select: "first",
+		cases: [
 			{
-				"uni:tests": [
-					{ "uni:test": "caused_by", "uni:value": "card_played", "uni:tag": "uni:wild" }
-				],
-				"uni:present": {
-					"uni:log": {
-						"uni:variants": ["test:own_log_wild"],
-						"uni:params": {
-							name: { "uni:field": "player", "uni:cause": true },
-							color: { "uni:field": "color" }
+				tests: [{ test: "caused_by", value: "card_played", tag: "uni:wild" }],
+				present: {
+					log: {
+						variants: ["test:own_log_wild"],
+						params: {
+							name: { field: "player", cause: true },
+							color: { field: "color" }
 						}
 					}
 				}
@@ -99,17 +97,17 @@ const OWN_LOG_WILD_BINDING = {
 const ANIMATED_BINDING = {
 	id: "test:animated",
 	def_hash: "0123456789abcdef",
-	"uni:format_version": "1.0.0",
-	"uni:binding": {
-		"uni:event": "status_applied",
-		"uni:cases": [
+	format_version: "1.0.0",
+	binding: {
+		event: "status_applied",
+		cases: [
 			{
-				"uni:present": {
-					"uni:beats": [[{ op: "shake", target: "$payload.target" }]],
-					"uni:sounds": [{ "uni:sound": "sfx.ui.tick" }],
-					"uni:log": {
-						"uni:variants": ["test:animated"],
-						"uni:params": { total: { "uni:field": "magnitude" } }
+				present: {
+					beats: [[{ op: "shake", target: "$payload.target" }]],
+					sounds: [{ sound: "sfx.ui.tick" }],
+					log: {
+						variants: ["test:animated"],
+						params: { total: { field: "magnitude" } }
 					}
 				}
 			}
@@ -125,38 +123,36 @@ const ANIMATED_BINDING = {
 const STACK_BINDING = {
 	id: "draw_stacking:play_log",
 	def_hash: "0123456789abcdef",
-	"uni:format_version": "1.0.0",
-	"uni:binding": {
-		"uni:event": "status_applied",
-		"uni:select": "first",
-		"uni:cases": [
+	format_version: "1.0.0",
+	binding: {
+		event: "status_applied",
+		select: "first",
+		cases: [
 			{
-				"uni:tests": [
-					{ "uni:test": "equals", "uni:field": "status_kind", "uni:value": "uni:draw_debt" },
-					{ "uni:test": "gte", "uni:field": "magnitude", "uni:value": 8 }
+				tests: [
+					{ test: "equals", field: "status_kind", value: "uni:draw_debt" },
+					{ test: "gte", field: "magnitude", value: 8 }
 				],
-				"uni:present": {
-					"uni:log": {
-						"uni:variants": ["draw_stacking:stack_heavy_1"],
-						"uni:params": {
-							name: { "uni:actor": true },
-							victim: { "uni:field": "target" },
-							total: { "uni:field": "magnitude" }
+				present: {
+					log: {
+						variants: ["draw_stacking:stack_heavy_1"],
+						params: {
+							name: { actor: true },
+							victim: { field: "target" },
+							total: { field: "magnitude" }
 						}
 					}
 				}
 			},
 			{
-				"uni:tests": [
-					{ "uni:test": "equals", "uni:field": "status_kind", "uni:value": "uni:draw_debt" }
-				],
-				"uni:present": {
-					"uni:log": {
-						"uni:variants": ["draw_stacking:stack_small_1", "draw_stacking:stack_small_2"],
-						"uni:params": {
-							name: { "uni:actor": true },
-							victim: { "uni:field": "target" },
-							total: { "uni:field": "magnitude" }
+				tests: [{ test: "equals", field: "status_kind", value: "uni:draw_debt" }],
+				present: {
+					log: {
+						variants: ["draw_stacking:stack_small_1", "draw_stacking:stack_small_2"],
+						params: {
+							name: { actor: true },
+							victim: { field: "target" },
+							total: { field: "magnitude" }
 						}
 					}
 				}
@@ -180,14 +176,14 @@ const MOD_BINDINGS: TailBindings = {
 const RESPONSE_BINDING = {
 	id: "test:response_line",
 	def_hash: "0123456789abcdef",
-	"uni:format_version": "1.0.0",
-	"uni:binding": {
-		"uni:event": "window_responded",
-		"uni:select": "first",
-		"uni:cases": [
+	format_version: "1.0.0",
+	binding: {
+		event: "window_responded",
+		select: "first",
+		cases: [
 			{
-				"uni:tests": [{ "uni:test": "equals", "uni:field": "outcome", "uni:value": "winning" }],
-				"uni:present": { "uni:log": { "uni:variants": ["test:responded"] } }
+				tests: [{ test: "equals", field: "outcome", value: "winning" }],
+				present: { log: { variants: ["test:responded"] } }
 			}
 		]
 	}

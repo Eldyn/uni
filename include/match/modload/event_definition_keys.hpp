@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <string_view>
 
+#include <match/expr/envelope.hpp>
+
 /**
  * @file event_definition_keys.hpp
  * @brief The key names and the closed word lists of an event definition file.
@@ -20,8 +22,8 @@
  * Example file (format version 1):
  *
  *     {
- *       "uni:format_version": "1.0.0",
- *       "uni:event": {
+ *       "format_version": "1.0.0",
+ *       "event": {
  *         "uni:description": { "uni:identifier": "my_mod:apple_eaten" },
  *         "uni:retention": "log",
  *         "uni:payload": { "uni:fields": {
@@ -33,8 +35,8 @@
 
 namespace match::modload::event_keys {
 
-inline constexpr std::string_view kFormatVersion = "uni:format_version";
-inline constexpr std::string_view kEvent = "uni:event";
+inline constexpr std::string_view kFormatVersion = "format_version";
+inline constexpr std::string_view kEvent = "event";
 inline constexpr std::string_view kDescription = "uni:description";
 inline constexpr std::string_view kIdentifier = "uni:identifier";
 inline constexpr std::string_view kRetention = "uni:retention";
@@ -45,7 +47,7 @@ inline constexpr std::string_view kAudience = "uni:audience";
 inline constexpr std::string_view kContext = "uni:context";
 
 /** @brief The major version of the file style that this build reads. */
-inline constexpr int kSupportedFormatMajor = 1;
+inline constexpr int kSupportedFormatMajor = match::expr::envelope::kSupportedMajor;
 
 /** @brief Payload field names that name a seat role; their type is `seat`. */
 inline constexpr std::string_view kTargetRole = "target";

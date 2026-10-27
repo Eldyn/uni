@@ -1,23 +1,23 @@
 {
-  "uni:format_version": "1.0.0",
-  "uni:binding": {
-    "uni:description": {
-      "uni:identifier": "parity:near_win"
+  "format_version": "1.0.0",
+  "binding": {
+    "description": {
+      "identifier": "parity:near_win"
     },
-    "uni:event": "near_win_entered",
-    "uni:select": "first",
-    "uni:cases": [
+    "event": "near_win_entered",
+    "select": "first",
+    "cases": [
       {
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.near_win_1",
               "uni:log.near_win_2",
               "uni:log.near_win_3"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "target"
+                "field": "target"
               }
             }
           }

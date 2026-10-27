@@ -1,8 +1,8 @@
 {
-  "defs_digest": "a79ddf14249decfd",
+  "defs_digest": "4798203feaaad928",
   "mods": [
     {
-      "hash": "33a6ab1a5baeddd288f21235b05caea9704a98802b6938e508a3ad05d32b1a31",
+      "hash": "f76548efe7fe136506b27f0db74e46871fa225b999221c7c2284914f1856c537",
       "id": "sfx_fixture",
       "index": 0,
       "sounds": [
@@ -40,26 +40,26 @@
   ],
   "presentations": [
     {
-      "def_hash": "8ac43926b9bc8942",
-      "id": "sfx_fixture:apple_shown",
-      "uni:binding": {
-        "uni:cases": [
+      "binding": {
+        "cases": [
           {
-            "uni:present": {
-              "uni:sounds": [
+            "present": {
+              "sounds": [
                 {
-                  "uni:sound": "apple"
+                  "sound": "apple"
                 }
               ]
             }
           }
         ],
-        "uni:description": {
-          "uni:identifier": "sfx_fixture:apple_shown"
+        "description": {
+          "identifier": "sfx_fixture:apple_shown"
         },
-        "uni:event": "turn_skipped"
+        "event": "turn_skipped"
       },
-      "uni:format_version": "1.0.0"
+      "def_hash": "ef288b0066105cdc",
+      "format_version": "1.0.0",
+      "id": "sfx_fixture:apple_shown"
     }
   ]
 }

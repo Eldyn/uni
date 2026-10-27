@@ -1,0 +1,8 @@
+{
+  "id": "favours_resolver",
+  "components": {
+    "outcome.resolver": {
+      "*": {}
+    }
+  }
+}

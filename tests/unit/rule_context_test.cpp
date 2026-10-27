@@ -195,15 +195,58 @@ TEST_CASE("rule context: card slots and kind") {
     CHECK_FALSE(context.HasTag(card, "uni:draw_bonus"));
 }
 
+TEST_CASE("rule context: playable cards") {
+    RuleWorld world;
+    // INFO: RuleWorld has no face facts, so the predicate needs real cards:
+    // active colour is red and the discard top is red_7 (legacy tokens).
+    world.store.Add(world.match, match::ecs::ActiveTypeReq{"red"});
+    match::ecs::FaceSpec top_face;
+    top_face.color = "red";
+    top_face.label = "7";
+    world.store.Add(world.discard_top, top_face);
+
+    const auto make_card = [&world](const std::string& color,
+                                    const std::string& label) {
+        const match::ecs::Entity card = world.store.Create();
+        match::ecs::CardIdentity identity;
+        identity.kind_id = "uni:x";
+        world.store.Add(card, identity);
+        world.store.Add(card, match::ecs::InZone{});
+        match::ecs::FaceSpec face;
+        face.color = color;
+        face.label = label;
+        world.store.Add(card, face);
+        return card;
+    };
+
+    RuleContext context(world.Deps());
+    const auto playable = [&context](match::ecs::Entity card) {
+        return context.IsPlayable(
+            EntityRef{Type::kCard, static_cast<uint64_t>(card.index)});
+    };
+
+    CHECK(playable(make_card("red", "3")));    // colour match
+    CHECK(playable(make_card("blue", "7")));   // label match
+    CHECK(playable(make_card("white", "")));   // wild
+    CHECK_FALSE(playable(make_card("blue", "2")));
+    CHECK_FALSE(playable(world.store.Create()));  // no face facts
+    CHECK_FALSE(context.IsPlayable(EntityRef{Type::kCard, 99999}));
+    CHECK_FALSE(context.IsPlayable(
+        EntityRef{Type::kSeat, static_cast<uint64_t>(world.ana.index)}));
+}
+
 TEST_CASE("rule context: settings are read-only") {
     RuleWorld world;
     auto deps = world.Deps();
-    deps.settings = nlohmann::json{{"uni:wild_count", 4}};
+    deps.settings = nlohmann::json{{"wild_count", 4}};
     RuleContext context(deps);
+    // INFO: the schema declares `uni:wild_count`; the deck bag is bare. The
+    //       one lookup path maps the declared name onto the bag key.
     const auto value = context.ReadProperty(EntityRef{Type::kSettings, 0}, "uni:wild_count");
     REQUIRE(value.has_value());
     CHECK(std::get<int64_t>(*value) == 4);
     CHECK_FALSE(context.WriteProperty(EntityRef{Type::kSettings, 0}, "uni:wild_count", Value(int64_t{5})));
+    CHECK_FALSE(context.ReadProperty(EntityRef{Type::kSettings, 0}, "uni:missing").has_value());
 }
 
 TEST_CASE("rule context: take changes drains the log") {
@@ -271,10 +314,10 @@ TEST_CASE("rule context: previous is the declared type's zero") {
 TEST_CASE("rule context: numeric writes clamp to the declared range") {
     RuleWorld world;
     match::cardschema::PropertyDef count = Property("uni:charges", "int");
-    count.range = std::pair<double, double>{0.0, 5.0};
+    count.range = match::cardschema::PropertyRange::Integer(0, 5);
     world.content->card_properties["uni:charges"] = count;
     match::cardschema::PropertyDef ratio = Property("uni:ratio", "float");
-    ratio.range = std::pair<double, double>{0.0, 1.0};
+    ratio.range = match::cardschema::PropertyRange::Number(0.0, 1.0);
     world.content->card_properties["uni:ratio"] = ratio;
 
     RuleContext context(world.Deps());
@@ -309,7 +352,7 @@ TEST_CASE("rule context: numeric writes clamp to the declared range") {
 TEST_CASE("rule context: an in-range int is not rounded through double") {
     RuleWorld world;
     match::cardschema::PropertyDef def = Property("uni:charges", "int");
-    def.range = std::pair<double, double>{0.0, 1.0e19};
+    def.range = match::cardschema::PropertyRange::Integer(0, std::numeric_limits<int64_t>::max());
     world.content->card_properties["uni:charges"] = def;
 
     RuleContext context(world.Deps());
@@ -328,7 +371,7 @@ TEST_CASE("rule context: an in-range int is not rounded through double") {
 TEST_CASE("rule context: clamping a huge int stays defined") {
     RuleWorld world;
     match::cardschema::PropertyDef def = Property("uni:charges", "int");
-    def.range = std::pair<double, double>{0.0, 9.3e18};  // above INT64_MAX
+    def.range = match::cardschema::PropertyRange::Integer(0, std::numeric_limits<int64_t>::max());
     world.content->card_properties["uni:charges"] = def;
 
     RuleContext context(world.Deps());
@@ -344,7 +387,7 @@ TEST_CASE("rule context: clamping a huge int stays defined") {
 TEST_CASE("rule context: an in-range write matching the clamped value is a no-op") {
     RuleWorld world;
     match::cardschema::PropertyDef def = Property("uni:charges", "int");
-    def.range = std::pair<double, double>{0.0, 5.0};
+    def.range = match::cardschema::PropertyRange::Integer(0, 5);
     world.content->card_properties["uni:charges"] = def;
 
     RuleContext context(world.Deps());
@@ -526,6 +569,17 @@ TEST_CASE("rule context: variables decode frame facts") {
 
     CHECK_FALSE(context.GetVariable("stale").has_value());
     CHECK_FALSE(context.GetVariable("ungenerated").has_value());
+}
+
+TEST_CASE("rule context: the outcome key reads the frame binding") {
+    RuleWorld world;
+    RuleContext context(world.Deps());
+    CHECK_FALSE(context.OutcomeKey().has_value());
+
+    match::ops::BindLastOutcome(world.frame, "uni:loot", "uni:six", 6);
+    const std::optional<std::string> key = context.OutcomeKey();
+    REQUIRE(key.has_value());
+    CHECK(*key == "uni:six");
 }
 
 TEST_CASE("rule context: status magnitude") {

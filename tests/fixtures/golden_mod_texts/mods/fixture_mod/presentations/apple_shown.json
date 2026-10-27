@@ -1,30 +1,30 @@
 {
-  "uni:format_version": "1.0.0",
-  "uni:binding": {
-    "uni:description": { "uni:identifier": "fixture_mod:apple_shown" },
-    "uni:event": "fixture_mod:apple_eaten",
-    "uni:cases": [
+  "format_version": "1.0.0",
+  "binding": {
+    "description": { "identifier": "fixture_mod:apple_shown" },
+    "event": "fixture_mod:apple_eaten",
+    "cases": [
       {
-        "uni:tests": [
-          { "uni:test": "relation", "uni:role": "actor", "uni:relation": "self" }
+        "tests": [
+          { "test": "relation", "role": "actor", "relation": "self" }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": ["fixture_mod:apple_you"],
-            "uni:params": { "count": { "uni:field": "count" } }
+        "present": {
+          "log": {
+            "variants": ["fixture_mod:apple_you"],
+            "params": { "count": { "field": "count" } }
           }
         }
       },
       {
-        "uni:tests": [
-          { "uni:test": "relation", "uni:role": "actor", "uni:relation": "other" }
+        "tests": [
+          { "test": "relation", "role": "actor", "relation": "other" }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": ["fixture_mod:apple_other"],
-            "uni:params": {
-              "name": { "uni:actor": true },
-              "count": { "uni:field": "count" }
+        "present": {
+          "log": {
+            "variants": ["fixture_mod:apple_other"],
+            "params": {
+              "name": { "actor": true },
+              "count": { "field": "count" }
             }
           }
         }

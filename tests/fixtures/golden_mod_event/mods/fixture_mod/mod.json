@@ -1,6 +1,8 @@
 {
-  "id": "fixture_mod",
-  "name": "Golden fixture",
-  "version": "2.5.0",
-  "api": "1"
+  "format_version": "1.0.0",
+  "mod": {
+    "identifier": "fixture_mod",
+    "name": "Golden fixture",
+    "version": "2.5.0"
+  }
 }

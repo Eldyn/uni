@@ -10,7 +10,6 @@
 #include "match/modload/derived_definition_keys.hpp"
 #include "match/modload/event_definition_keys.hpp"
 #include "match/modload/glossary_entries.hpp"
-#include "match/modload/legacy_rule_adapter.hpp"
 #include "match/modload/rule_schema.hpp"
 #include "match/modload/step_compiler.hpp"
 #include "match/modload/streak_definition_keys.hpp"
@@ -24,10 +23,10 @@
 #include "match/cardschema/model.hpp"
 #include "match/cardschema/validate.hpp"
 #include "match/expr/diagnostic.hpp"
-
-#include <common/contract.hpp>
+#include "match/expr/envelope.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cstdint>
@@ -81,7 +80,7 @@ bool DepthGuardCallback(int depth, nlohmann::json::parse_event_t,
     return true;
 }
 
-/* INFO: dev-only mods (manifest "dev_only": true) carry test content that must
+/* INFO: dev-only mods (manifest "development_only": true) carry test content that must
  *       never ship. A production build defines UNI_PROD_BUILD, and
  *       UNI_ENV=production also excludes them, so a stray test mod cannot
  *       reach a release even when only one of the two is set. */
@@ -123,6 +122,56 @@ struct PendingMod {
     std::vector<LoadWarning> warnings;
     bool ok = true;
 };
+
+namespace envelope_keys {
+
+inline constexpr std::string_view kFormatVersion = "format_version";
+inline constexpr std::string_view kMod = "mod";
+inline constexpr std::string_view kRule = "rule";
+inline constexpr std::string_view kStatus = "status";
+inline constexpr std::string_view kMutation = "mutation";
+
+}  // namespace envelope_keys
+
+/** INFO: what an envelope-shaped file turned out to be. */
+enum class EnvelopeRead {
+    kEnvelope,  /**< `body` holds the one root object. */
+    kError,     /**< The file is not a well-formed v1 envelope. */
+};
+
+/** INFO: append a JSON pointer the same way the expression diagnostics do. */
+std::string PointerPath(const std::string& path, std::string_view pointer) {
+    if (pointer.empty()) return path;
+    return path + "#" + std::string(pointer);
+}
+
+/**
+ * @brief Read one schema v1 envelope from a file.
+ *
+ * Delegates to the one shared envelope reader in `match::expr::envelope`, so
+ * the mod loader, the card-schema loader and the verify tool share the major-1
+ * version policy, the root-key table and the check vocabulary.
+ */
+EnvelopeRead ReadEnvelope(const nlohmann::json& file,
+                          std::string_view expected_root,
+                          const std::string& artifact,
+                          const std::string& path,
+                          nlohmann::json& body,
+                          std::vector<LoadError>& errors) {
+    std::vector<match::expr::Diagnostic> diagnostics;
+    const match::expr::envelope::Spec spec{expected_root, nullptr,
+                                           std::string_view()};
+    match::expr::envelope::ReadResult result =
+        match::expr::envelope::ReadEnvelope(file, spec, path, diagnostics);
+    for (match::expr::Diagnostic& diagnostic : diagnostics) {
+        AddError(errors, diagnostic.code, artifact,
+                 PointerPath(path, diagnostic.pointer),
+                 std::move(diagnostic.message));
+    }
+    if (!result.ok) return EnvelopeRead::kError;
+    body = std::move(result.body);
+    return EnvelopeRead::kEnvelope;
+}
 
 /** INFO: converts one cardschema diagnostic into a loader error, keeping the
  *        owner file label and the exact formatted text. */
@@ -395,39 +444,6 @@ bool ParseOptionalStringField(const nlohmann::json& obj,
     return true;
 }
 
-BehaviorGraph ParseGraph(const nlohmann::json& value) {
-    BehaviorGraph graph;
-    graph.raw = value;
-    if (value.is_object() && value.contains("nodes") && value["nodes"].is_array()) {
-        graph.nodes = value["nodes"];
-    }
-    return graph;
-}
-
-bool ParseBehaviorEntry(const nlohmann::json& value,
-                        BehaviorEntry& out,
-                        std::vector<LoadError>& errors,
-                        const std::string& artifact,
-                        const std::string& path,
-                        const std::string& hook_name) {
-    if (!value.is_object()) {
-        AddError(errors, "behavior.shape", artifact, path,
-                 "behavior entry '" + hook_name + "' must be an object");
-        return false;
-    }
-    out.hook = hook_name;
-    (void)ParseOptionalStringField(value, "phase", out.phase);
-    if (value.contains("where")) out.where = value["where"];
-    if (value.contains("nodes")) {
-        out.graph = ParseGraph(value);
-    } else if (value.contains("graph")) {
-        out.graph = ParseGraph(value["graph"]);
-    } else {
-        out.graph = ParseGraph(nlohmann::json::object());
-    }
-    return true;
-}
-
 bool ParseFace(const nlohmann::json& value,
                FaceSpec& out,
                std::vector<LoadError>& errors,
@@ -490,6 +506,21 @@ bool ParseWindow(const nlohmann::json& value,
     (void)ParseStringField(*when, "default", out.default_route);
     auto rw = when->find("respond_with");
     if (rw != when->end()) out.respond_with = *rw;
+    auto accepts = when->find("accepts");
+    if (accepts != when->end()) {
+        if (accepts->is_string()) {
+            out.accepts = accepts->get<std::string>();
+        } else if (accepts->is_object() && accepts->size() == 1
+                   && accepts->contains("expression")
+                   && (*accepts)["expression"].is_string()) {
+            out.accepts = (*accepts)["expression"].get<std::string>();
+        } else {
+            AddError(errors, "card.window", "cards", path,
+                     "card window 'accepts' must be an expression string or "
+                     "{\"expression\": \"...\"}");
+            return false;
+        }
+    }
     return true;
 }
 
@@ -556,39 +587,159 @@ void ParseSettingsDecls(const nlohmann::json& manifest,
 bool ParseManifest(const fs::path& path,
                    ModManifest& out,
                    std::vector<LoadError>& errors) {
+    const std::string file = path.string();
     nlohmann::json json;
     if (!ReadJsonFile(path, json, errors, "mod")) return false;
     if (!json.is_object()) {
-        AddError(errors, "manifest.shape", "mod", path.string(),
+        AddError(errors, "manifest.shape", "mod", file,
                  "mod.json must be a JSON object");
         return false;
     }
-    out.raw = json;
 
-    static const char* kRequired[] = {"id", "name", "version", "api"};
+    nlohmann::json body;
+    const EnvelopeRead read = ReadEnvelope(
+        json, envelope_keys::kMod, "mod", file, body, errors);
+    if (read == EnvelopeRead::kError) return false;
+    /* INFO: `raw` holds the manifest body, not the envelope wrapper, so the
+     *       schema and the settings readers see the same shape. */
+    out.raw = body;
+
+    if (body.contains("api")) {
+        AddError(errors, "manifest.api", "mod", PointerPath(file, "/mod/api"),
+                 "the v1 manifest has no 'api'; declare 'format_version' in the "
+                 "file envelope instead");
+        return false;
+    }
+    if (body.contains("dev_only")) {
+        AddError(errors, "manifest.dev_only", "mod",
+                 PointerPath(file, "/mod/dev_only"),
+                 "the v1 manifest uses 'development_only', not 'dev_only'");
+        return false;
+    }
+
+    static const char* kRequired[] = {"identifier", "name", "version"};
     bool had_required_error = false;
-    for (const char* key : kRequired) {
+    for (std::size_t index = 0; index < 3; ++index) {
+        const char* required = kRequired[index];
         std::string value;
-        if (!ParseStringField(json, key, value)) {
-            AddError(errors, "manifest.required", "mod", path.string(),
-                     std::string("mod.json requires a string '") + key + "'");
+        if (!ParseStringField(body, required, value)) {
+            AddError(errors, "manifest.required", "mod", file,
+                     std::string("mod.json requires a string '") + required
+                         + "'");
             had_required_error = true;
         }
     }
     if (had_required_error) return false;
 
-    (void)ParseStringField(json, "id", out.id);
-    (void)ParseStringField(json, "name", out.name);
-    (void)ParseStringField(json, "version", out.version);
-    (void)ParseStringField(json, "api", out.api);
-    (void)ParseStringField(json, "description", out.description);
-    (void)ParseStringField(json, "author", out.author);
-    out.dev_only = json.value("dev_only", false);
-    ParseSettingsDecls(json, out);
-    auto prompts = json.find("prompts");
-    if (prompts != json.end()) out.prompts = *prompts;
-    auto signals = json.find("signals");
-    if (signals != json.end()) out.signals = *signals;
+    (void)ParseStringField(body, "identifier", out.id);
+    (void)ParseStringField(body, "name", out.name);
+    (void)ParseStringField(body, "version", out.version);
+    (void)ParseStringField(body, "description", out.description);
+    (void)ParseStringField(body, "author", out.author);
+    out.development_only = false;
+    {
+        const auto flag = body.find("development_only");
+        if (flag != body.end()) {
+            if (!flag->is_boolean()) {
+                AddError(errors, "manifest.development_only", "mod",
+                         PointerPath(file, "/mod/development_only"),
+                         "'development_only' must be a boolean");
+                return false;
+            }
+            out.development_only = flag->get<bool>();
+        }
+    }
+    out.dev_only = out.development_only;
+
+    {
+        auto requirement_list = body.find("requires");
+        if (requirement_list != body.end()) {
+            if (!requirement_list->is_array()) {
+                AddError(errors, "manifest.requires", "mod",
+                         PointerPath(file, "/mod/requires"),
+                         "'requires' must be an array of {mod, version}");
+                return false;
+            }
+            for (const nlohmann::json& entry : *requirement_list) {
+                ModRequirement requirement;
+                if (!entry.is_object()
+                    || !ParseStringField(entry, "mod", requirement.mod)) {
+                    AddError(errors, "manifest.requires", "mod",
+                             PointerPath(file, "/mod/requires"),
+                             "every 'requires' entry needs a string 'mod'");
+                    return false;
+                }
+                (void)ParseStringField(entry, "version", requirement.version);
+                requirement.raw = entry;
+                out.requirements.push_back(std::move(requirement));
+            }
+        }
+
+        auto tags = body.find("tags");
+        if (tags != body.end()) {
+            if (!tags->is_object()) {
+                AddError(errors, "manifest.tags", "mod",
+                         PointerPath(file, "/mod/tags"),
+                         "'tags' must be an object with a 'uses' array");
+                return false;
+            }
+            auto uses = tags->find("uses");
+            if (uses != tags->end()) {
+                if (!uses->is_array()) {
+                    AddError(errors, "manifest.tags", "mod",
+                             PointerPath(file, "/mod/tags/uses"),
+                             "'tags.uses' must be an array of tag strings");
+                    return false;
+                }
+                for (const nlohmann::json& tag : *uses) {
+                    if (!tag.is_string()) {
+                        AddError(errors, "manifest.tags", "mod",
+                                 PointerPath(file, "/mod/tags/uses"),
+                                 "'tags.uses' entries must be strings");
+                        return false;
+                    }
+                    out.tag_uses.push_back(tag.get<std::string>());
+                }
+            }
+        }
+
+        auto modifies = body.find("modifies");
+        if (modifies != body.end()) {
+            if (!modifies->is_array()) {
+                AddError(errors, "manifest.modifies", "mod",
+                         PointerPath(file, "/mod/modifies"),
+                         "'modifies' must be an array of {kind, selector, reason}");
+                return false;
+            }
+            for (const nlohmann::json& entry : *modifies) {
+                if (!entry.is_object()) {
+                    AddError(errors, "manifest.modifies", "mod",
+                             PointerPath(file, "/mod/modifies"),
+                             "every 'modifies' entry must be an object");
+                    return false;
+                }
+                ModModification modification;
+                if (!ParseStringField(entry, "kind", modification.kind)
+                    || !ParseStringField(entry, "selector",
+                                         modification.selector)) {
+                    AddError(errors, "manifest.modifies", "mod",
+                             PointerPath(file, "/mod/modifies"),
+                             "every 'modifies' entry needs string 'kind' and "
+                             "'selector'");
+                    return false;
+                }
+                (void)ParseStringField(entry, "reason", modification.reason);
+                modification.raw = entry;
+                out.modifies.push_back(std::move(modification));
+            }
+        }
+    }
+
+    ParseSettingsDecls(body, out);
+    auto prompts = body.find("prompts");
+    if (prompts != body.end()) out.prompts = *prompts;
+    auto signals = body.find("signals");
+    if (signals != body.end()) out.signals = *signals;
     return true;
 }
 
@@ -662,18 +813,6 @@ bool ParseCardObject(const nlohmann::json& entry,
             if (tag.is_string()) out.tags.push_back(tag.get<std::string>());
         }
     }
-    auto behavior = entry.find("behavior");
-    if (behavior != entry.end() && behavior->is_object()) {
-        for (auto it = behavior->begin(); it != behavior->end(); ++it) {
-            BehaviorEntry be;
-            if (ParseBehaviorEntry(it.value(), be, errors, "cards",
-                                   source_label, it.key())) {
-                out.behaviors.push_back(std::move(be));
-            } else {
-                ok = false;
-            }
-        }
-    }
     auto window = entry.find("window");
     if (window != entry.end()) {
         WindowSpec spec;
@@ -697,20 +836,125 @@ bool ParseCardObject(const nlohmann::json& entry,
 
 bool ParseStatusEntry(const nlohmann::json& entry,
                       const std::string& ns,
-                      StatusDef& out) {
-    if (!entry.is_object()) return false;
-    if (!ParseStringField(entry, "id", out.id) || !IsValidLocalId(out.id)) {
+                      StatusDef& out,
+                      std::vector<LoadError>& errors,
+                      const std::string& path) {
+    if (!entry.is_object()) {
+        AddError(errors, "status.shape", "statuses", path,
+                 "status entry must be an object");
         return false;
     }
+    out.path = path;
+    std::string identifier;
+    if (!ParseStringField(entry, "identifier", identifier)) {
+        AddError(errors, "status.identifier", "statuses",
+                 PointerPath(path, "/status/identifier"),
+                 "v1 status needs a namespaced 'identifier'");
+        return false;
+    }
+    const std::string violation = NamespaceRuleViolation(ns, identifier);
+    if (!violation.empty()) {
+        AddError(errors, "status.id.namespace", "statuses",
+                 PointerPath(path, "/status/identifier"), violation);
+        return false;
+    }
+    out.id = identifier.substr(ns.size() + 1);
     out.namespace_id = ns;
-    out.status_id = ns + ":" + out.id;
+    out.status_id = identifier;
     out.raw = entry;
     (void)ParseStringField(entry, "title", out.title);
-    (void)ParseStringField(entry, "stack_policy", out.stack_policy);
-    auto hidden = entry.find("hidden");
-    if (hidden != entry.end() && hidden->is_boolean()) {
-        out.hidden = hidden->get<bool>();
+    if (!ParseStringField(entry, "stack", out.stack_policy)) {
+        AddError(errors, "status.stack", "statuses",
+                 PointerPath(path, "/status/stack"),
+                 "v1 status needs a string 'stack' policy");
+        return false;
     }
+    /* INFO: the v1 dialect is closed (spec §5.7): accumulate, replace,
+     *       refresh, ignore. */
+    static constexpr std::array<std::string_view, 4> kStackTokens = {
+        "accumulate", "replace", "refresh", "ignore"};
+    if (std::find(kStackTokens.begin(), kStackTokens.end(),
+                  std::string_view(out.stack_policy))
+        == kStackTokens.end()) {
+        AddError(errors, "status.stack", "statuses",
+                 PointerPath(path, "/status/stack"),
+                 "v1 status 'stack' must be 'accumulate', 'replace', "
+                 "'refresh' or 'ignore'");
+        return false;
+    }
+    /* INFO: a status instance lives on one entity, which is the `seat`
+     *       scope. `match` has no match-level status list in the engine, so
+     *       it is rejected by name rather than loaded and ignored. */
+    const auto scope = entry.find("scope");
+    if (scope != entry.end()) {
+        if (!scope->is_string()) {
+            AddError(errors, "status.scope", "statuses",
+                     PointerPath(path, "/status/scope"),
+                     "v1 status 'scope' must be a string");
+            return false;
+        }
+        out.scope = scope->get<std::string>();
+        if (!match::status::IsStatusScopeSupported(out.scope)) {
+            AddError(errors, "status.scope", "statuses",
+                     PointerPath(path, "/status/scope"),
+                     "v1 status 'scope' '" + out.scope
+                         + "' has no engine representation; only 'seat' "
+                           "is implemented");
+            return false;
+        }
+    } else {
+        out.scope = "seat";
+    }
+    /* INFO: `until_removed` is the only duration the v1 dialect defines;
+     *       it maps to the engine's no-expiry leg. */
+    const auto duration = entry.find("duration");
+    if (duration != entry.end()) {
+        if (!duration->is_string()) {
+            AddError(errors, "status.duration", "statuses",
+                     PointerPath(path, "/status/duration"),
+                     "v1 status 'duration' must be a string");
+            return false;
+        }
+        out.duration = duration->get<std::string>();
+        if (!match::status::ParseStatusDuration(out.duration).has_value()) {
+            AddError(errors, "status.duration", "statuses",
+                     PointerPath(path, "/status/duration"),
+                     "v1 status 'duration' must be 'until_removed'");
+            return false;
+        }
+    } else {
+        out.duration = "until_removed";
+    }
+    /* INFO: the visibility enum is checked here so a typo is a named load
+     *       error, not a status that loads and becomes invisible. */
+    const auto visibility = entry.find("visibility");
+    if (visibility != entry.end()) {
+        if (!visibility->is_string()) {
+            AddError(errors, "status.visibility", "statuses",
+                     PointerPath(path, "/status/visibility"),
+                     "v1 status 'visibility' must be a string");
+            return false;
+        }
+        out.visibility = visibility->get<std::string>();
+        if (!IsStatusVisibilityToken(out.visibility)) {
+            AddError(errors, "status.visibility", "statuses",
+                     PointerPath(path, "/status/visibility"),
+                     "v1 status 'visibility' must be 'public', 'owner', "
+                     "'strict_owner' or 'hidden'");
+            return false;
+        }
+    }
+    auto display = entry.find("display");
+    if (display != entry.end()) {
+        if (!display->is_object()) {
+            AddError(errors, "status.display", "statuses",
+                     PointerPath(path, "/status/display"),
+                     "status 'display' must be an object");
+            return false;
+        }
+        out.display = *display;
+    }
+    out.hidden = out.visibility == "hidden";
     return true;
 }
 
@@ -720,73 +964,125 @@ bool ParseRuleEntry(const nlohmann::json& entry,
                     RuleDef& out,
                     std::vector<LoadError>& errors,
                     const std::string& path) {
-    if (!entry.is_object()) return false;
-    if (!ParseStringField(entry, "id", out.id) || !IsValidLocalId(out.id)) {
+    if (!entry.is_object()) {
+        AddError(errors, "rule.shape", "rules", path,
+                 "rule entry must be an object");
         return false;
+    }
+    std::string identifier;
+    if (!ParseStringField(entry, "identifier", identifier)) {
+        AddError(errors, "rule.identifier", "rules",
+                 PointerPath(path, "/rule/identifier"),
+                 "v1 rule needs a namespaced 'identifier'");
+        return false;
+    }
+    const std::string violation =
+        NamespaceRuleViolation(manifest.id, identifier);
+    if (!violation.empty()) {
+        AddError(errors, "rule.id.namespace", "rules",
+                 PointerPath(path, "/rule/identifier"), violation);
+        return false;
+    }
+    out.id = identifier.substr(manifest.id.size() + 1);
+    /* INFO: the v1 rule body is closed. A legacy `hooks` body would load a
+     *       rule that never runs, so a stray legacy key is a named error. */
+    for (const char* key : {"id", "hooks", "where", "nodes", "graph"}) {
+        if (!entry.contains(key)) continue;
+        std::string message =
+            std::string("v1 rule must not carry legacy '") + key
+            + "'; use 'event', 'when' and 'steps'";
+        if (std::string_view(key) == "id") {
+            message = "v1 rule uses 'identifier', not legacy 'id'";
+        }
+        AddError(errors, "rule.shape", "rules",
+                 PointerPath(path, "/rule/" + std::string(key)),
+                 std::move(message));
+        return false;
+    }
+    std::string event_name;
+    std::string event_phase;
+    const auto event = entry.find("event");
+    const bool event_prefixed =
+        event != entry.end() && event->is_string()
+        && (event->get_ref<const std::string&>().rfind("before:", 0) == 0
+            || event->get_ref<const std::string&>().rfind("after:", 0) == 0);
+    if (!event_prefixed
+        || !ResolveHook(event->get<std::string>(), event_name, event_phase)
+        || event_phase.empty()) {
+        AddError(errors, "rule.event", "rules",
+                 PointerPath(path, "/rule/event"),
+                 "v1 rule needs an 'event' of the form 'before:<hook>' or "
+                 "'after:<hook>'");
+        return false;
+    }
+    const auto steps = entry.find("steps");
+    if (steps == entry.end() || !steps->is_array()) {
+        AddError(errors, "rule.steps", "rules",
+                 PointerPath(path, "/rule/steps"),
+                 "v1 rule needs a 'steps' array");
+        return false;
+    }
+    auto tags = entry.find("tags");
+    if (tags != entry.end()) {
+        if (!tags->is_array()) {
+            AddError(errors, "rule.tags", "rules",
+                     PointerPath(path, "/rule/tags"),
+                     "rule 'tags' must be an array of tag strings");
+            return false;
+        }
+        for (const nlohmann::json& tag : *tags) {
+            if (!tag.is_string()) {
+                AddError(errors, "rule.tags", "rules",
+                         PointerPath(path, "/rule/tags"),
+                         "rule 'tags' entries must be strings");
+                return false;
+            }
+            out.tags.push_back(tag.get<std::string>());
+        }
     }
     out.namespace_id = manifest.id;
     out.rule_id = manifest.id + ":" + out.id;
+    out.path = path;
     out.raw = entry;
     (void)ParseStringField(entry, "title", out.title);
     (void)ParseStringField(entry, "description", out.description);
 
-    bool ok = true;
-    const std::size_t adapter_errors = errors.size();
-    const std::vector<AdaptedRuleEntry> adapted =
-        AdaptRuleEntry(entry, out.id, path, errors);
-    if (errors.size() != adapter_errors) ok = false;
-    if (adapted.empty() && entry.contains("event")) return false;
-    for (const AdaptedRuleEntry& hook : adapted) {
-        BehaviorEntry be;
-        be.hook = hook.event;
-        be.phase = hook.phase;
-        if (hook.canonical) {
-            std::string name;
-            std::string phase;
-            (void)ResolveHook(hook.event, name, phase);
-            const match::expr::Schema schema = RuleSchema(
-                name, SettingsSchema(manifest),
-                CardPropertySchema(card_schema),
-                CardSlotSchema(card_schema));
-            match::expr::GuardState guard;
-            if (hook.when.has_value()) {
-                const match::expr::ConditionParseResult parsed =
-                    match::expr::ParseCondition(*hook.when, path, "/when");
-                for (const match::expr::Diagnostic& diagnostic : parsed.diagnostics) {
-                    AddError(errors, "rule.when", "rules",
-                             DiagnosticPath(path, diagnostic),
-                             diagnostic.message);
-                }
-                if (!parsed.condition.has_value()) {
-                    ok = false;
-                    continue;
-                }
-                be.when = *parsed.condition;
-                /* INFO: the verifier owns `rule.when` diagnostics; here the
-                 *       checked tree only supplies the variables a `when`
-                 *       guarantees to bind, so a step may read them (I4). */
-                const match::expr::ConditionCheckResult checked =
-                    match::expr::CheckCondition(*be.when, schema, path, "/when");
-                guard.bound = checked.bound_when_true;
-            }
-            const StepCompileResult compiled = CompileSteps(
-                hook.steps, schema, path, "/steps", guard);
-            for (const match::expr::Diagnostic& diagnostic : compiled.diagnostics) {
-                AddError(errors, "step.invalid", "rules",
-                         DiagnosticPath(path, diagnostic),
-                         diagnostic.message);
-            }
-            if (!compiled.diagnostics.empty()) {
-                ok = false;
-                continue;
-            }
-            be.graph = compiled.graph;
-        } else {
-            be.where = hook.where;
-            be.graph = ParseGraph(hook.nodes);
+    BehaviorEntry be;
+    be.hook = event->get<std::string>();
+    be.phase = event_phase;
+    std::string name;
+    std::string phase;
+    (void)ResolveHook(be.hook, name, phase);
+    const match::expr::Schema schema = RuleSchema(
+        name, SettingsSchema(manifest), CardPropertySchema(card_schema),
+        CardSlotSchema(card_schema), MatchPropertySchema(card_schema));
+    match::expr::GuardState guard;
+    if (entry.contains("when")) {
+        const match::expr::ConditionParseResult parsed =
+            match::expr::ParseCondition(entry["when"], path, "/rule/when");
+        for (const match::expr::Diagnostic& diagnostic : parsed.diagnostics) {
+            AddError(errors, "rule.when", "rules",
+                     DiagnosticPath(path, diagnostic), diagnostic.message);
         }
-        out.hooks.push_back(std::move(be));
+        if (!parsed.condition.has_value()) return false;
+        be.when = *parsed.condition;
+        /* INFO: the verifier owns `rule.when` diagnostics; here the checked
+         *       tree only supplies the variables a `when` guarantees to bind,
+         *       so a step may read them (I4). */
+        const match::expr::ConditionCheckResult checked =
+            match::expr::CheckCondition(*be.when, schema, path, "/rule/when");
+        guard.bound = checked.bound_when_true;
     }
+    bool ok = true;
+    const StepCompileResult compiled =
+        CompileSteps(*steps, schema, path, "/rule/steps", guard);
+    for (const match::expr::Diagnostic& diagnostic : compiled.diagnostics) {
+        AddError(errors, "step.invalid", "rules",
+                 DiagnosticPath(path, diagnostic), diagnostic.message);
+    }
+    if (!compiled.diagnostics.empty()) ok = false;
+    be.graph = compiled.graph;
+    out.hooks.push_back(std::move(be));
     return ok;
 }
 
@@ -798,8 +1094,15 @@ bool ScanRulesDirectory(const fs::path& dir,
     bool ok = true;
     std::set<std::string> seen;
     for (const fs::path& file : ListJsonFiles(dir, "rules", errors)) {
+        nlohmann::json json;
+        if (!ReadJsonFile(file, json, errors, "rules")) {
+            ok = false;
+            continue;
+        }
         nlohmann::json entry;
-        if (!ReadJsonFile(file, entry, errors, "rules")) {
+        const EnvelopeRead read = ReadEnvelope(
+            json, envelope_keys::kRule, "rules", file.string(), entry, errors);
+        if (read == EnvelopeRead::kError) {
             ok = false;
             continue;
         }
@@ -832,15 +1135,26 @@ bool ScanStatusesDirectory(const fs::path& dir,
     bool ok = true;
     std::set<std::string> seen;
     for (const fs::path& file : ListJsonFiles(dir, "statuses", errors)) {
+        nlohmann::json json;
+        if (!ReadJsonFile(file, json, errors, "statuses")) {
+            ok = false;
+            continue;
+        }
         nlohmann::json entry;
-        if (!ReadJsonFile(file, entry, errors, "statuses")) {
+        const EnvelopeRead read = ReadEnvelope(json, envelope_keys::kStatus,
+                                               "statuses", file.string(), entry,
+                                               errors);
+        if (read == EnvelopeRead::kError) {
             ok = false;
             continue;
         }
         StatusDef status;
-        if (!ParseStatusEntry(entry, ns, status)) {
-            AddError(errors, "status.id", "statuses", file.string(),
-                     "status entry needs an id matching [a-z0-9_]+ (1-32)");
+        std::size_t before = errors.size();
+        if (!ParseStatusEntry(entry, ns, status, errors, file.string())) {
+            if (errors.size() == before) {
+                AddError(errors, "status.id", "statuses", file.string(),
+                         "status entry needs an id matching [a-z0-9_]+ (1-32)");
+            }
             ok = false;
             continue;
         }
@@ -865,27 +1179,156 @@ bool ParseMutationEntry(const nlohmann::json& entry,
                  "mutation entry must be an object");
         return false;
     }
-    if (!ParseStringField(entry, "id", out.id) || !IsValidLocalId(out.id)) {
-        AddError(errors, "mutation.id", "mutations", path,
-                 "every mutation needs an id matching [a-z0-9_]+ (1-32)");
+    out.path = path;
+    std::string identifier;
+    if (!ParseStringField(entry, "identifier", identifier)) {
+        AddError(errors, "mutation.identifier", "mutations",
+                 PointerPath(path, "/mutation/identifier"),
+                 "v1 mutation needs a namespaced 'identifier'");
         return false;
     }
+    const std::string violation = NamespaceRuleViolation(ns, identifier);
+    if (!violation.empty()) {
+        AddError(errors, "mutation.id.namespace", "mutations",
+                 PointerPath(path, "/mutation/identifier"), violation);
+        return false;
+    }
+    out.id = identifier.substr(ns.size() + 1);
     out.namespace_id = ns;
-    out.mutation_id = ns + ":" + out.id;
+    out.mutation_id = identifier;
+    out.canonical = true;
     out.raw = entry;
-    (void)ParseStringField(entry, "target", out.target);
-    if (!ParseStringField(entry, "mode", out.mode)) {
-        AddError(errors, "mutation.mode", "mutations", path,
-                 "mutation '" + out.id + "' requires a string 'mode'");
+    if (!ParseStringField(entry, "target", out.target)) {
+        AddError(errors, "mutation.target", "mutations",
+                 PointerPath(path, "/mutation/target"),
+                 "v1 mutation needs a string 'target' expression");
         return false;
     }
-    (void)ParseOptionalStringField(entry, "position", out.position);
-    auto where = entry.find("where");
-    if (where != entry.end()) out.where = *where;
-    auto replacement = entry.find("replacement");
-    if (replacement != entry.end()) {
-        out.replacement = ParseGraph(*replacement);
+
+    static constexpr std::array<std::string_view, 5> kActions = {
+        "replace_step", "insert_before", "insert_after", "remove_step",
+        "wrap"};
+    std::size_t found_actions = 0;
+    for (std::string_view action : kActions) {
+        const auto body = entry.find(std::string(action));
+        if (body == entry.end()) continue;
+        ++found_actions;
+        out.action = std::string(action);
+        if (!body->is_object()) {
+            AddError(errors, "mutation.action", "mutations",
+                     PointerPath(path, "/mutation/" + out.action),
+                     "mutation '" + out.action + "' must hold an object");
+            return false;
+        }
+        out.action_body = *body;
     }
+    if (found_actions != 1) {
+        AddError(errors, "mutation.action", "mutations",
+                 PointerPath(path, "/mutation"),
+                 found_actions == 0
+                     ? "v1 mutation needs one action: replace_step, "
+                       "insert_before, insert_after, remove_step or wrap"
+                     : "v1 mutation may declare only one action");
+        return false;
+    }
+
+    const auto id = out.action_body.find("id");
+    const auto verb = out.action_body.find("verb");
+    if ((id == out.action_body.end()) == (verb == out.action_body.end())) {
+        AddError(errors, "mutation.selector", "mutations",
+                 PointerPath(path, "/mutation/" + out.action),
+                 "a step mutation matches exactly one of 'id' or 'verb'");
+        return false;
+    }
+    if (id != out.action_body.end()) {
+        if (!id->is_string()) {
+            AddError(errors, "mutation.selector", "mutations",
+                     PointerPath(path, "/mutation/" + out.action + "/id"),
+                     "mutation step 'id' must be a string");
+            return false;
+        }
+        const std::string violation =
+            StepIdViolation(id->get<std::string>());
+        if (!violation.empty()) {
+            AddError(errors, "mutation.selector", "mutations",
+                     PointerPath(path, "/mutation/" + out.action + "/id"),
+                     violation);
+            return false;
+        }
+        out.step_id = id->get<std::string>();
+    } else if (!verb->is_string()) {
+        AddError(errors, "mutation.selector", "mutations",
+                 PointerPath(path, "/mutation/" + out.action + "/verb"),
+                 "mutation step 'verb' must be a string");
+        return false;
+    } else {
+        out.step_verb = verb->get<std::string>();
+    }
+
+    if (out.action == "remove_step") {
+        if (out.action_body.contains("with")
+            || out.action_body.contains("steps")
+            || out.action_body.contains("before")
+            || out.action_body.contains("after")) {
+            AddError(errors, "mutation.action", "mutations",
+                     PointerPath(path, "/mutation/remove_step"),
+                     "remove_step takes only 'id' or 'verb'");
+            return false;
+        }
+        return true;
+    }
+    if (out.action == "wrap") {
+        for (const char* key : {"with", "steps"}) {
+            if (!out.action_body.contains(key)) continue;
+            AddError(errors, "mutation.action", "mutations",
+                     PointerPath(path, "/mutation/wrap/" + std::string(key)),
+                     "wrap takes only 'before' and 'after' step lists");
+            return false;
+        }
+        for (const char* key : {"before", "after"}) {
+            auto list = out.action_body.find(key);
+            if (list == out.action_body.end()) continue;
+            if (!list->is_array()) {
+                AddError(errors, "mutation.steps", "mutations",
+                         PointerPath(path, "/mutation/wrap/" + std::string(key)),
+                         "wrap '" + std::string(key)
+                             + "' must be a step array");
+                return false;
+            }
+            if (std::string_view(key) == "before") {
+                out.before = *list;
+            } else {
+                out.after = *list;
+            }
+        }
+        return true;
+    }
+    const char* preferred =
+        out.action == "replace_step" ? "with" : "steps";
+    const char* alternate =
+        out.action == "replace_step" ? "steps" : "with";
+    const auto preferred_list = out.action_body.find(preferred);
+    const auto alternate_list = out.action_body.find(alternate);
+    if (preferred_list != out.action_body.end()
+        && alternate_list != out.action_body.end()) {
+        AddError(errors, "mutation.steps", "mutations",
+                 PointerPath(path, "/mutation/" + out.action),
+                 "mutation '" + out.action + "' takes one step list, not '"
+                     + preferred + "' and '" + alternate + "'");
+        return false;
+    }
+    const auto list = preferred_list != out.action_body.end()
+                          ? preferred_list
+                          : alternate_list;
+    if (list == out.action_body.end() || !list->is_array()) {
+        AddError(errors, "mutation.steps", "mutations",
+                 PointerPath(path, "/mutation/" + out.action + "/"
+                                        + preferred),
+                 "mutation '" + out.action + "' needs a '" + preferred
+                     + "' step array");
+        return false;
+    }
+    out.steps = *list;
     return true;
 }
 
@@ -896,8 +1339,16 @@ bool ScanMutationsDirectory(const fs::path& dir,
     bool ok = true;
     std::set<std::string> seen;
     for (const fs::path& file : ListJsonFiles(dir, "mutations", errors)) {
+        nlohmann::json json;
+        if (!ReadJsonFile(file, json, errors, "mutations")) {
+            ok = false;
+            continue;
+        }
         nlohmann::json entry;
-        if (!ReadJsonFile(file, entry, errors, "mutations")) {
+        const EnvelopeRead read = ReadEnvelope(
+            json, envelope_keys::kMutation, "mutations", file.string(), entry,
+            errors);
+        if (read == EnvelopeRead::kError) {
             ok = false;
             continue;
         }
@@ -1210,29 +1661,6 @@ bool ScanPresentationsDirectory(const fs::path& dir,
     return ok;
 }
 
-/* INFO: `major[.minor[.patch]]`, each part digits only, major supported. */
-bool IsSupportedFormatVersion(const std::string& text) {
-    std::size_t start = 0;
-    int parts = 0;
-    int major = -1;
-    while (start <= text.size()) {
-        const std::size_t dot = text.find('.', start);
-        const std::size_t end = dot == std::string::npos ? text.size() : dot;
-        if (end == start) return false;
-        int value = 0;
-        const auto parsed =
-            std::from_chars(text.data() + start, text.data() + end, value);
-        if (parsed.ec != std::errc() || parsed.ptr != text.data() + end) {
-            return false;
-        }
-        if (parts == 0) major = value;
-        ++parts;
-        if (dot == std::string::npos) break;
-        start = dot + 1;
-    }
-    return parts <= 3 && major == event_keys::kSupportedFormatMajor;
-}
-
 /* INFO: a mod version enters the client cache key `id@version#hash|...`, so
  *       it may not hold `|` or `#`. */
 bool IsValidModVersion(const std::string& version) {
@@ -1256,22 +1684,12 @@ bool ParseEventEntry(const nlohmann::json& entry,
                  "event file must be a JSON object");
         return false;
     }
-    const auto version = entry.find(std::string(keys::kFormatVersion));
-    if (version == entry.end() || !version->is_string()
-        || !IsSupportedFormatVersion(version->get<std::string>())) {
-        AddError(errors, "event.format_version", "events", path,
-                 "event file needs '" + std::string(keys::kFormatVersion)
-                     + "' with major version "
-                     + std::to_string(keys::kSupportedFormatMajor));
+    nlohmann::json event_body;
+    if (ReadEnvelope(entry, keys::kEvent, "events", path, event_body, errors)
+        == EnvelopeRead::kError) {
         return false;
     }
-    const auto event = entry.find(std::string(keys::kEvent));
-    if (event == entry.end() || !event->is_object()) {
-        AddError(errors, "event.shape", "events", path,
-                 "event file needs a '" + std::string(keys::kEvent)
-                     + "' object");
-        return false;
-    }
+    const nlohmann::json* event = &event_body;
     const auto description = event->find(std::string(keys::kDescription));
     std::string identifier;
     if (description == event->end() || !description->is_object()
@@ -1399,6 +1817,58 @@ bool ScanEventsDirectory(const fs::path& dir,
     return ok;
 }
 
+/* INFO: the key spellings of one matcher family. A streak file keeps the
+ *       legacy `uni:` payload keys; a binding uses the bare v1 keys. The
+ *       parser below is shared, the table is not. */
+struct MatcherKeys {
+    std::string_view tests;
+    std::string_view test;
+    std::string_view field;
+    std::string_view state;
+    std::string_view value;
+    std::string_view values;
+    std::string_view tag;
+    std::string_view relation;
+    std::string_view negate;
+    std::string_view role;
+    std::string_view streak;
+    std::string_view key;
+    std::string_view key_field;
+    std::string_view actor;
+};
+
+constexpr MatcherKeys kStreakMatcherKeys{
+    streak_keys::kTests,
+    streak_keys::kTest,
+    streak_keys::kField,
+    streak_keys::kState,
+    streak_keys::kValue,
+    streak_keys::kValues,
+    streak_keys::kTag,
+    streak_keys::kRelation,
+    streak_keys::kNegate,
+    binding_keys::kRole,
+    binding_keys::kParamStreak,
+    binding_keys::kParamKey,
+    binding_keys::kParamKeyField,
+    binding_keys::kParamActor};
+
+constexpr MatcherKeys kBindingMatcherKeys{
+    binding_keys::kTests,
+    binding_keys::kTest,
+    binding_keys::kParamField,
+    binding_keys::kState,
+    binding_keys::kParamValue,
+    binding_keys::kValues,
+    binding_keys::kTag,
+    binding_keys::kRelation,
+    binding_keys::kNegate,
+    binding_keys::kRole,
+    binding_keys::kParamStreak,
+    binding_keys::kParamKey,
+    binding_keys::kParamKeyField,
+    binding_keys::kParamActor};
+
 /* INFO: the tests of one matcher or of one binding case, version 1 style.
  *       Shape only; the closed word lists and the field checks are the
  *       schema's and the validator's job. */
@@ -1406,45 +1876,42 @@ bool ParseMatcherTests(const nlohmann::json& tests,
                        std::vector<StreakTestDef>& out,
                        std::vector<LoadError>& errors,
                        const std::string& path, const std::string& check,
-                       const std::string& artifact) {
-    namespace keys = streak_keys;
-    if (!tests.is_array() || tests.size() > keys::kMaxMatcherTests) {
+                       const std::string& artifact,
+                       const MatcherKeys& keys) {
+    if (!tests.is_array() || tests.size() > streak_keys::kMaxMatcherTests) {
         AddError(errors, check, artifact, path,
-                 "'" + std::string(keys::kTests) + "' must be an array of at "
-                     "most " + std::to_string(keys::kMaxMatcherTests)
+                 "'" + std::string(keys.tests) + "' must be an array of at "
+                     "most " + std::to_string(streak_keys::kMaxMatcherTests)
                      + " tests");
         return false;
     }
     for (const nlohmann::json& item : tests) {
         StreakTestDef test;
         if (!item.is_object()
-            || !ParseStringField(item, std::string(keys::kTest), test.test)) {
+            || !ParseStringField(item, std::string(keys.test), test.test)) {
             AddError(errors, check, artifact, path,
                      "a test needs an object with '"
-                         + std::string(keys::kTest) + "'");
+                         + std::string(keys.test) + "'");
             return false;
         }
-        (void)ParseStringField(item, std::string(keys::kField), test.field);
-        (void)ParseStringField(item, std::string(keys::kState), test.state);
-        (void)ParseStringField(item, std::string(keys::kTag), test.tag);
-        (void)ParseStringField(item, std::string(keys::kRelation),
+        (void)ParseStringField(item, std::string(keys.field), test.field);
+        (void)ParseStringField(item, std::string(keys.state), test.state);
+        (void)ParseStringField(item, std::string(keys.tag), test.tag);
+        (void)ParseStringField(item, std::string(keys.relation),
                                test.relation);
-        (void)ParseStringField(item, std::string(binding_keys::kRole),
-                               test.role);
-        (void)ParseStringField(item, std::string(binding_keys::kParamStreak),
-                               test.streak);
-        (void)ParseStringField(item, std::string(binding_keys::kParamKey),
-                               test.key);
-        (void)ParseStringField(item, std::string(binding_keys::kParamKeyField),
+        (void)ParseStringField(item, std::string(keys.role), test.role);
+        (void)ParseStringField(item, std::string(keys.streak), test.streak);
+        (void)ParseStringField(item, std::string(keys.key), test.key);
+        (void)ParseStringField(item, std::string(keys.key_field),
                                test.key_field);
-        const auto value = item.find(std::string(keys::kValue));
+        const auto value = item.find(std::string(keys.value));
         if (value != item.end()) test.value = *value;
-        const auto values = item.find(std::string(keys::kValues));
+        const auto values = item.find(std::string(keys.values));
         if (values != item.end() && values->is_array()) test.values = *values;
-        const auto negate = item.find(std::string(keys::kNegate));
+        const auto negate = item.find(std::string(keys.negate));
         test.negate =
             negate != item.end() && negate->is_boolean() && negate->get<bool>();
-        const auto actor = item.find(std::string(binding_keys::kParamActor));
+        const auto actor = item.find(std::string(keys.actor));
         test.actor =
             actor != item.end() && actor->is_boolean() && actor->get<bool>();
         out.push_back(std::move(test));
@@ -1469,16 +1936,16 @@ bool ParseStreakMatcher(const nlohmann::json& entry, StreakMatcherDef& out,
     }
     const auto tests = entry.find(std::string(keys::kTests));
     if (tests == entry.end()) return true;
-    return ParseMatcherTests(*tests, out.tests, errors, path, check, artifact);
+    return ParseMatcherTests(*tests, out.tests, errors, path, check, artifact,
+                             kStreakMatcherKeys);
 }
 
 /* INFO: a file of `presentations/` is a binding (new kind) when it has the
- *       top level key `uni:binding` or `uni:format_version`. Everything else
- *       is the old presentation kind. */
+ *       bare v1 root key `binding`. Everything else is the old presentation
+ *       kind. */
 bool IsBindingFile(const nlohmann::json& entry) {
     return entry.is_object()
-           && (entry.contains(std::string(binding_keys::kBinding))
-               || entry.contains(std::string(binding_keys::kFormatVersion)));
+           && entry.contains(std::string(binding_keys::kBinding));
 }
 
 bool ParseBindingSounds(const nlohmann::json& present, BindingCaseDef& out,
@@ -1636,7 +2103,8 @@ bool ParseBindingCase(const nlohmann::json& entry, BindingCaseDef& out,
     const auto tests = entry.find(std::string(keys::kTests));
     if (tests != entry.end()
         && !ParseMatcherTests(*tests, out.tests, errors, path,
-                              "binding.cases", "presentations")) {
+                              "binding.cases", "presentations",
+                              kBindingMatcherKeys)) {
         return false;
     }
     (void)ParseStringField(*present, std::string(keys::kGlossary),
@@ -1652,22 +2120,13 @@ bool ParseBindingEntry(const nlohmann::json& entry, const std::string& mod_id,
                        BindingDef& out, std::vector<LoadError>& errors,
                        const std::string& path) {
     namespace keys = binding_keys;
-    const auto version = entry.find(std::string(keys::kFormatVersion));
-    if (version == entry.end() || !version->is_string()
-        || !IsSupportedFormatVersion(version->get<std::string>())) {
-        AddError(errors, "binding.format_version", "presentations", path,
-                 "binding file needs '" + std::string(keys::kFormatVersion)
-                     + "' with major version "
-                     + std::to_string(event_keys::kSupportedFormatMajor));
+    nlohmann::json binding_body;
+    if (ReadEnvelope(entry, keys::kBinding, "presentations", path, binding_body,
+                     errors)
+        == EnvelopeRead::kError) {
         return false;
     }
-    const auto binding = entry.find(std::string(keys::kBinding));
-    if (binding == entry.end() || !binding->is_object()) {
-        AddError(errors, "binding.shape", "presentations", path,
-                 "binding file needs a '" + std::string(keys::kBinding)
-                     + "' object");
-        return false;
-    }
+    const nlohmann::json* binding = &binding_body;
     const auto description = binding->find(std::string(keys::kDescription));
     std::string identifier;
     if (description == binding->end() || !description->is_object()
@@ -1811,22 +2270,12 @@ bool ParseStreakEntry(const nlohmann::json& entry, const std::string& mod_id,
                  "streak file must be a JSON object");
         return false;
     }
-    const auto version = entry.find(std::string(keys::kFormatVersion));
-    if (version == entry.end() || !version->is_string()
-        || !IsSupportedFormatVersion(version->get<std::string>())) {
-        AddError(errors, "streak.format_version", "streaks", path,
-                 "streak file needs '" + std::string(keys::kFormatVersion)
-                     + "' with major version "
-                     + std::to_string(event_keys::kSupportedFormatMajor));
+    nlohmann::json streak_body;
+    if (ReadEnvelope(entry, keys::kStreak, "streaks", path, streak_body, errors)
+        == EnvelopeRead::kError) {
         return false;
     }
-    const auto streak = entry.find(std::string(keys::kStreak));
-    if (streak == entry.end() || !streak->is_object()) {
-        AddError(errors, "streak.shape", "streaks", path,
-                 "streak file needs a '" + std::string(keys::kStreak)
-                     + "' object");
-        return false;
-    }
+    const nlohmann::json* streak = &streak_body;
     const auto description = streak->find(std::string(keys::kDescription));
     std::string identifier;
     if (description == streak->end() || !description->is_object()
@@ -1959,24 +2408,13 @@ bool ParseDerivedEntry(const nlohmann::json& entry, const std::string& mod_id,
                  "derived event file must be a JSON object");
         return false;
     }
-    const auto version =
-        entry.find(std::string(streak_keys::kFormatVersion));
-    if (version == entry.end() || !version->is_string()
-        || !IsSupportedFormatVersion(version->get<std::string>())) {
-        AddError(errors, "derived.format_version", "derived", path,
-                 "derived event file needs '"
-                     + std::string(streak_keys::kFormatVersion)
-                     + "' with major version "
-                     + std::to_string(event_keys::kSupportedFormatMajor));
+    nlohmann::json derived_body;
+    if (ReadEnvelope(entry, keys::kDerivedEvent, "derived", path, derived_body,
+                     errors)
+        == EnvelopeRead::kError) {
         return false;
     }
-    const auto body = entry.find(std::string(keys::kDerivedEvent));
-    if (body == entry.end() || !body->is_object()) {
-        AddError(errors, "derived.shape", "derived", path,
-                 "derived event file needs a '"
-                     + std::string(keys::kDerivedEvent) + "' object");
-        return false;
-    }
+    const nlohmann::json* body = &derived_body;
     const auto description =
         body->find(std::string(streak_keys::kDescription));
     std::string identifier;
@@ -2077,22 +2515,13 @@ bool ParseGlossaryEntry(const nlohmann::json& entry, const std::string& mod_id,
                  "glossary file must be a JSON object");
         return false;
     }
-    const auto version = entry.find(std::string(keys::kFormatVersion));
-    if (version == entry.end() || !version->is_string()
-        || !IsSupportedFormatVersion(version->get<std::string>())) {
-        AddError(errors, "glossary.format_version", "glossary", path,
-                 "glossary file needs '" + std::string(keys::kFormatVersion)
-                     + "' with major version "
-                     + std::to_string(event_keys::kSupportedFormatMajor));
+    nlohmann::json glossary_body;
+    if (ReadEnvelope(entry, keys::kGlossaryEntry, "glossary", path,
+                     glossary_body, errors)
+        == EnvelopeRead::kError) {
         return false;
     }
-    const auto body = entry.find(std::string(keys::kGlossaryEntry));
-    if (body == entry.end() || !body->is_object()) {
-        AddError(errors, "glossary.shape", "glossary", path,
-                 "glossary file needs a '"
-                     + std::string(keys::kGlossaryEntry) + "' object");
-        return false;
-    }
+    const nlohmann::json* body = &glossary_body;
     const auto description = body->find(std::string(keys::kDescription));
     std::string identifier;
     if (description == body->end() || !description->is_object()
@@ -3135,10 +3564,6 @@ std::optional<AssetTier> AssetTierFromString(const std::string& token) {
     return std::nullopt;
 }
 
-int EngineModApiVersion() {
-    return contract::kModApiVersion;
-}
-
 bool IsValidLocalId(const std::string& id) {
     return !id.empty() && id.size() <= kLocalIdMaxLength && HasValidIdChars(id);
 }
@@ -3179,27 +3604,6 @@ std::string NamespaceRuleViolation(const std::string& mod_id,
            + "' outside its own namespace";
 }
 
-bool ParseApiVersion(const nlohmann::json& value, int& out) {
-    if (value.is_number_integer()) {
-        out = value.get<int>();
-        return true;
-    }
-    if (value.is_string()) {
-        const auto& text = value.get_ref<const std::string&>();
-        if (text.empty()) return false;
-        try {
-            size_t consumed = 0;
-            int parsed = std::stoi(text, &consumed);
-            if (consumed != text.size()) return false;
-            out = parsed;
-            return true;
-        } catch (...) {
-            return false;
-        }
-    }
-    return false;
-}
-
 bool ParseModFolder(const std::string& folder_path,
                     const std::string& folder_name,
                     LoadedMod& out,
@@ -3230,21 +3634,8 @@ bool ParseModFolder(const std::string& folder_path,
         return false;
     }
 
-    int api = 0;
-    if (!ParseApiVersion(manifest.raw.at("api"), api)) {
-        AddError(errors, "manifest.api", "mod", manifest_path.string(),
-                 "manifest 'api' must be an integer or an integer string");
-        return false;
-    }
-    if (api > EngineModApiVersion()) {
-        AddError(errors, "manifest.api", "mod", manifest_path.string(),
-                 "mod targets api " + std::to_string(api)
-                     + " but this engine supports at most "
-                     + std::to_string(EngineModApiVersion()));
-        return false;
-    }
-
     LoadedMod loaded;
+    loaded.file_backed = true;
     loaded.folder = folder_name;
     loaded.path = folder_path;
     loaded.manifest = std::move(manifest);
@@ -3337,7 +3728,44 @@ bool ParseModFolder(const std::string& folder_path,
     return true;
 }
 
-LoadResult ScanModsDirectory(const std::string& root) {
+std::vector<std::string> TopologicalModOrder(
+    const std::map<std::string, std::vector<std::string>>& requirements) {
+    std::set<std::string, std::less<>> remaining;
+    for (const auto& [id, required] : requirements) remaining.insert(id);
+    std::set<std::string, std::less<>> emitted;
+    std::vector<std::string> ordered;
+    ordered.reserve(requirements.size());
+    while (!remaining.empty()) {
+        std::string chosen;
+        for (const std::string& id : remaining) {
+            bool ready = true;
+            const auto requirements_of = requirements.find(id);
+            if (requirements_of != requirements.end()) {
+                for (const std::string& required : requirements_of->second) {
+                    if (requirements.count(required) == 0) continue;
+                    if (emitted.count(required) != 0) continue;
+                    ready = false;
+                    break;
+                }
+            }
+            if (!ready) continue;
+            chosen = id;  // INFO: the set iterates in id order.
+            break;
+        }
+        if (chosen.empty()) {
+            // INFO: a cycle cannot be ordered; take the lowest id and move on
+            //       so assembly never hangs on malformed content.
+            chosen = *remaining.begin();
+        }
+        ordered.push_back(chosen);
+        emitted.insert(chosen);
+        remaining.erase(chosen);
+    }
+    return ordered;
+}
+
+LoadResult ScanModsDirectory(const std::string& root,
+                             const ScanOptions& options) {
     LoadResult result;
     std::error_code ec;
     if (!fs::is_directory(root, ec)) {
@@ -3349,7 +3777,33 @@ LoadResult ScanModsDirectory(const std::string& root) {
 
     std::vector<fs::path> folders;
     for (const auto& entry : fs::directory_iterator(root, ec)) {
-        if (entry.is_directory()) folders.push_back(entry.path());
+        std::error_code link_error;
+        const fs::file_status link_status = entry.symlink_status(link_error);
+        if (link_error) {
+            AddError(result.errors, "root.scan", "mods", entry.path().string(),
+                     "cannot read the folder: " + link_error.message());
+            continue;
+        }
+        if (fs::is_symlink(link_status)) {
+            std::error_code target_error;
+            const fs::file_status target_status = entry.status(target_error);
+            if (target_error || !fs::is_directory(target_status)) continue;
+            if (options.reject_symlinked_folders) {
+                AddError(result.errors, "root.symlink", "mods",
+                         entry.path().string() + "#/",
+                         "symbolic links are not allowed");
+            } else {
+                folders.push_back(entry.path());
+            }
+            continue;
+        }
+        if (!entry.is_directory()) continue;
+        if (options.skip_folders_without_manifest) {
+            std::error_code manifest_error;
+            const fs::path manifest = entry.path() / "mod.json";
+            if (!fs::is_regular_file(manifest, manifest_error)) continue;
+        }
+        folders.push_back(entry.path());
     }
     std::sort(folders.begin(), folders.end());
 
@@ -3593,12 +4047,27 @@ LoadResult ScanModsDirectory(const std::string& root) {
         result.reports.push_back(std::move(entry.report));
     }
 
-    /* INFO: deterministic ordering: sort by manifest id so match assembly
-     *       sees a stable mod list regardless of filesystem enumeration. */
-    std::sort(result.mods.begin(), result.mods.end(),
-              [](const LoadedMod& a, const LoadedMod& b) {
-                  return a.manifest.id < b.manifest.id;
-              });
+    /* INFO: deterministic, spec §5.14 order: topological by `requires`, then
+     *       by manifest id, so match assembly sees a stable mod list regardless
+     *       of filesystem enumeration. */
+    std::map<std::string, std::vector<std::string>> requirements;
+    for (const LoadedMod& mod : result.mods) {
+        std::vector<std::string> required;
+        required.reserve(mod.manifest.requirements.size());
+        for (const ModRequirement& entry : mod.manifest.requirements) {
+            required.push_back(entry.mod);
+        }
+        requirements.emplace(mod.manifest.id, std::move(required));
+    }
+    std::map<std::string, LoadedMod*, std::less<>> by_id;
+    for (LoadedMod& mod : result.mods) by_id[mod.manifest.id] = &mod;
+    std::vector<LoadedMod> ordered;
+    ordered.reserve(result.mods.size());
+    for (const std::string& id : TopologicalModOrder(requirements)) {
+        LoadedMod* mod = by_id.at(id);
+        ordered.push_back(std::move(*mod));
+    }
+    result.mods = std::move(ordered);
     return result;
 }
 

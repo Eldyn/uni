@@ -1,71 +1,53 @@
 {
-  "id": "seven_zero",
-  "title": "Seven-Zero",
-  "description": "Transcribed from src/match/rules/70.cpp. Both hooks run after:play and key off the discard top (tags `zero` / `seven`); the phase-1 store condition vocabulary has no played-value predicate, so 's `where value=7` shorthand maps to top_of_discard. The 0 rotation honours play direction with an is_direction branch, matching legacy PassHandsEffect which rotates by play_direction. The 7 swap uses @choose_player, matching legacy DecideSwapTargetEffect.",
-  "hooks": [
-    {
-      "on": "after:play",
-      "where": {
-        "top_of_discard": {
-          "tag": "zero"
-        }
-      },
-      "nodes": [
-        {
-          "id": "n1",
-          "cases": [
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "seven_zero:seven_zero",
+    "title": "Seven-Zero",
+    "description": "A 7 swaps hands with a chosen player; a 0 rotates every hand one seat in the current direction of play.",
+    "event": "after:play",
+    "when": "has_tag(@match.top, 'seven') || has_tag(@match.top, 'zero')",
+    "steps": [
+      {
+        "if": {
+          "when": "has_tag(@match.top, 'seven')",
+          "then": [
             {
-              "when": {
-                "is_direction": {
-                  "direction": "fwd"
-                }
+              "prompt": {
+                "kind": "choose_player",
+                "target": "@self"
               },
-              "next": "forward"
+              "id": "pick_partner"
             },
             {
-              "when": {
-                "is_direction": {
-                  "direction": "rev"
-                }
-              },
-              "next": "backward"
+              "swap_hands": {
+                "a": "@self",
+                "b": "$pick_partner"
+              }
             }
           ],
-          "else": "backward"
-        },
-        {
-          "id": "forward",
-          "op": "pass_hands",
-          "args": {
-            "direction": "forward"
-          }
-        },
-        {
-          "id": "backward",
-          "op": "pass_hands",
-          "args": {
-            "direction": "backward"
-          }
+          "else": [
+            {
+              "if": {
+                "when": "@match.direction == 'forward'",
+                "then": [
+                  {
+                    "pass_hands": {
+                      "direction": "forward"
+                    }
+                  }
+                ],
+                "else": [
+                  {
+                    "pass_hands": {
+                      "direction": "backward"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
         }
-      ]
-    },
-    {
-      "on": "after:play",
-      "where": {
-        "top_of_discard": {
-          "tag": "seven"
-        }
-      },
-      "nodes": [
-        {
-          "id": "n1",
-          "op": "swap_hands",
-          "args": {
-            "a": "@self",
-            "b": "@choose_player"
-          }
-        }
-      ]
-    }
-  ]
+      }
+    ]
+  }
 }

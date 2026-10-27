@@ -8,6 +8,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -37,6 +38,15 @@ bool HasCheck(const std::vector<LoadError>& errors, const std::string& check) {
         if (e.check == check) return true;
     }
     return false;
+}
+
+/* INFO: read one contract schema so a test can compile and validate against it
+ *       without running the whole semantic validator. */
+json LoadSchema(const std::string& filename) {
+    std::ifstream in(fs::path(SchemaDir()) / filename);
+    json schema;
+    in >> schema;
+    return schema;
 }
 
 json Op(const std::string& id, const std::string& name, json args,
@@ -83,11 +93,9 @@ LoadedMod ValidMod(const std::string& id = "alpha") {
     mod.manifest.id = id;
     mod.manifest.name = "Alpha";
     mod.manifest.version = "1.0.0";
-    mod.manifest.api = "1";
-    mod.manifest.raw = {{"id", id},
+    mod.manifest.raw = {{"identifier", id},
                         {"name", "Alpha"},
-                        {"version", "1.0.0"},
-                        {"api", "1"}};
+                        {"version", "1.0.0"}};
 
     CardDef card;
     card.id = "c1";
@@ -207,8 +215,205 @@ TEST_CASE("validator: schema subset accepts a valid mod") {
     CHECK(errors.empty());
 }
 
+TEST_CASE("validator: v1 rule and status bodies pass the artifact schema") {
+    LoadedMod mod = ValidMod();
+    RuleDef rule;
+    rule.id = "r1";
+    rule.namespace_id = mod.manifest.id;
+    rule.rule_id = mod.manifest.id + ":r1";
+    rule.tags = {"uni:draw_penalty"};
+    rule.raw = {{"identifier", "alpha:r1"},
+                {"tags", json::array({"uni:draw_penalty"})},
+                {"event", "after:play"},
+                {"when", "has_tag($played, 'uni:draw_penalty')"},
+                {"steps", json::array()}};
+    mod.rules.push_back(std::move(rule));
+
+    StatusDef status;
+    status.id = "draw_debt";
+    status.namespace_id = mod.manifest.id;
+    status.status_id = mod.manifest.id + ":draw_debt";
+    status.stack_policy = "accumulate";
+    status.raw = {{"identifier", "alpha:draw_debt"},
+                  {"scope", "seat"},
+                  {"stack", "accumulate"},
+                  {"duration", "until_removed"},
+                  {"display", {{"icon", "ui/debt"},
+                               {"label", "alpha.status.draw_debt"},
+                               {"badge", "magnitude"}}},
+                  {"visibility", "public"}};
+    mod.statuses.push_back(std::move(status));
+
+    SemanticValidator v(SchemaDir());
+    auto errors = v.ValidateMod(mod);
+    CHECK_FALSE(HasCheck(errors, "schema.invalid"));
+}
+
+TEST_CASE("validator: v1 schemas mirror the loader step and mutation rules") {
+    std::string error;
+
+    JsonSchemaSubsetValidator rules;
+    REQUIRE(JsonSchemaSubsetValidator::Compile(
+        LoadSchema(schema_files::kRules), rules, error));
+    const auto rule_with_id = [](json id_value) {
+        return json{{"rules",
+                     json::array({json{{"identifier", "alpha:r1"},
+                                       {"event", "after:play"},
+                                       {"steps", json::array({json{
+                                            {"id", std::move(id_value)},
+                                            {"advance_turn", json::object()}}})}}})},
+                    {"statuses", json::array()}};
+    };
+    CHECK(rules.Validate(rule_with_id("draw_one")).empty());
+    CHECK_FALSE(rules.Validate(rule_with_id("s0")).empty());
+    CHECK_FALSE(rules.Validate(rule_with_id("s")).empty());
+    CHECK_FALSE(rules.Validate(rule_with_id("draw#when")).empty());
+
+    const auto status_with_stack = [](const std::string& stack) {
+        return json{{"rules", json::array()},
+                    {"statuses", json::array({json{{"identifier", "alpha:s1"},
+                                                   {"stack", stack}}})}};
+    };
+    CHECK(rules.Validate(status_with_stack("accumulate")).empty());
+    CHECK(rules.Validate(status_with_stack("replace")).empty());
+    CHECK(rules.Validate(status_with_stack("refresh")).empty());
+    CHECK(rules.Validate(status_with_stack("ignore")).empty());
+    CHECK_FALSE(rules.Validate(status_with_stack("independent")).empty());
+    CHECK_FALSE(rules.Validate(status_with_stack("cap:3")).empty());
+
+    const auto rule_with_legacy_key = [](const std::string& key) {
+        json body{{"identifier", "alpha:r1"}, {"event", "after:play"},
+                  {"steps", json::array()}};
+        body[key] = json::object();
+        return json{{"rules", json::array({body})}, {"statuses", json::array()}};
+    };
+    for (const char* key : {"hooks", "where", "nodes", "graph"}) {
+        CAPTURE(key);
+        CHECK_FALSE(rules.Validate(rule_with_legacy_key(key)).empty());
+    }
+    CHECK_FALSE(rules
+                    .Validate(json{
+                        {"rules",
+                         json::array({json{{"identifier", "alpha:r1"},
+                                           {"id", "r1"},
+                                           {"event", "after:play"},
+                                           {"steps", json::array()}}})},
+                        {"statuses", json::array()}})
+                    .empty());
+
+    JsonSchemaSubsetValidator mutations;
+    REQUIRE(JsonSchemaSubsetValidator::Compile(
+        LoadSchema(schema_files::kMutations), mutations, error));
+    const auto replace_step = [](json action) {
+        return json::array({json{{"identifier", "alpha:m1"},
+                                 {"target", "$rule"},
+                                 {"replace_step", std::move(action)}}});
+    };
+    CHECK(mutations
+              .Validate(replace_step(json{{"verb", "draw_cards"},
+                                          {"with", json::array()}}))
+              .empty());
+    CHECK(mutations
+              .Validate(replace_step(json{{"verb", "draw_cards"},
+                                          {"with", json::array()},
+                                          {"note", "ignored"}}))
+              .empty());
+    CHECK_FALSE(mutations
+                    .Validate(replace_step(json{{"id", "draw_one"},
+                                                {"verb", "draw_cards"},
+                                                {"with", json::array()}}))
+                    .empty());
+    CHECK_FALSE(mutations
+                    .Validate(replace_step(json{{"verb", "draw_cards"},
+                                                {"with", json::array()},
+                                                {"steps", json::array()}}))
+                    .empty());
+    CHECK_FALSE(mutations
+                    .Validate(replace_step(json{{"id", "s0"},
+                                                {"with", json::array()}}))
+                    .empty());
+    CHECK_FALSE(mutations
+                    .Validate(replace_step(json{{"id", "s"},
+                                                {"with", json::array()}}))
+                    .empty());
+
+    const auto selector_mutation = [](const std::string& action,
+                                      json body) {
+        return json::array({json{{"identifier", "alpha:m1"},
+                                 {"target", "$rule"},
+                                 {action, std::move(body)}}});
+    };
+    CHECK(mutations
+              .Validate(selector_mutation("remove_step", {{"verb", "draw_cards"}}))
+              .empty());
+    CHECK(mutations
+              .Validate(selector_mutation(
+                  "remove_step", {{"id", "draw_one"}}))
+              .empty());
+    CHECK_FALSE(mutations
+                    .Validate(selector_mutation(
+                        "remove_step", {{"verb", "draw_cards"},
+                                        {"steps", json::array()}}))
+                    .empty());
+    CHECK_FALSE(mutations
+                    .Validate(selector_mutation(
+                        "remove_step", {{"verb", "draw_cards"},
+                                        {"before", json::array()}}))
+                    .empty());
+    CHECK(mutations
+              .Validate(selector_mutation(
+                  "wrap", {{"verb", "draw_cards"},
+                           {"before", json::array()},
+                           {"after", json::array()}}))
+              .empty());
+    CHECK_FALSE(mutations
+                    .Validate(selector_mutation(
+                        "wrap", {{"verb", "draw_cards"},
+                                 {"steps", json::array()}}))
+                    .empty());
+    CHECK_FALSE(mutations
+                    .Validate(selector_mutation("remove_step", json::object()))
+                    .empty());
+
+    JsonSchemaSubsetValidator manifests;
+    REQUIRE(JsonSchemaSubsetValidator::Compile(
+        LoadSchema(schema_files::kMod), manifests, error));
+    CHECK(manifests
+              .Validate(json{{"identifier", "alpha"},
+                             {"name", "Alpha"},
+                             {"version", "1.0.0"}})
+              .empty());
+    CHECK_FALSE(manifests
+                    .Validate(json{{"identifier", "alpha"},
+                                   {"name", "Alpha"},
+                                   {"version", "1.0.0"},
+                                   {"api", "1"}})
+                    .empty());
+    CHECK_FALSE(manifests
+                    .Validate(json{{"identifier", "alpha"},
+                                   {"name", "Alpha"},
+                                   {"version", "1.0.0"},
+                                   {"dev_only", true}})
+                    .empty());
+    CHECK_FALSE(manifests
+                    .Validate(json{{"id", "alpha"},
+                                   {"identifier", "alpha"},
+                                   {"name", "Alpha"},
+                                   {"version", "1.0.0"},
+                                   {"api", "1"}})
+                    .empty());
+    CHECK_FALSE(manifests
+                    .Validate(json{{"id", "alpha"},
+                                   {"identifier", "alpha"},
+                                   {"name", "Alpha"},
+                                   {"version", "1.0.0"},
+                                   {"dev_only", true}})
+                    .empty());
+}
+
 TEST_CASE("validator: schema.invalid for a card missing required id") {
     LoadedMod mod = ValidMod();
+    mod.file_backed = true;
     mod.cards[0].raw.erase("id");
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMod(mod);
@@ -216,8 +421,10 @@ TEST_CASE("validator: schema.invalid for a card missing required id") {
 }
 
 TEST_CASE("validator: schema.missing when the schema directory is empty") {
+    LoadedMod mod = ValidMod();
+    mod.file_backed = true;
     SemanticValidator v("");
-    auto errors = v.ValidateMod(ValidMod());
+    auto errors = v.ValidateMod(mod);
     CHECK(HasCheck(errors, "schema.missing"));
 }
 
@@ -690,6 +897,8 @@ TEST_CASE("validator: call_original inside a wrap mutation is allowed") {
 TEST_CASE("validator: replace plus replace on one target conflicts") {
     LoadedMod alpha = ValidMod("alpha");
     LoadedMod beta = ValidMod("beta");
+    beta.manifest.modifies.push_back(
+        ModModification{"kind", "alpha:c1", "", json::object()});
     alpha.mutations.push_back(MakeMutation(
         "alpha", "m1", "alpha:c1", "replace",
         {Op("n1", "advance_turn", json::object())}));
@@ -714,6 +923,8 @@ TEST_CASE("validator: replace plus replace on one target conflicts") {
 TEST_CASE("validator: replace plus wrap on one target conflicts") {
     LoadedMod alpha = ValidMod("alpha");
     LoadedMod beta = ValidMod("beta");
+    beta.manifest.modifies.push_back(
+        ModModification{"kind", "alpha:c1", "", json::object()});
     alpha.mutations.push_back(MakeMutation(
         "alpha", "m1", "alpha:c1", "replace",
         {Op("n1", "advance_turn", json::object())}));
@@ -731,6 +942,8 @@ TEST_CASE("validator: replace plus wrap on one target conflicts") {
 TEST_CASE("validator: wrap plus wrap composes") {
     LoadedMod alpha = ValidMod("alpha");
     LoadedMod beta = ValidMod("beta");
+    beta.manifest.modifies.push_back(
+        ModModification{"kind", "alpha:c1", "", json::object()});
     alpha.mutations.push_back(MakeMutation(
         "alpha", "m1", "alpha:c1", "wrap",
         {Op("n1", "call_original", json::object())}));
@@ -749,6 +962,8 @@ TEST_CASE("validator: wrap plus wrap composes") {
 TEST_CASE("validator: filter plus filter composes") {
     LoadedMod alpha = ValidMod("alpha");
     LoadedMod beta = ValidMod("beta");
+    beta.manifest.modifies.push_back(
+        ModModification{"kind", "alpha:c1", "", json::object()});
     alpha.mutations.push_back(MakeMutation(
         "alpha", "m1", "alpha:c1", "filter",
         {Op("n1", "advance_turn", json::object())}));
@@ -767,6 +982,8 @@ TEST_CASE("validator: filter plus filter composes") {
 TEST_CASE("validator: veto coexists with replace") {
     LoadedMod alpha = ValidMod("alpha");
     LoadedMod beta = ValidMod("beta");
+    beta.manifest.modifies.push_back(
+        ModModification{"kind", "alpha:c1", "", json::object()});
     alpha.mutations.push_back(MakeMutation(
         "alpha", "m1", "alpha:c1", "replace",
         {Op("n1", "advance_turn", json::object())}));
@@ -1216,6 +1433,10 @@ TEST_CASE("validator: when_key branch and flow nodes validate clean") {
              json{{"id", "n7"}, {"op", "advance_turn"}}});
     mod.rules.back().hooks[0].graph.conditions["n1#when"] =
         TestCondition("true");
+    auto expression = match::expr::ParseExpression("1");
+    REQUIRE(expression.error == std::nullopt);
+    mod.rules.back().hooks[0].graph.expressions["n5#let"] =
+        std::shared_ptr<const match::expr::Node>(std::move(expression.root));
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMod(mod);
     CHECK(errors.empty());
@@ -1469,6 +1690,8 @@ TEST_CASE("validator: local-form remove_restriction fires the conflict gate") {
          Op("n2", "remove_restriction", {{"entry_id", "turn_order"}})});
     beta.cards[0].raw["behavior"] = json{
         {"on_play", beta.cards[0].behaviors[0].graph.raw}};
+    alpha.manifest.modifies.push_back(
+        ModModification{"kind", "beta:turn_order", "", json::object()});
     alpha.mutations.push_back(MakeMutation(
         "alpha", "m1", "beta:turn_order", "replace",
         {Op("n1", "advance_turn", json::object())}));
@@ -1527,6 +1750,24 @@ TEST_CASE("validator: valid cap:N stack policy passes") {
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMod(mod);
     CHECK(errors.empty());
+}
+
+TEST_CASE("validator: the v1 add_status stack tokens are valid") {
+    for (const char* token : {"replace", "accumulate", "refresh", "ignore"}) {
+        CAPTURE(token);
+        const json steps = json::array(
+            {json{{"add_status",
+                   {{"target", "@self"},
+                    {"status", "axe:debt"},
+                    {"stack_policy", token}}}}});
+        CHECK_FALSE(HasCheck(ValidateCompiledSteps(steps), "op.type"));
+    }
+    const json bogus = json::array(
+        {json{{"add_status",
+               {{"target", "@self"},
+                {"status", "axe:debt"},
+                {"stack_policy", "banana"}}}}});
+    CHECK(HasCheck(ValidateCompiledSteps(bogus), "op.type"));
 }
 
 TEST_CASE("validator: card window routes resolve against on_play nodes") {

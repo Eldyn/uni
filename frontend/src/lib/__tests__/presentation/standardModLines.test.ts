@@ -10,6 +10,7 @@ import {
 import { createBindingRunner } from "$lib/presentation/bindingRunner";
 import { bindingOnlyBeat, clientEventOfBeat, mapMatchEventPacket } from "$lib/stores/matchEventMap";
 import type { LogLine } from "$lib/chat/playLog/logEvent";
+import { bindingBody } from "../bindingFile";
 
 const MODS_ROOT = resolve(__dirname, "../../../../../mods");
 
@@ -21,7 +22,11 @@ function registryOfMod(modId: string, bindingFile: string, bindingId: string): B
 	const registry = new BindingRegistry();
 	registry.ingestDefs({
 		presentations: [
-			{ id: bindingId, def_hash: "0123456789abcdef", ...readModJson(modId, bindingFile) }
+			{
+				id: bindingId,
+				def_hash: "0123456789abcdef",
+				...readModJson(modId, bindingFile)
+			}
 		]
 	});
 	return registry;
@@ -100,11 +105,11 @@ describe("draw_stacking play log line", () => {
 	});
 
 	it("names every variant key in the English texts", () => {
-		const binding = readModJson("draw_stacking", "presentations/play_log.json")["uni:binding"] as {
-			"uni:cases": { "uni:present": { "uni:log": { "uni:variants": string[] } } }[];
+		const binding = bindingBody(readModJson("draw_stacking", "presentations/play_log.json")) as {
+			cases: { present: { log: { variants: string[] } } }[];
 		};
-		const variantKeys = binding["uni:cases"].flatMap(
-			(logCase) => logCase["uni:present"]["uni:log"]["uni:variants"]
+		const variantKeys = binding["cases"].flatMap(
+			(logCase) => logCase["present"]["log"]["variants"]
 		);
 
 		expect(variantKeys).toHaveLength(3);
@@ -155,12 +160,10 @@ describe("draw_stacking stack answered line", () => {
 });
 
 function bindingVariantKeys(modId: string, bindingFile: string): string[] {
-	const binding = readModJson(modId, bindingFile)["uni:binding"] as {
-		"uni:cases": { "uni:present": { "uni:log": { "uni:variants": string[] } } }[];
+	const binding = bindingBody(readModJson(modId, bindingFile)) as {
+		cases: { present: { log: { variants: string[] } } }[];
 	};
-	return binding["uni:cases"].flatMap(
-		(logCase) => logCase["uni:present"]["uni:log"]["uni:variants"]
-	);
+	return binding["cases"].flatMap((logCase) => logCase["present"]["log"]["variants"]);
 }
 
 function eventOf(id: string, payload: Record<string, unknown>, actor = "ann"): ClientEvent {

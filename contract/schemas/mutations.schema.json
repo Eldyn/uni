@@ -12,47 +12,200 @@
       "type": "string",
       "pattern": "^[a-z0-9_]{1,32}$"
     },
+    "namespacedId": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]{1,32}:[a-z0-9_]{1,32}$"
+    },
+    "stepId": {
+      "type": "string",
+      "pattern": "^(?!s[0-9]*$)[a-z0-9_]{1,32}$",
+      "description": "Mutation step selector; a bare `s` and s<N>, #when, #let and #arg.* are reserved."
+    },
+    "stepList": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "listStepMatch": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/stepId"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "with": {
+          "$ref": "#/$defs/stepList"
+        },
+        "steps": {
+          "$ref": "#/$defs/stepList"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "id",
+            "with"
+          ]
+        },
+        {
+          "required": [
+            "id",
+            "steps"
+          ]
+        },
+        {
+          "required": [
+            "verb",
+            "with"
+          ]
+        },
+        {
+          "required": [
+            "verb",
+            "steps"
+          ]
+        }
+      ]
+    },
+    "selectorStepMatch": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/stepId"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "with": false,
+        "steps": false,
+        "before": false,
+        "after": false
+      },
+      "oneOf": [
+        {
+          "required": [
+            "id"
+          ]
+        },
+        {
+          "required": [
+            "verb"
+          ]
+        }
+      ]
+    },
+    "wrapStepMatch": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/stepId"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "before": {
+          "$ref": "#/$defs/stepList"
+        },
+        "after": {
+          "$ref": "#/$defs/stepList"
+        },
+        "with": false,
+        "steps": false
+      },
+      "oneOf": [
+        {
+          "required": [
+            "id"
+          ]
+        },
+        {
+          "required": [
+            "verb"
+          ]
+        }
+      ]
+    },
     "kindRef": {
       "type": "string",
       "pattern": "^[a-z0-9_]{1,32}:[a-z0-9_]{1,32}$"
     },
-    "graph": {
-      "type": "object",
-      "required": ["nodes"],
-      "additionalProperties": true,
-      "properties": {
-        "nodes": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        }
-      }
-    },
     "mutation": {
       "type": "object",
-      "required": ["id", "target", "mode"],
       "additionalProperties": true,
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "identifier",
+            "target",
+            "replace_step"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "identifier",
+            "target",
+            "insert_before"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "identifier",
+            "target",
+            "insert_after"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "identifier",
+            "target",
+            "remove_step"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "identifier",
+            "target",
+            "wrap"
+          ]
+        }
+      ],
       "properties": {
-        "id": {
-          "$ref": "#/$defs/localId"
+        "identifier": {
+          "$ref": "#/$defs/namespacedId"
         },
+        "id": false,
+        "mode": false,
+        "position": false,
+        "where": false,
+        "replacement": false,
         "target": {
-          "$ref": "#/$defs/kindRef"
+          "type": "string"
         },
-        "mode": {
-          "type": "string",
-          "enum": ["replace", "wrap", "veto", "filter"]
+        "replace_step": {
+          "$ref": "#/$defs/listStepMatch"
         },
-        "position": {
-          "type": "string",
-          "enum": ["before", "after"]
+        "insert_before": {
+          "$ref": "#/$defs/listStepMatch"
         },
-        "where": {
-          "type": "object"
+        "insert_after": {
+          "$ref": "#/$defs/listStepMatch"
         },
-        "replacement": {
-          "$ref": "#/$defs/graph"
+        "remove_step": {
+          "$ref": "#/$defs/selectorStepMatch"
+        },
+        "wrap": {
+          "$ref": "#/$defs/wrapStepMatch"
         }
       }
     }

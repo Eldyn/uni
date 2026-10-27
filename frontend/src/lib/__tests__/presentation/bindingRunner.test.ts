@@ -5,16 +5,16 @@ import { createBindingRunner } from "$lib/presentation/bindingRunner";
 const binding = {
 	id: "my_mod:shown",
 	def_hash: "0123456789abcdef",
-	"uni:format_version": "1.0.0",
-	"uni:binding": {
-		"uni:event": "my_mod:apple_eaten",
-		"uni:cases": [
+	format_version: "1.0.0",
+	binding: {
+		event: "my_mod:apple_eaten",
+		cases: [
 			{
-				"uni:present": {
-					"uni:beats": [[{ op: "shake", target: "$payload.target" }]],
-					"uni:sounds": [{ "uni:sound": "sfx.ui.tick", "uni:volume": 0.5 }],
-					"uni:log": { "uni:variants": ["k"], "uni:params": {} },
-					"uni:glossary": "my_mod:apple"
+				present: {
+					beats: [[{ op: "shake", target: "$payload.target" }]],
+					sounds: [{ sound: "sfx.ui.tick", volume: 0.5 }],
+					log: { variants: ["k"], params: {} },
+					glossary: "my_mod:apple"
 				}
 			}
 		]
@@ -52,16 +52,16 @@ describe("createBindingRunner", () => {
 				{
 					id: "my_mod:card_line",
 					def_hash: "0123456789abcdef",
-					"uni:format_version": "1.0.0",
-					"uni:binding": {
-						"uni:event": "my_mod:apple_eaten",
-						"uni:cases": [
+					format_version: "1.0.0",
+					binding: {
+						event: "my_mod:apple_eaten",
+						cases: [
 							{
-								"uni:present": {
-									"uni:log": {
-										"uni:variants": ["k"],
-										"uni:params": {
-											kind: { "uni:field": "card", "uni:card_part": "kind" }
+								present: {
+									log: {
+										variants: ["k"],
+										params: {
+											kind: { field: "card", card_part: "kind" }
 										}
 									}
 								}
@@ -126,9 +126,9 @@ describe("createBindingRunner", () => {
 			presentations: [
 				{
 					...binding,
-					"uni:binding": {
-						"uni:event": "my_mod:apple_eaten",
-						"uni:cases": [{ "uni:present": { "uni:glossary": "my_mod:apple" } }]
+					binding: {
+						event: "my_mod:apple_eaten",
+						cases: [{ present: { glossary: "my_mod:apple" } }]
 					}
 				}
 			]
@@ -165,14 +165,12 @@ describe("createBindingRunner", () => {
 			presentations: [
 				{
 					...binding,
-					"uni:binding": {
-						"uni:event": "my_mod:apple_eaten",
-						"uni:cases": [
+					binding: {
+						event: "my_mod:apple_eaten",
+						cases: [
 							{
-								"uni:tests": [
-									{ "uni:test": "relation", "uni:role": "actor", "uni:relation": "self" }
-								],
-								"uni:present": { "uni:log": { "uni:variants": ["you"] } }
+								tests: [{ test: "relation", role: "actor", relation: "self" }],
+								present: { log: { variants: ["you"] } }
 							}
 						]
 					}
@@ -197,12 +195,12 @@ describe("createBindingRunner", () => {
 	describe("event cause", () => {
 		const causedBinding = {
 			...binding,
-			"uni:binding": {
-				"uni:event": "my_mod:apple_eaten",
-				"uni:cases": [
+			binding: {
+				event: "my_mod:apple_eaten",
+				cases: [
 					{
-						"uni:tests": [{ "uni:test": "caused_by", "uni:value": "card_played" }],
-						"uni:present": { "uni:log": { "uni:variants": ["caused"] } }
+						tests: [{ test: "caused_by", value: "card_played" }],
+						present: { log: { variants: ["caused"] } }
 					}
 				]
 			}
@@ -304,28 +302,28 @@ describe("createBindingRunner", () => {
 		});
 		const ancestorCases = [
 			{
-				"uni:tests": [
-					{ "uni:test": "caused_by", "uni:value": "card_played", "uni:ancestor": true },
+				tests: [
+					{ test: "caused_by", value: "card_played", ancestor: true },
 					// INFO: the chain shares one binding event id, so the marker
 					//       keeps only the subject posting a line; the walk under
 					//       test is the subject's, not every hop's.
-					{ "uni:test": "exists", "uni:field": "subject" }
+					{ test: "exists", field: "subject" }
 				],
-				"uni:present": { "uni:log": { "uni:variants": ["caused"] } }
+				present: { log: { variants: ["caused"] } }
 			}
 		];
 		const depthCases = (depth: number) => [
 			{
-				"uni:tests": [
+				tests: [
 					{
-						"uni:test": "caused_by",
-						"uni:value": "card_played",
-						"uni:ancestor": true,
-						"uni:depth": depth
+						test: "caused_by",
+						value: "card_played",
+						ancestor: true,
+						depth: depth
 					},
-					{ "uni:test": "exists", "uni:field": "subject" }
+					{ test: "exists", field: "subject" }
 				],
-				"uni:present": { "uni:log": { "uni:variants": ["caused"] } }
+				present: { log: { variants: ["caused"] } }
 			}
 		];
 
@@ -335,7 +333,7 @@ describe("createBindingRunner", () => {
 				presentations: [
 					{
 						...binding,
-						"uni:binding": { "uni:event": "my_mod:apple_eaten", "uni:cases": cases }
+						binding: { event: "my_mod:apple_eaten", cases: cases }
 					}
 				]
 			});
@@ -374,7 +372,7 @@ describe("createBindingRunner", () => {
 			expect(postLine).not.toHaveBeenCalled();
 		});
 
-		it("stops the walk at the hop count of uni:depth", () => {
+		it("stops the walk at the hop count of depth", () => {
 			const shallow = chainSetup(depthCases(2));
 			shallow.runner.run(played);
 			shallow.runner.run(hop(2));
@@ -419,14 +417,14 @@ describe("createBindingRunner", () => {
 describe("card bit boundaries", () => {
 	const bitsBinding = {
 		...binding,
-		"uni:binding": {
-			"uni:event": "my_mod:apple_eaten",
-			"uni:cases": [
+		binding: {
+			event: "my_mod:apple_eaten",
+			cases: [
 				{
-					"uni:present": {
-						"uni:log": {
-							"uni:variants": ["k"],
-							"uni:params": { kind: { "uni:field": "card", "uni:card_part": "kind" } }
+					present: {
+						log: {
+							variants: ["k"],
+							params: { kind: { field: "card", card_part: "kind" } }
 						}
 					}
 				}
@@ -463,24 +461,24 @@ describe("card bit boundaries", () => {
 describe("an event with no actor", () => {
 	const actorBinding = {
 		...binding,
-		"uni:binding": {
-			"uni:event": "my_mod:apple_eaten",
-			"uni:select": "first",
-			"uni:cases": [
+		binding: {
+			event: "my_mod:apple_eaten",
+			select: "first",
+			cases: [
 				{
-					"uni:tests": [{ "uni:test": "equals", "uni:actor": true, "uni:value": "ann" }],
-					"uni:present": {
-						"uni:log": {
-							"uni:variants": ["named"],
-							"uni:params": { who: { "uni:actor": true } }
+					tests: [{ test: "equals", actor: true, value: "ann" }],
+					present: {
+						log: {
+							variants: ["named"],
+							params: { who: { actor: true } }
 						}
 					}
 				},
 				{
-					"uni:present": {
-						"uni:log": {
-							"uni:variants": ["defaulted"],
-							"uni:params": { who: { "uni:actor": true, "uni:default": "system" } }
+					present: {
+						log: {
+							variants: ["defaulted"],
+							params: { who: { actor: true, default: "system" } }
 						}
 					}
 				}

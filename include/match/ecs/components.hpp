@@ -232,6 +232,10 @@ enum class StackPolicy {
     kAccumulate,
     kIndependent,
     kCap,
+    /** Keep the existing magnitude; reset its duration on re-apply. */
+    kRefresh,
+    /** Leave an existing instance completely unchanged. */
+    kIgnore,
 };
 
 /**

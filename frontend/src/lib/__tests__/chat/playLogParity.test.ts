@@ -10,6 +10,7 @@ import {
 	type ClientEvent,
 	type EventEnvelope
 } from "$lib/presentation/eventBindings";
+import { bindingIdOf } from "../bindingFile";
 
 const FIXTURE_DIR = resolve(import.meta.dirname, "../../../../../tests/fixtures/play_log_parity");
 const SHIPPED_DIR = resolve(import.meta.dirname, "../../../../../mods/uni/presentations");
@@ -62,7 +63,10 @@ function registryOfFiles(files: string[]): BindingRegistry {
 	const registry = new BindingRegistry();
 	const presentations = files.map((file) => ({
 		id: `parity:${file}`,
-		...JSON.parse(readFileSync(resolve(FIXTURE_DIR, `${file}.json`), "utf8"))
+		...(JSON.parse(readFileSync(resolve(FIXTURE_DIR, `${file}.json`), "utf8")) as Record<
+			string,
+			unknown
+		>)
 	}));
 	registry.ingestDefs({ presentations });
 	return registry;
@@ -80,7 +84,7 @@ function registryOf(row: string): BindingRegistry {
 /**
  * The shipped bindings of a row: the same file names read from the mod, each
  * with the `id` the server uses, which is the binding's own
- * `uni:binding.uni:description.uni:identifier` (`ParseBindingEntry` sets
+ * `binding.description.identifier` (`ParseBindingEntry` sets
  * `binding_id` from it, and both the registry and the `defs` packet are keyed
  * by it), so `uni:play_log`, not `uni:play`. Each side keeps its own ids: the
  * variant pick salts on the binding id, so sharing ids would couple the two
@@ -89,12 +93,13 @@ function registryOf(row: string): BindingRegistry {
 function shippedRegistryOfFiles(files: string[]): BindingRegistry {
 	const registry = new BindingRegistry();
 	const presentations = files.map((file) => {
-		const binding = JSON.parse(readFileSync(resolve(SHIPPED_DIR, `${file}.json`), "utf8")) as {
-			"uni:binding": { "uni:description": { "uni:identifier": string } };
-		};
-		const id = binding["uni:binding"]["uni:description"]["uni:identifier"];
-		expect(id, `${file}.json declares no uni:identifier`).toBeTruthy();
-		return { id, ...binding };
+		const raw = JSON.parse(readFileSync(resolve(SHIPPED_DIR, `${file}.json`), "utf8")) as Record<
+			string,
+			unknown
+		>;
+		const id = bindingIdOf(raw);
+		expect(id, `${file}.json declares no identifier`).toBeTruthy();
+		return { id, ...raw };
 	});
 	registry.ingestDefs({ presentations });
 	return registry;

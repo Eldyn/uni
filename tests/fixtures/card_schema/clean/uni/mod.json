@@ -1,9 +1,15 @@
 {
-  "id": "uni",
-  "name": "U",
-  "version": "1.0.0",
-  "api": "1",
-  "settings": [
-    {"id": "count_wild", "type": "int", "default": 4}
-  ]
+  "format_version": "1.0.0",
+  "mod": {
+    "identifier": "uni",
+    "name": "U",
+    "version": "1.0.0",
+    "settings": [
+      {
+        "id": "count_wild",
+        "type": "int",
+        "default": 4
+      }
+    ]
+  }
 }

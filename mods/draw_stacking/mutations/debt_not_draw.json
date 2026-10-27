@@ -1,0 +1,10 @@
+{
+  "format_version": "1.0.0",
+  "mutation": {
+    "identifier": "draw_stacking:debt_not_draw",
+    "target": "has_tag($rule, 'uni:draw_penalty')",
+    "remove_step": {
+      "verb": "if"
+    }
+  }
+}

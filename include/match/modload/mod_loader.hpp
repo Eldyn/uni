@@ -23,16 +23,46 @@
 namespace match::modload {
 
 /**
+ * @brief How a scan treats folders that are not mods.
+ *
+ * The server scan defaults: a folder without `mod.json` is a broken mod (it is
+ * reported), and a symlinked folder is followed like any other directory.
+ */
+struct ScanOptions {
+    /** @brief Skip a folder that holds no regular `mod.json` instead of
+     *         reporting it. The verify tool uses this: an author's scratch
+     *         folder is not a broken mod. */
+    bool skip_folders_without_manifest = false;
+    /** @brief Report a symlinked folder at its `#/` root instead of following
+     *         it. The verify tool refuses to let a run depend on link targets. */
+    bool reject_symlinked_folders = false;
+};
+
+/**
  * @brief Scans `root` for mod folders and parses every one it finds.
  *
  * Folders are visited in deterministic (sorted) order so the emitted
  * `LoadResult::mods` is stable across filesystems, and finally sorted by
  * manifest id (see `LoadModsFromDirectory`).
  *
- * @param root  Directory holding one folder per mod.
+ * @param root    Directory holding one folder per mod.
+ * @param options Folder handling; see `ScanOptions`.
  * @return LoadResult  Parsed mods on success; structured errors otherwise.
  */
-LoadResult ScanModsDirectory(const std::string& root);
+LoadResult ScanModsDirectory(const std::string& root,
+                             const ScanOptions& options = {});
+
+/**
+ * @brief Order mod ids by `requires`, then by id (spec §5.14).
+ *
+ * `requirements` maps every id to the ids it requires. A requirement that is
+ * not a key in the map is not part of the order and is ignored (the verifier
+ * reports it). The result is deterministic: among the ids whose requirements
+ * are already emitted, the lowest id goes next. A cycle cannot be ordered; the
+ * lowest remaining id is taken first so a malformed mod set never hangs.
+ */
+std::vector<std::string> TopologicalModOrder(
+    const std::map<std::string, std::vector<std::string>>& requirements);
 
 /**
  * @brief False in production builds (UNI_PROD_BUILD or UNI_ENV=production):
@@ -57,9 +87,6 @@ bool ParseModFolder(const std::string& folder_path,
                     const std::string& folder_name,
                     LoadedMod& out,
                     std::vector<LoadError>& errors);
-
-/** @brief Engine mod-content api version this build understands. */
-int EngineModApiVersion();
 
 /** @brief True when `id` matches `[a-z0-9_]+` in 1..32 chars. */
 bool IsValidLocalId(const std::string& id);
@@ -117,9 +144,6 @@ std::map<std::string, std::int64_t> DefaultSettings(const LoadedMod& mod);
  */
 std::string NamespaceRuleViolation(const std::string& mod_id,
                                    const std::string& full_id);
-
-/** @brief Parses an integer from a JSON scalar (int or numeric string). */
-bool ParseApiVersion(const nlohmann::json& value, int& out);
 
 /**
  * @brief The mod a cardschema diagnostic belongs to, read from its

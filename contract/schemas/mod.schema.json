@@ -2,16 +2,19 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://playuni.app/contract/schemas/mod.schema.json",
   "title": "Mod manifest (mod.json)",
-  "description": "One mod folder's manifest. The folder name is a suggested id, the manifest id is authoritative. Metadata only; content lives in entry-set directories (cards/, rules/, statuses/, mutations/, decks/, assets/, tables/, entities/, presentations/) auto-detected by the loader.",
+  "description": "One mod folder's manifest body. The file is the v1 envelope `{format_version, mod}`; this schema validates the `mod` body. The folder name is a suggested id, the manifest identifier is authoritative. Metadata only; content lives in entry-set directories (kinds/, rules/, statuses/, mutations/, decks/, attributes/, assets/, tables/, entities/, presentations/) auto-detected by the loader.",
   "type": "object",
-  "required": ["id", "name", "version", "api"],
+  "required": ["identifier", "name", "version"],
   "additionalProperties": true,
   "properties": {
-    "id": {
+    "identifier": {
       "type": "string",
       "pattern": "^[a-z0-9_]{1,32}$",
-      "description": "Globally unique namespace across the mods folder."
+      "description": "v1 manifest id. Globally unique namespace across the mods folder."
     },
+    "id": false,
+    "api": false,
+    "dev_only": false,
     "name": {
       "type": "string",
       "minLength": 1
@@ -21,10 +24,44 @@
       "minLength": 1,
       "description": "Semver of the content, not the schema."
     },
-    "api": {
-      "type": "string",
-      "pattern": "^[0-9]+$",
-      "description": "Schema/contract version this content targets. A mod targeting api N > engine api is rejected."
+    "requires": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["mod"],
+        "additionalProperties": true,
+        "properties": {
+          "mod": { "type": "string" },
+          "version": { "type": "string" }
+        }
+      }
+    },
+    "tags": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "uses": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "modifies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "selector"],
+        "additionalProperties": true,
+        "properties": {
+          "kind": { "type": "string" },
+          "selector": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "development_only": {
+      "type": "boolean",
+      "description": "v1 spelling of dev_only: the loader omits it from production builds."
     },
     "description": {
       "type": "string"
@@ -32,16 +69,12 @@
     "author": {
       "type": "string"
     },
-    "dev_only": {
-      "type": "boolean",
-      "description": "When true the loader omits this mod from production builds (UNI_PROD_BUILD or UNI_ENV=production)."
-    },
     "settings": {
       "type": "array",
       "description": "Named settings this mod declares, validated against deck settings values.",
       "items": {
         "type": "object",
-        "required": ["id", "type"],
+        "required": ["id", "type", "default"],
         "additionalProperties": true,
         "properties": {
           "id": {
@@ -50,9 +83,12 @@
           },
           "type": {
             "type": "string",
-            "enum": ["int", "number", "bool", "string"]
+            "enum": ["int"],
+            "description": "v1 settings are integers; every other type is ignored by the loader, so it is rejected here."
           },
-          "default": {},
+          "default": {
+            "type": "integer"
+          },
           "range": {},
           "description": {
             "type": "string"

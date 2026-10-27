@@ -1,32 +1,32 @@
 {
-  "uni:format_version": "1.0.0",
-  "uni:binding": {
-    "uni:description": { "uni:identifier": "seven_zero:pass_log" },
-    "uni:event": "hands_passed",
-    "uni:select": "first",
-    "uni:cases": [
+  "format_version": "1.0.0",
+  "binding": {
+    "description": { "identifier": "seven_zero:pass_log" },
+    "event": "hands_passed",
+    "select": "first",
+    "cases": [
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "equals",
-            "uni:field": "direction",
-            "uni:value": "forward"
+            "test": "equals",
+            "field": "direction",
+            "value": "forward"
           }
         ],
-        "uni:present": {
-          "uni:log": { "uni:variants": ["seven_zero:pass_forward"] }
+        "present": {
+          "log": { "variants": ["seven_zero:pass_forward"] }
         }
       },
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "equals",
-            "uni:field": "direction",
-            "uni:value": "backward"
+            "test": "equals",
+            "field": "direction",
+            "value": "backward"
           }
         ],
-        "uni:present": {
-          "uni:log": { "uni:variants": ["seven_zero:pass_backward"] }
+        "present": {
+          "log": { "variants": ["seven_zero:pass_backward"] }
         }
       }
     ]

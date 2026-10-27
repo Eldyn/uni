@@ -1,0 +1,34 @@
+{
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "jump_in:window",
+    "title": "Jump In",
+    "description": "Offer the other seats 800 ms to answer with an identical card; a winning responder becomes the current player.",
+    "event": "after:play",
+    "steps": [
+      {
+        "open_window": {
+          "responders": "@others",
+          "accepts": "$response.kind == @match.top.kind",
+          "duration_ms": 800,
+          "hold_turn": true,
+          "kind": "jump_in",
+          "if_someone_responds": [
+            {
+              "redirect_turn": {
+                "target": "$responder"
+              }
+            }
+          ],
+          "if_nobody_responds": [
+            {
+              "emit_signal": {
+                "name": "jump_in:no_jump"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

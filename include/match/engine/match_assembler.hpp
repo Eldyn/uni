@@ -226,6 +226,19 @@ struct CardKindContent {
 };
 
 /**
+ * @brief One declared member of an attribute and the spellings a write may use.
+ *
+ * A member write accepts the canonical identifier, its declared
+ * `identifier_alias`, or its local name; the rule runtime normalises any of
+ * them through this row before storing the legacy local token.
+ */
+struct AttributeMember {
+    std::string identifier;  /**< canonical `namespace:local` id. */
+    std::string alias;       /**< declared `identifier_alias`; empty when none. */
+    std::string local;       /**< local name of the identifier. */
+};
+
+/**
  * @struct AssemblyContent
  * @brief Mod-derived state shared by every match with the same content.
  *
@@ -254,7 +267,13 @@ struct AssemblyContent {
     std::map<std::string, std::map<std::string, std::string>> kind_slot_members;
     std::map<std::string, std::string> attribute_visibility;
     std::map<std::string, std::string> member_attribute;
+    /** Attribute id -> its declared members, from every active mod. */
+    std::map<std::string, std::vector<AttributeMember>> attribute_members;
+    /** Match-scoped member property id -> the attribute it reads and writes. */
+    std::map<std::string, std::string> match_property_attributes;
     std::map<std::string, cardschema::PropertyDef> card_properties;
+    /** Full-`namespace:id` -> loaded status definition (`add_status` reads it). */
+    std::map<std::string, modload::StatusDef, std::less<>> status_defs;
     /** Full-`namespace:id` -> entity / presentation / event defs. */
     modload::EntityRegistry entities;
     modload::PresentationRegistry presentations;
@@ -300,11 +319,12 @@ struct HookRun {
     std::optional<resolver::ScheduleRequest> schedule;
     std::optional<resolver::ResumeToken> resume;
     /**
-     * @brief Facts bound at a `kSchedule` or `kNeedsInput` pause.
+     * @brief Frame facts captured when the walk paused.
      *
-     * Both continuations resume as fresh chains, so their continuation state
-     * carries the catalogue variables, `$event` and step results the paused
-     * chain bound; without them the resumed graph reads them unbound.
+     * Every continuation (`kNeedsInput`, `kWindow`, `kSchedule`) resumes as a
+     * fresh chain, so it carries the catalogue variables, `$event`, prior
+     * `let` bindings and step results the paused chain bound; without them the
+     * resumed graph reads them unbound.
      */
     std::map<std::string, nlohmann::json, std::less<>> facts;
 };

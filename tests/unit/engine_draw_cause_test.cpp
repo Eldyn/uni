@@ -98,7 +98,6 @@ LoadedMod EffectDrawMod() {
     mod.manifest.id = "draw_cause_test";
     mod.manifest.name = "Draw-cause test effect draw";
     mod.manifest.version = "1.0.0";
-    mod.manifest.api = "1";
     mod.rules.push_back(rule);
     return mod;
 }

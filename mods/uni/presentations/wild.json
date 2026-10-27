@@ -1,188 +1,188 @@
 {
-  "uni:format_version": "1.0.0",
-  "uni:binding": {
-    "uni:description": {
-      "uni:identifier": "uni:wild_log"
+  "format_version": "1.0.0",
+  "binding": {
+    "description": {
+      "identifier": "uni:wild_log"
     },
-    "uni:event": "active_type_changed",
-    "uni:select": "first",
-    "uni:cases": [
+    "event": "active_type_changed",
+    "select": "first",
+    "cases": [
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "caused_by",
-            "uni:value": "card_played",
-            "uni:tag": "uni:wild"
+            "test": "caused_by",
+            "value": "card_played",
+            "tag": "uni:wild"
           },
           {
-            "uni:test": "equals",
-            "uni:field": "color",
-            "uni:value": "white",
-            "uni:negate": true
+            "test": "equals",
+            "field": "color",
+            "value": "white",
+            "negate": true
           },
           {
-            "uni:test": "gte",
-            "uni:streak": "uni:wild_run",
-            "uni:value": 3
+            "test": "gte",
+            "streak": "uni:wild_run",
+            "value": 3
           },
-          { "uni:test": "caused_by", "uni:value": "card_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true }
+          { "test": "caused_by", "value": "card_played", "tag": "uni:own_log", "negate": true, "ancestor": true }
         ],
-        "uni:present": {
-          "uni:sounds": [ { "uni:sound": "wild" } ],
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "sounds": [ { "sound": "wild" } ],
+          "log": {
+            "variants": [
               "uni:log.wild_reaction_third_1",
               "uni:log.wild_reaction_third_2"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:actor": true
+                "actor": true
               },
               "color": {
-                "uni:field": "color"
+                "field": "color"
               },
               "prevColor": {
-                "uni:streak": "uni:last_wild_color",
-                "uni:key": "previous",
-                "uni:default": ""
+                "streak": "uni:last_wild_color",
+                "key": "previous",
+                "default": ""
               }
             }
           }
         }
       },
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "caused_by",
-            "uni:value": "card_played",
-            "uni:tag": "uni:wild"
+            "test": "caused_by",
+            "value": "card_played",
+            "tag": "uni:wild"
           },
           {
-            "uni:test": "equals",
-            "uni:field": "color",
-            "uni:value": "white",
-            "uni:negate": true
+            "test": "equals",
+            "field": "color",
+            "value": "white",
+            "negate": true
           },
           {
-            "uni:test": "equals",
-            "uni:streak": "uni:wild_run",
-            "uni:value": 2
+            "test": "equals",
+            "streak": "uni:wild_run",
+            "value": 2
           },
-          { "uni:test": "caused_by", "uni:value": "card_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true }
+          { "test": "caused_by", "value": "card_played", "tag": "uni:own_log", "negate": true, "ancestor": true }
         ],
-        "uni:present": {
-          "uni:sounds": [ { "uni:sound": "wild" } ],
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "sounds": [ { "sound": "wild" } ],
+          "log": {
+            "variants": [
               "uni:log.wild_reaction_second_1",
               "uni:log.wild_reaction_second_2"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:actor": true
+                "actor": true
               },
               "color": {
-                "uni:field": "color"
+                "field": "color"
               },
               "prevColor": {
-                "uni:streak": "uni:last_wild_color",
-                "uni:key": "previous",
-                "uni:default": ""
+                "streak": "uni:last_wild_color",
+                "key": "previous",
+                "default": ""
               }
             }
           }
         }
       },
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "caused_by",
-            "uni:value": "card_played",
-            "uni:tag": "uni:wild"
+            "test": "caused_by",
+            "value": "card_played",
+            "tag": "uni:wild"
           },
           {
-            "uni:test": "equals",
-            "uni:field": "color",
-            "uni:value": "white",
-            "uni:negate": true
+            "test": "equals",
+            "field": "color",
+            "value": "white",
+            "negate": true
           },
-          { "uni:test": "caused_by", "uni:value": "card_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true }
+          { "test": "caused_by", "value": "card_played", "tag": "uni:own_log", "negate": true, "ancestor": true }
         ],
-        "uni:present": {
-          "uni:sounds": [ { "uni:sound": "wild" } ],
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "sounds": [ { "sound": "wild" } ],
+          "log": {
+            "variants": [
               "uni:log.wild_reaction_1",
               "uni:log.wild_reaction_first_2"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:actor": true
+                "actor": true
               },
               "color": {
-                "uni:field": "color"
+                "field": "color"
               },
               "prevColor": {
-                "uni:streak": "uni:last_wild_color",
-                "uni:key": "previous",
-                "uni:default": ""
+                "streak": "uni:last_wild_color",
+                "key": "previous",
+                "default": ""
               }
             }
           }
         }
       },
       {
-        "uni:tests": [
-          { "uni:test": "caused_by", "uni:value": "auto_played", "uni:tag": "uni:wild" },
-          { "uni:test": "equals", "uni:field": "color", "uni:value": "white", "uni:negate": true },
-          { "uni:test": "gte", "uni:streak": "uni:wild_run", "uni:value": 3 },
-          { "uni:test": "caused_by", "uni:value": "auto_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true }
+        "tests": [
+          { "test": "caused_by", "value": "auto_played", "tag": "uni:wild" },
+          { "test": "equals", "field": "color", "value": "white", "negate": true },
+          { "test": "gte", "streak": "uni:wild_run", "value": 3 },
+          { "test": "caused_by", "value": "auto_played", "tag": "uni:own_log", "negate": true, "ancestor": true }
         ],
-        "uni:present": {
-          "uni:sounds": [ { "uni:sound": "wild" } ],
-          "uni:log": {
-            "uni:variants": ["uni:log.wild_reaction_third_1", "uni:log.wild_reaction_third_2"],
-            "uni:params": {
-              "name": { "uni:actor": true },
-              "color": { "uni:field": "color" },
-              "prevColor": { "uni:streak": "uni:last_wild_color", "uni:key": "previous", "uni:default": "" }
+        "present": {
+          "sounds": [ { "sound": "wild" } ],
+          "log": {
+            "variants": ["uni:log.wild_reaction_third_1", "uni:log.wild_reaction_third_2"],
+            "params": {
+              "name": { "actor": true },
+              "color": { "field": "color" },
+              "prevColor": { "streak": "uni:last_wild_color", "key": "previous", "default": "" }
             }
           }
         }
       },
       {
-        "uni:tests": [
-          { "uni:test": "caused_by", "uni:value": "auto_played", "uni:tag": "uni:wild" },
-          { "uni:test": "equals", "uni:field": "color", "uni:value": "white", "uni:negate": true },
-          { "uni:test": "equals", "uni:streak": "uni:wild_run", "uni:value": 2 },
-          { "uni:test": "caused_by", "uni:value": "auto_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true }
+        "tests": [
+          { "test": "caused_by", "value": "auto_played", "tag": "uni:wild" },
+          { "test": "equals", "field": "color", "value": "white", "negate": true },
+          { "test": "equals", "streak": "uni:wild_run", "value": 2 },
+          { "test": "caused_by", "value": "auto_played", "tag": "uni:own_log", "negate": true, "ancestor": true }
         ],
-        "uni:present": {
-          "uni:sounds": [ { "uni:sound": "wild" } ],
-          "uni:log": {
-            "uni:variants": ["uni:log.wild_reaction_second_1", "uni:log.wild_reaction_second_2"],
-            "uni:params": {
-              "name": { "uni:actor": true },
-              "color": { "uni:field": "color" },
-              "prevColor": { "uni:streak": "uni:last_wild_color", "uni:key": "previous", "uni:default": "" }
+        "present": {
+          "sounds": [ { "sound": "wild" } ],
+          "log": {
+            "variants": ["uni:log.wild_reaction_second_1", "uni:log.wild_reaction_second_2"],
+            "params": {
+              "name": { "actor": true },
+              "color": { "field": "color" },
+              "prevColor": { "streak": "uni:last_wild_color", "key": "previous", "default": "" }
             }
           }
         }
       },
       {
-        "uni:tests": [
-          { "uni:test": "caused_by", "uni:value": "auto_played", "uni:tag": "uni:wild" },
-          { "uni:test": "equals", "uni:field": "color", "uni:value": "white", "uni:negate": true },
-          { "uni:test": "caused_by", "uni:value": "auto_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true }
+        "tests": [
+          { "test": "caused_by", "value": "auto_played", "tag": "uni:wild" },
+          { "test": "equals", "field": "color", "value": "white", "negate": true },
+          { "test": "caused_by", "value": "auto_played", "tag": "uni:own_log", "negate": true, "ancestor": true }
         ],
-        "uni:present": {
-          "uni:sounds": [ { "uni:sound": "wild" } ],
-          "uni:log": {
-            "uni:variants": ["uni:log.wild_reaction_1", "uni:log.wild_reaction_first_2"],
-            "uni:params": {
-              "name": { "uni:actor": true },
-              "color": { "uni:field": "color" },
-              "prevColor": { "uni:streak": "uni:last_wild_color", "uni:key": "previous", "uni:default": "" }
+        "present": {
+          "sounds": [ { "sound": "wild" } ],
+          "log": {
+            "variants": ["uni:log.wild_reaction_1", "uni:log.wild_reaction_first_2"],
+            "params": {
+              "name": { "actor": true },
+              "color": { "field": "color" },
+              "prevColor": { "streak": "uni:last_wild_color", "key": "previous", "default": "" }
             }
           }
         }

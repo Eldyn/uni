@@ -398,3 +398,122 @@ TEST_CASE("status: modify a missing kind is nullopt") {
     CHECK_FALSE(
         match::status::Modify(store, target, "space:shielded", 1).has_value());
 }
+
+TEST_CASE("status: refresh keeps the magnitude and resets the duration") {
+    EntityStore store;
+    Entity target = store.Create();
+
+    ApplyRequest first = Request("uni:draw_debt", 2);
+    first.has_stack_policy = true;
+    first.stack_policy = StackPolicy::kAccumulate;
+    first.duration = Duration(DurationUnit::kTurns, 3);
+    match::status::Apply(store, target, first);
+
+    ApplyRequest refresh = Request("uni:draw_debt", 9);
+    refresh.has_stack_policy = true;
+    refresh.stack_policy = StackPolicy::kRefresh;
+    refresh.duration = Duration(DurationUnit::kRounds, 7);
+    const ApplyResult result = match::status::Apply(store, target, refresh);
+
+    CHECK(result.applied);
+    CHECK_FALSE(result.created);
+    CHECK(result.instance_id == 1);
+    CHECK(result.magnitude == 2);
+    CHECK(result.duration.unit == DurationUnit::kRounds);
+    CHECK(result.duration.value == 7);
+    CHECK(match::status::List(store, target).size() == 1);
+    // INFO: the stored policy follows the refresh, so a later apply without an
+    //       explicit policy refreshes again instead of accumulating.
+    CHECK(match::status::Find(store, target, "uni:draw_debt")->stack_policy
+          == StackPolicy::kRefresh);
+}
+
+TEST_CASE("status: ignore leaves an existing instance untouched") {
+    EntityStore store;
+    Entity target = store.Create();
+
+    ApplyRequest first = Request("uni:draw_debt", 2);
+    first.has_stack_policy = true;
+    first.stack_policy = StackPolicy::kAccumulate;
+    first.duration = Duration(DurationUnit::kTurns, 3);
+    match::status::Apply(store, target, first);
+
+    ApplyRequest ignore = Request("uni:draw_debt", 9);
+    ignore.has_stack_policy = true;
+    ignore.stack_policy = StackPolicy::kIgnore;
+    ignore.duration = Duration(DurationUnit::kRounds, 7);
+    ignore.has_hidden = true;
+    ignore.hidden = true;
+    const ApplyResult result = match::status::Apply(store, target, ignore);
+
+    CHECK(result.applied);
+    CHECK_FALSE(result.created);
+    CHECK(result.instance_id == 1);
+    CHECK(result.magnitude == 2);
+    CHECK(result.duration.unit == DurationUnit::kTurns);
+    CHECK(result.duration.value == 3);
+    CHECK_FALSE(result.hidden);
+    const Status* stored = match::status::Find(store, target, "uni:draw_debt");
+    REQUIRE(stored != nullptr);
+    CHECK(stored->stack_policy == StackPolicy::kAccumulate);
+    CHECK(match::status::List(store, target).size() == 1);
+}
+
+TEST_CASE("status: ignore still creates a first instance") {
+    EntityStore store;
+    Entity target = store.Create();
+
+    ApplyRequest ignore = Request("space:frozen", 4);
+    ignore.has_stack_policy = true;
+    ignore.stack_policy = StackPolicy::kIgnore;
+    ignore.duration = Duration(DurationUnit::kMs, 500);
+    const ApplyResult result = match::status::Apply(store, target, ignore);
+
+    CHECK(result.applied);
+    CHECK(result.created);
+    CHECK(result.magnitude == 4);
+    CHECK(result.duration.unit == DurationUnit::kMs);
+    CHECK(result.duration.value == 500);
+}
+
+TEST_CASE("status: the v1 stack tokens map onto engine policies") {
+    const auto replace = match::status::ParseStackToken("replace");
+    REQUIRE(replace.has_value());
+    CHECK(replace->policy == StackPolicy::kReplace);
+    CHECK(replace->cap == 0);
+
+    const auto accumulate = match::status::ParseStackToken("accumulate");
+    REQUIRE(accumulate.has_value());
+    CHECK(accumulate->policy == StackPolicy::kAccumulate);
+
+    const auto refresh = match::status::ParseStackToken("refresh");
+    REQUIRE(refresh.has_value());
+    CHECK(refresh->policy == StackPolicy::kRefresh);
+
+    const auto ignore = match::status::ParseStackToken("ignore");
+    REQUIRE(ignore.has_value());
+    CHECK(ignore->policy == StackPolicy::kIgnore);
+
+    const auto independent = match::status::ParseStackToken("independent");
+    REQUIRE(independent.has_value());
+    CHECK(independent->policy == StackPolicy::kIndependent);
+
+    const auto cap = match::status::ParseStackToken("cap:3");
+    REQUIRE(cap.has_value());
+    CHECK(cap->policy == StackPolicy::kCap);
+    CHECK(cap->cap == 3);
+
+    CHECK_FALSE(match::status::ParseStackToken("cap:").has_value());
+    CHECK_FALSE(match::status::ParseStackToken("bogus").has_value());
+}
+
+TEST_CASE("status: the v1 until_removed duration maps to no leg") {
+    const auto permanent = match::status::ParseStatusDuration("until_removed");
+    REQUIRE(permanent.has_value());
+    CHECK(permanent->unit == DurationUnit::kTurns);
+    CHECK(permanent->value == 0);
+
+    CHECK_FALSE(match::status::ParseStatusDuration("turns").has_value());
+    CHECK_FALSE(match::status::ParseStatusDuration("").has_value());
+    CHECK_FALSE(match::status::ParseStatusDuration("forever").has_value());
+}

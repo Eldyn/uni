@@ -4,6 +4,8 @@
 #include "match/engine/mutation_compiler.hpp"
 #include "match/engine/rule_context.hpp"
 #include "match/modload/mod_loader.hpp"
+#include "match/modload/rule_schema.hpp"
+#include "match/modload/vocabulary.hpp"
 #include "match/ops/op_helpers.hpp"
 #include "match/rng.hpp"
 
@@ -15,6 +17,7 @@
 #include <cstddef>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -229,6 +232,38 @@ const modload::LoadedMod* FindLoadedMod(
 bool IsNumbered(const modload::CardDef& card) {
     return std::find(card.tags.begin(), card.tags.end(), "numbered")
         != card.tags.end();
+}
+
+/**
+ * @brief Order the active mods by `requires`, then by mod identifier.
+ *
+ * A mutation folds in the order its mod's dependency graph allows: a mod that
+ * another requires runs first. Mods at the same level sort by manifest id, so
+ * the fold is deterministic. A requirement naming an inactive mod is ignored
+ * here (the verifier reports `manifest.requires`), and a cycle falls back to id
+ * order rather than looping.
+ */
+std::vector<const modload::LoadedMod*> MutationFoldOrder(
+    const std::vector<const modload::LoadedMod*>& active) {
+    std::map<std::string, const modload::LoadedMod*, std::less<>> by_id;
+    std::map<std::string, std::vector<std::string>> requirements;
+    for (const modload::LoadedMod* mod : active) {
+        by_id[mod->manifest.id] = mod;
+        std::vector<std::string> required;
+        required.reserve(mod->manifest.requirements.size());
+        for (const modload::ModRequirement& entry :
+             mod->manifest.requirements) {
+            required.push_back(entry.mod);
+        }
+        requirements.emplace(mod->manifest.id, std::move(required));
+    }
+    std::vector<const modload::LoadedMod*> ordered;
+    ordered.reserve(active.size());
+    for (const std::string& id :
+         modload::TopologicalModOrder(requirements)) {
+        ordered.push_back(by_id.at(id));
+    }
+    return ordered;
 }
 
 /**
@@ -548,15 +583,8 @@ void MatchAssembly::RunSystem(std::size_t index, ecs::HookPayload& payload) {
         // INFO: `$event` is declared always-bound; the Resolver binds it before
         //       walking a graph, so the guard frame must bind it too.
         frame.BindFact("event", context.event);
-        auto next = [this](ecs::Entity seat) {
-            return resolver->NextInTurnOrder(seat);
-        };
-        auto previous = [this](ecs::Entity seat) {
-            return resolver->PreviousInTurnOrder(seat);
-        };
-        RuleContextDeps deps{store, &registries, context, Deck().settings,
-                             std::move(next), std::move(previous), &frame};
-        RuleContext rule_context(std::move(deps));
+        RuleContext rule_context = BuildRuleContext(
+            store, &registries, context, frame, *resolver, Deck().settings);
         const match::expr::EvalResult evaluated =
             match::expr::EvaluateCondition(*system.when, rule_context);
         if (const auto* error = std::get_if<match::expr::EvalError>(&evaluated)) {
@@ -587,8 +615,7 @@ void MatchAssembly::RunSystem(std::size_t index, ecs::HookPayload& payload) {
     run.window = result.window;
     run.schedule = result.schedule;
     run.resume = result.resume;
-    if (result.status == resolver::ResolveStatus::kSchedule
-        || result.status == resolver::ResolveStatus::kNeedsInput) {
+    if (result.status != resolver::ResolveStatus::kComplete) {
         run.facts = frame.facts;
     }
 
@@ -684,11 +711,23 @@ AssemblyContentResult MatchAssembler::PrepareContent(
         }
         for (const cardschema::MemberDef& member : mod->card_schema.members) {
             content->member_attribute[member.identifier] = member.attribute;
+            content->attribute_members[member.attribute].push_back(
+                AttributeMember{member.identifier, member.identifier_alias,
+                                cardschema::LocalNameOf(member.identifier)});
         }
         for (const cardschema::PropertyDef& property :
              mod->card_schema.properties) {
             if (property.scope == "card") {
                 content->card_properties[property.identifier] = property;
+            } else if (property.scope == "match"
+                       && !property.member_attribute.empty()) {
+                content->match_property_attributes[property.identifier] =
+                    property.member_attribute;
+            }
+        }
+        for (const modload::StatusDef& status : mod->statuses) {
+            if (!status.status_id.empty()) {
+                content->status_defs[status.status_id] = status;
             }
         }
     }
@@ -696,12 +735,27 @@ AssemblyContentResult MatchAssembler::PrepareContent(
         content->kind_slot_members[card.kind_id] = card.slot_members;
     }
 
+    /* INFO: match-scoped property declarations from every active mod reach the
+     *       rule schema as one table, so a rule in one mod can read a match
+     *       property another active mod declares (`uni:active_color`). The
+     *       hardcoded fallback row is gone: only loaded data declares it. */
+    modload::ExprTypeMap match_properties;
+    for (const modload::LoadedMod* mod : active) {
+        for (const auto& [name, type] :
+             modload::MatchPropertySchema(mod->card_schema)) {
+            match_properties.insert_or_assign(name, type);
+        }
+    }
+
     // INFO: mutations are applied at assembly, not walk time.
     //       Collect them per target in the frozen mod-list order (priority).
+    //       A v1 step mutation has an expression target, not a kind/rule id, so
+    //       it is collected separately and filtered per rule by `$rule`.
     std::map<std::string, std::vector<const modload::MutationDef*>>
         mutations_by_target;
     for (const modload::LoadedMod* mod : active) {
         for (const modload::MutationDef& mutation : mod->mutations) {
+            if (mutation.canonical) continue;
             mutations_by_target[mutation.target].push_back(&mutation);
         }
     }
@@ -751,6 +805,26 @@ AssemblyContentResult MatchAssembler::PrepareContent(
             Logger::Warn("[MutationCompiler] mutation '", mutation.mutation_id,
                          "' targets restriction entry '", mutation.target,
                          "'; inert");
+        }
+    }
+
+    /* INFO: v1 step mutations fold in load order: topological by `requires`,
+     *       then by mod id. Each one is compiled per rule against that rule's
+     *       schema, so its steps see the same variables and properties the
+     *       target rule does. A target that is exactly a card id is rejected:
+     *       a v1 target binds `$rule` and never selects a kind. */
+    std::vector<const modload::MutationDef*> canonical_mutations;
+    for (const modload::LoadedMod* mod : MutationFoldOrder(active)) {
+        for (const modload::MutationDef& mutation : mod->mutations) {
+            if (!mutation.canonical) continue;
+            if (kind_ids.count(mutation.target) != 0) {
+                Logger::Warn("[MutationCompiler] mutation '",
+                             mutation.mutation_id, "' target '", mutation.target,
+                             "' is a card id; mutation.target must bind $rule; "
+                             "inert");
+                continue;
+            }
+            canonical_mutations.push_back(&mutation);
         }
     }
 
@@ -834,6 +908,11 @@ AssemblyContentResult MatchAssembler::PrepareContent(
     for (const modload::LoadedMod* mod : active) {
         uint32_t registration = 0;
         for (const modload::RuleDef& rule : mod->rules) {
+            /* INFO: a rule's hooks all compile the same ordered mutation list,
+             *       so a conflicting pair must be reported once for the rule,
+             *       not once per hook. */
+            std::shared_ptr<std::set<std::string>> reported_conflicts =
+                std::make_shared<std::set<std::string>>();
             for (const modload::BehaviorEntry& entry : rule.hooks) {
                 const std::optional<ecs::HookId> hook =
                     ResolveEntryHook(entry);
@@ -846,12 +925,37 @@ AssemblyContentResult MatchAssembler::PrepareContent(
                 system.where = entry.where;
                 system.when = entry.when;
                 system.graph = entry.graph;
-                if (const auto mutated = mutations_by_target.find(rule.rule_id);
-                    mutated != mutations_by_target.end()) {
-                    // INFO: compiled here so the Resolver walks the effective
-                    //       graph; `call_original` never reaches it.
-                    system.graph = CompileMutations(entry.graph, mutated->second,
-                                                    compile_options);
+                const auto mutated = mutations_by_target.find(rule.rule_id);
+                if (mutated != mutations_by_target.end()
+                    || !canonical_mutations.empty()) {
+                    /* INFO: compiled here so the Resolver walks the effective
+                     *       graph; `call_original` never reaches it. A v1 step
+                     *       mutation is filtered by `$rule`, so every rule gets
+                     *       the same ordered list and only its own mutations
+                     *       apply. */
+                    MutationCompileOptions rule_options = compile_options;
+                    rule_options.rule_id = rule.rule_id;
+                    rule_options.rule_tags = rule.tags;
+                    rule_options.file = rule.path;
+                    rule_options.reported_conflicts = reported_conflicts;
+                    std::string event_name;
+                    std::string phase;
+                    if (modload::ResolveHook(entry.hook, event_name, phase)) {
+                        rule_options.step_schema = modload::RuleSchema(
+                            event_name, modload::SettingsSchema(mod->manifest),
+                            modload::CardPropertySchema(mod->card_schema),
+                            modload::CardSlotSchema(mod->card_schema),
+                            match_properties);
+                    }
+                    std::vector<const modload::MutationDef*> applicable;
+                    if (mutated != mutations_by_target.end()) {
+                        applicable = mutated->second;
+                    }
+                    applicable.insert(applicable.end(),
+                                      canonical_mutations.begin(),
+                                      canonical_mutations.end());
+                    system.graph = CompileMutations(entry.graph, applicable,
+                                                    rule_options);
                 }
                 content->systems.push_back(std::move(system));
             }

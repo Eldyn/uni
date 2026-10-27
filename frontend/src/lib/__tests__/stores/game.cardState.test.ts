@@ -150,6 +150,27 @@ describe("storeGame ingests card state", () => {
 		expect(cardById(102)?.properties).toEqual({});
 	});
 
+	it("redraws exactly the card a rule set writes, once per property", () => {
+		handler("match_state_updated")(snapshot([]));
+		const seen: number[] = [];
+		const off = storeGame.onCardState((card) => seen.push(card.id));
+
+		handler("match_event")(
+			liveFrame(3, "card_changed", { card: 101, property: "uni:power", value: 2 })
+		);
+		handler("match_event")(
+			liveFrame(4, "card_changed", { card: 101, property: "uni:revealed", value: true })
+		);
+		off();
+
+		// INFO: one packet per PropertyChange: two writes on one card notify
+		//       twice, and no other card is redrawn.
+		expect(seen).toEqual([101, 101]);
+		expect(cardById(101)?.properties).toEqual({ "uni:power": 2, "uni:revealed": true });
+		expect(cardById(102)?.properties).toEqual({});
+		expect(cardById(102)?.members).toEqual({});
+	});
+
 	it("mutates nothing when the event carries no card or no visible value", () => {
 		handler("match_state_updated")(snapshot([]));
 

@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -126,6 +127,14 @@ struct WindowRequest {
     std::string responders_selector; /**< raw selector token. */
     std::vector<ecs::Entity> responders; /**< resolved responder set. */
     nlohmann::json respond_with = nlohmann::json::object(); /**< filter. */
+    /**
+     * Parsed canonical `accepts` expression, or null for a legacy window.
+     *
+     * The compiled window carries `accepts_key`; the Resolver resolves it
+     * against the graph's parsed expressions when the window opens. The
+     * response path evaluates it with `$responder`/`$response` bound.
+     */
+    std::shared_ptr<const match::expr::Node> accepts;
     std::string filter_digest;      /**< optional filter digest key. */
     std::string default_route;      /**< timeout / default node id. */
     std::string resume_node;        /**< fallback continuation node id. */
@@ -392,6 +401,25 @@ private:
                      std::vector<std::string>& stack);
 
     ResolveStatus Abort(WalkState& state, const std::string& node);
+
+    /**
+     * @brief Read a string route/field without letting nlohmann throw.
+     *
+     * A hand-built graph can carry any JSON where the validator expects a
+     * string. An absent key is `kAbsent`, a string is `kRead`, anything else is
+     * `kInvalid` and the caller reports a diagnostic.
+     */
+    enum class FieldRead { kAbsent, kRead, kInvalid };
+    static FieldRead ReadField(const nlohmann::json& object,
+                               const char* key, std::string& out);
+
+    /** @brief Push `key`'s route on `stack`; a non-string value is an error. */
+    WalkCode PushRoute(WalkState& state, const nlohmann::json& node,
+                       const char* key, std::vector<std::string>& stack);
+
+    /** @brief Set the structural error for a non-string route/field. */
+    WalkCode InvalidField(WalkState& state, const nlohmann::json& node,
+                          const char* key);
 
     void BindStandardSelectors(WalkState& state);
 

@@ -1,9 +1,11 @@
 {
-  "id": "test",
-  "name": "Test Content",
-  "version": "1.0.0",
-  "api": "1",
-  "description": "Test mod: a Bomb card that makes the player choose a seat to draw two from.",
-  "author": "eldyn",
-  "dev_only": true
+  "format_version": "1.0.0",
+  "mod": {
+    "identifier": "test",
+    "name": "Test Content",
+    "version": "1.0.0",
+    "description": "Test mod: a Bomb card that makes the player choose a seat to draw two from.",
+    "author": "eldyn",
+    "development_only": true
+  }
 }

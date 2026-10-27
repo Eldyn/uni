@@ -1,0 +1,13 @@
+{
+  "format_version": "1.0.0",
+  "mutation": {
+    "identifier": "uni:patch_draw",
+    "target": "has_tag($rule, 'uni:patchable')",
+    "replace_step": {
+      "verb": "draw_cards",
+      "with": [
+        { "draw_cards": { "target": "@self", "count": 2 } }
+      ]
+    }
+  }
+}

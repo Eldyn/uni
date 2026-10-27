@@ -3,6 +3,7 @@ import { resolveLogText } from "$lib/presentation/logText";
 import { prepareCoreTexts } from "../glossary/coreTextsHarness";
 import { SHIPPED_LOCALES, codeKeyOf, legacyKeyOf, templateOf } from "./logGoldenSupport";
 import { PALETTE_COLORS } from "./richTagProblems";
+import { bindingBody } from "../bindingFile";
 
 /**
  * The golden files hold the play log texts as they were BEFORE they moved into
@@ -48,7 +49,10 @@ type GoldenLocale = Record<string, GoldenEntry>;
  *  the copy renders the way the case renders it in the game. */
 function caseParams(params: object): Record<string, string | number> {
 	return Object.fromEntries(
-		Object.keys(params).map((name) => [name, SAMPLE_PARAMS[name as keyof typeof SAMPLE_PARAMS] ?? "Bob"])
+		Object.keys(params).map((name) => [
+			name,
+			SAMPLE_PARAMS[name as keyof typeof SAMPLE_PARAMS] ?? "Bob"
+		])
 	);
 }
 
@@ -57,16 +61,16 @@ function caseParams(params: object): Record<string, string | number> {
 function variantKeys(): { key: string; params: Record<string, string | number> }[] {
 	const variants: { key: string; params: Record<string, string | number> }[] = [];
 	for (const presentation of Object.values(presentationFiles)) {
-		const binding = (presentation as Record<string, unknown>)["uni:binding"] as {
-			"uni:cases": {
-				"uni:present": { "uni:log"?: { "uni:variants"?: string[]; "uni:params"?: object } };
+		const binding = bindingBody(presentation as Record<string, unknown>) as {
+			cases: {
+				present: { log?: { variants?: string[]; params?: object } };
 			}[];
 		};
-		for (const logCase of binding["uni:cases"]) {
-			const log = logCase["uni:present"]["uni:log"];
-			if (log === undefined || log["uni:variants"] === undefined) continue;
-			for (const key of log["uni:variants"]) {
-				variants.push({ key, params: caseParams(log["uni:params"] ?? {}) });
+		for (const logCase of binding["cases"]) {
+			const log = logCase["present"]["log"];
+			if (log === undefined || log["variants"] === undefined) continue;
+			for (const key of log["variants"]) {
+				variants.push({ key, params: caseParams(log["params"] ?? {}) });
 			}
 		}
 	}

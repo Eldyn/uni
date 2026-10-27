@@ -3,10 +3,12 @@
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
 #include <match/ecs/components.hpp>
+#include <match/expr/parser.hpp>
 #include <match/modload/mod_loader.hpp>
 #include <match/modload/rule_schema.hpp>
 #include <match/modload/step_compiler.hpp>
 #include <match/ops/op_helpers.hpp>
+#include <match/status.hpp>
 #include <match/timers.hpp>
 
 #include <nlohmann/json.hpp>
@@ -371,6 +373,98 @@ BehaviorGraph WindowVarsGraph(const json& checks) {
 }
 
 /**
+ * @brief Graph: a `let` binding then a window; the response route checks it.
+ *
+ * The window route starts a fresh resolution frame, so it only sees `carry`
+ * (and the hook facts `$player` / `$played`) when the engine carries the
+ * opener's frame facts into the pause and back.
+ */
+BehaviorGraph WindowCarryGraph(const json& checks) {
+    BehaviorGraph graph;
+    const json window = json{{"responders", "@others"},
+                             {"respond_with", json::object()},
+                             {"duration", json("env")}};
+    graph.nodes = json::array(
+        {json{{"id", "n0"},
+              {"let", json{{"name", "carry"}, {"expr_key", "n0#let"}}},
+              {"next", "n1"}},
+         json{{"id", "n1"},
+              {"window", window},
+              {"default", "n2"},
+              {"on_response", json{{"any", "n3"}}}},
+         json{{"id", "n2"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "window:carry-missing"}}}},
+         json{{"id", "n3"},
+              {"cases",
+               json::array({json{{"when", json{{"test_frame_facts", checks}}},
+                                 {"next", "n4"}}})},
+              {"else", "n2"}},
+         json{{"id", "n4"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "window:carry-ok"}}}}});
+    graph.raw = json{{"nodes", graph.nodes}};
+    match::expr::ParseResult parsed = match::expr::ParseExpression("1 + 1");
+    if (parsed.root) {
+        graph.expressions["n0#let"] =
+            std::shared_ptr<const match::expr::Node>(std::move(parsed.root));
+    }
+    return graph;
+}
+
+/** @brief Graph: a `let` binding then two windows; the second route checks it.
+ *
+ * The first window's response route opens the second window, so the second
+ * pause is created by the `kWindow` branch of the resume path. Its response
+ * route only sees `carry`, `$player` and `$played` when that branch carries
+ * the resumed frame's facts into the nested pause.
+ */
+BehaviorGraph WindowNestedCarryGraph(const json& checks) {
+    BehaviorGraph graph;
+    const json window = json{{"responders", "@others"},
+                             {"respond_with", json::object()},
+                             {"duration", json("env")}};
+    graph.nodes = json::array(
+        {json{{"id", "n0"},
+              {"let", json{{"name", "carry"}, {"expr_key", "n0#let"}}},
+              {"next", "n1"}},
+         json{{"id", "n1"},
+              {"window", window},
+              {"default", "n2"},
+              {"on_response", json{{"any", "n3"}}}},
+         json{{"id", "n2"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "window:nested-missing"}}}},
+         json{{"id", "n3"},
+              {"window", window},
+              {"default", "n2"},
+              {"on_response", json{{"any", "n4"}}}},
+         json{{"id", "n4"},
+              {"cases",
+               json::array({json{{"when", json{{"test_frame_facts", checks}}},
+                                 {"next", "n5"}}})},
+              {"else", "n2"}},
+         json{{"id", "n5"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "window:nested-ok"}}}}});
+    graph.raw = json{{"nodes", graph.nodes}};
+    match::expr::ParseResult parsed = match::expr::ParseExpression("1 + 1");
+    if (parsed.root) {
+        graph.expressions["n0#let"] =
+            std::shared_ptr<const match::expr::Node>(std::move(parsed.root));
+    }
+    return graph;
+}
+
+/** @brief Compile one canonical `open_window` step plus a trailing draw. */
+StepCompileResult CompileWindow(const json& body) {
+    json steps = json::array();
+    steps.push_back(json{{"open_window", body}});
+    steps.push_back(json{{"draw_cards", json{{"target", "@self"}, {"count", 1}}}});
+    return CompileSteps(steps, RuleSchema("play"), "rules/x.json", "/steps");
+}
+
+/**
  * @brief Attach a synthetic window system to the live bus.
  *
  * Mirrors what the engine does for a mod system so the engine's open/collect
@@ -424,6 +518,30 @@ std::vector<ecs::Entity> OtherCards(
     return out;
 }
 
+/** @brief Two cards of one coloured kind, or nullopt when the deal has none. */
+std::optional<std::pair<ecs::Entity, ecs::Entity>> FindDuplicateColouredKind(
+    MatchInstance& engine) {
+    std::map<std::string, ecs::Entity> seen;
+    for (ecs::Entity card : engine.Registries().cards) {
+        const std::string kind = ops::CardKindId(engine.Store(), card);
+        if (kind.empty()) continue;
+        const ecs::FaceSpec* face = engine.Store().Get<ecs::FaceSpec>(card);
+        if (face == nullptr || face->color.empty()) continue;
+        const auto [found, inserted] = seen.emplace(kind, card);
+        if (!inserted && found->second != card) {
+            return std::make_pair(found->second, card);
+        }
+    }
+    return std::nullopt;
+}
+
+/** @brief The magnitude of `player`'s draw-debt status, 0 when absent. */
+int64_t DebtOf(const MatchInstance& engine, ecs::Entity player) {
+    const ecs::Status* debt = match::status::Find(
+        engine.Store(), player, ops::kDrawDebtStatusId);
+    return debt == nullptr ? 0 : debt->magnitude;
+}
+
 }  // namespace
 
 TEST_CASE("engine window: opens on a draw-penalty (+2/+4) play") {
@@ -450,7 +568,7 @@ TEST_CASE("engine window: opens on a draw-penalty (+2/+4) play") {
     CHECK(window["open"] == true);
     REQUIRE(window["responders"].is_array());
     CHECK(window["responders"].size() == 1);
-    CHECK(window["default_route"] == "n2");
+    CHECK(window["default_route"] == "s1");
     CHECK(engine->PendingWindow().has_value());
 }
 
@@ -592,6 +710,138 @@ TEST_CASE("engine window: the response route binds responder, response and event
     CHECK_FALSE(engine->WindowOpen());
     CHECK(HasSignal(*engine, "window:vars-ok"));
     CHECK_FALSE(HasSignal(*engine, "window:vars-missing"));
+}
+
+// ---------------------------------------------------------------------------
+// 8b-1g: the canonical `accepts` expression is evaluated at response time.
+// ---------------------------------------------------------------------------
+TEST_CASE("engine window: canonical accepts rejects and admits at response time") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const std::optional<std::pair<ecs::Entity, ecs::Entity>> duplicate =
+        FindDuplicateColouredKind(*engine);
+    REQUIRE(duplicate.has_value());
+    const ecs::Entity opener_card = duplicate->first;
+    const ecs::Entity eligible = duplicate->second;
+    const std::string opener_kind =
+        ops::CardKindId(engine->Store(), opener_card);
+    const ecs::FaceSpec* opener_face =
+        engine->Store().Get<ecs::FaceSpec>(opener_card);
+    REQUIRE(opener_face != nullptr);
+    REQUIRE_FALSE(opener_face->color.empty());
+    engine->Store()
+        .Get<ecs::ActiveTypeReq>(engine->Registries().match)
+        ->type = opener_face->color;
+
+    std::optional<ecs::Entity> ineligible;
+    for (ecs::Entity card : engine->Registries().cards) {
+        if (card == opener_card || card == eligible) continue;
+        if (ops::CardKindId(engine->Store(), card) != opener_kind) {
+            ineligible = card;
+            break;
+        }
+    }
+    REQUIRE(ineligible.has_value());
+
+    const std::string accepts = "$responder.seat == 1 && $response.kind == '"
+                                + opener_kind + "'";
+    const StepCompileResult compiled = CompileWindow(
+        json{{"responders", "@others"}, {"accepts", accepts},
+             {"if_nobody_responds", json::array()},
+             {"if_someone_responds", json::array()}});
+    REQUIRE(compiled.diagnostics.empty());
+    AttachWindowSystem(*engine, compiled.graph);
+    AllowAllPlays(*engine);
+
+    ForceHand(*engine, player0, {opener_card});
+    ForceHand(*engine, player1, {*ineligible, eligible});
+    REQUIRE(engine->PlayCard("player0", opener_card));
+    REQUIRE(engine->WindowOpen());
+
+    CHECK_FALSE(engine->CanRespondWindow(player1, *ineligible));
+    CHECK_FALSE(engine->RespondWindow("player1", *ineligible));
+    CHECK(engine->WindowOpen());
+    CHECK(CountEvents(*engine, "window_responded") == 0);
+
+    CHECK(engine->CanRespondWindow(player1, eligible));
+    CHECK(engine->RespondWindow("player1", eligible));
+}
+
+TEST_CASE("engine window: a canonical window with no filters stays permissive") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const std::vector<ecs::Entity> opener = LegalNumbered(*engine, 2);
+    REQUIRE(opener.size() == 2);
+    const StepCompileResult compiled =
+        CompileWindow(json{{"responders", "@others"}});
+    REQUIRE(compiled.diagnostics.empty());
+    AttachWindowSystem(*engine, compiled.graph);
+    AllowAllPlays(*engine);
+
+    ForceHand(*engine, player0, {opener[0]});
+    ForceHand(*engine, player1, {opener[1]});
+    REQUIRE(engine->PlayCard("player0", opener[0]));
+    REQUIRE(engine->WindowOpen());
+    CHECK(engine->CanRespondWindow(player1, opener[1]));
+    CHECK(engine->RespondWindow("player1", opener[1]));
+}
+
+TEST_CASE("engine window: a failing accepts expression rejects the response") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    BehaviorGraph graph;
+    graph.nodes = json::array(
+        {json{{"id", "n0"},
+              {"window",
+               json{{"responders", "@others"},
+                    {"accepts", json{{"$expression",
+                                      "$response.no_such_property == 1"}}},
+                    {"accepts_key", "n0#arg.accepts"},
+                    {"filter_digest", "response"}}},
+              {"default", "n1"},
+              {"on_response", json{{"response", "n1"}}}},
+         json{{"id", "n1"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "window:accepted"}}}}});
+    graph.raw = json{{"nodes", graph.nodes}};
+    match::expr::ParseResult parsed =
+        match::expr::ParseExpression("$response.no_such_property == 1");
+    REQUIRE(parsed.root != nullptr);
+    graph.expressions["n0#arg.accepts"] =
+        std::shared_ptr<const match::expr::Node>(std::move(parsed.root));
+    AttachWindowSystem(*engine, graph);
+    AllowAllPlays(*engine);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const std::vector<ecs::Entity> opener = LegalNumbered(*engine, 2);
+    REQUIRE(opener.size() == 2);
+    ForceHand(*engine, player0, {opener[0]});
+    ForceHand(*engine, player1, {opener[1]});
+    REQUIRE(engine->PlayCard("player0", opener[0]));
+    REQUIRE(engine->WindowOpen());
+
+    CHECK_FALSE(engine->CanRespondWindow(player1, opener[1]));
+    CHECK_FALSE(engine->RespondWindow("player1", opener[1]));
+    CHECK(engine->WindowOpen());
+    CHECK(CountEvents(*engine, "window_responded") == 0);
+    CHECK_FALSE(HasSignal(*engine, "window:accepted"));
 }
 
 TEST_CASE("engine window: turn clock pauses while open and resumes on close") {
@@ -969,4 +1219,218 @@ TEST_CASE("engine window: a hand-built non-boolean reopen is ignored") {
     // INFO: a non-boolean `reopen` is ignored rather than throwing, so the
     //       window closes once instead of re-opening.
     CHECK(CountEvents(*engine, "window_opened") == 1);
+}
+
+// ---------------------------------------------------------------------------
+// Task 7: the window continuation carries the opener's frame facts, and the
+// compiled canonical `hold_turn` / `deflect` options reach the engine.
+// ---------------------------------------------------------------------------
+TEST_CASE("engine window: the resume route keeps the opener's frame facts") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const ecs::Entity player2 = *engine->FindPlayer("player2");
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 2);
+    REQUIRE(cards.size() == 2);
+    ForceHand(*engine, player0, cards);
+    const std::vector<ecs::Entity> others = OtherCards(*engine, cards);
+    REQUIRE(others.size() == 2);
+    ForceHand(*engine, player1, {others[0]});
+    ForceHand(*engine, player2, {others[1]});
+
+    engine->Assembly().conditions.Register(
+        "test_frame_facts", &testing::FrameFactProbe);
+    const json checks = json::array(
+        {json{{"fact", "event"}, {"equals", "after:play"}},
+         json{{"fact", "player"},
+              {"equals", ops::EntityFactJson(player0, "seat")}},
+         json{{"fact", "played"},
+              {"equals", ops::EntityFactJson(cards[0], "card")}},
+         json{{"fact", "carry"}, {"equals", 2}}});
+    AttachWindowSystem(*engine, WindowCarryGraph(checks));
+    AllowAllPlays(*engine);
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    REQUIRE(engine->WindowOpen());
+    REQUIRE(engine->RespondWindow("player1", others[0]));
+    REQUIRE(engine->PassWindow("player2"));
+
+    CHECK_FALSE(engine->WindowOpen());
+    CHECK(HasSignal(*engine, "window:carry-ok"));
+    CHECK_FALSE(HasSignal(*engine, "window:carry-missing"));
+}
+
+TEST_CASE("engine window: a window opened by a resume route keeps the facts") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const ecs::Entity player2 = *engine->FindPlayer("player2");
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 2);
+    REQUIRE(cards.size() == 2);
+    ForceHand(*engine, player0, cards);
+    const std::vector<ecs::Entity> others = OtherCards(*engine, cards);
+    REQUIRE(others.size() == 2);
+    // INFO: the same responder answers both windows, so it needs two cards.
+    ForceHand(*engine, player1, {others[0], others[1]});
+    ForceHand(*engine, player2, {});
+
+    engine->Assembly().conditions.Register(
+        "test_frame_facts", &testing::FrameFactProbe);
+    const json checks = json::array(
+        {json{{"fact", "event"}, {"equals", "after:play"}},
+         json{{"fact", "player"},
+              {"equals", ops::EntityFactJson(player0, "seat")}},
+         json{{"fact", "played"},
+              {"equals", ops::EntityFactJson(cards[0], "card")}},
+         json{{"fact", "carry"}, {"equals", 2}}});
+    AttachWindowSystem(*engine, WindowNestedCarryGraph(checks));
+    AllowAllPlays(*engine);
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    REQUIRE(engine->WindowOpen());
+    REQUIRE(engine->RespondWindow("player1", others[0]));
+    REQUIRE(engine->PassWindow("player2"));
+
+    // INFO: the first window's response route opened the nested window.
+    REQUIRE(engine->WindowOpen());
+    REQUIRE(engine->RespondWindow("player1", others[1]));
+    REQUIRE(engine->PassWindow("player2"));
+
+    CHECK_FALSE(engine->WindowOpen());
+    CHECK(HasSignal(*engine, "window:nested-ok"));
+    CHECK_FALSE(HasSignal(*engine, "window:nested-missing"));
+}
+
+TEST_CASE("engine window: a compiled hold_turn window arms hold_ms") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const StepCompileResult compiled = CompileWindow(
+        json{{"responders", "@others"},
+             {"hold_turn", true},
+             {"duration_ms", 400}});
+    REQUIRE(compiled.diagnostics.empty());
+    AttachWindowSystem(*engine, compiled.graph);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 1);
+    REQUIRE(cards.size() == 1);
+    ForceHand(*engine, player0, cards);
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    REQUIRE(engine->WindowOpen());
+    const json window = engine->ExportWindow();
+    CHECK(window["hold_ms"] == 400);
+    const ecs::WindowState* state =
+        engine->Store().Get<ecs::WindowState>(engine->Registries().match);
+    REQUIRE(state != nullptr);
+    CHECK(state->hold_ms == 400);
+}
+
+TEST_CASE("engine window: a deflect window deflects a reverse response") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const StepCompileResult compiled = CompileWindow(
+        json{{"responders", "@others"},
+             {"deflect", true},
+             {"duration_ms", 400}});
+    REQUIRE(compiled.diagnostics.empty());
+    AttachWindowSystem(*engine, compiled.graph);
+    AllowAllPlays(*engine);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const ecs::Entity player2 = *engine->FindPlayer("player2");
+
+    const std::optional<ecs::Entity> reverse = FindCard(*engine, "red", "reverse");
+    REQUIRE(reverse.has_value());
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 1);
+    REQUIRE(cards.size() == 1);
+    ForceHand(*engine, player0, cards);
+    ForceHand(*engine, player1, {*reverse});
+    const std::vector<ecs::Entity> others = OtherCards(*engine, {*reverse, cards[0]});
+    REQUIRE(!others.empty());
+    ForceHand(*engine, player2, {others[0]});
+
+    // INFO: the victim already carries the debt the deflection moves away.
+    match::status::ApplyRequest debt;
+    debt.status_id = std::string(ops::kDrawDebtStatusId);
+    debt.magnitude = 2;
+    debt.has_stack_policy = true;
+    debt.stack_policy = ecs::StackPolicy::kAccumulate;
+    REQUIRE(match::status::Apply(engine->Store(), player1, debt).applied);
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    REQUIRE(engine->WindowOpen());
+    REQUIRE(engine->RespondWindow("player1", *reverse));
+    REQUIRE(engine->PassWindow("player2"));
+    CHECK_FALSE(engine->WindowOpen());
+
+    // INFO: the reverse response delegated every other seat's debt to the
+    //       attacker, so the responder is clear and the attacker carries it.
+    CHECK(DebtOf(*engine, player1) == 0);
+    CHECK(DebtOf(*engine, player0) == 2);
+}
+
+TEST_CASE("engine window: a non-reverse response in a deflect window does not deflect") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const StepCompileResult compiled = CompileWindow(
+        json{{"responders", "@others"},
+             {"deflect", true},
+             {"duration_ms", 400}});
+    REQUIRE(compiled.diagnostics.empty());
+    AttachWindowSystem(*engine, compiled.graph);
+    AllowAllPlays(*engine);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const ecs::Entity player2 = *engine->FindPlayer("player2");
+
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 2);
+    REQUIRE(cards.size() == 2);
+    ForceHand(*engine, player0, {cards[0]});
+    ForceHand(*engine, player1, {cards[1]});
+    const std::vector<ecs::Entity> others = OtherCards(*engine, cards);
+    REQUIRE(!others.empty());
+    ForceHand(*engine, player2, {others[0]});
+
+    match::status::ApplyRequest debt;
+    debt.status_id = std::string(ops::kDrawDebtStatusId);
+    debt.magnitude = 2;
+    debt.has_stack_policy = true;
+    debt.stack_policy = ecs::StackPolicy::kAccumulate;
+    REQUIRE(match::status::Apply(engine->Store(), player1, debt).applied);
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    REQUIRE(engine->WindowOpen());
+    REQUIRE(engine->RespondWindow("player1", cards[1]));
+    REQUIRE(engine->PassWindow("player2"));
+    CHECK_FALSE(engine->WindowOpen());
+
+    // INFO: `WindowDeflectsPenalty` short-circuits on the non-reverse card, so
+    //       the debt stays where it was instead of moving to the attacker.
+    CHECK(DebtOf(*engine, player1) == 2);
+    CHECK(DebtOf(*engine, player0) == 0);
 }

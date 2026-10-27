@@ -90,7 +90,6 @@ LoadedMod ForcePlayMod() {
     mod.manifest.id = "wp9d1_force";
     mod.manifest.name = " test force play";
     mod.manifest.version = "1.0.0";
-    mod.manifest.api = "1";
     mod.rules.push_back(rule);
     return mod;
 }

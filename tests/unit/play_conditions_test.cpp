@@ -123,11 +123,9 @@ LoadedMod PlayMod(const json& condition) {
     mod.manifest.id = "alpha";
     mod.manifest.name = "Alpha";
     mod.manifest.version = "1.0.0";
-    mod.manifest.api = "1";
-    mod.manifest.raw = {{"id", "alpha"},
+    mod.manifest.raw = {{"identifier", "alpha"},
                         {"name", "Alpha"},
-                        {"version", "1.0.0"},
-                        {"api", "1"}};
+                        {"version", "1.0.0"}};
     CardDef card;
     card.id = "c1";
     card.namespace_id = "alpha";

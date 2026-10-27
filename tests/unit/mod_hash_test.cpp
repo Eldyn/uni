@@ -66,7 +66,7 @@ struct TempFolder {
 
 void FillMod(const TempFolder& folder, const std::string& event_text) {
     folder.Write("mod.json",
-                 R"({"id":"my_mod","name":"t","version":"1.2.3","api":"1"})");
+                 R"({"format_version":"1.0.0","mod":{"identifier":"my_mod","name":"t","version":"1.2.3"}})");
     folder.Write("events/a.json", event_text);
     folder.Write("rules/r.json", "{}");
 }
@@ -130,7 +130,7 @@ TEST_CASE("mod hash: moving content between two files changes the hash") {
 TEST_CASE("mod hash: the loader stores the hash on the loaded mod") {
     TempFolder root;
     root.Write("my_mod/mod.json",
-               R"({"id":"my_mod","name":"t","version":"1.2.3","api":"1"})");
+               R"({"format_version":"1.0.0","mod":{"identifier":"my_mod","name":"t","version":"1.2.3"}})");
     const auto loaded =
         match::modload::ScanModsDirectory(root.root.string());
     REQUIRE(loaded.ok());
@@ -183,7 +183,7 @@ TEST_CASE("defs: each mod lists its version and its content hash") {
 TEST_CASE("defs: a changed mod file changes the mod hash and the digest") {
     TempFolder root;
     root.Write("fixture_mod/mod.json",
-               R"({"id":"fixture_mod","name":"t","version":"1","api":"1"})");
+               R"({"format_version":"1.0.0","mod":{"identifier":"fixture_mod","name":"t","version":"1"}})");
     root.Write("fixture_mod/notes.txt", "one");
     FixtureDefs before = LoadFixtureDefs(root.root);
     const json first = match::view::DefsBuilder::Build(before.registries,

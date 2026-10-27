@@ -46,7 +46,8 @@ const REGISTRY = shippedRegistry();
  *  clients both receive it. */
 type EventFactory = (sequence: number) => ClientEvent;
 
-const eventOf = (wire: Omit<EventEnvelope, "sequence">, extra?: Partial<ClientEvent>) =>
+const eventOf =
+	(wire: Omit<EventEnvelope, "sequence">, extra?: Partial<ClientEvent>) =>
 	(sequence: number): ClientEvent => ({ ...clientEventOf({ ...wire, sequence }), ...extra });
 
 /** The line keys the registry posts for one event, per sequence. */

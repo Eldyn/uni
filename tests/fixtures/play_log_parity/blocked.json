@@ -1,33 +1,33 @@
 {
-  "uni:format_version": "1.0.0",
-  "uni:binding": {
-    "uni:description": {
-      "uni:identifier": "parity:blocked"
+  "format_version": "1.0.0",
+  "binding": {
+    "description": {
+      "identifier": "parity:blocked"
     },
-    "uni:event": "blocked",
-    "uni:select": "first",
-    "uni:cases": [
+    "event": "blocked",
+    "select": "first",
+    "cases": [
       {
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.blocked_1",
               "uni:log.blocked_2"
             ],
-            "uni:params": {
+            "params": {
               "blocker": {
-                "uni:actor": true
+                "actor": true
               },
               "target": {
-                "uni:field": "target"
+                "field": "target"
               }
             }
           }
         },
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "exists",
-            "uni:actor": true
+            "test": "exists",
+            "actor": true
           }
         ]
       }

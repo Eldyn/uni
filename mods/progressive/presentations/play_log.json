@@ -1,19 +1,19 @@
 {
-  "uni:format_version": "1.0.0",
-  "uni:binding": {
-    "uni:description": { "uni:identifier": "progressive:drawn_log" },
-    "uni:event": "progressive:drawn_until_playable",
-    "uni:select": "first",
-    "uni:cases": [
+  "format_version": "1.0.0",
+  "binding": {
+    "description": { "identifier": "progressive:drawn_log" },
+    "event": "progressive:drawn_until_playable",
+    "select": "first",
+    "cases": [
       {
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "progressive:keeps_drawing_1",
               "progressive:keeps_drawing_2"
             ],
-            "uni:params": {
-              "name": { "uni:field": "target" }
+            "params": {
+              "name": { "field": "target" }
             }
           }
         }

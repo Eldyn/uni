@@ -1,0 +1,9 @@
+{
+  "format_version": "1.0.0",
+  "kind": {
+    "identifier": "uni:red_three",
+    "title_format": "Red 3",
+    "face": { "kind": "text", "color": "red", "label": "3" },
+    "tags": []
+  }
+}

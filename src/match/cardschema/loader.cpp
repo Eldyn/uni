@@ -19,6 +19,7 @@
 #include <match/cardschema/internal.hpp>
 #include <match/expr/condition.hpp>
 #include <match/expr/diagnostic.hpp>
+#include <match/expr/envelope.hpp>
 #include <match/expr/parser.hpp>
 #include <match/expr/schema_json.hpp>
 
@@ -30,8 +31,6 @@ namespace fs = std::filesystem;
 
 using internal::AddError;
 
-constexpr const char* kFormatVersion = "1.0.0";
-
 // INFO: the loader reads at most this many bytes per file; a larger file is
 // rejected before it is read, and the read is capped one byte past the limit so
 // a file that grows between the size check and the read cannot slip through.
@@ -41,34 +40,26 @@ constexpr std::uintmax_t kMaximumCardFileBytes = 1048576;
 // hostile kind cannot make the resolver walk an unbounded slot list.
 constexpr std::size_t kMaximumSlotsPerKind = 64;
 
-const std::vector<std::string>& RootKeys() {
-    static const std::vector<std::string> keys = {"attribute", "attribute_member", "kind",
-                                                  "deck", "property"};
-    return keys;
-}
-
-std::vector<std::string> AllowedRootsFor(const std::string& folder) {
+const std::vector<std::string_view>& AllowedRootsFor(const std::string& folder) {
+    static const std::vector<std::string_view> attributes = {"attribute",
+                                                             "attribute_member"};
+    static const std::vector<std::string_view> kinds = {"kind"};
+    static const std::vector<std::string_view> decks = {"deck"};
+    static const std::vector<std::string_view> properties = {"property"};
+    static const std::vector<std::string_view> none;
     if (folder == "attributes") {
-        return {"attribute", "attribute_member"};
+        return attributes;
     }
     if (folder == "kinds") {
-        return {"kind"};
+        return kinds;
     }
     if (folder == "decks") {
-        return {"deck"};
+        return decks;
     }
     if (folder == "properties") {
-        return {"property"};
+        return properties;
     }
-    return {};
-}
-
-std::vector<std::string> RootKeyCandidates(const std::string& folder) {
-    std::vector<std::string> candidates = {"format_version"};
-    for (const std::string& key : AllowedRootsFor(folder)) {
-        candidates.push_back(key);
-    }
-    return candidates;
+    return none;
 }
 
 bool Contains(const std::vector<std::string>& values, const std::string& value) {
@@ -381,7 +372,7 @@ const std::vector<std::string>& MemberKeys(bool allow_attribute) {
 const std::vector<std::string>& KindKeys() {
     static const std::vector<std::string> keys = {
         "identifier", "abstract", "extends", "tags", "attributes", "symmetric",
-        "slot_order", "identifier_format", "title_format", "face", "behavior",
+        "slot_order", "identifier_format", "title_format", "face",
         "window", "auto_trigger", "label_key", "description_key", "properties",
         "contribute"};
     return keys;
@@ -716,9 +707,6 @@ bool ParseKind(const json& value, const std::string& mod_id, const std::string& 
         }
     }
 
-    if (const auto entry = value.find("behavior"); entry != value.end()) {
-        kind.behavior = *entry;
-    }
     if (const auto entry = value.find("window"); entry != value.end()) {
         kind.window = *entry;
     }
@@ -1172,8 +1160,7 @@ void ParsePropertyRange(const json& value, const std::string& file, const std::s
             AddError(diagnostics, file, range_pointer, "key \"range\" must have low <= high");
             return;
         }
-        property.range =
-            std::make_pair(static_cast<double>(low), static_cast<double>(high));
+        property.range = PropertyRange::Integer(low, high);
         return;
     }
     const double low = (*range)[0].get<double>();
@@ -1182,7 +1169,7 @@ void ParsePropertyRange(const json& value, const std::string& file, const std::s
         AddError(diagnostics, file, range_pointer, "key \"range\" must have low <= high");
         return;
     }
-    property.range = std::make_pair(low, high);
+    property.range = PropertyRange::Number(low, high);
 }
 
 // INFO: an int default is compared with its int range as 64-bit integers. Going
@@ -1251,11 +1238,12 @@ void ParsePropertyDefault(const json& value, const std::string& file, const std:
         return;
     }
     const double number = entry->get<double>();
-    if (number < property.range->first || number > property.range->second) {
+    if (number < property.range->number_low
+        || number > property.range->number_high) {
         AddError(diagnostics, file, default_pointer,
                  "key \"default\" is outside the range [" +
-                     FormatNumber(property.range->first) + ", " +
-                     FormatNumber(property.range->second) + "]");
+                     FormatNumber(property.range->number_low) + ", " +
+                     FormatNumber(property.range->number_high) + "]");
     }
 }
 
@@ -1772,56 +1760,17 @@ void LoadFileImpl(const fs::path& path, const std::string& folder, const std::st
         return;
     }
 
-    bool format_ok = false;
-    const auto format_version = document->find("format_version");
-    if (format_version == document->end()) {
-        AddError(diagnostics, label, PointerFor("format_version"),
-                 "missing required key \"format_version\"");
-    } else if (!format_version->is_string() ||
-               format_version->get<std::string>() != kFormatVersion) {
-        AddError(diagnostics, label, PointerFor("format_version"),
-                 "format_version must be \"1.0.0\"");
-    } else {
-        format_ok = true;
-    }
-
-    std::vector<std::string> roots;
-    for (const auto& entry : document->items()) {
-        if (entry.key() != "format_version") {
-            roots.push_back(entry.key());
-        }
-    }
-
-    std::vector<std::string> folder_roots;
-    bool every_root_valid = true;
-    for (const std::string& root : roots) {
-        if (!Contains(RootKeys(), root)) {
-            every_root_valid = false;
-            AddError(diagnostics, label, PointerFor(root), "unknown key \"" + root + "\"",
-                     match::expr::SuggestClosest(root, RootKeyCandidates(folder)));
-        } else if (!Contains(AllowedRootsFor(folder), root)) {
-            every_root_valid = false;
-            AddError(diagnostics, label, PointerFor(root),
-                     "root key '" + root + "' is not allowed in " + folder + "/");
-        } else {
-            folder_roots.push_back(root);
-        }
-    }
-
-    if (roots.empty()) {
-        AddError(diagnostics, label, std::string(match::expr::kRootPointer), "missing root key");
-    } else if (every_root_valid && folder_roots.size() != 1) {
-        AddError(diagnostics, label, std::string(match::expr::kRootPointer),
-                 "exactly one root key is allowed besides \"format_version\"");
-    }
-
-    if (!format_ok || folder_roots.size() != 1) {
+    const match::expr::envelope::Spec spec{std::string_view(),
+                                           &AllowedRootsFor(folder), folder};
+    const match::expr::envelope::ReadResult envelope =
+        match::expr::envelope::ReadEnvelope(*document, spec, label, diagnostics);
+    if (!envelope.ok) {
         return;
     }
 
-    const std::string& root = folder_roots.front();
+    const std::string& root = envelope.root;
     const std::string pointer = PointerFor(root);
-    const json& value = document->at(root);
+    const json& value = envelope.body;
 
     if (root == "attribute") {
         AttributeDef attribute;

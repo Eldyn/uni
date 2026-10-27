@@ -6,6 +6,7 @@
 #include <match/engine/match_instance.hpp>
 #include <match/modload/mod_loader.hpp>
 #include <match/ops/op_helpers.hpp>
+#include <match/status.hpp>
 #include <match/view/view_builder.hpp>
 
 #include <nlohmann/json.hpp>
@@ -254,7 +255,7 @@ TEST_CASE("view filter: cards_drawn identities are owner only") {
     CHECK((*other_private_spectator)["payload"]["cards"].size() == 2);
 }
 
-TEST_CASE("view filter: hidden statuses are owner only") {
+TEST_CASE("view filter: hidden statuses reach nobody") {
     Content content;
     REQUIRE(LoadContent(content));
     std::unique_ptr<MatchInstance> engine = MakeEngine(content, 4, 42);
@@ -272,14 +273,9 @@ TEST_CASE("view filter: hidden statuses are owner only") {
                               {"duration_unit", "turns"},
                               {"instance", 1}}}};
 
-    const std::optional<json> owner =
-        WrapOne(builder, Viewer::Player("player0"), secret);
-    REQUIRE(owner.has_value());
-    CHECK((*owner)["payload"]["status_kind"] == "testmod:secret");
-    CHECK((*owner)["payload"]["instance_id"] == 1);
-    CHECK((*owner)["payload"]["magnitude"] == 3);
-    CHECK((*owner)["payload"]["duration_unit"] == "turns");
-
+    // INFO: the contract's `hidden` reaches nobody, not even the holder.
+    CHECK_FALSE(
+        WrapOne(builder, Viewer::Player("player0"), secret).has_value());
     CHECK_FALSE(
         WrapOne(builder, Viewer::Player("player1"), secret).has_value());
     CHECK_FALSE(WrapOne(builder, Viewer::Spectator(), secret).has_value());
@@ -298,7 +294,8 @@ TEST_CASE("view filter: hidden statuses are owner only") {
              {"payload", json{{"target", EntityRef(player0)},
                               {"status_kind", "testmod:secret"},
                               {"instance", 1}}}};
-    CHECK(WrapOne(builder, Viewer::Player("player0"), removed).has_value());
+    CHECK_FALSE(
+        WrapOne(builder, Viewer::Player("player0"), removed).has_value());
     CHECK_FALSE(
         WrapOne(builder, Viewer::Player("player1"), removed).has_value());
 
@@ -311,6 +308,181 @@ TEST_CASE("view filter: hidden statuses are owner only") {
                               {"instance", 9}}}};
     CHECK(WrapOne(builder, Viewer::Player("player1"), public_removed)
               .has_value());
+}
+
+TEST_CASE("view filter: statuses read the v1 visibility and display") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    std::unique_ptr<MatchInstance> engine = MakeEngine(content, 4, 42);
+
+    LoadedMod mod;
+    mod.manifest.id = "v1mod";
+    mod.manifest.version = "1.0.0";
+    StatusDef secret;
+    secret.id = "secret";
+    secret.namespace_id = "v1mod";
+    secret.status_id = "v1mod:secret";
+    secret.visibility = "hidden";
+    secret.display = json{{"icon", "ui/debt"}, {"badge", "magnitude"}};
+    mod.statuses.push_back(secret);
+    StatusDef open;
+    open.id = "open";
+    open.namespace_id = "v1mod";
+    open.status_id = "v1mod:open";
+    open.visibility = "public";
+    mod.statuses.push_back(open);
+    /* INFO: a hand-built definition can still carry a token the loader would
+     *       reject; the projection fails closed rather than publishing it. */
+    StatusDef typo;
+    typo.id = "typo";
+    typo.namespace_id = "v1mod";
+    typo.status_id = "v1mod:typo";
+    typo.visibility = "pubic";
+    mod.statuses.push_back(typo);
+
+    std::vector<LoadedMod> mods = content.mods;
+    mods.push_back(std::move(mod));
+    ViewBuilder builder(*engine, mods);
+
+    // INFO: the UI reads the loaded definition, not a hardcoded status table.
+    const StatusDef* definition = builder.StatusDefinition("v1mod:secret");
+    REQUIRE(definition != nullptr);
+    CHECK(definition->display["icon"] == "ui/debt");
+    CHECK(builder.StatusHidden("v1mod:secret"));
+    CHECK_FALSE(builder.StatusHidden("v1mod:open"));
+    CHECK(builder.StatusVisibility("v1mod:typo") == "hidden");
+    CHECK(builder.StatusHidden("v1mod:typo"));
+    CHECK(builder.StatusDefinition("v1mod:missing") == nullptr);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const json secret_event =
+        json{{"type", "status_applied"},
+             {"payload", json{{"target", EntityRef(player0)},
+                              {"status_kind", "v1mod:secret"},
+                              {"magnitude", 2},
+                              {"duration_unit", "turns"},
+                              {"instance", 1}}}};
+    CHECK_FALSE(
+        WrapOne(builder, Viewer::Player("player1"), secret_event).has_value());
+    // INFO: hidden reaches nobody, so the holder does not receive it either.
+    CHECK_FALSE(
+        WrapOne(builder, Viewer::Player("player0"), secret_event).has_value());
+}
+
+TEST_CASE("view filter: status visibility follows the contract per seat") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    std::unique_ptr<MatchInstance> engine = MakeEngine(content, 4, 42);
+
+    LoadedMod mod;
+    mod.manifest.id = "vismod";
+    mod.manifest.version = "1.0.0";
+    const std::pair<std::string, std::string> kStatuses[] = {
+        {"public", "public"},
+        {"owner", "owner"},
+        {"strict", "strict_owner"},
+        {"hidden", "hidden"}};
+    for (const auto& [id, visibility] : kStatuses) {
+        StatusDef def;
+        def.id = id;
+        def.namespace_id = "vismod";
+        def.status_id = "vismod:" + id;
+        def.visibility = visibility;
+        mod.statuses.push_back(def);
+    }
+    std::vector<LoadedMod> mods = content.mods;
+    mods.push_back(mod);
+    ViewBuilder builder(*engine, mods);
+
+    CHECK(builder.StatusVisibility("vismod:public") == "public");
+    CHECK(builder.StatusVisibility("vismod:owner") == "owner");
+    CHECK(builder.StatusVisibility("vismod:strict") == "strict_owner");
+    CHECK(builder.StatusVisibility("vismod:hidden") == "hidden");
+    CHECK(builder.StatusVisibility("vismod:missing") == "public");
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    for (const auto& entry : kStatuses) {
+        match::status::ApplyRequest request;
+        request.status_id = "vismod:" + entry.first;
+        request.magnitude = 1;
+        REQUIRE(match::status::Apply(engine->Store(), player0, request).applied);
+    }
+
+    const Viewer holder = Viewer::Player("player0");
+    const Viewer other = Viewer::Player("player1");
+    const Viewer open_spectator = Viewer::Spectator();
+    const Viewer private_spectator = Viewer::Spectator({"player0"});
+    const Viewer director = Viewer::PlayerDirector("player3");
+
+    const auto event = [&](const std::string& id) {
+        return json{{"type", "status_applied"},
+                    {"payload",
+                     json{{"target", EntityRef(player0)},
+                          {"status_kind", "vismod:" + id},
+                          {"magnitude", 1},
+                          {"duration_unit", "turns"},
+                          {"instance", 1}}}};
+    };
+    const auto snapshot_has = [&](const Viewer& viewer,
+                                  const std::string& id) {
+        EventSink sink;
+        const json snapshot = builder.BuildSnapshot(viewer, sink);
+        for (const json& player : snapshot["match_state"]["players"]) {
+            if (player.value("username", std::string()) != "player0") continue;
+            for (const json& entry : player["statuses"]) {
+                if (entry.value("status_kind", std::string())
+                    == "vismod:" + id) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    // INFO: `public` reaches every seat and every spectator.
+    for (const Viewer& viewer :
+         {holder, other, open_spectator, private_spectator, director}) {
+        CHECK(WrapOne(builder, viewer, event("public")).has_value());
+        CHECK(snapshot_has(viewer, "public"));
+    }
+
+    // INFO: `owner` reaches the holder and a privacy-off spectator only.
+    CHECK(WrapOne(builder, holder, event("owner")).has_value());
+    CHECK(WrapOne(builder, open_spectator, event("owner")).has_value());
+    CHECK(snapshot_has(holder, "owner"));
+    CHECK(snapshot_has(open_spectator, "owner"));
+    for (const Viewer& viewer : {other, private_spectator, director}) {
+        CHECK_FALSE(WrapOne(builder, viewer, event("owner")).has_value());
+        CHECK_FALSE(snapshot_has(viewer, "owner"));
+    }
+
+    // INFO: `strict_owner` reaches the holder and no spectator or director.
+    CHECK(WrapOne(builder, holder, event("strict")).has_value());
+    CHECK(snapshot_has(holder, "strict"));
+    for (const Viewer& viewer :
+         {other, open_spectator, private_spectator, director}) {
+        CHECK_FALSE(WrapOne(builder, viewer, event("strict")).has_value());
+        CHECK_FALSE(snapshot_has(viewer, "strict"));
+    }
+
+    // INFO: `hidden` reaches nobody, including the holder.
+    for (const Viewer& viewer :
+         {holder, other, open_spectator, private_spectator, director}) {
+        CHECK_FALSE(WrapOne(builder, viewer, event("hidden")).has_value());
+        CHECK_FALSE(snapshot_has(viewer, "hidden"));
+    }
+
+    // INFO: the removal projection follows the same visibility table.
+    const auto removed = [&](const std::string& id) {
+        return json{{"type", "status_removed"},
+                    {"payload",
+                     json{{"target", EntityRef(player0)},
+                          {"status_kind", "vismod:" + id},
+                          {"instance", 1}}}};
+    };
+    CHECK(WrapOne(builder, open_spectator, removed("owner")).has_value());
+    CHECK_FALSE(WrapOne(builder, other, removed("owner")).has_value());
+    CHECK_FALSE(WrapOne(builder, holder, removed("hidden")).has_value());
 }
 
 TEST_CASE("view filter: window_open projects kinds and hold_ms") {

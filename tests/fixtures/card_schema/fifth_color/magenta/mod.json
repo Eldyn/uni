@@ -1,1 +1,8 @@
-{"id":"magenta","name":"Magenta","version":"1.0.0","api":"1","dev_only":false}
+{
+  "format_version": "1.0.0",
+  "mod": {
+    "identifier": "magenta",
+    "name": "Magenta",
+    "version": "1.0.0"
+  }
+}

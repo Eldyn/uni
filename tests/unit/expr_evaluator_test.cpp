@@ -208,6 +208,32 @@ TEST_CASE("has_tag_and_status_magnitude_name_their_string_argument") {
               .message.find("status_magnitude needs a string status") != std::string::npos);
 }
 
+TEST_CASE("playable_forwards_the_card_to_the_context") {
+    match::expr::testing::FakeContext context;
+    context.variables["played"] = Value{context.played_card};
+    CHECK(std::get<bool>(ValueOf("playable($played)", context)) == false);
+
+    context.playable_cards.insert(context.played_card.id);
+    CHECK(std::get<bool>(ValueOf("playable($played)", context)) == true);
+
+    CHECK(ErrorOf("playable(1)", context).message.find("playable needs a card") !=
+          std::string::npos);
+}
+
+TEST_CASE("outcome_is_compares_the_context_key") {
+    match::expr::testing::FakeContext context;
+    CHECK(std::get<bool>(ValueOf("outcome_is('six')", context)) == false);
+
+    context.outcome_key = "test:six";
+    CHECK(std::get<bool>(ValueOf("outcome_is('six')", context)) == true);
+    CHECK(std::get<bool>(ValueOf("outcome_is('test:six')", context)) == true);
+    CHECK(std::get<bool>(ValueOf("outcome_is('rare')", context)) == false);
+    CHECK(std::get<bool>(ValueOf("outcome_is('other:six')", context)) == false);
+
+    CHECK(ErrorOf("outcome_is(1)", context).message.find("outcome_is needs a string key") !=
+          std::string::npos);
+}
+
 TEST_CASE("rounding_a_not_a_number_reports_not_a_number") {
     match::expr::testing::FakeContext context;
     context.variables["x"] = Value{std::numeric_limits<double>::quiet_NaN()};

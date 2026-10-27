@@ -3,10 +3,13 @@
 #include <match/engine/rule_context.hpp>
 #include <match/expr/condition.hpp>
 #include <match/expr/evaluator.hpp>
+#include <match/expr/value_json.hpp>
+#include <match/member_bridge.hpp>
 #include <match/modload/event_catalogue.hpp>
 #include <match/modload/step_catalogue.hpp>
 #include <match/modload/step_weight.hpp>
 #include <match/ops/op_helpers.hpp>
+#include <match/saturate.hpp>
 
 #include <common/env.hpp>
 #include <logger.hpp>
@@ -63,60 +66,11 @@ void BindStepResult(ops::ResolutionFrame& frame, std::string_view mod_id,
 /**
  * @brief A rule-expression context over this walking chain's live state.
  *
- * Built per op node that carries an expression arg, so a graph without one
- * pays nothing. Turn order comes from the resolver, which owns the direction
- * and race rules; facts come from the chain's own frame.
+ * One owner: `engine::BuildRuleContext`, shared with the assembly hook guard.
+ * Turn order comes from the resolver, which owns the direction and race rules;
+ * facts come from the chain's own frame.
  */
-engine::RuleContext BuildRuleContext(ecs::EntityStore& store,
-                                     const engine::MatchRegistries* registries,
-                                     const SelectorContext& selectors,
-                                     const ops::ResolutionFrame& frame,
-                                     const Resolver& resolver) {
-    auto next = [&resolver](ecs::Entity seat) {
-        return resolver.NextInTurnOrder(seat);
-    };
-    auto previous = [&resolver](ecs::Entity seat) {
-        return resolver.PreviousInTurnOrder(seat);
-    };
-    engine::RuleContextDeps deps{store, registries, selectors,
-                                 nlohmann::json::object(), std::move(next),
-                                 std::move(previous), &frame};
-    return engine::RuleContext(std::move(deps));
-}
-
-/** @brief A scalar expression value as the JSON an op arg carries. */
-bool ValueToJson(const match::expr::Value& value, nlohmann::json& out) {
-    if (const bool* flag = std::get_if<bool>(&value)) {
-        out = *flag;
-        return true;
-    }
-    if (const int64_t* number = std::get_if<int64_t>(&value)) {
-        out = *number;
-        return true;
-    }
-    if (const double* number = std::get_if<double>(&value)) {
-        out = *number;
-        return true;
-    }
-    if (const std::string* text = std::get_if<std::string>(&value)) {
-        out = *text;
-        return true;
-    }
-    if (const std::set<std::string>* members =
-            std::get_if<std::set<std::string>>(&value)) {
-        out = *members;
-        return true;
-    }
-    return false;
-}
-
-/**
- * @brief Add two positive weights, clamping at `INT64_MAX` instead of wrapping.
- */
-int64_t SaturatingAdd(int64_t total, int64_t weight) {
-    const int64_t maximum = std::numeric_limits<int64_t>::max();
-    return weight > maximum - total ? maximum : total + weight;
-}
+using engine::BuildRuleContext;
 
 /**
  * @brief The JSON one property value carries into a `card_changed` event.
@@ -322,18 +276,33 @@ ResolveResult Resolver::ResumeInput(const modload::BehaviorGraph& graph,
 
     WalkState state = MakeState(graph, mod_id, context, frame, result);
     // INFO: Sugar - bind the answered seat to `@choose_player` before
-    //       the raw answer is consumed by any `from_prompt` handler.
-    if (pause.resume->prompt_kind == "choose_player" && value.is_string()) {
-        if (const std::optional<ecs::Entity> chosen =
-                FindPlayerByUsername(value.get<std::string>());
-            chosen.has_value()) {
+    //       the raw answer is consumed by any `from_prompt` handler. A
+    //       `choose_player` answer binds its step id as the seat entity, not
+    //       the username string; the legacy prompt value still carries the
+    //       raw answer for `from_prompt`.
+    const bool is_choose_player =
+        pause.resume->prompt_kind == "choose_player";
+    std::optional<ecs::Entity> chosen;
+    if (is_choose_player && value.is_string()) {
+        chosen = FindPlayerByUsername(value.get<std::string>());
+        if (chosen.has_value()) {
             frame.BindSelector("@choose_player", {*chosen});
         }
     }
     if (!pause.resume->prompt.empty()) {
         const nlohmann::json answer = value;
         frame.BindPromptValue(pause.resume->prompt, std::move(value));
-        BindStepResult(frame, mod_id, pause.resume->prompt, answer);
+        // INFO: one `if`/`else`: binding the raw string after the seat fact
+        //       would overwrite the seat for the rest of the chain. A
+        //       `choose_player` answer that names no seat binds no fact.
+        if (is_choose_player) {
+            if (chosen.has_value()) {
+                BindStepResult(frame, mod_id, pause.resume->prompt,
+                               ops::EntityFactJson(*chosen, "seat"));
+            }
+        } else {
+            BindStepResult(frame, mod_id, pause.resume->prompt, answer);
+        }
     }
     std::vector<std::string> stack = pause.resume->pending;
     if (!pause.resume->node.empty()) stack.push_back(pause.resume->node);
@@ -529,8 +498,9 @@ ArgEvalStatus Resolver::EvalExpressionArgs(WalkState& state,
             evaluated.selectors[name] = std::move(entities);
             continue;
         }
-        nlohmann::json literal;
-        if (!ValueToJson(result, literal)) {
+        nlohmann::json literal =
+            match::expr::ValueToJson(result);
+        if (literal.is_null()) {
             Logger::Warn("[Resolver] step '", node_id, "' arg '", name,
                          "' is not a scalar value; skipping the step");
             return ArgEvalStatus::kSkip;
@@ -802,6 +772,38 @@ ResolveStatus Resolver::Walk(WalkState& state,
     return ResolveStatus::kComplete;
 }
 
+Resolver::FieldRead Resolver::ReadField(const nlohmann::json& object,
+                                        const char* key, std::string& out) {
+    const auto found = object.find(key);
+    if (found == object.end()) return FieldRead::kAbsent;
+    if (!found->is_string()) return FieldRead::kInvalid;
+    out = found->get<std::string>();
+    return FieldRead::kRead;
+}
+
+Resolver::WalkCode Resolver::InvalidField(WalkState& state,
+                                          const nlohmann::json& node,
+                                          const char* key) {
+    std::string id;
+    (void)ReadField(node, "id", id);
+    if (id.empty()) id = "<unknown>";
+    state.result->error =
+        "node '" + id + "' has a non-string '" + std::string(key) + "'";
+    Logger::Error("[Resolver] ", state.result->error);
+    return WalkCode::kError;
+}
+
+Resolver::WalkCode Resolver::PushRoute(WalkState& state,
+                                       const nlohmann::json& node,
+                                       const char* key,
+                                       std::vector<std::string>& stack) {
+    std::string target;
+    const FieldRead read = ReadField(node, key, target);
+    if (read == FieldRead::kInvalid) return InvalidField(state, node, key);
+    if (read == FieldRead::kRead && !target.empty()) stack.push_back(target);
+    return WalkCode::kContinue;
+}
+
 Resolver::WalkCode Resolver::StepOp(WalkState& state,
                                     const nlohmann::json& node,
                                     std::vector<std::string>& stack) {
@@ -849,8 +851,8 @@ Resolver::WalkCode Resolver::StepOp(WalkState& state,
     const ArgEvalStatus evaluated =
         EvalExpressionArgs(state, op_name, node, raw, evaluated_args);
     if (evaluated == ArgEvalStatus::kSkip) {
-        const std::string next = node.value("next", std::string());
-        if (!next.empty()) stack.push_back(next);
+        const WalkCode pushed = PushRoute(state, node, "next", stack);
+        if (pushed == WalkCode::kError) return pushed;
         return WalkCode::kContinue;
     }
     if (evaluated == ArgEvalStatus::kError) {
@@ -899,7 +901,11 @@ Resolver::WalkCode Resolver::StepOp(WalkState& state,
         }
         ResumeToken token;
         token.prompt = node.value("id", std::string());
-        token.node = node.value("next", std::string());
+        std::string next;
+        if (ReadField(node, "next", next) == FieldRead::kInvalid) {
+            return InvalidField(state, node, "next");
+        }
+        token.node = next;
         token.pending = stack;
         token.prompt_kind = state.result->input_request.has_value()
                                 ? state.result->input_request->kind
@@ -914,8 +920,8 @@ Resolver::WalkCode Resolver::StepOp(WalkState& state,
     BindStepResult(*state.frame, state.mod_id, node.value("id", std::string()),
                    result.value);
 
-    const std::string next = node.value("next", std::string());
-    if (!next.empty()) stack.push_back(next);
+    const WalkCode pushed = PushRoute(state, node, "next", stack);
+    if (pushed == WalkCode::kError) return pushed;
     return WalkCode::kContinue;
 }
 
@@ -975,13 +981,18 @@ Resolver::WalkCode Resolver::StepBranch(WalkState& state,
                 match = conditions_.Evaluate(store_, when, ctx);
             }
             if (match) {
-                chosen = branch.value("next", std::string());
+                if (ReadField(branch, "next", chosen) == FieldRead::kInvalid) {
+                    return InvalidField(state, branch, "next");
+                }
                 matched = true;
                 break;
             }
         }
     }
-    if (!matched) chosen = node.value("else", std::string());
+    if (!matched
+        && ReadField(node, "else", chosen) == FieldRead::kInvalid) {
+        return InvalidField(state, node, "else");
+    }
     if (!chosen.empty()) stack.push_back(chosen);
     return WalkCode::kContinue;
 }
@@ -995,8 +1006,8 @@ Resolver::WalkCode Resolver::StepFork(WalkState& state,
     //       first and the fork's `next` runs after all branches. Because the
     //       continuations live on the shared stack, pausing inside a branch
     //       preserves the remaining branches and the fork's `next`.
-    const std::string next = node.value("next", std::string());
-    if (!next.empty()) stack.push_back(next);
+    const WalkCode pushed = PushRoute(state, node, "next", stack);
+    if (pushed == WalkCode::kError) return pushed;
     if (node.contains("branches") && node["branches"].is_array()) {
         const nlohmann::json& branches = node["branches"];
         for (auto it = branches.rbegin(); it != branches.rend(); ++it) {
@@ -1030,22 +1041,13 @@ void ReadWindowDuration(const nlohmann::json& holder, WindowRequest& request) {
     request.duration = "env";
 }
 
-bool IsValidWindowKind(const std::string& kind) {
-    if (kind.empty() || kind.size() > 32) return false;
-    for (const char c : kind) {
-        const bool allowed = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
-                             || c == '_' || c == ':' || c == '.' || c == '-';
-        if (!allowed) return false;
-    }
-    return true;
-}
-
 // INFO: an absent or malformed `kind` keeps `generic`; it is a presentation
 //       tag only, so a bad value must not break the window.
 void ReadWindowKind(const nlohmann::json& holder, WindowRequest& request) {
     const auto found = holder.find("kind");
     if (found == holder.end()) return;
-    if (found->is_string() && IsValidWindowKind(found->get<std::string>())) {
+    if (found->is_string()
+        && modload::IsValidWindowKind(found->get<std::string>())) {
         request.kind = found->get<std::string>();
         return;
     }
@@ -1084,6 +1086,26 @@ Resolver::WalkCode Resolver::StepWindow(WalkState& state,
         }
         if (window->contains("respond_with")) {
             request.respond_with = (*window)["respond_with"];
+        }
+        if (window->contains("accepts")) {
+            const nlohmann::json& accepts = (*window)["accepts"];
+            if (!accepts.is_object() || !accepts.contains("$expression")
+                || !accepts["$expression"].is_string()) {
+                state.result->error =
+                    "window accepts is not a compiled expression";
+                return WalkCode::kError;
+            }
+            std::string key = window->value("accepts_key", std::string());
+            if (key.empty()) {
+                key = node.value("id", std::string()) + "#arg.accepts";
+            }
+            const auto expression = state.graph->expressions.find(key);
+            if (expression == state.graph->expressions.end()) {
+                state.result->error =
+                    "window node has no parsed accepts";
+                return WalkCode::kError;
+            }
+            request.accepts = expression->second;
         }
         ReadWindowDuration(*window, request);
         ReadWindowKind(*window, request);
@@ -1202,10 +1224,15 @@ Resolver::WalkCode Resolver::StepWindow(WalkState& state,
         ReadWindowDuration(node, request);
     }
     if (request.kind == "generic") ReadWindowKind(node, request);
-    request.default_route = node.value("default", std::string());
+    if (ReadField(node, "default", request.default_route)
+        == FieldRead::kInvalid) {
+        return InvalidField(state, node, "default");
+    }
     if (request.default_route.empty() && window != nullptr) {
-        request.default_route =
-            window->value("default_route", std::string());
+        if (ReadField(*window, "default_route", request.default_route)
+            == FieldRead::kInvalid) {
+            return InvalidField(state, *window, "default_route");
+        }
     }
 
     const nlohmann::json* on_response = nullptr;
@@ -1245,7 +1272,10 @@ Resolver::WalkCode Resolver::StepSchedule(WalkState& state,
     request.duration = node.contains("duration")
                            ? node["duration"]
                            : nlohmann::json::object();
-    request.resume_node = node.value("next", std::string());
+    if (ReadField(node, "next", request.resume_node)
+        == FieldRead::kInvalid) {
+        return InvalidField(state, node, "next");
+    }
     request.pending = stack;
 
     ResumeToken token;
@@ -1281,7 +1311,7 @@ Resolver::WalkCode Resolver::StepSet(WalkState& state,
     //       a partial write still reaches clients instead of being lost.
     for (const engine::PropertyChange& change : context.TakeChanges()) {
         if (change.entity.kind == match::expr::Type::kMatch
-            && change.key == "uni:active_color") {
+            && change.key == match::kActiveColorProperty) {
             const auto colour = [](const match::expr::Value& value) {
                 const auto* members =
                     std::get_if<std::set<std::string>>(&value);
@@ -1317,22 +1347,32 @@ Resolver::WalkCode Resolver::StepSet(WalkState& state,
         AppendEvent(state, ops::MakeEvent("card_changed", std::move(payload)));
     }
     if (error.has_value()) {
-        // INFO: an empty selector is the author's deliberate "nobody" case, so
-        //       it stays a warning (§5.8). Every other eval failure — a math
-        //       error, an overflow, a refused write — is a mod error (§5.9).
-        if (error->code == "empty_selector") {
+        // INFO: an empty selector is the author's deliberate "nobody" case and
+        //       an unbound variable is a skipped step (§5.8), so both stay a
+        //       warning. A refused write to the active colour is an unknown
+        //       member answer and is also a skip, not a default (§5.8). Every
+        //       other eval failure — a math error, an overflow — is a mod
+        //       error (§5.9).
+        const bool member_target =
+            found->second->target != nullptr
+            && found->second->target->kind
+                   == match::expr::NodeKind::kProperty
+            && match::HasMemberBridge(found->second->target->text);
+        if (error->code == "empty_selector"
+            || error->code == "unbound_variable"
+            || (error->code == "write_failed" && member_target)) {
             Logger::Warn("[Resolver] set '", node_id, "' skipped: ",
                          error->code, ": ", error->message);
         } else {
             Logger::Error("[Resolver] mod '", state.mod_id, "' set '", node_id,
                           "' failed: ", error->code, ": ", error->message);
         }
-        const std::string next = node.value("next", std::string());
-        if (!next.empty()) stack.push_back(next);
+        const WalkCode pushed = PushRoute(state, node, "next", stack);
+        if (pushed == WalkCode::kError) return pushed;
         return WalkCode::kContinue;
     }
-    const std::string next = node.value("next", std::string());
-    if (!next.empty()) stack.push_back(next);
+    const WalkCode pushed = PushRoute(state, node, "next", stack);
+    if (pushed == WalkCode::kError) return pushed;
     return WalkCode::kContinue;
 }
 
@@ -1351,7 +1391,7 @@ Resolver::WalkCode Resolver::StepRandomize(WalkState& state,
     for (const nlohmann::json& branch : *branches) {
         int64_t weight = 0;
         if (!modload::PositiveWeight(branch, weight)) continue;
-        total = SaturatingAdd(total, weight);
+        total = match::SaturatingAdd(total, weight);
     }
     if (total <= 0) {
         Logger::Warn("[Resolver] randomize '", node_id,
@@ -1374,10 +1414,10 @@ Resolver::WalkCode Resolver::StepRandomize(WalkState& state,
     for (const nlohmann::json& branch : *branches) {
         int64_t weight = 0;
         if (!modload::PositiveWeight(branch, weight)) continue;
-        cursor = SaturatingAdd(cursor, weight);
+        cursor = match::SaturatingAdd(cursor, weight);
         if (pick < static_cast<uint64_t>(cursor)) {
-            const std::string next = branch.value("next", std::string());
-            if (!next.empty()) stack.push_back(next);
+            const WalkCode pushed = PushRoute(state, branch, "next", stack);
+            if (pushed == WalkCode::kError) return pushed;
             break;
         }
     }
@@ -1388,7 +1428,17 @@ Resolver::WalkCode Resolver::StepLet(WalkState& state,
                                      const nlohmann::json& node,
                                      std::vector<std::string>& stack) {
     const std::string node_id = node.value("id", std::string());
-    const std::string key = node["let"].value("expr_key", std::string());
+    const auto let = node.find("let");
+    if (let == node.end() || !let->is_object()) {
+        state.result->error =
+            "let node '" + node_id + "' has no 'let' object";
+        Logger::Error("[Resolver] ", state.result->error);
+        return WalkCode::kError;
+    }
+    std::string key;
+    if (ReadField(*let, "expr_key", key) == FieldRead::kInvalid) {
+        return InvalidField(state, *let, "expr_key");
+    }
     const auto found = state.graph->expressions.find(key);
     if (found == state.graph->expressions.end()) {
         state.result->error =
@@ -1396,7 +1446,10 @@ Resolver::WalkCode Resolver::StepLet(WalkState& state,
         Logger::Error("[Resolver] ", state.result->error);
         return WalkCode::kError;
     }
-    const std::string name = node["let"].value("name", std::string());
+    std::string name;
+    if (ReadField(*let, "name", name) == FieldRead::kInvalid) {
+        return InvalidField(state, *let, "name");
+    }
     engine::RuleContext context =
         BuildRuleContext(store_, registries_, state.context, *state.frame, *this);
     context.SetSettings(settings_);
@@ -1446,8 +1499,8 @@ Resolver::WalkCode Resolver::StepLet(WalkState& state,
         }
         if (bound) state.frame->BindFact(name, std::move(value));
     }
-    const std::string next = node.value("next", std::string());
-    if (!next.empty()) stack.push_back(next);
+    const WalkCode pushed = PushRoute(state, node, "next", stack);
+    if (pushed == WalkCode::kError) return pushed;
     return WalkCode::kContinue;
 }
 

@@ -1,14 +1,14 @@
 {
-  "uni:format_version": "1.0.0",
-  "uni:binding": {
-    "uni:description": {
-      "uni:identifier": "uni:play_sound"
+  "format_version": "1.0.0",
+  "binding": {
+    "description": {
+      "identifier": "uni:play_sound"
     },
-    "uni:event": "card_played",
-    "uni:cases": [
+    "event": "card_played",
+    "cases": [
       {
-        "uni:present": {
-          "uni:sounds": [ { "uni:sound": "play" } ]
+        "present": {
+          "sounds": [ { "sound": "play" } ]
         }
       }
     ]

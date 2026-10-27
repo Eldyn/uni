@@ -61,7 +61,7 @@ struct TempModsRoot {
 };
 
 const char* kManifest =
-    R"({"id":"test_mod","name":"t","version":"1","api":"1"})";
+    R"({"format_version":"1.0.0","mod":{"identifier":"test_mod","name":"t","version":"1"}})";
 
 void WriteMod(const TempModsRoot& root, const std::string& id,
               const std::string& manifest) {

@@ -123,7 +123,6 @@ LoadedMod AutoTriggerMod(const json& nodes = SignalNodes("wp9x_auto_fired"),
     mod.manifest.id = "wp9x_auto";
     mod.manifest.name = "auto-trigger test";
     mod.manifest.version = "1.0.0";
-    mod.manifest.api = "1";
     mod.cards.push_back(std::move(card));
     return mod;
 }
@@ -304,7 +303,7 @@ json MarkNodes(const std::string& signal) {
         {json{{"id", "n1"},
               {"op", "apply_status"},
               {"args", json{{"target", "@self"},
-                            {"status_kind", "wp9x_auto_marked"}}},
+                            {"status_kind", "wp9x:auto_marked"}}},
               {"next", "n2"}},
          json{{"id", "n2"},
               {"op", "emit_signal"},

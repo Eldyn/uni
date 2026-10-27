@@ -323,8 +323,7 @@ json PropertyJson(const match::cardschema::PropertyDef& property) {
              {"visibility", property.visibility},
              {"sync_to_clients", property.sync_to_clients}};
     if (property.range.has_value()) {
-        out["range"] = json::array(
-            {property.range->first, property.range->second});
+        out["range"] = property.range->ToJson();
     }
     if (!property.values.empty()) out["values"] = property.values;
     if (!property.member_attribute.empty()) {
@@ -514,13 +513,15 @@ nlohmann::json DefsBuilder::Build(
     // INFO: entities/presentations are client-consumed, so unlike
     //       tables they are published here, hash-addressed per def.
     defs["entities"] = ManifestArray(content.entities);
-    // INFO: a presentation binding (file kind `uni:binding`) shares the
+    // INFO: a presentation binding (v1 file root `binding`) shares the
     //       `presentations` array with the old kind. The old kind has a
-    //       `target`; the client tells them apart by the `uni:binding` key.
-    //       A binding is static: it holds no audience and no event value.
+    //       `target`; the client tells them apart by the bare `binding` root
+    //       key. A binding is static: it holds no audience and no event value,
+    //       and the client reads its v1 keys directly.
     json presentations = ManifestArray(content.presentations);
-    for (const json& binding : ManifestArray(content.bindings)) {
-        presentations.push_back(binding);
+    for (const auto& entry : content.bindings) {
+        presentations.push_back(
+            ManifestEntry(entry.second.raw, entry.second.binding_id));
     }
     defs["presentations"] = std::move(presentations);
     json events_json = json::array();

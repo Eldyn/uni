@@ -47,13 +47,23 @@ const std::vector<StepSignature>& StepCatalogue() {
         OpStep("emit_event", "emit_event",
            {StepArg("event", ArgType::kEventRef, true, "id"),
             StepArg("payload", ArgType::kObject, false)}),
+        // INFO: `emit_signal` stays the untyped presentation packet while
+        //       `emit_event` is the typed route; a signal needs no event
+        //       definition (spec §5.10 amendment, Decision D1).
+        OpStep("emit_signal", "emit_signal",
+           {StepArg("name", ArgType::kString),
+            StepArg("payload", ArgType::kObject, false)}),
         OpStep("add_restriction", "add_restriction",
            {StepArg("entry", ArgType::kRestrictionEntry, true, "entry_def")}),
         OpStep("draw_cards", "draw_cards",
            {StepArg("target", ArgType::kSelector, true, {}, true),
-            StepArg("count", ArgType::kInt, true, "n", true),
+            StepArg("count", ArgType::kInt, false, "n", true),
             StepArg("from", ArgType::kPileRef, false),
-            StepArg("filter", ArgType::kCondition, false)}),
+            StepArg("filter", ArgType::kCondition, false),
+            // INFO: the draw-debt bridge: `from_debt` draws each target's
+            //       accumulated uni:draw_debt and keeps the `from_debt` wire
+            //       flag the legacy op emitted (Phase 4 removes the bridge).
+            StepArg("from_debt", ArgType::kBool, false, "n_from_debt")}),
         OpStep("draw_until_playable", "draw_until_playable",
            {StepArg("target", ArgType::kSelector, true, {}, true),
             StepArg("from", ArgType::kPileRef, false)}),
@@ -102,6 +112,12 @@ const std::vector<StepSignature>& StepCatalogue() {
         OpStep("end_match", "declare_winner",
            {StepArg("player", ArgType::kSelector, true, {}, true)},
            {{"kind", "normal"}}),
+        // INFO: `roll_table` binds the outcome under the frame's reserved key;
+        //       the function `outcome_is(key)` reads it back, so there is no
+        //       author-facing `into` binding to declare (spec §5.10 amendment,
+        //       Decision D5).
+        OpStep("roll_table", "roll_table",
+           {StepArg("table", ArgType::kTableRef, true)}),
         FlowStep("set", StepKind::kSet),
         FlowStep("if", StepKind::kIf),
         FlowStep("randomize", StepKind::kRandomize),
@@ -135,6 +151,14 @@ const StepArgument* FindStepArgument(std::string_view runtime_op,
         if (arg.runtime_name == runtime_name) return &arg;
     }
     return nullptr;
+}
+
+std::optional<match::expr::Type> PromptAnswerType(std::string_view kind) {
+    using match::expr::Type;
+    if (kind == "choose_color") return Type::kString;
+    if (kind == "choose_yes_no") return Type::kBool;
+    if (kind == "choose_player") return Type::kSeat;
+    return std::nullopt;
 }
 
 }  // namespace match::modload

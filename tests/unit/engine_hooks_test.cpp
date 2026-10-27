@@ -8,6 +8,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "rule_test_support.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
@@ -226,20 +228,20 @@ BehaviorGraph PromptGraph(const std::string& signal) {
 }
 
 /**
- * @brief Attach a synthetic rule system to `after:play` on the live bus.
+ * @brief Attach a synthetic rule system to `hook` on the live bus.
  *
  * Mirrors what the engine does for a mod system so the engine's `collect`/pause
  * path runs it exactly as it runs shipped content.
  *
  * @return The system index (for context).
  */
-std::size_t AttachAfterPlaySystem(MatchInstance& engine, BehaviorGraph graph,
-                                  const std::string& source_id) {
+std::size_t AttachHookSystem(MatchInstance& engine, BehaviorGraph graph,
+                             ecs::HookId hook, const std::string& source_id) {
     MatchAssembly& assembly = engine.Assembly();
     ModSystem system;
     system.mod_id = "test";
     system.registration_index = 0;
-    system.hook = ecs::HookId{"play", ecs::HookPhase::kAfter};
+    system.hook = hook;
     system.source_id = source_id;
     system.graph = std::move(graph);
     const std::size_t index = assembly.systems.size();
@@ -250,6 +252,122 @@ std::size_t AttachAfterPlaySystem(MatchInstance& engine, BehaviorGraph graph,
             assembly.RunSystem(index, payload);
         });
     return index;
+}
+
+/** @brief Attach a synthetic rule system to `after:play`. */
+std::size_t AttachAfterPlaySystem(MatchInstance& engine, BehaviorGraph graph,
+                                  const std::string& source_id) {
+    return AttachHookSystem(engine, std::move(graph),
+                            ecs::HookId{"play", ecs::HookPhase::kAfter},
+                            source_id);
+}
+
+/** @brief Deterministic wall clock for the window/turn timers. */
+struct FakeClock {
+    int64_t now = 0;
+
+    match::NowMs Fn() {
+        return [this]() { return now; };
+    }
+};
+
+/** @brief Fixed-length window config for the pending-window settle test. */
+match::WindowConfig FixedWindow(int64_t ms) {
+    match::WindowConfig config;
+    config.window_ms = ms;
+    config.mode = match::WindowMode::kFixed;
+    return config;
+}
+
+std::unique_ptr<MatchInstance> MakeEngineWithClock(
+    Content& content, int players, int cards, uint64_t seed,
+    match::WindowConfig window_config, match::NowMs clock) {
+    AssemblyResult result = MatchAssembler::Assemble(
+        content.mods, content.classic, Players(players, cards, seed));
+    REQUIRE_MESSAGE(result.ok(), AssemblyMessage(result));
+    return std::make_unique<MatchInstance>(std::move(result.assembly),
+                                           window_config, std::move(clock));
+}
+
+bool HasSignal(const MatchInstance& engine, const std::string& name) {
+    for (const json& event : engine.Events()) {
+        if (!event.is_object() || event.value("type", "") != "signal") {
+            continue;
+        }
+        const json payload =
+            event.contains("payload") ? event["payload"] : json::object();
+        if (payload.value("name", "") == name) return true;
+    }
+    return false;
+}
+
+/**
+ * @brief `hand_empty` graph: prompt, check its own answer, then refill the hand.
+ *
+ * The draw runs after the prompt so the settle that the answer completes finds
+ * a non-empty hand and advances the turn instead of re-dispatching
+ * `hand_empty` into another prompt. The answer check reads the prompt's own
+ * resume fact, so a crossed continuation emits the `-wrong` signal.
+ */
+BehaviorGraph SettlePromptGraph(const json& options, const std::string& answer,
+                                const std::string& signal_prefix) {
+    const json checks =
+        json::array({json{{"fact", "ask"}, {"equals", answer}}});
+    BehaviorGraph graph;
+    graph.nodes = json::array(
+        {json{{"id", "ask"},
+              {"op", "prompt"},
+              {"args", json{{"kind", "choose_color"},
+                            {"target", "@self"},
+                            {"payload", json{{"options", options}}}}},
+              {"next", "check"}},
+         json{{"id", "check"},
+              {"cases", json::array({json{
+                            {"when", json{{"test_frame_facts", checks}}},
+                            {"next", "draw_ok"}}})},
+              {"else", "draw_wrong"}},
+         json{{"id", "draw_ok"},
+              {"op", "draw_cards"},
+              {"args", json{{"target", "@self"}, {"n", 1}}},
+              {"next", "ok"}},
+         json{{"id", "ok"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", signal_prefix}}}},
+         json{{"id", "draw_wrong"},
+              {"op", "draw_cards"},
+              {"args", json{{"target", "@self"}, {"n", 1}}},
+              {"next", "wrong"}},
+         json{{"id", "wrong"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", signal_prefix + "-wrong"}}}}});
+    graph.raw = json{{"nodes", graph.nodes}};
+    return graph;
+}
+
+/**
+ * @brief `hand_empty` graph: a window whose default route refills the hand.
+ *
+ * The default route runs on close, so the settle the window carries finds a
+ * non-empty hand and advances the turn instead of re-opening.
+ */
+BehaviorGraph SettleWindowGraph(const std::string& signal) {
+    BehaviorGraph graph;
+    graph.nodes = json::array(
+        {json{{"id", "win"},
+              {"window", json{{"responders", "@others"},
+                              {"respond_with", json::object()},
+                              {"duration", "env"}}},
+              {"default", "draw"},
+              {"on_response", json{{"any", "draw"}}}},
+         json{{"id", "draw"},
+              {"op", "draw_cards"},
+              {"args", json{{"target", "@self"}, {"n", 1}}},
+              {"next", "done"}},
+         json{{"id", "done"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", signal}}}}});
+    graph.raw = json{{"nodes", graph.nodes}};
+    return graph;
 }
 
 }  // namespace
@@ -480,4 +598,106 @@ TEST_CASE("engine hooks: a window pause is parked") {
     CHECK_FALSE(engine->PendingInput().has_value());
     // INFO: The window is not run, so the turn has not advanced.
     CHECK(engine->GetCurrentPlayerUsername() == "player0");
+}
+
+// ---------------------------------------------------------------------------
+// Task 8 fix round 2: `SettleAfterPlay` must mark every parked pause of the
+// settling play, not only the front prompt. Two independent `after:hand_empty`
+// prompts used to leave the second one without the flag: answering the first
+// returned on `Paused()` and dropped the flag, so the second settled nothing
+// and the turn stalled.
+// ---------------------------------------------------------------------------
+TEST_CASE("engine settle: two hand_empty prompts both resolve and settle once") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    std::unique_ptr<MatchInstance> engine = MakeEngine(content, 2, 7, 42);
+    engine->Assembly().conditions.Register("test_frame_facts",
+                                           &testing::FrameFactProbe);
+
+    const ecs::HookId hook{"hand_empty", HookPhase::kAfter};
+    AttachHookSystem(*engine,
+                     SettlePromptGraph(json::array({"red", "blue"}), "red",
+                                       "settle:a"),
+                     hook, "test:settle_a");
+    AttachHookSystem(*engine,
+                     SettlePromptGraph(json::array({"green", "yellow"}),
+                                       "green", "settle:b"),
+                     hook, "test:settle_b");
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 1);
+    REQUIRE(cards.size() == 1);
+    ForceHand(*engine, player0, cards);
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+
+    // INFO: Both rules prompt for the same play, in registration order, and
+    //       both keep the settle flag (the turn is still player0's).
+    const std::optional<json> first = engine->PendingInput();
+    REQUIRE(first.has_value());
+    CHECK((*first)["kind"] == "choose_color");
+    CHECK((*first)["payload"]["options"] == json::array({"red", "blue"}));
+    CHECK(engine->GetCurrentPlayerUsername() == "player0");
+    CHECK(CountEvents(*engine, "turn_advance") == 0);
+
+    REQUIRE(engine->SubmitInput("player0", "red"));
+    // INFO: the first answer resumes its own graph only: one card drawn and
+    //       the second prompt still parked, so the play has not settled yet.
+    CHECK(HandSize(*engine, player0) == 1);
+    CHECK(CountEvents(*engine, "turn_advance") == 0);
+    const std::optional<json> second = engine->PendingInput();
+    REQUIRE(second.has_value());
+    CHECK((*second)["kind"] == "choose_color");
+    CHECK((*second)["payload"]["options"] == json::array({"green", "yellow"}));
+
+    REQUIRE(engine->SubmitInput("player0", "green"));
+    CHECK_FALSE(engine->PendingInput().has_value());
+    CHECK_FALSE(engine->WindowOpen());
+
+    // INFO: each graph read its own answer (no crossed continuation).
+    CHECK(HasSignal(*engine, "settle:a"));
+    CHECK(HasSignal(*engine, "settle:b"));
+    CHECK_FALSE(HasSignal(*engine, "settle:a-wrong"));
+    CHECK_FALSE(HasSignal(*engine, "settle:b-wrong"));
+    CHECK(HandSize(*engine, player0) == 2);
+
+    // INFO: the last answer settles exactly once and the turn advances once.
+    CHECK(engine->GetCurrentPlayerUsername() == "player1");
+    CHECK_FALSE(engine->IsMatchOver());
+    CHECK(CountEvents(*engine, "turn_advance") == 1);
+}
+
+TEST_CASE("engine settle: a hand_empty window settles after it closes") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine = MakeEngineWithClock(
+        content, 2, 7, 42, FixedWindow(1000), clock.Fn());
+
+    AttachHookSystem(*engine, SettleWindowGraph("settle:window"),
+                     ecs::HookId{"hand_empty", HookPhase::kAfter},
+                     "test:settle_window");
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 1);
+    REQUIRE(cards.size() == 1);
+    ForceHand(*engine, player0, cards);
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    REQUIRE(engine->WindowOpen());
+    // INFO: the parked window belongs to the settling play; it has not closed
+    //       or settled yet.
+    CHECK(CountEvents(*engine, "turn_advance") == 0);
+    CHECK(engine->GetCurrentPlayerUsername() == "player0");
+
+    clock.now = 1000;
+    engine->Tick();
+
+    CHECK_FALSE(engine->WindowOpen());
+    CHECK(HasSignal(*engine, "settle:window"));
+    // INFO: the window's close carries the play's settle flag, the default
+    //       route refills the hand, and the turn advances exactly once.
+    CHECK(HandSize(*engine, player0) == 1);
+    CHECK(engine->GetCurrentPlayerUsername() == "player1");
+    CHECK(CountEvents(*engine, "turn_advance") == 1);
 }

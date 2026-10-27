@@ -45,5 +45,5 @@ struct CardSchemaTempDir {
 // attribute, kind and deck files.
 inline void WriteMiniUni(const CardSchemaTempDir& directory) {
     directory.Write("uni/mod.json",
-                    R"({"id":"uni","name":"U","version":"1.0.0","api":"1"})");
+                    R"({"format_version":"1.0.0","mod":{"identifier":"uni","name":"U","version":"1.0.0"}})");
 }

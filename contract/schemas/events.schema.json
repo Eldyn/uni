@@ -4,22 +4,29 @@
   "title": "Event definition (events/<name>.json), format version 1",
   "description": "One event that a mod defines. The key names are listed in include/match/modload/event_definition_keys.hpp; a test compares both. A mod defines ids only in its own namespace, and only the uni mod defines uni: ids (loader check `event.id.namespace`). A payload field that sets no audience has the audience `none`.",
   "type": "object",
-  "required": ["uni:format_version", "uni:event"],
+  "required": [
+    "format_version",
+    "event"
+  ],
   "additionalProperties": false,
   "properties": {
-    "uni:format_version": {
+    "format_version": {
       "type": "string",
       "pattern": "^1(\\.[0-9]+){0,2}$",
       "description": "Version of the file style. This build reads major version 1."
     },
-    "uni:event": {
+    "event": {
       "type": "object",
-      "required": ["uni:description"],
+      "required": [
+        "uni:description"
+      ],
       "additionalProperties": false,
       "properties": {
         "uni:description": {
           "type": "object",
-          "required": ["uni:identifier"],
+          "required": [
+            "uni:identifier"
+          ],
           "additionalProperties": false,
           "properties": {
             "uni:identifier": {
@@ -31,7 +38,12 @@
         },
         "uni:retention": {
           "type": "string",
-          "enum": ["transient", "until_turn_end", "until_round_end", "log"],
+          "enum": [
+            "transient",
+            "until_turn_end",
+            "until_round_end",
+            "log"
+          ],
           "description": "How long the server keeps the event for a late joiner. The default is log."
         },
         "uni:payload": {
@@ -43,7 +55,9 @@
               "description": "Payload field name to its declaration.",
               "additionalProperties": {
                 "type": "object",
-                "required": ["uni:type"],
+                "required": [
+                  "uni:type"
+                ],
                 "additionalProperties": false,
                 "properties": {
                   "uni:type": {
@@ -59,7 +73,13 @@
                   },
                   "uni:audience": {
                     "type": "string",
-                    "enum": ["all", "actor", "target", "owner", "none"],
+                    "enum": [
+                      "all",
+                      "actor",
+                      "target",
+                      "owner",
+                      "none"
+                    ],
                     "description": "Who may receive the field. The default is none."
                   }
                 }
@@ -70,7 +90,9 @@
         "uni:context": {
           "type": "array",
           "description": "Streak values that the event requests. Streaks are a later ticket; the names are not resolved yet.",
-          "items": { "type": "string" }
+          "items": {
+            "type": "string"
+          }
         }
       }
     }

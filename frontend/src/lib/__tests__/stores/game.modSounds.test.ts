@@ -80,10 +80,10 @@ function frame(seq: number, type: string, payload: unknown = {}) {
 const binding = (id: string, sound: string, event = "card_played") => ({
 	id,
 	def_hash: "0123456789abcdef",
-	"uni:format_version": "1.0.0",
-	"uni:binding": {
-		"uni:event": event,
-		"uni:cases": [{ "uni:present": { "uni:sounds": [{ "uni:sound": sound }] } }]
+	format_version: "1.0.0",
+	binding: {
+		event,
+		cases: [{ present: { sounds: [{ sound }] } }]
 	}
 });
 

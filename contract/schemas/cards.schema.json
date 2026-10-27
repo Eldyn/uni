@@ -4,7 +4,9 @@
   "title": "Card definition (cards/<local_id>.json)",
   "description": "One card definition per file (D1). Local id is unique within the mod; the full kind id is `namespace:id`.",
   "type": "object",
-  "required": ["id"],
+  "required": [
+    "id"
+  ],
   "additionalProperties": true,
   "properties": {
     "id": {
@@ -23,9 +25,6 @@
         "minLength": 1
       }
     },
-    "behavior": {
-      "$ref": "#/$defs/behavior"
-    },
     "window": {
       "$ref": "#/$defs/window"
     },
@@ -40,12 +39,19 @@
     },
     "face": {
       "type": "object",
-      "required": ["kind"],
+      "required": [
+        "kind"
+      ],
       "additionalProperties": true,
       "properties": {
         "kind": {
           "type": "string",
-          "enum": ["text", "image", "emoji", "blank"]
+          "enum": [
+            "text",
+            "image",
+            "emoji",
+            "blank"
+          ]
         },
         "color": {
           "type": "string"
@@ -60,13 +66,21 @@
         },
         "art_mode": {
           "type": "string",
-          "enum": ["inset", "replace", "overlay"],
+          "enum": [
+            "inset",
+            "replace",
+            "overlay"
+          ],
           "default": "inset",
           "description": "Layer composition (D6): inset draws art inside the default frame, replace covers the whole card, overlay draws over the default composite."
         },
         "art_fit": {
           "type": "string",
-          "enum": ["contain", "cover", "stretch"],
+          "enum": [
+            "contain",
+            "cover",
+            "stretch"
+          ],
           "default": "contain"
         },
         "keep": {
@@ -74,7 +88,10 @@
           "description": "Layers drawn over the art (defaults per art_mode).",
           "items": {
             "type": "string",
-            "enum": ["value", "border"]
+            "enum": [
+              "value",
+              "border"
+            ]
           }
         },
         "art_version": {
@@ -86,7 +103,9 @@
     },
     "graph": {
       "type": "object",
-      "required": ["nodes"],
+      "required": [
+        "nodes"
+      ],
       "additionalProperties": true,
       "properties": {
         "nodes": {
@@ -96,44 +115,23 @@
           }
         }
       }
-    },
-    "behaviorEntry": {
-      "type": "object",
-      "additionalProperties": true,
-      "properties": {
-        "phase": {
-          "type": "string",
-          "enum": ["before", "after"]
-        },
-        "where": {
-          "type": "object"
-        },
-        "nodes": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "graph": {
-          "$ref": "#/$defs/graph"
-        }
-      }
-    },
-    "behavior": {
-      "type": "object",
-      "additionalProperties": {
-        "$ref": "#/$defs/behaviorEntry"
-      },
-      "description": "Named trigger entries keyed by hook name (e.g. on_play)."
     },
     "window": {
       "type": "object",
-      "required": ["when_played"],
+      "required": [
+        "when_played"
+      ],
       "additionalProperties": true,
       "properties": {
         "when_played": {
           "type": "object",
-          "required": ["responders", "respond_with", "duration", "on_response", "default"],
+          "required": [
+            "responders",
+            "respond_with",
+            "duration",
+            "on_response",
+            "default"
+          ],
           "additionalProperties": true,
           "properties": {
             "responders": {
@@ -157,7 +155,10 @@
     },
     "autoTrigger": {
       "type": "object",
-      "required": ["condition", "graph"],
+      "required": [
+        "condition",
+        "graph"
+      ],
       "additionalProperties": true,
       "properties": {
         "condition": {

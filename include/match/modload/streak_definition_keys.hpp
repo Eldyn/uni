@@ -29,8 +29,8 @@
  * Example file (format version 1):
  *
  *     {
- *       "uni:format_version": "1.0.0",
- *       "uni:streak": {
+ *       "format_version": "1.0.0",
+ *       "streak": {
  *         "uni:description": { "uni:identifier": "uni:skip_run" },
  *         "uni:type": "run",
  *         "uni:matcher": { "uni:event": "turn_skipped" },
@@ -46,8 +46,8 @@
 
 namespace match::modload::streak_keys {
 
-inline constexpr std::string_view kFormatVersion = "uni:format_version";
-inline constexpr std::string_view kStreak = "uni:streak";
+inline constexpr std::string_view kFormatVersion = "format_version";
+inline constexpr std::string_view kStreak = "streak";
 inline constexpr std::string_view kDescription = "uni:description";
 inline constexpr std::string_view kIdentifier = "uni:identifier";
 inline constexpr std::string_view kType = "uni:type";

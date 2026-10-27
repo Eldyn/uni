@@ -12,28 +12,6 @@
       "color": "white",
       "label": "🌟",
       "art_version": 1
-    },
-    "behavior": {
-      "on_play": {
-        "nodes": [
-          {
-            "id": "n1",
-            "op": "prompt",
-            "args": {
-              "kind": "choose_color",
-              "target": "@self"
-            },
-            "next": "n2"
-          },
-          {
-            "id": "n2",
-            "op": "set_active_type",
-            "args": {
-              "from_prompt": "n1"
-            }
-          }
-        ]
-      }
     }
   }
 }

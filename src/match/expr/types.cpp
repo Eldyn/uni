@@ -33,8 +33,8 @@ std::string TypeName(Type type) {
 }
 
 std::optional<Type> SelectorType(std::string_view selector) {
-    if (selector == "self" || selector == "next" || selector == "prev" || selector == "rand" ||
-        selector == "rand_all") {
+    if (selector == "self" || selector == "next" || selector == "prev" ||
+        selector == "rand" || selector == "rand_all" || selector == "target") {
         return Type::kSeat;
     }
     if (selector == "all" || selector == "others") {

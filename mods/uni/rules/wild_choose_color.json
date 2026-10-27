@@ -1,0 +1,20 @@
+{
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "uni:wild_choose_color",
+    "event": "after:play",
+    "when": "has_tag($played, 'wild') && $played.kind != 'uni:wild_draw4'",
+    "steps": [
+      {
+        "prompt": {
+          "kind": "choose_color",
+          "target": "@self"
+        },
+        "id": "pick_color"
+      },
+      {
+        "set": "@match.uni:active_color = $pick_color"
+      }
+    ]
+  }
+}

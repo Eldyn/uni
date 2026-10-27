@@ -2064,6 +2064,27 @@ void LobbyController::HandleStartGame(WsContext context, const nlohmann::json& m
 
     const auto active_mods = ActiveModSet(loaded.mods, deck_def.mods);
 
+    // INFO: cross-mod checks for the actual selected set. A mod whose
+    //       `requires` names an inactive mod must stop the start; a mutation
+    //       conflict is reported as a warning (spec §5.11/§5.14).
+    const match::modload::SemanticValidator set_validator(
+        Env::Get("UNI_SCHEMA_DIR", "contract/schemas"));
+    const match::modload::SemanticValidator::SetValidation set_report =
+        set_validator.ValidateMatchSetChecks(*active_mods, deck_def);
+    if (!set_report.errors.empty()) {
+        const match::modload::LoadError& first = set_report.errors.front();
+        Logger::Error("[Lobby] Start failed: ", first.check, " ",
+                      first.message);
+        broadcaster_.SendError(context.socket, context.op_code,
+                               contract::ErrorCode::kInvalidPayload,
+                               request_id, first.message);
+        return;
+    }
+    for (const match::modload::LoadWarning& warning : set_report.warnings) {
+        Logger::Warn("[Lobby] mod warning: ", warning.check, " ",
+                     warning.message);
+    }
+
     match::engine::MatchAssemblyOptions options;
     options.starting_cards = lobby.settings.starting_cards;
 

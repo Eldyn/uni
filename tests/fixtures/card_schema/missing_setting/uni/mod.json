@@ -1,1 +1,8 @@
-{"id":"uni"}
+{
+  "format_version": "1.0.0",
+  "mod": {
+    "identifier": "uni",
+    "name": "Uni",
+    "version": "1.0.0"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "format_version": "1.0.0",
+  "property": {
+    "identifier": "uni:active_color",
+    "scope": "match",
+    "type": "member",
+    "attribute": "uni:color",
+    "visibility": "public",
+    "sync_to_clients": true
+  }
+}

@@ -107,7 +107,6 @@ LoadedMod ProgressiveMod() {
     mod.manifest.id = "wp9d1b_progressive";
     mod.manifest.name = "test progressive draw";
     mod.manifest.version = "1.0.0";
-    mod.manifest.api = "1";
     mod.rules.push_back(rule);
     return mod;
 }

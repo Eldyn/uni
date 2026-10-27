@@ -146,6 +146,77 @@ TEST_CASE("step compiler: a structural argument rejects an expression") {
           != std::string::npos);
 }
 
+TEST_CASE("step compiler: roll_table maps to the runtime op") {
+    const modload::StepCompileResult result =
+        Compile(R"([{"roll_table": {"table": "loot"}}])");
+    REQUIRE(result.diagnostics.empty());
+    REQUIRE(result.graph.nodes.size() == 1);
+    CHECK(result.graph.nodes[0]["op"] == "roll_table");
+    CHECK(result.graph.nodes[0]["args"]["table"] == "loot");
+    CHECK_FALSE(result.graph.nodes[0]["args"].contains("into"));
+}
+
+TEST_CASE("step compiler: open_window copies a kind label") {
+    const modload::StepCompileResult labelled = Compile(
+        R"([{"open_window": {"responders": "@next", "kind": "reverse_deflection"}}])");
+    REQUIRE(labelled.diagnostics.empty());
+    CHECK(labelled.graph.nodes[0]["window"]["kind"] == "reverse_deflection");
+
+    const modload::StepCompileResult bad = Compile(
+        R"([{"open_window": {"responders": "@next", "kind": "Jump_In"}}])");
+    REQUIRE(bad.diagnostics.size() == 1);
+    CHECK(bad.diagnostics[0].pointer == "/steps/0/open_window/kind");
+    CHECK_FALSE(bad.diagnostics[0].message.empty());
+}
+
+TEST_CASE("step compiler: emit_signal compiles a name and payload") {
+    const modload::StepCompileResult result = Compile(
+        R"([{"emit_signal": {"name": "dice_rolled", "payload": {"source": "dice_roll"}}}])");
+    REQUIRE(result.diagnostics.empty());
+    CHECK(result.graph.nodes[0]["op"] == "emit_signal");
+    CHECK(result.graph.nodes[0]["args"]["name"] == "dice_rolled");
+    CHECK(result.graph.nodes[0]["args"]["payload"]
+          == json{{"source", "dice_roll"}});
+
+    const modload::StepCompileResult bare =
+        Compile(R"([{"emit_signal": {"name": "jump_in:no_jump"}}])");
+    REQUIRE(bare.diagnostics.empty());
+    CHECK_FALSE(bare.graph.nodes[0]["args"].contains("payload"));
+}
+
+TEST_CASE("step compiler: emit_signal rejects a missing or empty name") {
+    const modload::StepCompileResult missing =
+        Compile(R"([{"emit_signal": {"payload": {}}}])");
+    REQUIRE(missing.diagnostics.size() == 1);
+    CHECK(missing.diagnostics[0].pointer == "/steps/0/emit_signal/name");
+    CHECK(missing.diagnostics[0].message.find("missing required argument")
+          != std::string::npos);
+
+    const modload::StepCompileResult empty =
+        Compile(R"([{"emit_signal": {"name": ""}}])");
+    REQUIRE(empty.diagnostics.size() == 1);
+    CHECK(empty.diagnostics[0].pointer == "/steps/0/emit_signal/name");
+    CHECK(empty.diagnostics[0].message
+          == "step 'emit_signal' requires a non-empty 'name'");
+}
+
+TEST_CASE("step compiler: emit_signal payload must be an object") {
+    const modload::StepCompileResult not_object = Compile(
+        R"([{"emit_signal": {"name": "ping", "payload": "text"}}])");
+    REQUIRE(not_object.diagnostics.size() == 1);
+    CHECK(not_object.diagnostics[0].pointer
+          == "/steps/0/emit_signal/payload");
+    CHECK(not_object.diagnostics[0].message.find("wrong JSON type")
+          != std::string::npos);
+
+    const modload::StepCompileResult legacy = Compile(
+        R"([{"emit_signal": {"name": "ping", "event": "uni:ping"}}])");
+    REQUIRE(legacy.diagnostics.size() == 1);
+    CHECK(legacy.diagnostics[0].pointer == "/steps/0/emit_signal/event");
+    CHECK(legacy.diagnostics[0].message.find("unknown argument")
+          != std::string::npos);
+}
+
 TEST_CASE("step compiler: end_match fixes the winner kind") {
     const modload::StepCompileResult result =
         Compile(R"([{"end_match": {"player": "@next"}}])");
@@ -230,8 +301,8 @@ TEST_CASE("step compiler: a missing required argument is a diagnostic") {
     const modload::StepCompileResult result =
         Compile(R"([{"draw_cards": {"target": "@next"}}])");
     REQUIRE_FALSE(result.diagnostics.empty());
-    CHECK(result.diagnostics[0].pointer == "/steps/0/draw_cards/count");
-    CHECK(result.diagnostics[0].message.find("missing required argument")
+    CHECK(result.diagnostics[0].pointer == "/steps/0/draw_cards");
+    CHECK(result.diagnostics[0].message.find("'count' or 'from_debt'")
           != std::string::npos);
 }
 

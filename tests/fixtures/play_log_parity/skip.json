@@ -1,86 +1,86 @@
 {
-  "uni:format_version": "1.0.0",
-  "uni:binding": {
-    "uni:description": {
-      "uni:identifier": "parity:skip"
+  "format_version": "1.0.0",
+  "binding": {
+    "description": {
+      "identifier": "parity:skip"
     },
-    "uni:event": "turn_skipped",
-    "uni:select": "first",
-    "uni:cases": [
+    "event": "turn_skipped",
+    "select": "first",
+    "cases": [
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "gte",
-            "uni:streak": "uni:skip_run",
-            "uni:value": 4
+            "test": "gte",
+            "streak": "uni:skip_run",
+            "value": 4
           }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.skip_streak",
               "uni:log.skip_streak_2"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "target"
+                "field": "target"
               }
             }
           }
         }
       },
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "equals",
-            "uni:streak": "uni:skip_run",
-            "uni:value": 3
+            "test": "equals",
+            "streak": "uni:skip_run",
+            "value": 3
           }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.skip_third"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "target"
+                "field": "target"
               }
             }
           }
         }
       },
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "equals",
-            "uni:streak": "uni:skip_run",
-            "uni:value": 2
+            "test": "equals",
+            "streak": "uni:skip_run",
+            "value": 2
           }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.skip_again",
               "uni:log.skip_again_2"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "target"
+                "field": "target"
               }
             }
           }
         }
       },
       {
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.skip"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "target"
+                "field": "target"
               }
             }
           }

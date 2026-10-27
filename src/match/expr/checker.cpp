@@ -1,5 +1,7 @@
 #include <match/expr/checker.hpp>
 
+#include <match/member_bridge.hpp>
+
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -62,9 +64,9 @@ std::string SetReadMessage(Type set_type) {
 }
 
 const std::vector<std::string>& SelectorNames() {
-    static const std::vector<std::string> names = {"self",    "next",    "prev",
-                                                   "rand_all", "rand",    "all",
-                                                   "others",  "match",   "settings"};
+    static const std::vector<std::string> names = {
+        "self", "target", "next",  "prev",    "rand_all", "rand",
+        "all",  "others", "match", "settings"};
     return names;
 }
 
@@ -211,7 +213,16 @@ public:
         if (!value) {
             return TakeDiagnostics();
         }
-        if (!Accepts(*property, value->type)) {
+        // INFO: a `member` property is written by a member set or, in an
+        //       assignment only, by one member token for a property that has a
+        //       runtime bridge (`uni:active_color`); no other context accepts a
+        //       string there, and an unbridged member property rejects one.
+        const bool member_bridge =
+            assignment.target->kind == NodeKind::kProperty
+            && match::HasMemberBridge(assignment.target->text);
+        if (!Accepts(*property, value->type)
+            && !(*property == Type::kMemberSet && value->type == Type::kString
+                 && member_bridge)) {
             Error(ExpectedMessage(*property, value->type));
         } else {
             // INFO: a float property receives an int value as a double, even
@@ -548,6 +559,38 @@ private:
         }
         if (tag->type != Type::kString) {
             Error("has_tag needs a string tag");
+            return std::nullopt;
+        }
+        return Narrowed{Type::kBool, bound, bound};
+    }
+
+    // INFO: `playable(card)` is a Phase-4 bridge to the legacy drawn-card
+    // predicate (spec §5.9 amendment, Decision D5); it accepts exactly one
+    // card, not a card set.
+    std::optional<Narrowed> CheckPlayable(const Node& node, Scope scope, Type candidate,
+                                          const std::set<std::string>& bound) {
+        const std::optional<Narrowed> card = Check(*node.children[0], scope, candidate, bound);
+        if (!card) {
+            return std::nullopt;
+        }
+        if (card->type != Type::kCard) {
+            Error("playable needs a card");
+            return std::nullopt;
+        }
+        return Narrowed{Type::kBool, bound, bound};
+    }
+
+    // INFO: `outcome_is(key)` reads the frame's most recent `roll_table`
+    // outcome (spec §5.9 amendment, Decision D5); a bare local key and a full
+    // `namespace:key` are both strings.
+    std::optional<Narrowed> CheckOutcomeIs(const Node& node, Scope scope, Type candidate,
+                                           const std::set<std::string>& bound) {
+        const std::optional<Narrowed> key = Check(*node.children[0], scope, candidate, bound);
+        if (!key) {
+            return std::nullopt;
+        }
+        if (key->type != Type::kString) {
+            Error("outcome_is needs a string key");
             return std::nullopt;
         }
         return Narrowed{Type::kBool, bound, bound};
@@ -901,6 +944,8 @@ private:
             {"contains", 2, 2, &Checker::CheckContains},
             {"shares", 2, 2, &Checker::CheckShares},
             {"has_tag", 2, 2, &Checker::CheckHasTag},
+            {"playable", 1, 1, &Checker::CheckPlayable},
+            {"outcome_is", 1, 1, &Checker::CheckOutcomeIs},
             {"defined", 1, 1, &Checker::CheckDefined},
             {"default", 2, 2, &Checker::CheckDefault},
             {"status_magnitude", 2, 2, &Checker::CheckStatusMagnitude},

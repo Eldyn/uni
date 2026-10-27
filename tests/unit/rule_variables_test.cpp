@@ -74,6 +74,15 @@ match::ops::OpResult NeedInput(ecs::EntityStore&,
     return match::ops::OpResult::NeedsInput(json{{"kind", "choose_color"}});
 }
 
+/** @brief Park on a `choose_player` prompt, whose answer is a username. */
+match::ops::OpResult NeedPlayerInput(ecs::EntityStore&,
+                                     const match::ops::OpArgs&,
+                                     match::ops::OpContext& ctx) {
+    ctx.input_request = match::ops::InputRequest{};
+    ctx.input_request->kind = "choose_player";
+    return match::ops::OpResult::NeedsInput(json{{"kind", "choose_player"}});
+}
+
 BehaviorGraph MakeGraph(json nodes) {
     BehaviorGraph graph;
     graph.nodes = std::move(nodes);
@@ -178,6 +187,7 @@ struct ResolverWorld {
         runtime.Register("test_tag", &TagOp);
         runtime.Register("test_value", &ValueOp);
         runtime.Register("test_need", &NeedInput);
+        runtime.Register("test_need_player", &NeedPlayerInput);
         conditions.Register("test_frame_facts",
                             &match::engine::testing::FrameFactProbe);
         resolver = std::make_unique<match::resolver::Resolver>(
@@ -380,6 +390,74 @@ TEST_CASE("rule variables: a prompt binds its answer, never its envelope") {
     const json* answer = frame.FindFact("ask");
     REQUIRE(answer != nullptr);
     CHECK(*answer == "red");
+}
+
+TEST_CASE("rule variables: a choose_player answer binds the seat, not the username") {
+    ResolverWorld world;
+    ecs::Entity bo = world.store.Create();
+    ecs::PlayerInfo info;
+    info.username = "bo";
+    info.seat = 1;
+    world.store.Add(bo, info);
+
+    const BehaviorGraph graph = MakeGraph(json::array(
+        {json{{"id", "ask"},
+              {"op", "test_need_player"},
+              {"args", json::object()},
+              {"next", "after"}},
+         json{{"id", "after"},
+              {"op", "test_tag"},
+              {"args", json{{"tag", "DONE"}}}}}));
+
+    match::resolver::SelectorContext context;
+    ResolutionFrame frame;
+    const ResolveResult paused =
+        world.resolver->Resolve(graph, "m", context, frame);
+    REQUIRE(paused.status == ResolveStatus::kNeedsInput);
+    REQUIRE(paused.resume.has_value());
+    CHECK(paused.resume->prompt_kind == "choose_player");
+
+    const ResolveResult resumed = world.resolver->ResumeInput(
+        graph, "m", context, frame, paused, json("bo"));
+    CHECK(resumed.status == ResolveStatus::kComplete);
+    CHECK(TagOf(resumed) == "DONE");
+    // INFO: the step id is the seat entity fact, so a selector arg accepts it.
+    const json* answer = frame.FindFact("ask");
+    REQUIRE(answer != nullptr);
+    CHECK(*answer == match::ops::EntityFactJson(bo, "seat"));
+    // INFO: the legacy selector sugar still points at the same seat.
+    const std::vector<ecs::Entity>* chosen = frame.FindSelector("@choose_player");
+    REQUIRE(chosen != nullptr);
+    CHECK(*chosen == std::vector<ecs::Entity>{bo});
+    // INFO: the raw answer stays on the prompt value for `from_prompt`.
+    const json* prompt = frame.FindPromptValue("ask");
+    REQUIRE(prompt != nullptr);
+    CHECK(*prompt == "bo");
+}
+
+TEST_CASE("rule variables: a choose_player answer naming no seat binds no fact") {
+    ResolverWorld world;
+    const BehaviorGraph graph = MakeGraph(json::array(
+        {json{{"id", "ask"},
+              {"op", "test_need_player"},
+              {"args", json::object()},
+              {"next", "after"}},
+         json{{"id", "after"},
+              {"op", "test_tag"},
+              {"args", json{{"tag", "DONE"}}}}}));
+
+    match::resolver::SelectorContext context;
+    ResolutionFrame frame;
+    const ResolveResult paused =
+        world.resolver->Resolve(graph, "m", context, frame);
+    REQUIRE(paused.status == ResolveStatus::kNeedsInput);
+
+    const ResolveResult resumed = world.resolver->ResumeInput(
+        graph, "m", context, frame, paused, json("ghost"));
+    CHECK(resumed.status == ResolveStatus::kComplete);
+    // INFO: no seat means no fact, so a step that reads `$ask` skips.
+    CHECK(frame.FindFact("ask") == nullptr);
+    CHECK(frame.FindSelector("@choose_player") == nullptr);
 }
 
 TEST_CASE("rule variables: a reserved step id binds nothing") {

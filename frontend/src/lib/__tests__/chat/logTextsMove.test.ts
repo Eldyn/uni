@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SHIPPED_LOCALES } from "../glossary/coreTextsHarness";
+import { bindingBody } from "../bindingFile";
 
 const presentationFiles = import.meta.glob<Record<string, unknown>>(
 	"../../../../../mods/uni/presentations/*.json",
@@ -25,14 +26,14 @@ function textsOf(locale: string): Record<string, string> {
 	return textsFiles[path];
 }
 
-/** The variant pool of every `uni:log` case the shipped bindings declare. */
+/** The variant pool of every `log` case the shipped bindings declare. */
 function variantPools(): string[][] {
 	return Object.values(presentationFiles).flatMap((presentation) => {
-		const binding = (presentation as Record<string, unknown>)["uni:binding"] as {
-			"uni:cases": { "uni:present": { "uni:log"?: { "uni:variants": string[] } } }[];
+		const binding = bindingBody(presentation as Record<string, unknown>) as {
+			cases: { present: { log?: { variants: string[] } } }[];
 		};
-		return binding["uni:cases"]
-			.map((logCase) => logCase["uni:present"]["uni:log"]?.["uni:variants"])
+		return binding["cases"]
+			.map((logCase) => logCase["present"]["log"]?.["variants"])
 			.filter((variants): variants is string[] => variants !== undefined);
 	});
 }

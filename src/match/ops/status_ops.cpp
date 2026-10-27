@@ -1,3 +1,4 @@
+#include <match/engine/match_assembler.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/ops/ops.hpp>
 #include <match/status.hpp>
@@ -125,42 +126,17 @@ bool ParseDuration(const json& duration, ecs::DurationSpec& out) {
 /**
  * @brief Parse a `kStackPolicy` token into its enum plus `cap:N` ceiling.
  *
- * The token grammar is frozen by `modload::IsValidStackPolicy`; this re-checks
- * it so a bad token is a fail-safe no-op rather than a silent default. `cap`
- * is saturated at `UINT32_MAX`. `cap == 0` means "no ceiling".
+ * The token grammar is frozen by `modload::IsValidStackPolicy`; the shared
+ * `status::ParseStackToken` owns it so the `add_status` definition path and the
+ * explicit-arg path cannot drift apart.
  */
 bool ParseStackPolicy(const std::string& token, ecs::StackPolicy& policy,
                       uint32_t& cap) {
-    cap = 0;
-    if (token == "replace") {
-        policy = ecs::StackPolicy::kReplace;
-        return true;
-    }
-    if (token == "accumulate") {
-        policy = ecs::StackPolicy::kAccumulate;
-        return true;
-    }
-    if (token == "independent") {
-        policy = ecs::StackPolicy::kIndependent;
-        return true;
-    }
-    if (token.rfind("cap:", 0) != 0) return false;
-    const std::string digits = token.substr(4);
-    if (digits.empty()) return false;
-    uint64_t value = 0;
-    for (char c : digits) {
-        if (c < '0' || c > '9') return false;
-        if (value > std::numeric_limits<uint32_t>::max() / 10u) {
-            value = std::numeric_limits<uint32_t>::max();
-            break;
-        }
-        value = value * 10u + static_cast<uint64_t>(c - '0');
-    }
-    if (value > std::numeric_limits<uint32_t>::max()) {
-        value = std::numeric_limits<uint32_t>::max();
-    }
-    policy = ecs::StackPolicy::kCap;
-    cap = static_cast<uint32_t>(value);
+    const std::optional<status::StackSpec> spec =
+        status::ParseStackToken(token);
+    if (!spec.has_value()) return false;
+    policy = spec->policy;
+    cap = spec->cap;
     return true;
 }
 
@@ -195,28 +171,113 @@ int64_t ClampToDeclaredBounds(const modload::ArgSpec* spec, int64_t value) {
     return value;
 }
 
+/**
+ * @brief Resolve a `status` ref to its loaded definition and full id.
+ *
+ * A token with `:` is exact. A bare token is scoped to the invoking mod
+ * (`namespace:ref`), matching the verifier's normalization; failing that it
+ * tail-matches exactly one loaded `namespace:id`. A bare token that resolves
+ * to nothing returns null, so the caller rejects it instead of storing an id
+ * no definition describes. `resolved_id` receives the full id.
+ */
+const modload::StatusDef* ResolveStatusDef(
+    const std::map<std::string, modload::StatusDef, std::less<>>* defs,
+    const std::string& ref, const std::string* invoking_mod,
+    std::string& resolved_id) {
+    if (defs == nullptr) return nullptr;
+    if (const auto exact = defs->find(ref); exact != defs->end()) {
+        resolved_id = exact->first;
+        return &exact->second;
+    }
+    if (ref.find(':') != std::string::npos) return nullptr;
+
+    if (invoking_mod != nullptr && !invoking_mod->empty()) {
+        if (const auto scoped = defs->find(*invoking_mod + ":" + ref);
+            scoped != defs->end()) {
+            resolved_id = scoped->first;
+            return &scoped->second;
+        }
+    }
+
+    const modload::StatusDef* unique = nullptr;
+    for (const auto& [full, definition] : *defs) {
+        const bool tail_match =
+            full.size() > ref.size() + 1
+            && full.compare(full.size() - ref.size(), ref.size(), ref) == 0
+            && full[full.size() - ref.size() - 1] == ':';
+        if (!tail_match) continue;
+        if (unique != nullptr) return nullptr;  // ambiguous: fail closed
+        unique = &definition;
+        resolved_id = full;
+    }
+    return unique;
+}
+
+/**
+ * @brief Normalize a status ref against the loaded definitions.
+ *
+ * Returns false when the op must fail closed: a bare token no definition
+ * describes (a qualified token without a definition stays usable for legacy
+ * content that predates the status registry).
+ */
+bool NormalizeStatusRef(const OpContext& ctx, const std::string& raw,
+                        std::string& full_id,
+                        const modload::StatusDef*& definition) {
+    const engine::AssemblyContent* content =
+        ctx.registries == nullptr ? nullptr : ctx.registries->content.get();
+    full_id = raw;
+    definition = ResolveStatusDef(
+        content == nullptr ? nullptr : &content->status_defs, raw,
+        ctx.mod_id, full_id);
+    if (definition != nullptr) return true;
+    return raw.find(':') != std::string::npos;
+}
+
+/** @brief `NormalizeStatusRef` for the ops that only need the full id. */
+bool NormalizeStatusId(const OpContext& ctx, const std::string& raw,
+                       std::string& full_id) {
+    const modload::StatusDef* definition = nullptr;
+    return NormalizeStatusRef(ctx, raw, full_id, definition);
+}
+
 }  // namespace
 
 OpResult OpApplyStatus(ecs::EntityStore& store, const OpArgs& args,
                        OpContext& ctx) {
-    (void)ctx;
     const std::optional<ecs::Entity> target = args.FirstEntity("target");
     if (!target.has_value() || !store.IsAlive(*target)) {
         return OpResult::Resolved();
     }
 
+    std::string raw_kind;
+    if (!args.GetString("status_kind", raw_kind) || raw_kind.empty()) {
+        return OpResult::Resolved();
+    }
+
+    // INFO: the stored id is the full `namespace:id`; a bare v1 ref is
+    //       normalized through the invoking mod, and a bare ref no definition
+    //       describes is rejected rather than stored without its policy.
     std::string kind;
-    if (!args.GetString("status_kind", kind) || kind.empty()) {
+    const modload::StatusDef* definition = nullptr;
+    if (!NormalizeStatusRef(ctx, raw_kind, kind, definition)) {
         return OpResult::Resolved();
     }
 
     // INFO: duration is optional; absent means "no duration leg stored". A
-    //       present-but-malformed duration is a fail-safe no-op.
+    //       present-but-malformed duration is a fail-safe no-op. When the step
+    //       supplies none, a loaded definition's v1 `duration` is the default
+    //       leg (`until_removed` maps to no expiry); an unknown token keeps the
+    //       engine default so a hand-built definition cannot arm a bogus leg.
     ecs::DurationSpec duration{ecs::DurationUnit::kTurns, 0};
     const json* raw_duration = args.GetObject("duration");
     if (raw_duration == nullptr) raw_duration = args.GetArray("duration");
     if (raw_duration != nullptr && !ParseDuration(*raw_duration, duration)) {
         return OpResult::Resolved();
+    }
+    if (raw_duration == nullptr && definition != nullptr) {
+        const std::optional<ecs::DurationSpec> declared =
+            status::ParseStatusDuration(definition->duration);
+        if (declared.has_value()) duration = *declared;
     }
 
     status::ApplyRequest request;
@@ -238,18 +299,33 @@ OpResult OpApplyStatus(ecs::EntityStore& store, const OpArgs& args,
     }
     request.duration = duration;
 
-    // INFO: stack_policy is optional; absent falls back to the stored policy
-    //       (then "replace") inside `status::Apply`, a present-but-invalid
-    //       token is a fail-safe no-op. A present arg is authoritative.
+    // INFO: stack_policy is optional; an explicit arg wins. Absent, the loaded
+    //       status definition supplies its `stack`/`stack_policy` token and
+    //       privacy flag; without a definition the stored policy (then
+    //       "replace") applies inside `status::Apply`. A present-but-invalid
+    //       token is a fail-safe no-op.
     std::string policy_token;
     if (!args.GetString("stack_policy", policy_token)) {
         if (args.Has("stack_policy")) return OpResult::Resolved();
+        if (definition != nullptr) {
+            const std::optional<status::StackSpec> spec =
+                status::ParseStackToken(definition->stack_policy);
+            if (spec.has_value()) {
+                request.stack_policy = spec->policy;
+                request.cap = spec->cap;
+                request.has_stack_policy = true;
+            }
+        }
     } else {
         if (!ParseStackPolicy(policy_token, request.stack_policy,
                               request.cap)) {
             return OpResult::Resolved();
         }
         request.has_stack_policy = true;
+    }
+    if (definition != nullptr) {
+        request.hidden = definition->hidden;
+        request.has_hidden = true;
     }
 
     const status::ApplyResult applied = status::Apply(store, *target, request);
@@ -268,7 +344,6 @@ OpResult OpApplyStatus(ecs::EntityStore& store, const OpArgs& args,
 
 OpResult OpRemoveStatus(ecs::EntityStore& store, const OpArgs& args,
                         OpContext& ctx) {
-    (void)ctx;
     const std::optional<ecs::Entity> target = args.FirstEntity("target");
     if (!target.has_value() || !store.IsAlive(*target)) {
         return OpResult::Resolved();
@@ -279,8 +354,9 @@ OpResult OpRemoveStatus(ecs::EntityStore& store, const OpArgs& args,
     //       fail-safe miss. A kind removes every instance of that kind (the
     //       cleanse semantics under true multi-instance storage); an instance
     //       removes exactly one.
-    std::string kind;
-    const bool has_kind = args.GetString("status_kind", kind) && !kind.empty();
+    std::string raw_kind;
+    const bool has_kind =
+        args.GetString("status_kind", raw_kind) && !raw_kind.empty();
     int64_t instance = 0;
     const bool has_instance = args.GetInt("instance", instance)
         && instance >= 0
@@ -288,6 +364,10 @@ OpResult OpRemoveStatus(ecs::EntityStore& store, const OpArgs& args,
                std::numeric_limits<uint32_t>::max());
 
     if (has_kind) {
+        std::string kind;
+        if (!NormalizeStatusId(ctx, raw_kind, kind)) {
+            return OpResult::Resolved();
+        }
         const std::vector<ecs::Status> removed =
             status::Remove(store, *target, kind);
         if (removed.empty()) return OpResult::Resolved();
@@ -320,14 +400,17 @@ OpResult OpRemoveStatus(ecs::EntityStore& store, const OpArgs& args,
 
 OpResult OpModifyStatus(ecs::EntityStore& store, const OpArgs& args,
                         OpContext& ctx) {
-    (void)ctx;
     const std::optional<ecs::Entity> target = args.FirstEntity("target");
     if (!target.has_value() || !store.IsAlive(*target)) {
         return OpResult::Resolved();
     }
 
+    std::string raw_kind;
+    if (!args.GetString("kind", raw_kind) || raw_kind.empty()) {
+        return OpResult::Resolved();
+    }
     std::string kind;
-    if (!args.GetString("kind", kind) || kind.empty()) {
+    if (!NormalizeStatusId(ctx, raw_kind, kind)) {
         return OpResult::Resolved();
     }
     int64_t raw_delta = 0;
@@ -360,12 +443,15 @@ OpResult OpModifyStatus(ecs::EntityStore& store, const OpArgs& args,
 
 OpResult OpTransferStatus(ecs::EntityStore& store, const OpArgs& args,
                           OpContext& ctx) {
-    (void)ctx;
     const std::optional<ecs::Entity> from = args.FirstEntity("from");
     const std::optional<ecs::Entity> to = args.FirstEntity("to");
     if (!from.has_value() || !to.has_value()) return OpResult::Resolved();
+    std::string raw_status_id;
+    if (!args.GetString("status", raw_status_id) || raw_status_id.empty()) {
+        return OpResult::Resolved();
+    }
     std::string status_id;
-    if (!args.GetString("status", status_id) || status_id.empty()) {
+    if (!NormalizeStatusId(ctx, raw_status_id, status_id)) {
         return OpResult::Resolved();
     }
     const StatusMove move =

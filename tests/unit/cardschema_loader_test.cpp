@@ -9,6 +9,7 @@
 #include <match/cardschema/resolve.hpp>
 #include <match/cardschema/validate.hpp>
 #include <match/expr/diagnostic.hpp>
+#include <match/modload/rule_schema.hpp>
 
 #include "cardschema_test_support.hpp"
 
@@ -72,7 +73,7 @@ TEST_CASE("missing_format_version") {
     REQUIRE(outcome.diagnostics.size() == 1);
     CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
           "mods/uni/attributes/color.json#/format_version: "
-          "missing required key \"format_version\"");
+          "v1 file needs 'format_version' with major version 1");
 }
 
 TEST_CASE("unknown_root_key") {
@@ -84,7 +85,7 @@ TEST_CASE("unknown_root_key") {
 
     REQUIRE(outcome.diagnostics.size() == 1);
     CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
-          "mods/uni/attributes/color.json#/atribute: unknown key \"atribute\" "
+          "mods/uni/attributes/color.json#/atribute: unknown v1 root key 'atribute' "
           "(did you mean \"attribute\")");
 }
 
@@ -178,7 +179,8 @@ TEST_CASE("wrong_format_version") {
 
     REQUIRE(outcome.diagnostics.size() == 1);
     CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
-          "mods/uni/attributes/color.json#/format_version: format_version must be \"1.0.0\"");
+          "mods/uni/attributes/color.json#/format_version: 'format_version' must be "
+          "a version string with major version 1");
 }
 
 TEST_CASE("multiple_roots") {
@@ -192,7 +194,7 @@ TEST_CASE("multiple_roots") {
     REQUIRE(outcome.diagnostics.size() == 1);
     CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
           "mods/uni/attributes/color.json#/: "
-          "exactly one root key is allowed besides \"format_version\"");
+          "v1 file needs exactly one root key; found 'attribute', 'attribute_member'");
 }
 
 TEST_CASE("unknown_attribute_key") {
@@ -510,7 +512,7 @@ TEST_CASE("missing_format_version_and_wrong_root") {
     REQUIRE(outcome.diagnostics.size() == 2);
     CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
           "mods/uni/kinds/color.json#/format_version: "
-          "missing required key \"format_version\"");
+          "v1 file needs 'format_version' with major version 1");
     CHECK(FormatDiagnostic(outcome.diagnostics[1]) ==
           "mods/uni/kinds/color.json#/attribute: "
           "root key 'attribute' is not allowed in kinds/");
@@ -591,7 +593,7 @@ TEST_CASE("root_key_suggestion_is_folder_scoped") {
 
     REQUIRE(outcome.diagnostics.size() == 1);
     CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
-          "mods/uni/kinds/color.json#/attribut: unknown key \"attribut\"");
+          "mods/uni/kinds/color.json#/attribut: unknown v1 root key 'attribut'");
 }
 
 TEST_CASE("diagnostics_are_capped") {
@@ -675,7 +677,7 @@ TEST_CASE("loads_kind") {
     CHECK(kind.face["label"] == "{value}");
 }
 
-TEST_CASE("behavior_passthrough") {
+TEST_CASE("kind_behavior_is_rejected") {
     CardSchemaTempDir dir;
     dir.Write("uni/kinds/jump.json",
               R"({"format_version":"1.0.0","kind":{"identifier":"uni:jump",)"
@@ -684,11 +686,10 @@ TEST_CASE("behavior_passthrough") {
 
     const match::cardschema::LoadOutcome outcome = LoadModSchema(dir.root / "uni", "uni");
 
-    REQUIRE(outcome.ok());
-    REQUIRE(outcome.schema.kinds.size() == 1);
-    CHECK(outcome.schema.kinds[0].behavior ==
-          match::cardschema::json::parse(
-              R"({"on_play":{"nodes":[{"id":"n1","op":"skip_turn","args":{}}]}})"));
+    REQUIRE_FALSE(outcome.ok());
+    REQUIRE(outcome.diagnostics.size() == 1);
+    CHECK(FormatDiagnostic(outcome.diagnostics[0]).find(
+              "unknown key \"behavior\"") != std::string::npos);
 }
 
 TEST_CASE("duplicate_slot_name") {
@@ -1901,11 +1902,36 @@ TEST_CASE("loads_property") {
     CHECK(property.type == "int");
     CHECK(property.default_value == 0);
     REQUIRE(property.range.has_value());
-    CHECK(property.range->first == 0.0);
-    CHECK(property.range->second == 5.0);
+    CHECK(property.range->is_integer);
+    CHECK(property.range->int_low == 0);
+    CHECK(property.range->int_high == 5);
+    CHECK(property.range->ToJson() == nlohmann::json::array({0, 5}));
     CHECK(property.visibility == "public");
     CHECK(property.sync_to_clients);
     CHECK(property.writable_by == std::vector<std::string>{"tree", "axe"});
+}
+
+TEST_CASE("loads_property_range_above_2_53_exactly") {
+    CardSchemaTempDir dir;
+    dir.Write("tree/properties/growth.json",
+              R"({"format_version":"1.0.0","property":{"identifier":"tree:growth",)"
+              R"("scope":"match","type":"int","default":0,)"
+              R"("range":[0,9007199254740993],)"
+              R"("visibility":"public","sync_to_clients":true}})");
+
+    const match::cardschema::LoadOutcome outcome =
+        LoadModSchema(dir.root / "tree", "tree");
+
+    REQUIRE(outcome.ok());
+    REQUIRE(outcome.schema.properties.size() == 1);
+    const match::cardschema::PropertyDef& property =
+        outcome.schema.properties[0];
+    REQUIRE(property.range.has_value());
+    CHECK(property.range->is_integer);
+    CHECK(property.range->int_low == 0);
+    CHECK(property.range->int_high == 9007199254740993LL);
+    CHECK(property.range->ToJson()
+          == nlohmann::json::array({0, 9007199254740993LL}));
 }
 
 TEST_CASE("loads_strict_owner_visibility") {
@@ -2429,7 +2455,8 @@ TEST_CASE("property_root_must_be_object") {
 
     REQUIRE(outcome.diagnostics.size() == 1);
     CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
-          "mods/tree/properties/growth.json#/property: property must be an object");
+          "mods/tree/properties/growth.json#/property: "
+          "root key 'property' must hold an object");
 }
 
 TEST_CASE("property_values_loaded") {
@@ -2573,6 +2600,43 @@ TEST_CASE("kind_identifier_format_syntax_errors") {
         CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
               "mods/uni/kinds/draw2.json#/kind/identifier_format: " + syntax.message);
     }
+}
+
+/** @brief Walk up from this test file to the repository root. */
+std::filesystem::path ProjectRoot() {
+    std::filesystem::path path(__FILE__);
+    while (!path.empty()) {
+        std::error_code error;
+        if (std::filesystem::is_directory(path / "contract" / "schemas",
+                                          error)) {
+            return path;
+        }
+        const std::filesystem::path parent = path.parent_path();
+        if (parent == path) break;
+        path = parent;
+    }
+    return {};
+}
+
+TEST_CASE("the shipped uni match property comes from the property file") {
+    const std::filesystem::path root = ProjectRoot();
+    REQUIRE_FALSE(root.empty());
+    const match::cardschema::LoadOutcome outcome =
+        LoadModSchema(root / "mods" / "uni", "uni");
+    REQUIRE(outcome.ok());
+
+    const match::cardschema::PropertyDef* active_color = nullptr;
+    for (const match::cardschema::PropertyDef& property :
+         outcome.schema.properties) {
+        if (property.identifier == "uni:active_color") active_color = &property;
+    }
+    REQUIRE(active_color != nullptr);
+    CHECK(active_color->scope == "match");
+    CHECK(active_color->type == "member");
+    CHECK(active_color->member_attribute == "uni:color");
+    CHECK(match::modload::MatchPropertySchema(outcome.schema)
+              .at("uni:active_color")
+          == match::expr::Type::kMemberSet);
 }
 
 }  // TEST_SUITE("cardschema loader")

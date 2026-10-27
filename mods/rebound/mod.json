@@ -1,8 +1,16 @@
 {
-  "id": "rebound",
-  "name": "Rebound",
-  "version": "1.0.0",
-  "api": "1",
-  "description": "Rule-only mod: a Draw Two also reverses the play direction.",
-  "author": "eldyn"
+  "format_version": "1.0.0",
+  "mod": {
+    "identifier": "rebound",
+    "name": "Rebound",
+    "version": "1.0.0",
+    "description": "Rule-only mod: a Draw Two also reverses the play direction.",
+    "author": "eldyn",
+    "requires": [
+      {
+        "mod": "uni",
+        "version": "1.x"
+      }
+    ]
+  }
 }

@@ -61,7 +61,7 @@ struct MagentaMods {
                  fs::copy_options::recursive);
         directory.Write(
             "magenta/mod.json",
-            R"({"id":"magenta","name":"Magenta","version":"1.0.0","api":"1"})");
+            R"({"format_version":"1.0.0","mod":{"identifier":"magenta","name":"Magenta","version":"1.0.0"}})");
         directory.Write(
             "magenta/attributes/color/magenta.json",
             R"({"format_version":"1.0.0","attribute_member":)"

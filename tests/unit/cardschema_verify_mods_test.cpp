@@ -1,13 +1,17 @@
 #include <doctest/doctest.h>
 
+#include <nlohmann/json.hpp>
+
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <vector>
 
-#include <match/cardschema/verify_mods.hpp>
+#include <common/env.hpp>
+#include <uni_mods/verify_mods.hpp>
 
 namespace {
 
@@ -35,6 +39,13 @@ std::string Fixture(const std::string& name) {
     return (ProjectRoot() / "tests" / "fixtures" / "card_schema" / name).generic_string();
 }
 
+// INFO: the tool reads `UNI_SCHEMA_DIR` (default `contract/schemas`); the test
+// binary may run from the build directory, so point it at the checkout.
+void PointAtSchemas() {
+    Env::SetEnv("UNI_SCHEMA_DIR",
+                (ProjectRoot() / "contract" / "schemas").generic_string());
+}
+
 // INFO: the usage line of the mods verifier, and the phase-1 line the tool falls
 // back to; a bad command line prints one of them verbatim.
 const char* kModsUsage =
@@ -49,21 +60,23 @@ struct RunResult {
 };
 
 RunResult RunMods(const std::vector<std::string>& args) {
+    PointAtSchemas();
     std::ostringstream out;
     std::ostringstream err;
-    const int code = match::cardschema::RunVerifyMods(args, out, err);
+    const int code = uni_mods::RunVerifyMods(args, out, err);
     return RunResult{code, out.str(), err.str()};
 }
 
 RunResult RunCommand(const std::vector<std::string>& args) {
+    PointAtSchemas();
     std::ostringstream out;
     std::ostringstream err;
-    const int code = match::cardschema::RunVerifyCommand(args, out, err);
+    const int code = uni_mods::RunVerifyCommand(args, out, err);
     return RunResult{code, out.str(), err.str()};
 }
 
 // INFO: a scratch directory outside the repository for the tests whose shape is
-// generated (65 mods, 257 decks, an oversized manifest, a symlinked folder).
+// generated (65 mods, 257 decks, a manifest-body defect, a symlinked folder).
 class ScratchDirectory {
 public:
     explicit ScratchDirectory(const std::string& name) {
@@ -93,6 +106,11 @@ void WriteText(const fs::path& path, const std::string& text) {
     fs::create_directories(path.parent_path());
     std::ofstream stream(path, std::ios::binary);
     stream << text;
+}
+
+std::string Manifest(const std::string& id, const std::string& extra = {}) {
+    return R"({"format_version":"1.0.0","mod":{"identifier":")" + id
+           + R"(","name":"T","version":"1.0.0")" + extra + "}}";
 }
 
 // INFO: the last line of `text` without its trailing newline, so a test can
@@ -275,14 +293,109 @@ TEST_CASE("invalid_manifest_json_returns_1") {
 
     CHECK(result.code == 1);
     CHECK(result.out.empty());
-    CHECK(result.err == "mods/uni/mod.json#/: invalid JSON\n");
+    CHECK(result.err.starts_with(
+        (ProjectRoot() / "tests/fixtures/card_schema/invalid_json/uni/mod.json")
+            .generic_string()
+        + "#/: malformed JSON:"));
 }
 
 TEST_CASE("non_object_manifest_returns_1") {
     const RunResult result = RunMods({"verify", "--mods-root", Fixture("non_object")});
 
     CHECK(result.code == 1);
-    CHECK(result.err == "mods/uni/mod.json#/: file must be a JSON object\n");
+    CHECK(result.err ==
+          (ProjectRoot() / "tests/fixtures/card_schema/non_object/uni/mod.json")
+                  .generic_string()
+              + "#/: mod.json must be a JSON object\n");
+}
+
+TEST_CASE("legacy_manifest_returns_1") {
+    ScratchDirectory scratch("legacy_manifest");
+    WriteText(scratch.path() / "uni" / "mod.json", "{\"id\":\"uni\"}\n");
+
+    const RunResult result =
+        RunMods({"verify", "--mods-root", scratch.path().generic_string()});
+    const std::string prefix =
+        (scratch.path() / "uni" / "mod.json").generic_string();
+
+    CHECK(result.code == 1);
+    CHECK(result.err ==
+          prefix + "#/format_version: v1 file needs 'format_version' with "
+                   "major version 1\n"
+          + prefix + "#/id: unknown v1 root key 'id'\n");
+}
+
+TEST_CASE("empty_manifest_body_returns_1") {
+    ScratchDirectory scratch("empty_body");
+    WriteText(scratch.path() / "uni" / "mod.json",
+              "{\"format_version\":\"1.0.0\",\"mod\":{}}\n");
+
+    const RunResult result =
+        RunMods({"verify", "--mods-root", scratch.path().generic_string()});
+    const std::string prefix =
+        (scratch.path() / "uni" / "mod.json").generic_string();
+
+    CHECK(result.code == 1);
+    CHECK(result.err ==
+          prefix + "#/: mod.json requires a string 'identifier'\n"
+          + prefix + "#/: mod.json requires a string 'name'\n"
+          + prefix + "#/: mod.json requires a string 'version'\n");
+}
+
+TEST_CASE("legacy_manifest_id_body_is_rejected") {
+    ScratchDirectory scratch("legacy_id");
+    WriteText(scratch.path() / "uni" / "mod.json",
+              Manifest("uni", R"(,"id":"legacy")"));
+
+    const RunResult result =
+        RunMods({"verify", "--mods-root", scratch.path().generic_string()});
+
+    CHECK(result.code == 1);
+    CHECK(result.err ==
+          (scratch.path() / "uni" / "mod.json").generic_string()
+              + "#/: at /id: schema forbids any value\n");
+}
+
+TEST_CASE("no_manifest_under_fixtures_or_mods_is_legacy") {
+    const fs::path root = ProjectRoot();
+    REQUIRE(!root.empty());
+
+    std::size_t checked = 0;
+    for (const char* folder : {"tests/fixtures", "mods"}) {
+        std::error_code error;
+        for (const fs::directory_entry& entry :
+             fs::recursive_directory_iterator(root / folder, error)) {
+            if (error) break;
+            if (!entry.is_regular_file() || entry.path().filename() != "mod.json") {
+                continue;
+            }
+            std::ifstream stream(entry.path(), std::ios::binary);
+            const std::string text((std::istreambuf_iterator<char>(stream)),
+                                   std::istreambuf_iterator<char>());
+            nlohmann::json document;
+            try {
+                document = nlohmann::json::parse(text);
+            } catch (const nlohmann::json::exception&) {
+                // INFO: `invalid_json` is the verify tool's deliberate
+                //       unparseable fixture, not a legacy manifest.
+                CHECK(entry.path().generic_string().find("invalid_json")
+                      != std::string::npos);
+                continue;
+            }
+            if (!document.is_object()) {
+                // INFO: `non_object` is the verify tool's deliberate shape
+                //       fixture, not a legacy manifest.
+                CHECK(entry.path().generic_string().find("non_object")
+                      != std::string::npos);
+                continue;
+            }
+            CAPTURE(entry.path().generic_string());
+            CHECK(document.contains("format_version"));
+            CHECK(document.contains("mod"));
+            ++checked;
+        }
+    }
+    CHECK(checked > 20);
 }
 
 TEST_CASE("non_string_id_returns_1") {
@@ -290,69 +403,87 @@ TEST_CASE("non_string_id_returns_1") {
         RunMods({"verify", "--mods-root", Fixture("non_string_id")});
 
     CHECK(result.code == 1);
-    CHECK(result.err == "mods/uni/mod.json#/id: mod \"id\" must be a string\n");
+    CHECK(result.err ==
+          (ProjectRoot() / "tests/fixtures/card_schema/non_string_id/uni/mod.json")
+                  .generic_string()
+              + "#/: mod.json requires a string 'identifier'\n");
 }
 
-TEST_CASE("mismatched_id_returns_1") {
+TEST_CASE("manifest_id_wins_over_the_folder_name") {
+    // INFO: the shared loader takes the manifest identifier as authoritative;
+    //       the old verify-only folder-name match is gone with the shim.
     const RunResult result =
         RunMods({"verify", "--mods-root", Fixture("mismatched_id")});
-
-    CHECK(result.code == 1);
-    CHECK(result.err ==
-          "mods/uni/mod.json#/id: mod id \"other\" does not match the folder name "
-          "\"uni\"\n");
-}
-
-TEST_CASE("missing_id_falls_back_to_the_folder_name") {
-    const RunResult result = RunMods({"verify", "--mods-root", Fixture("missing_id")});
 
     CHECK(result.code == 0);
     CHECK(result.err.empty());
     CHECK(result.out == "ok\n");
+
+    const RunResult selected =
+        RunMods({"verify", "--mods-root", Fixture("mismatched_id"), "--mod", "other"});
+    CHECK(selected.code == 0);
+    CHECK(selected.out == "ok\n");
+}
+
+TEST_CASE("missing_id_returns_1") {
+    const RunResult result = RunMods({"verify", "--mods-root", Fixture("missing_id")});
+
+    CHECK(result.code == 1);
+    CHECK(result.err ==
+          (ProjectRoot() / "tests/fixtures/card_schema/missing_id/uni/mod.json")
+                  .generic_string()
+              + "#/: mod.json requires a string 'identifier'\n");
 }
 
 TEST_CASE("empty_id_returns_1") {
     const RunResult result = RunMods({"verify", "--mods-root", Fixture("empty_id")});
 
     CHECK(result.code == 1);
-    CHECK(result.err == "mods/uni/mod.json#/id: mod \"id\" must not be empty\n");
+    CHECK(result.err ==
+          (ProjectRoot() / "tests/fixtures/card_schema/empty_id/uni/mod.json")
+                  .generic_string()
+              + "#/: manifest id '' must match [a-z0-9_]+ (1-32 chars)\n");
 }
 
 TEST_CASE("oversized_manifest_returns_1") {
     ScratchDirectory scratch("oversized");
-    const std::string padding(1024 * 1024 + 1, 'a');
+    const std::string padding(16ULL * 1024ULL * 1024ULL + 1, 'a');
     WriteText(scratch.path() / "uni" / "mod.json",
-              "{\"id\":\"uni\",\"padding\":\"" + padding + "\"}\n");
+              Manifest("uni", ",\"padding\":\"" + padding + "\""));
 
     const RunResult result =
         RunMods({"verify", "--mods-root", scratch.path().generic_string()});
+    const std::string prefix =
+        (scratch.path() / "uni" / "mod.json").generic_string();
 
     CHECK(result.code == 1);
-    CHECK(result.err ==
-          "mods/uni/mod.json#/: file is too large (more than 1048576 bytes)\n");
+    CHECK(result.err.starts_with(prefix + "#/: file is "));
+    CHECK(result.err.find("bytes, exceeding the 16777216-byte limit")
+          != std::string::npos);
 }
 
 TEST_CASE("malformed_settings_return_1") {
     const RunResult result = RunMods({"verify", "--mods-root", Fixture("bad_settings")});
+    const std::string prefix =
+        (ProjectRoot() / "tests/fixtures/card_schema/bad_settings/uni/mod.json")
+            .generic_string();
 
     CHECK(result.code == 1);
     CHECK(result.err ==
-          "mods/uni/mod.json#/settings/0: setting \"no_default\" must have an integer "
-          "default\n"
-          "mods/uni/mod.json#/settings/1: setting \"id\" must be a non-empty string\n"
-          "mods/uni/mod.json#/settings/2: setting \"bad_type\" must have type \"int\"\n"
-          "mods/uni/mod.json#/settings/3: setting \"bad_default\" must have an integer "
-          "default\n");
+          prefix + "#/: at /settings/0/default: required property missing\n"
+          + prefix + "#/: at /settings/1/id: required property missing\n"
+          + prefix + "#/: at /settings/2/type: value not in enum\n"
+          + prefix + "#/: at /settings/3/default: wrong JSON type\n");
 }
 
-TEST_CASE("duplicate_setting_id_names_both_mods") {
+TEST_CASE("duplicate_setting_id_with_different_defaults_returns_1") {
     const RunResult result =
         RunMods({"verify", "--mods-root", Fixture("duplicate_setting")});
 
     CHECK(result.code == 1);
     CHECK(result.err ==
-          "mods/beta/mod.json#/settings/0: setting id \"count_wild\" is declared by "
-          "mods \"alpha\" and \"beta\"\n");
+          "mods/alpha/decks/one.json#/deck: setting \"count_wild\" is declared by "
+          "mods \"alpha\" and \"beta\" with different defaults\n");
 }
 
 TEST_CASE("missing_setting_is_reported_by_the_deck") {
@@ -382,6 +513,14 @@ TEST_CASE("selected_mod_restricts_the_decks") {
     CHECK(result.code == 0);
     CHECK(result.err.empty());
     CHECK(result.out == "ok\ndeck alpha:one: 0 cards\n");
+}
+
+TEST_CASE("multiple_decks_print_one_line_each") {
+    const RunResult result = RunMods({"verify", "--mods-root", Fixture("two_decks")});
+
+    CHECK(result.code == 0);
+    CHECK(result.err.empty());
+    CHECK(result.out == "ok\ndeck alpha:one: 0 cards\ndeck beta:one: 0 cards\n");
 }
 
 TEST_CASE("deck_of_another_mod_is_unknown") {
@@ -423,8 +562,7 @@ TEST_CASE("too_many_mods_returns_1") {
     ScratchDirectory scratch("many_mods");
     for (int index = 0; index < 65; ++index) {
         const std::string name = "m" + std::to_string(index);
-        WriteText(scratch.path() / name / "mod.json",
-                  "{\"id\":\"" + name + "\"}\n");
+        WriteText(scratch.path() / name / "mod.json", Manifest(name));
     }
 
     const RunResult result =
@@ -438,7 +576,7 @@ TEST_CASE("too_many_mods_returns_1") {
 TEST_CASE("too_many_decks_returns_1") {
     ScratchDirectory scratch("many_decks");
     const fs::path folder = scratch.path() / "uni";
-    WriteText(folder / "mod.json", "{\"id\":\"uni\"}\n");
+    WriteText(folder / "mod.json", Manifest("uni"));
     for (int index = 0; index < 257; ++index) {
         const std::string name = "d" + std::to_string(index);
         WriteText(folder / "decks" / (name + ".json"),
@@ -451,12 +589,13 @@ TEST_CASE("too_many_decks_returns_1") {
 
     CHECK(result.code == 1);
     CHECK(result.err ==
-          scratch.path().generic_string() + "#/: too many decks (more than 256)\n");
+          (folder / "mod.json").generic_string()
+              + "#/: mod \"uni\" declares 257 decks; the limit is 64\n");
 }
 
 TEST_CASE("symlinked_mod_folder_is_not_allowed") {
     ScratchDirectory scratch("symlink");
-    WriteText(scratch.path() / "real" / "mod.json", "{\"id\":\"real\"}\n");
+    WriteText(scratch.path() / "real" / "mod.json", Manifest("real"));
     std::error_code error;
     fs::create_directory_symlink(scratch.path() / "real", scratch.path() / "linked",
                                  error);
@@ -466,7 +605,9 @@ TEST_CASE("symlinked_mod_folder_is_not_allowed") {
         RunMods({"verify", "--mods-root", scratch.path().generic_string()});
 
     CHECK(result.code == 1);
-    CHECK(result.err == "linked#/: symbolic links are not allowed\n");
+    CHECK(result.err ==
+          (scratch.path() / "linked").generic_string()
+              + "#/: symbolic links are not allowed\n");
 }
 
 TEST_CASE("main_dispatch_rejects_schema_with_mods_root") {

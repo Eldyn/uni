@@ -1,36 +1,36 @@
 {
-  "uni:format_version": "1.0.0",
-  "uni:binding": {
-    "uni:description": {
-      "uni:identifier": "parity:play"
+  "format_version": "1.0.0",
+  "binding": {
+    "description": {
+      "identifier": "parity:play"
     },
-    "uni:event": "card_played",
-    "uni:select": "first",
-    "uni:cases": [
+    "event": "card_played",
+    "select": "first",
+    "cases": [
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "has_tag",
-            "uni:tag": "uni:wild",
-            "uni:negate": true
+            "test": "has_tag",
+            "tag": "uni:wild",
+            "negate": true
           }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.play"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "player"
+                "field": "player"
               },
               "kind": {
-                "uni:field": "card",
-                "uni:card_part": "kind"
+                "field": "card",
+                "card_part": "kind"
               },
               "color": {
-                "uni:field": "card",
-                "uni:card_part": "color"
+                "field": "card",
+                "card_part": "color"
               }
             }
           }

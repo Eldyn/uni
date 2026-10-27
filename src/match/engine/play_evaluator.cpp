@@ -186,6 +186,21 @@ bool PlayEvaluator::IsEligible(const nlohmann::json& respond_with,
     return false;
 }
 
+bool PlayEvaluator::IsEligible(const WindowView::Member& member,
+                               ecs::Entity responder, ecs::Entity card,
+                               const modload::PlayAttempt& attempt) const {
+    if (member.accepts == nullptr) {
+        return IsEligible(member.respond_with, attempt);
+    }
+    if (member.facts == nullptr || member.context == nullptr) {
+        // WARN: a canonical accepts expression without its parked bindings
+        //       cannot be evaluated; reject rather than admit every card.
+        return false;
+    }
+    return match_.WindowAccepts(*member.accepts, responder, card,
+                                *member.facts, *member.context);
+}
+
 modload::PlayDecision PlayEvaluator::Restrictions(ecs::Entity player,
                                                   ecs::Entity card,
                                                   bool in_turn,
@@ -244,7 +259,7 @@ bool PlayEvaluator::CanRespond(const WindowView& window, ecs::Entity player,
             == member.responders.end()) {
             continue;
         }
-        if (IsEligible(member.respond_with, attempt)) return true;
+        if (IsEligible(member, player, card, attempt)) return true;
     }
     return false;
 }

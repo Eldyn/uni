@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <map>
 #include <optional>
@@ -280,6 +281,19 @@ public:
     bool CanRespondWindow(ecs::Entity player, ecs::Entity card) const;
 
     /**
+     * @brief Evaluate a window's canonical `accepts` expression.
+     *
+     * Rebuilds the member's parked facts, binds `$responder` and `$response`
+     * and runs the shared `RuleContext` path. An evaluation error or a
+     * non-boolean result rejects the response (fail closed).
+     */
+    bool WindowAccepts(
+        const match::expr::Node& expression, ecs::Entity responder,
+        ecs::Entity response,
+        const std::map<std::string, nlohmann::json, std::less<>>& facts,
+        const resolver::SelectorContext& context) const;
+
+    /**
      * @brief Build the single play-legality authority for this state.
      *
      * Captures the restriction pipeline, the discard top, the active type and
@@ -509,6 +523,13 @@ private:
         uint64_t next_arrival = 0;   /**< server arrival counter. */
         bool settle_play = false;  /**< settle the interrupted play on close. */
         ecs::Entity actor{};       /**< play actor to settle. */
+        /**
+         * Frame facts bound before the window opened (`$player`, `$played`,
+         * `let` results, step results). The resume routes start a fresh frame,
+         * so these are re-seeded from here or the resumed graph reads them
+         * unbound.
+         */
+        std::map<std::string, nlohmann::json, std::less<>> facts;
         /** The play event that started the chain, kept across the window. */
         std::optional<int64_t> cause_event;
         /** Members merged into this group's window, in mod load order. */
@@ -583,7 +604,7 @@ private:
      * @brief True when `bits` is one of the parked prompt's offered options.
      *
      * S-4: `choose_card` answers are restricted to the revealed subset the
-     * prompt advertised (`pending_input_->payload["options"]`), not the whole
+     * prompt advertised (`pending_inputs_.front().payload["options"]`), not the
      * frozen index map, so a player cannot name an unoffered card. False when
      * no prompt is parked or the payload carries no option array.
      */
@@ -651,6 +672,17 @@ private:
 
     /** @brief `hand_empty` / `win_check` settle after a play. */
     void SettleAfterPlay(ecs::Entity player);
+
+    /**
+     * @brief Mark every parked pause as belonging to `actor`'s play.
+     *
+     * A play can park several prompts (one per pausing rule) and a window in
+     * the same dispatch. Every one of them resumes the same play, so all of
+     * them must settle when the last one drains: marking only the front
+     * prompt drops the flag on its early `Paused()` return and the turn never
+     * advances.
+     */
+    void MarkSettleOnPause(ecs::Entity actor);
 
     /**
      * @brief The actor if its hand is empty, else the first active seat
@@ -1018,7 +1050,7 @@ private:
     std::size_t collected_runs_ = 0;   /**< drained `assembly.runs` prefix. */
     bool collecting_runs_ = false;     /**< CollectRuns re-entry guard. */
     bool must_apply_active_ = false;   /**< RunMustApply re-entry guard. */
-    std::optional<InputPause> pending_input_;
+    std::deque<InputPause> pending_inputs_;  /**< queued prompts, one per run. */
     std::optional<WindowPause> pending_window_;
     std::vector<WindowPause> deferred_windows_;  /**< queued. */
     /** Member routes still to resume after a group close (merged windows). */

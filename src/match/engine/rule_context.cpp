@@ -1,12 +1,11 @@
 #include <match/engine/rule_context.hpp>
 
+#include <match/expr/value_json.hpp>
+#include <match/member_bridge.hpp>
 #include <match/modload/rule_schema.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/status.hpp>
 
-#include <algorithm>
-#include <cmath>
-#include <limits>
 #include <set>
 
 namespace match::engine {
@@ -124,55 +123,27 @@ std::optional<Value> DecodePropertyValue(const nlohmann::json& raw,
 }
 
 /**
- * @brief A real-valued range bound as the int closest to it on its own side.
- *
- * `PropertyDef::range` is a pair of doubles, so a bound can sit between two
- * integers or outside `int64_t` altogether. Clamping an integer through
- * `double` would lose precision above 2^53 and is undefined at `INT64_MAX`, so
- * the bound itself is rounded inward (`ceil` for the low end, `floor` for the
- * high end) and saturated at the representable limits.
- */
-int64_t Int64Bound(double bound, bool round_up) {
-    constexpr double kLowest =
-        static_cast<double>(std::numeric_limits<int64_t>::min());
-    constexpr double kPastHighest = 9223372036854775808.0;  // 2^63
-    if (bound <= kLowest) return std::numeric_limits<int64_t>::min();
-    if (bound >= kPastHighest) return std::numeric_limits<int64_t>::max();
-    return static_cast<int64_t>(round_up ? std::ceil(bound) : std::floor(bound));
-}
-
-/**
  * @brief `value` clamped to `range` when it is numeric; unchanged otherwise.
  *
- * `PropertyDef::range` is a `[low, high]` pair; the clamped value is what gets
- * stored and recorded, never the out-of-range input. An integer already inside
- * the range is passed through untouched.
+ * `PropertyDef::range` carries integer bounds exactly, so an int property's
+ * clamp never round-trips through a double; the clamped value is what gets
+ * stored and recorded, never the out-of-range input.
  */
-Value ClampedValue(const std::optional<std::pair<double, double>>& range,
-                   const Value& value) {
+Value ClampedValue(
+    const std::optional<match::cardschema::PropertyRange>& range,
+    const Value& value) {
     if (!range.has_value()) return value;
     if (const int64_t* number = std::get_if<int64_t>(&value)) {
-        const int64_t lowest = Int64Bound(range->first, true);
-        const int64_t highest = Int64Bound(range->second, false);
-        if (*number < lowest) return Value(lowest);
-        if (*number > highest) return Value(highest);
-        return value;
+        return Value(range->ClampInteger(*number));
     }
     if (const double* number = std::get_if<double>(&value)) {
-        return Value(std::clamp(*number, range->first, range->second));
+        return Value(range->ClampNumber(*number));
     }
     return value;
 }
 
 nlohmann::json ToJson(const Value& value) {
-    if (const bool* flag = std::get_if<bool>(&value)) return *flag;
-    if (const int64_t* number = std::get_if<int64_t>(&value)) return *number;
-    if (const double* number = std::get_if<double>(&value)) return *number;
-    if (const std::string* text = std::get_if<std::string>(&value)) return *text;
-    if (const std::set<std::string>* members = std::get_if<std::set<std::string>>(&value)) {
-        return *members;
-    }
-    return nullptr;
+    return match::expr::ValueToJson(value);
 }
 
 Type ValueType(const Value& value) {
@@ -184,6 +155,54 @@ Type ValueType(const Value& value) {
     if (const EntityRef* entity = std::get_if<EntityRef>(&value)) return entity->kind;
     // INFO: the only remaining alternative is a selector result (card/seat set).
     return Type::kSeatSet;
+}
+
+/** @brief The attribute a match-scoped member property declares, or empty. */
+std::string AttributeOfMatchProperty(const MatchRegistries* registries,
+                                     std::string_view property) {
+    if (registries == nullptr || registries->content == nullptr) return {};
+    const auto& attributes = registries->content->match_property_attributes;
+    const auto found = attributes.find(std::string(property));
+    return found == attributes.end() ? std::string() : found->second;
+}
+
+/** @brief The declared member `token` names under `attribute`, or nullptr. */
+const AttributeMember* FindAttributeMember(const MatchRegistries* registries,
+                                           const std::string& attribute,
+                                           std::string_view token) {
+    if (attribute.empty() || registries == nullptr
+        || registries->content == nullptr) {
+        return nullptr;
+    }
+    const auto& members = registries->content->attribute_members;
+    const auto found = members.find(attribute);
+    if (found == members.end()) return nullptr;
+    for (const AttributeMember& member : found->second) {
+        if (member.identifier == token
+            || (!member.alias.empty() && member.alias == token)
+            || member.local == token) {
+            return &member;
+        }
+    }
+    return nullptr;
+}
+
+/**
+ * @brief The member identifier a stored token names, or the token unchanged.
+ *
+ * `ActiveTypeReq` holds the legacy local token (`red`); a rule reads the
+ * member identifier (`uni:red`). A value that already names a declared member
+ * identifier (or has no attribute metadata) passes through as is.
+ */
+std::string CanonicalMemberToken(const MatchRegistries* registries,
+                                 const std::string& attribute,
+                                 const std::string& stored) {
+    if (const AttributeMember* member =
+            FindAttributeMember(registries, attribute, stored);
+        member != nullptr) {
+        return member->identifier;
+    }
+    return stored;
 }
 
 }  // namespace
@@ -266,6 +285,12 @@ std::vector<EntityRef> RuleContext::ResolveSelector(std::string_view name) const
         }
         return out;
     }
+    if (name == "target") {
+        if (deps_.selectors.target.has_value()) {
+            out.push_back(ToEntityRef(*deps_.selectors.target, Type::kSeat));
+        }
+        return out;
+    }
     if (name == "next" || name == "prev") {
         std::optional<ecs::Entity> anchor = deps_.selectors.self;
         if (!anchor.has_value()) anchor = ops::FindCurrentPlayer(deps_.store);
@@ -317,7 +342,10 @@ std::optional<Value> RuleContext::ReadProperty(EntityRef entity,
                                                std::string_view key) const {
     if (entity.kind == Type::kSettings) {
         if (!deps_.settings.is_object()) return std::nullopt;
-        const auto found = deps_.settings.find(std::string(key));
+        // INFO: the schema declares `uni:<setting>`; the deck bag stores the
+        //       bare setting id. `RuntimeSettingKey` is the one mapping.
+        const auto found = deps_.settings.find(
+            modload::RuntimeSettingKey(key));
         if (found == deps_.settings.end()) return std::nullopt;
         return DecodeStoredFact(*found);
     }
@@ -411,11 +439,14 @@ std::optional<Value> RuleContext::ReadProperty(EntityRef entity,
             if (cards.empty()) return std::nullopt;
             return Value(ToEntityRef(cards.back(), Type::kCard));
         }
-        if (key == "uni:active_color") {
+        if (match::HasMemberBridge(key)) {
             const ecs::ActiveTypeReq* req = deps_.store.Get<ecs::ActiveTypeReq>(target);
             std::set<std::string> colors;
             if (req != nullptr && req->type.has_value() && !req->type->empty()) {
-                colors.insert(*req->type);
+                colors.insert(CanonicalMemberToken(
+                    deps_.registries,
+                    AttributeOfMatchProperty(deps_.registries, key),
+                    *req->type));
             }
             return Value(std::move(colors));
         }
@@ -487,24 +518,49 @@ bool RuleContext::WriteProperty(EntityRef entity, std::string_view key,
         return true;
     }
 
-    if (entity.kind == Type::kMatch && key == "uni:active_color") {
-        const std::set<std::string>* members = std::get_if<std::set<std::string>>(&value);
-        if (members == nullptr || members->size() > 1) return false;
+    if (entity.kind == Type::kMatch && match::HasMemberBridge(key)) {
+        const std::string attribute =
+            AttributeOfMatchProperty(deps_.registries, key);
+        std::string token;
+        if (const std::string* text = std::get_if<std::string>(&value)) {
+            token = *text;
+            // INFO: an empty string is not a member answer; only an empty
+            //       member set clears the active colour.
+            if (token.empty()) return false;
+        } else if (const std::set<std::string>* members =
+                       std::get_if<std::set<std::string>>(&value)) {
+            if (members->size() > 1) return false;
+            if (!members->empty()) token = *members->begin();
+        } else {
+            return false;
+        }
+        std::set<std::string> stored;
+        if (!token.empty()) {
+            if (!attribute.empty()) {
+                const AttributeMember* member =
+                    FindAttributeMember(deps_.registries, attribute, token);
+                // INFO: an answer the attribute does not declare is refused;
+                //       there is no default member.
+                if (member == nullptr) return false;
+                token = member->local;
+            }
+            stored.insert(token);
+        }
         ecs::ActiveTypeReq* req = deps_.store.Get<ecs::ActiveTypeReq>(target);
         std::set<std::string> previous;
         if (req != nullptr && req->type.has_value() && !req->type->empty()) {
             previous.insert(*req->type);
         }
-        if (previous == *members) return true;
+        if (previous == stored) return true;
         if (req == nullptr) req = deps_.store.Add(target, ecs::ActiveTypeReq{});
         if (req == nullptr) return false;
-        req->type = members->empty() ? std::nullopt
-                                     : std::optional<std::string>(*members->begin());
+        req->type = stored.empty() ? std::nullopt
+                                   : std::optional<std::string>(*stored.begin());
         PropertyChange change;
         change.entity = entity;
         change.key = std::string(key);
         change.previous = Value(std::move(previous));
-        change.value = value;
+        change.value = Value(std::move(stored));
         changes_.push_back(std::move(change));
         return true;
     }
@@ -548,10 +604,39 @@ int64_t RuleContext::StatusMagnitude(EntityRef seat, std::string_view status) co
     return found == nullptr ? 0 : static_cast<int64_t>(found->magnitude);
 }
 
+bool RuleContext::IsPlayable(EntityRef card) const {
+    if (card.kind != Type::kCard) return false;
+    const std::optional<ecs::Entity> resolved = ToEntity(card);
+    if (!resolved.has_value()) return false;
+    return ops::IsCardPlayable(deps_.store, *resolved);
+}
+
+std::optional<std::string> RuleContext::OutcomeKey() const {
+    if (deps_.frame == nullptr) return std::nullopt;
+    return ops::LastOutcomeKey(*deps_.frame);
+}
+
 std::vector<PropertyChange> RuleContext::TakeChanges() {
     std::vector<PropertyChange> out = std::move(changes_);
     changes_.clear();
     return out;
+}
+
+RuleContext BuildRuleContext(ecs::EntityStore& store,
+                             const MatchRegistries* registries,
+                             const resolver::SelectorContext& selectors,
+                             const ops::ResolutionFrame& frame,
+                             const resolver::Resolver& resolver,
+                             nlohmann::json settings) {
+    auto next = [&resolver](ecs::Entity seat) {
+        return resolver.NextInTurnOrder(seat);
+    };
+    auto previous = [&resolver](ecs::Entity seat) {
+        return resolver.PreviousInTurnOrder(seat);
+    };
+    RuleContextDeps deps{store, registries, selectors, std::move(settings),
+                         std::move(next), std::move(previous), &frame};
+    return RuleContext(std::move(deps));
 }
 
 }  // namespace match::engine

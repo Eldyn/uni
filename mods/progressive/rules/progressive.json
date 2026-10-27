@@ -1,54 +1,39 @@
 {
-  "id": "progressive",
-  "title": "Progressive",
-  "description": "Transcribed from src/match/rules/progressive.cpp. Legacy OnCardDrawn sets CardDrawnEvent::keep_drawing, which drives the draw loop (src/match/match_instance.cpp:699-723) to keep drawing until a playable card appears. Phase-1 equivalent: an after:draw hook branches on the  drawn_card_playable predicate; when the just-drawn card is already playable the loop stops, otherwise the  draw_until_playable op keeps drawing from the draw pile for @self until the freshly drawn card is playable (or the source is exhausted, reshuffling the discard when it can). The loop now ends with an announce node that emits progressive:drawn_until_playable.",
-  "hooks": [
-    {
-      "on": "after:draw",
-      "where": {
-        "draw_cause": {
-          "is": "action"
-        }
-      },
-      "nodes": [
-        {
-          "id": "n1",
-          "cases": [
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "progressive:drawn_until_playable",
+    "title": "Progressive",
+    "description": "Keep drawing until a playable card appears. When the just-drawn card is already playable the loop stops; otherwise draw_until_playable keeps drawing for @self until the freshly drawn card is playable (or the source is exhausted, reshuffling the discard when it can). The loop ends with an announce node that emits progressive:drawn_until_playable.",
+    "event": "after:draw",
+    "when": "$cause == 'action'",
+    "steps": [
+      {
+        "if": {
+          "when": "playable($card)",
+          "then": [
             {
-              "when": {
-                "drawn_card_playable": {}
-              },
-              "next": "stop"
+              "emit_signal": {
+                "name": "progressive:playable_drawn"
+              }
             }
           ],
-          "else": "keep_drawing"
-        },
-        {
-          "id": "stop",
-          "op": "emit_signal",
-          "args": {
-            "name": "progressive:playable_drawn"
-          }
-        },
-        {
-          "id": "keep_drawing",
-          "op": "draw_until_playable",
-          "args": {
-            "target": "@self"
-          },
-          "next": "announce"
-        },
-        {
-          "id": "announce",
-          "op": "emit_event",
-          "args": {
-            "id": "progressive:drawn_until_playable",
-            "payload": {
-              "target": "@self"
+          "else": [
+            {
+              "draw_until_playable": {
+                "target": "@self"
+              }
+            },
+            {
+              "emit_event": {
+                "event": "progressive:drawn_until_playable",
+                "payload": {
+                  "target": "@self"
+                }
+              }
             }
-          }
+          ]
         }
-      ]
-    }
-  ]
+      }
+    ]
+  }
 }

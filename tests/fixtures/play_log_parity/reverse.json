@@ -1,72 +1,72 @@
 {
-  "uni:format_version": "1.0.0",
-  "uni:binding": {
-    "uni:description": {
-      "uni:identifier": "parity:reverse"
+  "format_version": "1.0.0",
+  "binding": {
+    "description": {
+      "identifier": "parity:reverse"
     },
-    "uni:event": "direction_changed",
-    "uni:select": "first",
-    "uni:cases": [
+    "event": "direction_changed",
+    "select": "first",
+    "cases": [
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "gte",
-            "uni:streak": "uni:reverse_run",
-            "uni:value": 4
+            "test": "gte",
+            "streak": "uni:reverse_run",
+            "value": 4
           }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.reverse_spin",
               "uni:log.reverse_spin_2"
             ],
-            "uni:params": {}
+            "params": {}
           }
         }
       },
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "equals",
-            "uni:streak": "uni:reverse_run",
-            "uni:value": 3
+            "test": "equals",
+            "streak": "uni:reverse_run",
+            "value": 3
           }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.reverse_again"
             ],
-            "uni:params": {}
+            "params": {}
           }
         }
       },
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "equals",
-            "uni:streak": "uni:reverse_run",
-            "uni:value": 2
+            "test": "equals",
+            "streak": "uni:reverse_run",
+            "value": 2
           }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.reverse_back",
               "uni:log.reverse_back_2"
             ],
-            "uni:params": {}
+            "params": {}
           }
         }
       },
       {
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.reverse"
             ],
-            "uni:params": {}
+            "params": {}
           }
         }
       }

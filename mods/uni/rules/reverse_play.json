@@ -1,0 +1,28 @@
+{
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "uni:reverse_play",
+    "event": "after:play",
+    "when": "has_tag($played, 'reverse')",
+    "steps": [
+      {
+        "if": {
+          "when": "count(@all) == 2",
+          "then": [
+            {
+              "reverse_direction": {}
+            },
+            {
+              "advance_turn": {}
+            }
+          ],
+          "else": [
+            {
+              "reverse_direction": {}
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

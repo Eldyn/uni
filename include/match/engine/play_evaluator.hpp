@@ -1,15 +1,21 @@
 #pragma once
 
 #include <match/ecs/components.hpp>
+#include <match/expr/ast.hpp>
 #include <match/modload/restriction.hpp>
 
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
+
+namespace match::resolver {
+struct SelectorContext;
+}  // namespace match::resolver
 
 /**
  * @file play_evaluator.hpp
@@ -46,6 +52,16 @@ public:
         struct Member {
             std::vector<ecs::Entity> responders;
             nlohmann::json respond_with;
+            /**
+             * Parsed canonical `accepts` expression; when set it owns the
+             * verdict and `respond_with` is not consulted.
+             */
+            std::shared_ptr<const match::expr::Node> accepts;
+            /** Facts bound before the window opened. */
+            const std::map<std::string, nlohmann::json, std::less<>>* facts =
+                nullptr;
+            /** Selectors of the member's parked walk. */
+            const resolver::SelectorContext* context = nullptr;
         };
 
         const std::vector<ecs::Entity>& responders;
@@ -84,6 +100,17 @@ public:
 
     /** @brief True when `card` satisfies a window's `respond_with`. */
     bool IsEligible(const nlohmann::json& respond_with,
+                    const modload::PlayAttempt& attempt) const;
+
+    /**
+     * @brief True when `card` satisfies one window member's filter.
+     *
+     * A canonical `accepts` expression is evaluated with `$responder` and
+     * `$response` bound and fails closed; otherwise the legacy `respond_with`
+     * filter decides.
+     */
+    bool IsEligible(const WindowView::Member& member, ecs::Entity responder,
+                    ecs::Entity card,
                     const modload::PlayAttempt& attempt) const;
 
 private:

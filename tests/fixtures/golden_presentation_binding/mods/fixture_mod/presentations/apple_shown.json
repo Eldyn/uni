@@ -1,38 +1,38 @@
 {
-  "uni:format_version": "1.0.0",
-  "uni:binding": {
-    "uni:description": { "uni:identifier": "fixture_mod:apple_shown" },
-    "uni:event": "fixture_mod:apple_eaten",
-    "uni:cases": [
+  "format_version": "1.0.0",
+  "binding": {
+    "description": { "identifier": "fixture_mod:apple_shown" },
+    "event": "fixture_mod:apple_eaten",
+    "cases": [
       {
-        "uni:tests": [
-          { "uni:test": "relation", "uni:role": "actor", "uni:relation": "self" }
+        "tests": [
+          { "test": "relation", "role": "actor", "relation": "self" }
         ],
-        "uni:present": {
-          "uni:beats": [
+        "present": {
+          "beats": [
             [
               { "op": "shake", "target": "screen", "payload": { "intensity": 0.4 } },
               { "op": "emitSound", "target": "screen", "payload": { "sound": "sfx.ui.tick" }, "atS": 0.1 }
             ]
           ],
-          "uni:sounds": [{ "uni:sound": "sfx.ui.tick", "uni:volume": 0.8 }],
-          "uni:log": {
-            "uni:variants": ["fixture_apple_you_1", "fixture_apple_you_2"],
-            "uni:params": { "count": { "uni:field": "count" } }
+          "sounds": [{ "sound": "sfx.ui.tick", "volume": 0.8 }],
+          "log": {
+            "variants": ["fixture_apple_you_1", "fixture_apple_you_2"],
+            "params": { "count": { "field": "count" } }
           },
-          "uni:glossary": "fixture_mod:apple"
+          "glossary": "fixture_mod:apple"
         }
       },
       {
-        "uni:tests": [
-          { "uni:test": "relation", "uni:role": "actor", "uni:relation": "other" }
+        "tests": [
+          { "test": "relation", "role": "actor", "relation": "other" }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": ["fixture_apple_other"],
-            "uni:params": {
-              "name": { "uni:actor": true },
-              "count": { "uni:field": "count" }
+        "present": {
+          "log": {
+            "variants": ["fixture_apple_other"],
+            "params": {
+              "name": { "actor": true },
+              "count": { "field": "count" }
             }
           }
         }

@@ -57,7 +57,7 @@ struct TempModsRoot {
 };
 
 const char* kManifest =
-    R"({"id":"uni","name":"U","version":"1.0.0","api":"1"})";
+    R"({"format_version":"1.0.0","mod":{"identifier":"uni","name":"U","version":"1.0.0"}})";
 
 // INFO: the numbered kind with a bad face placeholder; the loader accepts the
 // file (only `identifier_format` and `title_format` are checked at load time),
@@ -75,8 +75,7 @@ const char* kBadFaceKind =
 const char* kTrickKind =
     R"({"format_version":"1.0.0","kind":{"identifier":"uni:trick",)"
     R"("label_key":"card.trick.label","description_key":"card.trick.description",)"
-    R"("behavior":{"on_play":{"nodes":[{"id":"n1","op":"advance_turn",)"
-    R"("args":{}}]}},"window":{"when_played":{"responders":"@others",)"
+    R"("window":{"when_played":{"responders":"@others",)"
     R"("duration":"env","on_response":"resolve_stack","default":"resolve_stack"}},)"
     R"("auto_trigger":{"condition":{"always":true},"graph":{"nodes":[]}},)"
     R"("face":{"kind":"text","color":"white","label":"T","art_version":1}}})";
@@ -102,7 +101,7 @@ const char* kAlphaMember =
     R"("identifier":"alpha:red","tags":["colored"],"order":0}})";
 
 const char* kBareManifest =
-    R"({"id":"%s","name":"M","version":"1.0.0","api":"1"})";
+    R"({"format_version":"1.0.0","mod":{"identifier":"%s","name":"M","version":"1.0.0"}})";
 
 const LoadedMod* FindMod(const LoadResult& result, const std::string& mod_id) {
     for (const LoadedMod& mod : result.mods) {
@@ -177,11 +176,15 @@ TEST_CASE("clean_mod_has_no_warnings") {
     TempModsRoot mods;
     mods.CopyMiniUni();
     mods.Write("uni/rules/standard.json",
-               R"({"id":"standard","title":"S","hooks":[]})");
+               R"({"format_version":"1.0.0","rule":{"identifier":"uni:standard",)"
+               R"("title":"S","event":"after:play","steps":[]}})");
     mods.Write("uni/statuses/debt.json",
-               R"({"id":"debt","title":"D","stack_policy":"replace"})");
+               R"({"format_version":"1.0.0","status":{"identifier":"uni:debt",)"
+               R"("title":"D","stack":"replace"}})");
     mods.Write("uni/mutations/nerf.json",
-               R"({"id":"nerf","target":"uni:wild","mode":"replace"})");
+               R"json({"format_version":"1.0.0","mutation":{"identifier":"uni:nerf",
+               "target":"has_tag($rule, 'uni:wild')",
+               "remove_step":{"verb":"advance_turn"}}})json");
 
     const LoadResult result = match::modload::ScanModsDirectory(mods.root().string());
 
@@ -246,8 +249,7 @@ TEST_CASE("generated_card_keeps_the_template_fields") {
     REQUIRE(card != nullptr);
     CHECK(card->label_key == "card.trick.label");
     CHECK(card->description_key == "card.trick.description");
-    REQUIRE(card->behaviors.size() == 1);
-    CHECK(card->behaviors[0].hook == "on_play");
+    CHECK(card->behaviors.empty());
     REQUIRE(card->window.has_value());
     CHECK(card->window->responders == "@others");
     CHECK(card->window->on_response == "resolve_stack");
@@ -354,7 +356,7 @@ TEST_CASE("catalog_error_keeps_the_other_mod_isolated") {
     mods.CopyMiniUni();
     mods.Write("uni/kinds/numbered.json", kBadFaceKind);
     mods.Write("beta/mod.json",
-               R"({"id":"beta","name":"B","version":"1.0.0","api":"1"})");
+               R"({"format_version":"1.0.0","mod":{"identifier":"beta","name":"B","version":"1.0.0"}})");
     mods.Write("beta/attributes/color.json",
                R"({"format_version":"1.0.0","attribute":{"identifier":"beta:color",)"
                R"("visibility":"public"}})");
@@ -409,8 +411,8 @@ TEST_CASE("missing_setting_drops_the_mod") {
 TEST_CASE("deck_settings_merge_in_deck_mod_order") {
     TempModsRoot mods;
     mods.Write("alpha/mod.json",
-               R"({"id":"alpha","name":"A","version":"1.0.0","api":"1",)"
-               R"("settings":[{"id":"count_wild","type":"int","default":2}]})");
+               R"({"format_version":"1.0.0","mod":{"identifier":"alpha","name":"A","version":"1.0.0",)"
+               R"("settings":[{"id":"count_wild","type":"int","default":2}]}})");
     mods.Write("alpha/kinds/card.json", kAlphaCardKind);
     mods.Write("alpha/decks/one.json",
                R"({"format_version":"1.0.0","deck":{"identifier":"alpha:one",)"
@@ -418,8 +420,8 @@ TEST_CASE("deck_settings_merge_in_deck_mod_order") {
                R"({"kind":"alpha:card","copies":"@settings.count_wild"},)"
                R"({"kind":"alpha:card","copies":"@settings.count_numbered"}]}})");
     mods.Write("beta/mod.json",
-               R"({"id":"beta","name":"B","version":"1.0.0","api":"1",)"
-               R"("settings":[{"id":"count_numbered","type":"int","default":7}]})");
+               R"({"format_version":"1.0.0","mod":{"identifier":"beta","name":"B","version":"1.0.0",)"
+               R"("settings":[{"id":"count_numbered","type":"int","default":7}]}})");
 
     const LoadResult result = match::modload::ScanModsDirectory(mods.root().string());
 
@@ -437,16 +439,16 @@ TEST_CASE("deck_settings_merge_in_deck_mod_order") {
 TEST_CASE("conflicting_setting_defaults_name_both_mods") {
     TempModsRoot mods;
     mods.Write("alpha/mod.json",
-               R"({"id":"alpha","name":"A","version":"1.0.0","api":"1",)"
-               R"("settings":[{"id":"count_wild","type":"int","default":2}]})");
+               R"({"format_version":"1.0.0","mod":{"identifier":"alpha","name":"A","version":"1.0.0",)"
+               R"("settings":[{"id":"count_wild","type":"int","default":2}]}})");
     mods.Write("alpha/kinds/card.json", kAlphaCardKind);
     mods.Write("alpha/decks/one.json",
                R"({"format_version":"1.0.0","deck":{"identifier":"alpha:one",)"
                R"("name":"One","mods":["alpha","beta"],"cards":[)"
                R"({"kind":"alpha:card","copies":"@settings.count_wild"}]}})");
     mods.Write("beta/mod.json",
-               R"({"id":"beta","name":"B","version":"1.0.0","api":"1",)"
-               R"("settings":[{"id":"count_wild","type":"int","default":3}]})");
+               R"({"format_version":"1.0.0","mod":{"identifier":"beta","name":"B","version":"1.0.0",)"
+               R"("settings":[{"id":"count_wild","type":"int","default":3}]}})");
 
     const LoadResult result = match::modload::ScanModsDirectory(mods.root().string());
 
@@ -518,7 +520,7 @@ TEST_CASE("foreign_member_hosts_in_kind_owner") {
     TempModsRoot mods;
     mods.CopyMiniUni();
     mods.Write("magenta/mod.json",
-               R"({"id":"magenta","name":"M","version":"1.0.0","api":"1"})");
+               R"({"format_version":"1.0.0","mod":{"identifier":"magenta","name":"M","version":"1.0.0"}})");
     mods.Write("magenta/attributes/color/magenta.json",
                R"({"format_version":"1.0.0","attribute_member":)"
                R"({"attribute":"uni:color","identifier":"magenta:magenta",)"
@@ -552,14 +554,14 @@ TEST_CASE("foreign_member_hosts_in_kind_owner") {
 TEST_CASE("card_over_a_failed_mods_member_is_dropped") {
     TempModsRoot mods;
     mods.Write("alpha/mod.json",
-               R"({"id":"alpha","name":"A","version":"1.0.0","api":"1"})");
+               R"({"format_version":"1.0.0","mod":{"identifier":"alpha","name":"A","version":"1.0.0"}})");
     mods.Write("alpha/attributes/color.json", kAlphaAttribute);
     mods.Write("alpha/attributes/color/red.json", kAlphaMember);
     mods.Write("alpha/kinds/card.json",
                R"({"format_version":"1.0.0","kind":{"identifier":"alpha:card",)"
                R"("face":{"kind":"text","label":"{colour}","art_version":1}}})");
     mods.Write("beta/mod.json",
-               R"({"id":"beta","name":"B","version":"1.0.0","api":"1"})");
+               R"({"format_version":"1.0.0","mod":{"identifier":"beta","name":"B","version":"1.0.0"}})");
     mods.Write("beta/kinds/card.json", kBetaCardKind);
 
     const LoadResult result = match::modload::ScanModsDirectory(mods.root().string());

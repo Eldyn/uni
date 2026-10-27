@@ -1,8 +1,11 @@
 #pragma once
 
+#include <match/status.hpp>
+
 #include <nlohmann/json.hpp>
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 /**
@@ -50,6 +53,25 @@ namespace match::modload {
  */
 
 /**
+ * @brief True when `kind` is a window presentation label.
+ *
+ * The one rule for the canonical compiler, the legacy validator and the
+ * resolver: `^[a-z0-9_:.-]{1,32}$`. A label one reader accepts and another
+ * drops would make the wire kind depend on which reader saw the file first.
+ */
+inline bool IsValidWindowKind(std::string_view kind) {
+    if (kind.empty() || kind.size() > 32) return false;
+    for (const char character : kind) {
+        const bool allowed = (character >= 'a' && character <= 'z')
+                             || (character >= '0' && character <= '9')
+                             || character == '_' || character == ':'
+                             || character == '.' || character == '-';
+        if (!allowed) return false;
+    }
+    return true;
+}
+
+/**
  * @enum ArgType
  * @brief Declared type of an op/condition argument.
  */
@@ -74,7 +96,7 @@ enum class ArgType {
     kZone,              /**< hand | draw_pile | discard_pile | limbo. */
     kPileRef,           /**< draw | discard | @draw_pile | @discard_pile. */
     kComparison,        /**< comparison token (lt/lte/eq/ne/gt/gte). */
-    kStackPolicy,       /**< replace|accumulate|independent|cap:N. */
+    kStackPolicy,       /**< replace|accumulate|refresh|ignore|independent|cap:N. */
     kTableRef,          /**< outcome table ref: local id or `namespace:id`. */
     kEventRef,          /**< event definition ref: `namespace:id`. */
     kBindingName,       /**< frame binding key, e.g. "$last_outcome". */
@@ -832,23 +854,31 @@ inline bool IsDurationUnit(const std::string& token) {
     return false;
 }
 
-/**
- * @brief True when `policy` is `replace|accumulate|independent|cap:N`.
- */
-inline bool IsValidStackPolicy(const std::string& policy) {
-    if (policy == "replace" || policy == "accumulate"
-        || policy == "independent") {
-        return true;
-    }
-    if (policy.rfind("cap:", 0) == 0) {
-        std::string n = policy.substr(4);
-        if (n.empty()) return false;
-        for (char c : n) {
-            if (c < '0' || c > '9') return false;
-        }
-        return true;
+/** @brief The v1 status visibility closed set (spec §5.6/§5.7). */
+inline const std::vector<std::string>& StatusVisibilityTokens() {
+    static const std::vector<std::string> kTokens = {
+        "public", "owner", "strict_owner", "hidden"};
+    return kTokens;
+}
+
+/** @brief True when `token` is a declared status visibility. */
+inline bool IsStatusVisibilityToken(const std::string& token) {
+    for (const auto& t : StatusVisibilityTokens()) {
+        if (t == token) return true;
     }
     return false;
+}
+
+/**
+ * @brief True when `policy` is a stack token the engine can honour.
+ *
+ * One grammar owns both the v1 step arg and the status definition's `stack`:
+ * the v1 closed set (`replace|accumulate|refresh|ignore`) plus the legacy
+ * `independent` and `cap:N`. The runtime parser in `match/status.hpp` is the
+ * single implementation; this delegate keeps the verifier from drifting.
+ */
+inline bool IsValidStackPolicy(const std::string& policy) {
+    return match::status::ParseStackToken(policy).has_value();
 }
 
 /** @brief Comparison tokens accepted in condition args. */

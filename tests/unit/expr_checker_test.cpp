@@ -360,6 +360,27 @@ TEST_CASE("membership_and_tags_return_bool") {
     CHECK(tagged.type == Type::kBool);
 }
 
+TEST_CASE("playable_takes_one_card_and_returns_bool") {
+    const CheckResult card = Check("playable($played)");
+    REQUIRE(card.diagnostics.empty());
+    CHECK(card.type == Type::kBool);
+
+    CHECK(Mentions(Check("playable(@all)"), "playable needs a card"));
+    CHECK(Mentions(Check("playable(1)"), "playable needs a card"));
+    CHECK(Mentions(Check("playable($played, 1)"), "playable takes 1 argument, got 2"));
+    CHECK(Mentions(Check("playable()"), "playable takes 1 argument, got 0"));
+}
+
+TEST_CASE("outcome_is_takes_one_string_and_returns_bool") {
+    const CheckResult keyed = Check("outcome_is('six')");
+    REQUIRE(keyed.diagnostics.empty());
+    CHECK(keyed.type == Type::kBool);
+
+    CHECK(Mentions(Check("outcome_is(1)"), "outcome_is needs a string key"));
+    CHECK(Mentions(Check("outcome_is('six', 'rare')"),
+                   "outcome_is takes 1 argument, got 2"));
+}
+
 TEST_CASE("defined_and_default_follow_their_arguments") {
     const CheckResult bound = Check("defined($responder)");
     REQUIRE(bound.diagnostics.empty());

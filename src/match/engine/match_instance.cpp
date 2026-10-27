@@ -1,6 +1,8 @@
 #include "match/engine/match_instance.hpp"
 
+#include "match/engine/rule_context.hpp"
 #include "match/engine/window_options.hpp"
+#include "match/expr/evaluator.hpp"
 #include "match/modload/play_conditions.hpp"
 #include "match/modload/restriction.hpp"
 #include "match/ops/op_helpers.hpp"
@@ -258,16 +260,16 @@ void MatchInstance::SyncClocks(int64_t duration_ms) {
         turn_clock_owner_ = *current;
     }
 
-    const bool paused = pending_input_.has_value() || WindowOpen();
+    const bool paused = !pending_inputs_.empty() || WindowOpen();
     if (paused && !clock.Suspended()) {
         clock.Suspend(*turn);
     } else if (!paused && clock.Suspended()) {
         clock.Resume(*turn);
     }
 
-    if (pending_input_.has_value() && pending_input_->deadline_ms == 0) {
-        pending_input_->deadline_ms = clock.Now() + duration_ms;
-        pending_input_->duration_ms = duration_ms;
+    if (!pending_inputs_.empty() && pending_inputs_.front().deadline_ms == 0) {
+        pending_inputs_.front().deadline_ms = clock.Now() + duration_ms;
+        pending_inputs_.front().duration_ms = duration_ms;
     }
 }
 
@@ -286,7 +288,7 @@ bool MatchInstance::PlayCard(const std::string& username, ecs::Entity card) {
     if (!started_ || finished_ || assembly_ == nullptr) return false;
     // INFO: while a window is open, a play attempt is a window response; a
     //       pending op input takes precedence and refuses ordinary plays.
-    if (pending_input_.has_value()) return false;
+    if (!pending_inputs_.empty()) return false;
     if (pending_window_.has_value()) return RespondWindow(username, card);
 
     ecs::EntityStore& store = assembly_->store;
@@ -390,26 +392,14 @@ bool MatchInstance::PlayCard(const std::string& username, ecs::Entity card) {
     ExecuteScheduled(scheduler_.OnCardPlayed(store, registries.match));
 
     if (Paused()) {
-        if (pending_input_.has_value()) {
-            pending_input_->settle_play = true;
-            pending_input_->actor = *player;
-        } else if (pending_window_.has_value()) {
-            pending_window_->settle_play = true;
-            pending_window_->actor = *player;
-        }
+        MarkSettleOnPause(*player);
         return true;
     }
 
     // INFO: Must-apply auto cards fire before a window would open.
     RunMustApply("play");
     if (Paused()) {
-        if (pending_input_.has_value()) {
-            pending_input_->settle_play = true;
-            pending_input_->actor = *player;
-        } else if (pending_window_.has_value()) {
-            pending_window_->settle_play = true;
-            pending_window_->actor = *player;
-        }
+        MarkSettleOnPause(*player);
         return true;
     }
 
@@ -589,7 +579,7 @@ bool MatchInstance::KeepDrawn(const std::string& username) {
 bool MatchInstance::SubmitInput(const std::string& username,
                                 const nlohmann::json& value) {
     if (!started_ || finished_ || assembly_ == nullptr) return false;
-    if (!pending_input_.has_value()) return false;
+    if (pending_inputs_.empty()) return false;
     const CausalScope causal_scope(causal_frame_, FindPlayer(username),
                                    ops::kCausePromptAnswer);
 
@@ -606,7 +596,7 @@ bool MatchInstance::SubmitInput(const std::string& username,
     //       the revealed-subset/visibility model. The offered set is parked in
     //       the prompt payload's `options`.
     std::optional<ecs::Entity> prompt_card;
-    if (pending_input_->kind == "choose_card") {
+    if (pending_inputs_.front().kind == "choose_card") {
         if (!value.is_number_integer()) return false;
         const int64_t raw = value.get<int64_t>();
         if (raw < 0 || raw > 0xFFFFFFFFLL) return false;
@@ -620,7 +610,7 @@ bool MatchInstance::SubmitInput(const std::string& username,
     // INFO: `@choose_player` sugar defence in depth - the answer is a
     //       username and must name a live seat, so a spoofed or stale answer
     //       can never bind a phantom player into a graph's selector.
-    if (pending_input_->kind == "choose_player") {
+    if (pending_inputs_.front().kind == "choose_player") {
         if (!value.is_string()) return false;
         bool known = false;
         for (ecs::Entity entity :
@@ -637,8 +627,8 @@ bool MatchInstance::SubmitInput(const std::string& username,
         if (!known) return false;
     }
 
-    InputPause pending = std::move(*pending_input_);
-    pending_input_.reset();
+    InputPause pending = std::move(pending_inputs_.front());
+    pending_inputs_.pop_front();
 
     // INFO: when the op asked a specific player, only that player may answer.
     if (pending.has_target) {
@@ -646,7 +636,7 @@ bool MatchInstance::SubmitInput(const std::string& username,
             assembly_->store.Get<ecs::PlayerInfo>(pending.target);
         if (info != nullptr && !info->username.empty()
             && info->username != username) {
-            pending_input_ = std::move(pending);
+            pending_inputs_.push_front(std::move(pending));
             return false;
         }
     }
@@ -904,6 +894,17 @@ std::optional<ecs::Entity> MatchInstance::FindEmptyHandSeat(
     return std::nullopt;
 }
 
+void MatchInstance::MarkSettleOnPause(ecs::Entity actor) {
+    for (InputPause& prompt : pending_inputs_) {
+        prompt.settle_play = true;
+        prompt.actor = actor;
+    }
+    if (pending_window_.has_value()) {
+        pending_window_->settle_play = true;
+        pending_window_->actor = actor;
+    }
+}
+
 void MatchInstance::SettleAfterPlay(ecs::Entity player) {
     ecs::EntityStore& store = assembly_->store;
 
@@ -922,10 +923,7 @@ void MatchInstance::SettleAfterPlay(ecs::Entity player) {
     const bool block_hand = Before("hand_empty", hand_data);
     After("hand_empty", hand_data);
     if (Paused()) {
-        if (pending_input_.has_value()) {
-            pending_input_->settle_play = true;
-            pending_input_->actor = player;
-        }
+        MarkSettleOnPause(player);
         return;
     }
     if (block_hand) {
@@ -939,10 +937,7 @@ void MatchInstance::SettleAfterPlay(ecs::Entity player) {
     const bool block_win = Before("win_check", win_data);
     After("win_check", win_data);
     if (Paused()) {
-        if (pending_input_.has_value()) {
-            pending_input_->settle_play = true;
-            pending_input_->actor = player;
-        }
+        MarkSettleOnPause(player);
         return;
     }
 
@@ -1136,6 +1131,45 @@ bool MatchInstance::ResponseEligible(
     const nlohmann::json& respond_with,
     const modload::PlayAttempt& attempt) const {
     return MakePlayEvaluator().IsEligible(respond_with, attempt);
+}
+
+bool MatchInstance::WindowAccepts(
+    const match::expr::Node& expression, ecs::Entity responder,
+    ecs::Entity response,
+    const std::map<std::string, nlohmann::json, std::less<>>& facts,
+    const resolver::SelectorContext& context) const {
+    resolver::SelectorContext responder_context = context;
+    responder_context.responder = responder;
+    responder_context.response = response;
+    responder_context.in_window = true;
+    ops::ResolutionFrame accepts_frame;
+    for (const auto& [name, value] : facts) {
+        accepts_frame.BindFact(name, value);
+    }
+    accepts_frame.BindFact("responder",
+                           ops::EntityFactJson(responder, "seat"));
+    accepts_frame.BindFact("response", ops::EntityFactJson(response, "card"));
+
+    RuleContext rule_context =
+        BuildRuleContext(assembly_->store, &assembly_->registries,
+                         responder_context, accepts_frame,
+                         *assembly_->resolver);
+    rule_context.SetSettings(assembly_->Deck().settings);
+    const match::expr::EvalResult evaluated =
+        match::expr::Evaluate(expression, rule_context);
+    if (const auto* error = std::get_if<match::expr::EvalError>(&evaluated)) {
+        Logger::Warn("[Match] window accepts failed: ", error->code, ": ",
+                     error->message, "; rejecting the response");
+        return false;
+    }
+    const auto* allowed = std::get_if<bool>(
+        &std::get<match::expr::Value>(evaluated));
+    if (allowed == nullptr) {
+        Logger::Warn("[Match] window accepts did not yield a bool; rejecting "
+                     "the response");
+        return false;
+    }
+    return *allowed;
 }
 
 std::string MatchInstance::ResponseDigest(
@@ -1455,12 +1489,14 @@ bool MatchInstance::WindowStacksPenalty(
 
 bool MatchInstance::WindowDeflectsPenalty(
     const resolver::WindowRequest& request, ecs::Entity card) const {
-    if (WindowRequestDeflects(request)) return true;
     const std::string kind = ops::CardKindId(assembly_->store, card);
     if (kind.empty()) return false;
     const bool is_reverse = ops::CardHasTag(&assembly_->registries, kind, "reverse")
         || ops::CardHasTag(&assembly_->registries, kind, "uni:reverse");
+    // INFO: a `deflect` window only deflects a reverse card; a non-reverse
+    //       response short-circuits here and never reads as a deflection.
     if (!is_reverse) return false;
+    if (WindowRequestDeflects(request)) return true;
     if (request.kind == "reverse_deflection") return true;
     if (request.on_response.contains("plays_reverse_response")) return true;
     return false;
@@ -1722,6 +1758,7 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
         //       so its events and any prompt it parks keep that play's cause.
         const ResumeCauseScope resume_cause(causal_frame_, pause.cause_event);
         ops::ResolutionFrame frame;
+        frame.facts = pause.facts;
         const resolver::ResolveResult result =
             assembly_->resolver->ResumeWindow(graph, pause.mod_id, context,
                                               frame, pause.pause,
@@ -1773,6 +1810,7 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
                 }
 
                 ops::ResolutionFrame reopen_frame;
+                reopen_frame.facts = pause.facts;
                 const resolver::ResolveResult reopened =
                     assembly_->resolver->ResumeWindow(
                         graph, pause.mod_id, reopen_context, reopen_frame,
@@ -1787,6 +1825,7 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
                     next.mod_id = pause.mod_id;
                     next.settle_play = pause.settle_play;
                     next.actor = pause.actor;
+                    next.facts = reopen_frame.facts;
                     next.cause_event = pause.cause_event;
 
                     if (reopen_context.target.has_value()
@@ -1800,6 +1839,7 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
                             const modload::BehaviorGraph& f_graph =
                                 assembly_->systems[follower.system_index].graph;
                             ops::ResolutionFrame f_frame;
+                            f_frame.facts = follower.facts;
                             resolver::SelectorContext f_ctx = reopen_context;
                             f_ctx.responder = pause.winner;
                             f_ctx.self = pause.winner;
@@ -1819,6 +1859,7 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
                                 f_next.mod_id = follower.mod_id;
                                 f_next.settle_play = follower.settle_play;
                                 f_next.actor = follower.actor;
+                                f_next.facts = f_frame.facts;
                                 f_next.cause_event = follower.cause_event;
                                 if (reopen_context.target.has_value()
                                     && *reopen_context.target != pause.winner) {
@@ -1908,6 +1949,8 @@ bool MatchInstance::RespondWindow(const std::string& username,
     // INFO: the first member (mod load order) whose filter accepts the card
     //       owns the response and supplies its `on_response` route.
     std::optional<std::size_t> owner;
+    const std::vector<PlayEvaluator::WindowView::Member> filters =
+        WindowFilters();
     for (std::size_t member = 0; member < pending_window_->MemberCount();
          ++member) {
         const resolver::WindowRequest& request =
@@ -1915,7 +1958,8 @@ bool MatchInstance::RespondWindow(const std::string& username,
         if (std::find(request.responders.begin(), request.responders.end(),
                       *player)
                 != request.responders.end()
-            && evaluator.IsEligible(request.respond_with, attempt)) {
+            && evaluator.IsEligible(filters[member], *player, card,
+                                    attempt)) {
             owner = member;
             break;
         }
@@ -2045,7 +2089,7 @@ void MatchInstance::ForceTurn() {
                                        ops::kCauseWindowTimeout);
         CloseWindowRoute("timeout");
     }
-    pending_input_.reset();
+    pending_inputs_.clear();
 }
 
 bool MatchInstance::WindowWinnerReady() const {
@@ -2143,7 +2187,7 @@ nlohmann::json MatchInstance::ExportWindow() const {
 // -------------------------------------------
 
 bool MatchInstance::Paused() const {
-    return pending_input_.has_value() || pending_window_.has_value();
+    return !pending_inputs_.empty() || pending_window_.has_value();
 }
 
 bool MatchInstance::Before(const char* name, nlohmann::json& data) {
@@ -2182,23 +2226,21 @@ void MatchInstance::CollectRuns() {
 
         if (run.status == resolver::ResolveStatus::kNeedsInput
             && run.input_request.has_value()) {
-            if (!pending_input_.has_value()) {
-                InputPause pending;
-                pending.target =
-                    run.input_request->target.value_or(ecs::Entity{});
-                pending.has_target = run.input_request->target.has_value();
-                pending.kind = run.input_request->kind;
-                pending.payload = run.input_request->payload;
-                pending.pause.status = run.status;
-                pending.pause.input_request = run.input_request;
-                pending.pause.resume = run.resume;
-                pending.context = run.context;
-                pending.frame.facts = run.facts;
-                pending.system_index = run.system_index;
-                pending.mod_id = run.mod_id;
-                pending.cause_event = causal_frame_.cause_event;
-                pending_input_ = std::move(pending);
-            }
+            InputPause pending;
+            pending.target =
+                run.input_request->target.value_or(ecs::Entity{});
+            pending.has_target = run.input_request->target.has_value();
+            pending.kind = run.input_request->kind;
+            pending.payload = run.input_request->payload;
+            pending.pause.status = run.status;
+            pending.pause.input_request = run.input_request;
+            pending.pause.resume = run.resume;
+            pending.context = run.context;
+            pending.frame.facts = run.facts;
+            pending.system_index = run.system_index;
+            pending.mod_id = run.mod_id;
+            pending.cause_event = causal_frame_.cause_event;
+            pending_inputs_.push_back(std::move(pending));
         } else if (run.status == resolver::ResolveStatus::kWindow
                    && run.window.has_value()) {
             // INFO: Must-apply auto cards fire before a window
@@ -2211,9 +2253,10 @@ void MatchInstance::CollectRuns() {
             window.context = run.context;
             window.system_index = run.system_index;
             window.mod_id = run.mod_id;
+            window.facts = run.facts;
             window.cause_event = causal_frame_.cause_event;
             if (!pending_window_.has_value()
-                && !pending_input_.has_value()) {
+                && pending_inputs_.empty()) {
                 // INFO: windows resolved by the same dispatch merge into one
                 //       group, opened when its last member is collected.
                 forming_windows.push_back(std::move(window));
@@ -2420,7 +2463,7 @@ bool MatchInstance::AutoPlayCard(ecs::Entity card, const char* trigger) {
     }
 
     if (result.status == resolver::ResolveStatus::kNeedsInput
-        && result.input_request.has_value() && !pending_input_.has_value()) {
+        && result.input_request.has_value()) {
         InputPause pending;
         pending.target = result.input_request->target.value_or(ecs::Entity{});
         pending.has_target = result.input_request->target.has_value();
@@ -2431,7 +2474,7 @@ bool MatchInstance::AutoPlayCard(ecs::Entity card, const char* trigger) {
         pending.frame = frame;
         pending.system_index = assembly_->systems.size();
         pending.cause_event = causal_frame_.cause_event;
-        pending_input_ = std::move(pending);
+        pending_inputs_.push_back(std::move(pending));
     }
 
     CollectRuns();
@@ -2469,7 +2512,7 @@ void MatchInstance::AppendResult(const resolver::ResolveResult& result,
         next.settle_play = settle_play;
         next.actor = actor;
         next.cause_event = frame.causal.cause_event;
-        pending_input_ = std::move(next);
+        pending_inputs_.push_back(std::move(next));
         return;
     }
     if (result.status == resolver::ResolveStatus::kWindow
@@ -2483,6 +2526,7 @@ void MatchInstance::AppendResult(const resolver::ResolveResult& result,
         next.settle_play = settle_play;
         next.actor = actor;
         next.cause_event = frame.causal.cause_event;
+        next.facts = frame.facts;
         OpenWindow(std::move(next), /*fresh_situation=*/false);
         return;
     }
@@ -2950,8 +2994,8 @@ json MatchInstance::ExportState() const {
 }
 
 bool MatchInstance::OfferedChoice(int64_t bits) const {
-    if (!pending_input_.has_value()) return false;
-    const json& payload = pending_input_->payload;
+    if (pending_inputs_.empty()) return false;
+    const json& payload = pending_inputs_.front().payload;
     if (!payload.is_object()) return false;
     const auto it = payload.find("options");
     if (it == payload.end() || !it->is_array()) return false;
@@ -2964,13 +3008,13 @@ bool MatchInstance::OfferedChoice(int64_t bits) const {
 }
 
 std::optional<nlohmann::json> MatchInstance::PendingInput() const {
-    if (!pending_input_.has_value()) return std::nullopt;
-    return json{{"kind", pending_input_->kind},
-                {"target", EntityJson(pending_input_->target)},
-                {"payload", pending_input_->payload},
-                {"deadline_ms", pending_input_->deadline_ms},
-                {"duration_ms", pending_input_->duration_ms > 0
-                                    ? pending_input_->duration_ms
+    if (pending_inputs_.empty()) return std::nullopt;
+    return json{{"kind", pending_inputs_.front().kind},
+                {"target", EntityJson(pending_inputs_.front().target)},
+                {"payload", pending_inputs_.front().payload},
+                {"deadline_ms", pending_inputs_.front().deadline_ms},
+                {"duration_ms", pending_inputs_.front().duration_ms > 0
+                                    ? pending_inputs_.front().duration_ms
                                     : clock_duration_ms_}};
 }
 
@@ -2992,9 +3036,10 @@ std::vector<PlayEvaluator::WindowView::Member> MatchInstance::WindowFilters()
     if (!pending_window_.has_value()) return filters;
     for (std::size_t member = 0; member < pending_window_->MemberCount();
          ++member) {
-        const resolver::WindowRequest& request =
-            pending_window_->Member(member).request;
-        filters.push_back({request.responders, request.respond_with});
+        const WindowPause& pause = pending_window_->Member(member);
+        const resolver::WindowRequest& request = pause.request;
+        filters.push_back({request.responders, request.respond_with,
+                           request.accepts, &pause.facts, &pause.context});
     }
     return filters;
 }

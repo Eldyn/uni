@@ -1,0 +1,41 @@
+{
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "uni:wild_draw4_penalty",
+    "tags": [
+      "uni:draw_penalty"
+    ],
+    "event": "after:play",
+    "when": "$played.kind == 'uni:wild_draw4'",
+    "steps": [
+      {
+        "prompt": {
+          "kind": "choose_color",
+          "target": "@self"
+        },
+        "id": "pick_color"
+      },
+      {
+        "set": "@match.uni:active_color = $pick_color"
+      },
+      {
+        "if": {
+          "when": "true",
+          "then": [
+            {
+              "draw_cards": {
+                "target": "@next",
+                "count": 4
+              }
+            },
+            {
+              "skip_turn": {
+                "target": "@next"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

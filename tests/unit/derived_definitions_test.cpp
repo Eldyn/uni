@@ -52,7 +52,7 @@ struct TempModsRoot {
 };
 
 std::string ManifestFor(const std::string& id) {
-    return R"({"id":")" + id + R"(","name":"t","version":"1","api":"1"})";
+    return R"({"format_version":"1.0.0","mod":{"identifier":")" + id + R"(","name":"t","version":"1"}})";
 }
 
 std::string SchemaDir() {
@@ -78,8 +78,8 @@ bool HasCheck(const std::vector<LoadError>& errors, const std::string& check) {
 std::string DerivedFile(const std::string& identifier,
                         const std::string& body) {
     return R"({
-  "uni:format_version": "1.0.0",
-  "uni:derived_event": {
+  "format_version": "1.0.0",
+  "derived_event": {
     "uni:description": { "uni:identifier": ")" + identifier + R"(" },
     )" + body + R"(
   }
@@ -187,9 +187,9 @@ TEST_CASE("derived namespace rule: only the uni mod defines derived events") {
 
 TEST_CASE("derived file: a bad shape is a loader error") {
     const LoadResult no_version =
-        LoadUni({{"a", R"({"uni:derived_event": {}})"}});
+        LoadUni({{"a", R"({"derived_event": {}})"}});
     CHECK_FALSE(no_version.ok());
-    CHECK(HasCheck(no_version.errors, "derived.format_version"));
+    CHECK(HasCheck(no_version.errors, "envelope.format_version"));
 
     const LoadResult no_emits = LoadWindow(R"(
       "uni:open_on": [ { "uni:event": "card_played",
@@ -223,7 +223,7 @@ TEST_CASE("derived definition: the schema and the key table agree") {
     REQUIRE(in.is_open());
     const json schema = json::parse(in);
     const json& top = schema.at("properties");
-    CHECK(top.contains("uni:format_version"));
+    CHECK(top.contains("format_version"));
     CHECK(top.contains(std::string(keys::kDerivedEvent)));
     const json& derived =
         top.at(std::string(keys::kDerivedEvent)).at("properties");
@@ -354,8 +354,8 @@ TEST_CASE("derived validation: a streak error comes before a derived error") {
     TempModsRoot root;
     root.Write("uni/mod.json", ManifestFor("uni"));
     root.Write("uni/streaks/s.json", R"({
-  "uni:format_version": "1.0.0",
-  "uni:streak": {
+  "format_version": "1.0.0",
+  "streak": {
     "uni:description": { "uni:identifier": "uni:s" },
     "uni:type": "total",
     "uni:matcher": { "uni:event": "no_such_event" } } })");

@@ -3,6 +3,7 @@
 #include <match/engine/match_assembler.hpp>
 #include <match/resolver.hpp>
 #include <match/rng.hpp>
+#include <match/saturate.hpp>
 #include <match/status.hpp>
 
 #include <algorithm>
@@ -62,17 +63,6 @@ void ReindexHand(ecs::EntityStore& store, ecs::Entity owner,
         in->zone = ecs::ZoneRef{ecs::ZoneKind::kHand, owner};
         in->ordinal = static_cast<uint32_t>(i);
     }
-}
-
-/** @brief Saturating 64-bit add (status totals must not overflow). */
-int64_t SaturateAdd64(int64_t a, int64_t b) {
-    if (b > 0 && a > std::numeric_limits<int64_t>::max() - b) {
-        return std::numeric_limits<int64_t>::max();
-    }
-    if (b < 0 && a < std::numeric_limits<int64_t>::min() - b) {
-        return std::numeric_limits<int64_t>::min();
-    }
-    return a + b;
 }
 
 /** @brief Renumber every pile card's ordinal to its position (top = back). */
@@ -449,7 +439,7 @@ StatusMove MoveStatusInstances(ecs::EntityStore& store, ecs::Entity from,
     for (const ecs::Status& instance : status::List(store, from)) {
         if (std::string_view(instance.status_id) != status_id) continue;
         move.removed.push_back(instance);
-        total = SaturateAdd64(total, instance.magnitude);
+        total = match::SaturatingAdd(total, instance.magnitude);
     }
     if (total <= 0) {
         move.removed.clear();
