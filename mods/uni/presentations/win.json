@@ -1,65 +1,65 @@
 {
   "format_version": "1.0.0",
   "binding": {
-    "uni:description": {
-      "uni:identifier": "uni:win_log"
+    "description": {
+      "identifier": "uni:win_log"
     },
-    "uni:event": "match_ended",
-    "uni:select": "first",
-    "uni:cases": [
+    "event": "match_ended",
+    "select": "first",
+    "cases": [
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "exists",
-            "uni:field": "target"
+            "test": "exists",
+            "field": "target"
           },
           {
-            "uni:test": "equals",
-            "uni:field": "target",
-            "uni:value": "",
-            "uni:negate": true
+            "test": "equals",
+            "field": "target",
+            "value": "",
+            "negate": true
           },
-          { "uni:test": "relation", "uni:role": "target", "uni:relation": "self" }
+          { "test": "relation", "role": "target", "relation": "self" }
         ],
-        "uni:present": {
-          "uni:sounds": [ { "uni:sound": "win" } ],
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "sounds": [ { "sound": "win" } ],
+          "log": {
+            "variants": [
               "uni:log.win_1",
               "uni:log.win_2"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "target"
+                "field": "target"
               }
             }
           }
         }
       },
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "exists",
-            "uni:field": "target"
+            "test": "exists",
+            "field": "target"
           },
           {
-            "uni:test": "equals",
-            "uni:field": "target",
-            "uni:value": "",
-            "uni:negate": true
+            "test": "equals",
+            "field": "target",
+            "value": "",
+            "negate": true
           },
-          { "uni:test": "relation", "uni:role": "target", "uni:relation": "other" }
+          { "test": "relation", "role": "target", "relation": "other" }
         ],
-        "uni:present": {
-          "uni:sounds": [ { "uni:sound": "defeat" } ],
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "sounds": [ { "sound": "defeat" } ],
+          "log": {
+            "variants": [
               "uni:log.win_1",
               "uni:log.win_2"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "target"
+                "field": "target"
               }
             }
           }

@@ -1,18 +1,18 @@
 {
   "format_version": "1.0.0",
   "binding": {
-    "uni:description": { "uni:identifier": "seven_zero:swap_log" },
-    "uni:event": "hands_swapped",
-    "uni:select": "first",
-    "uni:cases": [
+    "description": { "identifier": "seven_zero:swap_log" },
+    "event": "hands_swapped",
+    "select": "first",
+    "cases": [
       {
-        "uni:tests": [],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": ["seven_zero:swap_1", "seven_zero:swap_2"],
-            "uni:params": {
-              "source": { "uni:field": "source" },
-              "target": { "uni:field": "target" }
+        "tests": [],
+        "present": {
+          "log": {
+            "variants": ["seven_zero:swap_1", "seven_zero:swap_2"],
+            "params": {
+              "source": { "field": "source" },
+              "target": { "field": "target" }
             }
           }
         }

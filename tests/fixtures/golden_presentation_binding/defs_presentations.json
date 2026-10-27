@@ -1,5 +1,5 @@
 {
-  "defs_digest": "f7194010371c2718",
+  "defs_digest": "a4a8e075a555092f",
   "events": [
     {
       "context": [],
@@ -28,7 +28,7 @@
   ],
   "mods": [
     {
-      "hash": "8d6afdad19d06b5f54f4637a288fce9f169323510e87ca604e282a5d2b69ce02",
+      "hash": "9a2a1918b176c0563cc31dbb05c792d5b1eb7c121d1262418dda8918b96fee78",
       "id": "fixture_mod",
       "index": 0,
       "version": "2.5.0"
@@ -55,13 +55,11 @@
       ]
     },
     {
-      "def_hash": "21305a847f69c32b",
-      "id": "fixture_mod:apple_shown",
-      "uni:binding": {
-        "uni:cases": [
+      "binding": {
+        "cases": [
           {
-            "uni:present": {
-              "uni:beats": [
+            "present": {
+              "beats": [
                 [
                   {
                     "op": "shake",
@@ -80,64 +78,66 @@
                   }
                 ]
               ],
-              "uni:glossary": "fixture_mod:apple",
-              "uni:log": {
-                "uni:params": {
+              "glossary": "fixture_mod:apple",
+              "log": {
+                "params": {
                   "count": {
-                    "uni:field": "count"
+                    "field": "count"
                   }
                 },
-                "uni:variants": [
+                "variants": [
                   "fixture_apple_you_1",
                   "fixture_apple_you_2"
                 ]
               },
-              "uni:sounds": [
+              "sounds": [
                 {
-                  "uni:sound": "sfx.ui.tick",
-                  "uni:volume": 0.8
+                  "sound": "sfx.ui.tick",
+                  "volume": 0.8
                 }
               ]
             },
-            "uni:tests": [
+            "tests": [
               {
-                "uni:relation": "self",
-                "uni:role": "actor",
-                "uni:test": "relation"
+                "relation": "self",
+                "role": "actor",
+                "test": "relation"
               }
             ]
           },
           {
-            "uni:present": {
-              "uni:log": {
-                "uni:params": {
+            "present": {
+              "log": {
+                "params": {
                   "count": {
-                    "uni:field": "count"
+                    "field": "count"
                   },
                   "name": {
-                    "uni:actor": true
+                    "actor": true
                   }
                 },
-                "uni:variants": [
+                "variants": [
                   "fixture_apple_other"
                 ]
               }
             },
-            "uni:tests": [
+            "tests": [
               {
-                "uni:relation": "other",
-                "uni:role": "actor",
-                "uni:test": "relation"
+                "relation": "other",
+                "role": "actor",
+                "test": "relation"
               }
             ]
           }
         ],
-        "uni:description": {
-          "uni:identifier": "fixture_mod:apple_shown"
+        "description": {
+          "identifier": "fixture_mod:apple_shown"
         },
-        "uni:event": "fixture_mod:apple_eaten"
+        "event": "fixture_mod:apple_eaten"
       },
-      "uni:format_version": "1.0.0"
+      "def_hash": "71a827a36a8e3f45",
+      "format_version": "1.0.0",
+      "id": "fixture_mod:apple_shown"
     }
   ]
 }

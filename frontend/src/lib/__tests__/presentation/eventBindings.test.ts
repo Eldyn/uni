@@ -24,17 +24,17 @@ function entry(
 	return {
 		id,
 		def_hash: "0123456789abcdef",
-		"uni:format_version": "1.0.0",
-		"uni:binding": {
-			"uni:description": { "uni:identifier": id },
-			"uni:event": event,
-			"uni:cases": cases
+		format_version: "1.0.0",
+		binding: {
+			description: { identifier: id },
+			event: event,
+			cases: cases
 		}
 	};
 }
 
 const logOnly = (variants = ["k"], params: Record<string, unknown> = {}) => ({
-	"uni:log": { "uni:variants": variants, "uni:params": params }
+	log: { variants: variants, params: params }
 });
 
 function registryOf(...entries: Record<string, unknown>[]): BindingRegistry {
@@ -61,9 +61,7 @@ function linesOf(
 	subject: ClientEvent = event(),
 	viewer: Viewer = viewerOf("ann")
 ): number {
-	const registry = registryOf(
-		entry([{ "uni:tests": tests, "uni:present": logOnly() }], subject.id)
-	);
+	const registry = registryOf(entry([{ tests: tests, present: logOnly() }], subject.id));
 	return presentEvent(registry, subject, viewer).length;
 }
 
@@ -112,12 +110,12 @@ describe("parseBinding", () => {
 		const binding = parseBinding(
 			entry([
 				{
-					"uni:tests": [{ "uni:test": "exists", "uni:field": "count" }],
-					"uni:present": {
-						"uni:beats": [[{ op: "shake", target: "screen" }]],
-						"uni:sounds": [{ "uni:sound": "sfx.ui.tick", "uni:volume": 0.5 }],
-						...logOnly(["a", "b"], { n: { "uni:field": "count" } }),
-						"uni:glossary": "my_mod:apple"
+					tests: [{ test: "exists", field: "count" }],
+					present: {
+						beats: [[{ op: "shake", target: "screen" }]],
+						sounds: [{ sound: "sfx.ui.tick", volume: 0.5 }],
+						...logOnly(["a", "b"], { n: { field: "count" } }),
+						glossary: "my_mod:apple"
 					}
 				}
 			])
@@ -140,10 +138,10 @@ describe("parseBinding", () => {
 			"text",
 			[],
 			{ id: "x" },
-			{ id: "x", "uni:binding": [] },
-			{ id: "x", "uni:binding": { "uni:event": "e" } },
-			{ id: "x", "uni:binding": { "uni:event": "e", "uni:cases": "no" } },
-			{ id: 5, "uni:binding": { "uni:event": "e", "uni:cases": [] } }
+			{ id: "x", binding: [] },
+			{ id: "x", binding: { event: "e" } },
+			{ id: "x", binding: { event: "e", cases: "no" } },
+			{ id: 5, binding: { event: "e", cases: [] } }
 		]) {
 			expect(parseBinding(raw)).toBeNull();
 		}
@@ -151,7 +149,7 @@ describe("parseBinding", () => {
 
 	it("drops a malformed case and keeps the others", () => {
 		const binding = parseBinding(
-			entry(["nonsense", { "uni:present": logOnly() }, { "uni:present": { "uni:glossary": 5 } }])
+			entry(["nonsense", { present: logOnly() }, { present: { glossary: 5 } }])
 		);
 		expect(binding?.cases.length).toBeGreaterThanOrEqual(1);
 	});
@@ -160,9 +158,9 @@ describe("parseBinding", () => {
 describe("BindingRegistry", () => {
 	it("finds the bindings of one event id", () => {
 		const registry = registryOf(
-			entry([{ "uni:present": logOnly() }], "my_mod:apple_eaten", "my_mod:a"),
-			entry([{ "uni:present": logOnly() }], "turn_skipped", "my_mod:b"),
-			entry([{ "uni:present": logOnly() }], "my_mod:apple_eaten", "my_mod:c")
+			entry([{ present: logOnly() }], "my_mod:apple_eaten", "my_mod:a"),
+			entry([{ present: logOnly() }], "turn_skipped", "my_mod:b"),
+			entry([{ present: logOnly() }], "my_mod:apple_eaten", "my_mod:c")
 		);
 		expect(registry.forEvent("my_mod:apple_eaten").map((b) => b.id)).toEqual([
 			"my_mod:a",
@@ -173,13 +171,13 @@ describe("BindingRegistry", () => {
 	});
 
 	it("replaces the bindings when a new defs packet comes", () => {
-		const registry = registryOf(entry([{ "uni:present": logOnly() }]));
+		const registry = registryOf(entry([{ present: logOnly() }]));
 		registry.ingestDefs({ presentations: [] });
 		expect(registry.size).toBe(0);
 	});
 
 	it("tolerates a defs packet without presentations", () => {
-		const registry = registryOf(entry([{ "uni:present": logOnly() }]));
+		const registry = registryOf(entry([{ present: logOnly() }]));
 		registry.ingestDefs({});
 		registry.ingestDefs(null);
 		expect(registry.size).toBe(0);
@@ -188,7 +186,7 @@ describe("BindingRegistry", () => {
 	it("skips the old style entries of the same array", () => {
 		const registry = registryOf(
 			{ id: "t:lsd", target: "hand", modifiers: [], def_hash: "x" },
-			entry([{ "uni:present": logOnly() }])
+			entry([{ present: logOnly() }])
 		);
 		expect(registry.size).toBe(1);
 	});
@@ -196,49 +194,47 @@ describe("BindingRegistry", () => {
 
 describe("matcher tests", () => {
 	it("equals compares a payload field with a value", () => {
-		const test = { "uni:test": "equals", "uni:field": "count", "uni:value": 3 };
+		const test = { test: "equals", field: "count", value: 3 };
 		expect(linesOf([test])).toBe(1);
-		expect(linesOf([{ ...test, "uni:value": 4 }])).toBe(0);
-		expect(linesOf([{ ...test, "uni:value": "3" }])).toBe(0);
+		expect(linesOf([{ ...test, value: 4 }])).toBe(0);
+		expect(linesOf([{ ...test, value: "3" }])).toBe(0);
 	});
 
 	it("in tests a payload field against a list", () => {
-		const test = { "uni:test": "in", "uni:field": "target", "uni:values": ["bob", "cy"] };
+		const test = { test: "in", field: "target", values: ["bob", "cy"] };
 		expect(linesOf([test])).toBe(1);
-		expect(linesOf([{ ...test, "uni:values": ["cy"] }])).toBe(0);
+		expect(linesOf([{ ...test, values: ["cy"] }])).toBe(0);
 	});
 
 	it("exists tests that a payload field is present", () => {
-		expect(linesOf([{ "uni:test": "exists", "uni:field": "count" }])).toBe(1);
-		expect(linesOf([{ "uni:test": "exists", "uni:field": "color" }])).toBe(0);
+		expect(linesOf([{ test: "exists", field: "count" }])).toBe(1);
+		expect(linesOf([{ test: "exists", field: "color" }])).toBe(0);
 	});
 
 	it("exists is false for a field that the server left out for this viewer", () => {
 		const projected = event({ payload: { target: "bob" } });
-		expect(linesOf([{ "uni:test": "exists", "uni:field": "color" }], projected)).toBe(0);
-		expect(
-			linesOf([{ "uni:test": "equals", "uni:field": "color", "uni:value": "red" }], projected)
-		).toBe(0);
+		expect(linesOf([{ test: "exists", field: "color" }], projected)).toBe(0);
+		expect(linesOf([{ test: "equals", field: "color", value: "red" }], projected)).toBe(0);
 	});
 
 	it("has_tag tests the tags array of the payload", () => {
 		const tagged = event({ payload: { tags: ["my_mod:fruit", "uni:skip"] } });
-		const test = { "uni:test": "has_tag", "uni:tag": "my_mod:fruit" };
+		const test = { test: "has_tag", tag: "my_mod:fruit" };
 		expect(linesOf([test], tagged)).toBe(1);
-		expect(linesOf([{ ...test, "uni:tag": "my_mod:meat" }], tagged)).toBe(0);
+		expect(linesOf([{ ...test, tag: "my_mod:meat" }], tagged)).toBe(0);
 		expect(linesOf([test], event())).toBe(0);
 		expect(linesOf([test], event({ payload: { tags: "my_mod:fruit" } }))).toBe(0);
 	});
 
 	it("negate inverts a test, also for an absent field", () => {
-		const exists = { "uni:test": "exists", "uni:field": "color", "uni:negate": true };
+		const exists = { test: "exists", field: "color", negate: true };
 		expect(linesOf([exists])).toBe(1);
-		expect(linesOf([{ ...exists, "uni:field": "count" }])).toBe(0);
+		expect(linesOf([{ ...exists, field: "count" }])).toBe(0);
 	});
 
 	it("needs every test of a case to hold", () => {
-		const yes = { "uni:test": "exists", "uni:field": "count" };
-		const no = { "uni:test": "exists", "uni:field": "color" };
+		const yes = { test: "exists", field: "count" };
+		const no = { test: "exists", field: "color" };
 		expect(linesOf([yes, yes])).toBe(1);
 		expect(linesOf([yes, no])).toBe(0);
 	});
@@ -248,15 +244,15 @@ describe("matcher tests", () => {
 	});
 
 	it("does not apply a case with an unknown test word", () => {
-		expect(linesOf([{ "uni:test": "greater_than", "uni:field": "count" }])).toBe(0);
+		expect(linesOf([{ test: "greater_than", field: "count" }])).toBe(0);
 	});
 });
 
 describe("relation", () => {
 	const relation = (role: string, value: string) => ({
-		"uni:test": "relation",
-		"uni:role": role,
-		"uni:relation": value
+		test: "relation",
+		role: role,
+		relation: value
 	});
 	const cases: {
 		name: string;
@@ -372,10 +368,10 @@ describe("relation", () => {
 	});
 
 	it("supports negate", () => {
-		expect(linesOf([{ ...relation("actor", "self"), "uni:negate": true }])).toBe(0);
-		expect(
-			linesOf([{ ...relation("actor", "self"), "uni:negate": true }], event(), viewerOf("cy"))
-		).toBe(1);
+		expect(linesOf([{ ...relation("actor", "self"), negate: true }])).toBe(0);
+		expect(linesOf([{ ...relation("actor", "self"), negate: true }], event(), viewerOf("cy"))).toBe(
+			1
+		);
 	});
 });
 
@@ -383,12 +379,12 @@ describe("presentEvent outputs", () => {
 	it("runs every case whose tests hold, in file order", () => {
 		const registry = registryOf(
 			entry([
-				{ "uni:present": logOnly(["first"]) },
+				{ present: logOnly(["first"]) },
 				{
-					"uni:tests": [{ "uni:test": "exists", "uni:field": "color" }],
-					"uni:present": logOnly(["skipped"])
+					tests: [{ test: "exists", field: "color" }],
+					present: logOnly(["skipped"])
 				},
-				{ "uni:present": logOnly(["third"]) }
+				{ present: logOnly(["third"]) }
 			])
 		);
 		const keys = presentEvent(registry, event(), viewerOf("ann")).map((o) => o.line?.key);
@@ -396,7 +392,7 @@ describe("presentEvent outputs", () => {
 	});
 
 	it("gives nothing for an event with no binding", () => {
-		const registry = registryOf(entry([{ "uni:present": logOnly() }]));
+		const registry = registryOf(entry([{ present: logOnly() }]));
 		expect(presentEvent(registry, event({ id: "turn_skipped" }), viewerOf("ann"))).toEqual([]);
 	});
 
@@ -404,15 +400,15 @@ describe("presentEvent outputs", () => {
 		const registry = registryOf(
 			entry([
 				{
-					"uni:present": {
-						"uni:beats": [
+					present: {
+						beats: [
 							[
 								{ op: "shake", target: "screen" },
 								{ op: "emitSound", target: "screen", payload: { sound: "x" }, atS: 0.2 }
 							]
 						],
-						"uni:sounds": [{ "uni:sound": "sfx.ui.tick", "uni:pitch": 1.1 }],
-						"uni:glossary": "my_mod:apple"
+						sounds: [{ sound: "sfx.ui.tick", pitch: 1.1 }],
+						glossary: "my_mod:apple"
 					}
 				}
 			])
@@ -434,8 +430,8 @@ describe("presentEvent outputs", () => {
 		const registry = registryOf(
 			entry([
 				{
-					"uni:present": {
-						"uni:beats": [[{ op: "shake", target: "$payload.target" }]]
+					present: {
+						beats: [[{ op: "shake", target: "$payload.target" }]]
 					}
 				}
 			])
@@ -448,8 +444,8 @@ describe("presentEvent outputs", () => {
 		const registry = registryOf(
 			entry([
 				{
-					"uni:present": {
-						"uni:beats": [
+					present: {
+						beats: [
 							[
 								{ op: "shake", target: "$payload.color" },
 								{ op: "shake", target: "screen" }
@@ -467,9 +463,9 @@ describe("presentEvent outputs", () => {
 		const registry = registryOf(
 			entry([
 				{
-					"uni:present": {
-						"uni:beats": [[{ op: "shake", target: "$payload.color" }]],
-						"uni:glossary": "my_mod:apple"
+					present: {
+						beats: [[{ op: "shake", target: "$payload.color" }]],
+						glossary: "my_mod:apple"
 					}
 				}
 			])
@@ -482,8 +478,8 @@ describe("presentEvent outputs", () => {
 		const registry = registryOf(
 			entry([
 				{
-					"uni:present": {
-						"uni:beats": [[{ op: "shake", target: "$payload.target" }]]
+					present: {
+						beats: [[{ op: "shake", target: "$payload.target" }]]
 					}
 				}
 			])
@@ -499,12 +495,12 @@ describe("play log line", () => {
 	const registry = registryOf(
 		entry([
 			{
-				"uni:present": logOnly(variants, {
-					count: { "uni:field": "count" },
-					who: { "uni:actor": true },
-					label: { "uni:value": "fixed" },
-					missing: { "uni:field": "color" },
-					flag: { "uni:field": "lucky" }
+				present: logOnly(variants, {
+					count: { field: "count" },
+					who: { actor: true },
+					label: { value: "fixed" },
+					missing: { field: "color" },
+					flag: { field: "lucky" }
 				})
 			}
 		])
@@ -555,9 +551,9 @@ describe("play log line", () => {
 		const hostile = registryOf(
 			entry([
 				{
-					"uni:present": logOnly(["k"], {
-						name: { "uni:field": "target" },
-						who: { "uni:actor": true }
+					present: logOnly(["k"], {
+						name: { field: "target" },
+						who: { actor: true }
 					})
 				}
 			])
@@ -583,7 +579,7 @@ describe("play log line", () => {
 
 	it("adds the glossary key as the glossary parameter", () => {
 		const withGlossary = registryOf(
-			entry([{ "uni:present": { ...logOnly(), "uni:glossary": "my_mod:apple" } }])
+			entry([{ present: { ...logOnly(), glossary: "my_mod:apple" } }])
 		);
 		const [output] = presentEvent(withGlossary, event(), viewerOf("ann"));
 		expect(output?.line?.params.glossary).toBe("my_mod:apple");
@@ -594,12 +590,12 @@ describe("play log line", () => {
 		const byRelation = registryOf(
 			entry([
 				{
-					"uni:tests": [{ "uni:test": "relation", "uni:role": "actor", "uni:relation": "self" }],
-					"uni:present": logOnly(["you"])
+					tests: [{ test: "relation", role: "actor", relation: "self" }],
+					present: logOnly(["you"])
 				},
 				{
-					"uni:tests": [{ "uni:test": "relation", "uni:role": "actor", "uni:relation": "other" }],
-					"uni:present": logOnly(["them"])
+					tests: [{ test: "relation", role: "actor", relation: "other" }],
+					present: logOnly(["them"])
 				}
 			])
 		);
@@ -640,10 +636,7 @@ describe("clientEventOf context", () => {
 
 describe("numeric test words", () => {
 	const countIs = (word: string, value: number, count: number): number =>
-		linesOf(
-			[{ "uni:test": word, "uni:field": "count", "uni:value": value }],
-			event({ payload: { count } })
-		);
+		linesOf([{ test: word, field: "count", value: value }], event({ payload: { count } }));
 
 	it("gt holds only above the value", () => {
 		expect(countIs("gt", 3, 4)).toBe(1);
@@ -663,11 +656,11 @@ describe("numeric test words", () => {
 	});
 	it("is false when the field is not a number", () => {
 		const subject = event({ payload: { count: "many" } });
-		expect(linesOf([{ "uni:test": "gt", "uni:field": "count", "uni:value": 1 }], subject)).toBe(0);
+		expect(linesOf([{ test: "gt", field: "count", value: 1 }], subject)).toBe(0);
 	});
 	it("is false when the field is missing", () => {
 		const subject = event({ payload: {} });
-		expect(linesOf([{ "uni:test": "lt", "uni:field": "count", "uni:value": 1 }], subject)).toBe(0);
+		expect(linesOf([{ test: "lt", field: "count", value: 1 }], subject)).toBe(0);
 	});
 });
 
@@ -677,19 +670,19 @@ describe("caused_by", () => {
 	const cause = (payload: Record<string, unknown> = {}) => ({ id: "card_played", payload });
 
 	it("holds when the cause event has the id", () => {
-		const tests = [{ "uni:test": "caused_by", "uni:value": "card_played" }];
+		const tests = [{ test: "caused_by", value: "card_played" }];
 		expect(linesOf(tests, caused(cause()))).toBe(1);
 		expect(linesOf(tests, caused({ id: "turn_skipped", payload: {} }))).toBe(0);
 	});
 
 	it("is false when the cause event is unknown", () => {
-		const tests = [{ "uni:test": "caused_by", "uni:value": "card_played" }];
+		const tests = [{ test: "caused_by", value: "card_played" }];
 		expect(linesOf(tests, caused(undefined))).toBe(0);
 		expect(linesOf(tests, event())).toBe(0);
 	});
 
 	it("needs the tag in the cause payload when given", () => {
-		const tests = [{ "uni:test": "caused_by", "uni:value": "card_played", "uni:tag": "wild" }];
+		const tests = [{ test: "caused_by", value: "card_played", tag: "wild" }];
 		expect(linesOf(tests, caused(cause({ tags: ["wild", "x"] })))).toBe(1);
 		expect(linesOf(tests, caused(cause({ tags: ["x"] })))).toBe(0);
 		expect(linesOf(tests, caused(cause({ tags: "wild" })))).toBe(0);
@@ -697,7 +690,7 @@ describe("caused_by", () => {
 	});
 
 	it("negate flips the result", () => {
-		const tests = [{ "uni:test": "caused_by", "uni:value": "card_played", "uni:negate": true }];
+		const tests = [{ test: "caused_by", value: "card_played", negate: true }];
 		expect(linesOf(tests, caused(cause()))).toBe(0);
 		expect(linesOf(tests, caused(undefined))).toBe(1);
 	});
@@ -706,8 +699,8 @@ describe("caused_by", () => {
 		const registry = registryOf(
 			entry([
 				{
-					"uni:tests": [{ "uni:test": "caused_by", "uni:value": "card_played" }],
-					"uni:present": logOnly()
+					tests: [{ test: "caused_by", value: "card_played" }],
+					present: logOnly()
 				}
 			])
 		);
@@ -720,9 +713,9 @@ describe("caused_by", () => {
 
 describe("caused_by ancestor", () => {
 	const ancestorTest = (value: string, extra: Test = {}) => ({
-		"uni:test": "caused_by",
-		"uni:value": value,
-		"uni:ancestor": true,
+		test: "caused_by",
+		value: value,
+		ancestor: true,
 		...extra
 	});
 	/** The runner memory, keyed by sequence: card_played -> spark -> echo. */
@@ -735,11 +728,11 @@ describe("caused_by ancestor", () => {
 		{ sequence: 2, id: "my_mod:spark", cause: 1, payload: { player: "bob" } },
 		{ sequence: 3, id: "my_mod:echo", cause: 2, payload: { player: "cy" } }
 	];
-	const causeParams = { player: { "uni:field": "player", "uni:cause": true } };
+	const causeParams = { player: { field: "player", cause: true } };
 
 	function paramsOf(tests: Test[], subject: ClientEvent): Record<string, string | number> {
 		const registry = registryOf(
-			entry([{ "uni:tests": tests, "uni:present": logOnly(["k"], causeParams) }], subject.id)
+			entry([{ tests: tests, present: logOnly(["k"], causeParams) }], subject.id)
 		);
 		const line = presentEvent(
 			registry,
@@ -752,7 +745,7 @@ describe("caused_by ancestor", () => {
 	}
 
 	function holds(tests: Test[], subject: ClientEvent): boolean {
-		const registry = registryOf(entry([{ "uni:tests": tests, "uni:present": logOnly() }], subject.id));
+		const registry = registryOf(entry([{ tests: tests, present: logOnly() }], subject.id));
 		return (
 			presentEvent(registry, subject, viewerOf("ann"), undefined, memoryOf(...chain())).length === 1
 		);
@@ -767,14 +760,14 @@ describe("caused_by ancestor", () => {
 	});
 
 	it("needs the tag on the matched ancestor", () => {
-		const withTag = (tag: string) => holds([ancestorTest("card_played", { "uni:tag": tag })], subject());
+		const withTag = (tag: string) => holds([ancestorTest("card_played", { tag: tag })], subject());
 		expect(withTag("wild")).toBe(true);
 		expect(withTag("red")).toBe(false);
 	});
 
 	it("is false without a runner that remembers the chain", () => {
 		const registry = registryOf(
-			entry([{ "uni:tests": [ancestorTest("card_played")], "uni:present": logOnly() }], subject().id)
+			entry([{ tests: [ancestorTest("card_played")], present: logOnly() }], subject().id)
 		);
 		expect(presentEvent(registry, subject(), viewerOf("ann")).length).toBe(0);
 	});
@@ -786,10 +779,7 @@ describe("caused_by ancestor", () => {
 	it("lets the first caused_by test that is not negated supply the match", () => {
 		expect(
 			paramsOf(
-				[
-					{ "uni:test": "caused_by", "uni:value": "my_mod:spark", "uni:negate": true },
-					ancestorTest("card_played")
-				],
+				[{ test: "caused_by", value: "my_mod:spark", negate: true }, ancestorTest("card_played")],
 				subject()
 			)
 		).toEqual({ player: "ann" });
@@ -801,32 +791,32 @@ describe("actor source", () => {
 		event({ actor, payload: { field: "x" } });
 
 	it("exists holds only when the envelope has an actor", () => {
-		const tests = [{ "uni:test": "exists", "uni:actor": true }];
+		const tests = [{ test: "exists", actor: true }];
 		expect(linesOf(tests, withActor("ann"))).toBe(1);
 		expect(linesOf(tests, withActor(undefined))).toBe(0);
 	});
 
 	it("negate holds when the envelope has no actor", () => {
-		const tests = [{ "uni:test": "exists", "uni:actor": true, "uni:negate": true }];
+		const tests = [{ test: "exists", actor: true, negate: true }];
 		expect(linesOf(tests, withActor(undefined))).toBe(1);
 		expect(linesOf(tests, withActor("ann"))).toBe(0);
 	});
 
 	it("equals compares the actor", () => {
-		const tests = [{ "uni:test": "equals", "uni:actor": true, "uni:value": "ann" }];
+		const tests = [{ test: "equals", actor: true, value: "ann" }];
 		expect(linesOf(tests, withActor("ann"))).toBe(1);
 		expect(linesOf(tests, withActor("bob"))).toBe(0);
 		expect(linesOf(tests, withActor(undefined))).toBe(0);
 	});
 
 	it("in matches the actor against a list", () => {
-		const tests = [{ "uni:test": "in", "uni:actor": true, "uni:values": ["ann", "cy"] }];
+		const tests = [{ test: "in", actor: true, values: ["ann", "cy"] }];
 		expect(linesOf(tests, withActor("cy"))).toBe(1);
 		expect(linesOf(tests, withActor("bob"))).toBe(0);
 	});
 
 	it("a payload field test ignores the actor", () => {
-		const tests = [{ "uni:test": "exists", "uni:field": "missing" }];
+		const tests = [{ test: "exists", field: "missing" }];
 		expect(linesOf(tests, withActor("ann"))).toBe(0);
 	});
 });
@@ -836,16 +826,14 @@ describe("streak source", () => {
 		event({ payload: { target: "bob" }, context });
 
 	it("ignores inherited property names as keys", () => {
-		const tests = [
-			{ "uni:test": "exists", "uni:streak": "uni:draw_run", "uni:key_field": "target" }
-		];
+		const tests = [{ test: "exists", streak: "uni:draw_run", key_field: "target" }];
 		expect(
 			linesOf(tests, event({ payload: { target: "constructor" }, context: { "uni:draw_run": {} } }))
 		).toBe(0);
 	});
 
 	it("tests a global streak value", () => {
-		const tests = [{ "uni:test": "gte", "uni:streak": "uni:skip_run", "uni:value": 3 }];
+		const tests = [{ test: "gte", streak: "uni:skip_run", value: 3 }];
 		expect(linesOf(tests, withContext({ "uni:skip_run": 3 }))).toBe(1);
 		expect(linesOf(tests, withContext({ "uni:skip_run": 2 }))).toBe(0);
 	});
@@ -853,10 +841,10 @@ describe("streak source", () => {
 	it("tests a per-seat streak by the key in a payload field", () => {
 		const tests = [
 			{
-				"uni:test": "gte",
-				"uni:streak": "uni:draw_run",
-				"uni:key_field": "target",
-				"uni:value": 4
+				test: "gte",
+				streak: "uni:draw_run",
+				key_field: "target",
+				value: 4
 			}
 		];
 		expect(linesOf(tests, withContext({ "uni:draw_run": { bob: 4 } }))).toBe(1);
@@ -867,25 +855,23 @@ describe("streak source", () => {
 	it("tests an object streak by a literal key", () => {
 		const tests = [
 			{
-				"uni:test": "equals",
-				"uni:streak": "uni:last_wild_color",
-				"uni:key": "previous",
-				"uni:value": "red"
+				test: "equals",
+				streak: "uni:last_wild_color",
+				key: "previous",
+				value: "red"
 			}
 		];
 		expect(linesOf(tests, withContext({ "uni:last_wild_color": { previous: "red" } }))).toBe(1);
 	});
 
 	it("negate flips a missing streak value to true", () => {
-		const tests = [
-			{ "uni:test": "gte", "uni:streak": "uni:skip_run", "uni:value": 3, "uni:negate": true }
-		];
+		const tests = [{ test: "gte", streak: "uni:skip_run", value: 3, negate: true }];
 		expect(linesOf(tests, withContext({}))).toBe(1);
 		expect(linesOf(tests, withContext({ "uni:skip_run": 5 }))).toBe(0);
 	});
 
 	it("is false when the event has no context", () => {
-		const tests = [{ "uni:test": "gte", "uni:streak": "uni:skip_run", "uni:value": 0 }];
+		const tests = [{ test: "gte", streak: "uni:skip_run", value: 0 }];
 		expect(linesOf(tests, event())).toBe(0);
 	});
 
@@ -893,9 +879,9 @@ describe("streak source", () => {
 		const registry = registryOf(
 			entry([
 				{
-					"uni:present": logOnly(["k"], {
-						run: { "uni:streak": "uni:skip_run" },
-						prev: { "uni:streak": "uni:last_wild_color", "uni:key": "previous" }
+					present: logOnly(["k"], {
+						run: { streak: "uni:skip_run" },
+						prev: { streak: "uni:last_wild_color", key: "previous" }
 					})
 				}
 			])
@@ -911,7 +897,7 @@ describe("streak source", () => {
 
 	it("leaves a param out when the streak value is missing", () => {
 		const registry = registryOf(
-			entry([{ "uni:present": logOnly(["k"], { run: { "uni:streak": "uni:skip_run" } }) }])
+			entry([{ present: logOnly(["k"], { run: { streak: "uni:skip_run" } }) }])
 		);
 		const outputs = presentEvent(registry, event(), viewerOf("ann"));
 		expect(outputs[0]?.line?.params).not.toHaveProperty("run");
@@ -921,15 +907,15 @@ describe("streak source", () => {
 describe("select mode", () => {
 	const twoCases = [
 		{
-			"uni:tests": [{ "uni:test": "gte", "uni:field": "count", "uni:value": 3 }],
-			"uni:present": logOnly(["big"])
+			tests: [{ test: "gte", field: "count", value: 3 }],
+			present: logOnly(["big"])
 		},
-		{ "uni:present": logOnly(["small"]) }
+		{ present: logOnly(["small"]) }
 	];
 	const withSelect = (select?: string) => {
 		const raw = entry(twoCases);
 		if (select !== undefined) {
-			(raw["uni:binding"] as Record<string, unknown>)["uni:select"] = select;
+			(raw["binding"] as Record<string, unknown>)["select"] = select;
 		}
 		return registryOf(raw);
 	};
@@ -947,7 +933,7 @@ describe("select mode", () => {
 	});
 	it("gives nothing with first when no case matches", () => {
 		const raw = entry([twoCases[0]]);
-		(raw["uni:binding"] as Record<string, unknown>)["uni:select"] = "first";
+		(raw["binding"] as Record<string, unknown>)["select"] = "first";
 		expect(keys(registryOf(raw), 1)).toEqual([]);
 	});
 });
@@ -957,9 +943,9 @@ describe("bound line escaping", () => {
 		const registry = registryOf(
 			entry([
 				{
-					"uni:present": logOnly(["k"], {
-						who: { "uni:field": "name" },
-						by: { "uni:actor": true }
+					present: logOnly(["k"], {
+						who: { field: "name" },
+						by: { actor: true }
 					})
 				}
 			])
@@ -977,39 +963,39 @@ describe("bound line escaping", () => {
 
 describe("param default", () => {
 	const paramsOf = (param: Record<string, unknown>, subject: ClientEvent) => {
-		const registry = registryOf(entry([{ "uni:present": logOnly(["k"], { p: param }) }]));
+		const registry = registryOf(entry([{ present: logOnly(["k"], { p: param }) }]));
 		return presentEvent(registry, subject, viewerOf("ann"))[0]?.line?.params;
 	};
 	const withContext = (context: Record<string, unknown>): ClientEvent =>
 		event({ payload: { target: "bob" }, context });
 
 	it("uses an empty string default when the streak value is missing", () => {
-		const param = { "uni:streak": "uni:skip_run", "uni:default": "" };
+		const param = { streak: "uni:skip_run", default: "" };
 		expect(paramsOf(param, event())?.p).toBe("");
 	});
 
 	it("keeps a number default as a number", () => {
-		const param = { "uni:streak": "uni:skip_run", "uni:default": 0 };
+		const param = { streak: "uni:skip_run", default: 0 };
 		expect(paramsOf(param, event())?.p).toBe(0);
 	});
 
 	it("prefers a present value over the default", () => {
-		const param = { "uni:streak": "uni:skip_run", "uni:default": 0 };
+		const param = { streak: "uni:skip_run", default: 0 };
 		expect(paramsOf(param, withContext({ "uni:skip_run": 3 }))?.p).toBe(3);
 	});
 
 	it("uses the default when a field is missing", () => {
-		const param = { "uni:field": "missing", "uni:default": "none" };
+		const param = { field: "missing", default: "none" };
 		expect(paramsOf(param, event())?.p).toBe("none");
 	});
 
 	it("escapes a string default", () => {
-		const param = { "uni:field": "missing", "uni:default": "[c=red]x[/c]" };
+		const param = { field: "missing", default: "[c=red]x[/c]" };
 		expect(paramsOf(param, event())?.p).toBe("\\[c=red]x\\[/c]");
 	});
 
 	it("leaves the param out with no default", () => {
-		expect(paramsOf({ "uni:field": "missing" }, event())).not.toHaveProperty("p");
+		expect(paramsOf({ field: "missing" }, event())).not.toHaveProperty("p");
 	});
 });
 
@@ -1020,74 +1006,74 @@ describe("card part params", () => {
 		subject: ClientEvent,
 		resolveCard?: CardResolver
 	) => {
-		const registry = registryOf(entry([{ "uni:present": logOnly(["k"], { p: param }) }]));
+		const registry = registryOf(entry([{ present: logOnly(["k"], { p: param }) }]));
 		return presentEvent(registry, subject, viewerOf("ann"), resolveCard)[0]?.line?.params;
 	};
 	const withCard = (card: unknown): ClientEvent => event({ payload: { card } });
 
 	it("reads the kind id of the card", () => {
-		const param = { "uni:field": "card", "uni:card_part": "kind" };
+		const param = { field: "card", card_part: "kind" };
 		expect(paramsOf(param, withCard(5), zap)?.p).toBe("my_mod:zap");
 	});
 
 	it("reads the color of the card", () => {
-		const param = { "uni:field": "card", "uni:card_part": "color" };
+		const param = { field: "card", card_part: "color" };
 		expect(paramsOf(param, withCard(5), zap)?.p).toBe("red");
 	});
 
 	it("passes the card bits to the resolver", () => {
 		const resolver = vi.fn(zap);
-		paramsOf({ "uni:field": "card", "uni:card_part": "kind" }, withCard(77), resolver);
+		paramsOf({ field: "card", card_part: "kind" }, withCard(77), resolver);
 		expect(resolver).toHaveBeenCalledWith(77);
 	});
 
 	it("escapes the resolved text", () => {
-		const param = { "uni:field": "card", "uni:card_part": "kind" };
+		const param = { field: "card", card_part: "kind" };
 		const hostile = () => ({ kind: "[c=red]x[/c]", color: "red" });
 		expect(paramsOf(param, withCard(5), hostile)?.p).toBe("\\[c=red]x\\[/c]");
 	});
 
 	it("gives no param when the resolver finds no card", () => {
-		const param = { "uni:field": "card", "uni:card_part": "kind" };
+		const param = { field: "card", card_part: "kind" };
 		expect(paramsOf(param, withCard(5), () => undefined)).not.toHaveProperty("p");
 	});
 
 	it("gives no param without a resolver", () => {
-		const param = { "uni:field": "card", "uni:card_part": "kind" };
+		const param = { field: "card", card_part: "kind" };
 		expect(paramsOf(param, withCard(5))).not.toHaveProperty("p");
 	});
 
 	it("gives no param when the field is not a number", () => {
-		const param = { "uni:field": "card", "uni:card_part": "kind" };
+		const param = { field: "card", card_part: "kind" };
 		expect(paramsOf(param, withCard("red_0"), zap)).not.toHaveProperty("p");
 	});
 
 	it.each([NaN, Infinity, -1, 1.5, 4294967296])("never decodes %s", (bits) => {
 		const resolver = vi.fn(zap);
-		const param = { "uni:field": "card", "uni:card_part": "kind", "uni:default": "none" };
+		const param = { field: "card", card_part: "kind", default: "none" };
 		expect(paramsOf(param, withCard(bits), resolver)?.p).toBe("none");
 		expect(resolver).not.toHaveBeenCalled();
 	});
 
 	it("gives no color param when the face has no color", () => {
-		const param = { "uni:field": "card", "uni:card_part": "color" };
+		const param = { field: "card", card_part: "color" };
 		const plain = () => ({ kind: "my_mod:plain" });
 		expect(paramsOf(param, withCard(5), plain)).not.toHaveProperty("p");
 	});
 
 	it("uses the default when the face has no color", () => {
-		const param = { "uni:field": "card", "uni:card_part": "color", "uni:default": "none" };
+		const param = { field: "card", card_part: "color", default: "none" };
 		const plain = () => ({ kind: "my_mod:plain" });
 		expect(paramsOf(param, withCard(5), plain)?.p).toBe("none");
 	});
 
 	it("uses the default when the card cannot be decoded", () => {
-		const param = { "uni:field": "card", "uni:card_part": "color", "uni:default": "none" };
+		const param = { field: "card", card_part: "color", default: "none" };
 		expect(paramsOf(param, withCard(5), () => undefined)?.p).toBe("none");
 	});
 
 	it("gives the default when the card part is neither kind nor color", () => {
-		const param = { "uni:field": "card", "uni:card_part": "size", "uni:default": "none" };
+		const param = { field: "card", card_part: "size", default: "none" };
 		expect(paramsOf(param, withCard(5), zap)?.p).toBe("none");
 	});
 });
@@ -1105,48 +1091,48 @@ describe("cause params", () => {
 		subject: ClientEvent,
 		resolveCard?: CardResolver
 	) => {
-		const registry = registryOf(entry([{ "uni:present": logOnly(["k"], { p: param }) }]));
+		const registry = registryOf(entry([{ present: logOnly(["k"], { p: param }) }]));
 		return presentEvent(registry, subject, viewerOf("ann"), resolveCard)[0]?.line?.params;
 	};
 
 	it("reads the kind of a card of the cause event", () => {
-		const param = { "uni:field": "card", "uni:cause": true, "uni:card_part": "kind" };
+		const param = { field: "card", cause: true, card_part: "kind" };
 		const subject = withCause({ card: 42, player: "ann" });
 		expect(paramsOf(param, subject, zap)?.p).toBe("my_mod:zap");
 	});
 
 	it("reads and escapes a string field of the cause event", () => {
-		const param = { "uni:field": "player", "uni:cause": true };
+		const param = { field: "player", cause: true };
 		expect(paramsOf(param, withCause({ player: "[c=red]ann" }))?.p).toBe("\\[c=red]ann");
 	});
 
 	it("reads a number field of the cause event", () => {
-		const param = { "uni:field": "count", "uni:cause": true };
+		const param = { field: "count", cause: true };
 		expect(paramsOf(param, withCause({ count: 3 }))?.p).toBe(3);
 	});
 
 	it("leaves the param out when there is no cause event", () => {
-		const param = { "uni:field": "player", "uni:cause": true };
+		const param = { field: "player", cause: true };
 		expect(paramsOf(param, withCause(undefined))).not.toHaveProperty("p");
 	});
 
 	it("leaves the param out when the cause event lacks the field", () => {
-		const param = { "uni:field": "player", "uni:cause": true };
+		const param = { field: "player", cause: true };
 		expect(paramsOf(param, withCause({ card: 1 }))).not.toHaveProperty("p");
 	});
 
 	it("uses the default when there is no cause event", () => {
-		const param = { "uni:field": "player", "uni:cause": true, "uni:default": "someone" };
+		const param = { field: "player", cause: true, default: "someone" };
 		expect(paramsOf(param, withCause(undefined))?.p).toBe("someone");
 	});
 
 	it("uses the default when the cause event lacks the field", () => {
-		const param = { "uni:field": "player", "uni:cause": true, "uni:default": "someone" };
+		const param = { field: "player", cause: true, default: "someone" };
 		expect(paramsOf(param, withCause({ card: 1 }))?.p).toBe("someone");
 	});
 
 	it("reads the own payload when the cause flag is absent", () => {
-		const param = { "uni:field": "player" };
+		const param = { field: "player" };
 		expect(paramsOf(param, withCause({ player: "ann" }))?.p).toBe("eldyn");
 	});
 
@@ -1154,9 +1140,9 @@ describe("cause params", () => {
 		const registry = registryOf(
 			entry([
 				{
-					"uni:present": logOnly(["k"], {
-						card: { "uni:field": "card", "uni:cause": true, "uni:card_part": "kind" },
-						victim: { "uni:field": "player" }
+					present: logOnly(["k"], {
+						card: { field: "card", cause: true, card_part: "kind" },
+						victim: { field: "player" }
 					})
 				}
 			])
@@ -1174,15 +1160,15 @@ describe("example: a mod card that acts on a chosen player", () => {
 		entry(
 			[
 				{
-					"uni:tests": [{ "uni:test": "caused_by", "uni:value": "card_played" }],
-					"uni:present": logOnly(["my_mod:log.sword"], {
-						name: { "uni:field": "player", "uni:cause": true },
-						kind: { "uni:field": "card", "uni:cause": true, "uni:card_part": "kind" },
-						victim: { "uni:field": "target" },
-						count: { "uni:field": "count" }
+					tests: [{ test: "caused_by", value: "card_played" }],
+					present: logOnly(["my_mod:log.sword"], {
+						name: { field: "player", cause: true },
+						kind: { field: "card", cause: true, card_part: "kind" },
+						victim: { field: "target" },
+						count: { field: "count" }
 					})
 				},
-				{ "uni:present": logOnly(["my_mod:log.sword"], { victim: { "uni:field": "target" } }) }
+				{ present: logOnly(["my_mod:log.sword"], { victim: { field: "target" } }) }
 			],
 			"cards_drawn"
 		)

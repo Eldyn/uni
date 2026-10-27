@@ -10,7 +10,7 @@ import {
 	type ClientEvent,
 	type EventEnvelope
 } from "$lib/presentation/eventBindings";
-import { bindingBody, projectBinding } from "../bindingProjection";
+import { bindingIdOf } from "../bindingFile";
 
 const FIXTURE_DIR = resolve(import.meta.dirname, "../../../../../tests/fixtures/play_log_parity");
 const SHIPPED_DIR = resolve(import.meta.dirname, "../../../../../mods/uni/presentations");
@@ -61,12 +61,10 @@ function registryOfFiles(files: string[]): BindingRegistry {
 	const registry = new BindingRegistry();
 	const presentations = files.map((file) => ({
 		id: `parity:${file}`,
-		...projectBinding(
-			JSON.parse(readFileSync(resolve(FIXTURE_DIR, `${file}.json`), "utf8")) as Record<
-				string,
-				unknown
-			>
-		)
+		...(JSON.parse(readFileSync(resolve(FIXTURE_DIR, `${file}.json`), "utf8")) as Record<
+			string,
+			unknown
+		>)
 	}));
 	registry.ingestDefs({ presentations });
 	return registry;
@@ -84,7 +82,7 @@ function registryOf(row: string): BindingRegistry {
 /**
  * The shipped bindings of a row: the same file names read from the mod, each
  * with the `id` the server uses, which is the binding's own
- * `uni:binding.uni:description.uni:identifier` (`ParseBindingEntry` sets
+ * `binding.description.identifier` (`ParseBindingEntry` sets
  * `binding_id` from it, and both the registry and the `defs` packet are keyed
  * by it), so `uni:play_log`, not `uni:play`. Each side keeps its own ids: the
  * variant pick salts on the binding id, so sharing ids would couple the two
@@ -97,12 +95,9 @@ function shippedRegistryOfFiles(files: string[]): BindingRegistry {
 			string,
 			unknown
 		>;
-		const binding = bindingBody(raw) as {
-			"uni:description": { "uni:identifier": string };
-		};
-		const id = binding["uni:description"]["uni:identifier"];
-		expect(id, `${file}.json declares no uni:identifier`).toBeTruthy();
-		return { id, ...projectBinding(raw) };
+		const id = bindingIdOf(raw);
+		expect(id, `${file}.json declares no identifier`).toBeTruthy();
+		return { id, ...raw };
 	});
 	registry.ingestDefs({ presentations });
 	return registry;

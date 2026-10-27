@@ -1,21 +1,21 @@
 {
   "format_version": "1.0.0",
   "binding": {
-    "uni:description": {
-      "uni:identifier": "uni:keep_log"
+    "description": {
+      "identifier": "uni:keep_log"
     },
-    "uni:event": "drawn_card_kept",
-    "uni:select": "first",
-    "uni:cases": [
+    "event": "drawn_card_kept",
+    "select": "first",
+    "cases": [
       {
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.keep_drawn"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "target"
+                "field": "target"
               }
             }
           }

@@ -1827,6 +1827,58 @@ bool ScanEventsDirectory(const fs::path& dir,
     return ok;
 }
 
+/* INFO: the key spellings of one matcher family. A streak file keeps the
+ *       legacy `uni:` payload keys; a binding uses the bare v1 keys. The
+ *       parser below is shared, the table is not. */
+struct MatcherKeys {
+    std::string_view tests;
+    std::string_view test;
+    std::string_view field;
+    std::string_view state;
+    std::string_view value;
+    std::string_view values;
+    std::string_view tag;
+    std::string_view relation;
+    std::string_view negate;
+    std::string_view role;
+    std::string_view streak;
+    std::string_view key;
+    std::string_view key_field;
+    std::string_view actor;
+};
+
+constexpr MatcherKeys kStreakMatcherKeys{
+    streak_keys::kTests,
+    streak_keys::kTest,
+    streak_keys::kField,
+    streak_keys::kState,
+    streak_keys::kValue,
+    streak_keys::kValues,
+    streak_keys::kTag,
+    streak_keys::kRelation,
+    streak_keys::kNegate,
+    binding_keys::kRole,
+    binding_keys::kParamStreak,
+    binding_keys::kParamKey,
+    binding_keys::kParamKeyField,
+    binding_keys::kParamActor};
+
+constexpr MatcherKeys kBindingMatcherKeys{
+    binding_keys::kTests,
+    binding_keys::kTest,
+    binding_keys::kParamField,
+    binding_keys::kState,
+    binding_keys::kParamValue,
+    binding_keys::kValues,
+    binding_keys::kTag,
+    binding_keys::kRelation,
+    binding_keys::kNegate,
+    binding_keys::kRole,
+    binding_keys::kParamStreak,
+    binding_keys::kParamKey,
+    binding_keys::kParamKeyField,
+    binding_keys::kParamActor};
+
 /* INFO: the tests of one matcher or of one binding case, version 1 style.
  *       Shape only; the closed word lists and the field checks are the
  *       schema's and the validator's job. */
@@ -1834,45 +1886,42 @@ bool ParseMatcherTests(const nlohmann::json& tests,
                        std::vector<StreakTestDef>& out,
                        std::vector<LoadError>& errors,
                        const std::string& path, const std::string& check,
-                       const std::string& artifact) {
-    namespace keys = streak_keys;
-    if (!tests.is_array() || tests.size() > keys::kMaxMatcherTests) {
+                       const std::string& artifact,
+                       const MatcherKeys& keys) {
+    if (!tests.is_array() || tests.size() > streak_keys::kMaxMatcherTests) {
         AddError(errors, check, artifact, path,
-                 "'" + std::string(keys::kTests) + "' must be an array of at "
-                     "most " + std::to_string(keys::kMaxMatcherTests)
+                 "'" + std::string(keys.tests) + "' must be an array of at "
+                     "most " + std::to_string(streak_keys::kMaxMatcherTests)
                      + " tests");
         return false;
     }
     for (const nlohmann::json& item : tests) {
         StreakTestDef test;
         if (!item.is_object()
-            || !ParseStringField(item, std::string(keys::kTest), test.test)) {
+            || !ParseStringField(item, std::string(keys.test), test.test)) {
             AddError(errors, check, artifact, path,
                      "a test needs an object with '"
-                         + std::string(keys::kTest) + "'");
+                         + std::string(keys.test) + "'");
             return false;
         }
-        (void)ParseStringField(item, std::string(keys::kField), test.field);
-        (void)ParseStringField(item, std::string(keys::kState), test.state);
-        (void)ParseStringField(item, std::string(keys::kTag), test.tag);
-        (void)ParseStringField(item, std::string(keys::kRelation),
+        (void)ParseStringField(item, std::string(keys.field), test.field);
+        (void)ParseStringField(item, std::string(keys.state), test.state);
+        (void)ParseStringField(item, std::string(keys.tag), test.tag);
+        (void)ParseStringField(item, std::string(keys.relation),
                                test.relation);
-        (void)ParseStringField(item, std::string(binding_keys::kRole),
-                               test.role);
-        (void)ParseStringField(item, std::string(binding_keys::kParamStreak),
-                               test.streak);
-        (void)ParseStringField(item, std::string(binding_keys::kParamKey),
-                               test.key);
-        (void)ParseStringField(item, std::string(binding_keys::kParamKeyField),
+        (void)ParseStringField(item, std::string(keys.role), test.role);
+        (void)ParseStringField(item, std::string(keys.streak), test.streak);
+        (void)ParseStringField(item, std::string(keys.key), test.key);
+        (void)ParseStringField(item, std::string(keys.key_field),
                                test.key_field);
-        const auto value = item.find(std::string(keys::kValue));
+        const auto value = item.find(std::string(keys.value));
         if (value != item.end()) test.value = *value;
-        const auto values = item.find(std::string(keys::kValues));
+        const auto values = item.find(std::string(keys.values));
         if (values != item.end() && values->is_array()) test.values = *values;
-        const auto negate = item.find(std::string(keys::kNegate));
+        const auto negate = item.find(std::string(keys.negate));
         test.negate =
             negate != item.end() && negate->is_boolean() && negate->get<bool>();
-        const auto actor = item.find(std::string(binding_keys::kParamActor));
+        const auto actor = item.find(std::string(keys.actor));
         test.actor =
             actor != item.end() && actor->is_boolean() && actor->get<bool>();
         out.push_back(std::move(test));
@@ -1897,7 +1946,8 @@ bool ParseStreakMatcher(const nlohmann::json& entry, StreakMatcherDef& out,
     }
     const auto tests = entry.find(std::string(keys::kTests));
     if (tests == entry.end()) return true;
-    return ParseMatcherTests(*tests, out.tests, errors, path, check, artifact);
+    return ParseMatcherTests(*tests, out.tests, errors, path, check, artifact,
+                             kStreakMatcherKeys);
 }
 
 /* INFO: a file of `presentations/` is a binding (new kind) when it has the
@@ -2063,7 +2113,8 @@ bool ParseBindingCase(const nlohmann::json& entry, BindingCaseDef& out,
     const auto tests = entry.find(std::string(keys::kTests));
     if (tests != entry.end()
         && !ParseMatcherTests(*tests, out.tests, errors, path,
-                              "binding.cases", "presentations")) {
+                              "binding.cases", "presentations",
+                              kBindingMatcherKeys)) {
         return false;
     }
     (void)ParseStringField(*present, std::string(keys::kGlossary),

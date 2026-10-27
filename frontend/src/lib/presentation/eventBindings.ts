@@ -1,7 +1,7 @@
 /**
  * @file eventBindings.ts
  * @brief Presentation bindings: the client side of `presentations/<name>.json`
- * files of the kind `uni:binding` (format version 1). A binding names one
+ * files of the kind `binding` (format version 1). A binding names one
  * client event id and has cases. A case has matcher tests and a block of what
  * to present: animation beats, sounds, a play log line, a glossary key.
  *
@@ -21,7 +21,7 @@ import type { LogLine } from "$lib/chat/playLog/logEvent";
 import { escapeLogText } from "$lib/chat/playLog/logRichText";
 import { stableIndex } from "$lib/chat/playLog/stableIndex";
 
-const BINDING_KEY = "uni:binding";
+const BINDING_KEY = "binding";
 const PAYLOAD_TARGET_PREFIX = "$payload.";
 const LOG_TIER = 0;
 
@@ -196,31 +196,29 @@ const TEST_WORDS: readonly TestWord[] = [
 ];
 
 function parseTest(raw: unknown): BindingTest | null {
-	if (!isRecord(raw) || typeof raw["uni:test"] !== "string") return null;
-	const word = raw["uni:test"] as TestWord;
+	if (!isRecord(raw) || typeof raw["test"] !== "string") return null;
+	const word = raw["test"] as TestWord;
 	return {
 		test: TEST_WORDS.includes(word) ? word : "unknown",
-		field: stringOr(raw["uni:field"]),
-		value: raw["uni:value"],
-		values: Array.isArray(raw["uni:values"]) ? raw["uni:values"] : [],
-		tag: stringOr(raw["uni:tag"]),
-		role: stringOr(raw["uni:role"]),
-		relation: stringOr(raw["uni:relation"]),
-		negate: raw["uni:negate"] === true,
-		streak: stringOr(raw["uni:streak"]),
-		key: stringOr(raw["uni:key"]),
-		keyField: stringOr(raw["uni:key_field"]),
-		actor: raw["uni:actor"] === true,
-		ancestor: raw["uni:ancestor"] === true,
-		depth: causeDepthOf(raw["uni:depth"])
+		field: stringOr(raw["field"]),
+		value: raw["value"],
+		values: Array.isArray(raw["values"]) ? raw["values"] : [],
+		tag: stringOr(raw["tag"]),
+		role: stringOr(raw["role"]),
+		relation: stringOr(raw["relation"]),
+		negate: raw["negate"] === true,
+		streak: stringOr(raw["streak"]),
+		key: stringOr(raw["key"]),
+		keyField: stringOr(raw["key_field"]),
+		actor: raw["actor"] === true,
+		ancestor: raw["ancestor"] === true,
+		depth: causeDepthOf(raw["depth"])
 	};
 }
 
 /** The step count of an `ancestor` test; anything but a positive integer gives the default. */
 function causeDepthOf(raw: unknown): number {
-	return typeof raw === "number" && Number.isInteger(raw) && raw > 0
-		? raw
-		: DEFAULT_CAUSE_DEPTH;
+	return typeof raw === "number" && Number.isInteger(raw) && raw > 0 ? raw : DEFAULT_CAUSE_DEPTH;
 }
 
 function parseStep(raw: unknown): AnimationStep | null {
@@ -249,10 +247,10 @@ function parseSounds(raw: unknown): SoundCue[] {
 	if (!Array.isArray(raw)) return [];
 	const sounds: SoundCue[] = [];
 	for (const item of raw) {
-		if (!isRecord(item) || typeof item["uni:sound"] !== "string") continue;
-		const cue: SoundCue = { sound: item["uni:sound"] };
-		if (typeof item["uni:volume"] === "number") cue.volume = item["uni:volume"];
-		if (typeof item["uni:pitch"] === "number") cue.pitch = item["uni:pitch"];
+		if (!isRecord(item) || typeof item["sound"] !== "string") continue;
+		const cue: SoundCue = { sound: item["sound"] };
+		if (typeof item["volume"] === "number") cue.volume = item["volume"];
+		if (typeof item["pitch"] === "number") cue.pitch = item["pitch"];
 		sounds.push(cue);
 	}
 	return sounds;
@@ -262,7 +260,7 @@ function parseSounds(raw: unknown): SoundCue[] {
 function parseParam(raw: unknown): ParamSpec | null {
 	const source = parseParamSource(raw);
 	if (source === null || !isRecord(raw)) return source;
-	const fallback = raw["uni:default"];
+	const fallback = raw["default"];
 	if (typeof fallback === "string" || typeof fallback === "number") {
 		return { ...source, defaultValue: fallback };
 	}
@@ -271,40 +269,40 @@ function parseParam(raw: unknown): ParamSpec | null {
 
 function parseParamSource(raw: unknown): ParamSource | null {
 	if (!isRecord(raw)) return null;
-	const part = raw["uni:card_part"];
+	const part = raw["card_part"];
 	const cardPart = part === "kind" || part === "color" ? part : undefined;
 	if (part !== undefined && cardPart === undefined) return { kind: "unusable" };
-	if (typeof raw["uni:field"] === "string") {
+	if (typeof raw["field"] === "string") {
 		return {
 			kind: "field",
-			field: raw["uni:field"],
+			field: raw["field"],
 			...(cardPart && { cardPart }),
-			...(raw["uni:cause"] === true && { fromCause: true as const })
+			...(raw["cause"] === true && { fromCause: true as const })
 		};
 	}
-	const literal = raw["uni:value"];
+	const literal = raw["value"];
 	if (typeof literal === "string" || typeof literal === "number") {
 		return { kind: "value", value: literal };
 	}
-	if (raw["uni:actor"] === true) return { kind: "actor" };
-	if (typeof raw["uni:streak"] === "string") {
+	if (raw["actor"] === true) return { kind: "actor" };
+	if (typeof raw["streak"] === "string") {
 		return {
 			kind: "streak",
-			streak: raw["uni:streak"],
-			key: stringOr(raw["uni:key"]),
-			keyField: stringOr(raw["uni:key_field"])
+			streak: raw["streak"],
+			key: stringOr(raw["key"]),
+			keyField: stringOr(raw["key_field"])
 		};
 	}
 	return null;
 }
 
 function parseLog(raw: unknown): BindingCase["log"] {
-	if (!isRecord(raw) || !Array.isArray(raw["uni:variants"])) return null;
-	const variants = raw["uni:variants"].filter((key): key is string => typeof key === "string");
+	if (!isRecord(raw) || !Array.isArray(raw["variants"])) return null;
+	const variants = raw["variants"].filter((key): key is string => typeof key === "string");
 	if (variants.length === 0) return null;
 	const params: Record<string, ParamSpec> = {};
-	if (isRecord(raw["uni:params"])) {
-		for (const [name, source] of Object.entries(raw["uni:params"])) {
+	if (isRecord(raw["params"])) {
+		for (const [name, source] of Object.entries(raw["params"])) {
 			const parsed = parseParam(source);
 			if (parsed) params[name] = parsed;
 		}
@@ -313,9 +311,9 @@ function parseLog(raw: unknown): BindingCase["log"] {
 }
 
 function parseCase(raw: unknown): BindingCase | null {
-	if (!isRecord(raw) || !isRecord(raw["uni:present"])) return null;
-	const present = raw["uni:present"];
-	const rawTests = raw["uni:tests"];
+	if (!isRecord(raw) || !isRecord(raw["present"])) return null;
+	const present = raw["present"];
+	const rawTests = raw["tests"];
 	const tests: BindingTest[] = [];
 	if (rawTests !== undefined) {
 		if (!Array.isArray(rawTests)) return null;
@@ -327,10 +325,10 @@ function parseCase(raw: unknown): BindingCase | null {
 	}
 	return {
 		tests,
-		beats: parseBeats(present["uni:beats"]),
-		sounds: parseSounds(present["uni:sounds"]),
-		log: parseLog(present["uni:log"]),
-		glossary: typeof present["uni:glossary"] === "string" ? present["uni:glossary"] : null
+		beats: parseBeats(present["beats"]),
+		sounds: parseSounds(present["sounds"]),
+		log: parseLog(present["log"]),
+		glossary: typeof present["glossary"] === "string" ? present["glossary"] : null
 	};
 }
 
@@ -338,15 +336,15 @@ function parseCase(raw: unknown): BindingCase | null {
 export function parseBinding(raw: unknown): Binding | null {
 	if (!isRecord(raw) || typeof raw.id !== "string") return null;
 	const body = raw[BINDING_KEY];
-	if (!isRecord(body) || typeof body["uni:event"] !== "string") return null;
-	if (!Array.isArray(body["uni:cases"])) return null;
-	const cases = body["uni:cases"]
+	if (!isRecord(body) || typeof body["event"] !== "string") return null;
+	if (!Array.isArray(body["cases"])) return null;
+	const cases = body["cases"]
 		.map(parseCase)
 		.filter((parsed): parsed is BindingCase => parsed !== null);
 	return {
 		id: raw.id,
-		event: body["uni:event"],
-		select: body["uni:select"] === "first" ? "first" : "all",
+		event: body["event"],
+		select: body["select"] === "first" ? "first" : "all",
 		cases
 	};
 }
@@ -611,14 +609,14 @@ function buildLine(
 
 /**
  * Evaluates the bindings of one client event for one viewer. Every case whose
- * tests all hold gives one output, in file order. With `uni:select: "first"`
+ * tests all hold gives one output, in file order. With `select: "first"`
  * only the first matching case gives an output. An event with no binding
  * gives nothing. `causeRecall` is the runner memory: it lets a `caused_by`
- * test with `uni:ancestor` walk the chain of causes, and `uni:cause` read
+ * test with `ancestor` walk the chain of causes, and `cause` read
  * the matched event instead of the direct cause.
  */
 /**
- * A dotless `uni:sound` names a cue of the binding's own mod, so it is
+ * A dotless `sound` names a cue of the binding's own mod, so it is
  * qualified with the binding namespace. A dotted id is a core id and is never
  * qualified; a `:` is impossible in a cue id and is left for the player to
  * treat as unknown.

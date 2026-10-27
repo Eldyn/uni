@@ -27,13 +27,11 @@
   ],
   "presentations": [
     {
-      "def_hash": "00cde42455fc33c2",
-      "id": "test:apple_eaten_shown",
-      "uni:binding": {
-        "uni:cases": [
+      "binding": {
+        "cases": [
           {
-            "uni:present": {
-              "uni:beats": [
+            "present": {
+              "beats": [
                 [
                   {
                     "op": "shake",
@@ -44,70 +42,72 @@
                   }
                 ]
               ],
-              "uni:glossary": "test:apple",
-              "uni:log": {
-                "uni:params": {
+              "glossary": "test:apple",
+              "log": {
+                "params": {
                   "count": {
-                    "uni:field": "count"
+                    "field": "count"
                   }
                 },
-                "uni:variants": [
+                "variants": [
                   "test_apple_eaten_you_1",
                   "test_apple_eaten_you_2"
                 ]
               },
-              "uni:sounds": [
+              "sounds": [
                 {
-                  "uni:sound": "sfx.ui.tick",
-                  "uni:volume": 0.8
+                  "sound": "sfx.ui.tick",
+                  "volume": 0.8
                 }
               ]
             },
-            "uni:tests": [
+            "tests": [
               {
-                "uni:relation": "self",
-                "uni:role": "actor",
-                "uni:test": "relation"
+                "relation": "self",
+                "role": "actor",
+                "test": "relation"
               }
             ]
           },
           {
-            "uni:present": {
-              "uni:log": {
-                "uni:params": {
+            "present": {
+              "log": {
+                "params": {
                   "count": {
-                    "uni:field": "count"
+                    "field": "count"
                   },
                   "name": {
-                    "uni:actor": true
+                    "actor": true
                   }
                 },
-                "uni:variants": [
+                "variants": [
                   "test_apple_eaten_other"
                 ]
               },
-              "uni:sounds": [
+              "sounds": [
                 {
-                  "uni:sound": "roll",
-                  "uni:volume": 0.4
+                  "sound": "roll",
+                  "volume": 0.4
                 }
               ]
             },
-            "uni:tests": [
+            "tests": [
               {
-                "uni:relation": "other",
-                "uni:role": "actor",
-                "uni:test": "relation"
+                "relation": "other",
+                "role": "actor",
+                "test": "relation"
               }
             ]
           }
         ],
-        "uni:description": {
-          "uni:identifier": "test:apple_eaten_shown"
+        "description": {
+          "identifier": "test:apple_eaten_shown"
         },
-        "uni:event": "test:apple_eaten"
+        "event": "test:apple_eaten"
       },
-      "uni:format_version": "1.0.0"
+      "def_hash": "0042f8150200491c",
+      "format_version": "1.0.0",
+      "id": "test:apple_eaten_shown"
     }
   ]
 }

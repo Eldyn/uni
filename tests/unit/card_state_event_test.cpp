@@ -247,15 +247,26 @@ void AddCardMemberProperty(std::vector<LoadedMod>& mods,
  *
  * Binds `$played` to `card` and returns the single emitted event.
  */
-json RunSetStep(MatchInstance& engine, ecs::Entity card,
-                const std::string& source) {
+/** @brief Run one `set` node per source, chained in order, as a rule would. */
+std::vector<json> RunSetSteps(MatchInstance& engine, ecs::Entity card,
+                              const std::vector<std::string>& sources) {
     match::modload::BehaviorGraph graph;
-    graph.nodes = json::array(
-        {{{"id", "s0"}, {"set", source}, {"set_key", "s0#set"}}});
-    match::expr::AssignmentResult parsed = match::expr::ParseAssignment(source);
-    REQUIRE(parsed.assignment.has_value());
-    graph.assignments["s0#set"] = std::make_shared<
-        const match::expr::Assignment>(std::move(*parsed.assignment));
+    json nodes = json::array();
+    for (std::size_t index = 0; index < sources.size(); ++index) {
+        const std::string id = "s" + std::to_string(index);
+        json node = {{"id", id}, {"set", sources[index]},
+                     {"set_key", id + "#set"}};
+        if (index + 1 < sources.size()) {
+            node["next"] = "s" + std::to_string(index + 1);
+        }
+        nodes.push_back(std::move(node));
+        match::expr::AssignmentResult parsed =
+            match::expr::ParseAssignment(sources[index]);
+        REQUIRE(parsed.assignment.has_value());
+        graph.assignments[id + "#set"] = std::make_shared<
+            const match::expr::Assignment>(std::move(*parsed.assignment));
+    }
+    graph.nodes = std::move(nodes);
 
     ops::ResolutionFrame frame;
     frame.BindFact("played", ops::EntityFactJson(card, "card"));
@@ -264,8 +275,14 @@ json RunSetStep(MatchInstance& engine, ecs::Entity card,
     const match::resolver::ResolveResult result =
         engine.Assembly().resolver->Resolve(graph, "test", selectors, frame);
     REQUIRE(result.status == match::resolver::ResolveStatus::kComplete);
-    REQUIRE(result.events.size() == 1);
-    return result.events.front();
+    return result.events;
+}
+
+json RunSetStep(MatchInstance& engine, ecs::Entity card,
+                const std::string& source) {
+    std::vector<json> events = RunSetSteps(engine, card, {source});
+    REQUIRE(events.size() == 1);
+    return events.front();
 }
 
 /** @brief The snapshot `card_state` entry for `card`, if any. */
@@ -934,5 +951,48 @@ TEST_CASE("set_step_member_property_agrees_with_the_snapshot") {
     REQUIRE(entry->contains("properties"));
     CHECK((*entry)["properties"]["uni:mark"] == "uni:blue");
     CHECK((*entry)["properties"]["uni:mark"] == (*projected)["value"]);
+}
+
+TEST_CASE("set_step_two_properties_redraw_one_card_and_nothing_else") {
+    const std::vector<LoadedMod> mods = LoadMods();
+    const std::unique_ptr<MatchInstance> engine = MakeMatch(mods);
+    ViewBuilder builder(*engine, mods);
+    const ecs::Entity card = HandCard(*engine, "uni:red_spade_alpha");
+    const ecs::Entity other = HandCard(*engine, "uni:blue_spade_alpha");
+
+    const std::vector<json> events = RunSetSteps(
+        *engine, card, {"$played.uni:power = 2", "$played.uni:revealed = true"});
+    // INFO: one card_changed per PropertyChange: two writes on one card give
+    //       two packets, in step order, and neither collapses into the other.
+    REQUIRE(events.size() == 2);
+    CHECK(events[0]["type"] == "card_changed");
+    CHECK(events[1]["type"] == "card_changed");
+    CHECK(events[0]["payload"]["property"] == "uni:power");
+    CHECK(events[0]["payload"]["value"] == 2);
+    CHECK(events[1]["payload"]["property"] == "uni:revealed");
+    CHECK(events[1]["payload"]["value"] == true);
+    for (const json& event : events) {
+        CHECK(event["payload"]["card"] == ops::EntityWireJson(card));
+        CHECK(event["payload"]["card"] != ops::EntityWireJson(other));
+    }
+
+    // INFO: visibility filters per property: the public power write reaches
+    //       Bob, the owner write does not produce a packet for him.
+    const std::optional<json> bob_power =
+        CardChangedFor(builder, events[0], kBob);
+    REQUIRE(bob_power.has_value());
+    CHECK((*bob_power)["value"] == 2);
+    CHECK_FALSE(CardChangedFor(builder, events[1], kBob).has_value());
+    CHECK(CardChangedFor(builder, events[1], kAlice).has_value());
+
+    // INFO: the redraw names one card; the other hand card keeps no state and
+    //       never appears in the packet.
+    EventSink sink;
+    const json state = builder.BuildSnapshot(kAlice, sink).at("match_state");
+    const json* changed = CardStateEntryFor(*engine, state, card);
+    REQUIRE(changed != nullptr);
+    CHECK((*changed)["properties"]["uni:power"] == 2);
+    CHECK((*changed)["properties"]["uni:revealed"] == true);
+    CHECK(CardStateEntryFor(*engine, state, other) == nullptr);
 }
 }  // namespace

@@ -10,7 +10,7 @@ import {
 import { createBindingRunner } from "$lib/presentation/bindingRunner";
 import { bindingOnlyBeat, clientEventOfBeat, mapMatchEventPacket } from "$lib/stores/matchEventMap";
 import type { LogLine } from "$lib/chat/playLog/logEvent";
-import { bindingBody, projectBinding } from "../bindingProjection";
+import { bindingBody } from "../bindingFile";
 
 const MODS_ROOT = resolve(__dirname, "../../../../../mods");
 
@@ -25,7 +25,7 @@ function registryOfMod(modId: string, bindingFile: string, bindingId: string): B
 			{
 				id: bindingId,
 				def_hash: "0123456789abcdef",
-				...projectBinding(readModJson(modId, bindingFile))
+				...readModJson(modId, bindingFile)
 			}
 		]
 	});
@@ -106,10 +106,10 @@ describe("draw_stacking play log line", () => {
 
 	it("names every variant key in the English texts", () => {
 		const binding = bindingBody(readModJson("draw_stacking", "presentations/play_log.json")) as {
-			"uni:cases": { "uni:present": { "uni:log": { "uni:variants": string[] } } }[];
+			cases: { present: { log: { variants: string[] } } }[];
 		};
-		const variantKeys = binding["uni:cases"].flatMap(
-			(logCase) => logCase["uni:present"]["uni:log"]["uni:variants"]
+		const variantKeys = binding["cases"].flatMap(
+			(logCase) => logCase["present"]["log"]["variants"]
 		);
 
 		expect(variantKeys).toHaveLength(3);
@@ -161,11 +161,9 @@ describe("draw_stacking stack answered line", () => {
 
 function bindingVariantKeys(modId: string, bindingFile: string): string[] {
 	const binding = bindingBody(readModJson(modId, bindingFile)) as {
-		"uni:cases": { "uni:present": { "uni:log": { "uni:variants": string[] } } }[];
+		cases: { present: { log: { variants: string[] } } }[];
 	};
-	return binding["uni:cases"].flatMap(
-		(logCase) => logCase["uni:present"]["uni:log"]["uni:variants"]
-	);
+	return binding["cases"].flatMap((logCase) => logCase["present"]["log"]["variants"]);
 }
 
 function eventOf(id: string, payload: Record<string, unknown>, actor = "ann"): ClientEvent {
@@ -234,7 +232,7 @@ describe("seven_zero play log lines", () => {
 		presentations: Object.entries(bindingFiles).map(([file, id]) => ({
 			id,
 			def_hash: "0123456789abcdef",
-			...projectBinding(readModJson("seven_zero", file))
+			...readModJson("seven_zero", file)
 		}))
 	});
 	const texts = readModJson("seven_zero", "texts/en.json");

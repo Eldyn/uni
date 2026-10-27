@@ -77,10 +77,10 @@ function frame(seq: number, type: string, payload: unknown = {}, extra: object =
 const binding = (event: string, id: string) => ({
 	id,
 	def_hash: "0123456789abcdef",
-	"uni:format_version": "1.0.0",
-	"uni:binding": {
-		"uni:event": event,
-		"uni:cases": [{ "uni:present": { "uni:log": { "uni:variants": ["k"] } } }]
+	format_version: "1.0.0",
+	binding: {
+		event: event,
+		cases: [{ present: { log: { variants: ["k"] } } }]
 	}
 });
 

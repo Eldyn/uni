@@ -59,7 +59,7 @@ inline Schema MakeTestSchema() {
 
 // INFO: the only keys a world object and a seat object may carry; an unknown
 // key is a typo the loader reports instead of dropping.
-constexpr std::string_view kWorldKeys[] = {"seats",   "self",    "match",
+constexpr std::string_view kWorldKeys[] = {"seats", "self", "target", "match",
                                            "settings", "variables", "random"};
 constexpr std::string_view kSeatKeys[] = {"name", "properties", "tags"};
 
@@ -104,6 +104,10 @@ public:
         }
         if (name == "self") {
             return {SeatRef(self_)};
+        }
+        if (name == "target") {
+            return target_.has_value() ? std::vector<EntityRef>{SeatRef(*target_)}
+                                       : std::vector<EntityRef>{};
         }
         if (name == "next") {
             return {SeatRef((self_ + 1) % seats_.size())};
@@ -294,6 +298,27 @@ private:
                 return;
             }
             self_ = static_cast<size_t>(index);
+        }
+        if (const auto target = world.find("target"); target != world.end()) {
+            if (target->is_string()) {
+                const auto found = seat_names_.find(target->get<std::string>());
+                if (found == seat_names_.end()) {
+                    error_ = "unknown seat \"" + target->get<std::string>() + "\"";
+                    return;
+                }
+                target_ = found->second;
+            } else if (target->is_number_integer()) {
+                const int64_t index = target->get<int64_t>();
+                if (index < 0 ||
+                    (!seats_.empty() && static_cast<size_t>(index) >= seats_.size())) {
+                    error_ = "world.target is out of range";
+                    return;
+                }
+                target_ = static_cast<size_t>(index);
+            } else {
+                error_ = "world.target must be a seat name or index";
+                return;
+            }
         }
         if (const auto match = world.find("match"); match != world.end()) {
             if (!DecodeProperties(*match, Type::kMatch, match_, error_)) {
@@ -675,6 +700,7 @@ private:
     std::vector<SeatData> seats_;
     std::map<std::string, size_t> seat_names_;
     size_t self_ = 0;
+    std::optional<size_t> target_;
     std::vector<CardData> cards_;
     std::map<std::string, size_t> card_ids_;
     std::map<std::string, Value> match_;

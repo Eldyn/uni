@@ -126,12 +126,12 @@ const char* kSoundBundle = R"({
 
 std::string PresentBlock(const std::string& extra = "") {
     return R"({
-      "uni:beats": [ [ { "op": "shake", "target": "screen" } ] ],
-      "uni:sounds": [ { "uni:sound": "sfx.ui.tick" } ],
-      "uni:log": { "uni:variants": [ "log_a", "log_b" ],
-                   "uni:params": { "count": { "uni:field": "count" },
-                                   "who": { "uni:actor": true } } },
-      "uni:glossary": "my_mod:apple")" + extra + R"(
+      "beats": [ [ { "op": "shake", "target": "screen" } ] ],
+      "sounds": [ { "sound": "sfx.ui.tick" } ],
+      "log": { "variants": [ "log_a", "log_b" ],
+                   "params": { "count": { "field": "count" },
+                                   "who": { "actor": true } } },
+      "glossary": "my_mod:apple")" + extra + R"(
     })";
 }
 
@@ -141,16 +141,16 @@ std::string BindingFile(const std::string& identifier,
     return R"({
   "format_version": "1.0.0",
   "binding": {
-    "uni:description": { "uni:identifier": ")" + identifier + R"(" },
-    "uni:event": ")" + event + R"(",
-    "uni:cases": )" + cases + R"(
+    "description": { "identifier": ")" + identifier + R"(" },
+    "event": ")" + event + R"(",
+    "cases": )" + cases + R"(
   }
 })";
 }
 
 std::string OneCase(const std::string& tests = "[]",
                     const std::string& present = "") {
-    return "[ { \"uni:tests\": " + tests + ", \"uni:present\": "
+    return "[ { \"tests\": " + tests + ", \"present\": "
            + (present.empty() ? PresentBlock() : present) + " } ]";
 }
 
@@ -196,8 +196,8 @@ std::string Describe(const std::vector<LoadError>& errors) {
 
 TEST_CASE("binding: a version 1 file loads with its cases") {
     const LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "relation", "uni:role": "actor",
-               "uni:relation": "self" } ])");
+        R"([ { "test": "relation", "role": "actor",
+               "relation": "self" } ])");
     REQUIRE(loaded.ok());
     REQUIRE(loaded.mods.size() == 1);
     REQUIRE(loaded.mods[0].bindings.size() == 1);
@@ -229,8 +229,8 @@ TEST_CASE("binding: raw is the v1 file object, not the legacy envelope") {
     REQUIRE(raw.is_object());
     CHECK(raw.contains(std::string(keys::kFormatVersion)));
     CHECK(raw.contains(std::string(keys::kBinding)));
-    CHECK_FALSE(raw.contains(std::string(keys::kProjectedFormatVersion)));
-    CHECK_FALSE(raw.contains(std::string(keys::kProjectedBinding)));
+    CHECK_FALSE(raw.contains("uni:format_version"));
+    CHECK_FALSE(raw.contains("uni:binding"));
     CHECK(raw.at(std::string(keys::kFormatVersion)) == "1.0.0");
     const json& body = raw.at(std::string(keys::kBinding));
     CHECK(body.contains(std::string(keys::kDescription)));
@@ -307,27 +307,27 @@ TEST_CASE("binding file: a bad shape is a loader error") {
                         R"("binding":{}})"),
                    "binding.format_version"));
     CHECK(HasCheck(load(R"({"format_version":"1.0.0",)"
-                        R"("binding":{"uni:description":{}}})"),
+                        R"("binding":{"description":{}}})"),
                    "binding.identifier"));
     CHECK(HasCheck(load(R"({"format_version":"1.0.0","binding":{)"
-                        R"("uni:description":{"uni:identifier":"my_mod:s"}}})"),
+                        R"("description":{"identifier":"my_mod:s"}}})"),
                    "binding.event"));
     CHECK(HasCheck(load(R"({"format_version":"1.0.0","binding":{)"
-                        R"("uni:description":{"uni:identifier":"my_mod:s"},)"
-                        R"("uni:event":"turn_skipped"}})"),
+                        R"("description":{"identifier":"my_mod:s"},)"
+                        R"("event":"turn_skipped"}})"),
                    "binding.cases"));
     CHECK(HasCheck(load(R"({"format_version":"1.0.0","binding":{)"
-                        R"("uni:description":{"uni:identifier":"my_mod:s"},)"
-                        R"("uni:event":"turn_skipped",)"
-                        R"("uni:cases":[{"uni:present":[]}]}})"),
+                        R"("description":{"identifier":"my_mod:s"},)"
+                        R"("event":"turn_skipped",)"
+                        R"("cases":[{"present":[]}]}})"),
                    "binding.present"));
 }
 
 TEST_CASE("binding file: more cases than the limit is a loader error") {
     std::string cases = "[";
     for (std::size_t index = 0; index <= keys::kMaxCases; ++index) {
-        cases += (index == 0 ? "" : ",") + std::string(R"({"uni:present":{)")
-                 + R"("uni:glossary":"my_mod:apple"}})";
+        cases += (index == 0 ? "" : ",") + std::string(R"({"present":{)")
+                 + R"("glossary":"my_mod:apple"}})";
     }
     cases += "]";
     const LoadResult loaded =
@@ -345,7 +345,7 @@ TEST_CASE("binding: the schema and the key table agree") {
     CHECK(top.contains(std::string(keys::kFormatVersion)));
     CHECK(schema.at("required")
           == json::array({keys::kFormatVersion, keys::kBinding}));
-    CHECK_FALSE(top.contains(std::string(keys::kProjectedBinding)));
+    CHECK_FALSE(top.contains("uni:binding"));
     const json& binding =
         top.at(std::string(keys::kBinding)).at("properties");
     for (const std::string_view key :
@@ -385,8 +385,10 @@ TEST_CASE("binding: the schema and the key table agree") {
     }
     const json& test = definitions.at("test").at("properties");
     for (const std::string_view key :
-         {keys::kParamStreak, keys::kParamKey, keys::kParamKeyField,
-          keys::kParamActor, keys::kAncestor, keys::kDepth}) {
+         {keys::kTest, keys::kParamField, keys::kParamValue, keys::kParamActor,
+          keys::kParamStreak, keys::kParamKey, keys::kParamKeyField,
+          keys::kValues, keys::kTag, keys::kRole, keys::kRelation,
+          keys::kNegate, keys::kAncestor, keys::kDepth}) {
         CHECK_MESSAGE(test.contains(std::string(key)), key);
     }
     CHECK(test.at(std::string(keys::kAncestor)).at("type") == "boolean");
@@ -394,7 +396,7 @@ TEST_CASE("binding: the schema and the key table agree") {
     CHECK(test.at(std::string(keys::kDepth)).at("minimum") == 1);
     CHECK(test.at(std::string(keys::kDepth)).at("maximum")
           == json(keys::kMaxCauseDepth));
-    CHECK(test.at("uni:test").at("enum")
+    CHECK(test.at("test").at("enum")
           == json(std::vector<std::string_view>(keys::kBindingTests.begin(),
                                                 keys::kBindingTests.end())));
     CHECK(keys::kBindingTests.size() == 10);
@@ -402,13 +404,13 @@ TEST_CASE("binding: the schema and the key table agree") {
     CHECK(test.contains(std::string(keys::kRole)));
     CHECK(test.at(std::string(keys::kRole)).at("enum")
           == json::array({keys::kActorRole, keys::kTargetRole}));
-    CHECK(test.at("uni:relation").at("enum")
+    CHECK(test.at("relation").at("enum")
           == json::array({keys::kSelf, keys::kOther}));
 }
 
 TEST_CASE("binding validation: the file schema rejects an unknown key") {
     const LoadResult loaded = LoadApple(
-        "[]", PresentBlock(R"(, "uni:surprise": 1)"));
+        "[]", PresentBlock(R"(, "surprise": 1)"));
     REQUIRE(loaded.ok());
     CHECK(HasCheck(Validate(loaded), "schema.invalid"));
 }
@@ -417,9 +419,9 @@ TEST_CASE("binding validation: the file schema rejects an unknown key") {
 
 TEST_CASE("binding validation: a valid binding passes without warnings") {
     const LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "equals", "uni:field": "count", "uni:value": 3 },
-             { "uni:test": "relation", "uni:role": "target",
-               "uni:relation": "other" } ])");
+        R"([ { "test": "equals", "field": "count", "value": 3 },
+             { "test": "relation", "role": "target",
+               "relation": "other" } ])");
     REQUIRE(loaded.ok());
     const auto errors = Validate(loaded);
     CAPTURE(Describe(errors));
@@ -468,7 +470,7 @@ TEST_CASE("binding validation: a mod cannot bind to the event of another "
 
 TEST_CASE("binding validation: a test field must be a payload field") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "exists", "uni:field": "count" } ])");
+        R"([ { "test": "exists", "field": "count" } ])");
     REQUIRE(loaded.ok());
     loaded.mods[0].bindings[0].cases[0].tests[0].field = "nobody";
     CHECK(HasCheck(Validate(loaded), "binding.field.unknown"));
@@ -477,7 +479,7 @@ TEST_CASE("binding validation: a test field must be a payload field") {
 TEST_CASE("binding validation: a field with the audience none is not "
           "readable") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "exists", "uni:field": "count" } ])");
+        R"([ { "test": "exists", "field": "count" } ])");
     REQUIRE(loaded.ok());
     loaded.mods[0].bindings[0].cases[0].tests[0].field = "secret";
     const auto errors = Validate(loaded);
@@ -487,7 +489,7 @@ TEST_CASE("binding validation: a field with the audience none is not "
 TEST_CASE("binding validation: a field with a partial audience is a "
           "warning") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "exists", "uni:field": "color" } ])");
+        R"([ { "test": "exists", "field": "color" } ])");
     REQUIRE(loaded.ok());
     CHECK(Validate(loaded).empty());
     const auto warnings = Warnings(loaded);
@@ -497,7 +499,7 @@ TEST_CASE("binding validation: a field with a partial audience is a "
 
 TEST_CASE("binding validation: a core field with the audience owner warns") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "exists", "uni:field": "count" } ])");
+        R"([ { "test": "exists", "field": "count" } ])");
     REQUIRE(loaded.ok());
     auto& binding = loaded.mods[0].bindings[0];
     binding.event = "cards_drawn";
@@ -544,7 +546,7 @@ TEST_CASE("binding validation: a step target may read a payload field") {
 
 TEST_CASE("binding validation: unknown test words are errors") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "exists", "uni:field": "count" } ])");
+        R"([ { "test": "exists", "field": "count" } ])");
     REQUIRE(loaded.ok());
     loaded.mods[0].bindings[0].cases[0].tests[0].test = "greater_than";
     CHECK(HasCheck(Validate(loaded), "binding.test.unknown"));
@@ -552,7 +554,7 @@ TEST_CASE("binding validation: unknown test words are errors") {
 
 TEST_CASE("binding validation: a test needs its parameters") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "exists", "uni:field": "count" } ])");
+        R"([ { "test": "exists", "field": "count" } ])");
     REQUIRE(loaded.ok());
     auto& test = loaded.mods[0].bindings[0].cases[0].tests[0];
     test.field.clear();
@@ -604,8 +606,8 @@ TEST_CASE("binding validation: relation is allowed in a binding") {
     for (const char* role : {"actor", "target"}) {
         for (const char* relation : {"self", "other"}) {
             LoadResult loaded = LoadApple(
-                std::string(R"([ { "uni:test": "relation", "uni:role": ")")
-                + role + R"(", "uni:relation": ")" + relation + R"(" } ])");
+                std::string(R"([ { "test": "relation", "role": ")")
+                + role + R"(", "relation": ")" + relation + R"(" } ])");
             REQUIRE(loaded.ok());
             CAPTURE(role);
             CAPTURE(relation);
@@ -616,8 +618,8 @@ TEST_CASE("binding validation: relation is allowed in a binding") {
 
 TEST_CASE("binding validation: a relation needs a known role and value") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "relation", "uni:role": "actor",
-               "uni:relation": "self" } ])");
+        R"([ { "test": "relation", "role": "actor",
+               "relation": "self" } ])");
     REQUIRE(loaded.ok());
     auto& test = loaded.mods[0].bindings[0].cases[0].tests[0];
     test.relation = "friend";
@@ -632,8 +634,8 @@ TEST_CASE("binding validation: a relation needs a known role and value") {
 TEST_CASE("binding validation: the target role needs a target payload "
           "field") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "relation", "uni:role": "target",
-               "uni:relation": "self" } ])");
+        R"([ { "test": "relation", "role": "target",
+               "relation": "self" } ])");
     REQUIRE(loaded.ok());
     auto& binding = loaded.mods[0].bindings[0];
     binding.event = "card_played";
@@ -803,8 +805,8 @@ TEST_CASE("binding validation: a warning is reported and keeps the mod") {
     root.Write("my_mod/events/apple_eaten.json", kAppleEvent);
     root.Write("my_mod/presentations/shown.json",
                BindingFile("my_mod:shown", "my_mod:apple_eaten",
-                           OneCase(R"([ { "uni:test": "exists",
-                                          "uni:field": "color" } ])")));
+                           OneCase(R"([ { "test": "exists",
+                                          "field": "color" } ])")));
     LoadResult loaded = ScanModsDirectory(root.root.string());
     REQUIRE(loaded.ok());
     match::modload::SemanticValidator validator(SchemaDir());
@@ -936,13 +938,12 @@ TEST_CASE("defs: the presentations manifest lists a binding with its id and "
     REQUIRE(presentations.size() == 2);
     const json* binding = nullptr;
     for (const json& entry : presentations) {
-        if (entry.contains(std::string(keys::kProjectedBinding))) binding = &entry;
+        if (entry.contains(std::string(keys::kBinding))) binding = &entry;
     }
     REQUIRE(binding != nullptr);
     CHECK((*binding)["id"] == "fixture_mod:apple_shown");
     CHECK((*binding)["def_hash"].get<std::string>().size() == 16);
-    CHECK((*binding)[std::string(keys::kProjectedBinding)]
-                    [std::string(keys::kEvent)]
+    CHECK((*binding)[std::string(keys::kBinding)][std::string(keys::kEvent)]
           == "fixture_mod:apple_eaten");
 }
 
@@ -969,7 +970,7 @@ TEST_CASE("defs: a changed binding changes the entry hash and the digest") {
                                                         before.loaded.mods);
     const auto binding_hash = [](const json& defs) {
         for (const json& entry : defs["presentations"]) {
-            if (entry.contains(std::string(keys::kProjectedBinding))) {
+            if (entry.contains(std::string(keys::kBinding))) {
                 return entry["def_hash"].get<std::string>();
             }
         }
@@ -1081,7 +1082,7 @@ TEST_CASE("test mod: the bindings manifest matches the golden file") {
     const json defs = match::view::DefsBuilder::Build(registries, {mod});
     json bindings = json::array();
     for (const json& entry : defs["presentations"]) {
-        if (entry.contains(std::string(keys::kProjectedBinding))) {
+        if (entry.contains(std::string(keys::kBinding))) {
             bindings.push_back(entry);
         }
     }
@@ -1101,8 +1102,8 @@ TEST_CASE("test mod: the bindings manifest matches the golden file") {
 
 TEST_CASE("binding loader: streak source, select and numeric words parse") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "gte", "uni:streak": "uni:draw_run",
-               "uni:key_field": "target", "uni:value": 4 } ])");
+        R"([ { "test": "gte", "streak": "uni:draw_run",
+               "key_field": "target", "value": 4 } ])");
     REQUIRE(loaded.ok());
     const auto& test = loaded.mods[0].bindings[0].cases[0].tests[0];
     CHECK(test.test == "gte");
@@ -1114,8 +1115,8 @@ TEST_CASE("binding loader: streak source, select and numeric words parse") {
 
 TEST_CASE("binding loader: an actor test parses") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "exists", "uni:actor": true },
-             { "uni:test": "exists", "uni:field": "count" } ])");
+        R"([ { "test": "exists", "actor": true },
+             { "test": "exists", "field": "count" } ])");
     REQUIRE(loaded.ok());
     const auto& tests = loaded.mods[0].bindings[0].cases[0].tests;
     CHECK(tests[0].actor);
@@ -1125,8 +1126,8 @@ TEST_CASE("binding loader: an actor test parses") {
 
 TEST_CASE("binding loader: a caused_by test parses") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "caused_by", "uni:value": "card_played",
-               "uni:tag": "wild" } ])");
+        R"([ { "test": "caused_by", "value": "card_played",
+               "tag": "wild" } ])");
     REQUIRE(loaded.ok());
     const auto& test = loaded.mods[0].bindings[0].cases[0].tests[0];
     CHECK(test.test == "caused_by");
@@ -1137,21 +1138,21 @@ TEST_CASE("binding loader: a caused_by test parses") {
 
 TEST_CASE("binding loader: select, param streak and test key parse") {
     const std::string present = R"({
-      "uni:log": { "uni:variants": [ "log_a" ],
-                   "uni:params": {
-                     "run": { "uni:streak": "uni:skip_run",
-                              "uni:key": "a" },
-                     "by_seat": { "uni:streak": "uni:skip_run",
-                                  "uni:key_field": "target" } } } })";
+      "log": { "variants": [ "log_a" ],
+                   "params": {
+                     "run": { "streak": "uni:skip_run",
+                              "key": "a" },
+                     "by_seat": { "streak": "uni:skip_run",
+                                  "key_field": "target" } } } })";
     const std::string file = BindingFile(
         "my_mod:shown", "my_mod:apple_eaten",
-        "[ { \"uni:tests\": [ { \"uni:test\": \"gte\","
-        " \"uni:streak\": \"uni:skip_run\", \"uni:key\": \"a\","
-        " \"uni:value\": 2 } ], \"uni:present\": " + present + " } ]");
+        "[ { \"tests\": [ { \"test\": \"gte\","
+        " \"streak\": \"uni:skip_run\", \"key\": \"a\","
+        " \"value\": 2 } ], \"present\": " + present + " } ]");
     const std::string with_select =
-        file.substr(0, file.find("\"uni:cases\""))
-        + "\"uni:select\": \"first\", "
-        + file.substr(file.find("\"uni:cases\""));
+        file.substr(0, file.find("\"cases\""))
+        + "\"select\": \"first\", "
+        + file.substr(file.find("\"cases\""));
     LoadResult loaded = LoadMod(with_select);
     REQUIRE(loaded.ok());
     const auto& binding = loaded.mods[0].bindings[0];
@@ -1167,18 +1168,18 @@ TEST_CASE("binding loader: select, param streak and test key parse") {
 
 TEST_CASE("binding loader: a param default parses") {
     const std::string present = R"({
-      "uni:log": { "uni:variants": [ "log_a" ],
-                   "uni:params": {
-                     "run": { "uni:streak": "uni:skip_run",
-                              "uni:default": 0 },
-                     "who": { "uni:field": "target",
-                              "uni:default": "nobody" },
-                     "bad": { "uni:field": "target",
-                              "uni:default": [ 1 ] },
-                     "plain": { "uni:field": "target" } } } })";
+      "log": { "variants": [ "log_a" ],
+                   "params": {
+                     "run": { "streak": "uni:skip_run",
+                              "default": 0 },
+                     "who": { "field": "target",
+                              "default": "nobody" },
+                     "bad": { "field": "target",
+                              "default": [ 1 ] },
+                     "plain": { "field": "target" } } } })";
     LoadResult loaded = LoadMod(BindingFile(
         "my_mod:shown", "my_mod:apple_eaten",
-        "[ { \"uni:present\": " + present + " } ]"));
+        "[ { \"present\": " + present + " } ]"));
     REQUIRE(loaded.ok());
     const auto& params = loaded.mods[0].bindings[0].cases[0].log->params;
     CHECK(params.at("run").default_value == json(0));
@@ -1201,14 +1202,14 @@ TEST_CASE("binding validation: a param default is a string or a number") {
 
 TEST_CASE("binding loader: a param card part parses") {
     const std::string present = R"({
-      "uni:log": { "uni:variants": [ "log_a" ],
-                   "uni:params": {
-                     "kind": { "uni:field": "card",
-                               "uni:card_part": "kind" },
-                     "plain": { "uni:field": "card" } } } })";
+      "log": { "variants": [ "log_a" ],
+                   "params": {
+                     "kind": { "field": "card",
+                               "card_part": "kind" },
+                     "plain": { "field": "card" } } } })";
     LoadResult loaded = LoadMod(BindingFile(
         "my_mod:shown", "my_mod:apple_eaten",
-        "[ { \"uni:present\": " + present + " } ]"));
+        "[ { \"present\": " + present + " } ]"));
     REQUIRE(loaded.ok());
     const auto& params = loaded.mods[0].bindings[0].cases[0].log->params;
     CHECK(params.at("kind").card_part == "kind");
@@ -1252,23 +1253,23 @@ TEST_CASE("binding validation: a card part needs no actor or streak") {
 
 TEST_CASE("binding validation: the schema rejects a non-string card part") {
     LoadResult loaded = LoadApple(
-        "[]", R"({ "uni:log": { "uni:variants": [ "log_a" ],
-                     "uni:params": { "c": { "uni:field": "count",
-                                            "uni:card_part": 3 } } } })");
+        "[]", R"({ "log": { "variants": [ "log_a" ],
+                     "params": { "c": { "field": "count",
+                                            "card_part": 3 } } } })");
     REQUIRE(loaded.ok());
     CHECK(HasCheck(Validate(loaded), "schema.invalid"));
 }
 
 TEST_CASE("binding loader: a param cause flag parses") {
     const std::string present = R"({
-      "uni:log": { "uni:variants": [ "log_a" ],
-                   "uni:params": {
-                     "card": { "uni:field": "card", "uni:cause": true,
-                               "uni:card_part": "kind" },
-                     "plain": { "uni:field": "card" } } } })";
+      "log": { "variants": [ "log_a" ],
+                   "params": {
+                     "card": { "field": "card", "cause": true,
+                               "card_part": "kind" },
+                     "plain": { "field": "card" } } } })";
     LoadResult loaded = LoadMod(BindingFile(
         "my_mod:shown", "my_mod:apple_eaten",
-        "[ { \"uni:present\": " + present + " } ]"));
+        "[ { \"present\": " + present + " } ]"));
     REQUIRE(loaded.ok());
     const auto& params = loaded.mods[0].bindings[0].cases[0].log->params;
     CHECK(params.at("card").cause);
@@ -1279,7 +1280,7 @@ namespace {
 
 LoadResult LoadCauseCase() {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "caused_by", "uni:value": "card_played" } ])");
+        R"([ { "test": "caused_by", "value": "card_played" } ])");
     if (loaded.ok()) {
         auto& param =
             loaded.mods[0].bindings[0].cases[0].log->params["count"];
@@ -1399,13 +1400,13 @@ TEST_CASE("binding validation: a cause field audience warns or rejects") {
 
 TEST_CASE("binding loader: a non-boolean param cause stays false") {
     const std::string present = R"({
-      "uni:log": {
-        "uni:variants": [ "log_a" ],
-        "uni:params": {
-          "card": { "uni:field": "card", "uni:cause": "yes" } } } })";
+      "log": {
+        "variants": [ "log_a" ],
+        "params": {
+          "card": { "field": "card", "cause": "yes" } } } })";
     LoadResult loaded = LoadMod(BindingFile(
         "my_mod:shown", "my_mod:apple_eaten",
-        "[ { \"uni:present\": " + present + " } ]"));
+        "[ { \"present\": " + present + " } ]"));
     REQUIRE(loaded.ok());
     CHECK_FALSE(loaded.mods[0].bindings[0].cases[0].log->params.at("card")
                     .cause);
@@ -1413,9 +1414,9 @@ TEST_CASE("binding loader: a non-boolean param cause stays false") {
 
 TEST_CASE("binding validation: the schema rejects a non-boolean cause") {
     LoadResult loaded = LoadApple(
-        "[]", R"({ "uni:log": { "uni:variants": [ "log_a" ],
-                     "uni:params": { "c": { "uni:field": "count",
-                                            "uni:cause": 3 } } } })");
+        "[]", R"({ "log": { "variants": [ "log_a" ],
+                     "params": { "c": { "field": "count",
+                                            "cause": 3 } } } })");
     REQUIRE(loaded.ok());
     CHECK(HasCheck(Validate(loaded), "schema.invalid"));
 }
@@ -1429,7 +1430,7 @@ TEST_CASE("binding validation: a cause field must exist on the cause") {
 
 TEST_CASE("binding validation: numeric words need a number value") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "gt", "uni:field": "count", "uni:value": 2 } ])");
+        R"([ { "test": "gt", "field": "count", "value": 2 } ])");
     REQUIRE(loaded.ok());
     CHECK(Validate(loaded).empty());
     loaded.mods[0].bindings[0].cases[0].tests[0].value = "two";
@@ -1438,8 +1439,8 @@ TEST_CASE("binding validation: numeric words need a number value") {
 
 TEST_CASE("binding validation: a test reads a field or a streak, not both") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "gte", "uni:streak": "uni:skip_run",
-               "uni:value": 2 } ])");
+        R"([ { "test": "gte", "streak": "uni:skip_run",
+               "value": 2 } ])");
     REQUIRE(loaded.ok());
     CHECK(Validate(loaded).empty());
     auto& test = loaded.mods[0].bindings[0].cases[0].tests[0];
@@ -1453,7 +1454,7 @@ TEST_CASE("binding validation: a test reads a field or a streak, not both") {
 
 TEST_CASE("binding validation: an actor test has no other source") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "exists", "uni:actor": true } ])");
+        R"([ { "test": "exists", "actor": true } ])");
     REQUIRE(loaded.ok());
     CHECK(Validate(loaded).empty());
     auto& test = loaded.mods[0].bindings[0].cases[0].tests[0];
@@ -1468,8 +1469,8 @@ TEST_CASE("binding validation: an actor test has no other source") {
 
 TEST_CASE("binding validation: only exists, equals and in read the actor") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "equals", "uni:actor": true,
-               "uni:value": "ann" } ])");
+        R"([ { "test": "equals", "actor": true,
+               "value": "ann" } ])");
     REQUIRE(loaded.ok());
     CHECK(Validate(loaded).empty());
     auto& test = loaded.mods[0].bindings[0].cases[0].tests[0];
@@ -1486,8 +1487,8 @@ TEST_CASE("binding validation: only exists, equals and in read the actor") {
 
 TEST_CASE("binding validation: caused_by needs a known event id value") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "caused_by", "uni:value": "card_played",
-               "uni:tag": "wild" } ])");
+        R"([ { "test": "caused_by", "value": "card_played",
+               "tag": "wild" } ])");
     REQUIRE(loaded.ok());
     CHECK(Validate(loaded).empty());
     auto& test = loaded.mods[0].bindings[0].cases[0].tests[0];
@@ -1505,8 +1506,8 @@ TEST_CASE("binding validation: caused_by needs a known event id value") {
 
 TEST_CASE("binding validation: caused_by may name an own or foreign event") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "caused_by",
-               "uni:value": "my_mod:apple_eaten" } ])");
+        R"([ { "test": "caused_by",
+               "value": "my_mod:apple_eaten" } ])");
     REQUIRE(loaded.ok());
     CHECK(Validate(loaded).empty());
     auto& test = loaded.mods[0].bindings[0].cases[0].tests[0];
@@ -1516,8 +1517,8 @@ TEST_CASE("binding validation: caused_by may name an own or foreign event") {
 
 TEST_CASE("binding validation: a stray tag warns and is ignored") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "equals", "uni:field": "count",
-               "uni:value": 1, "uni:tag": "my_mod:fruit" } ])");
+        R"([ { "test": "equals", "field": "count",
+               "value": 1, "tag": "my_mod:fruit" } ])");
     REQUIRE(loaded.ok());
     CHECK_FALSE(HasCheck(Validate(loaded), "binding.test.shape"));
     const auto warnings = Warnings(loaded);
@@ -1532,14 +1533,14 @@ TEST_CASE("binding validation: a stray tag warns and is ignored") {
 
 TEST_CASE("binding validation: has_tag and caused_by may carry a tag") {
     LoadResult has_tag = LoadApple(
-        R"([ { "uni:test": "has_tag", "uni:tag": "my_mod:fruit" } ])");
+        R"([ { "test": "has_tag", "tag": "my_mod:fruit" } ])");
     REQUIRE(has_tag.ok());
     CHECK_FALSE(HasCheck(Validate(has_tag), "binding.test.shape"));
     CHECK_FALSE(HasWarning(Warnings(has_tag), "binding.test.shape"));
 
     LoadResult caused_by = LoadApple(
-        R"([ { "uni:test": "caused_by", "uni:value": "card_played",
-               "uni:tag": "my_mod:fruit" } ])");
+        R"([ { "test": "caused_by", "value": "card_played",
+               "tag": "my_mod:fruit" } ])");
     REQUIRE(caused_by.ok());
     CHECK(Validate(caused_by).empty());
     CHECK_FALSE(HasWarning(Warnings(caused_by), "binding.test.shape"));
@@ -1547,7 +1548,7 @@ TEST_CASE("binding validation: has_tag and caused_by may carry a tag") {
 
 TEST_CASE("binding validation: caused_by has no other source") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "caused_by", "uni:value": "card_played" } ])");
+        R"([ { "test": "caused_by", "value": "card_played" } ])");
     REQUIRE(loaded.ok());
     auto& test = loaded.mods[0].bindings[0].cases[0].tests[0];
     test.field = "count";
@@ -1570,8 +1571,8 @@ TEST_CASE("binding validation: caused_by has no other source") {
 
 TEST_CASE("binding validation: an ancestor caused_by test walks the chain") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "caused_by", "uni:value": "card_played",
-               "uni:ancestor": true, "uni:depth": 3 } ])");
+        R"([ { "test": "caused_by", "value": "card_played",
+               "ancestor": true, "depth": 3 } ])");
     REQUIRE(loaded.ok());
     CHECK_MESSAGE(Validate(loaded).empty(), Describe(Validate(loaded)));
     CHECK(Warnings(loaded).empty());
@@ -1586,8 +1587,8 @@ TEST_CASE("binding validation: an ancestor caused_by test walks the chain") {
 TEST_CASE("binding validation: the ancestor depth must be an integer 1..8") {
     for (const char* depth : {"0", "9", "\"3\"", "1.5", "-2"}) {
         const std::string tests =
-            R"([ { "uni:test": "caused_by", "uni:value": "card_played",)"
-            R"( "uni:ancestor": true, "uni:depth": )" + std::string(depth)
+            R"([ { "test": "caused_by", "value": "card_played",)"
+            R"( "ancestor": true, "depth": )" + std::string(depth)
             + " } ]";
         LoadResult loaded = LoadApple(tests);
         REQUIRE(loaded.ok());
@@ -1595,10 +1596,10 @@ TEST_CASE("binding validation: the ancestor depth must be an integer 1..8") {
         CHECK_FALSE(Validate(loaded).empty());
     }
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "caused_by", "uni:value": "card_played",
-               "uni:depth": 1 },
-             { "uni:test": "caused_by", "uni:value": "card_played",
-               "uni:ancestor": true, "uni:depth": 8 } ])");
+        R"([ { "test": "caused_by", "value": "card_played",
+               "depth": 1 },
+             { "test": "caused_by", "value": "card_played",
+               "ancestor": true, "depth": 8 } ])");
     REQUIRE(loaded.ok());
     CHECK_MESSAGE(Validate(loaded).empty(), Describe(Validate(loaded)));
 }
@@ -1606,8 +1607,8 @@ TEST_CASE("binding validation: the ancestor depth must be an integer 1..8") {
 TEST_CASE("binding validation: the ancestor marker must be a boolean") {
     for (const char* ancestor : {"\"yes\"", "1", "null"}) {
         const std::string tests =
-            R"([ { "uni:test": "caused_by", "uni:value": "card_played",)"
-            R"( "uni:ancestor": )" + std::string(ancestor) + " } ]";
+            R"([ { "test": "caused_by", "value": "card_played",)"
+            R"( "ancestor": )" + std::string(ancestor) + " } ]";
         LoadResult loaded = LoadApple(tests);
         REQUIRE(loaded.ok());
         CAPTURE(ancestor);
@@ -1617,8 +1618,8 @@ TEST_CASE("binding validation: the ancestor marker must be a boolean") {
 
 TEST_CASE("binding validation: the ancestor markers belong to caused_by") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "equals", "uni:field": "count", "uni:value": 1,
-               "uni:ancestor": true, "uni:depth": 2 } ])");
+        R"([ { "test": "equals", "field": "count", "value": 1,
+               "ancestor": true, "depth": 2 } ])");
     REQUIRE(loaded.ok());
     CHECK(Validate(loaded).empty());
     CHECK(HasWarning(Warnings(loaded), "binding.test.shape"));
@@ -1626,8 +1627,8 @@ TEST_CASE("binding validation: the ancestor markers belong to caused_by") {
 
 TEST_CASE("binding validation: an ancestor caused_by test feeds a cause param") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "caused_by", "uni:value": "card_played",
-               "uni:ancestor": true, "uni:depth": 2 } ])");
+        R"([ { "test": "caused_by", "value": "card_played",
+               "ancestor": true, "depth": 2 } ])");
     REQUIRE(loaded.ok());
     auto& param = loaded.mods[0].bindings[0].cases[0].log->params["count"];
     param.field = "card";
@@ -1638,7 +1639,7 @@ TEST_CASE("binding validation: an ancestor caused_by test feeds a cause param") 
 
 TEST_CASE("binding validation: a field test still needs its field") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "exists", "uni:field": "count" } ])");
+        R"([ { "test": "exists", "field": "count" } ])");
     REQUIRE(loaded.ok());
     CHECK(Validate(loaded).empty());
     loaded.mods[0].bindings[0].cases[0].tests[0].field.clear();
@@ -1647,7 +1648,7 @@ TEST_CASE("binding validation: a field test still needs its field") {
 
 TEST_CASE("binding validation: select is all or first") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "exists", "uni:field": "count" } ])");
+        R"([ { "test": "exists", "field": "count" } ])");
     REQUIRE(loaded.ok());
     loaded.mods[0].bindings[0].select = "first";
     CHECK(Validate(loaded).empty());
@@ -1668,7 +1669,7 @@ TEST_CASE("binding validation: a streak param has one source") {
 
 TEST_CASE("binding validation: a field test cannot take a streak key") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "exists", "uni:field": "count" } ])");
+        R"([ { "test": "exists", "field": "count" } ])");
     REQUIRE(loaded.ok());
     CHECK(Validate(loaded).empty());
     loaded.mods[0].bindings[0].cases[0].tests[0].key = "a";
@@ -1698,8 +1699,8 @@ TEST_CASE("binding validation: a streak param takes key or key_field") {
 
 TEST_CASE("binding validation: a streak id must be well formed") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "gte", "uni:streak": "uni:skip_run",
-               "uni:value": 1 } ])");
+        R"([ { "test": "gte", "streak": "uni:skip_run",
+               "value": 1 } ])");
     REQUIRE(loaded.ok());
     CHECK(Validate(loaded).empty());
     loaded.mods[0].bindings[0].cases[0].tests[0].streak = "bad id!";
@@ -1723,8 +1724,8 @@ TEST_CASE("binding validation: a has_tag test cannot read a streak") {
 
 TEST_CASE("binding validation: a relation test cannot read a streak") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "relation", "uni:role": "actor",
-               "uni:relation": "self" } ])");
+        R"([ { "test": "relation", "role": "actor",
+               "relation": "self" } ])");
     REQUIRE(loaded.ok());
     auto& tests = loaded.mods[0].bindings[0].cases[0].tests;
     CHECK(Validate(loaded).empty());
@@ -1734,8 +1735,8 @@ TEST_CASE("binding validation: a relation test cannot read a streak") {
 
 TEST_CASE("binding validation: a streak test key_field must be a field") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "gte", "uni:streak": "uni:skip_run",
-               "uni:value": 2, "uni:key_field": "target" } ])");
+        R"([ { "test": "gte", "streak": "uni:skip_run",
+               "value": 2, "key_field": "target" } ])");
     REQUIRE(loaded.ok());
     CHECK(Validate(loaded).empty());
     loaded.mods[0].bindings[0].cases[0].tests[0].key_field = "nobody";
@@ -1756,8 +1757,8 @@ TEST_CASE("binding validation: a streak param key_field must be a field") {
 
 TEST_CASE("binding validation: a streak in test needs values") {
     LoadResult loaded = LoadApple(
-        R"([ { "uni:test": "in", "uni:streak": "uni:skip_run",
-               "uni:values": [ 1, 2 ] } ])");
+        R"([ { "test": "in", "streak": "uni:skip_run",
+               "values": [ 1, 2 ] } ])");
     REQUIRE(loaded.ok());
     auto& test = loaded.mods[0].bindings[0].cases[0].tests[0];
     REQUIRE(!test.values.empty());
@@ -1800,9 +1801,9 @@ TEST_CASE("binding validation: a streak test reads a streak that exists") {
     WriteStreakMod(root);
     root.Write("my_mod/presentations/shown.json",
                BindingFile("my_mod:shown", "my_mod:apple_eaten",
-                           OneCase(R"([ { "uni:test": "gte",
-                                          "uni:streak": "my_mod:run",
-                                          "uni:value": 2 } ])")));
+                           OneCase(R"([ { "test": "gte",
+                                          "streak": "my_mod:run",
+                                          "value": 2 } ])")));
     LoadResult loaded = ScanModsDirectory(root.root.string());
     REQUIRE(loaded.ok());
     CAPTURE(Describe(Validate(loaded)));
@@ -1822,8 +1823,8 @@ TEST_CASE("binding validation: a streak param reads a streak that exists") {
     root.Write("my_mod/presentations/shown.json",
                BindingFile("my_mod:shown", "my_mod:apple_eaten",
                            OneCase("[]", R"({
-      "uni:log": { "uni:variants": [ "log_a" ],
-                   "uni:params": { "run": { "uni:streak": "my_mod:run" } } } })")));
+      "log": { "variants": [ "log_a" ],
+                   "params": { "run": { "streak": "my_mod:run" } } } })")));
     LoadResult loaded = ScanModsDirectory(root.root.string());
     REQUIRE(loaded.ok());
     CAPTURE(Describe(Validate(loaded)));

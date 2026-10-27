@@ -1,21 +1,21 @@
 {
   "format_version": "1.0.0",
   "binding": {
-    "uni:description": {
-      "uni:identifier": "uni:reshuffle_log"
+    "description": {
+      "identifier": "uni:reshuffle_log"
     },
-    "uni:event": "reshuffle",
-    "uni:select": "first",
-    "uni:cases": [
+    "event": "reshuffle",
+    "select": "first",
+    "cases": [
       {
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.reshuffle_1",
               "uni:log.reshuffle_2",
               "uni:log.reshuffle_3"
             ],
-            "uni:params": {}
+            "params": {}
           }
         }
       }

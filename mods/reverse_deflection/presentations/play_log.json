@@ -1,43 +1,43 @@
 {
   "format_version": "1.0.0",
   "binding": {
-    "uni:description": { "uni:identifier": "reverse_deflection:play_log" },
-    "uni:event": "status_applied",
-    "uni:select": "first",
-    "uni:cases": [
+    "description": { "identifier": "reverse_deflection:play_log" },
+    "event": "status_applied",
+    "select": "first",
+    "cases": [
       {
-        "uni:tests": [
-          { "uni:test": "equals", "uni:field": "status_kind", "uni:value": "uni:draw_debt" },
-          { "uni:test": "caused_by", "uni:value": "card_played", "uni:tag": "reverse" },
-          { "uni:test": "gte", "uni:field": "magnitude", "uni:value": 8 }
+        "tests": [
+          { "test": "equals", "field": "status_kind", "value": "uni:draw_debt" },
+          { "test": "caused_by", "value": "card_played", "tag": "reverse" },
+          { "test": "gte", "field": "magnitude", "value": 8 }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": ["reverse_deflection:deflect_heavy"],
-            "uni:params": {
-              "name": { "uni:actor": true },
-              "victim": { "uni:field": "target" },
-              "total": { "uni:field": "magnitude" }
+        "present": {
+          "log": {
+            "variants": ["reverse_deflection:deflect_heavy"],
+            "params": {
+              "name": { "actor": true },
+              "victim": { "field": "target" },
+              "total": { "field": "magnitude" }
             }
           }
         }
       },
       {
-        "uni:tests": [
-          { "uni:test": "equals", "uni:field": "status_kind", "uni:value": "uni:draw_debt" },
-          { "uni:test": "caused_by", "uni:value": "card_played", "uni:tag": "reverse" }
+        "tests": [
+          { "test": "equals", "field": "status_kind", "value": "uni:draw_debt" },
+          { "test": "caused_by", "value": "card_played", "tag": "reverse" }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "reverse_deflection:deflect_1",
               "reverse_deflection:deflect_2",
               "reverse_deflection:deflect_3"
             ],
-            "uni:params": {
-              "name": { "uni:actor": true },
-              "victim": { "uni:field": "target" },
-              "total": { "uni:field": "magnitude" }
+            "params": {
+              "name": { "actor": true },
+              "victim": { "field": "target" },
+              "total": { "field": "magnitude" }
             }
           }
         }

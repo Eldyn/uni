@@ -1,27 +1,27 @@
 {
   "format_version": "1.0.0",
   "binding": {
-    "uni:description": {
-      "uni:identifier": "uni:near_win_log"
+    "description": {
+      "identifier": "uni:near_win_log"
     },
-    "uni:event": "near_win_entered",
-    "uni:select": "first",
-    "uni:cases": [
+    "event": "near_win_entered",
+    "select": "first",
+    "cases": [
       {
-        "uni:tests": [
-          { "uni:test": "caused_by", "uni:value": "card_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true },
-          { "uni:test": "caused_by", "uni:value": "auto_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true }
+        "tests": [
+          { "test": "caused_by", "value": "card_played", "tag": "uni:own_log", "negate": true, "ancestor": true },
+          { "test": "caused_by", "value": "auto_played", "tag": "uni:own_log", "negate": true, "ancestor": true }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.near_win_1",
               "uni:log.near_win_2",
               "uni:log.near_win_3"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "target"
+                "field": "target"
               }
             }
           }

@@ -20,7 +20,7 @@ import {
 import type { EntityRef, Schema, Value } from "$lib/expr/types";
 import type { EvalContext } from "$lib/expr/evaluator";
 
-const WORLD_KEYS = ["seats", "self", "match", "settings", "variables", "random"];
+const WORLD_KEYS = ["seats", "self", "target", "match", "settings", "variables", "random"];
 const SEAT_KEYS = ["name", "properties", "tags"];
 
 const MATCH_ENTITY: EntityRef = { kind: Type.Match, id: 0 };
@@ -71,6 +71,7 @@ export class JsonWorld implements EvalContext {
 	private readonly seats: SeatData[] = [];
 	private readonly seatNames = new Map<string, number>();
 	private selfIndex = 0;
+	private targetIndex: number | undefined;
 	private readonly cards: CardData[] = [];
 	private readonly cardIds = new Map<string, number>();
 	private readonly matchProperties = new Map<string, Value>();
@@ -97,6 +98,9 @@ export class JsonWorld implements EvalContext {
 		if (name === "settings") return [SETTINGS_ENTITY];
 		if (this.seats.length === 0) return [];
 		if (name === "self") return [this.seatRef(this.selfIndex)];
+		if (name === "target") {
+			return this.targetIndex === undefined ? [] : [this.seatRef(this.targetIndex)];
+		}
 		if (name === "next") return [this.seatRef((this.selfIndex + 1) % this.seats.length)];
 		if (name === "prev") {
 			return [this.seatRef((this.selfIndex + this.seats.length - 1) % this.seats.length)];
@@ -199,6 +203,21 @@ export class JsonWorld implements EvalContext {
 				fail("world.self is out of range");
 			}
 			this.selfIndex = index;
+		}
+		if (Object.prototype.hasOwnProperty.call(worldObject, "target")) {
+			const target = worldObject.target;
+			if (typeof target === "string") {
+				const found = this.seatNames.get(target);
+				if (found === undefined) fail(`unknown seat "${target}"`);
+				this.targetIndex = found;
+			} else if (isInteger(target)) {
+				if (target < 0 || (this.seats.length > 0 && target >= this.seats.length)) {
+					fail("world.target is out of range");
+				}
+				this.targetIndex = target;
+			} else {
+				fail("world.target must be a seat name or index");
+			}
 		}
 		if (Object.prototype.hasOwnProperty.call(worldObject, "match")) {
 			this.decodeProperties(worldObject.match, Type.Match, this.matchProperties);

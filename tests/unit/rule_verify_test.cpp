@@ -1136,6 +1136,34 @@ TEST_CASE("rule verify: a used tag without a definer warns") {
             SemanticValidator(SchemaDir()).WarningsOfSet({alpha, uni});
         CHECK_FALSE(HasWarning(warnings, "tag.undefined"));
     }
+    SUBCASE("a bare tag is a local declaration") {
+        LoadedMod mod = CanonicalMod();
+        mod.cards[0].tags.push_back("wild");
+        mod.manifest.tag_uses = {"wild"};
+        mod.manifest.raw["tags"] = json{{"uses", {"wild"}}};
+        const auto errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK_FALSE(HasError(errors, "manifest.tags"));
+        const auto warnings =
+            SemanticValidator(SchemaDir()).WarningsOf(mod);
+        CHECK_FALSE(HasWarning(warnings, "tag.undefined"));
+    }
+    SUBCASE("a bare tag with no definer warns in the active set") {
+        LoadedMod alpha = CanonicalMod("alpha");
+        alpha.manifest.tag_uses = {"ghost"};
+        alpha.manifest.raw["tags"] = json{{"uses", {"ghost"}}};
+        LoadedMod uni = CanonicalMod("uni");
+        const auto warnings =
+            SemanticValidator(SchemaDir()).WarningsOfSet({alpha, uni});
+        CHECK(HasWarning(warnings, "tag.undefined",
+                         "#/mod/tags/uses/0"));
+    }
+    SUBCASE("a malformed tag is still a manifest error") {
+        LoadedMod mod = CanonicalMod();
+        mod.manifest.tag_uses = {"not a tag"};
+        mod.manifest.raw["tags"] = json{{"uses", {"not a tag"}}};
+        const auto errors = SemanticValidator(SchemaDir()).ValidateMod(mod);
+        CHECK(HasError(errors, "manifest.tags", "#/mod/tags/uses/0"));
+    }
 }
 
 TEST_CASE("rule verify: cross-mod edits must be declared in modifies") {

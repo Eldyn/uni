@@ -1,38 +1,38 @@
 {
   "format_version": "1.0.0",
   "binding": {
-    "uni:description": {
-      "uni:identifier": "uni:auto_play_wild_log"
+    "description": {
+      "identifier": "uni:auto_play_wild_log"
     },
-    "uni:event": "active_type_changed",
-    "uni:select": "first",
-    "uni:cases": [
+    "event": "active_type_changed",
+    "select": "first",
+    "cases": [
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "caused_by",
-            "uni:value": "auto_played",
-            "uni:tag": "uni:wild"
+            "test": "caused_by",
+            "value": "auto_played",
+            "tag": "uni:wild"
           },
-          { "uni:test": "caused_by", "uni:value": "auto_played", "uni:tag": "uni:own_log", "uni:negate": true, "uni:ancestor": true }
+          { "test": "caused_by", "value": "auto_played", "tag": "uni:own_log", "negate": true, "ancestor": true }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.auto_play_1"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "player",
-                "uni:cause": true
+                "field": "player",
+                "cause": true
               },
               "kind": {
-                "uni:field": "card",
-                "uni:cause": true,
-                "uni:card_part": "kind"
+                "field": "card",
+                "cause": true,
+                "card_part": "kind"
               },
               "color": {
-                "uni:field": "color"
+                "field": "color"
               }
             }
           }

@@ -8,7 +8,6 @@ import {
 	type EventEnvelope,
 	type Viewer
 } from "$lib/presentation/eventBindings";
-import { projectBinding } from "../bindingProjection";
 
 const presentationFiles = import.meta.glob<Record<string, unknown>>(
 	"../../../../../mods/uni/presentations/*.json",
@@ -35,7 +34,7 @@ function shippedRegistry(): BindingRegistry {
 	registry.ingestDefs({
 		presentations: Object.entries(presentationFiles).map(([path, binding]) => ({
 			id: `uni:${path.slice(path.lastIndexOf("/") + 1).replace(/\.json$/, "")}`,
-			...projectBinding(binding as Record<string, unknown>)
+			...(binding as Record<string, unknown>)
 		}))
 	});
 	return registry;
@@ -47,7 +46,8 @@ const REGISTRY = shippedRegistry();
  *  clients both receive it. */
 type EventFactory = (sequence: number) => ClientEvent;
 
-const eventOf = (wire: Omit<EventEnvelope, "sequence">, extra?: Partial<ClientEvent>) =>
+const eventOf =
+	(wire: Omit<EventEnvelope, "sequence">, extra?: Partial<ClientEvent>) =>
 	(sequence: number): ClientEvent => ({ ...clientEventOf({ ...wire, sequence }), ...extra });
 
 /** The line keys the registry posts for one event, per sequence. */

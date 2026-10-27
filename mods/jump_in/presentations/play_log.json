@@ -1,28 +1,28 @@
 {
   "format_version": "1.0.0",
   "binding": {
-    "uni:description": { "uni:identifier": "jump_in:jump_log" },
-    "uni:event": "window_responded",
-    "uni:select": "first",
-    "uni:cases": [
+    "description": { "identifier": "jump_in:jump_log" },
+    "event": "window_responded",
+    "select": "first",
+    "cases": [
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "equals",
-            "uni:field": "window_kind",
-            "uni:value": "jump_in"
+            "test": "equals",
+            "field": "window_kind",
+            "value": "jump_in"
           },
           {
-            "uni:test": "equals",
-            "uni:field": "outcome",
-            "uni:value": "winning"
+            "test": "equals",
+            "field": "outcome",
+            "value": "winning"
           }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": ["jump_in:jumped_1", "jump_in:jumped_2"],
-            "uni:params": {
-              "name": { "uni:field": "target" }
+        "present": {
+          "log": {
+            "variants": ["jump_in:jumped_1", "jump_in:jumped_2"],
+            "params": {
+              "name": { "field": "target" }
             }
           }
         }

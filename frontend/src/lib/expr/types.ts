@@ -104,6 +104,7 @@ export function typeFromName(name: string): Type | undefined {
 export function selectorType(selector: string): Type | undefined {
 	if (
 		selector === "self" ||
+		selector === "target" ||
 		selector === "next" ||
 		selector === "prev" ||
 		selector === "rand" ||

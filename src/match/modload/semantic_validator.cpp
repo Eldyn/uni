@@ -1328,16 +1328,28 @@ class Checker {
             const std::string& tag = mod.manifest.tag_uses[index];
             const std::string pointer =
                 path + "#/mod/tags/uses/" + std::to_string(index);
-            if (!IsWellFormedTag(tag)) {
+            // INFO: a tag may be bare (`wild`) or namespaced (`uni:wild`);
+            //       cards and rules carry both spellings, so a declaration
+            //       accepts both and the exact tag must be carried.
+            const std::size_t colon = tag.find(':');
+            const bool well_formed =
+                colon == std::string::npos
+                    ? IsValidLocalId(tag)
+                    : IsWellFormedTag(tag);
+            if (!well_formed) {
                 buckets_.ids.push_back(Err(
                     "manifest.tags", "mod", pointer,
-                    "tag '" + tag + "' must be 'namespace:name'"));
+                    "tag '" + tag + "' must be 'name' or 'namespace:name'"));
                 continue;
             }
             if (TagExists(tag)) continue;
             /* INFO: a single-mod scan cannot see a foreign definer, so only a
              *       tag of the mod's own namespace can be judged there. */
-            if (!match_set_ && RefNamespace(tag) != mod.manifest.id) continue;
+            if (colon != std::string::npos && !match_set_
+                && RefNamespace(tag) != mod.manifest.id) {
+                continue;
+            }
+            if (colon == std::string::npos && !match_set_) continue;
             buckets_.warnings.push_back(LoadWarning{
                 "tag.undefined", "mod", pointer,
                 "tag '" + tag + "' is carried by no card or rule"});
@@ -2421,7 +2433,6 @@ class Checker {
      *       schema cannot say. */
     void CheckBindingCauseMarkers(const std::string& path,
                                   const BindingDef& binding) {
-        namespace skeys = streak_keys;
         namespace bkeys = binding_keys;
         const auto file = binding.raw.find(std::string(bkeys::kBinding));
         if (file == binding.raw.end() || !file->is_object()) return;
@@ -2430,11 +2441,11 @@ class Checker {
         const std::string label = "binding '" + binding.binding_id + "'";
         for (const nlohmann::json& entry : *cases) {
             const nlohmann::json* tests =
-                ArrayOf(entry, std::string(skeys::kTests));
+                ArrayOf(entry, std::string(bkeys::kTests));
             if (tests == nullptr) continue;
             for (const nlohmann::json& test : *tests) {
                 if (!test.is_object()) continue;
-                const auto word = test.find(std::string(skeys::kTest));
+                const auto word = test.find(std::string(bkeys::kTest));
                 const bool ancestor_test =
                     word != test.end() && word->is_string()
                     && word->get<std::string>() == bkeys::kCausedBy;

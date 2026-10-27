@@ -1,15 +1,15 @@
 {
   "format_version": "1.0.0",
   "binding": {
-    "uni:description": { "uni:identifier": "test:apple_eaten_shown" },
-    "uni:event": "test:apple_eaten",
-    "uni:cases": [
+    "description": { "identifier": "test:apple_eaten_shown" },
+    "event": "test:apple_eaten",
+    "cases": [
       {
-        "uni:tests": [
-          { "uni:test": "relation", "uni:role": "actor", "uni:relation": "self" }
+        "tests": [
+          { "test": "relation", "role": "actor", "relation": "self" }
         ],
-        "uni:present": {
-          "uni:beats": [
+        "present": {
+          "beats": [
             [
               {
                 "op": "shake",
@@ -18,25 +18,25 @@
               }
             ]
           ],
-          "uni:sounds": [{ "uni:sound": "sfx.ui.tick", "uni:volume": 0.8 }],
-          "uni:log": {
-            "uni:variants": ["test_apple_eaten_you_1", "test_apple_eaten_you_2"],
-            "uni:params": { "count": { "uni:field": "count" } }
+          "sounds": [{ "sound": "sfx.ui.tick", "volume": 0.8 }],
+          "log": {
+            "variants": ["test_apple_eaten_you_1", "test_apple_eaten_you_2"],
+            "params": { "count": { "field": "count" } }
           },
-          "uni:glossary": "test:apple"
+          "glossary": "test:apple"
         }
       },
       {
-        "uni:tests": [
-          { "uni:test": "relation", "uni:role": "actor", "uni:relation": "other" }
+        "tests": [
+          { "test": "relation", "role": "actor", "relation": "other" }
         ],
-        "uni:present": {
-          "uni:sounds": [{ "uni:sound": "roll", "uni:volume": 0.4 }],
-          "uni:log": {
-            "uni:variants": ["test_apple_eaten_other"],
-            "uni:params": {
-              "name": { "uni:actor": true },
-              "count": { "uni:field": "count" }
+        "present": {
+          "sounds": [{ "sound": "roll", "volume": 0.4 }],
+          "log": {
+            "variants": ["test_apple_eaten_other"],
+            "params": {
+              "name": { "actor": true },
+              "count": { "field": "count" }
             }
           }
         }

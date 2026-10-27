@@ -136,6 +136,67 @@ describe("faceCompositor: contributions", () => {
 		expect(composed.layers[0].surface).toBeUndefined();
 	});
 
+	it("composes the server defs shape and redraws only the changed card", () => {
+		// INFO: every field here is the wire spelling `defs.kinds[]` publishes:
+		//       slots with their surface, slot_members, and a contribution with
+		//       explicit_override and a surface map.
+		const kindDef = numberedKind({
+			contribute: {
+				color: contribution({
+					tint: "#111111",
+					band: "base",
+					surfaces: { left: { mask: "masks/left", channel: "red" } }
+				})
+			}
+		});
+		const lookups = harness(
+			{
+				"uni:red": {
+					id: "uni:red",
+					attribute: "uni:color",
+					display_name: "Red",
+					contribute: {
+						color: contribution({
+							tint: "#e5383b",
+							band: "runtime",
+							when: "$card.uni:revealed",
+							explicit_override: true
+						})
+					}
+				}
+			},
+			{ "uni:revealed": revealedProperty }
+		);
+		const otherKind = numberedKind({
+			string_id: "uni:blue_7",
+			face: { kind: "text", color: "blue", label: "7", art_version: 1 }
+		});
+
+		const hidden = compose({ kindDef, lookups });
+		const other = compose({ kindDef: otherKind, lookups });
+		expect(hidden.layers[0]).toMatchObject({ tint: "#111111", band: "base" });
+		expect(hidden.layers[0].surfaces.left).toEqual({
+			mask: "masks/left",
+			channel: "red"
+		});
+
+		// A `card_changed` for `uni:revealed` recomposes this card only; the
+		// other card keeps the same cached composition.
+		const revealed = compose({
+			kindDef,
+			lookups,
+			properties: { "uni:revealed": true }
+		});
+		expect(revealed.layers[0]).toMatchObject({
+			slot: "color",
+			band: "runtime",
+			source: "uni:red",
+			tint: "#e5383b"
+		});
+		expect(revealed.cacheKey).not.toBe(hidden.cacheKey);
+		expect(compose({ kindDef: otherKind, lookups })).toBe(other);
+	});
+
 	it("expands an `all` contribution over every slot binding", () => {
 		const composed = compose({
 			kindDef: numberedKind({

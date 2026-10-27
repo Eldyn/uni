@@ -1,211 +1,211 @@
 {
   "format_version": "1.0.0",
   "binding": {
-    "uni:description": {
-      "uni:identifier": "parity:draw"
+    "description": {
+      "identifier": "parity:draw"
     },
-    "uni:event": "cards_drawn",
-    "uni:select": "first",
-    "uni:cases": [
+    "event": "cards_drawn",
+    "select": "first",
+    "cases": [
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "gte",
-            "uni:field": "hand_size_after",
-            "uni:value": 10
+            "test": "gte",
+            "field": "hand_size_after",
+            "value": 10
           }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.draw_big_hand_1",
               "uni:log.draw_big_hand_2"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "target"
+                "field": "target"
               },
               "victim": {
-                "uni:field": "target"
+                "field": "target"
               },
               "count": {
-                "uni:field": "count"
+                "field": "count"
               },
               "amount": {
-                "uni:value": 0
+                "value": 0
               },
               "total": {
-                "uni:value": 0
+                "value": 0
               },
               "handSize": {
-                "uni:field": "hand_size_after"
+                "field": "hand_size_after"
               },
               "drawRun": {
-                "uni:streak": "uni:draw_run",
-                "uni:key_field": "target",
-                "uni:default": 0
+                "streak": "uni:draw_run",
+                "key_field": "target",
+                "default": 0
               }
             }
           }
         }
       },
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "gte",
-            "uni:field": "count",
-            "uni:value": 4
+            "test": "gte",
+            "field": "count",
+            "value": 4
           }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.draw_large_1"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "target"
+                "field": "target"
               },
               "victim": {
-                "uni:field": "target"
+                "field": "target"
               },
               "count": {
-                "uni:field": "count"
+                "field": "count"
               },
               "amount": {
-                "uni:value": 0
+                "value": 0
               },
               "total": {
-                "uni:value": 0
+                "value": 0
               },
               "handSize": {
-                "uni:field": "hand_size_after"
+                "field": "hand_size_after"
               },
               "drawRun": {
-                "uni:streak": "uni:draw_run",
-                "uni:key_field": "target",
-                "uni:default": 0
+                "streak": "uni:draw_run",
+                "key_field": "target",
+                "default": 0
               }
             }
           }
         }
       },
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "equals",
-            "uni:streak": "uni:total_draws",
-            "uni:value": 1
+            "test": "equals",
+            "streak": "uni:total_draws",
+            "value": 1
           }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.draw_first_1",
               "uni:log.draw_first_2"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "target"
+                "field": "target"
               },
               "victim": {
-                "uni:field": "target"
+                "field": "target"
               },
               "count": {
-                "uni:field": "count"
+                "field": "count"
               },
               "amount": {
-                "uni:value": 0
+                "value": 0
               },
               "total": {
-                "uni:value": 0
+                "value": 0
               },
               "handSize": {
-                "uni:field": "hand_size_after"
+                "field": "hand_size_after"
               },
               "drawRun": {
-                "uni:streak": "uni:draw_run",
-                "uni:key_field": "target",
-                "uni:default": 0
+                "streak": "uni:draw_run",
+                "key_field": "target",
+                "default": 0
               }
             }
           }
         }
       },
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:streak": "uni:draw_run",
-            "uni:key_field": "target",
-            "uni:test": "gte",
-            "uni:value": 4
+            "streak": "uni:draw_run",
+            "key_field": "target",
+            "test": "gte",
+            "value": 4
           }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.draw_many_1",
               "uni:log.draw_many_2"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "target"
+                "field": "target"
               },
               "victim": {
-                "uni:field": "target"
+                "field": "target"
               },
               "count": {
-                "uni:field": "count"
+                "field": "count"
               },
               "amount": {
-                "uni:value": 0
+                "value": 0
               },
               "total": {
-                "uni:value": 0
+                "value": 0
               },
               "handSize": {
-                "uni:field": "hand_size_after"
+                "field": "hand_size_after"
               },
               "drawRun": {
-                "uni:streak": "uni:draw_run",
-                "uni:key_field": "target",
-                "uni:default": 0
+                "streak": "uni:draw_run",
+                "key_field": "target",
+                "default": 0
               }
             }
           }
         }
       },
       {
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.draw_generic_1",
               "uni:log.draw_generic_2",
               "uni:log.draw_generic_3"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "target"
+                "field": "target"
               },
               "victim": {
-                "uni:field": "target"
+                "field": "target"
               },
               "count": {
-                "uni:field": "count"
+                "field": "count"
               },
               "amount": {
-                "uni:value": 0
+                "value": 0
               },
               "total": {
-                "uni:value": 0
+                "value": 0
               },
               "handSize": {
-                "uni:field": "hand_size_after"
+                "field": "hand_size_after"
               },
               "drawRun": {
-                "uni:streak": "uni:draw_run",
-                "uni:key_field": "target",
-                "uni:default": 0
+                "streak": "uni:draw_run",
+                "key_field": "target",
+                "default": 0
               }
             }
           }

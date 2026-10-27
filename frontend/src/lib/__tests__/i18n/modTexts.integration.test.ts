@@ -35,7 +35,6 @@ import { storeI18n } from "$lib/stores/i18n.svelte";
 import { storeModTexts } from "$lib/stores/modTexts.svelte";
 import { textsUrl } from "$lib/i18n/modTexts";
 import { BindingRegistry, presentEvent } from "$lib/presentation/eventBindings";
-import { bindingBody } from "../bindingProjection";
 
 type ListingEntry = { locale: string; hash: string; size: number };
 type DefsGolden = { mods: { id: string; texts: ListingEntry[] }[] };
@@ -84,7 +83,7 @@ function appleLine(viewerSeat: string) {
 	const binding = JSON.parse(fixtureFile("apple_shown.json")) as Record<string, unknown>;
 	const registry = new BindingRegistry();
 	registry.ingestDefs({
-		presentations: [{ id: `${MOD_ID}:apple_shown`, "uni:binding": bindingBody(binding) }]
+		presentations: [{ id: `${MOD_ID}:apple_shown`, ...binding }]
 	});
 	const outputs = presentEvent(
 		registry,

@@ -156,6 +156,16 @@ describe("expr checker", () => {
 		expect(nearMiss.diagnostics[0].suggestion).toBe("next");
 	});
 
+	it("`@target` is a context seat selector", () => {
+		const target = check("@target.hand_size");
+		expect(target.diagnostics).toEqual([]);
+		expect(target.type).toBe(Type.Int);
+
+		const itself = check("@target", undefined);
+		expect(itself.diagnostics).toEqual([]);
+		expect(itself.type).toBe(Type.Seat);
+	});
+
 	it("a bare name in a filter must be a candidate property", () => {
 		mentions(check("@all[nope]"), 'unknown property "nope" on seat');
 	});

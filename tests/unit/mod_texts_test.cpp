@@ -93,10 +93,10 @@ std::string LogBinding(const std::string& mod_id, const std::string& variants) {
     return R"({
   "format_version": "1.0.0",
   "binding": {
-    "uni:description": { "uni:identifier": ")" + mod_id + R"(:shown" },
-    "uni:event": "turn_skipped",
-    "uni:cases": [ { "uni:tests": [],
-      "uni:present": { "uni:log": { "uni:variants": )" + variants + R"( } } } ]
+    "description": { "identifier": ")" + mod_id + R"(:shown" },
+    "event": "turn_skipped",
+    "cases": [ { "tests": [],
+      "present": { "log": { "variants": )" + variants + R"( } } } ]
   }
 })";
 }
@@ -494,9 +494,9 @@ TEST_CASE("texts: an earlier stage reports before the texts stage") {
     root.Write("my_mod/presentations/broken.json", R"({
   "format_version": "1.0.0",
   "binding": {
-    "uni:description": { "uni:identifier": "my_mod:broken" },
-    "uni:event": "no_such_event",
-    "uni:cases": [ { "uni:tests": [], "uni:present": {} } ]
+    "description": { "identifier": "my_mod:broken" },
+    "event": "no_such_event",
+    "cases": [ { "tests": [], "present": {} } ]
   }
 })");
     root.Write("my_mod/texts/en.json", kEnglish);

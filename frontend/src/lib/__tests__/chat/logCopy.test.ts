@@ -3,7 +3,7 @@ import { resolveLogText } from "$lib/presentation/logText";
 import { getGlossaryEntry } from "$lib/glossary/glossary";
 import { prepareCoreTexts } from "../glossary/coreTextsHarness";
 import { PALETTE_COLORS, tagProblem as richTagProblem } from "./richTagProblems";
-import { bindingBody } from "../bindingProjection";
+import { bindingBody } from "../bindingFile";
 
 beforeEach(async () => {
 	await prepareCoreTexts("en");
@@ -54,20 +54,17 @@ function shippedCases(): ShippedCase[] {
 	const cases: ShippedCase[] = [];
 	for (const presentation of Object.values(presentationFiles)) {
 		const binding = bindingBody(presentation as Record<string, unknown>) as {
-			"uni:cases": {
-				"uni:present": { "uni:log"?: { "uni:variants"?: string[]; "uni:params"?: object } };
+			cases: {
+				present: { log?: { variants?: string[]; params?: object } };
 			}[];
 		};
-		for (const logCase of binding["uni:cases"]) {
-			const log = logCase["uni:present"]["uni:log"];
-			if (log === undefined || log["uni:variants"] === undefined) continue;
+		for (const logCase of binding["cases"]) {
+			const log = logCase["present"]["log"];
+			if (log === undefined || log["variants"] === undefined) continue;
 			const params = Object.fromEntries(
-				Object.keys(log["uni:params"] ?? {}).map((name) => [
-					name,
-					PLACEHOLDER_SAMPLES[name] ?? "Bob"
-				])
+				Object.keys(log["params"] ?? {}).map((name) => [name, PLACEHOLDER_SAMPLES[name] ?? "Bob"])
 			);
-			for (const key of log["uni:variants"]) cases.push({ key, params });
+			for (const key of log["variants"]) cases.push({ key, params });
 		}
 	}
 	return cases;

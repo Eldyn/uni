@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BindingRegistry, presentEvent, type CardResolver } from "$lib/presentation/eventBindings";
-import { bindingBody, projectBinding } from "../bindingProjection";
+import { bindingBody } from "../bindingFile";
 
 const SHIPPED_DIR = resolve(import.meta.dirname, "../../../../../mods/uni/presentations");
 const VIEWER = { seat: "ann" };
@@ -12,21 +12,28 @@ const resolveCard: CardResolver = () => undefined;
 /**
  * The shipped uni log bindings as the wire carries them: each parsed file with
  * the `id` the server uses, which is the binding's own
- * `uni:binding.uni:description.uni:identifier` (`ParseBindingEntry` sets
+ * `binding.description.identifier` (`ParseBindingEntry` sets
  * `binding_id` from it, and both the registry and the `defs` packet are keyed by
  * it), so `uni:play_log`, not `uni:play`. The on-disk schema forbids the key.
  */
 function shippedFiles(): Record<string, unknown>[] {
 	return readdirSync(SHIPPED_DIR)
-		.filter((file) => /^(skip|reverse|draw|blocked|reshuffle|keep|near_win|elimination|win|play|play_wild|auto_play|auto_play_wild|wild)\.json$/.test(file))
+		.filter((file) =>
+			/^(skip|reverse|draw|blocked|reshuffle|keep|near_win|elimination|win|play|play_wild|auto_play|auto_play_wild|wild)\.json$/.test(
+				file
+			)
+		)
 		.map((file) => {
-			const raw = JSON.parse(readFileSync(resolve(SHIPPED_DIR, file), "utf8")) as Record<string, unknown>;
+			const raw = JSON.parse(readFileSync(resolve(SHIPPED_DIR, file), "utf8")) as Record<
+				string,
+				unknown
+			>;
 			const binding = bindingBody(raw) as {
-				"uni:description": { "uni:identifier": string };
+				description: { identifier: string };
 			};
-			const id = binding["uni:description"]["uni:identifier"];
-			expect(id, `${file} declares no uni:identifier`).toBeTruthy();
-			return { id, ...projectBinding(raw) };
+			const id = binding["description"]["identifier"];
+			expect(id, `${file} declares no identifier`).toBeTruthy();
+			return { id, ...raw };
 		});
 }
 
@@ -39,14 +46,17 @@ function shippedRegistry(): BindingRegistry {
 
 /**
  * A cause memory like bindingRunner's: remembers each event of the chain by
- * sequence. The ancestor (`uni:ancestor: true`) own_log negations walk this
+ * sequence. The ancestor (`ancestor: true`) own_log negations walk this
  * chain, so every own_log test builds one.
  */
 function recallOf(
 	chain: { sequence: number; id: string; payload: Record<string, unknown>; cause?: number }[]
 ) {
 	const recent = new Map(
-		chain.map((event) => [event.sequence, { id: event.id, payload: event.payload, cause: event.cause }])
+		chain.map((event) => [
+			event.sequence,
+			{ id: event.id, payload: event.payload, cause: event.cause }
+		])
 	);
 	return (sequence: number | undefined) =>
 		sequence === undefined ? undefined : recent.get(sequence);
@@ -80,8 +90,15 @@ describe("shipped uni log bindings: the event-shaped rules", () => {
 	it("the nine event files ship with uni identifiers", () => {
 		const identifiers = readDirShipped();
 		for (const id of [
-			"uni:skip_log", "uni:reverse_log", "uni:draw_log", "uni:blocked_log",
-			"uni:reshuffle_log", "uni:keep_log", "uni:near_win_log", "uni:elimination_log", "uni:win_log"
+			"uni:skip_log",
+			"uni:reverse_log",
+			"uni:draw_log",
+			"uni:blocked_log",
+			"uni:reshuffle_log",
+			"uni:keep_log",
+			"uni:near_win_log",
+			"uni:elimination_log",
+			"uni:win_log"
 		]) {
 			expect(identifiers).toContain(id);
 		}
@@ -89,8 +106,11 @@ describe("shipped uni log bindings: the event-shaped rules", () => {
 
 	it("a normal skip posts the skip line", () => {
 		const keys = lineKeys(shippedRegistry(), {
-			sequence: 11, id: "turn_skipped", actor: "ann",
-			payload: { target: "bob" }, context: { "uni:skip_run": 1 }
+			sequence: 11,
+			id: "turn_skipped",
+			actor: "ann",
+			payload: { target: "bob" },
+			context: { "uni:skip_run": 1 }
 		});
 		expect(keys).toEqual(["uni:log.skip"]);
 	});
@@ -193,10 +213,15 @@ describe("shipped uni log bindings: the card rules", () => {
 		payload: { card: 44, player: "ann", tags: ["uni:wild", "uni:own_log"] }
 	};
 
-	it("a normal play posts uni:log.play with name/kind/color params", () => {
+	it("a normal play posts log.play with name/kind/color params", () => {
 		const outputs = presentEvent(
 			shippedRegistry(),
-			{ sequence: 20, id: "card_played", actor: "ann", payload: { player: "ann", card: 42, tags: [] } },
+			{
+				sequence: 20,
+				id: "card_played",
+				actor: "ann",
+				payload: { player: "ann", card: 42, tags: [] }
+			},
 			VIEWER,
 			resolvePlayCard
 		);
@@ -208,29 +233,57 @@ describe("shipped uni log bindings: the card rules", () => {
 
 	it("an own_log play posts nothing from play.json", () => {
 		const keys = lineKeys(shippedRegistry(), {
-			sequence: 20, id: "card_played", actor: "ann",
+			sequence: 20,
+			id: "card_played",
+			actor: "ann",
 			payload: { player: "ann", card: 42, tags: ["uni:own_log"] }
 		});
 		expect(keys).toEqual([]);
 	});
 
-	it("a wild play + colour change posts uni:log.play via play_wild with the chosen colour and the cause's name/kind", () => {
+	it("a wild play + colour change posts log.play via play_wild with the chosen colour and the cause's name/kind", () => {
 		const chain = [
-			{ sequence: 20, id: "card_played", payload: { card: 44, player: "ann", tags: ["wild", "action", "uni:wild"] } },
-			{ sequence: 21, id: "active_type_changed", payload: { color: "blue", previous_color: "white" }, cause: 20 }
+			{
+				sequence: 20,
+				id: "card_played",
+				payload: { card: 44, player: "ann", tags: ["wild", "action", "uni:wild"] }
+			},
+			{
+				sequence: 21,
+				id: "active_type_changed",
+				payload: { color: "blue", previous_color: "white" },
+				cause: 20
+			}
 		];
 		const event = { ...chain[1]!, actor: "ann", causeEvent: wildCause };
 		expect(lineKeys(shippedRegistry(), event, recallOf(chain))).toContain("uni:log.play");
-		const outputs = presentEvent(shippedRegistry(), event, VIEWER, resolvePlayCard, recallOf(chain) as never);
-		const playLine = outputs.map((output) => output.line).find((line) => line?.key === "uni:log.play");
+		const outputs = presentEvent(
+			shippedRegistry(),
+			event,
+			VIEWER,
+			resolvePlayCard,
+			recallOf(chain) as never
+		);
+		const playLine = outputs
+			.map((output) => output.line)
+			.find((line) => line?.key === "uni:log.play");
 		expect(playLine).toBeDefined();
 		expect(playLine!.params).toMatchObject({ name: "ann", kind: "uni:wild", color: "blue" });
 	});
 
 	it("an own_log wild play + colour change posts nothing", () => {
 		const chain = [
-			{ sequence: 20, id: "card_played", payload: { card: 44, player: "ann", tags: ["wild", "action", "uni:wild", "uni:own_log"] } },
-			{ sequence: 21, id: "active_type_changed", payload: { color: "blue", previous_color: "white" }, cause: 20 }
+			{
+				sequence: 20,
+				id: "card_played",
+				payload: { card: 44, player: "ann", tags: ["wild", "action", "uni:wild", "uni:own_log"] }
+			},
+			{
+				sequence: 21,
+				id: "active_type_changed",
+				payload: { color: "blue", previous_color: "white" },
+				cause: 20
+			}
 		];
 		const keys = lineKeys(
 			shippedRegistry(),
@@ -240,23 +293,45 @@ describe("shipped uni log bindings: the card rules", () => {
 		expect(keys).toEqual([]);
 	});
 
-	it("an auto-played wild posts uni:log.auto_play_1 with the chosen colour", () => {
+	it("an auto-played wild posts log.auto_play_1 with the chosen colour", () => {
 		const chain = [
 			{ sequence: 20, id: "auto_played", payload: { card: 44, player: "ann", tags: ["uni:wild"] } },
-			{ sequence: 21, id: "active_type_changed", payload: { color: "blue", previous_color: "white" }, cause: 20 }
+			{
+				sequence: 21,
+				id: "active_type_changed",
+				payload: { color: "blue", previous_color: "white" },
+				cause: 20
+			}
 		];
 		const event = { ...chain[1]!, actor: "ann", causeEvent: autoCause };
 		expect(lineKeys(shippedRegistry(), event, recallOf(chain))).toContain("uni:log.auto_play_1");
-		const outputs = presentEvent(shippedRegistry(), event, VIEWER, resolvePlayCard, recallOf(chain) as never);
-		const autoLine = outputs.map((output) => output.line).find((line) => line?.key === "uni:log.auto_play_1");
+		const outputs = presentEvent(
+			shippedRegistry(),
+			event,
+			VIEWER,
+			resolvePlayCard,
+			recallOf(chain) as never
+		);
+		const autoLine = outputs
+			.map((output) => output.line)
+			.find((line) => line?.key === "uni:log.auto_play_1");
 		expect(autoLine).toBeDefined();
 		expect(autoLine!.params).toMatchObject({ name: "ann", color: "blue" });
 	});
 
 	it("an own_log auto-played wild posts nothing", () => {
 		const chain = [
-			{ sequence: 20, id: "auto_played", payload: { card: 44, player: "ann", tags: ["uni:wild", "uni:own_log"] } },
-			{ sequence: 21, id: "active_type_changed", payload: { color: "blue", previous_color: "white" }, cause: 20 }
+			{
+				sequence: 20,
+				id: "auto_played",
+				payload: { card: 44, player: "ann", tags: ["uni:wild", "uni:own_log"] }
+			},
+			{
+				sequence: 21,
+				id: "active_type_changed",
+				payload: { color: "blue", previous_color: "white" },
+				cause: 20
+			}
 		];
 		const keys = lineKeys(
 			shippedRegistry(),
@@ -266,16 +341,27 @@ describe("shipped uni log bindings: the card rules", () => {
 		expect(keys).toEqual([]);
 	});
 
-	it("a wild colour change posts the uni:log.wild_reaction line for run 1, 2 and 3", () => {
+	it("a wild colour change posts the log.wild_reaction line for run 1, 2 and 3", () => {
 		for (const run of [1, 2, 3]) {
 			const chain = [
-				{ sequence: 20, id: "card_played", payload: { card: 44, player: "ann", tags: ["wild", "action", "uni:wild"] } },
-				{ sequence: 21, id: "active_type_changed", payload: { color: "blue", previous_color: "white" }, cause: 20 }
+				{
+					sequence: 20,
+					id: "card_played",
+					payload: { card: 44, player: "ann", tags: ["wild", "action", "uni:wild"] }
+				},
+				{
+					sequence: 21,
+					id: "active_type_changed",
+					payload: { color: "blue", previous_color: "white" },
+					cause: 20
+				}
 			];
 			const keys = lineKeys(
 				shippedRegistry(),
 				{
-					...chain[1]!, actor: "ann", causeEvent: wildCause,
+					...chain[1]!,
+					actor: "ann",
+					causeEvent: wildCause,
 					context: { "uni:wild_run": run, "uni:last_wild_color": { last: "blue", previous: "red" } }
 				},
 				recallOf(chain)
@@ -287,13 +373,24 @@ describe("shipped uni log bindings: the card rules", () => {
 	it("an auto-played wild colour change posts the same reaction lines", () => {
 		for (const run of [1, 2, 3]) {
 			const chain = [
-				{ sequence: 20, id: "auto_played", payload: { card: 44, player: "ann", tags: ["uni:wild"] } },
-				{ sequence: 21, id: "active_type_changed", payload: { color: "blue", previous_color: "white" }, cause: 20 }
+				{
+					sequence: 20,
+					id: "auto_played",
+					payload: { card: 44, player: "ann", tags: ["uni:wild"] }
+				},
+				{
+					sequence: 21,
+					id: "active_type_changed",
+					payload: { color: "blue", previous_color: "white" },
+					cause: 20
+				}
 			];
 			const keys = lineKeys(
 				shippedRegistry(),
 				{
-					...chain[1]!, actor: "ann", causeEvent: autoCause,
+					...chain[1]!,
+					actor: "ann",
+					causeEvent: autoCause,
 					context: { "uni:wild_run": run, "uni:last_wild_color": { last: "blue", previous: "red" } }
 				},
 				recallOf(chain)
@@ -304,28 +401,50 @@ describe("shipped uni log bindings: the card rules", () => {
 
 	it("an own_log wild colour change posts nothing", () => {
 		const cardChain = [
-			{ sequence: 20, id: "card_played", payload: { card: 44, player: "ann", tags: ["wild", "action", "uni:wild", "uni:own_log"] } },
-			{ sequence: 21, id: "active_type_changed", payload: { color: "blue", previous_color: "white" }, cause: 20 }
+			{
+				sequence: 20,
+				id: "card_played",
+				payload: { card: 44, player: "ann", tags: ["wild", "action", "uni:wild", "uni:own_log"] }
+			},
+			{
+				sequence: 21,
+				id: "active_type_changed",
+				payload: { color: "blue", previous_color: "white" },
+				cause: 20
+			}
 		];
 		expect(
 			lineKeys(
 				shippedRegistry(),
 				{
-					...cardChain[1]!, actor: "ann", causeEvent: wildOwnCause,
+					...cardChain[1]!,
+					actor: "ann",
+					causeEvent: wildOwnCause,
 					context: { "uni:wild_run": 1, "uni:last_wild_color": { last: "blue", previous: "red" } }
 				},
 				recallOf(cardChain)
 			)
 		).toEqual([]);
 		const autoChain = [
-			{ sequence: 20, id: "auto_played", payload: { card: 44, player: "ann", tags: ["uni:wild", "uni:own_log"] } },
-			{ sequence: 21, id: "active_type_changed", payload: { color: "blue", previous_color: "white" }, cause: 20 }
+			{
+				sequence: 20,
+				id: "auto_played",
+				payload: { card: 44, player: "ann", tags: ["uni:wild", "uni:own_log"] }
+			},
+			{
+				sequence: 21,
+				id: "active_type_changed",
+				payload: { color: "blue", previous_color: "white" },
+				cause: 20
+			}
 		];
 		expect(
 			lineKeys(
 				shippedRegistry(),
 				{
-					...autoChain[1]!, actor: "ann", causeEvent: autoOwnCause,
+					...autoChain[1]!,
+					actor: "ann",
+					causeEvent: autoOwnCause,
 					context: { "uni:wild_run": 1, "uni:last_wild_color": { last: "blue", previous: "red" } }
 				},
 				recallOf(autoChain)
@@ -337,15 +456,16 @@ describe("shipped uni log bindings: the card rules", () => {
 describe("shipped uni presentation sounds", () => {
 	it("declares at most one sound per case", () => {
 		for (const file of shippedFiles()) {
-			const cases = (
-				file["uni:binding"] as {
-					"uni:cases"?: {
-						"uni:present"?: { "uni:sounds"?: unknown[] };
-					}[];
-				}
-			)["uni:cases"] ?? [];
+			const cases =
+				(
+					file["binding"] as {
+						cases?: {
+							present?: { sounds?: unknown[] };
+						}[];
+					}
+				)["cases"] ?? [];
 			for (const [index, bindingCase] of cases.entries()) {
-				const sounds = bindingCase["uni:present"]?.["uni:sounds"] ?? [];
+				const sounds = bindingCase["present"]?.["sounds"] ?? [];
 				expect(sounds.length, `${String(file.id)} case ${index}`).toBeLessThanOrEqual(1);
 			}
 		}
@@ -354,7 +474,11 @@ describe("shipped uni presentation sounds", () => {
 
 function readDirShipped(): string[] {
 	return shippedFiles()
-		.map((file) => (file as { "uni:binding"?: { "uni:description"?: { "uni:identifier"?: string } } })
-			["uni:binding"]?.["uni:description"]?.["uni:identifier"] ?? "")
+		.map(
+			(file) =>
+				(file as { binding?: { description?: { identifier?: string } } })["binding"]?.[
+					"description"
+				]?.["identifier"] ?? ""
+		)
 		.filter((id) => id !== "");
 }

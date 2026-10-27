@@ -1,49 +1,49 @@
 {
   "format_version": "1.0.0",
   "binding": {
-    "uni:description": {
-      "uni:identifier": "uni:play_log"
+    "description": {
+      "identifier": "uni:play_log"
     },
-    "uni:event": "card_played",
-    "uni:select": "first",
-    "uni:cases": [
+    "event": "card_played",
+    "select": "first",
+    "cases": [
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "has_tag",
-            "uni:tag": "uni:wild",
-            "uni:negate": true
+            "test": "has_tag",
+            "tag": "uni:wild",
+            "negate": true
           },
-          { "uni:test": "has_tag", "uni:tag": "uni:own_log", "uni:negate": true }
+          { "test": "has_tag", "tag": "uni:own_log", "negate": true }
         ],
-        "uni:present": {
-          "uni:sounds": [ { "uni:sound": "play" } ],
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "sounds": [ { "sound": "play" } ],
+          "log": {
+            "variants": [
               "uni:log.play"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "player"
+                "field": "player"
               },
               "kind": {
-                "uni:field": "card",
-                "uni:card_part": "kind"
+                "field": "card",
+                "card_part": "kind"
               },
               "color": {
-                "uni:field": "card",
-                "uni:card_part": "color"
+                "field": "card",
+                "card_part": "color"
               }
             }
           }
         }
       },
       {
-        "uni:tests": [
-          { "uni:test": "has_tag", "uni:tag": "uni:wild" }
+        "tests": [
+          { "test": "has_tag", "tag": "uni:wild" }
         ],
-        "uni:present": {
-          "uni:sounds": [ { "uni:sound": "play" } ]
+        "present": {
+          "sounds": [ { "sound": "play" } ]
         }
       }
     ]

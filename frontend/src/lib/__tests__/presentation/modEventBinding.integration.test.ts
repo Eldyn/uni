@@ -13,7 +13,7 @@ import { storeSpectator } from "$stores/spectator.svelte";
 import { storeAudio } from "$stores/audio.svelte";
 import { bindingRegistry } from "$lib/presentation/eventBindings";
 import { stableIndex } from "$lib/chat/playLog/stableIndex";
-import { bindingBody, projectBinding } from "../bindingProjection";
+import { bindingIdOf } from "../bindingFile";
 
 type WirePackets = Record<"actor" | "other_seat" | "public_spectator", Record<string, unknown>>;
 type DefsGolden = { presentations: Record<string, unknown>[] };
@@ -34,15 +34,10 @@ const uniPresentationFiles = import.meta.glob<Record<string, unknown>>(
 const wire = Object.values(wireFiles)[0]!;
 const defsGolden = Object.values(defsFiles)[0]!;
 const uniPresentations = Object.fromEntries(
-	Object.entries(uniPresentationFiles).map(([path, file]) => {
-		const binding = bindingBody(file) as {
-			"uni:description": { "uni:identifier": string };
-		};
-		return [
-			path.split("/").pop()!,
-			{ id: binding["uni:description"]["uni:identifier"], ...projectBinding(file) }
-		];
-	})
+	Object.entries(uniPresentationFiles).map(([path, file]) => [
+		path.split("/").pop()!,
+		{ id: bindingIdOf(file), ...file }
+	])
 ) as Record<string, Record<string, unknown>>;
 
 /** Replaces the registry with the named shipped uni presentation files. */
@@ -383,31 +378,34 @@ describe("a mod event through the presentation binding", () => {
 	it.each([
 		["normal", []],
 		["wild", ["wild", "action", "uni:wild"]]
-	])("plays exactly one play cue across a %s auto play's card_played + auto_played pair", async (_label, tags) => {
-		ingestUni("play.json", "auto_play.json");
-		seatAs("player0");
-		const h = harness();
+	])(
+		"plays exactly one play cue across a %s auto play's card_played + auto_played pair",
+		async (_label, tags) => {
+			ingestUni("play.json", "auto_play.json");
+			seatAs("player0");
+			const h = harness();
 
-		h.deliver({
-			id: "card_played",
-			actor: "player1",
-			sequence: 34,
-			round: 0,
-			turn: 0,
-			payload: { player: "player1", card: 42, from_zone_ordinal: 0, tags }
-		});
-		h.deliver({
-			id: "auto_played",
-			actor: "player1",
-			sequence: 35,
-			round: 0,
-			turn: 0,
-			payload: { player: "player1", card: 42, trigger_summary: "forced", tags }
-		});
-		await flush();
+			h.deliver({
+				id: "card_played",
+				actor: "player1",
+				sequence: 34,
+				round: 0,
+				turn: 0,
+				payload: { player: "player1", card: 42, from_zone_ordinal: 0, tags }
+			});
+			h.deliver({
+				id: "auto_played",
+				actor: "player1",
+				sequence: 35,
+				round: 0,
+				turn: 0,
+				payload: { player: "player1", card: 42, trigger_summary: "forced", tags }
+			});
+			await flush();
 
-		expect(playSfx.mock.calls.filter(([id]) => id === "uni:play")).toHaveLength(1);
-	});
+			expect(playSfx.mock.calls.filter(([id]) => id === "uni:play")).toHaveLength(1);
+		}
+	);
 
 	it("plays exactly one reverse cue per direction_changed", async () => {
 		ingestUni("reverse.json");

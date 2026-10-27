@@ -1,67 +1,67 @@
 {
   "format_version": "1.0.0",
   "binding": {
-    "uni:description": {
-      "uni:identifier": "uni:elimination_log"
+    "description": {
+      "identifier": "uni:elimination_log"
     },
-    "uni:event": "placement_set",
-    "uni:select": "first",
-    "uni:cases": [
+    "event": "placement_set",
+    "select": "first",
+    "cases": [
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "gte",
-            "uni:field": "place",
-            "uni:value": 2
+            "test": "gte",
+            "field": "place",
+            "value": 2
           },
           {
-            "uni:test": "equals",
-            "uni:field": "finished",
-            "uni:value": true
+            "test": "equals",
+            "field": "finished",
+            "value": true
           }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.finish_1",
               "uni:log.finish_2"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "target"
+                "field": "target"
               },
               "place": {
-                "uni:field": "place"
+                "field": "place"
               }
             }
           }
         }
       },
       {
-        "uni:tests": [
+        "tests": [
           {
-            "uni:test": "gte",
-            "uni:field": "place",
-            "uni:value": 2
+            "test": "gte",
+            "field": "place",
+            "value": 2
           },
           {
-            "uni:test": "equals",
-            "uni:field": "finished",
-            "uni:value": false
+            "test": "equals",
+            "field": "finished",
+            "value": false
           }
         ],
-        "uni:present": {
-          "uni:log": {
-            "uni:variants": [
+        "present": {
+          "log": {
+            "variants": [
               "uni:log.left_behind_1",
               "uni:log.left_behind_2"
             ],
-            "uni:params": {
+            "params": {
               "name": {
-                "uni:field": "target"
+                "field": "target"
               },
               "place": {
-                "uni:field": "place"
+                "field": "place"
               }
             }
           }
