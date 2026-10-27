@@ -22,12 +22,14 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Changed
 
+- **One dialect for mod content** — a deck and a rule now spell a setting the same way (`@settings.uni:count_wild`; the declaration, the frozen bag, the deck snapshot and the reader all use `<mod>:<setting>`), so two mods may declare the same local option id without a collision, and `presentations/` files use the v1 envelope like every other artifact (the pre-v1 `{id,target,modifiers}` shape is rejected). The published contract drops `ModApiVersion`, and `cards/` — removed in schema v1 — no longer ships a JSON Schema or validates the generated cards against one.
 - **Shop layout** — the section list is an icon rail on the secondary sidebar colour, and item cards are square with the name centered at the top of the bottom strip, above price and wishlist. The grid is six columns wide, four at the medium breakpoint and three at the narrow one.
 - **Contextual Shop navigation** — Shop and My Collection share one space with its own navigation: a secondary sidebar on wide and landscape screens, and a contextual bottom bar with More and Back on phones. The top bar title swaps between Shop and My Collection. Customisation is renamed My Collection at `/collection`; old `/customisation` and `/wardrobe` links redirect there. Back returns to the home screen when there is no in-app history.
 - **Shop preview** — the storefront keeps the display body and wears the player's own decorations plus the viewed item, and it no longer changes after a purchase.
 
 ### Fixed
 
+- **Truthful mod tooling** — `uni_mods verify` no longer reports the `streaks/` and `derived/` folders it scans as "unknown top-level entry … is ignored", it finds `contract/schemas` from the executable instead of the caller's directory, and `explain mod` prints every artifact set a mod ships. Deck-setting ranges are compared as exact integers, and `add_status` accepts only the stack policies a status definition may declare.
 - **Card face atlas scope** — the atlas slot key stays on the baked face (colour, value, art version, skin) and ignores composed state, so a member, property or tint change updates its layers and material without evicting and re-baking the card, while a real face or art change still rebakes.
 - **Blank balance follows the session** — the top-bar chip reads the account balance after login or session restore instead of showing `0` until the Shop is opened, and it clears on logout. No balance was lost; the values were correct on the server.
 - **Lobby browse avatars** — the player-count row always renders the default body shape.
