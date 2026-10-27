@@ -102,6 +102,7 @@
 	function selectSection(id: CollectionSection): void {
 		storeShopSpace.section = id;
 		activeSlot = null;
+		closeConfirm();
 		clearSelection();
 	}
 

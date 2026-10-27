@@ -412,6 +412,21 @@ describe("CustomisationScreen nav context", () => {
 		expect(container.querySelector(".collection-action")).toBeNull();
 	});
 
+	it("selecting a section closes the purchase modal", async () => {
+		const { container } = renderSection("cards");
+		await fireEvent.click(tile(container, BACK_ID));
+		flushSync();
+		await fireEvent.click(screen.getByRole("button", { name: /^Buy/ }));
+		flushSync();
+		expect(container.ownerDocument.querySelector("[data-purchase-confirm]")).not.toBeNull();
+
+		storeNavContext.current?.onSelect("board");
+		flushSync();
+
+		expect(container.ownerDocument.querySelector("[data-purchase-confirm]")).toBeNull();
+		expect(container.querySelector(".collection-action")).toBeNull();
+	});
+
 	it("Back from a slot returns to the slot list, then leaves the screen", () => {
 		storeNavigation.openWardrobe("eyes");
 		const { container } = renderSection("avatar");
