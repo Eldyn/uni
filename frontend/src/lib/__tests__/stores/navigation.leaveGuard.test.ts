@@ -35,18 +35,18 @@ describe("leave guard", () => {
 
 	it("goto asks the guard and stays when it refuses", () => {
 		const nav = new StoreNavigation();
-		nav.goto("wardrobe");
+		nav.goto("collection");
 		const guard = vi.fn(() => false);
 		nav.setLeaveGuard(guard);
 
 		expect(nav.goto("shop")).toBe(false);
 		expect(guard).toHaveBeenCalledWith("shop");
-		expect(nav.current).toBe("wardrobe");
+		expect(nav.current).toBe("collection");
 	});
 
 	it("goto moves on when the guard agrees or is removed", () => {
 		const nav = new StoreNavigation();
-		nav.goto("wardrobe");
+		nav.goto("collection");
 		nav.setLeaveGuard(() => false);
 		nav.setLeaveGuard(null);
 
@@ -56,7 +56,7 @@ describe("leave guard", () => {
 
 	it("a back gesture the guard refuses keeps the screen", () => {
 		const nav = new StoreNavigation();
-		nav.goto("wardrobe");
+		nav.goto("collection");
 		nav.setLeaveGuard(() => false);
 		window.dispatchEvent(
 			new PopStateEvent("popstate", {
@@ -64,6 +64,6 @@ describe("leave guard", () => {
 			})
 		);
 
-		expect(nav.current).toBe("wardrobe");
+		expect(nav.current).toBe("collection");
 	});
 });

@@ -227,14 +227,14 @@ describe("App", () => {
 		expect(fetchMine).not.toHaveBeenCalled();
 	});
 
-	it("applies a deferred /wardrobe deep link once the session resolves", async () => {
+	it("lands a deferred wardrobe deep link on the collection once the session resolves", async () => {
 		vi.mocked(storeAuth).isLoggedIn = true;
 		storeNavigation.deferredScreen = "wardrobe";
 
 		render(App);
 
 		await vi.waitFor(() => {
-			expect(storeNavigation.current).toBe("wardrobe");
+			expect(storeNavigation.current).toBe("collection");
 		});
 	});
 

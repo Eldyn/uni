@@ -10,6 +10,7 @@ import { storeAuth } from "./auth.svelte";
 import { storeGame } from "./game.svelte";
 import { storeI18n } from "./i18n.svelte";
 import { storeLobby } from "./lobby.svelte";
+import { storeShopSpace } from "./shopSpace.svelte";
 import { ws } from "./ws.svelte";
 import type { AvatarSlot } from "$lib/avatar/types";
 
@@ -49,15 +50,19 @@ const PATH_SCREENS: Record<string, AppScreen> = Object.fromEntries(
 );
 
 /**
- * Old paths that now land on a different screen. The Wardrobe is part of
- * My Collection, so `/wardrobe` opens the hub and keeps it the single entry
- * point; the editor stays reachable in-app with its slot preselected. The hub
- * itself used to live at `/customisation`. A screen name persisted in
- * localStorage goes through the same map, keyed by its old path.
+ * Old paths that now land on a different screen. The Wardrobe is the Avatar
+ * section of My Collection, so `/wardrobe` opens the collection. The
+ * collection itself used to live at `/customisation`. A screen name persisted
+ * in localStorage goes through the same map, keyed by its old path.
  */
 const PATH_REDIRECTS: Record<string, AppScreen> = {
 	"/wardrobe": "collection",
 	"/customisation": "collection"
+};
+
+/** Screen ids that now open another screen, for in-app and history moves. */
+const SCREEN_REDIRECTS: Partial<Record<AppScreen, AppScreen>> = {
+	wardrobe: "collection"
 };
 
 /** Maps a screen to the URL path it should be reachable at. */
@@ -117,7 +122,6 @@ const SCREEN_GUARDS: Partial<Record<AppScreen, () => boolean>> = {
 	game: () => storeGame.state !== null,
 	profile: () => storeAuth.isLoggedIn || storeAuth.isGuest,
 	stats: () => storeAuth.isLoggedIn || storeAuth.isGuest,
-	wardrobe: () => storeAuth.isLoggedIn || storeAuth.isGuest,
 	collection: () => storeAuth.isLoggedIn || storeAuth.isGuest
 };
 
@@ -134,7 +138,6 @@ const PERSISTED_SCREENS = new Set<AppScreen>([
 	"stats",
 	"decks",
 	"shop",
-	"wardrobe",
 	"collection"
 ]);
 
@@ -211,22 +214,23 @@ export class StoreNavigation {
 	activeResetToken = $state<string | null>(null);
 
 	/**
-	 * The slot the Wardrobe should open on. The collection hub sets it when
-	 * it hands an avatar category over to the editor, and the Wardrobe consumes
-	 * it on mount.
+	 * The slot the collection's Avatar section should open on. Set by
+	 * `openWardrobe` and consumed by the collection screen.
 	 */
 	wardrobeSlot = $state<AvatarSlot | null>(null);
 
 	/**
-	 * @brief Opens the Wardrobe editor, optionally preselected on `slot`.
-	 * @param slot The avatar slot to start on, or null for the default.
+	 * @brief Opens the wardrobe: My Collection's Avatar section, optionally
+	 * on `slot`.
+	 * @param slot The avatar slot to open, or null for the slot list.
 	 */
 	openWardrobe(slot: AvatarSlot | null = null): boolean {
 		this.wardrobeSlot = slot;
-		return this.goto("wardrobe");
+		storeShopSpace.section = "avatar";
+		return this.goto("collection");
 	}
 
-	/** @brief Reads and clears the slot the Wardrobe should open on. */
+	/** @brief Reads and clears the slot the Avatar section should open on. */
 	consumeWardrobeSlot(): AvatarSlot | null {
 		const slot = this.wardrobeSlot;
 		this.wardrobeSlot = null;
@@ -365,7 +369,7 @@ export class StoreNavigation {
 		this.#historyDepth = state.depth ?? 0;
 
 		const from = this.current;
-		const to = state.screen;
+		const to = SCREEN_REDIRECTS[state.screen] ?? state.screen;
 
 		// Backing out of an in-progress match isn't a plain screen swap, it's
 		// the same exit a player triggers by pressing "Leave"/"Return to
@@ -428,7 +432,8 @@ export class StoreNavigation {
 	 * instead of pushing one, for tab-like moves such as Shop ⇄ My Collection.
 	 * @returns True if the navigation was applied, false if a guard refused it.
 	 */
-	goto(screen: AppScreen, { replace = false }: { replace?: boolean } = {}): boolean {
+	goto(requested: AppScreen, { replace = false }: { replace?: boolean } = {}): boolean {
+		const screen = SCREEN_REDIRECTS[requested] ?? requested;
 		if (screen === this.current) return true;
 		if (this.#leaveGuard && !this.#leaveGuard(screen)) return false;
 

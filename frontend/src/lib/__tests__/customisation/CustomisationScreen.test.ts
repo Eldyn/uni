@@ -1,6 +1,8 @@
-// The customisation hub is the avatar wardrobe: it lists only the avatar
-// categories and their owned items, and the For you row follows
-// `/shop/popular` without surfacing Shop-only items.
+// My Collection is a switch over the collection sections: the Avatar section
+// is the wardrobe, cards, board and rules list their owned and unowned items
+// with an action bar, and the sections not built yet say they are coming soon.
+// The nav context's Back leaves an open avatar slot before it leaves the
+// screen.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
@@ -11,18 +13,13 @@ import { setCatalogueForTest } from "$lib/avatar/catalogue";
 import { setShopBackend, storeShop } from "$lib/stores/shop.svelte";
 import { avatarFixture, FIXTURE_BOB } from "$lib/__tests__/avatar/avatarFixture";
 import type { Catalogue, CatalogueItem, CosmeticSlot } from "$lib/avatar/types";
-import type { PopularItem } from "$lib/shop/shopBackend";
+import { setRuleCatalogueForTest, type RuleSetItem } from "$lib/shop/rules";
 import { storeNavContext } from "$stores/navContext.svelte";
-import { storeShopSpace } from "$stores/shopSpace.svelte";
+import { storeShopSpace, type CollectionSection } from "$stores/shopSpace.svelte";
 
 vi.mock("@threlte/core", () => ({
 	Canvas: MockThrelte,
-	T: new Proxy(
-		{},
-		{
-			get: () => MockThrelte
-		}
-	)
+	T: new Proxy({}, { get: () => MockThrelte })
 }));
 
 const { storeAuth } = vi.hoisted(() => ({
@@ -34,7 +31,20 @@ const { storeAvatar } = vi.hoisted(() => ({
 }));
 
 const { storeNavigation } = vi.hoisted(() => ({
-	storeNavigation: { goto: vi.fn(), openWardrobe: vi.fn(), back: vi.fn() }
+	storeNavigation: {
+		goto: vi.fn(),
+		gotoAuth: vi.fn(),
+		back: vi.fn(),
+		setLeaveGuard: vi.fn(),
+		consumeWardrobeSlot: vi.fn()
+	}
+}));
+
+const { storeCosmetics } = vi.hoisted(() => ({
+	storeCosmetics: {
+		slots: { card_face: null, card_back: null, playmat: null } as Record<string, string | null>,
+		equip: vi.fn()
+	}
 }));
 
 const { shopMock } = vi.hoisted(() => ({
@@ -51,6 +61,7 @@ const { shopMock } = vi.hoisted(() => ({
 vi.mock("$stores/auth.svelte", () => ({ storeAuth }));
 vi.mock("$stores/avatar.svelte", () => ({ storeAvatar }));
 vi.mock("$stores/navigation.svelte", () => ({ storeNavigation }));
+vi.mock("$stores/cosmetics.svelte", () => ({ storeCosmetics }));
 vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 	createBakedAvatar: () => ({
 		get url() {
@@ -60,24 +71,15 @@ vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 		destroy: vi.fn()
 	})
 }));
+vi.mock("$lib/avatar/artBoundsLoader", () => ({
+	loadItemArtBounds: () => Promise.resolve(null)
+}));
 
 const STARTERS = ["uni:round", "uni:eyes_dot", "uni:mouth_smile"];
 
-const COSMETIC_ID = "uni:card_face_midnight";
-
-const POPULAR: PopularItem[] = [
-	{ item: "uni:eyes_wide", purchases: 20, wishlists: 14 },
-	{ item: "uni:hat_cap", purchases: 18, wishlists: 12 },
-	{ item: "uni:hat_float", purchases: 16, wishlists: 11 },
-	{ item: "uni:mask_bandit", purchases: 14, wishlists: 10 },
-	{ item: "uni:body_scarf", purchases: 12, wishlists: 9 },
-	{ item: "uni:set_suit", purchases: 10, wishlists: 8 },
-	{ item: "uni:motif_patches", purchases: 9, wishlists: 7 },
-	{ item: "uni:eyes_dot", purchases: 8, wishlists: 6 },
-	{ item: "uni:mouth_smile", purchases: 7, wishlists: 5 },
-	{ item: "uni:round", purchases: 6, wishlists: 4 },
-	{ item: COSMETIC_ID, purchases: 5, wishlists: 3 }
-];
+const FACE_ID = "uni:card_face_midnight";
+const BACK_ID = "uni:card_back_stars";
+const MAT_ID = "uni:playmat_dusk";
 
 function cosmetic(id: string, slot: CosmeticSlot, name: string, path: string): CatalogueItem {
 	return {
@@ -95,33 +97,56 @@ function cosmetic(id: string, slot: CosmeticSlot, name: string, path: string): C
 function catalogueWithCosmetics(): Catalogue {
 	const catalogue = avatarFixture();
 	catalogue.items.push(
-		cosmetic(COSMETIC_ID, "card_face", "Midnight", "cards/skins/midnight"),
-		cosmetic("uni:card_back_stars", "card_back", "Stars", "cards/backs/stars.png"),
-		cosmetic("uni:playmat_dusk", "playmat", "Dusk", "playmat/dusk.png")
+		cosmetic(FACE_ID, "card_face", "Midnight", "cards/skins/midnight"),
+		cosmetic(BACK_ID, "card_back", "Stars", "cards/backs/stars.png"),
+		cosmetic(MAT_ID, "playmat", "Dusk", "playmat/dusk.png")
 	);
 	return catalogue;
 }
 
-function content(container: HTMLElement): HTMLElement {
-	const element = container.querySelector<HTMLElement>("[data-active-category]");
-	if (!element) throw new Error("no active category content");
-	return element;
+const PARTY: RuleSetItem = {
+	id: "uni:rules_party",
+	name: "Party",
+	mods: ["progressive", "seven_zero"],
+	requires_mods: [],
+	rarity: "rare",
+	price: 250,
+	starter: false,
+	hidden: false,
+	unlisted: false,
+	order: 10
+};
+
+function tile(container: HTMLElement, id: string): HTMLElement {
+	const found = container.querySelector<HTMLElement>(`.collection-tile[data-item-id="${id}"]`);
+	if (!found) throw new Error(`no tile for ${id}`);
+	return found;
 }
 
-function itemIds(container: HTMLElement): string[] {
-	return [...container.querySelectorAll<HTMLElement>("[data-item-id]")].map(
-		(card) => card.dataset.itemId ?? ""
-	);
+function avatarView(container: HTMLElement): string | undefined {
+	return container.querySelector<HTMLElement>(".avatar-section")?.dataset.slot;
+}
+
+function renderSection(section: CollectionSection) {
+	storeShopSpace.section = section;
+	const result = render(CustomisationScreen);
+	flushSync();
+	return result;
 }
 
 beforeEach(() => {
+	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 	setCatalogueForTest(catalogueWithCosmetics());
+	setRuleCatalogueForTest({ official: [], items: [PARTY] });
 	setShopBackend(shopMock);
 	storeShop.reset();
 
-	shopMock.owned = new Set([...STARTERS, "uni:eyes_wide", COSMETIC_ID]);
+	shopMock.owned = new Set([...STARTERS, FACE_ID]);
+	shopMock.balance = 1500;
+	shopMock.buy.mockReset();
+	shopMock.fetchMine.mockReset();
 	shopMock.fetchMine.mockResolvedValue(undefined);
-	shopMock.popular.mockResolvedValue({ ok: true, items: POPULAR });
+	shopMock.popular.mockResolvedValue({ ok: true, items: [] });
 
 	storeAuth.isLoggedIn = true;
 	storeAuth.isGuest = false;
@@ -131,8 +156,18 @@ beforeEach(() => {
 	storeAvatar.save.mockReset();
 	storeAvatar.save.mockResolvedValue({ ok: true });
 
+	storeCosmetics.slots = { card_face: null, card_back: null, playmat: null };
+	storeCosmetics.equip.mockReset();
+	storeCosmetics.equip.mockResolvedValue({ ok: true });
+
 	storeNavigation.goto.mockReset();
-	storeNavigation.openWardrobe.mockReset();
+	storeNavigation.gotoAuth.mockReset();
+	storeNavigation.back.mockReset();
+	storeNavigation.consumeWardrobeSlot.mockReset();
+	storeNavigation.consumeWardrobeSlot.mockReturnValue(null);
+
+	storeShopSpace.section = "avatar";
+	storeNavContext.current = undefined;
 });
 
 afterEach(() => {
@@ -140,195 +175,151 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe("CustomisationScreen", () => {
-	it("renders the live avatar preview", () => {
-		const { container } = render(CustomisationScreen);
-		flushSync();
+describe("CustomisationScreen sections", () => {
+	it("renders the Avatar section on its slot list", () => {
+		const { container } = renderSection("avatar");
 
-		expect(screen.getByRole("region", { name: "Preview" })).toBeInTheDocument();
-		expect(container.querySelector(".avatar-stage")).not.toBeNull();
+		expect(avatarView(container)).toBe("list");
+		expect(container.querySelector(".type-section")).toBeNull();
 	});
 
-	it("lists every avatar category exactly once and no Shop category", () => {
-		const { container } = render(CustomisationScreen);
-		flushSync();
+	it.each(["cards", "board", "rules"] as const)("renders the %s type section", (section) => {
+		const { container } = renderSection(section);
 
-		for (const label of [
-			"Bases",
-			"Hairs",
-			"Eyes",
-			"Mouths",
-			"Facial hair",
-			"Bodywear",
-			"Motifs",
-			"Sets"
-		]) {
-			expect(screen.getAllByRole("button", { name: label })).toHaveLength(1);
+		expect(container.querySelector(`.type-section[data-section="${section}"]`)).not.toBeNull();
+		expect(container.querySelector(".avatar-section")).toBeNull();
+	});
+
+	it.each(["palettes", "background", "fx"] as const)(
+		"says the %s section is coming soon",
+		(section) => {
+			const { container } = renderSection(section);
+
+			expect(screen.getByText("Coming soon")).toBeInTheDocument();
+			expect(container.querySelector(".avatar-section")).toBeNull();
+			expect(container.querySelector(".type-section")).toBeNull();
 		}
-		expect(container.querySelectorAll("[data-category]")).toHaveLength(8);
-		expect(screen.queryByRole("button", { name: "Table" })).toBeNull();
-		expect(screen.queryByRole("button", { name: "Rules" })).toBeNull();
+	);
+
+	it("has no old hub chrome", () => {
+		const { container } = renderSection("avatar");
+
+		expect(screen.queryByRole("button", { name: "SAVE" })).toBeNull();
+		expect(container.querySelector("[data-category]")).toBeNull();
+		expect(container.querySelector("[data-row]")).toBeNull();
 	});
 
-	it("lists only the selected category's slot", async () => {
-		const { container } = render(CustomisationScreen);
+	it("opens the slot the wardrobe was asked for", () => {
+		storeNavigation.consumeWardrobeSlot.mockReturnValueOnce("eyes");
+		const { container } = renderSection("avatar");
+
+		expect(storeNavigation.consumeWardrobeSlot).toHaveBeenCalled();
+		expect(avatarView(container)).toBe("eyes");
+	});
+
+	it("shows the register prompt to a guest in the Avatar section", () => {
+		storeAuth.isLoggedIn = false;
+		storeAuth.isGuest = true;
+		const { container } = renderSection("avatar");
+
+		expect(screen.getByText("Register to customise")).toBeInTheDocument();
+		expect(container.querySelector(".avatar-section")).toBeNull();
+	});
+
+	it("renders the other sections for a guest without a crash", () => {
+		storeAuth.isLoggedIn = false;
+		storeAuth.isGuest = true;
+		shopMock.owned = new Set();
+		const { container } = renderSection("cards");
+
+		expect(container.querySelector('.type-section[data-section="cards"]')).not.toBeNull();
+	});
+});
+
+describe("CustomisationScreen table items", () => {
+	it("equips an owned card face from the action bar", async () => {
+		const { container } = renderSection("cards");
+
+		await fireEvent.click(tile(container, FACE_ID));
+		flushSync();
+		await fireEvent.click(screen.getByRole("button", { name: "Equip" }));
+
+		expect(storeCosmetics.equip).toHaveBeenCalledWith("card_face", FACE_ID);
+	});
+
+	it("marks the tile and shows Equipped for the equipped card face", async () => {
+		storeCosmetics.slots = { card_face: FACE_ID, card_back: null, playmat: null };
+		const { container } = renderSection("cards");
+
+		await fireEvent.click(tile(container, FACE_ID));
 		flushSync();
 
+		expect(screen.getByRole("button", { name: "Equipped" })).toBeDisabled();
+		expect(screen.queryByRole("button", { name: "Equip" })).toBeNull();
+	});
+
+	it("equips an owned playmat in the board section", async () => {
+		shopMock.owned = new Set([...STARTERS, MAT_ID]);
+		const { container } = renderSection("board");
+
+		await fireEvent.click(tile(container, MAT_ID));
+		flushSync();
+		await fireEvent.click(screen.getByRole("button", { name: "Equip" }));
+
+		expect(storeCosmetics.equip).toHaveBeenCalledWith("playmat", MAT_ID);
+	});
+
+	it("shows an inline error when the equip fails", async () => {
+		storeCosmetics.equip.mockResolvedValue({ ok: false, code: "network" });
+		const { container } = renderSection("cards");
+
+		await fireEvent.click(tile(container, FACE_ID));
+		flushSync();
+		await fireEvent.click(screen.getByRole("button", { name: "Equip" }));
+
+		expect(await screen.findByRole("alert")).toBeInTheDocument();
+	});
+
+	it("opens the purchase modal for an unowned card back and owns it after the buy", async () => {
+		shopMock.buy.mockImplementation(async (id: string) => {
+			shopMock.owned = new Set([...shopMock.owned, id]);
+			shopMock.balance = 1100;
+			return { ok: true, balance: 1100 };
+		});
+		const { container } = renderSection("cards");
+
+		await fireEvent.click(tile(container, BACK_ID));
+		flushSync();
+		const buy = screen.getByRole("button", { name: /^Buy/ });
+		expect(buy).toHaveTextContent("400");
+		await fireEvent.click(buy);
+		flushSync();
+
+		const confirm = container.ownerDocument.querySelector<HTMLElement>("[data-purchase-confirm]");
+		if (!confirm) throw new Error("no purchase modal");
+		await fireEvent.click(confirm);
+
+		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith(BACK_ID));
 		await vi.waitFor(() =>
-			expect(container.querySelector("[data-active-category]")).not.toBeNull()
+			expect(container.ownerDocument.querySelector("[data-purchase-confirm]")).toBeNull()
 		);
-		const eyes = screen.getByRole("button", { name: "Eyes" });
-		await fireEvent.click(eyes);
-		flushSync();
-
-		const categoryRow = content(container).querySelector<HTMLElement>('[data-row="default"]');
-		if (!categoryRow) throw new Error("no category row");
-		expect(itemIds(categoryRow).sort()).toEqual(["uni:eyes_dot", "uni:eyes_wide"]);
+		expect(screen.getByRole("button", { name: "Equip" })).toBeInTheDocument();
 	});
 
-	it("keeps the preview on the selected avatar item", async () => {
-		const { container } = render(CustomisationScreen);
+	it("shows a selected rule set's name and mods with no action", async () => {
+		const { container } = renderSection("rules");
+
+		const card = container.querySelector<HTMLElement>(`[data-item-id="${PARTY.id}"]`);
+		if (!card) throw new Error("no rule set card");
+		await fireEvent.click(card);
 		flushSync();
 
-		await fireEvent.click(screen.getByRole("button", { name: "Eyes" }));
-		const tile = content(container).querySelector<HTMLElement>(
-			'[data-item-id="uni:eyes_wide"] .item-tile-open'
-		);
-		if (!tile) throw new Error("no eyes_wide tile");
-		await fireEvent.click(tile);
-		flushSync();
-
-		const preview = screen.getByRole("region", { name: "Preview" });
-		expect(preview).toHaveAttribute("data-preview-item", "uni:eyes_wide");
-		expect(preview).toHaveAttribute("data-preview-eyes", "uni:eyes_wide");
-	});
-
-	it("opens the wardrobe editor on the category's slot", async () => {
-		render(CustomisationScreen);
-		flushSync();
-
-		await fireEvent.click(screen.getByRole("button", { name: "Eyes" }));
-		await fireEvent.click(screen.getByRole("button", { name: "Edit look" }));
-
-		expect(storeNavigation.openWardrobe).toHaveBeenCalledWith("eyes");
-	});
-
-	it("drops the Shop-only items, so a removed item links nowhere", async () => {
-		const { container } = render(CustomisationScreen);
-		flushSync();
-
-		await vi.waitFor(() => expect(shopMock.popular).toHaveBeenCalled());
-		flushSync();
-
-		expect(container.querySelector(`[data-item-id="${COSMETIC_ID}"]`)).toBeNull();
-		expect(container.querySelector("[data-table-slot]")).toBeNull();
-		expect(screen.queryByRole("link")).toBeNull();
-	});
-
-	it("has no description panel", () => {
-		const { container } = render(CustomisationScreen);
-		flushSync();
-
-		expect(container.querySelector(".customisation-description")).toBeNull();
-		expect(screen.queryByRole("region", { name: "Description" })).toBeNull();
-	});
-
-	it("shows one For you row at the top of the item area", async () => {
-		const { container } = render(CustomisationScreen);
-		flushSync();
-
-		await vi.waitFor(() => expect(container.querySelector('[data-row="for-you"]')).not.toBeNull());
-
-		const rows = container.querySelectorAll('[data-row="for-you"]');
-		expect(rows).toHaveLength(1);
-
-		const forYou = rows[0] as HTMLElement;
-		expect(forYou.closest("[data-active-category]")).not.toBeNull();
-		expect(content(container).querySelector("[data-row]")).toBe(forYou);
-		expect(itemIds(forYou).length).toBeLessThanOrEqual(8);
-		expect(forYou.querySelector(".category-row-title")).toHaveClass("pypx-thick");
-	});
-
-	it("uses the thick Pypx face for every heading", async () => {
-		const { container } = render(CustomisationScreen);
-		flushSync();
-
-		for (const category of container.querySelectorAll("[data-category]")) {
-			expect(category).toHaveClass("pypx-thick");
-		}
-		expect(container.querySelector(".customisation-content-header h2")).toHaveClass("pypx-thick");
-	});
-
-	it("hides the For you row when the popular list is empty", async () => {
-		shopMock.popular.mockResolvedValue({ ok: true, items: [] });
-		const { container } = render(CustomisationScreen);
-		flushSync();
-
-		await vi.waitFor(() => expect(shopMock.popular).toHaveBeenCalled());
-		flushSync();
-
-		expect(container.querySelector('[data-row="for-you"]')).toBeNull();
-		expect(screen.queryByText("For you")).toBeNull();
-	});
-
-	it("shows the selected item's palette and hides it for a flat item", async () => {
-		shopMock.owned = new Set([...STARTERS, "uni:eyes_wide", "uni:set_suit"]);
-		const { container } = render(CustomisationScreen);
-		flushSync();
-
-		await fireEvent.click(screen.getByRole("button", { name: "Eyes" }));
-		await fireEvent.click(
-			content(container).querySelector<HTMLElement>(
-				'[data-item-id="uni:eyes_wide"] .item-tile-open'
-			)!
-		);
-		expect(screen.getByRole("group", { name: "Colours" })).toBeInTheDocument();
-
-		await fireEvent.click(screen.getByRole("button", { name: "Sets" }));
-		await fireEvent.click(
-			content(container).querySelector<HTMLElement>(
-				'[data-item-id="uni:set_suit"] .item-tile-open'
-			)!
-		);
-		expect(screen.queryByRole("group", { name: "Colours" })).toBeNull();
-	});
-
-	it("updates the preview when a swatch is picked", async () => {
-		const { container } = render(CustomisationScreen);
-		flushSync();
-
-		await fireEvent.click(
-			content(container).querySelector<HTMLElement>('[data-item-id="uni:round"] .item-tile-open')!
-		);
-		await fireEvent.click(container.querySelector<HTMLElement>('[data-swatch-id="basic:green"]')!);
-		flushSync();
-
-		expect(screen.getByRole("region", { name: "Preview" })).toHaveAttribute(
-			"data-preview-skin",
-			"basic:green"
-		);
-	});
-
-	it("saves the draft loadout with the picked swatch", async () => {
-		shopMock.owned = new Set([...STARTERS, "uni:eyes_wide"]);
-		const { container } = render(CustomisationScreen);
-		flushSync();
-
-		await fireEvent.click(screen.getByRole("button", { name: "Eyes" }));
-		await fireEvent.click(
-			content(container).querySelector<HTMLElement>(
-				'[data-item-id="uni:eyes_wide"] .item-tile-open'
-			)!
-		);
-		await fireEvent.click(container.querySelector<HTMLElement>('[data-swatch-id="basic:green"]')!);
-		await fireEvent.click(screen.getByRole("button", { name: "SAVE" }));
-
-		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
-		const saved = storeAvatar.save.mock.calls[0][0] as {
-			slots: { eyes?: { item: string; colours: string[] } };
-		};
-		expect(saved.slots.eyes?.item).toBe("uni:eyes_wide");
-		expect(saved.slots.eyes?.colours).toEqual(["basic:green"]);
+		const info = container.querySelector<HTMLElement>(".collection-action");
+		if (!info) throw new Error("no action bar");
+		expect(info).toHaveTextContent("Party");
+		expect(info).toHaveTextContent("Progressive");
+		expect(info).toHaveTextContent("Seven-Zero");
+		expect(info.querySelector("button")).toBeNull();
 	});
 });
 
@@ -344,10 +335,7 @@ describe("CustomisationScreen nav context", () => {
 	];
 
 	beforeEach(() => {
-		storeShopSpace.section = "avatar";
 		storeShopSpace.remember("shop");
-		storeNavContext.current = undefined;
-		storeNavigation.back.mockReset();
 	});
 
 	it("registers the collection sections and remembers the collection tab on mount", () => {
@@ -359,20 +347,77 @@ describe("CustomisationScreen nav context", () => {
 		expect(storeShopSpace.lastTab).toBe("collection");
 	});
 
-	it("selecting a section stores it and marks it active", () => {
-		render(CustomisationScreen);
+	it("selecting a section stores it, marks it active and renders it", () => {
+		const { container } = render(CustomisationScreen);
 		flushSync();
 
-		storeNavContext.current?.onSelect("palettes");
+		storeNavContext.current?.onSelect("cards");
 		flushSync();
 
-		expect(storeShopSpace.section).toBe("palettes");
-		expect(storeNavContext.current?.activeId).toBe("palettes");
+		expect(storeShopSpace.section).toBe("cards");
+		expect(storeNavContext.current?.activeId).toBe("cards");
+		expect(container.querySelector('.type-section[data-section="cards"]')).not.toBeNull();
 	});
 
-	it("goes back through the navigation store", () => {
-		render(CustomisationScreen);
+	it("selecting a section leaves the open avatar slot", () => {
+		storeNavigation.consumeWardrobeSlot.mockReturnValueOnce("eyes");
+		const { container } = renderSection("avatar");
+		expect(avatarView(container)).toBe("eyes");
+
+		storeNavContext.current?.onSelect("cards");
 		flushSync();
+		storeNavContext.current?.onSelect("avatar");
+		flushSync();
+
+		expect(avatarView(container)).toBe("list");
+	});
+
+	it("selecting a section clears the selected tile", async () => {
+		const { container } = renderSection("cards");
+		await fireEvent.click(tile(container, FACE_ID));
+		flushSync();
+		expect(container.querySelector(".collection-action")).not.toBeNull();
+
+		storeNavContext.current?.onSelect("board");
+		flushSync();
+		storeNavContext.current?.onSelect("cards");
+		flushSync();
+
+		expect(container.querySelector(".collection-action")).toBeNull();
+	});
+
+	it("Back from a slot returns to the slot list, then leaves the screen", () => {
+		storeNavigation.consumeWardrobeSlot.mockReturnValueOnce("eyes");
+		const { container } = renderSection("avatar");
+
+		storeNavContext.current?.onBack();
+		flushSync();
+
+		expect(avatarView(container)).toBe("list");
+		expect(storeNavigation.back).not.toHaveBeenCalled();
+
+		storeNavContext.current?.onBack();
+
+		expect(storeNavigation.back).toHaveBeenCalledOnce();
+	});
+
+	it("Back from a slot opened in the section also returns to the list", async () => {
+		const { container } = renderSection("avatar");
+		const eyes = container.querySelector<HTMLElement>('.slot-row[data-slot="eyes"]');
+		if (!eyes) throw new Error("no eyes row");
+		await fireEvent.click(eyes);
+		flushSync();
+		expect(avatarView(container)).toBe("eyes");
+
+		storeNavContext.current?.onBack();
+		flushSync();
+
+		expect(avatarView(container)).toBe("list");
+		expect(storeNavigation.back).not.toHaveBeenCalled();
+	});
+
+	it("goes back through the navigation store from a type section", () => {
+		renderSection("cards");
 
 		storeNavContext.current?.onBack();
 
