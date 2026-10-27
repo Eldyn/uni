@@ -19,6 +19,7 @@ vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 
 import ItemView from "$components/shop/ItemView.svelte";
 import viewSource from "../../components/shop/ItemView.svelte?raw";
+import chatDockSource from "../../components/chat/ChatDock.svelte?raw";
 
 const NOW = Date.parse("2026-10-27T12:00:00Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -107,6 +108,12 @@ describe("ItemView info", () => {
 		expect(plate).toHaveTextContent("Avatar");
 	});
 
+	it("falls back to the catalogue name when the item has no message", () => {
+		renderView(cardFaceItem());
+
+		expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Neon");
+	});
+
 	it("flags a new item", () => {
 		const item = { ...catalogueItem("uni:eyes_wide"), added: new Date(NOW - DAY_MS).toISOString() };
 		const { container } = renderView(item);
@@ -181,6 +188,23 @@ describe("ItemView preview modes", () => {
 		expect(mods).toHaveLength(2);
 		expect(container.querySelector(".type-plate")?.getAttribute("data-type")).toBe("rules");
 	});
+
+	it("names a rule set's mods by their label, else by a readable id", () => {
+		const { container } = renderView({ ...ruleSetItem(), mods: ["seven_zero", "wild_skip"] });
+
+		const mods = [...container.querySelectorAll(".view-mods li")].map((entry) =>
+			entry.textContent?.trim()
+		);
+		expect(mods).toEqual(["Seven-Zero", "Wild Skip"]);
+	});
+
+	it("shows a rules plate in the stage slot of a rule set", () => {
+		const { container } = renderView(ruleSetItem());
+
+		const plate = container.querySelector(".view-stage .rule-plate");
+		expect(plate).not.toBeNull();
+		expect(plate).toHaveAttribute("aria-hidden", "true");
+	});
 });
 
 describe("ItemView action bar", () => {
@@ -248,6 +272,13 @@ describe("ItemView action bar", () => {
 		);
 	});
 
+	it("keeps the action bar a direct child of the scroller, so it can always stick", () => {
+		const { container } = renderView(catalogueItem("uni:eyes_wide"));
+
+		const bar = container.querySelector(".action-bar")!;
+		expect(bar.parentElement?.classList.contains("view-scroll")).toBe(true);
+	});
+
 	it("closes on the back button", async () => {
 		const { onclose } = renderView(catalogueItem("uni:eyes_wide"));
 
@@ -258,12 +289,37 @@ describe("ItemView action bar", () => {
 
 describe("ItemView source", () => {
 	it("lays out by container query with a sticky action bar and a pixel-bordered plate", () => {
-		expect(viewSource).toMatch(/container-type:\s*inline-size/);
+		expect(viewSource).toMatch(/container-type:\s*size/);
 		expect(viewSource).toMatch(/container-name:\s*item-view/);
 		expect(viewSource).toMatch(/\.action-bar\s*\{[^}]*position:\s*sticky/);
 		expect(viewSource).toMatch(/\.view-scroll\s*\{[^}]*flex:\s*1 1 0;[^}]*min-height:\s*0/);
 		expect(viewSource).toMatch(/class="type-plate pixel-bordered"/);
 		expect(viewSource).toMatch(/prefers-reduced-motion/);
+	});
+
+	it("sizes the stage by the view's own height, not the window's", () => {
+		expect(viewSource).not.toMatch(/\d+vh\b/);
+		expect(viewSource).toMatch(/\.view-stage\s*\{[^}]*cqh/);
+	});
+
+	it("puts the stage beside the info on a landscape view", () => {
+		expect(viewSource).toMatch(/@container item-view \([^)]*\) or \(\(orientation: landscape\)/);
+	});
+
+	it("keeps the action bar clear of the chat launcher's footprint", () => {
+		const launcher = chatDockSource.match(/class="chat-launcher [^"]*"/)?.[0] ?? "";
+		expect(launcher).toMatch(/\bw-12\b/);
+		expect(launcher).toMatch(/\bright-4\b/);
+		expect(chatDockSource).toMatch(
+			/\.chat-launcher\s*\{[^}]*right:\s*calc\(1rem \+ env\(safe-area-inset-right, 0px\)\)/
+		);
+
+		expect(viewSource).toMatch(
+			/--chat-launcher-reserve:\s*calc\(3rem \+ 1rem \+ env\(safe-area-inset-right, 0px\)\)/
+		);
+		expect(viewSource).toMatch(
+			/\.action-bar\s*\{[^}]*padding-inline-end:\s*var\(--chat-launcher-reserve\)/
+		);
 	});
 
 	it("draws no focus ring on the programmatically focused title", () => {

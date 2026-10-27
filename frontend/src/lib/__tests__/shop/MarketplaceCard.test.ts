@@ -266,6 +266,34 @@ describe("MarketplaceCard sale price", () => {
 	});
 });
 
+describe("MarketplaceCard flags", () => {
+	it.each([
+		[".new-flag", "--greenCard"],
+		[".sale-flag", "--redCard"]
+	])("draws %s with pixel-bordered, filled with %s", (selector, colour) => {
+		const item = eyesItem({
+			added: isoAt(-3 * DAY_MS),
+			price: 100,
+			sale: { price: 60, from: isoAt(-DAY_MS), until: isoAt(DAY_MS) }
+		});
+		const { container } = renderCard(item, { nowMs: NOW });
+
+		const flag = container.querySelector(selector);
+		expect(flag).toHaveClass("pixel-bordered");
+		expect(flag).not.toHaveClass("pixel-corners");
+
+		const flagRules = [...cardSource.matchAll(/([^{}]*)\{([^}]*)\}/g)]
+			.filter(([, rule]) => rule.split(",").some((part) => part.trim().startsWith(selector)))
+			.map(([, , body]) => body)
+			.join("\n");
+		expect(flagRules).not.toMatch(/border:\s*2px solid/);
+		expect(flagRules).not.toMatch(/background:/);
+		expect(flagRules).toMatch(/--pc-border:\s*var\(--pixel-shadow\)/);
+		expect(flagRules).toMatch(new RegExp(`--pc-fill:\\s*var\\(${colour}\\)`));
+		expect(flagRules).toMatch(/padding:\s*calc\(0\.1rem \+ 2px\) calc\(0\.3rem \+ 2px\)/);
+	});
+});
+
 describe("MarketplaceCard open button", () => {
 	it("names the item, its type and its price", () => {
 		renderCard(saleItem(DAY_MS), { nowMs: NOW });

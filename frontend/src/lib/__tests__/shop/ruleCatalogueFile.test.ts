@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { RuleSetItemSchema, isRuleSetAvailable, parseRuleCatalogue } from "$lib/shop/rules";
+import {
+	RuleSetItemSchema,
+	isRuleSetAvailable,
+	parseRuleCatalogue,
+	readableModId
+} from "$lib/shop/rules";
 // @ts-expect-error plain ESM helper without types
 import { readRuleCatalogue } from "../../../../scripts/lib/avatarCatalogue.mjs";
 
@@ -38,6 +43,15 @@ describe("rule catalogue file", () => {
 		const bundle = catalogue.items.find((item) => item.id === "uni:rules_house_pack");
 		expect(single?.mods).toEqual(["rebound"]);
 		expect(bundle?.mods).toEqual(["rebound", "wild_skip"]);
+	});
+
+	it("reads every shop mod id as its manifest name", () => {
+		const catalogue = parseRuleCatalogue(readRuleCatalogue(rulesDirectory));
+		const shopMods = new Set(catalogue.items.flatMap((item) => item.mods));
+		for (const mod of shopMods) {
+			const manifest = JSON.parse(readFileSync(join(modsDirectory, mod, "mod.json"), "utf8"));
+			expect(readableModId(mod), mod).toBe(manifest.name);
+		}
 	});
 
 	it("official.json names only known mod folders", () => {
