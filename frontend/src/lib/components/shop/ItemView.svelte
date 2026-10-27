@@ -125,7 +125,7 @@
 	}
 
 	onMount(() => {
-		heading?.focus();
+		heading?.focus({ preventScroll: true });
 	});
 </script>
 
@@ -366,13 +366,11 @@
 		color: var(--text-h);
 	}
 
-	.view-name:focus {
-		outline: none;
-	}
-
+	/* INFO: the title only takes focus from script (on open, after a buy), so
+	   screen readers start there; a ring would sit on it in every view. */
+	.view-name:focus,
 	.view-name:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
+		outline: none;
 	}
 
 	.view-rarity {

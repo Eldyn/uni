@@ -115,7 +115,10 @@ describe("ItemView info", () => {
 	});
 
 	it("focuses the heading on mount", () => {
+		const focus = vi.spyOn(HTMLElement.prototype, "focus");
 		renderView(catalogueItem("uni:eyes_wide"));
+		expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+		focus.mockRestore();
 
 		const heading = screen.getByRole("heading", { level: 2 });
 		expect(heading.getAttribute("tabindex")).toBe("-1");
