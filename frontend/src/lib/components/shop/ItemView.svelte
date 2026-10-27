@@ -130,7 +130,11 @@
 </script>
 
 <section class="item-view" aria-label={name}>
-	<div class="view-scroll">
+	<div
+		class="view-scroll"
+		class:has-stage={catalogueItem !== null}
+		class:has-toggle={modes.length > 1}
+	>
 		<div class="view-top">
 			<button type="button" class="btn-ghost view-close" onclick={onclose}>
 				<span class="pixelart-icons-font-chevron-left-2" aria-hidden="true"></span>
@@ -138,102 +142,98 @@
 			</button>
 		</div>
 
-		<div class="view-layout" class:has-stage={catalogueItem !== null}>
-			{#if catalogueItem}
-				<div class="view-stage-column">
-					<div class="view-stage">
-						<ItemStage item={catalogueItem} {viewer} {owned} {mode} />
-					</div>
-
-					{#if modes.length > 1}
-						<div class="mode-toggle" role="radiogroup" aria-label={modesLabel}>
-							{#each modes as entry, index (entry)}
-								<button
-									type="button"
-									class="mode-option"
-									role="radio"
-									aria-checked={entry === mode}
-									tabindex={entry === mode ? 0 : -1}
-									bind:this={modeButtons[index]}
-									onclick={() => (chosenMode = entry)}
-									onkeydown={(event) => moveMode(event, index)}
-								>
-									{modeLabel(entry)}
-								</button>
-							{/each}
-						</div>
-					{/if}
+		{#if catalogueItem}
+			<div class="view-stage-column">
+				<div class="view-stage">
+					<ItemStage item={catalogueItem} {viewer} {owned} {mode} />
 				</div>
+
+				{#if modes.length > 1}
+					<div class="mode-toggle" role="radiogroup" aria-label={modesLabel}>
+						{#each modes as entry, index (entry)}
+							<button
+								type="button"
+								class="mode-option"
+								role="radio"
+								aria-checked={entry === mode}
+								tabindex={entry === mode ? 0 : -1}
+								bind:this={modeButtons[index]}
+								onclick={() => (chosenMode = entry)}
+								onkeydown={(event) => moveMode(event, index)}
+							>
+								{modeLabel(entry)}
+							</button>
+						{/each}
+					</div>
+				{/if}
+			</div>
+		{/if}
+
+		<div class="view-info">
+			<div class="view-labels">
+				<span
+					class="type-plate pixel-bordered"
+					data-type={shopType}
+					style="--type-colour: {typeMeta.color}"
+				>
+					<span class="pixelart-icons-font-{typeMeta.glyph}" aria-hidden="true"></span>
+					{typeLabel}
+				</span>
+				{#if flaggedNew}
+					<span class="new-flag pixel-bordered">{newLabel}</span>
+				{/if}
+			</div>
+
+			<h2 class="view-name font-heading" tabindex="-1" bind:this={heading}>{name}</h2>
+			<p class="view-rarity font-tiny" style="color: {rarityLabelColour(item.rarity)}">
+				{rarityName}
+			</p>
+
+			{#if ruleSet}
+				<ul class="view-mods font-tiny">
+					{#each ruleSet.mods as mod (mod)}
+						<li>{modName(mod)}</li>
+					{/each}
+				</ul>
+			{/if}
+		</div>
+
+		<div class="action-bar">
+			{#if showWishlist}
+				<button
+					type="button"
+					class="wishlist-toggle pixel-bordered"
+					aria-pressed={wishlisted}
+					aria-label={wishlisted ? removeLabel : addLabel}
+					onclick={ontoggle}
+				>
+					<svg class="wishlist-bookmark" viewBox="0 0 10 10" aria-hidden="true">
+						<path d="M2 1h6v8L5 6.5 2 9z" />
+					</svg>
+					<span class="wishlist-count" aria-hidden="true">{wishlistCount}</span>
+				</button>
 			{/if}
 
-			<div class="view-info-column">
-				<div class="view-info">
-					<div class="view-labels">
-						<span
-							class="type-plate pixel-bordered"
-							data-type={shopType}
-							style="--type-colour: {typeMeta.color}"
-						>
-							<span class="pixelart-icons-font-{typeMeta.glyph}" aria-hidden="true"></span>
-							{typeLabel}
-						</span>
-						{#if flaggedNew}
-							<span class="new-flag pixel-bordered">{newLabel}</span>
+			{#if !owned}
+				<button type="button" class="btn item-action" data-state="buy" onclick={onbuy}>
+					<span class="action-label">{buyLabel}</span>
+					<span class="action-price">
+						{#if sale}
+							<s class="price-old">{item.price}</s>
+							<span class="sale-flag pixel-bordered">-{sale.percentOff}%</span>
 						{/if}
-					</div>
-
-					<h2 class="view-name font-heading" tabindex="-1" bind:this={heading}>{name}</h2>
-					<p class="view-rarity font-tiny" style="color: {rarityLabelColour(item.rarity)}">
-						{rarityName}
-					</p>
-
-					{#if ruleSet}
-						<ul class="view-mods font-tiny">
-							{#each ruleSet.mods as mod (mod)}
-								<li>{modName(mod)}</li>
-							{/each}
-						</ul>
-					{/if}
-				</div>
-
-				<div class="action-bar">
-					{#if showWishlist}
-						<button
-							type="button"
-							class="wishlist-toggle pixel-bordered"
-							aria-pressed={wishlisted}
-							aria-label={wishlisted ? removeLabel : addLabel}
-							onclick={ontoggle}
-						>
-							<svg class="wishlist-bookmark" viewBox="0 0 10 10" aria-hidden="true">
-								<path d="M2 1h6v8L5 6.5 2 9z" />
-							</svg>
-							<span class="wishlist-count" aria-hidden="true">{wishlistCount}</span>
-						</button>
-					{/if}
-
-					{#if !owned}
-						<button type="button" class="btn item-action" data-state="buy" onclick={onbuy}>
-							<span class="action-label">{buyLabel}</span>
-							<span class="action-price">
-								{#if sale}
-									<s class="price-old">{item.price}</s>
-									<span class="sale-flag pixel-bordered">-{sale.percentOff}%</span>
-								{/if}
-								<span class="price-current"><BlankIcon label={currencyName} />{currentPrice}</span>
-							</span>
-						</button>
-					{:else if usable}
-						<button type="button" class="btn item-action" data-state="owned" onclick={onbuy}>
-							<span class="action-label">{useLabel}</span>
-						</button>
-					{:else}
-						<button type="button" class="btn item-action" data-state="owned" disabled>
-							<span class="action-label">{ownedLabel}</span>
-						</button>
-					{/if}
-				</div>
-			</div>
+						<span class="price-current"><BlankIcon label={currencyName} />{currentPrice}</span>
+					</span>
+				</button>
+			{:else if usable}
+				<button type="button" class="btn item-action" data-state="owned" onclick={onbuy}>
+					<span class="action-label">{useLabel}</span>
+				</button>
+			{:else}
+				<button type="button" class="btn item-action" data-state="owned" disabled>
+					<span class="action-label">{ownedLabel}</span>
+				</button>
+			{/if}
 		</div>
 	</div>
 </section>
@@ -241,9 +241,10 @@
 <style>
 	/* INFO: the view flexes into the shop pane instead of trusting a percent
 	   height, so its own scroller (and the sticky action bar) is always bounded
-	   by the pane, also on short landscape screens. */
+	   by the pane. It is a size container: the stage is sized by the pane's
+	   height (cqh), not the window's, which also counts the shell chrome. */
 	.item-view {
-		container-type: inline-size;
+		container-type: size;
 		container-name: item-view;
 		display: flex;
 		flex: 1 1 0;
@@ -254,18 +255,22 @@
 		min-height: 0;
 	}
 
+	/* INFO: the action bar is a direct child of this scroller, so its sticky
+	   range is the whole scroll content and it can always reach the bottom
+	   edge; inside a column it could not rise above that column's top. */
 	.view-scroll {
 		display: flex;
 		flex: 1 1 0;
 		flex-direction: column;
+		gap: 1rem;
 		min-height: 0;
+		padding: 0.5rem 0.75rem 0;
 		overflow-x: hidden;
 		overflow-y: auto;
 	}
 
 	.view-top {
 		display: flex;
-		padding: 0.5rem 0.75rem 0;
 	}
 
 	.view-close {
@@ -274,15 +279,6 @@
 		gap: 0.4rem;
 		min-height: 44px;
 		padding: 0.5rem 0.75rem;
-	}
-
-	.view-layout {
-		display: flex;
-		flex: 1;
-		flex-direction: column;
-		gap: 1rem;
-		min-width: 0;
-		padding: 0.5rem 0.75rem 0;
 	}
 
 	.view-stage-column {
@@ -294,7 +290,7 @@
 	}
 
 	.view-stage {
-		width: min(100%, 45vh);
+		width: min(100%, 50cqh);
 		aspect-ratio: 1;
 	}
 
@@ -315,6 +311,7 @@
 		font-family: var(--pixel);
 		font-size: 0.8rem;
 		text-transform: uppercase;
+		white-space: nowrap;
 		cursor: pointer;
 		transition: background-color 0.12s ease;
 	}
@@ -335,13 +332,6 @@
 
 	.mode-option:hover:not([aria-checked="true"]) {
 		color: var(--accent);
-	}
-
-	.view-info-column {
-		display: flex;
-		flex: 1;
-		flex-direction: column;
-		min-width: 0;
 	}
 
 	.view-info {
@@ -513,20 +503,50 @@
 		gap: 0.3rem;
 	}
 
-	@container item-view (min-width: 640px) {
-		.view-layout.has-stage {
+	/* INFO: wide or landscape views put the stage left, as tall as the view
+	   allows, and the close button, the info and the action bar right. Only
+	   the info scrolls, so the action bar stays in view. */
+	@container item-view (min-width: 640px) or ((orientation: landscape) and (min-width: 480px)) {
+		.view-scroll.has-stage {
+			--toggle-space: 0px;
+			--stage-size: min(calc(100cqh - 1.25rem - var(--toggle-space)), 50cqw);
+
 			display: grid;
-			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-			align-items: stretch;
-			gap: 1.5rem;
+			grid-template-columns: auto minmax(0, 1fr);
+			grid-template-rows: auto minmax(0, 1fr) auto;
+			grid-template-areas:
+				"stage top"
+				"stage info"
+				"stage bar";
+			gap: 0.5rem 1.5rem;
+			overflow: hidden;
 		}
 
-		.view-stage {
-			width: min(100%, 70vh);
+		.view-scroll.has-stage.has-toggle {
+			--toggle-space: 4rem;
 		}
 
-		.view-info {
-			padding-top: 0.5rem;
+		.has-stage .view-top {
+			grid-area: top;
+		}
+
+		.has-stage .view-stage-column {
+			grid-area: stage;
+			align-self: start;
+		}
+
+		.has-stage .view-stage {
+			width: var(--stage-size);
+		}
+
+		.has-stage .view-info {
+			grid-area: info;
+			min-height: 0;
+			overflow-y: auto;
+		}
+
+		.has-stage .action-bar {
+			grid-area: bar;
 		}
 	}
 

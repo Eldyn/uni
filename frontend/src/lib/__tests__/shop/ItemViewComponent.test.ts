@@ -248,6 +248,13 @@ describe("ItemView action bar", () => {
 		);
 	});
 
+	it("keeps the action bar a direct child of the scroller, so it can always stick", () => {
+		const { container } = renderView(catalogueItem("uni:eyes_wide"));
+
+		const bar = container.querySelector(".action-bar")!;
+		expect(bar.parentElement?.classList.contains("view-scroll")).toBe(true);
+	});
+
 	it("closes on the back button", async () => {
 		const { onclose } = renderView(catalogueItem("uni:eyes_wide"));
 
@@ -258,12 +265,21 @@ describe("ItemView action bar", () => {
 
 describe("ItemView source", () => {
 	it("lays out by container query with a sticky action bar and a pixel-bordered plate", () => {
-		expect(viewSource).toMatch(/container-type:\s*inline-size/);
+		expect(viewSource).toMatch(/container-type:\s*size/);
 		expect(viewSource).toMatch(/container-name:\s*item-view/);
 		expect(viewSource).toMatch(/\.action-bar\s*\{[^}]*position:\s*sticky/);
 		expect(viewSource).toMatch(/\.view-scroll\s*\{[^}]*flex:\s*1 1 0;[^}]*min-height:\s*0/);
 		expect(viewSource).toMatch(/class="type-plate pixel-bordered"/);
 		expect(viewSource).toMatch(/prefers-reduced-motion/);
+	});
+
+	it("sizes the stage by the view's own height, not the window's", () => {
+		expect(viewSource).not.toMatch(/\d+vh\b/);
+		expect(viewSource).toMatch(/\.view-stage\s*\{[^}]*cqh/);
+	});
+
+	it("puts the stage beside the info on a landscape view", () => {
+		expect(viewSource).toMatch(/@container item-view \([^)]*\) or \(\(orientation: landscape\)/);
 	});
 
 	it("draws no focus ring on the programmatically focused title", () => {
