@@ -23,6 +23,7 @@
 		selected,
 		isNew,
 		nowMs = Date.now(),
+		tabStop,
 		onselect
 	}: {
 		item: CatalogueItem;
@@ -34,6 +35,8 @@
 		isNew: boolean;
 		/** The clock for the sale window. */
 		nowMs?: number;
+		/** In a roving list: true for the one tile Tab reaches, false for the rest. */
+		tabStop?: boolean;
 		onselect: () => void;
 	} = $props();
 
@@ -82,6 +85,7 @@
 	data-selected={selected ? "true" : "false"}
 	data-equipped={equipped ? "true" : "false"}
 	aria-pressed={selected}
+	tabindex={tabStop === undefined ? undefined : tabStop ? 0 : -1}
 	aria-label={tileLabel}
 	style="--tile-background: {rarityTileBackground(item.rarity)}"
 	onclick={onselect}
