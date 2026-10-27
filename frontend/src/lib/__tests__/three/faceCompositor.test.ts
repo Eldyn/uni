@@ -171,14 +171,18 @@ describe("faceCompositor: contributions", () => {
 			string_id: "uni:blue_7",
 			face: { kind: "text", color: "blue", label: "7", art_version: 1 }
 		});
+		const otherInput = { kind: "uni:blue_7", kindDef: otherKind, lookups };
 
 		const hidden = compose({ kindDef, lookups });
-		const other = compose({ kindDef: otherKind, lookups });
+		const other = compose(otherInput);
 		expect(hidden.layers[0]).toMatchObject({ tint: "#111111", band: "base" });
 		expect(hidden.layers[0].surfaces.left).toEqual({
 			mask: "masks/left",
 			channel: "red"
 		});
+		expect(other.kind).toBe("uni:blue_7");
+		expect(other.face.label).toBe("7");
+		expect(other.layers).toEqual([]);
 
 		// A `card_changed` for `uni:revealed` recomposes this card only; the
 		// other card keeps the same cached composition.
@@ -194,7 +198,8 @@ describe("faceCompositor: contributions", () => {
 			tint: "#e5383b"
 		});
 		expect(revealed.cacheKey).not.toBe(hidden.cacheKey);
-		expect(compose({ kindDef: otherKind, lookups })).toBe(other);
+		expect(other.cacheKey).not.toBe(hidden.cacheKey);
+		expect(compose(otherInput)).toBe(other);
 	});
 
 	it("expands an `all` contribution over every slot binding", () => {

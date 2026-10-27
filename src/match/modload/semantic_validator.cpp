@@ -2425,7 +2425,7 @@ class Checker {
         return &*it;
     }
 
-    /* INFO: `uni:ancestor` and `uni:depth` shape the `caused_by` test, and the
+    /* INFO: `ancestor` and `depth` shape the `caused_by` test, and the
      *       loader keeps them in the raw file object only, so this reads them
      *       from there. The schema pins the type and the range; the check
      *       repeats it for a file that reaches the validator and warns on a
@@ -2467,7 +2467,7 @@ class Checker {
     }
 
     /* INFO: the shape of one marker of a `caused_by` test: a boolean for
-     *       `uni:ancestor`, an integer hop count for `uni:depth`. */
+     *       `ancestor`, an integer hop count for `depth`. */
     void CheckCauseMarker(const std::string& path, const std::string& label,
                           const std::string_view key,
                           const nlohmann::json& value) {

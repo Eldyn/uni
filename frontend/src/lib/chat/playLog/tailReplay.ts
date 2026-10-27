@@ -61,7 +61,7 @@ function withDerivedOutcome(entry: TailEnvelope): TailEnvelope {
 
 /**
  * The events a replay remembers for the bindings: what a `caused_by` test
- * reads of a cause and what a `uni:cause` param reads of the matched one.
+ * reads of a cause and what a `cause` param reads of the matched one.
  * This is the memory of the live runner (`bindingRunner.ts`), kept per replay
  * so a replayed chain reads as the live chain does.
  */
