@@ -132,6 +132,14 @@ describe("PurchaseModal", () => {
 		equip.mockRestore();
 	});
 
+	it("hides the balance rows when the cosmetic is only used", () => {
+		renderModal(makeItem({ id: "uni:face_neon", slot: "card_face" }), { owned: true });
+		const dialog = screen.getByRole("dialog");
+
+		expect(dialog.querySelector("[data-purchase-balance]")).toBeNull();
+		expect(dialog.querySelector("[data-purchase-balance-after]")).toBeNull();
+	});
+
 	it("never renders TRY ON", () => {
 		renderModal();
 		expect(screen.queryByRole("button", { name: /try on/i })).toBeNull();

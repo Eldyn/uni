@@ -1,0 +1,285 @@
+// The shop item view: a preview stage with Isolated / On me modes, an info
+// column (name, rarity, type plate, NEW flag, rule-set mods) and a sticky
+// action bar (wishlist toggle and the buy / use / owned button).
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import type { CatalogueItem } from "$lib/avatar/types";
+import type { RuleSetItem } from "$lib/shop/rules";
+import { setCatalogueForTest } from "$lib/avatar/catalogue";
+import { avatarFixture, fullLoadout } from "$lib/__tests__/avatar/avatarFixture";
+
+vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
+	createBakedAvatar: () => ({
+		url: "blob:view",
+		set: vi.fn(),
+		destroy: vi.fn()
+	})
+}));
+
+import ItemView from "$components/shop/ItemView.svelte";
+import viewSource from "../../components/shop/ItemView.svelte?raw";
+
+const NOW = Date.parse("2026-10-27T12:00:00Z");
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function catalogueItem(id: string): CatalogueItem {
+	const item = avatarFixture().items.find((entry) => entry.id === id);
+	if (!item) throw new Error(`missing fixture item ${id}`);
+	return item;
+}
+
+function cardFaceItem(): CatalogueItem {
+	return {
+		id: "uni:face_neon",
+		slot: "card_face",
+		name: "Neon",
+		asset: { kind: "still", path: "cards/faces/uni_face_neon" },
+		regions: 0,
+		rarity: "rare",
+		price: 300
+	} as CatalogueItem;
+}
+
+function saleItem(): CatalogueItem {
+	return {
+		...catalogueItem("uni:eyes_wide"),
+		price: 100,
+		sale: {
+			price: 60,
+			from: new Date(NOW - DAY_MS).toISOString(),
+			until: new Date(NOW + DAY_MS).toISOString()
+		}
+	};
+}
+
+function ruleSetItem(): RuleSetItem {
+	return {
+		id: "uni:rules_party",
+		name: "Party",
+		mods: ["seven_zero", "jump_in"],
+		requires_mods: [],
+		rarity: "epic",
+		price: 400,
+		starter: false,
+		hidden: false,
+		unlisted: false,
+		order: 1
+	};
+}
+
+function renderView(item: CatalogueItem | RuleSetItem, props: Record<string, unknown> = {}) {
+	const onbuy = vi.fn();
+	const ontoggle = vi.fn();
+	const onclose = vi.fn();
+	const utils = render(ItemView, {
+		props: {
+			item,
+			owned: false,
+			viewer: fullLoadout(),
+			wishlisted: false,
+			wishlistCount: 3,
+			showWishlist: true,
+			nowMs: NOW,
+			onbuy,
+			ontoggle,
+			onclose,
+			...props
+		}
+	});
+	return { onbuy, ontoggle, onclose, ...utils };
+}
+
+beforeEach(() => {
+	setCatalogueForTest(avatarFixture());
+});
+
+afterEach(cleanup);
+
+describe("ItemView info", () => {
+	it("shows the name, the rarity label and the type plate", () => {
+		const { container } = renderView(catalogueItem("uni:eyes_wide"));
+
+		expect(screen.getByRole("heading", { level: 2 })).toBeInTheDocument();
+		expect(container.querySelector(".view-rarity")).toHaveTextContent(/common|rare|epic/i);
+		const plate = container.querySelector(".type-plate");
+		expect(plate?.getAttribute("data-type")).toBe("avatar");
+		expect(plate).toHaveTextContent("Avatar");
+	});
+
+	it("flags a new item", () => {
+		const item = { ...catalogueItem("uni:eyes_wide"), added: new Date(NOW - DAY_MS).toISOString() };
+		const { container } = renderView(item);
+
+		expect(container.querySelector(".new-flag")).toHaveTextContent("NEW");
+	});
+
+	it("focuses the heading on mount", () => {
+		const focus = vi.spyOn(HTMLElement.prototype, "focus");
+		renderView(catalogueItem("uni:eyes_wide"));
+		expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+		focus.mockRestore();
+
+		const heading = screen.getByRole("heading", { level: 2 });
+		expect(heading.getAttribute("tabindex")).toBe("-1");
+		expect(document.activeElement).toBe(heading);
+	});
+});
+
+describe("ItemView preview modes", () => {
+	it("offers Isolated and On me for an avatar part, Isolated first", () => {
+		const { container } = renderView(catalogueItem("uni:eyes_wide"));
+
+		const group = screen.getByRole("radiogroup", { name: "Preview mode" });
+		expect(group).toHaveClass("mode-toggle");
+		const radios = screen.getAllByRole("radio");
+		expect(radios).toHaveLength(2);
+		expect(screen.getByRole("radio", { name: "Isolated" })).toHaveAttribute("aria-checked", "true");
+		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("isolated");
+	});
+
+	it("switches the stage to on me on click", async () => {
+		const { container } = renderView(catalogueItem("uni:eyes_wide"));
+
+		await fireEvent.click(screen.getByRole("radio", { name: "On me" }));
+
+		expect(screen.getByRole("radio", { name: "On me" })).toHaveAttribute("aria-checked", "true");
+		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("onme");
+	});
+
+	it("moves the checked mode with the arrow keys", async () => {
+		const { container } = renderView(catalogueItem("uni:eyes_wide"));
+		const isolated = screen.getByRole("radio", { name: "Isolated" });
+		const onMe = screen.getByRole("radio", { name: "On me" });
+		expect(isolated).toHaveAttribute("tabindex", "0");
+		expect(onMe).toHaveAttribute("tabindex", "-1");
+
+		await fireEvent.keyDown(isolated, { key: "ArrowRight" });
+		expect(onMe).toHaveAttribute("aria-checked", "true");
+		expect(onMe).toHaveAttribute("tabindex", "0");
+		expect(document.activeElement).toBe(onMe);
+		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("onme");
+
+		await fireEvent.keyDown(onMe, { key: "ArrowLeft" });
+		expect(isolated).toHaveAttribute("aria-checked", "true");
+		expect(document.activeElement).toBe(isolated);
+	});
+
+	it("shows a card face as a poster without a mode toggle", () => {
+		const { container } = renderView(cardFaceItem());
+
+		expect(screen.queryByRole("radiogroup")).toBeNull();
+		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("poster");
+	});
+
+	it("shows a rule set's mods without a stage or a mode toggle", () => {
+		const { container } = renderView(ruleSetItem());
+
+		expect(container.querySelector(".item-stage")).toBeNull();
+		expect(screen.queryByRole("radiogroup")).toBeNull();
+		const mods = container.querySelectorAll(".view-mods li");
+		expect(mods).toHaveLength(2);
+		expect(container.querySelector(".type-plate")?.getAttribute("data-type")).toBe("rules");
+	});
+});
+
+describe("ItemView action bar", () => {
+	it("shows the price with the Blank icon and buys on click", async () => {
+		const { container, onbuy } = renderView(catalogueItem("uni:eyes_wide"));
+
+		const action = container.querySelector<HTMLButtonElement>(".item-action")!;
+		expect(action.getAttribute("data-state")).toBe("buy");
+		expect(action).toHaveTextContent(String(catalogueItem("uni:eyes_wide").price));
+		expect(action.querySelector("[role='img']")).toHaveAccessibleName("Blank");
+
+		await fireEvent.click(action);
+		expect(onbuy).toHaveBeenCalledTimes(1);
+	});
+
+	it("strikes the old price and shows the percent off on sale", () => {
+		const { container } = renderView(saleItem());
+
+		const action = container.querySelector(".item-action")!;
+		expect(action.querySelector("s")).toHaveTextContent("100");
+		expect(action).toHaveTextContent("60");
+		expect(action.querySelector(".sale-flag")).toHaveTextContent("-40%");
+	});
+
+	it("offers Use for an owned table cosmetic", async () => {
+		const { container, onbuy } = renderView(cardFaceItem(), { owned: true });
+
+		const action = container.querySelector<HTMLButtonElement>(".item-action")!;
+		expect(action.getAttribute("data-state")).toBe("owned");
+		expect(action).toHaveTextContent("Use");
+		expect(action).not.toBeDisabled();
+
+		await fireEvent.click(action);
+		expect(onbuy).toHaveBeenCalledTimes(1);
+	});
+
+	it("disables the button for an owned avatar part", () => {
+		const { container } = renderView(catalogueItem("uni:eyes_wide"), { owned: true });
+
+		const action = container.querySelector<HTMLButtonElement>(".item-action")!;
+		expect(action.getAttribute("data-state")).toBe("owned");
+		expect(action).toHaveTextContent(/owned/i);
+		expect(action).toBeDisabled();
+		expect(action.querySelector("[role='img']")).toBeNull();
+	});
+
+	it("hides the wishlist toggle for guests", () => {
+		renderView(catalogueItem("uni:eyes_wide"), { showWishlist: false });
+
+		expect(screen.queryByRole("button", { name: /wishlist/i })).toBeNull();
+	});
+
+	it("toggles the wishlist and reflects the pressed state", async () => {
+		const { ontoggle, rerender } = renderView(catalogueItem("uni:eyes_wide"));
+
+		const toggle = screen.getByRole("button", { name: "Add to wishlist" });
+		expect(toggle).toHaveAttribute("aria-pressed", "false");
+		await fireEvent.click(toggle);
+		expect(ontoggle).toHaveBeenCalledTimes(1);
+
+		await rerender({ wishlisted: true });
+		expect(screen.getByRole("button", { name: "Remove from wishlist" })).toHaveAttribute(
+			"aria-pressed",
+			"true"
+		);
+	});
+
+	it("closes on the back button", async () => {
+		const { onclose } = renderView(catalogueItem("uni:eyes_wide"));
+
+		await fireEvent.click(screen.getByRole("button", { name: "Back to shop" }));
+		expect(onclose).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("ItemView source", () => {
+	it("lays out by container query with a sticky action bar and a pixel-bordered plate", () => {
+		expect(viewSource).toMatch(/container-type:\s*inline-size/);
+		expect(viewSource).toMatch(/container-name:\s*item-view/);
+		expect(viewSource).toMatch(/\.action-bar\s*\{[^}]*position:\s*sticky/);
+		expect(viewSource).toMatch(/\.view-scroll\s*\{[^}]*flex:\s*1 1 0;[^}]*min-height:\s*0/);
+		expect(viewSource).toMatch(/class="type-plate pixel-bordered"/);
+		expect(viewSource).toMatch(/prefers-reduced-motion/);
+	});
+
+	it("draws no focus ring on the programmatically focused title", () => {
+		expect(viewSource).toMatch(
+			/\.view-name:focus,\s*\.view-name:focus-visible\s*\{[^}]*outline:\s*none/
+		);
+		expect(viewSource).not.toMatch(/\.view-name:focus-visible\s*\{[^}]*outline:\s*\d/);
+	});
+
+	it("shows keyboard focus on the mode toggle, also on the accent-filled option", () => {
+		const focusRule = viewSource.match(/\.mode-option:focus-visible\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(focusRule).toMatch(/box-shadow:[^;]*var\(--text-h\)/);
+		expect(focusRule).not.toMatch(/var\(--accent\)/);
+
+		const checkedRule = viewSource.match(/\.mode-option\[aria-checked="true"\]\s*\{([^}]*)\}/)?.[1];
+		expect(checkedRule).toMatch(/color:\s*var\(--/);
+		expect(viewSource).not.toMatch(/#fff\b/);
+	});
+});

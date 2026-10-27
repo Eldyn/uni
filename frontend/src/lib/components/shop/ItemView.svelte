@@ -1,0 +1,538 @@
+<!-- The shop item view: the preview stage with its mode toggle, the info
+     column (type plate, NEW flag, name, rarity, a rule set's mods) and the
+     action bar (wishlist toggle, then buy / use / owned). Wide containers put
+     the stage left and the info right; narrow ones stack them and keep the
+     action bar stuck to the bottom. Rule sets have no stage. -->
+<script lang="ts">
+	import { onMount } from "svelte";
+	import BlankIcon from "$components/common/BlankIcon.svelte";
+	import ItemStage from "$components/shop/ItemStage.svelte";
+	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
+	import { activeSale, isNew } from "$lib/avatar/catalogue";
+	import type { AvatarSlot, CatalogueItem, Loadout } from "$lib/avatar/types";
+	import { previewModesFor, type PreviewMode } from "$lib/shop/itemView";
+	import { SHOP_TYPE_META, shopTypeOf, type ShopType } from "$lib/shop/itemTypes";
+	import { rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
+	import type { RuleSetItem } from "$lib/shop/rules";
+	import { storeI18n } from "$stores/i18n.svelte";
+
+	type ShopEntry = CatalogueItem | RuleSetItem;
+
+	let {
+		item,
+		owned,
+		viewer,
+		wishlisted = false,
+		wishlistCount = 0,
+		showWishlist = true,
+		nowMs = Date.now(),
+		onbuy,
+		ontoggle,
+		onclose
+	}: {
+		item: ShopEntry;
+		owned: boolean;
+		/** The viewer's saved look: the on-me preview wears the item on it. */
+		viewer: Loadout;
+		wishlisted?: boolean;
+		wishlistCount?: number;
+		/** False for guests: the wishlist toggle is not rendered. */
+		showWishlist?: boolean;
+		/** The clock for the NEW flag and the sale window. */
+		nowMs?: number;
+		/** Opens the purchase modal; for an owned table cosmetic it equips. */
+		onbuy: () => void;
+		ontoggle: () => void;
+		onclose: () => void;
+	} = $props();
+
+	/** Owned items of these slots stay actionable: the modal equips them. */
+	const USABLE_SLOTS: ReadonlySet<AvatarSlot> = new Set(["card_face", "card_back", "playmat"]);
+
+	const MODE_LABELS: Record<PreviewMode, { key: string; fallback: string }> = {
+		isolated: { key: "shop_view_isolated", fallback: "Isolated" },
+		onme: { key: "shop_view_onme", fallback: "On me" },
+		poster: { key: "shop_view_stage", fallback: "Item preview" }
+	};
+
+	const MODE_STEP: Record<string, number> = {
+		ArrowRight: 1,
+		ArrowDown: 1,
+		ArrowLeft: -1,
+		ArrowUp: -1
+	};
+
+	function isRuleSetItem(entry: ShopEntry): entry is RuleSetItem {
+		return "mods" in entry;
+	}
+
+	let heading = $state<HTMLHeadingElement | null>(null);
+	let modeButtons = $state<HTMLButtonElement[]>([]);
+	let chosenMode = $state<PreviewMode | null>(null);
+
+	const locale = $derived(storeI18n.locale);
+	const ruleSet = $derived(isRuleSetItem(item) ? item : null);
+	const catalogueItem = $derived(isRuleSetItem(item) ? null : item);
+
+	const name = $derived(
+		shopItemText(itemLabelKey(item.id), ruleSet ? ruleSet.name : item.id, locale)
+	);
+	const rarityName = $derived(shopItemText(rarityLabelKey(item.rarity), item.rarity, locale));
+	const shopType = $derived<ShopType>(catalogueItem ? shopTypeOf(catalogueItem) : "rules");
+	const typeMeta = $derived(SHOP_TYPE_META[shopType]);
+	const typeLabel = $derived(shopItemText(typeMeta.labelKey, typeMeta.fallback, locale));
+	const newLabel = $derived(shopItemText("shop_flag_new", "NEW", locale));
+	const flaggedNew = $derived(!owned && catalogueItem !== null && isNew(catalogueItem, nowMs));
+
+	const modes = $derived(catalogueItem ? previewModesFor(catalogueItem) : []);
+	const mode = $derived(chosenMode && modes.includes(chosenMode) ? chosenMode : modes[0]);
+	const modesLabel = $derived(shopItemText("shop_view_modes", "Preview mode", locale));
+
+	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
+	const buyLabel = $derived(shopItemText("shop_buy", "BUY", locale));
+	const ownedLabel = $derived(shopItemText("shop_owned", "OWNED", locale));
+	const useLabel = $derived(shopItemText("shop_view_use", "Use", locale));
+	const closeLabel = $derived(shopItemText("shop_view_close", "Back to shop", locale));
+	const addLabel = $derived(shopItemText("shop_wishlist_add", "Add to wishlist", locale));
+	const removeLabel = $derived(
+		shopItemText("shop_wishlist_remove", "Remove from wishlist", locale)
+	);
+
+	const sale = $derived(owned || !catalogueItem ? null : activeSale(catalogueItem, nowMs));
+	const currentPrice = $derived(sale?.price ?? item.price);
+	const usable = $derived(owned && catalogueItem !== null && USABLE_SLOTS.has(catalogueItem.slot));
+
+	function modeLabel(entry: PreviewMode): string {
+		const { key, fallback } = MODE_LABELS[entry];
+		return shopItemText(key, fallback, locale);
+	}
+
+	function modName(id: string): string {
+		return shopItemText(`rule_label_${id}`, id, locale);
+	}
+
+	function moveMode(event: KeyboardEvent, index: number): void {
+		let next: number;
+		if (event.key === "Home") next = 0;
+		else if (event.key === "End") next = modes.length - 1;
+		else if (event.key in MODE_STEP) {
+			next = (index + MODE_STEP[event.key] + modes.length) % modes.length;
+		} else return;
+
+		event.preventDefault();
+		chosenMode = modes[next];
+		modeButtons[next]?.focus();
+	}
+
+	onMount(() => {
+		heading?.focus({ preventScroll: true });
+	});
+</script>
+
+<section class="item-view" aria-label={name}>
+	<div class="view-scroll">
+		<div class="view-top">
+			<button type="button" class="btn-ghost view-close" onclick={onclose}>
+				<span class="pixelart-icons-font-chevron-left-2" aria-hidden="true"></span>
+				{closeLabel}
+			</button>
+		</div>
+
+		<div class="view-layout" class:has-stage={catalogueItem !== null}>
+			{#if catalogueItem}
+				<div class="view-stage-column">
+					<div class="view-stage">
+						<ItemStage item={catalogueItem} {viewer} {owned} {mode} />
+					</div>
+
+					{#if modes.length > 1}
+						<div class="mode-toggle" role="radiogroup" aria-label={modesLabel}>
+							{#each modes as entry, index (entry)}
+								<button
+									type="button"
+									class="mode-option"
+									role="radio"
+									aria-checked={entry === mode}
+									tabindex={entry === mode ? 0 : -1}
+									bind:this={modeButtons[index]}
+									onclick={() => (chosenMode = entry)}
+									onkeydown={(event) => moveMode(event, index)}
+								>
+									{modeLabel(entry)}
+								</button>
+							{/each}
+						</div>
+					{/if}
+				</div>
+			{/if}
+
+			<div class="view-info-column">
+				<div class="view-info">
+					<div class="view-labels">
+						<span
+							class="type-plate pixel-bordered"
+							data-type={shopType}
+							style="--type-colour: {typeMeta.color}"
+						>
+							<span class="pixelart-icons-font-{typeMeta.glyph}" aria-hidden="true"></span>
+							{typeLabel}
+						</span>
+						{#if flaggedNew}
+							<span class="new-flag pixel-bordered">{newLabel}</span>
+						{/if}
+					</div>
+
+					<h2 class="view-name font-heading" tabindex="-1" bind:this={heading}>{name}</h2>
+					<p class="view-rarity font-tiny" style="color: {rarityLabelColour(item.rarity)}">
+						{rarityName}
+					</p>
+
+					{#if ruleSet}
+						<ul class="view-mods font-tiny">
+							{#each ruleSet.mods as mod (mod)}
+								<li>{modName(mod)}</li>
+							{/each}
+						</ul>
+					{/if}
+				</div>
+
+				<div class="action-bar">
+					{#if showWishlist}
+						<button
+							type="button"
+							class="wishlist-toggle pixel-bordered"
+							aria-pressed={wishlisted}
+							aria-label={wishlisted ? removeLabel : addLabel}
+							onclick={ontoggle}
+						>
+							<svg class="wishlist-bookmark" viewBox="0 0 10 10" aria-hidden="true">
+								<path d="M2 1h6v8L5 6.5 2 9z" />
+							</svg>
+							<span class="wishlist-count" aria-hidden="true">{wishlistCount}</span>
+						</button>
+					{/if}
+
+					{#if !owned}
+						<button type="button" class="btn item-action" data-state="buy" onclick={onbuy}>
+							<span class="action-label">{buyLabel}</span>
+							<span class="action-price">
+								{#if sale}
+									<s class="price-old">{item.price}</s>
+									<span class="sale-flag pixel-bordered">-{sale.percentOff}%</span>
+								{/if}
+								<span class="price-current"><BlankIcon label={currencyName} />{currentPrice}</span>
+							</span>
+						</button>
+					{:else if usable}
+						<button type="button" class="btn item-action" data-state="owned" onclick={onbuy}>
+							<span class="action-label">{useLabel}</span>
+						</button>
+					{:else}
+						<button type="button" class="btn item-action" data-state="owned" disabled>
+							<span class="action-label">{ownedLabel}</span>
+						</button>
+					{/if}
+				</div>
+			</div>
+		</div>
+	</div>
+</section>
+
+<style>
+	/* INFO: the view flexes into the shop pane instead of trusting a percent
+	   height, so its own scroller (and the sticky action bar) is always bounded
+	   by the pane, also on short landscape screens. */
+	.item-view {
+		container-type: inline-size;
+		container-name: item-view;
+		display: flex;
+		flex: 1 1 0;
+		flex-direction: column;
+		width: 100%;
+		height: 100%;
+		min-width: 0;
+		min-height: 0;
+	}
+
+	.view-scroll {
+		display: flex;
+		flex: 1 1 0;
+		flex-direction: column;
+		min-height: 0;
+		overflow-x: hidden;
+		overflow-y: auto;
+	}
+
+	.view-top {
+		display: flex;
+		padding: 0.5rem 0.75rem 0;
+	}
+
+	.view-close {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		min-height: 44px;
+		padding: 0.5rem 0.75rem;
+	}
+
+	.view-layout {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 1rem;
+		min-width: 0;
+		padding: 0.5rem 0.75rem 0;
+	}
+
+	.view-stage-column {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.75rem;
+		min-width: 0;
+	}
+
+	.view-stage {
+		width: min(100%, 45vh);
+		aspect-ratio: 1;
+	}
+
+	.mode-toggle {
+		display: flex;
+		gap: 0.25rem;
+		padding: 0.25rem;
+		background: var(--surface-deep);
+	}
+
+	.mode-option {
+		min-width: 44px;
+		min-height: 44px;
+		padding: 0.5rem 1rem;
+		border: none;
+		background: transparent;
+		color: var(--text);
+		font-family: var(--pixel);
+		font-size: 0.8rem;
+		text-transform: uppercase;
+		cursor: pointer;
+		transition: background-color 0.12s ease;
+	}
+
+	.mode-option[aria-checked="true"] {
+		background: var(--accent);
+		color: var(--bg);
+	}
+
+	/* INFO: the global inset accent ring vanishes on the accent-filled checked
+	   option, which keeps focus under roving tabindex; two rings in text and
+	   page colour stay visible on both the fill and the dark panel. */
+	.mode-option:focus-visible {
+		box-shadow:
+			inset 0 0 0 2px var(--text-h),
+			inset 0 0 0 4px var(--bg);
+	}
+
+	.mode-option:hover:not([aria-checked="true"]) {
+		color: var(--accent);
+	}
+
+	.view-info-column {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	.view-info {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.5rem;
+		padding-bottom: 1rem;
+	}
+
+	.view-labels {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+	}
+
+	.view-name {
+		margin: 0;
+		min-width: 0;
+		overflow-wrap: anywhere;
+		font-size: 1.25rem;
+		color: var(--text-h);
+	}
+
+	/* INFO: the title only takes focus from script (on open, after a buy), so
+	   screen readers start there; a ring would sit on it in every view. */
+	.view-name:focus,
+	.view-name:focus-visible {
+		outline: none;
+	}
+
+	.view-rarity {
+		margin: 0;
+		text-transform: uppercase;
+		letter-spacing: 0.08em;
+	}
+
+	.view-mods {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		color: var(--text);
+	}
+
+	.type-plate,
+	.new-flag,
+	.sale-flag {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.2rem;
+		padding: calc(0.1rem + 2px) calc(0.3rem + 2px);
+		font-family: var(--pypx);
+		font-weight: 800;
+		font-size: 0.7rem;
+		line-height: 1;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		white-space: nowrap;
+		--pc-border: var(--pixel-shadow);
+	}
+
+	.type-plate {
+		--pc-fill: var(--type-colour);
+		color: var(--blackCard);
+	}
+
+	.type-plate[data-type="cards"],
+	.type-plate[data-type="rules"] {
+		color: var(--whiteCard);
+	}
+
+	.new-flag {
+		--pc-fill: var(--greenCard);
+		color: var(--blackCard);
+	}
+
+	.sale-flag {
+		--pc-fill: var(--redCard);
+		color: var(--whiteCard);
+	}
+
+	.action-bar {
+		position: sticky;
+		bottom: 0;
+		z-index: 2;
+		display: flex;
+		align-items: stretch;
+		gap: 0.5rem;
+		margin-top: auto;
+		padding: 0.75rem 0 calc(0.75rem + env(safe-area-inset-bottom, 0px));
+		background: var(--bg);
+		border-top: 2px solid var(--border);
+	}
+
+	.wishlist-toggle {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.3rem;
+		min-width: 44px;
+		min-height: 44px;
+		padding: 0 0.75rem;
+		border: none;
+		background: transparent;
+		color: var(--text);
+		font-family: var(--pypx);
+		font-weight: 800;
+		font-size: 0.8rem;
+		cursor: pointer;
+		--pc-border: var(--border);
+		--pc-fill: var(--surface);
+	}
+
+	.wishlist-toggle[aria-pressed="true"] {
+		color: var(--accent);
+		--pc-border: var(--accent);
+	}
+
+	.wishlist-toggle:hover,
+	.wishlist-toggle:focus-visible {
+		color: var(--accent);
+	}
+
+	.wishlist-bookmark {
+		width: 0.9rem;
+		height: 0.9rem;
+		fill: currentColor;
+	}
+
+	.item-action {
+		display: flex;
+		flex: 1;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		min-height: 44px;
+		padding: 0.5rem 1rem;
+	}
+
+	.item-action[data-state="owned"] {
+		justify-content: center;
+	}
+
+	.action-label {
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+	}
+
+	.action-price {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		font-family: var(--pypx);
+		font-weight: 800;
+	}
+
+	.price-old {
+		opacity: 0.8;
+		text-decoration: line-through;
+		text-decoration-thickness: 2px;
+	}
+
+	.price-current {
+		display: flex;
+		align-items: center;
+		gap: 0.3rem;
+	}
+
+	@container item-view (min-width: 640px) {
+		.view-layout.has-stage {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+			align-items: stretch;
+			gap: 1.5rem;
+		}
+
+		.view-stage {
+			width: min(100%, 70vh);
+		}
+
+		.view-info {
+			padding-top: 0.5rem;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.mode-option {
+			transition: none;
+		}
+	}
+</style>

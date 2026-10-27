@@ -1,0 +1,245 @@
+// The item view preview stage: an avatar part shows alone on a grey dummy
+// zoomed on its real art (isolated) or worn on the viewer (on me); a table
+// cosmetic shows its own art and a set its hero image (poster).
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import type { ArtBounds } from "$lib/avatar/artBounds";
+import type { CatalogueItem, Loadout } from "$lib/avatar/types";
+import { setCatalogueForTest } from "$lib/avatar/catalogue";
+import { wholePixelScale } from "$lib/avatar/pixelScale";
+import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
+import {
+	isolatedLoadout,
+	isolatedPixelScale,
+	isolatedViewport,
+	type PreviewMode
+} from "$lib/shop/itemView";
+import { avatarFixture, fullLoadout } from "$lib/__tests__/avatar/avatarFixture";
+
+const baked = vi.hoisted(() => ({
+	url: null as string | null,
+	set: vi.fn(),
+	destroy: vi.fn()
+}));
+
+vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
+	createBakedAvatar: () => ({
+		get url() {
+			return baked.url;
+		},
+		set: baked.set,
+		destroy: baked.destroy
+	})
+}));
+
+/** Art boxes as the real assets land on the round shape (see artBounds.test.ts). */
+const ART_BOUNDS: Record<string, ArtBounds | null> = {
+	"uni:eyes_wide": { left: 26, top: 16, right: 71, bottom: 35 },
+	"uni:hat_cap": { left: 58, top: 2, right: 96, bottom: 35 },
+	"uni:mask_bandit": { left: 62, top: 44, right: 96, bottom: 58 },
+	"uni:body_scarf": { left: 30, top: 40, right: 66, bottom: 66 },
+	"uni:motif_patches": { left: 0, top: 0, right: 96, bottom: 96 }
+};
+
+const boundsLoader = vi.hoisted(() => ({ load: vi.fn() }));
+
+vi.mock("$lib/avatar/artBoundsLoader", () => ({
+	loadItemArtBounds: boundsLoader.load
+}));
+
+import ItemStage from "$components/shop/ItemStage.svelte";
+import stageSource from "../../components/shop/ItemStage.svelte?raw";
+
+function catalogueItem(id: string): CatalogueItem {
+	const item = avatarFixture().items.find((entry) => entry.id === id);
+	if (!item) throw new Error(`missing fixture item ${id}`);
+	return item;
+}
+
+function cardFaceItem(): CatalogueItem {
+	return {
+		id: "uni:face_neon",
+		slot: "card_face",
+		name: "Neon",
+		asset: { kind: "still", path: "cards/faces/uni_face_neon" },
+		regions: 0,
+		rarity: "rare",
+		price: 300
+	} as CatalogueItem;
+}
+
+async function isolatedSprite(container: HTMLElement): Promise<HTMLElement> {
+	await waitFor(() => expect(container.querySelector(".stage-sprite")).toBeTruthy());
+	return container.querySelector<HTMLElement>(".stage-sprite")!;
+}
+
+function spriteBox(sprite: HTMLElement): { size: number; x: number; y: number } {
+	const [x, y] = (sprite.style.transform.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+	return { size: parseFloat(sprite.style.width), x, y };
+}
+
+function renderStage(item: CatalogueItem, mode: PreviewMode, viewer: Loadout = fullLoadout()) {
+	return render(ItemStage, { props: { item, viewer, owned: false, mode } });
+}
+
+const STAGE_WIDTH = 360;
+
+beforeEach(() => {
+	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+		this: HTMLElement
+	) {
+		return this.classList.contains("item-stage") ? STAGE_WIDTH : 0;
+	});
+	setCatalogueForTest(avatarFixture());
+	baked.url = "blob:avatar";
+	boundsLoader.load.mockReset();
+	boundsLoader.load.mockImplementation((item: CatalogueItem) =>
+		Promise.resolve(ART_BOUNDS[item.id] ?? null)
+	);
+	baked.set.mockClear();
+	baked.destroy.mockClear();
+});
+
+afterEach(() => {
+	cleanup();
+	vi.restoreAllMocks();
+});
+
+describe("ItemStage", () => {
+	it("bakes the isolated dummy and zooms on the item art", async () => {
+		const item = catalogueItem("uni:eyes_wide");
+		const { container } = renderStage(item, "isolated");
+
+		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("isolated");
+		expect(baked.set).toHaveBeenLastCalledWith(isolatedLoadout(item, avatarFixture()));
+		expect(boundsLoader.load).toHaveBeenCalledWith(item, "uni:round");
+
+		const viewport = isolatedViewport(item, ART_BOUNDS["uni:eyes_wide"]);
+		const sprite = await isolatedSprite(container);
+		expect(sprite.getAttribute("data-scale")).toBe(
+			String(isolatedPixelScale(STAGE_WIDTH, viewport.span))
+		);
+		expect(Number(sprite.getAttribute("data-scale"))).toBeGreaterThan(1);
+	});
+
+	it("keeps the skeleton until the art box is known", () => {
+		boundsLoader.load.mockReturnValue(new Promise(() => {}));
+		const { container } = renderStage(catalogueItem("uni:eyes_wide"), "isolated");
+
+		expect(container.querySelector(".stage-skeleton")).toBeTruthy();
+		expect(container.querySelector(".stage-sprite")).toBeNull();
+	});
+
+	it("shows the whole frame when the art box cannot be loaded", async () => {
+		boundsLoader.load.mockResolvedValue(null);
+		const { container } = renderStage(catalogueItem("uni:eyes_wide"), "isolated");
+
+		const sprite = await isolatedSprite(container);
+		expect(sprite.getAttribute("data-scale")).toBe(String(wholePixelScale(STAGE_WIDTH)));
+	});
+
+	it.each(Object.keys(ART_BOUNDS))(
+		"shows all of the %s art and leaves no gap a zoom could fill",
+		async (id) => {
+			const bounds = ART_BOUNDS[id]!;
+			const { container } = renderStage(catalogueItem(id), "isolated");
+			const sprite = await isolatedSprite(container);
+			const { size, x, y } = spriteBox(sprite);
+			const pixel = Number(sprite.getAttribute("data-scale"));
+
+			if (size >= STAGE_WIDTH) {
+				expect(x).toBeLessThanOrEqual(0);
+				expect(y).toBeLessThanOrEqual(0);
+				expect(x + size).toBeGreaterThanOrEqual(STAGE_WIDTH);
+				expect(y + size).toBeGreaterThanOrEqual(STAGE_WIDTH);
+			} else {
+				expect(pixel).toBe(wholePixelScale(STAGE_WIDTH));
+				expect(x).toBe(Math.round((STAGE_WIDTH - size) / 2));
+			}
+
+			expect(x + bounds.left * pixel).toBeGreaterThanOrEqual(0);
+			expect(y + bounds.top * pixel).toBeGreaterThanOrEqual(0);
+			expect(x + bounds.right * pixel).toBeLessThanOrEqual(STAGE_WIDTH);
+			expect(y + bounds.bottom * pixel).toBeLessThanOrEqual(STAGE_WIDTH);
+		}
+	);
+
+	it("bakes the item on the viewer in on-me mode at full frame", () => {
+		const item = catalogueItem("uni:eyes_wide");
+		const viewer = fullLoadout();
+		const { container } = renderStage(item, "onme", viewer);
+
+		expect(baked.set).toHaveBeenLastCalledWith(itemPreviewLoadout(item, viewer, false));
+		expect(container.querySelector(".stage-sprite")?.getAttribute("data-scale")).toBe(
+			String(wholePixelScale(STAGE_WIDTH))
+		);
+	});
+
+	it("shows the art of a card face as a poster", () => {
+		const { container } = renderStage(cardFaceItem(), "poster");
+
+		const image = container.querySelector<HTMLImageElement>(".stage-poster");
+		expect(image?.getAttribute("src")).toContain("/assets/");
+		expect(container.querySelector(".stage-sprite")).toBeNull();
+	});
+
+	it("falls back to the baked preview when a set hero image is missing", async () => {
+		const item = catalogueItem("uni:set_suit");
+		const { container } = renderStage(item, "poster");
+
+		const image = container.querySelector<HTMLImageElement>(".stage-poster")!;
+		expect(image.getAttribute("src")).toContain("/assets/shop/heroes/uni_set_suit.png");
+		await fireEvent.error(image);
+
+		expect(container.querySelector(".stage-poster")).toBeNull();
+		expect(container.querySelector(".stage-sprite")).toBeTruthy();
+		expect(baked.set).toHaveBeenLastCalledWith(itemPreviewLoadout(item, fullLoadout(), false));
+	});
+
+	it("shows a skeleton until the bake is ready", () => {
+		baked.url = null;
+		const { container } = renderStage(catalogueItem("uni:eyes_wide"), "isolated");
+
+		expect(container.querySelector(".stage-skeleton")).toBeTruthy();
+		expect(container.querySelector(".stage-sprite")).toBeNull();
+	});
+
+	it("bakes again when the mode changes", async () => {
+		const item = catalogueItem("uni:eyes_wide");
+		const viewer = fullLoadout();
+		const { rerender } = renderStage(item, "isolated", viewer);
+		expect(baked.set).toHaveBeenLastCalledWith(isolatedLoadout(item, avatarFixture()));
+
+		await rerender({ item, viewer, owned: false, mode: "onme" });
+
+		expect(baked.set).toHaveBeenLastCalledWith(itemPreviewLoadout(item, viewer, false));
+	});
+
+	it("releases the bake on unmount", () => {
+		const { unmount } = renderStage(catalogueItem("uni:eyes_wide"), "isolated");
+		unmount();
+
+		expect(baked.destroy).toHaveBeenCalledTimes(1);
+	});
+
+	it("names the stage with the item and the preview mode", async () => {
+		const item = catalogueItem("uni:eyes_wide");
+		const { rerender } = renderStage(item, "isolated");
+		expect(screen.getByRole("img", { name: "Wide eyes, Isolated" })).toBeTruthy();
+
+		await rerender({ item, viewer: fullLoadout(), owned: false, mode: "onme" });
+		expect(screen.getByRole("img", { name: "Wide eyes, On me" })).toBeTruthy();
+	});
+
+	it("names a poster stage with the item alone", () => {
+		renderStage(cardFaceItem(), "poster");
+
+		expect(screen.getByRole("img", { name: "Neon" })).toBeTruthy();
+	});
+
+	it("draws the pixel art without smoothing", () => {
+		expect(stageSource).toMatch(/image-rendering:\s*pixelated/);
+		expect(stageSource).toMatch(/prefers-reduced-motion/);
+	});
+});
