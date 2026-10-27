@@ -1697,4 +1697,3 @@ TEST_CASE("mutation compiler: a legacy if with an empty fork is a flow head") {
     CHECK(FindNodeWithCount(out, 7) != nullptr);
     CHECK(WalkInts(out, &conditions).tags == "7");
 }
-

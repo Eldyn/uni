@@ -5008,34 +5008,22 @@ class Checker {
         std::map<std::string, const SettingDecl*> decls;
         for (const LoadedMod* mod : mods_) {
             for (const auto& decl : mod->manifest.settings) {
-                decls[decl.id] = &decl;
+                /* INFO: the key is the declared option, `<mod>:<setting>`, so
+                 *       a bag key and an authored `@settings.…` are the same
+                 *       string. */
+                decls[mod->manifest.id + ":" + decl.id] = &decl;
             }
         }
         for (auto it = deck_->settings.begin(); it != deck_->settings.end();
              ++it) {
             auto decl = decls.find(it.key());
-            if (decl != decls.end()) {
-                CheckSettingValue(it.key(), it.value(), *decl->second, path);
-                continue;
-            }
-            if (it.value().is_object()) {
-                for (auto inner = it.value().begin(); inner != it.value().end();
-                     ++inner) {
-                    auto inner_decl = decls.find(inner.key());
-                    if (inner_decl == decls.end()) {
-                        buckets_.deck.push_back(Err(
-                            "deck.setting", "deck", path,
-                            "unknown setting '" + inner.key() + "'"));
-                        continue;
-                    }
-                    CheckSettingValue(inner.key(), inner.value(),
-                                      *inner_decl->second, path);
-                }
-            } else {
+            if (decl == decls.end()) {
                 buckets_.deck.push_back(Err("deck.setting", "deck", path,
                                             "unknown setting '" + it.key()
                                                 + "'"));
+                continue;
             }
+            CheckSettingValue(it.key(), it.value(), *decl->second, path);
         }
     }
 
@@ -5056,6 +5044,39 @@ class Checker {
             return;
         }
         if (!decl.range || decl.range->is_null()) return;
+        /* INFO: M4 — an integer setting with integer bounds is compared
+         *       exactly; the `double` path below loses values above 2^53.
+         *       Float bounds keep the double comparison. */
+        if (value.is_number_integer()) {
+            std::optional<std::int64_t> low;
+            std::optional<std::int64_t> high;
+            if (decl.range->is_object()) {
+                if (decl.range->contains("min")
+                    && (*decl.range)["min"].is_number_integer()) {
+                    low = (*decl.range)["min"].get<std::int64_t>();
+                }
+                if (decl.range->contains("max")
+                    && (*decl.range)["max"].is_number_integer()) {
+                    high = (*decl.range)["max"].get<std::int64_t>();
+                }
+            } else if (decl.range->is_array() && decl.range->size() == 2
+                       && (*decl.range)[0].is_number_integer()
+                       && (*decl.range)[1].is_number_integer()) {
+                low = (*decl.range)[0].get<std::int64_t>();
+                high = (*decl.range)[1].get<std::int64_t>();
+            }
+            if (low.has_value() || high.has_value()) {
+                const std::int64_t number = value.get<std::int64_t>();
+                if ((low.has_value() && number < *low)
+                    || (high.has_value() && number > *high)) {
+                    buckets_.deck.push_back(
+                        Err("deck.setting", "deck", path,
+                            "setting '" + id
+                                + "' is outside its declared range"));
+                }
+                return;
+            }
+        }
         double min_value = 0.0;
         double max_value = 0.0;
         bool has_min = false;
@@ -5205,21 +5226,10 @@ std::vector<LoadError> SchemaErrors(
                 compiled, mod->manifest.raw, "mod", base + "/mod.json");
             errors.insert(errors.end(), local.begin(), local.end());
         }
-        if (!mod->cards.empty()) {
-            /* INFO: Cards are one definition per file; the card schema
-             *       describes a single card, so validate each entry against
-             *       it and point the error at that entry's file. */
-            const auto& compiled = validator.Schema(schema_files::kCards);
-            for (const auto& card : mod->cards) {
-                // TODO(2a-2 T1): LoadedMod.cards still holds foreign cards;
-                // skip the ones whose mods are not active.
-                if (!CardActive(card, active_mod_ids)) continue;
-                std::vector<LoadError> local = ValidateAgainstSchema(
-                    compiled, card.raw, "cards",
-                    base + "/cards/" + card.id + ".json");
-                errors.insert(errors.end(), local.begin(), local.end());
-            }
-        }
+        /* INFO: there is no per-card file schema. `cards/` is the removed
+         *       schema 0 folder and the loader refuses it; the cards a mod
+         *       deals are generated from `kinds/` and `decks/`, which are
+         *       validated at load. */
         if (!mod->rules.empty() || !mod->statuses.empty()) {
             nlohmann::json rules = nlohmann::json::object();
             rules["rules"] = nlohmann::json::array();

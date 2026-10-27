@@ -113,13 +113,13 @@ match::modload::DeckDef ExpandFreestyleDeck(
     const std::vector<match::modload::LoadedMod>& mods,
     const LobbySettings& settings, std::string& error) {
     const std::map<std::string, std::int64_t> counts{
-        {"count_zeros", settings.count_zeros},
-        {"count_numbered", settings.count_numbered},
-        {"count_skips", settings.count_skips},
-        {"count_reverses", settings.count_reverses},
-        {"count_draw_two", settings.count_draw_two},
-        {"count_wild", settings.count_wild},
-        {"count_wild_draw_four", settings.count_wild_draw_four},
+        {"uni:count_zeros", settings.count_zeros},
+        {"uni:count_numbered", settings.count_numbered},
+        {"uni:count_skips", settings.count_skips},
+        {"uni:count_reverses", settings.count_reverses},
+        {"uni:count_draw_two", settings.count_draw_two},
+        {"uni:count_wild", settings.count_wild},
+        {"uni:count_wild_draw_four", settings.count_wild_draw_four},
     };
     return match::modload::ExpandDeckDef(mods, "uni:classic", {"uni"}, counts,
                                          error);

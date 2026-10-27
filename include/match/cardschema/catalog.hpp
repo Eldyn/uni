@@ -39,7 +39,7 @@ struct GeneratedCard {
     std::vector<std::string> tags;       // template tags, then member tags in slot order
     std::map<std::string, std::string> slot_members;   // slot name -> member identifier
     std::vector<std::string> requires_mods;            // mods of the members, minus host_mod
-    json legacy_entry;                   // the old card-file shape ParseCardEntry reads
+    json legacy_entry;                   // v1 card body ParseCardObject reads
 };
 
 struct CatalogResult {

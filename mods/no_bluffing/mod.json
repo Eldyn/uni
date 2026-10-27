@@ -5,6 +5,12 @@
     "name": "No Bluffing",
     "version": "1.0.0",
     "description": "+4 may only be played when you hold no card matching the current colour.",
-    "author": "eldyn"
+    "author": "eldyn",
+    "requires": [
+      {
+        "mod": "uni",
+        "version": "1.x"
+      }
+    ]
   }
 }

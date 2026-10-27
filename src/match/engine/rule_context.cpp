@@ -342,10 +342,9 @@ std::optional<Value> RuleContext::ReadProperty(EntityRef entity,
                                                std::string_view key) const {
     if (entity.kind == Type::kSettings) {
         if (!deps_.settings.is_object()) return std::nullopt;
-        // INFO: the schema declares `uni:<setting>`; the deck bag stores the
-        //       bare setting id. `RuntimeSettingKey` is the one mapping.
-        const auto found = deps_.settings.find(
-            modload::RuntimeSettingKey(key));
+        // INFO: the bag and the expression schema share one spelling,
+        //       `<declaring mod>:<setting>`; a read is a direct lookup.
+        const auto found = deps_.settings.find(std::string(key));
         if (found == deps_.settings.end()) return std::nullopt;
         return DecodeStoredFact(*found);
     }

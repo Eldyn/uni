@@ -1333,7 +1333,7 @@ TEST_CASE("deck snapshot: selection loads mods, cards and settings at once") {
     CHECK(settings.deck["mods"] == json::array({"uni"}));
     CHECK(settings.deck["cards"]["uni:wild"] == 4);
     CHECK(settings.deck["cards"]["uni:red_0"] == 1);
-    CHECK(settings.deck["settings"]["count_zeros"] == 1);
+    CHECK(settings.deck["settings"]["uni:count_zeros"] == 1);
 
     // Additive: the legacy scalar settings are untouched by deck selection.
     CHECK(settings.active_mods == std::vector<std::string>{"seven_zero"});
@@ -1366,7 +1366,7 @@ TEST_CASE("settings: host selecting a deck loads the whole snapshot") {
     CHECK(lp->settings.deck.value("id", "") == "classic");
     CHECK(lp->settings.deck["mods"] == json::array({"uni"}));
     CHECK(lp->settings.deck["cards"]["uni:blue_3"] == 2);
-    CHECK(lp->settings.deck["settings"]["count_zeros"] == 1);
+    CHECK(lp->settings.deck["settings"]["uni:count_zeros"] == 1);
 
     auto resp = json::parse(f.bus.FramesFor(f.alice_sock).back().payload);
     CHECK(resp.value("action", "") != "error");

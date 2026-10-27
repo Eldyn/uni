@@ -124,11 +124,12 @@ bool ParseDuration(const json& duration, ecs::DurationSpec& out) {
 }
 
 /**
- * @brief Parse a `kStackPolicy` token into its enum plus `cap:N` ceiling.
+ * @brief Parse a `kStackPolicy` token into its enum.
  *
- * The token grammar is frozen by `modload::IsValidStackPolicy`; the shared
- * `status::ParseStackToken` owns it so the `add_status` definition path and the
- * explicit-arg path cannot drift apart.
+ * The token grammar is frozen by `modload::IsValidStackPolicy`: the closed set
+ * `replace|accumulate|refresh|ignore`. `cap:N` and `independent` are no longer
+ * authorable, so a status a definition may declare is always a token a step
+ * may pass.
  */
 bool ParseStackPolicy(const std::string& token, ecs::StackPolicy& policy,
                       uint32_t& cap) {

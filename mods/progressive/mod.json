@@ -5,6 +5,12 @@
     "name": "Progressive",
     "version": "1.0.0",
     "description": "Rule-only mod: keep drawing until you draw a playable card (see rules.json).",
-    "author": "eldyn"
+    "author": "eldyn",
+    "requires": [
+      {
+        "mod": "uni",
+        "version": "1.x"
+      }
+    ]
   }
 }

@@ -5,6 +5,12 @@
     "name": "Force Play",
     "version": "1.0.0",
     "description": "Rule-only mod: if the card you draw is playable, you must play it immediately (see rules.json).",
-    "author": "eldyn"
+    "author": "eldyn",
+    "requires": [
+      {
+        "mod": "uni",
+        "version": "1.x"
+      }
+    ]
   }
 }

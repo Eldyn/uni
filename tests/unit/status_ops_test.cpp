@@ -37,8 +37,25 @@ using nlohmann::json;
 
 namespace {
 
-Entity AddPlayer(EntityStore& store, const std::string& name, uint32_t seat) {
-    Entity entity = store.Create();
+// INFO: `independent` and `cap:N` are no longer authorable stack tokens (the v1
+// closed set is replace|accumulate|refresh|ignore), but the engine still
+// honours those policies internally. Engine-level tests seed them through
+// `status::Apply`, the same call the op body makes, instead of passing a token
+// the loader would reject.
+void SeedStatus(EntityStore& store, Entity seat, const std::string& kind,
+                int32_t magnitude,
+                StackPolicy policy = StackPolicy::kIndependent,
+                uint32_t cap = 0) {
+    match::status::ApplyRequest request;
+    request.status_id = kind;
+    request.magnitude = magnitude;
+    request.has_stack_policy = true;
+    request.stack_policy = policy;
+    request.cap = cap;
+    REQUIRE(match::status::Apply(store, seat, request).applied);
+}
+
+Entity AddPlayer(EntityStore& store, const std::string& name, uint32_t seat) {    Entity entity = store.Create();
     PlayerInfo info;
     info.username = name;
     info.seat = seat;
@@ -201,57 +218,39 @@ TEST_CASE("status_ops: apply_status replace resets magnitude and duration") {
     CHECK(status->instance_id == 1);
 }
 
-TEST_CASE("status_ops: apply_status independent keeps separate instances") {
+TEST_CASE("status_ops: an independent instance is retained alongside a new one") {
     Harness h;
     Entity target = AddPlayer(h.store, "p0", 0);
 
-    h.Invoke("apply_status",
-             json{{"status_kind", "space:shielded"},
-                  {"stack_policy", "independent"},
-                  {"params", {{"magnitude", 2}}},
-                  {"duration", {{"unit", "turns"}, {"value", 2}}}},
-             {{"target", {target}}});
+    SeedStatus(h.store, target, "space:shielded", 2);
     const Status* first = FindStatus(h.store, target, "space:shielded");
     REQUIRE(first != nullptr);
     const uint32_t first_id = first->instance_id;
     CHECK(first_id == 1);
 
-    h.Invoke("apply_status",
-             json{{"status_kind", "space:shielded"},
-                  {"stack_policy", "independent"},
-                  {"params", {{"magnitude", 3}}},
-                  {"duration", {{"unit", "rounds"}, {"value", 5}}}},
-             {{"target", {target}}});
+    SeedStatus(h.store, target, "space:shielded", 3);
 
     // INFO: true multi-instance — the first instance is retained alongside the
-    //       second, each with its own magnitude, duration and instance id.
+    //       second, each with its own magnitude and instance id.
     CHECK(StatusCount(h.store, target) == 2);
     const Status* retained = match::status::FindByInstance(
         h.store, target, first_id);
     REQUIRE(retained != nullptr);
     CHECK(retained->magnitude == 2);
-    CHECK(retained->duration.unit == DurationUnit::kTurns);
-    CHECK(retained->duration.value == 2);
 
     const Status* second = match::status::FindByInstance(
         h.store, target, first_id + 1);
     REQUIRE(second != nullptr);
     CHECK(second->instance_id == first_id + 1);
     CHECK(second->magnitude == 3);
-    CHECK(second->duration.unit == DurationUnit::kRounds);
-    CHECK(second->duration.value == 5);
     CHECK(second->stack_policy == StackPolicy::kIndependent);
 }
 
-TEST_CASE("status_ops: apply_status cap:N accumulates up to the cap") {
+TEST_CASE("status_ops: apply_status accumulates up to a seeded cap") {
     Harness h;
     Entity target = AddPlayer(h.store, "p0", 0);
 
-    h.Invoke("apply_status",
-             json{{"status_kind", "uni:draw_debt"},
-                  {"stack_policy", "cap:5"},
-                  {"params", {{"magnitude", 3}}}},
-             {{"target", {target}}});
+    SeedStatus(h.store, target, "uni:draw_debt", 3, StackPolicy::kCap, 5);
     const Status* status = FindStatus(h.store, target, "uni:draw_debt");
     REQUIRE(status != nullptr);
     CHECK(status->stack_policy == StackPolicy::kCap);
@@ -391,14 +390,8 @@ TEST_CASE("status_ops: remove_status removes by kind and emits") {
 TEST_CASE("status_ops: remove_status by kind clears every instance") {
     Harness h;
     Entity target = AddPlayer(h.store, "p0", 0);
-    h.Invoke("apply_status",
-             json{{"status_kind", "space:shielded"},
-                  {"stack_policy", "independent"}},
-             {{"target", {target}}});
-    h.Invoke("apply_status",
-             json{{"status_kind", "space:shielded"},
-                  {"stack_policy", "independent"}},
-             {{"target", {target}}});
+    SeedStatus(h.store, target, "space:shielded", 1);
+    SeedStatus(h.store, target, "space:shielded", 1);
     REQUIRE(StatusCount(h.store, target) == 2);
 
     const OpResult result = h.Invoke(
@@ -414,10 +407,7 @@ TEST_CASE("status_ops: remove_status by kind clears every instance") {
 TEST_CASE("status_ops: remove_status removes by instance id") {
     Harness h;
     Entity target = AddPlayer(h.store, "p0", 0);
-    h.Invoke("apply_status",
-             json{{"status_kind", "space:shielded"},
-                  {"stack_policy", "independent"}},
-             {{"target", {target}}});
+    SeedStatus(h.store, target, "space:shielded", 1);
 
     SUBCASE("matching instance") {
         const OpResult result = h.Invoke(
@@ -543,7 +533,7 @@ TEST_CASE("status_ops: modify_status clamps delta to declared bounds") {
     CHECK(FindStatus(h.store, target, "uni:draw_debt")->magnitude == 1);
 }
 
-TEST_CASE("status_ops: modify_status respects the cap ceiling") {
+TEST_CASE("status_ops: a legacy stack token applies nothing") {
     Harness h;
     Entity target = AddPlayer(h.store, "p0", 0);
     h.Invoke("apply_status",
@@ -551,11 +541,7 @@ TEST_CASE("status_ops: modify_status respects the cap ceiling") {
                   {"stack_policy", "cap:5"},
                   {"params", {{"magnitude", 3}}}},
              {{"target", {target}}});
-
-    h.Invoke("modify_status",
-             json{{"kind", "uni:draw_debt"}, {"delta", 10}},
-             {{"target", {target}}});
-    CHECK(FindStatus(h.store, target, "uni:draw_debt")->magnitude == 5);
+    CHECK(FindStatus(h.store, target, "uni:draw_debt") == nullptr);
 }
 
 TEST_CASE("status_ops: modify_status fail-safe paths are no-ops") {

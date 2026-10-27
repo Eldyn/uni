@@ -44,7 +44,6 @@ namespace match::modload {
 /** @brief Schema filenames inside the contract schema directory. */
 namespace schema_files {
 inline constexpr const char* kMod = "mod.schema.json";
-inline constexpr const char* kCards = "cards.schema.json";
 inline constexpr const char* kRules = "rules.schema.json";
 inline constexpr const char* kMutations = "mutations.schema.json";
 inline constexpr const char* kDeck = "deck.schema.json";

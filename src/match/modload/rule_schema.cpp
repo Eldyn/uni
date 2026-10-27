@@ -26,12 +26,6 @@ ExprTypeMap SettingsSchema(const ModManifest& manifest) {
     return out;
 }
 
-std::string RuntimeSettingKey(std::string_view declared) {
-    const std::size_t colon = declared.find(':');
-    if (colon == std::string_view::npos) return std::string(declared);
-    return std::string(declared.substr(colon + 1));
-}
-
 ExprTypeMap CardPropertySchema(const cardschema::ModSchema& schema) {
     ExprTypeMap out;
     for (const cardschema::PropertyDef& property : schema.properties) {

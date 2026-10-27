@@ -238,10 +238,9 @@ TEST_CASE("rule context: playable cards") {
 TEST_CASE("rule context: settings are read-only") {
     RuleWorld world;
     auto deps = world.Deps();
-    deps.settings = nlohmann::json{{"wild_count", 4}};
+    deps.settings = nlohmann::json{{"uni:wild_count", 4}};
     RuleContext context(deps);
-    // INFO: the schema declares `uni:wild_count`; the deck bag is bare. The
-    //       one lookup path maps the declared name onto the bag key.
+    // INFO: the bag key and the declared name are the same spelling.
     const auto value = context.ReadProperty(EntityRef{Type::kSettings, 0}, "uni:wild_count");
     REQUIRE(value.has_value());
     CHECK(std::get<int64_t>(*value) == 4);
