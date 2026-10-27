@@ -76,6 +76,10 @@
 	const equippedLabel = $derived(shopItemText("collection_equipped", "Equipped", locale));
 	const buyLabel = $derived(shopItemText("collection_buy", "Buy", locale));
 	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
+	const registerPrompt = $derived(
+		shopItemText("wardrobe_register_to_customise", "Register to customise", locale)
+	);
+	const registerLabel = $derived(shopItemText("shop_register", "Register", locale));
 	const equipFailedText = $derived(
 		shopItemText("collection_equip_failed_table", "Could not equip this item.", locale)
 	);
@@ -151,13 +155,14 @@
 		return shopItemText(`rule_label_${id}`, readableModId(id), locale);
 	}
 
-	type ActionMode = "equip" | "equipped" | "buy" | "none";
+	type ActionMode = "equip" | "equipped" | "buy" | "register" | "none";
 
 	const actionMode = $derived.by((): ActionMode => {
 		const item = selectedItem;
 		if (item === null || isLockedSecret(item, ownedIds)) return "none";
 		if (!ownedIds.has(item.id)) return "buy";
 		if (!COSMETIC_SLOTS.has(item.slot)) return "none";
+		if (guest) return "register";
 		return storeCosmetics.slots[item.slot as CosmeticSlot] === item.id ? "equipped" : "equip";
 	});
 	const selectedPrice = $derived(
@@ -227,6 +232,9 @@
 				{shopItemText(rarityLabelKey(item.rarity), item.rarity, locale)}
 			</span>
 		{/if}
+		{#if actionMode === "register"}
+			<p class="action-hint">{registerPrompt}</p>
+		{/if}
 		{#if equipFailed}
 			<p class="action-error" role="alert">{equipFailedText}</p>
 		{/if}
@@ -249,6 +257,10 @@
 	{:else if actionMode === "equipped"}
 		<button type="button" class="btn-secondary action-primary" disabled>
 			{equippedLabel}
+		</button>
+	{:else if actionMode === "register"}
+		<button type="button" class="btn action-primary" onclick={registerFromCollection}>
+			{registerLabel}
 		</button>
 	{/if}
 {/snippet}

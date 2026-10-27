@@ -263,6 +263,22 @@ describe("CustomisationScreen sections", () => {
 });
 
 describe("CustomisationScreen table items", () => {
+	it("sends a guest to register instead of equipping an owned item", async () => {
+		storeAuth.isLoggedIn = false;
+		storeAuth.isGuest = true;
+		const { container } = renderSection("cards");
+
+		await fireEvent.click(tile(container, FACE_ID));
+		flushSync();
+
+		expect(screen.queryByRole("button", { name: "Equip" })).toBeNull();
+		expect(screen.getByText("Register to customise")).toBeInTheDocument();
+		await fireEvent.click(screen.getByRole("button", { name: "Register" }));
+
+		expect(storeNavigation.gotoAuth).toHaveBeenCalledWith("register");
+		expect(storeCosmetics.equip).not.toHaveBeenCalled();
+	});
+
 	it("equips an owned card face from the action bar", async () => {
 		const { container } = renderSection("cards");
 
