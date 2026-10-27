@@ -85,8 +85,34 @@ describe("wardrobe navigation", () => {
 		expect(nav.consumeWardrobeSlot()).toBeNull();
 	});
 
+	it("opens the Avatar section for the wardrobe screen id", () => {
+		authState.isLoggedIn = true;
+		storeShopSpace.section = "rules";
+		const nav = new StoreNavigation();
+
+		nav.goto("wardrobe");
+
+		expect(nav.current).toBe("collection");
+		expect(storeShopSpace.section).toBe("avatar");
+	});
+
+	it("counts each wardrobe request, also for the same slot on the open screen", () => {
+		authState.isLoggedIn = true;
+		const nav = new StoreNavigation();
+		const before = nav.wardrobeRequest;
+
+		nav.openWardrobe("eyes");
+		nav.openWardrobe("eyes");
+		nav.openWardrobe(null);
+
+		expect(nav.wardrobeRequest).toBe(before + 3);
+		expect(nav.current).toBe("collection");
+		expect(nav.consumeWardrobeSlot()).toBeNull();
+	});
+
 	it("restores an old wardrobe history entry as collection", () => {
 		authState.isLoggedIn = true;
+		storeShopSpace.section = "board";
 		const nav = new StoreNavigation();
 
 		window.dispatchEvent(
@@ -96,6 +122,7 @@ describe("wardrobe navigation", () => {
 		);
 
 		expect(nav.current).toBe("collection");
+		expect(storeShopSpace.section).toBe("avatar");
 	});
 
 	it("lands a cold load of /wardrobe on collection once the session resolves", () => {

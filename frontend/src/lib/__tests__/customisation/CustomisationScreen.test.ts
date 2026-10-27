@@ -16,6 +16,10 @@ import type { Catalogue, CatalogueItem, CosmeticSlot } from "$lib/avatar/types";
 import { setRuleCatalogueForTest, type RuleSetItem } from "$lib/shop/rules";
 import { storeNavContext } from "$stores/navContext.svelte";
 import { storeShopSpace, type CollectionSection } from "$stores/shopSpace.svelte";
+import {
+	collectionNavigationMock as storeNavigation,
+	resetCollectionNavigation
+} from "$lib/__tests__/helpers/collectionNavigation.svelte";
 
 vi.mock("@threlte/core", () => ({
 	Canvas: MockThrelte,
@@ -28,16 +32,6 @@ const { storeAuth } = vi.hoisted(() => ({
 
 const { storeAvatar } = vi.hoisted(() => ({
 	storeAvatar: { loadout: null, status: "idle", fetchMine: vi.fn(), save: vi.fn() }
-}));
-
-const { storeNavigation } = vi.hoisted(() => ({
-	storeNavigation: {
-		goto: vi.fn(),
-		gotoAuth: vi.fn(),
-		back: vi.fn(),
-		setLeaveGuard: vi.fn(),
-		consumeWardrobeSlot: vi.fn()
-	}
 }));
 
 const { storeCosmetics } = vi.hoisted(() => ({
@@ -60,7 +54,11 @@ const { shopMock } = vi.hoisted(() => ({
 
 vi.mock("$stores/auth.svelte", () => ({ storeAuth }));
 vi.mock("$stores/avatar.svelte", () => ({ storeAvatar }));
-vi.mock("$stores/navigation.svelte", () => ({ storeNavigation }));
+vi.mock("$stores/navigation.svelte", async () => {
+	const { collectionNavigationMock } =
+		await import("$lib/__tests__/helpers/collectionNavigation.svelte");
+	return { storeNavigation: collectionNavigationMock };
+});
 vi.mock("$stores/cosmetics.svelte", () => ({ storeCosmetics }));
 vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 	createBakedAvatar: () => ({
@@ -160,11 +158,7 @@ beforeEach(() => {
 	storeCosmetics.equip.mockReset();
 	storeCosmetics.equip.mockResolvedValue({ ok: true });
 
-	storeNavigation.goto.mockReset();
-	storeNavigation.gotoAuth.mockReset();
-	storeNavigation.back.mockReset();
-	storeNavigation.consumeWardrobeSlot.mockReset();
-	storeNavigation.consumeWardrobeSlot.mockReturnValue(null);
+	resetCollectionNavigation();
 
 	storeShopSpace.section = "avatar";
 	storeNavContext.current = undefined;
@@ -210,7 +204,7 @@ describe("CustomisationScreen sections", () => {
 	});
 
 	it("opens the slot the wardrobe was asked for", () => {
-		storeNavigation.consumeWardrobeSlot.mockReturnValueOnce("eyes");
+		storeNavigation.openWardrobe("eyes");
 		const { container } = renderSection("avatar");
 
 		expect(storeNavigation.consumeWardrobeSlot).toHaveBeenCalled();
@@ -224,6 +218,38 @@ describe("CustomisationScreen sections", () => {
 
 		expect(screen.getByText("Register to customise")).toBeInTheDocument();
 		expect(container.querySelector(".avatar-section")).toBeNull();
+	});
+
+	it("reopens the wardrobe on the asked slot while the screen is open", () => {
+		const { container } = renderSection("avatar");
+		expect(avatarView(container)).toBe("list");
+
+		storeNavigation.openWardrobe("mouth");
+		flushSync();
+		expect(avatarView(container)).toBe("mouth");
+
+		storeNavigation.openWardrobe("mouth");
+		flushSync();
+		expect(avatarView(container)).toBe("mouth");
+
+		storeNavigation.openWardrobe(null);
+		flushSync();
+		expect(avatarView(container)).toBe("list");
+	});
+
+	it("reopens the asked slot after the player left it in the section", async () => {
+		storeNavigation.openWardrobe("eyes");
+		const { container } = renderSection("avatar");
+		const back = container.querySelector<HTMLElement>(".slot-back");
+		if (!back) throw new Error("no slot back button");
+		await fireEvent.click(back);
+		flushSync();
+		expect(avatarView(container)).toBe("list");
+
+		storeNavigation.openWardrobe("eyes");
+		flushSync();
+
+		expect(avatarView(container)).toBe("eyes");
 	});
 
 	it("renders the other sections for a guest without a crash", () => {
@@ -360,7 +386,7 @@ describe("CustomisationScreen nav context", () => {
 	});
 
 	it("selecting a section leaves the open avatar slot", () => {
-		storeNavigation.consumeWardrobeSlot.mockReturnValueOnce("eyes");
+		storeNavigation.openWardrobe("eyes");
 		const { container } = renderSection("avatar");
 		expect(avatarView(container)).toBe("eyes");
 
@@ -387,7 +413,7 @@ describe("CustomisationScreen nav context", () => {
 	});
 
 	it("Back from a slot returns to the slot list, then leaves the screen", () => {
-		storeNavigation.consumeWardrobeSlot.mockReturnValueOnce("eyes");
+		storeNavigation.openWardrobe("eyes");
 		const { container } = renderSection("avatar");
 
 		storeNavContext.current?.onBack();

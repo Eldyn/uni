@@ -60,10 +60,15 @@ const PATH_REDIRECTS: Record<string, AppScreen> = {
 	"/customisation": "collection"
 };
 
-/** Screen ids that now open another screen, for in-app and history moves. */
-const SCREEN_REDIRECTS: Partial<Record<AppScreen, AppScreen>> = {
-	wardrobe: "collection"
-};
+/**
+ * Resolves a screen id that now opens another screen, for in-app and history
+ * moves. The old Wardrobe screen is the collection's Avatar section.
+ */
+function redirectScreen(screen: AppScreen): AppScreen {
+	if (screen !== "wardrobe") return screen;
+	storeShopSpace.section = "avatar";
+	return "collection";
+}
 
 /** Maps a screen to the URL path it should be reachable at. */
 export function pathForScreen(screen: AppScreen): string {
@@ -219,6 +224,9 @@ export class StoreNavigation {
 	 */
 	wardrobeSlot = $state<AvatarSlot | null>(null);
 
+	/** Counts `openWardrobe` calls, so an open collection screen sees each one. */
+	wardrobeRequest = $state(0);
+
 	/**
 	 * @brief Opens the wardrobe: My Collection's Avatar section, optionally
 	 * on `slot`.
@@ -226,6 +234,7 @@ export class StoreNavigation {
 	 */
 	openWardrobe(slot: AvatarSlot | null = null): boolean {
 		this.wardrobeSlot = slot;
+		this.wardrobeRequest++;
 		storeShopSpace.section = "avatar";
 		return this.goto("collection");
 	}
@@ -369,7 +378,7 @@ export class StoreNavigation {
 		this.#historyDepth = state.depth ?? 0;
 
 		const from = this.current;
-		const to = SCREEN_REDIRECTS[state.screen] ?? state.screen;
+		const to = redirectScreen(state.screen);
 
 		// Backing out of an in-progress match isn't a plain screen swap, it's
 		// the same exit a player triggers by pressing "Leave"/"Return to
@@ -433,7 +442,7 @@ export class StoreNavigation {
 	 * @returns True if the navigation was applied, false if a guard refused it.
 	 */
 	goto(requested: AppScreen, { replace = false }: { replace?: boolean } = {}): boolean {
-		const screen = SCREEN_REDIRECTS[requested] ?? requested;
+		const screen = redirectScreen(requested);
 		if (screen === this.current) return true;
 		if (this.#leaveGuard && !this.#leaveGuard(screen)) return false;
 

@@ -40,6 +40,8 @@
 	const guest = $derived(storeAuth.isGuest);
 	const section = $derived(storeShopSpace.section);
 
+	/** The last wardrobe request this screen has applied. */
+	let seenWardrobeRequest = storeNavigation.wardrobeRequest;
 	let activeSlot = $state<AvatarSlot | null>(storeNavigation.consumeWardrobeSlot());
 	let selectedItem = $state<CatalogueItem | null>(null);
 	let selectedRuleSet = $state<RuleSetItem | null>(null);
@@ -78,10 +80,15 @@
 		shopItemText("collection_equip_failed_table", "Could not equip this item.", locale)
 	);
 
-	// INFO: a later openWardrobe while the screen is open lands here too.
+	// INFO: an openWardrobe while the screen is open lands here; each request
+	// opens its slot, or the slot list, even when the slot is the same.
 	$effect(() => {
-		if (storeNavigation.wardrobeSlot == null) return;
+		const request = storeNavigation.wardrobeRequest;
+		if (request === seenWardrobeRequest) return;
+		seenWardrobeRequest = request;
 		untrack(() => {
+			closeConfirm();
+			clearSelection();
 			activeSlot = storeNavigation.consumeWardrobeSlot();
 		});
 	});
