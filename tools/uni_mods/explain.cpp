@@ -166,11 +166,28 @@ void PrintMod(const match::modload::LoadedMod& mod, std::ostream& out) {
         }
         out << "\n";
     }
-    out << "  rules: " << mod.rules.size() << "\n";
-    out << "  statuses: " << mod.statuses.size() << "\n";
-    out << "  mutations: " << mod.mutations.size() << "\n";
-    out << "  kinds: " << mod.card_schema.kinds.size() << "\n";
-    out << "  cards: " << mod.cards.size() << "\n";
+    /* INFO: one line per artifact set that is non-empty, so the summary names
+     *       every count the loader knows instead of six of them, without
+     *       printing a wall of zeroes for the folders a mod does not ship. */
+    const auto count = [&out](const char* label, std::size_t value) {
+        if (value != 0) out << "  " << label << ": " << value << "\n";
+    };
+    count("rules", mod.rules.size());
+    count("statuses", mod.statuses.size());
+    count("mutations", mod.mutations.size());
+    count("kinds", mod.card_schema.kinds.size());
+    count("cards", mod.cards.size());
+    count("attributes", mod.card_schema.attributes.size());
+    count("properties", mod.card_schema.properties.size());
+    count("presentations", mod.presentations.size());
+    count("bindings", mod.bindings.size());
+    count("tables", mod.tables.size());
+    count("entities", mod.entities.size());
+    count("events", mod.events.size());
+    count("streaks", mod.streaks.size());
+    count("derived", mod.derived_events.size());
+    count("glossary", mod.glossary.size());
+    count("texts", mod.texts.size());
     std::vector<std::string> decks;
     for (const match::modload::DeckDef& deck : mod.decks) {
         decks.push_back(deck.deck_id);

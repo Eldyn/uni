@@ -3457,11 +3457,15 @@ bool ValidateModContent(LoadedMod& mod,
         }
     }
 
-    // Unknown top-level entries are ignored with a warning.
+    // Unknown top-level entries are ignored with a warning. This list must
+    // mirror what ParseModFolder and the cardschema loader actually read:
+    // a folder that *is* scanned but is missing here reports itself as
+    // "ignored" on every verify run, which is how a warning channel loses
+    // credibility.
     static const std::set<std::string> kKnownEntries = {
         "mod.json", "kinds", "attributes", "properties", "rules", "statuses",
         "mutations", "decks", "assets", "tables", "entities", "presentations",
-        "events", "texts", "glossary"};
+        "events", "texts", "glossary", "streaks", "derived"};
     std::error_code ec;
     for (const auto& entry : fs::directory_iterator(root, ec)) {
         const std::string name = entry.path().filename().string();
