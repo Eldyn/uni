@@ -130,6 +130,7 @@ inline constexpr std::string_view kMod = "mod";
 inline constexpr std::string_view kRule = "rule";
 inline constexpr std::string_view kStatus = "status";
 inline constexpr std::string_view kMutation = "mutation";
+inline constexpr std::string_view kPresentation = "presentation";
 
 }  // namespace envelope_keys
 
@@ -324,21 +325,13 @@ match::cardschema::ExpandedDeck ExpandDeckFromSchemas(
 }
 
 /** INFO: the settings a deck expands with: the manifest defaults of every mod
- *        in `active_mods`, merged in the order the deck lists them so a later
- *        mod wins. Two mods that declare one name with different defaults are
- *        a diagnostic naming both, because silently picking one would make the
- *        dealt deck depend on mod order.
- *
- *        Returns false when a conflict was reported; the caller then drops the
- *        deck's mod. */
-bool MergeDeckSettings(const std::vector<PendingMod>& pending,
+ *        in `active_mods`. The key is `<declaring mod>:<setting>` — the same
+ *        spelling an author writes in `@settings.…` — so two active mods may
+ *        both declare `count_wild` and the deck picks one unambiguously. A
+ *        later mod's default only fills a key that is still absent. */
+void MergeDeckSettings(const std::vector<PendingMod>& pending,
                        const std::vector<std::string>& active_mods,
-                       const std::string& owner_mod,
-                       const std::string& deck_file,
-                       std::map<std::string, std::int64_t>& settings,
-                       std::vector<LoadError>& errors) {
-    std::map<std::string, std::string> declared_by;
-    bool ok = true;
+                       std::map<std::string, std::int64_t>& settings) {
     for (const std::string& mod_id : active_mods) {
         const PendingMod* entry = nullptr;
         for (const PendingMod& candidate : pending) {
@@ -348,25 +341,11 @@ bool MergeDeckSettings(const std::vector<PendingMod>& pending,
             }
         }
         if (entry == nullptr) continue;
-        for (const auto& [name, value] : ManifestDefaultSettings(entry->mod.manifest.raw)) {
-            const auto found = settings.find(name);
-            if (found == settings.end()) {
-                settings[name] = value;
-                declared_by[name] = mod_id;
-                continue;
-            }
-            if (found->second == value) continue;
-            const std::string first = declared_by.count(name) != 0
-                                          ? declared_by[name]
-                                          : owner_mod;
-            AddError(errors, "card_schema", "cards", deck_file,
-                     deck_file + "#/deck: setting \"" + name + "\" is declared by "
-                         + "mods \"" + first + "\" and \"" + mod_id
-                         + "\" with different defaults");
-            ok = false;
+        for (const auto& [name, value] :
+             ManifestDefaultSettings(entry->mod.manifest.raw)) {
+            settings.try_emplace(mod_id + ":" + name, value);
         }
     }
-    return ok;
 }
 
 /** INFO: the pending entry whose manifest id is `mod_id`, or nullptr. */
@@ -1630,15 +1609,25 @@ bool ScanPresentationsDirectory(const fs::path& dir,
     bool ok = true;
     std::set<std::string> seen;
     for (const fs::path& file : ListJsonFiles(dir, "presentations", errors)) {
-        nlohmann::json entry;
-        if (!ReadJsonFile(file, entry, errors, "presentations")) {
+        nlohmann::json document;
+        if (!ReadJsonFile(file, document, errors, "presentations")) {
             ok = false;
             continue;
         }
-        if (IsBindingFile(entry)) continue;
+        if (IsBindingFile(document)) continue;
+        /* INFO: a presentation is a v1 artifact like every other file: the
+         *       envelope carries `format_version` and the one `presentation`
+         *       root, and only the body is schema-checked. */
+        nlohmann::json body;
+        if (ReadEnvelope(document, envelope_keys::kPresentation, "presentations",
+                         file.string(), body, errors)
+            == EnvelopeRead::kError) {
+            ok = false;
+            continue;
+        }
         PresentationDef presentation;
         std::size_t before = errors.size();
-        if (!ParsePresentationEntry(entry, ns, presentation, errors,
+        if (!ParsePresentationEntry(body, ns, presentation, errors,
                                     file.string())) {
             if (errors.size() == before) {
                 AddError(errors, "presentation.id", "presentations",
@@ -3457,11 +3446,15 @@ bool ValidateModContent(LoadedMod& mod,
         }
     }
 
-    // Unknown top-level entries are ignored with a warning.
+    // Unknown top-level entries are ignored with a warning. This list must
+    // mirror what ParseModFolder and the cardschema loader actually read:
+    // a folder that *is* scanned but is missing here reports itself as
+    // "ignored" on every verify run, which is how a warning channel loses
+    // credibility.
     static const std::set<std::string> kKnownEntries = {
         "mod.json", "kinds", "attributes", "properties", "rules", "statuses",
         "mutations", "decks", "assets", "tables", "entities", "presentations",
-        "events", "texts", "glossary"};
+        "events", "texts", "glossary", "streaks", "derived"};
     std::error_code ec;
     for (const auto& entry : fs::directory_iterator(root, ec)) {
         const std::string name = entry.path().filename().string();
@@ -3493,7 +3486,11 @@ std::map<std::string, std::int64_t> DefaultSettings(const LoadedMod& mod) {
         if (setting.id.empty()) continue;
         if (setting.type != "int") continue;
         if (!setting.default_value.is_number_integer()) continue;
-        settings[setting.id] = setting.default_value.get<std::int64_t>();
+        /* INFO: the bag key is the declared option, `<mod>:<setting>`, so a
+         *       consumer reads exactly the spelling an author writes in
+         *       `@settings.…`. */
+        settings[mod.manifest.id + ":" + setting.id] =
+            setting.default_value.get<std::int64_t>();
     }
     return settings;
 }
@@ -4015,11 +4012,7 @@ LoadResult ScanModsDirectory(const std::string& root,
             std::vector<std::string> active_mods = deck.mods;
             if (active_mods.empty()) active_mods.push_back(host_mod);
             std::map<std::string, std::int64_t> settings;
-            if (!MergeDeckSettings(pending, active_mods, host_mod, deck.file,
-                                   settings, entry.errors)) {
-                entry.ok = false;
-                break;
-            }
+            MergeDeckSettings(pending, active_mods, settings);
             const match::cardschema::ExpandedDeck expanded =
                 ExpandDeckFromSchemas(schemas, &catalog, deck.identifier,
                                       active_mods, settings);

@@ -243,8 +243,9 @@ TEST_CASE("binding: the old presentation kind loads next to a binding") {
     root.Write("my_mod/mod.json", ManifestFor("my_mod"));
     root.Write("my_mod/events/apple_eaten.json", kAppleEvent);
     root.Write("my_mod/presentations/lsd.json",
+               R"({"format_version":"1.0.0","presentation":)"
                R"({"id":"lsd","target":"hand","modifiers":[)"
-               R"({"kind":"face.override"}]})");
+               R"({"kind":"face.override"}]}})");
     root.Write("my_mod/presentations/shown.json",
                BindingFile("my_mod:shown", "my_mod:apple_eaten", OneCase()));
     const LoadResult loaded = ScanModsDirectory(root.root.string());
@@ -751,8 +752,9 @@ TEST_CASE("binding validation: the stage comes after derived and before "
     root.Write("my_mod/presentations/shown.json",
                BindingFile("my_mod:shown", "no_such_event", OneCase()));
     root.Write("my_mod/presentations/lsd.json",
+               R"({"format_version":"1.0.0","presentation":)"
                R"({"id":"lsd","target":"hand","modifiers":[)"
-               R"({"kind":"no.such.kind"}]})");
+               R"({"kind":"no.such.kind"}]}})");
     const LoadResult loaded = ScanModsDirectory(root.root.string());
     REQUIRE(loaded.ok());
     const auto errors = Validate(loaded);

@@ -239,11 +239,6 @@ TEST_CASE("rule schema: a settings manifest maps namespaced names") {
     CHECK(modload::RuleSchema("play", settings).settings.at("uni:wild_count") == Type::kInt);
 }
 
-TEST_CASE("rule schema: the runtime settings key is the bare deck-bag key") {
-    CHECK(modload::RuntimeSettingKey("uni:wild_count") == "wild_count");
-    CHECK(modload::RuntimeSettingKey("wild_count") == "wild_count");
-}
-
 TEST_CASE("rule schema: match properties come from the loaded schema") {
     match::cardschema::ModSchema schema;
     match::cardschema::PropertyDef active_color;

@@ -296,6 +296,42 @@ TEST_CASE("modloader: absent entry-set directories are fine") {
     CHECK(result.mods[0].assets.empty());
 }
 
+TEST_CASE("modloader: every scanned folder is a known entry") {
+    TempModsRoot tmp;
+    tmp.Write("full", "mod.json", kMinimalManifest);
+    /* INFO: a folder the loader reads must not report itself as
+     *       "unknown top-level entry ... is ignored"; that message is about a
+     *       folder nothing reads. Keep this list in step with ParseModFolder. */
+    for (const char* folder :
+         {"kinds", "attributes", "properties", "rules", "statuses", "mutations",
+          "decks", "assets", "tables", "entities", "presentations", "events",
+          "texts", "glossary", "streaks", "derived"}) {
+        fs::create_directories(tmp.root / "full" / folder);
+    }
+
+    const LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(result.ok());
+    for (const LoadWarning& warning : result.warnings) {
+        CHECK(warning.check != "mod.unknown_entry");
+    }
+}
+
+TEST_CASE("modloader: an unknown top-level entry still warns") {
+    TempModsRoot tmp;
+    tmp.Write("extra", "mod.json", kMinimalManifest);
+    fs::create_directories(tmp.root / "extra" / "nonsense");
+
+    const LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(result.ok());
+    std::size_t unknown = 0;
+    for (const LoadWarning& warning : result.warnings) {
+        if (warning.check != "mod.unknown_entry") continue;
+        ++unknown;
+        CHECK(warning.message.find("'nonsense'") != std::string::npos);
+    }
+    CHECK(unknown == 1);
+}
+
 TEST_CASE("modloader: malformed entry file is a structured error") {
     TempModsRoot tmp;
     tmp.Write("bad", "mod.json", kMinimalManifest);
@@ -766,6 +802,59 @@ TEST_CASE("modloader: v1 envelope errors are named and pointed") {
             R"json({"format_version": "1.0.0", "status": {"identifier":
                 "bad:s", "stack": "accumulate"}})json");
         CHECK(HasCheckPath(result.errors, "envelope.type", "#/status"));
+    }
+}
+
+TEST_CASE("modloader: a presentation is a v1 artifact") {
+    // INFO: presentations were the last folder that read the pre-v1 shape at
+    //       the top level. The shared envelope reader must own them too, or
+    //       `presentation` stays a published root key no file can use.
+    const char* kManifest =
+        R"json({"format_version": "1.0.0",
+                "mod": {"identifier": "shared", "name": "Shared",
+                        "version": "1.0.0"}})json";
+
+    SUBCASE("the enveloped form loads") {
+        TempModsRoot tmp;
+        tmp.Write("shared", "mod.json", kManifest);
+        tmp.Write("shared", "presentations/p.json", R"json({
+          "format_version": "1.0.0",
+          "presentation": {"id": "p", "target": "hand",
+                           "modifiers": [{"kind": "face.override"}]}
+        })json");
+
+        const LoadResult loaded = ScanModsDirectory(tmp.root.string());
+        REQUIRE(loaded.ok());
+        REQUIRE(loaded.mods.size() == 1);
+        REQUIRE(loaded.mods[0].presentations.size() == 1);
+        CHECK(loaded.mods[0].presentations[0].presentation_id == "shared:p");
+        CHECK(loaded.mods[0].presentations[0].target == "hand");
+    }
+
+    SUBCASE("the raw pre-v1 shape is rejected") {
+        TempModsRoot tmp;
+        tmp.Write("shared", "mod.json", kManifest);
+        tmp.Write("shared", "presentations/raw.json", R"json({
+          "id": "raw", "target": "hand", "modifiers": []
+        })json");
+
+        const LoadResult loaded = ScanModsDirectory(tmp.root.string());
+        CHECK_FALSE(loaded.ok());
+        CHECK(HasCheckPath(loaded.errors, "envelope.format_version",
+                           "#/format_version"));
+    }
+
+    SUBCASE("another root key is a folder mismatch") {
+        TempModsRoot tmp;
+        tmp.Write("shared", "mod.json", kManifest);
+        tmp.Write("shared", "presentations/wrong.json", R"json({
+          "format_version": "1.0.0",
+          "status": {"identifier": "shared:s", "stack": "accumulate"}
+        })json");
+
+        const LoadResult loaded = ScanModsDirectory(tmp.root.string());
+        CHECK_FALSE(loaded.ok());
+        CHECK(HasCheckPath(loaded.errors, "envelope.type", "#/status"));
     }
 }
 

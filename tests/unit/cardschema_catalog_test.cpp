@@ -713,7 +713,7 @@ DeckSpec ClassicDeck() {
 
     DeckEntry numbered;
     numbered.kind = "uni:numbered";
-    numbered.copies = "@settings.count_numbered";
+    numbered.copies = "@settings.uni:count_numbered";
     numbered.pointer = "/deck/cards/1";
     MemberSelector colored;
     colored.mode = selector_mode::kTag;
@@ -730,7 +730,7 @@ DeckSpec ClassicDeck() {
 
     DeckEntry wild;
     wild.kind = "uni:wild";
-    wild.copies = "@settings.count_wild";
+    wild.copies = "@settings.uni:count_wild";
     wild.pointer = "/deck/cards/2";
 
     deck.cards = {zeros, numbered, wild};
@@ -744,7 +744,7 @@ ModSchema ClassicMod() {
 }
 
 std::map<std::string, int64_t> DefaultSettings() {
-    return {{"count_numbered", 2}, {"count_wild", 4}};
+    return {{"uni:count_numbered", 2}, {"uni:count_wild", 4}};
 }
 
 int CountOf(const ExpandedDeck& deck, const std::string& kind_id) {
@@ -917,32 +917,32 @@ TEST_CASE("unique_pairs") {
 
 TEST_CASE("copies_negative") {
     ModSchema mod = ClassicMod();
-    mod.decks[0].cards[1].copies = "@settings.count_wild - 10";
+    mod.decks[0].cards[1].copies = "@settings.uni:count_wild - 10";
 
     const ExpandedDeck result = ExpandDeck({mod}, "uni:classic", {}, DefaultSettings());
 
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(FormatDiagnostic(result.diagnostics[0]) ==
           "mods/uni/decks/classic.json#/deck/cards/1/copies: copies expression "
-          "\"@settings.count_wild - 10\" is -6; the count must not be negative");
+          "\"@settings.uni:count_wild - 10\" is -6; the count must not be negative");
 }
 
 TEST_CASE("copies_division_by_zero") {
     ModSchema mod = ClassicMod();
-    mod.decks[0].cards[1].copies = "4 / (@settings.count_wild - 4)";
+    mod.decks[0].cards[1].copies = "4 / (@settings.uni:count_wild - 4)";
 
     const ExpandedDeck result = ExpandDeck({mod}, "uni:classic", {}, DefaultSettings());
 
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(FormatDiagnostic(result.diagnostics[0]) ==
           "mods/uni/decks/classic.json#/deck/cards/1/copies: copies expression "
-          "\"4 / (@settings.count_wild - 4)\" failed: division_by_zero: division by zero");
+          "\"4 / (@settings.uni:count_wild - 4)\" failed: division_by_zero: division by zero");
 }
 
 TEST_CASE("deck_cap") {
     ModSchema mod = ClassicMod();
     std::map<std::string, int64_t> settings = DefaultSettings();
-    settings["count_numbered"] = 200;
+    settings["uni:count_numbered"] = 200;
 
     const auto start = std::chrono::steady_clock::now();
     const ExpandedDeck result = ExpandDeck({mod}, "uni:classic", {}, settings);
@@ -957,14 +957,14 @@ TEST_CASE("deck_cap") {
 
 TEST_CASE("copies_unknown_setting") {
     ModSchema mod = ClassicMod();
-    mod.decks[0].cards[2].copies = "@settings.count_wilds";
+    mod.decks[0].cards[2].copies = "@settings.uni:count_wilds";
 
     const ExpandedDeck result = ExpandDeck({mod}, "uni:classic", {}, DefaultSettings());
 
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(FormatDiagnostic(result.diagnostics[0]) ==
           "mods/uni/decks/classic.json#/deck/cards/2/copies: unknown property "
-          "\"count_wilds\" on settings (did you mean \"count_wild\")");
+          "\"uni:count_wilds\" on settings (did you mean \"uni:count_wild\")");
 }
 
 TEST_CASE("zero_copies_small_entry") {

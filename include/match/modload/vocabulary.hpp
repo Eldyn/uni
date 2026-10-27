@@ -55,9 +55,9 @@ namespace match::modload {
 /**
  * @brief True when `kind` is a window presentation label.
  *
- * The one rule for the canonical compiler, the legacy validator and the
- * resolver: `^[a-z0-9_:.-]{1,32}$`. A label one reader accepts and another
- * drops would make the wire kind depend on which reader saw the file first.
+ * The one rule for the canonical compiler and the resolver:
+ * `^[a-z0-9_:.-]{1,32}$`. A label one reader accepts and another drops would
+ * make the wire kind depend on which reader saw the file first.
  */
 inline bool IsValidWindowKind(std::string_view kind) {
     if (kind.empty() || kind.size() > 32) return false;
@@ -873,9 +873,9 @@ inline bool IsStatusVisibilityToken(const std::string& token) {
  * @brief True when `policy` is a stack token the engine can honour.
  *
  * One grammar owns both the v1 step arg and the status definition's `stack`:
- * the v1 closed set (`replace|accumulate|refresh|ignore`) plus the legacy
- * `independent` and `cap:N`. The runtime parser in `match/status.hpp` is the
- * single implementation; this delegate keeps the verifier from drifting.
+ * the v1 closed set `replace|accumulate|refresh|ignore`. The runtime parser in
+ * `match/status.hpp` is the single implementation; this delegate keeps the
+ * verifier from drifting from the published schema.
  */
 inline bool IsValidStackPolicy(const std::string& policy) {
     return match::status::ParseStackToken(policy).has_value();

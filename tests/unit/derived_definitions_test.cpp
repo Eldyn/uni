@@ -381,8 +381,9 @@ TEST_CASE("derived validation: a derived error comes before a presentation "
       "uni:open_on": [ { "uni:event": "card_played",
                          "uni:seat_field": "player" } ])"));
     root.Write("uni/presentations/p.json",
+               R"({"format_version":"1.0.0","presentation":)"
                R"({"id":"p","target":"hand","modifiers":[)"
-               R"({"kind":"no.such.kind"}]})");
+               R"({"kind":"no.such.kind"}]}})");
     const LoadResult loaded = ScanModsDirectory(root.root.string());
     REQUIRE(loaded.ok());
     const auto errors = Validate(loaded);

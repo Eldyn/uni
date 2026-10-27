@@ -88,7 +88,7 @@ TEST_CASE("schema_out_matches_the_checked_in_contract") {
 
     CHECK(result.code == 0);
     CHECK(result.err.empty());
-    CHECK(result.out == "wrote 14 schema(s) to "
+    CHECK(result.out == "wrote 13 schema(s) to "
                         + scratch.path().generic_string() + "\n");
 
     const fs::path contract = ProjectRoot() / "contract" / "schemas";
@@ -100,7 +100,7 @@ TEST_CASE("schema_out_matches_the_checked_in_contract") {
         expected[entry.path().filename().generic_string()] =
             ReadText(entry.path());
     }
-    REQUIRE(expected.size() == 14);
+    REQUIRE(expected.size() == 13);
 
     for (const auto& [name, content] : expected) {
         CAPTURE(name);

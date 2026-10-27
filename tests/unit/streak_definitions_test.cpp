@@ -507,8 +507,9 @@ TEST_CASE("validation order: a streak error comes before a presentation "
       "uni:type": "total",
       "uni:matcher": { "uni:event": "no_such_event" })"));
     root.Write("my_mod/presentations/p.json",
+               R"({"format_version":"1.0.0","presentation":)"
                R"({"id":"p","target":"hand","modifiers":[)"
-               R"({"kind":"no.such.kind"}]})");
+               R"({"kind":"no.such.kind"}]}})");
     LoadResult loaded = ScanModsDirectory(root.root.string());
     REQUIRE(loaded.ok());
     const auto errors = Validate(loaded);

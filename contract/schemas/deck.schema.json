@@ -40,7 +40,10 @@
     },
     "settings": {
       "type": "object",
-      "description": "Typed settings bag; values validate against mod-declared setting declarations."
+      "description": "Typed settings bag keyed `<declaring mod>:<setting>` — the same spelling a deck or rule writes in `@settings.<mod>:<setting>`. Values validate against mod-declared setting declarations.",
+      "propertyNames": {
+        "pattern": "^[a-z0-9_]{1,32}:[a-z0-9_]{1,32}$"
+      }
     }
   }
 }

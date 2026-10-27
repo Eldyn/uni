@@ -9,7 +9,7 @@
     "cards": [
       {
         "kind": "uni:numbered",
-        "copies": "@settings.count_zeros",
+        "copies": "@settings.uni:count_zeros",
         "members": {
           "color": {
             "tag": "colored"
@@ -23,7 +23,7 @@
       },
       {
         "kind": "uni:numbered",
-        "copies": "@settings.count_numbered",
+        "copies": "@settings.uni:count_numbered",
         "members": {
           "color": {
             "tag": "colored"
@@ -45,7 +45,7 @@
       },
       {
         "kind": "uni:skip",
-        "copies": "@settings.count_skips",
+        "copies": "@settings.uni:count_skips",
         "members": {
           "color": {
             "tag": "colored"
@@ -54,7 +54,7 @@
       },
       {
         "kind": "uni:reverse",
-        "copies": "@settings.count_reverses",
+        "copies": "@settings.uni:count_reverses",
         "members": {
           "color": {
             "tag": "colored"
@@ -63,7 +63,7 @@
       },
       {
         "kind": "uni:draw2",
-        "copies": "@settings.count_draw_two",
+        "copies": "@settings.uni:count_draw_two",
         "members": {
           "color": {
             "tag": "colored"
@@ -72,11 +72,11 @@
       },
       {
         "kind": "uni:wild",
-        "copies": "@settings.count_wild"
+        "copies": "@settings.uni:count_wild"
       },
       {
         "kind": "uni:wild_draw4",
-        "copies": "@settings.count_wild_draw_four"
+        "copies": "@settings.uni:count_wild_draw_four"
       }
     ]
   }

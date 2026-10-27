@@ -71,6 +71,8 @@ TEST_CASE("explain_mod_prints_the_manifest") {
     CHECK(Contains(result.out, "  version: 1.0.0\n"));
     CHECK(Contains(result.out, "  setting count_wild: int = 4\n"));
     CHECK(Contains(result.out, "  decks: uni:mini\n"));
+    CHECK(Contains(result.out, "  attributes: "));
+    CHECK(Contains(result.out, "  properties: "));
 }
 
 TEST_CASE("explain_deck_prints_the_expanded_cards") {

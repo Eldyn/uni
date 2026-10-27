@@ -476,14 +476,14 @@ TEST_CASE("malformed_settings_return_1") {
           + prefix + "#/: at /settings/3/default: wrong JSON type\n");
 }
 
-TEST_CASE("duplicate_setting_id_with_different_defaults_returns_1") {
+TEST_CASE("duplicate_setting_id_in_two_mods_loads") {
+    /* INFO: settings are keyed by declaring mod, so two mods may use the same
+     *       local id; there is no shared namespace left to collide in. */
     const RunResult result =
         RunMods({"verify", "--mods-root", Fixture("duplicate_setting")});
 
-    CHECK(result.code == 1);
-    CHECK(result.err ==
-          "mods/alpha/decks/one.json#/deck: setting \"count_wild\" is declared by "
-          "mods \"alpha\" and \"beta\" with different defaults\n");
+    CHECK(result.code == 0);
+    CHECK(result.err.empty());
 }
 
 TEST_CASE("missing_setting_is_reported_by_the_deck") {
@@ -494,7 +494,7 @@ TEST_CASE("missing_setting_is_reported_by_the_deck") {
     CHECK(result.out.empty());
     CHECK(result.err ==
           "mods/uni/decks/one.json#/deck/cards/0/copies: unknown property "
-          "\"count_wild\" on settings\n");
+          "\"uni:count_wild\" on settings\n");
 }
 
 TEST_CASE("selected_deck_prints_only_that_deck") {

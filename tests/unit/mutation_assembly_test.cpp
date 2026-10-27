@@ -756,4 +756,3 @@ TEST_CASE("mutation assembly: canonical mutations fold by requires then mod id")
     REQUIRE(ids.size() == 1);
     CHECK(ids[0] == "base:zeta");
 }
-

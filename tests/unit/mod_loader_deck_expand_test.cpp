@@ -93,7 +93,7 @@ TEST_CASE("settings_change_counts") {
     REQUIRE(uni != nullptr);
 
     std::map<std::string, int64_t> settings = DefaultSettings(*uni);
-    settings["count_wild"] = 0;
+    settings["uni:count_wild"] = 0;
     std::string error;
     const DeckDef deck =
         ExpandDeckDef(load.mods, "uni:classic", {"uni"}, settings, error);
@@ -122,11 +122,11 @@ TEST_CASE("too_big") {
     REQUIRE(uni != nullptr);
 
     std::map<std::string, int64_t> settings = DefaultSettings(*uni);
-    settings["count_numbered"] = 20;
-    settings["count_zeros"] = 20;
-    settings["count_skips"] = 20;
-    settings["count_reverses"] = 20;
-    settings["count_draw_two"] = 20;
+    settings["uni:count_numbered"] = 20;
+    settings["uni:count_zeros"] = 20;
+    settings["uni:count_skips"] = 20;
+    settings["uni:count_reverses"] = 20;
+    settings["uni:count_draw_two"] = 20;
     std::string error;
     const DeckDef deck =
         ExpandDeckDef(load.mods, "uni:classic", {"uni"}, settings, error);

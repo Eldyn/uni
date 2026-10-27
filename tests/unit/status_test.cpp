@@ -494,15 +494,11 @@ TEST_CASE("status: the v1 stack tokens map onto engine policies") {
     REQUIRE(ignore.has_value());
     CHECK(ignore->policy == StackPolicy::kIgnore);
 
-    const auto independent = match::status::ParseStackToken("independent");
-    REQUIRE(independent.has_value());
-    CHECK(independent->policy == StackPolicy::kIndependent);
-
-    const auto cap = match::status::ParseStackToken("cap:3");
-    REQUIRE(cap.has_value());
-    CHECK(cap->policy == StackPolicy::kCap);
-    CHECK(cap->cap == 3);
-
+    /* INFO: the published schema's closed set is exactly these four; the
+     *       legacy `independent` and `cap:N` tokens are rejected by both the
+     *       schema and the parser, so a step and a definition agree. */
+    CHECK_FALSE(match::status::ParseStackToken("independent").has_value());
+    CHECK_FALSE(match::status::ParseStackToken("cap:3").has_value());
     CHECK_FALSE(match::status::ParseStackToken("cap:").has_value());
     CHECK_FALSE(match::status::ParseStackToken("bogus").has_value());
 }

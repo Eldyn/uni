@@ -1217,7 +1217,7 @@ TEST_CASE("loads_deck") {
               R"({"format_version":"1.0.0","deck":{"identifier":"uni:mini","name":"Mini",)"
               R"("cards":[{"kind":"uni:numbered","copies":1,"members":{"color":{"tag":"colored"},)"
               R"("value":{"identifiers":["uni:0"]}}},)"
-              R"({"kind":"uni:wild","copies":"@settings.count_wild"}]}})");
+              R"({"kind":"uni:wild","copies":"@settings.uni:count_wild"}]}})");
 
     const match::cardschema::LoadOutcome outcome = LoadModSchema(dir.root / "uni", "uni");
 
@@ -1239,7 +1239,7 @@ TEST_CASE("loads_deck") {
           std::vector<std::string>{"uni:0"});
     CHECK(deck.cards[1].kind == "uni:wild");
     CHECK(deck.cards[1].copies.is_string());
-    CHECK(deck.cards[1].copies.get<std::string>() == "@settings.count_wild");
+    CHECK(deck.cards[1].copies.get<std::string>() == "@settings.uni:count_wild");
 }
 
 TEST_CASE("max_cards_over_limit") {
@@ -1873,7 +1873,7 @@ TEST_CASE("copies_expression_settings_reference") {
     CardSchemaTempDir dir;
     dir.Write("uni/decks/mini.json",
               R"({"format_version":"1.0.0","deck":{"identifier":"uni:mini",)"
-              R"("cards":[{"kind":"uni:numbered","copies":"@settings.count_zeros"}]}})");
+              R"("cards":[{"kind":"uni:numbered","copies":"@settings.uni:count_zeros"}]}})");
 
     const match::cardschema::LoadOutcome outcome = LoadModSchema(dir.root / "uni", "uni");
 
@@ -1881,7 +1881,7 @@ TEST_CASE("copies_expression_settings_reference") {
     REQUIRE(outcome.schema.decks.size() == 1);
     REQUIRE(outcome.schema.decks[0].cards.size() == 1);
     CHECK(outcome.schema.decks[0].cards[0].copies.get<std::string>() ==
-          "@settings.count_zeros");
+          "@settings.uni:count_zeros");
 }
 
 TEST_CASE("loads_property") {

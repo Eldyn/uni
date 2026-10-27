@@ -411,15 +411,6 @@ TEST_CASE("validator: v1 schemas mirror the loader step and mutation rules") {
                     .empty());
 }
 
-TEST_CASE("validator: schema.invalid for a card missing required id") {
-    LoadedMod mod = ValidMod();
-    mod.file_backed = true;
-    mod.cards[0].raw.erase("id");
-    SemanticValidator v(SchemaDir());
-    auto errors = v.ValidateMod(mod);
-    CHECK(HasCheck(errors, "schema.invalid"));
-}
-
 TEST_CASE("validator: schema.missing when the schema directory is empty") {
     LoadedMod mod = ValidMod();
     mod.file_backed = true;
@@ -1066,7 +1057,7 @@ TEST_CASE("validator: unknown deck setting is deck.setting") {
     LoadedMod alpha = ValidMod("alpha");
     std::vector<LoadedMod> mods = {alpha};
     DeckDef deck = MakeDeck("alpha", "d", {"alpha"}, {{"alpha:c1", 1}},
-                            json{{"mystery", 1}});
+                            json{{"alpha:mystery", 1}});
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMatchSet(mods, deck);
     CHECK(HasCheck(errors, "deck.setting"));
@@ -1083,7 +1074,7 @@ TEST_CASE("validator: deck setting type mismatch is deck.setting") {
     alpha.manifest.raw["settings"] = json::array({decl.raw});
     std::vector<LoadedMod> mods = {alpha};
     DeckDef deck = MakeDeck("alpha", "d", {"alpha"}, {{"alpha:c1", 1}},
-                            json{{"score_limit", "lots"}});
+                            json{{"alpha:score_limit", "lots"}});
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMatchSet(mods, deck);
     CHECK(HasCheck(errors, "deck.setting"));
@@ -1104,7 +1095,7 @@ TEST_CASE("validator: deck setting range breach is deck.setting") {
     alpha.manifest.raw["settings"] = json::array({decl.raw});
     std::vector<LoadedMod> mods = {alpha};
     DeckDef deck = MakeDeck("alpha", "d", {"alpha"}, {{"alpha:c1", 1}},
-                            json{{"score_limit", 5000}});
+                            json{{"alpha:score_limit", 5000}});
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMatchSet(mods, deck);
     CHECK(HasCheck(errors, "deck.setting"));
@@ -1125,7 +1116,7 @@ TEST_CASE("validator: valid deck with a declared setting passes") {
     alpha.manifest.raw["settings"] = json::array({decl.raw});
     std::vector<LoadedMod> mods = {alpha};
     DeckDef deck = MakeDeck("alpha", "d", {"alpha"}, {{"alpha:c1", 1}},
-                            json{{"score_limit", 500}});
+                            json{{"alpha:score_limit", 500}});
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMatchSet(mods, deck);
     CHECK(errors.empty());
@@ -1737,7 +1728,7 @@ TEST_CASE("validator: invalid stack policy is op.type") {
     CHECK(HasCheck(errors, "op.type"));
 }
 
-TEST_CASE("validator: valid cap:N stack policy passes") {
+TEST_CASE("validator: a legacy cap:N stack policy is rejected") {
     LoadedMod mod = ValidMod();
     AddStatus(mod, "shielded", "replace");
     mod.cards[0].behaviors[0].graph = MakeGraph(
@@ -1749,7 +1740,7 @@ TEST_CASE("validator: valid cap:N stack policy passes") {
         {"on_play", mod.cards[0].behaviors[0].graph.raw}};
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMod(mod);
-    CHECK(errors.empty());
+    CHECK(HasCheck(errors, "op.type"));
 }
 
 TEST_CASE("validator: the v1 add_status stack tokens are valid") {

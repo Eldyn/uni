@@ -233,7 +233,7 @@ TEST_CASE("deck_def_fields") {
     CHECK(deck.raw["namespace"] == "uni");
     CHECK(deck.raw["mods"] == nlohmann::json::array({"uni"}));
     CHECK(deck.raw["cards"]["uni:wild"] == 4);
-    CHECK(deck.settings == nlohmann::json{{"count_wild", 4}});
+    CHECK(deck.settings == nlohmann::json{{"uni:count_wild", 4}});
 }
 
 TEST_CASE("generated_card_keeps_the_template_fields") {
@@ -405,7 +405,7 @@ TEST_CASE("missing_setting_drops_the_mod") {
     CHECK(result.errors[0].path == "mods/uni/decks/mini.json");
     CHECK(result.errors[0].message ==
           "mods/uni/decks/mini.json#/deck/cards/1/copies: unknown property "
-          "\"count_wild\" on settings");
+          "\"uni:count_wild\" on settings");
 }
 
 TEST_CASE("deck_settings_merge_in_deck_mod_order") {
@@ -417,8 +417,8 @@ TEST_CASE("deck_settings_merge_in_deck_mod_order") {
     mods.Write("alpha/decks/one.json",
                R"({"format_version":"1.0.0","deck":{"identifier":"alpha:one",)"
                R"("name":"One","mods":["alpha","beta"],"cards":[)"
-               R"({"kind":"alpha:card","copies":"@settings.count_wild"},)"
-               R"({"kind":"alpha:card","copies":"@settings.count_numbered"}]}})");
+               R"({"kind":"alpha:card","copies":"@settings.alpha:count_wild"},)"
+               R"({"kind":"alpha:card","copies":"@settings.beta:count_numbered"}]}})");
     mods.Write("beta/mod.json",
                R"({"format_version":"1.0.0","mod":{"identifier":"beta","name":"B","version":"1.0.0",)"
                R"("settings":[{"id":"count_numbered","type":"int","default":7}]}})");
@@ -430,13 +430,17 @@ TEST_CASE("deck_settings_merge_in_deck_mod_order") {
     REQUIRE(alpha != nullptr);
     REQUIRE(alpha->decks.size() == 1);
     CHECK(alpha->decks[0].settings ==
-          nlohmann::json{{"count_numbered", 7}, {"count_wild", 2}});
+          nlohmann::json{{"alpha:count_wild", 2},
+                         {"beta:count_numbered", 7}});
     int total = 0;
     for (const auto& [kind_id, count] : alpha->decks[0].cards) total += count;
     CHECK(total == 9);
 }
 
-TEST_CASE("conflicting_setting_defaults_name_both_mods") {
+TEST_CASE("two_mods_may_declare_one_setting_id") {
+    /* INFO: with namespaced keys the declaring mod is part of the key, so the
+     *       old "different defaults" conflict cannot happen; each mod's option
+     *       is addressable on its own. */
     TempModsRoot mods;
     mods.Write("alpha/mod.json",
                R"({"format_version":"1.0.0","mod":{"identifier":"alpha","name":"A","version":"1.0.0",)"
@@ -445,21 +449,23 @@ TEST_CASE("conflicting_setting_defaults_name_both_mods") {
     mods.Write("alpha/decks/one.json",
                R"({"format_version":"1.0.0","deck":{"identifier":"alpha:one",)"
                R"("name":"One","mods":["alpha","beta"],"cards":[)"
-               R"({"kind":"alpha:card","copies":"@settings.count_wild"}]}})");
+               R"({"kind":"alpha:card","copies":"@settings.alpha:count_wild"},)"
+               R"({"kind":"alpha:card","copies":"@settings.beta:count_wild"}]}})");
     mods.Write("beta/mod.json",
                R"({"format_version":"1.0.0","mod":{"identifier":"beta","name":"B","version":"1.0.0",)"
                R"("settings":[{"id":"count_wild","type":"int","default":3}]}})");
 
     const LoadResult result = match::modload::ScanModsDirectory(mods.root().string());
 
-    CHECK_FALSE(result.ok());
-    CHECK(FindMod(result, "alpha") == nullptr);
-    REQUIRE(result.errors.size() == 1);
-    CHECK(result.errors[0].check == "card_schema");
-    CHECK(result.errors[0].path == "mods/alpha/decks/one.json");
-    CHECK(result.errors[0].message ==
-          "mods/alpha/decks/one.json#/deck: setting \"count_wild\" is declared by "
-          "mods \"alpha\" and \"beta\" with different defaults");
+    REQUIRE(result.ok());
+    const LoadedMod* alpha = FindMod(result, "alpha");
+    REQUIRE(alpha != nullptr);
+    REQUIRE(alpha->decks.size() == 1);
+    CHECK(alpha->decks[0].settings ==
+          nlohmann::json{{"alpha:count_wild", 2}, {"beta:count_wild", 3}});
+    int total = 0;
+    for (const auto& [kind_id, count] : alpha->decks[0].cards) total += count;
+    CHECK(total == 5);
 }
 
 TEST_CASE("too_many_decks_in_one_mod_is_an_error") {

@@ -982,18 +982,9 @@ components:
         instead of this constant directly.
       x-constants: { maximum: MaxLobbyMembers }
 
-    # Mod content API version. A mod manifest's `api` field is rejected when
-    # it exceeds this value; bumping the content schema bumps this constant
-    # (frontend: MOD_API_VERSION, backend: contract::kModApiVersion).
-    ModApiVersion:
-      type: integer
-      minimum: 2
-      description: >
-        Highest mod content API version this engine accepts. Starts at 1 and
-        lives with the generated contract constants. Bumped to 2 for
-        `entities/` and `presentations/` (a mod using them must not load on an
-        engine that would silently ignore the directories).
-      x-constants: { minimum: ModApiVersion }
+    # NOTE: there is no mod content API version. Schema v1 replaced it: every
+    # file carries `format_version` and exactly one root key, and the loader
+    # rejects an unknown major instead of comparing a manifest-wide integer.
 
     # --- Client → Server payload schemas (C++ structs generated from these) ---
     # Fields 'action' and 'request_id' are envelope fields handled by the router

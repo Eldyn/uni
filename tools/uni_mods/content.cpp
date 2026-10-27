@@ -5,6 +5,7 @@
 #include <exception>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #include <common/env.hpp>
 #include <match/modload/mod_loader.hpp>
@@ -15,6 +16,21 @@ namespace uni_mods {
 namespace {
 
 namespace fs = std::filesystem;
+
+/** INFO: the running binary's own path, so the tool can find the shipped
+ *        contract schemas without depending on the caller's cwd. Empty when
+ *        the platform has no portable way to ask; callers then fall back to
+ *        the cwd-relative path. */
+std::string ExecutablePath() {
+#if defined(__linux__)
+    std::error_code error;
+    const fs::path self = fs::read_symlink("/proc/self/exe", error);
+    if (error) return {};
+    return self.string();
+#else
+    return {};
+#endif
+}
 
 // INFO: a loader error path is `file#pointer`; a root-level problem has no
 // pointer. Split it back into the shared Diagnostic fields so the tool prints
@@ -70,15 +86,42 @@ bool ReportRootError(const std::string& root, const std::string& reason,
 }  // namespace
 
 std::string SchemaDirectory(std::string& error) {
-    const std::string directory = Env::Get("UNI_SCHEMA_DIR", "contract/schemas");
-    std::error_code status_error;
-    const fs::file_status status = fs::status(directory, status_error);
-    if (status_error || !fs::is_directory(status)) {
-        error = "cannot read schema directory \"" + directory + "\": "
-                + (status_error ? status_error.message() : std::strerror(ENOTDIR));
-        return {};
+    /* INFO: the schemas ship at the repository root, but `uni_mods` is run
+     *       from the repo root, from `build/Release`, or from an arbitrary
+     *       directory with an absolute `--mods-root`. Probe the executable's
+     *       own directory first so the tool does not depend on the caller's
+     *       cwd, then keep the historical cwd-relative path as the fallback.
+     *       `UNI_SCHEMA_DIR` always wins. */
+    const std::string override_dir = Env::Get("UNI_SCHEMA_DIR", "");
+    std::vector<fs::path> candidates;
+    if (override_dir.empty()) {
+        const std::string executable = ExecutablePath();
+        if (!executable.empty()) {
+            const fs::path dir = fs::path(executable).parent_path();
+            candidates.push_back(dir / "contract" / "schemas");
+            candidates.push_back(dir / ".." / "contract" / "schemas");
+            candidates.push_back(dir / ".." / ".." / "contract" / "schemas");
+            candidates.push_back(dir / ".." / ".." / ".." / "contract"
+                                  / "schemas");
+        }
+        candidates.emplace_back("contract/schemas");
+    } else {
+        candidates.emplace_back(override_dir);
     }
-    return directory;
+
+    std::string tried;
+    for (const fs::path& candidate : candidates) {
+        std::error_code status_error;
+        if (fs::is_directory(candidate, status_error) && !status_error) {
+            return candidate.string();
+        }
+        if (!tried.empty()) tried += ", ";
+        tried += "\"" + candidate.string() + "\"";
+    }
+
+    error = "cannot read schema directory: tried " + tried
+            + " (set UNI_SCHEMA_DIR to override)";
+    return {};
 }
 
 bool LoadContent(const std::string& root, LoadedContent& out, std::ostream& err) {
