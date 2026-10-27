@@ -1057,7 +1057,7 @@ TEST_CASE("validator: unknown deck setting is deck.setting") {
     LoadedMod alpha = ValidMod("alpha");
     std::vector<LoadedMod> mods = {alpha};
     DeckDef deck = MakeDeck("alpha", "d", {"alpha"}, {{"alpha:c1", 1}},
-                            json{{"mystery", 1}});
+                            json{{"alpha:mystery", 1}});
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMatchSet(mods, deck);
     CHECK(HasCheck(errors, "deck.setting"));
@@ -1074,7 +1074,7 @@ TEST_CASE("validator: deck setting type mismatch is deck.setting") {
     alpha.manifest.raw["settings"] = json::array({decl.raw});
     std::vector<LoadedMod> mods = {alpha};
     DeckDef deck = MakeDeck("alpha", "d", {"alpha"}, {{"alpha:c1", 1}},
-                            json{{"score_limit", "lots"}});
+                            json{{"alpha:score_limit", "lots"}});
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMatchSet(mods, deck);
     CHECK(HasCheck(errors, "deck.setting"));
@@ -1095,7 +1095,7 @@ TEST_CASE("validator: deck setting range breach is deck.setting") {
     alpha.manifest.raw["settings"] = json::array({decl.raw});
     std::vector<LoadedMod> mods = {alpha};
     DeckDef deck = MakeDeck("alpha", "d", {"alpha"}, {{"alpha:c1", 1}},
-                            json{{"score_limit", 5000}});
+                            json{{"alpha:score_limit", 5000}});
     SemanticValidator v(SchemaDir());
     auto errors = v.ValidateMatchSet(mods, deck);
     CHECK(HasCheck(errors, "deck.setting"));
