@@ -79,6 +79,15 @@ export function isRuleSetAvailable(item: RuleSetItem, nowMs: number): boolean {
 	return true;
 }
 
+/** A mod id as words for a mod without a label: `wild_skip` → `Wild Skip`. */
+export function readableModId(id: string): string {
+	return id
+		.split("_")
+		.filter((word) => word.length > 0)
+		.map((word) => word[0].toUpperCase() + word.slice(1))
+		.join(" ");
+}
+
 /** The rules that are free for every lobby, owned or not. */
 export function officialMods(): string[] {
 	return getRuleCatalogue().official;
