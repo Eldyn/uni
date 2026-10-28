@@ -141,10 +141,11 @@ public:
     /**
      * @brief Bind the bot's RNG seed and its prompt-schema table.
      *
-     * The `choose_yes_no` boolean schema is installed first; `extra_schemas`
-     * (see `PromptSchemasFor`) overwrite it by kind. `choose_color` is not
+     * The `choose_yes_no` boolean schema is installed with `emplace` after the
+     * member-init, so an injected `extra_schemas` row for that kind wins; the
+     * built-in is only installed when the kind is absent. `choose_color` is not
      * built in - its enum is data, so it arrives with `extra_schemas` and an
-     * absent row stays permissive, matching `MatchSession`'s own table.
+     * undeclared kind stays permissive, matching `MatchSession`'s own table.
      *
      * @param seed          Per-bot deterministic seed.
      * @param extra_schemas Optional kind -> `response_schema` overrides.

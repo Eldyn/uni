@@ -307,7 +307,6 @@ TEST_CASE("bot policy: no declared colour leaves the colour prompt permissive") 
     view.prompt_kind = "choose_color";
     view.hand = {Card(1, "magenta", "1"), Card(2, "magenta", "3")};
     const json answer = policy.ChoosePrompt(view);
-    REQUIRE(answer.is_string());
     CHECK(answer == json("magenta"));
 }
 

@@ -15,6 +15,11 @@ namespace match::modload {
  * enum, the scene validator and the bot's answer all read this list so a mod
  * that adds a colour needs no C++ change.
  *
+ * A colour member must declare a unique `order`; an omitted `order` defaults to
+ * 0 and therefore ties `uni:red`, so a new member whose identifier sorts before
+ * `uni:red` would take the prompt enum's leading slot (the bot's last-resort
+ * answer) without anyone noticing.
+ *
  * @param mods Loaded mods backing the match.
  * @return Local member names, ascending `order` then identifier; empty when no
  *         loaded mod declares the attribute.

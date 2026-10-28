@@ -793,7 +793,8 @@ private:
  * Phase-1 built-ins (`choose_card`, `choose_color`, `choose_player`,
  * `choose_yes_no`, `choose_value`) are engine-owned: a mod declaration may add
  * a NEW kind but must never replace one of these schemas. Shared by
- * `MatchSession` and `HeuristicBotPolicy` so both wire validators agree.
+ * `MatchSession` and `PromptSchemasFor` in `src/match/server/bot_policy.cpp`
+ * so both wire validators agree.
  */
 bool IsBuiltinPromptKind(const std::string& kind);
 

@@ -1314,10 +1314,9 @@ bool IsBuiltinPromptKind(const std::string& kind) {
 }
 
 void MatchSession::BuildPromptSchemas() {
-    // INFO: built-in phase-1 kinds. A mod declaration may add a
-    //       NEW kind; it never overwrites a built-in. An
-    //       undeclared kind stays permissive.
-    // INFO: the colour vocabulary is data - the `uni:color` member list - so a
+    // INFO: built-in phase-1 kinds. A mod declaration may add a NEW kind; it
+    //       never overwrites a built-in. An undeclared kind stays permissive.
+    //       The colour vocabulary is data - the `uni:color` member list - so a
     //       mod that adds a colour extends the prompt enum and the scene check
     //       together.
     known_colors_ = match::modload::ColorMemberLocals(*mods_);
