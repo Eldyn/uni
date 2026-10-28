@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 /**
@@ -118,10 +119,20 @@ class Catalogue {
     /** @brief True when `swatch_id` exists in any palette. */
     bool HasSwatch(const std::string& swatch_id) const;
 
+    /** @brief The palette with `id`, or `nullptr` when unknown. */
+    const Palette* FindPalette(std::string_view id) const;
+
+    /** @brief True when `id` names a palette. */
+    bool IsPalette(std::string_view id) const;
+
+    /** @brief The palette holding `swatch_id`, or `nullptr` when unknown. */
+    const Palette* PaletteOfSwatch(std::string_view swatch_id) const;
+
     /**
      * @brief True when `item_id` can be bought at `now_unix`.
      *
-     * False for starters, hidden or unlisted items, items outside their
+     * A palette id is buyable when it is not a starter and has a price above
+     * zero. False for starters, hidden or unlisted items, items outside their
      * `available_from` / `available_until` window, and unknown ids.
      */
     bool IsBuyable(const std::string& item_id, std::int64_t now_unix) const;

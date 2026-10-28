@@ -343,6 +343,28 @@ TEST_CASE("avatar catalogue: IsStarterSwatch follows the palette starter flag") 
     CHECK_FALSE(catalogue.IsStarterSwatch("uni:nope"));
 }
 
+TEST_CASE("avatar catalogue: palette lookups find palettes and their swatches") {
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+
+    CHECK(catalogue.IsPalette("uni:neon"));
+    CHECK(catalogue.IsPalette("basic"));
+    CHECK_FALSE(catalogue.IsPalette("uni:neon:hot"));
+    CHECK_FALSE(catalogue.IsPalette("uni:hat_cap"));
+
+    const uni::avatar::Palette* palette =
+        catalogue.PaletteOfSwatch("uni:neon:hot");
+    REQUIRE(palette != nullptr);
+    CHECK(palette->id == "uni:neon");
+    CHECK(catalogue.PaletteOfSwatch("uni:nope") == nullptr);
+}
+
+TEST_CASE("avatar catalogue: a paid palette is buyable, a starter is not") {
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+
+    CHECK(catalogue.IsBuyable("uni:neon", 1000));
+    CHECK_FALSE(catalogue.IsBuyable("basic", 1000));
+}
+
 TEST_CASE("avatar catalogue: PriceOf returns catalogue prices") {
     const Catalogue catalogue = Catalogue::Parse(ValidDoc());
 
