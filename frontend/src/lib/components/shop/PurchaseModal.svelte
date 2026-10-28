@@ -1,24 +1,36 @@
-<!-- The purchase confirmation popup: the shared item summary, the current
-     balance and the balance after the purchase, then CONFIRM and CANCEL. A
-     guest gets Register instead of CONFIRM. The modal stays open with the
-     backend's reason line when a buy fails. -->
+<!-- The purchase confirmation popup: the shared item summary (or, for a
+     palette, its swatch strip, name, rarity and price), the current balance
+     and the balance after the purchase, then CONFIRM and CANCEL. A guest gets
+     Register instead of CONFIRM. The modal stays open with the backend's
+     reason line when a buy fails. -->
 <script lang="ts">
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import Modal from "$components/common/Modal.svelte";
 	import ItemDetail from "$components/shop/ItemDetail.svelte";
+	import PalettePreview from "$components/shop/PalettePreview.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
+	import { palettePrice } from "$lib/avatar/palettes";
+	import { BUY_FAILURE_TEXT } from "$lib/shop/buyFailure";
+	import { paletteRarity, rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
 	import { storeCosmetics } from "$stores/cosmetics.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import type { BuyFailure } from "$lib/shop/shopBackend";
 	import type { RuleSetItem } from "$lib/shop/rules";
-	import type { CatalogueItem, CosmeticSlot, Loadout } from "$lib/avatar/types";
+	import type { CatalogueItem, CosmeticSlot, Loadout, Palette } from "$lib/avatar/types";
 
 	const COSMETIC_SLOTS: ReadonlySet<string> = new Set(["card_face", "card_back", "playmat"]);
 
 	type ShopEntry = CatalogueItem | RuleSetItem;
 
-	function isRuleSetItem(entry: ShopEntry): entry is RuleSetItem {
+	const NO_OWNED_IDS: ReadonlySet<string> = new Set();
+	const SUMMARY_CELL_SIZE = 16;
+
+	function isRuleSetItem(entry: ShopEntry | Palette): entry is RuleSetItem {
 		return "mods" in entry;
+	}
+
+	function isPalette(entry: ShopEntry | Palette): entry is Palette {
+		return "swatches" in entry;
 	}
 
 	let {
@@ -33,7 +45,7 @@
 		oncancel,
 		onregister
 	}: {
-		item: ShopEntry;
+		item: ShopEntry | Palette;
 		owned: boolean;
 		balance: number;
 		guest: boolean;
@@ -48,10 +60,24 @@
 
 	const locale = $derived(storeI18n.locale);
 	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
+	const palette = $derived(isPalette(item) ? item : null);
+	const shopEntry = $derived(isPalette(item) ? null : item);
 	const name = $derived(
-		isRuleSetItem(item)
-			? shopItemText(itemLabelKey(item.id), item.name, locale)
-			: shopItemText(itemLabelKey(item.id), item.id, locale)
+		isPalette(item)
+			? shopItemText(`shop_palette_${item.id.replaceAll(":", "_")}`, item.name, locale)
+			: isRuleSetItem(item)
+				? shopItemText(itemLabelKey(item.id), item.name, locale)
+				: shopItemText(itemLabelKey(item.id), item.id, locale)
+	);
+	const price = $derived(isPalette(item) ? (palettePrice(item) ?? 0) : item.price);
+	const paletteRarityName = $derived(
+		palette
+			? shopItemText(rarityLabelKey(paletteRarity(palette)), paletteRarity(palette), locale)
+			: ""
+	);
+	const paletteKicker = $derived(shopItemText("shop_palette_buy", "Buy palette", locale));
+	const failure = $derived(
+		error ? shopItemText(BUY_FAILURE_TEXT[error][0], BUY_FAILURE_TEXT[error][1], locale) : null
 	);
 	const balanceLabel = $derived(shopItemText("shop_balance", "Balance", locale));
 	const balanceAfterLabel = $derived(shopItemText("shop_balance_after", "After purchase", locale));
@@ -66,15 +92,17 @@
 
 	/** The cosmetic slot this item equips into, or null for an avatar item. */
 	const cosmeticSlot = $derived(
-		!isRuleSetItem(item) && COSMETIC_SLOTS.has(item.slot) ? (item.slot as CosmeticSlot) : null
+		!isPalette(item) && !isRuleSetItem(item) && COSMETIC_SLOTS.has(item.slot)
+			? (item.slot as CosmeticSlot)
+			: null
 	);
 	const showUse = $derived(cosmeticSlot !== null && owned);
 	const equipped = $derived(
 		cosmeticSlot !== null && storeCosmetics.slots[cosmeticSlot] === item.id
 	);
 
-	const balanceAfter = $derived(Math.max(0, balance - item.price));
-	const tooPoor = $derived(!guest && !owned && balance < item.price);
+	const balanceAfter = $derived(Math.max(0, balance - price));
+	const tooPoor = $derived(!guest && !owned && balance < price);
 	const buyDisabled = $derived(owned || tooPoor || pending);
 	const reason = $derived(
 		owned && !showUse
@@ -95,7 +123,35 @@
 
 <Modal open={true} ariaLabel={name} onclose={oncancel}>
 	<div class="purchase-modal">
-		<ItemDetail {item} {owned} {loadout} {error} />
+		{#if palette}
+			<div class="palette-summary">
+				<div class="palette-summary-strip">
+					<PalettePreview
+						{palette}
+						mode="strip"
+						viewer={loadout}
+						owned={NO_OWNED_IDS}
+						cellSize={SUMMARY_CELL_SIZE}
+					/>
+				</div>
+				<p class="palette-summary-kicker font-tiny">{paletteKicker}</p>
+				<h2 class="palette-summary-name font-heading">{name}</h2>
+				<p
+					class="palette-summary-rarity font-tiny"
+					style="color: {rarityLabelColour(paletteRarity(palette))}"
+				>
+					{paletteRarityName}
+				</p>
+				<p class="palette-summary-price font-pixel" data-purchase-price>
+					<BlankIcon label={currencyName} />{price}
+				</p>
+				{#if failure}
+					<p class="palette-summary-error font-tiny" role="alert">{failure}</p>
+				{/if}
+			</div>
+		{:else if shopEntry}
+			<ItemDetail item={shopEntry} {owned} {loadout} {error} />
+		{/if}
 
 		{#if !showUse}
 			<div class="purchase-balance">
@@ -160,6 +216,63 @@
 		align-items: center;
 		gap: 0.65rem;
 		width: min(22rem, 78vw);
+	}
+
+	.palette-summary {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.4rem;
+		width: 100%;
+		min-width: 0;
+	}
+
+	.palette-summary-strip {
+		display: flex;
+		justify-content: center;
+		width: 100%;
+		padding: 0.5rem;
+		border: 2px solid var(--border);
+		background: var(--surface-deep);
+		box-sizing: border-box;
+	}
+
+	.palette-summary-strip :global(.palette-strip) {
+		justify-content: center;
+	}
+
+	.palette-summary-kicker,
+	.palette-summary-rarity {
+		margin: 0;
+		text-transform: uppercase;
+		letter-spacing: 0.08em;
+	}
+
+	.palette-summary-kicker {
+		color: var(--text);
+	}
+
+	.palette-summary-name {
+		margin: 0;
+		min-width: 0;
+		overflow-wrap: anywhere;
+		text-align: center;
+		font-size: 1rem;
+		color: var(--text-h);
+	}
+
+	.palette-summary-price {
+		display: flex;
+		align-items: center;
+		gap: 0.3rem;
+		margin: 0;
+		color: var(--accent);
+	}
+
+	.palette-summary-error {
+		margin: 0;
+		color: var(--danger, #ff6b6b);
+		text-align: center;
 	}
 
 	.purchase-balance {

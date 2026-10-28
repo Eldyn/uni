@@ -3,7 +3,7 @@
 <script lang="ts">
 	import FeedGrid from "$components/shop/FeedGrid.svelte";
 	import ShopHome from "$components/shop/ShopHome.svelte";
-	import type { CatalogueItem } from "$lib/avatar/types";
+	import type { CatalogueItem, Palette } from "$lib/avatar/types";
 	import type { ShopType } from "$lib/shop/itemTypes";
 	import type { ShelfRowSpec } from "$lib/shop/shopRows";
 
@@ -15,9 +15,11 @@
 		rows = [],
 		heroItems = [],
 		types = [],
+		palettes = [],
 		onhero = () => {},
 		ontype = () => {},
-		onseeall = () => {}
+		onseeall = () => {},
+		onpalettes = () => {}
 	}: {
 		view: "grid" | "home";
 		title?: string;
@@ -26,9 +28,11 @@
 		rows?: ShelfRowSpec[];
 		heroItems?: CatalogueItem[];
 		types?: ShopType[];
+		palettes?: Palette[];
 		onhero?: (item: CatalogueItem) => void;
 		ontype?: (type: ShopType) => void;
 		onseeall?: (row: ShelfRowSpec) => void;
+		onpalettes?: () => void;
 	} = $props();
 </script>
 
@@ -45,11 +49,14 @@
 		{rows}
 		{heroItems}
 		{types}
+		{palettes}
 		loadout={null}
 		owned={new Set()}
 		cardFor={probe}
+		paletteCardFor={probe}
 		{onhero}
 		{ontype}
 		{onseeall}
+		{onpalettes}
 	/>
 {/if}

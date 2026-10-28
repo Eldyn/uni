@@ -82,7 +82,8 @@
 		mode,
 		viewer,
 		owned,
-		size = 96
+		size = 96,
+		cellSize = STRIP_CELL_SIZE
 	}: {
 		palette: Palette;
 		mode: PalettePreviewMode;
@@ -91,6 +92,8 @@
 		owned: ReadonlySet<string>;
 		/** The avatar sprite size of the cycle stage. */
 		size?: SpriteSize;
+		/** The largest cell of the strip, in px. */
+		cellSize?: number;
 	} = $props();
 
 	const cycleBaker = createBakedAvatar();
@@ -164,7 +167,7 @@
 {#if firstSwatch}
 	{#if mode === "strip"}
 		<div class="palette-strip" data-mode="strip" role="img" aria-label={previewLabel}>
-			<PaletteSwatches {swatches} size={STRIP_CELL_SIZE} />
+			<PaletteSwatches {swatches} size={cellSize} />
 		</div>
 	{:else if mode === "cycle"}
 		<div

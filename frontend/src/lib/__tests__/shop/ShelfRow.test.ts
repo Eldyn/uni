@@ -22,7 +22,7 @@ function makeItem(id: string): CatalogueItem {
 	};
 }
 
-const renderItem = createRawSnippet((item: () => CatalogueItem) => ({
+const renderItem = createRawSnippet((item: () => { id: string }) => ({
 	render: () => `<span class="probe-item">${item().id}</span>`
 }));
 

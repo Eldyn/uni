@@ -1,19 +1,19 @@
 <!-- The Shop screen. The Home feed shows the hero row, the type tiles and the
      shelf rows; every other feed, a type tile or a See all opens one titled
      grid with the rarity and name filters above it. A card opens the item view
-     in place of the feed; its Buy and the palette detail open modals over the
-     top. It reads the catalogue and the mock economy. The balance lives in the
+     (or a palette card the palette view) in place of the feed; their Buy opens
+     the purchase modal over the top. It reads the catalogue and the mock economy. The balance lives in the
      TopBar's chip; the screen keeps a local copy only to dress the modals. -->
 <script lang="ts">
 	import { getCatalogue } from "$lib/avatar/catalogue";
 	import { itemPreviewLoadout, storefrontBase } from "$lib/avatar/previewLoadout";
 	import { onMount, tick } from "svelte";
-	import { isSwatchBuyable } from "$lib/shop/shopBackend";
+	import { isPaletteBuyable, isPaletteOwned, palettePrice } from "$lib/avatar/palettes";
 	import { compareRarity, paletteRarity } from "$lib/shop/rarity";
 	import { getRuleCatalogue, isRuleSetAvailable } from "$lib/shop/rules";
 	import type { RuleSetItem } from "$lib/shop/rules";
 	import type { BuyFailure } from "$lib/shop/shopBackend";
-	import type { CatalogueItem, Loadout, Palette, Rarity, Swatch } from "$lib/avatar/types";
+	import type { CatalogueItem, Loadout, Palette, Rarity } from "$lib/avatar/types";
 	import { SHOP_TYPES, SHOP_TYPE_META } from "$lib/shop/itemTypes";
 	import type { ShopType } from "$lib/shop/itemTypes";
 	import {
@@ -44,7 +44,7 @@
 	import ShopHome from "$components/shop/ShopHome.svelte";
 	import FeedGrid from "$components/shop/FeedGrid.svelte";
 	import PaletteCard from "$components/shop/PaletteCard.svelte";
-	import PaletteDetail from "$components/shop/PaletteDetail.svelte";
+	import PaletteView from "$components/shop/PaletteView.svelte";
 	import RuleSetCard from "$components/shop/RuleSetCard.svelte";
 
 	/** An entry the purchase modal opens: an avatar/cosmetic item or a rule set. */
@@ -103,7 +103,10 @@
 	let listScroll: ScrollMark[] = [];
 	/** The entry the purchase modal confirms, over the item view. */
 	let confirming = $state<ShopEntry | null>(null);
-	let selectedPalette = $state<Palette | null>(null);
+	/** The palette the palette view shows in place of the feed, or null. */
+	let paletteView = $state<Palette | null>(null);
+	/** The palette the purchase modal confirms, over the palette view. */
+	let confirmingPalette = $state<Palette | null>(null);
 	let buyError = $state<BuyFailure | null>(null);
 	/** True while a purchase request is in flight, so CONFIRM cannot double-fire. */
 	let buying = $state(false);
@@ -206,25 +209,20 @@
 		return rarity === "all" || value === rarity;
 	}
 
-	/** Paid palettes with a swatch for sale or owned, lowest rarity first. */
+	/** Paid palettes for sale or owned, lowest rarity first. */
 	const paletteCards = $derived(
 		catalogue.palettes
 			.filter((palette) => palette.starter !== true)
-			.filter((palette) =>
-				palette.swatches.some(
-					(swatch) => isSwatchBuyable({ swatch, palette }) || owned.has(swatch.id)
-				)
-			)
+			.filter((palette) => palettePrice(palette) !== null || isPaletteOwned(palette, owned))
 			.sort((a, b) => compareRarity(paletteRarity(a), paletteRarity(b)))
 	);
 
-	/** The lowest price still for sale, or null when nothing is left to buy. */
-	function lowestPrice(palette: Palette): number | null {
-		const prices = palette.swatches
-			.filter((swatch) => isSwatchBuyable({ swatch, palette }) && !owned.has(swatch.id))
-			.map((swatch) => swatch.price ?? 0);
-		return prices.length > 0 ? Math.min(...prices) : null;
-	}
+	/** The Home Palettes row: shown only while one palette is left to buy. */
+	const homePalettes = $derived(
+		paletteCards.some((palette) => isPaletteBuyable(palette, owned))
+			? paletteCards.slice(0, ROW_LIMIT)
+			: []
+	);
 
 	/** Palettes are character colours, so they shelf after the Avatar items. */
 	const paletteShelf = $derived(typeFeed === "avatar" ? paletteCards : []);
@@ -248,6 +246,8 @@
 	function selectFeed(next: ShopFeed): void {
 		itemView = null;
 		confirming = null;
+		paletteView = null;
+		confirmingPalette = null;
 		typeFeed = null;
 		themeRowId = null;
 		rarity = "all";
@@ -262,10 +262,23 @@
 	}
 
 	/**
-	 * Back closes the item view first, then a type or themed grid shows Home;
-	 * from a feed it leaves the Shop.
+	 * Back closes an open purchase modal first, then the palette view or the
+	 * item view, then a type or themed grid shows Home; from a feed it leaves
+	 * the Shop.
 	 */
 	function goBack(): void {
+		if (confirming) {
+			closeConfirm();
+			return;
+		}
+		if (confirmingPalette) {
+			closePaletteConfirm();
+			return;
+		}
+		if (paletteView) {
+			void closePaletteView();
+			return;
+		}
 		if (itemView) {
 			void closeItemView();
 			return;
@@ -344,7 +357,8 @@
 	/** Shows the entry in the item view in place of the feed. */
 	function openItemView(entry: ShopEntry): void {
 		rememberTrigger(entry.id);
-		selectedPalette = null;
+		paletteView = null;
+		confirmingPalette = null;
 		confirming = null;
 		buyError = null;
 		buying = false;
@@ -394,30 +408,37 @@
 		buying = false;
 	}
 
-	function openPalette(palette: Palette): void {
+	/** Shows the palette in the palette view in place of the feed. */
+	function openPaletteView(palette: Palette): void {
 		rememberTrigger(palette.id);
+		itemView = null;
 		confirming = null;
-		selectedPalette = palette;
+		confirmingPalette = null;
 		buyError = null;
 		buying = false;
+		listScroll = resetScrollers();
+		paletteView = palette;
 	}
 
-	async function closePalette(): Promise<void> {
-		selectedPalette = null;
-		buyError = null;
-		buying = false;
+	async function closePaletteView(): Promise<void> {
+		paletteView = null;
+		closePaletteConfirm();
 		await returnFocus();
+		restoreScrollers(listScroll);
+		listScroll = [];
 	}
 
-	async function buySwatch(swatch: Swatch): Promise<void> {
-		const result = await storeShop.buy(swatch.id);
-		if (result.ok) {
-			balance = result.balance;
-			owned = new Set(storeShop.owned);
-			buyError = null;
-		} else {
-			buyError = result.reason;
-		}
+	/** The palette view's Buy: the purchase modal opens over it. */
+	function openPaletteConfirm(): void {
+		buyError = null;
+		buying = false;
+		confirmingPalette = paletteView;
+	}
+
+	function closePaletteConfirm(): void {
+		confirmingPalette = null;
+		buyError = null;
+		buying = false;
 	}
 
 	/** The hero art bakes the storefront avatar already wearing the item. */
@@ -425,16 +446,13 @@
 		return itemPreviewLoadout(item, storefront, owned.has(item.id));
 	}
 
-	/** The palette detail previews the picked color itself; a new pick clears a failure. */
-	function previewColour(): void {
-		buyError = null;
-	}
-
-	/** After a buy the action turns to Owned, so focus moves to the item name. */
-	async function focusItemView(): Promise<void> {
+	/** After a buy the action turns to Owned, so focus moves to the view's name. */
+	async function focusViewName(): Promise<void> {
 		await tick();
 		if (document.activeElement && document.activeElement !== document.body) return;
-		mainEl?.querySelector<HTMLElement>(".item-view .view-name")?.focus({ preventScroll: true });
+		mainEl
+			?.querySelector<HTMLElement>(":is(.item-view, .palette-view) .view-name")
+			?.focus({ preventScroll: true });
 	}
 
 	/** CONFIRM: buy the confirmed entry and close on success, else keep the reason. */
@@ -451,7 +469,26 @@
 			// INFO: a fresh Set, so the cards' OWNED ribbons re-render.
 			owned = new Set(storeShop.owned);
 			closeConfirm();
-			await focusItemView();
+			await focusViewName();
+		} else {
+			buyError = result.reason;
+		}
+	}
+
+	/** CONFIRM on a palette: buy it and close on success, else keep the reason. */
+	async function confirmPalettePurchase(): Promise<void> {
+		const palette = confirmingPalette;
+		if (!palette || buying) return;
+
+		buying = true;
+		const result = await storeShop.buy(palette.id);
+		buying = false;
+
+		if (result.ok) {
+			balance = result.balance;
+			owned = new Set(storeShop.owned);
+			closePaletteConfirm();
+			await focusViewName();
 		} else {
 			buyError = result.reason;
 		}
@@ -459,6 +496,7 @@
 
 	function registerFromShop(): void {
 		closeConfirm();
+		closePaletteConfirm();
 		storeNavigation.gotoAuth("register");
 	}
 
@@ -489,7 +527,7 @@
 			// INFO: a getter, so picking a feed restyles the nav without
 			// re-registering the whole context.
 			get activeId() {
-				return drilledIn || itemView !== null ? null : storeShopSpace.feed;
+				return drilledIn || itemView !== null || paletteView !== null ? null : storeShopSpace.feed;
 			},
 			onSelect: (id) => selectFeed(id as ShopFeed),
 			onBack: goBack
@@ -518,14 +556,19 @@
 	{@render marketCard(item, tabbable, true)}
 {/snippet}
 
+{#snippet paletteCard(palette: Palette, tabbable: boolean)}
+	<PaletteCard
+		{palette}
+		{owned}
+		viewer={storefront}
+		selected={tabbable}
+		onselect={() => openPaletteView(palette)}
+	/>
+{/snippet}
+
 {#snippet gridCard(entry: GridEntry, tabbable: boolean)}
 	{#if isPalette(entry)}
-		<PaletteCard
-			palette={entry}
-			price={lowestPrice(entry)}
-			selected={tabbable}
-			onselect={() => openPalette(entry)}
-		/>
+		{@render paletteCard(entry, tabbable)}
 	{:else if isRuleSetItem(entry)}
 		<RuleSetCard
 			item={entry}
@@ -544,9 +587,17 @@
 	<main
 		class="shop-main"
 		bind:this={mainEl}
-		data-shop-view={itemView ? "item" : showHome ? "home" : "grid"}
+		data-shop-view={itemView ? "item" : paletteView ? "palette" : showHome ? "home" : "grid"}
 	>
-		{#if itemView}
+		{#if paletteView}
+			<PaletteView
+				palette={paletteView}
+				{owned}
+				viewer={storefront}
+				onbuy={openPaletteConfirm}
+				onclose={closePaletteView}
+			/>
+		{:else if itemView}
 			<ItemView
 				item={itemView}
 				owned={owned.has(itemView.id)}
@@ -567,9 +618,12 @@
 				loadout={heroLoadout}
 				{owned}
 				cardFor={homeCard}
+				palettes={homePalettes}
+				paletteCardFor={paletteCard}
 				onhero={openItemView}
 				ontype={openType}
 				onseeall={openRow}
+				onpalettes={() => openType("avatar")}
 			/>
 		{:else}
 			<ShopFilters bind:rarity bind:query showSort={false} />
@@ -592,16 +646,17 @@
 		/>
 	{/if}
 
-	{#if selectedPalette}
-		<PaletteDetail
-			palette={selectedPalette}
-			{owned}
+	{#if confirmingPalette}
+		<PurchaseModal
+			item={confirmingPalette}
+			owned={isPaletteOwned(confirmingPalette, owned)}
 			{balance}
 			{guest}
 			loadout={storefront}
-			onbuy={(swatch) => void buySwatch(swatch)}
-			onpreview={previewColour}
-			onclose={closePalette}
+			pending={buying}
+			onconfirm={confirmPalettePurchase}
+			oncancel={closePaletteConfirm}
+			onregister={registerFromShop}
 			error={buyError}
 		/>
 	{/if}

@@ -197,6 +197,25 @@ async function closeItemView(container: HTMLElement): Promise<void> {
 	await fireEvent.click(within(itemView(container)).getByRole("button", { name: "Back to shop" }));
 }
 
+function paletteView(container: HTMLElement): HTMLElement {
+	const view = container.querySelector<HTMLElement>(".palette-view");
+	if (!view) throw new Error("no palette view");
+	return view;
+}
+
+function paletteAction(container: HTMLElement): HTMLButtonElement {
+	const action = paletteView(container).querySelector<HTMLButtonElement>(".item-action");
+	if (!action) throw new Error("no palette action");
+	return action;
+}
+
+/** Opens the Neon palette view from the Home row, then its purchase modal. */
+async function openPalettePurchase(container: HTMLElement): Promise<HTMLElement> {
+	await fireEvent.click(row(container, "palettes").querySelector(".palette-card")!);
+	await fireEvent.click(paletteAction(container));
+	return screen.getByRole("dialog");
+}
+
 /** True while the Home or grid content is on screen. */
 function feedShown(container: HTMLElement): boolean {
 	return container.querySelector("[data-hero-id], [data-row-id], .type-tile, .feed-title") !== null;
@@ -1026,7 +1045,10 @@ describe("ShopScreen", () => {
 	});
 
 	it("renders no heroes and no rows when the catalogue has no items", () => {
-		setCatalogueForTest(fixture({ curation: { hero: [], rows: [] }, items: [] }));
+		const starterPalettes = avatarFixture().palettes.filter((palette) => palette.starter);
+		setCatalogueForTest(
+			fixture({ curation: { hero: [], rows: [] }, items: [], palettes: starterPalettes })
+		);
 		const { container } = render(ShopScreen);
 		flushSync();
 
@@ -1216,7 +1238,106 @@ describe("ShopScreen", () => {
 		expect(screen.getByText("250")).toBeInTheDocument();
 	});
 
-	it("buys a swatch from the palette detail", async () => {
+	it("prices a palette card at the palette price and marks an owned one", async () => {
+		shopMock.owned = new Set([...STARTERS, "uni:neon"]);
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(typeTile(container, "avatar"));
+
+		expect(within(cardFor(container, "uni:neon")).getByText("OWNED")).toBeInTheDocument();
+	});
+
+	it("shows a Palettes row on Home while a palette is for sale", () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		expect(rowIds(container)).toContain("palettes");
+		const palettes = row(container, "palettes");
+		expect(within(palettes).getByRole("heading", { name: "Palettes" })).toBeInTheDocument();
+		expect(
+			[...palettes.querySelectorAll<HTMLElement>(".palette-card")].map(
+				(card) => card.dataset.itemId
+			)
+		).toEqual(["uni:neon"]);
+	});
+
+	it("hides the Palettes row when every palette is owned", () => {
+		shopMock.owned = new Set([...STARTERS, "uni:neon"]);
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		expect(rowIds(container)).not.toContain("palettes");
+	});
+
+	it("opens the Avatar grid with its palettes from the Palettes row's See all", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(row(container, "palettes").querySelector(".shelf-see-all")!);
+
+		expect(screen.getByRole("heading", { level: 2, name: "Avatar" })).toBeInTheDocument();
+		expect(container.querySelector('.palette-card[data-item-id="uni:neon"]')).toBeTruthy();
+	});
+
+	it("opens the palette view from a grid card in place of the feed", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(typeTile(container, "avatar"));
+		await fireEvent.click(cardFor(container, "uni:neon"));
+
+		const view = paletteView(container);
+		expect(view.querySelector('[data-mode="cycle"]')).toBeTruthy();
+		expect(within(view).getByRole("heading", { level: 2, name: "Neon" })).toBeInTheDocument();
+		expect(container.querySelector(".shop-main")?.getAttribute("data-shop-view")).toBe("palette");
+		expect(feedShown(container)).toBe(false);
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(storeNavContext.current?.activeId).toBeNull();
+	});
+
+	it("opens the palette view from the Home row and returns focus to the card", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		const card = row(container, "palettes").querySelector<HTMLElement>(".palette-card")!;
+		card.focus();
+
+		await fireEvent.click(card);
+		expect(paletteView(container)).toBeInTheDocument();
+
+		await fireEvent.click(
+			within(paletteView(container)).getByRole("button", { name: "Back to shop" })
+		);
+		expect(container.querySelector(".palette-view")).toBeNull();
+		await vi.waitFor(() =>
+			expect(document.activeElement).toBe(row(container, "palettes").querySelector(".palette-card"))
+		);
+	});
+
+	it("opens a palette at the top of every scroller and restores the list on close", async () => {
+		const shell = document.createElement("div");
+		document.body.append(shell);
+		const { container } = render(ShopScreen, { target: shell });
+		flushSync();
+		const screenEl = container.querySelector<HTMLElement>(".shop-screen")!;
+		shell.scrollTop = 80;
+		screenEl.scrollTop = 140;
+
+		await fireEvent.click(row(container, "palettes").querySelector(".palette-card")!);
+		flushSync();
+		expect(shell.scrollTop).toBe(0);
+		expect(screenEl.scrollTop).toBe(0);
+
+		await fireEvent.click(
+			within(paletteView(container)).getByRole("button", { name: "Back to shop" })
+		);
+		await tick();
+		expect(shell.scrollTop).toBe(80);
+		expect(screenEl.scrollTop).toBe(140);
+		shell.remove();
+	});
+
+	it("buys a palette from its view and shows it owned", async () => {
 		shopMock.buy.mockImplementation(async (id: string): Promise<BuyResult> => {
 			shopMock.owned.add(id);
 			shopMock.balance = 1250;
@@ -1225,33 +1346,63 @@ describe("ShopScreen", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(typeTile(container, "avatar"));
-		await fireEvent.click(cardFor(container, "uni:neon"));
-		const dialog = screen.getByRole("dialog");
-		await fireEvent.click(dialog.querySelector('[data-swatch-id="uni:neon:hot"]')!);
-		await fireEvent.click(within(dialog).getByRole("button", { name: "BUY" }));
+		const dialog = await openPalettePurchase(container);
+		expect(within(dialog).getByRole("heading", { name: "Neon" })).toBeInTheDocument();
+		expect(dialog.querySelector("[data-purchase-price]")).toHaveTextContent("250");
+		expect(dialog.querySelector("[data-purchase-balance-after]")).toHaveTextContent("1250");
+		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
-		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith("uni:neon:hot"));
-		expect(within(dialog).getByText("You already own this.")).toBeInTheDocument();
+		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith("uni:neon"));
+		await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(paletteAction(container)).toHaveTextContent("OWNED");
+		expect(paletteAction(container)).toBeDisabled();
+
+		await fireEvent.click(
+			within(paletteView(container)).getByRole("button", { name: "Back to shop" })
+		);
+		expect(rowIds(container)).not.toContain("palettes");
+		await fireEvent.click(typeTile(container, "avatar"));
+		expect(within(cardFor(container, "uni:neon")).getByText("OWNED")).toBeInTheDocument();
 	});
 
-	it("previews a palette color on the palette detail's avatar", async () => {
-		setCatalogueForTest(fixture({ curation: { hero: ["uni:hat_cap"], rows: [] } }));
+	it("keeps the palette modal open with the reason when a buy fails", async () => {
+		shopMock.buy.mockResolvedValue({ ok: false, reason: "insufficient_cash" });
 		const { container } = render(ShopScreen);
 		flushSync();
 
-		await fireEvent.click(typeTile(container, "avatar"));
-		await fireEvent.click(cardFor(container, "uni:neon"));
-		await fireEvent.click(
-			screen.getByRole("dialog").querySelector('[data-swatch-id="uni:neon:volt"]')!
-		);
+		const dialog = await openPalettePurchase(container);
+		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
 		await vi.waitFor(() =>
-			expect(bakedSets).toContainEqual(
-				expect.objectContaining({ shape: "uni:round", skin: "uni:neon:volt" })
-			)
+			expect(within(dialog).getByRole("alert")).toHaveTextContent("Not enough Blank.")
 		);
-		expect(container.querySelector(".item-view")).toBeNull();
+		expect(screen.getByRole("dialog")).toBeInTheDocument();
+		expect(paletteAction(container).dataset.state).toBe("buy");
+	});
+
+	it("shows a guest the palette and Register in its modal", async () => {
+		storeAuth.isGuest = true;
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		const dialog = await openPalettePurchase(container);
+		expect(within(dialog).queryByRole("button", { name: "CONFIRM" })).toBeNull();
+		await fireEvent.click(within(dialog).getByRole("button", { name: "Register" }));
+
+		expect(storeNavigation.gotoAuth).toHaveBeenCalledWith("register");
+		expect(shopMock.buy).not.toHaveBeenCalled();
+	});
+
+	it("has no per-swatch purchase left", async () => {
+		expect(shopSource).not.toContain("buySwatch");
+		expect(shopSource).not.toContain("PaletteDetail");
+
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(row(container, "palettes").querySelector(".palette-card")!);
+
+		expect(container.querySelector(".palette-detail")).toBeNull();
+		expect(container.querySelector("[data-swatch-id]")).toBeNull();
 	});
 
 	it("keeps the item view open when the locale changes", async () => {
@@ -1445,6 +1596,57 @@ describe("ShopScreen nav context", () => {
 		storeNavContext.current?.onBack();
 		flushSync();
 		expect(storeNavContext.current?.activeId).toBe("home");
+	});
+
+	it("goes back from the palette modal, then the palette view, then leaves", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await openPalettePurchase(container);
+
+		storeNavContext.current?.onBack();
+		flushSync();
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(container.querySelector(".palette-view")).toBeTruthy();
+
+		storeNavContext.current?.onBack();
+		flushSync();
+		expect(container.querySelector(".palette-view")).toBeNull();
+		expect(row(container, "palettes")).toBeTruthy();
+		expect(storeNavigation.back).not.toHaveBeenCalled();
+
+		storeNavContext.current?.onBack();
+		expect(storeNavigation.back).toHaveBeenCalledOnce();
+	});
+
+	it("goes back from a palette view opened in a type grid to that grid", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(container.querySelector('.type-tile[data-type="avatar"]')!);
+		await fireEvent.click(cardFor(container, "uni:neon"));
+
+		storeNavContext.current?.onBack();
+		flushSync();
+
+		expect(container.querySelector(".palette-view")).toBeNull();
+		expect(screen.getByRole("heading", { level: 2, name: "Avatar" })).toBeInTheDocument();
+
+		storeNavContext.current?.onBack();
+		flushSync();
+		expect(storeNavigation.back).not.toHaveBeenCalled();
+		expect(container.querySelector("[data-hero-id]")).toBeTruthy();
+	});
+
+	it("closes the palette view and its modal when a feed is picked", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await openPalettePurchase(container);
+
+		storeNavContext.current?.onSelect("sale");
+		flushSync();
+
+		expect(container.querySelector(".palette-view")).toBeNull();
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(screen.getByRole("heading", { level: 2, name: "Sale" })).toBeInTheDocument();
 	});
 
 	it("clears the nav context on unmount", () => {
