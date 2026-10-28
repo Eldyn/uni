@@ -45,12 +45,14 @@ const { storeNavigation } = vi.hoisted(() => ({
 
 vi.mock("$stores/navigation.svelte", () => ({ storeNavigation }));
 
+const { bakeSet } = vi.hoisted(() => ({ bakeSet: vi.fn() }));
+
 vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 	createBakedAvatar: () => ({
 		get url() {
 			return "blob:collection";
 		},
-		set: vi.fn(),
+		set: bakeSet,
 		destroy: vi.fn()
 	})
 }));
@@ -117,6 +119,7 @@ beforeEach(() => {
 	vi.spyOn(storeAvatar, "fetchMine").mockResolvedValue(undefined);
 	storeNavigation.goto.mockReset();
 	storeNavigation.gotoAuth.mockReset();
+	bakeSet.mockReset();
 });
 
 afterEach(() => {
@@ -439,15 +442,167 @@ describe("AvatarSection slot grid", () => {
 			"true"
 		);
 	});
+});
 
-	it("opens the Shop from a locked swatch", async () => {
+describe("AvatarSection locked colours", () => {
+	function swatch(container: HTMLElement, id: string): HTMLElement {
+		const found = container.querySelector<HTMLElement>(`[data-swatch-id="${id}"]`);
+		if (!found) throw new Error(`no swatch ${id}`);
+		return found;
+	}
+
+	async function tryLocked(container: HTMLElement, id = "uni:neon:hot"): Promise<void> {
+		await fireEvent.click(container.querySelector('[data-palette-id="uni:neon"]')!);
+		await fireEvent.click(swatch(container, id));
+		flushSync();
+	}
+
+	function bakedSkins(): string[] {
+		return bakeSet.mock.calls.map(([loadout]) => (loadout as Loadout | null)?.skin ?? "");
+	}
+
+	function buyNeonOnConfirm(): void {
+		shopMock.buy.mockImplementation(async (id: string) => {
+			shopMock.owned = new Set([...shopMock.owned, id]);
+			return { ok: true, balance: 1250 };
+		});
+	}
+
+	async function confirmDialog(): Promise<void> {
+		await fireEvent.click(
+			within(screen.getByRole("dialog")).getByRole("button", { name: /confirm/i })
+		);
+	}
+
+	it("tries a locked skin on the stage without saving or leaving", async () => {
 		const { container } = render(AvatarSection, { props: { activeSlot: "shape" } });
 		flushSync();
 
-		await fireEvent.click(container.querySelector('[data-palette-id="uni:neon"]')!);
-		await fireEvent.click(container.querySelector('[data-swatch-id="uni:neon:hot"]')!);
+		await tryLocked(container);
 
-		expect(storeNavigation.goto).toHaveBeenCalledWith("shop");
+		expect(storeAvatar.save).not.toHaveBeenCalled();
+		expect(storeNavigation.goto).not.toHaveBeenCalled();
+		expect(bakedSkins()).toContain("uni:neon:hot");
+		expect(swatch(container, "uni:neon:hot")).toHaveAttribute("aria-pressed", "true");
+		expect(screen.getByText("Trying this colour")).toBeInTheDocument();
+	});
+
+	it("offers Buy palette at the palette's price and opens its purchase", async () => {
+		const { container } = render(AvatarSection, { props: { activeSlot: "shape" } });
+		flushSync();
+
+		await tryLocked(container);
+		const buy = screen.getByRole("button", { name: /buy palette/i });
+		expect(buy).toHaveTextContent("250");
+		expect(buy.querySelector(".blank-icon, svg, img")).not.toBeNull();
+
+		await fireEvent.click(buy);
+		expect(within(screen.getByRole("dialog")).getByText("Neon")).toBeInTheDocument();
+	});
+
+	it("buys the palette and then saves the tried colour", async () => {
+		buyNeonOnConfirm();
+		const { container } = render(AvatarSection, { props: { activeSlot: "shape" } });
+		flushSync();
+
+		await tryLocked(container);
+		await fireEvent.click(screen.getByRole("button", { name: /buy palette/i }));
+		await confirmDialog();
+
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		expect(shopMock.buy).toHaveBeenCalledWith("uni:neon");
+		expect(savedCalls()[0].skin).toBe("uni:neon:hot");
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(screen.queryByRole("button", { name: /buy palette/i })).toBeNull();
+		expect(swatch(container, "uni:neon:hot")).toHaveAttribute("data-locked", "false");
+	});
+
+	it("saves a bought colour on a part's region", async () => {
+		buyNeonOnConfirm();
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+
+		await tryLocked(container, "uni:neon:volt");
+		expect(storeAvatar.save).not.toHaveBeenCalled();
+		await fireEvent.click(screen.getByRole("button", { name: /buy palette/i }));
+		await confirmDialog();
+
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		expect(savedCalls()[0].slots.eyes?.colours).toEqual(["uni:neon:volt"]);
+	});
+
+	it("keeps the tried colour when the purchase is cancelled", async () => {
+		const { container } = render(AvatarSection, { props: { activeSlot: "shape" } });
+		flushSync();
+
+		await tryLocked(container);
+		await fireEvent.click(screen.getByRole("button", { name: /buy palette/i }));
+		await fireEvent.click(
+			within(screen.getByRole("dialog")).getByRole("button", { name: /cancel/i })
+		);
+		flushSync();
+
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(swatch(container, "uni:neon:hot")).toHaveAttribute("aria-pressed", "true");
+		expect(screen.getByRole("button", { name: /buy palette/i })).toBeInTheDocument();
+		expect(storeAvatar.save).not.toHaveBeenCalled();
+	});
+
+	it("drops the tried colour when an owned swatch is picked", async () => {
+		const { container } = render(AvatarSection, { props: { activeSlot: "shape" } });
+		flushSync();
+
+		await tryLocked(container);
+		await fireEvent.click(container.querySelector('[data-palette-id="basic"]')!);
+		await fireEvent.click(swatch(container, "basic:green"));
+
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		expect(savedCalls()[0].skin).toBe("basic:green");
+		expect(screen.queryByRole("button", { name: /buy palette/i })).toBeNull();
+		expect(screen.queryByText("Trying this colour")).toBeNull();
+	});
+
+	it("never saves the tried colour with an unrelated owned equip", async () => {
+		shopMock.owned = new Set([...STARTERS, "uni:hat_cap"]);
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+
+		await tryLocked(container);
+		await fireEvent.click(screen.getByRole("tab", { name: "Hat" }));
+		await fireEvent.click(tile(container, "uni:hat_cap"));
+
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		expect(savedCalls()[0].slots.head_top?.item).toBe("uni:hat_cap");
+		expect(savedCalls()[0].slots.eyes?.colours).toEqual(["basic:red"]);
+		expect(JSON.stringify(savedCalls()[0])).not.toContain("uni:neon");
+	});
+
+	it("never bakes the tried colour into a tried-on part that is then bought", async () => {
+		shopMock.buy.mockImplementation(async (id: string) => {
+			shopMock.owned = new Set([...shopMock.owned, id]);
+			return { ok: true, balance: 1450 };
+		});
+		const { container } = render(AvatarSection, { props: { activeSlot: "shape" } });
+		flushSync();
+
+		await tryLocked(container);
+		await fireEvent.click(screen.getByRole("tab", { name: "Eyes" }));
+		await fireEvent.click(tile(container, "uni:eyes_wide"));
+		await fireEvent.click(screen.getByRole("button", { name: /^buy/i }));
+		await confirmDialog();
+
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		expect(savedCalls()[0].slots.eyes?.item).toBe("uni:eyes_wide");
+		expect(JSON.stringify(savedCalls()[0])).not.toContain("uni:neon");
+	});
+
+	it("discards the tried colour on unmount without saving", async () => {
+		const { container, unmount } = render(AvatarSection, { props: { activeSlot: "shape" } });
+		flushSync();
+		await tryLocked(container);
+
+		unmount();
+
 		expect(storeAvatar.save).not.toHaveBeenCalled();
 	});
 });

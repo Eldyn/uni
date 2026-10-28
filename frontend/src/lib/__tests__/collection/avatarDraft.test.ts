@@ -1,10 +1,16 @@
 // The collection's avatar draft helpers: try-on of any item, the revert of
-// every part the account does not own, and the try-on check.
+// every part the account does not own, the revert of every locked colour,
+// and the try-on check.
 
 import { beforeEach, describe, expect, it } from "vitest";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
 import type { CatalogueItem, Loadout } from "$lib/avatar/types";
-import { hasTryOn, revertUnowned, tryOnLoadout } from "$lib/collection/avatarDraft";
+import {
+	hasTryOn,
+	revertLockedColours,
+	revertUnowned,
+	tryOnLoadout
+} from "$lib/collection/avatarDraft";
 import { avatarFixture, fullLoadout } from "$lib/__tests__/avatar/avatarFixture";
 
 const STARTERS = ["uni:round", "uni:eyes_dot", "uni:mouth_smile"];
@@ -123,5 +129,37 @@ describe("hasTryOn", () => {
 		expect(hasTryOn(baseLoadout(), owned)).toBe(false);
 		expect(hasTryOn(tryOnLoadout(baseLoadout(), item("uni:eyes_wide"), owned), owned)).toBe(true);
 		expect(hasTryOn({ ...baseLoadout(), shape: "uni:square" }, owned)).toBe(true);
+	});
+});
+
+describe("revertLockedColours", () => {
+	const LOCKED = new Set(["uni:neon:hot", "uni:neon:volt"]);
+
+	it("puts the saved skin and saved region colours back over locked swatches", () => {
+		const draft = baseLoadout();
+		draft.skin = "uni:neon:hot";
+		draft.slots.eyes = { item: "uni:eyes_dot", colours: ["uni:neon:volt"] };
+
+		const reverted = revertLockedColours(draft, baseLoadout(), LOCKED);
+
+		expect(reverted.skin).toBe("basic:red");
+		expect(reverted.slots.eyes?.colours).toEqual(["basic:red"]);
+		expect(reverted.slots.head_top?.colours).toEqual(["basic:green"]);
+		expect(draft.skin).toBe("uni:neon:hot");
+	});
+
+	it("falls back to an unlocked swatch for a part the saved look lacks", () => {
+		const draft = baseLoadout();
+		draft.slots.mask = { item: "uni:mask_bandit", colours: ["uni:neon:hot"] };
+
+		const reverted = revertLockedColours(draft, baseLoadout(), LOCKED);
+
+		const colour = reverted.slots.mask?.colours[0];
+		expect(colour).toBeTruthy();
+		expect(LOCKED.has(colour ?? "")).toBe(false);
+	});
+
+	it("leaves a look without locked swatches as it is", () => {
+		expect(revertLockedColours(baseLoadout(), baseLoadout(), LOCKED)).toEqual(baseLoadout());
 	});
 });

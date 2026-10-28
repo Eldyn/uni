@@ -4,7 +4,9 @@
      the worn look plus any try-ons. An owned tile is worn and saved at once;
      an unowned tile is only tried on, and the action bar offers Buy. A save
      only ever sends the worn look, and leaving the section drops every
-     try-on, so nothing the account does not own is saved. -->
+     try-on, so nothing the account does not own is saved. A locked swatch is
+     a colour try-on too: it shows on the stage, the action bar offers its
+     palette, and only a bought palette lets the colour into a save. -->
 <script lang="ts">
 	import { onMount, tick, untrack } from "svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
@@ -15,7 +17,13 @@
 	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
 	import ColourRow from "$components/wardrobe/ColourRow.svelte";
 	import { activeSale, getCatalogue, isNew as isNewItem } from "$lib/avatar/catalogue";
-	import { lockedSwatchIds } from "$lib/avatar/palettes";
+	import {
+		isPaletteBuyable,
+		isPaletteOwned,
+		lockedSwatchIds,
+		paletteOfSwatch,
+		palettePrice
+	} from "$lib/avatar/palettes";
 	import { defaultLoadout } from "$lib/avatar/defaultLoadout";
 	import {
 		blockedSlots,
@@ -31,11 +39,18 @@
 		AvatarSlot,
 		CatalogueItem,
 		Loadout,
+		Palette,
 		PartSlot,
 		SlotChoice,
 		Swatch
 	} from "$lib/avatar/types";
-	import { hasTryOn, revertUnowned, tryOnLoadout, wearChoice } from "$lib/collection/avatarDraft";
+	import {
+		hasTryOn,
+		revertLockedColours,
+		revertUnowned,
+		tryOnLoadout,
+		wearChoice
+	} from "$lib/collection/avatarDraft";
 	import {
 		AVATAR_SLOT_DEFS,
 		OPTIONAL_SLOTS,
@@ -59,6 +74,8 @@
 
 	type Block = "featured" | "owned" | "all";
 	type TryOns = Partial<Record<AvatarSlot, SlotChoice>>;
+	/** A locked swatch on show in one region of one slot. */
+	type ColourTryOn = { target: AvatarSlot; region: number; swatchId: string };
 
 	/** The selection id of the None tile, which no catalogue item uses. */
 	const NONE_ID = "";
@@ -105,6 +122,8 @@
 	let worn = $state<Loadout>(cloneLoadout(storeAvatar.loadout ?? defaultLoadout()));
 	/** Unowned choices on show per slot; never part of a save. */
 	let tryOns = $state<TryOns>({});
+	/** The locked colour on show; never part of a save. */
+	let colourTryOn = $state<ColourTryOn | null>(null);
 	/** True once the player changes the look, so a late loadout never overwrites it. */
 	let userEdited = $state(false);
 
@@ -117,8 +136,8 @@
 		}
 	});
 
-	/** The stage's look: the worn look with each try-on on top, the set first. */
-	const draft = $derived.by(() => {
+	/** The worn look with each part try-on on top, the set first. */
+	const outfit = $derived.by(() => {
 		let look = worn;
 		const ordered = Object.entries(tryOns).sort(([a], [b]) =>
 			a === "set" ? -1 : b === "set" ? 1 : 0
@@ -128,6 +147,12 @@
 		}
 		return look;
 	});
+	/** The stage's look: the outfit with the locked colour on show. */
+	const draft = $derived(
+		colourTryOn
+			? setColour(outfit, colourTryOn.target, colourTryOn.region, colourTryOn.swatchId)
+			: outfit
+	);
 	const tryingOn = $derived(hasTryOn(draft, ownedIds));
 	const blocked = $derived(blockedSlots(draft, catalogue));
 
@@ -136,7 +161,7 @@
 	let saveToken = 0;
 	let confirmedToken = 0;
 
-	let confirming = $state<CatalogueItem | null>(null);
+	let confirming = $state<CatalogueItem | Palette | null>(null);
 	let buying = $state(false);
 	let buyError = $state<BuyFailure | null>(null);
 
@@ -198,9 +223,19 @@
 	const focusId = $derived(selectedId ?? draftItemId ?? NONE_ID);
 	const focusItem = $derived(itemById(focusId));
 
-	type ActionMode = "equip" | "equipped" | "buy" | "none";
+	/** True while the open slot shows a locked colour. */
+	const tryingColour = $derived(colourTryOn !== null && colourTryOn.target === slot);
+	/** The palette that sells the colour on show, while the account lacks it. */
+	const colourPalette = $derived.by(() => {
+		const palette = paletteOfSwatch(catalogue.palettes, colourTryOn?.swatchId);
+		return palette && isPaletteBuyable(palette, ownedIds) ? palette : undefined;
+	});
+	const colourPrice = $derived(colourPalette ? (palettePrice(colourPalette) ?? 0) : 0);
+
+	type ActionMode = "equip" | "equipped" | "buy" | "palette" | "none";
 	const actionMode = $derived.by((): ActionMode => {
 		if (slotBlocked) return "none";
+		if (tryingColour && colourPalette) return "palette";
 		if (!focusItem) return wornItemId === null ? "equipped" : "equip";
 		if (isLockedSecret(focusItem, ownedIds)) return "none";
 		if (!ownedIds.has(focusItem.id)) return tryingOn ? "buy" : "none";
@@ -235,6 +270,10 @@
 	const equippedLabel = $derived(shopItemText("collection_equipped", "Equipped", locale));
 	const buyLabel = $derived(shopItemText("collection_buy", "Buy", locale));
 	const tryingOnLabel = $derived(shopItemText("collection_trying_on", "Trying on", locale));
+	const paletteBuyLabel = $derived(shopItemText("collection_palette_buy", "Buy palette", locale));
+	const colourTryingLabel = $derived(
+		shopItemText("collection_palette_trying", "Trying this colour", locale)
+	);
 	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
 	const equipFailedText = $derived(
 		shopItemText("collection_equip_failed", "Could not save your look.", locale)
@@ -293,12 +332,19 @@
 		onslotchange?.(next);
 	}
 
-	/** Drops the try-on of a slot, and of the parts a worn item there covers. */
+	/**
+	 * Drops the try-on of a slot, and of the parts a worn item there covers,
+	 * with a locked colour tried on them. A skin colour outlives a new shape.
+	 */
 	function dropTryOns(target: AvatarSlot, covers: readonly AvatarSlot[] = []): void {
 		const next = { ...tryOns };
 		delete next[target];
 		for (const part of covers) delete next[part];
 		tryOns = next;
+		const colourTarget = colourTryOn?.target;
+		if (colourTarget !== undefined && colourTarget !== "shape") {
+			if (colourTarget === target || covers.includes(colourTarget)) colourTryOn = null;
+		}
 	}
 
 	/**
@@ -312,7 +358,11 @@
 		equipFailed = false;
 		worn = next;
 
-		const payload = revertUnowned(next, confirmed, ownedIds);
+		const payload = revertLockedColours(
+			revertUnowned(next, confirmed, ownedIds),
+			confirmed,
+			lockedSwatches
+		);
 		const result = await storeAvatar.save(cloneLoadout(payload));
 		if (result.ok && token > confirmedToken) {
 			confirmedToken = token;
@@ -339,7 +389,7 @@
 		if (!ownedIds.has(item.id)) {
 			userEdited = true;
 			equipFailed = false;
-			const tried = tryOnLoadout(draft, item, ownedIds);
+			const tried = tryOnLoadout(outfit, item, ownedIds);
 			const choice = target === "shape" ? { item: item.id, colours: [] } : tried.slots[target];
 			if (!choice) return;
 			dropTryOns(target, covers);
@@ -360,17 +410,31 @@
 	}
 
 	function pickColour(target: AvatarSlot, region: number, swatchId: string): void {
+		if (colourTryOn?.target === target) colourTryOn = null;
 		const tried = tryOns[target];
 		if (target !== "shape" && tried) {
-			const next = setColour(draft, target, region, swatchId).slots[target];
+			const next = setColour(outfit, target, region, swatchId).slots[target];
 			if (next) tryOns = { ...tryOns, [target]: next };
 			return;
 		}
 		void commit(setColour(worn, target, region, swatchId));
 	}
 
+	/** Shows a locked swatch on the stage; only buying its palette saves it. */
+	function tryColour(target: AvatarSlot, region: number, swatchId: string): void {
+		equipFailed = false;
+		colourTryOn = { target, region, swatchId };
+	}
+
+	function isPalette(entry: CatalogueItem | Palette): entry is Palette {
+		return "swatches" in entry;
+	}
+
 	function runAction(): void {
-		if (actionMode === "buy" && focusItem) {
+		if (actionMode === "palette" && colourPalette) {
+			buyError = null;
+			confirming = colourPalette;
+		} else if (actionMode === "buy" && focusItem) {
 			buyError = null;
 			confirming = focusItem;
 		} else if (actionMode === "equip") {
@@ -379,13 +443,16 @@
 		}
 	}
 
-	/** CONFIRM: buy the item, wear the tried-on choice and save the look. */
+	/**
+	 * CONFIRM: buy the item, wear the tried-on choice and save the look. A
+	 * bought palette sends the tried colour through the owned-colour path.
+	 */
 	async function confirmPurchase(): Promise<void> {
-		const item = confirming;
-		if (!item || buying) return;
+		const entry = confirming;
+		if (!entry || buying) return;
 
 		buying = true;
-		const result = await storeShop.buy(item.id);
+		const result = await storeShop.buy(entry.id);
 		buying = false;
 
 		if (!result.ok) {
@@ -394,6 +461,14 @@
 		}
 		ownedVersion++;
 		confirming = null;
+		if (isPalette(entry)) {
+			const colour = colourTryOn;
+			if (colour && paletteOfSwatch(catalogue.palettes, colour.swatchId)?.id === entry.id) {
+				pickColour(colour.target, colour.region, colour.swatchId);
+			}
+			return;
+		}
+		const item = entry;
 		const target = item.slot as AvatarSlot;
 		const choice = tryOns[target];
 		dropTryOns(target);
@@ -426,6 +501,7 @@
 		}
 		return () => {
 			tryOns = {};
+			colourTryOn = null;
 			onleave?.();
 		};
 	});
@@ -513,7 +589,7 @@
 								paletteLabel={palettesLabel}
 								{noneLabel}
 								allowReset={false}
-								onlocked={() => storeNavigation.goto("shop")}
+								onlocked={(swatchId) => tryColour("shape", 0, swatchId)}
 								regionLabels={[skinLabel]}
 								label={skinLabel}
 								onpick={(_region, swatchId) => pickColour("shape", 0, swatchId)}
@@ -528,7 +604,7 @@
 								{lockedLabel}
 								paletteLabel={palettesLabel}
 								{noneLabel}
-								onlocked={() => storeNavigation.goto("shop")}
+								onlocked={(swatchId, region) => tryColour(target, region, swatchId)}
 								{regionLabels}
 								label={coloursLabel}
 								skinFirst={target === "motif"}
@@ -552,11 +628,24 @@
 							{:else if focusItem?.secret}
 								<p class="action-hint">{focusItem.secret.hint}</p>
 							{/if}
-							{#if actionMode === "buy"}
+							{#if tryingColour}
+								<span class="action-trying">{colourTryingLabel}</span>
+							{:else if actionMode === "buy"}
 								<span class="action-trying">{tryingOnLabel}</span>
 							{/if}
 						</div>
-						{#if actionMode === "buy"}
+						{#if actionMode === "palette"}
+							<button
+								type="button"
+								class="btn action-primary"
+								aria-label="{paletteBuyLabel}, {colourPrice} {currencyName}"
+								onclick={runAction}
+							>
+								<span>{paletteBuyLabel}</span>
+								<BlankIcon />
+								<span>{colourPrice}</span>
+							</button>
+						{:else if actionMode === "buy"}
 							<button
 								type="button"
 								class="btn action-primary"
@@ -700,7 +789,9 @@
 {#if confirming}
 	<PurchaseModal
 		item={confirming}
-		owned={ownedIds.has(confirming.id)}
+		owned={isPalette(confirming)
+			? isPaletteOwned(confirming, ownedIds)
+			: ownedIds.has(confirming.id)}
 		{balance}
 		{guest}
 		loadout={storefrontBase(storeAvatar.loadout)}

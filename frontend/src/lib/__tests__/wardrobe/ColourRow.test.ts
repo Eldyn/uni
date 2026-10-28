@@ -87,16 +87,18 @@ describe("ColourRow", () => {
 		expect(locked?.querySelector(".pixelart-icons-font-lock")).toBeNull();
 	});
 
-	it("asks to buy when a locked swatch is clicked", async () => {
+	it("reports a locked swatch with its id and region instead of picking it", async () => {
 		const onlocked = vi.fn();
-		const { container } = renderRow({
+		const { container, onpick } = renderRow({
 			locked: new Set(["uni:neon:hot"]),
 			onlocked
 		});
+		await fireEvent.click(container.querySelector('[data-region="1"]')!);
 		await fireEvent.click(container.querySelector('[data-palette-id="uni:neon"]')!);
 
 		await fireEvent.click(container.querySelector('[data-swatch-id="uni:neon:hot"]')!);
-		expect(onlocked).toHaveBeenCalledTimes(1);
+		expect(onlocked).toHaveBeenCalledExactlyOnceWith("uni:neon:hot", 1);
+		expect(onpick).not.toHaveBeenCalled();
 	});
 
 	it("picks a swatch for the row's region", async () => {

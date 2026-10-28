@@ -1,7 +1,7 @@
 <!-- A tint item's colours as region chips, a palette picker, and the swatch
      grid of the selected palette only. A swatch from a paid palette the
-     account does not own is locked (dimmed with a diagonal slash; a click asks
-     to buy it). When `skinFirst` is set (a motif) the skin colour is shown as a
+     account does not own is locked (dimmed with a diagonal slash); a click
+     reports it through `onlocked` instead of picking it. When `skinFirst` is set (a motif) the skin colour is shown as a
      locked chip, so only the later regions are pickable. -->
 <script lang="ts">
 	import PalettePicker from "$components/wardrobe/PalettePicker.svelte";
@@ -33,7 +33,8 @@
 		regionLabels?: string[];
 		locked?: ReadonlySet<string>;
 		lockedLabel?: string;
-		onlocked?: () => void;
+		/** Called with a locked swatch's id and the active region on a click. */
+		onlocked?: (swatchId: string, region: number) => void;
 		skinFirst?: boolean;
 		skinHex?: string;
 		/** Visible label of the locked skin row of a motif. */
@@ -134,7 +135,8 @@
 					aria-label={locked.has(swatch.id) ? lockedLabel : swatch.id}
 					title={locked.has(swatch.id) ? lockedLabel : undefined}
 					style="--swatch: {swatch.hex}"
-					onclick={() => (locked.has(swatch.id) ? onlocked() : onpick(region, swatch.id))}
+					onclick={() =>
+						locked.has(swatch.id) ? onlocked(swatch.id, region) : onpick(region, swatch.id)}
 				></button>
 			{/each}
 		</div>
