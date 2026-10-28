@@ -1,0 +1,202 @@
+// PostStack.svelte owns the board render: it builds the composer when the
+// device is capable (not the low tier, not reduced motion) and otherwise falls
+// back to the plain renderer. Threlte and postStack are mocked (no WebGL), and
+// the captured `useTask` callbacks are driven by hand. The store gates are
+// exercised through the real `storePresentation` / `storeWebglCapability`.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const threlte = vi.hoisted(() => {
+	const invalidate = vi.fn();
+	return {
+		ctx: {
+			renderer: { render: vi.fn() },
+			scene: { isScene: true },
+			camera: { current: { isCamera: true } },
+			size: { current: { width: 800, height: 600 } },
+			renderStage: { kind: "render" },
+			mainStage: { kind: "main" },
+			invalidate
+		}
+	};
+});
+
+const screenEffect = vi.hoisted(() => ({
+	storeScreenEffect: {
+		activeCount: 0,
+		values: { vignette: 0, chromatic: 0, grain: 0, blur: 0 },
+		clear: vi.fn()
+	}
+}));
+
+const postStack = vi.hoisted(() => {
+	const instances: ReturnType<typeof createStack>[] = [];
+	function createStack() {
+		return {
+			composer: { render: vi.fn() },
+			render: vi.fn(),
+			setSize: vi.fn(),
+			setCamera: vi.fn(),
+			setValues: vi.fn(),
+			warm: vi.fn(),
+			dispose: vi.fn()
+		};
+	}
+	const createPostStack = vi.fn(() => {
+		const stack = createStack();
+		instances.push(stack);
+		return stack;
+	});
+	return { instances, createPostStack };
+});
+
+vi.mock("@threlte/core", () => ({
+	useTask: vi.fn(),
+	useThrelte: () => threlte.ctx
+}));
+
+vi.mock("$components/game/three/post/postStack", () => ({
+	createPostStack: postStack.createPostStack
+}));
+
+vi.mock("$stores/screenEffect.svelte", () => ({
+	storeScreenEffect: screenEffect.storeScreenEffect
+}));
+
+import { flushSync } from "svelte";
+import { render, cleanup } from "@testing-library/svelte";
+import { useTask } from "@threlte/core";
+import PostStack from "$components/game/three/post/PostStack.svelte";
+import { createPostStack } from "$components/game/three/post/postStack";
+import { storePresentation } from "$stores/presentation.svelte";
+import { storeWebglCapability } from "$stores/webglCapability.svelte";
+
+function taskFor(stage: unknown): (delta: number) => void {
+	const call = vi.mocked(useTask).mock.calls.find(([, options]) => options?.stage === stage);
+	if (!call) throw new Error(`no useTask registered for stage ${JSON.stringify(stage)}`);
+	return call[0] as (delta: number) => void;
+}
+
+beforeEach(() => {
+	vi.mocked(useTask).mockClear();
+	postStack.createPostStack.mockClear();
+	postStack.instances.length = 0;
+	threlte.ctx.invalidate.mockClear();
+	threlte.ctx.renderer.render.mockClear();
+	threlte.ctx.camera.current = { isCamera: true };
+	threlte.ctx.size.current = { width: 800, height: 600 };
+	screenEffect.storeScreenEffect.activeCount = 0;
+	screenEffect.storeScreenEffect.values = { vignette: 0, chromatic: 0, grain: 0, blur: 0 };
+	storePresentation.quality = "high";
+	storeWebglCapability.reducedMotion = false;
+});
+
+afterEach(() => {
+	cleanup();
+	storePresentation.quality = "auto";
+	storeWebglCapability.reducedMotion = false;
+});
+
+describe("PostStack", () => {
+	it("builds the composer when capable, warms, and renders through it", () => {
+		render(PostStack);
+		flushSync();
+
+		expect(createPostStack).toHaveBeenCalledTimes(1);
+		expect(createPostStack).toHaveBeenCalledWith(
+			threlte.ctx.renderer,
+			threlte.ctx.scene,
+			threlte.ctx.camera.current
+		);
+		const stack = postStack.instances[0];
+		expect(stack.warm).toHaveBeenCalled();
+		expect(threlte.ctx.invalidate).toHaveBeenCalled();
+
+		const renderTask = taskFor(threlte.ctx.renderStage);
+		renderTask(0.016);
+
+		expect(stack.setCamera).toHaveBeenCalledWith(threlte.ctx.camera.current);
+		expect(stack.setValues).toHaveBeenCalledWith(screenEffect.storeScreenEffect.values);
+		expect(stack.setSize).toHaveBeenCalledWith(800, 600);
+		expect(stack.render).toHaveBeenCalledWith(0.016);
+		expect(threlte.ctx.renderer.render).not.toHaveBeenCalled();
+	});
+
+	it("only calls setSize when the measured size changed", () => {
+		render(PostStack);
+		flushSync();
+		const stack = postStack.instances[0];
+		const renderTask = taskFor(threlte.ctx.renderStage);
+
+		renderTask(0.016);
+		expect(stack.setSize).toHaveBeenCalledTimes(1);
+
+		renderTask(0.016);
+		expect(stack.setSize).toHaveBeenCalledTimes(1);
+
+		threlte.ctx.size.current = { width: 1024, height: 768 };
+		renderTask(0.016);
+		expect(stack.setSize).toHaveBeenCalledTimes(2);
+		expect(stack.setSize).toHaveBeenLastCalledWith(1024, 768);
+	});
+
+	it("falls back to the plain renderer on the low tier without building a composer", () => {
+		storePresentation.quality = "low";
+		render(PostStack);
+		flushSync();
+
+		expect(createPostStack).not.toHaveBeenCalled();
+		expect(postStack.instances).toHaveLength(0);
+
+		const renderTask = taskFor(threlte.ctx.renderStage);
+		renderTask(0.016);
+		expect(threlte.ctx.renderer.render).toHaveBeenCalledWith(
+			threlte.ctx.scene,
+			threlte.ctx.camera.current
+		);
+	});
+
+	it("invalidates on the main stage only while effects are live", () => {
+		render(PostStack);
+		flushSync();
+		// Drop the mount-time invalidate so only the task's calls are counted.
+		threlte.ctx.invalidate.mockClear();
+
+		const invalidator = taskFor(threlte.ctx.mainStage);
+
+		invalidator(0.016);
+		expect(threlte.ctx.invalidate).not.toHaveBeenCalled();
+
+		screenEffect.storeScreenEffect.activeCount = 2;
+		invalidator(0.016);
+		expect(threlte.ctx.invalidate).toHaveBeenCalledTimes(1);
+
+		screenEffect.storeScreenEffect.activeCount = 0;
+		invalidator(0.016);
+		expect(threlte.ctx.invalidate).toHaveBeenCalledTimes(1);
+	});
+
+	it("disposes the stack when the gate closes and rebuilds it when it reopens", () => {
+		render(PostStack);
+		flushSync();
+		expect(createPostStack).toHaveBeenCalledTimes(1);
+
+		storePresentation.quality = "low";
+		flushSync();
+		expect(postStack.instances[0].dispose).toHaveBeenCalledTimes(1);
+
+		storePresentation.quality = "high";
+		flushSync();
+		expect(createPostStack).toHaveBeenCalledTimes(2);
+		expect(postStack.instances).toHaveLength(2);
+	});
+
+	it("disposes the stack on unmount", () => {
+		const { unmount } = render(PostStack);
+		flushSync();
+		const stack = postStack.instances[0];
+
+		unmount();
+		expect(stack.dispose).toHaveBeenCalled();
+	});
+});
