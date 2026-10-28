@@ -143,7 +143,16 @@ json ValidDoc() {
                         "price": 600,
                         "rarity": "rare",
                         "hidden": true
-                    }
+                    },
+                    { "id": "uni:neon:plain", "hex": "#39ff14" }
+                ]
+            },
+            {
+                "id": "uni:pastel",
+                "name": "Pastel",
+                "price": 150,
+                "swatches": [
+                    { "id": "uni:pastel:mint", "hex": "#b5ead7" }
                 ]
             }
         ],
@@ -598,6 +607,135 @@ TEST_CASE("economy: OwnsSwatch is true for starters and bought swatches") {
     REQUIRE(economy.Buy(user, "uni:neon:hot", "req-owns", 1000).status
             == BuyStatus::kOk);
     CHECK(economy.OwnsSwatch(user, "uni:neon:hot"));
+}
+
+TEST_CASE("economy: Buy of a palette owns the palette id and charges once") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("palette_buy");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 500, "grant", "seed", 1000));
+
+    const auto first = economy.Buy(user, "uni:neon", "req-palette", 1000);
+    CHECK(first.status == BuyStatus::kOk);
+    CHECK(first.balance == 250);
+
+    const auto replay = economy.Buy(user, "uni:neon", "req-palette", 1000);
+    CHECK(replay.status == BuyStatus::kOk);
+    CHECK(economy.Balance(user) == 250);
+
+    const auto again = economy.Buy(user, "uni:neon", "req-palette-2", 1000);
+    CHECK(again.status == BuyStatus::kAlreadyOwned);
+    CHECK(economy.Balance(user) == 250);
+
+    auto row = Database::Get().QueryOne(
+        "SELECT item_id FROM item_ownership WHERE user_id = "
+        "(SELECT id FROM users WHERE username = ?);",
+        {user});
+    REQUIRE(row.has_value());
+    REQUIRE(row->has_value());
+    CHECK(row.value()->Get<std::string>("item_id") == "uni:neon");
+}
+
+TEST_CASE("economy: Buy of a palette one cash short writes nothing") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("palette_short");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 249, "grant", "seed", 1000));
+
+    const auto result = economy.Buy(user, "uni:neon", "req-short", 1000);
+    CHECK(result.status == BuyStatus::kInsufficient);
+    CHECK(economy.Balance(user) == 249);
+    CHECK(economy.Recent(user, 10).size() == 1);
+    const auto owned = economy.Owned(user);
+    CHECK(std::find(owned.begin(), owned.end(), "uni:neon") == owned.end());
+}
+
+TEST_CASE("economy: Buy of the starter palette is kAlreadyOwned") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("palette_starter");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 500, "grant", "seed", 1000));
+
+    CHECK(economy.Buy(user, "basic", "req-basic", 1000).status
+          == BuyStatus::kAlreadyOwned);
+    CHECK(economy.Balance(user) == 500);
+}
+
+TEST_CASE("economy: Buy of an unknown palette returns kUnknownItem") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("palette_unknown");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 500, "grant", "seed", 1000));
+
+    CHECK(economy.Buy(user, "uni:missing", "req-missing", 1000).status
+          == BuyStatus::kUnknownItem);
+}
+
+TEST_CASE("economy: an owned palette owns every swatch in it") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("palette_owns");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 250, "grant", "seed", 1000));
+    CHECK_FALSE(economy.OwnsSwatch(user, "uni:neon:plain"));
+
+    REQUIRE(economy.Buy(user, "uni:neon", "req-owns-palette", 1000).status
+            == BuyStatus::kOk);
+    CHECK(economy.OwnsSwatch(user, "uni:neon:hot"));
+    CHECK(economy.OwnsSwatch(user, "uni:neon:secret"));
+    CHECK(economy.OwnsSwatch(user, "uni:neon:plain"));
+    CHECK_FALSE(economy.OwnsSwatch(user, "uni:pastel:mint"));
+    const auto owned = economy.Owned(user);
+    CHECK(std::find(owned.begin(), owned.end(), "uni:neon") != owned.end());
+}
+
+TEST_CASE("economy: a palette purchase unlocks its swatches in a loadout") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("palette_loadout");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 250, "grant", "seed", 1000));
+
+    const json loadout =
+        json{{"shape", "uni:round"}, {"skin", "uni:neon:plain"}};
+    const auto before = ValidateLoadout(loadout, catalogue, economy, user);
+    REQUIRE(before.has_value());
+    CHECK(before->code == "swatch_not_owned");
+
+    REQUIRE(economy.Buy(user, "uni:neon", "req-palette-loadout", 1000).status
+            == BuyStatus::kOk);
+    CHECK_FALSE(ValidateLoadout(loadout, catalogue, economy, user).has_value());
+    const json pastel =
+        json{{"shape", "uni:round"}, {"skin", "uni:pastel:mint"}};
+    const auto other = ValidateLoadout(pastel, catalogue, economy, user);
+    REQUIRE(other.has_value());
+    CHECK(other->code == "swatch_not_owned");
+}
+
+TEST_CASE("economy: a palette is buyable after buying one of its swatches") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("palette_after_swatch");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 500, "grant", "seed", 1000));
+
+    REQUIRE(economy.Buy(user, "uni:neon:hot", "req-legacy", 1000).status
+            == BuyStatus::kOk);
+    CHECK(economy.Balance(user) == 250);
+    const auto palette = economy.Buy(user, "uni:neon", "req-full", 1000);
+    CHECK(palette.status == BuyStatus::kOk);
+    CHECK(palette.balance == 0);
 }
 
 TEST_CASE("economy: Buy of a hidden swatch returns kNotAvailable") {

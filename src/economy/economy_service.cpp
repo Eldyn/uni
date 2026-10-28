@@ -152,7 +152,9 @@ BuyResult EconomyService::Buy(const std::string& username,
         uni::avatar::RuleCatalogue::Instance();
     const Item* item = catalogue_.FindItem(item_id);
     const uni::avatar::RuleSet* rule = nullptr;
-    if (item == nullptr && !catalogue_.HasSwatch(item_id)) {
+    const uni::avatar::Palette* palette = catalogue_.FindPalette(item_id);
+    if (item == nullptr && palette == nullptr
+        && !catalogue_.HasSwatch(item_id)) {
         rule = rules.Find(item_id);
         if (rule == nullptr) {
             return BuyResult{BuyStatus::kUnknownItem, user->balance};
@@ -162,7 +164,9 @@ BuyResult EconomyService::Buy(const std::string& username,
     const bool starter = (item != nullptr && item->starter)
                          || (rule != nullptr && rule->starter)
                          || (item == nullptr && rule == nullptr
-                             && catalogue_.IsStarterSwatch(item_id));
+                             && (palette != nullptr
+                                     ? palette->starter
+                                     : catalogue_.IsStarterSwatch(item_id)));
     if (starter || HasOwnershipRow(db_, user->id, item_id)) {
         return BuyResult{BuyStatus::kAlreadyOwned, user->balance};
     }
@@ -353,10 +357,13 @@ bool EconomyService::OwnsItem(const std::string& username,
 bool EconomyService::OwnsSwatch(const std::string& username,
                                 const std::string& swatch_id) const {
     if (catalogue_.IsStarterSwatch(swatch_id)) return true;
+    const uni::avatar::Palette* palette =
+        catalogue_.PaletteOfSwatch(swatch_id);
     auto row = db_.QueryOne(
         "SELECT 1 AS present FROM item_ownership WHERE user_id = "
-        "(SELECT id FROM users WHERE username = ?) AND item_id = ?;",
-        {username, swatch_id});
+        "(SELECT id FROM users WHERE username = ?) "
+        "AND (item_id = ? OR item_id = ?);",
+        {username, swatch_id, palette != nullptr ? palette->id : swatch_id});
     return row.has_value() && row->has_value();
 }
 
