@@ -1,19 +1,22 @@
 <!-- My Collection: one view per collection section, picked in the contextual
      nav. Avatar is the wardrobe; cards, board and rules list their items with
-     an action bar for the picked one; the other sections are coming soon.
+     an action bar for the picked one; palettes lists the paid palettes; the
+     other sections are coming soon.
      The nav's Back first leaves an open avatar slot, then the screen. -->
 <script lang="ts">
 	import { onMount, untrack } from "svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import AvatarSection from "$components/collection/AvatarSection.svelte";
+	import PaletteSection from "$components/collection/PaletteSection.svelte";
 	import TypeSection from "$components/collection/TypeSection.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
 	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 	import { activeSale, getCatalogue } from "$lib/avatar/catalogue";
 	import { defaultLoadout } from "$lib/avatar/defaultLoadout";
+	import { isPaletteOwned } from "$lib/avatar/palettes";
 	import { storefrontBase } from "$lib/avatar/previewLoadout";
-	import type { AvatarSlot, CatalogueItem, CosmeticSlot } from "$lib/avatar/types";
+	import type { AvatarSlot, CatalogueItem, CosmeticSlot, Palette } from "$lib/avatar/types";
 	import { isLockedSecret } from "$lib/collection/collectionRows";
 	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
 	import { collectionNavItems } from "$lib/shop/navItems";
@@ -30,7 +33,7 @@
 	import { storeShopSpace, type CollectionSection } from "$stores/shopSpace.svelte";
 
 	type TableSection = "cards" | "board" | "rules";
-	type ShopEntry = CatalogueItem | RuleSetItem;
+	type ShopEntry = CatalogueItem | RuleSetItem | Palette;
 
 	const TABLE_SECTIONS = new Set<CollectionSection>(["cards", "board", "rules"]);
 	const COSMETIC_SLOTS = new Set<string>(["card_face", "card_back", "playmat"]);
@@ -46,6 +49,7 @@
 	let activeSlot = $state<AvatarSlot | null>(storeNavigation.consumeWardrobeSlot());
 	let selectedItem = $state<CatalogueItem | null>(null);
 	let selectedRuleSet = $state<RuleSetItem | null>(null);
+	let selectedPaletteId = $state<string | null>(null);
 	let equipFailed = $state(false);
 
 	let confirming = $state<ShopEntry | null>(null);
@@ -101,6 +105,7 @@
 	function clearSelection(): void {
 		selectedItem = null;
 		selectedRuleSet = null;
+		selectedPaletteId = null;
 		equipFailed = false;
 	}
 
@@ -180,6 +185,15 @@
 		equipFailed = false;
 		const result = await storeCosmetics.equip(item.slot as CosmeticSlot, item.id);
 		if (!result.ok && selectedItem?.id === item.id) equipFailed = true;
+	}
+
+	function isEntryOwned(entry: ShopEntry): boolean {
+		return "swatches" in entry ? isPaletteOwned(entry, ownedIds) : ownedIds.has(entry.id);
+	}
+
+	function buyPalette(palette: Palette): void {
+		buyError = null;
+		confirming = palette;
 	}
 
 	function openPurchase(): void {
@@ -326,6 +340,14 @@
 					</div>
 				{/if}
 			</div>
+		{:else if section === "palettes"}
+			<PaletteSection
+				{viewer}
+				owned={ownedIds}
+				selectedId={selectedPaletteId}
+				onselect={(palette) => (selectedPaletteId = palette.id)}
+				onbuy={buyPalette}
+			/>
 		{:else}
 			<p class="collection-coming-soon">{comingSoonText}</p>
 		{/if}
@@ -335,7 +357,7 @@
 {#if confirming}
 	<PurchaseModal
 		item={confirming}
-		owned={ownedIds.has(confirming.id)}
+		owned={isEntryOwned(confirming)}
 		{balance}
 		{guest}
 		loadout={storefrontBase(storeAvatar.loadout)}

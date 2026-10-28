@@ -185,16 +185,22 @@ describe("CustomisationScreen sections", () => {
 		expect(container.querySelector(".avatar-section")).toBeNull();
 	});
 
-	it.each(["palettes", "background", "fx"] as const)(
-		"says the %s section is coming soon",
-		(section) => {
-			const { container } = renderSection(section);
+	it.each(["background", "fx"] as const)("says the %s section is coming soon", (section) => {
+		const { container } = renderSection(section);
 
-			expect(screen.getByText("Coming soon")).toBeInTheDocument();
-			expect(container.querySelector(".avatar-section")).toBeNull();
-			expect(container.querySelector(".type-section")).toBeNull();
-		}
-	);
+		expect(screen.getByText("Coming soon")).toBeInTheDocument();
+		expect(container.querySelector(".avatar-section")).toBeNull();
+		expect(container.querySelector(".type-section")).toBeNull();
+		expect(container.querySelector(".palette-section")).toBeNull();
+	});
+
+	it("renders the Palettes section instead of Coming soon", () => {
+		const { container } = renderSection("palettes");
+
+		expect(container.querySelector(".palette-section")).not.toBeNull();
+		expect(container.querySelector('.palette-tile[data-palette-id="uni:neon"]')).not.toBeNull();
+		expect(screen.queryByText("Coming soon")).toBeNull();
+	});
 
 	it("has no old hub chrome", () => {
 		const { container } = renderSection("avatar");
@@ -389,6 +395,60 @@ describe("CustomisationScreen table items", () => {
 			expect(container.ownerDocument.querySelector("[data-purchase-confirm]")).toBeNull()
 		);
 		expect(screen.queryByRole("button", { name: /^Buy/ })).toBeNull();
+	});
+});
+
+describe("CustomisationScreen palettes", () => {
+	it("buys a picked palette through the palette purchase modal", async () => {
+		shopMock.buy.mockImplementation(async (id: string) => {
+			shopMock.owned = new Set([...shopMock.owned, id]);
+			return { ok: true, balance: 1250 };
+		});
+		const { container } = renderSection("palettes");
+
+		await fireEvent.click(
+			container.querySelector<HTMLElement>('.palette-tile[data-palette-id="uni:neon"]')!
+		);
+		flushSync();
+		const buy = screen.getByRole("button", { name: /^Buy/ });
+		expect(buy).toHaveTextContent("250");
+		await fireEvent.click(buy);
+		flushSync();
+
+		const modal = container.ownerDocument.querySelector<HTMLElement>(".palette-summary");
+		expect(modal).toHaveTextContent("Neon");
+		const confirm = container.ownerDocument.querySelector<HTMLElement>("[data-purchase-confirm]");
+		if (!confirm) throw new Error("no purchase modal");
+		await fireEvent.click(confirm);
+
+		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith("uni:neon"));
+		await vi.waitFor(() =>
+			expect(container.ownerDocument.querySelector("[data-purchase-confirm]")).toBeNull()
+		);
+		expect(screen.getByRole("button", { name: "Owned" })).toBeDisabled();
+		expect(
+			container.querySelector('.palette-tile[data-palette-id="uni:neon"][data-state="owned"]')
+		).not.toBeNull();
+	});
+
+	it("sends a guest's palette Buy to register", async () => {
+		storeAuth.isLoggedIn = false;
+		storeAuth.isGuest = true;
+		shopMock.owned = new Set();
+		const { container } = renderSection("palettes");
+
+		await fireEvent.click(
+			container.querySelector<HTMLElement>('.palette-tile[data-palette-id="uni:neon"]')!
+		);
+		flushSync();
+		await fireEvent.click(screen.getByRole("button", { name: /^Buy/ }));
+		flushSync();
+		const register = container.ownerDocument.querySelector<HTMLElement>("[data-purchase-confirm]");
+		if (!register) throw new Error("no purchase modal");
+		await fireEvent.click(register);
+
+		expect(storeNavigation.gotoAuth).toHaveBeenCalledWith("register");
+		expect(shopMock.buy).not.toHaveBeenCalled();
 	});
 });
 
