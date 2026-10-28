@@ -15,6 +15,7 @@
 	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
 	import ColourRow from "$components/wardrobe/ColourRow.svelte";
 	import { activeSale, getCatalogue, isNew as isNewItem } from "$lib/avatar/catalogue";
+	import { lockedSwatchIds } from "$lib/avatar/palettes";
 	import { defaultLoadout } from "$lib/avatar/defaultLoadout";
 	import {
 		blockedSlots,
@@ -213,17 +214,7 @@
 	const skinHex = $derived(swatches.find((swatch) => swatch.id === draft.skin)?.hex ?? "#000000");
 
 	/** Swatches from a paid palette the account does not own yet. */
-	const lockedSwatches = $derived(
-		new Set(
-			catalogue.palettes
-				.filter((palette) => palette.starter !== true)
-				.flatMap((palette) =>
-					palette.swatches
-						.filter((swatch) => !ownedIds.has(swatch.id) && !ownedIds.has(palette.id))
-						.map((swatch) => swatch.id)
-				)
-		)
-	);
+	const lockedSwatches = $derived(lockedSwatchIds(catalogue.palettes, ownedIds));
 
 	const colourSlot = $derived(slot === null || slot === "shape" ? null : slot);
 	const colourChoice = $derived(colourSlot === null ? undefined : draft.slots[colourSlot]);
