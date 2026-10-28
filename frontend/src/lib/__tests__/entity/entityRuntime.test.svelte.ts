@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { EntityRuntime } from "$lib/components/game/entity/entityRuntime.svelte";
+import { ComponentRegistry, type SpawnContext } from "$lib/components/game/entity/registry";
 import type { Entity, EntityRenderer } from "$lib/components/game/entity/entityRenderer";
 
 /** A renderer that records the lifecycle calls the runtime makes, so the
@@ -194,6 +195,50 @@ describe("EntityRuntime systems", () => {
 		rt.tick(5);
 		expect(rt.resolve(`entity:${perm}`)).toBeDefined();
 		expect(rt.resolve(`entity:${temp}`)).toBeUndefined();
+	});
+});
+
+describe("EntityRuntime spawn hooks", () => {
+	/** A registry whose only component fires its spawn hook, so the runtime's
+	 *  hook contract is asserted without the camera components. */
+	function hookingRegistry(
+		onSpawn: (params: unknown, ctx: SpawnContext) => void
+	): ComponentRegistry {
+		const registry = new ComponentRegistry();
+		registry.register("test.hook", {
+			family: "test",
+			create: () => ({}),
+			onSpawn: (params, _entity, ctx) => onSpawn(params, ctx)
+		});
+		return registry;
+	}
+
+	it("runs a component's spawn hook with the runtime's sink", () => {
+		const calls: { params: unknown; ctx: SpawnContext }[] = [];
+		const sink = { fire: vi.fn() };
+		const runtime = new EntityRuntime({
+			registry: hookingRegistry((params, ctx) => calls.push({ params, ctx })),
+			impulses: sink
+		});
+		runtime.define("thing", { components: { "test.hook": { value: 1 } } });
+
+		runtime.spawn("thing");
+
+		expect(calls).toHaveLength(1);
+		expect(calls[0].params).toEqual({ value: 1 });
+		expect(calls[0].ctx.impulses).toBe(sink);
+	});
+
+	it("skips the spawn hook on a quiet spawn", () => {
+		const calls: unknown[] = [];
+		const runtime = new EntityRuntime({
+			registry: hookingRegistry((params) => calls.push(params))
+		});
+		runtime.define("thing", { components: { "test.hook": { value: 1 } } });
+
+		runtime.spawn("thing", { quiet: true });
+
+		expect(calls).toEqual([]);
 	});
 });
 

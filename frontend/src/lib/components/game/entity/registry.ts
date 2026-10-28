@@ -7,6 +7,8 @@
  * throws, so a mod-authored def degrades instead of wedging the queue.
  */
 
+import type { CameraImpulse } from "$components/game/three/camera/cameraImpulse";
+
 /** A 3-component position/direction tuple in the board's local, pre-yaw frame. */
 export type Vec3 = [number, number, number];
 
@@ -23,10 +25,35 @@ export interface Entity {
 	state: Record<string, unknown>;
 }
 
-/** A registered component kind. `create` seeds initial state on spawn. */
+/**
+ * @brief The sink a camera component hands its impulse to.
+ *
+ * The entity runtime only knows "something that accepts a camera impulse";
+ * the concrete owner (the camera-impulse store) applies its own gates and
+ * budget, so the entity layer stays a pure cosmetic subsystem.
+ */
+export interface CameraImpulseSink {
+	/** Starts one impulse. The result is the impulse's id (or null when a
+	 *  gate refused it) — the entity layer ignores it. */
+	fire(impulse: CameraImpulse): number | null | void;
+}
+
+/** What a component's spawn hook may reach outside its own entity. */
+export interface SpawnContext {
+	/** The sink camera components fire into. Absent means the runtime has no
+	 *  camera owner, and a camera component is then a silent no-op. */
+	impulses?: CameraImpulseSink;
+}
+
+/**
+ * A registered component kind. `create` seeds initial state on spawn;
+ * `onSpawn` is the optional one-shot hook that runs when the entity spawns
+ * (a camera component uses it to fire its single impulse).
+ */
 export type ComponentKind = {
 	family: string;
 	create(params: unknown, e: Entity): EntityState;
+	onSpawn?(params: unknown, e: Entity, ctx: SpawnContext): void;
 };
 
 /** A pure system: read entity + dt + params, return a state patch. */

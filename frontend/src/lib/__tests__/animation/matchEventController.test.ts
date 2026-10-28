@@ -15,7 +15,18 @@ import type { BoardPlacement } from "$components/game/layout/boardPlacement";
 import { drawPileTopPose } from "$components/game/layout/drawPile";
 import { DRAW_HOVER_LIFT } from "$components/game/animation/baseBeats.svelte";
 import { storeRenderSettings } from "$stores/renderSettings.svelte";
+import { storeCameraImpulse } from "$stores/cameraImpulse.svelte";
+import { storeFxBudget } from "$stores/fxBudget.svelte";
+import { storePresentation } from "$stores/presentation.svelte";
+import { storeWebglCapability } from "$stores/webglCapability.svelte";
+import { ZERO_CAMERA_OFFSET } from "$components/game/layout/cameraRig";
 import type { AnimationBeat } from "$components/game/animation/types";
+
+const originalReducedMotion = storeWebglCapability.reducedMotion;
+const originalAnimationEnabled = storeAnimation.enabled;
+const originalQuality = storePresentation.quality;
+const originalCameraImpulses = storeRenderSettings.cameraImpulses;
+const originalMaxCameraImpulses = storeFxBudget.maxCameraImpulses;
 
 const placement: BoardPlacement = {
 	mat: {
@@ -194,6 +205,12 @@ describe("createMatchEventBeatController", () => {
 		storeGame.state = null;
 		storeAuth.username = "";
 		storeMatchIntro.end();
+		storeCameraImpulse.clear();
+		storeWebglCapability.reducedMotion = originalReducedMotion;
+		storeAnimation.enabled = originalAnimationEnabled;
+		storePresentation.quality = originalQuality;
+		storeRenderSettings.cameraImpulses = originalCameraImpulses;
+		storeFxBudget.maxCameraImpulses = originalMaxCameraImpulses;
 		vi.restoreAllMocks();
 	});
 
@@ -1802,6 +1819,27 @@ describe("createMatchEventBeatController", () => {
 		expect(storeDirectionRing.sign).toBe(-1);
 		expect(storeDirectionRing.settleToken).toBe(settleToken + 1);
 		expect(storeTurnCue.settleToken).toBe(cueSettleToken + 1);
+	});
+
+	it("settleBoardAnimations clears an in-flight camera impulse", () => {
+		storeAuth.username = "me";
+		storeGame.state = baseState();
+		storeWebglCapability.reducedMotion = false;
+		storeAnimation.enabled = true;
+		storePresentation.quality = "high";
+		storeRenderSettings.cameraImpulses = true;
+		storeFxBudget.maxCameraImpulses = 4;
+		storeCameraImpulse.clear();
+		const h = harness();
+
+		storeCameraImpulse.fire({ kind: "punch", axis: "view", strength: 0.5, duration: 10 });
+		expect(storeCameraImpulse.activeCount).toBe(1);
+
+		h.controller.settleBoardAnimations(1);
+
+		expect(storeCameraImpulse.activeCount).toBe(0);
+		expect(storeCameraImpulse.offset).toEqual(ZERO_CAMERA_OFFSET);
+		expect(storeCameraImpulse.zoom).toBe(1);
 	});
 
 	it("does not present a skip when the turn carries none", () => {

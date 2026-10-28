@@ -104,6 +104,50 @@ describe("fxBudget particle caps", () => {
 	});
 });
 
+describe("fxBudget camera impulse cap", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		storeFxBudget.maxCameraImpulses = DEFAULT_FX_BUDGET.maxCameraImpulses;
+	});
+
+	it("documents the camera impulse cap baseline", () => {
+		expect(DEFAULT_FX_BUDGET.maxCameraImpulses).toBe(4);
+	});
+
+	it("exposes the camera impulse cap on the store, floored at one", () => {
+		expect(storeFxBudget.maxCameraImpulses).toBeGreaterThanOrEqual(MIN_FX_BUDGET);
+		expect(Number.isInteger(storeFxBudget.maxCameraImpulses)).toBe(true);
+	});
+
+	it("reads a VITE_-prefixed camera impulse override and clamps it", () => {
+		vi.stubEnv("VITE_UNI_FX_MAX_CAMERA_IMPULSES", "0");
+		expect(readEnvInt("UNI_FX_MAX_CAMERA_IMPULSES", DEFAULT_FX_BUDGET.maxCameraImpulses)).toBe(
+			MIN_FX_BUDGET
+		);
+
+		vi.stubEnv("VITE_UNI_FX_MAX_CAMERA_IMPULSES", "-12");
+		expect(readEnvInt("UNI_FX_MAX_CAMERA_IMPULSES", DEFAULT_FX_BUDGET.maxCameraImpulses)).toBe(
+			MIN_FX_BUDGET
+		);
+
+		vi.stubEnv("VITE_UNI_FX_MAX_CAMERA_IMPULSES", "6.9");
+		expect(readEnvInt("UNI_FX_MAX_CAMERA_IMPULSES", DEFAULT_FX_BUDGET.maxCameraImpulses)).toBe(6);
+
+		vi.stubEnv("VITE_UNI_FX_MAX_CAMERA_IMPULSES", "");
+		expect(readEnvInt("UNI_FX_MAX_CAMERA_IMPULSES", DEFAULT_FX_BUDGET.maxCameraImpulses)).toBe(4);
+	});
+
+	it("falls back to the baseline when the camera impulse override is malformed", () => {
+		vi.stubEnv("VITE_UNI_FX_MAX_CAMERA_IMPULSES", "not-a-number");
+		expect(readEnvInt("UNI_FX_MAX_CAMERA_IMPULSES", DEFAULT_FX_BUDGET.maxCameraImpulses)).toBe(4);
+	});
+
+	it("a lowered camera impulse budget is honoured by consumers reading the store", () => {
+		storeFxBudget.maxCameraImpulses = 1;
+		expect(storeFxBudget.maxCameraImpulses).toBe(MIN_FX_BUDGET);
+	});
+});
+
 describe("fxBudget consumers honour injected budget values", () => {
 	afterEach(() => {
 		storeFxBudget.maxEntities = DEFAULT_FX_BUDGET.maxEntities;

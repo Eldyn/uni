@@ -19,7 +19,8 @@ export const DEFAULT_FX_BUDGET = {
 	stepTimeoutMs: 8000,
 	queueMax: 64,
 	maxParticles: 2000,
-	maxParticleSystems: 8
+	maxParticleSystems: 8,
+	maxCameraImpulses: 4
 } as const;
 
 /** A cap must never be zero/negative: a floor of 1 keeps an override from
@@ -66,6 +67,9 @@ class StoreFxBudget {
 	maxParticles = $state<number>(readEnvInt("UNI_FX_MAX_PARTICLES", DEFAULT_FX_BUDGET.maxParticles));
 	maxParticleSystems = $state<number>(
 		readEnvInt("UNI_FX_MAX_PARTICLE_SYSTEMS", DEFAULT_FX_BUDGET.maxParticleSystems)
+	);
+	maxCameraImpulses = $state<number>(
+		readEnvInt("UNI_FX_MAX_CAMERA_IMPULSES", DEFAULT_FX_BUDGET.maxCameraImpulses)
 	);
 }
 

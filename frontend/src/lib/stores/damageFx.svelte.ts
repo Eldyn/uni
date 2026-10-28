@@ -4,8 +4,7 @@
  * when a player receives draw damage.
  */
 import { gsap } from "gsap";
-import { cameraPunchOffset } from "$components/game/layout/cameraRig";
-import { storeCameraOffset } from "$stores/cameraOffset.svelte";
+import { storeCameraImpulse } from "$stores/cameraImpulse.svelte";
 import { storeAnimation } from "$stores/animation.svelte";
 
 class StoreDamageFx {
@@ -13,7 +12,6 @@ class StoreDamageFx {
 	flashOpacity = $state(0);
 
 	#flashTween: gsap.core.Tween | null = null;
-	#punchTween: gsap.core.Timeline | null = null;
 
 	triggerDamage(count: number): void {
 		if (!storeAnimation.enabled || typeof window === "undefined") return;
@@ -35,50 +33,23 @@ class StoreDamageFx {
 			}
 		});
 
-		// Camera knockback punch
-		this.#punchTween?.kill();
-		const peak = cameraPunchOffset(punchDistance);
-		const punch = { amount: 0 };
-		const applyPunch = () => {
-			storeCameraOffset.applyOffset({
-				x: peak.x * punch.amount,
-				y: peak.y * punch.amount,
-				z: peak.z * punch.amount
-			});
-		};
-
+		// Camera knockback punch: the impulse store owns the envelope and the
+		// settle-back-to-rest, so only the strength and window are chosen here.
 		const attackS = 0.04 / speed;
 		const releaseS = (0.12 + Math.min(0.18, count * 0.02)) / speed;
-
-		this.#punchTween = gsap.timeline({
-			onComplete: () => {
-				storeCameraOffset.clearOffset();
-				this.#punchTween = null;
-			}
+		storeCameraImpulse.fire({
+			kind: "punch",
+			axis: "view",
+			strength: punchDistance,
+			duration: attackS + releaseS
 		});
-
-		this.#punchTween
-			.to(punch, {
-				amount: 1,
-				duration: attackS,
-				ease: "power2.out",
-				onUpdate: applyPunch
-			})
-			.to(punch, {
-				amount: 0,
-				duration: releaseS,
-				ease: "power2.inOut",
-				onUpdate: applyPunch
-			});
 	}
 
 	reset(): void {
 		this.#flashTween?.kill();
 		this.#flashTween = null;
-		this.#punchTween?.kill();
-		this.#punchTween = null;
 		this.flashOpacity = 0;
-		storeCameraOffset.clearOffset();
+		storeCameraImpulse.clear();
 	}
 }
 

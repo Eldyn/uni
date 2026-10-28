@@ -10,10 +10,18 @@ import {
 import { SHAKE_DURATION_S } from "$components/game/animation/stepRenderers/shake";
 import { ZERO_CAMERA_OFFSET } from "$components/game/layout/cameraRig";
 import { storeAnimation } from "$stores/animation.svelte";
-import { storeCameraOffset } from "$stores/cameraOffset.svelte";
+import { storeCameraImpulse } from "$stores/cameraImpulse.svelte";
+import { storeRenderSettings } from "$stores/renderSettings.svelte";
+import { storeWebglCapability } from "$stores/webglCapability.svelte";
+import { storePresentation } from "$stores/presentation.svelte";
 
 const USER_SPEED = 1.5;
 const DRAW_FOUR = impactProfileFor({ type: "white", value: "jolly_draw4" })!;
+
+const originalReducedMotion = storeWebglCapability.reducedMotion;
+const originalAnimationEnabled = storeAnimation.enabled;
+const originalQuality = storePresentation.quality;
+const originalCameraImpulses = storeRenderSettings.cameraImpulses;
 
 /** Drives GSAP's root clock by hand so the beat timeline is deterministic. */
 function advance(seconds: number): void {
@@ -39,14 +47,21 @@ function playImpact(registry: CardRegistry, profile: ImpactProfile | null) {
 describe("landing impact beat", () => {
 	beforeEach(() => {
 		gsap.ticker.lagSmoothing(false);
+		storeWebglCapability.reducedMotion = false;
 		storeAnimation.enabled = true;
+		storePresentation.quality = "high";
+		storeRenderSettings.cameraImpulses = true;
 		storeAnimation.speedMultiplier = USER_SPEED;
-		storeCameraOffset.clearOffset();
+		storeCameraImpulse.clear();
 	});
 
 	afterEach(() => {
+		storeWebglCapability.reducedMotion = originalReducedMotion;
+		storeAnimation.enabled = originalAnimationEnabled;
+		storePresentation.quality = originalQuality;
+		storeRenderSettings.cameraImpulses = originalCameraImpulses;
 		storeAnimation.speedMultiplier = 1;
-		storeCameraOffset.clearOffset();
+		storeCameraImpulse.clear();
 		vi.restoreAllMocks();
 	});
 
@@ -83,20 +98,28 @@ describe("landing impact beat", () => {
 
 		advance(1);
 		await done;
-		expect(storeCameraOffset.offset).toEqual(ZERO_CAMERA_OFFSET);
+		expect(storeCameraImpulse.offset).toEqual(ZERO_CAMERA_OFFSET);
 	});
 
 	it("punches the camera", () => {
-		const applySpy = vi.spyOn(storeCameraOffset, "applyOffset");
+		const fireSpy = vi.spyOn(storeCameraImpulse, "fire");
 		const registry = new CardRegistry();
 		playImpact(registry, DRAW_FOUR);
 
 		advance(0.001);
 		advance(DRAW_FOUR.hitStopMs / USER_SPEED / 1000 + 0.02);
 
-		expect(applySpy).toHaveBeenCalled();
-		const punched = applySpy.mock.calls.some(([offset]) => offset.y < 0);
-		expect(punched).toBe(true);
+		expect(fireSpy).toHaveBeenCalledWith(
+			expect.objectContaining({
+				kind: "punch",
+				axis: "view",
+				strength: DRAW_FOUR.cameraPunch
+			})
+		);
+		expect(storeCameraImpulse.offset.y).toBeLessThan(0);
+
+		advance(1);
+		expect(storeCameraImpulse.offset).toEqual(ZERO_CAMERA_OFFSET);
 		registry.flushImmediately();
 	});
 
@@ -111,7 +134,7 @@ describe("landing impact beat", () => {
 		await done;
 
 		expect(beatTimeline.timeScale()).toBe(USER_SPEED);
-		expect(storeCameraOffset.offset).toEqual(ZERO_CAMERA_OFFSET);
+		expect(storeCameraImpulse.offset).toEqual(ZERO_CAMERA_OFFSET);
 
 		// The pending restore was cancelled with the beat, not left to fire.
 		advance(1);
@@ -119,7 +142,7 @@ describe("landing impact beat", () => {
 	});
 
 	it("skips hit-stop and punch entirely while fast-forwarding", async () => {
-		const applySpy = vi.spyOn(storeCameraOffset, "applyOffset");
+		const fireSpy = vi.spyOn(storeCameraImpulse, "fire");
 		const createTimeline = gsap.timeline.bind(gsap);
 		const timeScaleSpies: Array<ReturnType<typeof vi.spyOn>> = [];
 		vi.spyOn(gsap, "timeline").mockImplementation((vars) => {
@@ -145,12 +168,12 @@ describe("landing impact beat", () => {
 		for (const spy of timeScaleSpies) {
 			expect(spy).not.toHaveBeenCalledWith(IMPACT_TUNING.hitStopTimeScale);
 		}
-		expect(applySpy).not.toHaveBeenCalled();
-		expect(storeCameraOffset.offset).toEqual(ZERO_CAMERA_OFFSET);
+		expect(fireSpy).not.toHaveBeenCalled();
+		expect(storeCameraImpulse.offset).toEqual(ZERO_CAMERA_OFFSET);
 	});
 
 	it("skips the impact of a beat that starts because the user skipped the flight", () => {
-		const applySpy = vi.spyOn(storeCameraOffset, "applyOffset");
+		const fireSpy = vi.spyOn(storeCameraImpulse, "fire");
 		const registry = new CardRegistry();
 		registry.registerCardMeta("card-1", { type: "white", value: "jolly_draw4" });
 		registry.seedPose("card-1", { x: 0, y: 0, z: 0 });
@@ -173,7 +196,7 @@ describe("landing impact beat", () => {
 		advance(0.001);
 		advance(0.05);
 		expect(impactTimeline.timeScale()).toBe(USER_SPEED);
-		expect(applySpy).not.toHaveBeenCalled();
+		expect(fireSpy).not.toHaveBeenCalled();
 		registry.flushImmediately();
 	});
 });
