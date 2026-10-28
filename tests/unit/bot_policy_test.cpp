@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <match/cardschema/model.hpp>
 #include <match/ecs/compact_card.hpp>
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
@@ -20,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -220,16 +222,92 @@ TEST_CASE("bot policy: four-bot uni match completes") {
 }
 
 TEST_CASE("bot policy: choose_color is the most common hand colour") {
-    HeuristicBotPolicy policy(1);
+    Content content;
+    REQUIRE(LoadContent(content));
+    // INFO: the bot answers with the loaded `uni:color` enum, not a C++ list.
+    HeuristicBotPolicy policy(1, match::server::PromptSchemasFor(content.mods));
     BotView view = View("bot0");
     view.prompt_kind = "choose_color";
     view.hand = {Card(1, "red", "1"), Card(2, "blue", "2"),
                  Card(3, "red", "3"), Card(4, "white", "jolly")};
     CHECK(policy.ChoosePrompt(view) == json("red"));
 
-    // INFO: wilds carry no chosen colour; an all-wild hand falls back.
-    view.hand = {Card(5, "white", "jolly")};
+    // INFO: the enum filters the hand - an undeclared colour never wins even
+    //       when it dominates (a permissive schema would answer "magenta").
+    view.hand = {Card(5, "magenta", "1"), Card(6, "magenta", "3"),
+                 Card(7, "blue", "2")};
+    CHECK(policy.ChoosePrompt(view) == json("blue"));
+
+    // INFO: wilds carry no chosen colour; an all-wild hand falls back to the
+    //       enum's first member.
+    view.hand = {Card(8, "white", "jolly")};
     CHECK(policy.ChoosePrompt(view) == json("red"));
+
+    // INFO: the constructor installs no enum of its own. Without an injected
+    //       schema the prompt is permissive, so an undeclared colour is
+    //       accepted; a re-added literal list would answer "red" here.
+    HeuristicBotPolicy bare(1);
+    view.hand = {Card(9, "magenta", "1"), Card(10, "magenta", "3")};
+    CHECK(bare.ChoosePrompt(view) == json("magenta"));
+}
+
+TEST_CASE("bot policy: the color enum comes from the loaded mods") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    const std::map<std::string, json> schemas =
+        match::server::PromptSchemasFor(content.mods);
+    REQUIRE(schemas.count("choose_color") == 1);
+    const json& schema = schemas.at("choose_color");
+    REQUIRE(schema.contains("enum"));
+    CHECK(schema["enum"].size() == 4);
+    CHECK(std::find(schema["enum"].begin(), schema["enum"].end(), "red")
+          != schema["enum"].end());
+
+    // INFO: a mod that declares a fifth member extends the bot's vocabulary
+    //       too; the bot answers with it because the enum - not a C++ literal
+    //       list - decides what it may say.
+    std::vector<LoadedMod> mods = content.mods;
+    const auto base_mod = std::find_if(
+        mods.begin(), mods.end(), [](const LoadedMod& mod) {
+            return mod.manifest.id == "uni";
+        });
+    REQUIRE(base_mod != mods.end());
+    match::cardschema::MemberDef magenta;
+    magenta.attribute = "uni:color";
+    magenta.identifier = "uni:magenta";
+    magenta.order = 4;
+    base_mod->card_schema.members.push_back(std::move(magenta));
+
+    HeuristicBotPolicy with_fifth_color(
+        1, match::server::PromptSchemasFor(mods));
+    BotView view = View("bot0");
+    view.prompt_kind = "choose_color";
+    // INFO: only a hand of the fifth colour, so an answer other than
+    //       "magenta" can only come from a stale C++ vocabulary (the old enum
+    //       skipped it and fell back to "red").
+    view.hand = {Card(1, "magenta", "1"), Card(2, "magenta", "3")};
+    CHECK(with_fifth_color.ChoosePrompt(view) == json("magenta"));
+}
+
+TEST_CASE("bot policy: no declared colour leaves the colour prompt permissive") {
+    // INFO: a mod set with no `uni:color` member declares no vocabulary, so
+    //       the bot must answer any string rather than filter against a list.
+    std::vector<LoadedMod> color_free;
+    LoadedMod bare;
+    bare.manifest.id = "uni";
+    color_free.push_back(std::move(bare));
+
+    const std::map<std::string, json> schemas =
+        match::server::PromptSchemasFor(color_free);
+    REQUIRE(schemas.count("choose_color") == 1);
+    CHECK(schemas.at("choose_color") == json{{"type", "string"}});
+
+    HeuristicBotPolicy policy(1, schemas);
+    BotView view = View("bot0");
+    view.prompt_kind = "choose_color";
+    view.hand = {Card(1, "magenta", "1"), Card(2, "magenta", "3")};
+    const json answer = policy.ChoosePrompt(view);
+    CHECK(answer == json("magenta"));
 }
 
 TEST_CASE("bot policy: choose_player is the other fewest-cards seat") {

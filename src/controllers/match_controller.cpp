@@ -1414,7 +1414,8 @@ void MatchController::OnTurnStartedSession(Lobby* active_lobby) {
             //       the victim inside the hold) must not starve the others.
             for (const std::string& actor : auto_actors) {
                 match::server::ScriptedBotPolicy policy(
-                    script_queues_, BotSeed(lobby_id, actor));
+                    script_queues_, BotSeed(lobby_id, actor),
+                    verified_lobby->session->PromptSchemas());
                 if (match::server::BotStep(*verified_lobby->session, policy,
                                            actor)) {
                     break;
@@ -1455,7 +1456,8 @@ void MatchController::OnTurnStartedSession(Lobby* active_lobby) {
         if (!ResolveAfkHeldDraw(*verified_lobby->session, human_actor)) {
             Logger::Info("[MATCH] Bot playing for AFK player: ", human_actor);
             match::server::ScriptedBotPolicy policy(
-                script_queues_, BotSeed(lobby_id, human_actor));
+                script_queues_, BotSeed(lobby_id, human_actor),
+                verified_lobby->session->PromptSchemas());
             match::server::BotStep(*verified_lobby->session, policy,
                                    human_actor);
         }

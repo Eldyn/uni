@@ -141,10 +141,11 @@ public:
     /**
      * @brief Bind the bot's RNG seed and its prompt-schema table.
      *
-     * Built-in phase-1 schemas (`choose_color` enum, `choose_yes_no` boolean)
-     * are installed first; `extra_schemas` (mod-declared kinds, see
-     * `PromptSchemasFor`) overwrite them by kind. An undeclared kind stays
-     * permissive, matching `MatchSession`'s own table.
+     * The `choose_yes_no` boolean schema is installed with `emplace` after the
+     * member-init, so an injected `extra_schemas` row for that kind wins; the
+     * built-in is only installed when the kind is absent. `choose_color` is not
+     * built in - its enum is data, so it arrives with `extra_schemas` and an
+     * undeclared kind stays permissive, matching `MatchSession`'s own table.
      *
      * @param seed          Per-bot deterministic seed.
      * @param extra_schemas Optional kind -> `response_schema` overrides.
@@ -253,15 +254,16 @@ bool BotStep(MatchSession& session, IBotPolicy& policy,
              const std::string& username);
 
 /**
- * @brief Collect mod-declared prompt schemas (`manifest.prompts`).
+ * @brief Collect the mod-driven prompt schemas.
  *
- * Mirrors `MatchSession`'s kind -> `response_schema` table so a bot answers an
- * unknown mod prompt with a schema-valid value. Built-ins are NOT added here;
- * `HeuristicBotPolicy` installs those itself, and a mod declaration for a
- * built-in kind is skipped so the engine schema always wins.
+ * Installs `choose_color` from the `uni:color` member list (the same
+ * vocabulary `MatchSession` validates against), then every valid
+ * `manifest.prompts` declaration. Built-in kinds are otherwise NOT added here;
+ * `HeuristicBotPolicy` installs its own, and a mod declaration for a built-in
+ * kind is skipped so the engine schema always wins.
  *
  * @param mods Loaded mods backing the match.
- * @return kind -> `response_schema` for every valid declaration.
+ * @return kind -> `response_schema` for the colour enum and every declaration.
  */
 std::map<std::string, nlohmann::json> PromptSchemasFor(
     const std::vector<match::modload::LoadedMod>& mods);
