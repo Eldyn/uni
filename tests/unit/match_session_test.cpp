@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <match/cardschema/model.hpp>
 #include <match/ecs/compact_card.hpp>
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
@@ -1735,4 +1736,36 @@ TEST_CASE("match session: the color prompt enum comes from the attribute") {
         json{{"seats", seats}, {"active_color", "magenta"}}, &intents));
     CHECK_FALSE(session.ApplyScene(
         json{{"seats", seats}, {"active_color", "purple"}}, &intents));
+}
+
+TEST_CASE("match session: no declared colour leaves the prompt permissive") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    std::unique_ptr<MatchInstance> engine = MakeEngine(content, 2, 42);
+
+    // INFO: a mod set that declares no `uni:color` member declares no colour
+    //       vocabulary. The engine is assembled first because the deck still
+    //       needs its colours; only the session's mod view is colour-free.
+    std::vector<LoadedMod> color_free = std::move(content.mods);
+    for (LoadedMod& mod : color_free) {
+        std::erase_if(mod.card_schema.members, [](const auto& member) {
+            return member.attribute == "uni:color";
+        });
+    }
+    match::server::MatchSession session(
+        std::move(engine), std::move(color_free),
+        {{"player0", PlayerSocket(0)}, {"player1", PlayerSocket(1)}});
+
+    // INFO: no enum means the prompt accepts any string.
+    CHECK(session.PromptSchemas().at("choose_color")
+          == json{{"type", "string"}});
+
+    // INFO: with no known colours every scene colour is refused, including
+    //       the four the shipped deck uses.
+    std::map<std::string, json> intents;
+    const json seats = json::array({{{"username", "player0"}}});
+    for (const char* color : {"red", "blue", "magenta"}) {
+        CHECK_FALSE(session.ApplyScene(
+            json{{"seats", seats}, {"active_color", color}}, &intents));
+    }
 }
