@@ -20,6 +20,7 @@ describe("RenderSettings store", () => {
 		expect(store.matRipple).toBe(true);
 		expect(store.particles).toBe(true);
 		expect(store.cameraImpulses).toBe(true);
+		expect(store.screenEffects).toBe(true);
 	});
 
 	it("persists updates to localStorage via property assignments", () => {
@@ -47,6 +48,7 @@ describe("RenderSettings store", () => {
 		store.setAmbientDust(true);
 		store.setParticles(false);
 		store.setCameraImpulses(false);
+		store.setScreenEffects(false);
 
 		const persisted = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY)!);
 		expect(persisted).toEqual({
@@ -58,7 +60,8 @@ describe("RenderSettings store", () => {
 			matRipple: false,
 			ambientDust: true,
 			particles: false,
-			cameraImpulses: false
+			cameraImpulses: false,
+			screenEffects: false
 		});
 	});
 
@@ -75,6 +78,7 @@ describe("RenderSettings store", () => {
 				ambientDust: true,
 				particles: false,
 				cameraImpulses: false,
+				screenEffects: false,
 				removedSettingKey: "legacy-value"
 			})
 		);
@@ -88,6 +92,7 @@ describe("RenderSettings store", () => {
 		expect(store.ambientDust).toBe(true);
 		expect(store.particles).toBe(false);
 		expect(store.cameraImpulses).toBe(false);
+		expect(store.screenEffects).toBe(false);
 	});
 
 	it("handles malformed JSON in localStorage gracefully", () => {
@@ -128,6 +133,7 @@ describe("RenderSettings store", () => {
 		expect(typeof store.ambientDust).toBe("boolean");
 		expect(store.particles).toBe(true);
 		expect(store.cameraImpulses).toBe(true);
+		expect(store.screenEffects).toBe(true);
 	});
 
 	it("round-trips the particles toggle through the persistence key", () => {
@@ -148,6 +154,16 @@ describe("RenderSettings store", () => {
 		const reloaded = new RenderSettings();
 		expect(reloaded.cameraImpulses).toBe(false);
 		expect(reloaded.cameraImpulsesActive).toBe(false);
+	});
+
+	it("round-trips the screenEffects toggle through the persistence key", () => {
+		const store = new RenderSettings();
+		store.screenEffects = false;
+		expect(localStorage.getItem(SETTINGS_STORAGE_KEY)).toContain('"screenEffects":false');
+
+		const reloaded = new RenderSettings();
+		expect(reloaded.screenEffects).toBe(false);
+		expect(reloaded.screenEffectsActive).toBe(false);
 	});
 });
 
@@ -398,5 +414,75 @@ describe("RenderSettings cameraImpulsesActive gates", () => {
 		storeAnimation.enabled = true;
 
 		expect(store.cameraImpulsesActive).toBe(false);
+	});
+});
+
+describe("RenderSettings screenEffectsActive gates", () => {
+	const originalHardwareAccelerated = storeWebglCapability.hardwareAccelerated;
+	const originalReducedMotion = storeWebglCapability.reducedMotion;
+	const originalAnimationEnabled = storeAnimation.enabled;
+	const originalQuality = storePresentation.quality;
+
+	beforeEach(() => {
+		localStorage.clear();
+		storeWebglCapability.hardwareAccelerated = true;
+		storeWebglCapability.reducedMotion = false;
+		storeAnimation.enabled = true;
+		storePresentation.quality = "high";
+	});
+
+	afterEach(() => {
+		storeWebglCapability.hardwareAccelerated = originalHardwareAccelerated;
+		storeWebglCapability.reducedMotion = originalReducedMotion;
+		storeAnimation.enabled = originalAnimationEnabled;
+		storePresentation.quality = originalQuality;
+	});
+
+	it("is true when the toggle is on and no gate is engaged", () => {
+		const store = new RenderSettings();
+		expect(store.screenEffects).toBe(true);
+		expect(store.screenEffectsActive).toBe(true);
+	});
+
+	it("is false when the toggle is off and true again once it is switched back on", () => {
+		const store = new RenderSettings();
+		store.screenEffects = false;
+		expect(store.screenEffectsActive).toBe(false);
+
+		store.screenEffects = true;
+		expect(store.screenEffectsActive).toBe(true);
+	});
+
+	it("is false under reduced motion while the saved toggle stays true", () => {
+		const store = new RenderSettings();
+		storeWebglCapability.reducedMotion = true;
+
+		expect(store.screenEffectsActive).toBe(false);
+		expect(store.screenEffects).toBe(true);
+	});
+
+	it("is false when animations are disabled while the saved toggle stays true", () => {
+		const store = new RenderSettings();
+		storeAnimation.enabled = false;
+
+		expect(store.screenEffectsActive).toBe(false);
+		expect(store.screenEffects).toBe(true);
+	});
+
+	it("is false on the low quality tier while the saved toggle stays true", () => {
+		const store = new RenderSettings();
+		storePresentation.quality = "low";
+		expect(storePresentation.tier).toBe("low");
+
+		expect(store.screenEffectsActive).toBe(false);
+		expect(store.screenEffects).toBe(true);
+	});
+
+	it("is true on the medium quality tier", () => {
+		const store = new RenderSettings();
+		storePresentation.quality = "medium";
+		expect(storePresentation.tier).toBe("medium");
+
+		expect(store.screenEffectsActive).toBe(true);
 	});
 });
