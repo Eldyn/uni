@@ -170,6 +170,13 @@ BuyResult EconomyService::Buy(const std::string& username,
     if (starter || HasOwnershipRow(db_, user->id, item_id)) {
         return BuyResult{BuyStatus::kAlreadyOwned, user->balance};
     }
+    if (item == nullptr && palette == nullptr && rule == nullptr) {
+        const uni::avatar::Palette* parent =
+            catalogue_.PaletteOfSwatch(item_id);
+        if (parent != nullptr && HasOwnershipRow(db_, user->id, parent->id)) {
+            return BuyResult{BuyStatus::kAlreadyOwned, user->balance};
+        }
+    }
     const bool buyable = rule != nullptr ? rules.IsBuyable(item_id, now)
                                          : catalogue_.IsBuyable(item_id, now);
     if (!buyable) {

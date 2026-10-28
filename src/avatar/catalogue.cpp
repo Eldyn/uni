@@ -809,10 +809,8 @@ bool Catalogue::IsBuyable(const std::string& item_id,
                           std::int64_t now_unix) const {
     const Item* item = FindItem(item_id);
     if (item == nullptr) {
-        for (const Palette& palette : palettes_) {
-            if (palette.id != item_id) continue;
-            return !palette.starter && palette.price > 0;
-        }
+        const Palette* palette = FindPalette(item_id);
+        if (palette != nullptr) return !palette->starter && palette->price > 0;
         for (const Palette& palette : palettes_) {
             for (const Swatch& swatch : palette.swatches) {
                 if (swatch.id != item_id) continue;
