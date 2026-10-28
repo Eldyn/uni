@@ -640,6 +640,17 @@ public:
      */
     const nlohmann::json& CachedDefs() const;
 
+    /**
+     * @brief Built-in + mod prompt schemas, kind -> response schema.
+     *
+     * The same table `SubmitInput` validates against. A bot policy is built
+     * from it so an answer carries the vocabulary the session accepts,
+     * including the data-driven `choose_color` enum.
+     */
+    const std::map<std::string, nlohmann::json>& PromptSchemas() const {
+        return prompt_schemas_;
+    }
+
 private:
     /** @brief Look up a prompt kind's `response_schema`, or nullptr. */
     const nlohmann::json* FindPromptSchema(const std::string& kind) const;
@@ -747,7 +758,14 @@ private:
     /** Outcome for the pending prompt's close per recipient. */
     std::unordered_map<std::string, std::string> prompt_outcome_;
     /** Prompt kind -> validated `response_schema` (mods + built-ins). */
-    std::unordered_map<std::string, nlohmann::json> prompt_schemas_;
+    std::map<std::string, nlohmann::json> prompt_schemas_;
+    /**
+     * @brief Known scene colours: local names of the `uni:color` members.
+     *
+     * Filled by `BuildPromptSchemas`; empty means no loaded mod declares a
+     * colour, so no colour value is accepted as a scene's active colour.
+     */
+    std::vector<std::string> known_colors_;
     /** Rate limit for `match_snapshot_request`. */
     SnapshotRequestLimiter snapshot_request_limiter_ =
         SnapshotRequestLimiter::FromEnv();

@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <match/cardschema/model.hpp>
 #include <match/ecs/compact_card.hpp>
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
@@ -20,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -230,6 +232,44 @@ TEST_CASE("bot policy: choose_color is the most common hand colour") {
     // INFO: wilds carry no chosen colour; an all-wild hand falls back.
     view.hand = {Card(5, "white", "jolly")};
     CHECK(policy.ChoosePrompt(view) == json("red"));
+}
+
+TEST_CASE("bot policy: the color enum comes from the loaded mods") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    const std::map<std::string, json> schemas =
+        match::server::PromptSchemasFor(content.mods);
+    REQUIRE(schemas.count("choose_color") == 1);
+    const json& schema = schemas.at("choose_color");
+    REQUIRE(schema.contains("enum"));
+    CHECK(schema["enum"].size() == 4);
+    CHECK(std::find(schema["enum"].begin(), schema["enum"].end(), "red")
+          != schema["enum"].end());
+
+    // INFO: a mod that declares a fifth member extends the bot's vocabulary
+    //       too; the bot answers with it because the enum - not a C++ literal
+    //       list - decides what it may say.
+    std::vector<LoadedMod> mods = content.mods;
+    const auto base_mod = std::find_if(
+        mods.begin(), mods.end(), [](const LoadedMod& mod) {
+            return mod.manifest.id == "uni";
+        });
+    REQUIRE(base_mod != mods.end());
+    match::cardschema::MemberDef magenta;
+    magenta.attribute = "uni:color";
+    magenta.identifier = "uni:magenta";
+    magenta.order = 4;
+    base_mod->card_schema.members.push_back(std::move(magenta));
+
+    HeuristicBotPolicy with_fifth_color(
+        1, match::server::PromptSchemasFor(mods));
+    BotView view = View("bot0");
+    view.prompt_kind = "choose_color";
+    // INFO: only a hand of the fifth colour, so an answer other than
+    //       "magenta" can only come from a stale C++ vocabulary (the old enum
+    //       skipped it and fell back to "red").
+    view.hand = {Card(1, "magenta", "1"), Card(2, "magenta", "3")};
+    CHECK(with_fifth_color.ChoosePrompt(view) == json("magenta"));
 }
 
 TEST_CASE("bot policy: choose_player is the other fewest-cards seat") {

@@ -1698,3 +1698,41 @@ TEST_CASE("match session: swap hands exchanges both piles as wholes") {
     CHECK(ops::HandOf(store, *alice) == hand_b);
     CHECK(ops::HandOf(store, *bob) == hand_a);
 }
+
+TEST_CASE("match session: the color prompt enum comes from the attribute") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    std::unique_ptr<MatchInstance> engine = MakeEngine(content, 2, 42);
+
+    // INFO: the fixture's mods are the shipped `uni` set plus a fifth member,
+    //       so the enum must grow without a C++ edit.
+    const auto base_mod = std::find_if(
+        content.mods.begin(), content.mods.end(), [](const LoadedMod& mod) {
+            return mod.manifest.id == "uni";
+        });
+    REQUIRE(base_mod != content.mods.end());
+    match::cardschema::MemberDef magenta;
+    magenta.attribute = "uni:color";
+    magenta.identifier = "uni:magenta";
+    magenta.order = 4;
+    base_mod->card_schema.members.push_back(std::move(magenta));
+
+    match::server::MatchSession session(
+        std::move(engine), std::move(content.mods),
+        {{"player0", PlayerSocket(0)}, {"player1", PlayerSocket(1)}});
+
+    const json& schema = session.PromptSchemas().at("choose_color");
+    REQUIRE(schema.contains("enum"));
+    CHECK(std::find(schema["enum"].begin(), schema["enum"].end(), "magenta")
+          != schema["enum"].end());
+    CHECK(schema["enum"].size() == 5);
+
+    // INFO: the same list guards a scene's active colour: the added member is
+    //       known, an undeclared colour is still refused.
+    std::map<std::string, json> intents;
+    const json seats = json::array({{{"username", "player0"}}});
+    CHECK(session.ApplyScene(
+        json{{"seats", seats}, {"active_color", "magenta"}}, &intents));
+    CHECK_FALSE(session.ApplyScene(
+        json{{"seats", seats}, {"active_color", "purple"}}, &intents));
+}

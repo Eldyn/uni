@@ -2,6 +2,7 @@
 
 #include <match/ecs/compact_card.hpp>
 #include <match/engine/match_instance.hpp>
+#include <match/modload/color_options.hpp>
 #include <match/server/match_session.hpp>
 #include <match/view/event_sink.hpp>
 #include <match/view/view_builder.hpp>
@@ -24,7 +25,7 @@ namespace {
 
 using nlohmann::json;
 
-/** @brief Colours the phase-1 `choose_color` enum is expected to carry. */
+/** @brief Last-resort colour when the hand and the schema offer none. */
 constexpr char kFallbackColor[] = "red";
 
 /** @brief FNV-1a over a username, for the deterministic window roll. */
@@ -273,11 +274,9 @@ int WindowCandidateScore(const BotHandCard& card) {
 HeuristicBotPolicy::HeuristicBotPolicy(
     uint64_t seed, std::map<std::string, nlohmann::json> extra_schemas)
     : seed_(seed), schemas_(std::move(extra_schemas)) {
-    // INFO: phase-1 built-ins, mirroring MatchSession's own table. `emplace`
-    //       keeps an injected mod schema for the same kind (it wins).
-    schemas_.emplace(
-        "choose_color",
-        json{{"type", "string"}, {"enum", {"red", "blue", "green", "yellow"}}});
+    // INFO: phase-1 built-in, mirroring MatchSession's own table. The colour
+    //       enum is NOT installed here: it is data, so `PromptSchemasFor`
+    //       supplies it from the loaded `uni:color` members.
     schemas_.emplace("choose_yes_no", json{{"type", "boolean"}});
 }
 
@@ -582,6 +581,13 @@ bool BotStep(MatchSession& session, IBotPolicy& policy,
 std::map<std::string, nlohmann::json> PromptSchemasFor(
     const std::vector<match::modload::LoadedMod>& mods) {
     std::map<std::string, json> schemas;
+    // INFO: the colour enum is data, so the bot answers with the vocabulary the
+    //       session validates against. No declared colour leaves it permissive.
+    const std::vector<std::string> colors =
+        match::modload::ColorMemberLocals(mods);
+    schemas["choose_color"] = colors.empty()
+        ? json{{"type", "string"}}
+        : json{{"type", "string"}, {"enum", colors}};
     for (const match::modload::LoadedMod& mod : mods) {
         if (!mod.manifest.prompts.is_array()) continue;
         for (const json& decl : mod.manifest.prompts) {

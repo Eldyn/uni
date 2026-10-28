@@ -3,6 +3,7 @@
 #include <common/contract.hpp>
 #include <match/ecs/compact_card.hpp>
 #include <match/ecs/components.hpp>
+#include <match/modload/color_options.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/status.hpp>
 #include <match/view/defs_builder.hpp>
@@ -42,12 +43,6 @@ std::optional<match::ecs::Entity> CardForBits(
     match::ecs::CompactCardV2 id;
     id.bits = card_bits;
     return engine.Registries().CardEntity(id);
-}
-
-/** @brief True for the four deck colours a scene may set as active. */
-bool IsKnownSceneColor(const std::string& color) {
-    return color == "red" || color == "blue" || color == "green"
-        || color == "yellow";
 }
 
 /** @brief Entity handle as the descriptor JSON the view projectors read. */
@@ -627,7 +622,13 @@ bool MatchSession::ApplyScene(const nlohmann::json& scene,
     if (scene.contains("active_color")) {
         if (!scene["active_color"].is_string()) return false;
         const std::string color = scene["active_color"].get<std::string>();
-        if (!IsKnownSceneColor(color)) return false;
+        // INFO: the accepted colours are the `uni:color` members the session
+        //       loaded. An empty list knows no colour, so every value is
+        //       rejected rather than silently accepted.
+        if (std::find(known_colors_.begin(), known_colors_.end(), color)
+            == known_colors_.end()) {
+            return false;
+        }
         active_color = color;
     }
     std::optional<ecs::Entity> turn_owner;
@@ -1316,8 +1317,16 @@ void MatchSession::BuildPromptSchemas() {
     // INFO: built-in phase-1 kinds. A mod declaration may add a
     //       NEW kind; it never overwrites a built-in. An
     //       undeclared kind stays permissive.
-    prompt_schemas_["choose_color"] = {
-        {"type", "string"}, {"enum", {"red", "blue", "green", "yellow"}}};
+    // INFO: the colour vocabulary is data - the `uni:color` member list - so a
+    //       mod that adds a colour extends the prompt enum and the scene check
+    //       together.
+    known_colors_ = match::modload::ColorMemberLocals(*mods_);
+    if (known_colors_.empty()) {
+        prompt_schemas_["choose_color"] = {{"type", "string"}};
+    } else {
+        prompt_schemas_["choose_color"] = {
+            {"type", "string"}, {"enum", known_colors_}};
+    }
     prompt_schemas_["choose_yes_no"] = {{"type", "boolean"}};
     // INFO: A card choice is a `CompactCardV2.bits` integer.
     prompt_schemas_["choose_card"] = {{"type", "integer"}};
