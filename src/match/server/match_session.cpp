@@ -1,4 +1,5 @@
 #include <match/server/match_session.hpp>
+#include <match/server/bot_policy.hpp>
 
 #include <common/contract.hpp>
 #include <match/ecs/compact_card.hpp>
@@ -1320,16 +1321,15 @@ void MatchSession::BuildPromptSchemas() {
     //       mod that adds a colour extends the prompt enum and the scene check
     //       together.
     known_colors_ = match::modload::ColorMemberLocals(*mods_);
-    if (known_colors_.empty()) {
-        prompt_schemas_["choose_color"] = {{"type", "string"}};
-    } else {
-        prompt_schemas_["choose_color"] = {
-            {"type", "string"}, {"enum", known_colors_}};
-    }
+    // INFO: `PromptSchemasFor` is the single row-builder for `choose_color`
+    //       (and the mod-declared kinds), so the session and the bot can never
+    //       drift apart on the colour vocabulary.
+    prompt_schemas_ = match::server::PromptSchemasFor(*mods_);
     prompt_schemas_["choose_yes_no"] = {{"type", "boolean"}};
     // INFO: A card choice is a `CompactCardV2.bits` integer.
     prompt_schemas_["choose_card"] = {{"type", "integer"}};
-
+    // INFO: Built-in kinds already installed above win over any mod
+    //       declaration; warn on collision (matches prior behaviour).
     for (const match::modload::LoadedMod& mod : *mods_) {
         if (!mod.manifest.prompts.is_array()) continue;
         for (const json& decl : mod.manifest.prompts) {
@@ -1343,7 +1343,6 @@ void MatchSession::BuildPromptSchemas() {
                              "declaration ignored");
                 continue;
             }
-            prompt_schemas_[kind] = decl["response_schema"];
         }
     }
 }
