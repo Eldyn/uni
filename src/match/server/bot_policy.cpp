@@ -264,7 +264,7 @@ json YesNoAnswer(const json& payload) {
  */
 int WindowCandidateScore(const BotHandCard& card) {
     if (card.value == "jolly_draw4") return 4;
-    if (card.value == "draw2") return 3;
+    if (card.value == "+2") return 3;
     if (card.value == "skip" || card.value == "reverse") return 2;
     return 1;
 }

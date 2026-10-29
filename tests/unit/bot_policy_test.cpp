@@ -383,7 +383,7 @@ TEST_CASE("bot policy: window response is deterministic and ~20%") {
     BotView view = View(name);
     view.window_open = true;
     view.is_responder = true;
-    view.hand = {Card(11, "red", "skip"), Card(12, "blue", "draw2")};
+    view.hand = {Card(11, "red", "skip"), Card(12, "blue", "+2")};
 
     int responded = 0;
     int first_responded_window = -1;
