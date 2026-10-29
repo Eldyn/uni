@@ -99,7 +99,7 @@ std::string PickMostCommonColor(const std::vector<BotHandCard>& hand,
     std::vector<std::string> order;
     std::map<std::string, int> counts;
     for (const BotHandCard& card : hand) {
-        if (card.color.empty() || card.color == "white") continue;
+        if (card.color.empty() || card.kind.find("wild") != std::string::npos) continue;
         if (has_enum && !EnumContains(schema, card.color)) continue;
         if (counts.find(card.color) == counts.end()) {
             order.push_back(card.color);
@@ -393,7 +393,7 @@ std::optional<uint32_t> HeuristicBotPolicy::ChoosePlay(const BotView& view) {
     std::optional<uint32_t> wild;
     for (const BotHandCard& card : view.hand) {
         if (!card.can_play) continue;
-        if (card.color != "white") return card.bits;
+        if (card.kind.find("wild") == std::string::npos) return card.bits;
         if (!wild.has_value()) wild = card.bits;
     }
     return wild;

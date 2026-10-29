@@ -65,8 +65,11 @@ bool HasTag(const std::vector<std::string>& tags, const std::string& tag) {
     return std::find(tags.begin(), tags.end(), tag) != tags.end();
 }
 
-/** @brief Wild cards are the `white` face colour (legacy `Type::kWhite`). */
-bool IsWild(const PlayCardFacts& facts) { return facts.color == "white"; }
+/** @brief Wild cards carry the `wild` tag. */
+bool IsWild(const PlayCardFacts& facts) {
+    return std::find(facts.tags.begin(), facts.tags.end(), "wild")
+           != facts.tags.end();
+}
 
 /** @brief Resolve the attempted card's facts; false when unknown/unbound. */
 bool ResolveAttempted(const PlayAttempt& attempt, const PlayCardLookup& lookup,

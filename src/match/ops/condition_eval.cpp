@@ -232,7 +232,7 @@ bool EvalDrawnCardPlayable(ecs::EntityStore& store, const json&,
     const std::vector<ecs::Entity>* drawn =
         ctx.frame.FindSelector("@drawn_card");
     if (drawn == nullptr || drawn->empty()) return false;
-    return IsCardPlayable(store, drawn->front());
+    return IsCardPlayable(store, drawn->front(), ctx.registries);
 }
 
 /**
@@ -360,13 +360,23 @@ bool EvalPlayContextUnbound(ecs::EntityStore&, const json&, OpContext&) {
 
 }  // namespace
 
-bool IsCardPlayable(ecs::EntityStore& store, ecs::Entity card) {
+bool IsCardPlayable(ecs::EntityStore& store, ecs::Entity card,
+                     const engine::MatchRegistries* registries) {
     if (!store.IsAlive(card)) return false;
+
+    const ecs::CardIdentity* identity = store.Get<ecs::CardIdentity>(card);
+    const std::string kind_id = identity == nullptr ? std::string()
+                                                    : identity->kind_id;
+    // INFO: wild cards are legal against any colour; identify them by their
+    //       declared `wild` tag rather than a face-colour literal.
+    if (registries != nullptr && !kind_id.empty()
+        && ops::CardHasTag(registries, kind_id, "wild")) {
+        return true;
+    }
+    if (kind_id.find("wild") != std::string::npos) return true;
 
     const ecs::FaceSpec* face = store.Get<ecs::FaceSpec>(card);
     if (face == nullptr) return false;
-    // INFO: legacy Type::kWhite is the wild face colour; wild is always legal.
-    if (face->color == "white") return true;
 
     if (const std::optional<ecs::Entity> match = FindMatch(store);
         match.has_value()) {

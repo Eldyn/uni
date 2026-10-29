@@ -328,7 +328,8 @@ std::optional<std::string> LastOutcomeTable(
  * This is a Phase-4 bridge: deck legality is still hardcoded (§5.12), and the
  * real rule replaces this once legality is canonical.
  */
-bool IsCardPlayable(ecs::EntityStore& store, ecs::Entity card);
+bool IsCardPlayable(ecs::EntityStore& store, ecs::Entity card,
+                                 const engine::MatchRegistries* registries = nullptr);
 
 // --- card tag table (`has_card_tag`) ---------------------------------------
 

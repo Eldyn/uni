@@ -209,7 +209,7 @@ TEST_CASE("rule context: playable cards") {
                                     const std::string& label) {
         const match::ecs::Entity card = world.store.Create();
         match::ecs::CardIdentity identity;
-        identity.kind_id = "uni:x";
+        identity.kind_id = (color == "white" ? "uni:wild" : "uni:x");
         world.store.Add(card, identity);
         world.store.Add(card, match::ecs::InZone{});
         match::ecs::FaceSpec face;
