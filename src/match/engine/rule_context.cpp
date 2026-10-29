@@ -607,7 +607,7 @@ bool RuleContext::IsPlayable(EntityRef card) const {
     if (card.kind != Type::kCard) return false;
     const std::optional<ecs::Entity> resolved = ToEntity(card);
     if (!resolved.has_value()) return false;
-    return ops::IsCardPlayable(deps_.store, *resolved);
+    return ops::IsCardPlayable(deps_.store, *resolved, deps_.registries);
 }
 
 std::optional<std::string> RuleContext::OutcomeKey() const {
