@@ -670,10 +670,12 @@ int64_t VisibleDrawDebt(const ViewBuilder& builder,
                         const match::engine::MatchInstance& match,
                         std::optional<ecs::Entity> viewer_entity) {
     int64_t total = 0;
+    const std::string debt_id =
+        match::ops::DrawDebtStatusId(&match.Registries());
     for (ecs::Entity player : match.Registries().players) {
         for (const ecs::Status& status :
              match::status::List(match.Store(), player)) {
-            if (status.status_id != match::ops::kDrawDebtStatusId) continue;
+            if (status.status_id != debt_id) continue;
             const bool hidden =
                 builder.StatusHidden(status.status_id) || status.hidden;
             const bool owner =
@@ -950,10 +952,11 @@ nlohmann::json ViewBuilder::BuildSnapshot(
 
     // INFO: The outstanding draw-stacking debt; one seat holds it
     //       at a time, the client renders it as the "+N" stack indicator.
+    const std::string debt_id = match::ops::DrawDebtStatusId(&registries);
     int64_t pending_draws = 0;
     for (ecs::Entity player : registries.players) {
         if (const ecs::Status* debt = match::status::Find(
-                store, player, match::ops::kDrawDebtStatusId)) {
+                store, player, debt_id)) {
             pending_draws += debt->magnitude;
         }
     }

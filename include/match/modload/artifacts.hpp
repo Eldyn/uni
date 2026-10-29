@@ -199,6 +199,10 @@ struct StatusDef {
     std::string duration;               /**< v1: until_removed. */
     nlohmann::json display = nlohmann::json::object(); /**< v1 display block. */
     std::string visibility;             /**< v1: public|owner|strict_owner|hidden. */
+    /** Declared role/tag used by engine lookups (e.g. "draw_debt"). */
+    std::string role;
+    /** Declared tags used by engine lookups. */
+    std::vector<std::string> tags;
     /** Source file this status was read from, for verifier diagnostics. */
     std::string path;
     nlohmann::json raw;

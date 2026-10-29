@@ -6,6 +6,8 @@
     "scope": "seat",
     "stack": "accumulate",
     "duration": "until_removed",
-    "visibility": "public"
+    "visibility": "public",
+    "role": "draw_debt",
+    "tags": ["draw_debt"]
   }
 }

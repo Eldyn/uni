@@ -1553,7 +1553,7 @@ int32_t MatchInstance::RemoveDrawDebt(std::optional<ecs::Entity> keep) {
     for (ecs::Entity holder : store.EntitiesWith<ecs::PlayerInfo>()) {
         if (keep.has_value() && holder == *keep) continue;
         for (const ecs::Status& removed :
-             status::Remove(store, holder, ops::kDrawDebtStatusId)) {
+             status::Remove(store, holder, ops::DrawDebtStatusId(&assembly_->registries))) {
             removed_total += removed.magnitude;
             json payload = json{{"target", EntityJson(holder)},
                                 {"status_kind", removed.status_id},
@@ -1585,7 +1585,7 @@ void MatchInstance::RecordDrawPenalty(ecs::Entity card, ecs::Entity player) {
     const int32_t carried = RemoveDrawDebt(target);
 
     status::ApplyRequest request;
-    request.status_id = std::string(ops::kDrawDebtStatusId);
+    request.status_id = std::string(ops::DrawDebtStatusId(&assembly_->registries));
     request.magnitude = magnitude + carried;
     request.has_stack_policy = true;
     request.stack_policy = ecs::StackPolicy::kAccumulate;
@@ -1620,7 +1620,7 @@ void MatchInstance::RecordDeflectedDrawDebt(ecs::Entity card, ecs::Entity player
     if (carried <= 0) return;
 
     status::ApplyRequest request;
-    request.status_id = std::string(ops::kDrawDebtStatusId);
+    request.status_id = std::string(ops::DrawDebtStatusId(&assembly_->registries));
     request.magnitude = carried;
     request.has_stack_policy = true;
     request.stack_policy = ecs::StackPolicy::kAccumulate;
@@ -1803,7 +1803,7 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
                 reopen_context.in_window = true;
 
                 for (ecs::Entity holder : store.EntitiesWith<ecs::PlayerInfo>()) {
-                    if (status::Find(store, holder, ops::kDrawDebtStatusId) != nullptr) {
+                    if (status::Find(store, holder, ops::DrawDebtStatusId(&assembly_->registries)) != nullptr) {
                         reopen_context.target = holder;
                         break;
                     }
@@ -2099,7 +2099,7 @@ bool MatchInstance::WindowWinnerReady() const {
 
 bool MatchInstance::HoldsDrawDebt(ecs::Entity player) const {
     const ecs::Status* debt =
-        status::Find(assembly_->store, player, ops::kDrawDebtStatusId);
+        status::Find(assembly_->store, player, ops::DrawDebtStatusId(&assembly_->registries));
     return debt != nullptr && debt->magnitude > 0;
 }
 

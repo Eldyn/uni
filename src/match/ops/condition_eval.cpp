@@ -277,7 +277,8 @@ bool EvalStatusActive(ecs::EntityStore& store, const json& args,
 bool EvalDrawDebt(ecs::EntityStore& store, const json& args, OpContext& ctx) {
     const std::optional<ecs::Entity> target = TargetEntity(args, ctx);
     if (!target.has_value()) return false;
-    const ecs::Status* debt = status::Find(store, *target, kDrawDebtStatusId);
+    const std::string debt_id = DrawDebtStatusId(ctx.registries);
+    const ecs::Status* debt = status::Find(store, *target, debt_id);
     return CompareArg(args,
                       debt == nullptr ? 0 : static_cast<int64_t>(debt->magnitude));
 }

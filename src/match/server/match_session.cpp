@@ -5,6 +5,7 @@
 #include <match/ecs/compact_card.hpp>
 #include <match/ecs/components.hpp>
 #include <match/modload/color_options.hpp>
+#include <match/modload/status_options.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/status.hpp>
 #include <match/view/defs_builder.hpp>
@@ -715,7 +716,7 @@ bool MatchSession::ApplyScene(const nlohmann::json& scene,
         if (!holder.has_value()) holder = match::ops::FindCurrentPlayer(store);
         if (!holder.has_value()) return false;
         match::status::ApplyRequest request;
-        request.status_id = std::string(match::ops::kDrawDebtStatusId);
+        request.status_id = match::modload::DrawDebtStatusId(*mods_);
         request.magnitude = static_cast<int32_t>(*draw_debt);
         request.has_stack_policy = true;
         request.stack_policy = ecs::StackPolicy::kReplace;

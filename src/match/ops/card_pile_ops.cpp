@@ -708,8 +708,9 @@ OpResult OpDrawCards(ecs::EntityStore& store, const OpArgs& args,
         //       clamped into the declared `n` bounds.
         int64_t target_n = n;
         if (from_debt) {
+            const std::string debt_id = DrawDebtStatusId(ctx.registries);
             const ecs::Status* debt =
-                status::Find(store, target, kDrawDebtStatusId);
+                status::Find(store, target, debt_id);
             target_n = debt == nullptr ? 0 : debt->magnitude;
             if (target_n < 0) target_n = 0;
             if (target_n > 1000) target_n = 1000;

@@ -513,6 +513,25 @@ StatusMove MoveStatusInstances(ecs::EntityStore& store, ecs::Entity from,
 
 namespace match::ops {
 
+std::string DrawDebtStatusId(const engine::MatchRegistries* registries) {
+    const std::string resolved = StatusIdByRole(registries, "draw_debt");
+    if (!resolved.empty()) return resolved;
+    return std::string(kDrawDebtStatusId);
+}
+
+std::string StatusIdByRole(const engine::MatchRegistries* registries,
+                           std::string_view role) {
+    if (registries == nullptr || registries->content == nullptr) return {};
+    for (const auto& [id, def] : registries->content->status_defs) {
+        if (def.role == role) return id;
+        if (std::find(def.tags.begin(), def.tags.end(), role)
+            != def.tags.end()) {
+            return id;
+        }
+    }
+    return {};
+}
+
 resolver::ConditionRegistry& StoreDefaultConditions() {
     // INFO: built once via the same registration point the engine uses
     //       (`RegisterDefaultConditions`), so ops without a Resolver registry

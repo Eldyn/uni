@@ -76,6 +76,21 @@ inline constexpr std::string_view kTurnsElapsedFrameKey = "$turns_elapsed";
  */
 inline constexpr std::string_view kDrawDebtStatusId = "uni:draw_debt";
 
+/**
+ * @brief Resolve the draw-debt status id from loaded content, falling back to
+ *        `kDrawDebtStatusId` when no content or role is available.
+ */
+std::string DrawDebtStatusId(const engine::MatchRegistries* registries = nullptr);
+
+/**
+ * @brief Resolve a status id by its declared role/tag from loaded content.
+ *
+ * Returns the full `namespace:id` of the first matching status, or an empty
+ * string when none is declared (or no content is available).
+ */
+std::string StatusIdByRole(const engine::MatchRegistries* registries,
+                           std::string_view role);
+
 // --- traversal -------------------------------------------------------------
 
 /**

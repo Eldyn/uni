@@ -933,6 +933,34 @@ bool ParseStatusEntry(const nlohmann::json& entry,
         }
         out.display = *display;
     }
+    const auto role = entry.find("role");
+    if (role != entry.end()) {
+        if (!role->is_string()) {
+            AddError(errors, "status.role", "statuses",
+                     PointerPath(path, "/status/role"),
+                     "v1 status 'role' must be a string");
+            return false;
+        }
+        out.role = role->get<std::string>();
+    }
+    const auto tags = entry.find("tags");
+    if (tags != entry.end()) {
+        if (!tags->is_array()) {
+            AddError(errors, "status.tags", "statuses",
+                     PointerPath(path, "/status/tags"),
+                     "v1 status 'tags' must be an array of strings");
+            return false;
+        }
+        for (const auto& tag : *tags) {
+            if (!tag.is_string()) {
+                AddError(errors, "status.tags", "statuses",
+                         PointerPath(path, "/status/tags"),
+                         "v1 status 'tags' entries must be strings");
+                return false;
+            }
+            out.tags.push_back(tag.get<std::string>());
+        }
+    }
     out.hidden = out.visibility == "hidden";
     return true;
 }
