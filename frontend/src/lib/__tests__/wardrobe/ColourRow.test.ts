@@ -97,6 +97,15 @@ describe("ColourRow", () => {
 		expect(locked).toHaveAttribute("data-locked", "true");
 	});
 
+	it("names an unlocked swatch by its colour, not its id", async () => {
+		const { container } = renderRow({ locked: new Set<string>() });
+		await fireEvent.click(container.querySelector('[data-palette-id="uni:neon"]')!);
+
+		const unlocked = container.querySelector<HTMLButtonElement>('[data-swatch-id="uni:neon:hot"]');
+		expect(unlocked).toHaveAttribute("aria-label", "Hot");
+		expect(unlocked).toHaveAttribute("data-locked", "false");
+	});
+
 	it("reports a locked swatch with its id and region instead of picking it", async () => {
 		const onlocked = vi.fn();
 		const { container, onpick } = renderRow({

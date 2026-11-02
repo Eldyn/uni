@@ -156,7 +156,7 @@
 					aria-disabled={locked.has(swatch.id) && !canTry(swatch.id) ? "true" : undefined}
 					aria-label={locked.has(swatch.id)
 						? `${swatchName(swatch.id)}, ${lockedText(swatch.id)}`
-						: swatch.id}
+						: swatchName(swatch.id)}
 					title={locked.has(swatch.id) ? lockedText(swatch.id) : undefined}
 					style="--swatch: {swatch.hex}"
 					onclick={() => pickSwatch(swatch.id)}
