@@ -1662,6 +1662,11 @@ describe("ShopScreen nav context", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 		await fireEvent.click(container.querySelector('.type-tile[data-type="avatar"]')!);
+		const rarity = container.querySelector<HTMLSelectElement>('[data-filter="rarity"]')!;
+		await fireEvent.change(rarity, { target: { value: "epic" } });
+		const name = container.querySelector<HTMLInputElement>('[data-filter="name"]')!;
+		await fireEvent.input(name, { target: { value: "neo" } });
+		expect(cardIds(container)).toEqual(["uni:neon"]);
 		await fireEvent.click(cardFor(container, "uni:neon"));
 
 		storeNavContext.current?.onBack();
@@ -1669,6 +1674,11 @@ describe("ShopScreen nav context", () => {
 
 		expect(container.querySelector(".palette-view")).toBeNull();
 		expect(screen.getByRole("heading", { level: 2, name: "Avatar" })).toBeInTheDocument();
+		expect(container.querySelector<HTMLSelectElement>('[data-filter="rarity"]')!.value).toBe(
+			"epic"
+		);
+		expect(container.querySelector<HTMLInputElement>('[data-filter="name"]')!.value).toBe("neo");
+		expect(cardIds(container)).toEqual(["uni:neon"]);
 
 		storeNavContext.current?.onBack();
 		flushSync();
