@@ -123,8 +123,9 @@ describe("ShopMock", () => {
 		expect(mock.owned.has("uni:exact")).toBe(false);
 	});
 
-	it("starts owning the starter swatches", () => {
-		expect(mock.owned.has("basic:red")).toBe(true);
+	it("starts owning the starter palettes by id, not by swatch", () => {
+		expect(mock.owned.has("basic")).toBe(true);
+		expect(mock.owned.has("basic:red")).toBe(false);
 	});
 
 	it("buys a paid swatch and owns its id", async () => {
@@ -144,12 +145,12 @@ describe("ShopMock", () => {
 		expect(mock.balance).toBe(1500);
 	});
 
-	it("buys a palette id and owns it with its swatches", async () => {
+	it("buys a palette id and records only that id, like the server", async () => {
 		const result = await mock.buy("uni:neon");
 		expect(result).toEqual({ ok: true, balance: 1250 });
 		expect(mock.owned.has("uni:neon")).toBe(true);
-		expect(mock.owned.has("uni:neon:secret")).toBe(true);
-		expect(mock.owned.has("uni:neon:free")).toBe(true);
+		expect(mock.owned.has("uni:neon:hot")).toBe(false);
+		expect(mock.owned.has("uni:neon:secret")).toBe(false);
 	});
 
 	it("gives already_owned buying a palette twice or a starter palette", async () => {

@@ -61,12 +61,11 @@ export class ShopMock implements ShopBackend {
 			if (item.starter === true) this.#owned.add(item.id);
 		}
 		for (const palette of catalogue.palettes) {
-			if (palette.starter !== true) continue;
-			for (const swatch of palette.swatches) this.#owned.add(swatch.id);
+			if (palette.starter === true) this.#owned.add(palette.id);
 		}
 	}
 
-	/** The ids the account owns, items and swatches, starters included. */
+	/** The ids the account owns, items, palettes and single swatches, starters included. */
 	get owned(): ReadonlySet<string> {
 		return this.#owned;
 	}
@@ -171,7 +170,6 @@ export class ShopMock implements ShopBackend {
 		if (this.balance < price) return { ok: false, reason: "insufficient_cash" };
 		this.balance -= price;
 		this.#owned.add(palette.id);
-		for (const swatch of palette.swatches) this.#owned.add(swatch.id);
 		return { ok: true, balance: this.balance };
 	}
 
