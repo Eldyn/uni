@@ -522,7 +522,6 @@
 	"shop_balance": "잔액",
 	"shop_balance_after": "구매 후",
 	"shop_register": "가입",
-	"shop_close": "닫기",
 	"shop_register_to_buy": "구매하려면 가입하세요",
 	"shop_currency_name": "Blank",
 	"shop_insufficient_cash": "Blank 부족",
@@ -534,7 +533,6 @@
 	"shop_error_unknown_item": "존재하지 않는 아이템이에요.",
 	"shop_error_guest": "구매하려면 가입하세요.",
 	"shop_error_network": "서버에 연결하지 못했어요. 다시 시도하세요.",
-	"shop_swatch_not_sold": "이 색은 따로 판매하지 않습니다.",
 	"shop_rarity_common": "일반",
 	"shop_rarity_basic": "기본",
 	"shop_rarity_special": "특별",
@@ -575,7 +573,6 @@
 	"wardrobe_register_to_customise": "꾸미려면 가입하세요",
 	"wardrobe_skin": "피부",
 	"wardrobe_colours": "색상",
-	"wardrobe_swatch_locked": "이 색은 상점에서 구매하세요",
 	"wardrobe_palettes": "팔레트",
 	"wardrobe_region_1": "영역 1",
 	"wardrobe_region_2": "영역 2",
@@ -632,5 +629,12 @@
 	"collection_equip_failed": "외형을 저장하지 못했습니다.",
 	"collection_equip_failed_table": "이 아이템을 장착하지 못했습니다.",
 	"collection_slots_label": "부위",
-	"collection_trying_on": "착용해 보는 중"
+	"collection_trying_on": "착용해 보는 중",
+	"shop_palette_preview": "팔레트 미리보기",
+	"shop_palette_samples": "내 아이템에 적용",
+	"shop_row_palettes": "팔레트",
+	"shop_palette_buy": "팔레트 구매",
+	"collection_palette_buy": "팔레트 구매",
+	"collection_palette_trying": "이 색상을 착용해 보는 중",
+	"wardrobe_swatch_try_locked": "잠긴 색상: 탭하여 착용해 보기"
 }

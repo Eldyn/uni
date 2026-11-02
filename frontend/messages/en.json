@@ -522,7 +522,6 @@
 	"shop_balance": "Balance",
 	"shop_balance_after": "After purchase",
 	"shop_register": "Register",
-	"shop_close": "Close",
 	"shop_register_to_buy": "Register to buy",
 	"shop_currency_name": "Blank",
 	"shop_insufficient_cash": "Not enough Blank",
@@ -534,7 +533,6 @@
 	"shop_error_unknown_item": "This item does not exist.",
 	"shop_error_guest": "Register to buy.",
 	"shop_error_network": "Could not reach the server. Try again.",
-	"shop_swatch_not_sold": "This color is not sold alone.",
 	"shop_rarity_common": "Common",
 	"shop_rarity_basic": "Basic",
 	"shop_rarity_special": "Special",
@@ -575,7 +573,6 @@
 	"wardrobe_register_to_customise": "Register to customise",
 	"wardrobe_skin": "Skin",
 	"wardrobe_colours": "Colours",
-	"wardrobe_swatch_locked": "Buy this color in the Shop",
 	"wardrobe_palettes": "Palettes",
 	"wardrobe_region_1": "Region 1",
 	"wardrobe_region_2": "Region 2",
@@ -632,5 +629,12 @@
 	"collection_equip_failed": "Could not save your look.",
 	"collection_equip_failed_table": "Could not equip this item.",
 	"collection_slots_label": "Parts",
-	"collection_trying_on": "Trying on"
+	"collection_trying_on": "Trying on",
+	"shop_palette_preview": "Palette preview",
+	"shop_palette_samples": "On your items",
+	"shop_row_palettes": "Palettes",
+	"shop_palette_buy": "Buy palette",
+	"collection_palette_buy": "Buy palette",
+	"collection_palette_trying": "Trying this colour",
+	"wardrobe_swatch_try_locked": "Locked colour: tap to try it on"
 }
