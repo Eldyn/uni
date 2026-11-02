@@ -636,5 +636,6 @@
 	"shop_palette_buy": "팔레트 구매",
 	"collection_palette_buy": "팔레트 구매",
 	"collection_palette_trying": "이 색상을 착용해 보는 중",
-	"wardrobe_swatch_try_locked": "잠긴 색상: 탭하여 착용해 보기"
+	"wardrobe_swatch_try_locked": "잠긴 색상: 탭하여 착용해 보기",
+	"wardrobe_swatch_locked": "잠긴 색상"
 }

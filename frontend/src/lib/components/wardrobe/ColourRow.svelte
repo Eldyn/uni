@@ -1,9 +1,10 @@
 <!-- A tint item's colours as region chips, a palette picker, and the swatch
      grid of the selected palette only. A swatch from a paid palette the
      account does not own is locked (dimmed with a diagonal slash); a click
-     reports it through `onlocked` instead of picking it. When `skinFirst` is
-     set (a motif) the skin colour is shown as a locked chip, so only the
-     later regions are pickable. -->
+     reports it through `onlocked` instead of picking it, unless `tryable`
+     leaves it out: then it is plainly locked and a click does nothing. When
+     `skinFirst` is set (a motif) the skin colour is shown as a locked chip,
+     so only the later regions are pickable. -->
 <script lang="ts">
 	import PalettePicker from "$components/wardrobe/PalettePicker.svelte";
 	import { defaultPaletteId } from "$lib/avatar/palettes";
@@ -18,7 +19,9 @@
 		label,
 		regionLabels = [],
 		locked = new Set<string>(),
+		tryable = undefined,
 		lockedLabel = "Locked colour: tap to try it on",
+		plainLockedLabel = "Locked colour",
 		onlocked = () => {},
 		skinFirst = false,
 		skinHex = "#000000",
@@ -34,7 +37,11 @@
 		label: string;
 		regionLabels?: string[];
 		locked?: ReadonlySet<string>;
+		/** The locked swatches a click may try on; every locked one if unset. */
+		tryable?: ReadonlySet<string>;
 		lockedLabel?: string;
+		/** Label of a locked swatch that cannot be tried on. */
+		plainLockedLabel?: string;
 		/** Called with a locked swatch's id and the active region on a click. */
 		onlocked?: (swatchId: string, region: number) => void;
 		skinFirst?: boolean;
@@ -63,6 +70,19 @@
 			if (swatch) return swatch.hex;
 		}
 		return "transparent";
+	}
+
+	function canTry(swatchId: string): boolean {
+		return tryable?.has(swatchId) ?? true;
+	}
+
+	function lockedText(swatchId: string): string {
+		return canTry(swatchId) ? lockedLabel : plainLockedLabel;
+	}
+
+	function pickSwatch(swatchId: string): void {
+		if (!locked.has(swatchId)) onpick(region, swatchId);
+		else if (canTry(swatchId)) onlocked(swatchId, region);
 	}
 
 	function selectRegion(index: number): void {
@@ -133,13 +153,13 @@
 					data-swatch-id={swatch.id}
 					data-locked={locked.has(swatch.id) ? "true" : "false"}
 					aria-pressed={colours[region] === swatch.id}
+					aria-disabled={locked.has(swatch.id) && !canTry(swatch.id) ? "true" : undefined}
 					aria-label={locked.has(swatch.id)
-						? `${swatchName(swatch.id)}, ${lockedLabel}`
+						? `${swatchName(swatch.id)}, ${lockedText(swatch.id)}`
 						: swatch.id}
-					title={locked.has(swatch.id) ? lockedLabel : undefined}
+					title={locked.has(swatch.id) ? lockedText(swatch.id) : undefined}
 					style="--swatch: {swatch.hex}"
-					onclick={() =>
-						locked.has(swatch.id) ? onlocked(swatch.id, region) : onpick(region, swatch.id)}
+					onclick={() => pickSwatch(swatch.id)}
 				></button>
 			{/each}
 		</div>

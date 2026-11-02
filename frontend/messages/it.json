@@ -636,5 +636,6 @@
 	"shop_palette_buy": "Compra palette",
 	"collection_palette_buy": "Compra palette",
 	"collection_palette_trying": "Provando questo colore",
-	"wardrobe_swatch_try_locked": "Colore bloccato: tocca per provarlo"
+	"wardrobe_swatch_try_locked": "Colore bloccato: tocca per provarlo",
+	"wardrobe_swatch_locked": "Colore bloccato"
 }

@@ -708,6 +708,22 @@ describe("AvatarSection locked colours", () => {
 		expect(storeAvatar.save).not.toHaveBeenCalled();
 	});
 
+	it("offers no try-on on a locked swatch whose palette is not on sale", async () => {
+		const catalogue = avatarFixture();
+		const neon = catalogue.palettes.find((palette) => palette.id === "uni:neon");
+		if (neon) neon.price = 0;
+		setCatalogueForTest(catalogue);
+		const { container } = render(AvatarSection, { props: { activeSlot: "shape" } });
+		flushSync();
+		await fireEvent.click(container.querySelector('[data-palette-id="uni:neon"]')!);
+
+		const locked = swatch(container, "uni:neon:hot");
+		expect(locked).toHaveAttribute("data-locked", "true");
+		expect(locked).toHaveAttribute("aria-disabled", "true");
+		expect(locked.getAttribute("aria-label")).not.toMatch(/try/i);
+		expect(locked.getAttribute("title")).not.toMatch(/try/i);
+	});
+
 	it("names the palette instead of the part in the palette bar", async () => {
 		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
 		flushSync();

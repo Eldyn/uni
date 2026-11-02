@@ -111,6 +111,27 @@ describe("ColourRow", () => {
 		expect(onpick).not.toHaveBeenCalled();
 	});
 
+	it("gives a locked swatch that cannot be tried on the plain locked treatment", async () => {
+		const onlocked = vi.fn();
+		const { container, onpick } = renderRow({
+			locked: new Set(["uni:neon:hot"]),
+			tryable: new Set<string>(),
+			plainLockedLabel: "Locked colour",
+			onlocked
+		});
+		await fireEvent.click(container.querySelector('[data-palette-id="uni:neon"]')!);
+
+		const locked = container.querySelector<HTMLButtonElement>('[data-swatch-id="uni:neon:hot"]')!;
+		expect(locked).toHaveAttribute("aria-label", "Hot, Locked colour");
+		expect(locked).toHaveAttribute("title", "Locked colour");
+		expect(locked).toHaveAttribute("aria-disabled", "true");
+		expect(locked).toHaveAttribute("data-locked", "true");
+
+		await fireEvent.click(locked);
+		expect(onlocked).not.toHaveBeenCalled();
+		expect(onpick).not.toHaveBeenCalled();
+	});
+
 	it("picks a swatch for the row's region", async () => {
 		const { container, onpick } = renderRow();
 		await fireEvent.click(container.querySelector('[data-region="1"]')!);

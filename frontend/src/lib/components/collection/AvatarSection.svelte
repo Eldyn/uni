@@ -149,6 +149,15 @@
 	});
 	/** The swatches from a paid palette the account does not own yet. */
 	const lockedSwatches = $derived(lockedSwatchIds(catalogue.palettes, ownedIds));
+	/** The locked swatches whose palette is on sale, so a tap can try them on. */
+	const tryableSwatches = $derived(
+		new Set(
+			[...lockedSwatches].filter((swatchId) => {
+				const palette = paletteOfSwatch(catalogue.palettes, swatchId);
+				return palette !== undefined && palettePrice(palette) !== null;
+			})
+		)
+	);
 	/**
 	 * The colour try-on on show: only while its swatch is locked and its
 	 * palette is on sale, so it never lingers without a Buy path.
@@ -300,6 +309,9 @@
 	const coloursLabel = $derived(shopItemText("wardrobe_colours", "Colours", locale));
 	const lockedLabel = $derived(
 		shopItemText("wardrobe_swatch_try_locked", "Locked colour: tap to try it on", locale)
+	);
+	const plainLockedLabel = $derived(
+		shopItemText("wardrobe_swatch_locked", "Locked colour", locale)
 	);
 	const palettesLabel = $derived(shopItemText("wardrobe_palettes", "Palettes", locale));
 
@@ -619,7 +631,9 @@
 								colours={[draft.skin]}
 								palettes={catalogue.palettes}
 								locked={lockedSwatches}
+								tryable={tryableSwatches}
 								{lockedLabel}
+								{plainLockedLabel}
 								paletteLabel={palettesLabel}
 								{noneLabel}
 								allowReset={false}
@@ -635,7 +649,9 @@
 								colours={colourChoice?.colours ?? []}
 								palettes={catalogue.palettes}
 								locked={lockedSwatches}
+								tryable={tryableSwatches}
 								{lockedLabel}
+								{plainLockedLabel}
 								paletteLabel={palettesLabel}
 								{noneLabel}
 								onlocked={(swatchId, region) => tryColour(target, region, swatchId)}

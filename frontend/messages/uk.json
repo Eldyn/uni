@@ -636,5 +636,6 @@
 	"shop_palette_buy": "Купити палітру",
 	"collection_palette_buy": "Купити палітру",
 	"collection_palette_trying": "Приміряння цього кольору",
-	"wardrobe_swatch_try_locked": "Заблокований колір: торкніться, щоб приміряти"
+	"wardrobe_swatch_try_locked": "Заблокований колір: торкніться, щоб приміряти",
+	"wardrobe_swatch_locked": "Заблокований колір"
 }

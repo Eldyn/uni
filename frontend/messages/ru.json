@@ -636,5 +636,6 @@
 	"shop_palette_buy": "Купить палитру",
 	"collection_palette_buy": "Купить палитру",
 	"collection_palette_trying": "Примерка этого цвета",
-	"wardrobe_swatch_try_locked": "Закрытый цвет: нажмите, чтобы примерить"
+	"wardrobe_swatch_try_locked": "Закрытый цвет: нажмите, чтобы примерить",
+	"wardrobe_swatch_locked": "Закрытый цвет"
 }

@@ -636,5 +636,6 @@
 	"shop_palette_buy": "购买配色",
 	"collection_palette_buy": "购买配色",
 	"collection_palette_trying": "正在试穿此颜色",
-	"wardrobe_swatch_try_locked": "未解锁颜色：点按即可试穿"
+	"wardrobe_swatch_try_locked": "未解锁颜色：点按即可试穿",
+	"wardrobe_swatch_locked": "未解锁颜色"
 }

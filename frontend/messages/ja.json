@@ -636,5 +636,6 @@
 	"shop_palette_buy": "パレットを購入",
 	"collection_palette_buy": "パレットを購入",
 	"collection_palette_trying": "このカラーを試着中",
-	"wardrobe_swatch_try_locked": "ロック中のカラー：タップして試着"
+	"wardrobe_swatch_try_locked": "ロック中のカラー：タップして試着",
+	"wardrobe_swatch_locked": "ロック中のカラー"
 }
