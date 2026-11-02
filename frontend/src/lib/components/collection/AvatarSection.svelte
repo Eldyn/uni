@@ -436,7 +436,7 @@
 	}
 
 	function pickColour(target: AvatarSlot, region: number, swatchId: string): void {
-		if (colourTryOn?.target === target) colourTryOn = null;
+		if (colourTryOn?.target === target && colourTryOn.region === region) colourTryOn = null;
 		const tried = tryOns[target];
 		if (target !== "shape" && tried) {
 			const next = setColour(outfit, target, region, swatchId).slots[target];

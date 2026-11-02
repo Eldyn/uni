@@ -562,6 +562,25 @@ describe("AvatarSection locked colours", () => {
 		expect(screen.queryByText("Trying this colour")).toBeNull();
 	});
 
+	it("keeps the tried colour when an owned swatch is picked in another region", async () => {
+		shopMock.owned = new Set([...STARTERS, "uni:motif_patches"]);
+		storeAvatar.loadout = savedLook({
+			motif: { item: "uni:motif_patches", colours: ["basic:red", "basic:red"] }
+		});
+		const { container } = render(AvatarSection, { props: { activeSlot: "motif" } });
+		flushSync();
+
+		await tryLocked(container);
+		await fireEvent.click(container.querySelector('.colour-region[data-region="1"]')!);
+		await fireEvent.click(container.querySelector('[data-palette-id="basic"]')!);
+		await fireEvent.click(swatch(container, "basic:green"));
+
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		expect(savedCalls()[0].slots.motif?.colours).toEqual(["basic:red", "basic:green"]);
+		expect(screen.getByText("Trying this colour")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: /buy palette/i })).toBeInTheDocument();
+	});
+
 	it("never saves the tried colour with an unrelated owned equip", async () => {
 		shopMock.owned = new Set([...STARTERS, "uni:hat_cap"]);
 		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
