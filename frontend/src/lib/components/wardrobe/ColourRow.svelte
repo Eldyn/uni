@@ -7,8 +7,8 @@
 <script lang="ts">
 	import PalettePicker from "$components/wardrobe/PalettePicker.svelte";
 	import { defaultPaletteId } from "$lib/avatar/palettes";
-	import { swatchName } from "$lib/shop/swatchText";
 	import type { Palette } from "$lib/avatar/types";
+	import { swatchName } from "$lib/shop/swatchText";
 
 	let {
 		regions,
