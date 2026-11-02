@@ -61,6 +61,14 @@ describe("PaletteCard", () => {
 		expect(container.querySelector(".pixel-bordered")).toBeNull();
 	});
 
+	it("names the card by the palette, not by its decorative preview", () => {
+		renderCard();
+
+		const card = screen.getByRole("button");
+		expect(card.querySelector(".palette-card-art")).toHaveAttribute("aria-hidden", "true");
+		expect(card).toHaveAccessibleName(/^Neon/);
+	});
+
 	it("prices the palette itself, not its cheapest swatch", () => {
 		renderCard({ palette: { ...PALETTE, price: 900 } });
 

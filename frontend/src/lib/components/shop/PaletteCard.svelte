@@ -53,7 +53,7 @@
 	onkeydown={activate}
 >
 	<RarityFrame rarity={paletteRarity(palette)}>
-		<span class="palette-card-art">
+		<span class="palette-card-art" aria-hidden="true">
 			<PalettePreview {palette} mode="strip" {viewer} {owned} cellSize={CARD_CELL_SIZE} />
 		</span>
 		<span class="palette-card-footer">
