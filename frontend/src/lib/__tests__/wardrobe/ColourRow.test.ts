@@ -70,21 +70,31 @@ describe("ColourRow", () => {
 		];
 		expect(locked.length).toBeGreaterThan(0);
 		for (const swatch of locked) {
-			expect(swatch).toHaveAttribute("aria-disabled", "true");
+			expect(swatch).not.toHaveAttribute("aria-disabled");
 			expect(swatch.dataset.swatchId).toBe("uni:neon:hot");
 		}
 	});
 
-	it("shows a slash and a buy prompt, and no lock icon, on a locked swatch", async () => {
+	it("shows a slash and a try-on prompt, and no lock icon, on a locked swatch", async () => {
+		const { container } = renderRow({ locked: new Set(["uni:neon:hot"]) });
+		await fireEvent.click(container.querySelector('[data-palette-id="uni:neon"]')!);
+
+		const locked = container.querySelector<HTMLButtonElement>('[data-swatch-id="uni:neon:hot"]');
+		expect(locked).toHaveAttribute("title", "Locked colour: tap to try it on");
+		expect(locked?.querySelector(".pixelart-icons-font-lock")).toBeNull();
+	});
+
+	it("names each locked swatch with its colour and keeps it operable", async () => {
 		const { container } = renderRow({
 			locked: new Set(["uni:neon:hot"]),
-			lockedLabel: "Buy this color in the Shop"
+			lockedLabel: "Locked colour: tap to try it on"
 		});
 		await fireEvent.click(container.querySelector('[data-palette-id="uni:neon"]')!);
 
 		const locked = container.querySelector<HTMLButtonElement>('[data-swatch-id="uni:neon:hot"]');
-		expect(locked).toHaveAttribute("title", "Buy this color in the Shop");
-		expect(locked?.querySelector(".pixelart-icons-font-lock")).toBeNull();
+		expect(locked).toHaveAttribute("aria-label", "Hot, Locked colour: tap to try it on");
+		expect(locked).not.toHaveAttribute("aria-disabled");
+		expect(locked).toHaveAttribute("data-locked", "true");
 	});
 
 	it("reports a locked swatch with its id and region instead of picking it", async () => {

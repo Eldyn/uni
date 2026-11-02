@@ -1,11 +1,13 @@
 <!-- A tint item's colours as region chips, a palette picker, and the swatch
      grid of the selected palette only. A swatch from a paid palette the
      account does not own is locked (dimmed with a diagonal slash); a click
-     reports it through `onlocked` instead of picking it. When `skinFirst` is set (a motif) the skin colour is shown as a
-     locked chip, so only the later regions are pickable. -->
+     reports it through `onlocked` instead of picking it. When `skinFirst` is
+     set (a motif) the skin colour is shown as a locked chip, so only the
+     later regions are pickable. -->
 <script lang="ts">
 	import PalettePicker from "$components/wardrobe/PalettePicker.svelte";
 	import { defaultPaletteId } from "$lib/avatar/palettes";
+	import { swatchName } from "$lib/shop/swatchText";
 	import type { Palette } from "$lib/avatar/types";
 
 	let {
@@ -16,7 +18,7 @@
 		label,
 		regionLabels = [],
 		locked = new Set<string>(),
-		lockedLabel = "Buy this color in the Shop",
+		lockedLabel = "Locked colour: tap to try it on",
 		onlocked = () => {},
 		skinFirst = false,
 		skinHex = "#000000",
@@ -131,8 +133,9 @@
 					data-swatch-id={swatch.id}
 					data-locked={locked.has(swatch.id) ? "true" : "false"}
 					aria-pressed={colours[region] === swatch.id}
-					aria-disabled={locked.has(swatch.id) ? "true" : undefined}
-					aria-label={locked.has(swatch.id) ? lockedLabel : swatch.id}
+					aria-label={locked.has(swatch.id)
+						? `${swatchName(swatch.id)}, ${lockedLabel}`
+						: swatch.id}
 					title={locked.has(swatch.id) ? lockedLabel : undefined}
 					style="--swatch: {swatch.hex}"
 					onclick={() =>
