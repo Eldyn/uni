@@ -1545,6 +1545,24 @@ describe("ShopScreen nav context", () => {
 		expect(storeNavigation.back).toHaveBeenCalledOnce();
 	});
 
+	it("goes back from the item purchase modal, then the item view", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await openPurchase(container, "uni:hat_cap");
+
+		storeNavContext.current?.onBack();
+		flushSync();
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(itemView(container)).toBeInTheDocument();
+		expect(shopMock.buy).not.toHaveBeenCalled();
+
+		storeNavContext.current?.onBack();
+		flushSync();
+		expect(container.querySelector(".item-view")).toBeNull();
+		expect(container.querySelector("[data-hero-id]")).toBeTruthy();
+		expect(storeNavigation.back).not.toHaveBeenCalled();
+	});
+
 	it("goes back from an item view opened in a type grid to that grid", async () => {
 		const { container } = render(ShopScreen);
 		flushSync();
