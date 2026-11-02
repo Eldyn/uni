@@ -65,17 +65,30 @@ function setVisibility(state: DocumentVisibilityState): void {
 	document.dispatchEvent(new Event("visibilitychange"));
 }
 
+const motionListeners = new Set<() => void>();
+let reducedMotion = false;
+
 function preferReducedMotion(reduce: boolean): void {
+	reducedMotion = reduce;
+	motionListeners.clear();
 	window.matchMedia = ((query: string) => ({
-		matches: reduce && query.includes("prefers-reduced-motion: reduce"),
+		get matches() {
+			return reducedMotion && query.includes("prefers-reduced-motion: reduce");
+		},
 		media: query,
 		onchange: null,
 		addListener: () => {},
 		removeListener: () => {},
-		addEventListener: () => {},
-		removeEventListener: () => {},
+		addEventListener: (_type: string, listener: () => void) => motionListeners.add(listener),
+		removeEventListener: (_type: string, listener: () => void) => motionListeners.delete(listener),
 		dispatchEvent: () => true
-	})) as typeof window.matchMedia;
+	})) as unknown as typeof window.matchMedia;
+}
+
+/** Flips the reduced-motion preference and tells every listener. */
+function changeReducedMotion(reduce: boolean): void {
+	reducedMotion = reduce;
+	for (const listener of motionListeners) listener();
 }
 
 beforeEach(() => {
@@ -202,6 +215,44 @@ describe("PalettePreview cycle", () => {
 		await vi.advanceTimersByTimeAsync(3000);
 		expect(cycleRoot(container).dataset.step).toBe("0");
 		expect(lastBake().skin).toBe("uni:neon:hot");
+	});
+
+	it("stops on the first swatch when motion becomes reduced, and resumes after", async () => {
+		const { container, unmount } = render(PalettePreview, {
+			palette: NEON,
+			mode: "cycle",
+			viewer: VIEWER,
+			owned: NOTHING_OWNED
+		});
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(cycleRoot(container).dataset.step).toBe("1");
+
+		changeReducedMotion(true);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(vi.getTimerCount()).toBe(0);
+		expect(cycleRoot(container).dataset.step).toBe("0");
+
+		changeReducedMotion(false);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(cycleRoot(container).dataset.step).toBe("1");
+
+		unmount();
+		expect(motionListeners.size).toBe(0);
+	});
+
+	it("starts the cycle when reduced motion is turned off", async () => {
+		preferReducedMotion(true);
+		const { container } = render(PalettePreview, {
+			palette: NEON,
+			mode: "cycle",
+			viewer: VIEWER,
+			owned: NOTHING_OWNED
+		});
+		expect(vi.getTimerCount()).toBe(0);
+
+		changeReducedMotion(false);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(cycleRoot(container).dataset.step).toBe("1");
 	});
 
 	it("draws no frame around the avatar", () => {

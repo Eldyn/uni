@@ -113,16 +113,16 @@
 
 	const samples = $derived(mode === "samples" && firstSwatch ? sampleItems(owned, baseShape) : []);
 
-	function prefersReducedMotion(): boolean {
-		return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-	}
-
+	// INFO: the cycle runs only while the page is visible and motion is not
+	// reduced; a reduced-motion change mid-cycle stops it on the first swatch.
 	$effect(() => {
 		const swatchCount = swatches.length;
-		if (mode !== "cycle" || swatchCount < 2 || prefersReducedMotion()) return;
+		if (mode !== "cycle" || swatchCount < 2) return;
 
+		const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 		let timer: ReturnType<typeof setInterval> | null = null;
 		const start = () => {
+			if (reducedMotion?.matches || document.visibilityState === "hidden") return;
 			timer ??= setInterval(() => {
 				step = (step + 1) % swatchCount;
 			}, CYCLE_STEP_MS);
@@ -135,12 +135,20 @@
 			if (document.visibilityState === "hidden") stop();
 			else start();
 		};
+		const onMotionChange = () => {
+			if (reducedMotion?.matches) {
+				stop();
+				step = 0;
+			} else start();
+		};
 
-		if (document.visibilityState !== "hidden") start();
+		start();
 		document.addEventListener("visibilitychange", onVisibilityChange);
+		reducedMotion?.addEventListener?.("change", onMotionChange);
 		return () => {
 			stop();
 			document.removeEventListener("visibilitychange", onVisibilityChange);
+			reducedMotion?.removeEventListener?.("change", onMotionChange);
 		};
 	});
 
