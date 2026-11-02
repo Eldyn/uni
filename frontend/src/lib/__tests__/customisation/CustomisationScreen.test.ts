@@ -560,6 +560,69 @@ describe("CustomisationScreen nav context", () => {
 		expect(storeNavigation.back).not.toHaveBeenCalled();
 	});
 
+	it("Back closes a type section's purchase modal before it leaves", async () => {
+		const { container } = renderSection("cards");
+		await fireEvent.click(tile(container, BACK_ID));
+		flushSync();
+		await fireEvent.click(screen.getByRole("button", { name: /^Buy/ }));
+		flushSync();
+
+		storeNavContext.current?.onBack();
+		flushSync();
+
+		expect(container.ownerDocument.querySelector("[data-purchase-confirm]")).toBeNull();
+		expect(storeNavigation.back).not.toHaveBeenCalled();
+
+		storeNavContext.current?.onBack();
+		expect(storeNavigation.back).toHaveBeenCalledOnce();
+	});
+
+	it("Back closes the palette purchase modal before it leaves", async () => {
+		const { container } = renderSection("palettes");
+		await fireEvent.click(
+			container.querySelector<HTMLElement>('.palette-tile[data-palette-id="uni:neon"]')!
+		);
+		flushSync();
+		await fireEvent.click(screen.getByRole("button", { name: /^Buy/ }));
+		flushSync();
+		expect(container.ownerDocument.querySelector("[data-purchase-confirm]")).not.toBeNull();
+
+		storeNavContext.current?.onBack();
+		flushSync();
+
+		expect(container.ownerDocument.querySelector("[data-purchase-confirm]")).toBeNull();
+		expect(storeNavigation.back).not.toHaveBeenCalled();
+
+		storeNavContext.current?.onBack();
+		expect(storeNavigation.back).toHaveBeenCalledOnce();
+	});
+
+	it("Back closes the avatar Buy palette modal, then the slot, then the screen", async () => {
+		storeNavigation.openWardrobe("shape");
+		const { container } = renderSection("avatar");
+		await fireEvent.click(container.querySelector<HTMLElement>('[data-palette-id="uni:neon"]')!);
+		await fireEvent.click(container.querySelector<HTMLElement>('[data-swatch-id="uni:neon:hot"]')!);
+		flushSync();
+		await fireEvent.click(screen.getByRole("button", { name: /buy palette/i }));
+		flushSync();
+		expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+		storeNavContext.current?.onBack();
+		flushSync();
+
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(avatarView(container)).toBe("shape");
+
+		storeNavContext.current?.onBack();
+		flushSync();
+
+		expect(avatarView(container)).toBe("list");
+		expect(storeNavigation.back).not.toHaveBeenCalled();
+
+		storeNavContext.current?.onBack();
+		expect(storeNavigation.back).toHaveBeenCalledOnce();
+	});
+
 	it("goes back through the navigation store from a type section", () => {
 		renderSection("cards");
 

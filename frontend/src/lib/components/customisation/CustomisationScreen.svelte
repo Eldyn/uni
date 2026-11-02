@@ -2,7 +2,8 @@
      nav. Avatar is the wardrobe; cards, board and rules list their items with
      an action bar for the picked one; palettes lists the paid palettes; the
      other sections are coming soon.
-     The nav's Back first leaves an open avatar slot, then the screen. -->
+     The nav's Back first closes an open purchase modal, then leaves an open
+     avatar slot, then the screen. -->
 <script lang="ts">
 	import { onMount, untrack } from "svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
@@ -51,6 +52,7 @@
 	let selectedRuleSet = $state<RuleSetItem | null>(null);
 	let selectedPaletteId = $state<string | null>(null);
 	let equipFailed = $state(false);
+	let avatarSection = $state<ReturnType<typeof AvatarSection> | undefined>();
 
 	let confirming = $state<ShopEntry | null>(null);
 	let buying = $state(false);
@@ -117,6 +119,11 @@
 	}
 
 	function goBack(): void {
+		if (confirming) {
+			closeConfirm();
+			return;
+		}
+		if (storeShopSpace.section === "avatar" && avatarSection?.back()) return;
 		if (storeShopSpace.section === "avatar" && activeSlot !== null) {
 			activeSlot = null;
 			return;
@@ -316,7 +323,11 @@
 
 	<div class="collection-body" data-section={section}>
 		{#if section === "avatar"}
-			<AvatarSection {activeSlot} onslotchange={(slot) => (activeSlot = slot)} />
+			<AvatarSection
+				bind:this={avatarSection}
+				{activeSlot}
+				onslotchange={(slot) => (activeSlot = slot)}
+			/>
 		{:else if TABLE_SECTIONS.has(section)}
 			<div class="collection-table">
 				<TypeSection

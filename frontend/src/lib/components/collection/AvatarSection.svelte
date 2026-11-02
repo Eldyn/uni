@@ -525,6 +525,13 @@
 		buyError = null;
 	}
 
+	/** The nav's Back: closes an open purchase modal; true when it did. */
+	export function back(): boolean {
+		if (!confirming) return false;
+		closeConfirm();
+		return true;
+	}
+
 	function registerFromCollection(): void {
 		closeConfirm();
 		storeNavigation.gotoAuth("register");
