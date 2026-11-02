@@ -2,8 +2,9 @@
      shelf rows; every other feed, a type tile or a See all opens one titled
      grid with the rarity and name filters above it. A card opens the item view
      (or a palette card the palette view) in place of the feed; their Buy opens
-     the purchase modal over the top. It reads the catalogue and the mock economy. The balance lives in the
-     TopBar's chip; the screen keeps a local copy only to dress the modals. -->
+     the purchase modal over the top. It reads the catalogue and the mock
+     economy. The balance lives in the TopBar's chip; the screen keeps a local
+     copy only to dress the modals. -->
 <script lang="ts">
 	import { getCatalogue } from "$lib/avatar/catalogue";
 	import { itemPreviewLoadout, storefrontBase } from "$lib/avatar/previewLoadout";
