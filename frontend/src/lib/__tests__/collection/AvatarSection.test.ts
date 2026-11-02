@@ -631,6 +631,44 @@ describe("AvatarSection locked colours", () => {
 		expect(savedCalls()[0].skin).toBe("uni:neon:hot");
 	});
 
+	it("never saves the bought colour when the try-on changed during the resync", async () => {
+		shopMock.buy.mockResolvedValue({ ok: true, balance: 1250 });
+		const resync = deferred<void>();
+		const { container } = render(AvatarSection, { props: { activeSlot: "shape" } });
+		flushSync();
+		shopMock.fetchMine.mockImplementation(async () => {
+			await resync.promise;
+			shopMock.owned = new Set([...shopMock.owned, "uni:neon"]);
+		});
+
+		await tryLocked(container);
+		await fireEvent.click(screen.getByRole("button", { name: /buy palette/i }));
+		await confirmDialog();
+		await vi.waitFor(() => expect(shopMock.fetchMine).toHaveBeenCalled());
+		await fireEvent.click(swatch(container, "uni:neon:volt"));
+		flushSync();
+		resync.resolve();
+		await settle();
+
+		expect(JSON.stringify(savedCalls())).not.toContain("uni:neon:hot");
+	});
+
+	it("keeps the colour a try-on when the resync fails", async () => {
+		shopMock.buy.mockResolvedValue({ ok: true, balance: 1250 });
+		const { container } = render(AvatarSection, { props: { activeSlot: "shape" } });
+		flushSync();
+		shopMock.fetchMine.mockRejectedValue(new Error("offline"));
+
+		await tryLocked(container);
+		await fireEvent.click(screen.getByRole("button", { name: /buy palette/i }));
+		await confirmDialog();
+		await vi.waitFor(() => expect(shopMock.fetchMine).toHaveBeenCalled());
+		await settle();
+
+		expect(storeAvatar.save).not.toHaveBeenCalled();
+		expect(screen.getByText("Trying this colour")).toBeInTheDocument();
+	});
+
 	it("drops the tried colour when its palette becomes owned another way", async () => {
 		shopMock.buy.mockImplementation(async (id: string) => {
 			shopMock.owned = new Set([...shopMock.owned, id, "uni:neon"]);

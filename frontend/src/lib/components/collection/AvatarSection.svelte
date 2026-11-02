@@ -171,6 +171,8 @@
 	let equipFailed = $state(false);
 	let saveToken = 0;
 	let confirmedToken = 0;
+	/** Set on unmount, so a purchase that settles late changes nothing. */
+	let unmounted = false;
 
 	let confirming = $state<CatalogueItem | Palette | null>(null);
 	let buying = $state(false);
@@ -438,6 +440,10 @@
 		colourTryOn = { target, region, swatchId };
 	}
 
+	function sameColour(a: ColourTryOn | null, b: ColourTryOn): boolean {
+		return a?.target === b.target && a.region === b.region && a.swatchId === b.swatchId;
+	}
+
 	function isPalette(entry: CatalogueItem | Palette): entry is Palette {
 		return "swatches" in entry;
 	}
@@ -479,10 +485,17 @@
 				return;
 			}
 			// INFO: an owned set that still lacks the palette keeps the colour
-			// a try-on and resyncs, so worn never holds a locked swatch.
+			// a try-on and resyncs, so worn never holds a locked swatch. A
+			// colour changed or a section left during the resync stays unsaved.
 			if (lockedSwatches.has(colour.swatchId)) {
-				await storeShop.fetchMine?.();
+				try {
+					await storeShop.fetchMine?.();
+				} catch {
+					// WARN: a failed resync leaves the colour a try-on.
+				}
+				if (unmounted) return;
 				ownedVersion++;
+				if (!sameColour(colourTryOn, colour)) return;
 				if (lockedSwatches.has(colour.swatchId)) return;
 			}
 			pickColour(colour.target, colour.region, colour.swatchId);
@@ -520,6 +533,7 @@
 			}
 		}
 		return () => {
+			unmounted = true;
 			tryOns = {};
 			colourTryOn = null;
 			onleave?.();
