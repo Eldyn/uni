@@ -1365,6 +1365,28 @@ describe("ShopScreen", () => {
 		expect(within(cardFor(container, "uni:neon")).getByText("OWNED")).toBeInTheDocument();
 	});
 
+	it("moves focus to the first shelf card once the bought palette's row is gone", async () => {
+		shopMock.buy.mockImplementation(async (id: string): Promise<BuyResult> => {
+			shopMock.owned.add(id);
+			return { ok: true, balance: 1250 };
+		});
+		const { container } = render(ShopScreen);
+		flushSync();
+		row(container, "palettes").querySelector<HTMLElement>(".palette-card")!.focus();
+
+		const dialog = await openPalettePurchase(container);
+		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
+		await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		await fireEvent.click(
+			within(paletteView(container)).getByRole("button", { name: "Back to shop" })
+		);
+
+		expect(rowIds(container)).not.toContain("palettes");
+		const firstCard = container.querySelector('[data-row-id] [data-item-id][tabindex="0"]');
+		expect(firstCard).toBeTruthy();
+		await vi.waitFor(() => expect(document.activeElement).toBe(firstCard));
+	});
+
 	it("keeps the palette modal open with the reason when a buy fails", async () => {
 		shopMock.buy.mockResolvedValue({ ok: false, reason: "insufficient_cash" });
 		const { container } = render(ShopScreen);

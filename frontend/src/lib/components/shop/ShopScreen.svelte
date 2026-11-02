@@ -295,10 +295,15 @@
 	/** Back on Home lands on the first shelf card, else the first type tile. */
 	async function focusHome(): Promise<void> {
 		await tick();
-		const target =
+		homeFocusTarget()?.focus();
+	}
+
+	function homeFocusTarget(): HTMLElement | undefined {
+		return (
 			mainEl?.querySelector<HTMLElement>('[data-row-id] [data-item-id][tabindex="0"]') ??
-			mainEl?.querySelector<HTMLElement>(".type-tile");
-		target?.focus();
+			mainEl?.querySelector<HTMLElement>(".type-tile") ??
+			undefined
+		);
 	}
 
 	function openType(type: ShopType): void {
@@ -352,7 +357,11 @@
 			triggerEl.focus();
 			return;
 		}
-		findTrigger(id)?.focus();
+		// INFO: a buy can drop the trigger's row (the last palette for sale
+		// empties the Home Palettes row), so focus falls back to the feed.
+		const target =
+			findTrigger(id) ?? mainEl?.querySelector<HTMLElement>(".feed-title") ?? homeFocusTarget();
+		target?.focus();
 	}
 
 	/** Shows the entry in the item view in place of the feed. */
