@@ -28,6 +28,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 - **Shop layout** — the section list is an icon rail on the secondary sidebar colour, and item cards are square with the name centered at the top of the bottom strip, above price and wishlist. The grid is six columns wide, four at the medium breakpoint and three at the narrow one.
 - **Contextual Shop navigation** — Shop and My Collection share one space with its own navigation: a secondary sidebar on wide and landscape screens, and a contextual bottom bar with More and Back on phones. The top bar title swaps between Shop and My Collection. Customisation is renamed My Collection at `/collection`; old `/customisation` and `/wardrobe` links redirect there. Back returns to the home screen when there is no in-app history.
 - **Shop preview** — the storefront keeps the display body and wears the player's own decorations plus the viewed item, and it no longer changes after a purchase.
+- **Whole palettes only** — the Shop no longer sells single colours; you buy a whole palette, which unlocks all of its colours.
 
 ### Fixed
 
