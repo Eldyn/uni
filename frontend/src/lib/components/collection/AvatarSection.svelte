@@ -63,7 +63,7 @@
 		slotCount
 	} from "$lib/collection/collectionRows";
 	import { previewModesFor } from "$lib/shop/itemView";
-	import { rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
+	import { paletteRarity, rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
 	import { rovingFocus } from "$lib/shop/rovingFocus";
 	import type { BuyFailure } from "$lib/shop/shopBackend";
 	import { storeShop } from "$lib/stores/shop.svelte";
@@ -147,10 +147,21 @@
 		}
 		return look;
 	});
+	/** The swatches from a paid palette the account does not own yet. */
+	const lockedSwatches = $derived(lockedSwatchIds(catalogue.palettes, ownedIds));
+	/**
+	 * The colour try-on on show: only while its swatch is locked and its
+	 * palette is on sale, so it never lingers without a Buy path.
+	 */
+	const shownColour = $derived.by(() => {
+		if (!colourTryOn || !lockedSwatches.has(colourTryOn.swatchId)) return null;
+		const palette = paletteOfSwatch(catalogue.palettes, colourTryOn.swatchId);
+		return palette && palettePrice(palette) !== null ? colourTryOn : null;
+	});
 	/** The stage's look: the outfit with the locked colour on show. */
 	const draft = $derived(
-		colourTryOn
-			? setColour(outfit, colourTryOn.target, colourTryOn.region, colourTryOn.swatchId)
+		shownColour
+			? setColour(outfit, shownColour.target, shownColour.region, shownColour.swatchId)
 			: outfit
 	);
 	const tryingOn = $derived(hasTryOn(draft, ownedIds));
@@ -180,6 +191,10 @@
 	function domIdOf(id: string | null): string | null {
 		const item = itemById(id);
 		return item ? publicItemId(item, ownedIds, catalogue) : id;
+	}
+
+	function paletteName(palette: Palette): string {
+		return shopItemText(`shop_palette_${palette.id.replaceAll(":", "_")}`, palette.name, locale);
 	}
 
 	function slotLabel(def: AvatarSlotDef): string {
@@ -224,10 +239,10 @@
 	const focusItem = $derived(itemById(focusId));
 
 	/** True while the open slot shows a locked colour. */
-	const tryingColour = $derived(colourTryOn !== null && colourTryOn.target === slot);
+	const tryingColour = $derived(shownColour !== null && shownColour.target === slot);
 	/** The palette that sells the colour on show, while the account lacks it. */
 	const colourPalette = $derived.by(() => {
-		const palette = paletteOfSwatch(catalogue.palettes, colourTryOn?.swatchId);
+		const palette = paletteOfSwatch(catalogue.palettes, shownColour?.swatchId);
 		return palette && isPaletteBuyable(palette, ownedIds) ? palette : undefined;
 	});
 	const colourPrice = $derived(colourPalette ? (palettePrice(colourPalette) ?? 0) : 0);
@@ -247,9 +262,6 @@
 
 	const swatches = $derived<Swatch[]>(catalogue.palettes.flatMap((palette) => palette.swatches));
 	const skinHex = $derived(swatches.find((swatch) => swatch.id === draft.skin)?.hex ?? "#000000");
-
-	/** Swatches from a paid palette the account does not own yet. */
-	const lockedSwatches = $derived(lockedSwatchIds(catalogue.palettes, ownedIds));
 
 	const colourSlot = $derived(slot === null || slot === "shape" ? null : slot);
 	const colourChoice = $derived(colourSlot === null ? undefined : draft.slots[colourSlot]);
@@ -285,7 +297,7 @@
 	const skinLabel = $derived(shopItemText("wardrobe_skin", "Skin", locale));
 	const coloursLabel = $derived(shopItemText("wardrobe_colours", "Colours", locale));
 	const lockedLabel = $derived(
-		shopItemText("wardrobe_swatch_locked", "Buy this color in the Shop", locale)
+		shopItemText("wardrobe_swatch_try_locked", "Locked colour: tap to try it on", locale)
 	);
 	const palettesLabel = $derived(shopItemText("wardrobe_palettes", "Palettes", locale));
 
@@ -463,9 +475,17 @@
 		confirming = null;
 		if (isPalette(entry)) {
 			const colour = colourTryOn;
-			if (colour && paletteOfSwatch(catalogue.palettes, colour.swatchId)?.id === entry.id) {
-				pickColour(colour.target, colour.region, colour.swatchId);
+			if (!colour || paletteOfSwatch(catalogue.palettes, colour.swatchId)?.id !== entry.id) {
+				return;
 			}
+			// INFO: an owned set that still lacks the palette keeps the colour
+			// a try-on and resyncs, so worn never holds a locked swatch.
+			if (lockedSwatches.has(colour.swatchId)) {
+				await storeShop.fetchMine?.();
+				ownedVersion++;
+				if (lockedSwatches.has(colour.swatchId)) return;
+			}
+			pickColour(colour.target, colour.region, colour.swatchId);
 			return;
 		}
 		const item = entry;
@@ -617,16 +637,27 @@
 
 					<div class="slot-action">
 						<div class="action-info">
-							<p class="action-name">{focusItem ? itemName(focusItem) : noneLabel}</p>
-							{#if focusItem && !isLockedSecret(focusItem, ownedIds)}
+							{#if actionMode === "palette" && colourPalette}
+								{@const rarity = paletteRarity(colourPalette)}
+								<p class="action-name">{paletteName(colourPalette)}</p>
 								<span
 									class="action-rarity pixel-bordered"
-									style="--pc-fill: {rarityLabelColour(focusItem.rarity)}"
+									style="--pc-fill: {rarityLabelColour(rarity)}"
 								>
-									{shopItemText(rarityLabelKey(focusItem.rarity), focusItem.rarity, locale)}
+									{shopItemText(rarityLabelKey(rarity), rarity, locale)}
 								</span>
-							{:else if focusItem?.secret}
-								<p class="action-hint">{focusItem.secret.hint}</p>
+							{:else}
+								<p class="action-name">{focusItem ? itemName(focusItem) : noneLabel}</p>
+								{#if focusItem && !isLockedSecret(focusItem, ownedIds)}
+									<span
+										class="action-rarity pixel-bordered"
+										style="--pc-fill: {rarityLabelColour(focusItem.rarity)}"
+									>
+										{shopItemText(rarityLabelKey(focusItem.rarity), focusItem.rarity, locale)}
+									</span>
+								{:else if focusItem?.secret}
+									<p class="action-hint">{focusItem.secret.hint}</p>
+								{/if}
 							{/if}
 							{#if tryingColour}
 								<span class="action-trying">{colourTryingLabel}</span>
