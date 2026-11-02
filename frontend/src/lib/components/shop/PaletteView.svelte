@@ -91,20 +91,22 @@
 			</div>
 		</div>
 
-		<div class="action-bar">
-			{#if paletteOwned}
-				<button type="button" class="btn item-action" data-state="owned" disabled>
-					<span class="action-label">{ownedLabel}</span>
-				</button>
-			{:else if price !== null}
-				<button type="button" class="btn item-action" data-state="buy" onclick={onbuy}>
-					<span class="action-label">{buyLabel}</span>
-					<span class="action-price">
-						<BlankIcon label={currencyName} />{price}
-					</span>
-				</button>
-			{/if}
-		</div>
+		{#if paletteOwned || price !== null}
+			<div class="action-bar">
+				{#if paletteOwned}
+					<button type="button" class="btn item-action" data-state="owned" disabled>
+						<span class="action-label">{ownedLabel}</span>
+					</button>
+				{:else}
+					<button type="button" class="btn item-action" data-state="buy" onclick={onbuy}>
+						<span class="action-label">{buyLabel}</span>
+						<span class="action-price">
+							<BlankIcon label={currencyName} />{price}
+						</span>
+					</button>
+				{/if}
+			</div>
+		{/if}
 	</div>
 </section>
 

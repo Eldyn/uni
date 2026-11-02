@@ -114,6 +114,12 @@ describe("PaletteView", () => {
 		expect(onbuy).not.toHaveBeenCalled();
 	});
 
+	it("shows no action bar for an unowned palette that is not on sale", () => {
+		const { container } = renderView({ palette: { ...NEON, price: 0 } });
+
+		expect(container.querySelector(".action-bar")).toBeNull();
+	});
+
 	it("never offers a wishlist control", () => {
 		const { container } = renderView();
 
