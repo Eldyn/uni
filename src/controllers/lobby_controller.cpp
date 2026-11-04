@@ -97,30 +97,36 @@ match::modload::DeckDef DeckDefFromSnapshot(const json& deck) {
 }
 
 /**
- * @brief Expands the freestyle data deck for a lobby's count tuning.
+ * @brief Expands the freestyle data deck from the deck settings bag.
  *
- * Freestyle lobbies carry no deck snapshot, so `uni:classic` is expanded from
- * the loaded mods with the lobby's scalar `count_*` fields as the deck
- * settings. The base mod is seeded by the expansion; the lobby's toggled
- * `active_mods` are appended by the caller.
+ * Freestyle lobbies carry no card snapshot, so `uni:classic` is expanded from
+ * the loaded mods. The base mod's declared defaults seed the tuning values and
+ * any entries in the snapshot's `settings` bag override them, so nothing is
+ * hard-coded here. The base mod is seeded by the expansion; the lobby's
+ * toggled `active_mods` are appended by the caller.
  *
  * @param mods     Loaded mods whose card schema expands the deck.
- * @param settings Lobby settings holding the `count_*` tuning.
+ * @param settings Lobby settings holding the deck snapshot / settings bag.
  * @param error    Receives the first diagnostic when the expansion fails.
  * @return DeckDef The expanded deck, or an empty deck with `error` set.
  */
 match::modload::DeckDef ExpandFreestyleDeck(
     const std::vector<match::modload::LoadedMod>& mods,
     const LobbySettings& settings, std::string& error) {
-    const std::map<std::string, std::int64_t> counts{
-        {"uni:count_zeros", settings.count_zeros},
-        {"uni:count_numbered", settings.count_numbered},
-        {"uni:count_skips", settings.count_skips},
-        {"uni:count_reverses", settings.count_reverses},
-        {"uni:count_draw_two", settings.count_draw_two},
-        {"uni:count_wild", settings.count_wild},
-        {"uni:count_wild_draw_four", settings.count_wild_draw_four},
-    };
+    std::map<std::string, std::int64_t> counts;
+    for (const match::modload::LoadedMod& mod : mods) {
+        if (!match::modload::IsBaseModId(mod.manifest.id)) continue;
+        counts = match::modload::DefaultSettings(mod);
+        break;
+    }
+    const auto bag = settings.deck.find("settings");
+    if (bag != settings.deck.end() && bag->is_object()) {
+        for (auto entry = bag->begin(); entry != bag->end(); ++entry) {
+            if (entry.value().is_number_integer()) {
+                counts[entry.key()] = entry.value().get<std::int64_t>();
+            }
+        }
+    }
     return match::modload::ExpandDeckDef(mods, "uni:classic", {"uni"}, counts,
                                          error);
 }

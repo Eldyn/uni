@@ -44,14 +44,7 @@ export function makeLobby(overrides?: Partial<Lobby>): Lobby {
 		bot_count: 0,
 		bot_mode: 0 as BotTakeoverMode,
 		allow_bot_takeover: false,
-		allow_bot_replacement: false,
-		count_zeros: 1,
-		count_numbered: 2,
-		count_skips: 2,
-		count_reverses: 2,
-		count_draw_two: 2,
-		count_wild: 4,
-		count_wild_draw_four: 4
+		allow_bot_replacement: false
 	};
 	const members: LobbyMember[] = [
 		{ username: "player1", is_connected: true, is_host: true, is_bot: false, is_ready: false },

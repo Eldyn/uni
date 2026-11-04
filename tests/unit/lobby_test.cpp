@@ -58,13 +58,7 @@ TEST_CASE("lobby: Sanitize clamps starting_cards down when it would exceed the d
     LobbySettings settings;
     settings.max_players = contract::kMaxLobbyMembers;
     settings.starting_cards = contract::kStartingCardsMax;
-    settings.count_zeros = 1;
-    settings.count_numbered = 1;
-    settings.count_skips = 0;
-    settings.count_reverses = 0;
-    settings.count_draw_two = 0;
-    settings.count_wild = 0;
-    settings.count_wild_draw_four = 0;
+    settings.deck = nlohmann::json{{"cards", {{"uni:red_0", 40}}}};
     REQUIRE_EQ(settings.DeckSize(), 40);
 
     settings.Sanitize();
@@ -76,13 +70,7 @@ TEST_CASE("lobby: Sanitize floors the deck-size clamp at one card") {
     LobbySettings settings;
     settings.max_players = contract::kMaxLobbyMembers;
     settings.starting_cards = 7;
-    settings.count_zeros = 0;
-    settings.count_numbered = 0;
-    settings.count_skips = 1;
-    settings.count_reverses = 0;
-    settings.count_draw_two = 0;
-    settings.count_wild = 0;
-    settings.count_wild_draw_four = 0;
+    settings.deck = nlohmann::json{{"cards", {{"uni:red_0", 4}}}};
     REQUIRE_EQ(settings.DeckSize(), 4);
 
     settings.Sanitize();

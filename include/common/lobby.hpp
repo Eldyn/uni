@@ -66,23 +66,27 @@ struct LobbySettings {
     bool allow_bot_replacement = true;
 
     int starting_cards       = 7;           /**< Number of cards drawn at the start. */
-    int count_zeros          = 1;           /**< Copies per colour of the number 0. */
-    int count_numbered       = 2;           /**< Copies per colour of the numbers 1-9. */
-    int count_skips          = 2;           /**< Copies per colour of the "Skip" card. */
-    int count_reverses       = 2;           /**< Copies per colour of the "Reverse" card. */
-    int count_draw_two       = 2;           /**< Copies per colour of the "Draw Two" card. */
-    int count_wild           = 4;           /**< Total number of Wild cards. */
-    int count_wild_draw_four = 4;           /**< Total number of Wild Draw Four cards. */
 
     /**
-     * @brief Total card count MatchInstance::GenerateDeck would produce from
-     * these counts: 4 coloured suits of (zeros + 9 numbered ranks + skips +
-     * reverses + draw-twos), plus the colour-less wild piles.
+     * @brief Total card count in the selected deck snapshot.
+     *
+     * The snapshot's `cards` object is the authoritative multiset the match
+     * will deal, so this counts it directly. That includes every colour a
+     * loaded mod contributes (the fifth-colour deck is 133, not the old
+     * four-colour 108). An empty or freestyle lobby reports 0 and leaves
+     * `starting_cards` unclamped.
      */
     int DeckSize() const {
-        return 4 * (count_zeros + count_numbered * 9 + count_skips + count_reverses
-                    + count_draw_two)
-               + count_wild + count_wild_draw_four;
+        if (!deck.is_object()) return 0;
+        const auto cards = deck.find("cards");
+        if (cards == deck.end() || !cards->is_object()) return 0;
+        int total = 0;
+        for (auto card = cards->begin(); card != cards->end(); ++card) {
+            if (card.value().is_number_integer()) {
+                total += card.value().get<int>();
+            }
+        }
+        return total;
     }
 
     /**< Game mode: "standard" or "race". */
@@ -101,8 +105,8 @@ struct LobbySettings {
      * typed settings bag as one object, matching the `decks/*.json` shape
      * (`id`, `name`, `namespace`, `mods`, `cards`, `settings`). An empty
      * object means the lobby is freestyle (no deck selected). Selecting a
-     * deck loads all three atomically; the scalar fields above stay
-     * editable so freestyle tuning keeps working additively. */
+     * deck loads all three atomically, and its `settings` bag carries every
+     * deck-tuning value (the former `count_*` scalars included). */
     nlohmann::json deck = nlohmann::json::object();
 
     /**
