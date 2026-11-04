@@ -7,6 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <map>
 #include <optional>
 #include <string>
 
@@ -326,6 +327,45 @@ TEST_CASE("avatar loadout: rejects wrong_slot") {
         CheckRejected(ValidateLoadout(loadout, catalogue, ownership, "alice"),
                       "wrong_slot");
     }
+}
+
+TEST_CASE("avatar loadout: rejects table cosmetic and fx slots") {
+    const std::map<std::string, std::string> item_by_slot = {
+        {"background", "uni:backdrop_midnight"},
+        {"fx_draw", "uni:fx_draw_spark"},
+        {"fx_win", "uni:fx_win_burst"}};
+    json doc = ValidDoc();
+    for (const auto& [slot, id] : item_by_slot) {
+        doc["items"].push_back(
+            {{"id", id},
+             {"slot", slot},
+             {"name", "Table"},
+             {"asset",
+              {{"kind", "still"},
+               {"path", "table/" + slot + ".png"},
+               {"bob", json::array({json::array({0, 0}), json::array({0, 0}),
+                                    json::array({0, 0}), json::array({0, 0}),
+                                    json::array({0, 0})})}}},
+             {"regions", 0},
+             {"tint", "none"},
+             {"rarity", "common"},
+             {"price", 300}});
+    }
+    const Catalogue catalogue = Catalogue::Parse(doc);
+    const StarterOwnership ownership(catalogue);
+
+    for (const auto& [slot, id] : item_by_slot) {
+        CAPTURE(slot);
+        json loadout = Loadout("uni:round", "basic:red");
+        loadout["slots"][slot] = Choice(id);
+        CheckRejected(ValidateLoadout(loadout, catalogue, ownership, "alice"),
+                      "wrong_slot");
+    }
+
+    json in_eyes = Loadout("uni:round", "basic:red");
+    in_eyes["slots"]["eyes"] = Choice("uni:backdrop_midnight");
+    CheckRejected(ValidateLoadout(in_eyes, catalogue, ownership, "alice"),
+                  "wrong_slot");
 }
 
 TEST_CASE("avatar loadout: rejects shape_unsupported") {

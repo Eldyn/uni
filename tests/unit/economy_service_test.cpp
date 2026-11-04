@@ -279,6 +279,62 @@ json ValidDoc() {
                 "price": 500
             },
             {
+                "id": "uni:backdrop_midnight",
+                "slot": "background",
+                "name": "Midnight",
+                "asset": {
+                    "kind": "still",
+                    "path": "backdrops/midnight.png",
+                    "bob": [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]
+                },
+                "regions": 0,
+                "tint": "none",
+                "rarity": "common",
+                "price": 300
+            },
+            {
+                "id": "uni:backdrop_dusk_sky",
+                "slot": "background",
+                "name": "Dusk sky",
+                "asset": {
+                    "kind": "still",
+                    "path": "backdrops/dusk_sky.png",
+                    "bob": [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]
+                },
+                "regions": 0,
+                "tint": "none",
+                "rarity": "rare",
+                "price": 500
+            },
+            {
+                "id": "uni:fx_draw_spark",
+                "slot": "fx_draw",
+                "name": "Spark",
+                "asset": {
+                    "kind": "still",
+                    "path": "fx/draw_spark.png",
+                    "bob": [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]
+                },
+                "regions": 0,
+                "tint": "none",
+                "rarity": "rare",
+                "price": 400
+            },
+            {
+                "id": "uni:fx_win_burst",
+                "slot": "fx_win",
+                "name": "Burst",
+                "asset": {
+                    "kind": "still",
+                    "path": "fx/win_burst.png",
+                    "bob": [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]
+                },
+                "regions": 0,
+                "tint": "none",
+                "rarity": "rare",
+                "price": 400
+            },
+            {
                 "id": "uni:hat_hidden",
                 "slot": "head_top",
                 "name": "Secret cap",
@@ -1165,4 +1221,44 @@ TEST_CASE("economy: SetCosmetic rejects an item the user does not own") {
     CHECK(economy.SetCosmetic(user, "card_face", "uni:card_face_midnight"));
     CHECK_FALSE(economy.SetCosmetic(user, "card_back", "uni:card_back_stars"));
     CHECK_FALSE(economy.Cosmetic(user, "card_back").has_value());
+}
+
+TEST_CASE("economy: SetCosmetic equips an owned background and rejects the rest") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("cosmetic_background");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 1000, "grant", "seed-background", 1000));
+
+    CHECK_FALSE(economy.SetCosmetic(user, "background", "uni:backdrop_midnight"));
+    CHECK_FALSE(economy.Cosmetic(user, "background").has_value());
+
+    REQUIRE(economy.Buy(user, "uni:backdrop_midnight", "req-backdrop", 1000).status
+            == BuyStatus::kOk);
+    CHECK(economy.SetCosmetic(user, "background", "uni:backdrop_midnight"));
+    const auto backdrop = economy.Cosmetic(user, "background");
+    REQUIRE(backdrop.has_value());
+    CHECK(*backdrop == "uni:backdrop_midnight");
+
+    CHECK_FALSE(economy.SetCosmetic(user, "background", "uni:backdrop_dusk_sky"));
+    AddOwnership(user, "uni:playmat_dusk", "purchase", 0);
+    CHECK_FALSE(economy.SetCosmetic(user, "background", "uni:playmat_dusk"));
+    CHECK_FALSE(economy.SetCosmetic(user, "playmat", "uni:backdrop_midnight"));
+    CHECK(*economy.Cosmetic(user, "background") == "uni:backdrop_midnight");
+}
+
+TEST_CASE("economy: SetCosmetic rejects the catalogue-only fx slots") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("cosmetic_fx");
+    MakeUser(user);
+    AddOwnership(user, "uni:fx_draw_spark", "purchase", 0);
+    AddOwnership(user, "uni:fx_win_burst", "purchase", 0);
+
+    CHECK_FALSE(economy.SetCosmetic(user, "fx_draw", "uni:fx_draw_spark"));
+    CHECK_FALSE(economy.SetCosmetic(user, "fx_win", "uni:fx_win_burst"));
+    CHECK_FALSE(economy.Cosmetic(user, "fx_draw").has_value());
+    CHECK_FALSE(economy.Cosmetic(user, "fx_win").has_value());
 }

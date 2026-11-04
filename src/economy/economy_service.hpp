@@ -135,8 +135,9 @@ class EconomyService : public uni::avatar::IOwnership {
     /**
      * @brief Equip an owned cosmetic item in `slot`, replacing any previous one.
      *
-     * `slot` must be `card_face`, `card_back` or `playmat`, and `item_id` must
-     * be a catalogue item in that same slot. The default look is no row.
+     * `slot` must be `card_face`, `card_back`, `playmat` or `background`, and
+     * `item_id` must be a catalogue item in that same slot. The default look is
+     * no row. The catalogue-only `fx_draw` and `fx_win` slots are rejected.
      * @return false for an unknown account, slot, item, or an unowned item.
      */
     bool SetCosmetic(const std::string& username, const std::string& slot,

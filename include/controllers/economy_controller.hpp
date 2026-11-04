@@ -78,8 +78,8 @@ private:
 
     /**
      * @brief Handler for the GET route `/cosmetics/me`.
-     * Returns `{ slots: { card_face, card_back, playmat } }`, each an item id
-     * or `null` for the default look.
+     * Returns `{ slots: { card_face, card_back, playmat, background } }`,
+     * each an item id or `null` for the default look.
      */
     void HandleGetCosmetics(AppResponse* res, AppRequest* req);
 
