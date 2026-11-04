@@ -526,6 +526,26 @@ TEST_CASE("economy controller: buy a paid swatch and list it in owned") {
     CHECK(owns_swatch);
 }
 
+TEST_CASE("economy controller: buy a palette and list its id in owned") {
+    EconomyTestServer server;
+    const TestUser user = RegisterUser(Name("palette"));
+    REQUIRE(server.economy->Credit(user.username, 250, "grant", "seed", 1000));
+
+    const auto bought = Curl("POST", kBuyPath, user.cookies,
+                             BuyBody("uni:neon", "req-palette"));
+    REQUIRE(bought.status == 200);
+    CHECK(bought.body["item"] == "uni:neon");
+    CHECK(bought.body["balance"] == 0);
+
+    const auto me = Curl("GET", kMePath, user.cookies, "");
+    REQUIRE(me.status == 200);
+    bool owns_palette = false;
+    for (const json& id : me.body["owned"]) {
+        if (id == "uni:neon") owns_palette = true;
+    }
+    CHECK(owns_palette);
+}
+
 TEST_CASE("economy controller: buy a hidden swatch is 410 not_available") {
     EconomyTestServer server;
     const TestUser user = RegisterUser(Name("swatch_hidden"));

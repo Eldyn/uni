@@ -522,7 +522,6 @@
 	"shop_balance": "残高",
 	"shop_balance_after": "購入後",
 	"shop_register": "登録",
-	"shop_close": "閉じる",
 	"shop_register_to_buy": "登録して購入",
 	"shop_currency_name": "Blank",
 	"shop_insufficient_cash": "Blank不足",
@@ -534,7 +533,6 @@
 	"shop_error_unknown_item": "このアイテムは存在しません。",
 	"shop_error_guest": "登録して購入。",
 	"shop_error_network": "サーバーに接続できませんでした。もう一度お試しください。",
-	"shop_swatch_not_sold": "この色は単品では販売していません。",
 	"shop_rarity_common": "ノーマル",
 	"shop_rarity_basic": "ベーシック",
 	"shop_rarity_special": "スペシャル",
@@ -575,7 +573,6 @@
 	"wardrobe_register_to_customise": "登録してカスタマイズ",
 	"wardrobe_skin": "肌",
 	"wardrobe_colours": "カラー",
-	"wardrobe_swatch_locked": "この色はショップで購入",
 	"wardrobe_palettes": "パレット",
 	"wardrobe_region_1": "領域 1",
 	"wardrobe_region_2": "領域 2",
@@ -632,5 +629,13 @@
 	"collection_equip_failed": "見た目を保存できませんでした。",
 	"collection_equip_failed_table": "このアイテムを装備できませんでした。",
 	"collection_slots_label": "パーツ",
-	"collection_trying_on": "試着中"
+	"collection_trying_on": "試着中",
+	"shop_palette_preview": "パレットのプレビュー",
+	"shop_palette_samples": "あなたのアイテムで",
+	"shop_row_palettes": "パレット",
+	"shop_palette_buy": "パレットを購入",
+	"collection_palette_buy": "パレットを購入",
+	"collection_palette_trying": "このカラーを試着中",
+	"wardrobe_swatch_try_locked": "ロック中のカラー：タップして試着",
+	"wardrobe_swatch_locked": "ロック中のカラー"
 }

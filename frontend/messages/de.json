@@ -522,7 +522,6 @@
 	"shop_balance": "Guthaben",
 	"shop_balance_after": "Nach dem Kauf",
 	"shop_register": "Registrieren",
-	"shop_close": "Schließen",
 	"shop_register_to_buy": "Zum Kaufen registrieren",
 	"shop_currency_name": "Blank",
 	"shop_insufficient_cash": "Nicht genug Blank",
@@ -534,7 +533,6 @@
 	"shop_error_unknown_item": "Dieser Artikel existiert nicht.",
 	"shop_error_guest": "Zum Kaufen registrieren.",
 	"shop_error_network": "Der Server ist nicht erreichbar. Versuch es erneut.",
-	"shop_swatch_not_sold": "Diese Farbe gibt es nicht einzeln.",
 	"shop_rarity_common": "Gewöhnlich",
 	"shop_rarity_basic": "Basis",
 	"shop_rarity_special": "Spezial",
@@ -575,7 +573,6 @@
 	"wardrobe_register_to_customise": "Zum Anpassen registrieren",
 	"wardrobe_skin": "Haut",
 	"wardrobe_colours": "Farben",
-	"wardrobe_swatch_locked": "Diese Farbe im Shop kaufen",
 	"wardrobe_palettes": "Paletten",
 	"wardrobe_region_1": "Bereich 1",
 	"wardrobe_region_2": "Bereich 2",
@@ -632,5 +629,13 @@
 	"collection_equip_failed": "Dein Look konnte nicht gespeichert werden.",
 	"collection_equip_failed_table": "Dieser Gegenstand konnte nicht ausgerüstet werden.",
 	"collection_slots_label": "Teile",
-	"collection_trying_on": "Anprobe"
+	"collection_trying_on": "Anprobe",
+	"shop_palette_preview": "Palettenvorschau",
+	"shop_palette_samples": "An deinen Gegenständen",
+	"shop_row_palettes": "Paletten",
+	"shop_palette_buy": "Palette kaufen",
+	"collection_palette_buy": "Palette kaufen",
+	"collection_palette_trying": "Diese Farbe wird anprobiert",
+	"wardrobe_swatch_try_locked": "Gesperrte Farbe: zum Anprobieren tippen",
+	"wardrobe_swatch_locked": "Gesperrte Farbe"
 }

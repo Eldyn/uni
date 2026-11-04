@@ -2,8 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import PaletteCard from "$components/shop/PaletteCard.svelte";
 import paletteSource from "../../components/shop/PaletteCard.svelte?raw";
-import type { Palette } from "$lib/avatar/types";
+import type { Loadout, Palette } from "$lib/avatar/types";
 import swatchesSource from "../../components/shop/PaletteSwatches.svelte?raw";
+
+vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
+	createBakedAvatar: () => ({ url: null, set: vi.fn(), destroy: vi.fn() })
+}));
 
 const PALETTE: Palette = {
 	id: "uni:neon",
@@ -15,10 +19,19 @@ const PALETTE: Palette = {
 	]
 };
 
+const VIEWER: Loadout = { shape: "uni:round", skin: "basic:green", slots: {} };
+
 function renderCard(props: Record<string, unknown> = {}) {
 	const onselect = vi.fn();
 	const utils = render(PaletteCard, {
-		props: { palette: PALETTE, price: 250, selected: true, onselect, ...props }
+		props: {
+			palette: PALETTE,
+			owned: new Set<string>(),
+			viewer: VIEWER,
+			selected: true,
+			onselect,
+			...props
+		}
 	});
 	return { onselect, ...utils };
 }
@@ -34,11 +47,13 @@ function cssBlock(source: string, selector: string): string {
 afterEach(cleanup);
 
 describe("PaletteCard", () => {
-	it("shows every color, the name, the rarity and the price", () => {
+	it("shows the strip preview, the name, the rarity and the palette price", () => {
 		const { container } = renderCard();
 
+		const strip = container.querySelector('[data-mode="strip"]');
+		expect(strip).toBeTruthy();
 		expect(
-			[...container.querySelectorAll<HTMLElement>(".palette-cell")].map((cell) => cell.dataset.hex)
+			[...strip!.querySelectorAll<HTMLElement>(".palette-cell")].map((cell) => cell.dataset.hex)
 		).toEqual(["#ff2d95", "#00e5ff"]);
 		expect(screen.getByText("Neon")).toBeInTheDocument();
 		expect(screen.getByText("250")).toBeInTheDocument();
@@ -46,10 +61,33 @@ describe("PaletteCard", () => {
 		expect(container.querySelector(".pixel-bordered")).toBeNull();
 	});
 
-	it("shows OWNED when no swatch is left to buy", () => {
-		renderCard({ price: null });
+	it("names the card by the palette, not by its decorative preview", () => {
+		renderCard();
+
+		const card = screen.getByRole("button");
+		expect(card.querySelector(".palette-card-art")).toHaveAttribute("aria-hidden", "true");
+		expect(card).toHaveAccessibleName(/^Neon/);
+	});
+
+	it("prices the palette itself, not its cheapest swatch", () => {
+		renderCard({ palette: { ...PALETTE, price: 900 } });
+
+		expect(screen.getByText("900")).toBeInTheDocument();
+		expect(screen.queryByText("250")).toBeNull();
+	});
+
+	it("shows OWNED instead of the price when the palette is owned", () => {
+		renderCard({ owned: new Set(["uni:neon"]) });
 
 		expect(screen.getByText("OWNED")).toBeInTheDocument();
+		expect(screen.queryByText("250")).toBeNull();
+	});
+
+	it("does not count a single owned swatch as owning the palette", () => {
+		renderCard({ owned: new Set(["uni:neon:hot"]) });
+
+		expect(screen.queryByText("OWNED")).toBeNull();
+		expect(screen.getByText("250")).toBeInTheDocument();
 	});
 
 	it("calls onselect on click and Enter", async () => {

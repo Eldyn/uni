@@ -522,7 +522,6 @@
 	"shop_balance": "Баланс",
 	"shop_balance_after": "Після покупки",
 	"shop_register": "Зареєструватися",
-	"shop_close": "Закрити",
 	"shop_register_to_buy": "Зареєструйтеся, щоб купити",
 	"shop_currency_name": "Blank",
 	"shop_insufficient_cash": "Недостатньо Blank",
@@ -534,7 +533,6 @@
 	"shop_error_unknown_item": "Цього товару не існує.",
 	"shop_error_guest": "Зареєструйтеся, щоб купити.",
 	"shop_error_network": "Не вдалося з'єднатися із сервером. Спробуйте ще раз.",
-	"shop_swatch_not_sold": "Цей колір не продається окремо.",
 	"shop_rarity_common": "Звичайне",
 	"shop_rarity_basic": "Базове",
 	"shop_rarity_special": "Особливе",
@@ -575,7 +573,6 @@
 	"wardrobe_register_to_customise": "Зареєструйтеся, щоб змінювати",
 	"wardrobe_skin": "Шкіра",
 	"wardrobe_colours": "Кольори",
-	"wardrobe_swatch_locked": "Купіть цей колір у магазині",
 	"wardrobe_palettes": "Палітри",
 	"wardrobe_region_1": "Регіон 1",
 	"wardrobe_region_2": "Регіон 2",
@@ -632,5 +629,13 @@
 	"collection_equip_failed": "Не вдалося зберегти ваш образ.",
 	"collection_equip_failed_table": "Не вдалося одягнути цей предмет.",
 	"collection_slots_label": "Частини",
-	"collection_trying_on": "Приміряння"
+	"collection_trying_on": "Приміряння",
+	"shop_palette_preview": "Попередній перегляд палітри",
+	"shop_palette_samples": "На ваших предметах",
+	"shop_row_palettes": "Палітри",
+	"shop_palette_buy": "Купити палітру",
+	"collection_palette_buy": "Купити палітру",
+	"collection_palette_trying": "Приміряння цього кольору",
+	"wardrobe_swatch_try_locked": "Заблокований колір: торкніться, щоб приміряти",
+	"wardrobe_swatch_locked": "Заблокований колір"
 }

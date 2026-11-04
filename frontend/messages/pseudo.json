@@ -522,7 +522,6 @@
 	"shop_balance": "[Bålåñçé~~]",
 	"shop_balance_after": "[Åftér pürçhåšé~~~~~]",
 	"shop_register": "[Régîštér~~]",
-	"shop_close": "[Çlöšé~~~~]",
 	"shop_register_to_buy": "[Régîštér tö büý~~~~~~~~]",
 	"shop_currency_name": "[Blåñk~~]",
 	"shop_insufficient_cash": "[Ñöt éñöügh Blåñk~~~~~]",
@@ -534,7 +533,6 @@
 	"shop_error_unknown_item": "[Thîš îtém döéš ñöt éxîšt.~~~~~~~~~~~~]",
 	"shop_error_guest": "[Régîštér tö büý.~~~~~~~~~]",
 	"shop_error_network": "[Çöüld ñöt réåçh thé šérvér. Trý ågåîñ ågåîñ.~~~~~~~~~~~~~~]",
-	"shop_swatch_not_sold": "[Thîš çölör îš ñöt šöld àlöñè.~~~~~~~~~~~~]",
 	"shop_rarity_common": "[Çömmöñ~~~~~]",
 	"shop_rarity_basic": "[Bàšîç~~~~~]",
 	"shop_rarity_special": "[Špèçîàl~~~~~~]",
@@ -575,7 +573,6 @@
 	"wardrobe_register_to_customise": "[Régîštér tö çüštömîšé~~~~~~~~~~~]",
 	"wardrobe_skin": "[Škîñ~~~~]",
 	"wardrobe_colours": "[Çölöürš~~~~~]",
-	"wardrobe_swatch_locked": "[Büy thîs cölör în thê Shöp ñöw ~~~]",
 	"wardrobe_palettes": "[Pàlèttèš~~~~]",
 	"wardrobe_region_1": "[Régiön 1~~~]",
 	"wardrobe_region_2": "[Régiön 2~~~]",
@@ -632,5 +629,13 @@
 	"collection_equip_failed": "[Çöüld ñöt šåvé ýöüŕ löök.~~~~~~~~~]",
 	"collection_equip_failed_table": "[Çöüld ñöt éqüîp thîš îtém.~~~~~~~~~]",
 	"collection_slots_label": "[Påŕtš~~~]",
-	"collection_trying_on": "[Tŕýîñg öñ~~~~]"
+	"collection_trying_on": "[Tŕýîñg öñ~~~~]",
+	"shop_palette_preview": "[Pàlèttè prévîéw~~~~~~~]",
+	"shop_palette_samples": "[Öñ ýöür îtéms~~~~~~]",
+	"shop_row_palettes": "[Pàlèttèš~~~~]",
+	"shop_palette_buy": "[Büý pàlèttè~~~~~~]",
+	"collection_palette_buy": "[Büý pàlèttè~~~~~~]",
+	"collection_palette_trying": "[Tŕýîñg thîš çölöür~~~~~~~]",
+	"wardrobe_swatch_try_locked": "[Löçkéd çölöür: tàp tö tŕý ît öñ~~~~~~~~~~~~]",
+	"wardrobe_swatch_locked": "[Löçkéd çölöür~~~~~]"
 }

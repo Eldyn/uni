@@ -6,8 +6,9 @@
  * item ids plus the starters. Every helper returns a new loadout.
  */
 
+import { getItem } from "$lib/avatar/catalogue";
 import { cloneLoadout, SET_BLOCKED_PART_SLOTS, type UnequipSlot } from "$lib/avatar/draftLoadout";
-import { defaultItemChoice } from "$lib/avatar/previewLoadout";
+import { defaultItemChoice, fillerSwatchId } from "$lib/avatar/previewLoadout";
 import type { AvatarSlot, CatalogueItem, Loadout, SlotChoice } from "$lib/avatar/types";
 
 /**
@@ -68,6 +69,34 @@ export function revertUnowned(draft: Loadout, saved: Loadout, owned: ReadonlySet
 
 	for (const [slot, choice] of Object.entries(next.slots)) {
 		if (choice && !owned.has(choice.item)) revertSlot(slot as UnequipSlot);
+	}
+	return next;
+}
+
+/**
+ * @brief Puts a usable colour back wherever the draft uses a locked swatch.
+ * The skin goes back to the saved skin; a region goes back to the saved
+ * colour of the same item, else to the item's filler swatch.
+ */
+export function revertLockedColours(
+	draft: Loadout,
+	saved: Loadout,
+	locked: ReadonlySet<string>
+): Loadout {
+	const next = cloneLoadout(draft);
+	if (locked.has(next.skin)) next.skin = saved.skin;
+
+	for (const [slot, choice] of Object.entries(next.slots)) {
+		if (!choice) continue;
+		const savedChoice = saved.slots[slot as UnequipSlot];
+		const savedColours = savedChoice?.item === choice.item ? savedChoice.colours : [];
+		choice.colours = choice.colours.map((colour, index) => {
+			if (!locked.has(colour)) return colour;
+			const fallback = savedColours[index];
+			return fallback && !locked.has(fallback)
+				? fallback
+				: fillerSwatchId(getItem(choice.item), index);
+		});
 	}
 	return next;
 }

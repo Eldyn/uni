@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/sve
 import PurchaseModal from "$components/shop/PurchaseModal.svelte";
 import { storeCosmetics } from "$stores/cosmetics.svelte";
 import type { BuyFailure } from "$lib/shop/shopBackend";
-import type { CatalogueItem, Loadout } from "$lib/avatar/types";
+import type { CatalogueItem, Loadout, Palette } from "$lib/avatar/types";
 
 vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 	createBakedAvatar: () => ({
@@ -32,7 +32,10 @@ function makeItem(overrides: Partial<CatalogueItem> = {}): CatalogueItem {
 	};
 }
 
-function renderModal(item = makeItem(), props: Record<string, unknown> = {}) {
+function renderModal(
+	item: CatalogueItem | Palette = makeItem(),
+	props: Record<string, unknown> = {}
+) {
 	const handlers = { onconfirm: vi.fn(), oncancel: vi.fn(), onregister: vi.fn() };
 	const utils = render(PurchaseModal, {
 		props: {
@@ -149,5 +152,68 @@ describe("PurchaseModal", () => {
 		const { oncancel } = renderModal();
 		await fireEvent.keyDown(document, { key: "Escape" });
 		expect(oncancel).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("PurchaseModal with a palette", () => {
+	const NEON: Palette = {
+		id: "uni:neon",
+		name: "Neon",
+		price: 900,
+		swatches: [
+			{ id: "uni:neon:hot", hex: "#ff2d95", price: 250, rarity: "rare" },
+			{ id: "uni:neon:volt", hex: "#00e5ff", price: 600, rarity: "epic" }
+		]
+	};
+
+	it("shows the strip, the name, the rarity, the price and both balances", () => {
+		renderModal(NEON);
+		const dialog = screen.getByRole("dialog");
+
+		expect(dialog.querySelector('[data-mode="strip"]')).toBeTruthy();
+		expect(dialog.querySelector(".item-art")).toBeNull();
+		expect(within(dialog).getByText("Buy palette")).toBeInTheDocument();
+		expect(within(dialog).getByRole("heading", { name: "Neon" })).toBeInTheDocument();
+		expect(within(dialog).getByText(/epic/i)).toBeInTheDocument();
+		expect(dialog.querySelector("[data-purchase-price]")).toHaveTextContent("900");
+		expect(dialog.querySelector("[data-purchase-balance]")).toHaveTextContent("1500");
+		expect(dialog.querySelector("[data-purchase-balance-after]")).toHaveTextContent("600");
+	});
+
+	it("confirms the palette purchase", async () => {
+		const { onconfirm } = renderModal(NEON);
+
+		await fireEvent.click(
+			within(screen.getByRole("dialog")).getByRole("button", { name: "CONFIRM" })
+		);
+		expect(onconfirm).toHaveBeenCalledTimes(1);
+	});
+
+	it("blocks a palette the balance cannot cover", () => {
+		renderModal(NEON, { balance: 500 });
+		const dialog = screen.getByRole("dialog");
+
+		expect(within(dialog).getByRole("button", { name: "CONFIRM" })).toBeDisabled();
+		expect(within(dialog).getByText("Not enough Blank")).toBeInTheDocument();
+	});
+
+	it("shows Register to a guest", async () => {
+		const { onregister, onconfirm } = renderModal(NEON, {
+			guest: true
+		});
+		const dialog = screen.getByRole("dialog");
+
+		expect(within(dialog).queryByRole("button", { name: "CONFIRM" })).toBeNull();
+		await fireEvent.click(within(dialog).getByRole("button", { name: "Register" }));
+		expect(onregister).toHaveBeenCalledTimes(1);
+		expect(onconfirm).not.toHaveBeenCalled();
+	});
+
+	it("shows the failure reason of a failed palette buy", () => {
+		renderModal(NEON, { error: "not_available" });
+
+		expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent(
+			/no longer available/i
+		);
 	});
 });

@@ -785,10 +785,32 @@ bool Catalogue::HasSwatch(const std::string& swatch_id) const {
     return false;
 }
 
+const Palette* Catalogue::FindPalette(std::string_view id) const {
+    for (const Palette& palette : palettes_) {
+        if (palette.id == id) return &palette;
+    }
+    return nullptr;
+}
+
+bool Catalogue::IsPalette(std::string_view id) const {
+    return FindPalette(id) != nullptr;
+}
+
+const Palette* Catalogue::PaletteOfSwatch(std::string_view swatch_id) const {
+    for (const Palette& palette : palettes_) {
+        for (const Swatch& swatch : palette.swatches) {
+            if (swatch.id == swatch_id) return &palette;
+        }
+    }
+    return nullptr;
+}
+
 bool Catalogue::IsBuyable(const std::string& item_id,
                           std::int64_t now_unix) const {
     const Item* item = FindItem(item_id);
     if (item == nullptr) {
+        const Palette* palette = FindPalette(item_id);
+        if (palette != nullptr) return !palette->starter && palette->price > 0;
         for (const Palette& palette : palettes_) {
             for (const Swatch& swatch : palette.swatches) {
                 if (swatch.id != item_id) continue;

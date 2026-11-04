@@ -123,8 +123,9 @@ describe("ShopMock", () => {
 		expect(mock.owned.has("uni:exact")).toBe(false);
 	});
 
-	it("starts owning the starter swatches", () => {
-		expect(mock.owned.has("basic:red")).toBe(true);
+	it("starts owning the starter palettes by id, not by swatch", () => {
+		expect(mock.owned.has("basic")).toBe(true);
+		expect(mock.owned.has("basic:red")).toBe(false);
 	});
 
 	it("buys a paid swatch and owns its id", async () => {
@@ -142,6 +143,32 @@ describe("ShopMock", () => {
 		expect(await mock.buy("uni:neon:secret")).toEqual({ ok: false, reason: "not_available" });
 		expect(await mock.buy("uni:neon:free")).toEqual({ ok: false, reason: "not_available" });
 		expect(mock.balance).toBe(1500);
+	});
+
+	it("buys a palette id and records only that id, like the server", async () => {
+		const result = await mock.buy("uni:neon");
+		expect(result).toEqual({ ok: true, balance: 1250 });
+		expect(mock.owned.has("uni:neon")).toBe(true);
+		expect(mock.owned.has("uni:neon:hot")).toBe(false);
+		expect(mock.owned.has("uni:neon:secret")).toBe(false);
+	});
+
+	it("gives already_owned buying a palette twice or a starter palette", async () => {
+		await mock.buy("uni:neon");
+		expect(await mock.buy("uni:neon")).toEqual({ ok: false, reason: "already_owned" });
+		expect(await mock.buy("basic")).toEqual({ ok: false, reason: "already_owned" });
+	});
+
+	it("gives insufficient_cash for a palette the account cannot afford", async () => {
+		const poor = new ShopMock(catalogue, { balance: 100 });
+		expect(await poor.buy("uni:neon")).toEqual({ ok: false, reason: "insufficient_cash" });
+		expect(poor.balance).toBe(100);
+		expect(poor.owned.has("uni:neon")).toBe(false);
+	});
+
+	it("gives already_owned for a swatch of an owned palette", async () => {
+		await mock.buy("uni:neon");
+		expect(await mock.buy("uni:neon:hot")).toEqual({ ok: false, reason: "already_owned" });
 	});
 
 	it("buying exactly at the price leaves a balance of 0", async () => {

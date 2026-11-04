@@ -6,6 +6,7 @@
  */
 
 import { getCatalogue, isAvailable } from "$lib/avatar/catalogue";
+import { isPaletteOwned, palettePrice } from "$lib/avatar/palettes";
 import type { Catalogue, CatalogueItem, Palette } from "$lib/avatar/types";
 import { isSwatchBuyable } from "$lib/shop/shopBackend";
 import type {
@@ -60,12 +61,11 @@ export class ShopMock implements ShopBackend {
 			if (item.starter === true) this.#owned.add(item.id);
 		}
 		for (const palette of catalogue.palettes) {
-			if (palette.starter !== true) continue;
-			for (const swatch of palette.swatches) this.#owned.add(swatch.id);
+			if (palette.starter === true) this.#owned.add(palette.id);
 		}
 	}
 
-	/** The ids the account owns, items and swatches, starters included. */
+	/** The ids the account owns, items, palettes and single swatches, starters included. */
 	get owned(): ReadonlySet<string> {
 		return this.#owned;
 	}
@@ -77,11 +77,16 @@ export class ShopMock implements ShopBackend {
 	async buy(itemId: string): Promise<BuyResult> {
 		const item = this.#items.find((entry) => entry.id === itemId);
 		const swatch = this.#findSwatch(itemId);
-		if (!item && !swatch) return { ok: false, reason: "unknown_item" };
+		const palette = this.#palettes.find((entry) => entry.id === itemId);
+		if (!item && !swatch && !palette) return { ok: false, reason: "unknown_item" };
 		if (this.#guest) return { ok: false, reason: "guest" };
 
+		if (!item && palette) return this.#buyPalette(palette);
+
 		if (!item && swatch) {
-			if (this.#owned.has(itemId)) return { ok: false, reason: "already_owned" };
+			if (this.#owned.has(itemId) || isPaletteOwned(swatch.palette, this.#owned)) {
+				return { ok: false, reason: "already_owned" };
+			}
 			if (!isSwatchBuyable(swatch)) return { ok: false, reason: "not_available" };
 			const price = swatch.swatch.price ?? 0;
 			if (this.balance < price) return { ok: false, reason: "insufficient_cash" };
@@ -155,6 +160,17 @@ export class ShopMock implements ShopBackend {
 		if (this.#guest) return { ok: false, code: "guest" };
 		this.#slots = { ...this.#slots, [slot]: item };
 		return { ok: true, slots: this.#slots };
+	}
+
+	#buyPalette(palette: Palette): BuyResult {
+		const price = palettePrice(palette);
+		if (price === null || isPaletteOwned(palette, this.#owned)) {
+			return { ok: false, reason: "already_owned" };
+		}
+		if (this.balance < price) return { ok: false, reason: "insufficient_cash" };
+		this.balance -= price;
+		this.#owned.add(palette.id);
+		return { ok: true, balance: this.balance };
 	}
 
 	#findSwatch(id: string): SwatchEntry | undefined {

@@ -2,11 +2,10 @@
      scroll-snap list of items, each drawn by the caller's snippet. No arrows:
      touch, wheel and keyboard focus move the list. An empty row draws
      nothing. -->
-<script lang="ts">
+<script lang="ts" generics="T extends { id: string }">
 	import type { Snippet } from "svelte";
 	import { shopItemText } from "$components/shop/ItemCard.svelte";
-	import type { CatalogueItem } from "$lib/avatar/types";
-	import type { ShelfRowSpec } from "$lib/shop/shopRows";
+	import type { ShelfRowTitle } from "$lib/shop/shopRows";
 	import { storeI18n } from "$stores/i18n.svelte";
 
 	let {
@@ -14,8 +13,9 @@
 		render,
 		onseeall
 	}: {
-		spec: ShelfRowSpec;
-		render: Snippet<[CatalogueItem]>;
+		/** The row: its id, its title and the entries it shelves. */
+		spec: { id: string; title: ShelfRowTitle; items: T[] };
+		render: Snippet<[T]>;
 		onseeall: () => void;
 	} = $props();
 

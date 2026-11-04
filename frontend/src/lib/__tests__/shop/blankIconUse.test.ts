@@ -4,7 +4,8 @@ import itemCard from "../../components/shop/ItemCard.svelte?raw";
 import swatchCard from "../../components/shop/PaletteCard.svelte?raw";
 import featuredBanner from "../../components/shop/FeaturedBanner.svelte?raw";
 import itemDetail from "../../components/shop/ItemDetail.svelte?raw";
-import swatchDetail from "../../components/shop/PaletteDetail.svelte?raw";
+import paletteView from "../../components/shop/PaletteView.svelte?raw";
+import purchaseModal from "../../components/shop/PurchaseModal.svelte?raw";
 import shopHero from "../../components/shop/ShopHero.svelte?raw";
 import marketplaceCard from "../../components/shop/MarketplaceCard.svelte?raw";
 import matchEarningsLine from "../../components/game/MatchEarningsLine.svelte?raw";
@@ -15,7 +16,8 @@ const SOURCES: Record<string, string> = {
 	SwatchCard: swatchCard,
 	FeaturedBanner: featuredBanner,
 	ItemDetail: itemDetail,
-	SwatchDetail: swatchDetail,
+	PaletteView: paletteView,
+	PurchaseModal: purchaseModal,
 	ShopHero: shopHero,
 	MarketplaceCard: marketplaceCard,
 	MatchEarningsLine: matchEarningsLine,

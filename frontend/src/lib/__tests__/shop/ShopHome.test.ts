@@ -2,8 +2,8 @@
 // order, each with one tabbable card and arrow-key focus along the row.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
-import type { CatalogueItem } from "$lib/avatar/types";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
+import type { CatalogueItem, Palette } from "$lib/avatar/types";
 import type { ShelfRowSpec } from "$lib/shop/shopRows";
 
 vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
@@ -46,6 +46,19 @@ function renderHome(props: Record<string, unknown> = {}) {
 			...props
 		}
 	});
+}
+
+const NEON: Palette = {
+	id: "uni:neon",
+	name: "Neon",
+	price: 900,
+	swatches: [{ id: "uni:neon:hot", hex: "#ff2d95" }]
+};
+
+function rowIds(container: HTMLElement): string[] {
+	return [...container.querySelectorAll<HTMLElement>("[data-row-id]")].map(
+		(row) => row.dataset.rowId ?? ""
+	);
 }
 
 function rowCards(container: HTMLElement, rowId: string): HTMLElement[] {
@@ -120,6 +133,28 @@ describe("ShopHome", () => {
 		expect(document.activeElement).toBe(cards[1]);
 		expect(rowCards(container, "new").map((card) => card.tabIndex)).toEqual([-1, 0, -1]);
 		expect(rowCards(container, "popular").map((card) => card.tabIndex)).toEqual([0]);
+	});
+
+	it("renders a Palettes row after the shelf rows when palettes are passed", async () => {
+		const onpalettes = vi.fn();
+		const { container } = renderHome({ palettes: [NEON], onpalettes });
+
+		expect(rowIds(container)).toEqual(["new", "popular", "palettes"]);
+		const palettes = container.querySelector<HTMLElement>('[data-row-id="palettes"]')!;
+		expect(within(palettes).getByRole("heading", { name: "Palettes" })).toBeInTheDocument();
+		expect(rowCards(container, "palettes").map((card) => card.dataset.itemId)).toEqual([
+			"uni:neon"
+		]);
+		expect(rowCards(container, "palettes")[0].tabIndex).toBe(0);
+
+		await fireEvent.click(palettes.querySelector(".shelf-see-all")!);
+		expect(onpalettes).toHaveBeenCalledTimes(1);
+	});
+
+	it("hides the Palettes row when no palette is passed", () => {
+		const { container } = renderHome({ palettes: [] });
+
+		expect(container.querySelector('[data-row-id="palettes"]')).toBeNull();
 	});
 
 	it("renders an empty home without throwing", () => {
