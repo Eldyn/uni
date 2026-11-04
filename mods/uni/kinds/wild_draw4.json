@@ -20,6 +20,9 @@
       "color": "white",
       "label": "jolly_draw4",
       "art_version": 1
+    },
+    "properties": {
+      "uni:draw_penalty": 4
     }
   }
 }

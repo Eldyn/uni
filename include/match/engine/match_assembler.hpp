@@ -259,6 +259,8 @@ struct AssemblyContent {
     std::map<std::string, bool> numbered;
     /** `kind_id` -> ECS components derived from its definition. */
     std::map<std::string, CardKindContent> kinds;
+    /** `kind_id` -> declared card-property defaults from the kind template. */
+    std::map<std::string, nlohmann::json> kind_properties;
     /** `kind_id` -> declared tags (`has_card_tag` / `draw_penalty`). */
     ops::CardTagTable card_tags;
     /** Full-`namespace:id` -> outcome table (`roll_table`). */
