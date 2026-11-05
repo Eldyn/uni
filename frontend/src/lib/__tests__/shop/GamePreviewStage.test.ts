@@ -379,7 +379,7 @@ describe("GamePreviewStage", () => {
 		expect(boardProbe.mounts).toBe(1);
 	});
 
-	it("fires the win fx once and shows the WIN! label for 1.2 s", () => {
+	it("fires the win fx once and shows the WIN! label for 0.9 s", () => {
 		const { observer, stage } = renderStage();
 		observer.show(1);
 
@@ -394,7 +394,7 @@ describe("GamePreviewStage", () => {
 		expect(stage().querySelector(".win-label")?.textContent?.trim()).toBe("WIN!");
 		expect(stage().querySelector(".win-label")?.classList.contains("pixel-bordered")).toBe(true);
 
-		vi.advanceTimersByTime(1199);
+		vi.advanceTimersByTime(899);
 		flushSync();
 		expect(stage().querySelector(".win-label")).not.toBeNull();
 		vi.advanceTimersByTime(1);

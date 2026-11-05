@@ -46,7 +46,7 @@
 	} = $props();
 
 	const VISIBLE_RATIO = 0.25;
-	const WIN_LABEL_MS = 1200;
+	const WIN_LABEL_MS = 900;
 
 	interface Session {
 		lease: Lease;
@@ -228,17 +228,19 @@
 		inset: 0;
 	}
 
+	/* INFO: a small tag at the top edge, so the table and the previewed item
+	   stay in view while it shows. */
 	.win-label {
 		--pc-fill: var(--surface-deep);
 		--pc-border: var(--accent);
 		position: absolute;
-		top: 50%;
+		top: 4%;
 		left: 50%;
 		z-index: 3;
-		transform: translate(-50%, -50%);
-		padding: 6px 14px;
+		transform: translateX(-50%);
+		padding: calc(0.15rem + 2px) calc(0.5rem + 2px);
 		font-family: var(--font-pixel);
-		font-size: 1.5rem;
+		font-size: clamp(0.7rem, 5cqi, 1.1rem);
 		color: var(--accent);
 		pointer-events: none;
 		white-space: nowrap;
