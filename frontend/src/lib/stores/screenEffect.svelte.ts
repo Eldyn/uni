@@ -28,6 +28,19 @@ interface ScreenEffectEntry {
 	progress: number;
 }
 
+/** What `sync` fired under one `${source}:${index}` key: the live entry's id
+ *  and the params it was fired with, so an unchanged key is recognised and
+ *  its running envelope is left alone. */
+interface SyncRecord {
+	id: string;
+	source: string;
+	effect: ScreenEffect;
+}
+
+function sameEffect(a: ScreenEffect, b: ScreenEffect): boolean {
+	return a.kind === b.kind && a.intensity === b.intensity && a.duration === b.duration;
+}
+
 /** The type already excludes bad records, but `fire` is a runtime boundary:
  *  an unknown kind or a non-finite number must fail the gate, never throw. */
 function isScreenEffect(effect: ScreenEffect): boolean {
@@ -59,6 +72,8 @@ class StoreScreenEffect {
 	#frame = $state(0);
 
 	#tweens = new Map<string, gsap.core.Tween>();
+	/** Live `sync` bookkeeping, keyed by `${source}:${index}`. */
+	#synced = new Map<string, SyncRecord>();
 	#nextId = 1;
 
 	get activeCount(): number {
@@ -124,6 +139,41 @@ class StoreScreenEffect {
 		return id;
 	}
 
+	/**
+	 * @brief Reconciles one writer's stack with its desired list without
+	 * restarting live envelopes: entries are keyed by `${source}:${index}`.
+	 * A key whose params are unchanged keeps its running entry (a recompute
+	 * must never restart an effect), a key that disappeared or changed params
+	 * is cancelled, and only new or changed keys fire. Entries fired through
+	 * `fire` directly (the beat) hold no sync key and are never touched.
+	 *
+	 * A key whose entry already expired on its own stays consumed: the
+	 * one-shot envelope is not re-fired while the key lives uninterrupted —
+	 * only a `clear` (gate close, teardown) or the key disappearing resets it.
+	 */
+	sync(source: string, effects: readonly ScreenEffect[]): void {
+		const desired = new Map<string, ScreenEffect>();
+		effects.forEach((effect, index) => {
+			desired.set(`${source}:${index}`, effect);
+		});
+
+		for (const [key, record] of [...this.#synced]) {
+			const next = desired.get(key);
+			if (next !== undefined && sameEffect(record.effect, next)) continue;
+			this.#synced.delete(key);
+			this.cancel(record.id);
+		}
+
+		for (const [key, effect] of desired) {
+			if (this.#synced.has(key)) continue;
+			const id = this.fire(effect, source);
+			// A gated or budget-refused fire records nothing, so the next sync
+			// retries the key instead of marking it consumed.
+			if (id === null) continue;
+			this.#synced.set(key, { id, source, effect });
+		}
+	}
+
 	/** Stops one effect by id; its value snaps out of the composition. */
 	cancel(id: string): void {
 		if (!this.#entries.some((entry) => entry.id === id)) return;
@@ -131,10 +181,15 @@ class StoreScreenEffect {
 	}
 
 	/** Stops every live effect, or just one writer's. This is also the
-	 *  board-desync reset: the stack is torn down between boards. */
+	 *  board-desync reset: the stack is torn down between boards. The torn
+	 *  down writer's sync keys die with its entries, so a later `sync` treats
+	 *  the same list as new and re-fires it. */
 	clear(source?: string): void {
 		for (const entry of [...this.#entries]) {
 			if (source === undefined || entry.source === source) this.#remove(entry.id);
+		}
+		for (const [key, record] of [...this.#synced]) {
+			if (source === undefined || record.source === source) this.#synced.delete(key);
 		}
 	}
 

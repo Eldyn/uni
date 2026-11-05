@@ -243,4 +243,113 @@ describe("storeScreenEffect", () => {
 		expect(storeScreenEffect.values.vignette).toBeGreaterThan(0);
 		expect(storeScreenEffect.activeCount).toBe(1);
 	});
+
+	describe("sync", () => {
+		it("fires the desired list and leaves live entries alone on an unchanged recompute", () => {
+			const effects: ScreenEffect[] = [
+				{ kind: "vignette", intensity: 0.6, duration: 10 },
+				{ kind: "grain", intensity: 0.25, duration: 10 }
+			];
+			storeScreenEffect.sync("affliction", effects);
+			expect(storeScreenEffect.activeCount).toBe(2);
+
+			advance(3);
+			expect(storeScreenEffect.values.vignette).toBeCloseTo(intensityAt(3, 10, 0.6), 5);
+
+			// A recompute with an identical list: no restart, the envelopes keep
+			// running from their elapsed progress.
+			storeScreenEffect.sync("affliction", [...effects]);
+			expect(storeScreenEffect.activeCount).toBe(2);
+			expect(storeScreenEffect.values.vignette).toBeCloseTo(intensityAt(3, 10, 0.6), 5);
+
+			advance(1);
+			expect(storeScreenEffect.values.vignette).toBeCloseTo(intensityAt(4, 10, 0.6), 5);
+			expect(storeScreenEffect.values.grain).toBeCloseTo(intensityAt(4, 10, 0.25), 5);
+		});
+
+		it("cancels the entries whose keys disappeared", () => {
+			storeScreenEffect.sync("affliction", [
+				{ kind: "vignette", intensity: 0.6, duration: 10 },
+				{ kind: "grain", intensity: 0.25, duration: 10 }
+			]);
+			advance(1);
+
+			storeScreenEffect.sync("affliction", [{ kind: "vignette", intensity: 0.6, duration: 10 }]);
+			expect(storeScreenEffect.activeCount).toBe(1);
+			expect(storeScreenEffect.values.grain).toBe(0);
+			// The surviving key kept its elapsed progress.
+			expect(storeScreenEffect.values.vignette).toBeCloseTo(intensityAt(1, 10, 0.6), 5);
+
+			storeScreenEffect.sync("affliction", []);
+			expect(storeScreenEffect.activeCount).toBe(0);
+			expectValuesZero();
+		});
+
+		it("restarts a key whose params changed and keeps the rest", () => {
+			storeScreenEffect.sync("affliction", [
+				{ kind: "vignette", intensity: 0.6, duration: 10 },
+				{ kind: "grain", intensity: 0.25, duration: 10 }
+			]);
+			advance(4);
+
+			storeScreenEffect.sync("affliction", [
+				{ kind: "vignette", intensity: 0.9, duration: 10 },
+				{ kind: "grain", intensity: 0.25, duration: 10 }
+			]);
+			expect(storeScreenEffect.activeCount).toBe(2);
+			// The changed key is back at the envelope start; the other kept running.
+			expect(storeScreenEffect.values.vignette).toBe(0);
+			expect(storeScreenEffect.values.grain).toBeCloseTo(intensityAt(4, 10, 0.25), 5);
+
+			advance(2);
+			expect(storeScreenEffect.values.vignette).toBeCloseTo(intensityAt(2, 10, 0.9), 5);
+		});
+
+		it("never touches entries fired outside sync", () => {
+			const beat = fireEffect({ kind: "vignette", intensity: 0.9, duration: 10 }, "beat");
+			expect(beat).not.toBeNull();
+			storeScreenEffect.sync("affliction", [{ kind: "grain", intensity: 0.25, duration: 10 }]);
+			advance(1);
+
+			// An empty sync cancels the affliction entry only.
+			storeScreenEffect.sync("affliction", []);
+			expect(storeScreenEffect.activeCount).toBe(1);
+			expect(storeScreenEffect.values.vignette).toBeCloseTo(intensityAt(1, 10, 0.9), 5);
+			expect(storeScreenEffect.values.grain).toBe(0);
+
+			// A disappeared key that returns fires fresh; the beat still runs.
+			storeScreenEffect.sync("affliction", [{ kind: "grain", intensity: 0.25, duration: 10 }]);
+			expect(storeScreenEffect.activeCount).toBe(2);
+			storeScreenEffect.cancel(beat!);
+			expect(storeScreenEffect.activeCount).toBe(1);
+			expect(storeScreenEffect.values.vignette).toBe(0);
+		});
+
+		it("a gate-close clear drops only the synced source and resets its keys", () => {
+			fireEffect({ kind: "vignette", intensity: 0.9, duration: 10 }, "beat");
+			storeScreenEffect.sync("affliction", [{ kind: "grain", intensity: 0.25, duration: 10 }]);
+			advance(1);
+			expect(storeScreenEffect.activeCount).toBe(2);
+
+			storeScreenEffect.clear("affliction");
+			expect(storeScreenEffect.activeCount).toBe(1);
+			expect(storeScreenEffect.values.grain).toBe(0);
+			expect(storeScreenEffect.values.vignette).toBeGreaterThan(0);
+
+			// The gate reopened: the cleared writer's keys died with its entries,
+			// so the same list is new again and re-fires from the envelope start.
+			storeScreenEffect.sync("affliction", [{ kind: "grain", intensity: 0.25, duration: 10 }]);
+			expect(storeScreenEffect.activeCount).toBe(2);
+			expect(storeScreenEffect.values.grain).toBe(0);
+			advance(0.5);
+			expect(storeScreenEffect.values.grain).toBeGreaterThan(0);
+		});
+
+		it("is a no-op while a gate is engaged", () => {
+			storeRenderSettings.screenEffects = false;
+			storeScreenEffect.sync("affliction", [{ kind: "vignette", intensity: 0.6, duration: 10 }]);
+			expect(storeScreenEffect.activeCount).toBe(0);
+			expectValuesZero();
+		});
+	});
 });

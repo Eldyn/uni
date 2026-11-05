@@ -113,7 +113,7 @@ describe("compose: override keeps losers active, winner is max(priority, seq, id
 				modifiers: [mod("material.param", { value: 2 })]
 			})
 		);
-		expect(mgr.active).toHaveLength(2);
+		expect(mgr.active()).toHaveLength(2);
 		expect(mgr.resolve(kindTarget("material.param", "card:c1"))).toEqual({
 			kind: "material.param",
 			value: 2
@@ -296,8 +296,8 @@ describe("AfflictionManager: activation, expiry and resolution", () => {
 				modifiers: [mod("audio.loop", { clip: "hi" })]
 			})
 		);
-		expect(mgr.active).toHaveLength(1);
-		expect(mgr.active[0].presentationId).toBe("hi");
+		expect(mgr.active()).toHaveLength(1);
+		expect(mgr.active()[0].presentationId).toBe("hi");
 		expect(mgr.resolve(kindTarget("audio.loop", "card:c1"))).toEqual(
 			mod("audio.loop", { clip: "hi" })
 		);
@@ -323,8 +323,8 @@ describe("AfflictionManager: activation, expiry and resolution", () => {
 				modifiers: [mod("face.override", { texture: "bomb" })]
 			})
 		);
-		expect(mgr.active).toHaveLength(1);
-		expect(mgr.active[0].presentationId).toBe("audio");
+		expect(mgr.active()).toHaveLength(1);
+		expect(mgr.active()[0].presentationId).toBe("audio");
 		expect(mgr.resolve(kindTarget("face.override", "card:c1"))).toBeUndefined();
 	});
 
@@ -352,7 +352,7 @@ describe("AfflictionManager: activation, expiry and resolution", () => {
 			mod("material.param", { value: 2 })
 		);
 		mgr.expire("hi");
-		expect(mgr.active).toHaveLength(1);
+		expect(mgr.active()).toHaveLength(1);
 		expect(mgr.resolve(kindTarget("material.param", "card:c1"))).toEqual(
 			mod("material.param", { value: 1 })
 		);

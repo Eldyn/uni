@@ -10,7 +10,10 @@
 	import { storePresentation } from "$stores/presentation.svelte";
 	import { storeWebglCapability } from "$stores/webglCapability.svelte";
 	import { storeScreenEffect } from "$stores/screenEffect.svelte";
+	import { storeRenderSettings } from "$stores/renderSettings.svelte";
+	import { storeAffliction } from "$stores/affliction.svelte";
 	import { createPostStack, type PostStack } from "./postStack";
+	import { parseScreenEffect, warnUnknownScreenEffect, type ScreenEffect } from "./screenEffect";
 
 	const { renderer, scene, camera, size, renderStage, mainStage, invalidate } = useThrelte();
 
@@ -40,8 +43,30 @@
 		}
 	});
 
+	// Affliction bridge: while the screen-effect gate is open, reconcile the
+	// composed `screen.effect` modifiers into the controller. `sync` keys its
+	// entries by position and params, so a recompute (any activation/expiry)
+	// never restarts a live envelope. When the gate closes, only the affliction
+	// entries are cleared — beat-fired entries belong to the beat renderer.
+	$effect(() => {
+		if (!storeRenderSettings.screenEffectsActive) {
+			storeScreenEffect.clear("affliction");
+			return;
+		}
+		const parsed: ScreenEffect[] = [];
+		for (const modifier of storeAffliction.screenEffects) {
+			const effect = parseScreenEffect(modifier);
+			if (effect) parsed.push(effect);
+			else warnUnknownScreenEffect(modifier);
+		}
+		storeScreenEffect.sync("affliction", parsed);
+	});
+
 	onMount(() => {
 		return () => {
+			// Teardown drops this writer's entries only; the beat stack is the
+			// beat renderer's to cancel.
+			storeScreenEffect.clear("affliction");
 			if (stack) {
 				stack.dispose();
 				stack = null;

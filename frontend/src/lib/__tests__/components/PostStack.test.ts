@@ -25,9 +25,12 @@ const screenEffect = vi.hoisted(() => ({
 	storeScreenEffect: {
 		activeCount: 0,
 		values: { vignette: 0, chromatic: 0, grain: 0, blur: 0 },
-		clear: vi.fn()
+		clear: vi.fn(),
+		sync: vi.fn()
 	}
 }));
+
+const affliction = vi.hoisted(() => ({ screenEffects: [] as unknown[] }));
 
 const postStack = vi.hoisted(() => {
 	const instances: ReturnType<typeof createStack>[] = [];
@@ -63,6 +66,10 @@ vi.mock("$stores/screenEffect.svelte", () => ({
 	storeScreenEffect: screenEffect.storeScreenEffect
 }));
 
+vi.mock("$stores/affliction.svelte", () => ({
+	storeAffliction: affliction
+}));
+
 import { flushSync } from "svelte";
 import { render, cleanup } from "@testing-library/svelte";
 import { useTask } from "@threlte/core";
@@ -70,6 +77,8 @@ import PostStack from "$components/game/three/post/PostStack.svelte";
 import { createPostStack } from "$components/game/three/post/postStack";
 import { storePresentation } from "$stores/presentation.svelte";
 import { storeWebglCapability } from "$stores/webglCapability.svelte";
+import { storeRenderSettings } from "$stores/renderSettings.svelte";
+import { SCREEN_EFFECT_DEFAULTS } from "$components/game/three/post/screenEffect";
 
 function taskFor(stage: unknown): (delta: number) => void {
 	const call = vi.mocked(useTask).mock.calls.find(([, options]) => options?.stage === stage);
@@ -87,12 +96,17 @@ beforeEach(() => {
 	threlte.ctx.size.current = { width: 800, height: 600 };
 	screenEffect.storeScreenEffect.activeCount = 0;
 	screenEffect.storeScreenEffect.values = { vignette: 0, chromatic: 0, grain: 0, blur: 0 };
+	screenEffect.storeScreenEffect.clear.mockClear();
+	screenEffect.storeScreenEffect.sync.mockClear();
+	affliction.screenEffects = [];
+	storeRenderSettings.screenEffects = true;
 	storePresentation.quality = "high";
 	storeWebglCapability.reducedMotion = false;
 });
 
 afterEach(() => {
 	cleanup();
+	storeRenderSettings.screenEffects = true;
 	storePresentation.quality = "auto";
 	storeWebglCapability.reducedMotion = false;
 });
@@ -198,5 +212,62 @@ describe("PostStack", () => {
 
 		unmount();
 		expect(stack.dispose).toHaveBeenCalled();
+	});
+});
+
+describe("affliction bridge", () => {
+	it("syncs the composed screen effects while the gate is open", () => {
+		affliction.screenEffects = [
+			{ kind: "screen.effect", effect: "vignette", intensity: 0.7, duration: 2 }
+		];
+		render(PostStack);
+		flushSync();
+
+		expect(screenEffect.storeScreenEffect.sync).toHaveBeenCalledWith("affliction", [
+			{ kind: "vignette", intensity: 0.7, duration: 2 }
+		]);
+	});
+
+	it("skips unknown kinds with one warning and keeps the known ones", () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		affliction.screenEffects = [
+			{ kind: "screen.effect", effect: "warp" },
+			{ kind: "screen.effect", effect: "grain" }
+		];
+		render(PostStack);
+		flushSync();
+
+		expect(screenEffect.storeScreenEffect.sync).toHaveBeenCalledWith("affliction", [
+			{
+				kind: "grain",
+				intensity: SCREEN_EFFECT_DEFAULTS.grain.intensity,
+				duration: SCREEN_EFFECT_DEFAULTS.grain.duration
+			}
+		]);
+		expect(warn).toHaveBeenCalledTimes(1);
+		warn.mockRestore();
+	});
+
+	it("clears only the affliction source when the screen-effect gate closes", () => {
+		render(PostStack);
+		flushSync();
+		screenEffect.storeScreenEffect.clear.mockClear();
+		screenEffect.storeScreenEffect.sync.mockClear();
+
+		storeRenderSettings.screenEffects = false;
+		flushSync();
+
+		expect(screenEffect.storeScreenEffect.clear).toHaveBeenCalledWith("affliction");
+		expect(screenEffect.storeScreenEffect.sync).not.toHaveBeenCalled();
+	});
+
+	it("clears the affliction source on unmount", () => {
+		const { unmount } = render(PostStack);
+		flushSync();
+		screenEffect.storeScreenEffect.clear.mockClear();
+
+		unmount();
+
+		expect(screenEffect.storeScreenEffect.clear).toHaveBeenCalledWith("affliction");
 	});
 });

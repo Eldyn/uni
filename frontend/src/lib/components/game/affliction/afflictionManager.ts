@@ -44,9 +44,11 @@ export class AfflictionManager {
 		};
 	}
 
-	/** The active set, in activation order. Read-only view. */
-	get active(): ActiveAffliction[] {
-		return this.#active;
+	/** A frozen snapshot of the active set, in activation order. Read-only
+	 *  consumers cannot mutate manager state through it, and a returned array
+	 *  never aliases later activations or expiries. */
+	active(): readonly ActiveAffliction[] {
+		return Object.freeze([...this.#active]);
 	}
 
 	/**
