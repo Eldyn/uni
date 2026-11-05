@@ -4,9 +4,12 @@
 #include <avatar/loadout.hpp>
 #include <database.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 /**
@@ -27,6 +30,30 @@
  * always comes from the caller's `now`, never the system clock.
  */
 namespace uni::economy {
+
+/**
+ * @brief The slots a user can equip a table cosmetic in. The `fx_*` slots
+ * are catalogue-only in v1: never equipped and never sold.
+ */
+inline constexpr std::array<std::string_view, 4> kEquippableCosmeticSlots = {
+    "card_face", "card_back", "playmat", "background"};
+
+/** @brief The one list of equippable cosmetic slots, in response order. */
+constexpr const std::array<std::string_view, 4>& EquippableCosmeticSlots() {
+    return kEquippableCosmeticSlots;
+}
+
+/** @brief True for one of `EquippableCosmeticSlots()`. */
+constexpr bool IsEquippableCosmeticSlot(std::string_view slot) {
+    return std::find(kEquippableCosmeticSlots.begin(),
+                     kEquippableCosmeticSlots.end(),
+                     slot) != kEquippableCosmeticSlots.end();
+}
+
+/** @brief True for a catalogue-only effect slot (`fx_draw`, `fx_win`). */
+constexpr bool IsFxSlot(std::string_view slot) {
+    return slot.starts_with("fx_");
+}
 
 /** @brief One append-only ledger entry, as the read API returns it. */
 struct LedgerRow {

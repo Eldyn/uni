@@ -40,19 +40,9 @@ constexpr std::size_t kMaxWriteBytes = 8 * 1024;
 //       uploads (413).
 constexpr std::size_t kReadBodyCapBytes = 64 * 1024;
 
-/** @brief The slots a user can equip a cosmetic in. */
-constexpr std::array<std::string_view, 4> kCosmeticSlots = {
-    "card_face", "card_back", "playmat", "background"};
-
 /** @brief Guests are the only identities whose name carries a '#'. */
 bool IsGuest(const std::string& username) {
     return username.starts_with("Guest#");
-}
-
-/** @brief True for one of the equippable `kCosmeticSlots`. */
-bool IsCosmeticSlot(std::string_view slot) {
-    return std::find(kCosmeticSlots.begin(), kCosmeticSlots.end(), slot) !=
-           kCosmeticSlots.end();
 }
 
 /** @brief Session token: ws_token first (guests, embeds), then auth_token. */
@@ -159,7 +149,7 @@ void ReadCosmeticBody(
                        "slot and item must be non-empty");
             return;
         }
-        if (!IsCosmeticSlot(slot)) {
+        if (!uni::economy::IsEquippableCosmeticSlot(slot)) {
             WriteError(res, "400 Bad Request", "bad_json",
                        "slot must be card_face, card_back, playmat or background");
             return;
@@ -182,7 +172,7 @@ json WishlistJson(const uni::economy::EconomyService& economy,
 json CosmeticSlotsJson(const uni::economy::EconomyService& economy,
                        const std::string& username) {
     json slots = json::object();
-    for (std::string_view slot : kCosmeticSlots) {
+    for (std::string_view slot : uni::economy::EquippableCosmeticSlots()) {
         const std::optional<std::string> item =
             economy.Cosmetic(username, std::string(slot));
         slots[std::string(slot)] = item ? json(*item) : json(nullptr);

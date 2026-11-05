@@ -324,11 +324,7 @@ std::optional<std::string> EconomyService::Cosmetic(
 bool EconomyService::SetCosmetic(const std::string& username,
                                  const std::string& slot,
                                  const std::string& item_id) {
-    static const std::vector<std::string> kSlots = {"card_face", "card_back",
-                                                    "playmat", "background"};
-    if (std::find(kSlots.begin(), kSlots.end(), slot) == kSlots.end()) {
-        return false;
-    }
+    if (!IsEquippableCosmeticSlot(slot)) return false;
 
     TransactionGuard tx(db_);
     if (!tx.Ok()) return false;
