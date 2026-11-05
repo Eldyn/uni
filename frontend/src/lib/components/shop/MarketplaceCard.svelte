@@ -1,4 +1,5 @@
-<!-- One marketplace card: the art in a square tile, then the bottom strip with
+<!-- One marketplace card: the art in a square tile (a table cosmetic's own
+     art, else the item on the avatar), then the bottom strip with
      the name centred on its own line above a row of wishlist count left and
      price right. A type plate sits bottom-left on the art and a NEW flag
      top-right. The whole card opens the purchase modal; the wishlist toggle is
@@ -9,6 +10,7 @@
 	import RarityFrame from "$components/shop/RarityFrame.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import { activeSale, isNew } from "$lib/avatar/catalogue";
+	import { cosmeticArtUrl } from "$lib/avatar/cosmeticArt";
 	import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
 	import { SHOP_TYPE_META, shopTypeOf } from "$lib/shop/itemTypes";
 	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
@@ -52,6 +54,8 @@
 		shopItemText("shop_wishlist_remove", "Remove from wishlist", locale)
 	);
 	const preview = $derived(itemPreviewLoadout(item, loadout, owned));
+	/** A table cosmetic shows its own art; an avatar item shows on the avatar. */
+	const artUrl = $derived(cosmeticArtUrl(item));
 	const shopType = $derived(shopTypeOf(item));
 	const typeMeta = $derived(SHOP_TYPE_META[shopType]);
 	const typeLabel = $derived(shopItemText(typeMeta.labelKey, typeMeta.fallback, locale));
@@ -94,7 +98,13 @@
 	>
 		<RarityFrame rarity={item.rarity}>
 			<span class="marketplace-art-tile pixel-bordered">
-				<span class="marketplace-art" aria-hidden="true"><AvatarFit loadout={preview} /></span>
+				<span class="marketplace-art" aria-hidden="true">
+					{#if artUrl}
+						<img class="marketplace-art-image" src={artUrl} alt="" draggable="false" />
+					{:else}
+						<AvatarFit loadout={preview} />
+					{/if}
+				</span>
 			</span>
 			{#if flaggedNew}
 				<span class="new-flag pixel-bordered" class:beside-toggle={showWishlist} aria-hidden="true"
@@ -227,6 +237,16 @@
 		display: block;
 		width: 100%;
 		height: 100%;
+	}
+
+	.marketplace-art-image {
+		display: block;
+		width: 100%;
+		height: 100%;
+		padding: 8%;
+		box-sizing: border-box;
+		object-fit: contain;
+		image-rendering: pixelated;
 	}
 
 	.marketplace-footer {
