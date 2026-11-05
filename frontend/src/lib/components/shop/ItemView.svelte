@@ -10,7 +10,7 @@
 	import ItemStage from "$components/shop/ItemStage.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import { activeSale, isNew } from "$lib/avatar/catalogue";
-	import type { AvatarSlot, CatalogueItem, Loadout } from "$lib/avatar/types";
+	import { isCosmeticSlot, type CatalogueItem, type Loadout } from "$lib/avatar/types";
 	import { previewModesFor, type PreviewMode } from "$lib/shop/itemView";
 	import { SHOP_TYPE_META, shopTypeOf, type ShopType } from "$lib/shop/itemTypes";
 	import { rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
@@ -49,7 +49,6 @@
 	} = $props();
 
 	/** Owned items of these slots stay actionable: the modal equips them. */
-	const USABLE_SLOTS: ReadonlySet<AvatarSlot> = new Set(["card_face", "card_back", "playmat"]);
 
 	/** The toggle's labels; a poster is always the only mode, so never toggled. */
 	const MODE_LABELS: Partial<Record<PreviewMode, { key: string; fallback: string }>> = {
@@ -100,7 +99,7 @@
 
 	const sale = $derived(owned || !catalogueItem ? null : activeSale(catalogueItem, nowMs));
 	const currentPrice = $derived(sale?.price ?? item.price);
-	const usable = $derived(owned && catalogueItem !== null && USABLE_SLOTS.has(catalogueItem.slot));
+	const usable = $derived(owned && catalogueItem !== null && isCosmeticSlot(catalogueItem.slot));
 
 	function modeLabel(entry: PreviewMode): string {
 		const label = MODE_LABELS[entry];

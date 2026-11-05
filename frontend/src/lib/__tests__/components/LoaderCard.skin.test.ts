@@ -19,7 +19,12 @@ describe("LoaderCard skins", () => {
 	});
 
 	it("renders the equipped face skin", () => {
-		storeCosmetics.slots = { card_face: "uni:card_face_midnight", card_back: null, playmat: null };
+		storeCosmetics.slots = {
+			card_face: "uni:card_face_midnight",
+			card_back: null,
+			playmat: null,
+			background: null
+		};
 		render(LoaderCard, { props: { face: { ...FACE } } });
 		expect(screen.getByTestId("loader-card-face-probe").getAttribute("src")).toBe(
 			"/assets/cards/skins/midnight/7.png"
@@ -30,7 +35,12 @@ describe("LoaderCard skins", () => {
 	});
 
 	it("falls back to the base face when the skin file fails", async () => {
-		storeCosmetics.slots = { card_face: "uni:card_face_midnight", card_back: null, playmat: null };
+		storeCosmetics.slots = {
+			card_face: "uni:card_face_midnight",
+			card_back: null,
+			playmat: null,
+			background: null
+		};
 		render(LoaderCard, { props: { face: { ...FACE } } });
 
 		await fireEvent.error(screen.getByTestId("loader-card-face-probe"));
@@ -43,7 +53,12 @@ describe("LoaderCard skins", () => {
 	});
 
 	it("renders the equipped back skin", () => {
-		storeCosmetics.slots = { card_face: null, card_back: "uni:card_back_stars", playmat: null };
+		storeCosmetics.slots = {
+			card_face: null,
+			card_back: "uni:card_back_stars",
+			playmat: null,
+			background: null
+		};
 		render(LoaderCard, { props: { face: { ...FACE } } });
 		expect(screen.getByTestId("loader-card-back").getAttribute("src")).toBe(
 			"/assets/cards/backs/stars.png"
@@ -51,7 +66,12 @@ describe("LoaderCard skins", () => {
 	});
 
 	it("falls back to the base back when the skin file fails", async () => {
-		storeCosmetics.slots = { card_face: null, card_back: "uni:card_back_stars", playmat: null };
+		storeCosmetics.slots = {
+			card_face: null,
+			card_back: "uni:card_back_stars",
+			playmat: null,
+			background: null
+		};
 		render(LoaderCard, { props: { face: { ...FACE } } });
 
 		await fireEvent.error(screen.getByTestId("loader-card-back"));

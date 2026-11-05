@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SHOP_TYPES, SHOP_TYPE_META, shopTypeOf } from "$lib/shop/itemTypes";
+import { COSMETIC_SLOTS, FX_SLOTS } from "$lib/avatar/types";
 import type { AvatarSlot, CatalogueItem } from "$lib/avatar/types";
 import glyphCss from "pixelarticons/fonts/pixelart-icons-font.css?raw";
 
@@ -27,15 +28,28 @@ describe("shopTypeOf", () => {
 		["motif", "avatar"],
 		["card_face", "cards"],
 		["card_back", "cards"],
-		["playmat", "board"]
+		["playmat", "board"],
+		["background", "background"],
+		["fx_draw", "fx"],
+		["fx_win", "fx"]
 	] as const)("maps %s to %s", (slot, type) => {
 		expect(shopTypeOf(itemInSlot(slot))).toBe(type);
+	});
+
+	it.each([...COSMETIC_SLOTS, ...FX_SLOTS])("never maps the %s slot to avatar", (slot) => {
+		expect(shopTypeOf(itemInSlot(slot))).not.toBe("avatar");
 	});
 });
 
 describe("SHOP_TYPE_META", () => {
 	it("lists every type in display order", () => {
-		expect(SHOP_TYPES).toEqual(["avatar", "cards", "board", "rules"]);
+		expect(SHOP_TYPES).toEqual(["avatar", "cards", "board", "background", "rules"]);
+	});
+
+	it("keeps the fx type out of the listed types", () => {
+		expect(SHOP_TYPES).not.toContain("fx");
+		expect(SHOP_TYPE_META.fx.labelKey).toBe("shop_type_fx");
+		expect(glyphCss).toContain(`.pixelart-icons-font-${SHOP_TYPE_META.fx.glyph}::before`);
 	});
 
 	it.each(SHOP_TYPES)("uses an existing pixelarticons glyph for %s", (type) => {

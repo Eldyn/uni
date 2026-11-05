@@ -1,25 +1,20 @@
 import { z } from "zod";
 import type { AvatarSlot, Catalogue, Socket } from "./types";
-import { MAX_EXTRA_MASKS, RARITIES, REGIONS_PER_FILE } from "./types";
+import {
+	AVATAR_LOOK_SLOTS,
+	COSMETIC_SLOTS,
+	FX_SLOTS,
+	MAX_EXTRA_MASKS,
+	RARITIES,
+	REGIONS_PER_FILE
+} from "./types";
 
 /** Slots a "still" asset must declare a socket for. */
 const PART_SLOTS: readonly AvatarSlot[] = ["eyes", "mouth", "head_top", "mask", "bodywear"];
 /** Slots whose coverage needs a starter item (shape, eyes, mouth). */
 const STARTER_SLOTS: readonly AvatarSlot[] = ["shape", "eyes", "mouth"];
 const SOCKETS: readonly Socket[] = ["eyes", "mouth", "head_top", "body_center"];
-const AVATAR_SLOTS: readonly AvatarSlot[] = [
-	"shape",
-	"eyes",
-	"mouth",
-	"head_top",
-	"mask",
-	"bodywear",
-	"set",
-	"motif",
-	"card_face",
-	"card_back",
-	"playmat"
-];
+const AVATAR_SLOTS = [...AVATAR_LOOK_SLOTS, ...COSMETIC_SLOTS, ...FX_SLOTS] as const;
 
 /** A namespaced id is `<namespace>:<name>`; both parts must be non-empty. */
 const NAMESPACED_ID = /^[^:]+:.+$/;

@@ -17,6 +17,7 @@
 	import { defaultLoadout } from "$lib/avatar/defaultLoadout";
 	import { isPaletteOwned } from "$lib/avatar/palettes";
 	import { storefrontBase } from "$lib/avatar/previewLoadout";
+	import { isCosmeticSlot } from "$lib/avatar/types";
 	import type { AvatarSlot, CatalogueItem, CosmeticSlot, Palette } from "$lib/avatar/types";
 	import { isLockedSecret } from "$lib/collection/collectionRows";
 	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
@@ -37,7 +38,6 @@
 	type ShopEntry = CatalogueItem | RuleSetItem | Palette;
 
 	const TABLE_SECTIONS = new Set<CollectionSection>(["cards", "board", "rules"]);
-	const COSMETIC_SLOTS = new Set<string>(["card_face", "card_back", "playmat"]);
 
 	const catalogue = getCatalogue();
 	const nowMs = Date.now();
@@ -178,7 +178,7 @@
 		const item = selectedItem;
 		if (item === null || isLockedSecret(item, ownedIds)) return "none";
 		if (!ownedIds.has(item.id)) return "buy";
-		if (!COSMETIC_SLOTS.has(item.slot)) return "none";
+		if (!isCosmeticSlot(item.slot)) return "none";
 		if (guest) return "register";
 		return storeCosmetics.slots[item.slot as CosmeticSlot] === item.id ? "equipped" : "equip";
 	});

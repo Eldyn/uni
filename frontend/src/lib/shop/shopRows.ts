@@ -5,7 +5,7 @@
  */
 
 import { activeSale, effectivePrice, isNew } from "$lib/avatar/catalogue";
-import type { Catalogue, CatalogueItem } from "$lib/avatar/types";
+import { isFxSlot, type Catalogue, type CatalogueItem } from "$lib/avatar/types";
 import type { ShopFeed } from "$stores/shopSpace.svelte";
 import { SHOP_TYPES, SHOP_TYPE_META, shopTypeOf, type ShopType } from "./itemTypes";
 import { compareRarity } from "./rarity";
@@ -44,7 +44,7 @@ function isSecret(item: CatalogueItem): boolean {
 
 /**
  * The items the shop may list: for sale now or owned, and never a starter,
- * hidden, unlisted or secret item.
+ * hidden, unlisted, secret or effect item (effects are not sold in v1).
  */
 export function shopVisibleItems(
 	items: readonly CatalogueItem[],
@@ -57,7 +57,8 @@ export function shopVisibleItems(
 			item.starter !== true &&
 			item.hidden !== true &&
 			item.unlisted !== true &&
-			!isSecret(item)
+			!isSecret(item) &&
+			!isFxSlot(item.slot)
 	);
 }
 
@@ -137,6 +138,21 @@ export function buildTypeItems(type: ShopType, visible: CatalogueItem[]): Catalo
 	return visible
 		.filter((item) => shopTypeOf(item) === type)
 		.sort((a, b) => compareRarity(a.rarity, b.rarity) || a.name.localeCompare(b.name));
+}
+
+/** Types whose tile waits for content; the launch types always show a tile. */
+const TILE_NEEDS_CONTENT: ReadonlySet<ShopType> = new Set(["background", "rules"]);
+
+/**
+ * The types that get a tile: Avatar, Cards and Board always; Background once
+ * an item of it is visible; Rules once a rule set is for sale.
+ */
+export function listedShopTypes(visible: CatalogueItem[], ruleCount: number): ShopType[] {
+	return SHOP_TYPES.filter((type) => {
+		if (!TILE_NEEDS_CONTENT.has(type)) return true;
+		if (type === "rules") return ruleCount > 0;
+		return visible.some((item) => shopTypeOf(item) === type);
+	});
 }
 
 /** The home shelves: new, sale, themed, popular, then one per type. */

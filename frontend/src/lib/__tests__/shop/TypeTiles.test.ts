@@ -18,6 +18,7 @@ describe("TypeTiles", () => {
 			"Avatar",
 			"Cards",
 			"Board",
+			"Background",
 			"Rules"
 		]);
 	});

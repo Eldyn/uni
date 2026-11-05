@@ -5,21 +5,10 @@
  */
 
 import { isAvailable } from "$lib/avatar/catalogue";
-import type { Catalogue, CatalogueItem } from "$lib/avatar/types";
+import { AVATAR_LOOK_SLOTS, type Catalogue, type CatalogueItem } from "$lib/avatar/types";
 import { compareRarity } from "$lib/shop/rarity";
 import { shopVisibleItems } from "$lib/shop/shopRows";
 import type { CollectionSection } from "$stores/shopSpace.svelte";
-
-const AVATAR_SLOTS = [
-	"shape",
-	"eyes",
-	"mouth",
-	"head_top",
-	"mask",
-	"bodywear",
-	"set",
-	"motif"
-] as const;
 
 const MAX_FEATURED = 8;
 
@@ -41,11 +30,13 @@ export type SectionItemsInput = {
 export function sectionSlots(section: CollectionSection): readonly string[] {
 	switch (section) {
 		case "avatar":
-			return AVATAR_SLOTS;
+			return AVATAR_LOOK_SLOTS;
 		case "cards":
 			return ["card_face", "card_back"];
 		case "board":
 			return ["playmat"];
+		case "background":
+			return ["background"];
 		default:
 			return [];
 	}

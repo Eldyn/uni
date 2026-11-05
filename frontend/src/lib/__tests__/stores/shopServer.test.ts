@@ -322,7 +322,22 @@ describe("ShopServer", () => {
 	});
 
 	describe("cosmetics", () => {
-		const slots = { card_face: "uni:face_neon", card_back: null, playmat: "uni:mat_felt" };
+		const slots = {
+			card_face: "uni:face_neon",
+			card_back: null,
+			playmat: "uni:mat_felt",
+			background: "uni:backdrop_midnight"
+		};
+
+		it("reads an old server's three slots with an empty background", async () => {
+			const { background: _background, ...oldSlots } = slots;
+			vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ slots: oldSlots }));
+
+			expect(await store.cosmetics()).toEqual({
+				ok: true,
+				slots: { ...oldSlots, background: null }
+			});
+		});
 
 		it("reads the equipped slots from GET /cosmetics/me", async () => {
 			vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ slots }));

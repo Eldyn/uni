@@ -16,9 +16,8 @@
 	import { storeI18n } from "$stores/i18n.svelte";
 	import type { BuyFailure } from "$lib/shop/shopBackend";
 	import type { RuleSetItem } from "$lib/shop/rules";
+	import { isCosmeticSlot } from "$lib/avatar/types";
 	import type { CatalogueItem, CosmeticSlot, Loadout, Palette } from "$lib/avatar/types";
-
-	const COSMETIC_SLOTS: ReadonlySet<string> = new Set(["card_face", "card_back", "playmat"]);
 
 	type ShopEntry = CatalogueItem | RuleSetItem;
 
@@ -92,7 +91,7 @@
 
 	/** The cosmetic slot this item equips into, or null for an avatar item. */
 	const cosmeticSlot = $derived(
-		!isPalette(item) && !isRuleSetItem(item) && COSMETIC_SLOTS.has(item.slot)
+		!isPalette(item) && !isRuleSetItem(item) && isCosmeticSlot(item.slot)
 			? (item.slot as CosmeticSlot)
 			: null
 	);

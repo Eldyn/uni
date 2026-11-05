@@ -20,7 +20,10 @@ export const SLOT_ORDER = [
 	"motif",
 	"card_face",
 	"card_back",
-	"playmat"
+	"playmat",
+	"background",
+	"fx_draw",
+	"fx_win"
 ];
 export const SOCKET_KEYS = ["eyes", "mouth", "head_top", "body_center"];
 

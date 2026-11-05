@@ -93,6 +93,33 @@ describe("parseCatalogue", () => {
 		expect(catalogue.curation.hero).toEqual(["uni:eyes_dot"]);
 	});
 
+	it.each(["background", "fx_draw", "fx_win"])("accepts an item in the %s slot", (slot) => {
+		const raw = validCatalogue();
+		items(raw).push({
+			id: `uni:${slot}_test`,
+			slot,
+			name: "Test",
+			asset: {
+				kind: "still",
+				path: `${slot}/test.png`,
+				bob: [
+					[0, 0],
+					[0, 0],
+					[0, 0],
+					[0, 0],
+					[0, 0]
+				]
+			},
+			regions: 0,
+			tint: "none",
+			rarity: "common",
+			price: 300
+		});
+
+		const catalogue = parseCatalogue(raw);
+		expect(catalogue.items.find((item) => item.id === `uni:${slot}_test`)?.slot).toBe(slot);
+	});
+
 	it("rejects an item id without a namespace colon", () => {
 		const catalogue = validCatalogue();
 		items(catalogue)[1].id = "eyes_dot";

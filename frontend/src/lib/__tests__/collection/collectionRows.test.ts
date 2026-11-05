@@ -70,7 +70,7 @@ describe("sectionSlots", () => {
 		expect(sectionSlots("cards")).toEqual(["card_face", "card_back"]);
 		expect(sectionSlots("board")).toEqual(["playmat"]);
 		expect(sectionSlots("rules")).toEqual([]);
-		expect(sectionSlots("background")).toEqual([]);
+		expect(sectionSlots("background")).toEqual(["background"]);
 		expect(sectionSlots("palettes")).toEqual([]);
 		expect(sectionSlots("fx")).toEqual([]);
 	});

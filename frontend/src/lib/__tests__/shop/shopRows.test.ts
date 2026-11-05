@@ -4,6 +4,7 @@ import {
 	buildHeroItems,
 	buildHomeRows,
 	buildTypeItems,
+	listedShopTypes,
 	shopVisibleItems
 } from "$lib/shop/shopRows";
 import type { Catalogue, CatalogueItem, Curation } from "$lib/avatar/types";
@@ -259,7 +260,57 @@ describe("buildTypeItems", () => {
 	});
 });
 
+describe("type rows and tiles", () => {
+	const eyes = makeItem("eyes");
+	const backdrop = makeItem("backdrop", { slot: "background" });
+	const fx = makeItem("spark", { slot: "fx_draw" });
+
+	function typeRowIds(visible: CatalogueItem[]): string[] {
+		return buildHomeRows({
+			catalogue: makeCatalogue(visible),
+			visible,
+			popularOrder: [],
+			nowMs: NOW,
+			perRow: 10
+		})
+			.filter((row) => row.type !== undefined)
+			.map((row) => row.id);
+	}
+
+	it("shows no background row while no background item is visible", () => {
+		expect(typeRowIds([eyes])).toEqual(["type-avatar"]);
+		expect(typeRowIds([eyes, backdrop])).toEqual(["type-avatar", "type-background"]);
+	});
+
+	it("never lists an fx item in a type row", () => {
+		const rows = buildHomeRows({
+			catalogue: makeCatalogue([eyes, fx]),
+			visible: [eyes, fx],
+			popularOrder: [],
+			nowMs: NOW,
+			perRow: 10
+		});
+		expect(rows.flatMap((row) => ids(row.items))).not.toContain(fx.id);
+	});
+
+	it("lists the launch tiles always and Background and Rules only with content", () => {
+		expect(listedShopTypes([], 0)).toEqual(["avatar", "cards", "board"]);
+		expect(listedShopTypes([eyes, backdrop, fx], 0)).toEqual([
+			"avatar",
+			"cards",
+			"board",
+			"background"
+		]);
+		expect(listedShopTypes([], 2)).toEqual(["avatar", "cards", "board", "rules"]);
+	});
+});
+
 describe("shopVisibleItems", () => {
+	it("never lists an fx item, even new, on sale or owned", () => {
+		const fx = makeItem("spark", { slot: "fx_win", added: isoDaysAgo(1), sale: sale(50) });
+		expect(shopVisibleItems([fx], new Set([fx.id]), NOW)).toEqual([]);
+	});
+
 	const buyable = makeItem("buyable");
 	const starter = makeItem("starter", { starter: true, price: 0 });
 	const hidden = makeItem("hidden", { hidden: true });

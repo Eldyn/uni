@@ -15,13 +15,14 @@
 	import type { RuleSetItem } from "$lib/shop/rules";
 	import type { BuyFailure } from "$lib/shop/shopBackend";
 	import type { CatalogueItem, Loadout, Palette, Rarity } from "$lib/avatar/types";
-	import { SHOP_TYPES, SHOP_TYPE_META } from "$lib/shop/itemTypes";
+	import { SHOP_TYPE_META } from "$lib/shop/itemTypes";
 	import type { ShopType } from "$lib/shop/itemTypes";
 	import {
 		buildFeedItems,
 		buildHeroItems,
 		buildHomeRows,
 		buildTypeItems,
+		listedShopTypes,
 		shopVisibleItems
 	} from "$lib/shop/shopRows";
 	import type { ShelfRowSpec, ShelfRowTitle } from "$lib/shop/shopRows";
@@ -139,10 +140,8 @@
 	const homeRows = $derived(
 		buildHomeRows({ catalogue, visible, popularOrder, nowMs, perRow: ROW_LIMIT })
 	);
-	/** Every type has a tile; Rules only once a rule set is for sale. */
-	const shopTypes = $derived(
-		SHOP_TYPES.filter((type) => type !== "rules" || visibleRuleItems.length > 0)
-	);
+	/** A type has a tile only while it has something to show. */
+	const shopTypes = $derived(listedShopTypes(visible, visibleRuleItems.length));
 
 	const feed = $derived(storeShopSpace.feed);
 	/** True while a type tile or a See all grid sits over the current feed. */
