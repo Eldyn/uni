@@ -16,7 +16,7 @@
 	import { storeI18n } from "$stores/i18n.svelte";
 	import type { BuyFailure } from "$lib/shop/shopBackend";
 	import type { RuleSetItem } from "$lib/shop/rules";
-	import { isCosmeticSlot } from "$lib/avatar/types";
+	import { isCosmeticSlot, isFxSlot } from "$lib/avatar/types";
 	import type { CatalogueItem, CosmeticSlot, Loadout, Palette } from "$lib/avatar/types";
 
 	type ShopEntry = CatalogueItem | RuleSetItem;
@@ -89,7 +89,8 @@
 	const useLabel = $derived(shopItemText("shop_use", "Use", locale));
 	const equippedLabel = $derived(shopItemText("shop_equipped", "Equipped", locale));
 
-	/** The cosmetic slot this item equips into, or null for an avatar item. */
+	/** The table slot this item equips into; null for an avatar item and
+	 *  for a catalogue-only fx item, which is never equipped. */
 	const cosmeticSlot = $derived(
 		!isPalette(item) && !isRuleSetItem(item) && isCosmeticSlot(item.slot)
 			? (item.slot as CosmeticSlot)
@@ -100,15 +101,20 @@
 		cosmeticSlot !== null && storeCosmetics.slots[cosmeticSlot] === item.id
 	);
 
+	/** An fx item is in the catalogue, but the server never sells it in v1. */
+	const notForSale = $derived(!isPalette(item) && !isRuleSetItem(item) && isFxSlot(item.slot));
+
 	const balanceAfter = $derived(Math.max(0, balance - price));
 	const tooPoor = $derived(!guest && !owned && balance < price);
-	const buyDisabled = $derived(owned || tooPoor || pending);
+	const buyDisabled = $derived(owned || tooPoor || pending || notForSale);
 	const reason = $derived(
 		owned && !showUse
 			? shopItemText("shop_error_already_owned", "You already own this.", locale)
-			: tooPoor
-				? shopItemText("shop_insufficient_cash", "Not enough Blank", locale)
-				: null
+			: notForSale
+				? shopItemText("shop_error_not_available", "This item is no longer available.", locale)
+				: tooPoor
+					? shopItemText("shop_insufficient_cash", "Not enough Blank", locale)
+					: null
 	);
 
 	function confirm(): void {
