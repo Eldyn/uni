@@ -6,10 +6,11 @@
 // screen.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { flushSync } from "svelte";
 import MockThrelte from "$lib/__tests__/components/MockThrelte.svelte";
 import CustomisationScreen from "$components/customisation/CustomisationScreen.svelte";
+import { stageProbe } from "$lib/__tests__/shop/stageProbe";
 import screenSource from "../../components/customisation/CustomisationScreen.svelte?raw";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
 import { setShopBackend, storeShop } from "$lib/stores/shop.svelte";
@@ -74,6 +75,10 @@ vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 		destroy: vi.fn()
 	})
 }));
+vi.mock("$components/shop/GamePreviewStage.svelte", async () => {
+	const { default: stage } = await import("$lib/__tests__/shop/MockGamePreviewStage.svelte");
+	return { default: stage };
+});
 vi.mock("$lib/avatar/artBoundsLoader", () => ({
 	loadItemArtBounds: () => Promise.resolve(null)
 }));
@@ -168,6 +173,7 @@ beforeEach(() => {
 	storeCosmetics.equip.mockResolvedValue({ ok: true });
 
 	resetCollectionNavigation();
+	stageProbe.reset();
 
 	storeShopSpace.section = "avatar";
 	storeNavContext.current = undefined;
@@ -456,6 +462,99 @@ describe("CustomisationScreen table items", () => {
 			expect(container.ownerDocument.querySelector("[data-purchase-confirm]")).toBeNull()
 		);
 		expect(screen.queryByRole("button", { name: /^Buy/ })).toBeNull();
+	});
+});
+
+describe("CustomisationScreen game preview", () => {
+	async function pick(container: HTMLElement, id: string): Promise<void> {
+		await fireEvent.click(tile(container, id));
+		flushSync();
+	}
+
+	function stageCount(container: HTMLElement): number {
+		return container.querySelectorAll(".game-preview-stage").length;
+	}
+
+	it("shows no stage before a tile is picked", () => {
+		const { container } = renderSection("cards");
+
+		expect(container.querySelector(".collection-preview")).toBeNull();
+		expect(stageProbe.mounts).toBe(0);
+	});
+
+	it("previews the picked card face in the game", async () => {
+		const { container } = renderSection("cards");
+		await pick(container, FACE_ID);
+
+		await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+		expect(stageProbe.latest?.override).toEqual({ card_face: FACE_ID });
+		expect(stageProbe.latest?.posterUrl).toBe("/assets/cards/skins/midnight/7.png");
+		expect(stageProbe.latest?.label).toBe("Midnight, in game");
+	});
+
+	it("switches the override between tiles without a remount", async () => {
+		const { container } = renderSection("cards");
+		await pick(container, FACE_ID);
+		await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+
+		await pick(container, BACK_ID);
+
+		expect(stageProbe.mounts).toBe(1);
+		expect(stageProbe.live).toHaveLength(1);
+		expect(stageProbe.latest?.override).toEqual({ card_back: BACK_ID });
+		expect(stageCount(container)).toBe(1);
+	});
+
+	it.each([
+		["board", MAT_ID, "playmat"],
+		["background", BACKDROP_ID, "background"]
+	] as const)("previews the picked %s item", async (section, id, slot) => {
+		const { container } = renderSection(section);
+		await pick(container, id);
+
+		await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+		expect(stageProbe.latest?.override).toEqual({ [slot]: id });
+	});
+
+	it("puts the stage at the top of the action bar", async () => {
+		const { container } = renderSection("board");
+		await pick(container, MAT_ID);
+
+		const action = container.querySelector(".collection-action");
+		expect(action?.firstElementChild).toHaveClass("collection-preview");
+		expect(action?.querySelector(".action-row")).toHaveTextContent("Dusk");
+	});
+
+	it("shows no stage for a rule set", async () => {
+		const { container } = renderSection("rules");
+		const card = container.querySelector<HTMLElement>(`[data-item-id="${PARTY.id}"]`);
+		await fireEvent.click(card!);
+		flushSync();
+
+		expect(container.querySelector(".collection-preview")).toBeNull();
+		expect(stageProbe.mounts).toBe(0);
+	});
+
+	it("drops the stage when the section changes or the screen closes", async () => {
+		const { container, unmount } = renderSection("cards");
+		await pick(container, FACE_ID);
+		await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+
+		storeNavContext.current?.onSelect("board");
+		flushSync();
+		expect(stageProbe.live).toHaveLength(0);
+
+		await pick(container, MAT_ID);
+		await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+		unmount();
+		expect(stageProbe.live).toHaveLength(0);
+	});
+
+	it("lays the stage out with container queries, frameless", () => {
+		expect(screenSource).toMatch(/container-name:\s*collection-table/);
+		expect(screenSource).toMatch(/@container collection-table/);
+		const rule = screenSource.match(/\.collection-preview\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(rule).not.toMatch(/border|box-shadow|background/);
 	});
 });
 
