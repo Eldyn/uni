@@ -56,7 +56,8 @@ vi.mock("@threlte/extras", () => ({
 	useInteractivity: () => ({ raycaster: { camera: null } })
 }));
 
-vi.mock("$components/game/three/cardFaceAtlas", () => ({
+vi.mock("$components/game/three/cardFaceAtlas", async (importOriginal) => ({
+	...(await importOriginal<typeof import("$components/game/three/cardFaceAtlas")>()),
 	preloadCardArt: vi.fn(() => preloadPromise)
 }));
 
@@ -73,6 +74,8 @@ import { preloadCardArt } from "$components/game/three/cardFaceAtlas";
 import { EntityRuntime } from "$components/game/entity/entityRuntime.svelte";
 import { storeGame } from "$lib/stores/game.svelte";
 import { storeCosmetics } from "$stores/cosmetics.svelte";
+import { storeAuth } from "$stores/auth.svelte";
+import { buildPreviewMatch } from "$lib/gamePreview/previewMatch";
 import {
 	COSMETIC_VIEW_KEY,
 	overrideCosmeticView,
@@ -377,5 +380,50 @@ describe("Scene3D entity layer", () => {
 		runtime.despawn(instanceId);
 		await tick();
 		expect(queryAllByTestId("entity-visual")).toHaveLength(0);
+	});
+});
+
+describe("Scene3D read-only hand", () => {
+	const LOCAL = "hand-owner";
+
+	afterEach(() => {
+		cleanup();
+		storeGame.state = null;
+		storeAuth.username = "";
+		vi.restoreAllMocks();
+	});
+
+	function renderScene(readOnly: boolean | undefined) {
+		storeAuth.username = LOCAL;
+		storeGame.state = buildPreviewMatch(LOCAL);
+		const viewport = { width: 1200, height: 800, aspect: 1.5, orientation: "landscape" as const };
+		return render(Scene3D, {
+			props: {
+				mappedOpponents: [],
+				viewport,
+				geometry: computeSceneGeometry(viewport, 2),
+				colorFor: () => "#ff0000",
+				selectedId: null,
+				onSelectionChange: vi.fn(),
+				onPlay: vi.fn(),
+				...(readOnly === undefined ? {} : { readOnly })
+			},
+			context: new Map<any, any>([
+				[CARD_BUS_KEY, new CardBus()],
+				[CARD_REGISTRY_KEY, new CardRegistry()]
+			])
+		});
+	}
+
+	it("keeps the local hand interactive by default", () => {
+		const { container } = renderScene(undefined);
+		expect(container.querySelector(".sort-button")).not.toBeNull();
+	});
+
+	it("makes the local hand read-only (no sort button, no wheel pan) when asked", () => {
+		const addSpy = vi.spyOn(window, "addEventListener");
+		const { container } = renderScene(true);
+		expect(container.querySelector(".sort-button")).toBeNull();
+		expect(addSpy.mock.calls.some((call) => call[0] === "wheel")).toBe(false);
 	});
 });

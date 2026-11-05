@@ -4,7 +4,8 @@ import MockThrelte from "./MockThrelte.svelte";
 
 const recorded = vi.hoisted(() => ({
 	controllerDeps: [] as Array<Record<string, unknown>>,
-	introStarts: 0
+	introStarts: 0,
+	sceneReadOnly: [] as unknown[]
 }));
 
 function markerFor(marker: Component<{ mockName: string }>, mockName: string) {
@@ -23,7 +24,16 @@ vi.mock("@threlte/core", () => ({
 
 vi.mock("$components/game/three/Scene3D.svelte", async () => {
 	const { default: marker } = await import("./MockMarker.svelte");
-	return { default: markerFor(marker, "scene3d") };
+	const render = markerFor(marker, "scene3d") as unknown as (
+		anchor: unknown,
+		props: { readOnly?: unknown }
+	) => unknown;
+	return {
+		default: ((anchor: unknown, props: { readOnly?: unknown }) => {
+			recorded.sceneReadOnly.push(props.readOnly);
+			return render(anchor, props);
+		}) as unknown as Component
+	};
 });
 vi.mock("$components/game/DrawStackIndicator.svelte", async () => {
 	const { default: marker } = await import("./MockMarker.svelte");
@@ -140,6 +150,7 @@ describe("GameBoard preview mode", () => {
 	beforeEach(() => {
 		storeGame.reset();
 		recorded.controllerDeps.length = 0;
+		recorded.sceneReadOnly.length = 0;
 		recorded.introStarts = 0;
 		vi.mocked(fireCosmeticFx).mockClear();
 		storeAuth.username = LOCAL;
@@ -214,6 +225,14 @@ describe("GameBoard preview mode", () => {
 		expect(layer?.classList.contains("preview")).toBe(true);
 	});
 
+	it("renders the scene hand read-only, so the window wheel never pans it", () => {
+		storeGame.beginPreview(buildPreviewMatch(LOCAL));
+
+		render(GameBoard, { props: { preview: previewSource() } });
+
+		expect(recorded.sceneReadOnly).toEqual([true]);
+	});
+
 	it("never starts the match intro", async () => {
 		storeGame.beginPreview(buildPreviewMatch(LOCAL));
 		storeGame.matchIntroPending = true;
@@ -255,6 +274,7 @@ describe("GameBoard without preview (live)", () => {
 	beforeEach(() => {
 		storeGame.reset();
 		recorded.controllerDeps.length = 0;
+		recorded.sceneReadOnly.length = 0;
 		vi.mocked(fireCosmeticFx).mockClear();
 		storeAuth.username = LOCAL;
 		addListenerSpy = vi.spyOn(window, "addEventListener");
@@ -295,6 +315,7 @@ describe("GameBoard without preview (live)", () => {
 		const { container } = render(GameBoard);
 
 		expect(keydownListenerCount(addListenerSpy)).toBe(1);
+		expect(recorded.sceneReadOnly).toEqual([false]);
 		expect(container.querySelector('[data-mock="draw-stack"]')).not.toBeNull();
 		expect(container.querySelector('[data-mock="hand-controls"]')).not.toBeNull();
 		expect(container.querySelector('[data-mock="held-draw"]')).not.toBeNull();

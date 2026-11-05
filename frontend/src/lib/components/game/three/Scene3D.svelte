@@ -58,7 +58,8 @@
 		onPlay,
 		focusedId = null,
 		onPointerHover,
-		entityRuntime
+		entityRuntime,
+		readOnly = false
 	}: {
 		mappedOpponents: { player: GamePlayer }[];
 		viewport: ViewportInfo;
@@ -85,6 +86,9 @@
 		 *  registry; the entity layer ticks it and draws its live entities.
 		 *  Optional so a scene can mount without the cosmetic subsystem. */
 		entityRuntime?: EntityRuntime;
+		/** Render the local hand only, as for a spectator: no hit zones, sort
+		 *  button or window wheel pan. A shop preview sets it. */
+		readOnly?: boolean;
 	} = $props();
 
 	const bus = useCardBus();
@@ -362,7 +366,7 @@
 		{placement}
 		dimmed={handDimmed}
 		player={handPlayer}
-		readOnly={storeGame.isSpectator}
+		readOnly={readOnly || storeGame.isSpectator}
 		selectedId={storeGame.isSpectator ? null : selectedId}
 		{onSelectionChange}
 		{onPlay}
