@@ -177,8 +177,12 @@ BuyResult EconomyService::Buy(const std::string& username,
             return BuyResult{BuyStatus::kAlreadyOwned, user->balance};
         }
     }
-    const bool buyable = rule != nullptr ? rules.IsBuyable(item_id, now)
-                                         : catalogue_.IsBuyable(item_id, now);
+    // INFO: an fx item is listed in the catalogue but cannot be used in v1,
+    //       so it is never sold.
+    const bool fx_item = item != nullptr && IsFxSlot(item->slot);
+    const bool buyable = !fx_item && (rule != nullptr
+                                          ? rules.IsBuyable(item_id, now)
+                                          : catalogue_.IsBuyable(item_id, now));
     if (!buyable) {
         return BuyResult{BuyStatus::kNotAvailable, user->balance};
     }

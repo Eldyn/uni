@@ -15,6 +15,7 @@
 #include <fstream>
 #include <random>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -1261,4 +1262,33 @@ TEST_CASE("economy: SetCosmetic rejects the catalogue-only fx slots") {
     CHECK_FALSE(economy.SetCosmetic(user, "fx_win", "uni:fx_win_burst"));
     CHECK_FALSE(economy.Cosmetic(user, "fx_draw").has_value());
     CHECK_FALSE(economy.Cosmetic(user, "fx_win").has_value());
+}
+
+TEST_CASE("economy: Buy rejects the catalogue-only fx slot items") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("buy_fx");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 1000, "grant", "seed", 1000));
+
+    CHECK(economy.Buy(user, "uni:fx_draw_spark", "req-fx-draw", 1000).status
+          == BuyStatus::kNotAvailable);
+    CHECK(economy.Buy(user, "uni:fx_win_burst", "req-fx-win", 1000).status
+          == BuyStatus::kNotAvailable);
+    CHECK(economy.Balance(user) == 1000);
+    CHECK_FALSE(economy.OwnsItem(user, "uni:fx_draw_spark"));
+    CHECK_FALSE(economy.OwnsItem(user, "uni:fx_win_burst"));
+}
+
+TEST_CASE("economy: one list names the equippable cosmetic slots") {
+    using uni::economy::EquippableCosmeticSlots;
+    using uni::economy::IsEquippableCosmeticSlot;
+    const std::vector<std::string_view> slots(EquippableCosmeticSlots().begin(),
+                                              EquippableCosmeticSlots().end());
+    CHECK(slots == std::vector<std::string_view>{"card_face", "card_back",
+                                                 "playmat", "background"});
+    CHECK(IsEquippableCosmeticSlot("background"));
+    CHECK_FALSE(IsEquippableCosmeticSlot("fx_draw"));
+    CHECK_FALSE(IsEquippableCosmeticSlot("hat"));
 }
