@@ -72,7 +72,16 @@ import { CardRegistry, CARD_REGISTRY_KEY } from "$components/game/animation/card
 import { preloadCardArt } from "$components/game/three/cardFaceAtlas";
 import { EntityRuntime } from "$components/game/entity/entityRuntime.svelte";
 import { storeGame } from "$lib/stores/game.svelte";
+import { storeCosmetics } from "$stores/cosmetics.svelte";
+import {
+	COSMETIC_VIEW_KEY,
+	overrideCosmeticView,
+	storeCosmeticView,
+	type CosmeticView,
+	type TableLook
+} from "$lib/cosmetics/cosmeticView.svelte";
 import { tick } from "svelte";
+import { SvelteMap } from "svelte/reactivity";
 
 describe("Scene3D card art preloading", () => {
 	afterEach(() => {
@@ -247,6 +256,84 @@ describe("Scene3D card art preloading", () => {
 
 		// The cancelled guard must win over the rejection path too.
 		expect(readySpy).not.toHaveBeenCalled();
+	});
+});
+
+describe("Scene3D cosmetic view", () => {
+	afterEach(() => {
+		cleanup();
+		resetPreload();
+		resetWarmup();
+		vi.mocked(preloadCardArt).mockClear();
+		storeCosmetics.reset();
+	});
+
+	function renderUnder(view: CosmeticView) {
+		vi.spyOn(storeGame, "sendClientReady").mockImplementation(() => {});
+		const viewport = { width: 1200, height: 800, aspect: 1.5, orientation: "landscape" as const };
+		return render(Scene3D, {
+			props: {
+				mappedOpponents: [],
+				viewport,
+				geometry: computeSceneGeometry(viewport, 0),
+				colorFor: () => "#ff0000",
+				selectedId: null,
+				onSelectionChange: vi.fn(),
+				onPlay: vi.fn()
+			},
+			context: new Map<any, any>([
+				[CARD_BUS_KEY, new CardBus()],
+				[CARD_REGISTRY_KEY, new CardRegistry()],
+				[COSMETIC_VIEW_KEY, view]
+			])
+		});
+	}
+
+	it("preloads the provided view's face and back, not the equipped ones", () => {
+		storeCosmetics.slots = {
+			card_face: "uni:card_face_midnight",
+			card_back: null,
+			playmat: null,
+			background: null
+		};
+		renderUnder(
+			overrideCosmeticView(storeCosmeticView, () => ({
+				card_face: null,
+				card_back: "uni:card_back_stars"
+			}))
+		);
+
+		expect(preloadCardArt).toHaveBeenCalledWith(null, "uni:card_back_stars");
+	});
+
+	it("re-preloads when the provided view's face changes", async () => {
+		const override = new SvelteMap<keyof TableLook, string | null>([
+			["card_face", "uni:card_face_a"]
+		]);
+		renderUnder(overrideCosmeticView(storeCosmeticView, () => Object.fromEntries(override)));
+		preloadResolve();
+		await tick();
+		await tick();
+		vi.mocked(preloadCardArt).mockClear();
+
+		override.set("card_face", "uni:card_face_b");
+		await tick();
+
+		expect(preloadCardArt).toHaveBeenCalledWith("uni:card_face_b", null);
+	});
+
+	it("does not re-preload card art when only the playmat changes", async () => {
+		const override = new SvelteMap<keyof TableLook, string | null>([["playmat", null]]);
+		renderUnder(overrideCosmeticView(storeCosmeticView, () => Object.fromEntries(override)));
+		preloadResolve();
+		await tick();
+		await tick();
+		vi.mocked(preloadCardArt).mockClear();
+
+		override.set("playmat", "uni:playmat_dusk");
+		await tick();
+
+		expect(preloadCardArt).not.toHaveBeenCalled();
 	});
 });
 

@@ -30,6 +30,11 @@ import type { ShaderMaterial } from "three";
 import AmbientDust3D from "$components/game/three/AmbientDust3D.svelte";
 import { loadTexture } from "$components/game/three/textures";
 import { storeCosmetics } from "$stores/cosmetics.svelte";
+import {
+	COSMETIC_VIEW_KEY,
+	overrideCosmeticView,
+	storeCosmeticView
+} from "$lib/cosmetics/cosmeticView.svelte";
 import { storeMatRipple } from "$components/game/three/ripple/matRipple.svelte";
 import type { MatPlacement } from "$components/game/layout/playmat";
 import type { ViewportInfo } from "$components/game/layout/seatLayout";
@@ -250,5 +255,17 @@ describe("AmbientDust3D playmat skins", () => {
 
 		expect(loadTexture).toHaveBeenCalledWith("/assets/playmat/dusk.png");
 		expect(dustMaterial().uniforms.uBlockWorldSize.value as number).toBeCloseTo(before / 2);
+	});
+	it("loads the provided view's playmat instead of the equipped one", async () => {
+		storeCosmetics.slots = { ...storeCosmetics.slots, playmat: null };
+		const view = overrideCosmeticView(storeCosmeticView, () => ({ playmat: "uni:playmat_dusk" }));
+		render(AmbientDust3D, {
+			props: { mat, viewport },
+			context: new Map([[COSMETIC_VIEW_KEY, view]])
+		});
+		await flush();
+
+		expect(loadTexture).toHaveBeenCalledWith("/assets/playmat/dusk.png");
+		expect(loadTexture).not.toHaveBeenCalledWith("/assets/playmat.png");
 	});
 });

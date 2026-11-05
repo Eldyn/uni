@@ -2,7 +2,7 @@
 	import { type Card, type CardValue, type CardType } from "$stores/game.svelte";
 	import TintedSprite from "$components/common/TintedSprite.svelte";
 	import { cardBackUrl, cardFaceUrl } from "$lib/cards/skinPaths";
-	import { storeCosmetics } from "$stores/cosmetics.svelte";
+	import { useCosmeticView } from "$lib/cosmetics/cosmeticView.svelte";
 
 	let {
 		card,
@@ -38,6 +38,8 @@
 		onTouchEnd?: (e: TouchEvent) => void;
 	} = $props();
 
+	const cosmeticView = useCosmeticView();
+
 	const COLOR_MAP: Record<string, string> = {
 		red: "var(--redCard)",
 		blue: "var(--blueCard)",
@@ -48,14 +50,14 @@
 	};
 
 	function getCardImage(value: CardValue): string {
-		return cardFaceUrl(value, storeCosmetics.slots.card_face);
+		return cardFaceUrl(value, cosmeticView.look.card_face);
 	}
 
 	const baseImgSrc = $derived(cardFaceUrl(card.value, null));
 	const skinImgSrc = $derived(getCardImage(card.value));
 	let failedImgSrc = $state<string | null>(null);
 	const imgSrc = $derived(failedImgSrc === skinImgSrc ? baseImgSrc : skinImgSrc);
-	const backSrc = $derived(cardBackUrl(storeCosmetics.slots.card_back));
+	const backSrc = $derived(cardBackUrl(cosmeticView.look.card_back));
 	const baseBackSrc = cardBackUrl(null);
 	let failedBackSrc = $state<string | null>(null);
 	const displayBackSrc = $derived(failedBackSrc === backSrc ? baseBackSrc : backSrc);
