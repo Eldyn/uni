@@ -38,6 +38,8 @@ vi.mock("./rendererWarmup", () => ({
 }));
 resetPreload();
 
+const rendererMock = vi.hoisted(() => ({ forceContextLoss: vi.fn() }));
+
 vi.mock("@threlte/core", () => ({
 	T: new Proxy(
 		{},
@@ -46,7 +48,7 @@ vi.mock("@threlte/core", () => ({
 		}
 	),
 	useTask: vi.fn(),
-	useThrelte: () => ({ camera: { current: {} }, invalidate: vi.fn() })
+	useThrelte: () => ({ camera: { current: {} }, invalidate: vi.fn(), renderer: rendererMock })
 }));
 
 vi.mock("@threlte/extras", () => ({
@@ -393,7 +395,7 @@ describe("Scene3D read-only hand", () => {
 		vi.restoreAllMocks();
 	});
 
-	function renderScene(readOnly: boolean | undefined) {
+	function renderScene(readOnly: boolean | undefined, releaseContext?: boolean) {
 		storeAuth.username = LOCAL;
 		storeGame.state = buildPreviewMatch(LOCAL);
 		const viewport = { width: 1200, height: 800, aspect: 1.5, orientation: "landscape" as const };
@@ -406,7 +408,8 @@ describe("Scene3D read-only hand", () => {
 				selectedId: null,
 				onSelectionChange: vi.fn(),
 				onPlay: vi.fn(),
-				...(readOnly === undefined ? {} : { readOnly })
+				...(readOnly === undefined ? {} : { readOnly }),
+				...(releaseContext === undefined ? {} : { releaseContext })
 			},
 			context: new Map<any, any>([
 				[CARD_BUS_KEY, new CardBus()],
@@ -425,5 +428,20 @@ describe("Scene3D read-only hand", () => {
 		const { container } = renderScene(true);
 		expect(container.querySelector(".sort-button")).toBeNull();
 		expect(addSpy.mock.calls.some((call) => call[0] === "wheel")).toBe(false);
+	});
+
+	it("frees the WebGL context on unmount when asked", () => {
+		rendererMock.forceContextLoss.mockClear();
+		const { unmount } = renderScene(true, true);
+		expect(rendererMock.forceContextLoss).not.toHaveBeenCalled();
+		unmount();
+		expect(rendererMock.forceContextLoss).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the WebGL context to the canvas teardown by default", () => {
+		rendererMock.forceContextLoss.mockClear();
+		const { unmount } = renderScene(undefined);
+		unmount();
+		expect(rendererMock.forceContextLoss).not.toHaveBeenCalled();
 	});
 });

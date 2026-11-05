@@ -6,7 +6,7 @@
      rotating group so a spectator spin turns the whole board as a single
      object; the local hand row is the one thing outside it. -->
 <script lang="ts">
-	import { onMount, tick } from "svelte";
+	import { onDestroy, onMount, tick, untrack } from "svelte";
 	import { T, useThrelte } from "@threlte/core";
 	import { interactivity, useInteractivity } from "@threlte/extras";
 	import type { PerspectiveCamera } from "three";
@@ -59,7 +59,8 @@
 		focusedId = null,
 		onPointerHover,
 		entityRuntime,
-		readOnly = false
+		readOnly = false,
+		releaseContext = false
 	}: {
 		mappedOpponents: { player: GamePlayer }[];
 		viewport: ViewportInfo;
@@ -89,7 +90,13 @@
 		/** Render the local hand only, as for a spectator: no hit zones, sort
 		 *  button or window wheel pan. A shop preview sets it. */
 		readOnly?: boolean;
+		/** Free the WebGL context when the scene unmounts. A shop preview
+		 *  remounts its board often, and the browser keeps only about 16 live
+		 *  contexts before it drops the oldest (the shop backdrop). */
+		releaseContext?: boolean;
 	} = $props();
+
+	if (untrack(() => releaseContext)) onDestroy(() => renderer.forceContextLoss());
 
 	const bus = useCardBus();
 	const cosmeticView = useCosmeticView();

@@ -650,6 +650,7 @@
 				onPointerHover={() => (keyboardFocusId = null)}
 				{entityRuntime}
 				readOnly={isPreview}
+				releaseContext={isPreview}
 			/>
 		</Canvas>
 		<div
