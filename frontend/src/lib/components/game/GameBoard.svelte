@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from "svelte";
 	import { Canvas } from "@threlte/core";
 	import { storeGame, type GamePlayer } from "$stores/game.svelte";
 	import { storeGameLoader } from "$stores/gameLoader.svelte";
@@ -54,7 +55,11 @@
 		opponentFrontWorldPose
 	} from "./layout/handRing";
 	import { computeOpponentRingPoses } from "./layout/seatRingPerspective";
+	import { storeAuth } from "$stores/auth.svelte";
+	import { useCosmeticView } from "$lib/cosmetics/cosmeticView.svelte";
+	import { createWinFxLatch, didLocalPlayerWin, fireCosmeticFx } from "$lib/cosmetics/fxHooks";
 
+	const cosmeticView = useCosmeticView();
 	const bus = createCardBus();
 	// One shared entity runtime: the step renderers spawn into the exact
 	// instance the entity renderer will observe and tick. Its cap
@@ -450,7 +455,14 @@
 			}
 			return opponentFrontWorldPose(seat, geometry.opponentAvatarWorld, geometry.opponentCardScale);
 		},
-		subscribeBeats: (cb) => storeGame.onMatchEventBeat(cb)
+		subscribeBeats: (cb) => storeGame.onMatchEventBeat(cb),
+		onLocalDraw: (beat) => fireCosmeticFx("draw", cosmeticView, { beat })
+	});
+
+	const updateWinFx = createWinFxLatch(() => fireCosmeticFx("win", cosmeticView));
+	$effect(() => {
+		const won = didLocalPlayerWin(storeGame.state, storeAuth.username, storeGame.raceOutcome);
+		untrack(() => updateWinFx(won));
 	});
 
 	const introController = createMatchIntroController({
