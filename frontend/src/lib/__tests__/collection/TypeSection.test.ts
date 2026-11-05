@@ -1,6 +1,7 @@
-// The generic My Collection section for cards, board and rules: a Featured
-// row, an Owned grid with an empty state that links to the Shop, and an All
-// grid. Each row or grid holds one tab stop that the arrow keys move.
+// The generic My Collection section for cards, board, background and rules:
+// a Featured row, an Owned grid with an empty state that links to the Shop,
+// and an All grid. Each row or grid holds one tab stop that the arrow keys
+// move.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
@@ -46,6 +47,14 @@ const FACE_NEON = tableItem("face_neon", "card_face", { rarity: "rare" });
 const BACK_STARS = tableItem("back_stars", "card_back");
 const BACK_GOLD = tableItem("back_gold", "card_back");
 const MAT_FELT = tableItem("mat_felt", "playmat");
+const BACKDROP_MIDNIGHT = tableItem("backdrop_midnight", "background", {
+	asset: { kind: "still", path: "backdrops/midnight.png" }
+});
+const BACKDROP_DUSK = tableItem("backdrop_dusk_sky", "background", {
+	rarity: "rare",
+	asset: { kind: "still", path: "backdrops/dusk_sky.png" }
+});
+const FX_SPARK = tableItem("fx_spark", "fx_draw");
 const EYES = tableItem("eyes_wide", "eyes");
 
 function catalogue(items: CatalogueItem[], hero: string[] = []): Catalogue {
@@ -75,7 +84,7 @@ function ruleSet(id: string, overrides: Partial<RuleSetItem> = {}): RuleSetItem 
 }
 
 type SectionProps = {
-	section?: "cards" | "board" | "rules";
+	section?: "cards" | "board" | "background" | "rules";
 	owned?: string[];
 	equipped?: string[];
 	ontile?: (item: CatalogueItem) => void;
@@ -202,6 +211,40 @@ describe("TypeSection board", () => {
 		renderSection({ section: "board" });
 		expect(screen.getByText("Coming soon")).toBeTruthy();
 		expect(document.querySelector("[data-item-id]")).toBeNull();
+	});
+});
+
+describe("TypeSection background", () => {
+	beforeEach(() => {
+		setCatalogueForTest(
+			catalogue([MAT_FELT, BACKDROP_MIDNIGHT, BACKDROP_DUSK, FX_SPARK], [BACKDROP_DUSK.id])
+		);
+	});
+
+	it("shows only background items in Featured, Owned and All", () => {
+		renderSection({ section: "background", owned: [BACKDROP_MIDNIGHT.id] });
+		expect(tileIds(block("Featured"))).toEqual([BACKDROP_DUSK.id]);
+		expect(tileIds(block("Owned"))).toEqual([BACKDROP_MIDNIGHT.id]);
+		expect(tileIds(block("All")).sort()).toEqual([BACKDROP_DUSK.id, BACKDROP_MIDNIGHT.id].sort());
+		expect(document.querySelector(`[data-item-id="${MAT_FELT.id}"]`)).toBeNull();
+		expect(document.querySelector(`[data-item-id="${FX_SPARK.id}"]`)).toBeNull();
+	});
+
+	it("points an empty Owned grid to the Shop", async () => {
+		renderSection({ section: "background" });
+		const owned = block("Owned");
+		expect(within(owned).getByText("Nothing yet.")).toBeTruthy();
+		await fireEvent.click(within(owned).getByRole("button", { name: /Browse Shop/ }));
+		expect(navigation.goto).toHaveBeenCalledWith("shop");
+	});
+
+	it("draws a background tile with its poster art", () => {
+		renderSection({ section: "background", owned: [BACKDROP_MIDNIGHT.id] });
+		const tile = block("Owned").querySelector<HTMLElement>(
+			`[data-item-id="${BACKDROP_MIDNIGHT.id}"]`
+		);
+		const poster = tile?.querySelector<HTMLImageElement>(".stage-poster");
+		expect(poster?.getAttribute("src")).toContain("/assets/backdrops/midnight.png");
 	});
 });
 

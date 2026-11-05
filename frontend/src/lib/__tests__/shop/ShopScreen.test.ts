@@ -13,6 +13,7 @@ import { setRuleCatalogueForTest } from "$lib/shop/rules";
 import { setShopBackend, storeShop } from "$lib/stores/shop.svelte";
 import { storeAuth } from "$stores/auth.svelte";
 import { storeAvatar } from "$stores/avatar.svelte";
+import { storeCosmetics } from "$stores/cosmetics.svelte";
 import { storeI18n } from "$stores/i18n.svelte";
 import { storeNavigation } from "$stores/navigation.svelte";
 import { storeNavContext } from "$stores/navContext.svelte";
@@ -132,6 +133,32 @@ function fixtureWith(
 		...base,
 		items: base.items.map((item) => ({ ...item, ...patches[item.id] }))
 	};
+}
+
+const BACKDROP_MIDNIGHT: CatalogueItem = {
+	id: "uni:backdrop_midnight",
+	slot: "background",
+	name: "Midnight",
+	asset: { kind: "still", path: "backdrops/midnight.png", bob: [[0, 0]] },
+	regions: 0,
+	tint: "none",
+	rarity: "common",
+	price: 300
+};
+
+const BACKDROP_DUSK_SKY: CatalogueItem = {
+	...BACKDROP_MIDNIGHT,
+	id: "uni:backdrop_dusk_sky",
+	name: "Dusk Sky",
+	asset: { kind: "still", path: "backdrops/dusk_sky.png", bob: [[0, 0]] },
+	rarity: "rare",
+	price: 500
+};
+
+/** The fixture plus both background items. */
+function fixtureWithBackdrops(): Catalogue {
+	const base = fixture();
+	return { ...base, items: [...base.items, BACKDROP_MIDNIGHT, BACKDROP_DUSK_SKY] };
 }
 
 function cardIds(container: HTMLElement): string[] {
@@ -622,6 +649,83 @@ describe("ShopScreen", () => {
 		} finally {
 			await storeI18n.setLocale("en");
 		}
+	});
+
+	it("shows a Background tile and row once a background item is for sale", () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		expect(container.querySelector('.type-tile[data-type="background"]')).toBeNull();
+		expect(rowIds(container)).not.toContain("type-background");
+		cleanup();
+
+		setCatalogueForTest(fixtureWithBackdrops());
+		const second = render(ShopScreen);
+		flushSync();
+
+		expect(typeTile(second.container, "background")).toHaveTextContent("Background");
+		const backgroundRow = row(second.container, "type-background");
+		expect(cardIds(backgroundRow).sort()).toEqual(
+			[BACKDROP_DUSK_SKY.id, BACKDROP_MIDNIGHT.id].sort()
+		);
+		expect(cardIds(row(second.container, "type-avatar"))).not.toContain(BACKDROP_MIDNIGHT.id);
+	});
+
+	it("opens the Background grid from its tile with both items", async () => {
+		setCatalogueForTest(fixtureWithBackdrops());
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(typeTile(container, "background"));
+
+		expect(screen.getByRole("heading", { level: 2, name: "Background" })).toBeInTheDocument();
+		expect(cardIds(container)).toEqual([BACKDROP_MIDNIGHT.id, BACKDROP_DUSK_SKY.id]);
+	});
+
+	it("plates a background card with the Background type", () => {
+		setCatalogueForTest(fixtureWithBackdrops());
+		const { container } = render(ShopScreen);
+		flushSync();
+		setFeed("cheapest");
+
+		const plate = cardFor(container, BACKDROP_MIDNIGHT.id).querySelector(".type-plate");
+		expect(plate).toHaveAttribute("data-type", "background");
+		expect(plate).toHaveTextContent("Background");
+	});
+
+	it("shows a background item as its art poster and buys it", async () => {
+		shopMock.buy.mockImplementation(async (id: string): Promise<BuyResult> => {
+			shopMock.owned.add(id);
+			return { ok: true, balance: 1200 };
+		});
+		setCatalogueForTest(fixtureWithBackdrops());
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(cardFor(container, BACKDROP_MIDNIGHT.id));
+		const poster = itemView(container).querySelector<HTMLImageElement>(".stage-poster");
+		expect(poster?.getAttribute("src")).toContain("/assets/backdrops/midnight.png");
+
+		await fireEvent.click(itemAction(container));
+		const dialog = screen.getByRole("dialog");
+		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
+
+		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith(BACKDROP_MIDNIGHT.id));
+		await vi.waitFor(() => expect(itemAction(container).dataset.state).toBe("owned"));
+	});
+
+	it("equips an owned background from the purchase modal", async () => {
+		const equip = vi.spyOn(storeCosmetics, "equip").mockResolvedValue({ ok: true });
+		shopMock.owned = new Set([...STARTERS, BACKDROP_MIDNIGHT.id]);
+		setCatalogueForTest(fixtureWithBackdrops());
+		const { container } = render(ShopScreen);
+		flushSync();
+		setFeed("cheapest");
+
+		await fireEvent.click(cardFor(container, BACKDROP_MIDNIGHT.id));
+		await fireEvent.click(itemAction(container));
+		await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Use" }));
+
+		expect(equip).toHaveBeenCalledWith("background", BACKDROP_MIDNIGHT.id);
 	});
 
 	it("shows a Rules tile only when a rule set is for sale", () => {

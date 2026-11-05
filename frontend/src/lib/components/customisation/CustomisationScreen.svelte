@@ -1,7 +1,7 @@
 <!-- My Collection: one view per collection section, picked in the contextual
-     nav. Avatar is the wardrobe; cards, board and rules list their items with
-     an action bar for the picked one; palettes lists the paid palettes; the
-     other sections are coming soon.
+     nav. Avatar is the wardrobe; cards, board, background and rules list their
+     items with an action bar for the picked one; palettes lists the paid
+     palettes; the other sections are coming soon.
      The nav's Back first closes an open purchase modal, then leaves an open
      avatar slot, then the screen. -->
 <script lang="ts">
@@ -34,10 +34,10 @@
 	import { storeShop } from "$stores/shop.svelte";
 	import { storeShopSpace, type CollectionSection } from "$stores/shopSpace.svelte";
 
-	type TableSection = "cards" | "board" | "rules";
+	type TableSection = "cards" | "board" | "background" | "rules";
 	type ShopEntry = CatalogueItem | RuleSetItem | Palette;
 
-	const TABLE_SECTIONS = new Set<CollectionSection>(["cards", "board", "rules"]);
+	const TABLE_SECTIONS = new Set<CollectionSection>(["cards", "board", "background", "rules"]);
 
 	const catalogue = getCatalogue();
 	const nowMs = Date.now();

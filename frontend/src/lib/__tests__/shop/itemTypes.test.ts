@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { shopItemText } from "$components/shop/ItemCard.svelte";
 import { SHOP_TYPES, SHOP_TYPE_META, shopTypeOf } from "$lib/shop/itemTypes";
 import { COSMETIC_SLOTS, FX_SLOTS } from "$lib/avatar/types";
 import type { AvatarSlot, CatalogueItem } from "$lib/avatar/types";
@@ -64,5 +65,11 @@ describe("SHOP_TYPE_META", () => {
 
 	it.each(SHOP_TYPES)("names the %s label key", (type) => {
 		expect(SHOP_TYPE_META[type].labelKey).toBe(`shop_type_${type}`);
+	});
+
+	it.each(SHOP_TYPES)("has a translated %s label message", (type) => {
+		const { labelKey } = SHOP_TYPE_META[type];
+		expect(shopItemText(labelKey, "MISSING", "en")).not.toBe("MISSING");
+		expect(shopItemText(labelKey, "MISSING", "de")).not.toBe("MISSING");
 	});
 });

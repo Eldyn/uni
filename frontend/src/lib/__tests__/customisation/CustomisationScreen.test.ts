@@ -1,6 +1,7 @@
 // My Collection is a switch over the collection sections: the Avatar section
-// is the wardrobe, cards, board and rules list their owned and unowned items
-// with an action bar, and the sections not built yet say they are coming soon.
+// is the wardrobe, cards, board, background and rules list their owned and
+// unowned items with an action bar, and the sections not built yet say they
+// are coming soon.
 // The nav context's Back leaves an open avatar slot before it leaves the
 // screen.
 
@@ -37,7 +38,10 @@ const { storeAvatar } = vi.hoisted(() => ({
 
 const { storeCosmetics } = vi.hoisted(() => ({
 	storeCosmetics: {
-		slots: { card_face: null, card_back: null, playmat: null } as Record<string, string | null>,
+		slots: { card_face: null, card_back: null, playmat: null, background: null } as Record<
+			string,
+			string | null
+		>,
 		equip: vi.fn()
 	}
 }));
@@ -79,6 +83,8 @@ const STARTERS = ["uni:round", "uni:eyes_dot", "uni:mouth_smile"];
 const FACE_ID = "uni:card_face_midnight";
 const BACK_ID = "uni:card_back_stars";
 const MAT_ID = "uni:playmat_dusk";
+const BACKDROP_ID = "uni:backdrop_midnight";
+const BACKDROP_SKY_ID = "uni:backdrop_dusk_sky";
 
 function cosmetic(id: string, slot: CosmeticSlot, name: string, path: string): CatalogueItem {
 	return {
@@ -98,7 +104,9 @@ function catalogueWithCosmetics(): Catalogue {
 	catalogue.items.push(
 		cosmetic(FACE_ID, "card_face", "Midnight", "cards/skins/midnight"),
 		cosmetic(BACK_ID, "card_back", "Stars", "cards/backs/stars.png"),
-		cosmetic(MAT_ID, "playmat", "Dusk", "playmat/dusk.png")
+		cosmetic(MAT_ID, "playmat", "Dusk", "playmat/dusk.png"),
+		cosmetic(BACKDROP_ID, "background", "Midnight", "backdrops/midnight.png"),
+		cosmetic(BACKDROP_SKY_ID, "background", "Dusk Sky", "backdrops/dusk_sky.png")
 	);
 	return catalogue;
 }
@@ -155,7 +163,7 @@ beforeEach(() => {
 	storeAvatar.save.mockReset();
 	storeAvatar.save.mockResolvedValue({ ok: true });
 
-	storeCosmetics.slots = { card_face: null, card_back: null, playmat: null };
+	storeCosmetics.slots = { card_face: null, card_back: null, playmat: null, background: null };
 	storeCosmetics.equip.mockReset();
 	storeCosmetics.equip.mockResolvedValue({ ok: true });
 
@@ -178,15 +186,18 @@ describe("CustomisationScreen sections", () => {
 		expect(container.querySelector(".type-section")).toBeNull();
 	});
 
-	it.each(["cards", "board", "rules"] as const)("renders the %s type section", (section) => {
-		const { container } = renderSection(section);
+	it.each(["cards", "board", "background", "rules"] as const)(
+		"renders the %s type section",
+		(section) => {
+			const { container } = renderSection(section);
 
-		expect(container.querySelector(`.type-section[data-section="${section}"]`)).not.toBeNull();
-		expect(container.querySelector(".avatar-section")).toBeNull();
-	});
+			expect(container.querySelector(`.type-section[data-section="${section}"]`)).not.toBeNull();
+			expect(container.querySelector(".avatar-section")).toBeNull();
+		}
+	);
 
-	it.each(["background", "fx"] as const)("says the %s section is coming soon", (section) => {
-		const { container } = renderSection(section);
+	it("says the fx section is coming soon", () => {
+		const { container } = renderSection("fx");
 
 		expect(screen.getByText("Coming soon")).toBeInTheDocument();
 		expect(container.querySelector(".avatar-section")).toBeNull();
@@ -297,7 +308,7 @@ describe("CustomisationScreen table items", () => {
 	});
 
 	it("marks the tile and shows Equipped for the equipped card face", async () => {
-		storeCosmetics.slots = { card_face: FACE_ID, card_back: null, playmat: null };
+		storeCosmetics.slots = { card_face: FACE_ID, card_back: null, playmat: null, background: null };
 		const { container } = renderSection("cards");
 
 		await fireEvent.click(tile(container, FACE_ID));
@@ -316,6 +327,56 @@ describe("CustomisationScreen table items", () => {
 		await fireEvent.click(screen.getByRole("button", { name: "Equip" }));
 
 		expect(storeCosmetics.equip).toHaveBeenCalledWith("playmat", MAT_ID);
+	});
+
+	it("lists the background items with an empty Owned grid", () => {
+		const { container } = renderSection("background");
+
+		const section = container.querySelector<HTMLElement>(
+			'.type-section[data-section="background"]'
+		);
+		expect(section).not.toBeNull();
+		expect(tile(container, BACKDROP_ID)).toBeTruthy();
+		expect(tile(container, BACKDROP_SKY_ID)).toBeTruthy();
+		expect(container.querySelector(`.collection-tile[data-item-id="${MAT_ID}"]`)).toBeNull();
+		expect(screen.getByText("Nothing yet.")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: /Browse Shop/ })).toBeInTheDocument();
+	});
+
+	it("equips an owned background in the background section", async () => {
+		shopMock.owned = new Set([...STARTERS, BACKDROP_ID]);
+		const { container } = renderSection("background");
+
+		await fireEvent.click(tile(container, BACKDROP_ID));
+		flushSync();
+		await fireEvent.click(screen.getByRole("button", { name: "Equip" }));
+
+		expect(storeCosmetics.equip).toHaveBeenCalledWith("background", BACKDROP_ID);
+	});
+
+	it("shows Equipped for the equipped background", async () => {
+		shopMock.owned = new Set([...STARTERS, BACKDROP_ID]);
+		storeCosmetics.slots = {
+			card_face: null,
+			card_back: null,
+			playmat: null,
+			background: BACKDROP_ID
+		};
+		const { container } = renderSection("background");
+
+		await fireEvent.click(tile(container, BACKDROP_ID));
+		flushSync();
+
+		expect(screen.getByRole("button", { name: "Equipped" })).toBeDisabled();
+	});
+
+	it("offers Buy with the price for an unowned background", async () => {
+		const { container } = renderSection("background");
+
+		await fireEvent.click(tile(container, BACKDROP_SKY_ID));
+		flushSync();
+
+		expect(screen.getByRole("button", { name: /^Buy/ })).toHaveTextContent("400");
 	});
 
 	it("shows an inline error when the equip fails", async () => {
