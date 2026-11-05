@@ -53,8 +53,9 @@ function fakeBus() {
 	} as unknown as CardBus;
 }
 
-function fakeRegistry() {
+function fakeRegistry(isFastForwarding = false) {
 	return {
+		isFastForwarding,
 		clearDecoration: vi.fn(),
 		setDecoration: vi.fn(),
 		seedPose: vi.fn(),
@@ -66,11 +67,14 @@ function fakeRegistry() {
 	} as unknown as CardRegistry;
 }
 
-function harness(onLocalDraw?: (beat: Extract<MatchEventBeat, { kind: "draw" }>) => void) {
+function harness(
+	onLocalDraw?: (beat: Extract<MatchEventBeat, { kind: "draw" }>) => void,
+	isFastForwarding = false
+) {
 	let beatHandler: ((beat: MatchEventBeat) => void) | null = null;
 	const controller = createMatchEventBeatController({
 		bus: fakeBus(),
-		cardRegistry: fakeRegistry(),
+		cardRegistry: fakeRegistry(isFastForwarding),
 		getPlacement: () => placement,
 		getOpponentSeatAnchor: () => [0, 0, 0],
 		subscribeBeats: (cb) => {
@@ -113,6 +117,7 @@ describe("matchEventController onLocalDraw", () => {
 	});
 
 	afterEach(() => {
+		vi.restoreAllMocks();
 		storeGame.state = null;
 		storeAnimation.enabled = true;
 	});
@@ -158,6 +163,27 @@ describe("matchEventController onLocalDraw", () => {
 		const h = harness(onLocalDraw);
 
 		h.fire({ seq: 1, kind: "skip", target: "bob", actor: "me" } as MatchEventBeat);
+
+		expect(onLocalDraw).not.toHaveBeenCalled();
+		h.controller.dispose();
+	});
+
+	it("is not called while the tab is hidden", () => {
+		vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+		const onLocalDraw = vi.fn();
+		const h = harness(onLocalDraw);
+
+		h.fire(drawBeat("me", 1));
+
+		expect(onLocalDraw).not.toHaveBeenCalled();
+		h.controller.dispose();
+	});
+
+	it("is not called for a fast-forwarded draw", () => {
+		const onLocalDraw = vi.fn();
+		const h = harness(onLocalDraw, true);
+
+		h.fire(drawBeat("me", 1));
 
 		expect(onLocalDraw).not.toHaveBeenCalled();
 		h.controller.dispose();

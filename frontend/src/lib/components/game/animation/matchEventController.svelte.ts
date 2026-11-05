@@ -550,7 +550,10 @@ export function createMatchEventBeatController(deps: {
 		const state = storeGame.state;
 		if (!state || beat.count <= 0) return;
 
-		if (beat.player === storeGame.localPlayer?.username) deps.onLocalDraw?.(beat);
+		// INFO: the draw fx is gated like its board sound, so a hidden tab or a
+		//       fast-forward does not pile the effects up.
+		const skipsFx = document.hidden || deps.cardRegistry.isFastForwarding;
+		if (!skipsFx && beat.player === storeGame.localPlayer?.username) deps.onLocalDraw?.(beat);
 
 		const isLocalDraw = beat.player === resolveLocalUsername(state);
 		if (!isLocalDraw) {
