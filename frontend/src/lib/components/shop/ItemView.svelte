@@ -12,7 +12,7 @@
 	import { activeSale, isNew } from "$lib/avatar/catalogue";
 	import { isCosmeticSlot, type CatalogueItem, type Loadout } from "$lib/avatar/types";
 	import { gamePreviewAvailable } from "$lib/gamePreview/previewAvailability";
-	import { previewModesFor, type PreviewMode } from "$lib/shop/itemView";
+	import { hasWideStage, previewModesFor, type PreviewMode } from "$lib/shop/itemView";
 	import { SHOP_TYPE_META, shopTypeOf, type ShopType } from "$lib/shop/itemTypes";
 	import { rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
 	import { readableModId, type RuleSetItem } from "$lib/shop/rules";
@@ -90,6 +90,7 @@
 	const mode = $derived(
 		chosenMode && modes.includes(chosenMode) ? chosenMode : (modes[0] ?? "poster")
 	);
+	const wideStage = $derived(catalogueItem !== null && hasWideStage(catalogueItem));
 	const modesLabel = $derived(shopItemText("shop_view_modes", "Preview mode", locale));
 
 	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
@@ -143,9 +144,13 @@
 		</div>
 
 		<div class="view-stage-column">
-			<div class="view-stage" data-mode={catalogueItem ? mode : undefined}>
+			<div
+				class="view-stage"
+				data-mode={catalogueItem ? mode : undefined}
+				data-shape={wideStage ? "wide" : "square"}
+			>
 				{#if catalogueItem}
-					<ItemStage item={catalogueItem} {viewer} {owned} {mode} />
+					<ItemStage item={catalogueItem} {viewer} {owned} {mode} wide={wideStage} />
 				{:else}
 					<div class="rule-plate" aria-hidden="true" style="--type-colour: {typeMeta.color}">
 						<span class="rule-plate-glyph pixelart-icons-font-{typeMeta.glyph}"></span>
@@ -301,9 +306,9 @@
 		aspect-ratio: 1;
 	}
 
-	/* INFO: the game preview is 4:3 at the height the square stage has, so
-	   switching between Game and Art keeps the info in place. */
-	.view-stage[data-mode="game"] {
+	/* INFO: a table cosmetic keeps one 4:3 stage in its Game and Art modes,
+	   so the toggle never moves the info or the action bar. */
+	.view-stage[data-shape="wide"] {
 		width: min(100%, calc(50cqh * 4 / 3));
 		aspect-ratio: 4 / 3;
 	}
@@ -558,27 +563,27 @@
 		gap: 0.3rem;
 	}
 
-	/* INFO: wide or landscape views put the stage left, as tall as the view
-	   allows, and the close button, the info and the action bar right. Only
-	   the info scrolls, so the action bar stays in view. */
-	@container item-view (min-width: 640px) or ((orientation: landscape) and (min-width: 480px)) {
+	/* INFO: wide or landscape views put the stage left, as large as the view
+	   allows while the right column keeps --info-min, and the close button,
+	   the info, the mode toggle and the action bar right. Only the info
+	   scrolls, so the action bar stays in view. */
+	@container item-view (min-width: 640px) or ((orientation: landscape) and (min-width: 400px)) {
 		.view-scroll {
-			--toggle-space: 0px;
-			--stage-size: min(calc(100cqh - 1.25rem - var(--toggle-space)), 50cqw);
+			--info-min: 15rem;
+			--stage-height: calc(100cqh - 1.25rem);
+			--stage-cap: calc(100cqw - 3rem - var(--info-min));
 
 			display: grid;
 			grid-template-columns: auto minmax(0, 1fr);
-			grid-template-rows: auto minmax(0, 1fr) auto;
+			grid-template-rows: auto minmax(0, auto) auto minmax(0, 1fr) auto;
 			grid-template-areas:
 				"stage top"
 				"stage info"
+				"stage toggle"
+				"stage ."
 				"stage bar";
 			gap: 0.5rem 1.5rem;
 			overflow: hidden;
-		}
-
-		.view-scroll.has-toggle {
-			--toggle-space: 4rem;
 		}
 
 		.view-top {
@@ -586,26 +591,59 @@
 		}
 
 		.view-stage-column {
-			grid-area: stage;
-			align-self: start;
+			display: contents;
 		}
 
 		.view-stage {
-			width: var(--stage-size);
+			grid-area: stage;
+			align-self: start;
+			width: min(var(--stage-height), 50cqw, var(--stage-cap));
 		}
 
-		.view-stage[data-mode="game"] {
-			width: min(calc(var(--stage-size) * 4 / 3), 60cqw);
+		.view-stage[data-shape="wide"] {
+			width: min(calc(var(--stage-height) * 4 / 3), var(--stage-cap));
+		}
+
+		.mode-toggle {
+			grid-area: toggle;
+			flex-wrap: wrap;
+			justify-self: start;
 		}
 
 		.view-info {
 			grid-area: info;
 			min-height: 0;
+			padding-bottom: 0;
 			overflow-y: auto;
 		}
 
 		.action-bar {
 			grid-area: bar;
+		}
+	}
+
+	/* INFO: a short landscape view (a phone on its side) gives the stage the
+	   whole height above the action bar, which spans both columns, so the
+	   stage is not squeezed by the bar and the toggle. */
+	@container item-view (orientation: landscape) and (min-width: 400px) and (max-height: 479px) {
+		.view-scroll {
+			--info-min: 10rem;
+			--stage-height: calc(100cqh - 5.5rem);
+
+			grid-template-areas:
+				"stage top"
+				"stage info"
+				"stage toggle"
+				"stage ."
+				"bar bar";
+		}
+
+		.view-close {
+			padding-inline: 0.25rem;
+		}
+
+		.mode-option {
+			padding-inline: 0.6rem;
 		}
 	}
 

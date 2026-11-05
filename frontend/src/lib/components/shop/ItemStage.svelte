@@ -1,4 +1,5 @@
-<!-- The item view preview stage: a square dark panel that shows one item. An
+<!-- The item view preview stage: a square (or, for a table cosmetic in the
+     item view, 4:3) dark panel that shows one item. An
      avatar part shows alone on a grey dummy, zoomed on its art (isolated),
      or worn on the viewer (on me). A table cosmetic shows its own art and a set
      its hero image (poster); a missing hero image falls back to the avatar.
@@ -34,6 +35,7 @@
 		viewer,
 		owned,
 		mode,
+		wide = false,
 		decorative = false
 	}: {
 		item: CatalogueItem;
@@ -41,6 +43,8 @@
 		viewer: Loadout;
 		owned: boolean;
 		mode: PreviewMode;
+		/** A 4:3 stage instead of a square one, in every mode. */
+		wide?: boolean;
 		/** Drawn inside a control that owns the name: no role, label or clicks. */
 		decorative?: boolean;
 	} = $props();
@@ -133,6 +137,7 @@
 <div
 	class="item-stage"
 	data-mode={mode}
+	data-wide={wide || mode === "game" ? "true" : undefined}
 	data-decorative={decorative ? "true" : undefined}
 	role={decorative || mode === "game" ? undefined : "img"}
 	aria-label={decorative || mode === "game" ? undefined : stageLabel}
@@ -187,8 +192,11 @@
 		box-sizing: border-box;
 	}
 
-	.item-stage[data-mode="game"] {
+	.item-stage[data-wide="true"] {
 		aspect-ratio: 4 / 3;
+	}
+
+	.item-stage[data-mode="game"] {
 		border: none;
 		background: none;
 	}

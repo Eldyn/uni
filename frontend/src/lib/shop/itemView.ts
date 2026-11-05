@@ -44,6 +44,15 @@ export function stillPreviewMode(item: CatalogueItem): PreviewMode {
 	return previewModesFor(item, false)[0] ?? "poster";
 }
 
+/**
+ * True when the item view stage is 4:3 rather than square: a table
+ * cosmetic keeps one shape in its Game and Art modes, so the toggle never
+ * moves the layout.
+ */
+export function hasWideStage(item: CatalogueItem): boolean {
+	return isCosmeticSlot(item.slot);
+}
+
 // INFO: `catalogue` stays in the signature so a later dummy can depend on
 // catalogue data (for example a per-shape grey) without changing callers.
 export function isolatedLoadout(item: CatalogueItem, _catalogue: Catalogue): Loadout {

@@ -304,7 +304,8 @@ describe("ItemStage", () => {
 			const rule = stageSource.match(/\.item-stage\[data-mode="game"\]\s*\{([^}]*)\}/)?.[1] ?? "";
 			expect(rule).toMatch(/border:\s*none/);
 			expect(rule).toMatch(/background:\s*none/);
-			expect(rule).toMatch(/aspect-ratio:\s*4 \/ 3/);
+			const wide = stageSource.match(/\.item-stage\[data-wide="true"\]\s*\{([^}]*)\}/)?.[1] ?? "";
+			expect(wide).toMatch(/aspect-ratio:\s*4 \/ 3/);
 		});
 	});
 });

@@ -11,6 +11,7 @@ import {
 	isolatedLoadout,
 	isolatedPixelScale,
 	isolatedViewport,
+	hasWideStage,
 	previewModesFor,
 	stillPreviewMode
 } from "$lib/shop/itemView";
@@ -64,6 +65,19 @@ describe("previewModesFor", () => {
 
 	it.each(["fx_draw", "fx_win"] as const)("offers only the poster for %s", (slot) => {
 		expect(previewModesFor(itemInSlot(slot), true)).toEqual(["poster"]);
+	});
+});
+
+describe("hasWideStage", () => {
+	it.each(["card_face", "card_back", "playmat", "background"] as const)(
+		"gives %s a 4:3 stage",
+		(slot) => {
+			expect(hasWideStage(itemInSlot(slot))).toBe(true);
+		}
+	);
+
+	it.each(["eyes", "set", "fx_draw"] as const)("keeps %s square", (slot) => {
+		expect(hasWideStage(itemInSlot(slot))).toBe(false);
 	});
 });
 

@@ -277,8 +277,14 @@ describe("ItemView preview modes", () => {
 		expect(viewSource).toMatch(/\.mode-option\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px/);
 	});
 
-	it("gives the game stage a 4:3 slot", () => {
-		expect(viewSource).toMatch(/\.view-stage\[data-mode="game"\]\s*\{[^}]*aspect-ratio:\s*4 \/ 3/);
+	it("gives a table cosmetic one 4:3 slot in the Game and Art modes", async () => {
+		expect(viewSource).toMatch(/\.view-stage\[data-shape="wide"\]\s*\{[^}]*aspect-ratio:\s*4 \/ 3/);
+		const { container } = renderView(cardFaceItem());
+		const stage = () => container.querySelector(".view-stage");
+		expect(stage()?.getAttribute("data-shape")).toBe("wide");
+		await fireEvent.click(screen.getByRole("radio", { name: "Art" }));
+		expect(stage()?.getAttribute("data-shape")).toBe("wide");
+		expect(container.querySelector(".item-stage")?.getAttribute("data-wide")).toBe("true");
 	});
 
 	it("shows a rule set's mods without a stage or a mode toggle", () => {
