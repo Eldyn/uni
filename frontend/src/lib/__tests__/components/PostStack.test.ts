@@ -10,7 +10,7 @@ const threlte = vi.hoisted(() => {
 	const invalidate = vi.fn();
 	return {
 		ctx: {
-			renderer: { render: vi.fn() },
+			renderer: { render: vi.fn(), getPixelRatio: vi.fn(() => 1) },
 			scene: { isScene: true },
 			camera: { current: { isCamera: true } },
 			size: { current: { width: 800, height: 600 } },
@@ -92,6 +92,7 @@ beforeEach(() => {
 	postStack.instances.length = 0;
 	threlte.ctx.invalidate.mockClear();
 	threlte.ctx.renderer.render.mockClear();
+	threlte.ctx.renderer.getPixelRatio.mockReturnValue(1);
 	threlte.ctx.camera.current = { isCamera: true };
 	threlte.ctx.size.current = { width: 800, height: 600 };
 	screenEffect.storeScreenEffect.activeCount = 0;
@@ -152,6 +153,21 @@ describe("PostStack", () => {
 		renderTask(0.016);
 		expect(stack.setSize).toHaveBeenCalledTimes(2);
 		expect(stack.setSize).toHaveBeenLastCalledWith(1024, 768);
+	});
+
+	it("re-sizes the composer when the drawing-buffer scale changes", () => {
+		render(PostStack);
+		flushSync();
+		const stack = postStack.instances[0];
+		const renderTask = taskFor(threlte.ctx.renderStage);
+
+		renderTask(0.016);
+		expect(stack.setSize).toHaveBeenCalledTimes(1);
+
+		threlte.ctx.renderer.getPixelRatio.mockReturnValue(2);
+		renderTask(0.016);
+		expect(stack.setSize).toHaveBeenCalledTimes(2);
+		expect(stack.setSize).toHaveBeenLastCalledWith(800, 600);
 	});
 
 	it("falls back to the plain renderer on the low tier without building a composer", () => {

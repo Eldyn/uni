@@ -151,6 +151,20 @@ describe("screenEffect step renderer", () => {
 		expect(cancel).toHaveBeenCalledTimes(1);
 	});
 
+	it("does not fire a fast-forwarded step", () => {
+		const fire = vi.spyOn(storeScreenEffect, "fire");
+
+		const result = screenEffectRenderer(effectStep({ effect: "vignette" }), {
+			...ctx,
+			fastForwarding: true
+		});
+
+		expect(fire).not.toHaveBeenCalled();
+		expect(storeScreenEffect.activeCount).toBe(0);
+		expect(isEffectHandle(result)).toBe(false);
+		expect((result as gsap.core.Timeline).progress()).toBe(1);
+	});
+
 	it("lets a naturally completed effect expire without cancelling it", () => {
 		const cancel = vi.spyOn(storeScreenEffect, "cancel");
 

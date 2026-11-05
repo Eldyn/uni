@@ -31,12 +31,15 @@ function completedNoopTimeline(): gsap.core.Timeline {
  *  An unknown effect (warned once by the parser module) or a closed gate
  *  resolves as an already-complete no-op, so a bad step never stalls the
  *  queue. */
-export function screenEffectRenderer(step: AnimationStep, _ctx: RenderContext): StepResult {
+export function screenEffectRenderer(step: AnimationStep, ctx: RenderContext): StepResult {
 	const effect = parseScreenEffect(step.payload);
 	if (!effect) {
 		warnUnknownScreenEffect(step.payload);
 		return completedNoopTimeline();
 	}
+	// A fast-forwarded step is decoration: firing and immediately cancelling it
+	// wastes a tween, so mirror the sibling renderers' early out.
+	if (ctx.fastForwarding) return completedNoopTimeline();
 
 	const id = storeScreenEffect.fire(effect, "beat");
 	if (id === null) return completedNoopTimeline();

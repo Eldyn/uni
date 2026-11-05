@@ -19,8 +19,9 @@
 
 	let stack = $state<PostStack | null>(null);
 	// The last size pushed into the composer. `size.current` is a fresh object
-	// on every read, so this memo is what makes `setSize` a change-only call.
-	let lastSize: { width: number; height: number } | null = null;
+	// on every read, so this memo (including the drawing-buffer scale) is what
+	// makes `setSize` a change-only call.
+	let lastSize: { width: number; height: number; pixelRatio: number } | null = null;
 
 	function capable(): boolean {
 		return storePresentation.tier !== "low" && !storeWebglCapability.reducedMotion;
@@ -85,8 +86,14 @@
 				current.setCamera(currentCamera);
 				current.setValues(storeScreenEffect.values);
 				const measured = size.current;
-				if (!lastSize || lastSize.width !== measured.width || lastSize.height !== measured.height) {
-					lastSize = { width: measured.width, height: measured.height };
+				const pixelRatio = renderer.getPixelRatio();
+				if (
+					!lastSize ||
+					lastSize.width !== measured.width ||
+					lastSize.height !== measured.height ||
+					lastSize.pixelRatio !== pixelRatio
+				) {
+					lastSize = { width: measured.width, height: measured.height, pixelRatio };
 					current.setSize(measured.width, measured.height);
 				}
 				current.render(delta);
