@@ -41,6 +41,9 @@
 			stack.dispose();
 			stack = null;
 			lastSize = null;
+			// Draw the plain scene once, so the canvas does not keep the last
+			// post-processed frame when the composer goes away.
+			invalidate();
 		}
 	});
 
@@ -106,12 +109,17 @@
 
 	// Keep the composer rendering only while a screen effect is live: the main
 	// stage runs every real frame, but only calls `invalidate()` (which lets the
-	// render stage run) while the store still holds an active effect.
+	// render stage run) while the stack has something to draw. `rendering`
+	// remembers the previous frame so closing the gate still draws one clean
+	// frame instead of leaving the last effect frame on the canvas.
+	let rendering = false;
 	useTask(
 		() => {
-			if (storeScreenEffect.activeCount > 0) {
+			const active = storeScreenEffect.activeCount > 0 && storeRenderSettings.screenEffectsActive;
+			if (active || rendering) {
 				invalidate();
 			}
+			rendering = active;
 		},
 		{ stage: mainStage, autoInvalidate: false }
 	);

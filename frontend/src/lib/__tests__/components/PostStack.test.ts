@@ -186,7 +186,7 @@ describe("PostStack", () => {
 		);
 	});
 
-	it("invalidates on the main stage only while effects are live", () => {
+	it("invalidates while effects are live and once more after they end", () => {
 		render(PostStack);
 		flushSync();
 		// Drop the mount-time invalidate so only the task's calls are counted.
@@ -201,9 +201,30 @@ describe("PostStack", () => {
 		invalidator(0.016);
 		expect(threlte.ctx.invalidate).toHaveBeenCalledTimes(1);
 
+		// The first idle frame still renders, so the cleared stack replaces the
+		// last effect frame; the frame after that stays on demand.
 		screenEffect.storeScreenEffect.activeCount = 0;
 		invalidator(0.016);
+		expect(threlte.ctx.invalidate).toHaveBeenCalledTimes(2);
+		invalidator(0.016);
+		expect(threlte.ctx.invalidate).toHaveBeenCalledTimes(2);
+	});
+
+	it("invalidates through a gate close while effects are still live", () => {
+		render(PostStack);
+		flushSync();
+		threlte.ctx.invalidate.mockClear();
+		const invalidator = taskFor(threlte.ctx.mainStage);
+
+		screenEffect.storeScreenEffect.activeCount = 2;
+		invalidator(0.016);
 		expect(threlte.ctx.invalidate).toHaveBeenCalledTimes(1);
+
+		storeRenderSettings.screenEffects = false;
+		invalidator(0.016);
+		expect(threlte.ctx.invalidate).toHaveBeenCalledTimes(2);
+		invalidator(0.016);
+		expect(threlte.ctx.invalidate).toHaveBeenCalledTimes(2);
 	});
 
 	it("disposes the stack when the gate closes and rebuilds it when it reopens", () => {
@@ -211,9 +232,12 @@ describe("PostStack", () => {
 		flushSync();
 		expect(createPostStack).toHaveBeenCalledTimes(1);
 
+		threlte.ctx.invalidate.mockClear();
 		storePresentation.quality = "low";
 		flushSync();
 		expect(postStack.instances[0].dispose).toHaveBeenCalledTimes(1);
+		// The plain renderer must redraw the frame the composer last owned.
+		expect(threlte.ctx.invalidate).toHaveBeenCalled();
 
 		storePresentation.quality = "high";
 		flushSync();
