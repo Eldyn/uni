@@ -425,7 +425,12 @@
 		padding: 1rem;
 	}
 
+	/* INFO: the body is the size container of the table layout below; a
+	   container query never styles the container itself, so it cannot sit
+	   on the table. */
 	.collection-body {
+		container-type: inline-size;
+		container-name: collection-body;
 		position: relative;
 		z-index: 1;
 		display: flex;
@@ -435,8 +440,6 @@
 	}
 
 	.collection-table {
-		container-type: inline-size;
-		container-name: collection-table;
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
@@ -458,11 +461,15 @@
 		background: color-mix(in srgb, var(--surface) 97%, transparent);
 	}
 
-	/* INFO: the stage keeps 4:3 and at most about a third of the screen
-	   height, so the tiles stay in view above the bar. */
+	/* INFO: on a narrow table the preview panel is too tall to float over
+	   the tiles, so it follows them in the flow instead of sticking. */
+	.collection-table[data-previewing="true"] .collection-action {
+		position: static;
+	}
+
 	.collection-preview {
 		align-self: center;
-		width: min(100%, calc(38vh * 4 / 3));
+		width: min(100%, calc(60vh * 4 / 3));
 	}
 
 	.action-row {
@@ -475,20 +482,45 @@
 
 	/* INFO: a wide table puts the preview and the action bar in a column
 	   right of the items, stuck to the top while the items scroll. */
-	@container collection-table (min-width: 720px) {
+	@container collection-body (min-width: 720px) {
 		.collection-table[data-previewing="true"] {
 			display: grid;
-			grid-template-columns: minmax(0, 1fr) minmax(280px, 40%);
+			grid-template-columns: minmax(0, 1fr) minmax(300px, 45%);
 			align-items: start;
 		}
 
 		.collection-table[data-previewing="true"] .collection-action {
+			position: sticky;
 			top: 0;
 			bottom: auto;
 		}
 
 		.collection-table[data-previewing="true"] .collection-preview {
 			width: 100%;
+		}
+	}
+
+	/* INFO: a phone on its side has a narrow table but little height, so the
+	   tiles take one column and the preview the rest, stuck to the top. */
+	@media (orientation: landscape) and (max-height: 520px) {
+		@container collection-body (min-width: 400px) {
+			.collection-table[data-previewing="true"] {
+				display: grid;
+				grid-template-columns: minmax(8.5rem, 1fr) minmax(0, 1.6fr);
+				align-items: start;
+			}
+
+			.collection-table[data-previewing="true"] .collection-action {
+				position: sticky;
+				top: 0;
+				bottom: auto;
+				gap: 0.5rem;
+				padding: 0.5rem;
+			}
+
+			.collection-table[data-previewing="true"] .collection-preview {
+				width: min(100%, calc((100vh - 11rem) * 4 / 3));
+			}
 		}
 	}
 

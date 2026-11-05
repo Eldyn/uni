@@ -551,8 +551,10 @@ describe("CustomisationScreen game preview", () => {
 	});
 
 	it("lays the stage out with container queries, frameless", () => {
-		expect(screenSource).toMatch(/container-name:\s*collection-table/);
-		expect(screenSource).toMatch(/@container collection-table/);
+		expect(screenSource).toMatch(/container-name:\s*collection-body/);
+		expect(screenSource).toMatch(/@container collection-body/);
+		const table = screenSource.match(/\.collection-table\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(table).not.toMatch(/container-/);
 		const rule = screenSource.match(/\.collection-preview\s*\{([^}]*)\}/)?.[1] ?? "";
 		expect(rule).not.toMatch(/border|box-shadow|background/);
 	});
