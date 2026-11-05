@@ -51,7 +51,7 @@
 		ru: "🇷🇺"
 	};
 
-	const inMatch = $derived(storeGame.state !== null);
+	const inMatch = $derived(storeGame.inMatch);
 
 	function quitMatch() {
 		// Close the modal first: quitMatch tears the match down and navigates

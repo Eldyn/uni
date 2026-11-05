@@ -2,7 +2,15 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("$lib/stores/analytics.svelte", () => ({ storeAnalytics: { track: vi.fn() } }));
 vi.mock("$lib/stores/ws.svelte", () => ({ ws: { onOpen: vi.fn() } }));
-vi.mock("$lib/stores/game.svelte", () => ({ storeGame: { state: null, returnToLobby: vi.fn() } }));
+const gameMock = vi.hoisted(() => ({
+	state: null as unknown,
+	isPreview: false,
+	get inMatch() {
+		return this.state !== null && !this.isPreview;
+	},
+	returnToLobby: () => {}
+}));
+vi.mock("$lib/stores/game.svelte", () => ({ storeGame: gameMock }));
 
 const lobbyState = { current: null as unknown };
 vi.mock("$lib/stores/lobby.svelte", () => ({
@@ -20,6 +28,8 @@ vi.mock("$lib/stores/auth.svelte", () => ({
 
 beforeEach(() => {
 	lobbyState.current = null;
+	gameMock.state = null;
+	gameMock.isPreview = false;
 	vi.resetModules();
 	window.localStorage.clear();
 	window.history.replaceState(null, "", "/");
@@ -49,6 +59,22 @@ describe("storeNavigation.goto guard enforcement", () => {
 		const { storeNavigation } = await import("$lib/stores/navigation.svelte");
 
 		expect(storeNavigation.goto("lobbies")).toBe(false); // no auth, no guest
+	});
+
+	it("allows the game screen for a real match", async () => {
+		gameMock.state = {};
+		const { storeNavigation } = await import("$lib/stores/navigation.svelte");
+
+		expect(storeNavigation.goto("game")).toBe(true);
+	});
+
+	it("refuses the game screen while only a shop preview holds the state", async () => {
+		gameMock.state = {};
+		gameMock.isPreview = true;
+		const { storeNavigation } = await import("$lib/stores/navigation.svelte");
+
+		expect(storeNavigation.goto("game")).toBe(false);
+		expect(storeNavigation.current).not.toBe("game");
 	});
 
 	it("allows navigation to a screen with no guard regardless of other state", async () => {

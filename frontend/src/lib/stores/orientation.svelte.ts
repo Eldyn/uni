@@ -98,7 +98,7 @@ class StoreOrientation {
 		//       matching storeAudio.
 		$effect.root(() => {
 			$effect(() => {
-				const inGame = storeNavigation.current === "game" && storeGame.state !== null;
+				const inGame = storeNavigation.current === "game" && storeGame.inMatch;
 				if (inGame && this.switchToLandscape && this.supported) {
 					this.#lockLandscape();
 				} else {

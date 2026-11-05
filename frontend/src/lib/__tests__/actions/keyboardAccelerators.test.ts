@@ -13,7 +13,16 @@ vi.mock("$stores/navigation.svelte", () => ({
 vi.mock("$stores/modal.svelte", () => ({ storeModal: { isAnyOpen: false } }));
 vi.mock("$stores/lobby.svelte", () => ({ storeLobby: { isInLobby: false } }));
 vi.mock("$stores/game.svelte", () => ({
-	storeGame: { state: null, activePrompt: null, activeWindow: null, keepDrawn: keepDrawnMock }
+	storeGame: {
+		state: null,
+		isPreview: false,
+		get inMatch() {
+			return this.state !== null && !this.isPreview;
+		},
+		activePrompt: null,
+		activeWindow: null,
+		keepDrawn: keepDrawnMock
+	}
 }));
 vi.mock("$stores/chat.svelte", () => ({ chatStore: { open: chatOpenMock } }));
 
@@ -40,6 +49,7 @@ describe("keyboard accelerators", () => {
 		storeModal.isAnyOpen = false;
 		storeLobby.isInLobby = false;
 		storeGame.state = null;
+		storeGame.isPreview = false;
 		storeGame.activePrompt = null;
 		storeGame.activeWindow = null;
 		cleanup = initKeyboardAccelerators();
@@ -139,6 +149,19 @@ describe("keyboard accelerators", () => {
 		storeLobby.isInLobby = true;
 		press("Escape");
 		expect(openSettingsMock).toHaveBeenCalled();
+	});
+
+	it("Escape opens the settings modal in a real match", () => {
+		storeGame.state = { current_turn: "me" };
+		press("Escape");
+		expect(openSettingsMock).toHaveBeenCalled();
+	});
+
+	it("Escape does nothing while only a shop preview holds the state", () => {
+		storeGame.state = { current_turn: "me" };
+		storeGame.isPreview = true;
+		press("Escape");
+		expect(openSettingsMock).not.toHaveBeenCalled();
 	});
 
 	it("Escape does nothing outside a lobby or match", () => {

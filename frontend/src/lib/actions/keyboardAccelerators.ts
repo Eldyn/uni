@@ -76,7 +76,7 @@ function onKeydown(event: KeyboardEvent): void {
 	if (event.metaKey || event.ctrlKey || event.altKey) return;
 
 	if (event.key === "Escape") {
-		if (storeLobby.isInLobby || storeGame.state !== null) {
+		if (storeLobby.isInLobby || storeGame.inMatch) {
 			storeNavigation.openSettings();
 		}
 		return;

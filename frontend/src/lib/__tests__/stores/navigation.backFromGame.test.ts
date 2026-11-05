@@ -12,6 +12,9 @@ vi.mock("$lib/stores/game.svelte", () => ({
 		get state() {
 			return gameState;
 		},
+		get inMatch() {
+			return gameState !== null;
+		},
 		quitMatch,
 		returnToLobby
 	}

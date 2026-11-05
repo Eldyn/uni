@@ -3,7 +3,15 @@ import { flushSync } from "svelte";
 import { supportsOrientationLock } from "$stores/orientation.svelte";
 
 vi.mock("$stores/navigation.svelte", () => ({ storeNavigation: { current: "main" } }));
-vi.mock("$stores/game.svelte", () => ({ storeGame: { state: null } }));
+vi.mock("$stores/game.svelte", () => ({
+	storeGame: {
+		state: null,
+		isPreview: false,
+		get inMatch() {
+			return this.state !== null && !this.isPreview;
+		}
+	}
+}));
 
 const SETTINGS_KEY = "uni:orientation:settings";
 
@@ -128,6 +136,24 @@ describe("storeOrientation", () => {
 		flushSync();
 
 		expect(orientation.lock).toHaveBeenCalledWith("landscape");
+	});
+
+	it("stays unlocked while only a shop preview holds the state", async () => {
+		const orientation = makeOrientation();
+		setOrientation(orientation);
+		setTouchPrimary(true);
+		const { storeNavigation } = await import("$stores/navigation.svelte");
+		const { storeGame } = await import("$stores/game.svelte");
+		(storeNavigation as unknown as { current: string }).current = "game";
+		(storeGame as unknown as { state: unknown; isPreview: boolean }).state = {};
+		(storeGame as unknown as { state: unknown; isPreview: boolean }).isPreview = true;
+		const { storeOrientation } = await import("$stores/orientation.svelte");
+
+		storeOrientation.init();
+		await Promise.resolve();
+		flushSync();
+
+		expect(orientation.lock).not.toHaveBeenCalled();
 	});
 
 	it("stays unlocked when the setting is off", async () => {
