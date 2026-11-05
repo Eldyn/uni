@@ -860,6 +860,18 @@ class StoreGame implements SessionStore {
 	}
 
 	/**
+	 * Clears the frames of a match that ended before its first snapshot (an
+	 * aborted start), so `beginPreview` does not refuse for ever after it.
+	 */
+	#clearPendingMatchStart(): void {
+		this.lastSeq = null;
+		this.#pendingBeats = [];
+		this.matchIntroPending = false;
+		this.readyProgress = null;
+		this.#readyClock = null;
+	}
+
+	/**
 	 * @brief Zeroes the per-match analytics counters. Called on match end and
 	 * whenever the match is torn down, so no counter leaks into the next match.
 	 */
@@ -880,7 +892,10 @@ class StoreGame implements SessionStore {
 	#registerListeners() {
 		ws.on(ServerAction.MatchOver, (data) => {
 			this.#endPreview();
-			if (!this.state) return;
+			if (!this.state) {
+				this.#clearPendingMatchStart();
+				return;
+			}
 
 			const winner = data.winner as string;
 			const reason = data.reason as string | undefined;

@@ -320,6 +320,17 @@ describe("storeGame preview: real match data wins", () => {
 		expect(preview.is_over).toBeUndefined();
 	});
 
+	it("a match aborted before its snapshot does not block a later preview", () => {
+		matchEvent("match_start", MATCH_START_PAYLOAD);
+		matchEvent("players_ready", { ready: 1, total: 2 });
+		handlers["match_over"]({ winner: "", reason: "aborted" });
+
+		expect(storeGame.lastSeq).toBeNull();
+		expect(storeGame.matchIntroPending).toBe(false);
+		expect(storeGame.readyProgress).toBeNull();
+		expect(storeGame.beginPreview(previewState())).toBe(true);
+	});
+
 	it("a lobby loadout_changed frame never writes into the preview state", () => {
 		const preview = previewState();
 		storeGame.beginPreview(preview);

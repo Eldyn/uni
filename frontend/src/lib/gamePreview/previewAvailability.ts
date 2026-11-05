@@ -10,12 +10,18 @@ import { storeAuth } from "$stores/auth.svelte";
 import { storeGame } from "$stores/game.svelte";
 import { storeWebglCapability } from "$stores/webglCapability.svelte";
 
-/** @returns true with WebGL, without reduced motion, outside a match and with a username. */
+/**
+ * Mirrors the refusals of `storeGame.beginPreview`, so the default mode and
+ * the store agree while real match frames wait for their snapshot.
+ * @returns true with WebGL, without reduced motion, outside a match and with a username.
+ */
 export function gamePreviewAvailable(): boolean {
 	return (
 		storeWebglCapability.hardwareAccelerated &&
 		!storeWebglCapability.reducedMotion &&
 		!storeGame.inMatch &&
+		storeGame.lastSeq === null &&
+		!storeGame.matchIntroPending &&
 		storeAuth.username !== ""
 	);
 }
