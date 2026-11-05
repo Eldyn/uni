@@ -516,6 +516,8 @@
 	"shop_view_modes": "Preview mode",
 	"shop_view_close": "Back to shop",
 	"shop_view_use": "Use",
+	"shop_preview_win": "WIN!",
+	"shop_preview_game_label": "{name}, in game",
 	"shop_buy": "BUY",
 	"shop_confirm": "CONFIRM",
 	"shop_cancel": "CANCEL",

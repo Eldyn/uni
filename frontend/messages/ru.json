@@ -516,6 +516,8 @@
 	"shop_view_modes": "Режим предпросмотра",
 	"shop_view_close": "Назад в магазин",
 	"shop_view_use": "Использовать",
+	"shop_preview_win": "ПОБЕДА!",
+	"shop_preview_game_label": "{name}, в игре",
 	"shop_buy": "КУПИТЬ",
 	"shop_confirm": "ПОДТВЕРДИТЬ",
 	"shop_cancel": "ОТМЕНА",

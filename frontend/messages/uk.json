@@ -516,6 +516,8 @@
 	"shop_view_modes": "Режим попереднього перегляду",
 	"shop_view_close": "Назад до магазину",
 	"shop_view_use": "Використати",
+	"shop_preview_win": "ПЕРЕМОГА!",
+	"shop_preview_game_label": "{name}, у грі",
 	"shop_buy": "КУПИТИ",
 	"shop_confirm": "ПІДТВЕРДИТИ",
 	"shop_cancel": "СКАСУВАТИ",

@@ -516,6 +516,8 @@
 	"shop_view_modes": "미리보기 모드",
 	"shop_view_close": "상점으로 돌아가기",
 	"shop_view_use": "사용",
+	"shop_preview_win": "승리!",
+	"shop_preview_game_label": "{name}, 게임 속",
 	"shop_buy": "구매",
 	"shop_confirm": "확인",
 	"shop_cancel": "취소",

@@ -516,6 +516,8 @@
 	"shop_view_modes": "プレビューモード",
 	"shop_view_close": "ショップに戻る",
 	"shop_view_use": "使用",
+	"shop_preview_win": "勝利！",
+	"shop_preview_game_label": "{name}（ゲーム内）",
 	"shop_buy": "購入",
 	"shop_confirm": "確認",
 	"shop_cancel": "キャンセル",

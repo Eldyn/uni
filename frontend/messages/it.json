@@ -516,6 +516,8 @@
 	"shop_view_modes": "Modalità anteprima",
 	"shop_view_close": "Torna al negozio",
 	"shop_view_use": "Usa",
+	"shop_preview_win": "VITTORIA!",
+	"shop_preview_game_label": "{name}, in partita",
 	"shop_buy": "COMPRA",
 	"shop_confirm": "CONFERMA",
 	"shop_cancel": "ANNULLA",

@@ -516,6 +516,8 @@
 	"shop_view_modes": "Modo de vista previa",
 	"shop_view_close": "Volver a la tienda",
 	"shop_view_use": "Usar",
+	"shop_preview_win": "¡VICTORIA!",
+	"shop_preview_game_label": "{name}, en partida",
 	"shop_buy": "COMPRAR",
 	"shop_confirm": "CONFIRMAR",
 	"shop_cancel": "CANCELAR",

@@ -516,6 +516,8 @@
 	"shop_view_modes": "Vorschaumodus",
 	"shop_view_close": "Zurück zum Shop",
 	"shop_view_use": "Benutzen",
+	"shop_preview_win": "SIEG!",
+	"shop_preview_game_label": "{name}, im Spiel",
 	"shop_buy": "KAUFEN",
 	"shop_confirm": "BESTÄTIGEN",
 	"shop_cancel": "ABBRECHEN",
