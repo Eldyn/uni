@@ -857,7 +857,6 @@ const AssetRef* AssetRefForComponent(const std::string& name) {
     static const std::map<std::string, AssetRef> k{
         {"audio.sound", {"sound", "clip"}},
         {"visual.shader", {"shader", "shader"}},
-        {"screen.effect", {"shader", "shader"}},
         {"visual.sprite", {"sprite", "sprite"}},
         {"visual.model", {"model", "model"}}};
     auto it = k.find(name);

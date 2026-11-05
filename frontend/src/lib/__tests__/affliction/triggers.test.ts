@@ -121,7 +121,7 @@ describe("PresentationTriggers", () => {
 		triggers.register(lsd({ triggers: [] }));
 
 		expect(isActive(mgr)).toBe(true);
-		expect(mgr.active[0]?.presentationId).toBe("test_mod:lsd");
+		expect(mgr.active()[0]?.presentationId).toBe("test_mod:lsd");
 	});
 
 	it("onAlways installs immediately", () => {
@@ -226,7 +226,7 @@ describe("PresentationTriggers", () => {
 		expect(isActive(mgr)).toBe(false);
 
 		triggers.onAlways(lsd({ id: "test_mod:other" }));
-		expect(mgr.active).toHaveLength(0);
+		expect(mgr.active()).toHaveLength(0);
 	});
 
 	it("wirePresentationTriggers forwards raw events into onEvent", () => {

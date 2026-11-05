@@ -16,6 +16,7 @@
 	import { storeMatchIntro } from "$stores/matchIntro.svelte";
 	import { createGameLayoutContext, useGameLayoutContext } from "./game-layout-context.svelte";
 	import Scene3D from "./three/Scene3D.svelte";
+	import PostStack from "./three/post/PostStack.svelte";
 	import DrawStackIndicator from "./DrawStackIndicator.svelte";
 	import HeldDrawCard from "./HeldDrawCard.svelte";
 	import AccessibleHandControls from "./AccessibleHandControls.svelte";
@@ -587,7 +588,7 @@
 		}}
 		oncontextmenu={(event) => event.preventDefault()}
 	>
-		<Canvas>
+		<Canvas autoRender={false}>
 			<Scene3D
 				{mappedOpponents}
 				viewport={sceneViewport}
@@ -600,6 +601,7 @@
 				onPointerHover={() => (keyboardFocusId = null)}
 				{entityRuntime}
 			/>
+			<PostStack />
 		</Canvas>
 		<div
 			class="screen-vignette"

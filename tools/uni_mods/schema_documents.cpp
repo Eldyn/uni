@@ -851,10 +851,10 @@ const std::vector<SchemaDocument>& SchemaDocuments() {
     },
     "screen.effect": {
       "type": "object",
-      "required": ["shader"],
+      "required": ["effect"],
       "additionalProperties": true,
       "properties": {
-        "shader": { "type": "string" },
+        "effect": { "type": "string" },
         "intensity": { "type": "number" }
       }
     },

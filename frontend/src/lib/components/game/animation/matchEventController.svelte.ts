@@ -22,6 +22,7 @@ import { storeTableSpin } from "$stores/tableSpin.svelte";
 import { storeTurnCue } from "$stores/turnCue.svelte";
 import { storeDirectionRing } from "$stores/directionRing.svelte";
 import { storeCameraImpulse } from "$stores/cameraImpulse.svelte";
+import { storeScreenEffect } from "$stores/screenEffect.svelte";
 import { shouldFireTurnCue } from "./turnCue";
 import { storeTurnSkip, SKIP_MARK_DURATION_MS } from "$stores/turnSkip.svelte";
 import { storeDamageFx } from "$stores/damageFx.svelte";
@@ -1292,6 +1293,9 @@ export function createMatchEventBeatController(deps: {
 		// The camera impulse is board motion too: a settled board must not keep
 		// shaking, or the camera drifts against the card it just landed on.
 		storeCameraImpulse.clear();
+		// A screen effect is board motion as well: a settled board must not keep
+		// a stale vignette/chromatic/grain/blur running into the next board.
+		storeScreenEffect.clear();
 	}
 
 	/** Drops turn motion still deferred behind a landing when a fresh match

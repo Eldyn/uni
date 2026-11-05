@@ -271,12 +271,16 @@ describe("AfflictionStore: defs bootstrap (ruling 2)", () => {
 		feed.emit("defs", payload);
 
 		// The always-on def activates once, not twice.
-		expect(store.manager.active.filter((a) => a.presentationId === "test:always")).toHaveLength(1);
+		expect(store.manager.active().filter((a) => a.presentationId === "test:always")).toHaveLength(
+			1
+		);
 
 		// The event def's pending trigger is replaced, not appended: one event
 		// installs exactly one affliction.
 		feed.emit("card_played", {});
-		expect(store.manager.active.filter((a) => a.presentationId === "test:on-play")).toHaveLength(1);
+		expect(store.manager.active().filter((a) => a.presentationId === "test:on-play")).toHaveLength(
+			1
+		);
 	});
 
 	it("dispose clears active afflictions, registrations and timers", () => {
@@ -304,20 +308,20 @@ describe("AfflictionStore: defs bootstrap (ruling 2)", () => {
 			});
 			expect(store.override("3")).toEqual({ texture: "temp" });
 			expect(store.override("4")).toEqual({ texture: "perm" });
-			expect(store.manager.active).toHaveLength(2);
+			expect(store.manager.active()).toHaveLength(2);
 
 			dispose();
 
 			// A timed affliction must not be stranded active by its cancelled timer.
 			vi.advanceTimersByTime(60_000);
-			expect(store.manager.active).toHaveLength(0);
+			expect(store.manager.active()).toHaveLength(0);
 			expect(store.override("3")).toBeUndefined();
 			expect(store.override("4")).toBeUndefined();
 
 			// The subscription is detached: a later defs frame changes nothing.
 			expect(() => feed.emit("defs", defsPayload())).not.toThrow();
 			expect(store.override("42")).toBeUndefined();
-			expect(store.manager.active).toHaveLength(0);
+			expect(store.manager.active()).toHaveLength(0);
 		} finally {
 			vi.useRealTimers();
 		}

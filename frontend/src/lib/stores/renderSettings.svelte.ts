@@ -18,6 +18,7 @@ export interface RenderSettingsState {
 	ambientDust: boolean;
 	particles: boolean;
 	cameraImpulses: boolean;
+	screenEffects: boolean;
 }
 
 export class RenderSettings {
@@ -34,6 +35,7 @@ export class RenderSettings {
 	);
 	#particles = $state<boolean>(true);
 	#cameraImpulses = $state<boolean>(true);
+	#screenEffects = $state<boolean>(true);
 
 	constructor() {
 		try {
@@ -71,6 +73,9 @@ export class RenderSettings {
 				}
 				if (typeof parsed.cameraImpulses === "boolean") {
 					this.#cameraImpulses = parsed.cameraImpulses;
+				}
+				if (typeof parsed.screenEffects === "boolean") {
+					this.#screenEffects = parsed.screenEffects;
 				}
 			}
 		} catch {
@@ -159,6 +164,15 @@ export class RenderSettings {
 		this.#persist();
 	}
 
+	get screenEffects(): boolean {
+		return this.#screenEffects;
+	}
+
+	set screenEffects(v: boolean) {
+		this.#screenEffects = v;
+		this.#persist();
+	}
+
 	/** Combines the saved toggle with the reduced-motion and animation-enabled
 	 *  runtime gates. Reduced motion never mutates `#matRipple` itself. */
 	get matRippleActive(): boolean {
@@ -195,6 +209,19 @@ export class RenderSettings {
 		);
 	}
 
+	/** Combines the saved toggle with the reduced-motion, animation-enabled and
+	 *  quality-tier gates: screen effects are never applied on the `low` tier.
+	 *  None of the gates mutate `#screenEffects` itself. The simultaneous-effect
+	 *  cap lives in `storeFxBudget.screenStackMax`, not here. */
+	get screenEffectsActive(): boolean {
+		return (
+			this.#screenEffects &&
+			!storeWebglCapability.reducedMotion &&
+			storeAnimation.enabled &&
+			storePresentation.tier !== "low"
+		);
+	}
+
 	#persist(): void {
 		try {
 			if (typeof localStorage === "undefined") return;
@@ -207,7 +234,8 @@ export class RenderSettings {
 				matRipple: this.#matRipple,
 				ambientDust: this.#ambientDust,
 				particles: this.#particles,
-				cameraImpulses: this.#cameraImpulses
+				cameraImpulses: this.#cameraImpulses,
+				screenEffects: this.#screenEffects
 			};
 			localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(data));
 		} catch {
@@ -249,6 +277,10 @@ export class RenderSettings {
 
 	setCameraImpulses(v: boolean): void {
 		this.cameraImpulses = v;
+	}
+
+	setScreenEffects(v: boolean): void {
+		this.screenEffects = v;
 	}
 }
 

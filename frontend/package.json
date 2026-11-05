@@ -51,6 +51,7 @@
 		"howler": "^2.2.4",
 		"idb": "^8.0.4",
 		"pixelarticons": "^2.4.1",
+		"postprocessing": "6.39.5",
 		"svelte-dnd-action": "^0.9.69",
 		"svelte-gestures": "^5.2.2",
 		"tailwindcss": "^4.3.3",

@@ -20,7 +20,7 @@
 
 import { untrack } from "svelte";
 import { AfflictionManager } from "$components/game/affliction/afflictionManager";
-import { kindTarget } from "$components/game/affliction/compose";
+import { kindTarget, type AfflictionModifier } from "$components/game/affliction/compose";
 import { OverrideChannel, type FaceOverride } from "$components/game/affliction/overrideChannel";
 import {
 	PresentationTriggers,
@@ -128,6 +128,41 @@ export class AfflictionStore {
 	}
 
 	/**
+	 * @brief The composed `screen.effect` modifiers of every active affliction,
+	 * flattened for the screen-effect bridge. Each target resolves through the
+	 * composition (its array already in descending priority order); targets
+	 * keep their stable activation order. The flattened list is capped at the
+	 * live `storeFxBudget.screenStackMax`. Reading the manager's revision makes
+	 * this reactive, so consumers recompute on activate and expire.
+	 */
+	get screenEffects(): readonly AfflictionModifier[] {
+		void this.#manager.revision;
+		const cap = Math.max(0, Math.floor(storeFxBudget.screenStackMax));
+		const out: AfflictionModifier[] = [];
+		const seen = new Set<string>();
+		for (const a of this.#manager.active()) {
+			if (out.length >= cap) break;
+			const key = kindTarget("screen.effect", a.target);
+			// Several afflictions share a target; its composition resolves once.
+			if (seen.has(key)) continue;
+			seen.add(key);
+			const resolved = this.#manager.resolve(key);
+			// Additive composition resolves to an array; a target held by an
+			// exclusive owner resolves each of the owner's modifiers bare.
+			const modifiers = Array.isArray(resolved)
+				? (resolved as AfflictionModifier[])
+				: isRecord(resolved) && resolved.kind === "screen.effect"
+					? [resolved as AfflictionModifier]
+					: [];
+			for (const m of modifiers) {
+				if (out.length >= cap) break;
+				out.push(m);
+			}
+		}
+		return out;
+	}
+
+	/**
 	 * @brief Subscribes to the raw `match_event` fan-out: `defs` frames bootstrap
 	 * entities/presentations, every frame advances the trigger evaluator.
 	 * @returns A disposer (idempotent).
@@ -184,7 +219,7 @@ export class AfflictionStore {
 	 */
 	#syncAudioLoops(): void {
 		const desired = new Map<string, string>();
-		for (const a of this.#manager.active) {
+		for (const a of this.#manager.active()) {
 			for (const m of a.modifiers ?? []) {
 				if (m?.kind !== "audio.loop") continue;
 				const key = kindTarget(m.kind, a.target);
