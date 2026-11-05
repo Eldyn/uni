@@ -513,6 +513,8 @@
 	"shop_no_results": "没有匹配的物品。",
 	"shop_view_isolated": "单独",
 	"shop_view_onme": "穿戴",
+	"shop_view_game": "游戏",
+	"shop_view_art": "美术",
 	"shop_view_modes": "预览模式",
 	"shop_view_close": "返回商店",
 	"shop_view_use": "使用",

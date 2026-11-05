@@ -17,6 +17,7 @@
 		type TableLook
 	} from "$lib/cosmetics/cosmeticView.svelte";
 	import { acquireLease, onLeaseReleased, type Lease } from "$lib/gamePreview/previewLease";
+	import { gamePreviewAvailable } from "$lib/gamePreview/previewAvailability";
 	import { buildPreviewMatch } from "$lib/gamePreview/previewMatch";
 	import {
 		buildPreviewSteps,
@@ -30,7 +31,6 @@
 	import { storeAuth } from "$stores/auth.svelte";
 	import { storeGame } from "$stores/game.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
-	import { storeWebglCapability } from "$stores/webglCapability.svelte";
 
 	let {
 		override,
@@ -80,12 +80,7 @@
 	let winShown = $state(false);
 	let winTimer: ReturnType<typeof setTimeout> | null = null;
 
-	const eligible = $derived(
-		storeWebglCapability.hardwareAccelerated &&
-			!storeWebglCapability.reducedMotion &&
-			!storeGame.inMatch &&
-			storeAuth.username !== ""
-	);
+	const eligible = $derived(gamePreviewAvailable());
 	const sessionWanted = $derived(eligible && seenOnScreen && !lostLease && !refused);
 	const running = $derived(session !== null && onScreen && tabVisible);
 	const stageState = $derived.by(() => {

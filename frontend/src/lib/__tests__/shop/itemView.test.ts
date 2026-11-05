@@ -11,7 +11,9 @@ import {
 	isolatedLoadout,
 	isolatedPixelScale,
 	isolatedViewport,
-	previewModesFor
+	defaultPreviewMode,
+	previewModesFor,
+	stillPreviewMode
 } from "$lib/shop/itemView";
 
 function itemInSlot(slot: AvatarSlot, socket?: Socket): CatalogueItem {
@@ -43,8 +45,46 @@ describe("previewModesFor", () => {
 		expect(previewModesFor(itemInSlot("eyes"))).toEqual(["isolated", "onme"]);
 	});
 
-	it.each(["set", "card_face", "playmat"] as const)("offers only the poster for %s", (slot) => {
+	it("offers only the poster for a set", () => {
+		expect(previewModesFor(itemInSlot("set"))).toEqual(["poster"]);
+	});
+
+	it.each(["card_face", "card_back", "playmat", "background"] as const)(
+		"offers the game, then the art, for %s",
+		(slot) => {
+			expect(previewModesFor(itemInSlot(slot))).toEqual(["game", "poster"]);
+		}
+	);
+
+	it.each(["fx_draw", "fx_win"] as const)("offers only the poster for %s", (slot) => {
 		expect(previewModesFor(itemInSlot(slot))).toEqual(["poster"]);
+	});
+});
+
+describe("defaultPreviewMode", () => {
+	it("opens a table cosmetic on the game when the game preview can run", () => {
+		expect(defaultPreviewMode(["game", "poster"], true)).toBe("game");
+	});
+
+	it("opens a table cosmetic on the art when the game preview cannot run", () => {
+		expect(defaultPreviewMode(["game", "poster"], false)).toBe("poster");
+	});
+
+	it("keeps the first mode of an avatar part", () => {
+		expect(defaultPreviewMode(["isolated", "onme"], false)).toBe("isolated");
+		expect(defaultPreviewMode(["isolated", "onme"], true)).toBe("isolated");
+	});
+});
+
+describe("stillPreviewMode", () => {
+	it.each([
+		["eyes", "isolated"],
+		["set", "poster"],
+		["card_face", "poster"],
+		["playmat", "poster"],
+		["background", "poster"]
+	] as const)("gives a tile of %s the %s mode, never the game", (slot, mode) => {
+		expect(stillPreviewMode(itemInSlot(slot))).toBe(mode);
 	});
 });
 

@@ -1,9 +1,10 @@
-// The shop item view: a preview stage with Isolated / On me modes, an info
+// The shop item view: a preview stage with Isolated / On me modes for an
+// avatar part and Game / Art modes for a table cosmetic, an info
 // column (name, rarity, type plate, NEW flag, rule-set mods) and a sticky
 // action bar (wishlist toggle and the buy / use / owned button).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import type { CatalogueItem } from "$lib/avatar/types";
 import type { RuleSetItem } from "$lib/shop/rules";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
@@ -17,7 +18,20 @@ vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 	})
 }));
 
+const availability = vi.hoisted(() => ({ game: true }));
+
+vi.mock("$lib/gamePreview/previewAvailability", () => ({
+	gamePreviewAvailable: () => availability.game
+}));
+
+vi.mock("$components/shop/GamePreviewStage.svelte", async () => {
+	const { default: stage } = await import("./MockGamePreviewStage.svelte");
+	return { default: stage };
+});
+
 import ItemView from "$components/shop/ItemView.svelte";
+import { storeI18n } from "$stores/i18n.svelte";
+import { stageProbe } from "./stageProbe";
 import viewSource from "../../components/shop/ItemView.svelte?raw";
 import chatDockSource from "../../components/chat/ChatDock.svelte?raw";
 
@@ -93,6 +107,8 @@ function renderView(item: CatalogueItem | RuleSetItem, props: Record<string, unk
 
 beforeEach(() => {
 	setCatalogueForTest(avatarFixture());
+	availability.game = true;
+	stageProbe.reset();
 });
 
 afterEach(cleanup);
@@ -172,11 +188,97 @@ describe("ItemView preview modes", () => {
 		expect(document.activeElement).toBe(isolated);
 	});
 
-	it("shows a card face as a poster without a mode toggle", () => {
+	it("offers Game and Art for a table cosmetic and opens on Game", async () => {
 		const { container } = renderView(cardFaceItem());
 
-		expect(screen.queryByRole("radiogroup")).toBeNull();
+		screen.getByRole("radiogroup", { name: "Preview mode" });
+		const radios = screen.getAllByRole("radio");
+		expect(radios.map((radio) => radio.textContent?.trim())).toEqual(["Game", "Art"]);
+		expect(screen.getByRole("radio", { name: "Game" })).toHaveAttribute("aria-checked", "true");
+		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("game");
+		await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+		expect(stageProbe.latest?.override).toEqual({ card_face: "uni:face_neon" });
+	});
+
+	it.each([
+		["card_back", "cards/backs/stars.png"],
+		["playmat", "playmat/dusk.png"],
+		["background", "backdrops/midnight.png"]
+	] as const)("previews a %s in the game with the item as the override", async (slot, path) => {
+		const item = { ...cardFaceItem(), id: `uni:${slot}_x`, slot, asset: { kind: "still", path } };
+		renderView(item as CatalogueItem);
+
+		await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+		expect(stageProbe.latest?.override).toEqual({ [slot]: `uni:${slot}_x` });
+		expect(stageProbe.latest?.posterUrl).toBe(`/assets/${path}`);
+	});
+
+	it("opens a table cosmetic on Art when the game preview cannot run", () => {
+		availability.game = false;
+		const { container } = renderView(cardFaceItem());
+
+		expect(screen.getByRole("radio", { name: "Art" })).toHaveAttribute("aria-checked", "true");
 		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("poster");
+		expect(stageProbe.mounts).toBe(0);
+	});
+
+	it("keeps a single game stage while the modes switch", async () => {
+		const { container } = renderView(cardFaceItem());
+		await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+
+		await fireEvent.click(screen.getByRole("radio", { name: "Art" }));
+		expect(stageProbe.live).toHaveLength(0);
+		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("poster");
+
+		await fireEvent.click(screen.getByRole("radio", { name: "Game" }));
+		await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+		await fireEvent.click(screen.getByRole("radio", { name: "Game" }));
+		expect(stageProbe.live).toHaveLength(1);
+		expect(stageProbe.mounts).toBe(2);
+	});
+
+	it("moves between Game and Art with the arrow keys and Home / End", async () => {
+		renderView(cardFaceItem());
+		const game = screen.getByRole("radio", { name: "Game" });
+		const art = screen.getByRole("radio", { name: "Art" });
+
+		await fireEvent.keyDown(game, { key: "ArrowRight" });
+		expect(art).toHaveAttribute("aria-checked", "true");
+		expect(document.activeElement).toBe(art);
+
+		await fireEvent.keyDown(art, { key: "Home" });
+		expect(game).toHaveAttribute("aria-checked", "true");
+		await fireEvent.keyDown(game, { key: "End" });
+		expect(art).toHaveAttribute("aria-checked", "true");
+	});
+
+	it("drops the game stage when the view closes", async () => {
+		const { unmount } = renderView(cardFaceItem());
+		await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+
+		unmount();
+
+		expect(stageProbe.live).toHaveLength(0);
+	});
+
+	it("names the Game and Art modes in the player's language", async () => {
+		await storeI18n.setLocale("de");
+		try {
+			renderView(cardFaceItem());
+			expect(screen.getByRole("radio", { name: "Spiel" })).toBeInTheDocument();
+			expect(screen.getByRole("radio", { name: "Bild" })).toBeInTheDocument();
+		} finally {
+			await storeI18n.setLocale("en");
+		}
+	});
+
+	it("draws the toggle as a pixel-bordered group with 44px options", () => {
+		expect(viewSource).toMatch(/class="mode-toggle pixel-bordered"/);
+		expect(viewSource).toMatch(/\.mode-option\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px/);
+	});
+
+	it("gives the game stage a 4:3 slot", () => {
+		expect(viewSource).toMatch(/\.view-stage\[data-mode="game"\]\s*\{[^}]*aspect-ratio:\s*4 \/ 3/);
 	});
 
 	it("shows a rule set's mods without a stage or a mode toggle", () => {

@@ -11,7 +11,8 @@
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import { activeSale, isNew } from "$lib/avatar/catalogue";
 	import { isCosmeticSlot, type CatalogueItem, type Loadout } from "$lib/avatar/types";
-	import { previewModesFor, type PreviewMode } from "$lib/shop/itemView";
+	import { gamePreviewAvailable } from "$lib/gamePreview/previewAvailability";
+	import { defaultPreviewMode, previewModesFor, type PreviewMode } from "$lib/shop/itemView";
 	import { SHOP_TYPE_META, shopTypeOf, type ShopType } from "$lib/shop/itemTypes";
 	import { rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
 	import { readableModId, type RuleSetItem } from "$lib/shop/rules";
@@ -48,12 +49,12 @@
 		onclose: () => void;
 	} = $props();
 
-	/** Owned items of these slots stay actionable: the modal equips them. */
-
-	/** The toggle's labels; a poster is always the only mode, so never toggled. */
-	const MODE_LABELS: Partial<Record<PreviewMode, { key: string; fallback: string }>> = {
+	/** The toggle's labels; a set's poster is its only mode, so never toggled. */
+	const MODE_LABELS: Record<PreviewMode, { key: string; fallback: string }> = {
 		isolated: { key: "shop_view_isolated", fallback: "Isolated" },
-		onme: { key: "shop_view_onme", fallback: "On me" }
+		onme: { key: "shop_view_onme", fallback: "On me" },
+		game: { key: "shop_view_game", fallback: "Game" },
+		poster: { key: "shop_view_art", fallback: "Art" }
 	};
 
 	const MODE_STEP: Record<string, number> = {
@@ -84,7 +85,11 @@
 	const flaggedNew = $derived(!owned && catalogueItem !== null && isNew(catalogueItem, nowMs));
 
 	const modes = $derived(catalogueItem ? previewModesFor(catalogueItem) : []);
-	const mode = $derived(chosenMode && modes.includes(chosenMode) ? chosenMode : modes[0]);
+	const mode = $derived(
+		chosenMode && modes.includes(chosenMode)
+			? chosenMode
+			: defaultPreviewMode(modes, gamePreviewAvailable())
+	);
 	const modesLabel = $derived(shopItemText("shop_view_modes", "Preview mode", locale));
 
 	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
@@ -103,7 +108,7 @@
 
 	function modeLabel(entry: PreviewMode): string {
 		const label = MODE_LABELS[entry];
-		return label ? shopItemText(label.key, label.fallback, locale) : entry;
+		return shopItemText(label.key, label.fallback, locale);
 	}
 
 	function modName(id: string): string {
@@ -138,7 +143,7 @@
 		</div>
 
 		<div class="view-stage-column">
-			<div class="view-stage">
+			<div class="view-stage" data-mode={catalogueItem ? mode : undefined}>
 				{#if catalogueItem}
 					<ItemStage item={catalogueItem} {viewer} {owned} {mode} />
 				{:else}
@@ -149,7 +154,7 @@
 			</div>
 
 			{#if modes.length > 1}
-				<div class="mode-toggle" role="radiogroup" aria-label={modesLabel}>
+				<div class="mode-toggle pixel-bordered" role="radiogroup" aria-label={modesLabel}>
 					{#each modes as entry, index (entry)}
 						<button
 							type="button"
@@ -296,6 +301,13 @@
 		aspect-ratio: 1;
 	}
 
+	/* INFO: the game preview is 4:3 at the height the square stage has, so
+	   switching between Game and Art keeps the info in place. */
+	.view-stage[data-mode="game"] {
+		width: min(100%, calc(50cqh * 4 / 3));
+		aspect-ratio: 4 / 3;
+	}
+
 	/* INFO: a rule set has no art; its plate keeps the stage slot, so the
 	   view has the same shape as for any other item. */
 	.rule-plate {
@@ -321,10 +333,11 @@
 	}
 
 	.mode-toggle {
+		--pc-fill: var(--surface-deep);
+		--pc-border: var(--border);
 		display: flex;
 		gap: 0.25rem;
-		padding: 0.25rem;
-		background: var(--surface-deep);
+		padding: calc(0.25rem + 2px);
 	}
 
 	.mode-option {
@@ -579,6 +592,10 @@
 
 		.view-stage {
 			width: var(--stage-size);
+		}
+
+		.view-stage[data-mode="game"] {
+			width: min(calc(var(--stage-size) * 4 / 3), 60cqw);
 		}
 
 		.view-info {

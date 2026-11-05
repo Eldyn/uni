@@ -6,11 +6,11 @@
 
 import type { ArtBounds } from "$lib/avatar/artBounds";
 import { storefrontBase, wearItem } from "$lib/avatar/previewLoadout";
-import { FRAME_SIZE } from "$lib/avatar/types";
+import { FRAME_SIZE, isCosmeticSlot } from "$lib/avatar/types";
 import type { Catalogue, CatalogueItem, Loadout } from "$lib/avatar/types";
 import { shopTypeOf } from "./itemTypes";
 
-export type PreviewMode = "isolated" | "onme" | "poster";
+export type PreviewMode = "isolated" | "onme" | "game" | "poster";
 
 export type StageViewport = { centerX: number; centerY: number; span: number };
 
@@ -30,8 +30,27 @@ export const WHOLE_FRAME: StageViewport = {
 };
 
 export function previewModesFor(item: CatalogueItem): PreviewMode[] {
+	if (isCosmeticSlot(item.slot)) return ["game", "poster"];
 	const isAvatarPart = shopTypeOf(item) === "avatar" && item.slot !== "set";
 	return isAvatarPart ? ["isolated", "onme"] : ["poster"];
+}
+
+/**
+ * The mode the item view opens on: the game for a table cosmetic when the
+ * game preview can run (else its art), the first mode for anything else.
+ */
+export function defaultPreviewMode(
+	modes: PreviewMode[],
+	gamePreviewAvailable: boolean
+): PreviewMode {
+	const first = modes[0] ?? "poster";
+	if (first !== "game" || gamePreviewAvailable) return first;
+	return modes.find((mode) => mode !== "game") ?? "poster";
+}
+
+/** The mode of a still thumbnail (a tile or a row): never the live game. */
+export function stillPreviewMode(item: CatalogueItem): PreviewMode {
+	return previewModesFor(item).find((mode) => mode !== "game") ?? "poster";
 }
 
 // INFO: `catalogue` stays in the signature so a later dummy can depend on

@@ -513,6 +513,8 @@
 	"shop_no_results": "一致するアイテムはありません。",
 	"shop_view_isolated": "単体",
 	"shop_view_onme": "着用",
+	"shop_view_game": "ゲーム",
+	"shop_view_art": "アート",
 	"shop_view_modes": "プレビューモード",
 	"shop_view_close": "ショップに戻る",
 	"shop_view_use": "使用",

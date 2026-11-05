@@ -48,7 +48,13 @@ vi.mock("$lib/avatar/artBoundsLoader", () => ({
 	loadItemArtBounds: boundsLoader.load
 }));
 
+vi.mock("$components/shop/GamePreviewStage.svelte", async () => {
+	const { default: stage } = await import("./MockGamePreviewStage.svelte");
+	return { default: stage };
+});
+
 import ItemStage from "$components/shop/ItemStage.svelte";
+import { stageProbe } from "./stageProbe";
 import stageSource from "../../components/shop/ItemStage.svelte?raw";
 
 function catalogueItem(id: string): CatalogueItem {
@@ -99,6 +105,7 @@ beforeEach(() => {
 	);
 	baked.set.mockClear();
 	baked.destroy.mockClear();
+	stageProbe.reset();
 });
 
 afterEach(() => {
@@ -241,5 +248,63 @@ describe("ItemStage", () => {
 	it("draws the pixel art without smoothing", () => {
 		expect(stageSource).toMatch(/image-rendering:\s*pixelated/);
 		expect(stageSource).toMatch(/prefers-reduced-motion/);
+	});
+
+	describe("game mode", () => {
+		function playmatItem(): CatalogueItem {
+			return {
+				id: "uni:playmat_dusk",
+				slot: "playmat",
+				name: "Dusk",
+				asset: { kind: "still", path: "playmat/dusk.png" },
+				regions: 0,
+				rarity: "rare",
+				price: 500
+			} as CatalogueItem;
+		}
+
+		it("shows the game preview with the item as the override", async () => {
+			const { container } = renderStage(cardFaceItem(), "game");
+
+			await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+			expect(stageProbe.latest?.override).toEqual({ card_face: "uni:face_neon" });
+			expect(stageProbe.latest?.posterUrl).toBe("/assets/cards/faces/uni_face_neon/7.png");
+			expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("game");
+			expect(container.querySelector(".stage-poster")).toBeNull();
+		});
+
+		it("names the game stage with the item, in game", async () => {
+			renderStage(playmatItem(), "game");
+
+			await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+			expect(screen.getByRole("img", { name: "Dusk, in game" })).toBeInTheDocument();
+			expect(screen.getAllByRole("img")).toHaveLength(1);
+		});
+
+		it("does not bake an avatar under the game preview", async () => {
+			renderStage(playmatItem(), "game");
+
+			await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+			expect(baked.set).not.toHaveBeenCalledWith(expect.anything());
+		});
+
+		it("unmounts the game preview when the mode goes back to the art", async () => {
+			const { rerender, container } = renderStage(playmatItem(), "game");
+			await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+
+			await rerender({ mode: "poster" });
+
+			expect(stageProbe.live).toHaveLength(0);
+			expect(container.querySelector(".stage-poster")?.getAttribute("src")).toBe(
+				"/assets/playmat/dusk.png"
+			);
+		});
+
+		it("keeps the game box frameless", () => {
+			const rule = stageSource.match(/\.item-stage\[data-mode="game"\]\s*\{([^}]*)\}/)?.[1] ?? "";
+			expect(rule).toMatch(/border:\s*none/);
+			expect(rule).toMatch(/background:\s*none/);
+			expect(rule).toMatch(/aspect-ratio:\s*4 \/ 3/);
+		});
 	});
 });

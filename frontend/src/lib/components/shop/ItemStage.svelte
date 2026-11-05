@@ -2,10 +2,13 @@
      avatar part shows alone on a grey dummy, zoomed on its art (isolated),
      or worn on the viewer (on me). A table cosmetic shows its own art and a set
      its hero image (poster); a missing hero image falls back to the avatar.
+     A table cosmetic can also show in the game scene (game): a frameless 4:3
+     game preview with the item in place of the equipped one.
      The baked strip is always drawn at whole pixel scales. -->
 <script lang="ts">
 	import { BOB_LOOP_MS, bobDelayMs } from "$components/common/AvatarSprite.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
+	import LazyGamePreviewStage from "$components/shop/LazyGamePreviewStage.svelte";
 	import type { ArtBounds } from "$lib/avatar/artBounds";
 	import { loadItemArtBounds } from "$lib/avatar/artBoundsLoader";
 	import { getCatalogue } from "$lib/avatar/catalogue";
@@ -14,6 +17,7 @@
 	import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
 	import { FRAME_COUNT, FRAME_SIZE } from "$lib/avatar/types";
 	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
+	import type { TableLook } from "$lib/cosmetics/cosmeticView.svelte";
 	import { createBakedAvatar } from "$lib/avatar/useBakedAvatar.svelte";
 	import { assetUrl } from "$lib/utils/assetUrl";
 	import {
@@ -56,6 +60,10 @@
 		return null;
 	});
 	const stageLabel = $derived(modeName ? `${itemName}, ${modeName}` : itemName);
+	const gameLabel = $derived(
+		shopItemText("shop_preview_game_label", `${itemName}, in game`, locale, { name: itemName })
+	);
+	const gameOverride = $derived<Partial<TableLook>>({ [item.slot]: item.id });
 
 	const cosmeticArt = $derived(cosmeticArtUrl(item));
 	const heroUrl = $derived(assetUrl(`/assets/shop/heroes/${item.id.replaceAll(":", "_")}.png`));
@@ -69,7 +77,7 @@
 	const isolated = $derived(mode === "isolated" ? isolatedLoadout(item, getCatalogue()) : null);
 	const bakeLoadout = $derived.by((): Loadout | null => {
 		if (isolated) return isolated;
-		if (posterUrl) return null;
+		if (mode === "game" || posterUrl) return null;
 		return itemPreviewLoadout(item, viewer, owned);
 	});
 
@@ -126,12 +134,14 @@
 	class="item-stage"
 	data-mode={mode}
 	data-decorative={decorative ? "true" : undefined}
-	role={decorative ? undefined : "img"}
-	aria-label={decorative ? undefined : stageLabel}
+	role={decorative || mode === "game" ? undefined : "img"}
+	aria-label={decorative || mode === "game" ? undefined : stageLabel}
 	aria-hidden={decorative ? "true" : undefined}
 	bind:clientWidth={stageWidth}
 >
-	{#if posterUrl}
+	{#if mode === "game" && !decorative}
+		<LazyGamePreviewStage override={gameOverride} posterUrl={cosmeticArt} label={gameLabel} />
+	{:else if posterUrl}
 		<img
 			class="stage-poster"
 			src={posterUrl}
@@ -175,6 +185,12 @@
 		background-size: 12px 12px;
 		background-position: 6px 6px;
 		box-sizing: border-box;
+	}
+
+	.item-stage[data-mode="game"] {
+		aspect-ratio: 4 / 3;
+		border: none;
+		background: none;
 	}
 
 	.item-stage[data-decorative="true"] {

@@ -513,6 +513,8 @@
 	"shop_no_results": "No items match.",
 	"shop_view_isolated": "Isolated",
 	"shop_view_onme": "On me",
+	"shop_view_game": "Game",
+	"shop_view_art": "Art",
 	"shop_view_modes": "Preview mode",
 	"shop_view_close": "Back to shop",
 	"shop_view_use": "Use",
