@@ -16,8 +16,8 @@
 </script>
 
 <script lang="ts">
+	import PreviewPoster from "$components/shop/PreviewPoster.svelte";
 	import type { TableLook } from "$lib/cosmetics/cosmeticView.svelte";
-	import { assetUrl } from "$lib/utils/assetUrl";
 
 	let {
 		override,
@@ -29,39 +29,13 @@
 		label: string;
 	} = $props();
 
-	const NEUTRAL_POSTER = "/assets/playmat.png";
 	const loading = loadStage();
-	const posterSrc = $derived(posterUrl ?? assetUrl(NEUTRAL_POSTER));
 </script>
 
 {#await loading}
-	{@render poster()}
+	<PreviewPoster {posterUrl} {label} />
 {:then { default: GamePreviewStage }}
 	<GamePreviewStage {override} {posterUrl} {label} />
 {:catch}
-	{@render poster()}
+	<PreviewPoster {posterUrl} {label} />
 {/await}
-
-{#snippet poster()}
-	<div class="stage-placeholder" role="img" aria-label={label}>
-		<img src={posterSrc} alt="" draggable="false" />
-	</div>
-{/snippet}
-
-<style>
-	.stage-placeholder {
-		width: 100%;
-		aspect-ratio: 4 / 3;
-		overflow: hidden;
-	}
-
-	.stage-placeholder img {
-		display: block;
-		width: 100%;
-		height: 100%;
-		object-fit: cover;
-		image-rendering: pixelated;
-		-webkit-user-select: none;
-		user-select: none;
-	}
-</style>

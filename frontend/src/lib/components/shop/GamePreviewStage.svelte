@@ -9,6 +9,7 @@
 	import { onDestroy, onMount, untrack } from "svelte";
 	import GameBoard, { type GameBoardPreview } from "$components/game/GameBoard.svelte";
 	import { shopItemText } from "$components/shop/ItemCard.svelte";
+	import PreviewPoster from "$components/shop/PreviewPoster.svelte";
 	import { fireCosmeticFx } from "$lib/cosmetics/fxHooks";
 	import {
 		overrideCosmeticView,
@@ -27,7 +28,6 @@
 	} from "$lib/gamePreview/previewScript";
 	import { acquirePreview, type PreviewHandle } from "$lib/gamePreview/previewSession";
 	import type { MatchEventBeat } from "$lib/stores/matchEventMap";
-	import { assetUrl } from "$lib/utils/assetUrl";
 	import { storeAuth } from "$stores/auth.svelte";
 	import { storeGame } from "$stores/game.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
@@ -47,7 +47,6 @@
 
 	const VISIBLE_RATIO = 0.25;
 	const WIN_LABEL_MS = 1200;
-	const NEUTRAL_POSTER = "/assets/playmat.png";
 
 	interface Session {
 		lease: Lease;
@@ -91,7 +90,6 @@
 
 	const locale = $derived(storeI18n.locale);
 	const winText = $derived(shopItemText("shop_preview_win", "WIN!", locale));
-	const posterSrc = $derived(posterUrl ?? assetUrl(NEUTRAL_POSTER));
 
 	function hideWinLabel(): void {
 		if (winTimer !== null) clearTimeout(winTimer);
@@ -206,49 +204,28 @@
 	onDestroy(endSession);
 </script>
 
-<div
+<PreviewPoster
 	class="game-preview-stage"
 	data-state={stageState}
-	role="img"
-	aria-label={label}
-	bind:this={stageElement}
->
-	{#if stageState === "live"}
-		<div class="preview-board" aria-hidden="true">
-			<GameBoard preview={beatSource} />
-		</div>
-		{#if winShown}
-			<span class="win-label pixel-bordered" aria-hidden="true">{winText}</span>
-		{/if}
-	{:else}
-		<img class="preview-poster" src={posterSrc} alt="" draggable="false" />
+	{posterUrl}
+	{label}
+	bind:element={stageElement}
+	live={stageState === "live" ? liveBoard : undefined}
+/>
+
+{#snippet liveBoard()}
+	<div class="preview-board" aria-hidden="true">
+		<GameBoard preview={beatSource} />
+	</div>
+	{#if winShown}
+		<span class="win-label pixel-bordered" aria-hidden="true">{winText}</span>
 	{/if}
-</div>
+{/snippet}
 
 <style>
-	.game-preview-stage {
-		position: relative;
-		width: 100%;
-		aspect-ratio: 4 / 3;
-		overflow: hidden;
-		border: 2px solid var(--border);
-		background: var(--table);
-		contain: layout paint;
-	}
-
 	.preview-board {
 		position: absolute;
 		inset: 0;
-	}
-
-	.preview-poster {
-		display: block;
-		width: 100%;
-		height: 100%;
-		object-fit: cover;
-		image-rendering: pixelated;
-		-webkit-user-select: none;
-		user-select: none;
 	}
 
 	.win-label {

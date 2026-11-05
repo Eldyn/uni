@@ -215,6 +215,19 @@ describe("game preview wiring", () => {
 		expect(boardProbe.view?.look.card_back).toBe("uni:card_back_stars");
 	});
 
+	it("draws the loading poster in the same frame the stage uses", async () => {
+		render(LazyGamePreviewStage, {
+			props: { override: { card_face: "uni:face_a" }, posterUrl: null, label: "A, in game" }
+		});
+		const loadingFrame = document.querySelector(".preview-frame");
+		expect(loadingFrame).not.toBeNull();
+		expect(loadingFrame?.classList.contains("game-preview-stage")).toBe(false);
+
+		await waitFor(() => expect(document.querySelector(".game-preview-stage")).not.toBeNull());
+		expect(document.querySelector(".game-preview-stage")?.classList).toContain("preview-frame");
+		expect(document.querySelectorAll(".preview-frame")).toHaveLength(1);
+	});
+
 	it("keeps one board across collection tile switches and frees it on close", async () => {
 		const { rerender, unmount } = render(LazyGamePreviewStage, {
 			props: { override: { card_face: "uni:face_a" }, posterUrl: null, label: "A, in game" }
