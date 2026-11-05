@@ -1,0 +1,21 @@
+{
+	"id": "uni:backdrop_midnight",
+	"order": 10,
+	"slot": "background",
+	"name": "Midnight",
+	"asset": {
+		"kind": "still",
+		"path": "backdrops/midnight.png",
+		"bob": [
+			[0, 0],
+			[0, 0],
+			[0, 0],
+			[0, 0],
+			[0, 0]
+		]
+	},
+	"regions": 0,
+	"tint": "none",
+	"rarity": "common",
+	"price": 300
+}

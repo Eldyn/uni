@@ -1,0 +1,21 @@
+{
+	"id": "uni:backdrop_dusk_sky",
+	"order": 20,
+	"slot": "background",
+	"name": "Dusk Sky",
+	"asset": {
+		"kind": "still",
+		"path": "backdrops/dusk_sky.png",
+		"bob": [
+			[0, 0],
+			[0, 0],
+			[0, 0],
+			[0, 0],
+			[0, 0]
+		]
+	},
+	"regions": 0,
+	"tint": "none",
+	"rarity": "rare",
+	"price": 500
+}

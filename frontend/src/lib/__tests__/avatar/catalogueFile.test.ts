@@ -20,7 +20,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../.
 const assetRoot = join(repoRoot, "frontend/public/assets/avatar");
 const publicAssetRoot = join(repoRoot, "frontend/public/assets");
 /** Cosmetic art lives outside the avatar asset root. */
-const COSMETIC_SLOTS = ["card_face", "card_back", "playmat"];
+const COSMETIC_SLOTS = ["card_face", "card_back", "playmat", "background"];
 
 const catalogueDirectory = join(repoRoot, "avatar/catalogue");
 const catalogue: Catalogue = parseCatalogue(readMergedCatalogue(catalogueDirectory));
@@ -92,7 +92,8 @@ const LAUNCH_COUNTS: Record<string, number> = {
 	motif: 2,
 	card_face: 1,
 	card_back: 1,
-	playmat: 1
+	playmat: 1,
+	background: 2
 };
 
 describe("avatar catalogue file", () => {
@@ -105,7 +106,7 @@ describe("avatar catalogue file", () => {
 
 	it("real catalogue parses with parseCatalogue", () => {
 		expect(catalogue.version).toBe(1);
-		expect(catalogue.items.length).toBe(19);
+		expect(catalogue.items.length).toBe(21);
 	});
 
 	it("the default body is the original UNI body, tinted by multiply", () => {
@@ -156,6 +157,8 @@ describe("avatar catalogue file", () => {
 	it("cosmetic items take no regions and their art exists under public/assets", () => {
 		const cosmetics = catalogue.items.filter((item) => COSMETIC_SLOTS.includes(item.slot));
 		expect(cosmetics.map((item) => item.id).sort()).toEqual([
+			"uni:backdrop_dusk_sky",
+			"uni:backdrop_midnight",
 			"uni:card_back_stars",
 			"uni:card_face_midnight",
 			"uni:playmat_dusk"
@@ -171,6 +174,19 @@ describe("avatar catalogue file", () => {
 			expect(existsSync(join(publicAssetRoot, "cards/skins/midnight", skin)), skin).toBe(true);
 		}
 		expect(existsSync(join(publicAssetRoot, "playmat/dusk_mobile.png"))).toBe(true);
+	});
+
+	it("background items are priced stills with a shop hero image", () => {
+		const backgrounds = catalogue.items.filter((item) => item.slot === "background");
+		expect(backgrounds.map((item) => [item.id, item.rarity, item.price])).toEqual([
+			["uni:backdrop_midnight", "common", 300],
+			["uni:backdrop_dusk_sky", "rare", 500]
+		]);
+		for (const item of backgrounds) {
+			expect(item.asset.path, item.id).toMatch(/^backdrops\/[a-z_]+\.png$/);
+			const hero = join(publicAssetRoot, "shop/heroes", `${item.id.replace(":", "_")}.png`);
+			expect(existsSync(hero), hero).toBe(true);
+		}
 	});
 
 	it("every extra mask file exists, has the primary size and the item has enough regions", () => {
