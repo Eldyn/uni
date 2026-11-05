@@ -18,6 +18,7 @@
 	import Scene3D from "./three/Scene3D.svelte";
 	import DrawStackIndicator from "./DrawStackIndicator.svelte";
 	import HeldDrawCard from "./HeldDrawCard.svelte";
+	import TableBackdrop from "./TableBackdrop.svelte";
 	import AccessibleHandControls from "./AccessibleHandControls.svelte";
 	import { resetImpactEffects } from "./animation/impactReset";
 	import { storeDamageFx } from "$stores/damageFx.svelte";
@@ -587,6 +588,7 @@
 		}}
 		oncontextmenu={(event) => event.preventDefault()}
 	>
+		<TableBackdrop />
 		<Canvas>
 			<Scene3D
 				{mappedOpponents}

@@ -8,6 +8,7 @@ export function cosmeticArtUrl(item: CatalogueItem): string | null {
 			return assetUrl(`/assets/${item.asset.path}/7.png`);
 		case "card_back":
 		case "playmat":
+		case "background":
 			return assetUrl(`/assets/${item.asset.path}`);
 		default:
 			return null;
