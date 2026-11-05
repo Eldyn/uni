@@ -213,11 +213,11 @@ describe("ItemView preview modes", () => {
 		expect(stageProbe.latest?.posterUrl).toBe(`/assets/${path}`);
 	});
 
-	it("opens a table cosmetic on Art when the game preview cannot run", () => {
+	it("shows only the art of a table cosmetic when the game preview cannot run", () => {
 		availability.game = false;
 		const { container } = renderView(cardFaceItem());
 
-		expect(screen.getByRole("radio", { name: "Art" })).toHaveAttribute("aria-checked", "true");
+		expect(screen.queryByRole("radiogroup")).toBeNull();
 		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("poster");
 		expect(stageProbe.mounts).toBe(0);
 	});

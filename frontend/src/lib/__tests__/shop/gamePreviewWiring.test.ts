@@ -251,12 +251,12 @@ describe("game preview wiring", () => {
 		expect(storeGame.state).toBeNull();
 	});
 
-	it("opens on Art and mounts no board without WebGL", () => {
+	it("shows only the art and mounts no board without WebGL", () => {
 		capability.hardwareAccelerated = false;
 		renderView();
 		showAllStages();
 
-		expect(screen.getByRole("radio", { name: "Art" })).toHaveAttribute("aria-checked", "true");
+		expect(screen.queryByRole("radiogroup")).toBeNull();
 		expect(liveBoards()).toBe(0);
 		expect(currentLeaseCount()).toBe(0);
 	});

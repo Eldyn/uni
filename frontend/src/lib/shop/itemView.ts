@@ -29,28 +29,19 @@ export const WHOLE_FRAME: StageViewport = {
 	span: FRAME_SIZE
 };
 
-export function previewModesFor(item: CatalogueItem): PreviewMode[] {
-	if (isCosmeticSlot(item.slot)) return ["game", "poster"];
+/**
+ * The preview modes an item offers. A table cosmetic offers the game first,
+ * but only while the game preview can run; else its art is its only mode.
+ */
+export function previewModesFor(item: CatalogueItem, gameAvailable: boolean): PreviewMode[] {
+	if (isCosmeticSlot(item.slot)) return gameAvailable ? ["game", "poster"] : ["poster"];
 	const isAvatarPart = shopTypeOf(item) === "avatar" && item.slot !== "set";
 	return isAvatarPart ? ["isolated", "onme"] : ["poster"];
 }
 
-/**
- * The mode the item view opens on: the game for a table cosmetic when the
- * game preview can run (else its art), the first mode for anything else.
- */
-export function defaultPreviewMode(
-	modes: PreviewMode[],
-	gamePreviewAvailable: boolean
-): PreviewMode {
-	const first = modes[0] ?? "poster";
-	if (first !== "game" || gamePreviewAvailable) return first;
-	return modes.find((mode) => mode !== "game") ?? "poster";
-}
-
 /** The mode of a still thumbnail (a tile or a row): never the live game. */
 export function stillPreviewMode(item: CatalogueItem): PreviewMode {
-	return previewModesFor(item).find((mode) => mode !== "game") ?? "poster";
+	return previewModesFor(item, false)[0] ?? "poster";
 }
 
 // INFO: `catalogue` stays in the signature so a later dummy can depend on

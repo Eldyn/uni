@@ -11,7 +11,6 @@ import {
 	isolatedLoadout,
 	isolatedPixelScale,
 	isolatedViewport,
-	defaultPreviewMode,
 	previewModesFor,
 	stillPreviewMode
 } from "$lib/shop/itemView";
@@ -42,37 +41,29 @@ function saturationOf(hex: string): number {
 
 describe("previewModesFor", () => {
 	it("offers isolated and on-me for a part", () => {
-		expect(previewModesFor(itemInSlot("eyes"))).toEqual(["isolated", "onme"]);
+		expect(previewModesFor(itemInSlot("eyes"), true)).toEqual(["isolated", "onme"]);
 	});
 
 	it("offers only the poster for a set", () => {
-		expect(previewModesFor(itemInSlot("set"))).toEqual(["poster"]);
+		expect(previewModesFor(itemInSlot("set"), true)).toEqual(["poster"]);
 	});
 
 	it.each(["card_face", "card_back", "playmat", "background"] as const)(
 		"offers the game, then the art, for %s",
 		(slot) => {
-			expect(previewModesFor(itemInSlot(slot))).toEqual(["game", "poster"]);
+			expect(previewModesFor(itemInSlot(slot), true)).toEqual(["game", "poster"]);
+		}
+	);
+
+	it.each(["card_face", "card_back", "playmat", "background"] as const)(
+		"offers only the art for %s when the game preview cannot run",
+		(slot) => {
+			expect(previewModesFor(itemInSlot(slot), false)).toEqual(["poster"]);
 		}
 	);
 
 	it.each(["fx_draw", "fx_win"] as const)("offers only the poster for %s", (slot) => {
-		expect(previewModesFor(itemInSlot(slot))).toEqual(["poster"]);
-	});
-});
-
-describe("defaultPreviewMode", () => {
-	it("opens a table cosmetic on the game when the game preview can run", () => {
-		expect(defaultPreviewMode(["game", "poster"], true)).toBe("game");
-	});
-
-	it("opens a table cosmetic on the art when the game preview cannot run", () => {
-		expect(defaultPreviewMode(["game", "poster"], false)).toBe("poster");
-	});
-
-	it("keeps the first mode of an avatar part", () => {
-		expect(defaultPreviewMode(["isolated", "onme"], false)).toBe("isolated");
-		expect(defaultPreviewMode(["isolated", "onme"], true)).toBe("isolated");
+		expect(previewModesFor(itemInSlot(slot), true)).toEqual(["poster"]);
 	});
 });
 
