@@ -90,10 +90,36 @@
 		inputEl?.focus();
 	}
 
-	onMount(async () => {
+	/**
+	 * The on-screen keyboard covers the page without resizing it, and dvh does
+	 * not shrink for it, so the panel follows the visual viewport's height.
+	 */
+	function trackVisualViewport(panel: HTMLElement): () => void {
+		const viewport = window.visualViewport;
+		if (!viewport) return () => {};
+		const update = (): void => {
+			panel.style.setProperty("--search-viewport-height", `${viewport.height}px`);
+		};
+		update();
+		viewport.addEventListener("resize", update);
+		viewport.addEventListener("scroll", update);
+		return () => {
+			viewport.removeEventListener("resize", update);
+			viewport.removeEventListener("scroll", update);
+		};
+	}
+
+	async function focusField(): Promise<void> {
 		// INFO: the dialog focuses its first control; the field takes over after.
 		await tick();
 		inputEl?.focus();
+	}
+
+	onMount(() => {
+		const panel = inputEl?.closest<HTMLElement>('[role="dialog"]');
+		const stopTracking = panel ? trackVisualViewport(panel) : () => {};
+		void focusField();
+		return stopTracking;
 	});
 </script>
 
@@ -222,7 +248,8 @@
 			--pc-width: 0;
 			width: 100%;
 			max-width: 100%;
-			height: 100dvh;
+			height: 100%;
+			height: var(--search-viewport-height, 100dvh);
 			margin: 0;
 			padding: var(--space-3);
 			box-shadow: none;

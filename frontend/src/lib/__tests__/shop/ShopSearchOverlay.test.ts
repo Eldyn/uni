@@ -202,7 +202,7 @@ describe("ShopSearchOverlay", () => {
 		const focusables = [
 			...dialog().querySelectorAll<HTMLElement>("button:not([tabindex='-1']), input, select")
 		];
-		const last = focusables.at(-1)!;
+		const last = focusables[focusables.length - 1];
 		last.focus();
 
 		await fireEvent.keyDown(last, { key: "Tab" });
@@ -212,10 +212,54 @@ describe("ShopSearchOverlay", () => {
 		expect(focusables).toContain(close);
 	});
 
+	it("sizes itself to the visual viewport while open", async () => {
+		const fakeViewport = Object.assign(new EventTarget(), { height: 500 });
+		const addSpy = vi.spyOn(fakeViewport, "addEventListener");
+		const removeSpy = vi.spyOn(fakeViewport, "removeEventListener");
+		vi.stubGlobal("visualViewport", fakeViewport);
+		try {
+			const { unmount } = renderOverlay();
+			await tick();
+			const viewportHeight = () => dialog().style.getPropertyValue("--search-viewport-height");
+
+			expect(viewportHeight()).toBe("500px");
+
+			fakeViewport.height = 320;
+			fakeViewport.dispatchEvent(new Event("resize"));
+			expect(viewportHeight()).toBe("320px");
+
+			fakeViewport.height = 300;
+			fakeViewport.dispatchEvent(new Event("scroll"));
+			expect(viewportHeight()).toBe("300px");
+
+			unmount();
+			const added = addSpy.mock.calls.map(([type, listener]) => [type, listener]);
+			const removed = removeSpy.mock.calls.map(([type, listener]) => [type, listener]);
+			expect(added.map(([type]) => type).sort()).toEqual(["resize", "scroll"]);
+			expect(removed).toEqual(expect.arrayContaining(added));
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it("leaves the size to CSS when there is no visual viewport", async () => {
+		vi.stubGlobal("visualViewport", undefined);
+		try {
+			renderOverlay();
+			await tick();
+
+			expect(dialog().style.getPropertyValue("--search-viewport-height")).toBe("");
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("goes full screen in the bottom-bar layout and centres a panel on the rail", () => {
 		// jsdom has no layout, so the breakpoints are pinned in the source.
 		expect(overlaySource).toMatch(/@media \(max-width: 767px\) and \(min-height: 600px\)/);
-		expect(overlaySource).toMatch(/100dvh/);
+		expect(overlaySource).toMatch(
+			/height: 100%;\s*height: var\(--search-viewport-height, 100dvh\);/
+		);
 		expect(overlaySource).toMatch(/pixel-bordered/);
 	});
 });
