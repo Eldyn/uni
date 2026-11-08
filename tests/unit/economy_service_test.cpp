@@ -427,6 +427,35 @@ int OwnedCount(const std::string& username) {
     return row.value()->Get<int>("count");
 }
 
+/* 2026-12-01T00:00:00Z and 2026-12-08T00:00:00Z, the sale window below. */
+constexpr std::int64_t kSaleFrom = 1796083200;
+constexpr std::int64_t kSaleUntil = 1796688000;
+
+/** @brief `ValidDoc` with `uni:hat_cap` changed by `mutate`. */
+template <typename Mutate>
+json DocWithHatCap(Mutate mutate) {
+    json doc = ValidDoc();
+    for (json& item : doc["items"]) {
+        if (item["id"] == "uni:hat_cap") mutate(item);
+    }
+    return doc;
+}
+
+/** @brief `uni:hat_cap` at list price 100, on sale at 60 in the window. */
+json SaleDoc() {
+    return DocWithHatCap([](json& item) {
+        item["sale"] = {{"price", 60},
+                        {"from", "2026-12-01T00:00:00Z"},
+                        {"until", "2026-12-08T00:00:00Z"}};
+    });
+}
+
+/** @brief `uni:hat_cap` marked secret. */
+json SecretDoc() {
+    return DocWithHatCap(
+        [](json& item) { item["secret"] = json{{"hint", "find me"}}; });
+}
+
 /** @brief Insert one `item_ownership` row for `username` at `acquired_at`. */
 void AddOwnership(const std::string& username, const std::string& item_id,
                   const std::string& source, std::int64_t acquired_at) {
@@ -584,6 +613,79 @@ TEST_CASE("economy: Buy of a hidden item returns kNotAvailable") {
     const auto result = economy.Buy(user, "uni:hat_hidden", "req-hidden", 1000);
     CHECK(result.status == BuyStatus::kNotAvailable);
     CHECK(OwnedCount(user) == 0);
+}
+
+TEST_CASE("economy: Buy charges the sale price inside the window") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(SaleDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("sale_inside");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 100, "grant", "seed", kSaleFrom));
+
+    const auto result = economy.Buy(user, "uni:hat_cap", "req-sale", kSaleFrom);
+    CHECK(result.status == BuyStatus::kOk);
+    CHECK(result.balance == 40);
+    CHECK(economy.Balance(user) == 40);
+}
+
+TEST_CASE("economy: Buy charges the list price at the sale end") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(SaleDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("sale_end");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 150, "grant", "seed", kSaleUntil));
+
+    const auto result =
+        economy.Buy(user, "uni:hat_cap", "req-sale-end", kSaleUntil);
+    CHECK(result.status == BuyStatus::kOk);
+    CHECK(result.balance == 50);
+}
+
+TEST_CASE("economy: Buy at the sale price works only while the sale runs") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(SaleDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("sale_only");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 60, "grant", "seed", kSaleFrom));
+
+    const auto after =
+        economy.Buy(user, "uni:hat_cap", "req-sale-late", kSaleUntil);
+    CHECK(after.status == BuyStatus::kInsufficient);
+    CHECK(economy.Balance(user) == 60);
+
+    const auto inside =
+        economy.Buy(user, "uni:hat_cap", "req-sale-in", kSaleFrom);
+    CHECK(inside.status == BuyStatus::kOk);
+    CHECK(inside.balance == 0);
+}
+
+TEST_CASE("economy: Buy of a secret item returns kNotAvailable") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(SecretDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("secret");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 500, "grant", "seed", 1000));
+
+    const auto result = economy.Buy(user, "uni:hat_cap", "req-secret", 1000);
+    CHECK(result.status == BuyStatus::kNotAvailable);
+    CHECK(economy.Balance(user) == 500);
+    CHECK(OwnedCount(user) == 0);
+}
+
+TEST_CASE("economy: Buy of an owned secret item returns kAlreadyOwned") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(SecretDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("secret_owned");
+    MakeUser(user);
+    REQUIRE(economy.GrantItem(user, "uni:hat_cap", "grant", 1000));
+
+    const auto result = economy.Buy(user, "uni:hat_cap", "req-secret-2", 1000);
+    CHECK(result.status == BuyStatus::kAlreadyOwned);
 }
 
 TEST_CASE("economy: Buy of an unknown id returns kUnknownItem") {

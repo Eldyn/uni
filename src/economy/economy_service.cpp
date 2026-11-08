@@ -187,8 +187,9 @@ BuyResult EconomyService::Buy(const std::string& username,
         return BuyResult{BuyStatus::kNotAvailable, user->balance};
     }
 
-    const std::optional<int> price =
-        rule != nullptr ? rules.PriceOf(item_id) : catalogue_.PriceOf(item_id);
+    const std::optional<int> price = rule != nullptr
+                                         ? rules.PriceOf(item_id)
+                                         : catalogue_.PriceAt(item_id, now);
     if (!price.has_value()) {
         return BuyResult{BuyStatus::kNotAvailable, user->balance};
     }
