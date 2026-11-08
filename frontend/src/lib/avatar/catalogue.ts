@@ -70,7 +70,7 @@ export function activeSale(
 
 /**
  * The display price: the sale price inside the item's sale window, else the
- * list price. Display only; the purchase path still charges the list price.
+ * list price. Display and mock charge both match what the server charges.
  */
 export function effectivePrice(item: CatalogueItem, nowMs: number): number {
 	return activeSale(item, nowMs)?.price ?? item.price;

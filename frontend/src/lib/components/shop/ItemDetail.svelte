@@ -3,7 +3,7 @@
      owns CONFIRM, CANCEL and the cosmetic equip controls. -->
 <script lang="ts">
 	import AvatarFit from "$components/common/AvatarFit.svelte";
-	import BlankIcon from "$components/common/BlankIcon.svelte";
+	import PriceTag from "$components/shop/PriceTag.svelte";
 	import RarityFrame from "$components/shop/RarityFrame.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
@@ -24,17 +24,18 @@
 		item,
 		owned,
 		loadout,
-		error = null
+		error = null,
+		nowMs = Date.now()
 	}: {
 		item: ShopEntry;
 		owned: boolean;
 		/** The frozen storefront base: its display body and saved decoration dress the preview. */
 		loadout: Loadout;
 		error?: BuyFailure | null;
+		nowMs?: number;
 	} = $props();
 
 	const locale = $derived(storeI18n.locale);
-	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
 	const ruleSet = $derived(isRuleSetItem(item) ? item : null);
 	const name = $derived(
 		isRuleSetItem(item)
@@ -68,7 +69,7 @@
 		{rarityName}
 	</p>
 	<p class="detail-price font-pixel">
-		<BlankIcon label={currencyName} />{item.price}
+		<PriceTag {item} {nowMs} />
 	</p>
 
 	{#if ruleSet}

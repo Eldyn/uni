@@ -6,6 +6,7 @@ import featuredBanner from "../../components/shop/FeaturedBanner.svelte?raw";
 import itemDetail from "../../components/shop/ItemDetail.svelte?raw";
 import paletteView from "../../components/shop/PaletteView.svelte?raw";
 import purchaseModal from "../../components/shop/PurchaseModal.svelte?raw";
+import priceTag from "../../components/shop/PriceTag.svelte?raw";
 import shopHero from "../../components/shop/ShopHero.svelte?raw";
 import marketplaceCard from "../../components/shop/MarketplaceCard.svelte?raw";
 import matchEarningsLine from "../../components/game/MatchEarningsLine.svelte?raw";
@@ -18,6 +19,7 @@ const SOURCES: Record<string, string> = {
 	ItemDetail: itemDetail,
 	PaletteView: paletteView,
 	PurchaseModal: purchaseModal,
+	PriceTag: priceTag,
 	ShopHero: shopHero,
 	MarketplaceCard: marketplaceCard,
 	MatchEarningsLine: matchEarningsLine,
@@ -26,7 +28,7 @@ const SOURCES: Record<string, string> = {
 
 describe("Blank icon use", () => {
 	it.each(Object.entries(SOURCES))("%s uses BlankIcon and no coin", (_name, source) => {
-		expect(source).toContain("<BlankIcon");
+		expect(source).toMatch(/<BlankIcon|<PriceTag/);
 		expect(source).not.toMatch(/class="coin"/);
 		expect(source).not.toMatch(/\.coin\s*\{/);
 	});

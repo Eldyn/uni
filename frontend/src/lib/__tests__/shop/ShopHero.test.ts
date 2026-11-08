@@ -157,3 +157,53 @@ describe("ShopHero", () => {
 		expect(onselect).toHaveBeenCalledTimes(1);
 	});
 });
+
+const SALE_NOW = Date.parse("2026-10-19T12:00:00Z");
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function withSale(price: number, untilOffsetMs = DAY_MS): Partial<CatalogueItem> {
+	return {
+		sale: {
+			price,
+			from: new Date(SALE_NOW - DAY_MS).toISOString(),
+			until: new Date(SALE_NOW + untilOffsetMs).toISOString()
+		}
+	};
+}
+
+describe("ShopHero sale price", () => {
+	function renderSale(overrides: Partial<CatalogueItem>) {
+		return render(ShopHero, {
+			props: {
+				item: makeItem({ price: 100, ...overrides }),
+				owned: false,
+				loadout: fullLoadout(),
+				onselect: vi.fn(),
+				nowMs: SALE_NOW
+			}
+		});
+	}
+
+	it("shows the sale price and the struck list price inside the window", () => {
+		const { container } = renderSale(withSale(60));
+
+		expect(container.querySelector(".hero-price .price-current")).toHaveTextContent("60");
+		expect(container.querySelector(".hero-price .price-old")).toHaveTextContent("100");
+		expect(container.querySelector(".hero-price .sale-flag")).toHaveTextContent("-40%");
+	});
+
+	it("shows the list price only without a sale", () => {
+		const { container } = renderSale({});
+
+		expect(container.querySelector(".hero-price")).toHaveTextContent("100");
+		expect(container.querySelector(".price-old")).toBeNull();
+		expect(container.querySelector(".sale-flag")).toBeNull();
+	});
+
+	it("shows the list price once the sale has ended", () => {
+		const { container } = renderSale(withSale(60, -60_000));
+
+		expect(container.querySelector(".hero-price")).toHaveTextContent("100");
+		expect(container.querySelector(".price-old")).toBeNull();
+	});
+});

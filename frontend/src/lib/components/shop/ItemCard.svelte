@@ -32,8 +32,9 @@
 
 <script lang="ts">
 	import AvatarFit from "$components/common/AvatarFit.svelte";
-	import BlankIcon from "$components/common/BlankIcon.svelte";
+	import PriceTag from "$components/shop/PriceTag.svelte";
 	import RarityFrame from "$components/shop/RarityFrame.svelte";
+	import { activeSale } from "$lib/avatar/catalogue";
 	import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
 	import type { Loadout } from "$lib/avatar/types";
 	import { storeI18n } from "$stores/i18n.svelte";
@@ -43,7 +44,8 @@
 		owned,
 		selected,
 		loadout,
-		onselect
+		onselect,
+		nowMs = Date.now()
 	}: {
 		item: CatalogueItem;
 		owned: boolean;
@@ -51,6 +53,7 @@
 		/** The viewer's saved look: its shape and skin dress the preview. */
 		loadout: Loadout;
 		onselect: () => void;
+		nowMs?: number;
 	} = $props();
 
 	const locale = $derived(storeI18n.locale);
@@ -58,6 +61,14 @@
 	const name = $derived(shopItemText(itemLabelKey(item.id), item.id, locale));
 	const ownedLabel = $derived(shopItemText("shop_owned", "OWNED", locale));
 	const preview = $derived(itemPreviewLoadout(item, loadout, owned));
+	const sale = $derived(owned ? null : activeSale(item, nowMs));
+	const priceSummary = $derived(
+		owned
+			? ownedLabel
+			: [`${sale?.price ?? item.price} ${currencyName}`, sale ? `-${sale.percentOff}%` : ""]
+					.filter(Boolean)
+					.join(" ")
+	);
 
 	function activate(event: KeyboardEvent): void {
 		if (event.key !== "Enter") return;
@@ -72,6 +83,7 @@
 	class="item-card"
 	data-item-id={item.id}
 	data-selected={selected ? "true" : "false"}
+	aria-label="{name}, {priceSummary}"
 	tabindex={selected ? 0 : -1}
 	onclick={onselect}
 	onkeydown={activate}
@@ -87,7 +99,7 @@
 					<span class="item-owned font-tiny">{ownedLabel}</span>
 				{:else}
 					<span class="item-price font-pixel">
-						<BlankIcon label={currencyName} />{item.price}
+						<PriceTag {item} {nowMs} />
 					</span>
 				{/if}
 			</span>
@@ -184,6 +196,9 @@
 	}
 
 	.item-price {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
 		color: var(--accent);
 	}
 

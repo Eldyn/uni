@@ -161,3 +161,39 @@ describe("ItemCard art tile CSS", () => {
 		expect(footer).toMatch(/bottom:\s*0/);
 	});
 });
+
+const SALE_NOW = Date.parse("2026-10-19T12:00:00Z");
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function withSale(price: number, untilOffsetMs = DAY_MS): Partial<CatalogueItem> {
+	return {
+		sale: {
+			price,
+			from: new Date(SALE_NOW - DAY_MS).toISOString(),
+			until: new Date(SALE_NOW + untilOffsetMs).toISOString()
+		}
+	};
+}
+
+describe("ItemCard sale price", () => {
+	it("shows the sale price with the struck list price and names it in the label", () => {
+		const { container } = renderCard(makeItem({ price: 250, ...withSale(150) }), {
+			nowMs: SALE_NOW
+		});
+
+		expect(container.querySelector(".item-price .price-current")).toHaveTextContent("150");
+		expect(container.querySelector(".item-price .price-old")).toHaveTextContent("250");
+		expect(container.querySelector(".item-price .sale-flag")).toHaveTextContent("-40%");
+		const label = screen.getByRole("button").getAttribute("aria-label") ?? "";
+		expect(label).toContain("150");
+		expect(label).not.toContain("250");
+	});
+
+	it("shows the list price only without a sale", () => {
+		const { container } = renderCard(makeItem({ price: 250 }), { nowMs: SALE_NOW });
+
+		expect(container.querySelector(".item-price")).toHaveTextContent("250");
+		expect(container.querySelector(".price-old")).toBeNull();
+		expect(screen.getByRole("button").getAttribute("aria-label")).toContain("250");
+	});
+});
