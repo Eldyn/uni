@@ -4,7 +4,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import type { CatalogueItem, Palette } from "$lib/avatar/types";
-import type { ShelfRowSpec } from "$lib/shop/shopRows";
+import type { RuleSetItem } from "$lib/shop/rules";
+import type { HeroEntry, HomeRowSpec, ShelfRowSpec } from "$lib/shop/shopRows";
 
 vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 	createBakedAvatar: () => ({ url: null, set: vi.fn(), destroy: vi.fn() })
@@ -34,6 +35,30 @@ function makeRow(id: string, itemIds: string[]): ShelfRowSpec {
 	};
 }
 
+const PARTY_RULES: RuleSetItem = {
+	id: "uni:rules_party",
+	name: "Party Rules",
+	mods: ["progressive", "draw_stacking"],
+	requires_mods: [],
+	rarity: "rare",
+	price: 250,
+	starter: false,
+	hidden: false,
+	unlisted: false,
+	order: 10
+};
+
+const RULES_ROW: HomeRowSpec = {
+	id: "rules",
+	title: { kind: "message", key: "shop_row_rules", fallback: "Rule sets" },
+	items: [PARTY_RULES],
+	type: "rules"
+};
+
+function itemHero(id: string): HeroEntry {
+	return { kind: "item", item: makeItem(id) };
+}
+
 const ROWS = [makeRow("new", ["a", "b", "c"]), makeRow("popular", ["d"])];
 
 function renderHome(props: Record<string, unknown> = {}) {
@@ -41,7 +66,7 @@ function renderHome(props: Record<string, unknown> = {}) {
 		props: {
 			view: "home",
 			rows: ROWS,
-			heroItems: [makeItem("hero")],
+			heroEntries: [itemHero("hero")],
 			types: ["avatar", "cards"],
 			...props
 		}
@@ -85,7 +110,7 @@ describe("ShopHome", () => {
 	});
 
 	it("omits the hero row when there are no hero items", () => {
-		const { container } = renderHome({ heroItems: [] });
+		const { container } = renderHome({ heroEntries: [] });
 
 		expect(container.querySelector("[data-hero-id]")).toBeNull();
 		expect(container.querySelector(".hero-row")).toBeNull();
@@ -120,7 +145,7 @@ describe("ShopHome", () => {
 		const { container } = renderHome({ onhero, onseeall });
 
 		await fireEvent.click(container.querySelector("[data-hero-id] button")!);
-		expect(onhero).toHaveBeenCalledWith(expect.objectContaining({ id: "uni:hero" }));
+		expect(onhero).toHaveBeenCalledWith({ kind: "item", item: makeItem("hero") });
 
 		const popular = container.querySelector<HTMLElement>('[data-row-id="popular"]')!;
 		await fireEvent.click(popular.querySelector(".shelf-see-all")!);
@@ -169,9 +194,54 @@ describe("ShopHome", () => {
 	});
 
 	it("renders an empty home without throwing", () => {
-		const { container } = renderHome({ rows: [], heroItems: [] });
+		const { container } = renderHome({ rows: [], heroEntries: [] });
 
 		expect(container.querySelector("[data-row-id]")).toBeNull();
 		expect(screen.getByRole("group", { name: "Browse by type" })).toBeInTheDocument();
+	});
+
+	it("renders the rules row with rule-set cards and reports its picks", async () => {
+		const onseeall = vi.fn();
+		const onruleset = vi.fn();
+		const { container } = renderHome({
+			rows: [ROWS[0], ROWS[1], RULES_ROW],
+			onseeall,
+			onruleset
+		});
+
+		expect(rowIds(container)).toEqual(["new", "popular", "rules"]);
+		const rules = container.querySelector<HTMLElement>('[data-row-id="rules"]')!;
+		expect(within(rules).getByRole("heading", { name: "Rule sets" })).toBeInTheDocument();
+		const [card] = rowCards(container, "rules");
+		expect(card.dataset.itemId).toBe(PARTY_RULES.id);
+		expect(card.closest(".rule-set-card")).toBeTruthy();
+		expect(card).toHaveTextContent("Party Rules");
+		expect(card.tabIndex).toBe(0);
+
+		await fireEvent.click(card);
+		expect(onruleset).toHaveBeenCalledWith(PARTY_RULES);
+
+		await fireEvent.click(rules.querySelector(".shelf-see-all")!);
+		expect(onseeall).toHaveBeenCalledWith(expect.objectContaining({ id: "rules", type: "rules" }));
+	});
+
+	it("shows a RULESET hero for a rule-set entry and reports it", async () => {
+		const onhero = vi.fn();
+		const { container } = renderHome({
+			heroEntries: [itemHero("hero"), { kind: "rule", item: PARTY_RULES }],
+			onhero
+		});
+
+		const hero = container.querySelector<HTMLElement>(`[data-hero-id="${PARTY_RULES.id}"]`)!;
+		expect(hero).toHaveTextContent("[RULESET]");
+		await fireEvent.click(hero.querySelector("button")!);
+		expect(onhero).toHaveBeenCalledWith({ kind: "rule", item: PARTY_RULES });
+	});
+
+	it("shows no rules row and no RULESET hero without rule sets", () => {
+		const { container } = renderHome();
+
+		expect(container.querySelector('[data-row-id="rules"]')).toBeNull();
+		expect(container.textContent).not.toContain("RULESET");
 	});
 });

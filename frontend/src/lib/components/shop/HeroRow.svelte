@@ -1,5 +1,5 @@
-<!-- The shop home hero row: the first item as a large tile, the rest as small
-     tiles. Container queries pick the layout from the row width: wide puts
+<!-- The shop home hero row: the first entry as a large tile, the rest as small
+     tiles. An entry is a catalogue item or a rule set (a [RULESET] tile). Container queries pick the layout from the row width: wide puts
      the small tiles in a 2x2 grid beside the large one, medium stacks two of
      them, narrow turns every tile into a full-width swipe carousel with dots.
      All tiles stay in the DOM; the arrows only page the small tiles. The
@@ -11,23 +11,25 @@
 </script>
 
 <script lang="ts">
+	import RuleSetHero from "$components/shop/RuleSetHero.svelte";
 	import ShopHero from "$components/shop/ShopHero.svelte";
 	import { shopItemText } from "$components/shop/ItemCard.svelte";
 	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
+	import type { HeroEntry } from "$lib/shop/shopRows";
 	import { storeI18n } from "$stores/i18n.svelte";
 
 	type HeroLayout = "wide" | "medium" | "narrow";
 
 	let {
-		items,
+		entries,
 		loadout,
 		onselect,
 		owned = new Set<string>()
 	}: {
-		items: CatalogueItem[];
-		/** The preview look behind each tile, shared or picked per item. */
+		entries: HeroEntry[];
+		/** The preview look behind each item tile, shared or picked per item. */
 		loadout: Loadout | null | ((item: CatalogueItem) => Loadout | null);
-		onselect: (item: CatalogueItem) => void;
+		onselect: (entry: HeroEntry) => void;
 		owned?: Set<string>;
 	} = $props();
 
@@ -44,7 +46,7 @@
 	const previousLabel = $derived(shopItemText("shop_hero_prev", "Previous", locale));
 	const nextLabel = $derived(shopItemText("shop_hero_next", "Next", locale));
 
-	const smallCount = $derived(Math.max(items.length - 1, 0));
+	const smallCount = $derived(Math.max(entries.length - 1, 0));
 	const smallsPerPage = $derived(SMALLS_PER_PAGE[layout]);
 	const pageCount = $derived(Math.max(Math.ceil(smallCount / smallsPerPage), 1));
 	const lastPage = $derived(pageCount - 1);
@@ -52,13 +54,13 @@
 	const pageSmallCount = $derived(
 		Math.max(Math.min(smallsPerPage, smallCount - currentPage * smallsPerPage), 0)
 	);
-	const currentSlide = $derived(Math.min(activeSlide, items.length - 1));
+	const currentSlide = $derived(Math.min(activeSlide, entries.length - 1));
 	const isCarousel = $derived(layout === "narrow");
 
 	function slideLabel(index: number): string {
-		return shopItemText("shop_hero_dot", `Featured ${index + 1} of ${items.length}`, locale, {
+		return shopItemText("shop_hero_dot", `Featured ${index + 1} of ${entries.length}`, locale, {
 			index: index + 1,
-			count: items.length
+			count: entries.length
 		});
 	}
 
@@ -106,7 +108,7 @@
 	function followScroll(): void {
 		if (!track || track.clientWidth === 0) return;
 		const index = Math.round(track.scrollLeft / track.clientWidth);
-		activeSlide = Math.min(Math.max(index, 0), items.length - 1);
+		activeSlide = Math.min(Math.max(index, 0), entries.length - 1);
 	}
 
 	function prefersReducedMotion(): boolean {
@@ -122,7 +124,7 @@
 	}
 </script>
 
-{#if items.length > 0}
+{#if entries.length > 0}
 	<section
 		class="hero-row"
 		bind:this={row}
@@ -132,7 +134,7 @@
 		data-page-smalls={pageSmallCount}
 	>
 		<div class="hero-track" bind:this={track} onscroll={followScroll}>
-			{#each items as item, index (item.id)}
+			{#each entries as entry, index (entry.item.id)}
 				<div
 					class="hero-slot"
 					class:hero-lead={index === 0}
@@ -142,18 +144,27 @@
 					data-on-page={isOnPage(index)}
 					data-page-position={pagePosition(index)}
 				>
-					<ShopHero
-						{item}
-						size={index === 0 ? "large" : "small"}
-						owned={owned.has(item.id)}
-						loadout={loadoutFor(item)}
-						onselect={() => onselect(item)}
-					/>
+					{#if entry.kind === "rule"}
+						<RuleSetHero
+							item={entry.item}
+							size={index === 0 ? "large" : "small"}
+							owned={owned.has(entry.item.id)}
+							onselect={() => onselect(entry)}
+						/>
+					{:else}
+						<ShopHero
+							item={entry.item}
+							size={index === 0 ? "large" : "small"}
+							owned={owned.has(entry.item.id)}
+							loadout={loadoutFor(entry.item)}
+							onselect={() => onselect(entry)}
+						/>
+					{/if}
 				</div>
 			{/each}
 		</div>
 
-		{#if items.length > 1}
+		{#if entries.length > 1}
 			<div class="hero-controls">
 				{#if pageCount > 1}
 					<button
@@ -177,7 +188,7 @@
 				{/if}
 
 				<div class="hero-dots">
-					{#each items as item, index (item.id)}
+					{#each entries as entry, index (entry.item.id)}
 						<button
 							type="button"
 							class="hero-dot"
@@ -227,7 +238,7 @@
 		scroll-snap-stop: always;
 	}
 
-	.hero-slot > :global(.shop-hero) {
+	.hero-slot > :global(:is(.shop-hero, .rule-set-hero)) {
 		flex: 1;
 	}
 

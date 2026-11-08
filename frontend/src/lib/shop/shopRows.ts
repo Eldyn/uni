@@ -9,22 +9,40 @@ import { isFxSlot, type Catalogue, type CatalogueItem } from "$lib/avatar/types"
 import type { ShopFeed } from "$stores/shopSpace.svelte";
 import { SHOP_TYPES, SHOP_TYPE_META, shopTypeOf, type ShopType } from "./itemTypes";
 import { compareRarity } from "./rarity";
+import type { RuleSetItem } from "./rules";
 import { isBuyableNow } from "./shopBackend";
 
 export type ShelfRowTitle =
 	{ kind: "message"; key: string; fallback: string } | { kind: "literal"; text: string };
 
-export type ShelfRowSpec = {
+export type ShelfRowSpec<T = CatalogueItem> = {
 	id: string;
 	title: ShelfRowTitle;
-	items: CatalogueItem[];
+	items: T[];
 	feed?: ShopFeed;
 	type?: ShopType;
 };
 
+export const RULES_ROW_ID = "rules";
+
+/** The Home shelf of rule sets; its See all opens the Rules type grid. */
+export type RulesRowSpec = ShelfRowSpec<RuleSetItem> & { id: typeof RULES_ROW_ID; type: "rules" };
+
+/** One Home shelf: a row of catalogue items or the rules row. */
+export type HomeRowSpec = ShelfRowSpec | RulesRowSpec;
+
+export function isRulesRow(row: HomeRowSpec): row is RulesRowSpec {
+	return row.id === RULES_ROW_ID;
+}
+
+/** One hero tile: a catalogue item or a rule set. */
+export type HeroEntry = { kind: "item"; item: CatalogueItem } | { kind: "rule"; item: RuleSetItem };
+
 export type HomeRowsInput = {
 	catalogue: Catalogue;
 	visible: CatalogueItem[];
+	/** The rule sets the shop may list, in shelf order. */
+	visibleRules: RuleSetItem[];
 	popularOrder: string[];
 	nowMs: number;
 	perRow: number;
@@ -78,27 +96,35 @@ function isWindowOpen(row: { from?: string; until?: string }, nowMs: number): bo
 	return true;
 }
 
-/** The hero picks: curated ids, then sets and table items, then the rest. */
-export function buildHeroItems(
+/**
+ * The hero picks: curated ids first (a visible item, else a visible rule set;
+ * unknown ids are skipped), then sets and table items, then the rest. Only a
+ * curated id puts a rule set in the hero.
+ */
+export function buildHeroEntries(
 	catalogue: Catalogue,
 	visible: CatalogueItem[],
+	visibleRules: RuleSetItem[],
 	limit: number
-): CatalogueItem[] {
-	const picked: CatalogueItem[] = [];
-	const push = (item: CatalogueItem | undefined): void => {
-		if (!item || picked.length >= limit) return;
-		if (picked.some((entry) => entry.id === item.id)) return;
-		picked.push(item);
+): HeroEntry[] {
+	const picked: HeroEntry[] = [];
+	const push = (entry: HeroEntry | undefined): void => {
+		if (!entry || picked.length >= limit) return;
+		if (picked.some((pick) => pick.item.id === entry.item.id)) return;
+		picked.push(entry);
 	};
+	const itemEntry = (item: CatalogueItem): HeroEntry => ({ kind: "item", item });
 
 	for (const id of catalogue.curation.hero) {
-		push(visible.find((item) => item.id === id));
+		const item = visible.find((candidate) => candidate.id === id);
+		const rule = visibleRules.find((candidate) => candidate.id === id);
+		push(item ? itemEntry(item) : rule ? { kind: "rule", item: rule } : undefined);
 	}
 	for (const item of visible) {
-		if (item.slot === "set" || shopTypeOf(item) !== "avatar") push(item);
+		if (item.slot === "set" || shopTypeOf(item) !== "avatar") push(itemEntry(item));
 	}
 	for (const item of visible) {
-		push(item);
+		push(itemEntry(item));
 	}
 	return picked;
 }
@@ -161,11 +187,11 @@ export function listedShopTypes(visible: CatalogueItem[], ruleCount: number): Sh
 	});
 }
 
-/** The home shelves: new, sale, themed, popular, then one per type. */
-export function buildHomeRows(input: HomeRowsInput): ShelfRowSpec[] {
-	const { catalogue, visible, popularOrder, nowMs, perRow } = input;
+/** The home shelves: new, sale, themed, popular, rules, then one per type. */
+export function buildHomeRows(input: HomeRowsInput): HomeRowSpec[] {
+	const { catalogue, visible, visibleRules, popularOrder, nowMs, perRow } = input;
 	const feedInput: FeedInput = { visible, popularOrder, wishlist: new Set(), nowMs };
-	const rows: ShelfRowSpec[] = [];
+	const rows: HomeRowSpec[] = [];
 	const addRow = (spec: ShelfRowSpec): void => {
 		if (spec.items.length > 0) rows.push({ ...spec, items: spec.items.slice(0, perRow) });
 	};
@@ -196,6 +222,14 @@ export function buildHomeRows(input: HomeRowsInput): ShelfRowSpec[] {
 		items: buildFeedItems("popular", feedInput).filter((item) => ranked.has(item.id)),
 		feed: "popular"
 	});
+	if (visibleRules.length > 0) {
+		rows.push({
+			id: RULES_ROW_ID,
+			title: { kind: "message", key: "shop_row_rules", fallback: "Rule sets" },
+			items: visibleRules.slice(0, perRow),
+			type: "rules"
+		});
+	}
 	for (const type of SHOP_TYPES) {
 		const { labelKey, fallback } = SHOP_TYPE_META[type];
 		addRow({

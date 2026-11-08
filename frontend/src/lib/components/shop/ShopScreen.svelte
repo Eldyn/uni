@@ -19,13 +19,13 @@
 	import type { ShopType } from "$lib/shop/itemTypes";
 	import {
 		buildFeedItems,
-		buildHeroItems,
+		buildHeroEntries,
 		buildHomeRows,
 		buildTypeItems,
 		listedShopTypes,
 		shopVisibleItems
 	} from "$lib/shop/shopRows";
-	import type { ShelfRowSpec, ShelfRowTitle } from "$lib/shop/shopRows";
+	import type { HeroEntry, HomeRowSpec, ShelfRowTitle } from "$lib/shop/shopRows";
 	import { storeShop } from "$lib/stores/shop.svelte";
 	import { storeAuth } from "$stores/auth.svelte";
 	import { storeAvatar } from "$stores/avatar.svelte";
@@ -143,9 +143,16 @@
 	const visible = $derived(shopVisibleItems(catalogue.items, owned, nowMs));
 	const popularOrder = $derived(storeShop.popular.map((entry) => entry.item));
 
-	const heroItems = $derived(buildHeroItems(catalogue, visible, HERO_COUNT));
+	const heroEntries = $derived(buildHeroEntries(catalogue, visible, visibleRuleItems, HERO_COUNT));
 	const homeRows = $derived(
-		buildHomeRows({ catalogue, visible, popularOrder, nowMs, perRow: ROW_LIMIT })
+		buildHomeRows({
+			catalogue,
+			visible,
+			visibleRules: visibleRuleItems,
+			popularOrder,
+			nowMs,
+			perRow: ROW_LIMIT
+		})
 	);
 	/** A type has a tile only while it has something to show. */
 	const shopTypes = $derived(listedShopTypes(visible, visibleRuleItems.length));
@@ -174,6 +181,7 @@
 		const rows = buildHomeRows({
 			catalogue,
 			visible,
+			visibleRules: visibleRuleItems,
 			popularOrder,
 			nowMs,
 			perRow: Number.POSITIVE_INFINITY
@@ -341,7 +349,7 @@
 		void focusGridTitle();
 	}
 
-	function openRow(row: ShelfRowSpec): void {
+	function openRow(row: HomeRowSpec): void {
 		if (row.feed) {
 			selectFeed(row.feed);
 			void focusGridTitle();
@@ -489,16 +497,29 @@
 	}
 
 	/**
-	 * A picked result closes the search and opens its item view; a rule set
-	 * opens over the Rules grid, so Back lands on the grid it belongs to.
+	 * Opens the rule set over the Rules grid, so Back lands on that grid and
+	 * focus returns to the rule set's card there, not to the unmounted opener.
 	 */
+	function openRuleSetInGrid(item: RuleSetItem): void {
+		selectFeed("home");
+		typeFeed = "rules";
+		openItemView(item);
+		triggerEl = null;
+		triggerRowId = null;
+		triggerHero = false;
+	}
+
+	/** A picked result closes the search and opens its item view. */
 	function openSearchResult(entry: SearchEntry): void {
 		closeSearch();
-		if (entry.kind === "rule") {
-			selectFeed("home");
-			typeFeed = "rules";
-		}
-		openItemView(entry.item);
+		if (entry.kind === "rule") openRuleSetInGrid(entry.item);
+		else openItemView(entry.item);
+	}
+
+	/** A hero item opens over Home; a rule-set hero opens over the Rules grid. */
+	function openHero(entry: HeroEntry): void {
+		if (entry.kind === "rule") openRuleSetInGrid(entry.item);
+		else openItemView(entry.item);
 	}
 
 	/** The hero art bakes the storefront avatar already wearing the item. */
@@ -702,14 +723,15 @@
 		{:else if showHome}
 			<ShopHome
 				rows={homeRows}
-				{heroItems}
+				{heroEntries}
 				types={shopTypes}
 				loadout={heroLoadout}
 				{owned}
 				cardFor={homeCard}
 				palettes={homePalettes}
 				paletteCardFor={paletteCard}
-				onhero={openItemView}
+				onhero={openHero}
+				onruleset={openItemView}
 				ontype={openType}
 				onseeall={openRow}
 				onpalettes={() => openType("avatar")}

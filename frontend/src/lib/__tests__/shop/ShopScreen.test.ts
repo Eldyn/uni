@@ -774,6 +774,69 @@ describe("ShopScreen", () => {
 		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
 	});
 
+	it("shelves a Rules row after Popular and before the type rows", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		const ids = rowIds(container);
+		expect(ids).toContain("rules");
+		expect(ids.indexOf("rules")).toBeLessThan(ids.indexOf("type-avatar"));
+		const rules = row(container, "rules");
+		expect(within(rules).getByRole("heading", { name: "Rule sets" })).toBeInTheDocument();
+		expect(cardFor(rules, RULE_ITEM.id).closest(".rule-set-card")).toBeTruthy();
+
+		await fireEvent.click(rules.querySelector(".shelf-see-all")!);
+		expect(screen.getByRole("heading", { level: 2, name: "Rules" })).toBeInTheDocument();
+		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
+	});
+
+	it("opens a Home Rules row card in the item view", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(cardFor(row(container, "rules"), RULE_ITEM.id));
+
+		const view = itemView(container);
+		expect(within(view).getByRole("heading", { name: "Party Rules" })).toBeInTheDocument();
+	});
+
+	it("shows no Rules row and no RULESET hero without rule sets", () => {
+		setCatalogueForTest(fixture({ curation: { hero: [RULE_ITEM.id, ...ALL_IDS], rows: [] } }));
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		expect(rowIds(container)).not.toContain("rules");
+		expect(container.querySelector(`[data-hero-id="${RULE_ITEM.id}"]`)).toBeNull();
+		expect(container.textContent).not.toContain("RULESET");
+	});
+
+	it("leads the hero with a curated rule set and opens it over the Rules grid", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		setCatalogueForTest(fixture({ curation: { hero: [RULE_ITEM.id, ...ALL_IDS], rows: [] } }));
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		const hero = container.querySelector<HTMLElement>(`[data-hero-id="${RULE_ITEM.id}"]`)!;
+		expect(hero.dataset.size).toBe("large");
+		expect(hero).toHaveTextContent("[RULESET]");
+		expect(hero).toHaveTextContent("250");
+
+		const open = hero.querySelector<HTMLButtonElement>("button")!;
+		open.focus();
+		await fireEvent.click(open);
+
+		const view = itemView(container);
+		expect(within(view).getByRole("heading", { name: "Party Rules" })).toBeInTheDocument();
+
+		storeNavContext.current?.onBack();
+		flushSync();
+		expect(screen.getByRole("heading", { level: 2, name: "Rules" })).toBeInTheDocument();
+		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
+		await vi.waitFor(() => expect(document.activeElement).toBe(cardFor(container, RULE_ITEM.id)));
+	});
+
 	it("marks an owned rule set with an OWNED ribbon instead of a price", async () => {
 		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
 		shopMock.owned = new Set([...STARTERS, RULE_ITEM.id]);

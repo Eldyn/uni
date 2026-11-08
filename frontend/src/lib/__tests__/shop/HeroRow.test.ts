@@ -9,6 +9,8 @@ import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import type { CatalogueItem } from "$lib/avatar/types";
+import type { RuleSetItem } from "$lib/shop/rules";
+import type { HeroEntry } from "$lib/shop/shopRows";
 import { fullLoadout } from "$lib/__tests__/avatar/avatarFixture";
 
 const bakedState = vi.hoisted(() => ({ url: null as string | null }));
@@ -46,10 +48,31 @@ function makeItems(count: number): CatalogueItem[] {
 	return Array.from({ length: count }, (_, index) => makeItem(index));
 }
 
-function renderRow(items: CatalogueItem[], onselect = vi.fn()) {
+const PARTY_RULES: RuleSetItem = {
+	id: "uni:rules_party",
+	name: "Party Rules",
+	mods: ["progressive", "draw_stacking"],
+	requires_mods: [],
+	rarity: "rare",
+	price: 250,
+	starter: false,
+	hidden: false,
+	unlisted: false,
+	order: 10
+};
+
+function itemEntries(items: CatalogueItem[]): HeroEntry[] {
+	return items.map((item) => ({ kind: "item", item }));
+}
+
+function renderEntries(entries: HeroEntry[], onselect = vi.fn(), owned = new Set<string>()) {
 	return render(HeroRow, {
-		props: { items, loadout: fullLoadout(), onselect }
+		props: { entries, loadout: fullLoadout(), onselect, owned }
 	});
+}
+
+function renderRow(items: CatalogueItem[], onselect = vi.fn()) {
+	return renderEntries(itemEntries(items), onselect);
 }
 
 function arrow(label: string): HTMLButtonElement | null {
@@ -221,7 +244,7 @@ describe("HeroRow", () => {
 		track.scrollLeft = 600;
 		await fireEvent.scroll(track);
 
-		await rerender({ items: makeItems(2) });
+		await rerender({ entries: itemEntries(makeItems(2)) });
 
 		const dots = container.querySelectorAll(".hero-dots .hero-dot");
 		expect(dots).toHaveLength(2);
@@ -265,7 +288,55 @@ describe("HeroRow", () => {
 		await fireEvent.click(screen.getByRole("button", { name: "uni:hat_1" }));
 
 		expect(onselect).toHaveBeenCalledTimes(1);
-		expect(onselect).toHaveBeenCalledWith(items[1]);
+		expect(onselect).toHaveBeenCalledWith({ kind: "item", item: items[1] });
+	});
+
+	it("draws a rule-set hero with its badge, name, mods and price", () => {
+		const { container } = renderEntries([{ kind: "rule", item: PARTY_RULES }]);
+
+		const hero = container.querySelector<HTMLElement>(`[data-hero-id="${PARTY_RULES.id}"]`)!;
+		expect(hero).toBeTruthy();
+		expect(hero.dataset.size).toBe("large");
+		expect(hero).toHaveTextContent("[RULESET]");
+		expect(hero).toHaveTextContent("Party Rules");
+		expect(hero).toHaveTextContent("2 mods");
+		expect(hero).toHaveTextContent("250");
+		expect(hero).not.toHaveTextContent("OWNED");
+	});
+
+	it("marks an owned rule-set hero instead of showing its price", () => {
+		const { container } = renderEntries(
+			[{ kind: "rule", item: PARTY_RULES }],
+			vi.fn(),
+			new Set([PARTY_RULES.id])
+		);
+
+		const hero = container.querySelector<HTMLElement>(`[data-hero-id="${PARTY_RULES.id}"]`)!;
+		expect(hero).toHaveTextContent("OWNED");
+		expect(hero).not.toHaveTextContent("250");
+	});
+
+	it("opens a rule-set hero and keeps every tile one tab stop", async () => {
+		const onselect = vi.fn();
+		const [first] = makeItems(1);
+		const { container } = renderEntries(
+			[
+				{ kind: "item", item: first },
+				{ kind: "rule", item: PARTY_RULES }
+			],
+			onselect
+		);
+
+		const buttons = [...container.querySelectorAll<HTMLButtonElement>("[data-hero-id] button")];
+		expect(buttons).toHaveLength(2);
+		expect(buttons.every((button) => button.tabIndex === 0)).toBe(true);
+		expect(
+			container.querySelector(`[data-hero-id="${PARTY_RULES.id}"]`)?.getAttribute("data-size")
+		).toBe("small");
+
+		await fireEvent.click(screen.getByRole("button", { name: /Party Rules/ }));
+
+		expect(onselect).toHaveBeenCalledWith({ kind: "rule", item: PARTY_RULES });
 	});
 
 	it("lays out by container queries with no auto-advance and calm motion", () => {
