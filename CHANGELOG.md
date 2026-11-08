@@ -26,6 +26,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 - **Background cosmetic type** — backgrounds are a new table cosmetic with their own `background` slot: the Shop has a Background type tile and shelf row, My Collection has a Background section, and the game draws the equipped background behind the table. Two placeholder backgrounds ship (Midnight and Dusk Sky). The backend needs a rebuild before the `background` slot can be equipped.
 - **Game preview for table cosmetics** — the item view in the Shop and the picked table item in My Collection can show the item in the real game scene: a Game/Art toggle (Game by default when WebGL is available) plays a short mock match (draw, play, win) with the item on the table. The stage mounts lazily, pauses when it is off screen, holds at most one preview canvas at a time, and shows the item art as a poster while it loads, during a real match, without WebGL or with reduced motion. The preview never touches a live match.
 - **Internal: draw and win effect seam** — the catalogue and the server know the `fx_draw` and `fx_win` slots, and the game calls an effect hook on each of your own draws and on the win. No effect ships yet: the slots are catalogue only, and the server refuses to sell or equip them.
+- **Docs: catalogue authoring guide** — `avatar/catalogue/README.md` tells how to add an item, palette, socket table, featured row, backdrop or rule set: fields and loader rules, recipes for each slot, art sizes, locale keys, tests and gotchas.
 
 ### Changed
 
