@@ -731,7 +731,7 @@
 				palettes={homePalettes}
 				paletteCardFor={paletteCard}
 				onhero={openHero}
-				onruleset={openItemView}
+				onruleset={openRuleSetInGrid}
 				ontype={openType}
 				onseeall={openRow}
 				onpalettes={() => openType("avatar")}

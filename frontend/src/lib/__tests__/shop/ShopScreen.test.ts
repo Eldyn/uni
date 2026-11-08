@@ -791,7 +791,7 @@ describe("ShopScreen", () => {
 		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
 	});
 
-	it("opens a Home Rules row card in the item view", async () => {
+	it("opens a Home Rules row card over the Rules grid", async () => {
 		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
 		const { container } = render(ShopScreen);
 		flushSync();
@@ -800,6 +800,12 @@ describe("ShopScreen", () => {
 
 		const view = itemView(container);
 		expect(within(view).getByRole("heading", { name: "Party Rules" })).toBeInTheDocument();
+
+		storeNavContext.current?.onBack();
+		flushSync();
+		expect(screen.getByRole("heading", { level: 2, name: "Rules" })).toBeInTheDocument();
+		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
+		await vi.waitFor(() => expect(document.activeElement).toBe(cardFor(container, RULE_ITEM.id)));
 	});
 
 	it("shows no Rules row and no RULESET hero without rule sets", () => {
