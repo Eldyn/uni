@@ -95,23 +95,39 @@ describe("matchesQuery", () => {
 describe("searchEntries filtering", () => {
 	const eyes = makeItem("eyes", { slot: "eyes" });
 	const hat = makeItem("hat", { slot: "mouth" });
+	const face = makeItem("face", { slot: "card_face" });
+	const mat = makeItem("mat", { slot: "playmat" });
 	const rule = makeRule("rules_party", 1);
-	const entries = [itemEntry(eyes), itemEntry(hat), ruleEntry(rule)];
+	const entries = [eyes, hat, face, mat].map(itemEntry).concat(ruleEntry(rule));
 
 	it("keeps every entry for type all", () => {
-		expect(ids(run(entries, { sort: "newest" }))).toHaveLength(3);
+		expect(ids(run(entries, { sort: "newest" })).sort()).toEqual(
+			[eyes.id, hat.id, face.id, mat.id, rule.id].sort()
+		);
 	});
 
 	it("keeps only rule entries for type rules", () => {
 		expect(ids(run(entries, { type: "rules" }))).toEqual([rule.id]);
 	});
 
-	it("keeps only items of the given type", () => {
-		expect(ids(run(entries, { type: "mouth" }))).toEqual([hat.id]);
+	it("groups avatar slots under the avatar type", () => {
+		expect(ids(run(entries, { type: "avatar" })).sort()).toEqual([eyes.id, hat.id].sort());
+	});
+
+	it("maps card_face to the cards type", () => {
+		expect(ids(run(entries, { type: "cards" }))).toEqual([face.id]);
+	});
+
+	it("maps playmat to the board type", () => {
+		expect(ids(run(entries, { type: "board" }))).toEqual([mat.id]);
 	});
 
 	it("filters by the folded name", () => {
 		expect(ids(run(entries, { query: "HAT" }))).toEqual([hat.id]);
+	});
+
+	it("returns all entries for a whitespace-only query", () => {
+		expect(run(entries, { query: "   " })).toHaveLength(entries.length);
 	});
 });
 
@@ -169,6 +185,30 @@ describe("searchEntries sorting", () => {
 		const dupeA = makeItem("a", { name: "Same" });
 		const entries = [itemEntry(zed), itemEntry(dupeB), itemEntry(apple), itemEntry(dupeA)];
 		expect(ids(run(entries, { sort: "priceAsc" }))).toEqual([apple.id, dupeA.id, dupeB.id, zed.id]);
+	});
+});
+
+describe("searchEntries edge cases", () => {
+	const expiredSale = {
+		price: 1,
+		from: isoDaysAgo(10),
+		until: isoDaysAgo(5)
+	};
+
+	it("uses the list price outside the sale window", () => {
+		const cheap = makeItem("cheap", { price: 50 });
+		const expired = makeItem("expired", { price: 80, sale: expiredSale });
+		const entries = [itemEntry(expired), itemEntry(cheap)];
+		expect(ids(run(entries, { sort: "priceAsc" }))).toEqual([cheap.id, expired.id]);
+		expect(ids(run(entries, { sort: "priceDesc" }))).toEqual([expired.id, cheap.id]);
+	});
+
+	it("sorts an unparsable added date like an undated item", () => {
+		const dated = makeItem("dated", { added: isoDaysAgo(3) });
+		const broken = makeItem("broken", { added: "not-a-date" });
+		const undated = makeItem("undated");
+		const entries = [itemEntry(undated), itemEntry(broken), itemEntry(dated)];
+		expect(ids(run(entries, { sort: "newest" }))).toEqual([dated.id, broken.id, undated.id]);
 	});
 });
 

@@ -5,6 +5,7 @@
 
 import { effectivePrice } from "$lib/avatar/catalogue";
 import type { CatalogueItem } from "$lib/avatar/types";
+import { shopTypeOf, type ShopType } from "./itemTypes";
 import type { RuleSetItem } from "./rules";
 
 export type ShopSort = "popular" | "newest" | "priceAsc" | "priceDesc";
@@ -14,7 +15,7 @@ export type SearchEntry =
 
 export type SearchOptions = {
 	query: string;
-	type: string | "all";
+	type: ShopType | "all";
 	sort: ShopSort;
 	popularOrder: string[];
 	nowMs: number;
@@ -23,13 +24,12 @@ export type SearchOptions = {
 
 type Sortable = { id: string; name: string; sortKey: number };
 
-const RULES_TYPE = "rules";
 const UNDATED_ITEM_KEY = Number.MAX_SAFE_INTEGER - 1;
 const RULE_KEY_BASE = Number.MAX_SAFE_INTEGER;
 
 /** Lower case, accent-free and trimmed, for accent-insensitive matching. */
 export function foldText(text: string): string {
-	return text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase().trim();
+	return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 }
 
 export function matchesQuery(name: string, query: string): boolean {
@@ -93,10 +93,10 @@ function sortEntries(
 		.map(({ entry }) => entry);
 }
 
-function matchesType(entry: SearchEntry, type: string): boolean {
+function matchesType(entry: SearchEntry, type: ShopType | "all"): boolean {
 	if (type === "all") return true;
-	if (type === RULES_TYPE) return entry.kind === "rule";
-	return entry.kind === "item" && entry.item.slot === type;
+	const entryType = entry.kind === "rule" ? "rules" : shopTypeOf(entry.item);
+	return entryType === type;
 }
 
 export function searchEntries(entries: SearchEntry[], opts: SearchOptions): SearchEntry[] {
