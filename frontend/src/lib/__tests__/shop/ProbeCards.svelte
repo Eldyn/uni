@@ -3,9 +3,10 @@
 <script lang="ts">
 	import FeedGrid from "$components/shop/FeedGrid.svelte";
 	import ShopHome from "$components/shop/ShopHome.svelte";
-	import type { CatalogueItem, Palette } from "$lib/avatar/types";
+	import type { Palette } from "$lib/avatar/types";
 	import type { ShopType } from "$lib/shop/itemTypes";
-	import type { ShelfRowSpec } from "$lib/shop/shopRows";
+	import type { RuleSetItem } from "$lib/shop/rules";
+	import type { HeroEntry, HomeRowSpec } from "$lib/shop/shopRows";
 
 	let {
 		view,
@@ -13,26 +14,28 @@
 		items = [],
 		empty = "",
 		rows = [],
-		heroItems = [],
+		heroEntries = [],
 		types = [],
 		palettes = [],
 		onhero = () => {},
 		ontype = () => {},
 		onseeall = () => {},
-		onpalettes = () => {}
+		onpalettes = () => {},
+		onruleset = () => {}
 	}: {
 		view: "grid" | "home";
 		title?: string;
 		items?: { id: string }[];
 		empty?: string;
-		rows?: ShelfRowSpec[];
-		heroItems?: CatalogueItem[];
+		rows?: HomeRowSpec[];
+		heroEntries?: HeroEntry[];
 		types?: ShopType[];
 		palettes?: Palette[];
-		onhero?: (item: CatalogueItem) => void;
+		onhero?: (entry: HeroEntry) => void;
 		ontype?: (type: ShopType) => void;
-		onseeall?: (row: ShelfRowSpec) => void;
+		onseeall?: (row: HomeRowSpec) => void;
 		onpalettes?: () => void;
+		onruleset?: (item: RuleSetItem) => void;
 	} = $props();
 </script>
 
@@ -47,7 +50,7 @@
 {:else}
 	<ShopHome
 		{rows}
-		{heroItems}
+		{heroEntries}
 		{types}
 		{palettes}
 		loadout={null}
@@ -58,5 +61,6 @@
 		{ontype}
 		{onseeall}
 		{onpalettes}
+		{onruleset}
 	/>
 {/if}

@@ -67,8 +67,11 @@
 
 		const previouslyFocused = document.activeElement as HTMLElement | null;
 
+		// INFO: a roving list parks its other items at tabindex -1; Tab skips them.
 		const focusables = () =>
-			Array.from(contentEl!.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+			Array.from(contentEl!.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+				(element) => element.tabIndex >= 0
+			);
 
 		const first = focusables()[0];
 		(first ?? contentEl).focus();

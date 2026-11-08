@@ -19,13 +19,13 @@
 	import type { ShopType } from "$lib/shop/itemTypes";
 	import {
 		buildFeedItems,
-		buildHeroItems,
+		buildHeroEntries,
 		buildHomeRows,
 		buildTypeItems,
 		listedShopTypes,
 		shopVisibleItems
 	} from "$lib/shop/shopRows";
-	import type { ShelfRowSpec, ShelfRowTitle } from "$lib/shop/shopRows";
+	import type { HeroEntry, HomeRowSpec, ShelfRowTitle } from "$lib/shop/shopRows";
 	import { storeShop } from "$lib/stores/shop.svelte";
 	import { storeAuth } from "$stores/auth.svelte";
 	import { storeAvatar } from "$stores/avatar.svelte";
@@ -38,7 +38,10 @@
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import MarketplaceCard from "$components/shop/MarketplaceCard.svelte";
 	import ShopFilters from "$components/shop/ShopFilters.svelte";
+	import ShopSearchOverlay from "$components/shop/ShopSearchOverlay.svelte";
 	import type { ShopRarityFilter } from "$components/shop/ShopFilters.svelte";
+	import { matchesQuery, searchEntries } from "$lib/shop/shopSearch";
+	import type { SearchEntry, ShopSort } from "$lib/shop/shopSearch";
 	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
 	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 	import ItemView from "$components/shop/ItemView.svelte";
@@ -98,6 +101,8 @@
 	/** Grid filters: they apply to every grid view, not only the type ones. */
 	let rarity = $state<ShopRarityFilter>("all");
 	let query = $state("");
+	/** Only the type grids sort; every feed keeps its own order. */
+	let sort = $state<ShopSort>("popular");
 	/** The entry the item view shows in place of the feed, or null. */
 	let itemView = $state<ShopEntry | null>(null);
 	type ScrollMark = { element: HTMLElement; top: number };
@@ -119,6 +124,8 @@
 	/** The shelf row or hero the trigger sat in, to find it again after a remount. */
 	let triggerRowId: string | null = null;
 	let triggerHero = false;
+	/** True while the search overlay sits over the screen. */
+	let searchOpen = $state(false);
 
 	/** The frozen storefront base: the display body with the saved decoration. */
 	const storefront = storefrontBase(storeAvatar.loadout);
@@ -136,9 +143,16 @@
 	const visible = $derived(shopVisibleItems(catalogue.items, owned, nowMs));
 	const popularOrder = $derived(storeShop.popular.map((entry) => entry.item));
 
-	const heroItems = $derived(buildHeroItems(catalogue, visible, HERO_COUNT));
+	const heroEntries = $derived(buildHeroEntries(catalogue, visible, visibleRuleItems, HERO_COUNT));
 	const homeRows = $derived(
-		buildHomeRows({ catalogue, visible, popularOrder, nowMs, perRow: ROW_LIMIT })
+		buildHomeRows({
+			catalogue,
+			visible,
+			visibleRules: visibleRuleItems,
+			popularOrder,
+			nowMs,
+			perRow: ROW_LIMIT
+		})
 	);
 	/** A type has a tile only while it has something to show. */
 	const shopTypes = $derived(listedShopTypes(visible, visibleRuleItems.length));
@@ -155,12 +169,19 @@
 		return title.kind === "message" ? shopItemText(title.key, title.fallback, locale) : title.text;
 	}
 
+	/** What the search may find: the listed items, then the listed rule sets. */
+	const searchableEntries = $derived<SearchEntry[]>([
+		...visible.map((item): SearchEntry => ({ kind: "item", item })),
+		...visibleRuleItems.map((item): SearchEntry => ({ kind: "rule", item }))
+	]);
+
 	/** The open themed row with every item, not only the shelf's first few. */
 	const themeRow = $derived.by(() => {
 		if (themeRowId === null) return null;
 		const rows = buildHomeRows({
 			catalogue,
 			visible,
+			visibleRules: visibleRuleItems,
 			popularOrder,
 			nowMs,
 			perRow: Number.POSITIVE_INFINITY
@@ -200,11 +221,6 @@
 		return shopItemText(`shop_palette_${palette.id.replaceAll(":", "_")}`, palette.name, locale);
 	}
 
-	function matchesQuery(name: string): boolean {
-		const needle = query.trim().toLocaleLowerCase(locale);
-		return needle.length === 0 || name.toLocaleLowerCase(locale).includes(needle);
-	}
-
 	function matchesRarity(value: Rarity): boolean {
 		return rarity === "all" || value === rarity;
 	}
@@ -227,11 +243,32 @@
 	/** Palettes are character colours, so they shelf after the Avatar items. */
 	const paletteShelf = $derived(typeFeed === "avatar" ? paletteCards : []);
 
-	/** The grid's cards after the toolbar's rarity and name filters. */
+	/** The grid's shop entries after the rarity and name filters; type grids sort. */
+	const filteredSource = $derived.by((): ShopEntry[] => {
+		const matching = gridSource.filter(
+			(item) => matchesRarity(item.rarity) && matchesQuery(itemName(item), query)
+		);
+		const keepsViewOrder = typeFeed === null || (sort === "popular" && popularOrder.length === 0);
+		if (keepsViewOrder) return matching;
+		const entries = matching.map((item): SearchEntry =>
+			isRuleSetItem(item) ? { kind: "rule", item } : { kind: "item", item }
+		);
+		return searchEntries(entries, {
+			query: "",
+			type: "all",
+			sort,
+			popularOrder,
+			nowMs,
+			nameOf: (entry) => itemName(entry.item)
+		}).map((entry) => entry.item);
+	});
+
+	/** The grid's cards: filtered entries, then the palette shelf in its own order. */
 	const gridEntries = $derived<GridEntry[]>([
-		...gridSource.filter((item) => matchesRarity(item.rarity) && matchesQuery(itemName(item))),
+		...filteredSource,
 		...paletteShelf.filter(
-			(palette) => matchesRarity(paletteRarity(palette)) && matchesQuery(paletteName(palette))
+			(palette) =>
+				matchesRarity(paletteRarity(palette)) && matchesQuery(paletteName(palette), query)
 		)
 	]);
 
@@ -252,6 +289,7 @@
 		themeRowId = null;
 		rarity = "all";
 		query = "";
+		sort = "popular";
 		storeShopSpace.feed = next;
 	}
 
@@ -311,7 +349,7 @@
 		void focusGridTitle();
 	}
 
-	function openRow(row: ShelfRowSpec): void {
+	function openRow(row: HomeRowSpec): void {
 		if (row.feed) {
 			selectFeed(row.feed);
 			void focusGridTitle();
@@ -450,6 +488,40 @@
 		buying = false;
 	}
 
+	function openSearch(): void {
+		searchOpen = true;
+	}
+
+	function closeSearch(): void {
+		searchOpen = false;
+	}
+
+	/**
+	 * Opens the rule set over the Rules grid, so Back lands on that grid and
+	 * focus returns to the rule set's card there, not to the unmounted opener.
+	 */
+	function openRuleSetInGrid(item: RuleSetItem): void {
+		selectFeed("home");
+		typeFeed = "rules";
+		openItemView(item);
+		triggerEl = null;
+		triggerRowId = null;
+		triggerHero = false;
+	}
+
+	/** A picked result closes the search and opens its item view. */
+	function openSearchResult(entry: SearchEntry): void {
+		closeSearch();
+		if (entry.kind === "rule") openRuleSetInGrid(entry.item);
+		else openItemView(entry.item);
+	}
+
+	/** A hero item opens over Home; a rule-set hero opens over the Rules grid. */
+	function openHero(entry: HeroEntry): void {
+		if (entry.kind === "rule") openRuleSetInGrid(entry.item);
+		else openItemView(entry.item);
+	}
+
 	/** The hero art bakes the storefront avatar already wearing the item. */
 	function heroLoadout(item: CatalogueItem): Loadout {
 		return itemPreviewLoadout(item, storefront, owned.has(item.id));
@@ -539,7 +611,11 @@
 				return drilledIn || itemView !== null || paletteView !== null ? null : storeShopSpace.feed;
 			},
 			onSelect: (id) => selectFeed(id as ShopFeed),
-			onBack: goBack
+			onBack: goBack,
+			search: {
+				label: shopItemText("nav_ctx_search", "Search", locale),
+				onOpen: openSearch
+			}
 		};
 		return () => (storeNavContext.current = undefined);
 	});
@@ -573,6 +649,31 @@
 		selected={tabbable}
 		onselect={() => openPaletteView(palette)}
 	/>
+{/snippet}
+
+{#snippet searchCard(entry: SearchEntry, tabbable: boolean)}
+	{#if entry.kind === "rule"}
+		<RuleSetCard
+			item={entry.item}
+			owned={owned.has(entry.item.id)}
+			selected={tabbable}
+			onselect={() => openSearchResult(entry)}
+		/>
+	{:else}
+		<MarketplaceCard
+			item={entry.item}
+			owned={owned.has(entry.item.id)}
+			selected={tabbable}
+			loadout={storefront}
+			{nowMs}
+			showTypePlate={true}
+			wishlisted={storeShop.wishlist.has(entry.item.id)}
+			wishlistCount={storeShop.wishlistCount(entry.item.id)}
+			showWishlist={!guest}
+			onselect={() => openSearchResult(entry)}
+			ontoggle={() => toggleWishlist(entry.item)}
+		/>
+	{/if}
 {/snippet}
 
 {#snippet gridCard(entry: GridEntry, tabbable: boolean)}
@@ -622,20 +723,21 @@
 		{:else if showHome}
 			<ShopHome
 				rows={homeRows}
-				{heroItems}
+				{heroEntries}
 				types={shopTypes}
 				loadout={heroLoadout}
 				{owned}
 				cardFor={homeCard}
 				palettes={homePalettes}
 				paletteCardFor={paletteCard}
-				onhero={openItemView}
+				onhero={openHero}
+				onruleset={openRuleSetInGrid}
 				ontype={openType}
 				onseeall={openRow}
 				onpalettes={() => openType("avatar")}
 			/>
 		{:else}
-			<ShopFilters bind:rarity bind:query showSort={false} />
+			<ShopFilters bind:rarity bind:query bind:sort showSort={typeFeed !== null} />
 			<FeedGrid title={gridTitle} items={gridEntries} card={gridCard} empty={gridEmptyLabel} />
 		{/if}
 	</main>
@@ -667,6 +769,18 @@
 			oncancel={closePaletteConfirm}
 			onregister={registerFromShop}
 			error={buyError}
+		/>
+	{/if}
+
+	{#if searchOpen}
+		<ShopSearchOverlay
+			entries={searchableEntries}
+			types={shopTypes}
+			{popularOrder}
+			{nowMs}
+			{locale}
+			cardFor={searchCard}
+			onclose={closeSearch}
 		/>
 	{/if}
 </div>

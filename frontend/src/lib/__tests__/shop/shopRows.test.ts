@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
 	buildFeedItems,
-	buildHeroItems,
+	buildHeroEntries,
 	buildHomeRows,
 	buildTypeItems,
 	listedShopTypes,
 	shopVisibleItems
 } from "$lib/shop/shopRows";
 import type { Catalogue, CatalogueItem, Curation } from "$lib/avatar/types";
+import type { RuleSetItem } from "$lib/shop/rules";
+import type { HeroEntry } from "$lib/shop/shopRows";
 
 const NOW = Date.parse("2026-10-26T00:00:00Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -39,8 +41,28 @@ function makeCatalogue(items: CatalogueItem[], curation?: Partial<Curation>): Ca
 	};
 }
 
-function ids(items: CatalogueItem[]): string[] {
+function ids(items: readonly { id: string }[]): string[] {
 	return items.map((item) => item.id);
+}
+
+function makeRule(id: string, overrides: Partial<RuleSetItem> = {}): RuleSetItem {
+	return {
+		id: `uni:${id}`,
+		name: id,
+		mods: ["progressive"],
+		requires_mods: [],
+		rarity: "rare",
+		price: 250,
+		starter: false,
+		hidden: false,
+		unlisted: false,
+		order: 1,
+		...overrides
+	};
+}
+
+function entryIds(entries: HeroEntry[]): string[] {
+	return entries.map((entry) => entry.item.id);
 }
 
 function sale(price: number): CatalogueItem["sale"] {
@@ -61,6 +83,7 @@ describe("buildHomeRows", () => {
 		const rows = buildHomeRows({
 			catalogue,
 			visible,
+			visibleRules: [],
 			popularOrder: [mat.id],
 			nowMs: NOW,
 			perRow: 10
@@ -86,6 +109,7 @@ describe("buildHomeRows", () => {
 		const rows = buildHomeRows({
 			catalogue: makeCatalogue([fresh]),
 			visible: [fresh],
+			visibleRules: [],
 			popularOrder: [],
 			nowMs: NOW,
 			perRow: 10
@@ -97,7 +121,14 @@ describe("buildHomeRows", () => {
 		const catalogue = makeCatalogue(visible, {
 			rows: [{ title: "Old", itemIds: [card.id], until: isoDaysAgo(1) }]
 		});
-		const rows = buildHomeRows({ catalogue, visible, popularOrder: [], nowMs: NOW, perRow: 10 });
+		const rows = buildHomeRows({
+			catalogue,
+			visible,
+			visibleRules: [],
+			popularOrder: [],
+			nowMs: NOW,
+			perRow: 10
+		});
 		expect(rows.map((row) => row.id)).not.toContain("theme-0");
 	});
 
@@ -105,7 +136,14 @@ describe("buildHomeRows", () => {
 		const catalogue = makeCatalogue(visible, {
 			rows: [{ title: "Soon", itemIds: [card.id], from: new Date(NOW + DAY_MS).toISOString() }]
 		});
-		const rows = buildHomeRows({ catalogue, visible, popularOrder: [], nowMs: NOW, perRow: 10 });
+		const rows = buildHomeRows({
+			catalogue,
+			visible,
+			visibleRules: [],
+			popularOrder: [],
+			nowMs: NOW,
+			perRow: 10
+		});
 		expect(rows.map((row) => row.id)).not.toContain("theme-0");
 	});
 
@@ -117,7 +155,14 @@ describe("buildHomeRows", () => {
 			rows: [{ title: "Bad", itemIds: [card.id], until: "later" }]
 		});
 		[badFrom, badUntil].forEach((catalogue) => {
-			const rows = buildHomeRows({ catalogue, visible, popularOrder: [], nowMs: NOW, perRow: 10 });
+			const rows = buildHomeRows({
+				catalogue,
+				visible,
+				visibleRules: [],
+				popularOrder: [],
+				nowMs: NOW,
+				perRow: 10
+			});
 			expect(rows.map((row) => row.id)).not.toContain("theme-0");
 		});
 	});
@@ -129,7 +174,14 @@ describe("buildHomeRows", () => {
 				{ title: "Ghosts", itemIds: ["uni:ghost"] }
 			]
 		});
-		const rows = buildHomeRows({ catalogue, visible, popularOrder: [], nowMs: NOW, perRow: 10 });
+		const rows = buildHomeRows({
+			catalogue,
+			visible,
+			visibleRules: [],
+			popularOrder: [],
+			nowMs: NOW,
+			perRow: 10
+		});
 		const mixed = rows.find((row) => row.id === "theme-0");
 		expect(ids(mixed?.items ?? [])).toEqual([card.id]);
 		expect(rows.map((row) => row.id)).not.toContain("theme-1");
@@ -140,6 +192,7 @@ describe("buildHomeRows", () => {
 		const rows = buildHomeRows({
 			catalogue: makeCatalogue(many),
 			visible: many,
+			visibleRules: [],
 			popularOrder: [],
 			nowMs: NOW,
 			perRow: 2
@@ -152,6 +205,7 @@ describe("buildHomeRows", () => {
 		const rows = buildHomeRows({
 			catalogue: makeCatalogue(visible),
 			visible,
+			visibleRules: [],
 			popularOrder: [],
 			nowMs: NOW,
 			perRow: 10
@@ -160,21 +214,24 @@ describe("buildHomeRows", () => {
 	});
 });
 
-describe("buildHeroItems", () => {
+describe("buildHeroEntries", () => {
 	it("returns nothing for an empty shop", () => {
-		expect(buildHeroItems(makeCatalogue([]), [], 3)).toEqual([]);
+		expect(buildHeroEntries(makeCatalogue([]), [], [], 3)).toEqual([]);
 	});
 
 	it("returns the single visible item", () => {
 		const only = makeItem("only");
-		expect(ids(buildHeroItems(makeCatalogue([only]), [only], 3))).toEqual([only.id]);
+		expect(entryIds(buildHeroEntries(makeCatalogue([only]), [only], [], 3))).toEqual([only.id]);
 	});
 
 	it("returns both items of a two-item shop without padding or duplicates", () => {
 		const first = makeItem("first");
 		const second = makeItem("second", { slot: "set" });
 		const catalogue = makeCatalogue([first, second], { hero: [second.id] });
-		expect(ids(buildHeroItems(catalogue, [first, second], 5))).toEqual([second.id, first.id]);
+		expect(entryIds(buildHeroEntries(catalogue, [first, second], [], 5))).toEqual([
+			second.id,
+			first.id
+		]);
 	});
 
 	it("puts curated ids first, then sets and non-avatar types, then the rest", () => {
@@ -186,8 +243,12 @@ describe("buildHeroItems", () => {
 		const catalogue = makeCatalogue(visible, {
 			hero: ["uni:ghost", curated.id]
 		});
-		expect(ids(buildHeroItems(catalogue, visible, 3))).toEqual([curated.id, set.id, mat.id]);
-		expect(ids(buildHeroItems(catalogue, visible, 4))).toEqual([
+		expect(entryIds(buildHeroEntries(catalogue, visible, [], 3))).toEqual([
+			curated.id,
+			set.id,
+			mat.id
+		]);
+		expect(entryIds(buildHeroEntries(catalogue, visible, [], 4))).toEqual([
 			curated.id,
 			set.id,
 			mat.id,
@@ -199,7 +260,57 @@ describe("buildHeroItems", () => {
 		const shown = makeItem("shown");
 		const hidden = makeItem("hidden");
 		const catalogue = makeCatalogue([shown, hidden], { hero: [hidden.id] });
-		expect(ids(buildHeroItems(catalogue, [shown], 2))).toEqual([shown.id]);
+		expect(entryIds(buildHeroEntries(catalogue, [shown], [], 2))).toEqual([shown.id]);
+	});
+
+	it("tags item entries as items", () => {
+		const only = makeItem("only");
+		const [entry] = buildHeroEntries(makeCatalogue([only], { hero: [only.id] }), [only], [], 1);
+		expect(entry).toEqual({ kind: "item", item: only });
+	});
+
+	it("resolves a curated rule-set id to a rule entry", () => {
+		const plain = makeItem("plain");
+		const party = makeRule("rules_party");
+		const catalogue = makeCatalogue([plain], { hero: [party.id, plain.id] });
+		const entries = buildHeroEntries(catalogue, [plain], [party], 5);
+		expect(entries).toEqual([
+			{ kind: "rule", item: party },
+			{ kind: "item", item: plain }
+		]);
+	});
+
+	it("prefers a visible item over a rule set with the same id", () => {
+		const twin = makeItem("twin");
+		const twinRule = makeRule("twin");
+		const catalogue = makeCatalogue([twin], { hero: [twin.id] });
+		expect(buildHeroEntries(catalogue, [twin], [twinRule], 5)).toEqual([
+			{ kind: "item", item: twin }
+		]);
+	});
+
+	it("skips unknown ids", () => {
+		const plain = makeItem("plain");
+		const catalogue = makeCatalogue([plain], { hero: ["uni:ghost", "uni:rules_ghost"] });
+		expect(entryIds(buildHeroEntries(catalogue, [plain], [], 5))).toEqual([plain.id]);
+	});
+
+	it("never fills the hero with rule sets that are not curated", () => {
+		const plain = makeItem("plain");
+		const party = makeRule("rules_party");
+		const catalogue = makeCatalogue([plain]);
+		expect(entryIds(buildHeroEntries(catalogue, [plain], [party], 5))).toEqual([plain.id]);
+	});
+
+	it("respects the limit across mixed entries", () => {
+		const plain = makeItem("plain");
+		const party = makeRule("rules_party");
+		const chaos = makeRule("rules_chaos");
+		const catalogue = makeCatalogue([plain], { hero: [party.id, chaos.id, plain.id] });
+		expect(entryIds(buildHeroEntries(catalogue, [plain], [party, chaos], 2))).toEqual([
+			party.id,
+			chaos.id
+		]);
 	});
 });
 
@@ -273,6 +384,65 @@ describe("buildTypeItems", () => {
 	});
 });
 
+describe("buildHomeRows rules row", () => {
+	const fresh = makeItem("fresh", { added: isoDaysAgo(2) });
+	const mat = makeItem("mat", { slot: "playmat" });
+	const visible = [fresh, mat];
+	const party = makeRule("rules_party");
+	const chaos = makeRule("rules_chaos");
+
+	it("places the rules row after Popular and before the type rows", () => {
+		const rows = buildHomeRows({
+			catalogue: makeCatalogue(visible),
+			visible,
+			visibleRules: [party, chaos],
+			popularOrder: [mat.id],
+			nowMs: NOW,
+			perRow: 10
+		});
+		expect(rows.map((row) => row.id)).toEqual([
+			"new",
+			"popular",
+			"rules",
+			"type-avatar",
+			"type-board"
+		]);
+		const rulesRow = rows.find((row) => row.id === "rules");
+		expect(rulesRow?.type).toBe("rules");
+		expect(rulesRow?.feed).toBeUndefined();
+		expect(rulesRow?.title).toEqual({
+			kind: "message",
+			key: "shop_row_rules",
+			fallback: "Rule sets"
+		});
+		expect(rulesRow?.items).toEqual([party, chaos]);
+	});
+
+	it("adds no rules row without visible rule sets", () => {
+		const rows = buildHomeRows({
+			catalogue: makeCatalogue(visible),
+			visible,
+			visibleRules: [],
+			popularOrder: [],
+			nowMs: NOW,
+			perRow: 10
+		});
+		expect(rows.map((row) => row.id)).not.toContain("rules");
+	});
+
+	it("caps the rules row at perRow", () => {
+		const rows = buildHomeRows({
+			catalogue: makeCatalogue(visible),
+			visible,
+			visibleRules: [party, chaos],
+			popularOrder: [],
+			nowMs: NOW,
+			perRow: 1
+		});
+		expect(rows.find((row) => row.id === "rules")?.items).toEqual([party]);
+	});
+});
+
 describe("type rows and tiles", () => {
 	const eyes = makeItem("eyes");
 	const backdrop = makeItem("backdrop", { slot: "background" });
@@ -282,6 +452,7 @@ describe("type rows and tiles", () => {
 		return buildHomeRows({
 			catalogue: makeCatalogue(visible),
 			visible,
+			visibleRules: [],
 			popularOrder: [],
 			nowMs: NOW,
 			perRow: 10
@@ -299,6 +470,7 @@ describe("type rows and tiles", () => {
 		const rows = buildHomeRows({
 			catalogue: makeCatalogue([eyes, fx]),
 			visible: [eyes, fx],
+			visibleRules: [],
 			popularOrder: [],
 			nowMs: NOW,
 			perRow: 10

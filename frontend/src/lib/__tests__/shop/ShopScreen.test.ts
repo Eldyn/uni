@@ -749,7 +749,7 @@ describe("ShopScreen", () => {
 
 		const card = cardFor(container, RULE_ITEM.id);
 		expect(card).toHaveTextContent("Party Rules");
-		expect(card).toHaveTextContent("2 mods");
+		expect(card).toHaveTextContent("Mods: 2");
 		expect(card).toHaveTextContent("250");
 		expect(card.closest(".rule-set-card")).toBeTruthy();
 	});
@@ -772,6 +772,94 @@ describe("ShopScreen", () => {
 		await fireEvent.click(typeTile(container, "rules"));
 
 		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
+	});
+
+	it("shelves a Rules row after Popular and before the type rows", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		const ids = rowIds(container);
+		expect(ids).toContain("rules");
+		expect(ids.indexOf("rules")).toBeLessThan(ids.indexOf("type-avatar"));
+		const rules = row(container, "rules");
+		expect(within(rules).getByRole("heading", { name: "Rule sets" })).toBeInTheDocument();
+		expect(cardFor(rules, RULE_ITEM.id).closest(".rule-set-card")).toBeTruthy();
+
+		await fireEvent.click(rules.querySelector(".shelf-see-all")!);
+		expect(screen.getByRole("heading", { level: 2, name: "Rules" })).toBeInTheDocument();
+		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
+	});
+
+	it("opens a Home Rules row card over the Rules grid", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		await fireEvent.click(cardFor(row(container, "rules"), RULE_ITEM.id));
+
+		const view = itemView(container);
+		expect(within(view).getByRole("heading", { name: "Party Rules" })).toBeInTheDocument();
+
+		storeNavContext.current?.onBack();
+		flushSync();
+		expect(screen.getByRole("heading", { level: 2, name: "Rules" })).toBeInTheDocument();
+		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
+		await vi.waitFor(() => expect(document.activeElement).toBe(cardFor(container, RULE_ITEM.id)));
+	});
+
+	it("shows no Rules row and no RULESET hero without rule sets", () => {
+		setCatalogueForTest(fixture({ curation: { hero: [RULE_ITEM.id, ...ALL_IDS], rows: [] } }));
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		expect(rowIds(container)).not.toContain("rules");
+		expect(container.querySelector(`[data-hero-id="${RULE_ITEM.id}"]`)).toBeNull();
+		expect(container.textContent).not.toContain("RULESET");
+	});
+
+	it("never shows a hidden, starter or unlisted rule set as a hero", () => {
+		const hiddenRules = [
+			{ ...RULE_ITEM, id: "uni:rules_hidden", hidden: true },
+			{ ...RULE_ITEM, id: "uni:rules_starter", starter: true },
+			{ ...RULE_ITEM, id: "uni:rules_unlisted", unlisted: true }
+		];
+		setRuleCatalogueForTest({ official: [], items: hiddenRules });
+		setCatalogueForTest(
+			fixture({ curation: { hero: [...hiddenRules.map((rule) => rule.id), ...ALL_IDS], rows: [] } })
+		);
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		for (const rule of hiddenRules) {
+			expect(container.querySelector(`[data-hero-id="${rule.id}"]`)).toBeNull();
+		}
+		expect(container.textContent).not.toContain("RULESET");
+	});
+
+	it("leads the hero with a curated rule set and opens it over the Rules grid", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		setCatalogueForTest(fixture({ curation: { hero: [RULE_ITEM.id, ...ALL_IDS], rows: [] } }));
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		const hero = container.querySelector<HTMLElement>(`[data-hero-id="${RULE_ITEM.id}"]`)!;
+		expect(hero.dataset.size).toBe("large");
+		expect(hero).toHaveTextContent("[RULESET]");
+		expect(hero).toHaveTextContent("250");
+
+		const open = hero.querySelector<HTMLButtonElement>("button")!;
+		open.focus();
+		await fireEvent.click(open);
+
+		const view = itemView(container);
+		expect(within(view).getByRole("heading", { name: "Party Rules" })).toBeInTheDocument();
+
+		storeNavContext.current?.onBack();
+		flushSync();
+		expect(screen.getByRole("heading", { level: 2, name: "Rules" })).toBeInTheDocument();
+		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
+		await vi.waitFor(() => expect(document.activeElement).toBe(cardFor(container, RULE_ITEM.id)));
 	});
 
 	it("marks an owned rule set with an OWNED ribbon instead of a price", async () => {
@@ -900,7 +988,6 @@ describe("ShopScreen", () => {
 		flushSync();
 		await fireEvent.click(typeTile(container, "avatar"));
 
-		expect(container.querySelector('[data-filter="sort"]')).toBeNull();
 		const rarity = container.querySelector<HTMLSelectElement>('[data-filter="rarity"]')!;
 		await fireEvent.change(rarity, { target: { value: "common" } });
 
@@ -910,6 +997,80 @@ describe("ShopScreen", () => {
 		await fireEvent.input(name, { target: { value: "cap" } });
 
 		expect(cardIds(container)).toEqual(["uni:hat_cap"]);
+	});
+
+	it("matches the name search without regard to accents or case", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(typeTile(container, "rules"));
+
+		const name = container.querySelector<HTMLInputElement>('[data-filter="name"]')!;
+		await fireEvent.input(name, { target: { value: "PÄRTY" } });
+
+		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
+	});
+
+	it("sorts a type grid by price and by newest", async () => {
+		const prices = [
+			"uni:mask_bandit",
+			"uni:body_scarf",
+			"uni:motif_patches",
+			"uni:set_suit",
+			"uni:hat_cap",
+			"uni:hat_float",
+			"uni:eyes_wide"
+		];
+		setCatalogueForTest(
+			fixtureWith({
+				...Object.fromEntries(prices.map((id, index) => [id, { price: index + 1 }])),
+				"uni:set_suit": { price: 4, added: isoFromNow(-1) },
+				"uni:hat_cap": { price: 5, added: isoFromNow(-5) },
+				"uni:hat_float": { price: 6, added: isoFromNow(-45) }
+			})
+		);
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(typeTile(container, "avatar"));
+		const sort = container.querySelector<HTMLSelectElement>('[data-filter="sort"]')!;
+
+		await fireEvent.change(sort, { target: { value: "priceAsc" } });
+		expect(cardIds(container)).toEqual([...prices, "uni:neon"]);
+
+		await fireEvent.change(sort, { target: { value: "priceDesc" } });
+		expect(cardIds(container)).toEqual([...[...prices].reverse(), "uni:neon"]);
+
+		await fireEvent.change(sort, { target: { value: "newest" } });
+		expect(cardIds(container).slice(0, 3)).toEqual([
+			"uni:set_suit",
+			"uni:hat_cap",
+			"uni:hat_float"
+		]);
+	});
+
+	it("keeps the sort control off the feeds that own their order", () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		setFeed("cheapest");
+
+		expect(container.querySelector('[data-filter="sort"]')).toBeNull();
+	});
+
+	it("resets the sort to popular when another feed is picked", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(typeTile(container, "avatar"));
+		const sort = container.querySelector<HTMLSelectElement>('[data-filter="sort"]')!;
+		await fireEvent.change(sort, { target: { value: "priceDesc" } });
+
+		setFeed("cheapest");
+		setFeed("home");
+		await fireEvent.click(typeTile(container, "avatar"));
+
+		expect(container.querySelector<HTMLSelectElement>('[data-filter="sort"]')!.value).toBe(
+			"popular"
+		);
+		expect(cardIds(container)).toEqual([...AVATAR_TYPE_IDS, "uni:neon"]);
 	});
 
 	it("moves focus to the grid title after a type tile opens it", async () => {
@@ -1810,5 +1971,122 @@ describe("ShopScreen nav context", () => {
 		unmount();
 
 		expect(storeNavContext.current).toBeUndefined();
+	});
+});
+
+describe("ShopScreen search", () => {
+	beforeEach(() => {
+		storeNavContext.current = undefined;
+		storeNavigation.back.mockReset();
+	});
+
+	function searchDialog(): HTMLElement {
+		return screen.getByRole("dialog", { name: "Search the shop" });
+	}
+
+	function searchResultIds(): string[] {
+		return [
+			...searchDialog().querySelectorAll<HTMLElement>("[data-search-results] [data-item-id]")
+		].map((card) => card.dataset.itemId!);
+	}
+
+	async function openSearch(): Promise<void> {
+		storeNavContext.current?.search?.onOpen();
+		flushSync();
+		await tick();
+	}
+
+	async function search(text: string): Promise<void> {
+		const field = searchDialog().querySelector<HTMLInputElement>("[data-search-input]")!;
+		await fireEvent.input(field, { target: { value: text } });
+	}
+
+	it("offers a search in the nav context", () => {
+		render(ShopScreen);
+		flushSync();
+
+		expect(storeNavContext.current?.search?.label).toBe("Search");
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+
+	it("opens the overlay with the visible items and rule sets", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		render(ShopScreen);
+		flushSync();
+		await openSearch();
+
+		expect(searchResultIds().sort()).toEqual([...FOR_SALE_IDS, RULE_ITEM.id].sort());
+	});
+
+	it("never finds a secret or hidden item by its name", async () => {
+		const base = fixtureWith({ "uni:hat_cap": { hidden: true } });
+		const secret = {
+			...base.items.find((item) => item.id === "uni:mask_bandit")!,
+			secret: { hint: "a masked stranger" }
+		} as CatalogueItem;
+		setCatalogueForTest({
+			...base,
+			items: base.items.map((item) => (item.id === secret.id ? secret : item))
+		});
+		render(ShopScreen);
+		flushSync();
+		await openSearch();
+
+		// INFO: search by the shown names ("Bandit mask", "Cap"), not the ids.
+		await search("Bandit");
+		expect(searchResultIds()).not.toContain("uni:mask_bandit");
+		expect(searchDialog().querySelector("[data-search-empty]")).toHaveTextContent("Bandit");
+
+		await search("Cap");
+		expect(searchResultIds()).not.toContain("uni:hat_cap");
+
+		await search("scarf");
+		expect(searchResultIds()).toEqual(["uni:body_scarf"]);
+	});
+
+	it("opens the item view for a picked item and closes the overlay", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await openSearch();
+		await search("scarf");
+
+		await fireEvent.click(searchDialog().querySelector('[data-item-id="uni:body_scarf"]')!);
+
+		expect(screen.queryByRole("dialog")).toBeNull();
+		const view = itemView(container);
+		await vi.waitFor(() => expect(document.activeElement).toBe(view.querySelector(".view-name")));
+		await tick();
+		expect(document.activeElement).toBe(view.querySelector(".view-name"));
+	});
+
+	it("opens a picked rule set over the Rules grid", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		const { container } = render(ShopScreen);
+		flushSync();
+		await openSearch();
+		await search("party");
+
+		await fireEvent.click(searchDialog().querySelector(`[data-item-id="${RULE_ITEM.id}"]`)!);
+
+		expect(screen.queryByRole("dialog")).toBeNull();
+		const view = itemView(container);
+		await vi.waitFor(() => expect(document.activeElement).toBe(view.querySelector(".view-name")));
+
+		storeNavContext.current?.onBack();
+		flushSync();
+		expect(screen.getByRole("heading", { level: 2, name: "Rules" })).toBeInTheDocument();
+		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
+		await vi.waitFor(() => expect(document.activeElement).toBe(cardFor(container, RULE_ITEM.id)));
+	});
+
+	it("closes on Escape and leaves the feed as it was", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await openSearch();
+
+		await fireEvent.keyDown(searchDialog(), { key: "Escape" });
+
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(container.querySelector("[data-hero-id]")).toBeTruthy();
 	});
 });
