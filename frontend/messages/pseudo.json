@@ -422,7 +422,7 @@
 	"deck_name_classic": "[Çlàssîç ~~~]",
 	"deck_desc_classic": "[Théé stàñdàrd 108-çàrd déçk: ñümbérs 0 tö 9 îñ föür çölörs, plüs skîp, révérsé, +2, wîld åñd wîld +4. ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]",
 	"game_debt_target_you": "[ÝÖÛ]",
-	"game_debt_target": "{name}",
+	"game_debt_target": "{name}~~",
 	"director_title": "[Dîréçtör~~~~]",
 	"director_panel_label": "[Dîréçtör çöñtrölš~~~~~~~]",
 	"director_collapse": "[Çöllåpšé dîréçtör påñél~~~~~~~~~~]",
