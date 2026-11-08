@@ -63,46 +63,73 @@
 </script>
 
 <div class="shop-filters">
-	<label class="shop-filter">
-		<span class="shop-filter-label font-tiny">{rarityLabel}</span>
-		<select class="shop-filter-select font-tiny" data-filter="rarity" bind:value={rarity}>
-			<option value="all">{allLabel}</option>
-			{#each rarityOptions as option (option.value)}
-				<option value={option.value}>{option.label}</option>
-			{/each}
-		</select>
-	</label>
-
-	<label class="shop-filter shop-filter-search">
-		<span class="shop-filter-label font-tiny">{nameLabel}</span>
-		<input
-			class="shop-filter-input font-tiny"
-			data-filter="name"
-			type="search"
-			bind:value={query}
-		/>
-	</label>
-
-	{#if showSort}
-		<label class="shop-filter">
-			<span class="shop-filter-label font-tiny">{sortLabel}</span>
-			<select class="shop-filter-select font-tiny" data-filter="sort" bind:value={sort}>
-				{#each sortOptions as option (option.value)}
+	<div class="shop-filters-grid" data-sort={showSort ? "true" : "false"}>
+		<label class="shop-filter" data-filter-area="rarity">
+			<span class="shop-filter-label font-tiny">{rarityLabel}</span>
+			<select class="shop-filter-control font-tiny" data-filter="rarity" bind:value={rarity}>
+				<option value="all">{allLabel}</option>
+				{#each rarityOptions as option (option.value)}
 					<option value={option.value}>{option.label}</option>
 				{/each}
 			</select>
 		</label>
-	{/if}
+
+		<label class="shop-filter" data-filter-area="name">
+			<span class="shop-filter-label font-tiny">{nameLabel}</span>
+			<input
+				class="shop-filter-control font-tiny"
+				data-filter="name"
+				type="search"
+				bind:value={query}
+			/>
+		</label>
+
+		{#if showSort}
+			<label class="shop-filter" data-filter-area="sort">
+				<span class="shop-filter-label font-tiny">{sortLabel}</span>
+				<select class="shop-filter-control font-tiny" data-filter="sort" bind:value={sort}>
+					{#each sortOptions as option (option.value)}
+						<option value={option.value}>{option.label}</option>
+					{/each}
+				</select>
+			</label>
+		{/if}
+	</div>
 </div>
 
 <style>
+	/* INFO: the toolbar sits in panes of many widths, so it sizes off its own
+	   width: Name takes a full row when narrow, all three share one when wide. */
 	.shop-filters {
 		position: relative;
 		z-index: 1;
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-end;
-		gap: 0.75rem;
+		container-type: inline-size;
+	}
+
+	.shop-filters-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		grid-template-areas:
+			"name name"
+			"rarity sort";
+		align-items: end;
+		gap: 0.5rem 0.75rem;
+	}
+
+	.shop-filters-grid[data-sort="false"] {
+		grid-template-areas: "rarity name";
+	}
+
+	@container (min-width: 26rem) {
+		.shop-filters-grid {
+			grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr);
+			grid-template-areas: "rarity name sort";
+		}
+
+		.shop-filters-grid[data-sort="false"] {
+			grid-template-columns: minmax(0, 1fr) minmax(0, 2.5fr);
+			grid-template-areas: "rarity name";
+		}
 	}
 
 	.shop-filter {
@@ -112,27 +139,31 @@
 		min-width: 0;
 	}
 
+	.shop-filter[data-filter-area="rarity"] {
+		grid-area: rarity;
+	}
+
+	.shop-filter[data-filter-area="name"] {
+		grid-area: name;
+	}
+
+	.shop-filter[data-filter-area="sort"] {
+		grid-area: sort;
+	}
+
 	.shop-filter-label {
 		color: var(--text);
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
 	}
 
-	.shop-filter-select,
-	.shop-filter-input {
-		min-width: 8rem;
+	.shop-filter-control {
+		width: 100%;
+		min-width: 0;
 		padding: 0.35rem 0.45rem;
 		border: 1px solid var(--surface-deep);
 		border-radius: 0;
 		background: var(--surface);
 		color: var(--text-h);
-	}
-
-	.shop-filter-search {
-		flex: 1;
-	}
-
-	.shop-filter-input {
-		width: 100%;
 	}
 </style>

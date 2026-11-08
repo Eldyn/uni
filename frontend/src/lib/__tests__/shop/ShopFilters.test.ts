@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import ShopFilters from "$components/shop/ShopFilters.svelte";
+import filtersSource from "../../components/shop/ShopFilters.svelte?raw";
 
 afterEach(cleanup);
 
@@ -13,6 +14,26 @@ describe("ShopFilters", () => {
 		expect(container.querySelector('[data-filter="rarity"]')).toBeInTheDocument();
 		expect(container.querySelector('[data-filter="name"]')).toBeInTheDocument();
 		expect(container.querySelector('[data-filter="sort"]')).toBeInTheDocument();
+	});
+
+	it("places each control in its own grid area", () => {
+		const { container } = render(ShopFilters);
+
+		const area = (filter: string) =>
+			container.querySelector(`[data-filter="${filter}"]`)?.closest("[data-filter-area]");
+		expect(area("rarity")).toHaveAttribute("data-filter-area", "rarity");
+		expect(area("name")).toHaveAttribute("data-filter-area", "name");
+		expect(area("sort")).toHaveAttribute("data-filter-area", "sort");
+	});
+
+	it("lays the controls out on a grid sized by its own width, not by content", () => {
+		// jsdom has no layout, so the grid contract is pinned in the source.
+		const css = filtersSource.slice(filtersSource.indexOf("<style>"));
+
+		expect(css).toMatch(/\.shop-filters\s*\{[^}]*container-type:\s*inline-size;/);
+		expect(css).toMatch(/grid-template-areas:\s*"name name"\s*"rarity sort";/);
+		expect(css).toMatch(/@container \(min-width: [\d.]+rem\)[^@]*"rarity name sort"/);
+		expect(css).not.toMatch(/min-width:\s*8rem/);
 	});
 
 	it("leaves the sort select out when the list owns its order", () => {
