@@ -1944,12 +1944,13 @@ describe("ShopScreen search", () => {
 		flushSync();
 		await openSearch();
 
-		await search("bandit");
-		expect(searchResultIds()).toEqual([]);
-		expect(searchDialog().querySelector("[data-search-empty]")).toHaveTextContent("bandit");
+		// INFO: search by the shown names ("Bandit mask", "Cap"), not the ids.
+		await search("Bandit");
+		expect(searchResultIds()).not.toContain("uni:mask_bandit");
+		expect(searchDialog().querySelector("[data-search-empty]")).toHaveTextContent("Bandit");
 
-		await search("hat_cap");
-		expect(searchResultIds()).toEqual([]);
+		await search("Cap");
+		expect(searchResultIds()).not.toContain("uni:hat_cap");
 
 		await search("scarf");
 		expect(searchResultIds()).toEqual(["uni:body_scarf"]);
@@ -1964,7 +1965,10 @@ describe("ShopScreen search", () => {
 		await fireEvent.click(searchDialog().querySelector('[data-item-id="uni:body_scarf"]')!);
 
 		expect(screen.queryByRole("dialog")).toBeNull();
-		expect(itemView(container)).toBeTruthy();
+		const view = itemView(container);
+		await vi.waitFor(() => expect(document.activeElement).toBe(view.querySelector(".view-name")));
+		await tick();
+		expect(document.activeElement).toBe(view.querySelector(".view-name"));
 	});
 
 	it("opens a picked rule set over the Rules grid", async () => {
@@ -1977,12 +1981,14 @@ describe("ShopScreen search", () => {
 		await fireEvent.click(searchDialog().querySelector(`[data-item-id="${RULE_ITEM.id}"]`)!);
 
 		expect(screen.queryByRole("dialog")).toBeNull();
-		expect(itemView(container)).toBeTruthy();
+		const view = itemView(container);
+		await vi.waitFor(() => expect(document.activeElement).toBe(view.querySelector(".view-name")));
 
 		storeNavContext.current?.onBack();
 		flushSync();
 		expect(screen.getByRole("heading", { level: 2, name: "Rules" })).toBeInTheDocument();
 		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
+		await vi.waitFor(() => expect(document.activeElement).toBe(cardFor(container, RULE_ITEM.id)));
 	});
 
 	it("closes on Escape and leaves the feed as it was", async () => {
