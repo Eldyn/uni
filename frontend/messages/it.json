@@ -517,7 +517,7 @@
 	"shop_search_clear": "Cancella ricerca",
 	"shop_search_close": "Chiudi ricerca",
 	"shop_search_type_all": "Tutti",
-	"shop_search_results_count": "{count} risultati",
+	"shop_search_results_count": "Risultati: {count}",
 	"shop_view_isolated": "Isolato",
 	"shop_view_onme": "Su di me",
 	"shop_view_game": "Gioco",

@@ -517,7 +517,7 @@
 	"shop_search_clear": "검색 지우기",
 	"shop_search_close": "검색 닫기",
 	"shop_search_type_all": "전체",
-	"shop_search_results_count": "결과 {count}개",
+	"shop_search_results_count": "결과: {count}",
 	"shop_view_isolated": "단독",
 	"shop_view_onme": "착용",
 	"shop_view_game": "게임",

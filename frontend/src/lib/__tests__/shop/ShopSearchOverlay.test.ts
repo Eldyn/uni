@@ -146,7 +146,7 @@ describe("ShopSearchOverlay", () => {
 		await fireEvent.click(dialog().querySelector('[data-search-type="rules"]')!);
 
 		const live = dialog().querySelector("[aria-live]");
-		expect(live).toHaveTextContent("2 results");
+		expect(live).toHaveTextContent("Results: 2");
 	});
 
 	it("shows the query and a clear button when nothing matches", async () => {

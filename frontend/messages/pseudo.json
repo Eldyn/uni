@@ -517,7 +517,7 @@
 	"shop_search_clear": "[Çléår šéårçh~~~~]",
 	"shop_search_close": "[Çlöšé šéårçh~~~~]",
 	"shop_search_type_all": "[Åll~~~~]",
-	"shop_search_results_count": "[{count} réšülts~~~~~~~]",
+	"shop_search_results_count": "[Réšülts: {count}~~~~~~]",
 	"shop_view_isolated": "[Îšölåtéd~~~]",
 	"shop_view_onme": "[Öñ mé~~]",
 	"shop_view_game": "[Gåmé~~]",
