@@ -46,6 +46,7 @@ const ENTRIES: SearchEntry[] = [
 ];
 
 const TYPES: ShopType[] = ["avatar", "rules"];
+const ALL_TYPES: ShopType[] = ["avatar", "cards", "board", "fx", "background", "rules"];
 
 function renderOverlay(onclose = vi.fn()) {
 	const result = render(SearchOverlayProbe, {
@@ -252,6 +253,99 @@ describe("ShopSearchOverlay", () => {
 		} finally {
 			vi.unstubAllGlobals();
 		}
+	});
+
+	it("keeps every type chip in the tab order and scrolls the chosen one into view", async () => {
+		const scrollIntoView = vi.fn();
+		HTMLElement.prototype.scrollIntoView = scrollIntoView;
+		try {
+			render(SearchOverlayProbe, {
+				props: { entries: ENTRIES, types: ALL_TYPES, onclose: vi.fn() }
+			});
+			const chips = [...dialog().querySelectorAll<HTMLButtonElement>("[data-search-type]")];
+
+			expect(chips).toHaveLength(ALL_TYPES.length + 1);
+			for (const chip of chips) {
+				expect(chip.tagName).toBe("BUTTON");
+				expect(chip).not.toHaveAttribute("tabindex", "-1");
+				expect(chip).toBeVisible();
+			}
+
+			const rules = dialog().querySelector<HTMLElement>('[data-search-type="rules"]')!;
+			await fireEvent.click(rules);
+			await tick();
+
+			expect(scrollIntoView).toHaveBeenCalled();
+			expect(scrollIntoView.mock.contexts.at(-1)).toBe(rules);
+			expect(scrollIntoView.mock.calls.at(-1)?.[0]).toMatchObject({
+				block: "nearest",
+				inline: "nearest"
+			});
+		} finally {
+			delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+		}
+	});
+
+	it("fades the chip row edges that hide more chips", async () => {
+		renderOverlay();
+		const row = dialog().querySelector<HTMLElement>(".search-chips")!;
+		Object.defineProperty(row, "scrollWidth", { configurable: true, value: 600 });
+		Object.defineProperty(row, "clientWidth", { configurable: true, value: 300 });
+
+		row.scrollLeft = 0;
+		await fireEvent.scroll(row);
+		expect(row).not.toHaveAttribute("data-overflow-start");
+		expect(row).toHaveAttribute("data-overflow-end");
+
+		row.scrollLeft = 300;
+		await fireEvent.scroll(row);
+		expect(row).toHaveAttribute("data-overflow-start");
+		expect(row).not.toHaveAttribute("data-overflow-end");
+
+		const css = overlaySource.slice(overlaySource.indexOf("<style>"));
+		expect(css).toMatch(/\.search-chips\s*\{[^}]*mask-image:/);
+		expect(css).toMatch(/\.search-chips\s*\{[^}]*scroll-snap-type:\s*x/);
+		expect(css).toMatch(/\.search-chips\[data-overflow-start\]/);
+		expect(css).toMatch(/\.search-chips\[data-overflow-end\]/);
+	});
+
+	it("clears only the typed text from the field's own clear button", async () => {
+		renderOverlay();
+		expect(dialog().querySelector("[data-search-field-clear]")).toBeNull();
+
+		await fireEvent.click(dialog().querySelector('[data-search-type="rules"]')!);
+		await typeQuery("party");
+		const fieldClear = dialog().querySelector<HTMLElement>("[data-search-field-clear]")!;
+		expect(fieldClear).toHaveAccessibleName("Clear search");
+
+		await fireEvent.click(fieldClear);
+		await tick();
+
+		expect(input().value).toBe("");
+		expect(document.activeElement).toBe(input());
+		expect(dialog().querySelector('[data-search-type="rules"]')).toHaveAttribute(
+			"aria-pressed",
+			"true"
+		);
+		expect(overlaySource).toMatch(/::-webkit-search-cancel-button\s*\{[^}]*display:\s*none;/);
+	});
+
+	it("gives the close and clear buttons at least a 44px hit area", () => {
+		const css = overlaySource.slice(overlaySource.indexOf("<style>"));
+		for (const selector of [".search-close", ".search-field-clear", ".search-clear"]) {
+			const escaped = selector.replace(".", "\\.");
+			const rule = css.match(new RegExp(`${escaped}\\s*\\{[^}]*\\}`))![0];
+			expect(rule, selector).toMatch(/min-width:\s*(4[4-9]|[5-9]\d)px;/);
+			expect(rule, selector).toMatch(/min-height:\s*(4[4-9]|[5-9]\d)px;/);
+		}
+	});
+
+	it("compacts the header in short viewports so results stay in view", () => {
+		const shortQuery = overlaySource.indexOf("@media (max-height: 599px)");
+		expect(shortQuery).toBeGreaterThan(-1);
+		const shortRules = overlaySource.slice(shortQuery);
+		expect(shortRules).toMatch(/\.search-header\s*\{[^}]*grid-template-areas:/);
+		expect(shortRules).toMatch(/\.search-empty\s*\{[^}]*padding:/);
 	});
 
 	it("goes full screen in the bottom-bar layout and centres a panel on the rail", () => {

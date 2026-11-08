@@ -32,11 +32,15 @@
 	} = $props();
 
 	const titleId = $props.id();
+	const CHIP_EDGE_TOLERANCE_PX = 1;
 
 	let query = $state("");
 	let typeFilter = $state<ShopType | "all">("all");
 	let sort = $state<ShopSort>("popular");
 	let inputEl: HTMLInputElement | undefined = $state();
+	let chipRow: HTMLElement | undefined = $state();
+	let chipsHiddenBefore = $state(false);
+	let chipsHiddenAfter = $state(false);
 
 	const title = $derived(shopItemText("shop_search_title", "Search the shop", locale));
 	const placeholder = $derived(
@@ -87,7 +91,44 @@
 	function clearSearch(): void {
 		query = "";
 		typeFilter = "all";
+		if (chipRow) chipRow.scrollLeft = 0;
 		inputEl?.focus();
+	}
+
+	function clearQuery(): void {
+		query = "";
+		inputEl?.focus();
+	}
+
+	function prefersReducedMotion(): boolean {
+		return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+	}
+
+	function selectType(id: ShopType | "all", chip: HTMLElement): void {
+		typeFilter = id;
+		chip.scrollIntoView?.({
+			block: "nearest",
+			inline: "nearest",
+			behavior: prefersReducedMotion() ? "auto" : "smooth"
+		});
+	}
+
+	/** Marks the chip row edges that hide more chips, so CSS can fade them. */
+	function chipOverflowCue(row: HTMLElement): () => void {
+		const update = (): void => {
+			const hiddenAfter = row.scrollWidth - row.clientWidth - row.scrollLeft;
+			chipsHiddenBefore = row.scrollLeft > CHIP_EDGE_TOLERANCE_PX;
+			chipsHiddenAfter = hiddenAfter > CHIP_EDGE_TOLERANCE_PX;
+		};
+		update();
+		row.addEventListener("scroll", update, { passive: true });
+		const resizeObserver =
+			typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+		resizeObserver?.observe(row);
+		return () => {
+			row.removeEventListener("scroll", update);
+			resizeObserver?.disconnect();
+		};
 	}
 
 	/**
@@ -130,7 +171,7 @@
 		data-search-type={id}
 		aria-pressed={typeFilter === id}
 		style="--chip-colour: {colour}"
-		onclick={() => (typeFilter = id)}>{label}</button
+		onclick={(event) => selectType(id, event.currentTarget)}>{label}</button
 	>
 {/snippet}
 
@@ -142,43 +183,60 @@
 	contentClass="shop-search-panel pixel-bordered"
 >
 	<header class="search-header">
-		<div class="search-title-row">
-			<h2 class="search-title" id={titleId}>{title}</h2>
-			<button type="button" class="search-close" aria-label={closeLabel} onclick={onclose}>
-				<span class="pia pixelart-icons-font-close" aria-hidden="true"></span>
-			</button>
+		<h2 class="search-title" id={titleId}>{title}</h2>
+		<button type="button" class="search-close" aria-label={closeLabel} onclick={onclose}>
+			<span class="pia pixelart-icons-font-close" aria-hidden="true"></span>
+		</button>
+
+		<div class="search-field">
+			<input
+				class="search-input"
+				data-search-input
+				type="search"
+				enterkeyhint="search"
+				autocomplete="off"
+				aria-label={placeholder}
+				{placeholder}
+				bind:this={inputEl}
+				bind:value={query}
+			/>
+			{#if query.length > 0}
+				<button
+					type="button"
+					class="search-field-clear"
+					data-search-field-clear
+					aria-label={clearLabel}
+					onclick={clearQuery}
+				>
+					<span class="pia pixelart-icons-font-close" aria-hidden="true"></span>
+				</button>
+			{/if}
 		</div>
 
-		<input
-			class="search-input"
-			data-search-input
-			type="search"
-			enterkeyhint="search"
-			autocomplete="off"
-			aria-label={placeholder}
-			{placeholder}
-			bind:this={inputEl}
-			bind:value={query}
-		/>
+		<div
+			class="search-chips"
+			role="group"
+			aria-label={typesLabel}
+			data-overflow-start={chipsHiddenBefore ? "" : undefined}
+			data-overflow-end={chipsHiddenAfter ? "" : undefined}
+			bind:this={chipRow}
+			{@attach chipOverflowCue}
+		>
+			{@render typeChip("all", allLabel, "var(--accent)")}
+			{#each types as type (type)}
+				{@const meta = SHOP_TYPE_META[type]}
+				{@render typeChip(type, shopItemText(meta.labelKey, meta.fallback, locale), meta.color)}
+			{/each}
+		</div>
 
-		<div class="search-controls">
-			<div class="search-chips" role="group" aria-label={typesLabel}>
-				{@render typeChip("all", allLabel, "var(--accent)")}
-				{#each types as type (type)}
-					{@const meta = SHOP_TYPE_META[type]}
-					{@render typeChip(type, shopItemText(meta.labelKey, meta.fallback, locale), meta.color)}
+		<label class="search-sort">
+			<span class="search-sort-label font-tiny">{sortLabel}</span>
+			<select class="search-sort-select font-tiny" data-search-sort bind:value={sort}>
+				{#each sortOptions as option (option.value)}
+					<option value={option.value}>{option.label}</option>
 				{/each}
-			</div>
-
-			<label class="search-sort">
-				<span class="search-sort-label font-tiny">{sortLabel}</span>
-				<select class="search-sort-select font-tiny" data-search-sort bind:value={sort}>
-					{#each sortOptions as option (option.value)}
-						<option value={option.value}>{option.label}</option>
-					{/each}
-				</select>
-			</label>
-		</div>
+			</select>
+		</label>
 
 		<p class="search-count font-tiny" aria-live="polite" aria-atomic="true">{countLabel}</p>
 	</header>
@@ -257,20 +315,20 @@
 	}
 
 	.search-header {
-		display: flex;
+		display: grid;
 		flex: none;
-		flex-direction: column;
-		gap: var(--space-2);
-	}
-
-	.search-title-row {
-		display: flex;
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-areas:
+			"title close"
+			"field field"
+			"chips chips"
+			"count sort";
 		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-2);
+		gap: var(--space-2) var(--space-3);
 	}
 
 	.search-title {
+		grid-area: title;
 		margin: 0;
 		font-family: var(--pypx);
 		font-weight: 800;
@@ -281,12 +339,12 @@
 	}
 
 	.search-close {
+		grid-area: close;
 		display: inline-flex;
-		flex: none;
 		align-items: center;
 		justify-content: center;
-		width: 44px;
-		height: 44px;
+		min-width: 48px;
+		min-height: 48px;
 		padding: 0;
 		border: 2px solid var(--border);
 		background: var(--surface-deep);
@@ -299,15 +357,26 @@
 		border-color: var(--accent);
 	}
 
+	.search-field {
+		grid-area: field;
+		position: relative;
+		min-width: 0;
+	}
+
 	.search-input {
 		width: 100%;
 		min-height: 44px;
-		padding: var(--space-2) var(--space-3);
+		padding: var(--space-2) var(--space-12) var(--space-2) var(--space-3);
 		border: 2px solid var(--border);
 		border-radius: 0;
 		background: var(--surface);
 		color: var(--text-h);
 		font-size: 1rem;
+	}
+
+	.search-input::-webkit-search-cancel-button {
+		display: none;
+		-webkit-appearance: none;
 	}
 
 	.search-input:focus-visible {
@@ -316,21 +385,55 @@
 		border-color: var(--accent);
 	}
 
-	.search-controls {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-end;
-		gap: var(--space-2) var(--space-3);
+	.search-field-clear {
+		position: absolute;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 44px;
+		min-height: 44px;
+		padding: 0;
+		border: none;
+		background: transparent;
+		color: var(--text);
+		font-size: 1.25rem;
+		cursor: pointer;
+	}
+
+	.search-field-clear:hover {
+		color: var(--text-h);
 	}
 
 	.search-chips {
+		--chip-fade-start: 0px;
+		--chip-fade-end: 0px;
+		grid-area: chips;
 		display: flex;
-		flex: 1 1 18rem;
 		gap: var(--space-2);
 		min-width: 0;
 		overflow-x: auto;
 		overscroll-behavior-x: contain;
+		scroll-snap-type: x proximity;
+		scroll-padding-inline: var(--space-8);
 		scrollbar-width: none;
+		mask-image: linear-gradient(
+			to right,
+			transparent 0,
+			black var(--chip-fade-start),
+			black calc(100% - var(--chip-fade-end)),
+			transparent 100%
+		);
+	}
+
+	.search-chips[data-overflow-start] {
+		--chip-fade-start: var(--space-8);
+	}
+
+	.search-chips[data-overflow-end] {
+		--chip-fade-end: var(--space-8);
 	}
 
 	.search-chips::-webkit-scrollbar {
@@ -349,6 +452,7 @@
 		text-transform: uppercase;
 		white-space: nowrap;
 		cursor: pointer;
+		scroll-snap-align: start;
 	}
 
 	.search-chip:hover {
@@ -367,10 +471,11 @@
 	}
 
 	.search-sort {
+		grid-area: sort;
 		display: flex;
-		flex: none;
-		flex-direction: column;
-		gap: var(--space-1);
+		align-items: center;
+		gap: var(--space-2);
+		justify-self: end;
 	}
 
 	.search-sort-label {
@@ -390,6 +495,7 @@
 	}
 
 	.search-count {
+		grid-area: count;
 		margin: 0;
 		color: var(--text);
 		letter-spacing: 0.06em;
@@ -435,7 +541,66 @@
 	}
 
 	.search-clear {
-		min-height: 44px;
+		min-width: 48px;
+		min-height: 48px;
 		padding: 0 var(--space-4);
+	}
+
+	/* INFO: a short rail viewport (landscape phone) puts the title, field,
+	   sort and close on one row and the chips beside the count on the next,
+	   so the header stays two rows tall and the results keep the space. */
+	@media (max-height: 599px) {
+		:global(.modal-overlay.shop-search-overlay) {
+			padding: var(--space-2);
+		}
+
+		:global(.modal-content.shop-search-panel) {
+			gap: var(--space-2);
+			padding: var(--space-2) var(--space-3);
+		}
+
+		.search-header {
+			grid-template-columns: auto minmax(0, 1fr) auto auto;
+			grid-template-areas:
+				"title field sort close"
+				"chips chips chips count";
+		}
+
+		.search-title {
+			max-width: 12rem;
+			overflow: hidden;
+			font-size: 0.85rem;
+			white-space: nowrap;
+			text-overflow: ellipsis;
+		}
+
+		/* INFO: hidden from sight only; it still names the select. */
+		.search-sort-label {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+
+		.search-sort-select {
+			min-width: 8rem;
+		}
+
+		.search-count {
+			justify-self: end;
+			white-space: nowrap;
+		}
+
+		.search-results {
+			grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+			gap: var(--space-2);
+		}
+
+		.search-empty {
+			gap: var(--space-2);
+			padding: var(--space-3) var(--space-4);
+		}
 	}
 </style>
