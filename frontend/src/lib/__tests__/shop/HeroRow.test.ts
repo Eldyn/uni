@@ -315,6 +315,14 @@ describe("HeroRow", () => {
 		expect(css).toMatch(/\[data-size="small"\] \.rule-hero-mods\s*\{[^}]*display:\s*none;/);
 	});
 
+	it("keeps the badge text off the rarity colour so it stays readable", () => {
+		const badgeRule = styleSource(ruleSetHeroSource).match(/\.rule-hero-badge\s*\{[^}]*\}/)![0];
+
+		expect(badgeRule).toMatch(/--pc-fill:\s*var\(--surface-deep\);/);
+		expect(badgeRule).toMatch(/--pc-border:\s*var\(--rarity-colour\);/);
+		expect(badgeRule).toMatch(/\scolor:\s*var\(--text-h\);/);
+	});
+
 	it("marks an owned rule-set hero instead of showing its price", () => {
 		const { container } = renderEntries(
 			[{ kind: "rule", item: PARTY_RULES }],

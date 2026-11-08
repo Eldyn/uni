@@ -104,7 +104,7 @@
 		letter-spacing: 0.08em;
 		--pc-fill: var(--surface-deep);
 		--pc-border: var(--rarity-colour);
-		color: var(--rarity-colour);
+		color: var(--text-h);
 	}
 
 	.rule-hero-name {
