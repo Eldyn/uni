@@ -11,6 +11,8 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Added
 
+- **Shop search and sort** — a search overlay finds items and rule sets, with a type filter and a newest, price or popular sort. Type grids get the same sort control.
+- **Rules row and rule set heroes on Home** — the Shop Home shows a Rules row, and a featured hero can now name a rule set. The rule set mod count text no longer depends on singular or plural.
 - **Customisation hub** — the Wardrobe entry point becomes My Collection at `/collection`, a Bedrock-style shelf with a left category list and a right live preview: avatar slots, Table cosmetics (card face, card back, playmat) and rule sets. Avatar categories open the wardrobe editor with the slot preselected, table items equip through `/cosmetics/me`, unowned rules link to the Shop, and every category starts with a "For you" row from `/shop/popular`. Item tiles are squares with the rarity colour darkened behind the art.
 - **Shop purchase confirmation** — selecting an item opens a modal with name, rarity, price, balance and balance after, CONFIRM and CANCEL; a guest sees Register. TRY ON is removed because the shop stage previews live.
 - **Creative card control** — give, move, transfer, remove, replace and swap hands now change the match, with a host-only Cards panel. The director flag follows host transfer, x-ray is a server-backed director op, scenes apply active colour, turn owner, direction and pending debt, and script `draw`/`pass` intents run.
