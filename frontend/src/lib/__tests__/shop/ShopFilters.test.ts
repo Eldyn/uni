@@ -40,7 +40,7 @@ describe("ShopFilters", () => {
 			...(container.querySelector('[data-filter="sort"]') as HTMLSelectElement).options
 		].map((option) => option.value);
 
-		expect(values).toEqual(["popular", "wishlist", "price", "name"]);
+		expect(values).toEqual(["popular", "newest", "priceAsc", "priceDesc"]);
 	});
 
 	it("starts with every item, no search and the popular order", () => {
@@ -61,8 +61,8 @@ describe("ShopFilters", () => {
 		expect(rarity.value).toBe("epic");
 
 		const sort = container.querySelector<HTMLSelectElement>('[data-filter="sort"]')!;
-		await fireEvent.change(sort, { target: { value: "price" } });
-		expect(sort.value).toBe("price");
+		await fireEvent.change(sort, { target: { value: "priceDesc" } });
+		expect(sort.value).toBe("priceDesc");
 
 		const name = container.querySelector<HTMLInputElement>('[data-filter="name"]')!;
 		await fireEvent.input(name, { target: { value: "cap" } });

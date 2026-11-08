@@ -900,7 +900,6 @@ describe("ShopScreen", () => {
 		flushSync();
 		await fireEvent.click(typeTile(container, "avatar"));
 
-		expect(container.querySelector('[data-filter="sort"]')).toBeNull();
 		const rarity = container.querySelector<HTMLSelectElement>('[data-filter="rarity"]')!;
 		await fireEvent.change(rarity, { target: { value: "common" } });
 
@@ -910,6 +909,80 @@ describe("ShopScreen", () => {
 		await fireEvent.input(name, { target: { value: "cap" } });
 
 		expect(cardIds(container)).toEqual(["uni:hat_cap"]);
+	});
+
+	it("matches the name search without regard to accents or case", async () => {
+		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(typeTile(container, "rules"));
+
+		const name = container.querySelector<HTMLInputElement>('[data-filter="name"]')!;
+		await fireEvent.input(name, { target: { value: "PÄRTY" } });
+
+		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
+	});
+
+	it("sorts a type grid by price and by newest", async () => {
+		const prices = [
+			"uni:mask_bandit",
+			"uni:body_scarf",
+			"uni:motif_patches",
+			"uni:set_suit",
+			"uni:hat_cap",
+			"uni:hat_float",
+			"uni:eyes_wide"
+		];
+		setCatalogueForTest(
+			fixtureWith({
+				...Object.fromEntries(prices.map((id, index) => [id, { price: index + 1 }])),
+				"uni:set_suit": { price: 4, added: isoFromNow(-1) },
+				"uni:hat_cap": { price: 5, added: isoFromNow(-5) },
+				"uni:hat_float": { price: 6, added: isoFromNow(-45) }
+			})
+		);
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(typeTile(container, "avatar"));
+		const sort = container.querySelector<HTMLSelectElement>('[data-filter="sort"]')!;
+
+		await fireEvent.change(sort, { target: { value: "priceAsc" } });
+		expect(cardIds(container)).toEqual([...prices, "uni:neon"]);
+
+		await fireEvent.change(sort, { target: { value: "priceDesc" } });
+		expect(cardIds(container)).toEqual([...[...prices].reverse(), "uni:neon"]);
+
+		await fireEvent.change(sort, { target: { value: "newest" } });
+		expect(cardIds(container).slice(0, 3)).toEqual([
+			"uni:set_suit",
+			"uni:hat_cap",
+			"uni:hat_float"
+		]);
+	});
+
+	it("keeps the sort control off the feeds that own their order", () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		setFeed("cheapest");
+
+		expect(container.querySelector('[data-filter="sort"]')).toBeNull();
+	});
+
+	it("resets the sort to popular when another feed is picked", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(typeTile(container, "avatar"));
+		const sort = container.querySelector<HTMLSelectElement>('[data-filter="sort"]')!;
+		await fireEvent.change(sort, { target: { value: "priceDesc" } });
+
+		setFeed("cheapest");
+		setFeed("home");
+		await fireEvent.click(typeTile(container, "avatar"));
+
+		expect(container.querySelector<HTMLSelectElement>('[data-filter="sort"]')!.value).toBe(
+			"popular"
+		);
+		expect(cardIds(container)).toEqual([...AVATAR_TYPE_IDS, "uni:neon"]);
 	});
 
 	it("moves focus to the grid title after a type tile opens it", async () => {

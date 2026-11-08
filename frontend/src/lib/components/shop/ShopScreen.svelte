@@ -39,6 +39,8 @@
 	import MarketplaceCard from "$components/shop/MarketplaceCard.svelte";
 	import ShopFilters from "$components/shop/ShopFilters.svelte";
 	import type { ShopRarityFilter } from "$components/shop/ShopFilters.svelte";
+	import { matchesQuery, searchEntries } from "$lib/shop/shopSearch";
+	import type { SearchEntry, ShopSort } from "$lib/shop/shopSearch";
 	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
 	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 	import ItemView from "$components/shop/ItemView.svelte";
@@ -98,6 +100,8 @@
 	/** Grid filters: they apply to every grid view, not only the type ones. */
 	let rarity = $state<ShopRarityFilter>("all");
 	let query = $state("");
+	/** Only the type grids sort; every feed keeps its own order. */
+	let sort = $state<ShopSort>("popular");
 	/** The entry the item view shows in place of the feed, or null. */
 	let itemView = $state<ShopEntry | null>(null);
 	type ScrollMark = { element: HTMLElement; top: number };
@@ -200,11 +204,6 @@
 		return shopItemText(`shop_palette_${palette.id.replaceAll(":", "_")}`, palette.name, locale);
 	}
 
-	function matchesQuery(name: string): boolean {
-		const needle = query.trim().toLocaleLowerCase(locale);
-		return needle.length === 0 || name.toLocaleLowerCase(locale).includes(needle);
-	}
-
 	function matchesRarity(value: Rarity): boolean {
 		return rarity === "all" || value === rarity;
 	}
@@ -227,11 +226,32 @@
 	/** Palettes are character colours, so they shelf after the Avatar items. */
 	const paletteShelf = $derived(typeFeed === "avatar" ? paletteCards : []);
 
-	/** The grid's cards after the toolbar's rarity and name filters. */
+	/** The grid's shop entries after the rarity and name filters; type grids sort. */
+	const filteredSource = $derived.by((): ShopEntry[] => {
+		const matching = gridSource.filter(
+			(item) => matchesRarity(item.rarity) && matchesQuery(itemName(item), query)
+		);
+		const keepsViewOrder = typeFeed === null || (sort === "popular" && popularOrder.length === 0);
+		if (keepsViewOrder) return matching;
+		const entries = matching.map((item): SearchEntry =>
+			isRuleSetItem(item) ? { kind: "rule", item } : { kind: "item", item }
+		);
+		return searchEntries(entries, {
+			query: "",
+			type: "all",
+			sort,
+			popularOrder,
+			nowMs,
+			nameOf: (entry) => itemName(entry.item)
+		}).map((entry) => entry.item);
+	});
+
+	/** The grid's cards: filtered entries, then the palette shelf in its own order. */
 	const gridEntries = $derived<GridEntry[]>([
-		...gridSource.filter((item) => matchesRarity(item.rarity) && matchesQuery(itemName(item))),
+		...filteredSource,
 		...paletteShelf.filter(
-			(palette) => matchesRarity(paletteRarity(palette)) && matchesQuery(paletteName(palette))
+			(palette) =>
+				matchesRarity(paletteRarity(palette)) && matchesQuery(paletteName(palette), query)
 		)
 	]);
 
@@ -252,6 +272,7 @@
 		themeRowId = null;
 		rarity = "all";
 		query = "";
+		sort = "popular";
 		storeShopSpace.feed = next;
 	}
 
@@ -635,7 +656,7 @@
 				onpalettes={() => openType("avatar")}
 			/>
 		{:else}
-			<ShopFilters bind:rarity bind:query showSort={false} />
+			<ShopFilters bind:rarity bind:query bind:sort showSort={typeFeed !== null} />
 			<FeedGrid title={gridTitle} items={gridEntries} card={gridCard} empty={gridEmptyLabel} />
 		{/if}
 	</main>
