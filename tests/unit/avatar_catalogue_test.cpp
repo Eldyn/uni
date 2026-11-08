@@ -419,6 +419,97 @@ TEST_CASE("avatar catalogue: IsBuyable follows starter, flags and the window") {
     }
 }
 
+namespace {
+
+/* 2026-12-01T00:00:00Z and 2026-12-08T00:00:00Z, the sale window below. */
+constexpr std::int64_t kSaleFrom = 1796083200;
+constexpr std::int64_t kSaleUntil = 1796688000;
+
+json SaleJson(int price, const std::string& from, const std::string& until) {
+    return json{{"price", price}, {"from", from}, {"until", until}};
+}
+
+json DocWithSale(const json& sale) {
+    json doc = ValidDoc();
+    ItemAt(doc, "uni:hat_cap")["sale"] = sale;
+    return doc;
+}
+
+}  // namespace
+
+TEST_CASE("avatar catalogue: parses sale and secret") {
+    json doc = DocWithSale(
+        SaleJson(60, "2026-12-01T00:00:00Z", "2026-12-08T00:00:00Z"));
+    json secret_doc = ValidDoc();
+    ItemAt(secret_doc, "uni:hat_cap")["secret"] = json{{"hint", "find me"}};
+
+    const Catalogue on_sale = Catalogue::Parse(doc);
+    const Item* hat = on_sale.FindItem("uni:hat_cap");
+    REQUIRE(hat != nullptr);
+    REQUIRE(hat->sale.has_value());
+    CHECK(hat->sale->price == 60);
+    CHECK(hat->sale->from == "2026-12-01T00:00:00Z");
+    CHECK(hat->sale->until == "2026-12-08T00:00:00Z");
+    CHECK_FALSE(hat->secret);
+
+    const Catalogue hidden = Catalogue::Parse(secret_doc);
+    CHECK(hidden.FindItem("uni:hat_cap")->secret);
+    CHECK_FALSE(hidden.FindItem("uni:hat_cap")->sale.has_value());
+
+    const Item* plain = on_sale.FindItem("uni:eyes_dot");
+    REQUIRE(plain != nullptr);
+    CHECK_FALSE(plain->sale.has_value());
+    CHECK_FALSE(plain->secret);
+}
+
+TEST_CASE("avatar catalogue: rejects a bad sale") {
+    SUBCASE("until equals from") {
+        CHECK_THROWS_AS(
+            Catalogue::Parse(DocWithSale(SaleJson(
+                60, "2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z"))),
+            std::runtime_error);
+    }
+    SUBCASE("until before from") {
+        CHECK_THROWS_AS(
+            Catalogue::Parse(DocWithSale(SaleJson(
+                60, "2026-12-08T00:00:00Z", "2026-12-01T00:00:00Z"))),
+            std::runtime_error);
+    }
+    SUBCASE("sale price not below the list price") {
+        CHECK_THROWS_AS(
+            Catalogue::Parse(DocWithSale(SaleJson(
+                80, "2026-12-01T00:00:00Z", "2026-12-08T00:00:00Z"))),
+            std::runtime_error);
+    }
+    SUBCASE("unparsable date") {
+        CHECK_THROWS_AS(
+            Catalogue::Parse(DocWithSale(
+                SaleJson(60, "next week", "2026-12-08T00:00:00Z"))),
+            std::runtime_error);
+    }
+}
+
+TEST_CASE("avatar catalogue: PriceAt follows the sale window") {
+    const Catalogue catalogue = Catalogue::Parse(DocWithSale(
+        SaleJson(60, "2026-12-01T00:00:00Z", "2026-12-08T00:00:00Z")));
+
+    CHECK(catalogue.PriceAt("uni:hat_cap", kSaleFrom) == 60);
+    CHECK(catalogue.PriceAt("uni:hat_cap", kSaleUntil - 1) == 60);
+    CHECK(catalogue.PriceAt("uni:hat_cap", kSaleUntil) == 80);
+    CHECK(catalogue.PriceAt("uni:hat_cap", kSaleFrom - 1) == 80);
+    CHECK(catalogue.PriceAt("uni:neon", kSaleFrom) == 250);
+    CHECK_FALSE(catalogue.PriceAt("uni:nope", kSaleFrom).has_value());
+}
+
+TEST_CASE("avatar catalogue: a secret item is never buyable") {
+    json doc = ValidDoc();
+    ItemAt(doc, "uni:hat_cap")["secret"] = json{{"hint", "find me"}};
+    const Catalogue catalogue = Catalogue::Parse(doc);
+
+    CHECK_FALSE(catalogue.IsBuyable("uni:hat_cap", kSaleFrom));
+    CHECK_FALSE(catalogue.IsBuyable("uni:hat_cap", 0));
+}
+
 TEST_CASE("avatar catalogue: the real avatar/catalogue folder loads") {
     const fs::path root = ProjectRoot();
     REQUIRE_FALSE(root.empty());

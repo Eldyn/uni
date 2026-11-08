@@ -23,6 +23,13 @@
 
 namespace uni::avatar {
 
+/** @brief A timed price cut: `from` inclusive, `until` exclusive (ISO UTC). */
+struct SaleWindow {
+    int price = 0;
+    std::string from;
+    std::string until;
+};
+
 /**
  * @brief One catalogue item, restricted to the fields the server reasons about.
  *
@@ -45,6 +52,8 @@ struct Item {
     std::string available_from;
     std::string available_until;
     std::vector<std::string> shapes;
+    std::optional<SaleWindow> sale;
+    bool secret = false;
 };
 
 /** @brief One color a player can pick: a namespaced id and a `#rrggbb` hex. */
@@ -133,7 +142,8 @@ class Catalogue {
      *
      * A palette id is buyable when it is not a starter and has a price above
      * zero. False for starters, hidden or unlisted items, items outside their
-     * `available_from` / `available_until` window, and unknown ids.
+     * `available_from` / `available_until` window, secret items, and unknown
+     * ids.
      */
     bool IsBuyable(const std::string& item_id, std::int64_t now_unix) const;
 
@@ -143,6 +153,14 @@ class Catalogue {
      * `std::nullopt` when `id` is neither, so a removed entry has no price.
      */
     std::optional<int> PriceOf(const std::string& id) const;
+
+    /**
+     * @brief The price to charge at `now_unix`.
+     *
+     * The sale price while `from <= now < until`, else the same value as
+     * `PriceOf`.
+     */
+    std::optional<int> PriceAt(std::string_view id, std::int64_t now_unix) const;
 
     /** @brief Ids of every `starter` item, in catalogue order. */
     std::vector<std::string> StarterItemIds() const;
