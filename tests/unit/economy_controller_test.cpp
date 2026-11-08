@@ -322,12 +322,12 @@ struct EconomyTestServer {
     uWS::Loop* loop{nullptr};
     us_listen_socket_t* listen_socket{nullptr};
 
-    EconomyTestServer() {
+    explicit EconomyTestServer(const json& catalogue_doc = ValidDoc()) {
         setenv("JWT_SECRET", "test-jwt-secret", 1);
         setenv("PASSWORD_PEPPER", "test-password-pepper", 1);
         (void)Database::Get().RunMigrations();
 
-        catalogue = std::make_shared<Catalogue>(Catalogue::Parse(ValidDoc()));
+        catalogue = std::make_shared<Catalogue>(Catalogue::Parse(catalogue_doc));
         economy = std::make_shared<EconomyService>(Database::Get(), *catalogue);
 
         std::promise<void> bound;
@@ -520,6 +520,21 @@ TEST_CASE("economy controller: buying a hidden item is 410 not_available") {
 
     const auto res = Curl("POST", kBuyPath, user.cookies,
                           BuyBody("uni:hat_hidden", "req-hidden"));
+    REQUIRE(res.status == 410);
+    CHECK(res.body["error"] == "not_available");
+}
+
+TEST_CASE("economy controller: buying a secret item is 410 not_available") {
+    json doc = ValidDoc();
+    for (json& item : doc["items"]) {
+        if (item["id"] == "uni:hat_cap") item["secret"] = json{{"hint", "x"}};
+    }
+    EconomyTestServer server(doc);
+    const TestUser user = RegisterUser(Name("secret"));
+    REQUIRE(server.economy->Credit(user.username, 500, "grant", "seed", 1000));
+
+    const auto res = Curl("POST", kBuyPath, user.cookies,
+                          BuyBody("uni:hat_cap", "req-secret"));
     REQUIRE(res.status == 410);
     CHECK(res.body["error"] == "not_available");
 }

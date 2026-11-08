@@ -9,6 +9,7 @@
 	import ItemDetail from "$components/shop/ItemDetail.svelte";
 	import PalettePreview from "$components/shop/PalettePreview.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
+	import { effectivePrice } from "$lib/avatar/catalogue";
 	import { palettePrice } from "$lib/avatar/palettes";
 	import { BUY_FAILURE_TEXT } from "$lib/shop/buyFailure";
 	import { paletteRarity, rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
@@ -40,6 +41,7 @@
 		loadout,
 		error = null,
 		pending = false,
+		nowMs = Date.now(),
 		onconfirm,
 		oncancel,
 		onregister
@@ -52,6 +54,7 @@
 		loadout: Loadout;
 		error?: BuyFailure | null;
 		pending?: boolean;
+		nowMs?: number;
 		onconfirm: () => void;
 		oncancel: () => void;
 		onregister: () => void;
@@ -68,7 +71,13 @@
 				? shopItemText(itemLabelKey(item.id), item.name, locale)
 				: shopItemText(itemLabelKey(item.id), item.id, locale)
 	);
-	const price = $derived(isPalette(item) ? (palettePrice(item) ?? 0) : item.price);
+	const price = $derived(
+		isPalette(item)
+			? (palettePrice(item) ?? 0)
+			: isRuleSetItem(item)
+				? item.price
+				: effectivePrice(item, nowMs)
+	);
 	const paletteRarityName = $derived(
 		palette
 			? shopItemText(rarityLabelKey(paletteRarity(palette)), paletteRarity(palette), locale)
@@ -155,7 +164,7 @@
 				{/if}
 			</div>
 		{:else if shopEntry}
-			<ItemDetail item={shopEntry} {owned} {loadout} {error} />
+			<ItemDetail item={shopEntry} {owned} {loadout} {error} {nowMs} />
 		{/if}
 
 		{#if !showUse}

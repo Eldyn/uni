@@ -67,8 +67,14 @@ function addedMs(item: CatalogueItem): number {
 }
 
 function isWindowOpen(row: { from?: string; until?: string }, nowMs: number): boolean {
-	if (row.from && nowMs < Date.parse(row.from)) return false;
-	if (row.until && nowMs >= Date.parse(row.until)) return false;
+	if (row.from) {
+		const fromMs = Date.parse(row.from);
+		if (Number.isNaN(fromMs) || nowMs < fromMs) return false;
+	}
+	if (row.until) {
+		const untilMs = Date.parse(row.until);
+		if (Number.isNaN(untilMs) || nowMs >= untilMs) return false;
+	}
 	return true;
 }
 

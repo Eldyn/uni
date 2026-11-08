@@ -230,3 +230,61 @@ describe("PurchaseModal with a palette", () => {
 		);
 	});
 });
+
+const SALE_NOW = Date.parse("2026-10-19T12:00:00Z");
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function withSale(price: number, untilOffsetMs = DAY_MS): Partial<CatalogueItem> {
+	return {
+		sale: {
+			price,
+			from: new Date(SALE_NOW - DAY_MS).toISOString(),
+			until: new Date(SALE_NOW + untilOffsetMs).toISOString()
+		}
+	};
+}
+
+describe("PurchaseModal sale price", () => {
+	const saleItem = () => makeItem({ price: 600, ...withSale(360) });
+
+	it("shows the sale price with the struck list price", () => {
+		renderModal(saleItem(), { nowMs: SALE_NOW });
+		const dialog = screen.getByRole("dialog");
+
+		expect(dialog.querySelector(".detail-price .price-current")).toHaveTextContent("360");
+		expect(dialog.querySelector(".detail-price .price-old")).toHaveTextContent("600");
+		expect(dialog.querySelector("[data-purchase-balance-after]")).toHaveTextContent("1140");
+	});
+
+	it("enables CONFIRM when the balance covers the sale price but not the list price", () => {
+		renderModal(saleItem(), { balance: 400, nowMs: SALE_NOW });
+		const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "CONFIRM" });
+
+		expect(confirm).toBeEnabled();
+	});
+
+	it("disables CONFIRM below the sale price", () => {
+		renderModal(saleItem(), { balance: 300, nowMs: SALE_NOW });
+		const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "CONFIRM" });
+
+		expect(confirm).toBeDisabled();
+	});
+
+	it("charges the list price once the sale has ended", () => {
+		renderModal(makeItem({ price: 600, ...withSale(360, -60_000) }), {
+			balance: 400,
+			nowMs: SALE_NOW
+		});
+		const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "CONFIRM" });
+
+		expect(confirm).toBeDisabled();
+	});
+
+	it("keeps the modal open with the reason after a backend insufficient_cash", () => {
+		renderModal(saleItem(), { balance: 400, nowMs: SALE_NOW, error: "insufficient_cash" });
+		const dialog = screen.getByRole("dialog");
+
+		expect(within(dialog).getByRole("alert")).toHaveTextContent(/not enough blank/i);
+		expect(within(dialog).getByRole("button", { name: "CANCEL" })).toBeInTheDocument();
+	});
+});

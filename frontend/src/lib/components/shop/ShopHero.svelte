@@ -4,7 +4,7 @@
      preview when the file is missing. The whole tile opens the purchase modal. -->
 <script lang="ts">
 	import AvatarSprite from "$components/common/AvatarSprite.svelte";
-	import BlankIcon from "$components/common/BlankIcon.svelte";
+	import PriceTag from "$components/shop/PriceTag.svelte";
 	import RarityFrame from "$components/shop/RarityFrame.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import { createBakedAvatar } from "$lib/avatar/useBakedAvatar.svelte";
@@ -17,7 +17,8 @@
 		owned,
 		loadout,
 		onselect,
-		size = "small"
+		size = "small",
+		nowMs = Date.now()
 	}: {
 		item: CatalogueItem;
 		owned: boolean;
@@ -25,6 +26,7 @@
 		loadout: Loadout | null;
 		onselect?: () => void;
 		size?: "large" | "small";
+		nowMs?: number;
 	} = $props();
 
 	const baked = createBakedAvatar();
@@ -38,7 +40,6 @@
 	});
 
 	const locale = $derived(storeI18n.locale);
-	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
 	const name = $derived(shopItemText(itemLabelKey(item.id), item.id, locale));
 	const ownedLabel = $derived(shopItemText("shop_owned", "OWNED", locale));
 
@@ -74,7 +75,7 @@
 		{#if owned}
 			<span class="hero-owned">{ownedLabel}</span>
 		{:else}
-			<span class="hero-price"><BlankIcon label={currencyName} />{item.price}</span>
+			<span class="hero-price"><PriceTag {item} {nowMs} /></span>
 		{/if}
 
 		{#if onselect}

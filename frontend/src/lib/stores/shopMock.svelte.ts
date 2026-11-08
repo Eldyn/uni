@@ -5,7 +5,7 @@
  * behind the same `ShopBackend` interface.
  */
 
-import { getCatalogue, isAvailable } from "$lib/avatar/catalogue";
+import { effectivePrice, getCatalogue, isAvailable } from "$lib/avatar/catalogue";
 import { isPaletteOwned, palettePrice } from "$lib/avatar/palettes";
 import type { Catalogue, CatalogueItem, Palette } from "$lib/avatar/types";
 import { isSwatchBuyable } from "$lib/shop/shopBackend";
@@ -101,15 +101,17 @@ export class ShopMock implements ShopBackend {
 		}
 
 		if (!item) return { ok: false, reason: "unknown_item" };
-		if (item.hidden || !isAvailable(item, new Date())) {
+		const now = new Date();
+		if (item.hidden || item.secret != null || !isAvailable(item, now)) {
 			return { ok: false, reason: "not_available" };
 		}
 		if (item.starter === true || this.#owned.has(itemId)) {
 			return { ok: false, reason: "already_owned" };
 		}
-		if (this.balance < item.price) return { ok: false, reason: "insufficient_cash" };
+		const price = effectivePrice(item, now.getTime());
+		if (this.balance < price) return { ok: false, reason: "insufficient_cash" };
 
-		this.balance -= item.price;
+		this.balance -= price;
 		this.#owned.add(itemId);
 		return { ok: true, balance: this.balance };
 	}

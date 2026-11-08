@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { isBuyableNow, isSwatchBuyable } from "$lib/shop/shopBackend";
 import { ShopMock, shopMock } from "$lib/stores/shopMock.svelte";
 import type { Catalogue, CatalogueItem, Palette } from "$lib/avatar/types";
@@ -303,5 +303,62 @@ describe("shopMock singleton", () => {
 		expect(shopMock.balance).toBe(1500);
 		expect(shopMock.owned.has("uni:round")).toBe(true);
 		expect(shopMock.owned.has("uni:eyes_dot")).toBe(true);
+	});
+});
+
+describe("ShopMock sale and secret", () => {
+	const saleNow = Date.parse("2026-10-19T12:00:00Z");
+	const dayMs = 24 * 60 * 60 * 1000;
+	const catalogue = makeCatalogue([
+		makeItem({
+			id: "uni:on_sale",
+			price: 1000,
+			sale: {
+				price: 600,
+				from: new Date(saleNow - dayMs).toISOString(),
+				until: new Date(saleNow + dayMs).toISOString()
+			}
+		}),
+		makeItem({
+			id: "uni:sale_over",
+			price: 1000,
+			sale: {
+				price: 600,
+				from: new Date(saleNow - 2 * dayMs).toISOString(),
+				until: new Date(saleNow - dayMs).toISOString()
+			}
+		}),
+		makeItem({ id: "uni:hush", price: 100, secret: { hint: "find it" } })
+	]);
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		vi.setSystemTime(saleNow);
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("debits the sale price inside the window", async () => {
+		const mock = new ShopMock(catalogue);
+		expect(await mock.buy("uni:on_sale")).toEqual({ ok: true, balance: 900 });
+	});
+
+	it("checks the balance against the sale price", async () => {
+		const mock = new ShopMock(catalogue, { balance: 700 });
+		expect(await mock.buy("uni:on_sale")).toEqual({ ok: true, balance: 100 });
+	});
+
+	it("debits the list price outside the window", async () => {
+		const mock = new ShopMock(catalogue);
+		expect(await mock.buy("uni:sale_over")).toEqual({ ok: true, balance: 500 });
+	});
+
+	it("refuses a secret item with not_available and keeps the balance", async () => {
+		const mock = new ShopMock(catalogue);
+		expect(await mock.buy("uni:hush")).toEqual({ ok: false, reason: "not_available" });
+		expect(mock.balance).toBe(1500);
+		expect(mock.owned.has("uni:hush")).toBe(false);
 	});
 });

@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <regex>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -128,6 +129,13 @@ bool BoolField(const json& node, const char* key, const std::string& where) {
     if (it == node.end() || it->is_null()) return false;
     if (!it->is_boolean()) Reject(where + " '" + key + "' must be a boolean");
     return it->get<bool>();
+}
+
+/** @brief True for `YYYY-MM-DDTHH:MM:SSZ`, the format `ToIso8601Utc` emits. */
+bool IsIso8601Utc(const std::string& text) {
+    static const std::regex kPattern(
+        R"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)");
+    return std::regex_match(text, kPattern);
 }
 
 /** @brief Quantity fields: an integer that is not negative. */
@@ -450,6 +458,30 @@ std::vector<Item> ParseItems(const json& doc) {
             Reject("item '" + item.id
                    + "' available_until is before available_from");
         }
+
+        const auto sale_node = node.find("sale");
+        if (sale_node != node.end() && !sale_node->is_null()) {
+            if (!sale_node->is_object()) {
+                Reject(where + " 'sale' must be an object");
+            }
+            const std::string sale_where = where + ".sale";
+            SaleWindow sale;
+            sale.price = NonNegativeIntField(*sale_node, "price", sale_where);
+            sale.from = StringField(*sale_node, "from", sale_where);
+            sale.until = StringField(*sale_node, "until", sale_where);
+            if (!IsIso8601Utc(sale.from) || !IsIso8601Utc(sale.until)) {
+                Reject(sale_where + " dates must be ISO-8601 UTC");
+            }
+            if (sale.until <= sale.from) {
+                Reject(sale_where + " until must be after from");
+            }
+            if (sale.price >= item.price) {
+                Reject(sale_where + " price must be below the item price");
+            }
+            item.sale = std::move(sale);
+        }
+        const auto secret_node = node.find("secret");
+        item.secret = secret_node != node.end() && !secret_node->is_null();
 
         if (item.starter) starter_slots.insert(item.slot);
         parsed_items.push_back(std::move(item));
@@ -820,7 +852,9 @@ bool Catalogue::IsBuyable(const std::string& item_id,
         }
         return false;
     }
-    if (item->starter || item->hidden || item->unlisted) return false;
+    if (item->starter || item->hidden || item->unlisted || item->secret) {
+        return false;
+    }
     const std::string now = ToIso8601Utc(now_unix);
     if (!item->available_from.empty() && now < item->available_from) {
         return false;
@@ -829,6 +863,19 @@ bool Catalogue::IsBuyable(const std::string& item_id,
         return false;
     }
     return true;
+}
+
+std::optional<int> Catalogue::PriceAt(std::string_view id,
+                                      std::int64_t now_unix) const {
+    const std::string key(id);
+    const Item* item = FindItem(key);
+    if (item != nullptr && item->sale.has_value()) {
+        const std::string now = ToIso8601Utc(now_unix);
+        if (item->sale->from <= now && now < item->sale->until) {
+            return item->sale->price;
+        }
+    }
+    return PriceOf(key);
 }
 
 std::optional<int> Catalogue::PriceOf(const std::string& id) const {
