@@ -33,7 +33,11 @@
 	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
 	const name = $derived(shopItemText(itemLabelKey(item.id), item.name, locale));
 	const rarityName = $derived(shopItemText(rarityLabelKey(item.rarity), item.rarity, locale));
-	const modsLabel = $derived(shopItemText("shop_rule_mods_count", "mods", locale));
+	const modsLabel = $derived(
+		shopItemText("shop_rule_mods_count", `Mods: ${item.mods.length}`, locale, {
+			count: item.mods.length
+		})
+	);
 	const ownedLabel = $derived(shopItemText("shop_owned", "OWNED", locale));
 
 	function activate(event: KeyboardEvent): void {
@@ -63,7 +67,7 @@
 	>
 		<RarityFrame rarity={item.rarity}>
 			<span class="rule-set-body">
-				<span class="rule-set-mods">{item.mods.length} {modsLabel}</span>
+				<span class="rule-set-mods">{modsLabel}</span>
 				<span class="rule-set-rarity" style="color: {rarityLabelColour(item.rarity)}">
 					{rarityName}
 				</span>

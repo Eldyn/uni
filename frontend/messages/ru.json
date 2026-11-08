@@ -499,7 +499,7 @@
 	"shop_tab_motifs": "Узоры",
 	"shop_tab_palettes": "Палитры",
 	"shop_owned": "ВАШЕ",
-	"shop_rule_mods_count": "mods",
+	"shop_rule_mods_count": "Моды: {count}",
 	"shop_featured": "Избранное",
 	"shop_filter_rarity": "Редкость",
 	"shop_filter_name": "Название",

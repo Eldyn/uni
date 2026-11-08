@@ -499,7 +499,7 @@
 	"shop_tab_motifs": "무늬",
 	"shop_tab_palettes": "팔레트",
 	"shop_owned": "보유 중",
-	"shop_rule_mods_count": "mods",
+	"shop_rule_mods_count": "모드: {count}",
 	"shop_featured": "추천",
 	"shop_filter_rarity": "희귀도",
 	"shop_filter_name": "이름",

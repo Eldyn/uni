@@ -300,7 +300,7 @@ describe("HeroRow", () => {
 		expect(hero.dataset.size).toBe("large");
 		expect(hero).toHaveTextContent("[RULESET]");
 		expect(hero).toHaveTextContent("Party Rules");
-		expect(hero).toHaveTextContent("2 mods");
+		expect(hero).toHaveTextContent("Mods: 2");
 		expect(hero).toHaveTextContent("250");
 		expect(hero).not.toHaveTextContent("OWNED");
 		expect(hero.querySelector(".rule-hero-badge")?.getAttribute("aria-hidden")).toBe("true");

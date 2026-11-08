@@ -499,7 +499,7 @@
 	"shop_tab_motifs": "Motivos",
 	"shop_tab_palettes": "Paletas",
 	"shop_owned": "TUYO",
-	"shop_rule_mods_count": "mods",
+	"shop_rule_mods_count": "Mods: {count}",
 	"shop_featured": "Destacado",
 	"shop_filter_rarity": "Rareza",
 	"shop_filter_name": "Nombre",

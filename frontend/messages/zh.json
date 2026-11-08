@@ -499,7 +499,7 @@
 	"shop_tab_motifs": "花纹",
 	"shop_tab_palettes": "配色",
 	"shop_owned": "已拥有",
-	"shop_rule_mods_count": "mods",
+	"shop_rule_mods_count": "模组：{count}",
 	"shop_featured": "推荐",
 	"shop_filter_rarity": "稀有度",
 	"shop_filter_name": "名称",

@@ -499,7 +499,7 @@
 	"shop_tab_motifs": "Motifs",
 	"shop_tab_palettes": "Palettes",
 	"shop_owned": "OWNED",
-	"shop_rule_mods_count": "mods",
+	"shop_rule_mods_count": "Mods: {count}",
 	"shop_featured": "Featured",
 	"shop_filter_rarity": "Rarity",
 	"shop_filter_name": "Name",

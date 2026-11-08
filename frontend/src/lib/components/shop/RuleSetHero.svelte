@@ -24,7 +24,11 @@
 	const locale = $derived(storeI18n.locale);
 	const name = $derived(shopItemText(itemLabelKey(item.id), item.name, locale));
 	const badge = $derived(shopItemText("shop_hero_ruleset", "RULESET", locale));
-	const modsLabel = $derived(shopItemText("shop_rule_mods_count", "mods", locale));
+	const modsLabel = $derived(
+		shopItemText("shop_rule_mods_count", `Mods: ${item.mods.length}`, locale, {
+			count: item.mods.length
+		})
+	);
 	const ownedLabel = $derived(shopItemText("shop_owned", "OWNED", locale));
 </script>
 
@@ -39,7 +43,7 @@
 		<span class="rule-hero-body">
 			<span class="rule-hero-badge pixel-bordered" aria-hidden="true">[{badge}]</span>
 			<span class="rule-hero-name">{name}</span>
-			<span class="rule-hero-mods">{item.mods.length} {modsLabel}</span>
+			<span class="rule-hero-mods">{modsLabel}</span>
 		</span>
 
 		{#if owned}

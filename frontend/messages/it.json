@@ -499,7 +499,7 @@
 	"shop_tab_motifs": "Motivi",
 	"shop_tab_palettes": "Palette",
 	"shop_owned": "TUO",
-	"shop_rule_mods_count": "mods",
+	"shop_rule_mods_count": "Mod: {count}",
 	"shop_featured": "In vetrina",
 	"shop_filter_rarity": "Rarità",
 	"shop_filter_name": "Nome",

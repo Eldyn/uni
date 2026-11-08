@@ -499,7 +499,7 @@
 	"shop_tab_motifs": "Візерунки",
 	"shop_tab_palettes": "Палітри",
 	"shop_owned": "ВАШЕ",
-	"shop_rule_mods_count": "mods",
+	"shop_rule_mods_count": "Моди: {count}",
 	"shop_featured": "Обране",
 	"shop_filter_rarity": "Рідкість",
 	"shop_filter_name": "Назва",

@@ -749,7 +749,7 @@ describe("ShopScreen", () => {
 
 		const card = cardFor(container, RULE_ITEM.id);
 		expect(card).toHaveTextContent("Party Rules");
-		expect(card).toHaveTextContent("2 mods");
+		expect(card).toHaveTextContent("Mods: 2");
 		expect(card).toHaveTextContent("250");
 		expect(card.closest(".rule-set-card")).toBeTruthy();
 	});

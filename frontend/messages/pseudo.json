@@ -499,7 +499,7 @@
 	"shop_tab_motifs": "[Mötîfš~~~~~]",
 	"shop_tab_palettes": "[Påléttéš~~~~~~]",
 	"shop_owned": "[ÖWÑÉD~~~~]",
-	"shop_rule_mods_count": "[möðš~~]",
+	"shop_rule_mods_count": "[Möðš: {count}~~~]",
 	"shop_featured": "[Féåtüréd~~~~~~]",
 	"shop_filter_rarity": "[Rårîtý]",
 	"shop_filter_name": "[Ñåmé]",

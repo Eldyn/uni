@@ -499,7 +499,7 @@
 	"shop_tab_motifs": "模様",
 	"shop_tab_palettes": "パレット",
 	"shop_owned": "所持済み",
-	"shop_rule_mods_count": "mods",
+	"shop_rule_mods_count": "MOD：{count}",
 	"shop_featured": "おすすめ",
 	"shop_filter_rarity": "レアリティ",
 	"shop_filter_name": "名前",
