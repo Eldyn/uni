@@ -137,8 +137,17 @@ const baseCatalogueSchema = z.object({
 	curation: curationSchema
 });
 
+export interface ParseCatalogueOptions {
+	/** Rule-set ids a hero pick may name besides item ids. */
+	ruleSetIds?: ReadonlySet<string>;
+}
+
 /** Cross-field catalogue rules: ids, starters, featured, sockets, windows. */
-function refineCatalogue(catalogue: z.infer<typeof baseCatalogueSchema>, ctx: z.RefinementCtx) {
+function refineCatalogue(
+	catalogue: z.infer<typeof baseCatalogueSchema>,
+	ctx: z.RefinementCtx,
+	ruleSetIds: ReadonlySet<string> = new Set()
+) {
 	const seenIds = new Set<string>();
 	catalogue.items.forEach((item, index) => {
 		if (seenIds.has(item.id)) {
@@ -162,10 +171,10 @@ function refineCatalogue(catalogue: z.infer<typeof baseCatalogueSchema>, ctx: z.
 	}
 
 	catalogue.curation.hero.forEach((id, index) => {
-		if (!seenIds.has(id)) {
+		if (!seenIds.has(id) && !ruleSetIds.has(id)) {
 			ctx.addIssue({
 				code: "custom",
-				message: `hero id "${id}" is not an item`,
+				message: `hero id "${id}" is not an item or rule set`,
 				path: ["curation", "hero", index]
 			});
 		}
@@ -312,9 +321,13 @@ function refineCatalogue(catalogue: z.infer<typeof baseCatalogueSchema>, ctx: z.
 	});
 }
 
-export const CatalogueSchema = baseCatalogueSchema.superRefine(refineCatalogue);
+export const CatalogueSchema = baseCatalogueSchema.superRefine((catalogue, ctx) =>
+	refineCatalogue(catalogue, ctx)
+);
 
 /** Parse raw JSON into a validated catalogue; throws `ZodError` with path info. */
-export function parseCatalogue(raw: unknown): Catalogue {
-	return CatalogueSchema.parse(raw);
+export function parseCatalogue(raw: unknown, options: ParseCatalogueOptions = {}): Catalogue {
+	return baseCatalogueSchema
+		.superRefine((catalogue, ctx) => refineCatalogue(catalogue, ctx, options.ruleSetIds))
+		.parse(raw);
 }

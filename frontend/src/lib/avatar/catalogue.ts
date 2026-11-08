@@ -1,4 +1,5 @@
 import catalogueJson from "virtual:avatar-catalogue";
+import { getRuleCatalogue } from "$lib/shop/rules";
 import { parseCatalogue } from "./catalogueSchema";
 import type { AvatarSlot, Catalogue, CatalogueItem, Palette, Swatch } from "./types";
 
@@ -6,7 +7,10 @@ let cache: Catalogue | undefined;
 
 /** Parse the bundled catalogue once and cache it. */
 export function getCatalogue(): Catalogue {
-	if (!cache) cache = parseCatalogue(catalogueJson);
+	if (!cache) {
+		const ruleSetIds = new Set(getRuleCatalogue().items.map((item) => item.id));
+		cache = parseCatalogue(catalogueJson, { ruleSetIds });
+	}
 	return cache;
 }
 

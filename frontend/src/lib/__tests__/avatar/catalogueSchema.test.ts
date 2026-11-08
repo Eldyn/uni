@@ -278,6 +278,39 @@ describe("parseCatalogue", () => {
 		expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
 	});
 
+	describe("rule-set heroes", () => {
+		const ruleSetIds = new Set(["uni:rules_rebound"]);
+		const withHero = (...hero: string[]) => {
+			const catalogue = validCatalogue();
+			catalogue.curation = { hero, rows: [] };
+			return catalogue;
+		};
+
+		it("accepts a hero id that names a known rule set", () => {
+			const catalogue = withHero("uni:eyes_dot", "uni:rules_rebound");
+			expect(parseCatalogue(catalogue, { ruleSetIds }).curation.hero).toContain(
+				"uni:rules_rebound"
+			);
+		});
+
+		it("rejects a rule-set hero id when no rule sets are given", () => {
+			expect(() => parseCatalogue(withHero("uni:rules_rebound"))).toThrow(ZodError);
+		});
+
+		it("rejects an unknown hero id even with rule sets given", () => {
+			expect(() => parseCatalogue(withHero("uni:missing"), { ruleSetIds })).toThrow(ZodError);
+		});
+
+		it("rejects a rule-set id in a row", () => {
+			const catalogue = validCatalogue();
+			catalogue.curation = {
+				hero: [],
+				rows: [{ title: "Rules", itemIds: ["uni:rules_rebound"] }]
+			};
+			expect(() => parseCatalogue(catalogue, { ruleSetIds })).toThrow(ZodError);
+		});
+	});
+
 	it("rejects a shape_sockets entry missing a socket", () => {
 		const catalogue = validCatalogue();
 		const sockets = catalogue.shape_sockets as Record<string, Record<string, unknown>>;
