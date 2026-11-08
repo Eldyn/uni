@@ -48,10 +48,24 @@ const isoDate = z.string().refine((value) => !Number.isNaN(Date.parse(value)), {
 	message: "must be an ISO date"
 });
 
+const STRICT_UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+
+export function isStrictUtcTimestamp(value: string): boolean {
+	if (!STRICT_UTC_TIMESTAMP.test(value)) return false;
+	const parsed = new Date(value);
+	if (Number.isNaN(parsed.getTime())) return false;
+	return parsed.toISOString().replace(".000Z", "Z") === value;
+}
+
+// INFO: the server accepts only this exact form for sale dates.
+const strictSaleDate = z.string().refine(isStrictUtcTimestamp, {
+	message: "must be a UTC timestamp like 2026-12-01T00:00:00Z"
+});
+
 const saleSchema = z.object({
 	price: z.number().int().nonnegative(),
-	from: isoDate,
-	until: isoDate
+	from: strictSaleDate,
+	until: strictSaleDate
 });
 
 const curationSchema = z.object({

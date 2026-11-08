@@ -180,15 +180,35 @@ describe("parseCatalogue", () => {
 		expect(() => parseCatalogue(fractional)).toThrow(ZodError);
 	});
 
-	it("accepts a sale whose window is open-ended forward and below the price", () => {
+	it("accepts a valid sale window", () => {
 		const catalogue = validCatalogue();
 		items(catalogue)[1].price = 100;
 		items(catalogue)[1].sale = {
 			price: 50,
-			from: "2026-06-01T00:00:00Z",
-			until: "2026-07-01T00:00:00Z"
+			from: "2026-12-01T00:00:00Z",
+			until: "2026-12-08T00:00:00Z"
 		};
 		expect(() => parseCatalogue(catalogue)).not.toThrow();
+	});
+
+	it.each([
+		["milliseconds", "2026-12-01T00:00:00.000Z"],
+		["a date only", "2026-12-01"],
+		["an offset", "2026-12-01T00:00:00+02:00"],
+		["a day that does not exist", "2026-02-30T00:00:00Z"],
+		["hour 24", "2026-12-01T24:00:00Z"]
+	])("rejects a sale date with %s", (_label, badDate) => {
+		for (const field of ["from", "until"] as const) {
+			const catalogue = validCatalogue();
+			items(catalogue)[1].price = 100;
+			items(catalogue)[1].sale = {
+				price: 50,
+				from: "2026-12-01T00:00:00Z",
+				until: "2026-12-08T00:00:00Z",
+				[field]: badDate
+			};
+			expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
+		}
 	});
 
 	it("rejects a sale whose until is not after its from", () => {
