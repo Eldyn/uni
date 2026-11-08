@@ -4,6 +4,8 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 vi.mock("virtual:avatar-catalogue", () => ({ default: {} }));
 
 import {
+	activeSale,
+	effectivePrice,
 	featuredItems,
 	findSwatch,
 	getCatalogue,
@@ -17,7 +19,7 @@ import {
 	shopItems,
 	slotDefault
 } from "$lib/avatar/catalogue";
-import type { Catalogue } from "$lib/avatar/types";
+import type { Catalogue, CatalogueItem } from "$lib/avatar/types";
 import { sixRegionItem } from "./avatarFixture";
 
 const FROM = "2026-06-01T00:00:00Z";
@@ -261,5 +263,56 @@ describe("catalogue queries", () => {
 		const item = getItem("uni:motif_rainbow");
 		expect(item?.regions).toBe(6);
 		expect(item?.asset.masks).toEqual(["motif/uni_motif_rainbow_b.png"]);
+	});
+});
+
+describe("activeSale", () => {
+	const fromMs = Date.parse(FROM);
+	const untilMs = Date.parse(UNTIL);
+
+	function saleItem(
+		overrides: { price?: number; sale?: Partial<NonNullable<CatalogueItem["sale"]>> } = {}
+	): CatalogueItem {
+		return {
+			id: "uni:sale_item",
+			slot: "eyes",
+			name: "Sale item",
+			asset: { kind: "strip", path: "x.png" },
+			regions: 0,
+			rarity: "common",
+			price: overrides.price ?? 100,
+			sale: { price: 25, from: FROM, until: UNTIL, ...overrides.sale }
+		};
+	}
+
+	it("is closed before from and open at exactly from", () => {
+		expect(activeSale(saleItem(), fromMs - 1)).toBeNull();
+		expect(activeSale(saleItem(), fromMs)).toEqual({ price: 25, percentOff: 75 });
+	});
+
+	it("is open just before until and closed at exactly until", () => {
+		expect(activeSale(saleItem(), untilMs - 1)).toEqual({ price: 25, percentOff: 75 });
+		expect(activeSale(saleItem(), untilMs)).toBeNull();
+	});
+
+	it("is closed when from or until cannot be parsed", () => {
+		expect(activeSale(saleItem({ sale: { from: "soon" } }), fromMs + 1)).toBeNull();
+		expect(activeSale(saleItem({ sale: { until: "later" } }), fromMs + 1)).toBeNull();
+	});
+
+	it("reports 100 percent off for a free sale price", () => {
+		expect(activeSale(saleItem({ sale: { price: 0 } }), fromMs)?.percentOff).toBe(100);
+	});
+
+	it("never divides by zero for a free item", () => {
+		const result = activeSale(saleItem({ price: 0, sale: { price: 0 } }), fromMs);
+		expect(result?.percentOff).toBe(0);
+	});
+
+	it("effectivePrice is the list price outside and the sale price inside", () => {
+		expect(effectivePrice(saleItem(), fromMs - 1)).toBe(100);
+		expect(effectivePrice(saleItem(), fromMs)).toBe(25);
+		expect(effectivePrice(saleItem(), untilMs)).toBe(100);
+		expect(effectivePrice(saleItem({ sale: { from: "soon" } }), fromMs)).toBe(100);
 	});
 });

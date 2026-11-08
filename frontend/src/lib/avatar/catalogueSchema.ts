@@ -173,6 +173,13 @@ function refineCatalogue(catalogue: z.infer<typeof baseCatalogueSchema>, ctx: z.
 	);
 
 	catalogue.items.forEach((item, index) => {
+		if (item.sale && Date.parse(item.sale.until) <= Date.parse(item.sale.from)) {
+			ctx.addIssue({
+				code: "custom",
+				message: `item "${item.id}" sale must end after it starts`,
+				path: ["items", index, "sale", "until"]
+			});
+		}
 		if (item.sale && item.sale.price >= item.price) {
 			ctx.addIssue({
 				code: "custom",

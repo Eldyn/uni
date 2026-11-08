@@ -59,8 +59,13 @@ export function activeSale(
 	nowMs: number
 ): { price: number; percentOff: number } | null {
 	const { sale } = item;
-	if (!sale || nowMs < Date.parse(sale.from) || nowMs >= Date.parse(sale.until)) return null;
-	return { price: sale.price, percentOff: Math.round((1 - sale.price / item.price) * 100) };
+	if (!sale) return null;
+	const fromMs = Date.parse(sale.from);
+	const untilMs = Date.parse(sale.until);
+	if (Number.isNaN(fromMs) || Number.isNaN(untilMs)) return null;
+	if (nowMs < fromMs || nowMs >= untilMs) return null;
+	const percentOff = item.price > 0 ? Math.round((1 - sale.price / item.price) * 100) : 0;
+	return { price: sale.price, percentOff };
 }
 
 /**

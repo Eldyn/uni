@@ -180,6 +180,37 @@ describe("parseCatalogue", () => {
 		expect(() => parseCatalogue(fractional)).toThrow(ZodError);
 	});
 
+	it("accepts a sale whose window is open-ended forward and below the price", () => {
+		const catalogue = validCatalogue();
+		items(catalogue)[1].price = 100;
+		items(catalogue)[1].sale = {
+			price: 50,
+			from: "2026-06-01T00:00:00Z",
+			until: "2026-07-01T00:00:00Z"
+		};
+		expect(() => parseCatalogue(catalogue)).not.toThrow();
+	});
+
+	it("rejects a sale whose until is not after its from", () => {
+		const equal = validCatalogue();
+		items(equal)[1].price = 100;
+		items(equal)[1].sale = {
+			price: 50,
+			from: "2026-06-01T00:00:00Z",
+			until: "2026-06-01T00:00:00Z"
+		};
+		expect(() => parseCatalogue(equal)).toThrow(ZodError);
+
+		const reversed = validCatalogue();
+		items(reversed)[1].price = 100;
+		items(reversed)[1].sale = {
+			price: 50,
+			from: "2026-07-01T00:00:00Z",
+			until: "2026-06-01T00:00:00Z"
+		};
+		expect(() => parseCatalogue(reversed)).toThrow(ZodError);
+	});
+
 	it("rejects a still asset whose bob has not exactly 5 entries", () => {
 		const catalogue = validCatalogue();
 		items(catalogue).push({

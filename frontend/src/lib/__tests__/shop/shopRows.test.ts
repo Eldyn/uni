@@ -109,6 +109,19 @@ describe("buildHomeRows", () => {
 		expect(rows.map((row) => row.id)).not.toContain("theme-0");
 	});
 
+	it("omits a themed row whose from or until cannot be parsed", () => {
+		const badFrom = makeCatalogue(visible, {
+			rows: [{ title: "Bad", itemIds: [card.id], from: "soon" }]
+		});
+		const badUntil = makeCatalogue(visible, {
+			rows: [{ title: "Bad", itemIds: [card.id], until: "later" }]
+		});
+		[badFrom, badUntil].forEach((catalogue) => {
+			const rows = buildHomeRows({ catalogue, visible, popularOrder: [], nowMs: NOW, perRow: 10 });
+			expect(rows.map((row) => row.id)).not.toContain("theme-0");
+		});
+	});
+
 	it("skips unknown ids and omits a row left empty", () => {
 		const catalogue = makeCatalogue(visible, {
 			rows: [
