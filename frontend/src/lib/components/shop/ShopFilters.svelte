@@ -2,17 +2,35 @@
      and applies them to the grid; this component only reports changes. -->
 <script module lang="ts">
 	import type { Rarity } from "$lib/avatar/types";
+	import type { ShopSort } from "$lib/shop/shopSearch";
+	import { shopItemText } from "$components/shop/ItemCard.svelte";
 
 	export type { ShopSort } from "$lib/shop/shopSearch";
 
 	export type ShopRarityFilter = Rarity | "all";
+
+	export type ShopSortOption = { value: ShopSort; label: string };
+
+	/** The sort choices, shared by the grid toolbar and the search overlay. */
+	export function shopSortOptions(locale: string): ShopSortOption[] {
+		return [
+			{ value: "popular", label: shopItemText("shop_sort_popular", "Popular", locale) },
+			{ value: "newest", label: shopItemText("shop_sort_newest", "Newest", locale) },
+			{
+				value: "priceAsc",
+				label: shopItemText("shop_sort_price_asc", "Price: low to high", locale)
+			},
+			{
+				value: "priceDesc",
+				label: shopItemText("shop_sort_price_desc", "Price: high to low", locale)
+			}
+		];
+	}
 </script>
 
 <script lang="ts">
 	import { RARITIES } from "$lib/avatar/types";
 	import { rarityLabelKey } from "$lib/shop/rarity";
-	import type { ShopSort } from "$lib/shop/shopSearch";
-	import { shopItemText } from "$components/shop/ItemCard.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 
 	let {
@@ -41,18 +59,7 @@
 		}))
 	);
 
-	const sortOptions = $derived<Array<{ value: ShopSort; label: string }>>([
-		{ value: "popular", label: shopItemText("shop_sort_popular", "Popular", locale) },
-		{ value: "newest", label: shopItemText("shop_sort_newest", "Newest", locale) },
-		{
-			value: "priceAsc",
-			label: shopItemText("shop_sort_price_asc", "Price: low to high", locale)
-		},
-		{
-			value: "priceDesc",
-			label: shopItemText("shop_sort_price_desc", "Price: high to low", locale)
-		}
-	]);
+	const sortOptions = $derived(shopSortOptions(locale));
 </script>
 
 <div class="shop-filters">

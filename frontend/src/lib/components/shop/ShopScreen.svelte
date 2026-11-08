@@ -38,6 +38,7 @@
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import MarketplaceCard from "$components/shop/MarketplaceCard.svelte";
 	import ShopFilters from "$components/shop/ShopFilters.svelte";
+	import ShopSearchOverlay from "$components/shop/ShopSearchOverlay.svelte";
 	import type { ShopRarityFilter } from "$components/shop/ShopFilters.svelte";
 	import { matchesQuery, searchEntries } from "$lib/shop/shopSearch";
 	import type { SearchEntry, ShopSort } from "$lib/shop/shopSearch";
@@ -123,6 +124,8 @@
 	/** The shelf row or hero the trigger sat in, to find it again after a remount. */
 	let triggerRowId: string | null = null;
 	let triggerHero = false;
+	/** True while the search overlay sits over the screen. */
+	let searchOpen = $state(false);
 
 	/** The frozen storefront base: the display body with the saved decoration. */
 	const storefront = storefrontBase(storeAvatar.loadout);
@@ -158,6 +161,12 @@
 	function rowTitle(title: ShelfRowTitle): string {
 		return title.kind === "message" ? shopItemText(title.key, title.fallback, locale) : title.text;
 	}
+
+	/** What the search may find: the listed items, then the listed rule sets. */
+	const searchableEntries = $derived<SearchEntry[]>([
+		...visible.map((item): SearchEntry => ({ kind: "item", item })),
+		...visibleRuleItems.map((item): SearchEntry => ({ kind: "rule", item }))
+	]);
 
 	/** The open themed row with every item, not only the shelf's first few. */
 	const themeRow = $derived.by(() => {
@@ -471,6 +480,27 @@
 		buying = false;
 	}
 
+	function openSearch(): void {
+		searchOpen = true;
+	}
+
+	function closeSearch(): void {
+		searchOpen = false;
+	}
+
+	/**
+	 * A picked result closes the search and opens its item view; a rule set
+	 * opens over the Rules grid, so Back lands on the grid it belongs to.
+	 */
+	function openSearchResult(entry: SearchEntry): void {
+		closeSearch();
+		if (entry.kind === "rule") {
+			selectFeed("home");
+			typeFeed = "rules";
+		}
+		openItemView(entry.item);
+	}
+
 	/** The hero art bakes the storefront avatar already wearing the item. */
 	function heroLoadout(item: CatalogueItem): Loadout {
 		return itemPreviewLoadout(item, storefront, owned.has(item.id));
@@ -560,7 +590,11 @@
 				return drilledIn || itemView !== null || paletteView !== null ? null : storeShopSpace.feed;
 			},
 			onSelect: (id) => selectFeed(id as ShopFeed),
-			onBack: goBack
+			onBack: goBack,
+			search: {
+				label: shopItemText("nav_ctx_search", "Search", locale),
+				onOpen: openSearch
+			}
 		};
 		return () => (storeNavContext.current = undefined);
 	});
@@ -594,6 +628,31 @@
 		selected={tabbable}
 		onselect={() => openPaletteView(palette)}
 	/>
+{/snippet}
+
+{#snippet searchCard(entry: SearchEntry, tabbable: boolean)}
+	{#if entry.kind === "rule"}
+		<RuleSetCard
+			item={entry.item}
+			owned={owned.has(entry.item.id)}
+			selected={tabbable}
+			onselect={() => openSearchResult(entry)}
+		/>
+	{:else}
+		<MarketplaceCard
+			item={entry.item}
+			owned={owned.has(entry.item.id)}
+			selected={tabbable}
+			loadout={storefront}
+			{nowMs}
+			showTypePlate={true}
+			wishlisted={storeShop.wishlist.has(entry.item.id)}
+			wishlistCount={storeShop.wishlistCount(entry.item.id)}
+			showWishlist={!guest}
+			onselect={() => openSearchResult(entry)}
+			ontoggle={() => toggleWishlist(entry.item)}
+		/>
+	{/if}
 {/snippet}
 
 {#snippet gridCard(entry: GridEntry, tabbable: boolean)}
@@ -688,6 +747,18 @@
 			oncancel={closePaletteConfirm}
 			onregister={registerFromShop}
 			error={buyError}
+		/>
+	{/if}
+
+	{#if searchOpen}
+		<ShopSearchOverlay
+			entries={searchableEntries}
+			types={shopTypes}
+			{popularOrder}
+			{nowMs}
+			{locale}
+			cardFor={searchCard}
+			onclose={closeSearch}
 		/>
 	{/if}
 </div>
