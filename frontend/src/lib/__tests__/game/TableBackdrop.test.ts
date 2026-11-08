@@ -47,7 +47,7 @@ describe("TableBackdrop", () => {
 		const sceneLayer = boardSource.slice(boardSource.indexOf('class="scene-layer"'));
 		const backdropAt = sceneLayer.indexOf("<TableBackdrop />");
 		expect(backdropAt).toBeGreaterThan(-1);
-		expect(backdropAt).toBeLessThan(sceneLayer.indexOf("<Canvas>"));
+		expect(backdropAt).toBeLessThan(sceneLayer.indexOf("<Canvas"));
 	});
 
 	it("an explicit null override shows the default table", () => {
