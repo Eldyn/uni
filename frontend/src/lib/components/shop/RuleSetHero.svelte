@@ -37,7 +37,7 @@
 >
 	<RarityFrame rarity={item.rarity} class="hero-frame">
 		<span class="rule-hero-body">
-			<span class="rule-hero-badge pixel-bordered">[{badge}]</span>
+			<span class="rule-hero-badge pixel-bordered" aria-hidden="true">[{badge}]</span>
 			<span class="rule-hero-name">{name}</span>
 			<span class="rule-hero-mods">{item.mods.length} {modsLabel}</span>
 		</span>
@@ -49,8 +49,7 @@
 		{/if}
 
 		{#if onselect}
-			<button type="button" class="rule-hero-open" aria-label="{badge} {name}" onclick={onselect}
-			></button>
+			<button type="button" class="rule-hero-open" aria-label={name} onclick={onselect}></button>
 		{/if}
 	</RarityFrame>
 </article>
@@ -118,12 +117,25 @@
 		font-size: 1.5rem;
 	}
 
+	.rule-set-hero[data-size="small"] .rule-hero-name {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		overflow: hidden;
+	}
+
 	.rule-hero-mods {
 		font-family: var(--tiny);
 		font-size: 0.8rem;
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
 		color: var(--text);
+	}
+
+	/* INFO: a small tile has no room for the mods line above the price. */
+	.rule-set-hero[data-size="small"] .rule-hero-mods {
+		display: none;
 	}
 
 	.rule-hero-price,

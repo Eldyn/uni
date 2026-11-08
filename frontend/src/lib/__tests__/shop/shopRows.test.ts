@@ -289,10 +289,9 @@ describe("buildHeroEntries", () => {
 		]);
 	});
 
-	it("skips unknown ids and rule sets that are not visible", () => {
+	it("skips unknown ids", () => {
 		const plain = makeItem("plain");
-		const hiddenRule = makeRule("rules_hidden", { hidden: true });
-		const catalogue = makeCatalogue([plain], { hero: ["uni:ghost", hiddenRule.id] });
+		const catalogue = makeCatalogue([plain], { hero: ["uni:ghost", "uni:rules_ghost"] });
 		expect(entryIds(buildHeroEntries(catalogue, [plain], [], 5))).toEqual([plain.id]);
 	});
 

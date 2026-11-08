@@ -818,6 +818,25 @@ describe("ShopScreen", () => {
 		expect(container.textContent).not.toContain("RULESET");
 	});
 
+	it("never shows a hidden, starter or unlisted rule set as a hero", () => {
+		const hiddenRules = [
+			{ ...RULE_ITEM, id: "uni:rules_hidden", hidden: true },
+			{ ...RULE_ITEM, id: "uni:rules_starter", starter: true },
+			{ ...RULE_ITEM, id: "uni:rules_unlisted", unlisted: true }
+		];
+		setRuleCatalogueForTest({ official: [], items: hiddenRules });
+		setCatalogueForTest(
+			fixture({ curation: { hero: [...hiddenRules.map((rule) => rule.id), ...ALL_IDS], rows: [] } })
+		);
+		const { container } = render(ShopScreen);
+		flushSync();
+
+		for (const rule of hiddenRules) {
+			expect(container.querySelector(`[data-hero-id="${rule.id}"]`)).toBeNull();
+		}
+		expect(container.textContent).not.toContain("RULESET");
+	});
+
 	it("leads the hero with a curated rule set and opens it over the Rules grid", async () => {
 		setRuleCatalogueForTest({ official: [], items: [RULE_ITEM] });
 		setCatalogueForTest(fixture({ curation: { hero: [RULE_ITEM.id, ...ALL_IDS], rows: [] } }));

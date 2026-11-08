@@ -1,9 +1,10 @@
 <!-- The shop home hero row: the first entry as a large tile, the rest as small
-     tiles. An entry is a catalogue item or a rule set (a [RULESET] tile). Container queries pick the layout from the row width: wide puts
-     the small tiles in a 2x2 grid beside the large one, medium stacks two of
-     them, narrow turns every tile into a full-width swipe carousel with dots.
-     All tiles stay in the DOM; the arrows only page the small tiles. The
-     carousel never moves on its own. -->
+     tiles. An entry is a catalogue item or a rule set (a [RULESET] tile).
+     Container queries pick the layout from the row width: wide puts the small
+     tiles in a 2x2 grid beside the large one, medium stacks two of them,
+     narrow turns every tile into a full-width swipe carousel with dots. All
+     tiles stay in the DOM; the arrows only page the small tiles. The carousel
+     never moves on its own. -->
 <script module lang="ts">
 	/* INFO: these widths mirror the @container queries in the style block. */
 	export const WIDE_MIN_WIDTH = 720;

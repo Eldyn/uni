@@ -27,6 +27,7 @@ vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 
 import HeroRow, { MEDIUM_MIN_WIDTH, WIDE_MIN_WIDTH } from "$components/shop/HeroRow.svelte";
 import heroRowSource from "../../components/shop/HeroRow.svelte?raw";
+import ruleSetHeroSource from "../../components/shop/RuleSetHero.svelte?raw";
 
 function makeItem(index: number): CatalogueItem {
 	return {
@@ -302,6 +303,16 @@ describe("HeroRow", () => {
 		expect(hero).toHaveTextContent("2 mods");
 		expect(hero).toHaveTextContent("250");
 		expect(hero).not.toHaveTextContent("OWNED");
+		expect(hero.querySelector(".rule-hero-badge")?.getAttribute("aria-hidden")).toBe("true");
+	});
+
+	it("clamps the rule-set name and drops the mods line on a small tile", () => {
+		const css = styleSource(ruleSetHeroSource);
+
+		expect(css).toMatch(
+			/\[data-size="small"\] \.rule-hero-name\s*\{[^}]*-webkit-line-clamp:\s*2;[^}]*line-clamp:\s*2;/
+		);
+		expect(css).toMatch(/\[data-size="small"\] \.rule-hero-mods\s*\{[^}]*display:\s*none;/);
 	});
 
 	it("marks an owned rule-set hero instead of showing its price", () => {
@@ -334,7 +345,7 @@ describe("HeroRow", () => {
 			container.querySelector(`[data-hero-id="${PARTY_RULES.id}"]`)?.getAttribute("data-size")
 		).toBe("small");
 
-		await fireEvent.click(screen.getByRole("button", { name: /Party Rules/ }));
+		await fireEvent.click(screen.getByRole("button", { name: "Party Rules" }));
 
 		expect(onselect).toHaveBeenCalledWith({ kind: "rule", item: PARTY_RULES });
 	});
