@@ -16,7 +16,7 @@
 	import type { Texture } from "three";
 	import { storeGame } from "$stores/game.svelte";
 	import { storeMatchIntro } from "$stores/matchIntro.svelte";
-	import { storeCosmetics } from "$stores/cosmetics.svelte";
+	import { useCosmeticView } from "$lib/cosmetics/cosmeticView.svelte";
 	import { CARD_COLOR_MAP } from "$lib/palette";
 	import { loadTexture } from "./textures";
 	import playmatFeltVertexSource from "$lib/shaders/playmatFelt.vert.glsl?raw";
@@ -114,6 +114,7 @@
 	};
 
 	const { invalidate } = useThrelte();
+	const cosmeticView = useCosmeticView();
 
 	// A colour change that isn't a card landing has no landing point to sweep
 	// from, so it sweeps out of the mat's centre and settles the whole felt.
@@ -182,7 +183,7 @@
 	// The equipped playmat skin picks the sheet; both sheets share the same
 	// felt metrics, so only the texture URL changes here. The URL is tracked,
 	// so an equip re-runs the load below (loadTexture caches by URL).
-	const matUrls = $derived(playmatUrls(storeCosmetics.slots.playmat));
+	const matUrls = $derived(playmatUrls(cosmeticView.look.playmat));
 
 	let matSrc = $derived(isPhoneLayout(viewport) ? matUrls.mobile : matUrls.desktop);
 

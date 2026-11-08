@@ -11,7 +11,7 @@
 	import { activeSale, getCatalogue } from "$lib/avatar/catalogue";
 	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
 	import { isLockedSecret, publicItemId } from "$lib/collection/collectionRows";
-	import { previewModesFor } from "$lib/shop/itemView";
+	import { stillPreviewMode } from "$lib/shop/itemView";
 	import { rarityTileBackground } from "$lib/shop/rarity";
 	import { storeI18n } from "$stores/i18n.svelte";
 
@@ -48,7 +48,7 @@
 	const lockedSecret = $derived(isLockedSecret(item, ownedSet));
 	const domId = $derived(publicItemId(item, ownedSet, getCatalogue()));
 	const tileState = $derived(lockedSecret ? "secret" : owned ? "owned" : "locked");
-	const stageMode = $derived(previewModesFor(item)[0]);
+	const stageMode = $derived(stillPreviewMode(item));
 
 	const name = $derived(
 		lockedSecret

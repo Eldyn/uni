@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/svelte";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
-import type { Loadout, Palette } from "$lib/avatar/types";
+import type { CatalogueItem, Loadout, Palette } from "$lib/avatar/types";
 import { avatarFixture, fullLoadout } from "$lib/__tests__/avatar/avatarFixture";
 
 const baked = vi.hoisted(() => ({
@@ -23,7 +23,7 @@ vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 	})
 }));
 
-import PalettePreview from "$components/shop/PalettePreview.svelte";
+import PalettePreview, { sampleItems } from "$components/shop/PalettePreview.svelte";
 import previewSource from "../../components/shop/PalettePreview.svelte?raw";
 
 const NEON: Palette = {
@@ -258,6 +258,35 @@ describe("PalettePreview cycle", () => {
 	it("draws no frame around the avatar", () => {
 		const cycleRule = previewSource.match(/\.palette-cycle\s*\{[^}]*\}/)?.[0] ?? "";
 		expect(cycleRule).not.toMatch(/border|background|box-shadow/);
+	});
+});
+
+describe("sampleItems", () => {
+	it("skips owned background and fx items, even tintable ones", () => {
+		const fixture = avatarFixture();
+		const tableItem = (id: string, slot: CatalogueItem["slot"]): CatalogueItem => ({
+			id,
+			slot,
+			name: id,
+			asset: { kind: "strip", path: `${slot}/${id}.png` },
+			regions: 1,
+			rarity: "common",
+			price: 100
+		});
+		fixture.items.push(
+			tableItem("uni:backdrop_test", "background"),
+			tableItem("uni:fx_draw_test", "fx_draw"),
+			tableItem("uni:fx_win_test", "fx_win")
+		);
+		setCatalogueForTest(fixture);
+
+		const owned = new Set(["uni:backdrop_test", "uni:fx_draw_test", "uni:fx_win_test"]);
+		const slots = sampleItems(owned, VIEWER.shape).map((item) => item.slot);
+
+		expect(slots.length).toBeGreaterThan(0);
+		expect(slots).not.toContain("background");
+		expect(slots).not.toContain("fx_draw");
+		expect(slots).not.toContain("fx_win");
 	});
 });
 

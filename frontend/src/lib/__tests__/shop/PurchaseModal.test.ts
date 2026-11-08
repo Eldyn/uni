@@ -112,6 +112,19 @@ describe("PurchaseModal", () => {
 		}
 	});
 
+	it("disables CONFIRM for a catalogue-only fx item, which is never sold", () => {
+		const { onconfirm } = renderModal(makeItem({ id: "uni:fx_draw_spark", slot: "fx_draw" }), {
+			balance: 10_000
+		});
+		const dialog = screen.getByRole("dialog");
+		const confirm = within(dialog).getByRole("button", { name: "CONFIRM" });
+
+		expect(confirm).toBeDisabled();
+		expect(within(dialog).getByText("This item is no longer available.")).toBeInTheDocument();
+		expect(within(dialog).queryByRole("button", { name: "Use" })).toBeNull();
+		expect(onconfirm).not.toHaveBeenCalled();
+	});
+
 	it("disables CONFIRM and explains an owned item", () => {
 		const { onconfirm } = renderModal(makeItem(), { owned: true });
 		const dialog = screen.getByRole("dialog");

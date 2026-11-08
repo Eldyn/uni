@@ -17,7 +17,15 @@ vi.mock("$stores/i18n.svelte", () => ({
 vi.mock("$stores/auth.svelte", () => ({ storeAuth: { username: "eldyn", logout: vi.fn() } }));
 vi.mock("$stores/lobby.svelte", () => ({ storeLobby: { isInLobby: false, leave: vi.fn() } }));
 vi.mock("$stores/game.svelte", () => ({
-	storeGame: { state: null, returnToLobby: vi.fn(), quitMatch: vi.fn() }
+	storeGame: {
+		state: null,
+		isPreview: false,
+		get inMatch() {
+			return this.state !== null && !this.isPreview;
+		},
+		returnToLobby: vi.fn(),
+		quitMatch: vi.fn()
+	}
 }));
 vi.mock("$stores/renderSettings.svelte", () => ({
 	storeRenderSettings: {
@@ -172,6 +180,16 @@ describe("SettingsSections", () => {
 		const { getByText } = render(SettingsSections, { props: { showDangerZone: true } });
 		expect(getByText("Quit match")).toBeInTheDocument();
 		storeGame.state = null;
+	});
+
+	it("hides Quit match while only a shop preview holds the state", async () => {
+		const { storeGame } = await import("$stores/game.svelte");
+		storeGame.state = {} as never;
+		storeGame.isPreview = true;
+		const { queryByText } = render(SettingsSections, { props: { showDangerZone: true } });
+		expect(queryByText("Quit match")).not.toBeInTheDocument();
+		storeGame.state = null;
+		storeGame.isPreview = false;
 	});
 
 	it("quits an in-progress match through the real leave flow and closes the modal", async () => {

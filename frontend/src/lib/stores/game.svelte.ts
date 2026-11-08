@@ -450,6 +450,25 @@ class StoreGame implements SessionStore {
 	/** True once `match_client_ready` went out for the current match. */
 	clientReadySent = $state(false);
 
+	/**
+	 * True while a shop game preview borrows `state` with a mock match. No
+	 * move goes to the server, and the first real match frame ends it.
+	 */
+	isPreview = $state(false);
+
+	/** Increments with each preview, so a stale preview handle cannot act. */
+	#previewGeneration = 0;
+
+	/** The generation of the current or the last preview. */
+	get previewGeneration(): number {
+		return this.#previewGeneration;
+	}
+
+	/** True when a real match (played or watched) is present, never for a preview. */
+	get inMatch(): boolean {
+		return this.state !== null && !this.isPreview;
+	}
+
 	/** True when the match snapshot is live, the intro is pending and the
 	 *  server has confirmed every player loaded. */
 	get introReady(): boolean {
@@ -639,8 +658,53 @@ class StoreGame implements SessionStore {
 		// separate a flaky-network abort from a deliberate one. Optional call:
 		// partial test doubles of the ws store may not implement onClose.
 		ws.onClose?.(() => {
-			if (this.state !== null) this.#matchDisconnects += 1;
+			if (this.inMatch) this.#matchDisconnects += 1;
 		});
+	}
+
+	/**
+	 * @brief Seeds a mock match for a shop game preview.
+	 *
+	 * Refused while a real match is present or has started to arrive (a
+	 * match frame was seen, or a `match_start` waits for its snapshot), so a
+	 * preview never overwrites real match data.
+	 * @returns True when the preview started.
+	 */
+	beginPreview(state: GameState): boolean {
+		if (this.state !== null || this.lastSeq !== null || this.matchIntroPending) return false;
+		this.#previewGeneration += 1;
+		this.isPreview = true;
+		this.state = state;
+		this.matchBegun = true;
+		this.clientReadySent = true;
+		return true;
+	}
+
+	/** @brief Replaces the preview state. A no-op unless a preview runs. */
+	setPreviewState(next: GameState): boolean {
+		if (!this.isPreview) return false;
+		this.state = next;
+		return true;
+	}
+
+	/** @brief Ends a running preview. Never touches a real match. */
+	endPreview(): void {
+		this.#endPreview();
+	}
+
+	/**
+	 * Clears only what a preview wrote. A full `reset()` would also clear the
+	 * mod texts and glossary that the catalogue loads outside any match.
+	 */
+	#endPreview(): void {
+		if (!this.isPreview) return;
+		this.isPreview = false;
+		this.state = null;
+		this.matchBegun = false;
+		this.clientReadySent = false;
+		this.isActionPending = false;
+		storeSpectator.reset();
+		storeTableSpin.reset();
 	}
 
 	/**
@@ -788,10 +852,23 @@ class StoreGame implements SessionStore {
 		this.#serverClockOffsetMs = 0;
 		this.matchBegun = false;
 		this.clientReadySent = false;
+		this.isPreview = false;
 		storeSpectator.reset();
 		storeTableSpin.reset();
 		storeCardDefs.reset();
 		storeModSounds.clear();
+	}
+
+	/**
+	 * Clears the frames of a match that ended before its first snapshot (an
+	 * aborted start), so `beginPreview` does not refuse for ever after it.
+	 */
+	#clearPendingMatchStart(): void {
+		this.lastSeq = null;
+		this.#pendingBeats = [];
+		this.matchIntroPending = false;
+		this.readyProgress = null;
+		this.#readyClock = null;
 	}
 
 	/**
@@ -814,7 +891,11 @@ class StoreGame implements SessionStore {
 	 */
 	#registerListeners() {
 		ws.on(ServerAction.MatchOver, (data) => {
-			if (!this.state) return;
+			this.#endPreview();
+			if (!this.state) {
+				this.#clearPendingMatchStart();
+				return;
+			}
 
 			const winner = data.winner as string;
 			const reason = data.reason as string | undefined;
@@ -902,8 +983,10 @@ class StoreGame implements SessionStore {
 			this.#resetMatchCounters();
 		});
 
+		// INFO: a lobby also sends loadout_changed, so it does not end a
+		//       preview; it only never writes into the mock players.
 		ws.on(ServerAction.LoadoutChanged, (data) => {
-			if (!this.state) return;
+			if (!this.inMatch || !this.state) return;
 			const username = data.username;
 			if (typeof username !== "string") return;
 			const player = this.state.players.find((p) => p.username === username);
@@ -912,6 +995,7 @@ class StoreGame implements SessionStore {
 		});
 
 		ws.on(ServerAction.MatchStateUpdated, (data: any) => {
+			this.#endPreview();
 			this.#clearActionPending();
 			const parsed = RawGameStateSchema.safeParse(data.match_state);
 			if (!parsed.success) {
@@ -1110,6 +1194,7 @@ class StoreGame implements SessionStore {
 	 * snapshot drain.
 	 */
 	#onMatchEventFrame(data: unknown) {
+		this.#endPreview();
 		const env = MatchEventPayloadSchema.safeParse(data);
 		if (!env.success) return;
 		if (env.data.replayed) return;
@@ -1451,7 +1536,7 @@ class StoreGame implements SessionStore {
 	 * @param cardId Unique 16-bit identifier of the selected card.
 	 */
 	playCard(cardId: number) {
-		if (this.isSpectator || this.isActionPending) return;
+		if (this.isPreview || this.isSpectator || this.isActionPending) return;
 		this.isActionPending = true;
 		this.#pendingSafetyTimer = setTimeout(() => this.#clearActionPending(), 3000);
 		// INFO: the play cue comes from the server's card_played beat binding,
@@ -1463,7 +1548,7 @@ class StoreGame implements SessionStore {
 	 * @brief Sends the request to draw a card from the central deck to the server.
 	 */
 	drawCard() {
-		if (this.isSpectator || this.isActionPending) return;
+		if (this.isPreview || this.isSpectator || this.isActionPending) return;
 		this.isActionPending = true;
 		this.#pendingSafetyTimer = setTimeout(() => this.#clearActionPending(), 3000);
 		// INFO: the draw SFX plays from the server's cards_drawn beat, not here,
@@ -1479,7 +1564,7 @@ class StoreGame implements SessionStore {
 	 * and a no-op unless the local player owns a live draw decision.
 	 */
 	keepDrawn() {
-		if (this.isSpectator || this.isActionPending) return;
+		if (this.isPreview || this.isSpectator || this.isActionPending) return;
 		const pending = this.state?.pendingPlayDrawn ?? null;
 		if (pending === null || pending.player !== this.localPlayer?.username) return;
 		this.isActionPending = true;
@@ -1515,7 +1600,7 @@ class StoreGame implements SessionStore {
 	 * the same match is a no-op until the next `match_start` clears the flag.
 	 */
 	sendClientReady(): void {
-		if (this.isSpectator || this.clientReadySent) return;
+		if (this.isPreview || this.isSpectator || this.clientReadySent) return;
 		this.clientReadySent = true;
 		ws.emit(ClientAction.MatchClientReady);
 	}
@@ -1527,6 +1612,7 @@ class StoreGame implements SessionStore {
 	 * so it is forwarded as-is (string/number/boolean/object).
 	 */
 	respondToPrompt(promptId: string, value: unknown): void {
+		if (this.isPreview) return;
 		ws.emit(ClientAction.MatchPromptResponse, { prompt_id: promptId, value });
 	}
 
@@ -1538,7 +1624,7 @@ class StoreGame implements SessionStore {
 	 */
 	passWindow(): void {
 		const window = this.activeWindow;
-		if (!window || !this.isWindowResponder) return;
+		if (this.isPreview || !window || !this.isWindowResponder) return;
 		ws.emit(ClientAction.MatchWindowResponse, { window_id: window.windowId, pass: true });
 	}
 
@@ -1603,6 +1689,7 @@ class StoreGame implements SessionStore {
 		this.#serverClockOffsetMs = 0;
 		this.matchBegun = false;
 		this.clientReadySent = false;
+		this.isPreview = false;
 		storeSpectator.reset();
 		storeTableSpin.reset();
 		storeCardDefs.reset();

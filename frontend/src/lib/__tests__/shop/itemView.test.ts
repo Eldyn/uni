@@ -11,7 +11,9 @@ import {
 	isolatedLoadout,
 	isolatedPixelScale,
 	isolatedViewport,
-	previewModesFor
+	hasWideStage,
+	previewModesFor,
+	stillPreviewMode
 } from "$lib/shop/itemView";
 
 function itemInSlot(slot: AvatarSlot, socket?: Socket): CatalogueItem {
@@ -40,11 +42,54 @@ function saturationOf(hex: string): number {
 
 describe("previewModesFor", () => {
 	it("offers isolated and on-me for a part", () => {
-		expect(previewModesFor(itemInSlot("eyes"))).toEqual(["isolated", "onme"]);
+		expect(previewModesFor(itemInSlot("eyes"), true)).toEqual(["isolated", "onme"]);
 	});
 
-	it.each(["set", "card_face", "playmat"] as const)("offers only the poster for %s", (slot) => {
-		expect(previewModesFor(itemInSlot(slot))).toEqual(["poster"]);
+	it("offers only the poster for a set", () => {
+		expect(previewModesFor(itemInSlot("set"), true)).toEqual(["poster"]);
+	});
+
+	it.each(["card_face", "card_back", "playmat", "background"] as const)(
+		"offers the game, then the art, for %s",
+		(slot) => {
+			expect(previewModesFor(itemInSlot(slot), true)).toEqual(["game", "poster"]);
+		}
+	);
+
+	it.each(["card_face", "card_back", "playmat", "background"] as const)(
+		"offers only the art for %s when the game preview cannot run",
+		(slot) => {
+			expect(previewModesFor(itemInSlot(slot), false)).toEqual(["poster"]);
+		}
+	);
+
+	it.each(["fx_draw", "fx_win"] as const)("offers only the poster for %s", (slot) => {
+		expect(previewModesFor(itemInSlot(slot), true)).toEqual(["poster"]);
+	});
+});
+
+describe("hasWideStage", () => {
+	it.each(["card_face", "card_back", "playmat", "background"] as const)(
+		"gives %s a 4:3 stage",
+		(slot) => {
+			expect(hasWideStage(itemInSlot(slot))).toBe(true);
+		}
+	);
+
+	it.each(["eyes", "set", "fx_draw"] as const)("keeps %s square", (slot) => {
+		expect(hasWideStage(itemInSlot(slot))).toBe(false);
+	});
+});
+
+describe("stillPreviewMode", () => {
+	it.each([
+		["eyes", "isolated"],
+		["set", "poster"],
+		["card_face", "poster"],
+		["playmat", "poster"],
+		["background", "poster"]
+	] as const)("gives a tile of %s the %s mode, never the game", (slot, mode) => {
+		expect(stillPreviewMode(itemInSlot(slot))).toBe(mode);
 	});
 });
 

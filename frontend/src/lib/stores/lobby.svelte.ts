@@ -556,7 +556,7 @@ class StoreLobby implements SessionStore {
 		}
 
 		if (this.current?.invite_code === code.toUpperCase()) {
-			storeNavigation.goto(storeGame.state !== null ? "game" : "lobby");
+			storeNavigation.goto(storeGame.inMatch ? "game" : "lobby");
 			return true;
 		}
 

@@ -28,7 +28,7 @@
 	import { storeWebglCapability } from "$stores/webglCapability.svelte";
 	import type { MatPlacement } from "../layout/playmat";
 	import { isPhoneLayout, type ViewportInfo } from "../layout/seatLayout";
-	import { storeCosmetics } from "$stores/cosmetics.svelte";
+	import { useCosmeticView } from "$lib/cosmetics/cosmeticView.svelte";
 	import { playmatUrls } from "./playmatSrc";
 
 	let { mat, viewport }: { mat: MatPlacement; viewport: ViewportInfo } = $props();
@@ -72,6 +72,7 @@
 	});
 
 	const { invalidate } = useThrelte();
+	const cosmeticView = useCosmeticView();
 
 	let geometry = $state<THREE.BufferGeometry | null>(null);
 	let instanceCount = $state(0);
@@ -84,7 +85,7 @@
 	// The equipped playmat skin picks the sheet whose pixel grid sets the
 	// dust's block size. A skin equip re-runs the geometry effect below
 	// (loadTexture caches by URL), keeping the spawn box in step with the art.
-	const matUrls = $derived(playmatUrls(storeCosmetics.slots.playmat));
+	const matUrls = $derived(playmatUrls(cosmeticView.look.playmat));
 
 	let matSrc = $derived(isPhoneLayout(viewport) ? matUrls.mobile : matUrls.desktop);
 

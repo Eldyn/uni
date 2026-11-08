@@ -103,6 +103,17 @@ describe("ShopHome", () => {
 		expect(ontype).toHaveBeenCalledWith("cards");
 	});
 
+	it("draws a Background tile and reports it when picked", async () => {
+		const ontype = vi.fn();
+		const { container } = renderHome({ ontype, types: ["avatar", "cards", "board", "background"] });
+
+		const tile = container.querySelector<HTMLElement>('.type-tile[data-type="background"]');
+		expect(tile).toHaveTextContent("Background");
+		await fireEvent.click(tile!);
+
+		expect(ontype).toHaveBeenCalledWith("background");
+	});
+
 	it("reports the hero item and the row behind See all", async () => {
 		const onhero = vi.fn();
 		const onseeall = vi.fn();

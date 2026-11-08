@@ -177,8 +177,12 @@ BuyResult EconomyService::Buy(const std::string& username,
             return BuyResult{BuyStatus::kAlreadyOwned, user->balance};
         }
     }
-    const bool buyable = rule != nullptr ? rules.IsBuyable(item_id, now)
-                                         : catalogue_.IsBuyable(item_id, now);
+    // INFO: an fx item is listed in the catalogue but cannot be used in v1,
+    //       so it is never sold.
+    const bool fx_item = item != nullptr && IsFxSlot(item->slot);
+    const bool buyable = !fx_item && (rule != nullptr
+                                          ? rules.IsBuyable(item_id, now)
+                                          : catalogue_.IsBuyable(item_id, now));
     if (!buyable) {
         return BuyResult{BuyStatus::kNotAvailable, user->balance};
     }
@@ -324,11 +328,7 @@ std::optional<std::string> EconomyService::Cosmetic(
 bool EconomyService::SetCosmetic(const std::string& username,
                                  const std::string& slot,
                                  const std::string& item_id) {
-    static const std::vector<std::string> kSlots = {"card_face", "card_back",
-                                                    "playmat"};
-    if (std::find(kSlots.begin(), kSlots.end(), slot) == kSlots.end()) {
-        return false;
-    }
+    if (!IsEquippableCosmeticSlot(slot)) return false;
 
     TransactionGuard tx(db_);
     if (!tx.Ok()) return false;

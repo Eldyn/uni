@@ -107,7 +107,7 @@ export function installSessionResets(): void {
 	storeAuth.onBeforeLogout(async () => {
 		// Logout is explicit, so it discards the match instead of asking the
 		// leave guard. Clear it first: the intentional leave navigates away.
-		if (storeGame.state !== null) {
+		if (storeGame.inMatch) {
 			storeNavigation.setLeaveGuard(null);
 			await storeGame.quitMatch();
 		} else if (storeLobby.isInLobby) {

@@ -10,7 +10,8 @@ global.fetch = vi.fn();
 const SLOTS: CosmeticSlots = {
 	card_face: "uni:face_neon",
 	card_back: null,
-	playmat: "uni:mat_felt"
+	playmat: "uni:mat_felt",
+	background: "uni:backdrop_midnight"
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -21,6 +22,15 @@ describe("storeCosmetics", () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
 		storeCosmetics.reset();
+	});
+
+	it("starts with every cosmetic slot empty, background included", () => {
+		expect(storeCosmetics.slots).toEqual({
+			card_face: null,
+			card_back: null,
+			playmat: null,
+			background: null
+		});
 	});
 
 	it("fetch fills the slots from GET /cosmetics/me", async () => {
@@ -103,7 +113,12 @@ describe("storeCosmetics", () => {
 
 		storeCosmetics.reset();
 
-		expect(storeCosmetics.slots).toEqual({ card_face: null, card_back: null, playmat: null });
+		expect(storeCosmetics.slots).toEqual({
+			card_face: null,
+			card_back: null,
+			playmat: null,
+			background: null
+		});
 		expect(storeCosmetics.status).toBe("idle");
 	});
 });

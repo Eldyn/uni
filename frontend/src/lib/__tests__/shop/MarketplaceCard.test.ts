@@ -70,6 +70,19 @@ describe("MarketplaceCard", () => {
 		expect(block).toMatch(/text-align:\s*center/);
 	});
 
+	it.each([
+		["background", "backdrops/dusk_sky.png", "/assets/backdrops/dusk_sky.png"],
+		["playmat", "playmat/dusk.png", "/assets/playmat/dusk.png"],
+		["card_back", "cards/backs/stars.png", "/assets/cards/backs/stars.png"],
+		["card_face", "cards/faces/neon", "/assets/cards/faces/neon/7.png"]
+	] as const)("shows the art of a %s item, not the avatar", (slot, path, url) => {
+		renderCard(makeItem({ id: `uni:${slot}_x`, slot, asset: { kind: "still", path } }));
+
+		const art = document.querySelector<HTMLImageElement>(".marketplace-art img");
+		expect(art?.getAttribute("src")).toBe(url);
+		expect(document.querySelector(".marketplace-art .avatar-fit")).toBeNull();
+	});
+
 	it("shows the name, the price and the Blank icon", () => {
 		renderCard();
 

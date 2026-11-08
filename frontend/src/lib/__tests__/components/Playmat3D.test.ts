@@ -27,6 +27,11 @@ import { storeMatRipple, MAT_INITIAL_COLOR } from "$components/game/three/ripple
 import { CARD_COLOR_MAP } from "$lib/palette";
 import { loadTexture } from "$components/game/three/textures";
 import { storeCosmetics } from "$stores/cosmetics.svelte";
+import {
+	COSMETIC_VIEW_KEY,
+	overrideCosmeticView,
+	storeCosmeticView
+} from "$lib/cosmetics/cosmeticView.svelte";
 import type { MatPlacement } from "$components/game/layout/playmat";
 import type { ViewportInfo } from "$components/game/layout/seatLayout";
 import { DESKTOP_MAT_SHEET, PHONE_MAT_SHEET } from "$components/game/layout/playmat";
@@ -420,5 +425,17 @@ describe("Playmat3D playmat skins", () => {
 
 		expect(loadTexture).toHaveBeenCalledWith("/assets/playmat/dusk.png");
 		expect(feltUniforms().uMap.value).toBe(duskTexture);
+	});
+	it("loads the provided view's playmat instead of the equipped one", async () => {
+		storeCosmetics.slots = { ...storeCosmetics.slots, playmat: null };
+		const view = overrideCosmeticView(storeCosmeticView, () => ({ playmat: "uni:playmat_dusk" }));
+		render(Playmat3D, {
+			props: { mat, viewport },
+			context: new Map([[COSMETIC_VIEW_KEY, view]])
+		});
+		await flush();
+
+		expect(loadTexture).toHaveBeenCalledWith("/assets/playmat/dusk.png");
+		expect(loadTexture).not.toHaveBeenCalledWith("/assets/playmat.png");
 	});
 });

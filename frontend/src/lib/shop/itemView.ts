@@ -6,11 +6,11 @@
 
 import type { ArtBounds } from "$lib/avatar/artBounds";
 import { storefrontBase, wearItem } from "$lib/avatar/previewLoadout";
-import { FRAME_SIZE } from "$lib/avatar/types";
+import { FRAME_SIZE, isCosmeticSlot } from "$lib/avatar/types";
 import type { Catalogue, CatalogueItem, Loadout } from "$lib/avatar/types";
 import { shopTypeOf } from "./itemTypes";
 
-export type PreviewMode = "isolated" | "onme" | "poster";
+export type PreviewMode = "isolated" | "onme" | "game" | "poster";
 
 export type StageViewport = { centerX: number; centerY: number; span: number };
 
@@ -29,9 +29,28 @@ export const WHOLE_FRAME: StageViewport = {
 	span: FRAME_SIZE
 };
 
-export function previewModesFor(item: CatalogueItem): PreviewMode[] {
+/**
+ * The preview modes an item offers. A table cosmetic offers the game first,
+ * but only while the game preview can run; else its art is its only mode.
+ */
+export function previewModesFor(item: CatalogueItem, gameAvailable: boolean): PreviewMode[] {
+	if (isCosmeticSlot(item.slot)) return gameAvailable ? ["game", "poster"] : ["poster"];
 	const isAvatarPart = shopTypeOf(item) === "avatar" && item.slot !== "set";
 	return isAvatarPart ? ["isolated", "onme"] : ["poster"];
+}
+
+/** The mode of a still thumbnail (a tile or a row): never the live game. */
+export function stillPreviewMode(item: CatalogueItem): PreviewMode {
+	return previewModesFor(item, false)[0] ?? "poster";
+}
+
+/**
+ * True when the item view stage is 4:3 rather than square: a table
+ * cosmetic keeps one shape in its Game and Art modes, so the toggle never
+ * moves the layout.
+ */
+export function hasWideStage(item: CatalogueItem): boolean {
+	return isCosmeticSlot(item.slot);
 }
 
 // INFO: `catalogue` stays in the signature so a later dummy can depend on

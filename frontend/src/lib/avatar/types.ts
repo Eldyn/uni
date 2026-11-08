@@ -6,14 +6,42 @@ export const MAX_REGIONS = 6;
 export const REGIONS_PER_FILE = 3; // R, G, B of one mask file
 export const MAX_EXTRA_MASKS = 1; // regions 4-6 are the R, G, B of file two
 
+/** Avatar look slots, in wardrobe order: the parts of the avatar itself. */
+export const AVATAR_LOOK_SLOTS = [
+	"shape",
+	"eyes",
+	"mouth",
+	"head_top",
+	"mask",
+	"bodywear",
+	"set",
+	"motif"
+] as const;
 /** Cosmetic slots: one equipped item per slot, independent of the avatar look. */
-export type CosmeticSlot = "card_face" | "card_back" | "playmat";
+export const COSMETIC_SLOTS = ["card_face", "card_back", "playmat", "background"] as const;
+/** Effect slots: catalogue-only in v1, never equippable and never listed in the shop. */
+export const FX_SLOTS = ["fx_draw", "fx_win"] as const;
+
+export type AvatarLookSlot = (typeof AVATAR_LOOK_SLOTS)[number];
+export type CosmeticSlot = (typeof COSMETIC_SLOTS)[number];
+export type FxSlot = (typeof FX_SLOTS)[number];
 /**
- * Catalogue slots. The cosmetic slots are served to the marketplace and never
- * enter an avatar loadout; the server rejects them in `src/avatar/loadout.cpp`.
+ * Catalogue slots. The cosmetic and fx slots never enter an avatar loadout;
+ * the server rejects them in `src/avatar/loadout.cpp`.
  */
-export type AvatarSlot =
-	"shape" | "eyes" | "mouth" | "head_top" | "mask" | "bodywear" | "set" | "motif" | CosmeticSlot;
+export type AvatarSlot = AvatarLookSlot | CosmeticSlot | FxSlot;
+
+export function isAvatarLookSlot(slot: string): slot is AvatarLookSlot {
+	return (AVATAR_LOOK_SLOTS as readonly string[]).includes(slot);
+}
+
+export function isCosmeticSlot(slot: string): slot is CosmeticSlot {
+	return (COSMETIC_SLOTS as readonly string[]).includes(slot);
+}
+
+export function isFxSlot(slot: string): slot is FxSlot {
+	return (FX_SLOTS as readonly string[]).includes(slot);
+}
 export type PartSlot = "eyes" | "mouth" | "head_top" | "mask" | "bodywear";
 export type Socket = "eyes" | "mouth" | "head_top" | "body_center";
 /** Every rarity, lowest first. The Shop sorts by this order. */

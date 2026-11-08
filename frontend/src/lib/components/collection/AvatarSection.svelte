@@ -62,7 +62,7 @@
 		publicItemId,
 		slotCount
 	} from "$lib/collection/collectionRows";
-	import { previewModesFor } from "$lib/shop/itemView";
+	import { stillPreviewMode } from "$lib/shop/itemView";
 	import { paletteRarity, rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
 	import { rovingFocus } from "$lib/shop/rovingFocus";
 	import type { BuyFailure } from "$lib/shop/shopBackend";
@@ -758,7 +758,7 @@
 													item={row.item}
 													viewer={worn}
 													owned={true}
-													mode={previewModesFor(row.item)[0]}
+													mode={stillPreviewMode(row.item)}
 													decorative
 												/>
 											</span>

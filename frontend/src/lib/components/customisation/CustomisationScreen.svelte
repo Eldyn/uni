@@ -1,7 +1,9 @@
 <!-- My Collection: one view per collection section, picked in the contextual
-     nav. Avatar is the wardrobe; cards, board and rules list their items with
-     an action bar for the picked one; palettes lists the paid palettes; the
-     other sections are coming soon.
+     nav. Avatar is the wardrobe; cards, board, background and rules list their
+     items with an action bar for the picked one; palettes lists the paid
+     palettes; the other sections are coming soon. A picked card, board or
+     background item also shows in a game preview at the top of the action
+     bar; a wide table puts that bar in a column right of the items.
      The nav's Back first closes an open purchase modal, then leaves an open
      avatar slot, then the screen. -->
 <script lang="ts">
@@ -11,13 +13,17 @@
 	import PaletteSection from "$components/collection/PaletteSection.svelte";
 	import TypeSection from "$components/collection/TypeSection.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
+	import LazyGamePreviewStage from "$components/shop/LazyGamePreviewStage.svelte";
 	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
 	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 	import { activeSale, getCatalogue } from "$lib/avatar/catalogue";
+	import { cosmeticArtUrl } from "$lib/avatar/cosmeticArt";
 	import { defaultLoadout } from "$lib/avatar/defaultLoadout";
 	import { isPaletteOwned } from "$lib/avatar/palettes";
 	import { storefrontBase } from "$lib/avatar/previewLoadout";
+	import { isCosmeticSlot } from "$lib/avatar/types";
 	import type { AvatarSlot, CatalogueItem, CosmeticSlot, Palette } from "$lib/avatar/types";
+	import type { TableLook } from "$lib/cosmetics/cosmeticView.svelte";
 	import { isLockedSecret } from "$lib/collection/collectionRows";
 	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
 	import { collectionNavItems } from "$lib/shop/navItems";
@@ -33,11 +39,10 @@
 	import { storeShop } from "$stores/shop.svelte";
 	import { storeShopSpace, type CollectionSection } from "$stores/shopSpace.svelte";
 
-	type TableSection = "cards" | "board" | "rules";
+	type TableSection = "cards" | "board" | "background" | "rules";
 	type ShopEntry = CatalogueItem | RuleSetItem | Palette;
 
-	const TABLE_SECTIONS = new Set<CollectionSection>(["cards", "board", "rules"]);
-	const COSMETIC_SLOTS = new Set<string>(["card_face", "card_back", "playmat"]);
+	const TABLE_SECTIONS = new Set<CollectionSection>(["cards", "board", "background", "rules"]);
 
 	const catalogue = getCatalogue();
 	const nowMs = Date.now();
@@ -178,10 +183,25 @@
 		const item = selectedItem;
 		if (item === null || isLockedSecret(item, ownedIds)) return "none";
 		if (!ownedIds.has(item.id)) return "buy";
-		if (!COSMETIC_SLOTS.has(item.slot)) return "none";
+		if (!isCosmeticSlot(item.slot)) return "none";
 		if (guest) return "register";
 		return storeCosmetics.slots[item.slot as CosmeticSlot] === item.id ? "equipped" : "equip";
 	});
+	/** The picked table item the game preview shows; a locked secret stays hidden. */
+	const previewItem = $derived.by((): CatalogueItem | null => {
+		const item = selectedItem;
+		if (item === null || !isCosmeticSlot(item.slot) || isLockedSecret(item, ownedIds)) return null;
+		return item;
+	});
+	const previewOverride = $derived<Partial<TableLook>>(
+		previewItem ? { [previewItem.slot]: previewItem.id } : {}
+	);
+	const previewLabel = $derived.by(() => {
+		if (previewItem === null) return "";
+		const name = itemName(previewItem);
+		return shopItemText("shop_preview_game_label", `${name}, in game`, locale, { name });
+	});
+
 	const selectedPrice = $derived(
 		selectedItem ? (activeSale(selectedItem, nowMs)?.price ?? selectedItem.price) : 0
 	);
@@ -329,7 +349,7 @@
 				onslotchange={(slot) => (activeSlot = slot)}
 			/>
 		{:else if TABLE_SECTIONS.has(section)}
-			<div class="collection-table">
+			<div class="collection-table" data-previewing={previewItem ? "true" : undefined}>
 				<TypeSection
 					section={section as TableSection}
 					{viewer}
@@ -343,11 +363,22 @@
 
 				{#if selectedItem || selectedRuleSet}
 					<div class="collection-action">
-						{#if selectedItem}
-							{@render itemAction(selectedItem)}
-						{:else if selectedRuleSet}
-							{@render ruleSetInfo(selectedRuleSet)}
+						{#if previewItem}
+							<div class="collection-preview">
+								<LazyGamePreviewStage
+									override={previewOverride}
+									posterUrl={cosmeticArtUrl(previewItem)}
+									label={previewLabel}
+								/>
+							</div>
 						{/if}
+						<div class="action-row">
+							{#if selectedItem}
+								{@render itemAction(selectedItem)}
+							{:else if selectedRuleSet}
+								{@render ruleSetInfo(selectedRuleSet)}
+							{/if}
+						</div>
 					</div>
 				{/if}
 			</div>
@@ -394,7 +425,12 @@
 		padding: 1rem;
 	}
 
+	/* INFO: the body is the size container of the table layout below; a
+	   container query never styles the container itself, so it cannot sit
+	   on the table. */
 	.collection-body {
+		container-type: inline-size;
+		container-name: collection-body;
 		position: relative;
 		z-index: 1;
 		display: flex;
@@ -415,15 +451,77 @@
 		bottom: 0;
 		z-index: 2;
 		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
+		flex-direction: column;
+		align-items: stretch;
 		gap: 0.75rem;
 		padding: 0.75rem;
 		border: 2px solid var(--border);
 		/* INFO: not fully opaque on purpose: Chrome culls the backdrop canvas
 		   under an opaque layer at a wrong offset and leaves a flat hole. */
 		background: color-mix(in srgb, var(--surface) 97%, transparent);
+	}
+
+	/* INFO: on a narrow table the preview panel is too tall to float over
+	   the tiles, so it follows them in the flow instead of sticking. */
+	.collection-table[data-previewing="true"] .collection-action {
+		position: static;
+	}
+
+	.collection-preview {
+		align-self: center;
+		width: min(100%, calc(60vh * 4 / 3));
+	}
+
+	.action-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+	}
+
+	/* INFO: a wide table puts the preview and the action bar in a column
+	   right of the items, stuck to the top while the items scroll. */
+	@container collection-body (min-width: 720px) {
+		.collection-table[data-previewing="true"] {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) minmax(300px, 45%);
+			align-items: start;
+		}
+
+		.collection-table[data-previewing="true"] .collection-action {
+			position: sticky;
+			top: 0;
+			bottom: auto;
+		}
+
+		.collection-table[data-previewing="true"] .collection-preview {
+			width: 100%;
+		}
+	}
+
+	/* INFO: a phone on its side has a narrow table but little height, so the
+	   tiles take one column and the preview the rest, stuck to the top. */
+	@media (orientation: landscape) and (max-height: 520px) {
+		@container collection-body (min-width: 400px) {
+			.collection-table[data-previewing="true"] {
+				display: grid;
+				grid-template-columns: minmax(8.5rem, 1fr) minmax(0, 1.6fr);
+				align-items: start;
+			}
+
+			.collection-table[data-previewing="true"] .collection-action {
+				position: sticky;
+				top: 0;
+				bottom: auto;
+				gap: 0.5rem;
+				padding: 0.5rem;
+			}
+
+			.collection-table[data-previewing="true"] .collection-preview {
+				width: min(100%, calc((100vh - 11rem) * 4 / 3));
+			}
+		}
 	}
 
 	.action-info {

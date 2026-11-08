@@ -200,6 +200,34 @@ json ValidDoc() {
                 "tint": "none",
                 "rarity": "rare",
                 "price": 500
+            },
+            {
+                "id": "uni:backdrop_midnight",
+                "slot": "background",
+                "name": "Midnight",
+                "asset": {
+                    "kind": "still",
+                    "path": "backdrops/midnight.png",
+                    "bob": [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]
+                },
+                "regions": 0,
+                "tint": "none",
+                "rarity": "common",
+                "price": 300
+            },
+            {
+                "id": "uni:fx_win_burst",
+                "slot": "fx_win",
+                "name": "Burst",
+                "asset": {
+                    "kind": "still",
+                    "path": "fx/win_burst.png",
+                    "bob": [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]
+                },
+                "regions": 0,
+                "tint": "none",
+                "rarity": "rare",
+                "price": 400
             }
         ],
         "featured": ["uni:hat_cap"]
@@ -702,6 +730,9 @@ TEST_CASE("economy controller: cosmetics start empty and equip owned items") {
     CHECK(empty.body["slots"]["card_face"].is_null());
     CHECK(empty.body["slots"]["card_back"].is_null());
     CHECK(empty.body["slots"]["playmat"].is_null());
+    REQUIRE(empty.body["slots"].contains("background"));
+    CHECK(empty.body["slots"]["background"].is_null());
+    CHECK(empty.body["slots"].size() == 4);
 
     REQUIRE(server.economy->GrantItem(user.username, "uni:card_back_stars",
                                       "test", 1000));
@@ -722,9 +753,19 @@ TEST_CASE("economy controller: cosmetics start empty and equip owned items") {
     CHECK(second.body["slots"]["card_face"] == "uni:card_face_midnight");
     CHECK(second.body["slots"]["card_back"] == "uni:card_back_stars");
 
+    REQUIRE(server.economy->GrantItem(user.username, "uni:backdrop_midnight",
+                                      "test", 1000));
+    const auto backdrop = Curl(
+        "PUT", kCosmeticsPath, user.cookies,
+        json{{"slot", "background"}, {"item", "uni:backdrop_midnight"}}.dump());
+    REQUIRE(backdrop.status == 200);
+    CHECK(backdrop.body["slots"]["background"] == "uni:backdrop_midnight");
+    CHECK(backdrop.body["slots"]["card_face"] == "uni:card_face_midnight");
+    CHECK(backdrop.body["slots"].size() == 4);
+
     const auto loaded = Curl("GET", kCosmeticsPath, user.cookies, "");
     REQUIRE(loaded.status == 200);
-    CHECK(loaded.body["slots"] == second.body["slots"]);
+    CHECK(loaded.body["slots"] == backdrop.body["slots"]);
 }
 
 TEST_CASE("economy controller: cosmetics reject unowned, unknown and bad slots") {
@@ -756,6 +797,16 @@ TEST_CASE("economy controller: cosmetics reject unowned, unknown and bad slots")
         json{{"slot", "hat"}, {"item", "uni:card_back_stars"}}.dump());
     REQUIRE(bad_slot.status == 400);
     CHECK(bad_slot.body["error"] == "bad_json");
+    CHECK(bad_slot.body["detail"]
+          == "slot must be card_face, card_back, playmat or background");
+
+    REQUIRE(server.economy->GrantItem(user.username, "uni:fx_win_burst", "test",
+                                      1000));
+    const auto fx_slot = Curl(
+        "PUT", kCosmeticsPath, user.cookies,
+        json{{"slot", "fx_win"}, {"item", "uni:fx_win_burst"}}.dump());
+    REQUIRE(fx_slot.status == 400);
+    CHECK(fx_slot.body["error"] == "bad_json");
 
     const TestUser guest = MakeGuest();
     const auto as_guest = Curl("GET", kCosmeticsPath, guest.cookies, "");

@@ -252,7 +252,12 @@ describe("session identity sync", () => {
 
 		storeAvatar.loadout = { shape: "alice", skin: "alice", slots: {} };
 		storeAvatar.status = "ready";
-		storeCosmetics.slots = { card_face: "alice", card_back: "alice", playmat: "alice" };
+		storeCosmetics.slots = {
+			card_face: "alice",
+			card_back: "alice",
+			playmat: "alice",
+			background: null
+		};
 		storeCosmetics.status = "ready";
 		shopServer.balance = 42;
 		shopServer.status = "ready";
@@ -271,7 +276,8 @@ describe("session identity sync", () => {
 		expect(storeCosmetics.slots).toEqual({
 			card_face: null,
 			card_back: null,
-			playmat: null
+			playmat: null,
+			background: null
 		});
 		expect(storeCosmetics.status).toBe("idle");
 		expect(shopServer.balance).toBe(0);

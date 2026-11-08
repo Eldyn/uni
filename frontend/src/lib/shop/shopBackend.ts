@@ -5,7 +5,7 @@
  */
 
 import { isAvailable } from "$lib/avatar/catalogue";
-import type { CatalogueItem, Palette, Swatch } from "$lib/avatar/types";
+import type { CatalogueItem, CosmeticSlot, Palette, Swatch } from "$lib/avatar/types";
 
 /** Why a purchase failed. `network` means the request never produced a usable answer. */
 export type BuyFailure =
@@ -25,14 +25,9 @@ export interface PopularItem {
 export type WishlistResult = { ok: true; items: string[] } | { ok: false; code: string };
 
 /** The cosmetic slots an account can equip, one item id each. */
-export interface CosmeticSlots {
-	card_face: string | null;
-	card_back: string | null;
-	playmat: string | null;
-}
+export type CosmeticSlots = Record<CosmeticSlot, string | null>;
 
-/** A cosmetic slot name. */
-export type CosmeticSlot = keyof CosmeticSlots;
+export type { CosmeticSlot };
 
 /** The account's equipped cosmetic slots, or the server's error code. */
 export type CosmeticsResult = { ok: true; slots: CosmeticSlots } | { ok: false; code: string };

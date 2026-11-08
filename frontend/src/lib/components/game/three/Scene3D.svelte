@@ -6,7 +6,7 @@
      rotating group so a spectator spin turns the whole board as a single
      object; the local hand row is the one thing outside it. -->
 <script lang="ts">
-	import { onMount, tick } from "svelte";
+	import { onDestroy, onMount, tick, untrack } from "svelte";
 	import { T, useThrelte } from "@threlte/core";
 	import { interactivity, useInteractivity } from "@threlte/extras";
 	import type { PerspectiveCamera } from "three";
@@ -22,7 +22,7 @@
 	import { storeTurnSkip } from "$stores/turnSkip.svelte";
 	import { storeBoardCamera } from "$stores/boardCamera.svelte";
 	import { storeCameraImpulse } from "$stores/cameraImpulse.svelte";
-	import { storeCosmetics } from "$stores/cosmetics.svelte";
+	import { useCosmeticView } from "$lib/cosmetics/cosmeticView.svelte";
 	import { addCameraOffsets, cameraZoomOffset, offsetCameraPosition } from "../layout/cameraRig";
 	import { isChoosePlayerTarget } from "../prompts/promptTargets";
 	import Playmat3D from "./Playmat3D.svelte";
@@ -58,7 +58,9 @@
 		onPlay,
 		focusedId = null,
 		onPointerHover,
-		entityRuntime
+		entityRuntime,
+		readOnly = false,
+		releaseContext = false
 	}: {
 		mappedOpponents: { player: GamePlayer }[];
 		viewport: ViewportInfo;
@@ -85,9 +87,19 @@
 		 *  registry; the entity layer ticks it and draws its live entities.
 		 *  Optional so a scene can mount without the cosmetic subsystem. */
 		entityRuntime?: EntityRuntime;
+		/** Render the local hand only, as for a spectator: no hit zones, sort
+		 *  button or window wheel pan. A shop preview sets it. */
+		readOnly?: boolean;
+		/** Free the WebGL context when the scene unmounts. A shop preview
+		 *  remounts its board often, and the browser keeps only about 16 live
+		 *  contexts before it drops the oldest (the shop backdrop). */
+		releaseContext?: boolean;
 	} = $props();
 
+	if (untrack(() => releaseContext)) onDestroy(() => renderer.forceContextLoss());
+
 	const bus = useCardBus();
+	const cosmeticView = useCosmeticView();
 
 	let rig = $derived(geometry.rig);
 	let seats3D = $derived(geometry.seats3D);
@@ -219,14 +231,17 @@
 
 	let artLoaded = $state(false);
 
-	// The equipped skin ids are part of the atlas hash, so a change needs its own
-	// preload to fill the freshly allocated slots. The mount path reads the slots
-	// once (below) and this effect takes over for later changes.
+	// The table look's skin ids are part of the atlas hash, so a change needs its
+	// own preload to fill the freshly allocated slots. The mount path reads the
+	// ids once (below) and this effect takes over for later changes. Deriving
+	// the ids keeps a playmat or background change from re-preloading.
+	const faceSkin = $derived(cosmeticView.look.card_face);
+	const backSkin = $derived(cosmeticView.look.card_back);
 	$effect(() => {
-		const faceSkin = storeCosmetics.slots.card_face;
-		const backSkin = storeCosmetics.slots.card_back;
+		const face = faceSkin;
+		const back = backSkin;
 		if (!artLoaded) return;
-		void preloadCardArt(faceSkin, backSkin);
+		void preloadCardArt(face, back);
 	});
 
 	onMount(() => {
@@ -235,7 +250,7 @@
 		async function prepare(): Promise<void> {
 			// 1. Decode the card art and bake the atlas (async, network + canvas).
 			try {
-				await preloadCardArt(storeCosmetics.slots.card_face, storeCosmetics.slots.card_back);
+				await preloadCardArt(faceSkin, backSkin);
 			} catch (err) {
 				console.error("Scene3D: card art preload failed", err);
 			}
@@ -358,7 +373,7 @@
 		{placement}
 		dimmed={handDimmed}
 		player={handPlayer}
-		readOnly={storeGame.isSpectator}
+		readOnly={readOnly || storeGame.isSpectator}
 		selectedId={storeGame.isSpectator ? null : selectedId}
 		{onSelectionChange}
 		{onPlay}

@@ -3,6 +3,7 @@ import {
 	fileStem,
 	formatCatalogueFile,
 	mergeCatalogueFiles,
+	SLOT_ORDER,
 	splitCatalogue
 } from "../../../../scripts/lib/avatarCatalogue.mjs";
 import fixture from "./fixtures/catalogue-v1.json";
@@ -84,6 +85,24 @@ describe("mergeCatalogueFiles", () => {
 		];
 		const ids = mergeCatalogueFiles(entries).items.map((item: { id: string }) => item.id);
 		expect(ids[0]).toBe("uni:round");
+	});
+
+	it("ranks the background and fx slots after the playmat", () => {
+		const tail = ["playmat", "background", "fx_draw", "fx_win"];
+		expect(SLOT_ORDER.slice(-tail.length)).toEqual(tail);
+	});
+
+	it("puts background and fx items after playmat items", () => {
+		const slots = ["fx_win", "fx_draw", "background", "playmat"];
+		const entries = [
+			...smallTree(),
+			...slots.map((slot) => ({
+				path: `items/${slot}/uni_${slot}.json`,
+				json: { id: `uni:${slot}`, order: 10, slot, name: slot }
+			}))
+		];
+		const ids = mergeCatalogueFiles(entries).items.map((item: { id: string }) => item.id);
+		expect(ids.slice(-4)).toEqual(["uni:playmat", "uni:background", "uni:fx_draw", "uni:fx_win"]);
 	});
 
 	it("rejects an id repeated in two slot folders", () => {

@@ -5,6 +5,7 @@
      colour renders nothing. -->
 <script module lang="ts">
 	import { getCatalogue } from "$lib/avatar/catalogue";
+	import { isAvatarLookSlot } from "$lib/avatar/types";
 	import type { CatalogueItem, Loadout, Swatch } from "$lib/avatar/types";
 
 	export type PalettePreviewMode = "strip" | "cycle" | "samples";
@@ -12,7 +13,6 @@
 	export const CYCLE_STEP_MS = 1000;
 	const MIN_SAMPLES = 3;
 	const MAX_SAMPLES = 4;
-	const NON_AVATAR_SLOTS = new Set(["shape", "card_face", "card_back", "playmat"]);
 
 	/** The swatches a preview shows: no reset sentinel, no hidden swatch. */
 	export function visibleSwatches(swatches: readonly Swatch[]): Swatch[] {
@@ -20,7 +20,7 @@
 	}
 
 	function isSampleable(item: CatalogueItem, shape: string): boolean {
-		if (NON_AVATAR_SLOTS.has(item.slot)) return false;
+		if (!isAvatarLookSlot(item.slot) || item.slot === "shape") return false;
 		if (item.regions === 0 || item.tint === "none") return false;
 		return !item.shapes || item.shapes.includes(shape);
 	}

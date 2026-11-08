@@ -161,7 +161,7 @@
 			!storeAuth.emailVerified &&
 			storeNavigation.initialScreen !== "game" &&
 			storeNavigation.current !== "game" &&
-			_storeGame.state === null
+			!_storeGame.inMatch
 		) {
 			storeNavigation.openVerifyModal();
 		}
@@ -256,7 +256,7 @@
 		{/await}
 	{/if}
 
-	{#if storeNavigation.isSettingsOpen && (storeLobby.isInLobby || _storeGame.state !== null)}
+	{#if storeNavigation.isSettingsOpen && (storeLobby.isInLobby || _storeGame.inMatch)}
 		{#await import("./lib/components/settings/SettingsModal.svelte") then { default: SettingsModal }}
 			<SettingsModal />
 		{/await}

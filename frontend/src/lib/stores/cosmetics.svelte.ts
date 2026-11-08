@@ -16,7 +16,12 @@ export type CosmeticsStatus = "idle" | "loading" | "ready" | "error";
 export type EquipResult = { ok: true } | { ok: false; code: string };
 
 /** Every slot empty, the default look. */
-const EMPTY_SLOTS: CosmeticSlots = { card_face: null, card_back: null, playmat: null };
+const EMPTY_SLOTS: CosmeticSlots = {
+	card_face: null,
+	card_back: null,
+	playmat: null,
+	background: null
+};
 
 /**
  * @class StoreCosmetics

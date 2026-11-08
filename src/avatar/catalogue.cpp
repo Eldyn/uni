@@ -51,7 +51,7 @@ const std::vector<std::string>& AvatarSlots() {
     static const std::vector<std::string> kSlots = {
         "shape",     "eyes",      "mouth",   "head_top",  "mask",
         "bodywear",  "set",       "motif",   "card_face", "card_back",
-        "playmat"};
+        "playmat",   "background", "fx_draw", "fx_win"};
     return kSlots;
 }
 

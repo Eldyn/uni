@@ -127,7 +127,7 @@ interface HistoryState {
 const SCREEN_GUARDS: Partial<Record<AppScreen, () => boolean>> = {
 	lobbies: () => storeAuth.isLoggedIn || storeAuth.isGuest,
 	lobby: () => storeLobby.isInLobby,
-	game: () => storeGame.state !== null,
+	game: () => storeGame.inMatch,
 	profile: () => storeAuth.isLoggedIn || storeAuth.isGuest,
 	stats: () => storeAuth.isLoggedIn || storeAuth.isGuest,
 	collection: () => storeAuth.isLoggedIn || storeAuth.isGuest
@@ -336,7 +336,7 @@ export class StoreNavigation {
 				this.current === "game" ||
 				this.current === "lobby" ||
 				storeLobby.isInLobby ||
-				storeGame.state !== null ||
+				storeGame.inMatch ||
 				localStorage.getItem("lobby_code")
 			) {
 				return;
@@ -392,7 +392,7 @@ export class StoreNavigation {
 		// not just a client-side jump to whatever the game screen sits on top
 		// of in the lobby/lobbies stack.
 		if (from === "game" && to === "lobby") {
-			const matchRunning = storeGame.state !== null && !storeGame.state.is_over;
+			const matchRunning = storeGame.inMatch && storeGame.state?.is_over !== true;
 			if (matchRunning) {
 				storeGame.quitMatch();
 			} else {

@@ -472,8 +472,12 @@ TEST_CASE("avatar catalogue: cosmetic slots accept flat still items") {
     const std::map<std::string, std::string> paths = {
         {"card_face", "cards/skins/midnight"},
         {"card_back", "cards/backs/stars.png"},
-        {"playmat", "playmat/dusk.png"}};
+        {"playmat", "playmat/dusk.png"},
+        {"background", "backdrops/midnight.png"},
+        {"fx_draw", "fx/draw_spark.png"},
+        {"fx_win", "fx/win_burst.png"}};
     for (const auto& [slot, path] : paths) {
+        CAPTURE(slot);
         json doc = ValidDoc();
         json item = {
             {"id", "uni:cosmetic_item"},
@@ -492,6 +496,34 @@ TEST_CASE("avatar catalogue: cosmetic slots accept flat still items") {
         doc["items"].push_back(item);
         CHECK_NOTHROW(Catalogue::Parse(doc));
     }
+}
+
+TEST_CASE("avatar catalogue folder: background and fx folders load") {
+    auto files = SmallTree();
+    files["items/background/uni_backdrop_midnight.json"] =
+        R"({"id":"uni:backdrop_midnight","order":10,"slot":"background",
+            "name":"Midnight","asset":{"kind":"still","path":"backdrops/midnight.png","bob":[[0,0],[0,0],[0,0],[0,0],[0,0]]},
+            "regions":0,"tint":"none","rarity":"common","price":300})";
+    files["items/fx_draw/uni_fx_draw_spark.json"] =
+        R"({"id":"uni:fx_draw_spark","order":10,"slot":"fx_draw",
+            "name":"Spark","asset":{"kind":"still","path":"fx/draw_spark.png","bob":[[0,0],[0,0],[0,0],[0,0],[0,0]]},
+            "regions":0,"tint":"none","rarity":"rare","price":400})";
+    files["items/fx_win/uni_fx_win_burst.json"] =
+        R"({"id":"uni:fx_win_burst","order":10,"slot":"fx_win",
+            "name":"Burst","asset":{"kind":"still","path":"fx/win_burst.png","bob":[[0,0],[0,0],[0,0],[0,0],[0,0]]},
+            "regions":0,"tint":"none","rarity":"rare","price":400})";
+
+    const Catalogue catalogue =
+        Catalogue::LoadDirectory(WriteTree("backdrop_fx", files).string());
+    const auto* backdrop = catalogue.FindItem("uni:backdrop_midnight");
+    REQUIRE(backdrop != nullptr);
+    CHECK(backdrop->slot == "background");
+    const auto* draw_fx = catalogue.FindItem("uni:fx_draw_spark");
+    REQUIRE(draw_fx != nullptr);
+    CHECK(draw_fx->slot == "fx_draw");
+    const auto* win_fx = catalogue.FindItem("uni:fx_win_burst");
+    REQUIRE(win_fx != nullptr);
+    CHECK(win_fx->slot == "fx_win");
 }
 
 TEST_CASE("avatar catalogue folder: merge rules") {

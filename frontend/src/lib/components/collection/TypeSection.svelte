@@ -1,5 +1,6 @@
-<!-- One My Collection section for the table types (cards, board) and rule
-     sets: a Featured row of unowned picks, an Owned grid and an All grid.
+<!-- One My Collection section for the table types (cards, board, background)
+     and rule sets: a Featured row of unowned picks, an Owned grid and an All
+     grid.
      Each row or grid keeps one tab stop that the arrow keys move. An empty
      Owned grid points to the Shop; a section with no items says it is coming
      soon. Rule sets carry no art, so they draw as read-only rule-set cards
@@ -29,7 +30,7 @@
 		ontile,
 		onruleset
 	}: {
-		section: "cards" | "board" | "rules";
+		section: "cards" | "board" | "background" | "rules";
 		/** The viewer's saved look, passed to each tile's stage. */
 		viewer: Loadout;
 		owned: ReadonlySet<string>;

@@ -46,7 +46,12 @@ export class ShopMock implements ShopBackend {
 
 	#wishlist = $state<Set<string>>(new Set());
 
-	#slots = $state<CosmeticSlots>({ card_face: null, card_back: null, playmat: null });
+	#slots = $state<CosmeticSlots>({
+		card_face: null,
+		card_back: null,
+		playmat: null,
+		background: null
+	});
 
 	/**
 	 * @param catalogue The catalogue to read items, palettes and starters from.

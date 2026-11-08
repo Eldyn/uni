@@ -9,7 +9,7 @@
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import { createBakedAvatar } from "$lib/avatar/useBakedAvatar.svelte";
 	import { assetUrl } from "$lib/utils/assetUrl";
-	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
+	import { isCosmeticSlot, type CatalogueItem, type Loadout } from "$lib/avatar/types";
 	import { storeI18n } from "$stores/i18n.svelte";
 
 	let {
@@ -42,12 +42,7 @@
 	const name = $derived(shopItemText(itemLabelKey(item.id), item.id, locale));
 	const ownedLabel = $derived(shopItemText("shop_owned", "OWNED", locale));
 
-	const isCollection = $derived(
-		item.slot === "set" ||
-			item.slot === "card_face" ||
-			item.slot === "card_back" ||
-			item.slot === "playmat"
-	);
+	const isCollection = $derived(item.slot === "set" || isCosmeticSlot(item.slot));
 	const heroPath = $derived(`/assets/shop/heroes/${item.id.replaceAll(":", "_")}.png`);
 	/** The item whose hero image failed to load; it falls back to the avatar preview. */
 	let failedId = $state<string | null>(null);

@@ -71,7 +71,13 @@ const CosmeticsSchema = z.looseObject({
 	slots: z.looseObject({
 		card_face: z.string().nullable(),
 		card_back: z.string().nullable(),
-		playmat: z.string().nullable()
+		playmat: z.string().nullable(),
+		// INFO: optional so a server from before the background slot still parses.
+		background: z
+			.string()
+			.nullable()
+			.optional()
+			.transform((value) => value ?? null)
 	})
 });
 

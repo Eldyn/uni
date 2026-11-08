@@ -266,7 +266,7 @@ describe("ShopMock", () => {
 	it("starts with every cosmetic slot empty", async () => {
 		expect(await mock.cosmetics()).toEqual({
 			ok: true,
-			slots: { card_face: null, card_back: null, playmat: null }
+			slots: { card_face: null, card_back: null, playmat: null, background: null }
 		});
 	});
 
@@ -275,9 +275,15 @@ describe("ShopMock", () => {
 
 		expect(result).toEqual({
 			ok: true,
-			slots: { card_face: null, card_back: "uni:back_neon", playmat: null }
+			slots: { card_face: null, card_back: "uni:back_neon", playmat: null, background: null }
 		});
 		expect(await mock.cosmetics()).toEqual(result);
+	});
+
+	it("equips the background slot", async () => {
+		const result = await mock.equipCosmetic("background", "uni:backdrop_midnight");
+
+		expect(result).toMatchObject({ ok: true, slots: { background: "uni:backdrop_midnight" } });
 	});
 
 	it("gives a guest code guest and keeps the slots empty", async () => {

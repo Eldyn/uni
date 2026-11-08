@@ -73,7 +73,7 @@
 	import { CARD_COLOR_MAP } from "$lib/palette";
 	import { storePresentation } from "$stores/presentation.svelte";
 	import { storeAffliction } from "$stores/affliction.svelte";
-	import { storeCosmetics } from "$stores/cosmetics.svelte";
+	import { useCosmeticView } from "$lib/cosmetics/cosmeticView.svelte";
 	import { isDragged } from "./renderOrder";
 
 	let {
@@ -245,10 +245,12 @@
 	// expiring the affliction re-resolves the face. UV/texture only — no
 	// material params or shaders.
 	let cardOverride = $derived(storeAffliction.override(String(card.id)));
+	const cosmeticView = useCosmeticView();
+
 	// The equipped cosmetics join the face key, so changing either skin allocates
 	// fresh atlas slots (filled by Scene3D's re-preload).
-	let faceSkinId = $derived(storeCosmetics.slots.card_face);
-	let backSkinId = $derived(storeCosmetics.slots.card_back);
+	let faceSkinId = $derived(cosmeticView.look.card_face);
+	let backSkinId = $derived(cosmeticView.look.card_back);
 	// Compose this card's live state against the defs kind. `digest` and
 	// `cacheGeneration` are dependencies: a late or replaced defs table must
 	// recompose, and the compositor's own cache keys on the generation.

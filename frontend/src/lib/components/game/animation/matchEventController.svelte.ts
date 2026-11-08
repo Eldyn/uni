@@ -98,6 +98,9 @@ export function createMatchEventBeatController(deps: {
 	subscribeTail?: (cb: (tail: MatchEventPayload[]) => void) => () => void;
 	/** The presentation bindings of the match; the shared registry by default. */
 	bindings?: BindingRegistry;
+	/** Called once per draw beat of the signed-in player (not of a viewed
+	 *  player while spectating): the cosmetic fx_draw hook. */
+	onLocalDraw?: (beat: Extract<MatchEventBeat, { kind: "draw" }>) => void;
 }): {
 	dispose: () => void;
 	syncState: () => void;
@@ -547,6 +550,11 @@ export function createMatchEventBeatController(deps: {
 	function handleDraw(beat: Extract<MatchEventBeat, { kind: "draw" }>): void {
 		const state = storeGame.state;
 		if (!state || beat.count <= 0) return;
+
+		// INFO: the draw fx is gated like its board sound, so a hidden tab or a
+		//       fast-forward does not pile the effects up.
+		const skipsFx = document.hidden || deps.cardRegistry.isFastForwarding;
+		if (!skipsFx && beat.player === storeGame.localPlayer?.username) deps.onLocalDraw?.(beat);
 
 		const isLocalDraw = beat.player === resolveLocalUsername(state);
 		if (!isLocalDraw) {

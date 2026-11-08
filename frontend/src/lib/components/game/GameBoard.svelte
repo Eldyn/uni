@@ -1,4 +1,15 @@
+<script lang="ts" module>
+	import type { MatchEventBeat } from "$stores/matchEventMap";
+
+	/** A scripted beat source. With it set, the board is a view only: no input,
+	 *  no overlays, no intro and no subscription to the live match feeds. */
+	export interface GameBoardPreview {
+		subscribeBeats: (cb: (beat: MatchEventBeat) => void) => () => void;
+	}
+</script>
+
 <script lang="ts">
+	import { untrack } from "svelte";
 	import { Canvas } from "@threlte/core";
 	import { storeGame, type GamePlayer } from "$stores/game.svelte";
 	import { storeGameLoader } from "$stores/gameLoader.svelte";
@@ -19,6 +30,7 @@
 	import PostStack from "./three/post/PostStack.svelte";
 	import DrawStackIndicator from "./DrawStackIndicator.svelte";
 	import HeldDrawCard from "./HeldDrawCard.svelte";
+	import TableBackdrop from "./TableBackdrop.svelte";
 	import AccessibleHandControls from "./AccessibleHandControls.svelte";
 	import { resetImpactEffects } from "./animation/impactReset";
 	import { storeDamageFx } from "$stores/damageFx.svelte";
@@ -54,7 +66,16 @@
 		opponentFrontWorldPose
 	} from "./layout/handRing";
 	import { computeOpponentRingPoses } from "./layout/seatRingPerspective";
+	import { storeAuth } from "$stores/auth.svelte";
+	import { useCosmeticView } from "$lib/cosmetics/cosmeticView.svelte";
+	import { createWinFxLatch, didLocalPlayerWin, fireCosmeticFx } from "$lib/cosmetics/fxHooks";
+	import { BindingRegistry } from "$lib/presentation/eventBindings";
 
+	let { preview }: { preview?: GameBoardPreview } = $props();
+	const previewSource = untrack(() => preview);
+	const isPreview = previewSource !== undefined;
+
+	const cosmeticView = useCosmeticView();
 	const bus = createCardBus();
 	// One shared entity runtime: the step renderers spawn into the exact
 	// instance the entity renderer will observe and tick. Its cap
@@ -68,7 +89,9 @@
 	// the affliction subsystem bootstraps from the `defs` packet's
 	// entities/presentations and drives the read-only face-override channel the
 	// card renderer consults. Disposed on match teardown via the effect below.
-	const disposeAffliction = storeAffliction.bind(entityRuntime, (cb) => storeGame.onMatchEvent(cb));
+	const disposeAffliction = isPreview
+		? () => {}
+		: storeAffliction.bind(entityRuntime, (cb) => storeGame.onMatchEvent(cb));
 	$effect(() => {
 		storeAffliction.enabled = storeAnimation.enabled;
 	});
@@ -142,7 +165,7 @@
 	});
 
 	function play(cardId: number) {
-		if (storeGame.isActionPending) return;
+		if (isPreview || storeGame.isActionPending) return;
 		storeGame.playCard(cardId);
 		selectedCardId = null;
 	}
@@ -416,8 +439,8 @@
 		bus,
 		cardRegistry,
 		getPlacement,
-		subscribeDesync: (cb) => storeGame.onDesync(cb),
-		subscribeTail: (cb) => storeGame.onTail(cb),
+		subscribeDesync: isPreview ? undefined : (cb) => storeGame.onDesync(cb),
+		subscribeTail: isPreview ? undefined : (cb) => storeGame.onTail(cb),
 		getOpponentCardScale,
 		getOpponentSeatAnchor: (username) => {
 			const idx = mappedOpponents.findIndex((o) => o.player.username === username);
@@ -450,8 +473,23 @@
 			}
 			return opponentFrontWorldPose(seat, geometry.opponentAvatarWorld, geometry.opponentCardScale);
 		},
-		subscribeBeats: (cb) => storeGame.onMatchEventBeat(cb)
+		subscribeBeats: previewSource
+			? previewSource.subscribeBeats
+			: (cb) => storeGame.onMatchEventBeat(cb),
+		onLocalDraw: (beat) => fireCosmeticFx("draw", cosmeticView, { beat }),
+		// INFO: an empty registry keeps a preview silent and out of the play
+		//       log, even when stale bindings of an old match remain.
+		bindings: isPreview ? new BindingRegistry() : undefined
 	});
+
+	// INFO: a preview fires its win fx from its own script, never from here.
+	if (!isPreview) {
+		const updateWinFx = createWinFxLatch(() => fireCosmeticFx("win", cosmeticView));
+		$effect(() => {
+			const won = didLocalPlayerWin(storeGame.state, storeAuth.username, storeGame.raceOutcome);
+			untrack(() => updateWinFx(won));
+		});
+	}
 
 	const introController = createMatchIntroController({
 		bus,
@@ -487,6 +525,7 @@
 	// Consume-and-clear the pending flag here so a re-run can never start it
 	// twice.
 	$effect(() => {
+		if (isPreview) return;
 		const state = storeGame.state;
 		if (
 			shouldStartMatchIntro({
@@ -521,12 +560,16 @@
 	// INFO: a match_event seq gap means a beat was missed; flush the queue to
 	// its end state instead of animating a stale backlog. Also snaps the ring
 	// and turn pulse, and resyncs the ring's direction from the live snapshot.
-	$effect(() =>
-		storeGame.onDesync(() => controller.settleBoardAnimations(storeGame.state?.play_direction ?? 1))
-	);
+	$effect(() => {
+		if (isPreview) return;
+		return storeGame.onDesync(() =>
+			controller.settleBoardAnimations(storeGame.state?.play_direction ?? 1)
+		);
+	});
 
 	// Escape toggles the mini settings modal from the gamescreen.
 	$effect(() => {
+		if (isPreview) return;
 		function onWindowKeydown(event: KeyboardEvent) {
 			if (event.target instanceof HTMLInputElement) return;
 			if (event.key === "Escape") {
@@ -540,6 +583,16 @@
 		window.addEventListener("keydown", onWindowKeydown);
 		return () => window.removeEventListener("keydown", onWindowKeydown);
 	});
+
+	function skipAnimations() {
+		if (storeMatchIntro.active) {
+			introController.skip();
+			return;
+		}
+		cardRegistry.skipCurrent();
+		storeTableSpin.skip();
+		storeTurnSkip.skip();
+	}
 
 	// INFO: a board torn down mid-impact must not leave the camera punched.
 	$effect(() => resetImpactEffects);
@@ -558,8 +611,10 @@
 	});
 </script>
 
-<DrawStackIndicator />
-{#if !storeGame.isSpectator}
+{#if !isPreview}
+	<DrawStackIndicator />
+{/if}
+{#if !isPreview && !storeGame.isSpectator}
 	<AccessibleHandControls
 		{bus}
 		selectedId={selectedCardId}
@@ -574,20 +629,15 @@
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="scene-layer"
+		class:preview={isPreview}
+		inert={isPreview}
 		bind:this={sceneLayerEl}
 		bind:clientWidth={sceneWidth}
 		bind:clientHeight={sceneHeight}
-		onpointerdown={() => {
-			if (storeMatchIntro.active) {
-				introController.skip();
-				return;
-			}
-			cardRegistry.skipCurrent();
-			storeTableSpin.skip();
-			storeTurnSkip.skip();
-		}}
+		onpointerdown={isPreview ? undefined : skipAnimations}
 		oncontextmenu={(event) => event.preventDefault()}
 	>
+		<TableBackdrop />
 		<Canvas autoRender={false}>
 			<Scene3D
 				{mappedOpponents}
@@ -600,6 +650,8 @@
 				focusedId={keyboardFocusId}
 				onPointerHover={() => (keyboardFocusId = null)}
 				{entityRuntime}
+				readOnly={isPreview}
+				releaseContext={isPreview}
 			/>
 			<PostStack />
 		</Canvas>
@@ -616,7 +668,7 @@
 				aria-hidden="true"
 			></div>
 		{/if}
-		{#if heldDrawCardId !== null && heldDrawScreen}
+		{#if !isPreview && heldDrawCardId !== null && heldDrawScreen}
 			<HeldDrawCard
 				cardId={heldDrawCardId}
 				leftPercent={heldDrawScreen.leftPercent}
@@ -656,6 +708,10 @@
 		position: absolute;
 		inset: 0;
 		touch-action: none;
+	}
+
+	.scene-layer.preview {
+		pointer-events: none;
 	}
 
 	.scene-layer :global(canvas) {
