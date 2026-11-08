@@ -150,7 +150,7 @@
 		gap: 0.25rem;
 		width: 100%;
 		aspect-ratio: 1;
-		padding: 0.5rem;
+		padding: 0.5rem 0.5rem 3.6rem;
 	}
 
 	.rule-set-mods {

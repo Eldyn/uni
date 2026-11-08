@@ -40,6 +40,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Fixed
 
+- **Shop search overlay layout** — the title no longer wraps next to a stretched close button, the results count and sort fit on one row, and the rarity label on a rule set card no longer hides behind the card name.
 - **Sale prices everywhere** — the Shop hero, the purchase modal and the server charge now use the sale price while a sale is open, matching the cards. Sale dates must use the form `YYYY-MM-DDTHH:MM:SSZ`, and a sale with an unreadable date or an end before its start is ignored.
 - **Secret items cannot be bought** — the server now reads the `secret` catalogue field and refuses to sell a secret item, so it can only be owned through a grant.
 - **Truthful mod tooling** — `uni_mods verify` no longer reports the `streaks/` and `derived/` folders it scans as "unknown top-level entry … is ignored", it finds `contract/schemas` from the executable instead of the caller's directory, and `explain mod` prints every artifact set a mod ships. Deck-setting ranges are compared as exact integers, and `add_status` accepts only the stack policies a status definition may declare.

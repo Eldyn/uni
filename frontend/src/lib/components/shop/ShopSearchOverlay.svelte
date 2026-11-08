@@ -317,9 +317,9 @@
 	.search-header {
 		display: grid;
 		flex: none;
-		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-columns: auto minmax(0, 1fr);
 		grid-template-areas:
-			"title close"
+			"title title"
 			"field field"
 			"chips chips"
 			"count sort";
@@ -330,6 +330,7 @@
 	.search-title {
 		grid-area: title;
 		margin: 0;
+		padding-right: 3.75rem;
 		font-family: var(--pypx);
 		font-weight: 800;
 		font-size: 1.1rem;
@@ -339,7 +340,8 @@
 	}
 
 	.search-close {
-		grid-area: close;
+		grid-area: title;
+		justify-self: end;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -476,6 +478,7 @@
 		align-items: center;
 		gap: var(--space-2);
 		justify-self: end;
+		min-width: 0;
 	}
 
 	.search-sort-label {
@@ -486,7 +489,9 @@
 
 	.search-sort-select {
 		min-height: 44px;
-		min-width: 10rem;
+		min-width: 0;
+		width: 10rem;
+		max-width: 100%;
 		padding: 0 var(--space-2);
 		border: 2px solid var(--border);
 		border-radius: 0;
@@ -563,10 +568,15 @@
 			grid-template-columns: auto minmax(0, 1fr) auto auto;
 			grid-template-areas:
 				"title field sort close"
-				"chips chips chips count";
+				"chips chips count count";
+		}
+
+		.search-close {
+			grid-area: close;
 		}
 
 		.search-title {
+			padding-right: 0;
 			max-width: 12rem;
 			overflow: hidden;
 			font-size: 0.85rem;
@@ -585,7 +595,7 @@
 		}
 
 		.search-sort-select {
-			min-width: 8rem;
+			width: 8rem;
 		}
 
 		.search-count {
