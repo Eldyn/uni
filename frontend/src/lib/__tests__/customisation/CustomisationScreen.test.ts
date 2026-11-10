@@ -415,7 +415,7 @@ describe("CustomisationScreen table items", () => {
 		if (!confirm) throw new Error("no purchase modal");
 		await fireEvent.click(confirm);
 
-		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith(BACK_ID));
+		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith(BACK_ID, expect.any(Number)));
 		await vi.waitFor(() =>
 			expect(container.ownerDocument.querySelector("[data-purchase-confirm]")).toBeNull()
 		);
@@ -457,7 +457,7 @@ describe("CustomisationScreen table items", () => {
 		if (!confirm) throw new Error("no purchase modal");
 		await fireEvent.click(confirm);
 
-		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith(PARTY.id));
+		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith(PARTY.id, expect.any(Number)));
 		await vi.waitFor(() =>
 			expect(container.ownerDocument.querySelector("[data-purchase-confirm]")).toBeNull()
 		);
@@ -583,7 +583,9 @@ describe("CustomisationScreen palettes", () => {
 		if (!confirm) throw new Error("no purchase modal");
 		await fireEvent.click(confirm);
 
-		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith("uni:neon"));
+		await vi.waitFor(() =>
+			expect(shopMock.buy).toHaveBeenCalledWith("uni:neon", expect.any(Number))
+		);
 		await vi.waitFor(() =>
 			expect(container.ownerDocument.querySelector("[data-purchase-confirm]")).toBeNull()
 		);

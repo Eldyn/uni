@@ -84,6 +84,12 @@ const CosmeticsSchema = z.looseObject({
 /** Wire shape of a rejected request's `{ error }` body. */
 const ErrorSchema = z.looseObject({ error: z.string() });
 
+/** Wire shape of a `409 price_changed` answer: the price now in force. */
+const PriceChangedSchema = z.looseObject({
+	error: z.literal("price_changed"),
+	price: z.number().int().nonnegative()
+});
+
 /** The economy endpoints, relative to the app origin. */
 const ECONOMY_ME_URL = "/economy/me";
 const BUY_URL = "/shop/buy";
@@ -92,7 +98,7 @@ const POPULAR_URL = "/shop/popular";
 const COSMETICS_URL = "/cosmetics/me";
 
 /** The failure reason each rejected purchase status stands for. */
-const BUY_FAILURE_BY_STATUS: Readonly<Record<number, BuyFailure>> = {
+const BUY_FAILURE_BY_STATUS: Readonly<Record<number, Exclude<BuyFailure, "price_changed">>> = {
 	402: "insufficient_cash",
 	409: "already_owned",
 	410: "not_available",
@@ -209,15 +215,16 @@ export class ShopServer implements ShopBackend, SessionStore {
 	 * Sends one request per item while a buy is in flight; a retry after a
 	 * network failure reuses the request id of the click it belongs to.
 	 * @param itemId The catalogue id to buy.
+	 * @param expectedPrice The price the player saw; the server refuses a different one.
 	 */
-	buy(itemId: string): Promise<BuyResult> {
+	buy(itemId: string, expectedPrice?: number): Promise<BuyResult> {
 		const inFlight = this.#inFlight.get(itemId);
 		if (inFlight) return inFlight;
 
 		const requestId = this.#requestIds.get(itemId) ?? crypto.randomUUID();
 		this.#requestIds.set(itemId, requestId);
 
-		const pending = this.#sendBuy(itemId, requestId).finally(() => {
+		const pending = this.#sendBuy(itemId, requestId, expectedPrice).finally(() => {
 			this.#inFlight.delete(itemId);
 		});
 		this.#inFlight.set(itemId, pending);
@@ -345,13 +352,17 @@ export class ShopServer implements ShopBackend, SessionStore {
 	 * A malformed 200 body is treated like a network failure: nothing is
 	 * trusted and the request id stays for the retry.
 	 */
-	async #sendBuy(itemId: string, requestId: string): Promise<BuyResult> {
+	async #sendBuy(itemId: string, requestId: string, expectedPrice?: number): Promise<BuyResult> {
 		try {
 			const res = await fetch(BUY_URL, {
 				method: "POST",
 				credentials: "include",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ item: itemId, request_id: requestId })
+				body: JSON.stringify({
+					item: itemId,
+					request_id: requestId,
+					...(expectedPrice === undefined ? {} : { expected_price: expectedPrice })
+				})
 			});
 
 			if (res.ok) {
@@ -365,6 +376,14 @@ export class ShopServer implements ShopBackend, SessionStore {
 				this.balance = parsed.data.balance;
 				this.#owned.add(parsed.data.item);
 				return { ok: true, balance: parsed.data.balance };
+			}
+
+			if (res.status === 409) {
+				const changed = PriceChangedSchema.safeParse(await res.json().catch(() => null));
+				if (changed.success) {
+					this.#requestIds.delete(itemId);
+					return { ok: false, reason: "price_changed", price: changed.data.price };
+				}
 			}
 
 			const failure = BUY_FAILURE_BY_STATUS[res.status];

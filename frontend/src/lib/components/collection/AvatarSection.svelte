@@ -187,6 +187,8 @@
 	let confirming = $state<CatalogueItem | Palette | null>(null);
 	let buying = $state(false);
 	let buyError = $state<BuyFailure | null>(null);
+	let changedPrice = $state(0);
+	const priceOverride = $derived(buyError === "price_changed" ? changedPrice : null);
 
 	let activeIndex = $state<Record<Block, number>>({ featured: 0, owned: 0, all: 0 });
 
@@ -478,16 +480,17 @@
 	 * CONFIRM: buy the item, wear the tried-on choice and save the look. A
 	 * bought palette sends the tried colour through the owned-colour path.
 	 */
-	async function confirmPurchase(): Promise<void> {
+	async function confirmPurchase(shownPrice: number): Promise<void> {
 		const entry = confirming;
 		if (!entry || buying) return;
 
 		buying = true;
-		const result = await storeShop.buy(entry.id);
+		const result = await storeShop.buy(entry.id, shownPrice);
 		buying = false;
 
 		if (!result.ok) {
 			buyError = result.reason;
+			if (result.reason === "price_changed") changedPrice = result.price;
 			return;
 		}
 		ownedVersion++;
@@ -866,6 +869,7 @@
 		loadout={storefrontBase(storeAvatar.loadout)}
 		pending={buying}
 		error={buyError}
+		{priceOverride}
 		onconfirm={confirmPurchase}
 		oncancel={closeConfirm}
 		onregister={registerFromCollection}

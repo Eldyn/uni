@@ -544,6 +544,7 @@
 	"shop_error_unknown_item": "존재하지 않는 아이템이에요.",
 	"shop_error_guest": "구매하려면 가입하세요.",
 	"shop_error_network": "서버에 연결하지 못했어요. 다시 시도하세요.",
+	"shop_error_price_changed": "가격이 바뀌었어요. 새 가격을 확인하고 다시 확인해 주세요.",
 	"shop_rarity_common": "일반",
 	"shop_rarity_basic": "기본",
 	"shop_rarity_special": "특별",

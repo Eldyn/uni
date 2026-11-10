@@ -26,7 +26,8 @@
 		owned,
 		loadout,
 		error = null,
-		nowMs = serverNow()
+		nowMs = serverNow(),
+		priceOverride = null
 	}: {
 		item: ShopEntry;
 		owned: boolean;
@@ -34,6 +35,7 @@
 		loadout: Loadout;
 		error?: BuyFailure | null;
 		nowMs?: number;
+		priceOverride?: number | null;
 	} = $props();
 
 	const locale = $derived(storeI18n.locale);
@@ -70,7 +72,7 @@
 		{rarityName}
 	</p>
 	<p class="detail-price font-pixel">
-		<PriceTag {item} {nowMs} />
+		<PriceTag {item} {nowMs} {priceOverride} />
 	</p>
 
 	{#if ruleSet}

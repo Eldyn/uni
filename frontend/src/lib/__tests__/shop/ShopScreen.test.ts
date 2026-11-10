@@ -709,7 +709,9 @@ describe("ShopScreen", () => {
 		const dialog = screen.getByRole("dialog");
 		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
-		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith(BACKDROP_MIDNIGHT.id));
+		await vi.waitFor(() =>
+			expect(shopMock.buy).toHaveBeenCalledWith(BACKDROP_MIDNIGHT.id, expect.any(Number))
+		);
 		await vi.waitFor(() => expect(itemAction(container).dataset.state).toBe("owned"));
 	});
 
@@ -922,7 +924,9 @@ describe("ShopScreen", () => {
 		const dialog = await openPurchase(container, RULE_ITEM.id);
 		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
-		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith(RULE_ITEM.id));
+		await vi.waitFor(() =>
+			expect(shopMock.buy).toHaveBeenCalledWith(RULE_ITEM.id, expect.any(Number))
+		);
 		await vi.waitFor(() => expect(itemAction(container)).toHaveTextContent("OWNED"));
 		await closeItemView(container);
 		expect(within(cardFor(container, RULE_ITEM.id)).getByText("OWNED")).toBeInTheDocument();
@@ -1229,7 +1233,9 @@ describe("ShopScreen", () => {
 		const dialog = await openPurchase(container, "uni:hat_cap");
 		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
-		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith("uni:hat_cap"));
+		await vi.waitFor(() =>
+			expect(shopMock.buy).toHaveBeenCalledWith("uni:hat_cap", expect.any(Number))
+		);
 		await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 		expect(itemAction(container)).toHaveTextContent("OWNED");
 		expect(itemAction(container).dataset.state).toBe("owned");
@@ -1455,7 +1461,9 @@ describe("ShopScreen", () => {
 
 		const dialog = await openPurchase(container, "uni:hat_cap");
 		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
-		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith("uni:hat_cap"));
+		await vi.waitFor(() =>
+			expect(shopMock.buy).toHaveBeenCalledWith("uni:hat_cap", expect.any(Number))
+		);
 
 		// INFO: a refetch that replaces the saved look must not move the base.
 		storeAvatar.loadout = { shape: "uni:round", skin: "basic:red", slots: {} };
@@ -1617,7 +1625,9 @@ describe("ShopScreen", () => {
 		expect(dialog.querySelector("[data-purchase-balance-after]")).toHaveTextContent("1250");
 		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
-		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith("uni:neon"));
+		await vi.waitFor(() =>
+			expect(shopMock.buy).toHaveBeenCalledWith("uni:neon", expect.any(Number))
+		);
 		await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 		expect(paletteAction(container)).toHaveTextContent("OWNED");
 		expect(paletteAction(container)).toBeDisabled();

@@ -544,6 +544,7 @@
 	"shop_error_unknown_item": "Questo oggetto non esiste.",
 	"shop_error_guest": "Registrati per comprare.",
 	"shop_error_network": "Impossibile raggiungere il server. Riprova.",
+	"shop_error_price_changed": "Il prezzo è cambiato. Controlla il nuovo prezzo e conferma di nuovo.",
 	"shop_rarity_common": "Comune",
 	"shop_rarity_basic": "Base",
 	"shop_rarity_special": "Speciale",
