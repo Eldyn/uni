@@ -119,7 +119,7 @@
     "id": "active_type_changed",
     "payload": {
       "color": "blue",
-      "previous_color": "white"
+      "previous_color": "yellow"
     },
     "replayed": true,
     "round": 2,

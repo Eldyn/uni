@@ -536,7 +536,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "a2b7b5fbe9d1b938",
+   "payload_digest": "bbcbcaa3403d472e",
    "payload_keys": [
     "color",
     "previous_color"
@@ -1343,7 +1343,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "a2b7b5fbe9d1b938",
+   "payload_digest": "bbcbcaa3403d472e",
    "payload_keys": [
     "color",
     "previous_color"
@@ -2119,7 +2119,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "a2b7b5fbe9d1b938",
+   "payload_digest": "bbcbcaa3403d472e",
    "payload_keys": [
     "color",
     "previous_color"
@@ -2891,7 +2891,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "a2b7b5fbe9d1b938",
+   "payload_digest": "bbcbcaa3403d472e",
    "payload_keys": [
     "color",
     "previous_color"
@@ -3632,7 +3632,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "a2b7b5fbe9d1b938",
+   "payload_digest": "bbcbcaa3403d472e",
    "payload_keys": [
     "color",
     "previous_color"
@@ -4405,7 +4405,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "a2b7b5fbe9d1b938",
+   "payload_digest": "bbcbcaa3403d472e",
    "payload_keys": [
     "color",
     "previous_color"
