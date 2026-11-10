@@ -349,7 +349,7 @@ describe("parseCatalogue", () => {
 			"tomorrow"
 		];
 
-		for (const field of ["available_from", "available_until"]) {
+		for (const field of ["available_from", "available_until", "added"]) {
 			it.each(badDates)(`rejects ${field} %s`, (value) => {
 				const catalogue = validCatalogue();
 				items(catalogue)[1][field] = value;
@@ -362,6 +362,15 @@ describe("parseCatalogue", () => {
 				expect(() => parseCatalogue(catalogue)).not.toThrow();
 			});
 		}
+	});
+
+	it("accepts a content-addressed asset path", () => {
+		const catalogue = validCatalogue();
+		items(catalogue)[1].asset = {
+			...(items(catalogue)[1].asset as object),
+			path: `content:${"a".repeat(64)}`
+		};
+		expect(() => parseCatalogue(catalogue)).not.toThrow();
 	});
 
 	describe("secret", () => {

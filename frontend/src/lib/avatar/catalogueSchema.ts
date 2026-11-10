@@ -113,7 +113,7 @@ const itemSchema = z.object({
 	unlisted: z.boolean().optional(),
 	available_from: strictSaleDate.optional(),
 	available_until: strictSaleDate.optional(),
-	added: isoDate.optional(),
+	added: strictSaleDate.optional(),
 	sale: saleSchema.optional(),
 	secret: z.object({ hint: z.string() }).optional(),
 	min_client: minClientSchema.optional(),
