@@ -564,7 +564,8 @@ std::vector<Item> ParseItems(const json& doc) {
 }
 
 std::vector<std::string> ParseFeatured(
-    const json& doc, const std::unordered_set<std::string>& item_ids) {
+    const json& doc, const std::unordered_set<std::string>& item_ids,
+    const std::unordered_set<std::string>& rule_set_ids) {
     const json& featured = RequireField(doc, "featured", "catalogue");
     if (!featured.is_array()) Reject("'featured' must be an array");
 
@@ -574,8 +575,8 @@ std::vector<std::string> ParseFeatured(
             Reject("featured[" + std::to_string(i) + "] must be a string");
         }
         const std::string id = featured[i].get<std::string>();
-        if (!item_ids.contains(id)) {
-            Reject("featured id '" + id + "' is not an item");
+        if (!item_ids.contains(id) && !rule_set_ids.contains(id)) {
+            Reject("featured id '" + id + "' is not an item or rule set");
         }
         parsed.push_back(id);
     }
@@ -683,9 +684,28 @@ void ClaimId(std::map<std::string, std::string>& seen, const std::string& id,
     }
 }
 
+/** @brief Ids of the rule-set files under `<directory>/rules`, if any. */
+std::unordered_set<std::string> RuleSetIdsIn(const std::string& directory) {
+    std::unordered_set<std::string> ids;
+    std::error_code error;
+    const fs::path rules = fs::path(directory) / "rules";
+    if (!fs::is_directory(rules, error)) return ids;
+    for (const auto& entry : fs::directory_iterator(rules, error)) {
+        if (!entry.is_regular_file() || entry.path().extension() != ".json") continue;
+        if (entry.path().filename() == "official.json") continue;
+        std::ifstream input(entry.path(), std::ios::binary);
+        const json node = json::parse(input, nullptr, false);
+        if (node.is_object() && node.contains("id") && node["id"].is_string()) {
+            ids.insert(node["id"].get<std::string>());
+        }
+    }
+    return ids;
+}
+
 }  // namespace
 
-Catalogue Catalogue::ParseDoc(const json& doc) {
+Catalogue Catalogue::ParseDoc(const json& doc,
+                              const std::unordered_set<std::string>& rule_set_ids) {
     if (!doc.is_object()) Reject("document must be an object");
 
     const json& version = RequireField(doc, "version", "catalogue");
@@ -713,13 +733,14 @@ Catalogue Catalogue::ParseDoc(const json& doc) {
 
     std::unordered_set<std::string> item_ids;
     for (const Item& item : catalogue.items_) item_ids.insert(item.id);
-    catalogue.featured_ = ParseFeatured(doc, item_ids);
+    catalogue.featured_ = ParseFeatured(doc, item_ids, rule_set_ids);
     return catalogue;
 }
 
-Catalogue Catalogue::Parse(const nlohmann::json& doc) {
+Catalogue Catalogue::Parse(const nlohmann::json& doc,
+                           const std::unordered_set<std::string>& rule_set_ids) {
     try {
-        return ParseDoc(doc);
+        return ParseDoc(doc, rule_set_ids);
     } catch (const json::exception& error) {
         Reject(std::string("malformed document: ") + error.what());
     }
@@ -825,7 +846,7 @@ json Catalogue::MergeDirectory(const std::string& directory) {
 
 Catalogue Catalogue::LoadDirectory(const std::string& directory) {
     try {
-        return Parse(MergeDirectory(directory));
+        return Parse(MergeDirectory(directory), RuleSetIdsIn(directory));
     } catch (const json::exception& error) {
         throw std::runtime_error("avatar catalogue: '" + directory
                                  + "': " + error.what());

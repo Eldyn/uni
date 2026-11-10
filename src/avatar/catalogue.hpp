@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 /**
@@ -90,9 +91,13 @@ class Catalogue {
   public:
     /**
      * @brief Validate a parsed JSON document into a catalogue.
+     *
+     * A `featured` id must name an item or one of `rule_set_ids`.
      * @throws std::runtime_error when any rule fails.
      */
-    static Catalogue Parse(const nlohmann::json& doc);
+    static Catalogue Parse(
+        const nlohmann::json& doc,
+        const std::unordered_set<std::string>& rule_set_ids = {});
 
     /**
      * @brief Merge the per-element tree at `directory` into one catalogue
@@ -185,7 +190,9 @@ class Catalogue {
 
   private:
     /** @brief `Parse` without the JSON-exception normalisation wrapper. */
-    static Catalogue ParseDoc(const nlohmann::json& doc);
+    static Catalogue ParseDoc(
+        const nlohmann::json& doc,
+        const std::unordered_set<std::string>& rule_set_ids);
 
     std::vector<Item> items_;
     std::vector<Palette> palettes_;
