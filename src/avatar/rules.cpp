@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <regex>
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
@@ -142,6 +143,40 @@ std::vector<std::string> StringListField(const json& node, const char* key,
     return values;
 }
 
+/** @brief `min_client`: optional `major.minor.patch`; "" when absent. */
+std::string ParseMinClient(const json& node, const std::string& where) {
+    const auto it = node.find("min_client");
+    if (it == node.end()) return std::string();
+    static const std::regex kVersion(R"(\d+\.\d+\.\d+)");
+    if (!it->is_string() || !std::regex_match(it->get<std::string>(), kVersion)) {
+        Reject(where + " 'min_client' must be major.minor.patch");
+    }
+    return it->get<std::string>();
+}
+
+/** @brief `requires`: optional array of non-empty feature names. */
+std::vector<std::string> ParseRequires(const json& node,
+                                       const std::string& where) {
+    const auto it = node.find("requires");
+    if (it == node.end()) return {};
+    if (!it->is_array()) Reject(where + " 'requires' must be an array");
+    std::vector<std::string> features;
+    for (const json& entry : *it) {
+        if (!entry.is_string() || entry.get<std::string>().empty()) {
+            Reject(where + " 'requires' must hold non-empty strings");
+        }
+        features.push_back(entry.get<std::string>());
+    }
+    return features;
+}
+
+/** @brief Rejects `min_client` / `requires` on entries every account owns. */
+void RejectGatingOnStarter(const json& node, const std::string& where) {
+    if (node.contains("min_client") || node.contains("requires")) {
+        Reject(where + " is a starter and cannot set 'min_client' or 'requires'");
+    }
+}
+
 json ReadFile(const fs::path& path) {
     std::ifstream input(path, std::ios::binary);
     if (!input.is_open()) {
@@ -180,6 +215,9 @@ RuleSet ParseRuleSet(const json& node, const std::string& where) {
     rule.starter = BoolField(node, "starter", where);
     rule.hidden = BoolField(node, "hidden", where);
     rule.unlisted = BoolField(node, "unlisted", where);
+    if (rule.starter) RejectGatingOnStarter(node, where);
+    rule.min_client = ParseMinClient(node, where);
+    rule.requires_features = ParseRequires(node, where);
     rule.available_from = TimestampField(node, "available_from", where);
     rule.available_until = TimestampField(node, "available_until", where);
     if (rule.available_from.has_value() && rule.available_until.has_value()
@@ -229,6 +267,7 @@ RuleCatalogue RuleCatalogue::LoadDirectory(const std::string& directory) {
         const std::string where = "'" + filename + "'";
         const json node = ReadFile(path);
         if (filename == "official.json") {
+            RejectGatingOnStarter(node, where);
             catalogue.official_mods_ =
                 StringListField(node, "mods", where, true);
             continue;

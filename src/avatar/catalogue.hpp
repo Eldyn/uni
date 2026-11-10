@@ -54,6 +54,8 @@ struct Item {
     std::vector<std::string> shapes;
     std::optional<SaleWindow> sale;
     bool secret = false;
+    std::string min_client;
+    std::vector<std::string> requires_features;
 };
 
 /** @brief One color a player can pick: a namespaced id and a `#rrggbb` hex. */
@@ -72,6 +74,8 @@ struct Palette {
     std::vector<Swatch> swatches;
     int price = 0;
     bool starter = false;
+    std::string min_client;
+    std::vector<std::string> requires_features;
 };
 
 /**

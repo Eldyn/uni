@@ -42,6 +42,8 @@ struct RuleSet {
     bool unlisted = false;
     std::optional<std::int64_t> available_from;
     std::optional<std::int64_t> available_until;
+    std::string min_client;
+    std::vector<std::string> requires_features;
 };
 
 /**

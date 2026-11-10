@@ -363,6 +363,47 @@ TEST_CASE("avatar catalogue: secret needs an object with a string hint") {
     CHECK_FALSE(Catalogue::Parse(ValidDoc()).FindItem("uni:hat_cap")->secret);
 }
 
+TEST_CASE("avatar catalogue: parses min_client and requires") {
+    json doc = ValidDoc();
+    ItemAt(doc, "uni:hat_cap")["min_client"] = "0.7.1";
+    ItemAt(doc, "uni:hat_cap")["requires"] = json::array({"fx_v2", "layers"});
+    doc["palettes"][1]["min_client"] = "1.0.0";
+    const Catalogue catalogue = Catalogue::Parse(doc);
+
+    const Item* hat = catalogue.FindItem("uni:hat_cap");
+    REQUIRE(hat != nullptr);
+    CHECK(hat->min_client == "0.7.1");
+    CHECK(hat->requires_features == std::vector<std::string>{"fx_v2", "layers"});
+    CHECK(catalogue.FindPalette("uni:neon")->min_client == "1.0.0");
+    CHECK(catalogue.FindItem("uni:eyes_dot")->min_client.empty());
+    CHECK(catalogue.FindItem("uni:eyes_dot")->requires_features.empty());
+}
+
+TEST_CASE("avatar catalogue: rejects bad min_client and requires") {
+    for (const json& bad : {json("1.2"), json("v1.2.3"), json(7), json("")}) {
+        CAPTURE(bad.dump());
+        json doc = ValidDoc();
+        ItemAt(doc, "uni:hat_cap")["min_client"] = bad;
+        CHECK_THROWS_AS(Catalogue::Parse(doc), std::runtime_error);
+    }
+    for (const json& bad : {json("fx"), json::array({""}), json::array({3})}) {
+        CAPTURE(bad.dump());
+        json doc = ValidDoc();
+        ItemAt(doc, "uni:hat_cap")["requires"] = bad;
+        CHECK_THROWS_AS(Catalogue::Parse(doc), std::runtime_error);
+    }
+}
+
+TEST_CASE("avatar catalogue: starters cannot be gated") {
+    json item_doc = ValidDoc();
+    ItemAt(item_doc, "uni:eyes_dot")["min_client"] = "0.7.0";
+    CHECK_THROWS_AS(Catalogue::Parse(item_doc), std::runtime_error);
+
+    json palette_doc = ValidDoc();
+    palette_doc["palettes"][0]["requires"] = json::array({"fx_v2"});
+    CHECK_THROWS_AS(Catalogue::Parse(palette_doc), std::runtime_error);
+}
+
 TEST_CASE("avatar catalogue: FindItem returns null for unknown ids") {
     const Catalogue catalogue = Catalogue::Parse(ValidDoc());
 

@@ -167,6 +167,40 @@ bool ParseSecret(const json& node, const std::string& where) {
     return true;
 }
 
+/** @brief `min_client`: optional `major.minor.patch`; "" when absent. */
+std::string ParseMinClient(const json& node, const std::string& where) {
+    const auto it = node.find("min_client");
+    if (it == node.end()) return std::string();
+    static const std::regex kVersion(R"(\d+\.\d+\.\d+)");
+    if (!it->is_string() || !std::regex_match(it->get<std::string>(), kVersion)) {
+        Reject(where + " 'min_client' must be major.minor.patch");
+    }
+    return it->get<std::string>();
+}
+
+/** @brief `requires`: optional array of non-empty feature names. */
+std::vector<std::string> ParseRequires(const json& node,
+                                       const std::string& where) {
+    const auto it = node.find("requires");
+    if (it == node.end()) return {};
+    if (!it->is_array()) Reject(where + " 'requires' must be an array");
+    std::vector<std::string> features;
+    for (const json& entry : *it) {
+        if (!entry.is_string() || entry.get<std::string>().empty()) {
+            Reject(where + " 'requires' must hold non-empty strings");
+        }
+        features.push_back(entry.get<std::string>());
+    }
+    return features;
+}
+
+/** @brief Rejects `min_client` / `requires` on entries every account owns. */
+void RejectGatingOnStarter(const json& node, const std::string& where) {
+    if (node.contains("min_client") || node.contains("requires")) {
+        Reject(where + " is a starter and cannot set 'min_client' or 'requires'");
+    }
+}
+
 /** @brief Quantity fields: an integer that is not negative. */
 int NonNegativeIntField(const json& node, const char* key,
                         const std::string& where) {
@@ -262,6 +296,9 @@ std::vector<Palette> ParsePalettes(const json& doc) {
         (void)StringField(node, "name", where);
         palette.price = NonNegativeIntField(node, "price", where);
         palette.starter = BoolField(node, "starter", where);
+        if (palette.starter) RejectGatingOnStarter(node, where);
+        palette.min_client = ParseMinClient(node, where);
+        palette.requires_features = ParseRequires(node, where);
 
         const json& swatches = RequireField(node, "swatches", where);
         if (!swatches.is_array()) Reject(where + ".swatches must be an array");
@@ -510,6 +547,9 @@ std::vector<Item> ParseItems(const json& doc) {
             item.sale = std::move(sale);
         }
         item.secret = ParseSecret(node, where);
+        if (item.starter) RejectGatingOnStarter(node, where);
+        item.min_client = ParseMinClient(node, where);
+        item.requires_features = ParseRequires(node, where);
 
         if (item.starter) starter_slots.insert(item.slot);
         parsed_items.push_back(std::move(item));
