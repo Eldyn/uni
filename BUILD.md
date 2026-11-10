@@ -145,6 +145,12 @@ The backend reads all paths from the environment, with local-friendly defaults:
 | `SSL_CERT_PATH` | `cert.pem`               | TLS certificate                   |
 | `SSL_KEY_PATH`  | `key.pem`                | TLS private key                   |
 | `STATIC_CACHE`  | `1`                      | pre-load every file under `FRONTEND_PATH` into memory at startup. Fast, but a file changed on disk afterwards needs a restart to be picked up. Set to `0` in dev (see the `npm run watch` loop in §2) so the server always reads straight off disk |
+| `UNI_CONTENT_DIR` | `content`              | live shop content store (published versions and art). Must be a persistent mount. The server boots from its `active` version, then `last_good`, then the repo `avatar/catalogue` tree |
+| `UNI_PUBLISH_TOKEN` | unset                | bearer secret for the `/content/admin/*` publish routes (at least 32 characters). While unset those routes answer 404 |
+
+A published version goes live after the next restart. To dry-run a bundle
+before staging it: `./build/Release/uni_server --validate-content bundle.json`
+(`content:<sha256>` art is looked up in `UNI_CONTENT_DIR`).
 
 Free Blanks (`GET /economy/blanks`, `POST /economy/blanks/claim`) are off by
 default. The ad provider also rejects every proof until a real server-side

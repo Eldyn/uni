@@ -544,6 +544,7 @@
 	"shop_error_unknown_item": "Dieser Artikel existiert nicht.",
 	"shop_error_guest": "Zum Kaufen registrieren.",
 	"shop_error_network": "Der Server ist nicht erreichbar. Versuch es erneut.",
+	"shop_error_price_changed": "Der Preis hat sich geändert. Prüfe den neuen Preis und bestätige erneut.",
 	"shop_rarity_common": "Gewöhnlich",
 	"shop_rarity_basic": "Basis",
 	"shop_rarity_special": "Spezial",
@@ -676,5 +677,8 @@
 	"shop_blanks_error_cooldown": "Noch nicht bereit.",
 	"shop_blanks_error_cap": "Tageslimit erreicht.",
 	"shop_blanks_error_network": "Verbindung fehlgeschlagen. Versuche es erneut.",
-	"shop_blanks_error_guest": "Melde dich an, um Blank zu verdienen."
+	"shop_blanks_error_guest": "Melde dich an, um Blank zu verdienen.",
+	"content_update_available": "Shop-Inhalte aktualisiert. Neu laden, um sie zu sehen.",
+	"content_update_refresh": "Neu laden",
+	"content_update_dismiss": "Schließen"
 }

@@ -5,6 +5,7 @@
 	"type": "module",
 	"scripts": {
 		"generate:contract": "node scripts/generate-schemas.js",
+		"content:publish": "node scripts/publish.mjs",
 		"build": "node scripts/generate-schemas.js && vite build",
 		"watch": "vite build --watch --mode development",
 		"preview": "vite preview",

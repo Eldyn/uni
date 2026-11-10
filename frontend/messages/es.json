@@ -544,6 +544,7 @@
 	"shop_error_unknown_item": "Este objeto no existe.",
 	"shop_error_guest": "Regístrate para comprar.",
 	"shop_error_network": "No se pudo conectar con el servidor. Inténtalo de nuevo.",
+	"shop_error_price_changed": "El precio ha cambiado. Revisa el nuevo precio y confirma de nuevo.",
 	"shop_rarity_common": "Común",
 	"shop_rarity_basic": "Básico",
 	"shop_rarity_special": "Especial",
@@ -676,5 +677,8 @@
 	"shop_blanks_error_cooldown": "Aún no está listo.",
 	"shop_blanks_error_cap": "Límite diario alcanzado.",
 	"shop_blanks_error_network": "Falló la conexión. Reintenta.",
-	"shop_blanks_error_guest": "Inicia sesión para ganar Blank."
+	"shop_blanks_error_guest": "Inicia sesión para ganar Blank.",
+	"content_update_available": "Contenido de la tienda actualizado. Recarga para verlo.",
+	"content_update_refresh": "Recargar",
+	"content_update_dismiss": "Descartar"
 }

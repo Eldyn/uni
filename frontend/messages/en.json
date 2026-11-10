@@ -544,6 +544,7 @@
 	"shop_error_unknown_item": "This item does not exist.",
 	"shop_error_guest": "Register to buy.",
 	"shop_error_network": "Could not reach the server. Try again.",
+	"shop_error_price_changed": "The price changed. Check the new price and confirm again.",
 	"shop_rarity_common": "Common",
 	"shop_rarity_basic": "Basic",
 	"shop_rarity_special": "Special",
@@ -676,5 +677,8 @@
 	"shop_blanks_error_cooldown": "Not ready yet.",
 	"shop_blanks_error_cap": "Daily limit reached.",
 	"shop_blanks_error_network": "Connection failed. Try again.",
-	"shop_blanks_error_guest": "Sign in to earn Blanks."
+	"shop_blanks_error_guest": "Sign in to earn Blanks.",
+	"content_update_available": "Shop content updated. Refresh to see it.",
+	"content_update_refresh": "Refresh",
+	"content_update_dismiss": "Dismiss"
 }

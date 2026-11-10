@@ -786,6 +786,28 @@ TEST_CASE("economy: Buy charges the list price at the sale end") {
     CHECK(result.balance == 50);
 }
 
+TEST_CASE("economy: Buy with a stale expected price returns kPriceChanged and writes nothing") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(SaleDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("stale_price");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 500, "grant", "seed", kSaleFrom));
+
+    const auto stale =
+        economy.Buy(user, "uni:hat_cap", "req-stale", kSaleFrom, 80);
+    CHECK(stale.status == BuyStatus::kPriceChanged);
+    CHECK(stale.price == 60);
+    CHECK(economy.Balance(user) == 500);
+    CHECK(LedgerCount(user) == 1);
+    CHECK(OwnedCount(user) == 0);
+
+    const auto fresh =
+        economy.Buy(user, "uni:hat_cap", "req-fresh", kSaleFrom, 60);
+    CHECK(fresh.status == BuyStatus::kOk);
+    CHECK(fresh.balance == 440);
+}
+
 TEST_CASE("economy: Buy at the sale price works only while the sale runs") {
     EconomyFixture fixture;
     const Catalogue catalogue = Catalogue::Parse(SaleDoc());

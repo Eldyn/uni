@@ -544,6 +544,7 @@
 	"shop_error_unknown_item": "このアイテムは存在しません。",
 	"shop_error_guest": "登録して購入。",
 	"shop_error_network": "サーバーに接続できませんでした。もう一度お試しください。",
+	"shop_error_price_changed": "価格が変わりました。新しい価格を確認して、もう一度決定してください。",
 	"shop_rarity_common": "ノーマル",
 	"shop_rarity_basic": "ベーシック",
 	"shop_rarity_special": "スペシャル",
@@ -676,5 +677,8 @@
 	"shop_blanks_error_cooldown": "まだ準備中です。",
 	"shop_blanks_error_cap": "本日の上限に達しました。",
 	"shop_blanks_error_network": "接続に失敗しました。再試行してください。",
-	"shop_blanks_error_guest": "ログインしてBlankを獲得しよう。"
+	"shop_blanks_error_guest": "ログインしてBlankを獲得しよう。",
+	"content_update_available": "ショップの内容が更新されました。再読み込みして表示してください。",
+	"content_update_refresh": "再読み込み",
+	"content_update_dismiss": "閉じる"
 }

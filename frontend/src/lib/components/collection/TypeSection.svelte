@@ -6,6 +6,7 @@
      soon. Rule sets carry no art, so they draw as read-only rule-set cards
      and have no Featured row. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import CollectionTile from "$components/collection/CollectionTile.svelte";
 	import { shopItemText } from "$components/shop/ItemCard.svelte";
 	import RuleSetCard from "$components/shop/RuleSetCard.svelte";
@@ -25,7 +26,7 @@
 		viewer,
 		owned,
 		equippedIds,
-		nowMs = Date.now(),
+		nowMs = serverNow(),
 		selectedId = null,
 		ontile,
 		onruleset

@@ -31,6 +31,7 @@ namespace {
 
 /** @brief The documented body limit for a `POST /shop/buy`. */
 constexpr std::size_t kMaxBuyBytes = 8 * 1024;
+constexpr std::int64_t kMaxExpectedPrice = 1000000000;
 
 /** @brief The same 8 KiB rule for the wishlist and cosmetic writes. */
 constexpr std::size_t kMaxWriteBytes = 8 * 1024;
@@ -225,6 +226,9 @@ BuyError BuyErrorFor(uni::economy::BuyStatus status) {
                     "the item is not for sale right now"};
         case BuyStatus::kNoAccount:
             return {"403 Forbidden", "guest", "guests cannot buy items"};
+        case BuyStatus::kPriceChanged:
+            return {"409 Conflict", "price_changed",
+                    "the price changed since it was shown"};
         case BuyStatus::kOk:
             break;
     }
@@ -490,8 +494,31 @@ void EconomyController::HandleBuy(AppResponse* res, AppRequest* req) {
             return;
         }
 
+        std::optional<int> expected_price;
+        const auto expected_node = request.find("expected_price");
+        if (expected_node != request.end() && !expected_node->is_null()) {
+            if (!expected_node->is_number_integer() ||
+                expected_node->get<std::int64_t>() < 0 ||
+                expected_node->get<std::int64_t>() > kMaxExpectedPrice) {
+                WriteError(res, "400 Bad Request", "bad_json",
+                           "expected_price must be a non-negative integer");
+                return;
+            }
+            expected_price = expected_node->get<int>();
+        }
+
         const uni::economy::BuyResult result = economy_.Buy(
-            username, item, request_id, static_cast<std::int64_t>(std::time(nullptr)));
+            username, item, request_id, static_cast<std::int64_t>(std::time(nullptr)),
+            expected_price);
+        if (result.status == uni::economy::BuyStatus::kPriceChanged) {
+            res->writeStatus("409 Conflict")
+               ->writeHeader("Content-Type", "application/json")
+               ->end(json({{"error", "price_changed"},
+                           {"detail", "the price changed since it was shown"},
+                           {"price", result.price}})
+                         .dump());
+            return;
+        }
         if (result.status != uni::economy::BuyStatus::kOk) {
             const BuyError error = BuyErrorFor(result.status);
             WriteError(res, error.status, error.code, error.detail);

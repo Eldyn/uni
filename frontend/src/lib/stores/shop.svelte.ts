@@ -41,7 +41,7 @@ export type ShopStore = {
 	readonly wishlist: ReadonlySet<string>;
 	/** The 7-day popular shelf, empty until fetched. */
 	readonly popular: readonly PopularItem[];
-	buy(itemId: string): Promise<BuyResult>;
+	buy(itemId: string, expectedPrice?: number): Promise<BuyResult>;
 	/** Lists the enabled Blanks providers; an empty list when the backend has none. */
 	blanksStatus(): Promise<BlanksStatusResult>;
 	/** Claims a provider's reward and refreshes the balance from the server. */
@@ -91,8 +91,8 @@ export const storeShop: ShopStore = {
 	get popular(): readonly PopularItem[] {
 		return popular;
 	},
-	async buy(itemId: string): Promise<BuyResult> {
-		const result = await backend.buy(itemId);
+	async buy(itemId: string, expectedPrice?: number): Promise<BuyResult> {
+		const result = await backend.buy(itemId, expectedPrice);
 		// INFO: ownership is part of the rule metadata, so a bought rule set
 		// makes the session's cached copy stale.
 		if (result.ok && getRuleSet(itemId) !== undefined) storeCatalog.invalidate();

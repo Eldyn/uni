@@ -544,6 +544,7 @@
 	"shop_error_unknown_item": "Этого товара не существует.",
 	"shop_error_guest": "Зарегистрируйтесь, чтобы купить.",
 	"shop_error_network": "Не удалось подключиться к серверу. Попробуйте ещё раз.",
+	"shop_error_price_changed": "Цена изменилась. Проверьте новую цену и подтвердите ещё раз.",
 	"shop_rarity_common": "Обычное",
 	"shop_rarity_basic": "Базовое",
 	"shop_rarity_special": "Особое",
@@ -676,5 +677,8 @@
 	"shop_blanks_error_cooldown": "Ещё не готово.",
 	"shop_blanks_error_cap": "Дневной лимит исчерпан.",
 	"shop_blanks_error_network": "Ошибка соединения. Повторите.",
-	"shop_blanks_error_guest": "Войдите, чтобы получать Blank."
+	"shop_blanks_error_guest": "Войдите, чтобы получать Blank.",
+	"content_update_available": "Содержимое магазина обновлено. Обновите страницу, чтобы увидеть его.",
+	"content_update_refresh": "Обновить",
+	"content_update_dismiss": "Скрыть"
 }

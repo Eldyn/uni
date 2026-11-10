@@ -343,7 +343,7 @@ describe("AvatarSection slot grid", () => {
 		);
 
 		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
-		expect(shopMock.buy).toHaveBeenCalledWith("uni:eyes_wide");
+		expect(shopMock.buy).toHaveBeenCalledWith("uni:eyes_wide", expect.any(Number));
 		expect(savedCalls()[0].slots.eyes?.item).toBe("uni:eyes_wide");
 		expect(screen.queryByRole("dialog")).toBeNull();
 	});
@@ -510,7 +510,7 @@ describe("AvatarSection locked colours", () => {
 		await confirmDialog();
 
 		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
-		expect(shopMock.buy).toHaveBeenCalledWith("uni:neon");
+		expect(shopMock.buy).toHaveBeenCalledWith("uni:neon", expect.any(Number));
 		expect(savedCalls()[0].skin).toBe("uni:neon:hot");
 		expect(screen.queryByRole("dialog")).toBeNull();
 		expect(screen.queryByRole("button", { name: /buy palette/i })).toBeNull();

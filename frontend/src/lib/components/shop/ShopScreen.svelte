@@ -6,6 +6,7 @@
      economy. The balance lives in the TopBar's chip; the screen keeps a local
      copy only to dress the modals. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import { getCatalogue } from "$lib/avatar/catalogue";
 	import { itemPreviewLoadout, storefrontBase } from "$lib/avatar/previewLoadout";
 	import { onMount, tick } from "svelte";
@@ -85,7 +86,7 @@
 	const catalogue = getCatalogue();
 	const ruleCatalogue = getRuleCatalogue();
 	// INFO: one "now" for the whole mount, so an item does not vanish mid-browse.
-	const nowMs = Date.now();
+	const nowMs = serverNow();
 	const locale = $derived(storeI18n.locale);
 	const guest = $derived(storeAuth.isGuest);
 
@@ -116,6 +117,8 @@
 	/** The palette the purchase modal confirms, over the palette view. */
 	let confirmingPalette = $state<Palette | null>(null);
 	let buyError = $state<BuyFailure | null>(null);
+	let changedPrice = $state(0);
+	const priceOverride = $derived(buyError === "price_changed" ? changedPrice : null);
 	/** True while a purchase request is in flight, so CONFIRM cannot double-fire. */
 	let buying = $state(false);
 	let mainEl: HTMLElement | undefined = $state();
@@ -538,12 +541,12 @@
 	}
 
 	/** CONFIRM: buy the confirmed entry and close on success, else keep the reason. */
-	async function confirmPurchase(): Promise<void> {
+	async function confirmPurchase(shownPrice: number): Promise<void> {
 		const item = confirming;
 		if (!item || buying) return;
 
 		buying = true;
-		const result = await storeShop.buy(item.id);
+		const result = await storeShop.buy(item.id, shownPrice);
 		buying = false;
 
 		if (result.ok) {
@@ -554,16 +557,17 @@
 			await focusViewName();
 		} else {
 			buyError = result.reason;
+			if (result.reason === "price_changed") changedPrice = result.price;
 		}
 	}
 
 	/** CONFIRM on a palette: buy it and close on success, else keep the reason. */
-	async function confirmPalettePurchase(): Promise<void> {
+	async function confirmPalettePurchase(shownPrice: number): Promise<void> {
 		const palette = confirmingPalette;
 		if (!palette || buying) return;
 
 		buying = true;
-		const result = await storeShop.buy(palette.id);
+		const result = await storeShop.buy(palette.id, shownPrice);
 		buying = false;
 
 		if (result.ok) {
@@ -573,6 +577,7 @@
 			await focusViewName();
 		} else {
 			buyError = result.reason;
+			if (result.reason === "price_changed") changedPrice = result.price;
 		}
 	}
 
@@ -758,6 +763,7 @@
 			oncancel={closeConfirm}
 			onregister={registerFromShop}
 			error={buyError}
+			{priceOverride}
 		/>
 	{/if}
 
@@ -773,6 +779,7 @@
 			oncancel={closePaletteConfirm}
 			onregister={registerFromShop}
 			error={buyError}
+			{priceOverride}
 		/>
 	{/if}
 

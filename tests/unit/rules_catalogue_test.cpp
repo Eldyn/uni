@@ -229,6 +229,61 @@ TEST_CASE("rule catalogue: items may share a mod") {
           == std::vector<std::string>{"progressive", "draw_stacking"});
 }
 
+TEST_CASE("rule catalogue: parses min_client and requires") {
+    json item = PartyDoc();
+    item["min_client"] = "0.7.2";
+    item["requires"] = json::array({"rule_graph_v2"});
+    const fs::path root =
+        WriteTree("gating", Tree(OfficialDoc(), {{"uni_rules_party", item}}));
+    const RuleCatalogue catalogue = RuleCatalogue::LoadDirectory(root.string());
+    const RuleSet* party = catalogue.Find("uni:rules_party");
+    REQUIRE(party != nullptr);
+    CHECK(party->min_client == "0.7.2");
+    CHECK(party->requires_features == std::vector<std::string>{"rule_graph_v2"});
+}
+
+TEST_CASE("rule catalogue: rejects bad or misplaced gating fields") {
+    SUBCASE("a malformed min_client") {
+        json item = PartyDoc();
+        item["min_client"] = "0.7";
+        CHECK_THROWS_AS(
+            RuleCatalogue::LoadDirectory(
+                WriteTree("gating_bad_version",
+                          Tree(OfficialDoc(), {{"uni_rules_party", item}}))
+                    .string()),
+            std::runtime_error);
+    }
+    SUBCASE("requires holding an empty string") {
+        json item = PartyDoc();
+        item["requires"] = json::array({""});
+        CHECK_THROWS_AS(
+            RuleCatalogue::LoadDirectory(
+                WriteTree("gating_bad_requires",
+                          Tree(OfficialDoc(), {{"uni_rules_party", item}}))
+                    .string()),
+            std::runtime_error);
+    }
+    SUBCASE("gating on a starter rule set") {
+        json item = PartyDoc();
+        item["starter"] = true;
+        item["min_client"] = "0.7.0";
+        CHECK_THROWS_AS(
+            RuleCatalogue::LoadDirectory(
+                WriteTree("gating_starter",
+                          Tree(OfficialDoc(), {{"uni_rules_party", item}}))
+                    .string()),
+            std::runtime_error);
+    }
+    SUBCASE("gating on the official rules") {
+        json official = OfficialDoc();
+        official["requires"] = json::array({"x"});
+        CHECK_THROWS_AS(
+            RuleCatalogue::LoadDirectory(
+                WriteTree("gating_official", Tree(official, {})).string()),
+            std::runtime_error);
+    }
+}
+
 TEST_CASE("rule catalogue: rejects invalid rule sets") {
     SUBCASE("a missing id") {
         json item = PartyDoc();

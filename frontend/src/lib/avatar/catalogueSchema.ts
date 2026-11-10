@@ -57,10 +57,18 @@ export function isStrictUtcTimestamp(value: string): boolean {
 	return parsed.toISOString().replace(".000Z", "Z") === value;
 }
 
-// INFO: the server accepts only this exact form for sale dates.
+// INFO: the server accepts only this exact form for sale and availability dates.
 const strictSaleDate = z.string().refine(isStrictUtcTimestamp, {
 	message: "must be a UTC timestamp like 2026-12-01T00:00:00Z"
 });
+
+/** Version floor for an entry: `major.minor.patch`, nothing else. */
+export const minClientSchema = z.string().regex(/^\d+\.\d+\.\d+$/, "must be major.minor.patch");
+
+/** Feature names the client must know before it shows an entry. */
+export const requiresSchema = z.array(z.string().min(1, "feature names must not be empty"));
+
+export const GATING_ON_STARTER_MESSAGE = "a starter cannot set min_client or requires";
 
 const saleSchema = z.object({
 	price: z.number().int().nonnegative(),
@@ -103,11 +111,13 @@ const itemSchema = z.object({
 	starter: z.boolean().optional(),
 	hidden: z.boolean().optional(),
 	unlisted: z.boolean().optional(),
-	available_from: z.string().optional(),
-	available_until: z.string().optional(),
-	added: isoDate.optional(),
+	available_from: strictSaleDate.optional(),
+	available_until: strictSaleDate.optional(),
+	added: strictSaleDate.optional(),
 	sale: saleSchema.optional(),
-	secret: z.object({ hint: z.string() }).optional()
+	secret: z.object({ hint: z.string() }).optional(),
+	min_client: minClientSchema.optional(),
+	requires: requiresSchema.optional()
 });
 
 const swatchSchema = z.object({
@@ -126,7 +136,9 @@ const paletteSchema = z.object({
 	name: z.string(),
 	swatches: z.array(swatchSchema),
 	price: z.number().int().nonnegative(),
-	starter: z.boolean().optional()
+	starter: z.boolean().optional(),
+	min_client: minClientSchema.optional(),
+	requires: requiresSchema.optional()
 });
 
 const baseCatalogueSchema = z.object({
@@ -281,6 +293,13 @@ function refineCatalogue(
 				});
 			});
 		}
+		if (item.starter && (item.min_client !== undefined || item.requires !== undefined)) {
+			ctx.addIssue({
+				code: "custom",
+				message: `item "${item.id}": ${GATING_ON_STARTER_MESSAGE}`,
+				path: ["items", index, "starter"]
+			});
+		}
 		if (item.available_from && item.available_until && item.available_until < item.available_from) {
 			ctx.addIssue({
 				code: "custom",
@@ -300,6 +319,13 @@ function refineCatalogue(
 			});
 		}
 		seenIds.add(palette.id);
+		if (palette.starter && (palette.min_client !== undefined || palette.requires !== undefined)) {
+			ctx.addIssue({
+				code: "custom",
+				message: `palette "${palette.id}": ${GATING_ON_STARTER_MESSAGE}`,
+				path: ["palettes", paletteIndex, "starter"]
+			});
+		}
 		palette.swatches.forEach((swatch, swatchIndex) => {
 			if (seenSwatches.has(swatch.id)) {
 				ctx.addIssue({

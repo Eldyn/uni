@@ -4,6 +4,7 @@
      Register instead of CONFIRM. The modal stays open with the backend's
      reason line when a buy fails. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import Modal from "$components/common/Modal.svelte";
 	import ItemDetail from "$components/shop/ItemDetail.svelte";
@@ -41,7 +42,8 @@
 		loadout,
 		error = null,
 		pending = false,
-		nowMs = Date.now(),
+		nowMs = serverNow(),
+		priceOverride = null,
 		onconfirm,
 		oncancel,
 		onregister
@@ -55,7 +57,10 @@
 		error?: BuyFailure | null;
 		pending?: boolean;
 		nowMs?: number;
-		onconfirm: () => void;
+		/** The price the server now charges after a `price_changed` refusal. */
+		priceOverride?: number | null;
+		/** Called with the price on screen, which the server checks. */
+		onconfirm: (shownPrice: number) => void;
 		oncancel: () => void;
 		onregister: () => void;
 	} = $props();
@@ -72,11 +77,13 @@
 				: shopItemText(itemLabelKey(item.id), item.id, locale)
 	);
 	const price = $derived(
-		isPalette(item)
-			? (palettePrice(item) ?? 0)
-			: isRuleSetItem(item)
-				? item.price
-				: effectivePrice(item, nowMs)
+		priceOverride !== null
+			? priceOverride
+			: isPalette(item)
+				? (palettePrice(item) ?? 0)
+				: isRuleSetItem(item)
+					? item.price
+					: effectivePrice(item, nowMs)
 	);
 	const paletteRarityName = $derived(
 		palette
@@ -131,7 +138,7 @@
 			onregister();
 			return;
 		}
-		if (!buyDisabled) onconfirm();
+		if (!buyDisabled) onconfirm(price);
 	}
 </script>
 
@@ -164,7 +171,7 @@
 				{/if}
 			</div>
 		{:else if shopEntry}
-			<ItemDetail item={shopEntry} {owned} {loadout} {error} {nowMs} />
+			<ItemDetail item={shopEntry} {owned} {loadout} {error} {nowMs} {priceOverride} />
 		{/if}
 
 		{#if !showUse}

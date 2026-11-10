@@ -544,6 +544,7 @@
 	"shop_error_unknown_item": "该物品不存在。",
 	"shop_error_guest": "注册后购买。",
 	"shop_error_network": "无法连接到服务器。请重试。",
+	"shop_error_price_changed": "价格已变动。请查看新价格并再次确认。",
 	"shop_rarity_common": "普通",
 	"shop_rarity_basic": "基础",
 	"shop_rarity_special": "特别",
@@ -676,5 +677,8 @@
 	"shop_blanks_error_cooldown": "尚未就绪。",
 	"shop_blanks_error_cap": "已达每日上限。",
 	"shop_blanks_error_network": "连接失败。请重试。",
-	"shop_blanks_error_guest": "登录以获得 Blank。"
+	"shop_blanks_error_guest": "登录以获得 Blank。",
+	"content_update_available": "商店内容已更新。刷新即可查看。",
+	"content_update_refresh": "刷新",
+	"content_update_dismiss": "关闭"
 }
