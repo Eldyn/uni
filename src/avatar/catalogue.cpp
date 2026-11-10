@@ -875,6 +875,11 @@ void Catalogue::LoadGlobal(const std::string& path) {
     Logger::Info("[Avatar] catalogue loaded from '" + resolved + "'");
 }
 
+void Catalogue::LoadGlobalFrom(Catalogue&& catalogue) {
+    Global().catalogue = std::move(catalogue);
+    Global().loaded = true;
+}
+
 const Item* Catalogue::FindItem(const std::string& id) const {
     for (const Item& item : items_) {
         if (item.id == id) return &item;

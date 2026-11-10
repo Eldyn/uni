@@ -345,6 +345,11 @@ void RuleCatalogue::LoadGlobal(const std::string& path) {
     Logger::Info("[Avatar] rule catalogue loaded from '" + resolved + "'");
 }
 
+void RuleCatalogue::LoadGlobalFrom(RuleCatalogue&& catalogue) {
+    Global().catalogue = std::move(catalogue);
+    Global().loaded = true;
+}
+
 const RuleSet* RuleCatalogue::Find(const std::string& id) const {
     for (const RuleSet& rule : sets_) {
         if (rule.id == id) return &rule;

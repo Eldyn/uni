@@ -256,6 +256,7 @@ if(UNI_BUILD_TESTS)
         src/avatar/rules.cpp
         src/content/content_validate.cpp
         src/content/content_store.cpp
+        src/content/content_boot.cpp
         src/avatar/loadout.cpp
         src/avatar/loadout_repository.cpp
         src/economy/economy_service.cpp

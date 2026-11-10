@@ -83,6 +83,9 @@ class RuleCatalogue {
      */
     static void LoadGlobal(const std::string& path = "");
 
+    /** @brief Install an already validated catalogue as the process-wide one. */
+    static void LoadGlobalFrom(RuleCatalogue&& catalogue);
+
     /** @brief The rule set with `id`, or `nullptr` when it is not listed. */
     const RuleSet* Find(const std::string& id) const;
 

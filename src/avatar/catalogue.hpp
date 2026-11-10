@@ -125,6 +125,9 @@ class Catalogue {
      */
     static void LoadGlobal(const std::string& path = "");
 
+    /** @brief Install an already validated catalogue as the process-wide one. */
+    static void LoadGlobalFrom(Catalogue&& catalogue);
+
     /** @brief The item with `id`, or `nullptr` when it is not in the catalogue. */
     const Item* FindItem(const std::string& id) const;
 
