@@ -138,6 +138,25 @@ bool HoldsActiveColor(const PlayAttempt& attempt,
     return false;
 }
 
+/**
+ * @brief Evaluate a composition group against the same attempt.
+ *
+ * A group body is a non-empty array of conditions. `all_of` is AND, `any_of`
+ * is OR and `none_of` is NOT OR. A malformed body is fail-safe false.
+ */
+bool EvaluateGroup(ConditionGroupKind group, const json& body,
+                   const PlayAttempt& attempt,
+                   const PlayCardLookup& lookup) {
+    if (!body.is_array() || body.empty()) return false;
+    for (const json& child : body) {
+        const bool value = EvaluatePlayCondition(child, &attempt, lookup);
+        if (group == ConditionGroupKind::kAllOf && !value) return false;
+        if (group == ConditionGroupKind::kAnyOf && value) return true;
+        if (group == ConditionGroupKind::kNoneOf && value) return false;
+    }
+    return group != ConditionGroupKind::kAnyOf;
+}
+
 /** @brief Keywords whose args are required; used only for early dispatch. */
 bool NeedsAttemptedFacts(const std::string& keyword) {
     return keyword == "plays_tag" || keyword == "plays_color"
@@ -160,6 +179,10 @@ bool EvaluatePlayCondition(const nlohmann::json& condition,
 
     const auto it = condition.begin();
     const std::string& keyword = it.key();
+    const ConditionGroupKind group = ConditionGroupOf(keyword);
+    if (group != ConditionGroupKind::kNone) {
+        return EvaluateGroup(group, it.value(), *attempt, lookup);
+    }
     const json args = it.value().is_object() ? it.value() : json::object();
 
     // Turn context: no card facts required.
@@ -271,6 +294,7 @@ bool PlayConditionMatcher::Matches(const nlohmann::json& condition,
 }
 
 bool IsPlayConditionKeyword(const std::string& keyword) {
+    if (ConditionGroupOf(keyword) != ConditionGroupKind::kNone) return true;
     const ConditionSignature* signature = FindCondition(keyword);
     return signature != nullptr && signature->play_context;
 }

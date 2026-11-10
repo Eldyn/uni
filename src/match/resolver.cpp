@@ -8,6 +8,7 @@
 #include <match/modload/event_catalogue.hpp>
 #include <match/modload/step_catalogue.hpp>
 #include <match/modload/step_weight.hpp>
+#include <match/modload/vocabulary.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/saturate.hpp>
 
@@ -135,6 +136,36 @@ bool ConditionRegistry::Evaluate(ecs::EntityStore& store,
                                  const nlohmann::json& condition,
                                  ops::OpContext& ctx) const {
     if (condition.is_boolean()) return condition.get<bool>();
+
+    // INFO: a group object holds exactly one key and an array body; evaluate
+    //       its children in the same store context. A malformed body is
+    //       fail-safe false.
+    if (condition.is_object() && condition.size() == 1) {
+        const auto group_it = condition.begin();
+        const modload::ConditionGroupKind group =
+            modload::ConditionGroupOf(group_it.key());
+        if (group != modload::ConditionGroupKind::kNone) {
+            const nlohmann::json& body = group_it.value();
+            if (!body.is_array() || body.empty()) {
+                Logger::Warn("[Resolver] condition group '", group_it.key(),
+                             "' needs a non-empty array of conditions");
+                return false;
+            }
+            for (const nlohmann::json& child : body) {
+                const bool value = Evaluate(store, child, ctx);
+                if (group == modload::ConditionGroupKind::kAllOf && !value) {
+                    return false;
+                }
+                if (group == modload::ConditionGroupKind::kAnyOf && value) {
+                    return true;
+                }
+                if (group == modload::ConditionGroupKind::kNoneOf && value) {
+                    return false;
+                }
+            }
+            return group != modload::ConditionGroupKind::kAnyOf;
+        }
+    }
 
     std::string keyword;
     nlohmann::json args = nlohmann::json::object();

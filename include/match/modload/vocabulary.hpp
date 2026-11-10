@@ -150,6 +150,26 @@ struct ConditionSignature {
 };
 
 /**
+ * @enum ConditionGroupKind
+ * @brief The composition forms of a condition.
+ *
+ * A group object holds exactly one key, `all_of`, `any_of` or `none_of`. Its
+ * body is a non-empty array of conditions. `all_of` is AND, `any_of` is OR and
+ * `none_of` is NOT OR, the same semantics as the expression condition groups.
+ * A group is grammar, not a catalog keyword: both condition evaluators and the
+ * semantic validator handle it structurally.
+ */
+enum class ConditionGroupKind { kNone, kAllOf, kAnyOf, kNoneOf };
+
+/** @brief Classify @p keyword as a condition group; `kNone` when it is not. */
+inline ConditionGroupKind ConditionGroupOf(std::string_view keyword) {
+    if (keyword == "all_of") return ConditionGroupKind::kAllOf;
+    if (keyword == "any_of") return ConditionGroupKind::kAnyOf;
+    if (keyword == "none_of") return ConditionGroupKind::kNoneOf;
+    return ConditionGroupKind::kNone;
+}
+
+/**
  * @struct HookSpec
  * @brief One row of the section 8 hook catalog (bare name + phases).
  */

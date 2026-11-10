@@ -165,6 +165,28 @@ TEST_CASE("play_conditions: in_turn and plays_out_of_turn") {
     CHECK_FALSE(matcher(Cond("plays_out_of_turn"), in));
 }
 
+TEST_CASE("play_conditions: all_of, any_of and none_of compose") {
+    PlayConditionMatcher matcher(Lookup());
+    const json both = json{
+        {"all_of", json::array({Cond("in_turn"),
+                                Cond("plays_value", {{"value", "5"}})})}};
+    CHECK(matcher(both, Attempt("uni:red_5", true)));
+    CHECK_FALSE(matcher(both, Attempt("uni:red_5", false)));
+    CHECK_FALSE(matcher(both, Attempt("uni:blue_7", true)));
+
+    const json either = json{
+        {"any_of", json::array({Cond("plays_out_of_turn"),
+                                Cond("owns_card")})}};
+    CHECK(matcher(either, Attempt("uni:red_5", false)));
+    CHECK(matcher(either, Attempt("uni:red_5", true, "", "", {"uni:red_5"})));
+    CHECK_FALSE(matcher(either, Attempt("uni:blue_5", true)));
+
+    const json none = json{
+        {"none_of", json::array({Cond("plays_out_of_turn")})}};
+    CHECK(matcher(none, Attempt("uni:red_5", true)));
+    CHECK_FALSE(matcher(none, Attempt("uni:red_5", false)));
+}
+
 // --- match predicates ------------------------------------------------------
 
 TEST_CASE("play_conditions: plays_matches_active") {
@@ -398,6 +420,10 @@ TEST_CASE("play_conditions: fail-safe when unbound or unresolved") {
         json{{"plays_value", {{"value", "5"}}}, {"other", 1}}, &attempt,
         lookup));
     CHECK_FALSE(EvaluatePlayCondition(Cond("not_a_keyword"), &attempt, lookup));
+    // INFO: a group needs a non-empty array of conditions.
+    CHECK_FALSE(
+        EvaluatePlayCondition(Cond("all_of", json::array()), &attempt, lookup));
+    CHECK_FALSE(EvaluatePlayCondition(Cond("all_of", "nope"), &attempt, lookup));
 }
 
 // --- pipeline integration --------------------------------------------------
@@ -495,6 +521,7 @@ TEST_CASE("validator: accepts every new play-context keyword") {
         Cond("plays_unowned"),
         Cond("plays_bluffing", {{"value", "jolly_draw4"}}),
         Cond("plays_stack_response", {{"tag", "stackable"}}),
+        json{{"all_of", json::array({Cond("in_turn"), Cond("owns_card")})}},
     };
     SemanticValidator validator(SchemaDir());
     for (const json& condition : accepted) {
@@ -526,4 +553,13 @@ TEST_CASE("validator: rejects malformed play-context conditions") {
         validator.ValidateMod(PlayMod(
             json{{"plays_value", {{"value", "5"}, {"extra", 1}}}})),
         "op.arity"));
+    // A group needs a non-empty array of conditions.
+    CHECK(HasCheck(
+        validator.ValidateMod(PlayMod(json{{"all_of", json::array()}})),
+        "op.arity"));
+    // A group child must be a known condition.
+    CHECK(HasCheck(
+        validator.ValidateMod(PlayMod(json{
+            {"all_of", json::array({Cond("plays_mystery")})}})),
+        "op.unknown"));
 }

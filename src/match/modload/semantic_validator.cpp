@@ -4581,6 +4581,19 @@ class Checker {
             return;
         }
         auto it = condition.begin();
+        const ConditionGroupKind group = ConditionGroupOf(it.key());
+        if (group != ConditionGroupKind::kNone) {
+            const nlohmann::json& body = it.value();
+            if (!body.is_array() || body.empty()) {
+                buckets_.ops.push_back(Err(
+                    "op.arity", ctx.artifact, ctx.path,
+                    "condition group '" + it.key()
+                        + "' needs a non-empty array of conditions"));
+                return;
+            }
+            for (const auto& child : body) CheckCondition(child, ctx);
+            return;
+        }
         const ConditionSignature* sig = FindCondition(it.key());
         if (sig == nullptr) {
             buckets_.ops.push_back(Err("op.unknown", ctx.artifact, ctx.path,
