@@ -231,12 +231,49 @@ BuyError BuyErrorFor(uni::economy::BuyStatus status) {
     return {"500 Internal Server Error", "internal", "unknown buy status"};
 }
 
+/** @brief The status, code and extra field a non-`kOk` grant maps to. */
+json GrantErrorBody(const uni::economy::GrantResult& result) {
+    using uni::economy::GrantStatus;
+    switch (result.status) {
+        case GrantStatus::kCooldown:
+            return {{"error", "cooldown"},
+                    {"detail", "this reward is cooling down"},
+                    {"retry_at", result.retry_at}};
+        case GrantStatus::kDailyCap:
+            return {{"error", "daily_cap"},
+                    {"detail", "today's limit for this reward is reached"},
+                    {"resets_at", result.resets_at}};
+        case GrantStatus::kNoAccount:
+            return {{"error", "guest"}, {"detail", "guests cannot claim Blanks"}};
+        case GrantStatus::kOk:
+            break;
+    }
+    return {{"error", "internal"}, {"detail", "unknown grant status"}};
+}
+
+/** @brief The HTTP status line for a non-`kOk` grant. */
+const char* GrantHttpStatus(uni::economy::GrantStatus status) {
+    return status == uni::economy::GrantStatus::kNoAccount
+               ? "403 Forbidden"
+               : "429 Too Many Requests";
+}
+
 }  // namespace
 
 EconomyController::EconomyController(HttpRouter& router,
                                      uni::economy::EconomyService& economy,
-                                     const uni::avatar::Catalogue& catalogue)
-    : economy_(economy), catalogue_(catalogue) {
+                                     const uni::avatar::Catalogue& catalogue,
+                                     const uni::economy::BlanksRegistry& blanks)
+    : economy_(economy), catalogue_(catalogue), blanks_(blanks) {
+    router.Get("/economy/blanks", [this](AppResponse* res, AppRequest* req) {
+        HandleGetBlanks(res, req);
+    });
+
+    router.Post("/economy/blanks/claim",
+                [this](AppResponse* res, AppRequest* req) {
+        HandleClaimBlanks(res, req);
+    });
+
     router.Get("/economy/me", [this](AppResponse* res, AppRequest* req) {
         HandleGetMe(res, req);
     });
@@ -310,6 +347,103 @@ void EconomyController::HandleGetMe(AppResponse* res, AppRequest* req) {
     res->writeHeader("Content-Type", "application/json")
        ->end(json({{"balance", *balance}, {"owned", owned}, {"ledger", ledger}})
                  .dump());
+}
+
+void EconomyController::HandleGetBlanks(AppResponse* res, AppRequest* req) {
+    const std::optional<std::string> username =
+        RequireAccount(res, req, economy_, "guests cannot claim Blanks");
+    if (!username) return;
+
+    const std::int64_t now = static_cast<std::int64_t>(std::time(nullptr));
+    json providers = json::array();
+    for (const uni::economy::BlanksProviderRule* provider : blanks_.Enabled()) {
+        const std::optional<uni::economy::RewardState> state =
+            economy_.RewardStatus(*username, provider->reward, now);
+        if (!state) continue;
+        providers.push_back({{"id", provider->id},
+                             {"reward", provider->reward.amount},
+                             {"cooldown_s", provider->reward.cooldown_s},
+                             {"daily_cap", provider->reward.daily_cap},
+                             {"claims_today", state->claims_today},
+                             {"next_at", state->next_at},
+                             {"resets_at", state->resets_at}});
+    }
+
+    res->writeHeader("Content-Type", "application/json")
+       ->end(json({{"providers", providers}, {"now", now}}).dump());
+}
+
+void EconomyController::HandleClaimBlanks(AppResponse* res, AppRequest* req) {
+    const std::optional<std::string> username =
+        RequireAccount(res, req, economy_, "guests cannot claim Blanks");
+    if (!username) return;
+
+    http::ReadBody(res, kReadBodyCapBytes,
+                   [this, res, username = *username](const std::string& body) {
+        if (body.size() > kMaxWriteBytes) {
+            WriteError(res, "400 Bad Request", "bad_json",
+                       "claim body too large");
+            return;
+        }
+
+        const json request = json::parse(body, nullptr, false);
+        if (request.is_discarded() || !request.is_object() ||
+            !request.contains("provider") || !request["provider"].is_string() ||
+            !request.contains("request_id") ||
+            !request["request_id"].is_string() ||
+            (request.contains("proof") && !request["proof"].is_null() &&
+             !request["proof"].is_string())) {
+            WriteError(res, "400 Bad Request", "bad_json",
+                       "body must be {provider, request_id, proof?}");
+            return;
+        }
+
+        const std::string provider_id = request["provider"].get<std::string>();
+        const std::string request_id = request["request_id"].get<std::string>();
+        const std::string proof = request.contains("proof") &&
+                                          request["proof"].is_string()
+                                      ? request["proof"].get<std::string>()
+                                      : std::string();
+        if (provider_id.empty() || request_id.empty()) {
+            WriteError(res, "400 Bad Request", "bad_json",
+                       "provider and request_id must be non-empty");
+            return;
+        }
+
+        const uni::economy::BlanksProviderRule* provider =
+            blanks_.Find(provider_id);
+        if (provider == nullptr) {
+            WriteError(res, "404 Not Found", "unknown_provider",
+                       "no such Blanks provider");
+            return;
+        }
+        if (!provider->enabled) {
+            WriteError(res, "403 Forbidden", "provider_disabled",
+                       "this Blanks provider is not available");
+            return;
+        }
+        if (provider->verifier == nullptr || !provider->verifier->Verify(proof)) {
+            WriteError(res, "403 Forbidden", "unverified",
+                       "the claim could not be verified");
+            return;
+        }
+
+        const uni::economy::GrantResult result = economy_.GrantReward(
+            username, provider->reward, request_id,
+            static_cast<std::int64_t>(std::time(nullptr)));
+        if (result.status != uni::economy::GrantStatus::kOk) {
+            res->writeStatus(GrantHttpStatus(result.status))
+               ->writeHeader("Content-Type", "application/json")
+               ->end(GrantErrorBody(result).dump());
+            return;
+        }
+
+        res->writeHeader("Content-Type", "application/json")
+           ->end(json({{"balance", result.balance},
+                       {"reward", provider->reward.amount},
+                       {"provider", provider->id}})
+                     .dump());
+    });
 }
 
 void EconomyController::HandleBuy(AppResponse* res, AppRequest* req) {

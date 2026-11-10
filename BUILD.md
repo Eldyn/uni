@@ -146,6 +146,17 @@ The backend reads all paths from the environment, with local-friendly defaults:
 | `SSL_KEY_PATH`  | `key.pem`                | TLS private key                   |
 | `STATIC_CACHE`  | `1`                      | pre-load every file under `FRONTEND_PATH` into memory at startup. Fast, but a file changed on disk afterwards needs a restart to be picked up. Set to `0` in dev (see the `npm run watch` loop in §2) so the server always reads straight off disk |
 
+Free Blanks (`GET /economy/blanks`, `POST /economy/blanks/claim`) are off by
+default. The ad provider also rejects every proof until a real server-side
+verifier exists, so turning the flag on grants nothing yet:
+
+| Variable                   | Default | Purpose                                  |
+| -------------------------- | ------- | ---------------------------------------- |
+| `UNI_BLANKS_AD_ENABLED`    | `0`     | `1` lists and accepts claims for the `ad` provider |
+| `UNI_BLANKS_AD_REWARD`     | `25`    | Blanks granted per claim                 |
+| `UNI_BLANKS_AD_COOLDOWN_S` | `300`   | seconds between two claims               |
+| `UNI_BLANKS_AD_DAILY_CAP`  | `5`     | claims per UTC day                       |
+
 These can be set in the shell, injected by Docker Compose, or placed in a `.env`
 file at the working directory.
 

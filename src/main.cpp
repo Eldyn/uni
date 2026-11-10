@@ -101,7 +101,10 @@ int main() {
                                    const json& loadout) {
             lobby.BroadcastLoadoutChanged(username, loadout);
         };
-        EconomyController economy_controller(server.GetHTTPRouter(), economy);
+        const uni::economy::BlanksRegistry blanks =
+            uni::economy::BlanksRegistry::FromEnv();
+        EconomyController economy_controller(
+            server.GetHTTPRouter(), economy, uni::avatar::Catalogue::Instance(), blanks);
         MatchController  game(server.GetActionRouter(), server.GetBroadcaster(),
                               server.GetTimerService(), lobby);
         FriendController friends(server.GetActionRouter(), server.GetBroadcaster(), presence);
