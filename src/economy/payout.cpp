@@ -22,7 +22,7 @@ constexpr std::int64_t kDaily = 50;
 
 /** @brief The UTC calendar day of `now_unix`, as `yyyy-mm-dd`. */
 std::string UtcDay(std::int64_t now_unix) {
-    const std::time_t seconds = static_cast<std::time_t>(now_unix);
+    const std::time_t seconds = static_cast<std::time_t>(UtcDayStart(now_unix));
     std::tm utc {};
     gmtime_r(&seconds, &utc);
     char day[11] = {};

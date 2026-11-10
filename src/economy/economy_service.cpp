@@ -55,6 +55,23 @@ bool HasLedgerRow(Database& db, int user_id, const std::string& source,
     return row.has_value() && row->has_value();
 }
 
+/** @brief Claims since `day_start` and the newest claim time, or 0 if none. */
+struct RewardClaims {
+    int count = 0;
+    std::int64_t last_at = 0;
+};
+
+RewardClaims ClaimsSince(Database& db, int user_id, const std::string& source,
+                         std::int64_t day_start) {
+    auto row = db.QueryOne(
+        "SELECT COUNT(*) AS claims, COALESCE(MAX(created_at), 0) AS last_at "
+        "FROM cash_ledger WHERE user_id = ? AND source = ? AND created_at >= ?;",
+        {user_id, source, static_cast<int>(day_start)});
+    if (!row.has_value() || !row->has_value()) return {};
+    return RewardClaims{row.value()->Get<int>("claims"),
+                        row.value()->Get<int>("last_at")};
+}
+
 }  // namespace
 
 EconomyService::EconomyService(Database& db,
@@ -131,6 +148,62 @@ bool EconomyService::Credit(const std::string& username, std::int64_t amount,
         {static_cast<int>(amount), user->id});
     if (!update.has_value()) return false;
     return tx.Commit().has_value();
+}
+
+GrantResult EconomyService::GrantReward(const std::string& username,
+                                        const RewardRule& rule,
+                                        const std::string& request_id,
+                                        std::int64_t now) {
+    // INFO: RunInTxn runs BEGIN..COMMIT wholly on the single DB worker, so no
+    //       other thread can interleave between the checks and the writes.
+    auto outcome = db_.RunInTxn([&](Database& db) -> Result<GrantResult> {
+        const std::optional<UserRow> user = FindUser(db, username);
+        if (!user.has_value()) return GrantResult{GrantStatus::kNoAccount};
+
+        if (HasLedgerRow(db, user->id, rule.source, request_id)) {
+            return GrantResult{GrantStatus::kOk, user->balance};
+        }
+
+        const std::int64_t day_start = UtcDayStart(now);
+        const RewardClaims claims =
+            ClaimsSince(db, user->id, rule.source, day_start);
+        if (claims.count >= rule.daily_cap) {
+            return GrantResult{GrantStatus::kDailyCap, user->balance, 0,
+                               day_start + kSecondsPerDay};
+        }
+        if (claims.count > 0 && now < claims.last_at + rule.cooldown_s) {
+            return GrantResult{GrantStatus::kCooldown, user->balance,
+                               claims.last_at + rule.cooldown_s};
+        }
+
+        auto insert = db.Exec(
+            "INSERT INTO cash_ledger (user_id, amount, source, ref, created_at) "
+            "VALUES (?, ?, ?, ?, ?);",
+            {user->id, static_cast<int>(rule.amount), rule.source, request_id,
+             static_cast<int>(now)});
+        if (!insert.has_value()) return std::unexpected(insert.error());
+        auto update = db.Exec(
+            "UPDATE users SET cash_balance = cash_balance + ? WHERE id = ?;",
+            {static_cast<int>(rule.amount), user->id});
+        if (!update.has_value()) return std::unexpected(update.error());
+        return GrantResult{GrantStatus::kOk, user->balance + rule.amount};
+    }).get();
+
+    if (!outcome.has_value()) return GrantResult{GrantStatus::kNoAccount};
+    return *outcome;
+}
+
+std::optional<RewardState> EconomyService::RewardStatus(
+    const std::string& username, const RewardRule& rule,
+    std::int64_t now) const {
+    const std::optional<UserRow> user = FindUser(db_, username);
+    if (!user.has_value()) return std::nullopt;
+
+    const std::int64_t day_start = UtcDayStart(now);
+    const RewardClaims claims = ClaimsSince(db_, user->id, rule.source, day_start);
+    const std::int64_t next_at =
+        claims.count > 0 ? claims.last_at + rule.cooldown_s : 0;
+    return RewardState{claims.count, next_at, day_start + kSecondsPerDay};
 }
 
 BuyResult EconomyService::Buy(const std::string& username,
