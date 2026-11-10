@@ -1,0 +1,31 @@
+{
+	"content_version": 1,
+	"rules": {
+		"official": [
+			"wild_skip"
+		],
+		"items": [
+			{
+				"id": "uni:rules_party",
+				"name": "Party",
+				"mods": [
+					"party"
+				],
+				"rarity": "common",
+				"price": 100,
+				"order": 10
+			},
+			{
+				"id": "uni:rules_free",
+				"name": "Free",
+				"mods": [
+					"free"
+				],
+				"rarity": "common",
+				"price": 0,
+				"starter": true,
+				"order": 20
+			}
+		]
+	}
+}

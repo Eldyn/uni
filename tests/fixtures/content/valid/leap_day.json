@@ -1,0 +1,135 @@
+{
+	"content_version": 1,
+	"catalogue": {
+		"version": 1,
+		"shape_sockets": {
+			"uni:round": {
+				"eyes": [
+					0,
+					0
+				],
+				"mouth": [
+					0,
+					10
+				],
+				"head_top": [
+					0,
+					-20
+				],
+				"body_center": [
+					0,
+					40
+				]
+			}
+		},
+		"palettes": [
+			{
+				"id": "basic",
+				"name": "Basic",
+				"price": 0,
+				"starter": true,
+				"swatches": [
+					{
+						"id": "basic:red",
+						"hex": "#e84a4a"
+					}
+				]
+			}
+		],
+		"items": [
+			{
+				"id": "uni:round",
+				"slot": "shape",
+				"name": "Round",
+				"asset": {
+					"kind": "strip",
+					"path": "shapes/uni_round.png"
+				},
+				"regions": 1,
+				"rarity": "common",
+				"price": 0,
+				"starter": true
+			},
+			{
+				"id": "uni:eyes_dot",
+				"slot": "eyes",
+				"name": "Dot eyes",
+				"asset": {
+					"kind": "strip",
+					"path": "eyes/uni_eyes_dot.png"
+				},
+				"regions": 1,
+				"rarity": "common",
+				"price": 0,
+				"starter": true
+			},
+			{
+				"id": "uni:mouth_smile",
+				"slot": "mouth",
+				"name": "Smile",
+				"asset": {
+					"kind": "strip",
+					"path": "mouth/uni_mouth_smile.png"
+				},
+				"regions": 1,
+				"rarity": "common",
+				"price": 0,
+				"starter": true
+			},
+			{
+				"id": "uni:eyes_paid",
+				"slot": "eyes",
+				"name": "Paid eyes",
+				"asset": {
+					"kind": "strip",
+					"path": "eyes/uni_eyes_paid.png"
+				},
+				"regions": 1,
+				"rarity": "common",
+				"price": 100,
+				"available_from": "2028-02-29T00:00:00Z"
+			}
+		],
+		"curation": {
+			"hero": [
+				"uni:eyes_paid"
+			],
+			"rows": [
+				{
+					"title": "New",
+					"itemIds": [
+						"uni:eyes_paid"
+					]
+				}
+			]
+		}
+	},
+	"rules": {
+		"official": [
+			"wild_skip"
+		],
+		"items": [
+			{
+				"id": "uni:rules_party",
+				"name": "Party",
+				"mods": [
+					"party"
+				],
+				"rarity": "common",
+				"price": 100,
+				"order": 10
+			},
+			{
+				"id": "uni:rules_free",
+				"name": "Free",
+				"mods": [
+					"free"
+				],
+				"rarity": "common",
+				"price": 0,
+				"starter": true,
+				"order": 20
+			}
+		]
+	}
+}
