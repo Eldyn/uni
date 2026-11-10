@@ -13,6 +13,7 @@
 #include <controllers/economy_controller.hpp>
 #include <controllers/password_reset_controller.hpp>
 #include <controllers/chat_controller.hpp>
+#include <controllers/content_controller.hpp>
 #include <controllers/friend_controller.hpp>
 #include <controllers/lobby_controller.hpp>
 #include <controllers/match_controller.hpp>
@@ -128,6 +129,7 @@ int main(int argc, char** argv) {
                                    const json& loadout) {
             lobby.BroadcastLoadoutChanged(username, loadout);
         };
+        ContentController content_controller(server.GetHTTPRouter());
         EconomyController economy_controller(server.GetHTTPRouter(), economy);
         MatchController  game(server.GetActionRouter(), server.GetBroadcaster(),
                               server.GetTimerService(), lobby);
