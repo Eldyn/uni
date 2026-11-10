@@ -23,6 +23,11 @@ inline void ValidateBootConfigOrThrow() {
     if (IsProductionEnvironment() && mode != "live") {
         throw std::runtime_error("[Config] Production requires EMAIL_MODE=live");
     }
+    const std::string publish_token = Env::Get("UNI_PUBLISH_TOKEN", "");
+    if (!publish_token.empty() && publish_token.size() < 32) {
+        throw std::runtime_error(
+            "[Config] UNI_PUBLISH_TOKEN must be at least 32 characters when set");
+    }
     if (IsProductionEnvironment() && !Env::Get("UNI_SEED", "").empty()) {
         throw std::runtime_error("[Config] Production must not set UNI_SEED");
     }

@@ -13,6 +13,7 @@
 #include <array>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <map>
 #include <memory>
@@ -87,6 +88,11 @@ HttpReply Curl(const std::string& method, const std::string& path,
         const std::string line = output.substr(cursor, end - cursor);
         cursor = end + 2;
         if (line.empty()) {
+            /* A `100 Continue` block is not the answer; read the next one. */
+            if (reply.status == 100) {
+                reply.status = 0;
+                continue;
+            }
             in_headers = false;
         } else if (line.starts_with("HTTP/")) {
             reply.status = std::stoi(line.substr(line.find(' ') + 1, 3));
@@ -98,6 +104,13 @@ HttpReply Curl(const std::string& method, const std::string& path,
     }
     reply.body = output.substr(cursor);
     return reply;
+}
+
+/** @brief Write `bytes` to a temp file and return its path (for `@file`). */
+std::string TempBodyFile(const std::string& name, const std::string& bytes) {
+    const fs::path path = fs::temp_directory_path() / ("uni_content_body_" + name);
+    std::ofstream(path, std::ios::binary | std::ios::trunc) << bytes;
+    return path.string();
 }
 
 std::string Header(const HttpReply& reply, const std::string& name) {
@@ -240,4 +253,157 @@ TEST_CASE("content controller: unknown or malformed asset names are 404") {
     CHECK(Curl("GET", "/content/a/short.png").status == 404);
     CHECK(Curl("GET", "/content/a/..%2F..%2Fetc%2Fpasswd").status == 404);
     CHECK(Curl("GET", "/content/a/" + sha256 + ".PNG").status == 404);
+}
+
+namespace {
+
+const std::string kToken(40, 't');
+
+std::string AuthFlag() { return "-H 'Authorization: Bearer " + kToken + "' "; }
+
+/** @brief Scoped `UNI_PUBLISH_TOKEN`, cleared again afterwards. */
+struct PublishToken {
+    explicit PublishToken(const std::string& value) {
+        setenv("UNI_PUBLISH_TOKEN", value.c_str(), 1);
+    }
+    ~PublishToken() { unsetenv("UNI_PUBLISH_TOKEN"); }
+};
+
+json RepoBundleForUpload() {
+    json bundle = uni::content::BuildBundleFromDirectory(RepoDir(), 1);
+    bundle.erase("content_version");
+    return bundle;
+}
+
+HttpReply PostBundle(const json& bundle, const std::string& auth) {
+    const std::string file = TempBodyFile("bundle.json", bundle.dump());
+    return Curl("POST", "/content/admin/versions", auth + "--data-binary @" + file);
+}
+
+}  // namespace
+
+TEST_CASE("content admin: every route is 404 while no token is configured") {
+    ContentTestServer server("admin404");
+    unsetenv("UNI_PUBLISH_TOKEN");
+
+    CHECK(Curl("GET", "/content/admin/versions", AuthFlag()).status == 404);
+    CHECK(Curl("POST", "/content/admin/versions", AuthFlag()).status == 404);
+    CHECK(Curl("POST", "/content/admin/activate", AuthFlag()).status == 404);
+    CHECK(Curl("POST", "/content/admin/rollback", AuthFlag()).status == 404);
+    CHECK(Curl("PUT", "/content/admin/a/" + std::string(64, 'a'), AuthFlag()).status == 404);
+}
+
+TEST_CASE("content admin: a missing or wrong token is 401") {
+    ContentTestServer server("admin401");
+    PublishToken token(kToken);
+
+    CHECK(Curl("GET", "/content/admin/versions").status == 401);
+    CHECK(Curl("GET", "/content/admin/versions", "-H 'Authorization: Bearer nope'").status
+          == 401);
+    CHECK(Curl("GET", "/content/admin/versions",
+               "-H 'Authorization: Basic " + kToken + "'")
+              .status
+          == 401);
+    CHECK(Curl("GET", "/content/admin/versions", AuthFlag()).status == 200);
+}
+
+TEST_CASE("content admin: asset upload re-hashes the body") {
+    ContentTestServer server("adminasset");
+    PublishToken token(kToken);
+    const std::string png = PngBytes();
+    const std::string sha256 = Sha256Hex(png);
+    const std::string file = TempBodyFile("asset.png", png);
+
+    const HttpReply created = Curl("PUT", "/content/admin/a/" + sha256,
+                                   AuthFlag() + "--data-binary @" + file);
+    CHECK(created.status == 201);
+    const HttpReply again = Curl("PUT", "/content/admin/a/" + sha256,
+                                 AuthFlag() + "--data-binary @" + file);
+    CHECK(again.status == 200);
+    CHECK(Curl("GET", "/content/a/" + sha256 + ".png").status == 200);
+
+    const std::string other = std::string(64, 'c');
+    CHECK(Curl("PUT", "/content/admin/a/" + other, AuthFlag() + "--data-binary @" + file)
+              .status
+          == 400);
+    CHECK(Curl("GET", "/content/a/" + other + ".png").status == 404);
+
+    const std::string junk = "not a png";
+    const std::string junk_file = TempBodyFile("junk.bin", junk);
+    CHECK(Curl("PUT", "/content/admin/a/" + Sha256Hex(junk),
+               AuthFlag() + "--data-binary @" + junk_file)
+              .status
+          == 400);
+    CHECK(Curl("PUT", "/content/admin/a/not-hex", AuthFlag() + "--data-binary @" + file)
+              .status
+          == 400);
+}
+
+TEST_CASE("content admin: stage, list, activate and roll back") {
+    ContentTestServer server("adminflow");
+    PublishToken token(kToken);
+
+    const HttpReply first = PostBundle(RepoBundleForUpload(), AuthFlag());
+    REQUIRE(first.status == 201);
+    CHECK(json::parse(first.body)["version"] == 1);
+    REQUIRE(PostBundle(RepoBundleForUpload(), AuthFlag()).status == 201);
+
+    const std::string v1 = TempBodyFile("v1.json", R"({"version":1})");
+    const std::string v2 = TempBodyFile("v2.json", R"({"version":2})");
+    CHECK(Curl("POST", "/content/admin/activate", AuthFlag() + "--data-binary @" + v1).status
+          == 200);
+    const HttpReply activated =
+        Curl("POST", "/content/admin/activate", AuthFlag() + "--data-binary @" + v2);
+    REQUIRE(activated.status == 200);
+    CHECK(json::parse(activated.body)["effective"] == "restart");
+
+    const json listing = json::parse(Curl("GET", "/content/admin/versions", AuthFlag()).body);
+    REQUIRE(listing["versions"].size() == 2);
+    CHECK(listing["versions"][1]["active"] == true);
+    CHECK(listing["serving"] == 0);
+
+    const HttpReply rolled = Curl("POST", "/content/admin/rollback", AuthFlag());
+    REQUIRE(rolled.status == 200);
+    CHECK(json::parse(rolled.body)["active"] == 1);
+
+    const std::string missing = TempBodyFile("v9.json", R"({"version":9})");
+    CHECK(Curl("POST", "/content/admin/activate", AuthFlag() + "--data-binary @" + missing)
+              .status
+          == 422);
+    CHECK(Curl("POST", "/content/admin/activate", AuthFlag() + "--data-binary '{}'").status
+          == 400);
+}
+
+TEST_CASE("content admin: an invalid bundle is 422 with errors and stores nothing") {
+    ContentTestServer server("adminbad");
+    PublishToken token(kToken);
+    json bundle = RepoBundleForUpload();
+    bundle["catalogue"]["curation"]["hero"].push_back("uni:nope");
+
+    const HttpReply reply = PostBundle(bundle, AuthFlag());
+    CHECK(reply.status == 422);
+    const json body = json::parse(reply.body);
+    REQUIRE(body["errors"].is_array());
+    CHECK(body["errors"][0].get<std::string>().find("uni:nope") != std::string::npos);
+
+    const json listing = json::parse(Curl("GET", "/content/admin/versions", AuthFlag()).body);
+    CHECK(listing["versions"].empty());
+}
+
+TEST_CASE("content admin: a bundle referencing a missing asset is 422") {
+    ContentTestServer server("adminmissing");
+    PublishToken token(kToken);
+    json bundle = RepoBundleForUpload();
+    bundle["catalogue"]["items"][0]["asset"]["path"] = "content:" + std::string(64, 'd');
+
+    CHECK(PostBundle(bundle, AuthFlag()).status == 422);
+}
+
+TEST_CASE("content admin: an oversized bundle is 413") {
+    ContentTestServer server("adminbig");
+    PublishToken token(kToken);
+    json bundle = RepoBundleForUpload();
+    bundle["padding"] = std::string(uni::content::kMaxBundleBytes + 1024, 'x');
+
+    CHECK(PostBundle(bundle, AuthFlag()).status == 413);
 }
