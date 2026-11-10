@@ -21,7 +21,7 @@ import { liveDocument } from "./contentFixtures";
 
 const ETAG = '"cv-2-abc"';
 
-function catalogueResponse(version: number, overrides: Record<string, unknown> = {}) {
+function catalogueResponse(version: number, overrides: object = {}) {
 	const document = liveDocument();
 	return new Response(
 		JSON.stringify({

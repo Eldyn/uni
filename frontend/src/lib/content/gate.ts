@@ -58,11 +58,11 @@ function pointsAtHiddenSwatch(item: unknown, hiddenSwatches: ReadonlySet<string>
  * ids also leave the hero and the rows.
  * @returns a filtered copy; the input is not changed.
  */
-export function gateContent(
-	content: ContentDocument,
+export function gateContent<T extends ContentDocument>(
+	content: T,
 	appVersion: string,
 	features: ReadonlySet<string> = KNOWN_FEATURES
-): ContentDocument {
+): T {
 	if (!isRecord(content.catalogue) || !isRecord(content.rules)) return content;
 	const catalogue = structuredClone(content.catalogue);
 	const rules = structuredClone(content.rules);
@@ -103,5 +103,5 @@ export function gateContent(
 			}
 		}
 	}
-	return { catalogue, rules };
+	return { ...content, catalogue, rules };
 }
