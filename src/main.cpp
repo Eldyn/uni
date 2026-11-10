@@ -26,6 +26,7 @@
 #include <transport/presence_registry.hpp>
 #include <webserver.hpp>
 
+#include <filesystem>
 #include <iostream>
 #include <string>
 
@@ -129,7 +130,9 @@ int main(int argc, char** argv) {
                                    const json& loadout) {
             lobby.BroadcastLoadoutChanged(username, loadout);
         };
-        ContentController content_controller(server.GetHTTPRouter());
+        uni::content::ContentStore content_store{
+            std::filesystem::path(Env::Get("UNI_CONTENT_DIR", "content"))};
+        ContentController content_controller(server.GetHTTPRouter(), content_store);
         EconomyController economy_controller(server.GetHTTPRouter(), economy);
         MatchController  game(server.GetActionRouter(), server.GetBroadcaster(),
                               server.GetTimerService(), lobby);

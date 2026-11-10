@@ -41,6 +41,14 @@ public:
     HttpRouter& Get(const std::string& path, HttpHandler handler);
 
     /**
+     * @brief Registers a handler for a HEAD route.
+     * @param path The URI path, must start with "/".
+     * @param handler The function to execute.
+     * @return HttpRouter& Reference for chaining.
+     */
+    HttpRouter& Head(const std::string& path, HttpHandler handler);
+
+    /**
      * @brief Registers a handler for a POST route.
      * @param path The URI path, must start with "/".
      * @param handler The function to execute.
@@ -108,7 +116,7 @@ private:
      * @brief Internal structure that temporarily stores the routes before loading.
      */
     struct Route {
-        std::string method;   /**< HTTP method ("GET", "POST" or "PUT"). */
+        std::string method;   /**< HTTP method ("GET", "HEAD", "POST", "PUT" or "DELETE"). */
         std::string path;     /**< Registered URI path. */
         HttpHandler handler;  /**< Associated callback function. */
 

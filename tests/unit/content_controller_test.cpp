@@ -2,7 +2,9 @@
 
 #include <avatar/catalogue.hpp>
 #include <avatar/rules.hpp>
+#include <common/crypto_hash.hpp>
 #include <controllers/content_controller.hpp>
+#include <content/content_store.hpp>
 #include <content/content_boot.hpp>
 #include <http_router.hpp>
 #include <websocket_context.hpp>
@@ -123,7 +125,8 @@ struct ContentTestServer {
             options.cert_file_name = "cert.pem";
 
             HttpRouter router;
-            ContentController controller(router);
+            uni::content::ContentStore store(store_root);
+            ContentController controller(router, store);
             AppHttp app(options);
             router.Attach(app);
             app.listen(kContentTestPort, [this, &bound](auto* token) {
@@ -186,4 +189,55 @@ TEST_CASE("content controller: If-None-Match answers 304 without a body") {
     const HttpReply stale =
         Curl("GET", "/content/catalogue", "-H 'If-None-Match: \"cv-9-old\"'");
     CHECK(stale.status == 200);
+}
+
+namespace {
+
+std::string PngBytes() {
+    return std::string("\x89PNG\r\n\x1a\n", 8) + std::string(64, 'p');
+}
+
+}  // namespace
+
+TEST_CASE("content controller: an asset is served immutable with its hash as etag") {
+    ContentTestServer server("asset");
+    uni::content::ContentStore store(server.store_root);
+    const std::string sha256 = store.PutAsset(PngBytes());
+
+    const HttpReply reply = Curl("GET", "/content/a/" + sha256 + ".png");
+    REQUIRE(reply.status == 200);
+    CHECK(Header(reply, "content-type") == "image/png");
+    CHECK(Header(reply, "cache-control") == "public, max-age=31536000, immutable");
+    CHECK(Header(reply, "etag") == "\"" + sha256 + "\"");
+    CHECK(reply.body == PngBytes());
+
+    const HttpReply cached = Curl("GET", "/content/a/" + sha256 + ".png",
+                                  "-H 'If-None-Match: \"" + sha256 + "\"'");
+    CHECK(cached.status == 304);
+}
+
+TEST_CASE("content controller: HEAD describes the asset without a body") {
+    ContentTestServer server("head");
+    uni::content::ContentStore store(server.store_root);
+    const std::string sha256 = store.PutAsset(PngBytes());
+
+    const HttpReply reply = Curl("HEAD", "/content/a/" + sha256 + ".png", "-I");
+    CHECK(reply.status == 200);
+    CHECK(Header(reply, "content-length") == std::to_string(PngBytes().size()));
+    CHECK(reply.body.empty());
+
+    CHECK(Curl("HEAD", "/content/a/" + std::string(64, 'f') + ".png", "-I").status == 404);
+}
+
+TEST_CASE("content controller: unknown or malformed asset names are 404") {
+    ContentTestServer server("asset404");
+    uni::content::ContentStore store(server.store_root);
+    const std::string sha256 = store.PutAsset(PngBytes());
+
+    CHECK(Curl("GET", "/content/a/" + std::string(64, 'f') + ".png").status == 404);
+    CHECK(Curl("GET", "/content/a/" + sha256).status == 404);
+    CHECK(Curl("GET", "/content/a/" + sha256 + ".jpg").status == 404);
+    CHECK(Curl("GET", "/content/a/short.png").status == 404);
+    CHECK(Curl("GET", "/content/a/..%2F..%2Fetc%2Fpasswd").status == 404);
+    CHECK(Curl("GET", "/content/a/" + sha256 + ".PNG").status == 404);
 }
