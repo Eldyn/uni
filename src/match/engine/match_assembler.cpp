@@ -750,6 +750,24 @@ AssemblyContentResult MatchAssembler::PrepareContent(
     //       other's `has_card_tag` / `draw_penalty` / `tag:` semantics.
     wiring::LoadCardTags(active_cards, content->card_tags);
 
+    // INFO: freeze per-kind card-property defaults from each template's
+    //       `properties` block, so a card property can carry a value that
+    //       differs by kind without a CardState override.
+    for (const modload::CardDef& card : active_cards) {
+        for (const modload::LoadedMod* mod : active) {
+            if (mod->manifest.id != card.namespace_id) continue;
+            for (const match::cardschema::KindTemplate& tmpl :
+                 mod->card_schema.kinds) {
+                if (tmpl.identifier != card.template_id) continue;
+                if (tmpl.properties.is_object() && !tmpl.properties.empty()) {
+                    content->kind_properties[card.kind_id] = tmpl.properties;
+                }
+                break;
+            }
+            break;
+        }
+    }
+
     // INFO: the outcome-table registry is shared per mod set like `card_tags`.
     //       Flatten every active mod's tables so `roll_table` resolves them.
     {

@@ -617,20 +617,24 @@ TEST_CASE("freestyle_start_uses_the_data_deck") {
     f.bob_joins(code);
     f.bus.Clear();
 
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    // INFO: clearing the snapshot forces the freestyle path, which expands
+    //       `uni:classic` from the base mod's declared defaults.
+    lp->settings.deck = json::object();
+
     f.router.Dispatch(f.actx(), toggle_ready_msg());
     f.router.Dispatch(f.bctx(), toggle_ready_msg());
     f.bus.Clear();
 
     f.router.Dispatch(f.actx(), start_msg());
 
-    Lobby* lp = f.lobby.GetLobbyByCode(code);
-    REQUIRE(lp);
     REQUIRE(lp->session != nullptr);
-    CHECK(lp->settings.DeckSize() == 108);
-    CHECK(DealtCardTotal(lp->session->Engine()) == lp->settings.DeckSize());
+    CHECK(lp->settings.DeckSize() == 0);
+    CHECK(DealtCardTotal(lp->session->Engine()) == 108);
 }
 
-TEST_CASE("freestyle_start_honors_count_wild") {
+TEST_CASE("freestyle_start_honors_the_deck_settings_bag") {
     LobbyFixture f{ProjectModsRoot()};
     std::string code = f.alice_creates();
     f.bob_joins(code);
@@ -638,7 +642,8 @@ TEST_CASE("freestyle_start_honors_count_wild") {
 
     Lobby* lp = f.lobby.GetLobbyByCode(code);
     REQUIRE(lp);
-    lp->settings.count_wild = 0;
+    lp->settings.deck =
+        json{{"settings", {{"uni:count_wild", 0}}}};
 
     f.router.Dispatch(f.actx(), toggle_ready_msg());
     f.router.Dispatch(f.bctx(), toggle_ready_msg());
@@ -647,8 +652,7 @@ TEST_CASE("freestyle_start_honors_count_wild") {
     f.router.Dispatch(f.actx(), start_msg());
 
     REQUIRE(lp->session != nullptr);
-    CHECK(lp->settings.DeckSize() == 104);
-    CHECK(DealtCardTotal(lp->session->Engine()) == lp->settings.DeckSize());
+    CHECK(DealtCardTotal(lp->session->Engine()) == 104);
 }
 
 TEST_CASE("freestyle_start_over_limit_is_refused") {
@@ -659,11 +663,12 @@ TEST_CASE("freestyle_start_over_limit_is_refused") {
 
     Lobby* lp = f.lobby.GetLobbyByCode(code);
     REQUIRE(lp);
-    lp->settings.count_numbered = 20;
-    lp->settings.count_zeros = 20;
-    lp->settings.count_skips = 20;
-    lp->settings.count_reverses = 20;
-    lp->settings.count_draw_two = 20;
+    lp->settings.deck = json{{"settings",
+                              {{"uni:count_numbered", 20},
+                               {"uni:count_zeros", 20},
+                               {"uni:count_skips", 20},
+                               {"uni:count_reverses", 20},
+                               {"uni:count_draw_two", 20}}}};
 
     f.router.Dispatch(f.actx(), toggle_ready_msg());
     f.router.Dispatch(f.bctx(), toggle_ready_msg());

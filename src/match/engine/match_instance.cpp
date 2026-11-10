@@ -1525,26 +1525,57 @@ std::optional<std::size_t> MatchInstance::DeflectingMember(
 
 int32_t MatchInstance::DrawPenaltyMagnitude(ecs::Entity card) const {
     ecs::EntityStore& store = assembly_->store;
-    const ecs::FaceSpec* face = store.Get<ecs::FaceSpec>(card);
-    if (face == nullptr) return 0;
-    // INFO: legacy labels are `+2` and `jolly_draw4`; take the last digit run
-    //       so both forms yield their N. An unlabelled card yields 0.
-    int32_t magnitude = 0;
-    bool digit = false;
-    int32_t run = 0;
-    for (char c : face->label) {
-        if (c >= '0' && c <= '9') {
-            run = run * 10 + (c - '0');
-            if (run > 1000) run = 1000;
-            digit = true;
-        } else if (digit) {
-            magnitude = run;
-            run = 0;
-            digit = false;
+    if (!store.IsAlive(card)) return 0;
+
+    constexpr const char* kPropertyId = "uni:draw_penalty";
+
+    // INFO: a mutated CardState wins over any kind/property default.
+    if (const ecs::CardState* state = store.Get<ecs::CardState>(card)) {
+        const auto stored = state->properties.find(kPropertyId);
+        if (stored != state->properties.end()) {
+            if (stored->second.is_number_integer()) {
+                return static_cast<int32_t>(stored->second.get<std::int64_t>());
+            }
+            if (stored->second.is_number()) {
+                return static_cast<int32_t>(stored->second.get<double>());
+            }
         }
     }
-    if (digit) magnitude = run;
-    return magnitude;
+
+    // INFO: per-kind defaults come from the kind template's `properties`.
+    if (assembly_->registries.content != nullptr) {
+        const ecs::CardIdentity* identity = store.Get<ecs::CardIdentity>(card);
+        if (identity != nullptr) {
+            const auto kind_it =
+                assembly_->registries.content->kind_properties.find(identity->kind_id);
+            if (kind_it != assembly_->registries.content->kind_properties.end()) {
+                const auto value_it = kind_it->second.find(kPropertyId);
+                if (value_it != kind_it->second.end()) {
+                    const nlohmann::json& raw = *value_it;
+                    if (raw.is_number_integer()) {
+                        return static_cast<int32_t>(raw.get<std::int64_t>());
+                    }
+                    if (raw.is_number()) {
+                        return static_cast<int32_t>(raw.get<double>());
+                    }
+                }
+            }
+        }
+
+        const auto property_it =
+            assembly_->registries.content->card_properties.find(kPropertyId);
+        if (property_it != assembly_->registries.content->card_properties.end()) {
+            const nlohmann::json& raw = property_it->second.default_value;
+            if (raw.is_number_integer()) {
+                return static_cast<int32_t>(raw.get<std::int64_t>());
+            }
+            if (raw.is_number()) {
+                return static_cast<int32_t>(raw.get<double>());
+            }
+        }
+    }
+
+    return 0;
 }
 
 int32_t MatchInstance::RemoveDrawDebt(std::optional<ecs::Entity> keep) {

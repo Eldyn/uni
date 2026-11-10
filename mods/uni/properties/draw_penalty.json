@@ -1,0 +1,11 @@
+{
+  "format_version": "1.0.0",
+  "property": {
+    "identifier": "uni:draw_penalty",
+    "scope": "card",
+    "type": "int",
+    "default": 0,
+    "visibility": "public",
+    "sync_to_clients": true
+  }
+}

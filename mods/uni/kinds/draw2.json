@@ -13,6 +13,9 @@
         "attribute": "uni:color"
       }
     ],
+    "properties": {
+      "uni:draw_penalty": 2
+    },
     "identifier_format": "{color}_draw2",
     "title_format": "{color} Draw Two",
     "label_key": "uni:draw2.label",

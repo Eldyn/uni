@@ -58,20 +58,6 @@ export interface LobbySettings {
 	/** If true, a human player who quits is replaced by a bot instead of ending the game. */
 	allow_bot_replacement: boolean;
 
-	/** Copies per colour of the number 0 in the deck. */
-	count_zeros: number;
-	/** Copies per colour of the numbers 1 to 9 in the deck. */
-	count_numbered: number;
-	/** Copies per colour of the "Skip" card. */
-	count_skips: number;
-	/** Copies per colour of the "Reverse" card. */
-	count_reverses: number;
-	/** Copies per colour of the "Draw Two (+2)" card. */
-	count_draw_two: number;
-	/** Total number of Wild (Colour Change) cards in the deck. */
-	count_wild: number;
-	/** Total number of Wild Draw Four (+4) cards in the deck. */
-	count_wild_draw_four: number;
 	/** Game mode: standard or race. */
 	mode?: "standard" | "race";
 	/** Creative mode. Forces unranked, no stats. */
