@@ -76,6 +76,8 @@ export interface CatalogueItem {
 	added?: string; // ISO UTC; "new" for 30 days after
 	sale?: ItemSale;
 	secret?: { hint: string }; // never listed in the shop
+	min_client?: string; // "major.minor.patch"; older clients hide the item
+	requires?: string[]; // feature names the client must know
 }
 
 export interface ItemSale {
@@ -111,6 +113,8 @@ export interface Palette {
 	swatches: Swatch[];
 	price: number;
 	starter?: boolean;
+	min_client?: string;
+	requires?: string[];
 }
 
 export interface Catalogue {

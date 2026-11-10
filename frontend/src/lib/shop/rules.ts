@@ -1,24 +1,39 @@
 import { z } from "zod";
 import catalogueJson from "virtual:rule-catalogue";
 import { RARITIES } from "$lib/avatar/types";
+import {
+	GATING_ON_STARTER_MESSAGE,
+	minClientSchema,
+	requiresSchema
+} from "$lib/avatar/catalogueSchema";
 
 /** A namespaced id is `<namespace>:<name>`; both parts must be non-empty. */
 const NAMESPACED_ID = /^[^:]+:.+$/;
 
-export const RuleSetItemSchema = z.object({
-	id: z.string().regex(NAMESPACED_ID, "id must be namespaced, e.g. uni:rules_party"),
-	name: z.string(),
-	mods: z.array(z.string()).min(1, "mods must not be empty"),
-	requires_mods: z.array(z.string()).default([]),
-	rarity: z.enum(RARITIES),
-	price: z.number().int().nonnegative(),
-	starter: z.boolean().default(false),
-	hidden: z.boolean().default(false),
-	unlisted: z.boolean().default(false),
-	available_from: z.number().int().optional(),
-	available_until: z.number().int().optional(),
-	order: z.number().int()
-});
+export const RuleSetItemSchema = z
+	.object({
+		id: z.string().regex(NAMESPACED_ID, "id must be namespaced, e.g. uni:rules_party"),
+		name: z.string(),
+		mods: z.array(z.string()).min(1, "mods must not be empty"),
+		requires_mods: z.array(z.string()).default([]),
+		rarity: z.enum(RARITIES),
+		price: z.number().int().nonnegative(),
+		starter: z.boolean().default(false),
+		hidden: z.boolean().default(false),
+		unlisted: z.boolean().default(false),
+		available_from: z.number().int().optional(),
+		available_until: z.number().int().optional(),
+		min_client: minClientSchema.optional(),
+		requires: requiresSchema.optional(),
+		order: z.number().int()
+	})
+	.refine(
+		(item) => !item.starter || (item.min_client === undefined && item.requires === undefined),
+		{
+			message: GATING_ON_STARTER_MESSAGE,
+			path: ["starter"]
+		}
+	);
 
 export type RuleSetItem = z.infer<typeof RuleSetItemSchema>;
 
