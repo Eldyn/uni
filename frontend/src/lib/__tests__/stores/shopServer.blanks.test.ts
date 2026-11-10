@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ShopServer } from "$stores/shopServer.svelte";
 
-global.fetch = vi.fn();
+globalThis.fetch = vi.fn();
 
 const AD_STATE = {
 	id: "ad",
