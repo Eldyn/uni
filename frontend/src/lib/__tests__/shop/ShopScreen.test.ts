@@ -17,6 +17,7 @@ import { storeCosmetics } from "$stores/cosmetics.svelte";
 import { storeI18n } from "$stores/i18n.svelte";
 import { storeNavigation } from "$stores/navigation.svelte";
 import { storeNavContext } from "$stores/navContext.svelte";
+import { storeBlanks } from "$stores/blanks.svelte";
 import { storeShopSpace } from "$stores/shopSpace.svelte";
 import type { BuyResult, PopularItem } from "$lib/shop/shopBackend";
 import type { Catalogue, CatalogueItem } from "$lib/avatar/types";
@@ -1711,7 +1712,7 @@ describe("ShopScreen", () => {
 });
 
 describe("ShopScreen nav context", () => {
-	const SHOP_FEED_IDS = ["home", "new", "popular", "sale", "cheapest", "wishlist"];
+	const SHOP_FEED_IDS = ["home", "new", "popular", "sale", "cheapest", "wishlist", "get_blanks"];
 
 	beforeEach(() => {
 		storeShopSpace.feed = "home";
@@ -1738,6 +1739,29 @@ describe("ShopScreen nav context", () => {
 
 		expect(storeShopSpace.feed).toBe("sale");
 		expect(storeNavContext.current?.activeId).toBe("sale");
+	});
+
+	it("opens the Get Blanks sheet from the nav and keeps the feed", () => {
+		const openSheet = vi.spyOn(storeBlanks, "openSheet").mockResolvedValue(undefined);
+		render(ShopScreen);
+		flushSync();
+
+		storeNavContext.current?.onSelect("get_blanks");
+		flushSync();
+
+		expect(openSheet).toHaveBeenCalledOnce();
+		expect(storeShopSpace.feed).toBe("home");
+		expect(storeNavContext.current?.activeId).toBe("home");
+		openSheet.mockRestore();
+	});
+
+	it("leaves Get Blanks out of the nav for a guest", () => {
+		storeAuth.isGuest = true;
+		render(ShopScreen);
+		flushSync();
+
+		expect(storeNavContext.current?.items.map((item) => item.id)).not.toContain("get_blanks");
+		storeAuth.isGuest = false;
 	});
 
 	it("goes back through the navigation store from Home", () => {
