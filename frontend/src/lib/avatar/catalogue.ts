@@ -3,7 +3,8 @@ import {
 	getRuleCatalogue,
 	installRuleCatalogue,
 	parseRuleCatalogue,
-	resetRuleCatalogueCache
+	resetRuleCatalogueCache,
+	type RuleCatalogue
 } from "$lib/shop/rules";
 import { parseCatalogue } from "./catalogueSchema";
 import type { AvatarSlot, Catalogue, CatalogueItem, Palette, Swatch } from "./types";
@@ -20,17 +21,28 @@ export function getCatalogue(): Catalogue {
 }
 
 /**
- * Replace the bundled content with a live document. Rules parse first so the
- * catalogue can check its hero ids against them. Both documents are checked
- * before either cache changes, so a bad document throws and leaves the
- * current content in place.
+ * Parse a live document without installing it. Rules parse first so the
+ * catalogue can check its hero ids against them.
+ * @throws when either document is invalid.
  */
-export function installContent(content: { catalogue: unknown; rules: unknown }): void {
+export function parseContent(content: { catalogue: unknown; rules: unknown }): {
+	catalogue: Catalogue;
+	rules: RuleCatalogue;
+} {
 	const rules = parseRuleCatalogue(content.rules);
 	const ruleSetIds = new Set(rules.items.map((item) => item.id));
-	const parsed = parseCatalogue(content.catalogue, { ruleSetIds });
-	installRuleCatalogue(rules);
-	cache = parsed;
+	return { catalogue: parseCatalogue(content.catalogue, { ruleSetIds }), rules };
+}
+
+/**
+ * Replace the bundled content with a live document. Both documents are
+ * checked before either cache changes, so a bad document throws and leaves
+ * the current content in place.
+ */
+export function installContent(content: { catalogue: unknown; rules: unknown }): void {
+	const parsed = parseContent(content);
+	installRuleCatalogue(parsed.rules);
+	cache = parsed.catalogue;
 }
 
 /** Forget any installed content so the bundled documents load again. */

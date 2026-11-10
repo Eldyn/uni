@@ -4,6 +4,7 @@
      Register instead of CONFIRM. The modal stays open with the backend's
      reason line when a buy fails. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import Modal from "$components/common/Modal.svelte";
 	import ItemDetail from "$components/shop/ItemDetail.svelte";
@@ -41,7 +42,7 @@
 		loadout,
 		error = null,
 		pending = false,
-		nowMs = Date.now(),
+		nowMs = serverNow(),
 		onconfirm,
 		oncancel,
 		onregister

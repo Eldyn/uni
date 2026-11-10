@@ -5,6 +5,7 @@
      art. Equipped draws a green border and a check, selected an accent border,
      NEW a small dot. The whole tile is one button. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import ItemStage from "$components/shop/ItemStage.svelte";
@@ -22,7 +23,7 @@
 		equipped,
 		selected,
 		isNew,
-		nowMs = Date.now(),
+		nowMs = serverNow(),
 		tabStop,
 		disabled = false,
 		onselect

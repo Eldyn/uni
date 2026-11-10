@@ -8,6 +8,7 @@
      a colour try-on too: it shows on the stage, the action bar offers its
      palette, and only a bought palette lets the colour into a save. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import { onMount, tick, untrack } from "svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import CollectionTile from "$components/collection/CollectionTile.svelte";
@@ -95,7 +96,7 @@
 	} = $props();
 
 	const catalogue = getCatalogue();
-	const nowMs = Date.now();
+	const nowMs = serverNow();
 	const sectionId = $props.id();
 	const locale = $derived(storeI18n.locale);
 	const guest = $derived(storeAuth.isGuest);

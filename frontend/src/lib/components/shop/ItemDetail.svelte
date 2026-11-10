@@ -2,6 +2,7 @@
      and price, and a rule set's mods. It carries no actions; the purchase modal
      owns CONFIRM, CANCEL and the cosmetic equip controls. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import AvatarFit from "$components/common/AvatarFit.svelte";
 	import PriceTag from "$components/shop/PriceTag.svelte";
 	import RarityFrame from "$components/shop/RarityFrame.svelte";
@@ -25,7 +26,7 @@
 		owned,
 		loadout,
 		error = null,
-		nowMs = Date.now()
+		nowMs = serverNow()
 	}: {
 		item: ShopEntry;
 		owned: boolean;

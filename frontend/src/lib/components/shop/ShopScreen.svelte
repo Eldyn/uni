@@ -6,6 +6,7 @@
      economy. The balance lives in the TopBar's chip; the screen keeps a local
      copy only to dress the modals. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import { getCatalogue } from "$lib/avatar/catalogue";
 	import { itemPreviewLoadout, storefrontBase } from "$lib/avatar/previewLoadout";
 	import { onMount, tick } from "svelte";
@@ -84,7 +85,7 @@
 	const catalogue = getCatalogue();
 	const ruleCatalogue = getRuleCatalogue();
 	// INFO: one "now" for the whole mount, so an item does not vanish mid-browse.
-	const nowMs = Date.now();
+	const nowMs = serverNow();
 	const locale = $derived(storeI18n.locale);
 	const guest = $derived(storeAuth.isGuest);
 

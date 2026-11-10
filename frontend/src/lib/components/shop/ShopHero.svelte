@@ -3,6 +3,7 @@
      collection prefers its wide hero image and falls back to the baked avatar
      preview when the file is missing. The whole tile opens the purchase modal. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import AvatarSprite from "$components/common/AvatarSprite.svelte";
 	import PriceTag from "$components/shop/PriceTag.svelte";
 	import RarityFrame from "$components/shop/RarityFrame.svelte";
@@ -18,7 +19,7 @@
 		loadout,
 		onselect,
 		size = "small",
-		nowMs = Date.now()
+		nowMs = serverNow()
 	}: {
 		item: CatalogueItem;
 		owned: boolean;

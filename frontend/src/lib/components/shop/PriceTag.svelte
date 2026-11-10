@@ -1,6 +1,7 @@
 <!-- An item price: the Blank icon and the current price, with the struck list
      price and the percent-off flag while the item's sale window is open. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import { shopItemText } from "$components/shop/ItemCard.svelte";
 	import { activeSale } from "$lib/avatar/catalogue";
@@ -10,7 +11,7 @@
 
 	let {
 		item,
-		nowMs = Date.now()
+		nowMs = serverNow()
 	}: {
 		item: CatalogueItem | RuleSetItem;
 		nowMs?: number;

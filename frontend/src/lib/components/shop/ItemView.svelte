@@ -5,6 +5,7 @@
      and keep the action bar stuck to the bottom. A rule set has no art, so a
      rules plate takes the stage slot. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import { onMount } from "svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import ItemStage from "$components/shop/ItemStage.svelte";
@@ -28,7 +29,7 @@
 		wishlisted = false,
 		wishlistCount = 0,
 		showWishlist = true,
-		nowMs = Date.now(),
+		nowMs = serverNow(),
 		onbuy,
 		ontoggle,
 		onclose

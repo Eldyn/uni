@@ -7,6 +7,7 @@
      The nav's Back first closes an open purchase modal, then leaves an open
      avatar slot, then the screen. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import { onMount, untrack } from "svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import AvatarSection from "$components/collection/AvatarSection.svelte";
@@ -45,7 +46,7 @@
 	const TABLE_SECTIONS = new Set<CollectionSection>(["cards", "board", "background", "rules"]);
 
 	const catalogue = getCatalogue();
-	const nowMs = Date.now();
+	const nowMs = serverNow();
 	const locale = $derived(storeI18n.locale);
 	const guest = $derived(storeAuth.isGuest);
 	const section = $derived(storeShopSpace.section);

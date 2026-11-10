@@ -7,6 +7,10 @@ vi.mock("$stores/session", () => ({
 	syncSessionStores: vi.fn().mockResolvedValue("anonymous")
 }));
 
+vi.mock("$lib/content/liveContent", () => ({
+	initLiveContent: vi.fn().mockResolvedValue(undefined)
+}));
+
 beforeEach(() => {
 	document.body.innerHTML = `
 		<div id="app">
