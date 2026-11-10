@@ -1,5 +1,10 @@
 import catalogueJson from "virtual:avatar-catalogue";
-import { getRuleCatalogue } from "$lib/shop/rules";
+import {
+	getRuleCatalogue,
+	installRuleCatalogue,
+	parseRuleCatalogue,
+	resetRuleCatalogueCache
+} from "$lib/shop/rules";
 import { parseCatalogue } from "./catalogueSchema";
 import type { AvatarSlot, Catalogue, CatalogueItem, Palette, Swatch } from "./types";
 
@@ -12,6 +17,26 @@ export function getCatalogue(): Catalogue {
 		cache = parseCatalogue(catalogueJson, { ruleSetIds });
 	}
 	return cache;
+}
+
+/**
+ * Replace the bundled content with a live document. Rules parse first so the
+ * catalogue can check its hero ids against them. Both documents are checked
+ * before either cache changes, so a bad document throws and leaves the
+ * current content in place.
+ */
+export function installContent(content: { catalogue: unknown; rules: unknown }): void {
+	const rules = parseRuleCatalogue(content.rules);
+	const ruleSetIds = new Set(rules.items.map((item) => item.id));
+	const parsed = parseCatalogue(content.catalogue, { ruleSetIds });
+	installRuleCatalogue(rules);
+	cache = parsed;
+}
+
+/** Forget any installed content so the bundled documents load again. */
+export function resetContentCache(): void {
+	cache = undefined;
+	resetRuleCatalogueCache();
 }
 
 /** Install a catalogue for tests and reset the cache. */

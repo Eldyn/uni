@@ -71,6 +71,16 @@ export function getRuleCatalogue(): RuleCatalogue {
 	return cache;
 }
 
+/** Replace the cached rule catalogue with an already validated one. */
+export function installRuleCatalogue(catalogue: RuleCatalogue): void {
+	cache = catalogue;
+}
+
+/** Drop the cached rule catalogue so the bundled one is parsed again. */
+export function resetRuleCatalogueCache(): void {
+	cache = undefined;
+}
+
 /** Install a rule catalogue for tests and reset the cache. */
 export function setRuleCatalogueForTest(catalogue: RuleCatalogue): void {
 	cache = catalogue;
