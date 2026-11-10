@@ -655,5 +655,8 @@
 	"collection_palette_buy": "Купити палітру",
 	"collection_palette_trying": "Приміряння цього кольору",
 	"wardrobe_swatch_try_locked": "Заблокований колір: торкніться, щоб приміряти",
-	"wardrobe_swatch_locked": "Заблокований колір"
+	"wardrobe_swatch_locked": "Заблокований колір",
+	"content_update_available": "Вміст крамниці оновлено. Оновіть сторінку, щоб побачити його.",
+	"content_update_refresh": "Оновити",
+	"content_update_dismiss": "Сховати"
 }

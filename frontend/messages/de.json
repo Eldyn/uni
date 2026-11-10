@@ -655,5 +655,8 @@
 	"collection_palette_buy": "Palette kaufen",
 	"collection_palette_trying": "Diese Farbe wird anprobiert",
 	"wardrobe_swatch_try_locked": "Gesperrte Farbe: zum Anprobieren tippen",
-	"wardrobe_swatch_locked": "Gesperrte Farbe"
+	"wardrobe_swatch_locked": "Gesperrte Farbe",
+	"content_update_available": "Shop-Inhalte aktualisiert. Neu laden, um sie zu sehen.",
+	"content_update_refresh": "Neu laden",
+	"content_update_dismiss": "Schließen"
 }

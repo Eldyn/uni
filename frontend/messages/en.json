@@ -655,5 +655,8 @@
 	"collection_palette_buy": "Buy palette",
 	"collection_palette_trying": "Trying this colour",
 	"wardrobe_swatch_try_locked": "Locked colour: tap to try it on",
-	"wardrobe_swatch_locked": "Locked colour"
+	"wardrobe_swatch_locked": "Locked colour",
+	"content_update_available": "Shop content updated. Refresh to see it.",
+	"content_update_refresh": "Refresh",
+	"content_update_dismiss": "Dismiss"
 }
