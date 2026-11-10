@@ -8,11 +8,7 @@
 
 import { storeShop } from "$lib/stores/shop.svelte";
 import { toProvider } from "$lib/shop/blanksProvider";
-import type {
-	BlanksFailure,
-	BlanksProvider,
-	BlanksProviderDeps
-} from "$lib/shop/blanksProvider";
+import type { BlanksFailure, BlanksProvider, BlanksProviderDeps } from "$lib/shop/blanksProvider";
 
 /** Lifecycle of the provider list: nothing fetched, in flight, loaded, failed. */
 export type BlanksStatus = "idle" | "loading" | "ready" | "error";
@@ -35,6 +31,9 @@ let status = $state<BlanksStatus>("idle");
 let providers = $state<readonly BlanksProvider[]>([]);
 let running = $state<ReadonlySet<string>>(new Set());
 let messages = $state<Readonly<Record<string, BlanksMessage>>>({});
+let clockOffset = $state(0);
+
+const MS_PER_SECOND = 1000;
 
 /** Bumped by `close` so a load that finishes after it is dropped. */
 let generation = 0;
@@ -53,6 +52,8 @@ async function load(): Promise<void> {
 		claim: (provider, proof) => storeShop.claimBlanks(provider, proof),
 		showAd
 	};
+	// INFO: a backend without Blanks answers now 0; keep the device clock then.
+	clockOffset = result.now > 0 ? result.now - Date.now() / MS_PER_SECOND : 0;
 	providers = result.providers.map((state) => toProvider(state, result.now, deps));
 	status = "ready";
 }
@@ -88,6 +89,14 @@ export const storeBlanks = {
 	},
 	get messages(): Readonly<Record<string, BlanksMessage>> {
 		return messages;
+	},
+	/** Seconds the server clock runs ahead of this device, from the last load. */
+	get clockOffset(): number {
+		return clockOffset;
+	},
+	/** The server's time now in Unix seconds, for countdowns. */
+	serverNow(): number {
+		return Date.now() / MS_PER_SECOND + clockOffset;
 	},
 
 	/** Opens the sheet and loads the providers. */

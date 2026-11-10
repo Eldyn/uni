@@ -220,4 +220,24 @@ describe("storeBlanks", () => {
 		expect(storeBlanks.providers).toEqual([]);
 		expect(storeBlanks.status).toBe("idle");
 	});
+
+	it("follows the server clock for countdowns", async () => {
+		const deviceSeconds = NOW_SECONDS - 90;
+		vi.spyOn(Date, "now").mockReturnValue(deviceSeconds * 1000);
+		setShopBackend(fakeBackend(async () => statusOf([AD_STATE])));
+
+		await storeBlanks.openSheet();
+
+		expect(storeBlanks.clockOffset).toBe(90);
+		expect(storeBlanks.serverNow()).toBe(NOW_SECONDS);
+		vi.restoreAllMocks();
+	});
+
+	it("keeps the device clock when the backend has no Blanks clock", async () => {
+		setShopBackend(fakeBackend(async () => ({ ok: true, providers: [], now: 0 })));
+
+		await storeBlanks.openSheet();
+
+		expect(storeBlanks.clockOffset).toBe(0);
+	});
 });
