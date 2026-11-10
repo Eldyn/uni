@@ -349,6 +349,20 @@ TEST_CASE("avatar catalogue: dates must be strict calendar UTC") {
     CHECK_NOTHROW(Catalogue::Parse(leap));
 }
 
+TEST_CASE("avatar catalogue: secret needs an object with a string hint") {
+    for (const json& bad : {json(nullptr), json(true), json::object(),
+                            json{{"hint", 5}}, json("x")}) {
+        CAPTURE(bad.dump());
+        json doc = ValidDoc();
+        ItemAt(doc, "uni:hat_cap")["secret"] = bad;
+        CHECK_THROWS_AS(Catalogue::Parse(doc), std::runtime_error);
+    }
+    json doc = ValidDoc();
+    ItemAt(doc, "uni:hat_cap")["secret"] = json{{"hint", "x"}};
+    CHECK(Catalogue::Parse(doc).FindItem("uni:hat_cap")->secret);
+    CHECK_FALSE(Catalogue::Parse(ValidDoc()).FindItem("uni:hat_cap")->secret);
+}
+
 TEST_CASE("avatar catalogue: FindItem returns null for unknown ids") {
     const Catalogue catalogue = Catalogue::Parse(ValidDoc());
 

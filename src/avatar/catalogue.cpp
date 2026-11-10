@@ -156,6 +156,17 @@ std::string OptionalDateField(const json& node, const char* key,
     return it->get<std::string>();
 }
 
+/** @brief `secret`: absent is false, an object with a string `hint` is true. */
+bool ParseSecret(const json& node, const std::string& where) {
+    const auto it = node.find("secret");
+    if (it == node.end()) return false;
+    if (!it->is_object() || !it->contains("hint")
+        || !(*it)["hint"].is_string()) {
+        Reject(where + " 'secret' must be an object with a string 'hint'");
+    }
+    return true;
+}
+
 /** @brief Quantity fields: an integer that is not negative. */
 int NonNegativeIntField(const json& node, const char* key,
                         const std::string& where) {
@@ -498,8 +509,7 @@ std::vector<Item> ParseItems(const json& doc) {
             }
             item.sale = std::move(sale);
         }
-        const auto secret_node = node.find("secret");
-        item.secret = secret_node != node.end() && !secret_node->is_null();
+        item.secret = ParseSecret(node, where);
 
         if (item.starter) starter_slots.insert(item.slot);
         parsed_items.push_back(std::move(item));
