@@ -51,7 +51,7 @@ function context(overrides: Record<string, unknown> = {}) {
 				[SHA_ONE, "/files/one.png"],
 				[SHA_TWO, "/files/two.png"]
 			]),
-			readFile: () => Buffer.from("png-bytes"),
+			readFile: () => new TextEncoder().encode("png-bytes"),
 			log: (line: string) => lines.push(line),
 			logError: (line: string) => errors.push(line),
 			...overrides

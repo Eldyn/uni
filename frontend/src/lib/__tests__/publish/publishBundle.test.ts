@@ -1,15 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 // @ts-expect-error ESM script helper without type declarations
 import { buildBundle } from "../../../../scripts/lib/publishBundle.mjs";
 
-const PNG_BYTES = Buffer.from("\x89PNG\r\n\x1a\nfake-pixels", "latin1");
-const OTHER_BYTES = Buffer.from("\x89PNG\r\n\x1a\nother-pixels", "latin1");
+const nodeModule = (name: string) => import(/* @vite-ignore */ `node:${name}`);
+const { createHash } = await nodeModule("crypto");
+const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await nodeModule("fs");
+const { tmpdir } = await nodeModule("os");
+const { join } = await nodeModule("path");
 
-function sha256Of(bytes: Buffer): string {
+const PNG_BYTES = new TextEncoder().encode("\x89PNG\r\n\x1a\nfake-pixels");
+const OTHER_BYTES = new TextEncoder().encode("\x89PNG\r\n\x1a\nother-pixels");
+
+function sha256Of(bytes: Uint8Array): string {
 	return createHash("sha256").update(bytes).digest("hex");
 }
 
