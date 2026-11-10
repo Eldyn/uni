@@ -734,9 +734,8 @@ inline const std::vector<ConditionSignature>& ConditionCatalog() {
         // form (a deny entry cannot express `not`).
         add_play("owns_card");
         add_play("plays_unowned");
-        // no_bluffing.cpp:12-30: playing `value` while holding a card whose
-        // colour equals the active type.
-        add_play("plays_bluffing", {Arg("value", ArgType::kString)});
+        // The actor holds a card whose colour equals the active type.
+        add_play("holds_active_color");
         // draw_stacking.cpp: a window reply laying the same `tag`ged draw
         // value as the discard top.
         add_play("plays_stack_response", {Arg("tag", ArgType::kTagRef)});

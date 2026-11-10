@@ -33,6 +33,14 @@ json Cond(const std::string& keyword, json args = json::object()) {
     return json{{keyword, std::move(args)}};
 }
 
+/** @brief The shipped no-bluffing deny condition, expressed in data. */
+json NoBluffingCondition() {
+    return json{{"all_of",
+                 json::array({Cond("in_turn"),
+                              Cond("plays_value", {{"value", "jolly_draw4"}}),
+                              Cond("holds_active_color")})}};
+}
+
 /** Synthetic content table for the predicates under test. */
 PlayCardLookup Lookup() {
     return [](const std::string& kind, PlayCardFacts& out) {
@@ -185,6 +193,23 @@ TEST_CASE("play_conditions: all_of, any_of and none_of compose") {
         {"none_of", json::array({Cond("plays_out_of_turn")})}};
     CHECK(matcher(none, Attempt("uni:red_5", true)));
     CHECK_FALSE(matcher(none, Attempt("uni:red_5", false)));
+}
+
+TEST_CASE("play_conditions: holds_active_color reads the acting hand") {
+    PlayConditionMatcher matcher(Lookup());
+    CHECK(matcher(Cond("holds_active_color"),
+                  Attempt("uni:white_wild4", true, "red", "",
+                          {"uni:red_5"})));
+    CHECK_FALSE(matcher(Cond("holds_active_color"),
+                        Attempt("uni:white_wild4", true, "red", "",
+                                {"uni:blue_5"})));
+    CHECK_FALSE(matcher(Cond("holds_active_color"),
+                        Attempt("uni:white_wild4", true)));
+    CHECK_FALSE(matcher(Cond("holds_active_color"),
+                        Attempt("uni:white_wild4", true, "red")));
+    const PlayAttempt attempt = Attempt("uni:white_wild4", true, "red");
+    CHECK_FALSE(EvaluatePlayCondition(Cond("holds_active_color"), &attempt,
+                                      PlayCardLookup{}));
 }
 
 // --- match predicates ------------------------------------------------------
@@ -353,9 +378,9 @@ TEST_CASE("play_conditions: owns_card and plays_unowned") {
 
 // --- no_bluffing compound --------------------------------------------------
 
-TEST_CASE("play_conditions: plays_bluffing mirrors no_bluffing") {
+TEST_CASE("play_conditions: the composed no-bluffing condition") {
     PlayConditionMatcher matcher(Lookup());
-    const json condition = Cond("plays_bluffing", {{"value", "jolly_draw4"}});
+    const json condition = NoBluffingCondition();
     // +4 while holding a card matching the active colour -> a bluff.
     CHECK(matcher(condition,
                   Attempt("uni:white_wild4", true, "red", "",
@@ -374,10 +399,6 @@ TEST_CASE("play_conditions: plays_bluffing mirrors no_bluffing") {
                                 {"uni:red_5"})));
     CHECK_FALSE(matcher(condition,
                         Attempt("uni:white_wild4", true, "red")));
-    // missing arg.
-    CHECK_FALSE(matcher(Cond("plays_bluffing"),
-                        Attempt("uni:white_wild4", true, "red", "",
-                                {"uni:red_5"})));
     // legacy no_bluffing.cpp:10 returns early for out-of-turn attempts, so an
     // otherwise-bluffing +4 is not flagged when it is a jump-in response.
     CHECK_FALSE(matcher(condition,
@@ -480,8 +501,7 @@ TEST_CASE("play_conditions: matcher drives the restriction pipeline") {
               .allowed);
     // no_bluffing: deny a bluffing +4.
     const std::vector<RestrictionEntry> no_bluff = {
-        {"no_bluffing:no_bluff", "deny",
-         Cond("plays_bluffing", {{"value", "jolly_draw4"}})},
+        {"no_bluffing:no_bluff", "deny", NoBluffingCondition()},
     };
     const auto bluff = EvaluatePlayRestrictions(
         no_bluff,
@@ -519,7 +539,7 @@ TEST_CASE("validator: accepts every new play-context keyword") {
         Cond("plays_value", {{"value", "5"}}),
         Cond("owns_card"),
         Cond("plays_unowned"),
-        Cond("plays_bluffing", {{"value", "jolly_draw4"}}),
+        Cond("holds_active_color"),
         Cond("plays_stack_response", {{"tag", "stackable"}}),
         json{{"all_of", json::array({Cond("in_turn"), Cond("owns_card")})}},
     };

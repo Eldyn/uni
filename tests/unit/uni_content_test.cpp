@@ -364,7 +364,7 @@ TEST_CASE("uni content: migrated rules replace the shipped kind behaviors") {
     }
     CHECK(entries["jump_in:identical_out_of_turn"]
           == "plays_identical_out_of_turn");
-    CHECK(entries["no_bluffing:drawn_four"] == "plays_bluffing");
+    CHECK(entries["no_bluffing:drawn_four"] == "all_of");
     CHECK(entries["draw_stacking:stackable_response"]
           == "plays_stack_response");
     CHECK(entries["reverse_deflection:reverse_response"]

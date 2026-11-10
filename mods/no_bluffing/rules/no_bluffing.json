@@ -3,7 +3,7 @@
   "rule": {
     "identifier": "no_bluffing:drawn_four",
     "title": "No Bluffing",
-    "description": "Transcribed from src/match/rules/no_bluffing.cpp. A deny entry rejects playing the +4 (face label jolly_draw4) while the player holds a card whose colour equals the active type; the compound predicate is the named violation form of legacy no_bluffing.cpp:12-30.",
+    "description": "Rejects playing the +4 (face label jolly_draw4) on the player's own turn while the player holds a card whose colour equals the active type. The deny condition composes the generic play predicates in_turn, plays_value and holds_active_color with all_of.",
     "event": "after:match_start",
     "steps": [
       {
@@ -12,9 +12,19 @@
             "id": "no_bluffing:drawn_four",
             "phase": "deny",
             "condition": {
-              "plays_bluffing": {
-                "value": "jolly_draw4"
-              }
+              "all_of": [
+                {
+                  "in_turn": {}
+                },
+                {
+                  "plays_value": {
+                    "value": "jolly_draw4"
+                  }
+                },
+                {
+                  "holds_active_color": {}
+                }
+              ]
             }
           }
         }

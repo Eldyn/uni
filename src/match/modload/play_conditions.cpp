@@ -162,7 +162,7 @@ bool NeedsAttemptedFacts(const std::string& keyword) {
     return keyword == "plays_tag" || keyword == "plays_color"
         || keyword == "plays_value" || keyword == "plays_matches_active"
         || keyword == "plays_matches_top" || keyword == "plays_mismatch"
-        || keyword == "plays_identical_to_top" || keyword == "plays_bluffing"
+        || keyword == "plays_identical_to_top"
         || keyword == "plays_stack_response"
         || keyword == "plays_reverse_response"
         || keyword == "plays_identical_out_of_turn";
@@ -188,6 +188,11 @@ bool EvaluatePlayCondition(const nlohmann::json& condition,
     // Turn context: no card facts required.
     if (keyword == "in_turn") return attempt->in_turn;
     if (keyword == "plays_out_of_turn") return !attempt->in_turn;
+
+    // Hand against the active type: no attempted-card facts required.
+    if (keyword == "holds_active_color") {
+        return HoldsActiveColor(*attempt, lookup);
+    }
 
     // Identity by kind: reads `card_kind` directly, no facts lookup.
     if (keyword == "plays_kind") {
@@ -266,16 +271,6 @@ bool EvaluatePlayCondition(const nlohmann::json& condition,
         const bool matches_top =
             AttemptedMatchesTop(*attempt, lookup, attempted);
         return !matches_active && !matches_top;
-    }
-    if (keyword == "plays_bluffing") {
-        // no_bluffing.cpp:10: out-of-turn attempts are never a bluff (the
-        // legacy ValidatePlay returns early before the +4 check).
-        if (!attempt->in_turn) return false;
-        // no_bluffing.cpp:12-30: value is the +4 AND the player holds a card
-        // whose type equals the active type.
-        const std::optional<std::string> value = ArgString(args, "value");
-        if (!value.has_value() || attempted.value != *value) return false;
-        return HoldsActiveColor(*attempt, lookup);
     }
     return false;
 }
