@@ -23,6 +23,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "content_test_support.hpp"
+
 /**
  * @file content_controller_test.cpp
  * @brief The public content routes, driven over a real TLS uWS server with
@@ -120,6 +122,7 @@ std::string Header(const HttpReply& reply, const std::string& name) {
 
 /** @brief A live server exposing the ContentController routes. */
 struct ContentTestServer {
+    GlobalCatalogueGuard guard;
     fs::path store_root;
     std::thread server_thread;
     uWS::Loop* loop{nullptr};
@@ -158,8 +161,6 @@ struct ContentTestServer {
         if (server_thread.joinable()) server_thread.join();
         std::error_code error;
         fs::remove_all(store_root, error);
-        uni::avatar::Catalogue::LoadGlobal(RepoDir());
-        uni::avatar::RuleCatalogue::LoadGlobal(RepoDir());
     }
 
     ContentTestServer(const ContentTestServer&) = delete;

@@ -7,6 +7,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "content_test_support.hpp"
+
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -55,6 +57,7 @@ void Corrupt(const fs::path& store_root, int version) {
 }
 
 struct BootFixture {
+    GlobalCatalogueGuard guard;
     fs::path root;
     explicit BootFixture(const std::string& name)
         : root(fs::temp_directory_path() / ("uni_content_boot_" + name)) {
@@ -63,9 +66,6 @@ struct BootFixture {
     ~BootFixture() {
         std::error_code error;
         fs::remove_all(root, error);
-        /* INFO: put the shipped catalogues back for tests that run later. */
-        Catalogue::LoadGlobal(RepoDir());
-        RuleCatalogue::LoadGlobal(RepoDir());
     }
 };
 
