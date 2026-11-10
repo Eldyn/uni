@@ -35,6 +35,38 @@ export type CosmeticsResult = { ok: true; slots: CosmeticSlots } | { ok: false; 
 /** The popular shelf rows, or the server's error code. */
 export type PopularResult = { ok: true; items: PopularItem[] } | { ok: false; code: string };
 
+/** One enabled Blanks provider as `GET /economy/blanks` lists it. */
+export interface BlanksProviderState {
+	id: string;
+	reward: number;
+	cooldown_s: number;
+	daily_cap: number;
+	claims_today: number;
+	/** Unix seconds when the next claim is allowed. */
+	next_at: number;
+	/** Unix seconds when the daily count resets. */
+	resets_at: number;
+}
+
+/** The enabled providers and the server clock, or the server's error code. */
+export type BlanksStatusResult =
+	{ ok: true; providers: BlanksProviderState[]; now: number } | { ok: false; code: string };
+
+/** Why a Blanks claim failed. `network` means no usable answer came back. */
+export type BlanksClaimFailure =
+	| "guest"
+	| "provider_disabled"
+	| "unverified"
+	| "unknown_provider"
+	| "cooldown"
+	| "daily_cap"
+	| "network";
+
+/** The outcome of a claim: the new balance and reward, or why nothing was granted. */
+export type BlanksClaimResult =
+	| { ok: true; balance: number; reward: number }
+	| { ok: false; reason: BlanksClaimFailure; retryAt?: number };
+
 /** What the Shop screen needs from an economy backend. */
 export interface ShopBackend {
 	readonly balance: number;
@@ -50,6 +82,10 @@ export interface ShopBackend {
 	cosmetics?(): Promise<CosmeticsResult>;
 	/** Equips `item` in `slot` and returns the new slots. */
 	equipCosmetic?(slot: CosmeticSlot, item: string): Promise<CosmeticsResult>;
+	/** Lists the enabled Blanks providers. Absent on backends without them. */
+	blanksStatus?(): Promise<BlanksStatusResult>;
+	/** Claims the provider's reward; `proof` is what its verifier checks. */
+	claimBlanks?(provider: string, proof?: string): Promise<BlanksClaimResult>;
 }
 
 /**

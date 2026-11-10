@@ -7,6 +7,9 @@
 
 import { z } from "zod";
 import type {
+	BlanksClaimFailure,
+	BlanksClaimResult,
+	BlanksStatusResult,
 	BuyFailure,
 	BuyResult,
 	CosmeticSlot,
@@ -81,6 +84,36 @@ const CosmeticsSchema = z.looseObject({
 	})
 });
 
+/** Wire shape of `GET /economy/blanks`. */
+const BlanksStatusSchema = z.looseObject({
+	providers: z.array(
+		z.looseObject({
+			id: z.string(),
+			reward: z.number().int().nonnegative(),
+			cooldown_s: z.number().int().nonnegative(),
+			daily_cap: z.number().int().nonnegative(),
+			claims_today: z.number().int().nonnegative(),
+			next_at: z.number().int(),
+			resets_at: z.number().int()
+		})
+	),
+	now: z.number().int()
+});
+
+/** Wire shape of a successful `POST /economy/blanks/claim`. */
+const BlanksClaimSchema = z.looseObject({
+	balance: z.number().int().nonnegative(),
+	reward: z.number().int().nonnegative(),
+	provider: z.string()
+});
+
+/** Wire shape of a rejected claim: the code plus the time it may be retried. */
+const BlanksRejectionSchema = z.looseObject({
+	error: z.string(),
+	retry_at: z.number().int().optional(),
+	resets_at: z.number().int().optional()
+});
+
 /** Wire shape of a rejected request's `{ error }` body. */
 const ErrorSchema = z.looseObject({ error: z.string() });
 
@@ -90,6 +123,8 @@ const BUY_URL = "/shop/buy";
 const WISHLIST_URL = "/shop/wishlist";
 const POPULAR_URL = "/shop/popular";
 const COSMETICS_URL = "/cosmetics/me";
+const BLANKS_URL = "/economy/blanks";
+const BLANKS_CLAIM_URL = "/economy/blanks/claim";
 
 /** The failure reason each rejected purchase status stands for. */
 const BUY_FAILURE_BY_STATUS: Readonly<Record<number, BuyFailure>> = {
@@ -99,6 +134,16 @@ const BUY_FAILURE_BY_STATUS: Readonly<Record<number, BuyFailure>> = {
 	404: "unknown_item",
 	403: "guest"
 };
+
+/** The claim failure each definite rejection code stands for. */
+const BLANKS_FAILURES: ReadonlySet<string> = new Set<BlanksClaimFailure>([
+	"guest",
+	"provider_disabled",
+	"unverified",
+	"unknown_provider",
+	"cooldown",
+	"daily_cap"
+]);
 
 /**
  * @class ShopServer
@@ -133,6 +178,12 @@ export class ShopServer implements ShopBackend, SessionStore {
 	/** The request id a retry of the last click must reuse, keyed by item id. */
 	#requestIds = new Map<string, string>();
 
+	/** Blanks claims currently in flight, keyed by provider id. */
+	#blanksInFlight = new Map<string, Promise<BlanksClaimResult>>();
+
+	/** The request id a retry of the last Blanks claim must reuse, keyed by provider id. */
+	#blanksRequestIds = new Map<string, string>();
+
 	/** The ids the account owns, starters included. */
 	get owned(): ReadonlySet<string> {
 		return this.#owned;
@@ -152,6 +203,8 @@ export class ShopServer implements ShopBackend, SessionStore {
 		this.#wishlist = new Set();
 		this.#inFlight.clear();
 		this.#requestIds.clear();
+		this.#blanksInFlight.clear();
+		this.#blanksRequestIds.clear();
 	}
 
 	/**
@@ -277,6 +330,98 @@ export class ShopServer implements ShopBackend, SessionStore {
 	 */
 	equipCosmetic(slot: CosmeticSlot, item: string): Promise<CosmeticsResult> {
 		return this.#sendCosmetics("PUT", { slot, item });
+	}
+
+	/**
+	 * @brief Lists the enabled Blanks providers and the server clock.
+	 * A malformed 200 body is treated like a network failure.
+	 */
+	async blanksStatus(): Promise<BlanksStatusResult> {
+		try {
+			const res = await fetch(BLANKS_URL, {
+				credentials: "include",
+				headers: { "Content-Type": "application/json" }
+			});
+
+			if (res.status === 401) this.needsLogin = true;
+			if (!res.ok) return { ok: false, code: await this.#errorCode(res) };
+
+			const data = await res.json().catch(() => null);
+			const parsed = BlanksStatusSchema.safeParse(data);
+			if (!parsed.success) return { ok: false, code: "network" };
+
+			return { ok: true, providers: parsed.data.providers, now: parsed.data.now };
+		} catch {
+			return { ok: false, code: "network" };
+		}
+	}
+
+	/**
+	 * @brief Claims the provider's reward through the server.
+	 * Like a buy, a retry after a network failure reuses the request id, so the
+	 * server's idempotent grant cannot pay twice. The balance changes only by
+	 * adopting the server's answer.
+	 * @param provider The provider id to claim from.
+	 * @param proof What the provider's verifier checks, if it needs any.
+	 */
+	claimBlanks(provider: string, proof?: string): Promise<BlanksClaimResult> {
+		const inFlight = this.#blanksInFlight.get(provider);
+		if (inFlight) return inFlight;
+
+		const requestId = this.#blanksRequestIds.get(provider) ?? crypto.randomUUID();
+		this.#blanksRequestIds.set(provider, requestId);
+
+		const pending = this.#sendBlanksClaim(provider, requestId, proof).finally(() => {
+			this.#blanksInFlight.delete(provider);
+		});
+		this.#blanksInFlight.set(provider, pending);
+		return pending;
+	}
+
+	/** @brief Performs one claim request and folds a good answer into state. */
+	async #sendBlanksClaim(
+		provider: string,
+		requestId: string,
+		proof?: string
+	): Promise<BlanksClaimResult> {
+		try {
+			const res = await fetch(BLANKS_CLAIM_URL, {
+				method: "POST",
+				credentials: "include",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ provider, request_id: requestId, proof })
+			});
+
+			if (res.ok) {
+				const data = await res.json().catch(() => null);
+				const parsed = BlanksClaimSchema.safeParse(data);
+				if (!parsed.success) return { ok: false, reason: "network" };
+
+				this.#blanksRequestIds.delete(provider);
+				this.balance = parsed.data.balance;
+				await this.fetchMine();
+				return { ok: true, balance: parsed.data.balance, reward: parsed.data.reward };
+			}
+
+			if (res.status === 401) {
+				this.#blanksRequestIds.delete(provider);
+				this.status = "error";
+				this.needsLogin = true;
+				return { ok: false, reason: "network" };
+			}
+
+			const data = await res.json().catch(() => null);
+			const parsed = BlanksRejectionSchema.safeParse(data);
+			if (parsed.success && BLANKS_FAILURES.has(parsed.data.error)) {
+				this.#blanksRequestIds.delete(provider);
+				const retryAt = parsed.data.retry_at ?? parsed.data.resets_at;
+				const reason = parsed.data.error as BlanksClaimFailure;
+				return retryAt === undefined ? { ok: false, reason } : { ok: false, reason, retryAt };
+			}
+			return { ok: false, reason: "network" };
+		} catch {
+			return { ok: false, reason: "network" };
+		}
 	}
 
 	/**
