@@ -47,7 +47,7 @@
     {
       "action": "play:Alice:jolly",
       "state": {
-        "active_type": 4,
+        "active_type": 0,
         "current_player_index": 0,
         "discard_pile": [
           327780,

@@ -119,7 +119,8 @@ private:
      *
      * The verdict keys on `(card_kind, in_turn, responding)`; the acting player
      * is included because `context["hand"]` is per-player, so `owns_card` /
-     * `plays_bluffing` verdicts can differ between seats with the same kind.
+     * `holds_active_color` verdicts can differ between seats with the same
+     * kind.
      */
     struct VerdictKey {
         uint32_t player_index = 0;

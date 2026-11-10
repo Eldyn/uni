@@ -80,3 +80,21 @@ Byte-equality with the legacy `ExportState()` is explicitly not the target. `dra
 
 Regeneration is no longer possible: the capture harness and the legacy engine
 it drove are both gone. Do not hand-edit these fixtures.
+
+## Approved edits
+
+One edit was approved by the owner on 2026-11-10. In `prompt_choose_color` and
+`no_bluffing_allowed`, the wild-play step changed `active_type` from 4 (white)
+to 0 (red). A wild no longer adopts its placeholder colour before the colour
+prompt answers, so the previous colour stands. The legacy engine recorded
+white. Both scenarios start at 0 (red).
+
+The same change moved five other goldens, also approved on 2026-11-10.
+`golden_event_stream/seed_7.json`, `seed_11.json` and `seed_23.json` changed
+only the `active_type_changed` payload digest.
+`golden_tail/late_join_tail.json` changed `previous_color` from white to
+yellow. `golden_streak_parity/seed_42.json` lost one `active_type_changed`
+row and its later wild counters follow the corrected stream;
+`golden_streak_parity/expected_seed_42.json` lost the matching oracle row and
+three later `last_wild_color` values moved from red/yellow to yellow/blue. No
+event order, key or count changed apart from that one row.

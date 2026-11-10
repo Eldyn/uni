@@ -382,7 +382,12 @@ bool MatchInstance::PlayCard(const std::string& username, ecs::Entity card) {
 
     last_play_ = LastPlay{*player, card, static_cast<uint32_t>(hand_index)};
 
-    AdoptPlayedColor(card, kind_id);
+    // INFO: a wild carries no colour of its own until its prompt answers.
+    //       Adopting its placeholder white would show a colour no card can
+    //       match; the previous colour stands until the answer.
+    if (!ops::CardHasTag(&assembly_->registries, kind_id, "wild")) {
+        AdoptPlayedColor(card, kind_id);
+    }
 
     // INFO: `after:play` is the resolver drain point for the played card's
     //       behavior graph. A pause stops the flow for SubmitInput.
@@ -1401,8 +1406,8 @@ void MatchInstance::CommitWinningPlay(ecs::Entity player, ecs::Entity card,
         LastPlay{player, card, static_cast<uint32_t>(ordinal.value_or(0))};
     // INFO: a wild response never drains its own prompt here (see below), so
     //       adopting its placeholder white would leave the table on a colour
-    //       no card can match. The previous colour stands; a prompt plays on
-    //       the turn (PlayCard) still adopts and its answer overrides.
+    //       no card can match. Neither path adopts a wild; a prompt answers
+    //       the colour and writes it through the member bridge.
     if (!ops::CardHasTag(&assembly_->registries, kind, "wild")) {
         AdoptPlayedColor(card, kind);
     }

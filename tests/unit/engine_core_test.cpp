@@ -207,10 +207,12 @@ TEST_CASE("engine core: legal play discards and advances the turn") {
 
     const std::size_t discard_before =
         PileSize(*engine, ecs::PileKind::kDiscard);
+    const nlohmann::json active_before = engine->ExportState()["active_type"];
     REQUIRE(engine->PlayCard("player0", wilds[0]));
     // INFO: uni:wild's on_play behavior opens a choose_color prompt
     // the engine pauses until the actor submits a colour.
     REQUIRE(engine->PendingInput().has_value());
+    CHECK(engine->ExportState()["active_type"] == active_before);
     REQUIRE(engine->SubmitInput("player0", "red"));
     CHECK(engine->GetCurrentPlayerUsername() == "player1");
     CHECK_FALSE(engine->IsMatchOver());

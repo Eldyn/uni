@@ -423,6 +423,22 @@ TEST_CASE("condition_eval: active_type_is") {
     CHECK_FALSE(cleared.Eval(Cond("active_type_is", {{"type", "red"}})));
 }
 
+TEST_CASE("condition_eval: groups compose store conditions") {
+    Fixture f;
+    const json all = json{
+        {"all_of", json::array({Cond("player_count",
+                                     {{"cmp", "eq"}, {"n", 2}}),
+                                Cond("active_type_is", {{"type", "red"}})})}};
+    CHECK(f.Eval(all));
+    const json any = json{
+        {"any_of", json::array({Cond("active_type_is", {{"type", "blue"}}),
+                                Cond("active_type_is", {{"type", "red"}})})}};
+    CHECK(f.Eval(any));
+    const json none = json{
+        {"none_of", json::array({Cond("active_type_is", {{"type", "blue"}})})}};
+    CHECK(f.Eval(none));
+}
+
 TEST_CASE("condition_eval: top_of_discard kind, tag and type") {
     Fixture f;
     CHECK(f.Eval(Cond("top_of_discard", {{"kind", "uni:red_7"}})));

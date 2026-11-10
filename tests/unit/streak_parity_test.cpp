@@ -40,7 +40,10 @@
  * `expected_seed_<n>.json` hold the values of the old `StreakTracker` for the
  * same log events. The frontend test `streakParity.test.ts` wrote them from
  * the real tracker before the tracker was deleted. They are stored expected
- * output now: nothing rewrites them.
+ * output now: nothing rewrites them. The `expected_seed_42.json` oracle was
+ * adjusted by hand on 2026-11-10: the approved wild-colour fix removes the
+ * placeholder-white `active_type_changed` event, so one row was removed and
+ * three later `last_wild_color` values follow the corrected stream.
  *
  * Set `UNI_UPDATE_GOLDEN=1` to write `seed_<n>.json` again; a default run
  * never writes a golden file.

@@ -4914,50 +4914,6 @@
   }
  },
  {
-  "event": "active_type_changed",
-  "log_events": [
-   {
-    "card_kind": "uni:wild",
-    "kind": "play",
-    "player": "bot3"
-   },
-   {
-    "kind": "near_win",
-    "player": "bot3"
-   },
-   {
-    "color": "red",
-    "kind": "wild",
-    "player": "bot3"
-   }
-  ],
-  "server": {
-   "blocked": false,
-   "draw_run": {
-    "bot0": 4,
-    "bot1": 6,
-    "bot2": 6,
-    "bot3": 2
-   },
-   "last_wild_color": {
-    "last": "red",
-    "previous": "yellow"
-   },
-   "near_win": {
-    "open": true,
-    "target": "bot3"
-   },
-   "near_win_before": {
-    "open": true,
-    "target": "bot3"
-   },
-   "reverse_run": 0,
-   "skip_run": 0,
-   "total_draws": 18,
-   "wild_run": 1
-  }
- },
- {
   "event": "turn_advance",
   "log_events": [],
   "server": {
@@ -4969,8 +4925,8 @@
     "bot3": 2
    },
    "last_wild_color": {
-    "last": "red",
-    "previous": "yellow"
+    "last": "yellow",
+    "previous": "blue"
    },
    "near_win": {
     "open": true,
@@ -4983,7 +4939,7 @@
    "reverse_run": 0,
    "skip_run": 0,
    "total_draws": 18,
-   "wild_run": 1
+   "wild_run": 0
   }
  },
  {
@@ -5004,8 +4960,8 @@
     "bot3": 2
    },
    "last_wild_color": {
-    "last": "red",
-    "previous": "yellow"
+    "last": "yellow",
+    "previous": "blue"
    },
    "near_win": {
     "open": true,
@@ -5033,8 +4989,8 @@
     "bot3": 2
    },
    "last_wild_color": {
-    "last": "red",
-    "previous": "yellow"
+    "last": "yellow",
+    "previous": "blue"
    },
    "near_win": {
     "open": true,
@@ -5068,8 +5024,8 @@
     "bot3": 2
    },
    "last_wild_color": {
-    "last": "red",
-    "previous": "yellow"
+    "last": "yellow",
+    "previous": "blue"
    },
    "near_win": {
     "open": true,
@@ -5097,8 +5053,8 @@
     "bot3": 2
    },
    "last_wild_color": {
-    "last": "red",
-    "previous": "yellow"
+    "last": "yellow",
+    "previous": "blue"
    },
    "near_win": {
     "open": true,
@@ -5131,8 +5087,8 @@
     "bot3": 2
    },
    "last_wild_color": {
-    "last": "red",
-    "previous": "yellow"
+    "last": "yellow",
+    "previous": "blue"
    },
    "near_win": {
     "open": true,
