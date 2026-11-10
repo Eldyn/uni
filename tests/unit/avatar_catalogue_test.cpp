@@ -10,6 +10,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 /**
  * @file avatar_catalogue_test.cpp
@@ -316,6 +317,38 @@ TEST_CASE("avatar catalogue: rejects the rest of the schema rules") {
     }
 }
 
+namespace {
+
+json DocWithSaleFor(const std::string& from) {
+    json doc = ValidDoc();
+    ItemAt(doc, "uni:hat_cap")["sale"] =
+        json{{"price", 60}, {"from", from}, {"until", "2030-01-01T00:00:00Z"}};
+    return doc;
+}
+
+}  // namespace
+
+TEST_CASE("avatar catalogue: dates must be strict calendar UTC") {
+    const std::vector<std::string> bad_dates = {
+        "2026-02-30T00:00:00Z", "2026-01-01T24:00:00Z", "2026-01-01",
+        "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00+01:00",
+        "2026-13-01T00:00:00Z", "2026-01-01T00:60:00Z", ""};
+    for (const std::string& bad : bad_dates) {
+        CAPTURE(bad);
+        for (const char* field : {"available_from", "available_until"}) {
+            CAPTURE(field);
+            json doc = ValidDoc();
+            ItemAt(doc, "uni:hat_cap")[field] = bad;
+            CHECK_THROWS_AS(Catalogue::Parse(doc), std::runtime_error);
+        }
+        json sale_doc = DocWithSaleFor(bad);
+        CHECK_THROWS_AS(Catalogue::Parse(sale_doc), std::runtime_error);
+    }
+    json leap = ValidDoc();
+    ItemAt(leap, "uni:hat_cap")["available_from"] = "2028-02-29T23:59:59Z";
+    CHECK_NOTHROW(Catalogue::Parse(leap));
+}
+
 TEST_CASE("avatar catalogue: FindItem returns null for unknown ids") {
     const Catalogue catalogue = Catalogue::Parse(ValidDoc());
 
@@ -411,7 +444,8 @@ TEST_CASE("avatar catalogue: IsBuyable follows starter, flags and the window") {
         ItemAt(doc, "uni:hat_cap")["available_until"] = "2026-06-01T00:00:00Z";
         const Catalogue catalogue = Catalogue::Parse(doc);
         CHECK(catalogue.IsBuyable("uni:hat_cap", kWindowStart));
-        CHECK(catalogue.IsBuyable("uni:hat_cap", kWindowEnd));
+        CHECK(catalogue.IsBuyable("uni:hat_cap", kWindowEnd - 1));
+        CHECK_FALSE(catalogue.IsBuyable("uni:hat_cap", kWindowEnd));
     }
     SUBCASE("an unknown id is not buyable") {
         const Catalogue catalogue = Catalogue::Parse(ValidDoc());

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -116,14 +117,6 @@ std::string StringField(const json& node, const char* key,
     return value.get<std::string>();
 }
 
-std::string OptionalStringField(const json& node, const char* key,
-                                const std::string& where) {
-    const auto it = node.find(key);
-    if (it == node.end() || it->is_null()) return std::string();
-    if (!it->is_string()) Reject(where + " '" + key + "' must be a string");
-    return it->get<std::string>();
-}
-
 bool BoolField(const json& node, const char* key, const std::string& where) {
     const auto it = node.find(key);
     if (it == node.end() || it->is_null()) return false;
@@ -131,11 +124,36 @@ bool BoolField(const json& node, const char* key, const std::string& where) {
     return it->get<bool>();
 }
 
-/** @brief True for `YYYY-MM-DDTHH:MM:SSZ`, the format `ToIso8601Utc` emits. */
+/**
+ * @brief True for `YYYY-MM-DDTHH:MM:SSZ` naming a real calendar instant.
+ *        Rejects `2026-02-30T00:00:00Z` and `2026-01-01T24:00:00Z`.
+ */
 bool IsIso8601Utc(const std::string& text) {
     static const std::regex kPattern(
-        R"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)");
-    return std::regex_match(text, kPattern);
+        R"((\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z)");
+    std::smatch parts;
+    if (!std::regex_match(text, parts, kPattern)) return false;
+    const int year = std::stoi(parts[1]);
+    const unsigned month = static_cast<unsigned>(std::stoi(parts[2]));
+    const unsigned day = static_cast<unsigned>(std::stoi(parts[3]));
+    const int hour = std::stoi(parts[4]);
+    const int minute = std::stoi(parts[5]);
+    const int second = std::stoi(parts[6]);
+    const std::chrono::year_month_day date{std::chrono::year{year},
+                                           std::chrono::month{month},
+                                           std::chrono::day{day}};
+    return date.ok() && hour <= 23 && minute <= 59 && second <= 59;
+}
+
+/** @brief Optional date field: absent gives "", present must be strict UTC. */
+std::string OptionalDateField(const json& node, const char* key,
+                              const std::string& where) {
+    const auto it = node.find(key);
+    if (it == node.end() || it->is_null()) return std::string();
+    if (!it->is_string() || !IsIso8601Utc(it->get<std::string>())) {
+        Reject(where + " '" + key + "' must be YYYY-MM-DDTHH:MM:SSZ UTC");
+    }
+    return it->get<std::string>();
 }
 
 /** @brief Quantity fields: an integer that is not negative. */
@@ -451,8 +469,8 @@ std::vector<Item> ParseItems(const json& doc) {
         item.starter = BoolField(node, "starter", where);
         item.hidden = BoolField(node, "hidden", where);
         item.unlisted = BoolField(node, "unlisted", where);
-        item.available_from = OptionalStringField(node, "available_from", where);
-        item.available_until = OptionalStringField(node, "available_until", where);
+        item.available_from = OptionalDateField(node, "available_from", where);
+        item.available_until = OptionalDateField(node, "available_until", where);
         if (!item.available_from.empty() && !item.available_until.empty()
             && item.available_until < item.available_from) {
             Reject("item '" + item.id
@@ -859,7 +877,7 @@ bool Catalogue::IsBuyable(const std::string& item_id,
     if (!item->available_from.empty() && now < item->available_from) {
         return false;
     }
-    if (!item->available_until.empty() && now > item->available_until) {
+    if (!item->available_until.empty() && now >= item->available_until) {
         return false;
     }
     return true;
