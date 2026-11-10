@@ -53,4 +53,18 @@ describe("ContentUpdateNotice", () => {
 		flushSync();
 		expect(queryByRole("status")).not.toBeNull();
 	});
+
+	it("stays hidden during a live match and shows after it ends", () => {
+		const store = new ContentUpdateStore({ reload: vi.fn() });
+		let inMatch = true;
+		const { queryByRole } = render(ContentUpdateNotice, { store, inMatch: () => inMatch });
+		store.announce(2);
+		flushSync();
+		expect(queryByRole("status")).toBeNull();
+
+		inMatch = false;
+		store.announce(3);
+		flushSync();
+		expect(queryByRole("status")).not.toBeNull();
+	});
 });

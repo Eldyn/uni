@@ -1,12 +1,18 @@
 <script lang="ts">
 	import { storeContentUpdate, type ContentUpdateStore } from "$stores/contentUpdate.svelte";
+	import { storeGame } from "$stores/game.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 
-	let { store = storeContentUpdate }: { store?: ContentUpdateStore } = $props();
+	let {
+		store = storeContentUpdate,
+		inMatch = () => storeGame.inMatch
+	}: { store?: ContentUpdateStore; inMatch?: () => boolean } = $props();
 </script>
 
-{#if store.visible}
+<!-- INFO: a reload would drop the player from a live match, so the notice
+     waits until the match ends. -->
+{#if store.visible && !inMatch()}
 	<div class="content-update-notice pixel-bordered" role="status" aria-live="polite">
 		<i class="pia pixelart-icons-font-reload notice-icon" aria-hidden="true"></i>
 		<p class="notice-text">
