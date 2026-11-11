@@ -25,7 +25,9 @@
 			title={addLabel}
 			onclick={onadd}
 		>
-			<span class="pia pixelart-icons-font-plus" aria-hidden="true"></span>
+			<span class="shop-balance-add-box" aria-hidden="true">
+				<span class="pia pixelart-icons-font-plus"></span>
+			</span>
 		</button>
 	{/if}
 </div>
@@ -47,41 +49,50 @@
 		gap: 0.4rem;
 	}
 
-	/* INFO: a 24px box; the ::before stretches the hit area to 44px. */
+	/* INFO: the button is the 44px hit area. Negative margins shrink its     */
+	/* layout footprint to the 24px box, so the chip keeps its size. The left */
+	/* side reaches less far than the gap, so it never covers the amount.     */
 	.shop-balance-add {
-		position: relative;
+		--hit-reach-left: 6px;
 		display: inline-flex;
 		flex: none;
 		align-items: center;
-		justify-content: center;
-		width: 24px;
-		height: 24px;
-		padding: 0;
-		border: 2px solid var(--accent);
-		border-radius: 0;
+		justify-content: flex-start;
+		width: 44px;
+		height: 44px;
+		margin: -10px -14px -10px calc(-1 * var(--hit-reach-left));
+		padding: 0 0 0 var(--hit-reach-left);
+		border: none;
 		background: transparent;
 		color: var(--accent);
 		font-size: 1rem;
 		cursor: pointer;
 	}
 
-	.shop-balance-add::before {
-		content: "";
-		position: absolute;
-		top: 50%;
-		left: 50%;
-		min-width: 44px;
-		min-height: 44px;
-		transform: translate(-50%, -50%);
+	.shop-balance-add-box {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 24px;
+		height: 24px;
+		box-sizing: border-box;
+		border: 2px solid var(--accent);
+		clip-path: var(--notch-clip);
 	}
 
-	.shop-balance-add:hover {
+	.shop-balance-add:hover .shop-balance-add-box {
 		background: var(--accent);
 		color: var(--surface-deep);
 	}
 
 	.shop-balance-add:focus-visible {
-		outline: 2px solid var(--text-h);
-		outline-offset: 2px;
+		outline: none;
+		box-shadow: none;
+	}
+
+	/* INFO: the notch clip hides an outline, so focus recolours the box. */
+	.shop-balance-add:focus-visible .shop-balance-add-box {
+		border-color: var(--text-h);
+		box-shadow: inset 0 0 0 2px var(--text-h);
 	}
 </style>

@@ -33,7 +33,7 @@ describe("BalanceChip", () => {
 		expect(screen.queryByRole("button")).not.toBeInTheDocument();
 	});
 
-	it("keeps a 44px hit area around a visual box of 24px or more", () => {
+	it("makes the button the 44px hit area around a visual box of 24px or more", () => {
 		const rule = (selector: string) =>
 			[
 				...chipSource.matchAll(
@@ -42,12 +42,19 @@ describe("BalanceChip", () => {
 			]
 				.map((match) => match[1])
 				.join("\n");
-		const box = rule(".shop-balance-add");
-		const hitArea = rule(".shop-balance-add::before");
+		const hitArea = rule(".shop-balance-add");
+		const box = rule(".shop-balance-add-box");
 
+		expect(Number(hitArea.match(/width:\s*(\d+)px/)?.[1])).toBeGreaterThanOrEqual(44);
+		expect(Number(hitArea.match(/height:\s*(\d+)px/)?.[1])).toBeGreaterThanOrEqual(44);
 		expect(Number(box.match(/width:\s*(\d+)px/)?.[1])).toBeGreaterThanOrEqual(24);
 		expect(Number(box.match(/height:\s*(\d+)px/)?.[1])).toBeGreaterThanOrEqual(24);
-		expect(Number(hitArea.match(/min-width:\s*(\d+)px/)?.[1])).toBeGreaterThanOrEqual(44);
-		expect(Number(hitArea.match(/min-height:\s*(\d+)px/)?.[1])).toBeGreaterThanOrEqual(44);
+	});
+
+	it("draws the visual box inside the button", () => {
+		render(BalanceChip, { props: { balance: 320, onadd: vi.fn() } });
+
+		const button = screen.getByRole("button", { name: "Get Blanks" });
+		expect(button.querySelector(".shop-balance-add-box")).toBeInTheDocument();
 	});
 });
