@@ -225,7 +225,8 @@
 
 	/* INFO: the chat launcher (ChatDock.svelte: w-12, right-4 plus the right
 	   safe area) floats over the bottom-right corner on every layout, so the
-	   bar keeps that footprint free and the price is never covered. */
+	   bar keeps that footprint free and the price is never covered. The bar
+	   has no fill, so only its opaque button takes clicks. */
 	.action-bar {
 		--chat-launcher-reserve: calc(3rem + 1rem + env(safe-area-inset-right, 0px));
 
@@ -238,8 +239,11 @@
 		margin-top: auto;
 		padding: 0.75rem 0 calc(0.75rem + env(safe-area-inset-bottom, 0px));
 		padding-inline-end: var(--chat-launcher-reserve);
-		background: var(--bg);
-		border-top: 2px solid var(--border);
+		pointer-events: none;
+	}
+
+	.action-bar > * {
+		pointer-events: auto;
 	}
 
 	.item-action {
@@ -254,6 +258,13 @@
 
 	.item-action[data-state="owned"] {
 		justify-content: center;
+	}
+
+	/* INFO: the global half-opacity would let the shader show through the
+	   button; this opaque mix is the fill it had on the old bar. */
+	.item-action:disabled {
+		opacity: 1;
+		background: color-mix(in srgb, var(--accent) 50%, var(--bg));
 	}
 
 	.action-label {
