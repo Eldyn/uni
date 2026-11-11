@@ -97,6 +97,25 @@ function savedCalls(): Loadout[] {
 	return vi.mocked(storeAvatar.save).mock.calls.map((call) => call[0]);
 }
 
+function saveButton(): HTMLElement {
+	return screen.getByRole("button", { name: "Save colours" });
+}
+
+async function pickSwatch(container: HTMLElement, id: string): Promise<void> {
+	const found = container.querySelector<HTMLElement>(`.colour-swatch[data-swatch-id="${id}"]`);
+	if (!found) throw new Error(`no swatch ${id}`);
+	await fireEvent.click(found);
+	flushSync();
+}
+
+/** The leave guard the section registered last. */
+function leaveGuard(): (to: string) => boolean {
+	const calls = storeNavigation.setLeaveGuard.mock.calls;
+	const guard = calls.at(-1)?.[0] as ((to: string) => boolean) | null | undefined;
+	if (!guard) throw new Error("no leave guard set");
+	return guard;
+}
+
 async function openSlot(container: HTMLElement, slot: string): Promise<void> {
 	await fireEvent.click(row(container, slot));
 	flushSync();
@@ -119,6 +138,7 @@ beforeEach(() => {
 	vi.spyOn(storeAvatar, "fetchMine").mockResolvedValue(undefined);
 	storeNavigation.goto.mockReset();
 	storeNavigation.gotoAuth.mockReset();
+	storeNavigation.setLeaveGuard.mockReset();
 	bakeSet.mockReset();
 });
 
@@ -461,19 +481,280 @@ describe("AvatarSection slot grid", () => {
 		expect(container.querySelector(".none-tile")).toBeDisabled();
 	});
 
-	it("applies a colour pick to the draft and saves it", async () => {
+	it("keeps a colour pick as a draft until Save", async () => {
 		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
 		flushSync();
 
-		const colours = screen.getByRole("group", { name: "Colours" });
-		await fireEvent.click(colours.querySelector('[data-swatch-id="basic:green"]')!);
+		await pickSwatch(container, "basic:green");
 
-		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
-		expect(savedCalls()[0].slots.eyes?.colours).toEqual(["basic:green"]);
+		expect(storeAvatar.save).not.toHaveBeenCalled();
 		expect(container.querySelector('[data-swatch-id="basic:green"]')).toHaveAttribute(
 			"aria-pressed",
 			"true"
 		);
+		expect(screen.getByText("Unsaved colours")).toBeInTheDocument();
+		await fireEvent.click(saveButton());
+
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		expect(savedCalls()[0].slots.eyes?.colours).toEqual(["basic:green"]);
+		await settle();
+		expect(screen.queryByText("Unsaved colours")).toBeNull();
+		expect(container.querySelector('[data-swatch-id="basic:green"]')).toHaveAttribute(
+			"aria-pressed",
+			"true"
+		);
+	});
+});
+
+describe("AvatarSection colour draft", () => {
+	it("hides Save and Revert while nothing is changed", () => {
+		render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+
+		expect(screen.queryByRole("button", { name: "Save colours" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Revert" })).toBeNull();
+		expect(screen.queryByText("Unsaved colours")).toBeNull();
+	});
+
+	it("shows the drafted colour on the stage before any save", async () => {
+		const { container } = render(AvatarSection, { props: { activeSlot: "shape" } });
+		flushSync();
+
+		await pickSwatch(container, "basic:green");
+
+		const skins = bakeSet.mock.calls.map(([look]) => (look as Loadout | null)?.skin);
+		expect(skins).toContain("basic:green");
+		expect(storeAvatar.save).not.toHaveBeenCalled();
+	});
+
+	it("reverts to the last saved colours", async () => {
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+		await pickSwatch(container, "basic:green");
+
+		await fireEvent.click(screen.getByRole("button", { name: "Revert" }));
+		flushSync();
+
+		expect(storeAvatar.save).not.toHaveBeenCalled();
+		expect(container.querySelector('[data-swatch-id="basic:red"]')).toHaveAttribute(
+			"aria-pressed",
+			"true"
+		);
+		expect(screen.queryByText("Unsaved colours")).toBeNull();
+	});
+
+	it("drafts the worn item's default colours with Reset", async () => {
+		storeAvatar.loadout = savedLook({ eyes: { item: "uni:eyes_dot", colours: ["basic:green"] } });
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+
+		await fireEvent.click(screen.getByRole("button", { name: "Reset to default" }));
+		flushSync();
+		expect(storeAvatar.save).not.toHaveBeenCalled();
+		expect(container.querySelector('[data-swatch-id="basic:red"]')).toHaveAttribute(
+			"aria-pressed",
+			"true"
+		);
+		expect(screen.queryByRole("button", { name: "Reset to default" })).toBeNull();
+
+		await fireEvent.click(saveButton());
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		expect(savedCalls()[0].slots.eyes?.colours).toEqual(["basic:red"]);
+	});
+
+	it("offers no Reset for the skin, which has no default", () => {
+		render(AvatarSection, { props: { activeSlot: "shape" } });
+		flushSync();
+
+		expect(screen.queryByRole("button", { name: "Reset to default" })).toBeNull();
+	});
+
+	it("keeps the draft across slots and on the slot list", async () => {
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+		await pickSwatch(container, "basic:green");
+
+		await fireEvent.click(screen.getByRole("tab", { name: "Mouth" }));
+		flushSync();
+		expect(screen.getByText("Unsaved colours")).toBeInTheDocument();
+		await fireEvent.click(screen.getByRole("button", { name: /all parts/i }));
+		flushSync();
+		expect(screen.getByText("Unsaved colours")).toBeInTheDocument();
+
+		await fireEvent.click(saveButton());
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		expect(savedCalls()[0].slots.eyes?.colours).toEqual(["basic:green"]);
+	});
+
+	it("never saves drafted colours with an item equip", async () => {
+		shopMock.owned = new Set([...STARTERS, "uni:hat_cap"]);
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+		await pickSwatch(container, "basic:green");
+
+		await fireEvent.click(screen.getByRole("tab", { name: "Hat" }));
+		await fireEvent.click(tile(container, "uni:hat_cap"));
+
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		expect(savedCalls()[0].slots.head_top?.item).toBe("uni:hat_cap");
+		expect(savedCalls()[0].slots.eyes?.colours).toEqual(["basic:red"]);
+		await settle();
+		expect(screen.getByText("Unsaved colours")).toBeInTheDocument();
+	});
+
+	it("keeps the draft and says so when the save fails", async () => {
+		vi.mocked(storeAvatar.save).mockResolvedValue({ ok: false, code: "network" });
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+		await pickSwatch(container, "basic:green");
+
+		await fireEvent.click(saveButton());
+		await settle();
+
+		expect(screen.getByText("Unsaved colours")).toBeInTheDocument();
+		expect(screen.getByText("Could not save your colours.")).toBeInTheDocument();
+		expect(container.querySelector('[data-swatch-id="basic:green"]')).toHaveAttribute(
+			"aria-pressed",
+			"true"
+		);
+	});
+
+	it("shows Saving while the save is in flight", async () => {
+		const pending = deferred<AvatarSaveResult>();
+		vi.mocked(storeAvatar.save).mockReturnValue(pending.promise);
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+		await pickSwatch(container, "basic:green");
+
+		await fireEvent.click(saveButton());
+		flushSync();
+		expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+
+		pending.resolve({ ok: true });
+		await settle();
+		expect(screen.queryByRole("button", { name: "Saving…" })).toBeNull();
+	});
+
+	it("keeps a pick made while a save is in flight", async () => {
+		const pending = deferred<AvatarSaveResult>();
+		vi.mocked(storeAvatar.save).mockReturnValueOnce(pending.promise);
+		storeAvatar.loadout = savedLook({
+			motif: { item: "uni:motif_patches", colours: ["basic:red", "basic:red"] }
+		});
+		shopMock.owned = new Set([...STARTERS, "uni:motif_patches"]);
+		const { container } = render(AvatarSection, { props: { activeSlot: "shape" } });
+		flushSync();
+		await pickSwatch(container, "basic:green");
+		await fireEvent.click(saveButton());
+		await fireEvent.click(screen.getByRole("tab", { name: "Eyes" }));
+		await pickSwatch(container, "basic:green");
+
+		pending.resolve({ ok: true });
+		await settle();
+
+		expect(screen.getByText("Unsaved colours")).toBeInTheDocument();
+	});
+});
+
+describe("AvatarSection leaving with unsaved colours", () => {
+	function dialog(): HTMLElement {
+		return screen.getByRole("dialog", { name: "Unsaved colours" });
+	}
+
+	it("lets every navigation through while nothing is unsaved", () => {
+		render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+
+		expect(leaveGuard()("main")).toBe(true);
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+
+	it("asks before leaving, and Discard drops the draft and leaves", async () => {
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+		await pickSwatch(container, "basic:green");
+
+		expect(leaveGuard()("main")).toBe(false);
+		flushSync();
+		await fireEvent.click(within(dialog()).getByRole("button", { name: "Discard" }));
+		flushSync();
+
+		expect(storeAvatar.save).not.toHaveBeenCalled();
+		expect(storeNavigation.goto).toHaveBeenCalledWith("main");
+		expect(screen.queryByText("Unsaved colours")).toBeNull();
+	});
+
+	it("saves and then leaves from the dialog", async () => {
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+		await pickSwatch(container, "basic:green");
+
+		leaveGuard()("shop");
+		flushSync();
+		await fireEvent.click(within(dialog()).getByRole("button", { name: "Save colours" }));
+
+		await vi.waitFor(() => expect(storeNavigation.goto).toHaveBeenCalledWith("shop"));
+		expect(savedCalls()[0].slots.eyes?.colours).toEqual(["basic:green"]);
+	});
+
+	it("stays when the save from the dialog fails", async () => {
+		vi.mocked(storeAvatar.save).mockResolvedValue({ ok: false, code: "network" });
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+		await pickSwatch(container, "basic:green");
+
+		leaveGuard()("shop");
+		flushSync();
+		await fireEvent.click(within(dialog()).getByRole("button", { name: "Save colours" }));
+		await settle();
+
+		expect(storeNavigation.goto).not.toHaveBeenCalled();
+		expect(screen.getByText("Could not save your colours.")).toBeInTheDocument();
+	});
+
+	it("keeps editing without a save or a move", async () => {
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+		await pickSwatch(container, "basic:green");
+
+		leaveGuard()("main");
+		flushSync();
+		await fireEvent.click(within(dialog()).getByRole("button", { name: "Keep editing" }));
+		flushSync();
+
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(storeNavigation.goto).not.toHaveBeenCalled();
+		expect(screen.getByText("Unsaved colours")).toBeInTheDocument();
+	});
+
+	it("never holds back a match start", async () => {
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+		await pickSwatch(container, "basic:green");
+
+		expect(leaveGuard()("game")).toBe(true);
+	});
+
+	it("asks through requestLeave, and runs the move after Discard", async () => {
+		const proceed = vi.fn();
+		const { component, container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+		expect(component.requestLeave(proceed)).toBe(true);
+		await pickSwatch(container, "basic:green");
+
+		expect(component.requestLeave(proceed)).toBe(false);
+		flushSync();
+		await fireEvent.click(within(dialog()).getByRole("button", { name: "Discard" }));
+
+		expect(proceed).toHaveBeenCalledTimes(1);
+	});
+
+	it("removes its leave guard on unmount", () => {
+		const { unmount } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+		unmount();
+
+		expect(storeNavigation.setLeaveGuard).toHaveBeenLastCalledWith(null);
 	});
 });
 
@@ -588,6 +869,7 @@ describe("AvatarSection locked colours", () => {
 		await tryLocked(container);
 		await fireEvent.click(container.querySelector('[data-palette-id="basic"]')!);
 		await fireEvent.click(swatch(container, "basic:green"));
+		await fireEvent.click(saveButton());
 
 		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
 		expect(savedCalls()[0].skin).toBe("basic:green");
@@ -607,6 +889,7 @@ describe("AvatarSection locked colours", () => {
 		await fireEvent.click(container.querySelector('.colour-region[data-region="1"]')!);
 		await fireEvent.click(container.querySelector('[data-palette-id="basic"]')!);
 		await fireEvent.click(swatch(container, "basic:green"));
+		await fireEvent.click(saveButton());
 
 		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
 		expect(savedCalls()[0].slots.motif?.colours).toEqual(["basic:red", "basic:green"]);

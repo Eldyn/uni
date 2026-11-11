@@ -136,6 +136,13 @@
 	}
 
 	function selectSection(id: CollectionSection): void {
+		if (storeShopSpace.section === "avatar" && id !== "avatar") {
+			if (avatarSection && !avatarSection.requestLeave(() => applySection(id))) return;
+		}
+		applySection(id);
+	}
+
+	function applySection(id: CollectionSection): void {
 		storeShopSpace.section = id;
 		activeSlot = null;
 		closeConfirm();

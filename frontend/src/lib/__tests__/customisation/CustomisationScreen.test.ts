@@ -6,7 +6,7 @@
 // screen.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { flushSync } from "svelte";
 import MockThrelte from "$lib/__tests__/components/MockThrelte.svelte";
 import CustomisationScreen from "$components/customisation/CustomisationScreen.svelte";
@@ -296,6 +296,40 @@ function defaultTile(container: HTMLElement, slot: CosmeticSlot): HTMLElement {
 	if (!found) throw new Error(`no default tile for ${slot}`);
 	return found;
 }
+
+describe("CustomisationScreen unsaved colours", () => {
+	it("asks before another section replaces the wardrobe with unsaved colours", async () => {
+		storeNavigation.openWardrobe("shape");
+		const { container } = renderSection("avatar");
+		const green = container.querySelector<HTMLElement>(
+			'.colour-swatch[data-swatch-id="basic:green"]'
+		);
+		if (!green) throw new Error("no green swatch");
+		await fireEvent.click(green);
+		flushSync();
+
+		storeNavContext.current?.onSelect("cards");
+		flushSync();
+
+		expect(storeShopSpace.section).toBe("avatar");
+		const dialog = screen.getByRole("dialog", { name: "Unsaved colours" });
+		await fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+		flushSync();
+
+		expect(storeShopSpace.section).toBe("cards");
+		expect(storeAvatar.save).not.toHaveBeenCalled();
+	});
+
+	it("switches section at once while nothing is unsaved", () => {
+		renderSection("avatar");
+
+		storeNavContext.current?.onSelect("board");
+		flushSync();
+
+		expect(storeShopSpace.section).toBe("board");
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+});
 
 describe("CustomisationScreen Default entries", () => {
 	it("marks the Default background equipped while no background is equipped", () => {
