@@ -1,8 +1,8 @@
 <script lang="ts">
 	/**
 	 * @file MenuGrid.svelte
-	 * @brief Tile grid opened by the nav Menu item: Settings and
-	 * Leaderboard. Positioning is left to the host (NavBar).
+	 * @brief Tile grid opened by the nav Menu item: Settings, Leaderboard
+	 * and My Collection. Positioning is left to the host (NavBar).
 	 */
 	import { storeMenu } from "$stores/menu.svelte";
 	import { storeNavigation } from "$stores/navigation.svelte";
@@ -25,6 +25,11 @@
 			id: "stats",
 			label: m.nav_leaderboard({}, { locale: storeI18n.locale }),
 			icon: "pixelart-icons-font-trophy"
+		},
+		{
+			id: "collection",
+			label: m.collection_title({}, { locale: storeI18n.locale }),
+			icon: "pixelart-icons-font-briefcase"
 		}
 	]);
 
