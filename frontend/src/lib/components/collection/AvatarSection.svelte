@@ -17,7 +17,7 @@
 	import ItemStage from "$components/shop/ItemStage.svelte";
 	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
 	import ColourRow from "$components/wardrobe/ColourRow.svelte";
-	import { activeSale, getCatalogue, isNew as isNewItem } from "$lib/avatar/catalogue";
+	import { activeSale, getCatalogue, isNew as isNewItem, slotDefault } from "$lib/avatar/catalogue";
 	import {
 		isPaletteBuyable,
 		isPaletteOwned,
@@ -233,18 +233,22 @@
 	const openDef = $derived(SLOT_DEFS.find((def) => def.id === slot));
 	const slotBlocked = $derived(slot !== null && blocked.has(slot as PartSlot));
 	const allowNone = $derived(slot !== null && OPTIONAL_SLOTS.includes(slot));
+	/** The standard item of a slot that cannot be empty; it leads the Owned grid. */
+	const standardId = $derived(slot === null || allowNone ? null : (slotDefault(slot)?.id ?? null));
 
-	const blocks = $derived(
-		slot === null
-			? { featured: [], owned: [], all: [] }
-			: buildSectionItems({
-					slots: [slot],
-					catalogue,
-					owned: ownedIds,
-					featuredIds: catalogue.curation.hero,
-					nowMs
-				})
-	);
+	const blocks = $derived.by(() => {
+		if (slot === null) return { featured: [], owned: [], all: [] };
+		const items = buildSectionItems({
+			slots: [slot],
+			catalogue,
+			owned: ownedIds,
+			featuredIds: catalogue.curation.hero,
+			nowMs
+		});
+		const standard = items.owned.filter((item) => item.id === standardId);
+		const others = items.owned.filter((item) => item.id !== standardId);
+		return { ...items, owned: [...standard, ...others] };
+	});
 
 	const draftItemId = $derived(slot === null ? null : wornIn(draft, slot));
 	const wornItemId = $derived(slot === null ? null : wornIn(worn, slot));
@@ -575,6 +579,7 @@
 		{nowMs}
 		tabStop={isTabStop(block, index, length)}
 		disabled={slotBlocked}
+		isDefault={item.id === standardId}
 		onselect={() => tapItem(item)}
 	/>
 {/snippet}

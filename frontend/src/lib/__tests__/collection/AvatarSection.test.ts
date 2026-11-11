@@ -226,6 +226,39 @@ describe("AvatarSection slot grid", () => {
 		expect(container.querySelector(".none-tile")).not.toBeNull();
 	});
 
+	it("leads a required slot's Owned grid with its starter, marked Default", async () => {
+		shopMock.owned = new Set([...STARTERS, "uni:eyes_wide"]);
+		storeAvatar.loadout = savedLook({ eyes: { item: "uni:eyes_wide", colours: [] } });
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+
+		const owned = screen.getByRole("heading", { name: "Owned" }).closest("section")!;
+		const ids = [...owned.querySelectorAll<HTMLElement>("[data-item-id]")].map(
+			(entry) => entry.dataset.itemId
+		);
+		expect(ids[0]).toBe("uni:eyes_dot");
+		expect(tile(container, "uni:eyes_dot").querySelector(".tile-default")).toHaveTextContent(
+			"Default"
+		);
+		expect(tile(container, "uni:eyes_dot").getAttribute("aria-label")).toMatch(/default/i);
+		expect(tile(container, "uni:eyes_wide").querySelector(".tile-default")).toBeNull();
+		expect(container.querySelector(".none-tile")).toBeNull();
+
+		await fireEvent.click(tile(container, "uni:eyes_dot"));
+		await vi.waitFor(() => expect(storeAvatar.save).toHaveBeenCalledTimes(1));
+		expect(savedCalls()[0].slots.eyes?.item).toBe("uni:eyes_dot");
+	});
+
+	it("keeps the None tile first for an optional slot", () => {
+		shopMock.owned = new Set([...STARTERS, "uni:hat_cap"]);
+		const { container } = render(AvatarSection, { props: { activeSlot: "head_top" } });
+		flushSync();
+
+		const owned = screen.getByRole("heading", { name: "Owned" }).closest("section")!;
+		expect(owned.querySelector(".collection-slot button")).toHaveClass("none-tile");
+		expect(container.querySelector(".tile-default")).toBeNull();
+	});
+
 	it("equips an owned tile and saves the new loadout once", async () => {
 		shopMock.owned = new Set([...STARTERS, "uni:hat_cap"]);
 		const { container } = render(AvatarSection, { props: { activeSlot: "head_top" } });
