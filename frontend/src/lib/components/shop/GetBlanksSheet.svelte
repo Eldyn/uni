@@ -142,8 +142,13 @@
 			max-width: 100%;
 			max-height: 85%;
 			margin: 0;
-			padding: var(--space-3) var(--space-3) var(--space-6);
+			padding: var(--space-3) var(--space-3) var(--space-8);
 			box-shadow: none;
+		}
+
+		/* INFO: env() stays a standalone value; jsdom cannot parse it nested. */
+		.blanks-body {
+			padding-bottom: env(safe-area-inset-bottom);
 		}
 	}
 

@@ -117,6 +117,9 @@ describe("GetBlanksSheet", () => {
 		const stub = tileFor("stub");
 		expect(within(stub).getByText("Watch an ad")).toBeInTheDocument();
 		expect(within(stub).getByText("Coming soon")).toBeInTheDocument();
+		expect(within(stub).queryByText(/Earn/)).not.toBeInTheDocument();
+		expect(within(stub).queryByText(/today/)).not.toBeInTheDocument();
+		expect(stub.textContent).not.toMatch(/[–-]/);
 		const action = within(stub).getByRole("button");
 		expect(action).toBeDisabled();
 
@@ -237,6 +240,21 @@ describe("GetBlanksSheet", () => {
 		);
 	});
 
+	it("keeps every line of a tile inside its bordered container", async () => {
+		await openWith(fakeBackend(async () => statusOf([AD_STATE])));
+
+		const tile = tileFor("ad");
+		expect(tile).toHaveClass("pixel-bordered");
+		for (const selector of [
+			".blanks-tile-action",
+			".blanks-tile-today",
+			".blanks-tile-wait",
+			".blanks-tile-status"
+		]) {
+			expect(tile.querySelector(selector), selector).not.toBeNull();
+		}
+	});
+
 	it("closes on the close button", async () => {
 		await openWith(fakeBackend(async () => statusOf([AD_STATE])));
 
@@ -268,6 +286,13 @@ describe("GetBlanksSheet CSS", () => {
 			/@media \(max-width: 767px\) and \(min-height: 600px\)\s*\{([\s\S]*?)\n\t\}/
 		);
 		expect(bottomBar?.[1]).toMatch(/get-blanks-overlay[\s\S]*align-items:\s*flex-end/);
+	});
+
+	it("pads the bottom sheet for the safe area with a standalone env()", () => {
+		const bottomBar = sheetSource.match(
+			/@media \(max-width: 767px\) and \(min-height: 600px\)\s*\{([\s\S]*?)\n\t\}/
+		);
+		expect(bottomBar?.[1]).toMatch(/padding-bottom:\s*env\(safe-area-inset-bottom\);/);
 	});
 
 	it("slides up only when the player allows motion", () => {

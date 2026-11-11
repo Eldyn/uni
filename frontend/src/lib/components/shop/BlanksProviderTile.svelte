@@ -1,6 +1,6 @@
 <!-- One way to earn Blanks in the Get Blanks sheet: icon, name, reward and
      today's count, with the current wait counted down. Without a provider it
-     is the client-only "Coming soon" stub: disabled, and it has no handler. -->
+     is the client-only "Coming soon" stub: name only, disabled, no handler. -->
 <script lang="ts">
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import { shopItemText } from "$components/shop/ItemCard.svelte";
@@ -26,7 +26,6 @@
 		onrun?: () => void;
 	} = $props();
 
-	const PLACEHOLDER = "–";
 	const STUB_ID = "stub";
 
 	const PROVIDER_ICONS: Readonly<Record<string, string>> = {
@@ -56,15 +55,21 @@
 	);
 	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
 	const rewardText = $derived(
-		shopItemText("shop_blanks_reward", `Earn ${provider?.reward ?? PLACEHOLDER}`, locale, {
-			amount: provider?.reward ?? PLACEHOLDER
-		})
+		provider === null
+			? ""
+			: shopItemText("shop_blanks_reward", `Earn ${provider.reward}`, locale, {
+					amount: provider.reward
+				})
 	);
 	const todayText = $derived(
-		shopItemText("shop_blanks_today", `${provider?.claimsToday}/${provider?.dailyCap}`, locale, {
-			count: provider?.claimsToday ?? PLACEHOLDER,
-			cap: provider?.dailyCap ?? PLACEHOLDER
-		})
+		provider === null
+			? ""
+			: shopItemText(
+					"shop_blanks_today",
+					`${provider.claimsToday}/${provider.dailyCap} today`,
+					locale,
+					{ count: provider.claimsToday, cap: provider.dailyCap }
+				)
 	);
 
 	const secondsLeft = $derived(provider === null ? 0 : blanksWaitEnd(provider) - nowSeconds);
@@ -95,13 +100,15 @@
 {#snippet tileFace()}
 	<span class="blanks-tile-icon pia {icon}" aria-hidden="true"></span>
 	<span class="blanks-tile-label">{label}</span>
-	<span class="blanks-tile-reward font-pixel">
-		{rewardText}
-		<BlankIcon label={currencyName} />
-	</span>
+	{#if provider !== null}
+		<span class="blanks-tile-reward font-pixel">
+			{rewardText}
+			<BlankIcon label={currencyName} />
+		</span>
+	{/if}
 {/snippet}
 
-<li class="blanks-tile pixel-corners" data-blanks-provider={providerId}>
+<li class="blanks-tile pixel-bordered" data-blanks-provider={providerId}>
 	{#if provider === null}
 		<button type="button" class="blanks-tile-action" disabled aria-describedby={waitId}>
 			{@render tileFace()}
@@ -118,7 +125,9 @@
 			{@render tileFace()}
 		</button>
 	{/if}
-	<p class="blanks-tile-today font-tiny">{todayText}</p>
+	{#if provider !== null}
+		<p class="blanks-tile-today font-tiny">{todayText}</p>
+	{/if}
 	<p class="blanks-tile-wait font-tiny" id={waitId}>{waitText}</p>
 	<p class="blanks-tile-status font-tiny" class:granted={message?.kind === "granted"} role="status">
 		{statusText}
