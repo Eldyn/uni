@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { flushSync } from "svelte";
-import type { Catalogue, CatalogueItem } from "$lib/avatar/types";
+import type { Catalogue, CatalogueItem, CosmeticSlot } from "$lib/avatar/types";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
 import { setRuleCatalogueForTest, type RuleSetItem } from "$lib/shop/rules";
 import { fullLoadout } from "$lib/__tests__/avatar/avatarFixture";
@@ -87,7 +87,10 @@ type SectionProps = {
 	section?: "cards" | "board" | "background" | "rules";
 	owned?: string[];
 	equipped?: string[];
+	emptySlots?: CosmeticSlot[];
+	selectedId?: string | null;
 	ontile?: (item: CatalogueItem) => void;
+	ondefault?: (slot: CosmeticSlot) => void;
 	onruleset?: (item: RuleSetItem) => void;
 };
 
@@ -98,8 +101,11 @@ function renderSection(props: SectionProps = {}) {
 			viewer: fullLoadout(),
 			owned: new Set(props.owned ?? []),
 			equippedIds: new Set(props.equipped ?? []),
+			emptySlots: new Set(props.emptySlots ?? []),
+			selectedId: props.selectedId ?? null,
 			nowMs: NOW,
 			ontile: props.ontile ?? vi.fn(),
+			ondefault: props.ondefault,
 			onruleset: props.onruleset
 		}
 	});
@@ -133,7 +139,12 @@ describe("TypeSection cards", () => {
 		renderSection({ owned: [BACK_STARS.id] });
 
 		expect(tileIds(block("Featured"))).toEqual([BACK_GOLD.id]);
-		expect(tileIds(block("Owned")).sort()).toEqual([BACK_STARS.id, FACE_STARTER.id].sort());
+		expect(tileIds(block("Owned"))).toEqual([
+			"default:card_face",
+			"default:card_back",
+			FACE_STARTER.id,
+			BACK_STARS.id
+		]);
 		expect(tileIds(block("All")).sort()).toEqual(
 			[FACE_STARTER.id, FACE_NEON.id, BACK_STARS.id, BACK_GOLD.id].sort()
 		);
@@ -163,7 +174,7 @@ describe("TypeSection cards", () => {
 		renderSection();
 		const owned = block("Owned");
 		expect(within(owned).getByText("Nothing yet.")).toBeTruthy();
-		expect(owned.querySelector("[data-item-id]")).toBeNull();
+		expect(tileIds(owned)).toEqual(["default:card_face", "default:card_back"]);
 		await fireEvent.click(within(owned).getByRole("button", { name: /Browse Shop/ }));
 		expect(navigation.goto).toHaveBeenCalledWith("shop");
 	});
@@ -200,6 +211,62 @@ describe("TypeSection cards", () => {
 	});
 });
 
+describe("TypeSection Default tiles", () => {
+	function defaultTile(slot: CosmeticSlot): HTMLElement {
+		const found = document.querySelector<HTMLElement>(`[data-item-id="default:${slot}"]`);
+		if (!found) throw new Error(`no default tile for ${slot}`);
+		return found;
+	}
+
+	it("puts the Default tiles first in Owned only, never with a price", () => {
+		renderSection({ owned: [BACK_STARS.id] });
+		expect(tileIds(block("All"))).not.toContain("default:card_face");
+		expect(tileIds(block("Featured"))).not.toContain("default:card_face");
+		const face = defaultTile("card_face");
+		expect(face).toHaveTextContent("Default");
+		expect(face.getAttribute("aria-label")).toMatch(/default.*card face/i);
+		expect(face.querySelector(".tile-price")).toBeNull();
+	});
+
+	it("shows the base card art on the face and back Default tiles", () => {
+		renderSection();
+		expect(defaultTile("card_face").querySelector("img")?.getAttribute("src")).toContain(
+			"/assets/cards/7.png"
+		);
+		expect(defaultTile("card_back").querySelector("img")?.getAttribute("src")).toContain(
+			"/assets/cards/back.png"
+		);
+	});
+
+	it("marks the Default tile equipped while its slot is empty", () => {
+		renderSection({ owned: [BACK_STARS.id], emptySlots: ["card_face"] });
+		expect(defaultTile("card_face").dataset.equipped).toBe("true");
+		expect(defaultTile("card_face").getAttribute("aria-label")).toMatch(/equipped/i);
+		expect(defaultTile("card_back").dataset.equipped).toBe("false");
+	});
+
+	it("marks the selected Default tile and reports its slot on click", async () => {
+		const ondefault = vi.fn();
+		renderSection({ section: "board", ondefault, selectedId: "default:playmat" });
+		expect(defaultTile("playmat").dataset.selected).toBe("true");
+		await fireEvent.click(defaultTile("playmat"));
+		expect(ondefault).toHaveBeenCalledWith("playmat");
+	});
+
+	it("keeps one tab stop in Owned with the Default tiles in it", () => {
+		renderSection({ owned: [BACK_STARS.id] });
+		expect(block("Owned").querySelectorAll('[data-item-id][tabindex="0"]')).toHaveLength(1);
+	});
+
+	it("draws the background Default as the flat table colour", () => {
+		setCatalogueForTest(catalogue([BACKDROP_MIDNIGHT]));
+		renderSection({ section: "background" });
+		const tile = defaultTile("background");
+		expect(tile.querySelector("img")).toBeNull();
+		expect(tile.querySelector(".default-flat")).not.toBeNull();
+	});
+});
+
 describe("TypeSection board", () => {
 	it("shows only playmats", () => {
 		renderSection({ section: "board" });
@@ -224,7 +291,7 @@ describe("TypeSection background", () => {
 	it("shows only background items in Featured, Owned and All", () => {
 		renderSection({ section: "background", owned: [BACKDROP_MIDNIGHT.id] });
 		expect(tileIds(block("Featured"))).toEqual([BACKDROP_DUSK.id]);
-		expect(tileIds(block("Owned"))).toEqual([BACKDROP_MIDNIGHT.id]);
+		expect(tileIds(block("Owned"))).toEqual(["default:background", BACKDROP_MIDNIGHT.id]);
 		expect(tileIds(block("All")).sort()).toEqual([BACKDROP_DUSK.id, BACKDROP_MIDNIGHT.id].sort());
 		expect(document.querySelector(`[data-item-id="${MAT_FELT.id}"]`)).toBeNull();
 		expect(document.querySelector(`[data-item-id="${FX_SPARK.id}"]`)).toBeNull();
@@ -265,6 +332,7 @@ describe("TypeSection rules", () => {
 		expect(tileIds(block("All"))).toEqual([CLASSIC.id, PARTY.id]);
 		expect(document.querySelector(".rule-set-card")).not.toBeNull();
 		expect(document.querySelector(".collection-tile")).toBeNull();
+		expect(document.querySelector('[data-item-id^="default:"]')).toBeNull();
 	});
 
 	it("lists an owned hidden rule set", () => {
