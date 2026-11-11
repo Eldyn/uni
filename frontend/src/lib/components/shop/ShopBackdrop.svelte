@@ -1,24 +1,22 @@
-<!-- The Shop and Wardrobe backdrop: one WebGL2 canvas that paints the home
-     hint color with an ordered dither of the home base color (the dim prop is
-     the share of dark cells), on the home pixel grid, with alpha 1.0. It sits
+<!-- The Shop and My Collection backdrop: one WebGL2 canvas that paints a
+     drifting lattice of card outlines in the two home colors, with the home
+     ordered dither on the home pixel grid (the dim prop is the share of dark
+     cells in the field), with alpha 1.0. The canvas has one pixel per dither
+     cell and CSS scales it up, so the cost does not grow with DPR. It sits
      behind the screen, ignores pointer events, draws at most 20 frames per
      second, stops while the tab is hidden, and draws one still frame under
      reduced motion or on a slow-update display. Without WebGL2 the flat hint
      color of the host is the whole backdrop. -->
 <script lang="ts">
 	import { onDestroy, onMount } from "svelte";
-	import { BACKDROP_FRAGMENT_SOURCE, BACKDROP_MAX_SHADE } from "$lib/shop/backdrop.glsl";
+	import { BACKDROP_FRAGMENT_SOURCE } from "$lib/shop/backdrop.glsl";
+	import { backdropGridSize, backdropUniforms } from "$lib/shop/backdropParams";
 	import {
 		BACKDROP_STILL_TIME_S,
 		prefersStillBackdrop,
 		shouldDrawFrame
 	} from "$lib/shop/backdropTiming";
-	import {
-		HOME_BACKGROUND_BASE_HEX,
-		HOME_BACKGROUND_HINT_CSS,
-		HOME_BACKGROUND_HINT_HEX,
-		hexToRgb01
-	} from "$lib/shaders/homePalette";
+	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
 
 	// A full-screen triangle: the vertex shader writes clip space directly, so
 	// the fragment shader can derive uv from gl_FragCoord alone.
@@ -28,10 +26,6 @@ void main() {
 	gl_Position = vec4(aPosition, 0.0, 1.0);
 }
 `;
-
-	const MAX_PIXEL_RATIO = 2;
-	const BASE_RGB = hexToRgb01(HOME_BACKGROUND_BASE_HEX);
-	const HINT_RGB = hexToRgb01(HOME_BACKGROUND_HINT_HEX);
 
 	let { dim = 0 }: { dim?: number } = $props();
 
@@ -99,13 +93,8 @@ void main() {
 	}
 
 	function resize(context: WebGL2RenderingContext, target: HTMLCanvasElement): void {
-		const ratio = Math.min(
-			typeof window === "undefined" ? 1 : window.devicePixelRatio || 1,
-			MAX_PIXEL_RATIO
-		);
 		const box = host?.getBoundingClientRect();
-		const width = Math.max(1, Math.round((box?.width || 1) * ratio));
-		const height = Math.max(1, Math.round((box?.height || 1) * ratio));
+		const { columns: width, rows: height } = backdropGridSize(box?.width ?? 0, box?.height ?? 0);
 		if (target.width !== width) target.width = width;
 		if (target.height !== height) target.height = height;
 		context.viewport(0, 0, width, height);
@@ -119,12 +108,13 @@ void main() {
 
 	function draw(timeSeconds: number): void {
 		if (!gl || !program || !uniforms || !canvas) return;
+		const palette = backdropUniforms(dim);
 		gl.useProgram(program);
 		gl.uniform1f(uniforms.time, timeSeconds);
 		gl.uniform2f(uniforms.resolution, canvas.width, canvas.height);
-		gl.uniform3f(uniforms.base, BASE_RGB[0], BASE_RGB[1], BASE_RGB[2]);
-		gl.uniform3f(uniforms.hint, HINT_RGB[0], HINT_RGB[1], HINT_RGB[2]);
-		gl.uniform1f(uniforms.shade, Math.min(Math.max(dim, 0), BACKDROP_MAX_SHADE));
+		gl.uniform3f(uniforms.base, ...palette.base);
+		gl.uniform3f(uniforms.hint, ...palette.hint);
+		gl.uniform1f(uniforms.shade, palette.shade);
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 		lastDrawSeconds = timeSeconds;
 	}
@@ -212,7 +202,7 @@ void main() {
 			resizeObserver.observe(host);
 		}
 
-		// INFO: the ResizeObserver misses DPR and zoom changes; repaint on those too.
+		// INFO: the ResizeObserver misses zoom changes; repaint on those too.
 		windowResizeHandler = () => resize(context, target);
 		window.addEventListener("resize", windowResizeHandler);
 
@@ -244,5 +234,6 @@ void main() {
 		display: block;
 		width: 100%;
 		height: 100%;
+		image-rendering: pixelated;
 	}
 </style>
