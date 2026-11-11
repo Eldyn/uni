@@ -16,6 +16,7 @@ const goto = vi.mocked(storeNavigation.goto);
 
 const leaderboard = () => screen.getByRole("menuitem", { name: /leaderboard/i });
 const settings = () => screen.getByRole("menuitem", { name: /settings/i });
+const collection = () => screen.getByRole("menuitem", { name: /my collection/i });
 
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -23,18 +24,21 @@ beforeEach(() => {
 });
 
 describe("MenuGrid", () => {
-	it("renders two tiles named Settings and Leaderboard", () => {
+	it("renders one full row: Settings, Leaderboard and My Collection", () => {
 		render(MenuGrid);
 
-		expect(screen.getAllByRole("menuitem")).toHaveLength(2);
-		expect(leaderboard()).toBeInTheDocument();
-		expect(settings()).toBeInTheDocument();
+		const labels = screen.getAllByRole("menuitem").map((tile) => tile.textContent?.trim());
+		expect(labels).toEqual(["Settings", "Leaderboard", "My Collection"]);
 	});
 
-	it("has no customisation tile, since My Collection is reached from the Shop", () => {
+	it("my collection tile goes to the collection screen and closes the menu", async () => {
+		storeMenu.open();
 		render(MenuGrid);
 
-		expect(screen.queryByRole("menuitem", { name: /customis/i })).not.toBeInTheDocument();
+		await fireEvent.click(collection());
+
+		expect(goto).toHaveBeenCalledWith("collection");
+		expect(storeMenu.isOpen).toBe(false);
 	});
 
 	it("leaderboard tile goes to stats and closes the menu", async () => {
@@ -100,10 +104,13 @@ describe("MenuGrid", () => {
 		expect(leaderboard()).toHaveFocus();
 
 		await fireEvent.keyDown(leaderboard(), { key: "ArrowRight" });
+		expect(collection()).toHaveFocus();
+
+		await fireEvent.keyDown(collection(), { key: "ArrowRight" });
 		expect(settings()).toHaveFocus();
 
 		await fireEvent.keyDown(settings(), { key: "ArrowLeft" });
-		expect(leaderboard()).toHaveFocus();
+		expect(collection()).toHaveFocus();
 	});
 
 	it("arrow down and up move focus by one row of 3 columns and stay put when no tile exists there", async () => {
@@ -117,13 +124,13 @@ describe("MenuGrid", () => {
 		expect(settings()).toHaveFocus();
 
 		await fireEvent.keyDown(settings(), { key: "End" });
-		expect(leaderboard()).toHaveFocus();
+		expect(collection()).toHaveFocus();
 
-		await fireEvent.keyDown(leaderboard(), { key: "ArrowDown" });
-		expect(leaderboard()).toHaveFocus();
+		await fireEvent.keyDown(collection(), { key: "ArrowDown" });
+		expect(collection()).toHaveFocus();
 
-		await fireEvent.keyDown(leaderboard(), { key: "ArrowUp" });
-		expect(leaderboard()).toHaveFocus();
+		await fireEvent.keyDown(collection(), { key: "ArrowUp" });
+		expect(collection()).toHaveFocus();
 	});
 
 	it("home and end focus the first and last enabled tile", async () => {
@@ -131,9 +138,9 @@ describe("MenuGrid", () => {
 		await tick();
 
 		await fireEvent.keyDown(settings(), { key: "End" });
-		expect(leaderboard()).toHaveFocus();
+		expect(collection()).toHaveFocus();
 
-		await fireEvent.keyDown(leaderboard(), { key: "Home" });
+		await fireEvent.keyDown(collection(), { key: "Home" });
 		expect(settings()).toHaveFocus();
 	});
 
@@ -152,7 +159,7 @@ describe("MenuGrid", () => {
 		render(MenuGrid);
 
 		const labels = document.querySelectorAll<HTMLElement>(".menu-tile-label");
-		expect(labels).toHaveLength(2);
+		expect(labels).toHaveLength(3);
 		for (const label of labels) {
 			expect(label.style.fontSize).toMatch(/^\d+(\.\d+)?px$/);
 		}
