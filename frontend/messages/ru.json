@@ -544,6 +544,7 @@
 	"shop_error_unknown_item": "Этого товара не существует.",
 	"shop_error_guest": "Зарегистрируйтесь, чтобы купить.",
 	"shop_error_network": "Не удалось подключиться к серверу. Попробуйте ещё раз.",
+	"shop_error_price_changed": "Цена изменилась. Проверьте новую цену и подтвердите ещё раз.",
 	"shop_rarity_common": "Обычное",
 	"shop_rarity_basic": "Базовое",
 	"shop_rarity_special": "Особое",
@@ -654,5 +655,8 @@
 	"collection_palette_buy": "Купить палитру",
 	"collection_palette_trying": "Примерка этого цвета",
 	"wardrobe_swatch_try_locked": "Закрытый цвет: нажмите, чтобы примерить",
-	"wardrobe_swatch_locked": "Закрытый цвет"
+	"wardrobe_swatch_locked": "Закрытый цвет",
+	"content_update_available": "Содержимое магазина обновлено. Обновите страницу, чтобы увидеть его.",
+	"content_update_refresh": "Обновить",
+	"content_update_dismiss": "Скрыть"
 }

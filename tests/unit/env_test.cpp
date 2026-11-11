@@ -16,6 +16,18 @@ TEST_CASE("accepts a dev configuration") {
     unsetenv("UNI_ENV");
     CHECK_NOTHROW(ValidateBootConfigOrThrow());
 }
+TEST_CASE("rejects a short publish token and accepts a long or absent one") {
+    setenv("JWT_SECRET", std::string(32, 'a').c_str(), 1);
+    setenv("PASSWORD_PEPPER", "pepper", 1);
+    setenv("EMAIL_MODE", "dev", 1);
+    unsetenv("UNI_ENV");
+    setenv("UNI_PUBLISH_TOKEN", "too-short", 1);
+    CHECK_THROWS_AS(ValidateBootConfigOrThrow(), std::runtime_error);
+    setenv("UNI_PUBLISH_TOKEN", std::string(32, 't').c_str(), 1);
+    CHECK_NOTHROW(ValidateBootConfigOrThrow());
+    unsetenv("UNI_PUBLISH_TOKEN");
+    CHECK_NOTHROW(ValidateBootConfigOrThrow());
+}
 TEST_CASE("rejects production without live email") {
     setenv("JWT_SECRET", std::string(32, 'a').c_str(), 1);
     setenv("PASSWORD_PEPPER", "pepper", 1);

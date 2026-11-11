@@ -9,10 +9,19 @@ import type { CatalogueItem, CosmeticSlot, Palette, Swatch } from "$lib/avatar/t
 
 /** Why a purchase failed. `network` means the request never produced a usable answer. */
 export type BuyFailure =
-	"insufficient_cash" | "already_owned" | "not_available" | "unknown_item" | "guest" | "network";
+	| "insufficient_cash"
+	| "already_owned"
+	| "not_available"
+	| "unknown_item"
+	| "guest"
+	| "price_changed"
+	| "network";
 
 /** The outcome of a purchase: the new balance, or a reason it did not happen. */
-export type BuyResult = { ok: true; balance: number } | { ok: false; reason: BuyFailure };
+export type BuyResult =
+	| { ok: true; balance: number }
+	| { ok: false; reason: Exclude<BuyFailure, "price_changed"> }
+	| { ok: false; reason: "price_changed"; price: number };
 
 /** One row of the 7-day popular shelf. */
 export interface PopularItem {
@@ -39,7 +48,11 @@ export type PopularResult = { ok: true; items: PopularItem[] } | { ok: false; co
 export interface ShopBackend {
 	readonly balance: number;
 	readonly owned: ReadonlySet<string>;
-	buy(itemId: string): Promise<BuyResult>;
+	/**
+	 * Buys the item. `expectedPrice` is the price the player saw; a server whose
+	 * price differs refuses with `price_changed` and charges nothing.
+	 */
+	buy(itemId: string, expectedPrice?: number): Promise<BuyResult>;
 	/** Reads the account's wishlist. Absent on backends without one. */
 	wishlist?(): Promise<WishlistResult>;
 	/** Adds the item when missing, removes it otherwise. */

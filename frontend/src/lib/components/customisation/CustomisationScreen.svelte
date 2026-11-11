@@ -7,6 +7,7 @@
      The nav's Back first closes an open purchase modal, then leaves an open
      avatar slot, then the screen. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import { onMount, untrack } from "svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import AvatarSection from "$components/collection/AvatarSection.svelte";
@@ -45,7 +46,7 @@
 	const TABLE_SECTIONS = new Set<CollectionSection>(["cards", "board", "background", "rules"]);
 
 	const catalogue = getCatalogue();
-	const nowMs = Date.now();
+	const nowMs = serverNow();
 	const locale = $derived(storeI18n.locale);
 	const guest = $derived(storeAuth.isGuest);
 	const section = $derived(storeShopSpace.section);
@@ -62,6 +63,8 @@
 	let confirming = $state<ShopEntry | null>(null);
 	let buying = $state(false);
 	let buyError = $state<BuyFailure | null>(null);
+	let changedPrice = $state(0);
+	const priceOverride = $derived(buyError === "price_changed" ? changedPrice : null);
 
 	/** Bumped after a fetch or a purchase, so the owned list is read again. */
 	let ownedVersion = $state(0);
@@ -231,16 +234,17 @@
 	}
 
 	/** CONFIRM: buy the item and close on success, else keep the reason. */
-	async function confirmPurchase(): Promise<void> {
+	async function confirmPurchase(shownPrice: number): Promise<void> {
 		const item = confirming;
 		if (!item || buying) return;
 
 		buying = true;
-		const result = await storeShop.buy(item.id);
+		const result = await storeShop.buy(item.id, shownPrice);
 		buying = false;
 
 		if (!result.ok) {
 			buyError = result.reason;
+			if (result.reason === "price_changed") changedPrice = result.price;
 			return;
 		}
 		ownedVersion++;
@@ -405,6 +409,7 @@
 		loadout={storefrontBase(storeAvatar.loadout)}
 		pending={buying}
 		error={buyError}
+		{priceOverride}
 		onconfirm={confirmPurchase}
 		oncancel={closeConfirm}
 		onregister={registerFromCollection}

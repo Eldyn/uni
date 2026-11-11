@@ -31,6 +31,7 @@
 </script>
 
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import AvatarFit from "$components/common/AvatarFit.svelte";
 	import PriceTag from "$components/shop/PriceTag.svelte";
 	import RarityFrame from "$components/shop/RarityFrame.svelte";
@@ -45,7 +46,7 @@
 		selected,
 		loadout,
 		onselect,
-		nowMs = Date.now()
+		nowMs = serverNow()
 	}: {
 		item: CatalogueItem;
 		owned: boolean;

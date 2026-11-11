@@ -1,6 +1,7 @@
 <script lang="ts">
 	import MainScreen from "./lib/components/MainScreen.svelte";
 	import Toast from "./lib/components/common/Toast.svelte";
+	import ContentUpdateNotice from "./lib/components/common/ContentUpdateNotice.svelte";
 	import TooltipStack from "./lib/components/common/TooltipStack.svelte";
 	import ChatDock from "$components/chat/ChatDock.svelte";
 	import ShellFrame from "./lib/components/shell/ShellFrame.svelte";
@@ -226,6 +227,7 @@
 
 <div id="svelte-root">
 	<Toast />
+	<ContentUpdateNotice />
 	<TooltipStack />
 	<ChatDock />
 

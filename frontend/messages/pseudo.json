@@ -544,6 +544,7 @@
 	"shop_error_unknown_item": "[Thîš îtém döéš ñöt éxîšt.~~~~~~~~~~~~]",
 	"shop_error_guest": "[Régîštér tö büý.~~~~~~~~~]",
 	"shop_error_network": "[Çöüld ñöt réåçh thé šérvér. Trý ågåîñ ågåîñ.~~~~~~~~~~~~~~]",
+	"shop_error_price_changed": "[Thé þrîçé çhåñgéd. Çhéçk thé ñéw þrîçé åñd çöñfîrm ågåîñ.~~~~~~~~~~~~~~~~]",
 	"shop_rarity_common": "[Çömmöñ~~~~~]",
 	"shop_rarity_basic": "[Bàšîç~~~~~]",
 	"shop_rarity_special": "[Špèçîàl~~~~~~]",
@@ -654,5 +655,8 @@
 	"collection_palette_buy": "[Büý pàlèttè~~~~~~]",
 	"collection_palette_trying": "[Tŕýîñg thîš çölöür~~~~~~~]",
 	"wardrobe_swatch_try_locked": "[Löçkéd çölöür: tàp tö tŕý ît öñ~~~~~~~~~~~~]",
-	"wardrobe_swatch_locked": "[Löçkéd çölöür~~~~~]"
+	"wardrobe_swatch_locked": "[Löçkéd çölöür~~~~~]",
+	"content_update_available": "[Shöp çöñtéñt üpdåtéd. Réfréšh tö šéé ît.~~~~~~~~~~~~~~]",
+	"content_update_refresh": "[Réfréšh~~~~]",
+	"content_update_dismiss": "[Dîšmîšš~~~~]"
 }

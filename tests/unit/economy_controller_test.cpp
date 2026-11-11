@@ -467,6 +467,48 @@ TEST_CASE("economy controller: buy succeeds and returns the new balance") {
     CHECK(res.body["balance"] == 150);
 }
 
+TEST_CASE("economy controller: a stale expected_price is 409 price_changed and free") {
+    EconomyTestServer server;
+    const TestUser user = RegisterUser(Name("stale"));
+    REQUIRE(server.economy->Credit(user.username, 250, "grant", "seed", 1000));
+
+    const auto stale = Curl("POST", kBuyPath, user.cookies,
+                            json{{"item", "uni:hat_cap"},
+                                 {"request_id", "req-stale"},
+                                 {"expected_price", 50}}
+                                .dump());
+    REQUIRE(stale.status == 409);
+    CHECK(stale.body["error"] == "price_changed");
+    CHECK(stale.body["price"] == 100);
+    CHECK(server.economy->Balance(user.username) == 250);
+    CHECK(server.economy->Recent(user.username).size() == 1);
+
+    const auto fresh = Curl("POST", kBuyPath, user.cookies,
+                            json{{"item", "uni:hat_cap"},
+                                 {"request_id", "req-fresh"},
+                                 {"expected_price", 100}}
+                                .dump());
+    REQUIRE(fresh.status == 200);
+    CHECK(fresh.body["balance"] == 150);
+}
+
+TEST_CASE("economy controller: a bad expected_price is 400 bad_json") {
+    EconomyTestServer server;
+    const TestUser user = RegisterUser(Name("badprice"));
+    REQUIRE(server.economy->Credit(user.username, 250, "grant", "seed", 1000));
+
+    for (const json& bad : {json(-1), json("80"), json(8.5)}) {
+        const auto res = Curl("POST", kBuyPath, user.cookies,
+                              json{{"item", "uni:hat_cap"},
+                                   {"request_id", "req-badprice"},
+                                   {"expected_price", bad}}
+                                  .dump());
+        CHECK(res.status == 400);
+        CHECK(res.body["error"] == "bad_json");
+    }
+    CHECK(server.economy->Balance(user.username) == 250);
+}
+
 TEST_CASE("economy controller: buy with a bad body is 400 bad_json") {
     EconomyTestServer server;
     const TestUser user = RegisterUser(Name("badjson"));

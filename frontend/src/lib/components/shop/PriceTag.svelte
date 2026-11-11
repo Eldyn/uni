@@ -1,6 +1,7 @@
 <!-- An item price: the Blank icon and the current price, with the struck list
      price and the percent-off flag while the item's sale window is open. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import { shopItemText } from "$components/shop/ItemCard.svelte";
 	import { activeSale } from "$lib/avatar/catalogue";
@@ -10,21 +11,26 @@
 
 	let {
 		item,
-		nowMs = Date.now()
+		nowMs = serverNow(),
+		priceOverride = null
 	}: {
 		item: CatalogueItem | RuleSetItem;
 		nowMs?: number;
+		/** The price the server now charges, shown instead of the catalogue price. */
+		priceOverride?: number | null;
 	} = $props();
 
 	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", storeI18n.locale));
-	const sale = $derived("mods" in item ? null : activeSale(item, nowMs));
+	const sale = $derived("mods" in item || priceOverride !== null ? null : activeSale(item, nowMs));
 </script>
 
 {#if sale}
 	<s class="price-old">{item.price}</s>
 	<span class="sale-flag pixel-bordered">-{sale.percentOff}%</span>
 {/if}
-<span class="price-current"><BlankIcon label={currencyName} />{sale?.price ?? item.price}</span>
+<span class="price-current"
+	><BlankIcon label={currencyName} />{priceOverride ?? sale?.price ?? item.price}</span
+>
 
 <style>
 	.price-old {

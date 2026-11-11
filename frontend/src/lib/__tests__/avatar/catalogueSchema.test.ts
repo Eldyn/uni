@@ -63,6 +63,20 @@ function items(catalogue: Record<string, unknown>): Record<string, unknown>[] {
 	return catalogue.items as Record<string, unknown>[];
 }
 
+function addPaidItem(catalogue: Record<string, unknown>): Record<string, unknown> {
+	const paid = {
+		id: "uni:eyes_paid",
+		slot: "eyes",
+		name: "Paid eyes",
+		asset: { kind: "strip", path: "eyes/uni_eyes_paid.png" },
+		regions: 1,
+		rarity: "common",
+		price: 100
+	};
+	items(catalogue).push(paid);
+	return paid;
+}
+
 describe("parseCatalogue", () => {
 	it("keeps a secret item's hint so the shop can leave it out", () => {
 		const raw = validCatalogue();
@@ -323,6 +337,98 @@ describe("parseCatalogue", () => {
 		items(catalogue)[1].available_from = "2027-01-01T00:00:00Z";
 		items(catalogue)[1].available_until = "2026-01-01T00:00:00Z";
 		expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
+	});
+
+	describe("dates the server also checks", () => {
+		const badDates = [
+			"2026-02-30T00:00:00Z",
+			"2026-01-01T24:00:00Z",
+			"2026-01-01",
+			"2026-01-01T00:00:00.000Z",
+			"2026-01-01T00:00:00+01:00",
+			"tomorrow"
+		];
+
+		for (const field of ["available_from", "available_until", "added"]) {
+			it.each(badDates)(`rejects ${field} %s`, (value) => {
+				const catalogue = validCatalogue();
+				items(catalogue)[1][field] = value;
+				expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
+			});
+
+			it(`accepts a strict ${field}`, () => {
+				const catalogue = validCatalogue();
+				items(catalogue)[1][field] = "2026-12-01T00:00:00Z";
+				expect(() => parseCatalogue(catalogue)).not.toThrow();
+			});
+		}
+	});
+
+	it("accepts a content-addressed asset path", () => {
+		const catalogue = validCatalogue();
+		items(catalogue)[1].asset = {
+			...(items(catalogue)[1].asset as object),
+			path: `content:${"a".repeat(64)}`
+		};
+		expect(() => parseCatalogue(catalogue)).not.toThrow();
+	});
+
+	describe("secret", () => {
+		it.each([null, true, {}, { hint: 3 }, "hint"])("rejects secret %j", (value) => {
+			const catalogue = validCatalogue();
+			items(catalogue)[1].secret = value;
+			expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
+		});
+	});
+
+	describe("min_client and requires", () => {
+		it("accepts both on an item and a palette", () => {
+			const catalogue = validCatalogue();
+			const paid = addPaidItem(catalogue);
+			paid.min_client = "0.7.0";
+			paid.requires = ["neon"];
+			const palettes = catalogue.palettes as Record<string, unknown>[];
+			palettes.push({
+				id: "uni:neon",
+				name: "Neon",
+				price: 250,
+				min_client: "1.0.12",
+				requires: ["neon"],
+				swatches: [{ id: "uni:neon_green", hex: "#00ff00" }]
+			});
+			expect(() => parseCatalogue(catalogue)).not.toThrow();
+		});
+
+		it.each(["0.7", "v0.7.0", "0.7.0-rc.1", "0.7.0 ", 7, null])(
+			"rejects min_client %j",
+			(value) => {
+				const catalogue = validCatalogue();
+				addPaidItem(catalogue).min_client = value;
+				expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
+			}
+		);
+
+		it.each([[[["neon", ""]]], ["neon"], [[3]], [null]])("rejects requires %j", (value) => {
+			const catalogue = validCatalogue();
+			addPaidItem(catalogue).requires = value;
+			expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
+		});
+
+		it("rejects both on a starter item", () => {
+			for (const gate of [{ min_client: "0.7.0" }, { requires: ["neon"] }]) {
+				const catalogue = validCatalogue();
+				Object.assign(items(catalogue)[0], gate);
+				expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
+			}
+		});
+
+		it("rejects both on a starter palette", () => {
+			const catalogue = validCatalogue();
+			Object.assign((catalogue.palettes as Record<string, unknown>[])[0], {
+				min_client: "0.7.0"
+			});
+			expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
+		});
 	});
 
 	it("rejects a swatch id duplicated across palettes", () => {

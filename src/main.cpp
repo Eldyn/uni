@@ -4,6 +4,8 @@
 #include <common/env.hpp>
 #include <common/http.hpp>
 #include <common/ws.hpp>
+#include <content/content_boot.hpp>
+#include <content/content_store.hpp>
 #include <common/email_queue.hpp>
 #include <common/email_sender.hpp>
 #include <controllers/auth_controller.hpp>
@@ -11,6 +13,7 @@
 #include <controllers/economy_controller.hpp>
 #include <controllers/password_reset_controller.hpp>
 #include <controllers/chat_controller.hpp>
+#include <controllers/content_controller.hpp>
 #include <controllers/friend_controller.hpp>
 #include <controllers/lobby_controller.hpp>
 #include <controllers/match_controller.hpp>
@@ -22,6 +25,10 @@
 #include <nlohmann/json_fwd.hpp>
 #include <transport/presence_registry.hpp>
 #include <webserver.hpp>
+
+#include <filesystem>
+#include <iostream>
+#include <string>
 
 // Mirrors the UNI_HAS_LIBCURL switch in src/common/email_sender.cpp: only
 // uni_server links libcurl (BrevoEmailSender), so curl_global_init/cleanup
@@ -35,7 +42,29 @@
 
 using json = nlohmann::json;
 
-int main() {
+namespace {
+
+// INFO: `uni_server --validate-content <bundle.json>` runs the full boot
+//       validation on a bundle and exits, so a publish can be dry-run on the
+//       host before it is staged. Assets are looked up in UNI_CONTENT_DIR.
+int RunValidateContent(const char* bundle_file) {
+    Env::Load(".env");
+    const std::string error = uni::content::ValidateBundleFile(
+        bundle_file, Env::Get("UNI_CONTENT_DIR", "content"));
+    if (!error.empty()) {
+        std::cerr << "invalid: " << error << "\n";
+        return 1;
+    }
+    std::cout << "ok\n";
+    return 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[1]) == "--validate-content") {
+        return RunValidateContent(argv[2]);
+    }
 #if UNI_HAS_LIBCURL
     // curl_global_init/cleanup are not thread-safe against concurrent calls
     // and must run exactly once per process, before any thread may call into
@@ -51,10 +80,10 @@ int main() {
         // INFO: the avatar catalogue is repo data; a missing or invalid file is
         //       a deployment error, so the load aborts start-up with a clear
         //       message instead of serving a half-working wardrobe.
-        uni::avatar::Catalogue::LoadGlobal();
         // INFO: rule sets live next to the avatar catalogue and gate what a
-        //       host may enable, so a bad rules folder is also fatal.
-        uni::avatar::RuleCatalogue::LoadGlobal();
+        //       host may enable. A published content version is tried first
+        //       (active, then last_good); the repo tree is the last resort.
+        uni::content::LoadActiveOrFallback();
 
         const int         port          = std::stoi(Env::Get("PORT", "9999"));
         const std::string db_path       = Env::Get("DB_PATH", "uni.sqlite");
@@ -101,6 +130,9 @@ int main() {
                                    const json& loadout) {
             lobby.BroadcastLoadoutChanged(username, loadout);
         };
+        uni::content::ContentStore content_store{
+            std::filesystem::path(Env::Get("UNI_CONTENT_DIR", "content"))};
+        ContentController content_controller(server.GetHTTPRouter(), content_store);
         EconomyController economy_controller(server.GetHTTPRouter(), economy);
         MatchController  game(server.GetActionRouter(), server.GetBroadcaster(),
                               server.GetTimerService(), lobby);

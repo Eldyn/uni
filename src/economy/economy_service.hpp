@@ -71,12 +71,18 @@ enum class BuyStatus {
     kAlreadyOwned,
     kInsufficient,
     kNoAccount,
+    kPriceChanged,
 };
 
-/** @brief A buy's status and the balance after it (unchanged on failure). */
+/**
+ * @brief A buy's status and the balance after it (unchanged on failure).
+ *
+ * `price` is the price now in force; it is set only with `kPriceChanged`.
+ */
 struct BuyResult {
     BuyStatus status;
     std::int64_t balance;
+    int price = 0;
 };
 
 /** @brief One row of the most-bought ranking, with its public wishlist count. */
@@ -120,9 +126,13 @@ class EconomyService : public uni::avatar::IOwnership {
      * One transaction checks the catalogues, ownership and balance, then writes
      * the ledger row, the ownership row and the balance together. A replay of
      * `request_id` returns the stored balance with `kOk`.
+     *
+     * When `expected_price` is set and differs from the price in force, the
+     * buy charges nothing and returns `kPriceChanged` with the new price.
      */
     BuyResult Buy(const std::string& username, const std::string& item_id,
-                  const std::string& request_id, std::int64_t now);
+                  const std::string& request_id, std::int64_t now,
+                  std::optional<int> expected_price = std::nullopt);
 
     /**
      * @brief Ownership without payment, once per item.

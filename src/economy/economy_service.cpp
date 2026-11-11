@@ -135,7 +135,8 @@ bool EconomyService::Credit(const std::string& username, std::int64_t amount,
 
 BuyResult EconomyService::Buy(const std::string& username,
                               const std::string& item_id,
-                              const std::string& request_id, std::int64_t now) {
+                              const std::string& request_id, std::int64_t now,
+                              std::optional<int> expected_price) {
     TransactionGuard tx(db_);
     if (!tx.Ok()) return BuyResult{BuyStatus::kNoAccount, 0};
 
@@ -192,6 +193,9 @@ BuyResult EconomyService::Buy(const std::string& username,
                                          : catalogue_.PriceAt(item_id, now);
     if (!price.has_value()) {
         return BuyResult{BuyStatus::kNotAvailable, user->balance};
+    }
+    if (expected_price.has_value() && *expected_price != *price) {
+        return BuyResult{BuyStatus::kPriceChanged, user->balance, *price};
     }
     if (user->balance < *price) {
         return BuyResult{BuyStatus::kInsufficient, user->balance};

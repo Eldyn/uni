@@ -544,6 +544,7 @@
 	"shop_error_unknown_item": "Dieser Artikel existiert nicht.",
 	"shop_error_guest": "Zum Kaufen registrieren.",
 	"shop_error_network": "Der Server ist nicht erreichbar. Versuch es erneut.",
+	"shop_error_price_changed": "Der Preis hat sich geändert. Prüfe den neuen Preis und bestätige erneut.",
 	"shop_rarity_common": "Gewöhnlich",
 	"shop_rarity_basic": "Basis",
 	"shop_rarity_special": "Spezial",
@@ -654,5 +655,8 @@
 	"collection_palette_buy": "Palette kaufen",
 	"collection_palette_trying": "Diese Farbe wird anprobiert",
 	"wardrobe_swatch_try_locked": "Gesperrte Farbe: zum Anprobieren tippen",
-	"wardrobe_swatch_locked": "Gesperrte Farbe"
+	"wardrobe_swatch_locked": "Gesperrte Farbe",
+	"content_update_available": "Shop-Inhalte aktualisiert. Neu laden, um sie zu sehen.",
+	"content_update_refresh": "Neu laden",
+	"content_update_dismiss": "Schließen"
 }

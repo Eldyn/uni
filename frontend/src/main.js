@@ -3,6 +3,7 @@ import "pixelarticons/fonts/pixelart-icons-font.css";
 import "./app.css";
 import App from "./App.svelte";
 import { getLocale } from "./lib/paraglide/runtime.js";
+import { initLiveContent } from "./lib/content/liveContent";
 import { loadLocale } from "./lib/utils/localeLoader";
 
 // The static #seo-splash markup inside #app is real, crawlable content —
@@ -18,6 +19,10 @@ appRoot.after(mountTarget);
 // The persisted locale's translations are fetched on demand, so they must be
 // in before the first render or the app would paint in the base language.
 await loadLocale(getLocale());
+
+// Cached live shop content must be installed before any screen reads the
+// catalogue; the call never throws and waits at most the storage budget.
+await initLiveContent();
 
 const app = mount(App, { target: mountTarget });
 

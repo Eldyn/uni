@@ -7,5 +7,9 @@ export const BUY_FAILURE_TEXT: Record<BuyFailure, [key: string, fallback: string
 	not_available: ["shop_error_not_available", "This item is no longer available."],
 	unknown_item: ["shop_error_unknown_item", "This item does not exist."],
 	guest: ["shop_error_guest", "Register to buy."],
+	price_changed: [
+		"shop_error_price_changed",
+		"The price changed. Check the new price and confirm again."
+	],
 	network: ["shop_error_network", "Could not reach the server. Try again."]
 };

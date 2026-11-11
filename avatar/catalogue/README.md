@@ -430,3 +430,35 @@ edit is enough to test through a server restart.
 - **`sale` is display-only** until the server charges the sale price.
 - **Typos are silent.** Both loaders ignore unknown keys.
 - **Rule-set windows are unix seconds.** Item windows are ISO strings.
+
+## 13. Publishing live content
+
+`npm run content:publish` sends this folder to a running server as one
+version, so shop content changes without a release. The server needs
+`UNI_PUBLISH_TOKEN` (at least 32 bytes); without it the routes answer 404.
+
+```sh
+cd frontend
+export UNI_PUBLISH_TOKEN=...            # the same secret the server has
+npm run content:publish -- --dry-run    # build and validate, send nothing
+npm run content:publish -- --url https://host           # upload and stage
+npm run content:publish -- --url https://host --activate  # also activate
+npm run content:publish -- --url https://host --rollback  # previous version
+```
+
+- The CLI merges the folder (items, palettes, `featured.json` as `curation`,
+  `rules/`), hashes each PNG and rewrites `asset.path` and `asset.masks[]` to
+  `content:<sha256>`. It validates with the same zod schema the client uses
+  before it sends anything. Folder assets (`card_face`) and non-PNG files
+  stay built-in paths.
+- It uploads only the PNGs the server lacks (`HEAD /content/a/<sha>.png`,
+  then `PUT /content/admin/a/<sha>`), then `POST /content/admin/versions`.
+  A `422` prints the server errors and exits 1. The server assigns the
+  version number.
+- Activation and rollback take effect at the next server restart.
+- Rules the server and the schema share: dates are `YYYY-MM-DDTHH:MM:SSZ` and
+  must be real calendar times (`sale.from/until`, `available_from/until`);
+  `secret` is absent or `{ "hint": "..." }`; `min_client` is `major.minor.patch`;
+  `requires` is a list of non-empty feature names; starters cannot set
+  `min_client` or `requires`. `tests/fixtures/content/{valid,invalid}` holds
+  the shared cases.
