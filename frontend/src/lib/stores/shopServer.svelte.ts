@@ -333,9 +333,9 @@ export class ShopServer implements ShopBackend, SessionStore {
 	/**
 	 * @brief Equips `item` in `slot` over `PUT /cosmetics/me`.
 	 * @param slot The slot to equip into.
-	 * @param item The owned cosmetic's id.
+	 * @param item The owned cosmetic's id, or null for the default look.
 	 */
-	equipCosmetic(slot: CosmeticSlot, item: string): Promise<CosmeticsResult> {
+	equipCosmetic(slot: CosmeticSlot, item: string | null): Promise<CosmeticsResult> {
 		return this.#sendCosmetics("PUT", { slot, item });
 	}
 
@@ -437,7 +437,7 @@ export class ShopServer implements ShopBackend, SessionStore {
 	 */
 	async #sendCosmetics(
 		method: string,
-		body?: { slot: CosmeticSlot; item: string }
+		body?: { slot: CosmeticSlot; item: string | null }
 	): Promise<CosmeticsResult> {
 		try {
 			const res = await fetch(COSMETICS_URL, {

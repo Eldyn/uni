@@ -56,9 +56,9 @@ class StoreCosmetics implements SessionStore {
 	 * The slot switches before the request resolves and rolls back to its
 	 * previous value when the server rejects it.
 	 * @param slot The slot to equip into.
-	 * @param item The owned cosmetic's id.
+	 * @param item The owned cosmetic's id, or null for the default look.
 	 */
-	async equip(slot: CosmeticSlot, item: string): Promise<EquipResult> {
+	async equip(slot: CosmeticSlot, item: string | null): Promise<EquipResult> {
 		const previous = this.slots;
 		this.slots = { ...previous, [slot]: item };
 
@@ -71,6 +71,14 @@ class StoreCosmetics implements SessionStore {
 		this.slots = result.slots;
 		this.status = "ready";
 		return { ok: true };
+	}
+
+	/**
+	 * @brief Takes the item off `slot`, so the game shows the default look.
+	 * Optimistic like `equip`, with the same rollback.
+	 */
+	unequip(slot: CosmeticSlot): Promise<EquipResult> {
+		return this.equip(slot, null);
 	}
 
 	/** @brief Clears the previous account's cosmetics on logout. */

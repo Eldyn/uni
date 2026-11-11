@@ -93,8 +93,8 @@ export interface ShopBackend {
 	popular?(days?: number): Promise<PopularResult>;
 	/** Reads the account's equipped cosmetics. Absent on backends without them. */
 	cosmetics?(): Promise<CosmeticsResult>;
-	/** Equips `item` in `slot` and returns the new slots. */
-	equipCosmetic?(slot: CosmeticSlot, item: string): Promise<CosmeticsResult>;
+	/** Equips `item` in `slot`, or clears it for a null `item`; returns the new slots. */
+	equipCosmetic?(slot: CosmeticSlot, item: string | null): Promise<CosmeticsResult>;
 	/** Lists the enabled Blanks providers. Absent on backends without them. */
 	blanksStatus?(): Promise<BlanksStatusResult>;
 	/** Claims the provider's reward; `proof` is what its verifier checks. */
