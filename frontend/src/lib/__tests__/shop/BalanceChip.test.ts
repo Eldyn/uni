@@ -8,6 +8,13 @@ import chipSource from "../../components/shop/BalanceChip.svelte?raw";
 
 afterEach(cleanup);
 
+function cssRule(selector: string): string {
+	const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	return [...chipSource.matchAll(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, "g"))]
+		.map((match) => match[1])
+		.join("\n");
+}
+
 describe("BalanceChip", () => {
 	it("shows the balance with the Blank icon", () => {
 		const { container } = render(BalanceChip, { props: { balance: 320 } });
@@ -56,5 +63,27 @@ describe("BalanceChip", () => {
 
 		const button = screen.getByRole("button", { name: "Get Blanks" });
 		expect(button.querySelector(".shop-balance-add-box")).toBeInTheDocument();
+	});
+
+	it("draws the box with the shared pixel-bordered style, not a clipped border", () => {
+		render(BalanceChip, { props: { balance: 320, onadd: vi.fn() } });
+
+		const box = screen.getByRole("button", { name: "Get Blanks" }).firstElementChild;
+		expect(box).toHaveClass("shop-balance-add-box", "pixel-bordered");
+		expect(box).not.toHaveClass("pixel-corners");
+
+		const boxRule = cssRule(".shop-balance-add-box");
+		expect(boxRule).toMatch(/--pc-border:\s*var\(--accent\)/);
+		expect(boxRule).toMatch(/--pc-fill:\s*var\(--surface-deep\)/);
+		expect(boxRule).not.toMatch(/clip-path|\sborder:/);
+	});
+
+	it("fills the box on hover and draws keyboard focus inside it", () => {
+		expect(cssRule(".shop-balance-add:hover .shop-balance-add-box")).toMatch(
+			/--pc-fill:\s*var\(--accent\)/
+		);
+		const focusRule = cssRule(".shop-balance-add:focus-visible .shop-balance-add-box");
+		expect(focusRule).toMatch(/--pc-border:\s*var\(--text-h\)/);
+		expect(focusRule).toMatch(/--pc-width:\s*4px/);
 	});
 });

@@ -135,6 +135,19 @@ describe("PaletteView", () => {
 		expect(bar).toMatch(/padding-inline-end:\s*var\(--chat-launcher-reserve\)/);
 	});
 
+	it("draws no box behind the action bar and lets clicks through its gaps", () => {
+		const bar = cssBlock(viewSource, ".action-bar");
+		expect(bar).not.toMatch(/background|border|box-shadow/);
+		expect(bar).toMatch(/pointer-events:\s*none/);
+		expect(cssBlock(viewSource, ".action-bar > *")).toMatch(/pointer-events:\s*auto/);
+	});
+
+	it("keeps the disabled Owned button opaque over the shader backdrop", () => {
+		const owned = cssBlock(viewSource, ".item-action:disabled");
+		expect(owned).toMatch(/opacity:\s*1/);
+		expect(owned).toMatch(/background:\s*color-mix\(/);
+	});
+
 	it("keeps the avatar stage frameless", () => {
 		const stage = cssBlock(viewSource, ".view-stage");
 		expect(stage).not.toMatch(/border|background|box-shadow/);

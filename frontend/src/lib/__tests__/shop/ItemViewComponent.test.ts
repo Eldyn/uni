@@ -430,6 +430,26 @@ describe("ItemView source", () => {
 		);
 	});
 
+	it("draws no box behind the action bar and lets clicks through its gaps", () => {
+		const bar = viewSource.match(/\n\t\.action-bar\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(bar).toMatch(/position:\s*sticky/);
+		expect(bar).not.toMatch(/background|border|box-shadow/);
+		expect(bar).toMatch(/pointer-events:\s*none/);
+		expect(viewSource).toMatch(/\.action-bar > \*\s*\{[^}]*pointer-events:\s*auto/);
+	});
+
+	it("keeps the disabled Owned button opaque over the shader backdrop", () => {
+		const owned = viewSource.match(/\.item-action:disabled\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(owned).toMatch(/opacity:\s*1/);
+		expect(owned).toMatch(/background:\s*color-mix\(/);
+	});
+
+	it("keeps the wishlist toggle on an opaque pixel-bordered fill", () => {
+		const toggle = viewSource.match(/\.wishlist-toggle\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(toggle).toMatch(/--pc-fill:\s*var\(--surface\)/);
+		expect(viewSource).toMatch(/class="wishlist-toggle pixel-bordered"/);
+	});
+
 	it("draws no focus ring on the programmatically focused title", () => {
 		expect(viewSource).toMatch(
 			/\.view-name:focus,\s*\.view-name:focus-visible\s*\{[^}]*outline:\s*none/

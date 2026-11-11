@@ -135,6 +135,20 @@ describe("TopBar", () => {
 		expect(storeNavigation.goto).toHaveBeenCalledWith(target, { replace: true });
 	});
 
+	it.each(["shop", "collection"])(
+		"puts the swap before the %s title, so the title length cannot move it",
+		(current) => {
+			navState.current = current;
+			render(TopBar);
+
+			const swap = screen.getByRole("button", { name: /^Switch to/ });
+			const title = screen.getByRole("heading", { level: 1 });
+			expect(swap.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+			expect(swap.parentElement).toHaveClass("shell-topbar-swap-slot");
+			expect(swap.parentElement).not.toContainElement(title);
+		}
+	);
+
 	it.each(["main", "decks"])("has no title swap on %s", (current) => {
 		navState.current = current;
 		render(TopBar);
@@ -341,6 +355,15 @@ describe("TopBar title CSS", () => {
 			expect(stateRule).toMatch(/border-color:\s*var\(--accent\)/);
 			expect(stateRule).toMatch(/color:\s*var\(--accent\)/);
 		}
+	});
+
+	it("gives the swap a fixed 44px slot that never grows or shrinks", () => {
+		const slotRule = rulesFor(".shell-topbar-swap-slot").join("\n");
+		expect(slotRule).toMatch(/flex:\s*none/);
+		expect(slotRule).toMatch(/width:\s*44px/);
+		const swapRule = rulesFor(".shell-topbar-swap").join("\n");
+		expect(swapRule).toMatch(/\bwidth:\s*44px/);
+		expect(swapRule).toMatch(/\bheight:\s*44px/);
 	});
 
 	it("draws the swap glyph at 24px or more on the bottom-bar layout", () => {
