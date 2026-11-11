@@ -122,10 +122,16 @@ void ReadItemBody(AppResponse* res,
     });
 }
 
-/** @brief Read a capped `{ slot, item }` body and hand both to `next`. */
+/**
+ * @brief Read a capped `{ slot, item }` body and hand both to `next`.
+ *
+ * `item` is a non-empty id, or `null` to clear the slot back to the default
+ * look; a missing `item` is rejected.
+ */
 void ReadCosmeticBody(
     AppResponse* res,
-    std::function<void(const std::string&, const std::string&)> next) {
+    std::function<void(const std::string&, const std::optional<std::string>&)>
+        next) {
     http::ReadBody(res, kReadBodyCapBytes,
                    [res, next = std::move(next)](const std::string& body) {
         if (body.size() > kMaxWriteBytes) {
@@ -135,17 +141,21 @@ void ReadCosmeticBody(
         }
 
         const json request = json::parse(body, nullptr, false);
+        const bool has_item = request.is_object() && request.contains("item");
+        const bool item_is_id = has_item && request["item"].is_string();
+        const bool item_is_clear = has_item && request["item"].is_null();
         if (request.is_discarded() || !request.is_object() ||
             !request.contains("slot") || !request["slot"].is_string() ||
-            !request.contains("item") || !request["item"].is_string()) {
+            !(item_is_id || item_is_clear)) {
             WriteError(res, "400 Bad Request", "bad_json",
                        "body must be {slot, item}");
             return;
         }
 
         const std::string slot = request["slot"].get<std::string>();
-        const std::string item = request["item"].get<std::string>();
-        if (slot.empty() || item.empty()) {
+        std::optional<std::string> item;
+        if (item_is_id) item = request["item"].get<std::string>();
+        if (slot.empty() || (item.has_value() && item->empty())) {
             WriteError(res, "400 Bad Request", "bad_json",
                        "slot and item must be non-empty");
             return;
@@ -622,7 +632,20 @@ void EconomyController::HandlePutCosmetics(AppResponse* res, AppRequest* req) {
     if (!username) return;
 
     ReadCosmeticBody(res, [this, res, username = *username](
-                              const std::string& slot, const std::string& item) {
+                              const std::string& slot,
+                              const std::optional<std::string>& requested) {
+        if (!requested.has_value()) {
+            if (!economy_.ClearCosmetic(username, slot)) {
+                WriteError(res, "500 Internal Server Error", "internal",
+                           "could not clear the cosmetic");
+                return;
+            }
+            res->writeHeader("Content-Type", "application/json")
+               ->end(CosmeticSlotsJson(economy_, username).dump());
+            return;
+        }
+
+        const std::string& item = *requested;
         const uni::avatar::Item* entry = catalogue_.FindItem(item);
         if (entry == nullptr) {
             WriteError(res, "404 Not Found", "unknown_item",

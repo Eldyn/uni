@@ -1516,6 +1516,38 @@ TEST_CASE("economy: SetCosmetic equips an owned background and rejects the rest"
     CHECK(*economy.Cosmetic(user, "background") == "uni:backdrop_midnight");
 }
 
+TEST_CASE("economy: ClearCosmetic restores the default look of one slot") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("cosmetic_clear");
+    MakeUser(user);
+    AddOwnership(user, "uni:card_face_midnight", "purchase", 0);
+    AddOwnership(user, "uni:playmat_dusk", "purchase", 0);
+    REQUIRE(economy.SetCosmetic(user, "card_face", "uni:card_face_midnight"));
+    REQUIRE(economy.SetCosmetic(user, "playmat", "uni:playmat_dusk"));
+
+    CHECK(economy.ClearCosmetic(user, "card_face"));
+    CHECK_FALSE(economy.Cosmetic(user, "card_face").has_value());
+    CHECK(*economy.Cosmetic(user, "playmat") == "uni:playmat_dusk");
+
+    CHECK(economy.ClearCosmetic(user, "card_face"));
+    CHECK(economy.ClearCosmetic(user, "background"));
+    CHECK(economy.SetCosmetic(user, "card_face", "uni:card_face_midnight"));
+}
+
+TEST_CASE("economy: ClearCosmetic rejects bad slots and ghost users") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("cosmetic_clear_bad");
+    MakeUser(user);
+
+    CHECK_FALSE(economy.ClearCosmetic(user, "hat"));
+    CHECK_FALSE(economy.ClearCosmetic(user, "fx_win"));
+    CHECK_FALSE(economy.ClearCosmetic(Name("ghost"), "card_face"));
+}
+
 TEST_CASE("economy: SetCosmetic rejects the catalogue-only fx slots") {
     EconomyFixture fixture;
     const Catalogue catalogue = Catalogue::Parse(ValidDoc());
