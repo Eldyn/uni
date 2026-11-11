@@ -678,6 +678,7 @@
 	"shop_blanks_error_cap": "Daily limit reached.",
 	"shop_blanks_error_network": "Connection failed. Try again.",
 	"shop_blanks_error_guest": "Sign in to earn Blanks.",
+	"shop_blanks_error_no_ad": "No ad available right now.",
 	"content_update_available": "Shop content updated. Refresh to see it.",
 	"content_update_refresh": "Refresh",
 	"content_update_dismiss": "Dismiss"

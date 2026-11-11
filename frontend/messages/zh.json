@@ -678,6 +678,7 @@
 	"shop_blanks_error_cap": "已达每日上限。",
 	"shop_blanks_error_network": "连接失败。请重试。",
 	"shop_blanks_error_guest": "登录以获得 Blank。",
+	"shop_blanks_error_no_ad": "当前没有可用的广告。",
 	"content_update_available": "商店内容已更新。刷新即可查看。",
 	"content_update_refresh": "刷新",
 	"content_update_dismiss": "关闭"

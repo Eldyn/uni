@@ -678,6 +678,7 @@
 	"shop_blanks_error_cap": "Денний ліміт вичерпано.",
 	"shop_blanks_error_network": "Помилка з'єднання. Повторіть.",
 	"shop_blanks_error_guest": "Увійдіть, щоб отримувати Blank.",
+	"shop_blanks_error_no_ad": "Зараз немає доступної реклами.",
 	"content_update_available": "Вміст крамниці оновлено. Оновіть сторінку, щоб побачити його.",
 	"content_update_refresh": "Оновити",
 	"content_update_dismiss": "Сховати"

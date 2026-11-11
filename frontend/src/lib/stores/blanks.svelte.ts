@@ -119,7 +119,7 @@ export const storeBlanks = {
 
 	/**
 	 * @brief Runs one provider. A second tap while it runs, an unknown id and an
-	 * unavailable provider are ignored. A cancelled run leaves no message.
+	 * unavailable provider are ignored. A new run clears the last message.
 	 */
 	async run(id: string): Promise<void> {
 		if (running.has(id)) return;
@@ -132,7 +132,7 @@ export const storeBlanks = {
 			const result = await provider.run();
 			if (result.ok) {
 				recordMessage(id, { kind: "granted", reward: result.reward });
-			} else if (result.reason !== "cancelled") {
+			} else {
 				recordMessage(id, {
 					kind: "failure",
 					reason: result.reason,

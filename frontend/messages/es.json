@@ -678,6 +678,7 @@
 	"shop_blanks_error_cap": "Límite diario alcanzado.",
 	"shop_blanks_error_network": "Falló la conexión. Reintenta.",
 	"shop_blanks_error_guest": "Inicia sesión para ganar Blank.",
+	"shop_blanks_error_no_ad": "No hay anuncios disponibles ahora.",
 	"content_update_available": "Contenido de la tienda actualizado. Recarga para verlo.",
 	"content_update_refresh": "Recargar",
 	"content_update_dismiss": "Descartar"

@@ -678,6 +678,7 @@
 	"shop_blanks_error_cap": "Дневной лимит исчерпан.",
 	"shop_blanks_error_network": "Ошибка соединения. Повторите.",
 	"shop_blanks_error_guest": "Войдите, чтобы получать Blank.",
+	"shop_blanks_error_no_ad": "Сейчас нет доступной рекламы.",
 	"content_update_available": "Содержимое магазина обновлено. Обновите страницу, чтобы увидеть его.",
 	"content_update_refresh": "Обновить",
 	"content_update_dismiss": "Скрыть"

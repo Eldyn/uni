@@ -148,7 +148,7 @@ describe("storeBlanks", () => {
 		});
 	});
 
-	it("shows nothing for a cancelled ad", async () => {
+	it("records a cancelled ad and clears it when the next run starts", async () => {
 		const backend = fakeBackend(async () => statusOf([AD_STATE]));
 		setShopBackend(backend);
 		setBlanksAdRunner(async () => null);
@@ -156,8 +156,13 @@ describe("storeBlanks", () => {
 
 		await storeBlanks.run("ad");
 
-		expect(storeBlanks.messages["ad"]).toBeUndefined();
+		expect(storeBlanks.messages["ad"]).toEqual({ kind: "failure", reason: "cancelled" });
 		expect(backend.claimBlanks).not.toHaveBeenCalled();
+
+		const nextRun = storeBlanks.run("ad");
+
+		expect(storeBlanks.messages["ad"]).toBeUndefined();
+		await nextRun;
 	});
 
 	it("ignores a second tap while the provider runs", async () => {

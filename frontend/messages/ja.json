@@ -678,6 +678,7 @@
 	"shop_blanks_error_cap": "本日の上限に達しました。",
 	"shop_blanks_error_network": "接続に失敗しました。再試行してください。",
 	"shop_blanks_error_guest": "ログインしてBlankを獲得しよう。",
+	"shop_blanks_error_no_ad": "現在見られる広告はありません。",
 	"content_update_available": "ショップの内容が更新されました。再読み込みして表示してください。",
 	"content_update_refresh": "再読み込み",
 	"content_update_dismiss": "閉じる"

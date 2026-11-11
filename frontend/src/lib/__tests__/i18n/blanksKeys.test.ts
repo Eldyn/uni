@@ -48,7 +48,8 @@ const BLANKS_KEYS: Record<string, readonly string[]> = {
 	shop_blanks_error_cooldown: [],
 	shop_blanks_error_cap: [],
 	shop_blanks_error_network: [],
-	shop_blanks_error_guest: []
+	shop_blanks_error_guest: [],
+	shop_blanks_error_no_ad: []
 };
 
 describe("Get Blanks message keys", () => {

@@ -240,6 +240,28 @@ describe("GetBlanksSheet", () => {
 		);
 	});
 
+	it("says no ad is available when the run is cancelled, until the next run", async () => {
+		setBlanksAdRunner(async () => null);
+		const backend = fakeBackend(async () => statusOf([AD_STATE]));
+		await openWith(backend);
+		const tile = tileFor("ad");
+
+		await fireEvent.click(within(tile).getByRole("button"));
+
+		await vi.waitFor(() =>
+			expect(within(tile).getByRole("status")).toHaveTextContent("No ad available right now.")
+		);
+		expect(backend.claimBlanks).not.toHaveBeenCalled();
+
+		setBlanksAdRunner(() => new Promise<string | null>(() => undefined));
+		await storeBlanks.load();
+		await tick();
+		await fireEvent.click(within(tile).getByRole("button"));
+		await tick();
+
+		expect(within(tile).getByRole("status").textContent?.trim()).toBe("");
+	});
+
 	it("keeps every line of a tile inside its bordered container", async () => {
 		await openWith(fakeBackend(async () => statusOf([AD_STATE])));
 

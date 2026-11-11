@@ -678,6 +678,7 @@
 	"shop_blanks_error_cap": "Tageslimit erreicht.",
 	"shop_blanks_error_network": "Verbindung fehlgeschlagen. Versuche es erneut.",
 	"shop_blanks_error_guest": "Melde dich an, um Blank zu verdienen.",
+	"shop_blanks_error_no_ad": "Gerade ist keine Werbung verfügbar.",
 	"content_update_available": "Shop-Inhalte aktualisiert. Neu laden, um sie zu sehen.",
 	"content_update_refresh": "Neu laden",
 	"content_update_dismiss": "Schließen"

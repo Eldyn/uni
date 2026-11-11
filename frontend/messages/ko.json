@@ -678,6 +678,7 @@
 	"shop_blanks_error_cap": "일일 한도에 도달했어요.",
 	"shop_blanks_error_network": "연결에 실패했어요. 다시 시도하세요.",
 	"shop_blanks_error_guest": "로그인하고 Blank를 모으세요.",
+	"shop_blanks_error_no_ad": "지금은 볼 수 있는 광고가 없어요.",
 	"content_update_available": "상점 콘텐츠가 업데이트되었습니다. 새로고침하여 확인하세요.",
 	"content_update_refresh": "새로고침",
 	"content_update_dismiss": "닫기"

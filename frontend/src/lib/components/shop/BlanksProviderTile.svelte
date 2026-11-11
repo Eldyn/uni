@@ -34,6 +34,7 @@
 	const DEFAULT_ICON = "pixelart-icons-font-gift";
 
 	const FAILURE_KEYS: Readonly<Record<string, [string, string]>> = {
+		cancelled: ["shop_blanks_error_no_ad", "No ad available right now."],
 		unverified: ["shop_blanks_error_unverified", "The ad could not be verified."],
 		provider_disabled: ["shop_blanks_error_disabled", "This offer is off right now."],
 		unknown_provider: ["shop_blanks_error_unknown", "This offer is gone."],
