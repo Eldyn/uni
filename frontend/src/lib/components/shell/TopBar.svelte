@@ -5,8 +5,10 @@
 	import { storeLobby } from "$stores/lobby.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import { storeShop } from "$stores/shop.svelte";
+	import { storeBlanks } from "$stores/blanks.svelte";
 	import Avatar from "$components/common/Avatar.svelte";
 	import BalanceChip from "$components/shop/BalanceChip.svelte";
+	import GetBlanksSheet from "$components/shop/GetBlanksSheet.svelte";
 	import TextEffects from "$components/common/TextEffects.svelte";
 	import { acceleratorKey } from "$lib/actions/keyboardAccelerators";
 	import { storeTopbarContent } from "$stores/topbarContent.svelte";
@@ -69,6 +71,10 @@
 
 	function openProfile() {
 		storeNavigation.goto("profile");
+	}
+
+	function openGetBlanks() {
+		void storeBlanks.openSheet();
 	}
 </script>
 
@@ -146,10 +152,14 @@
 			</span>
 		</button>
 		{#if showBalance}
-			<BalanceChip balance={storeShop.balance} />
+			<BalanceChip balance={storeShop.balance} onadd={openGetBlanks} />
 		{/if}
 	</div>
 </header>
+
+{#if storeBlanks.open}
+	<GetBlanksSheet />
+{/if}
 
 <style>
 	.shell-topbar {

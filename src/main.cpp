@@ -133,7 +133,10 @@ int main(int argc, char** argv) {
         uni::content::ContentStore content_store{
             std::filesystem::path(Env::Get("UNI_CONTENT_DIR", "content"))};
         ContentController content_controller(server.GetHTTPRouter(), content_store);
-        EconomyController economy_controller(server.GetHTTPRouter(), economy);
+        const uni::economy::BlanksRegistry blanks =
+            uni::economy::BlanksRegistry::FromEnv();
+        EconomyController economy_controller(
+            server.GetHTTPRouter(), economy, uni::avatar::Catalogue::Instance(), blanks);
         MatchController  game(server.GetActionRouter(), server.GetBroadcaster(),
                               server.GetTimerService(), lobby);
         FriendController friends(server.GetActionRouter(), server.GetBroadcaster(), presence);

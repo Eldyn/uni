@@ -2,6 +2,7 @@
  * @file navItems.ts
  * @brief The contextual nav entries the Shop and My Collection screens hand to
  * the shell: the shop feeds and the collection sections, in display order.
+ * The shop list ends with Get Blanks, which opens a sheet and is not a feed.
  */
 
 import { locales } from "$lib/paraglide/runtime.js";
@@ -14,17 +15,23 @@ type Locale = (typeof locales)[number];
 const SHOP_ITEM_COLOR = "var(--yellowCard)";
 const COLLECTION_ITEM_COLOR = "var(--accent)";
 
-interface ShopFeedItem extends NavContextItem {
-	id: ShopFeed;
+/** The shop nav id that opens the Get Blanks sheet instead of a feed. */
+export const GET_BLANKS_NAV_ID = "get_blanks";
+
+interface ShopNavItem extends NavContextItem {
+	id: ShopFeed | typeof GET_BLANKS_NAV_ID;
 }
 
 interface CollectionSectionItem extends NavContextItem {
 	id: CollectionSection;
 }
 
-export function shopNavItems(locale: Locale): ShopFeedItem[] {
+export function shopNavItems(
+	locale: Locale,
+	{ getBlanks = true }: { getBlanks?: boolean } = {}
+): ShopNavItem[] {
 	const color = SHOP_ITEM_COLOR;
-	return [
+	const feeds: ShopNavItem[] = [
 		{
 			id: "home",
 			label: m.shop_feed_home({}, { locale }),
@@ -59,6 +66,16 @@ export function shopNavItems(locale: Locale): ShopFeedItem[] {
 			id: "wishlist",
 			label: m.shop_feed_wishlist({}, { locale }),
 			icon: "pixelart-icons-font-bookmark",
+			color
+		}
+	];
+	if (!getBlanks) return feeds;
+	return [
+		...feeds,
+		{
+			id: GET_BLANKS_NAV_ID,
+			label: m.shop_blanks_add({}, { locale }),
+			icon: "pixelart-icons-font-plus",
 			color
 		}
 	];

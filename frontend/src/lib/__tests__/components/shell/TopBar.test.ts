@@ -18,6 +18,15 @@ const { avatarState } = vi.hoisted(() => ({
 
 const { navState } = vi.hoisted(() => ({ navState: { current: "lobbies" } }));
 
+const { blanksState } = vi.hoisted(() => ({
+	blanksState: {
+		open: false,
+		openSheet: vi.fn(async () => undefined),
+		close: vi.fn(),
+		load: vi.fn(async () => undefined)
+	}
+}));
+
 vi.mock("$lib/stores/navigation.svelte", () => ({
 	storeNavigation: {
 		get current() {
@@ -40,6 +49,23 @@ vi.mock("$lib/stores/shop.svelte", () => ({
 	}
 }));
 vi.mock("$lib/stores/avatar.svelte", () => ({ storeAvatar: avatarState }));
+vi.mock("$lib/stores/blanks.svelte", () => ({
+	storeBlanks: {
+		get open() {
+			return blanksState.open;
+		},
+		status: "loading",
+		providers: [],
+		isEmpty: false,
+		running: new Set<string>(),
+		messages: {},
+		serverNow: () => 0,
+		openSheet: blanksState.openSheet,
+		close: blanksState.close,
+		load: blanksState.load,
+		run: vi.fn()
+	}
+}));
 vi.mock("$lib/stores/lobby.svelte", () => ({
 	storeLobby: {
 		get isInLobby() {
@@ -86,6 +112,8 @@ describe("TopBar", () => {
 		balanceState.status = "ready";
 		storeAuth.isGuest = false;
 		navState.current = "lobbies";
+		blanksState.open = false;
+		blanksState.openSheet.mockClear();
 	});
 
 	it("titles the collection screen My Collection", () => {
@@ -127,12 +155,13 @@ describe("TopBar", () => {
 		const { container } = render(TopBar);
 
 		const right = container.querySelector(".shell-topbar-right");
-		const chip = right?.querySelector<HTMLElement>("[data-balance]");
+		const chip = right?.querySelector<HTMLElement>(".shop-balance");
+		const amount = chip?.querySelector<HTMLElement>("[data-balance]");
 		const identity = right?.querySelector(".shell-topbar-identity");
 
 		expect(chip).toBeInTheDocument();
-		expect(chip?.getAttribute("data-balance")).toBe("1500");
-		expect(chip?.querySelector('.blank-icon[role="img"]')?.getAttribute("aria-label")).toBe(
+		expect(amount?.getAttribute("data-balance")).toBe("1500");
+		expect(amount?.querySelector('.blank-icon[role="img"]')?.getAttribute("aria-label")).toBe(
 			"Blank"
 		);
 		expect(right?.lastElementChild).toBe(chip);
@@ -142,12 +171,32 @@ describe("TopBar", () => {
 		).toBeTruthy();
 	});
 
-	it("hides the balance chip for a guest", () => {
+	it("hides the balance chip and its Get Blanks button for a guest", () => {
 		storeAuth.isGuest = true;
 
 		const { container } = render(TopBar);
 
 		expect(container.querySelector("[data-balance]")).toBeNull();
+		expect(screen.queryByRole("button", { name: "Get Blanks" })).not.toBeInTheDocument();
+	});
+
+	it("opens the Get Blanks sheet from the chip's [+] button", async () => {
+		render(TopBar);
+
+		await fireEvent.click(screen.getByRole("button", { name: "Get Blanks" }));
+
+		expect(blanksState.openSheet).toHaveBeenCalledTimes(1);
+	});
+
+	it("mounts the Get Blanks sheet only while it is open", () => {
+		const { unmount } = render(TopBar);
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		unmount();
+
+		blanksState.open = true;
+		render(TopBar);
+
+		expect(screen.getByRole("dialog", { name: "Get Blanks" })).toBeInTheDocument();
 	});
 
 	it.each(["idle", "loading", "error"] as const)(

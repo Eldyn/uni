@@ -11,6 +11,7 @@ import shopHero from "../../components/shop/ShopHero.svelte?raw";
 import marketplaceCard from "../../components/shop/MarketplaceCard.svelte?raw";
 import matchEarningsLine from "../../components/game/MatchEarningsLine.svelte?raw";
 import collectionScreen from "../../components/customisation/CustomisationScreen.svelte?raw";
+import blanksProviderTile from "../../components/shop/BlanksProviderTile.svelte?raw";
 
 const SOURCES: Record<string, string> = {
 	ItemCard: itemCard,
@@ -23,7 +24,8 @@ const SOURCES: Record<string, string> = {
 	ShopHero: shopHero,
 	MarketplaceCard: marketplaceCard,
 	MatchEarningsLine: matchEarningsLine,
-	CollectionScreen: collectionScreen
+	CollectionScreen: collectionScreen,
+	BlanksProviderTile: blanksProviderTile
 };
 
 describe("Blank icon use", () => {

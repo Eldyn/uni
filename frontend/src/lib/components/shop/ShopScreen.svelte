@@ -35,7 +35,8 @@
 	import { storeNavContext } from "$stores/navContext.svelte";
 	import { storeShopSpace } from "$stores/shopSpace.svelte";
 	import type { ShopFeed } from "$stores/shopSpace.svelte";
-	import { shopNavItems } from "$lib/shop/navItems";
+	import { GET_BLANKS_NAV_ID, shopNavItems } from "$lib/shop/navItems";
+	import { storeBlanks } from "$stores/blanks.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import MarketplaceCard from "$components/shop/MarketplaceCard.svelte";
 	import ShopFilters from "$components/shop/ShopFilters.svelte";
@@ -609,13 +610,16 @@
 	$effect(() => {
 		storeShopSpace.remember("shop");
 		storeNavContext.current = {
-			items: shopNavItems(locale),
+			items: shopNavItems(locale, { getBlanks: !guest }),
 			// INFO: a getter, so picking a feed restyles the nav without
 			// re-registering the whole context.
 			get activeId() {
 				return drilledIn || itemView !== null || paletteView !== null ? null : storeShopSpace.feed;
 			},
-			onSelect: (id) => selectFeed(id as ShopFeed),
+			onSelect: (id) => {
+				if (id === GET_BLANKS_NAV_ID) void storeBlanks.openSheet();
+				else selectFeed(id as ShopFeed);
+			},
 			onBack: goBack,
 			search: {
 				label: shopItemText("nav_ctx_search", "Search", locale),
