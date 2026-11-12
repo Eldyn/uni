@@ -224,6 +224,15 @@
 	--table-chip: #2e3138;
 	--table-text: #f3f4f6;
 
+	/* Text drawn straight on the Shop and My Collection backdrop. The backdrop
+	   is the dark home palette in both schemes, so these are NOT overridden in
+	   light mode either. Each keeps 4.5:1 or more on both backdrop colours
+	   (backdropTextTokens.test.ts). Text on a card or panel keeps --text-h. */
+	--backdrop-text-h: #f3f4f6;
+	--backdrop-text: #b4bac6;
+	--backdrop-accent: #cd9bff;
+	--backdrop-danger: #ff9a95;
+
 	--social-bg: rgba(47, 48, 58, 0.5);
 
 	/* Elevation. Hard offsets only — this is the pixel-art idiom the modal
