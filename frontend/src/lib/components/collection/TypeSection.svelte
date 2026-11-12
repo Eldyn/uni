@@ -1,6 +1,6 @@
 <!-- One My Collection section for the table types (cards, board, background)
      and rule sets: a Featured row of unowned picks, an Owned grid and an All
-     grid.
+     grid. Each table slot's built-in Default tile leads the Owned grid.
      Each row or grid keeps one tab stop that the arrow keys move. An empty
      Owned grid points to the Shop; a section with no items says it is coming
      soon. Rule sets carry no art, so they draw as read-only rule-set cards
@@ -8,27 +8,31 @@
 <script lang="ts">
 	import { serverNow } from "$lib/content/serverClock";
 	import CollectionTile from "$components/collection/CollectionTile.svelte";
+	import DefaultTile from "$components/collection/DefaultTile.svelte";
 	import { shopItemText } from "$components/shop/ItemCard.svelte";
 	import RuleSetCard from "$components/shop/RuleSetCard.svelte";
 	import { getCatalogue, isNew as isNewItem } from "$lib/avatar/catalogue";
-	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
+	import type { CatalogueItem, CosmeticSlot, Loadout } from "$lib/avatar/types";
 	import { buildSectionItems, sectionSlots } from "$lib/collection/collectionRows";
+	import { defaultEntries, type DefaultEntry } from "$lib/collection/defaultEntries";
 	import { rovingFocus } from "$lib/shop/rovingFocus";
 	import { getRuleCatalogue, isRuleSetAvailable, type RuleSetItem } from "$lib/shop/rules";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import { storeNavigation } from "$stores/navigation.svelte";
 
 	type Block = "featured" | "owned" | "all";
-	type Entry = CatalogueItem | RuleSetItem;
+	type Entry = CatalogueItem | RuleSetItem | DefaultEntry;
 
 	let {
 		section,
 		viewer,
 		owned,
 		equippedIds,
+		emptySlots = new Set<CosmeticSlot>(),
 		nowMs = serverNow(),
 		selectedId = null,
 		ontile,
+		ondefault,
 		onruleset
 	}: {
 		section: "cards" | "board" | "background" | "rules";
@@ -36,10 +40,14 @@
 		viewer: Loadout;
 		owned: ReadonlySet<string>;
 		equippedIds: ReadonlySet<string>;
+		/** The slots that show the default look, so their Default tile is equipped. */
+		emptySlots?: ReadonlySet<CosmeticSlot>;
 		nowMs?: number;
 		/** The tile the caller has picked, drawn with the accent border. */
 		selectedId?: string | null;
 		ontile: (item: CatalogueItem) => void;
+		/** Called with the slot of a tapped Default tile. */
+		ondefault?: (slot: CosmeticSlot) => void;
 		onruleset?: (item: RuleSetItem) => void;
 	} = $props();
 
@@ -67,14 +75,17 @@
 			return { featured: [], owned: ruleSets.filter(isRuleSetOwned), all: ruleSets };
 		}
 		const catalogue = getCatalogue();
-		return buildSectionItems({
+		const items = buildSectionItems({
 			slots: sectionSlots(section),
 			catalogue,
 			owned,
 			featuredIds: catalogue.curation.hero,
 			nowMs
 		});
+		return { ...items, owned: [...defaults, ...items.owned] };
 	});
+	const defaults = $derived(defaultEntries(section));
+	const ownsOnlyDefaults = $derived(blocks.owned.length === defaults.length);
 
 	let activeIndex = $state<Record<Block, number>>({ featured: 0, owned: 0, all: 0 });
 
@@ -92,6 +103,10 @@
 		return !("slot" in entry);
 	}
 
+	function isDefault(entry: Entry): entry is DefaultEntry {
+		return "slot" in entry && !("asset" in entry);
+	}
+
 	function isItemOwned(item: CatalogueItem): boolean {
 		return owned.has(item.id) || item.starter === true;
 	}
@@ -105,7 +120,15 @@
 </script>
 
 {#snippet entryCard(entry: Entry, tabStop: boolean)}
-	{#if isRuleSet(entry)}
+	{#if isDefault(entry)}
+		<DefaultTile
+			slot={entry.slot}
+			equipped={emptySlots.has(entry.slot)}
+			selected={entry.id === selectedId}
+			{tabStop}
+			onselect={() => ondefault?.(entry.slot)}
+		/>
+	{:else if isRuleSet(entry)}
 		<RuleSetCard
 			item={entry}
 			owned={isRuleSetOwned(entry)}
@@ -161,7 +184,8 @@
 			<h2 class="collection-heading" id="{sectionId}-owned">{ownedTitle}</h2>
 			{#if blocks.owned.length > 0}
 				{@render entryList("owned", `${sectionId}-owned`)}
-			{:else}
+			{/if}
+			{#if ownsOnlyDefaults}
 				<div class="owned-empty pixel-corners">
 					<p class="owned-empty-text">{emptyOwnedText}</p>
 					<button

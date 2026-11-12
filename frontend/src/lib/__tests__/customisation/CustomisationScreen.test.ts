@@ -6,7 +6,7 @@
 // screen.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { flushSync } from "svelte";
 import MockThrelte from "$lib/__tests__/components/MockThrelte.svelte";
 import CustomisationScreen from "$components/customisation/CustomisationScreen.svelte";
@@ -43,7 +43,8 @@ const { storeCosmetics } = vi.hoisted(() => ({
 			string,
 			string | null
 		>,
-		equip: vi.fn()
+		equip: vi.fn(),
+		unequip: vi.fn()
 	}
 }));
 
@@ -171,6 +172,8 @@ beforeEach(() => {
 	storeCosmetics.slots = { card_face: null, card_back: null, playmat: null, background: null };
 	storeCosmetics.equip.mockReset();
 	storeCosmetics.equip.mockResolvedValue({ ok: true });
+	storeCosmetics.unequip.mockReset();
+	storeCosmetics.unequip.mockResolvedValue({ ok: true });
 
 	resetCollectionNavigation();
 	stageProbe.reset();
@@ -283,6 +286,128 @@ describe("CustomisationScreen sections", () => {
 		const { container } = renderSection("cards");
 
 		expect(container.querySelector('.type-section[data-section="cards"]')).not.toBeNull();
+	});
+});
+
+function defaultTile(container: HTMLElement, slot: CosmeticSlot): HTMLElement {
+	const found = container.querySelector<HTMLElement>(
+		`.default-tile[data-item-id="default:${slot}"]`
+	);
+	if (!found) throw new Error(`no default tile for ${slot}`);
+	return found;
+}
+
+describe("CustomisationScreen unsaved colours", () => {
+	it("asks before another section replaces the wardrobe with unsaved colours", async () => {
+		storeNavigation.openWardrobe("shape");
+		const { container } = renderSection("avatar");
+		const green = container.querySelector<HTMLElement>(
+			'.colour-swatch[data-swatch-id="basic:green"]'
+		);
+		if (!green) throw new Error("no green swatch");
+		await fireEvent.click(green);
+		flushSync();
+
+		storeNavContext.current?.onSelect("cards");
+		flushSync();
+
+		expect(storeShopSpace.section).toBe("avatar");
+		const dialog = screen.getByRole("dialog", { name: "Unsaved colours" });
+		await fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+		flushSync();
+
+		expect(storeShopSpace.section).toBe("cards");
+		expect(storeAvatar.save).not.toHaveBeenCalled();
+	});
+
+	it("switches section at once while nothing is unsaved", () => {
+		renderSection("avatar");
+
+		storeNavContext.current?.onSelect("board");
+		flushSync();
+
+		expect(storeShopSpace.section).toBe("board");
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+});
+
+describe("CustomisationScreen Default entries", () => {
+	it("marks the Default background equipped while no background is equipped", () => {
+		const { container } = renderSection("background");
+
+		expect(defaultTile(container, "background").dataset.equipped).toBe("true");
+	});
+
+	it("previews the standard look and equips it to clear the slot", async () => {
+		shopMock.owned = new Set([...STARTERS, BACKDROP_SKY_ID]);
+		storeCosmetics.slots = {
+			card_face: null,
+			card_back: null,
+			playmat: null,
+			background: BACKDROP_SKY_ID
+		};
+		const { container } = renderSection("background");
+		expect(defaultTile(container, "background").dataset.equipped).toBe("false");
+
+		await fireEvent.click(defaultTile(container, "background"));
+		flushSync();
+
+		await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+		expect(stageProbe.latest?.override).toEqual({ background: null });
+		expect(storeCosmetics.unequip).not.toHaveBeenCalled();
+		expect(container.querySelector(".action-name")).toHaveTextContent("Default");
+		expect(screen.queryByRole("button", { name: /^Buy/ })).toBeNull();
+
+		await fireEvent.click(screen.getByRole("button", { name: "Equip" }));
+
+		expect(storeCosmetics.unequip).toHaveBeenCalledWith("background");
+		expect(storeCosmetics.equip).not.toHaveBeenCalled();
+	});
+
+	it("shows Equipped for the Default card back while the slot is empty", async () => {
+		storeCosmetics.slots = { card_face: FACE_ID, card_back: null, playmat: null, background: null };
+		const { container } = renderSection("cards");
+
+		await fireEvent.click(defaultTile(container, "card_back"));
+		flushSync();
+
+		expect(screen.getByRole("button", { name: "Equipped" })).toBeDisabled();
+	});
+
+	it("shows the base card art as the poster of the Default card face", async () => {
+		storeCosmetics.slots = { card_face: FACE_ID, card_back: null, playmat: null, background: null };
+		const { container } = renderSection("cards");
+
+		await fireEvent.click(defaultTile(container, "card_face"));
+		flushSync();
+
+		await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+		expect(stageProbe.latest?.override).toEqual({ card_face: null });
+		expect(stageProbe.latest?.posterUrl).toBe("/assets/cards/7.png");
+	});
+
+	it("shows an inline error when clearing the slot fails", async () => {
+		storeCosmetics.slots = { card_face: FACE_ID, card_back: null, playmat: null, background: null };
+		storeCosmetics.unequip.mockResolvedValue({ ok: false, code: "network" });
+		const { container } = renderSection("cards");
+
+		await fireEvent.click(defaultTile(container, "card_face"));
+		flushSync();
+		await fireEvent.click(screen.getByRole("button", { name: "Equip" }));
+
+		expect(await screen.findByRole("alert")).toBeInTheDocument();
+	});
+
+	it("sends a guest to register from a Default tile", async () => {
+		storeAuth.isLoggedIn = false;
+		storeAuth.isGuest = true;
+		const { container } = renderSection("board");
+
+		await fireEvent.click(defaultTile(container, "playmat"));
+		flushSync();
+
+		expect(screen.getByRole("button", { name: "Register" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Equip" })).toBeNull();
 	});
 });
 

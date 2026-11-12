@@ -1,6 +1,7 @@
 <!-- My Collection: one view per collection section, picked in the contextual
      nav. Avatar is the wardrobe; cards, board, background and rules list their
-     items with an action bar for the picked one; palettes lists the paid
+     items with an action bar for the picked one, and each table slot's
+     Default tile clears that slot back to the standard look; palettes lists the paid
      palettes; the other sections are coming soon. A picked card, board or
      background item also shows in a game preview at the top of the action
      bar; a wide table puts that bar in a column right of the items.
@@ -26,6 +27,7 @@
 	import type { AvatarSlot, CatalogueItem, CosmeticSlot, Palette } from "$lib/avatar/types";
 	import type { TableLook } from "$lib/cosmetics/cosmeticView.svelte";
 	import { isLockedSecret } from "$lib/collection/collectionRows";
+	import { defaultArtUrl, defaultEntryId } from "$lib/collection/defaultEntries";
 	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
 	import { collectionNavItems } from "$lib/shop/navItems";
 	import { rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
@@ -56,6 +58,8 @@
 	let activeSlot = $state<AvatarSlot | null>(storeNavigation.consumeWardrobeSlot());
 	let selectedItem = $state<CatalogueItem | null>(null);
 	let selectedRuleSet = $state<RuleSetItem | null>(null);
+	/** The slot whose Default tile is picked. */
+	let selectedDefault = $state<CosmeticSlot | null>(null);
 	let selectedPaletteId = $state<string | null>(null);
 	let equipFailed = $state(false);
 	let avatarSection = $state<ReturnType<typeof AvatarSection> | undefined>();
@@ -85,6 +89,13 @@
 			Object.values(storeCosmetics.slots).filter((id): id is string => typeof id === "string")
 		)
 	);
+	const emptySlots = $derived(
+		new Set(
+			(Object.keys(storeCosmetics.slots) as CosmeticSlot[]).filter(
+				(slot) => storeCosmetics.slots[slot] === null
+			)
+		)
+	);
 
 	const comingSoonText = $derived(shopItemText("collection_coming_soon", "Coming soon", locale));
 	const equipLabel = $derived(shopItemText("collection_equip", "Equip", locale));
@@ -97,6 +108,10 @@
 	const registerLabel = $derived(shopItemText("shop_register", "Register", locale));
 	const equipFailedText = $derived(
 		shopItemText("collection_equip_failed_table", "Could not equip this item.", locale)
+	);
+	const defaultName = $derived(shopItemText("collection_default", "Default", locale));
+	const defaultHint = $derived(
+		shopItemText("collection_default_hint", "The standard look, with no item.", locale)
 	);
 
 	// INFO: an openWardrobe while the screen is open lands here; each request
@@ -115,11 +130,19 @@
 	function clearSelection(): void {
 		selectedItem = null;
 		selectedRuleSet = null;
+		selectedDefault = null;
 		selectedPaletteId = null;
 		equipFailed = false;
 	}
 
 	function selectSection(id: CollectionSection): void {
+		if (storeShopSpace.section === "avatar" && id !== "avatar") {
+			if (avatarSection && !avatarSection.requestLeave(() => applySection(id))) return;
+		}
+		applySection(id);
+	}
+
+	function applySection(id: CollectionSection): void {
 		storeShopSpace.section = id;
 		activeSlot = null;
 		closeConfirm();
@@ -157,12 +180,21 @@
 	function selectTile(item: CatalogueItem): void {
 		selectedItem = item;
 		selectedRuleSet = null;
+		selectedDefault = null;
 		equipFailed = false;
 	}
 
 	function selectRuleSet(item: RuleSetItem): void {
 		selectedRuleSet = item;
 		selectedItem = null;
+		selectedDefault = null;
+		equipFailed = false;
+	}
+
+	function selectDefault(slot: CosmeticSlot): void {
+		selectedDefault = slot;
+		selectedItem = null;
+		selectedRuleSet = null;
 		equipFailed = false;
 	}
 
@@ -183,6 +215,10 @@
 	type ActionMode = "equip" | "equipped" | "buy" | "register" | "none";
 
 	const actionMode = $derived.by((): ActionMode => {
+		if (selectedDefault !== null) {
+			if (guest) return "register";
+			return storeCosmetics.slots[selectedDefault] === null ? "equipped" : "equip";
+		}
 		const item = selectedItem;
 		if (item === null || isLockedSecret(item, ownedIds)) return "none";
 		if (!ownedIds.has(item.id)) return "buy";
@@ -196,12 +232,18 @@
 		if (item === null || !isCosmeticSlot(item.slot) || isLockedSecret(item, ownedIds)) return null;
 		return item;
 	});
-	const previewOverride = $derived<Partial<TableLook>>(
-		previewItem ? { [previewItem.slot]: previewItem.id } : {}
-	);
+	const previewing = $derived(previewItem !== null || selectedDefault !== null);
+	const previewOverride = $derived.by((): Partial<TableLook> => {
+		if (selectedDefault !== null) return { [selectedDefault]: null };
+		return previewItem ? { [previewItem.slot]: previewItem.id } : {};
+	});
+	const previewPoster = $derived.by((): string | null => {
+		if (selectedDefault !== null) return defaultArtUrl(selectedDefault);
+		return previewItem ? cosmeticArtUrl(previewItem) : null;
+	});
 	const previewLabel = $derived.by(() => {
-		if (previewItem === null) return "";
-		const name = itemName(previewItem);
+		const name = selectedDefault !== null ? defaultName : previewItem ? itemName(previewItem) : "";
+		if (name === "") return "";
 		return shopItemText("shop_preview_game_label", `${name}, in game`, locale, { name });
 	});
 
@@ -210,8 +252,16 @@
 	);
 
 	async function equipSelected(): Promise<void> {
+		if (actionMode !== "equip") return;
+		const slot = selectedDefault;
+		if (slot !== null) {
+			equipFailed = false;
+			const result = await storeCosmetics.unequip(slot);
+			if (!result.ok && selectedDefault === slot) equipFailed = true;
+			return;
+		}
 		const item = selectedItem;
-		if (item === null || actionMode !== "equip") return;
+		if (item === null) return;
 		equipFailed = false;
 		const result = await storeCosmetics.equip(item.slot as CosmeticSlot, item.id);
 		if (!result.ok && selectedItem?.id === item.id) equipFailed = true;
@@ -316,6 +366,32 @@
 	{/if}
 {/snippet}
 
+{#snippet defaultAction()}
+	<div class="action-info">
+		<p class="action-name">{defaultName}</p>
+		<p class="action-hint">{defaultHint}</p>
+		{#if actionMode === "register"}
+			<p class="action-hint">{registerPrompt}</p>
+		{/if}
+		{#if equipFailed}
+			<p class="action-error" role="alert">{equipFailedText}</p>
+		{/if}
+	</div>
+	{#if actionMode === "equip"}
+		<button type="button" class="btn action-primary" onclick={equipSelected}>
+			{equipLabel}
+		</button>
+	{:else if actionMode === "equipped"}
+		<button type="button" class="btn-secondary action-primary" disabled>
+			{equippedLabel}
+		</button>
+	{:else if actionMode === "register"}
+		<button type="button" class="btn action-primary" onclick={registerFromCollection}>
+			{registerLabel}
+		</button>
+	{/if}
+{/snippet}
+
 {#snippet ruleSetInfo(item: RuleSetItem)}
 	<div class="action-info">
 		<p class="action-name">{shopItemText(itemLabelKey(item.id), item.name, locale)}</p>
@@ -353,31 +429,36 @@
 				onslotchange={(slot) => (activeSlot = slot)}
 			/>
 		{:else if TABLE_SECTIONS.has(section)}
-			<div class="collection-table" data-previewing={previewItem ? "true" : undefined}>
+			<div class="collection-table" data-previewing={previewing ? "true" : undefined}>
 				<TypeSection
 					section={section as TableSection}
 					{viewer}
 					owned={ownedIds}
 					{equippedIds}
+					{emptySlots}
 					{nowMs}
-					selectedId={selectedItem?.id ?? null}
+					selectedId={selectedItem?.id ??
+						(selectedDefault !== null ? defaultEntryId(selectedDefault) : null)}
 					ontile={selectTile}
+					ondefault={selectDefault}
 					onruleset={selectRuleSet}
 				/>
 
-				{#if selectedItem || selectedRuleSet}
+				{#if selectedItem || selectedRuleSet || selectedDefault}
 					<div class="collection-action">
-						{#if previewItem}
+						{#if previewing}
 							<div class="collection-preview">
 								<LazyGamePreviewStage
 									override={previewOverride}
-									posterUrl={cosmeticArtUrl(previewItem)}
+									posterUrl={previewPoster}
 									label={previewLabel}
 								/>
 							</div>
 						{/if}
 						<div class="action-row">
-							{#if selectedItem}
+							{#if selectedDefault}
+								{@render defaultAction()}
+							{:else if selectedItem}
 								{@render itemAction(selectedItem)}
 							{:else if selectedRuleSet}
 								{@render ruleSetInfo(selectedRuleSet)}

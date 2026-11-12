@@ -246,6 +246,15 @@ class EconomyService : public uni::avatar::IOwnership {
                      const std::string& item_id);
 
     /**
+     * @brief Take the item off `slot`, so the slot shows the default look.
+     *
+     * Clearing an empty slot succeeds. `slot` must be one of
+     * `EquippableCosmeticSlots()`.
+     * @return false for an unknown account or slot, or a database failure.
+     */
+    bool ClearCosmetic(const std::string& username, const std::string& slot);
+
+    /**
      * @brief True for a starter item, a starter rule set or an owned
      *        `item_ownership` row.
      */

@@ -428,6 +428,19 @@ bool EconomyService::SetCosmetic(const std::string& username,
     return tx.Commit().has_value();
 }
 
+bool EconomyService::ClearCosmetic(const std::string& username,
+                                   const std::string& slot) {
+    if (!IsEquippableCosmeticSlot(slot)) return false;
+
+    const std::optional<UserRow> user = FindUser(db_, username);
+    if (!user.has_value()) return false;
+
+    return db_
+        .Exec("DELETE FROM user_cosmetics WHERE user_id = ? AND slot = ?;",
+              {user->id, slot})
+        .has_value();
+}
+
 bool EconomyService::OwnsItem(const std::string& username,
                               const std::string& item_id) const {
     if (catalogue_.IsStarter(item_id)) return true;
