@@ -53,6 +53,15 @@ describe("validateBundle", () => {
 		expect(validateBundle(bundle)).toEqual([]);
 	});
 
+	it("rejects a malformed content: reference in card face faces", () => {
+		const bundle = repoBundle();
+		const face = bundle.catalogue.items.find((item: any) => item.slot === "card_face");
+		face.asset.faces = { skip: "content:abc" };
+		expect(validateBundle(bundle).join("\n")).toContain("content:<64 hex>");
+		face.asset.faces = { skip: `content:${SHA}` };
+		expect(validateBundle(bundle)).toEqual([]);
+	});
+
 	it("rejects a bundle that is not an object with catalogue and rules", () => {
 		expect(validateBundle(null).length).toBeGreaterThan(0);
 		expect(validateBundle({ catalogue: {} }).length).toBeGreaterThan(0);

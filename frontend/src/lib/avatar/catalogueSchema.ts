@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SKIN_FACE_NAMES } from "$lib/cards/skinFaces";
 import type { AvatarSlot, Catalogue, Socket } from "./types";
 import {
 	AVATAR_LOOK_SLOTS,
@@ -34,13 +35,32 @@ const shapeSocketsSchema = z.record(
 
 const extraMasks = z.array(z.string()).max(MAX_EXTRA_MASKS).optional();
 
+const CONTENT_REFERENCE = /^content:[0-9a-f]{64}$/;
+const BUILT_IN_PNG = /^[\w+\-/]+\.png$/;
+
+/** A built-in PNG under `/assets/` (no leading slash, no `..`) or a content hash. */
+function isSkinFacePath(path: string): boolean {
+	if (CONTENT_REFERENCE.test(path)) return true;
+	return BUILT_IN_PNG.test(path) && !path.startsWith("/") && !path.split("/").includes("..");
+}
+
+const skinFacesSchema = z
+	.partialRecord(
+		z.enum(SKIN_FACE_NAMES),
+		z.string().refine(isSkinFacePath, {
+			message: "a face must be a .png path under /assets/ or content:<sha256>"
+		})
+	)
+	.refine((faces) => Object.keys(faces).length > 0, { message: "faces must not be empty" });
+
 const itemAssetSchema = z.discriminatedUnion("kind", [
 	z.object({ kind: z.literal("strip"), path: z.string(), masks: extraMasks }),
 	z.object({
 		kind: z.literal("still"),
 		path: z.string(),
 		bob: z.array(z.tuple([z.number(), z.number()])).length(5),
-		masks: extraMasks
+		masks: extraMasks,
+		faces: skinFacesSchema.optional()
 	})
 ]);
 
@@ -220,6 +240,13 @@ function refineCatalogue(
 				code: "custom",
 				message: `item "${item.id}" sale price must be below its price`,
 				path: ["items", index, "sale", "price"]
+			});
+		}
+		if (item.asset.kind === "still" && item.asset.faces && item.slot !== "card_face") {
+			ctx.addIssue({
+				code: "custom",
+				message: `item "${item.id}" is not a card_face and takes no faces`,
+				path: ["items", index, "asset", "faces"]
 			});
 		}
 		if (item.asset.kind === "still" && PART_SLOTS.includes(item.slot) && !item.socket) {

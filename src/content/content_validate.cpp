@@ -86,6 +86,11 @@ void CheckAssets(const json& catalogue, const AssetLookup& has_asset) {
                                has_asset);
             }
         }
+        if (asset.contains("faces") && asset["faces"].is_object()) {
+            for (const auto& [face, path] : asset["faces"].items()) {
+                CheckAssetPath(path, where + ".faces." + face, has_asset);
+            }
+        }
     }
 }
 

@@ -39,7 +39,8 @@ function statOrNull(path) {
 
 /**
  * Hash one asset reference. Folders and non-PNG files cannot go through the
- * content store, so they stay built-in paths.
+ * content store, so they stay built-in paths. A `card_face` skin folder stays
+ * built-in, but each PNG in its `asset.faces` map is hashed.
  * @returns {string} the path to put in the bundle.
  */
 function contentReference(path, slot, context) {
@@ -58,10 +59,24 @@ function contentReference(path, slot, context) {
 	return `${CONTENT_ASSET_PREFIX}${sha256}`;
 }
 
+/** A reference that is already `content:<sha256>` is kept as it is. */
+function faceReference(path, slot, context) {
+	if (path.startsWith(CONTENT_ASSET_PREFIX)) return path;
+	return contentReference(path, slot, context);
+}
+
 function rewriteItemAsset(item, context) {
 	const asset = { ...item.asset, path: contentReference(item.asset.path, item.slot, context) };
 	if (item.asset.masks) {
 		asset.masks = item.asset.masks.map((mask) => contentReference(mask, item.slot, context));
+	}
+	if (item.asset.faces) {
+		asset.faces = Object.fromEntries(
+			Object.entries(item.asset.faces).map(([face, path]) => [
+				face,
+				faceReference(path, item.slot, context)
+			])
+		);
 	}
 	return { ...item, asset };
 }

@@ -669,3 +669,78 @@ describe("swatch metadata", () => {
 		expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
 	});
 });
+
+describe("card face skin faces", () => {
+	const CONTENT_HASH = "a".repeat(64);
+
+	function withCardFace(asset: Record<string, unknown>, slot = "card_face") {
+		const catalogue = validCatalogue();
+		(catalogue.items as unknown[]).push({
+			id: "uni:card_face_test",
+			slot,
+			name: "Test",
+			asset: {
+				kind: "still",
+				bob: [
+					[0, 0],
+					[0, 0],
+					[0, 0],
+					[0, 0],
+					[0, 0]
+				],
+				...asset
+			},
+			regions: 0,
+			tint: "none",
+			rarity: "rare",
+			price: 400
+		});
+		return catalogue;
+	}
+
+	function parsedFaces(catalogue: Record<string, unknown>) {
+		const item = parseCatalogue(catalogue).items.find((entry) => entry.id === "uni:card_face_test");
+		return item?.asset.kind === "still" ? item.asset.faces : undefined;
+	}
+
+	it("keeps per-face art for value and layer faces", () => {
+		const faces = {
+			"7": "cards/skins/test/7.png",
+			"+2": "cards/skins/test/plus_two.png",
+			jolly_draw4: `content:${CONTENT_HASH}`,
+			background: "cards/skins/test/background.png"
+		};
+		expect(parsedFaces(withCardFace({ path: "cards", faces }))).toEqual(faces);
+	});
+
+	it("keeps a skin without faces", () => {
+		expect(parsedFaces(withCardFace({ path: "cards/skins/test" }))).toBeUndefined();
+	});
+
+	it("rejects an unknown face name", () => {
+		const faces = { draw_two: "cards/skins/test/plus_two.png" };
+		expect(() => parseCatalogue(withCardFace({ path: "cards", faces }))).toThrow(ZodError);
+	});
+
+	it("rejects an empty faces object", () => {
+		expect(() => parseCatalogue(withCardFace({ path: "cards", faces: {} }))).toThrow(ZodError);
+	});
+
+	it.each([
+		["not a png", "cards/skins/test/7.webp"],
+		["absolute", "/cards/skins/test/7.png"],
+		["parent", "cards/../7.png"],
+		["short hash", "content:abc"],
+		["not a string", 7]
+	])("rejects a face path that is %s", (_label, path) => {
+		const faces = { "7": path };
+		expect(() => parseCatalogue(withCardFace({ path: "cards", faces }))).toThrow(ZodError);
+	});
+
+	it("rejects faces on a slot other than card_face", () => {
+		const faces = { "7": "cards/skins/test/7.png" };
+		expect(() =>
+			parseCatalogue(withCardFace({ path: "cards/backs/stars.png", faces }, "card_back"))
+		).toThrow(ZodError);
+	});
+});
