@@ -2,26 +2,64 @@
  * @file skinPaths.ts
  * @brief Resolves card face and card back URLs for the equipped cosmetics.
  *
- * A `card_face` catalogue asset is a folder of per-value PNGs; a `card_back`
- * asset is the PNG itself. With no equipped (or an unknown) item, the base
- * card art is used.
+ * A `card_face` catalogue asset is a folder of per-face PNGs, and it may map
+ * single faces to their own art in `asset.faces`. A `card_back` asset is the
+ * PNG itself. With no equipped (or an unknown) item, the base card art is used.
  */
 
 import { getItem } from "$lib/avatar/catalogue";
+import type { CatalogueItem, ItemAsset } from "$lib/avatar/types";
+import { contentAssetUrl } from "$lib/content/contentAssetUrl";
 import { assetUrl } from "$lib/utils/assetUrl";
+import { isSkinFaceName } from "./skinFaces";
 
 const BASE_CARDS = "/assets/cards";
 const ASSETS = "/assets";
 
-/** The catalogue asset path when `itemId` is equipped in `slot`. */
-function skinAsset(
+/** The catalogue item when `itemId` is equipped in `slot`. */
+function skinItem(
 	itemId: string | null | undefined,
 	slot: "card_face" | "card_back"
-): string | null {
+): CatalogueItem | null {
 	if (!itemId) return null;
 
 	const item = getItem(itemId);
-	return item?.slot === slot ? item.asset.path : null;
+	return item?.slot === slot ? item : null;
+}
+
+/** The URL of a table cosmetic art path: built-in under `/assets/` or live content. */
+export function tableArtUrl(path: string): string {
+	return contentAssetUrl(path) ?? assetUrl(`${ASSETS}/${path}`);
+}
+
+/**
+ * @brief Every URL that may draw face `value` in the skin `asset`, best first:
+ * the skin's own art for that face, its folder file, then the base art.
+ * @param value The face name, e.g. `"7"`, `"+2"` or `"border"`.
+ * @param asset The `card_face` item asset; null draws the base art.
+ */
+export function skinFaceUrlCandidates(value: string, asset: ItemAsset | null): string[] {
+	const base = assetUrl(`${BASE_CARDS}/${value}.png`);
+	if (!asset) return [base];
+
+	const facePath = asset.kind === "still" && isSkinFaceName(value) ? asset.faces?.[value] : null;
+	const candidates = [
+		facePath ? tableArtUrl(facePath) : null,
+		assetUrl(`${ASSETS}/${asset.path}/${value}.png`),
+		base
+	];
+	return [...new Set(candidates.filter((url): url is string => url !== null))];
+}
+
+/**
+ * @brief Every URL that may draw face `value` under the equipped skin, best first.
+ * @param faceItemId The equipped `card_face` catalogue item, if any.
+ */
+export function cardFaceUrlCandidates(
+	value: string,
+	faceItemId: string | null | undefined
+): string[] {
+	return skinFaceUrlCandidates(value, skinItem(faceItemId, "card_face")?.asset ?? null);
 }
 
 /**
@@ -30,8 +68,7 @@ function skinAsset(
  * @param faceItemId The equipped `card_face` catalogue item, if any.
  */
 export function cardFaceUrl(value: string, faceItemId: string | null | undefined): string {
-	const root = skinAsset(faceItemId, "card_face");
-	return assetUrl(root ? `${ASSETS}/${root}/${value}.png` : `${BASE_CARDS}/${value}.png`);
+	return cardFaceUrlCandidates(value, faceItemId)[0];
 }
 
 /**
@@ -39,6 +76,6 @@ export function cardFaceUrl(value: string, faceItemId: string | null | undefined
  * @param backItemId The equipped `card_back` catalogue item, if any.
  */
 export function cardBackUrl(backItemId: string | null | undefined): string {
-	const path = skinAsset(backItemId, "card_back");
-	return assetUrl(path ? `${ASSETS}/${path}` : `${BASE_CARDS}/back.png`);
+	const path = skinItem(backItemId, "card_back")?.asset.path;
+	return path ? tableArtUrl(path) : assetUrl(`${BASE_CARDS}/back.png`);
 }
