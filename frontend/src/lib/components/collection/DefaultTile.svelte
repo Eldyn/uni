@@ -135,6 +135,9 @@
 		height: 100%;
 		object-fit: contain;
 		padding: 12%;
+		/* INFO: the base card face is white, so it needs the dark table
+		   behind it to stay visible on a light tile. */
+		background: var(--table);
 		image-rendering: pixelated;
 	}
 
