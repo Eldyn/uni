@@ -25,7 +25,7 @@
 			title={addLabel}
 			onclick={onadd}
 		>
-			<span class="shop-balance-add-box" aria-hidden="true">
+			<span class="shop-balance-add-box pixel-bordered" aria-hidden="true">
 				<span class="pia pixelart-icons-font-plus"></span>
 			</span>
 		</button>
@@ -75,13 +75,12 @@
 		justify-content: center;
 		width: 24px;
 		height: 24px;
-		box-sizing: border-box;
-		border: 2px solid var(--accent);
-		clip-path: var(--notch-clip);
+		--pc-border: var(--accent);
+		--pc-fill: var(--surface-deep);
 	}
 
 	.shop-balance-add:hover .shop-balance-add-box {
-		background: var(--accent);
+		--pc-fill: var(--accent);
 		color: var(--surface-deep);
 	}
 
@@ -90,9 +89,10 @@
 		box-shadow: none;
 	}
 
-	/* INFO: the notch clip hides an outline, so focus recolours the box. */
+	/* INFO: the button's notch clip hides an outline, so focus draws a       */
+	/* thicker border inside the box.                                         */
 	.shop-balance-add:focus-visible .shop-balance-add-box {
-		border-color: var(--text-h);
-		box-shadow: inset 0 0 0 2px var(--text-h);
+		--pc-border: var(--text-h);
+		--pc-width: 4px;
 	}
 </style>
