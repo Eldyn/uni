@@ -61,7 +61,8 @@ function kawaseKernelFor(kernelSize: number): KernelSize {
  */
 export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: Camera): PostStack {
 	const composer = new EffectComposer(renderer);
-	composer.addPass(new RenderPass(scene, camera));
+	const renderPass = new RenderPass(scene, camera);
+	composer.addPass(renderPass);
 
 	// One effect instance per kind, in SCREEN_EFFECT_KINDS order. Three kinds
 	// are single-effect EffectPasses; blur has no Effect and is a KawaseBlurPass.
@@ -80,6 +81,19 @@ export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: C
 		passes[kind].enabled = false;
 		composer.addPass(passes[kind]);
 	}
+
+	// INFO: the composer gives renderToScreen to the last ADDED pass even when
+	// it is disabled, so with every effect off the scene went to an offscreen
+	// buffer only. The last ENABLED pass must draw to the canvas instead.
+	composer.autoRenderToScreen = false;
+	const orderedPasses: Pass[] = [renderPass, ...SCREEN_EFFECT_KINDS.map((kind) => passes[kind])];
+
+	function routeToScreen(): void {
+		let screenPass: Pass = renderPass;
+		for (const pass of orderedPasses) if (pass.enabled) screenPass = pass;
+		for (const pass of orderedPasses) pass.renderToScreen = pass === screenPass;
+	}
+	routeToScreen();
 
 	// Every effect starts disabled, so every kind starts at intensity 0.
 	const lastIntensity: ScreenEffectValues = {
@@ -113,13 +127,16 @@ export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: C
 	}
 
 	function setValues(values: ScreenEffectValues): void {
+		let changed = false;
 		for (const kind of SCREEN_EFFECT_KINDS) {
 			const intensity = values[kind];
 			if (intensity === lastIntensity[kind]) continue;
 			lastIntensity[kind] = intensity;
 			applyValue(kind, intensity);
 			passes[kind].enabled = intensity > 0;
+			changed = true;
 		}
+		if (changed) routeToScreen();
 	}
 
 	function setSize(width: number, height: number): void {
@@ -143,11 +160,13 @@ export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: C
 			if (pass.enabled) continue;
 			try {
 				pass.enabled = true;
+				routeToScreen();
 				composer.render(0);
 			} catch (err) {
 				console.warn(`postStack: warm-up render failed for "${kind}"`, err);
 			} finally {
 				pass.enabled = false;
+				routeToScreen();
 			}
 		}
 		try {

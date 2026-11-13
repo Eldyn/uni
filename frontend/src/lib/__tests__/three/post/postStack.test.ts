@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => {
 	class MockPass {
 		_enabled = true;
 		enabledWrites = 0;
+		renderToScreen = false;
 		get enabled() {
 			return this._enabled;
 		}
@@ -34,12 +35,21 @@ const mocks = vi.hoisted(() => {
 		dispose = vi.fn();
 	}
 
+	// INFO: mirrors postprocessing's EffectComposer: with autoRenderToScreen
+	// on, addPass hands renderToScreen to the last ADDED pass, whether or not
+	// that pass is enabled. A render whose last enabled pass does not draw to
+	// the screen leaves the canvas untouched.
 	class MockComposer {
 		passes: MockPass[] = [];
 		renderer: Any;
-		renderCalls: { delta: number; enabled: boolean[] }[] = [];
+		autoRenderToScreen = true;
+		renderCalls: { delta: number; enabled: boolean[]; toScreen: boolean[] }[] = [];
 		render = vi.fn((delta: number) => {
-			this.renderCalls.push({ delta, enabled: this.passes.map((pass) => pass.enabled) });
+			this.renderCalls.push({
+				delta,
+				enabled: this.passes.map((pass) => pass.enabled),
+				toScreen: this.passes.map((pass) => pass.enabled && pass.renderToScreen)
+			});
 		});
 		setSize = vi.fn();
 		setMainCamera = vi.fn();
@@ -52,7 +62,13 @@ const mocks = vi.hoisted(() => {
 			instances.composer.push(this);
 		}
 		addPass(pass: MockPass) {
+			if (this.autoRenderToScreen) {
+				const previous = this.passes[this.passes.length - 1];
+				if (previous) previous.renderToScreen = false;
+				if (pass.renderToScreen) this.autoRenderToScreen = false;
+			}
 			this.passes.push(pass);
+			if (this.autoRenderToScreen) pass.renderToScreen = true;
 		}
 	}
 
@@ -307,6 +323,66 @@ describe("createPostStack value application", () => {
 
 		first.dispose();
 		second.dispose();
+	});
+});
+
+describe("createPostStack screen output", () => {
+	/** The index of each enabled pass that draws to the canvas. */
+	function screenPasses(composer: InstanceType<typeof mocks.MockComposer>): number[] {
+		return composer.passes.flatMap((pass, index) =>
+			pass.enabled && pass.renderToScreen ? [index] : []
+		);
+	}
+
+	function lastEnabledIndex(composer: InstanceType<typeof mocks.MockComposer>): number {
+		return composer.passes.map((pass) => pass.enabled).lastIndexOf(true);
+	}
+
+	// BUG: the idle stack drew the scene into an offscreen buffer only, so the
+	// transparent canvas showed nothing and the equipped background covered
+	// the table.
+	it("draws the idle scene to the canvas through the render pass", () => {
+		const stack = createPostStack(renderer, scene, camera);
+		const composer = mocks.instances.composer[0];
+
+		expect(screenPasses(composer)).toEqual([0]);
+
+		stack.dispose();
+	});
+
+	it("keeps exactly the last enabled pass on the canvas as effects come and go", () => {
+		const stack = createPostStack(renderer, scene, camera);
+		const composer = mocks.instances.composer[0];
+		const sequence: ScreenEffectValues[] = [
+			{ vignette: 0.6, chromatic: 0, grain: 0, blur: 0 },
+			{ vignette: 0.6, chromatic: 0, grain: 0.3, blur: 0 },
+			{ vignette: 0.6, chromatic: 0.2, grain: 0.3, blur: 0.5 },
+			{ vignette: 0, chromatic: 0.2, grain: 0, blur: 0 },
+			zeroValues()
+		];
+
+		for (const values of sequence) {
+			stack.setValues(values);
+			expect(screenPasses(composer)).toEqual([lastEnabledIndex(composer)]);
+		}
+		expect(screenPasses(composer)).toEqual([0]);
+
+		stack.dispose();
+	});
+
+	it("draws every warm-up frame to the canvas through its last enabled pass", () => {
+		const stack = createPostStack(renderer, scene, camera);
+		const composer = mocks.instances.composer[0];
+
+		stack.warm();
+
+		for (const call of composer.renderCalls) {
+			expect(call.toScreen.filter(Boolean)).toHaveLength(1);
+			expect(call.toScreen.lastIndexOf(true)).toBe(call.enabled.lastIndexOf(true));
+		}
+		expect(screenPasses(composer)).toEqual([0]);
+
+		stack.dispose();
 	});
 });
 
