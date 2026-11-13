@@ -183,12 +183,30 @@ describe("ItemStage", () => {
 		);
 	});
 
-	it("shows the art of a card face as a poster", () => {
+	it("shows the art of a card face as a gallery of its faces", () => {
 		const { container } = renderStage(cardFaceItem(), "poster");
 
-		const image = container.querySelector<HTMLImageElement>(".stage-poster");
-		expect(image?.getAttribute("src")).toContain("/assets/");
+		expect(container.querySelector(".stage-poster")).toBeNull();
 		expect(container.querySelector(".stage-sprite")).toBeNull();
+		expect(screen.getByRole("img", { name: "Neon, 7" })).toBeTruthy();
+		expect(screen.getByRole("radiogroup", { name: "Card faces" })).toBeTruthy();
+	});
+
+	it("keeps a decorative card face stage a still poster", () => {
+		const { container } = render(ItemStage, {
+			props: {
+				item: cardFaceItem(),
+				viewer: fullLoadout(),
+				owned: false,
+				mode: "poster",
+				decorative: true
+			}
+		});
+
+		expect(container.querySelector(".stage-poster")?.getAttribute("src")).toBe(
+			"/assets/cards/faces/uni_face_neon/7.png"
+		);
+		expect(container.querySelector(".skin-gallery")).toBeNull();
 	});
 
 	it("falls back to the baked preview when a set hero image is missing", async () => {
@@ -240,9 +258,9 @@ describe("ItemStage", () => {
 	});
 
 	it("names a poster stage with the item alone", () => {
-		renderStage(cardFaceItem(), "poster");
+		renderStage(catalogueItem("uni:set_suit"), "poster");
 
-		expect(screen.getByRole("img", { name: "Neon" })).toBeTruthy();
+		expect(screen.getByRole("img", { name: "Suit" })).toBeTruthy();
 	});
 
 	it("draws the pixel art without smoothing", () => {

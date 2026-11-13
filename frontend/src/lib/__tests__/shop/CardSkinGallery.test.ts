@@ -1,0 +1,147 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import type { CatalogueItem } from "$lib/avatar/types";
+import CardSkinGallery from "$components/shop/CardSkinGallery.svelte";
+import gallerySource from "../../components/shop/CardSkinGallery.svelte?raw";
+
+const STILL_BOB: [number, number][] = [
+	[0, 0],
+	[0, 0],
+	[0, 0],
+	[0, 0],
+	[0, 0]
+];
+
+function skin(path: string, faces?: Record<string, string>): CatalogueItem {
+	return {
+		id: "uni:card_face_test",
+		slot: "card_face",
+		name: "Test",
+		asset: { kind: "still", path, bob: STILL_BOB, ...(faces ? { faces } : {}) },
+		regions: 0,
+		tint: "none",
+		rarity: "rare",
+		price: 400
+	} as CatalogueItem;
+}
+
+function renderGallery(item: CatalogueItem) {
+	return render(CardSkinGallery, { props: { item, itemName: "Test" } });
+}
+
+afterEach(() => {
+	cleanup();
+	vi.restoreAllMocks();
+});
+
+describe("CardSkinGallery", () => {
+	it("lists every face of a full skin, labelled, with the 7 picked", () => {
+		renderGallery(skin("cards/skins/midnight"));
+
+		const faces = screen.getAllByRole("radio");
+		expect(faces.map((face) => face.getAttribute("aria-label"))).toEqual([
+			"0",
+			"1",
+			"2",
+			"3",
+			"4",
+			"5",
+			"6",
+			"7",
+			"8",
+			"9",
+			"Skip",
+			"Reverse",
+			"+2",
+			"Wild",
+			"+4"
+		]);
+		expect(screen.getByRole("radio", { name: "7" }).getAttribute("aria-checked")).toBe("true");
+		expect(screen.getByRole("img", { name: "Test, 7" })).toBeTruthy();
+	});
+
+	it("lists only the faces a base-folder skin maps", () => {
+		renderGallery(
+			skin("cards", {
+				skip: "cards/skins/x/skip.png",
+				jolly_draw4: "cards/skins/x/jolly_draw4.png"
+			})
+		);
+
+		expect(screen.getAllByRole("radio").map((face) => face.getAttribute("aria-label"))).toEqual([
+			"Skip",
+			"+4"
+		]);
+		expect(screen.getByRole("img", { name: "Test, Skip" })).toBeTruthy();
+	});
+
+	it("draws a mapped face from its own art and the rest from the folder", () => {
+		vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
+			this: HTMLElement
+		) {
+			return this.classList.contains("skin-gallery") ? 300 : 0;
+		});
+		const { container } = renderGallery(
+			skin("cards/skins/midnight", { skip: "cards/skins/midnight/skip_alt.png" })
+		);
+		const skipButton = screen.getByRole("radio", { name: "Skip" });
+		expect(skipButton.innerHTML).toContain("/assets/cards/skins/midnight/skip_alt.png");
+		const sevenButton = screen.getByRole("radio", { name: "7" });
+		expect(sevenButton.innerHTML).toContain("/assets/cards/skins/midnight/7.png");
+		expect(container.querySelector(".gallery-main [data-face='7']")).toBeTruthy();
+		expect(container.querySelector(".gallery-row")?.getAttribute("data-style")).toBe("cards");
+	});
+
+	it("shows the clicked face as the large card", async () => {
+		const { container } = renderGallery(skin("cards/skins/midnight"));
+
+		await fireEvent.click(screen.getByRole("radio", { name: "Reverse" }));
+
+		expect(screen.getByRole("radio", { name: "Reverse" }).getAttribute("aria-checked")).toBe(
+			"true"
+		);
+		expect(screen.getByRole("img", { name: "Test, Reverse" })).toBeTruthy();
+		expect(container.querySelector(".gallery-main [data-face='reverse']")).toBeTruthy();
+	});
+
+	it("moves the pick with the arrow, Home and End keys, with one tab stop", async () => {
+		renderGallery(skin("cards/skins/midnight"));
+		const seven = screen.getByRole("radio", { name: "7" });
+
+		await fireEvent.keyDown(seven, { key: "ArrowRight" });
+		const eight = screen.getByRole("radio", { name: "8" });
+		expect(eight.getAttribute("aria-checked")).toBe("true");
+		expect(document.activeElement).toBe(eight);
+
+		await fireEvent.keyDown(eight, { key: "End" });
+		expect(screen.getByRole("radio", { name: "+4" }).getAttribute("aria-checked")).toBe("true");
+
+		await fireEvent.keyDown(screen.getByRole("radio", { name: "+4" }), { key: "ArrowRight" });
+		expect(screen.getByRole("radio", { name: "0" }).getAttribute("aria-checked")).toBe("true");
+
+		const tabStops = screen.getAllByRole("radio").filter((face) => face.tabIndex === 0);
+		expect(tabStops).toHaveLength(1);
+	});
+
+	it("leaves out the row when the skin has a single face", () => {
+		renderGallery(skin("cards", { border: "cards/skins/x/border.png" }));
+
+		expect(screen.queryByRole("radiogroup")).toBeNull();
+		expect(screen.getByRole("img", { name: "Test, 7" })).toBeTruthy();
+	});
+
+	it("lists the faces as text chips on a short stage", () => {
+		const { container } = renderGallery(skin("cards/skins/midnight"));
+
+		expect(container.querySelector(".gallery-row")?.getAttribute("data-style")).toBe("chips");
+		expect(container.querySelector(".gallery-row .skin-face")).toBeNull();
+		expect(screen.getByRole("radio", { name: "Skip" }).textContent?.trim()).toBe("Skip");
+	});
+
+	it("keeps the faces touch sized and honours reduced motion", () => {
+		const rule = gallerySource.match(/\.gallery-face\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(rule).toMatch(/min-width:\s*44px/);
+		expect(rule).toMatch(/min-height:\s*44px/);
+		expect(gallerySource).toMatch(/prefers-reduced-motion/);
+	});
+});
