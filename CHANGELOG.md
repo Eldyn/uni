@@ -11,6 +11,11 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Added
 
+- **Per-face card skins** — a card skin can map its own art to each card face (`0` to `9`, `skip`, `reverse`, `+2`, `jolly`, `jolly_draw4`, plus `background` and `border`). Faces it does not map fall back to its folder and then to the standard deck. The Shop item view and the My Collection Art view show a labelled gallery of every face the skin defines. The publish command hashes and uploads the mapped faces.
+- **Default tile for every slot** — My Collection leads each card, board and background grid with a Default tile that clears the slot and brings back the standard look. The server accepts `PUT /cosmetics/me` with `item: null` to clear a slot. Required avatar slots mark their starter item as the default.
+- **Colour draft** — picking a colour only previews it. A bar with Revert and Save, and Reset to default where the item has one colour set, appears while there are unsaved colours. Leaving the wardrobe asks to keep editing, discard or save. A match start drops an unsaved draft.
+- **New shop backdrop** — a drifting card lattice, in the main screen palette and dither, now sits behind the Shop and My Collection. Reduced motion shows one still frame.
+- **My Collection in the Menu** — the Menu grid has a My Collection tile.
 - **Live shop content** — the server can serve a published shop catalogue (items, palettes, rule sets, featured) without a client release. A `content:publish` command validates a catalogue with the shared schema, uploads its art by content hash and stages a numbered version that can be activated or rolled back. The server uses the active version at the next restart and falls back to the last good version, then to the built-in catalogue, so a bad publish cannot stop the server from starting. Items can carry `min_client` and `requires` so older clients hide what they cannot show. When a newer catalogue is waiting, the client shows a notice with a Refresh button. It stays out of live matches.
 - **Get Blanks** — the balance chip has a `[+]` button and the shop nav has a Get Blanks entry. Both open a sheet (a modal on wide screens, a bottom sheet on phones) with the Blanks offers. The server grants each reward once per request, with a cooldown and a daily cap per provider. The ad offer is off by default and cannot pay out yet, so the sheet shows a disabled "Watch an ad, coming soon" tile.
 - **Shop search and sort** — a search overlay finds items and rule sets, with a type filter and a newest, price or popular sort. Type grids get the same sort control.
@@ -44,6 +49,13 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Fixed
 
+- **Backgrounds behind the cards** — an equipped background no longer shows in front of an empty board. The post-processing stack now always draws the idle scene to the canvas. The same bug froze the animation clock and caused the `beat N exceeded the 8000ms watchdog` warnings.
+- **Readable text on the backdrop** — headings and labels drawn on the Shop and My Collection backdrop use fixed light colours in both colour schemes.
+- **Single hero title** — the Shop hero no longer draws its name over a hero image that already shows the title.
+- **Menu labels fit** — long Menu tile labels, such as Leaderboard, fit the tile at 320 to 390 px in every language.
+- **Fixed switch slot** — the Shop and My Collection switch stays in its own fixed slot and no longer moves with the title.
+- **Bare action bar** — the item view action bar has no box behind the wishlist and main button.
+- **Blanks plus button** — the `[+]` on the balance chip uses the pixel-bordered style and keeps a 44 px touch target.
 - **Wild colour** — the active colour stays on the previous colour while a wild colour prompt waits for an answer, instead of showing white.
 - **Shop search overlay layout** — the title no longer wraps next to a stretched close button, the results count and sort fit on one row, and the rarity label on a rule set card no longer hides behind the card name.
 - **Sale prices everywhere** — the Shop hero, the purchase modal and the server charge now use the sale price while a sale is open, matching the cards. Sale dates must use the form `YYYY-MM-DDTHH:MM:SSZ`, and a sale with an unreadable date or an end before its start is ignored.
