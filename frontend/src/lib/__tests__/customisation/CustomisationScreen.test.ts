@@ -617,6 +617,48 @@ describe("CustomisationScreen game preview", () => {
 		expect(stageProbe.latest?.label).toBe("Midnight, in game");
 	});
 
+	it("shows every face of the picked card face in the Art view", async () => {
+		const { container } = renderSection("cards");
+		await pick(container, FACE_ID);
+		await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+
+		// INFO: jsdom cannot resolve the computed styles of the card layers;
+		//       `hidden: true` skips its accessibility pass.
+		await fireEvent.click(screen.getByRole("radio", { name: "Art" }));
+
+		expect(stageProbe.live).toHaveLength(0);
+		expect(screen.getByRole("img", { name: "Midnight, 7", hidden: true })).toBeInTheDocument();
+		expect(
+			within(container).getAllByRole("radio", {
+				name: /^(\d|Skip|Reverse|\+2|Wild|\+4)$/,
+				hidden: true
+			})
+		).toHaveLength(15);
+
+		await fireEvent.click(screen.getByRole("radio", { name: "Game", hidden: true }));
+		await waitFor(() => expect(stageProbe.live).toHaveLength(1));
+	});
+
+	it("shows the standard deck in the Art view of the Default card face", async () => {
+		const { container } = renderSection("cards");
+		await fireEvent.click(defaultTile(container, "card_face"));
+		flushSync();
+
+		// INFO: jsdom cannot resolve the computed styles of the card layers;
+		//       `hidden: true` skips its accessibility pass.
+		await fireEvent.click(screen.getByRole("radio", { name: "Art" }));
+
+		expect(screen.getByRole("img", { name: "Default, 7", hidden: true })).toBeInTheDocument();
+		expect(screen.getByRole("radio", { name: "Wild", hidden: true })).toBeInTheDocument();
+	});
+
+	it("offers no Art view for a card back", async () => {
+		const { container } = renderSection("cards");
+		await pick(container, BACK_ID);
+
+		expect(screen.queryByRole("radio", { name: "Art" })).toBeNull();
+	});
+
 	it("switches the override between tiles without a remount", async () => {
 		const { container } = renderSection("cards");
 		await pick(container, FACE_ID);

@@ -255,6 +255,65 @@ TEST_CASE("avatar catalogue: regions above 3 need an extra mask file") {
     }
 }
 
+/** @brief ValidDoc plus a `card_face` skin whose asset carries `faces`. */
+json DocWithCardFaces(const json& faces, const std::string& slot = "card_face") {
+    json doc = ValidDoc();
+    json item = {{"id", "uni:card_face_dusk"},
+                 {"slot", slot},
+                 {"name", "Dusk"},
+                 {"asset",
+                  {{"kind", "still"},
+                   {"path", "cards"},
+                   {"bob", json::array({json::array({0, 0}), json::array({0, 0}),
+                                        json::array({0, 0}), json::array({0, 0}),
+                                        json::array({0, 0})})},
+                   {"faces", faces}}},
+                 {"regions", 0},
+                 {"tint", "none"},
+                 {"rarity", "rare"},
+                 {"price", 400}};
+    doc["items"].push_back(std::move(item));
+    return doc;
+}
+
+TEST_CASE("avatar catalogue: card_face skins may map faces to art") {
+    SUBCASE("accepts value and layer faces as PNG paths or content hashes") {
+        const json faces = {{"7", "cards/skins/dusk/7.png"},
+                            {"+2", "cards/skins/dusk/plus_two.png"},
+                            {"jolly_draw4", "content:" + std::string(64, 'a')},
+                            {"background", "cards/skins/dusk/background.png"}};
+        CHECK_NOTHROW(Catalogue::Parse(DocWithCardFaces(faces)));
+    }
+    SUBCASE("rejects an unknown face name") {
+        const json faces = {{"draw_two", "cards/skins/dusk/plus_two.png"}};
+        CHECK_THROWS_AS(Catalogue::Parse(DocWithCardFaces(faces)), std::runtime_error);
+    }
+    SUBCASE("rejects an empty faces object") {
+        CHECK_THROWS_AS(Catalogue::Parse(DocWithCardFaces(json::object())),
+                        std::runtime_error);
+    }
+    SUBCASE("rejects faces that is not an object") {
+        CHECK_THROWS_AS(Catalogue::Parse(DocWithCardFaces(json::array())),
+                        std::runtime_error);
+    }
+    SUBCASE("rejects a bad face path") {
+        for (const json& path : {json("cards/skins/dusk/7.webp"),
+                                 json("/cards/skins/dusk/7.png"),
+                                 json("cards/../7.png"), json("content:abc"),
+                                 json(7)}) {
+            CAPTURE(path.dump());
+            const json faces = {{"7", path}};
+            CHECK_THROWS_AS(Catalogue::Parse(DocWithCardFaces(faces)),
+                            std::runtime_error);
+        }
+    }
+    SUBCASE("rejects faces on a slot other than card_face") {
+        const json faces = {{"7", "cards/skins/dusk/7.png"}};
+        CHECK_THROWS_AS(Catalogue::Parse(DocWithCardFaces(faces, "card_back")),
+                        std::runtime_error);
+    }
+}
+
 TEST_CASE("avatar catalogue: rejects a missing shape starter") {
     json doc = ValidDoc();
     ItemAt(doc, "uni:round")["starter"] = false;

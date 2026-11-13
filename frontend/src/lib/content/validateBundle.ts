@@ -18,7 +18,11 @@ function contentReferenceErrors(catalogue: Record<string, unknown>): string[] {
 	catalogue.items.forEach((item, index) => {
 		const asset = isRecord(item) && isRecord(item.asset) ? item.asset : null;
 		if (!asset) return;
-		const paths = [asset.path, ...(Array.isArray(asset.masks) ? asset.masks : [])];
+		const paths = [
+			asset.path,
+			...(Array.isArray(asset.masks) ? asset.masks : []),
+			...(isRecord(asset.faces) ? Object.values(asset.faces) : [])
+		];
 		for (const path of paths) {
 			if (
 				typeof path === "string" &&

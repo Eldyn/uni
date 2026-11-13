@@ -131,6 +131,53 @@ describe("buildBundle", () => {
 		expect(builtIn).toEqual(["cards/skins/midnight"]);
 	});
 
+	it("hashes per-face PNG art of a card face skin and keeps its folder built-in", () => {
+		mkdirSync(join(publicDirectory, "cards/skins/dusk"), { recursive: true });
+		writeFileSync(join(publicDirectory, "cards/skins/dusk/skip.png"), OTHER_BYTES);
+		writeJson(join(catalogueDirectory, "items/card_face/uni_card_face_dusk.json"), {
+			id: "uni:card_face_dusk",
+			order: 20,
+			slot: "card_face",
+			name: "Dusk",
+			asset: {
+				kind: "still",
+				path: "cards/skins/dusk",
+				faces: { skip: "cards/skins/dusk/skip.png", "7": `content:${sha256Of(PNG_BYTES)}` }
+			},
+			regions: 0,
+			rarity: "common",
+			price: 100
+		});
+		const { bundle, assets, builtIn } = build();
+		const face = bundle.catalogue.items.find(
+			(item: { id: string }) => item.id === "uni:card_face_dusk"
+		);
+		expect(face.asset.path).toBe("cards/skins/dusk");
+		expect(face.asset.faces).toEqual({
+			skip: `content:${sha256Of(OTHER_BYTES)}`,
+			"7": `content:${sha256Of(PNG_BYTES)}`
+		});
+		expect(assets.get(sha256Of(OTHER_BYTES))).toBe(
+			join(publicDirectory, "cards/skins/dusk/skip.png")
+		);
+		expect(builtIn).toEqual(["cards/skins/dusk"]);
+	});
+
+	it("fails when a per-face file is missing", () => {
+		writeJson(join(catalogueDirectory, "items/card_face/uni_card_face_dusk.json"), {
+			id: "uni:card_face_dusk",
+			order: 20,
+			slot: "card_face",
+			name: "Dusk",
+			asset: { kind: "still", path: "cards", faces: { skip: "cards/skins/dusk/skip.png" } },
+			regions: 0,
+			rarity: "common",
+			price: 100
+		});
+		mkdirSync(join(publicDirectory, "cards"), { recursive: true });
+		expect(() => build()).toThrow(/cards\/skins\/dusk\/skip\.png/);
+	});
+
 	it("fails when an asset file is missing", () => {
 		rmSync(join(publicDirectory, "avatar/eyes/dot_mask.png"));
 		expect(() => build()).toThrow(/eyes\/dot_mask\.png/);

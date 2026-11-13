@@ -1,3 +1,5 @@
+import type { SkinFaceArt } from "$lib/cards/skinFaces";
+
 export const FRAME_SIZE = 96;
 export const FRAME_COUNT = 5;
 export const FRAME_MS = 120;
@@ -54,7 +56,13 @@ export type RegionIndex = 0 | 1 | 2 | 3 | 4 | 5;
 
 export type ItemAsset =
 	| { kind: "strip"; path: string; masks?: string[] }
-	| { kind: "still"; path: string; bob: [number, number][]; masks?: string[] }; // bob: 5 entries
+	| {
+			kind: "still";
+			path: string;
+			bob: [number, number][]; // 5 entries
+			masks?: string[];
+			faces?: SkinFaceArt; // card_face only: per-face art over the `path` folder
+	  };
 
 export interface CatalogueItem {
 	id: string; // "uni:eyes_dot"

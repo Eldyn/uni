@@ -260,6 +260,61 @@ std::size_t ParseMasks(const json& asset, const std::string& where) {
     return masks->size();
 }
 
+/**
+ * @brief Faces a `card_face` skin may map to art: the shared layers, then the
+ *        value layers. INFO: frontend/src/lib/cards/skinFaces.ts lists the
+ *        same names. Change both together.
+ */
+const std::vector<std::string>& SkinFaceNames() {
+    static const std::vector<std::string> kNames = {
+        "background", "border", "0", "1", "2",    "3",     "4",          "5",
+        "6",          "7",      "8", "9", "skip", "reverse", "+2", "jolly",
+        "jolly_draw4"};
+    return kNames;
+}
+
+/** @brief `content:` plus 64 lowercase hex digits. */
+bool IsContentReference(const std::string& path) {
+    static const std::regex kReference("content:[0-9a-f]{64}");
+    return std::regex_match(path, kReference);
+}
+
+/** @brief A relative `.png` path under `/assets/` that never climbs with `..`. */
+bool IsBuiltInPng(const std::string& path) {
+    static const std::regex kPng(R"([\w+\-/]+\.png)");
+    if (!std::regex_match(path, kPng) || path.front() == '/') return false;
+    return path.find("/../") == std::string::npos && !path.starts_with("../");
+}
+
+/**
+ * @brief Validates the optional `faces` map of an asset.
+ *
+ * Only a `card_face` item may carry one. Each key must be a known face name
+ * and each value a built-in PNG path or a `content:<sha256>` reference.
+ */
+void ParseCardFaces(const json& asset, const std::string& slot,
+                    const std::string& where) {
+    const auto faces = asset.find("faces");
+    if (faces == asset.end()) return;
+    if (slot != "card_face") {
+        Reject(where + ".asset 'faces' is only for card_face items");
+    }
+    if (!faces->is_object() || faces->empty()) {
+        Reject(where + ".asset 'faces' must be a non-empty object");
+    }
+    for (const auto& [name, path] : faces->items()) {
+        if (!Contains(SkinFaceNames(), name)) {
+            Reject(where + ".asset.faces has unknown face '" + name + "'");
+        }
+        if (!path.is_string()
+            || !(IsContentReference(path.get<std::string>())
+                 || IsBuiltInPng(path.get<std::string>()))) {
+            Reject(where + ".asset.faces." + name
+                   + " must be a .png path or content:<sha256>");
+        }
+    }
+}
+
 /** @brief Every shape must name all four sockets with an [x, y] offset. */
 void ParseShapeSockets(const json& doc) {
     const json& tables = RequireField(doc, "shape_sockets", "catalogue");
@@ -430,6 +485,7 @@ std::vector<Item> ParseItems(const json& doc) {
         const json& asset = RequireField(node, "asset", where);
         const std::string kind = ParseAsset(asset, where);
         const std::size_t extra_masks = ParseMasks(asset, where);
+        ParseCardFaces(asset, item.slot, where);
 
         const json& regions = RequireField(node, "regions", where);
         if (!regions.is_number_integer()) {

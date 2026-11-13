@@ -13,6 +13,8 @@ import {
 	type CardFaceKey
 } from "$components/game/three/cardFaceAtlas";
 import { NearestFilter, SRGBColorSpace } from "three";
+import { getCatalogue, resetContentCache, setCatalogueForTest } from "$lib/avatar/catalogue";
+import type { CatalogueItem } from "$lib/avatar/types";
 
 describe("cardFaceAtlas", () => {
 	it("hashes card face keys deterministically", () => {
@@ -264,6 +266,31 @@ describe("cardFaceAtlas equipped skins", () => {
 			"/assets/cards/jolly_draw4.png"
 		]);
 		expect(byName.get("back")).toEqual(["/assets/cards/backs/stars.png", "/assets/cards/back.png"]);
+	});
+
+	it("requests a skin's per-face art before its folder file", () => {
+		const catalogue = getCatalogue();
+		const midnight = catalogue.items.find((item) => item.id === FACE)!;
+		const skin = {
+			...midnight,
+			id: "uni:card_face_per_face",
+			asset: { ...midnight.asset, faces: { skip: "cards/skins/midnight/skip_alt.png" } }
+		} as CatalogueItem;
+		setCatalogueForTest({ ...catalogue, items: [...catalogue.items, skin] });
+		try {
+			const byName = new Map(standardArtUrls(skin.id, null).map(({ name, urls }) => [name, urls]));
+			expect(byName.get("skip")).toEqual([
+				"/assets/cards/skins/midnight/skip_alt.png",
+				"/assets/cards/skins/midnight/skip.png",
+				"/assets/cards/skip.png"
+			]);
+			expect(byName.get("5")).toEqual([
+				"/assets/cards/skins/midnight/5.png",
+				"/assets/cards/5.png"
+			]);
+		} finally {
+			resetContentCache();
+		}
 	});
 
 	it("leaves preload on the base art with no skin", () => {

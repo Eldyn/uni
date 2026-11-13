@@ -4,11 +4,13 @@
      or worn on the viewer (on me). A table cosmetic shows its own art and a set
      its hero image (poster); a missing hero image falls back to the avatar.
      A table cosmetic can also show in the game scene (game): a frameless 4:3
-     game preview with the item in place of the equipped one.
+     game preview with the item in place of the equipped one. The art of a
+     card face skin is a gallery of every face it defines.
      The baked strip is always drawn at whole pixel scales. -->
 <script lang="ts">
 	import { BOB_LOOP_MS, bobDelayMs } from "$components/common/AvatarSprite.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
+	import CardSkinGallery from "$components/shop/CardSkinGallery.svelte";
 	import LazyGamePreviewStage from "$components/shop/LazyGamePreviewStage.svelte";
 	import type { ArtBounds } from "$lib/avatar/artBounds";
 	import { loadItemArtBounds } from "$lib/avatar/artBoundsLoader";
@@ -78,6 +80,10 @@
 		return null;
 	});
 
+	/** The art mode of a card face skin draws its gallery, which names itself. */
+	const skinGallery = $derived(posterUrl !== null && item.slot === "card_face" && !decorative);
+	const unnamedStage = $derived(decorative || mode === "game" || skinGallery);
+
 	const isolated = $derived(mode === "isolated" ? isolatedLoadout(item, getCatalogue()) : null);
 	const bakeLoadout = $derived.by((): Loadout | null => {
 		if (isolated) return isolated;
@@ -139,13 +145,15 @@
 	data-mode={mode}
 	data-wide={wide || mode === "game" ? "true" : undefined}
 	data-decorative={decorative ? "true" : undefined}
-	role={decorative || mode === "game" ? undefined : "img"}
-	aria-label={decorative || mode === "game" ? undefined : stageLabel}
+	role={unnamedStage ? undefined : "img"}
+	aria-label={unnamedStage ? undefined : stageLabel}
 	aria-hidden={decorative ? "true" : undefined}
 	bind:clientWidth={stageWidth}
 >
 	{#if mode === "game" && !decorative}
 		<LazyGamePreviewStage override={gameOverride} posterUrl={cosmeticArt} label={gameLabel} />
+	{:else if skinGallery}
+		<CardSkinGallery asset={item.asset} {itemName} />
 	{:else if posterUrl}
 		<img
 			class="stage-poster"

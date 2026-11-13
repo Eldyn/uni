@@ -217,7 +217,12 @@ describe("ItemView preview modes", () => {
 		availability.game = false;
 		const { container } = renderView(cardFaceItem());
 
-		expect(screen.queryByRole("radiogroup")).toBeNull();
+		// INFO: jsdom cannot resolve the computed styles of the card layers;
+		//       `hidden: true` skips its accessibility pass.
+		expect(screen.queryByRole("radiogroup", { name: "Preview mode", hidden: true })).toBeNull();
+		expect(
+			screen.getByRole("radiogroup", { name: "Card faces", hidden: true })
+		).toBeInTheDocument();
 		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("poster");
 		expect(stageProbe.mounts).toBe(0);
 	});

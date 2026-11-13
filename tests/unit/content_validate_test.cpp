@@ -89,6 +89,21 @@ TEST_CASE("content bundle: mask references are checked too") {
     CHECK_THROWS_AS(ValidateBundle(bundle, OnlyKnownAsset), std::runtime_error);
 }
 
+TEST_CASE("content bundle: card face references are checked too") {
+    json bundle = RepoBundle();
+    json* card_face = nullptr;
+    for (json& item : bundle["catalogue"]["items"]) {
+        if (item["slot"] == "card_face") card_face = &item;
+    }
+    REQUIRE(card_face != nullptr);
+
+    (*card_face)["asset"]["faces"] = {{"skip", "content:" + kSha}};
+    CHECK_NOTHROW(ValidateBundle(bundle, OnlyKnownAsset));
+
+    (*card_face)["asset"]["faces"] = {{"skip", "content:" + kOtherSha}};
+    CHECK_THROWS_AS(ValidateBundle(bundle, OnlyKnownAsset), std::runtime_error);
+}
+
 TEST_CASE("content bundle: rejects a bad envelope") {
     SUBCASE("no content_version") {
         json bundle = RepoBundle();

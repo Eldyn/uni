@@ -161,6 +161,34 @@ loadouts. You equip them through `/cosmetics/me`.
 | `card_back` | A file, for example `cards/backs/stars.png` | 43x60. |
 | `playmat` | A file, for example `playmat/dusk.png` | 1920x1080. Also supply `<name>_mobile.png` (1080x1920) next to it. |
 
+#### Per-face art (`asset.faces`, `card_face` only)
+
+A `card_face` asset may map single faces to their own PNG in `asset.faces`:
+
+```json
+"asset": {
+	"kind": "still",
+	"path": "cards/skins/midnight",
+	"faces": { "skip": "cards/skins/midnight/skip_alt.png" },
+	"bob": [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]
+}
+```
+
+- Keys: `background`, `border`, `0`-`9`, `skip`, `reverse`, `+2`, `jolly`,
+  `jolly_draw4`. Any other key is rejected (zod and the server).
+- Values: a `.png` path under `frontend/public/assets/` (no leading `/`, no
+  `..`) or `content:<sha256>`. The object must not be empty.
+- A face is drawn from `faces[name]`, then `<path>/<name>.png`, then the base
+  art `cards/<name>.png`. This applies in matches (3D atlas and 2D cards) and
+  in the shop preview.
+- A skin with its own folder defines every value face. A skin with no folder
+  sets `path` to `cards` (the base art) and defines only the faces it maps.
+- The item view Art mode shows a large card and a row with every defined
+  value face.
+- The publish CLI hashes every `faces` PNG to `content:<sha256>` and uploads
+  it, so a live-content skin can ship new faces. The `path` folder stays a
+  built-in path.
+
 ### `background` (table backdrops)
 
 From `items/background/uni_backdrop_dusk_sky.json`:
@@ -450,7 +478,7 @@ npm run content:publish -- --url https://host --rollback  # previous version
   `rules/`), hashes each PNG and rewrites `asset.path` and `asset.masks[]` to
   `content:<sha256>`. It validates with the same zod schema the client uses
   before it sends anything. Folder assets (`card_face`) and non-PNG files
-  stay built-in paths.
+  stay built-in paths; the PNGs in a `card_face` `asset.faces` map are hashed.
 - It uploads only the PNGs the server lacks (`HEAD /content/a/<sha>.png`,
   then `PUT /content/admin/a/<sha>`), then `POST /content/admin/versions`.
   A `422` prints the server errors and exits 1. The server assigns the
