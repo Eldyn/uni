@@ -15,7 +15,8 @@
 	 * stop. Positioning is left to the host.
 	 */
 	import { onMount } from "svelte";
-	import { menuLabelFontSizePx } from "./menuLabelSize";
+	import type { Attachment } from "svelte/attachments";
+	import { fitMenuLabel, menuLabelFontSizePx } from "./menuLabelSize";
 
 	interface Props {
 		tiles: GridTile[];
@@ -114,6 +115,30 @@
 		onSelect(tile.id);
 	}
 
+	/**
+	 * Fits a label to its tile once it is laid out, again when the pixel fonts
+	 * have loaded, and again when the tile size follows the root font size.
+	 */
+	function fitToTile(label: string): Attachment<HTMLElement> {
+		return (node) => {
+			void label;
+			const tile = node.parentElement;
+			if (!tile) return;
+			const refit = () => fitMenuLabel(node, tile);
+			refit();
+			let attached = true;
+			document.fonts?.ready.then(() => {
+				if (attached) refit();
+			});
+			const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(refit);
+			observer?.observe(tile);
+			return () => {
+				attached = false;
+				observer?.disconnect();
+			};
+		};
+	}
+
 	onMount(() => {
 		focusTile(enabledIndexes()[0]);
 	});
@@ -133,8 +158,10 @@
 			onclick={() => select(tile)}
 		>
 			<i class="pia {tile.icon} text-xl leading-none" aria-hidden="true"></i>
-			<span class="menu-tile-label" style="font-size: {menuLabelFontSizePx(tile.label)}px"
-				>{tile.label}</span
+			<span
+				class="menu-tile-label"
+				style="font-size: {menuLabelFontSizePx(tile.label)}px"
+				{@attach fitToTile(tile.label)}>{tile.label}</span
 			>
 		</button>
 	{/each}

@@ -230,7 +230,7 @@
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
 		overflow-wrap: anywhere;
-		color: var(--text-h);
+		color: var(--backdrop-text-h);
 	}
 
 	.collection-grid {
@@ -280,12 +280,16 @@
 		margin: 0;
 		font-family: var(--tiny);
 		font-size: 0.9rem;
+	}
+
+	.owned-empty-text {
 		color: var(--text);
 	}
 
 	.type-section-empty {
 		padding: 2rem 1rem;
 		text-align: center;
+		color: var(--backdrop-text);
 	}
 
 	.browse-shop {

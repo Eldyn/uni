@@ -1098,7 +1098,7 @@
 		padding: 2rem 1rem;
 		font-family: var(--tiny);
 		text-align: center;
-		color: var(--text);
+		color: var(--backdrop-text);
 	}
 
 	/* INFO: portrait stacks one column; the side box dissolves so the stage
@@ -1534,7 +1534,7 @@
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
 		overflow-wrap: anywhere;
-		color: var(--text-h);
+		color: var(--backdrop-text-h);
 	}
 
 	.slot-title {
@@ -1553,11 +1553,11 @@
 	}
 
 	.slot-error {
-		color: var(--danger, #ff6b6b);
+		color: var(--backdrop-danger);
 	}
 
 	.slot-blocked {
-		color: var(--text);
+		color: var(--backdrop-text);
 	}
 
 	.collection-block {
