@@ -153,7 +153,7 @@
 	{#if mode === "game" && !decorative}
 		<LazyGamePreviewStage override={gameOverride} posterUrl={cosmeticArt} label={gameLabel} />
 	{:else if skinGallery}
-		<CardSkinGallery {item} {itemName} />
+		<CardSkinGallery asset={item.asset} {itemName} />
 	{:else if posterUrl}
 		<img
 			class="stage-poster"

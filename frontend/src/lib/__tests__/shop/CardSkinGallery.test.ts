@@ -26,7 +26,7 @@ function skin(path: string, faces?: Record<string, string>): CatalogueItem {
 }
 
 function renderGallery(item: CatalogueItem) {
-	return render(CardSkinGallery, { props: { item, itemName: "Test" } });
+	return render(CardSkinGallery, { props: { asset: item.asset, itemName: "Test" } });
 }
 
 afterEach(() => {

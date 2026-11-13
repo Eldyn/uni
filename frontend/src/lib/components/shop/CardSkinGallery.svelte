@@ -7,7 +7,7 @@
 <script lang="ts">
 	import { shopItemText } from "$components/shop/ItemCard.svelte";
 	import CardSkinFace from "$components/shop/CardSkinFace.svelte";
-	import type { CatalogueItem } from "$lib/avatar/types";
+	import type { ItemAsset } from "$lib/avatar/types";
 	import type { CardValueFace } from "$lib/cards/skinFaces";
 	import {
 		cardFaceScale,
@@ -20,7 +20,7 @@
 	} from "$lib/shop/skinGallery";
 	import { storeI18n } from "$stores/i18n.svelte";
 
-	let { item, itemName }: { item: CatalogueItem; itemName: string } = $props();
+	let { asset, itemName }: { asset: ItemAsset; itemName: string } = $props();
 
 	const FACE_STEP: Record<string, number> = {
 		ArrowRight: 1,
@@ -37,7 +37,7 @@
 	let faceRow = $state<HTMLDivElement | null>(null);
 
 	const locale = $derived(storeI18n.locale);
-	const faces = $derived(galleryFaces(item.asset));
+	const faces = $derived(galleryFaces(asset));
 	const selected = $derived(
 		chosenFace && faces.includes(chosenFace) ? chosenFace : initialGalleryFace(faces)
 	);
@@ -86,12 +86,7 @@
 		bind:clientWidth={mainWidth}
 		bind:clientHeight={mainHeight}
 	>
-		<CardSkinFace
-			asset={item.asset}
-			face={selected}
-			colour={galleryColour(selected)}
-			scale={mainScale}
-		/>
+		<CardSkinFace {asset} face={selected} colour={galleryColour(selected)} scale={mainScale} />
 	</div>
 
 	{#if faces.length > 1}
@@ -115,12 +110,7 @@
 					onkeydown={(event) => moveFace(event, index)}
 				>
 					{#if rowStyle === "cards"}
-						<CardSkinFace
-							asset={item.asset}
-							{face}
-							colour={galleryColour(face)}
-							scale={smallScale}
-						/>
+						<CardSkinFace {asset} {face} colour={galleryColour(face)} scale={smallScale} />
 					{/if}
 					<span class="face-label" aria-hidden="true">{faceLabel(face)}</span>
 				</button>

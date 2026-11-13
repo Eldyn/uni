@@ -5,7 +5,25 @@
  */
 
 import type { ItemAsset } from "$lib/avatar/types";
-import { CARD_VALUE_FACES, definedValueFaces, type CardValueFace } from "$lib/cards/skinFaces";
+import {
+	BASE_CARD_FOLDER,
+	CARD_VALUE_FACES,
+	definedValueFaces,
+	type CardValueFace
+} from "$lib/cards/skinFaces";
+
+/** The asset of the Default card face: the standard deck, every face. */
+export const DEFAULT_CARD_FACE_ASSET: ItemAsset = {
+	kind: "still",
+	path: BASE_CARD_FOLDER,
+	bob: [
+		[0, 0],
+		[0, 0],
+		[0, 0],
+		[0, 0],
+		[0, 0]
+	]
+};
 
 /** The art size of one card face, in pixels. */
 export const CARD_FACE_PX = { width: 43, height: 60 } as const;

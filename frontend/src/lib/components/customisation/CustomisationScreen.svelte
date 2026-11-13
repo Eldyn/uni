@@ -15,6 +15,7 @@
 	import PaletteSection from "$components/collection/PaletteSection.svelte";
 	import TypeSection from "$components/collection/TypeSection.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
+	import CardSkinGallery from "$components/shop/CardSkinGallery.svelte";
 	import LazyGamePreviewStage from "$components/shop/LazyGamePreviewStage.svelte";
 	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
 	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
@@ -24,12 +25,19 @@
 	import { isPaletteOwned } from "$lib/avatar/palettes";
 	import { storefrontBase } from "$lib/avatar/previewLoadout";
 	import { isCosmeticSlot } from "$lib/avatar/types";
-	import type { AvatarSlot, CatalogueItem, CosmeticSlot, Palette } from "$lib/avatar/types";
+	import type {
+		AvatarSlot,
+		CatalogueItem,
+		CosmeticSlot,
+		ItemAsset,
+		Palette
+	} from "$lib/avatar/types";
 	import type { TableLook } from "$lib/cosmetics/cosmeticView.svelte";
 	import { isLockedSecret } from "$lib/collection/collectionRows";
 	import { defaultArtUrl, defaultEntryId } from "$lib/collection/defaultEntries";
 	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
 	import { collectionNavItems } from "$lib/shop/navItems";
+	import { DEFAULT_CARD_FACE_ASSET } from "$lib/shop/skinGallery";
 	import { rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
 	import { readableModId, type RuleSetItem } from "$lib/shop/rules";
 	import type { BuyFailure } from "$lib/shop/shopBackend";
@@ -241,6 +249,20 @@
 		if (selectedDefault !== null) return defaultArtUrl(selectedDefault);
 		return previewItem ? cosmeticArtUrl(previewItem) : null;
 	});
+	/** The picked card face (a skin or the Default deck), shown by the Art view. */
+	const previewSkinAsset = $derived.by((): ItemAsset | null => {
+		if (selectedDefault === "card_face") return DEFAULT_CARD_FACE_ASSET;
+		return previewItem?.slot === "card_face" ? previewItem.asset : null;
+	});
+	const previewSkinName = $derived(
+		selectedDefault !== null ? defaultName : previewItem ? itemName(previewItem) : ""
+	);
+	let skinArtChosen = $state(false);
+	const showSkinArt = $derived(skinArtChosen && previewSkinAsset !== null);
+	const previewModesLabel = $derived(shopItemText("shop_view_modes", "Preview mode", locale));
+	const gameModeLabel = $derived(shopItemText("shop_view_game", "Game", locale));
+	const artModeLabel = $derived(shopItemText("shop_view_art", "Art", locale));
+
 	const previewLabel = $derived.by(() => {
 		const name = selectedDefault !== null ? defaultName : previewItem ? itemName(previewItem) : "";
 		if (name === "") return "";
@@ -250,6 +272,17 @@
 	const selectedPrice = $derived(
 		selectedItem ? (activeSale(selectedItem, nowMs)?.price ?? selectedItem.price) : 0
 	);
+
+	const PREVIEW_MODE_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
+
+	/** Arrow keys move the pick between Game and Art, as in a radio group. */
+	function togglePreviewMode(event: KeyboardEvent): void {
+		if (!PREVIEW_MODE_KEYS.includes(event.key)) return;
+		event.preventDefault();
+		skinArtChosen = event.key === "Home" ? false : event.key === "End" ? true : !skinArtChosen;
+		const group = (event.currentTarget as HTMLElement).parentElement;
+		group?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+	}
 
 	async function equipSelected(): Promise<void> {
 		if (actionMode !== "equip") return;
@@ -448,12 +481,48 @@
 					<div class="collection-action">
 						{#if previewing}
 							<div class="collection-preview">
-								<LazyGamePreviewStage
-									override={previewOverride}
-									posterUrl={previewPoster}
-									label={previewLabel}
-								/>
+								{#if showSkinArt && previewSkinAsset}
+									<div class="collection-skin-art">
+										<CardSkinGallery asset={previewSkinAsset} itemName={previewSkinName} />
+									</div>
+								{:else}
+									<LazyGamePreviewStage
+										override={previewOverride}
+										posterUrl={previewPoster}
+										label={previewLabel}
+									/>
+								{/if}
 							</div>
+							{#if previewSkinAsset}
+								<div
+									class="preview-modes pixel-bordered"
+									role="radiogroup"
+									aria-label={previewModesLabel}
+								>
+									<button
+										type="button"
+										class="preview-mode"
+										role="radio"
+										aria-checked={!skinArtChosen}
+										tabindex={skinArtChosen ? -1 : 0}
+										onclick={() => (skinArtChosen = false)}
+										onkeydown={togglePreviewMode}
+									>
+										{gameModeLabel}
+									</button>
+									<button
+										type="button"
+										class="preview-mode"
+										role="radio"
+										aria-checked={skinArtChosen}
+										tabindex={skinArtChosen ? 0 : -1}
+										onclick={() => (skinArtChosen = true)}
+										onkeydown={togglePreviewMode}
+									>
+										{artModeLabel}
+									</button>
+								</div>
+							{/if}
 						{/if}
 						<div class="action-row">
 							{#if selectedDefault}
@@ -556,6 +625,52 @@
 	.collection-preview {
 		align-self: center;
 		width: min(100%, calc(60vh * 4 / 3));
+	}
+
+	/* INFO: the Art view keeps the 4:3 frame of the game preview, so the
+	   Game/Art toggle never moves the action row. */
+	.collection-skin-art {
+		position: relative;
+		width: 100%;
+		aspect-ratio: 4 / 3;
+		overflow: hidden;
+		border: 2px solid var(--border);
+		background-color: var(--surface-deep);
+		box-sizing: border-box;
+	}
+
+	.preview-modes {
+		--pc-fill: var(--surface-deep);
+		--pc-border: var(--border);
+		display: flex;
+		align-self: center;
+		gap: 0.25rem;
+		padding: calc(0.25rem + 2px);
+	}
+
+	.preview-mode {
+		min-width: 44px;
+		min-height: 44px;
+		padding: 0.5rem 1rem;
+		border: none;
+		background: transparent;
+		color: var(--text);
+		font-family: var(--pixel);
+		font-size: 0.8rem;
+		text-transform: uppercase;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+
+	.preview-mode[aria-checked="true"] {
+		background: var(--accent);
+		color: var(--bg);
+	}
+
+	.preview-mode:focus-visible {
+		box-shadow:
+			inset 0 0 0 2px var(--text-h),
+			inset 0 0 0 4px var(--bg);
 	}
 
 	.action-row {

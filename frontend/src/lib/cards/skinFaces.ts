@@ -54,10 +54,11 @@ export function isSkinFaceName(name: string): name is SkinFaceName {
 
 /**
  * The value faces a skin defines, in preview order. A skin with its own
- * folder is a full skin, so it defines every value; a skin on the base folder
- * defines only the values it lists in `faces`.
+ * folder is a full skin, so it defines every value. A skin on the base folder
+ * defines only the values it lists in `faces`; with no `faces` it is the
+ * standard deck (the Default card face), which has every value.
  */
 export function definedValueFaces(asset: { path: string; faces?: SkinFaceArt }): CardValueFace[] {
-	if (asset.path !== BASE_CARD_FOLDER) return [...CARD_VALUE_FACES];
+	if (asset.path !== BASE_CARD_FOLDER || !asset.faces) return [...CARD_VALUE_FACES];
 	return CARD_VALUE_FACES.filter((name) => asset.faces?.[name] !== undefined);
 }

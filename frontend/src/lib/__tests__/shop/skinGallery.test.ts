@@ -3,6 +3,7 @@ import type { ItemAsset } from "$lib/avatar/types";
 import { CARD_VALUE_FACES } from "$lib/cards/skinFaces";
 import {
 	cardFaceScale,
+	DEFAULT_CARD_FACE_ASSET,
 	galleryColour,
 	galleryFaces,
 	galleryLabel,
@@ -36,6 +37,10 @@ describe("skin gallery", () => {
 			"3": "cards/skins/x/3.png"
 		};
 		expect(galleryFaces(asset("cards", faces))).toEqual(["3", "skip", "jolly"]);
+	});
+
+	it("lists every value face of the Default card face", () => {
+		expect(galleryFaces(DEFAULT_CARD_FACE_ASSET)).toEqual([...CARD_VALUE_FACES]);
 	});
 
 	it("still shows the 7 for a skin that maps only layers", () => {
