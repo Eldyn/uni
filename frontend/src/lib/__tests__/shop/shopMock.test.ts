@@ -280,6 +280,14 @@ describe("ShopMock", () => {
 		expect(await mock.cosmetics()).toEqual(result);
 	});
 
+	it("clears a cosmetic slot back to the default look", async () => {
+		await mock.equipCosmetic("card_back", "uni:back_neon");
+
+		const result = await mock.equipCosmetic("card_back", null);
+
+		expect(result).toMatchObject({ ok: true, slots: { card_back: null } });
+	});
+
 	it("equips the background slot", async () => {
 		const result = await mock.equipCosmetic("background", "uni:backdrop_midnight");
 

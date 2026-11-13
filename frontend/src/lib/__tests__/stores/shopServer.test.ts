@@ -405,6 +405,17 @@ describe("ShopServer", () => {
 			});
 		});
 
+		it("clears a slot with PUT and a null item", async () => {
+			vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ slots: { ...slots, playmat: null } }));
+
+			const result = await store.equipCosmetic("playmat", null);
+
+			expect(result).toEqual({ ok: true, slots: { ...slots, playmat: null } });
+			const [, init] = vi.mocked(fetch).mock.calls[0];
+			expect(init).toMatchObject({ method: "PUT" });
+			expect(JSON.parse(String(init?.body))).toEqual({ slot: "playmat", item: null });
+		});
+
 		it("returns the server's error code and network for a malformed body", async () => {
 			vi.mocked(fetch)
 				.mockResolvedValueOnce(jsonResponse({ error: "not_owned" }, 400))

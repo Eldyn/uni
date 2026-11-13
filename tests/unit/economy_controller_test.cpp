@@ -858,6 +858,81 @@ TEST_CASE("economy controller: cosmetics start empty and equip owned items") {
     CHECK(loaded.body["slots"] == backdrop.body["slots"]);
 }
 
+TEST_CASE("economy controller: a null item clears a cosmetic slot") {
+    EconomyTestServer server;
+    const TestUser user = RegisterUser(Name("cosmetics_clear"));
+    REQUIRE(server.economy->GrantItem(user.username, "uni:backdrop_midnight",
+                                      "test", 1000));
+    REQUIRE(server.economy->GrantItem(user.username, "uni:card_back_stars",
+                                      "test", 1000));
+    REQUIRE(Curl("PUT", kCosmeticsPath, user.cookies,
+                 json{{"slot", "background"}, {"item", "uni:backdrop_midnight"}}
+                     .dump())
+                .status == 200);
+    REQUIRE(Curl("PUT", kCosmeticsPath, user.cookies,
+                 json{{"slot", "card_back"}, {"item", "uni:card_back_stars"}}
+                     .dump())
+                .status == 200);
+
+    const auto cleared =
+        Curl("PUT", kCosmeticsPath, user.cookies,
+             json{{"slot", "background"}, {"item", nullptr}}.dump());
+    REQUIRE(cleared.status == 200);
+    CHECK(cleared.body["slots"]["background"].is_null());
+    CHECK(cleared.body["slots"]["card_back"] == "uni:card_back_stars");
+
+    const auto again =
+        Curl("PUT", kCosmeticsPath, user.cookies,
+             json{{"slot", "background"}, {"item", nullptr}}.dump());
+    REQUIRE(again.status == 200);
+    CHECK(again.body["slots"]["background"].is_null());
+
+    const auto loaded = Curl("GET", kCosmeticsPath, user.cookies, "");
+    REQUIRE(loaded.status == 200);
+    CHECK(loaded.body["slots"]["background"].is_null());
+    CHECK(loaded.body["slots"]["card_back"] == "uni:card_back_stars");
+}
+
+TEST_CASE("economy controller: clearing a cosmetic stays strict") {
+    EconomyTestServer server;
+    const TestUser user = RegisterUser(Name("cosmetics_strict"));
+
+    const auto missing_item = Curl("PUT", kCosmeticsPath, user.cookies,
+                                   json{{"slot", "background"}}.dump());
+    REQUIRE(missing_item.status == 400);
+    CHECK(missing_item.body["error"] == "bad_json");
+
+    const auto number_item =
+        Curl("PUT", kCosmeticsPath, user.cookies,
+             json{{"slot", "background"}, {"item", 7}}.dump());
+    REQUIRE(number_item.status == 400);
+    CHECK(number_item.body["error"] == "bad_json");
+
+    const auto empty_item =
+        Curl("PUT", kCosmeticsPath, user.cookies,
+             json{{"slot", "background"}, {"item", ""}}.dump());
+    REQUIRE(empty_item.status == 400);
+    CHECK(empty_item.body["error"] == "bad_json");
+
+    const auto bad_slot = Curl("PUT", kCosmeticsPath, user.cookies,
+                               json{{"slot", "hat"}, {"item", nullptr}}.dump());
+    REQUIRE(bad_slot.status == 400);
+    CHECK(bad_slot.body["error"] == "bad_json");
+
+    const auto fx_slot =
+        Curl("PUT", kCosmeticsPath, user.cookies,
+             json{{"slot", "fx_win"}, {"item", nullptr}}.dump());
+    REQUIRE(fx_slot.status == 400);
+    CHECK(fx_slot.body["error"] == "bad_json");
+
+    const TestUser guest = MakeGuest();
+    const auto as_guest =
+        Curl("PUT", kCosmeticsPath, guest.cookies,
+             json{{"slot", "background"}, {"item", nullptr}}.dump());
+    REQUIRE(as_guest.status == 403);
+    CHECK(as_guest.body["error"] == "guest");
+}
+
 TEST_CASE("economy controller: cosmetics reject unowned, unknown and bad slots") {
     EconomyTestServer server;
     const TestUser user = RegisterUser(Name("cosmetics_rules"));
