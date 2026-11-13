@@ -71,7 +71,7 @@
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
 		overflow-wrap: anywhere;
-		color: var(--text-h);
+		color: var(--backdrop-text-h);
 	}
 
 	.feed-title:focus {
@@ -102,6 +102,6 @@
 		margin: 0;
 		padding: 2rem 1rem;
 		text-align: center;
-		color: var(--text);
+		color: var(--backdrop-text);
 	}
 </style>

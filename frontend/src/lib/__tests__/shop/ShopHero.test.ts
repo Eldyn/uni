@@ -122,6 +122,22 @@ describe("ShopHero", () => {
 		expect(container.querySelector(".avatar-sprite")).toBeTruthy();
 	});
 
+	it("draws no name text over a hero image, which carries its own title", () => {
+		const { container } = renderHero(setItem({ id: "uni:set_astronaut" }), "large");
+
+		expect(container.querySelector(".hero-image")).toBeTruthy();
+		expect(container.querySelector(".hero-name")).toBeNull();
+		expect(screen.getByRole("button", { name: "Astronaut suit" })).toBeTruthy();
+	});
+
+	it("draws the name text again when the hero image is missing", async () => {
+		const { container } = renderHero(setItem({ id: "uni:set_astronaut" }), "large");
+
+		await fireEvent.error(container.querySelector<HTMLImageElement>(".hero-image")!);
+
+		expect(container.querySelector(".hero-name")).toHaveTextContent("Astronaut suit");
+	});
+
 	it("carries no BUY or TRY ON action on either size", () => {
 		const large = renderHero(makeItem(), "large");
 		expect(screen.queryByRole("button", { name: "BUY" })).toBeNull();

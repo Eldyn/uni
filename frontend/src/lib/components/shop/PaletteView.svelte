@@ -72,7 +72,10 @@
 
 		<div class="view-info">
 			<h2 class="view-name font-heading" tabindex="-1" bind:this={heading}>{name}</h2>
-			<p class="view-rarity font-tiny" style="color: {rarityLabelColour(rarity)}">
+			<p
+				class="view-rarity font-tiny"
+				style:color={rarityLabelColour(rarity, "var(--backdrop-text)")}
+			>
 				{rarityName}
 			</p>
 
@@ -148,6 +151,7 @@
 		gap: 0.4rem;
 		min-height: 44px;
 		padding: 0.5rem 0.75rem;
+		color: var(--backdrop-accent);
 	}
 
 	.view-stage-column {
@@ -178,7 +182,7 @@
 		min-width: 0;
 		overflow-wrap: anywhere;
 		font-size: 1.25rem;
-		color: var(--text-h);
+		color: var(--backdrop-text-h);
 	}
 
 	/* INFO: the title only takes focus from script (on open, after a buy). */
@@ -207,7 +211,7 @@
 		margin: 0;
 		padding: 0;
 		list-style: none;
-		color: var(--text);
+		color: var(--backdrop-text);
 	}
 
 	.swatch-names li {

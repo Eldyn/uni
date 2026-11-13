@@ -152,7 +152,7 @@
 	}
 
 	.shop-filter-label {
-		color: var(--text);
+		color: var(--backdrop-text);
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
 	}

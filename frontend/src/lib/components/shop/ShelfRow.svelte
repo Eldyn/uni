@@ -82,7 +82,7 @@
 		text-overflow: ellipsis;
 		text-transform: uppercase;
 		white-space: nowrap;
-		color: var(--text-h);
+		color: var(--backdrop-text-h);
 	}
 
 	.shelf-see-all {
