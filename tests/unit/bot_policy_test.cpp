@@ -119,6 +119,17 @@ AppWebSocket* PlayerSocket(int index) {
         static_cast<std::uintptr_t>(0x200 + index));
 }
 
+BotHandCard PenaltyCard(uint32_t bits, std::string color, std::string value,
+                        int32_t draw_penalty) {
+    BotHandCard card;
+    card.bits = bits;
+    card.color = std::move(color);
+    card.value = std::move(value);
+    card.can_play = true;
+    card.draw_penalty = draw_penalty;
+    return card;
+}
+
 BotHandCard Card(uint32_t bits, std::string color, std::string value) {
     BotHandCard card;
     card.bits = bits;
@@ -383,7 +394,7 @@ TEST_CASE("bot policy: window response is deterministic and ~20%") {
     BotView view = View(name);
     view.window_open = true;
     view.is_responder = true;
-    view.hand = {Card(11, "red", "skip"), Card(12, "blue", "+2")};
+    view.hand = {Card(11, "red", "skip"), PenaltyCard(12, "blue", "+2", 2)};
 
     int responded = 0;
     int first_responded_window = -1;
@@ -940,4 +951,33 @@ TEST_CASE("scripted: a mismatched answer pops and a later answer runs") {
 
     CHECK_EQ(policy.ChoosePrompt(view), json(true));
     CHECK((*queues)["bot0"].empty());
+}
+
+TEST_CASE("bot policy: window responses rank by numeric draw penalty") {
+    HeuristicBotPolicy policy(999, {});
+    BotView view = View("bot0");
+    view.window_open = true;
+    view.is_responder = true;
+    view.hand = {Card(1, "red", "5"), Card(2, "red", "skip"),
+                 PenaltyCard(3, "blue", "reskinned", 2),
+                 PenaltyCard(4, "white", "reskinned", 4)};
+
+    std::vector<uint32_t> offered;
+    for (uint64_t window_id = 0; window_id < 200 && offered.empty();
+         ++window_id) {
+        view.window_id = window_id;
+        offered = policy.ChooseWindowResponses(view);
+    }
+    REQUIRE(offered.size() == 4);
+    CHECK(offered == std::vector<uint32_t>{4, 3, 2, 1});
+
+    view.hand[2].draw_penalty = 9;
+    view.window_id = 0;
+    for (uint64_t window_id = 0; window_id < 200; ++window_id) {
+        view.window_id = window_id;
+        offered = policy.ChooseWindowResponses(view);
+        if (!offered.empty()) break;
+    }
+    REQUIRE_FALSE(offered.empty());
+    CHECK(offered.front() == 3u);
 }

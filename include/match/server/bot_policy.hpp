@@ -56,6 +56,7 @@ struct BotHandCard {
     std::string color;      /**< Face colour, `white` for wild. */
     std::string value;      /**< Face label, e.g. `7` / `draw2`. */
     bool can_play = false;  /**< Engine playability (own turn only). */
+    int32_t draw_penalty = 0;  /**< Resolved `uni:draw_penalty`, 0 if none. */
 };
 
 /**
