@@ -14,10 +14,10 @@ import { entityVisual } from "$components/game/entity/entityVisual";
  * entity lifecycle, the `outcome.resolver` selection and the clip override the
  * chain describes.
  *
- * The `dice` components mirror `mods/test/entities/dice.json` (movement.arc,
- * motion.spin and audio.sound are dropped for a deterministic, anchor-free unit
- * replay; the model URL and hash are the shipped fixture values, the resolver
- * keys and ttl are verbatim).
+ * The `dice` components mirror `mods/test/entities/dice.json` (movement.arc and
+ * audio.sound are dropped for a deterministic, anchor-free unit replay; the
+ * model URL and hash are the shipped fixture values, the resolver keys and ttl
+ * are verbatim).
  */
 const DICE_COMPONENTS = {
 	"visual.model": {
