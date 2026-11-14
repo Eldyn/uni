@@ -394,12 +394,9 @@ std::optional<Value> RuleContext::ReadProperty(EntityRef entity,
             }
             const auto property = content.card_properties.find(std::string(key));
             if (property != content.card_properties.end()) {
-                nlohmann::json raw = property->second.default_value;
-                if (const ecs::CardState* state = deps_.store.Get<ecs::CardState>(target);
-                    state != nullptr) {
-                    const auto stored = state->properties.find(std::string(key));
-                    if (stored != state->properties.end()) raw = stored->second;
-                }
+                const nlohmann::json raw =
+                    ops::CardPropertyValue(deps_.store, deps_.registries, target, key)
+                        .value_or(property->second.default_value);
                 const std::optional<Type> declared =
                     match::modload::ExprTypeOfPropertyType(property->second.type);
                 if (!declared.has_value()) return DecodeStoredFact(raw);
