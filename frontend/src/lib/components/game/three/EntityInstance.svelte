@@ -1,12 +1,13 @@
-<!-- One live entity: a camera-facing quad for an emoji or sprite visual.
-     Models are not drawn yet (the model loader is a later slice); an entity
-     that only declares `visual.model` renders nothing and stays harmless. -->
+<!-- One live entity: a camera-facing quad for an emoji or sprite visual, or a
+     verified glTF model instance. A model renders only after the trust cache
+     returns bytes matching the published hash; otherwise it draws nothing. -->
 <script lang="ts">
 	import { T, useTask } from "@threlte/core";
 	import { Billboard } from "@threlte/extras";
 	import { DoubleSide, Group, type Texture } from "three";
 	import { assetOrigin, isAllowedAssetUrl } from "./assetTrust";
 	import { assetTextures, contentHashFromUrl } from "./assetTextures";
+	import EntityModel from "./EntityModel.svelte";
 	import { entityPose, entityVisual } from "../entity/entityVisual";
 	import type { Entity } from "../entity/registry";
 
@@ -15,7 +16,7 @@
 	const visual = entityVisual(entity);
 
 	function textureFor(value: typeof visual): Texture | null {
-		if (value === null) return null;
+		if (value === null || value.kind === "model") return null;
 		if (value.kind === "emoji") {
 			return typeof document === "undefined" ? null : assetTextures.getGlyph(value.glyph);
 		}
@@ -31,7 +32,7 @@
 	}
 
 	const texture = textureFor(visual);
-	const size = visual?.size ?? 1;
+	const size = visual?.kind === "model" ? visual.size : (visual?.size ?? 1);
 
 	let group = $state<Group>();
 	let inner = $state<Group>();
@@ -44,7 +45,9 @@
 	});
 </script>
 
-{#if visual !== null && texture !== null}
+{#if visual?.kind === "model"}
+	<EntityModel {entity} {visual} />
+{:else if visual !== null && texture !== null}
 	<Billboard bind:ref={group}>
 		<T.Group bind:ref={inner}>
 			<T.Mesh>
