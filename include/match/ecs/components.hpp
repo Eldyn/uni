@@ -375,9 +375,6 @@ struct WindowResponse {
     uint64_t arrival_seq = 0;  /**< server arrival order for tie-breaks. */
 };
 
-/** @brief Window kind tag of a jump_in member; its duration is the hold. */
-inline constexpr const char* kJumpInWindowKind = "jump_in";
-
 /**
  * @struct WindowState
  * @brief Open response window on the match entity.
