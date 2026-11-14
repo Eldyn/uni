@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	DEFAULT_EMOJI_SIZE,
+	DEFAULT_MODEL_SIZE,
 	DEFAULT_SPRITE_SIZE,
 	entityPose,
 	entityVisual
@@ -31,6 +32,8 @@ describe("entityVisual", () => {
 	const SPRITE_URL = "/assets/uni/base/sprite/2/0123456789abcdef";
 	const SPRITE_HASH = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 	const LEGACY_URL = "/assets/mod/a/b/sprite/2/fedcba9876543210";
+	const MODEL_URL = "/assets/test/dice/model/high/f39a81e9848efd9c";
+	const MODEL_HASH = "f39a81e9848efd9c9aa655bd66e6b7f54baccd2afd29f5d7740a95edaa204d27";
 
 	it("reads a legacy hash-suffixed sprite URL and its size", () => {
 		expect(entityVisual(entity({ "visual.sprite": { sprite: LEGACY_URL, size: 2 } }))).toEqual({
@@ -116,8 +119,67 @@ describe("entityVisual", () => {
 		}
 	});
 
-	it("returns null for a model-only or malformed entity", () => {
+	it("reads a resolved model URL, hash, size and clip", () => {
+		expect(
+			entityVisual(
+				entity({
+					"visual.model": {
+						model: "dice",
+						url: MODEL_URL,
+						hash: MODEL_HASH,
+						size: 0.4,
+						animation: "tumble"
+					}
+				})
+			)
+		).toEqual({
+			kind: "model",
+			url: MODEL_URL,
+			hash: MODEL_HASH,
+			size: 0.4,
+			animation: "tumble"
+		});
+	});
+
+	it("accepts a model URL whose suffix pins the hash", () => {
+		expect(entityVisual(entity({ "visual.model": { model: "dice", url: MODEL_URL } }))).toEqual({
+			kind: "model",
+			url: MODEL_URL,
+			size: DEFAULT_MODEL_SIZE
+		});
+	});
+
+	it("lets the bound outcome animation override the authored clip", () => {
+		const components = {
+			"visual.model": { model: "dice", url: MODEL_URL, hash: MODEL_HASH, animation: "tumble" }
+		};
+		expect(
+			entityVisual(entity(components, { outcome: { animation: "land_6", sound: "clack" } }))
+		).toMatchObject({ kind: "model", animation: "land_6" });
+		expect(entityVisual(entity(components, { outcome: {} }))).toMatchObject({
+			kind: "model",
+			animation: "tumble"
+		});
+		expect(entityVisual(entity(components, { outcome: { animation: "" } }))).toMatchObject({
+			kind: "model",
+			animation: "tumble"
+		});
+	});
+
+	it("rejects a model with no server-resolved URL", () => {
 		expect(entityVisual(entity({ "visual.model": { model: "dice" } }))).toBeNull();
+		expect(entityVisual(entity({ "visual.model": { model: MODEL_URL } }))).toBeNull();
+		expect(entityVisual(entity({ "visual.model": { url: 7 } }))).toBeNull();
+		expect(entityVisual(entity({ "visual.model": {} }))).toBeNull();
+	});
+
+	it("falls back to the default model size", () => {
+		expect(
+			entityVisual(entity({ "visual.model": { model: "dice", url: MODEL_URL, size: 0 } }))
+		).toMatchObject({ size: DEFAULT_MODEL_SIZE });
+	});
+
+	it("returns null for a malformed entity", () => {
 		expect(entityVisual(entity({ "visual.emoji": { glyph: "" } }))).toBeNull();
 		expect(entityVisual(entity({ "visual.sprite": { sprite: 7 } }))).toBeNull();
 		expect(entityVisual(entity({ "visual.sprite": { sprite: "", url: "" } }))).toBeNull();
