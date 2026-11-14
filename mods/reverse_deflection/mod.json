@@ -10,6 +10,10 @@
       {
         "mod": "uni",
         "version": "1.x"
+      },
+      {
+        "mod": "draw_stacking",
+        "version": "1.x"
       }
     ],
     "tags": {
