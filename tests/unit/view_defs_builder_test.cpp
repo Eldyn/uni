@@ -709,3 +709,40 @@ TEST_CASE("view defs: resolves entity model tokens to asset URLs") {
     CHECK_FALSE(ghost_model.contains("url"));
     CHECK_FALSE(ghost_model.contains("hash"));
 }
+
+TEST_CASE("view defs: the shipped dice model resolves") {
+    const fs::path root = ProjectRoot();
+    REQUIRE_FALSE(root.empty());
+    LoadResult loaded = ScanModsDirectory((root / "mods").string());
+    REQUIRE(loaded.ok());
+
+    const LoadedMod* test_mod = nullptr;
+    for (const LoadedMod& mod : loaded.mods) {
+        if (mod.manifest.id == "test") test_mod = &mod;
+    }
+    REQUIRE(test_mod != nullptr);
+
+    AssemblyContent content;
+    content.mods.push_back(
+        match::ecs::ModRef{test_mod->manifest.id, test_mod->manifest.version});
+    for (const EntityDef& entity : test_mod->entities) {
+        content.entities[entity.entity_id] = entity;
+    }
+    MatchRegistries registries;
+    registries.content = std::make_shared<AssemblyContent>(content);
+
+    const nlohmann::json defs =
+        match::view::DefsBuilder::Build(registries, {*test_mod});
+    const nlohmann::json* dice = nullptr;
+    for (const nlohmann::json& entry : defs["entities"]) {
+        if (entry["id"] == "test:dice") dice = &entry;
+    }
+    REQUIRE(dice != nullptr);
+    const nlohmann::json& model = (*dice)["components"]["visual.model"];
+    CHECK(model["model"] == "dice");
+    CHECK(model["animation"] == "tumble");
+    CHECK(model["size"] == 0.4);
+    CHECK(model["url"] == "/assets/test/dice/model/high/f39a81e9848efd9c");
+    CHECK(model["hash"]
+          == "f39a81e9848efd9c9aa655bd66e6b7f54baccd2afd29f5d7740a95edaa204d27");
+}
