@@ -80,6 +80,14 @@ PlayCardLookup Lookup() {
             out = {"green", "5", {"colored", "green"}};
             return true;
         }
+        if (kind == "uni:blue_reverse") {
+            out = {"blue", "reverse", {"action", "reverse", "uni:reverse"}};
+            return true;
+        }
+        if (kind == "uni:red_reverse") {
+            out = {"red", "reverse", {"action", "reverse", "uni:reverse"}};
+            return true;
+        }
         return false;
     };
 }
@@ -171,6 +179,34 @@ TEST_CASE("play_conditions: in_turn and plays_out_of_turn") {
     CHECK_FALSE(matcher(Cond("in_turn"), out));
     CHECK(matcher(Cond("plays_out_of_turn"), out));
     CHECK_FALSE(matcher(Cond("plays_out_of_turn"), in));
+}
+
+TEST_CASE("play_conditions: responding is true only while answering a window") {
+    PlayConditionMatcher matcher(Lookup());
+    PlayAttempt answering = Attempt("uni:red_5", false);
+    answering.responding = true;
+    CHECK(matcher(Cond("responding"), answering));
+    CHECK_FALSE(matcher(Cond("responding"), Attempt("uni:red_5", true)));
+    CHECK_FALSE(EvaluatePlayCondition(Cond("responding"), nullptr, Lookup()));
+}
+
+TEST_CASE("play_conditions: a reverse response composes responding, tag and colour") {
+    PlayConditionMatcher matcher(Lookup());
+    const json reverse_response = json{
+        {"all_of", json::array({Cond("responding"),
+                                Cond("plays_tag", {{"tag", "uni:reverse"}}),
+                                Cond("plays_matches_active")})}};
+    PlayAttempt matching = Attempt("uni:blue_reverse", false, "blue");
+    matching.responding = true;
+    CHECK(matcher(reverse_response, matching));
+
+    PlayAttempt wrong_colour = Attempt("uni:red_reverse", false, "blue");
+    wrong_colour.responding = true;
+    CHECK_FALSE(matcher(reverse_response, wrong_colour));
+    CHECK_FALSE(matcher(reverse_response, Attempt("uni:blue_reverse", false, "blue")));
+    PlayAttempt not_reverse = Attempt("uni:blue_5", false, "blue");
+    not_reverse.responding = true;
+    CHECK_FALSE(matcher(reverse_response, not_reverse));
 }
 
 TEST_CASE("play_conditions: all_of, any_of and none_of compose") {

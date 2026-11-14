@@ -728,6 +728,8 @@ inline const std::vector<ConditionSignature>& ConditionCatalog() {
 
         // standard.cpp:8 (`if (event.is_out_of_turn) invalid`).
         add_play("in_turn");
+        // The play answers an open response window.
+        add_play("responding");
         add_play("plays_out_of_turn");
         // standard.cpp:16/23/27-34: wild is always legal; otherwise colour
         // must equal the active type or value must equal the discard top.
@@ -752,8 +754,6 @@ inline const std::vector<ConditionSignature>& ConditionCatalog() {
         // draw_stacking.cpp: a window reply laying the same `tag`ged draw
         // value as the discard top.
         add_play("plays_stack_response", {Arg("tag", ArgType::kTagRef)});
-        // reverse_deflection: a window reply deflecting draw debt using a matching-color reverse.
-        add_play("plays_reverse_response");
 
         return out;
     }();

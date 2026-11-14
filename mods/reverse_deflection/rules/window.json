@@ -15,7 +15,19 @@
               "reverse"
             ],
             "condition": {
-              "plays_reverse_response": {}
+              "all_of": [
+                {
+                  "responding": {}
+                },
+                {
+                  "plays_tag": {
+                    "tag": "uni:reverse"
+                  }
+                },
+                {
+                  "plays_matches_active": {}
+                }
+              ]
             }
           },
           "deflect": true,

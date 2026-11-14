@@ -104,12 +104,9 @@ TEST_CASE("window options: hold_turn falls back and jump_in keeps its hold") {
     request.hold_turn = false;
     CHECK_FALSE(match::engine::WindowRequestHoldMs(request, 5000).has_value());
 
-    // INFO: the legacy jump-in window still holds, with or without its own
-    //       duration override.
-    request.kind = match::ecs::kJumpInWindowKind;
-    CHECK(match::engine::WindowRequestHoldMs(request, 5000) == 750);
-    request.duration_ms.reset();
-    CHECK(match::engine::WindowRequestHoldMs(request, 5000) == 5000);
+    // INFO: the window kind is a label; only `hold_turn` holds the turn.
+    request.kind = "jump_in";
+    CHECK_FALSE(match::engine::WindowRequestHoldMs(request, 5000).has_value());
 
     request.kind = "reverse_deflection";
     CHECK_FALSE(match::engine::WindowRequestHoldMs(request, 5000).has_value());
@@ -481,37 +478,35 @@ TEST_CASE("open_window: a malformed kind is pointer-specific") {
     CHECK(longest.graph.nodes[0]["window"]["kind"] == std::string(32, 'a'));
 }
 
-TEST_CASE("open_window: a canonical jump_in kind still holds without hold_turn") {
-    const modload::StepCompileResult compiled = modload::CompileSteps(
+TEST_CASE("open_window: a jump_in kind holds only through hold_turn") {
+    const modload::StepCompileResult labelled = modload::CompileSteps(
         json::array({json{{"open_window",
                            {{"responders", "@others"}, {"kind", "jump_in"}}}}}),
         modload::RuleSchema("play"), "rules/x.json", "/steps");
-    REQUIRE(compiled.diagnostics.empty());
+    REQUIRE(labelled.diagnostics.empty());
 
     WindowFixture fixture;
-    const ResolveResult pause = fixture.Run(compiled.graph);
+    const ResolveResult pause = fixture.Run(labelled.graph);
     REQUIRE(pause.status == ResolveStatus::kWindow);
     REQUIRE(pause.window.has_value());
     CHECK(pause.window->kind == "jump_in");
     CHECK_FALSE(pause.window->hold_turn);
-    // INFO: omitting `duration_ms` is the env window; the jump_in primitive
-    //       still arms the hold until 8b-2 removes the legacy fallback.
-    CHECK_FALSE(pause.window->duration_ms.has_value());
-    CHECK(match::engine::WindowRequestHoldMs(*pause.window, 5000) == 5000);
+    CHECK_FALSE(match::engine::WindowRequestHoldMs(*pause.window, 5000).has_value());
 
-    const modload::StepCompileResult timed = modload::CompileSteps(
+    const modload::StepCompileResult held = modload::CompileSteps(
         json::array({json{{"open_window",
                            {{"responders", "@others"},
                             {"kind", "jump_in"},
+                            {"hold_turn", true},
                             {"duration_ms", 800}}}}}),
         modload::RuleSchema("play"), "rules/x.json", "/steps");
-    REQUIRE(timed.diagnostics.empty());
-    WindowFixture timed_fixture;
-    const ResolveResult timed_pause = timed_fixture.Run(timed.graph);
-    REQUIRE(timed_pause.status == ResolveStatus::kWindow);
-    REQUIRE(timed_pause.window.has_value());
-    CHECK(timed_pause.window->duration_ms == 800);
-    CHECK(match::engine::WindowRequestHoldMs(*timed_pause.window, 5000) == 800);
+    REQUIRE(held.diagnostics.empty());
+    WindowFixture held_fixture;
+    const ResolveResult held_pause = held_fixture.Run(held.graph);
+    REQUIRE(held_pause.status == ResolveStatus::kWindow);
+    REQUIRE(held_pause.window.has_value());
+    CHECK(held_pause.window->hold_turn);
+    CHECK(match::engine::WindowRequestHoldMs(*held_pause.window, 5000) == 800);
 }
 
 TEST_CASE("open_window: accepts compiles to a stored expression key") {

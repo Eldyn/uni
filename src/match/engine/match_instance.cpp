@@ -2,6 +2,8 @@
 
 #include "match/engine/rule_context.hpp"
 #include "match/engine/window_options.hpp"
+#include "match/cardschema/model.hpp"
+#include "match/member_bridge.hpp"
 #include "match/expr/evaluator.hpp"
 #include "match/modload/play_conditions.hpp"
 #include "match/modload/restriction.hpp"
@@ -382,12 +384,7 @@ bool MatchInstance::PlayCard(const std::string& username, ecs::Entity card) {
 
     last_play_ = LastPlay{*player, card, static_cast<uint32_t>(hand_index)};
 
-    // INFO: a wild carries no colour of its own until its prompt answers.
-    //       Adopting its placeholder white would show a colour no card can
-    //       match; the previous colour stands until the answer.
-    if (!ops::CardHasTag(&assembly_->registries, kind_id, "wild")) {
-        AdoptPlayedColor(card, kind_id);
-    }
+    AdoptPlayedColor(card, kind_id);
 
     // INFO: `after:play` is the resolver drain point for the played card's
     //       behavior graph. A pause stops the flow for SubmitInput.
@@ -1333,20 +1330,28 @@ void MatchInstance::AdoptPlayedColor(ecs::Entity card,
     ecs::EntityStore& store = assembly_->store;
     ecs::ActiveTypeReq* req =
         store.Get<ecs::ActiveTypeReq>(assembly_->registries.match);
-    if (req == nullptr) return;
-    const ecs::FaceSpec* face = store.Get<ecs::FaceSpec>(card);
-    if (face != nullptr && !face->color.empty()) {
-        req->type = face->color;
+    const AssemblyContent* content = assembly_->registries.content.get();
+    if (req == nullptr || content == nullptr) return;
+
+    // INFO: the played card sets the table colour only through a member of the
+    //       attribute behind `uni:active_color`. A card with no such member
+    //       (a wild before its prompt answers) leaves the previous colour.
+    const auto attribute =
+        content->match_property_attributes.find(std::string(kActiveColorProperty));
+    const auto slots = content->kind_slot_members.find(kind_id);
+    if (attribute == content->match_property_attributes.end()
+        || slots == content->kind_slot_members.end()) {
         return;
     }
-    const auto facts = assembly_->CardFacts().find(kind_id);
-    // INFO: a wild carries no colour of its own until its prompt answers.
-    //       Adopting an empty colour would strand the table on no active
-    //       colour - which is what a stacked +4 response does, because the
-    //       winning response's graph is not drained - so the previous
-    //       colour stands until a prompt sets a new one.
-    if (facts != assembly_->CardFacts().end() && !facts->second.color.empty()) {
-        req->type = facts->second.color;
+    const ecs::CardState* state = store.Get<ecs::CardState>(card);
+    for (const auto& [slot, dealt] : slots->second) {
+        const std::string member = ecs::EffectiveMember(state, slots->second, slot);
+        const auto owner = content->member_attribute.find(member);
+        if (owner != content->member_attribute.end()
+            && owner->second == attribute->second) {
+            req->type = cardschema::LocalNameOf(member);
+            return;
+        }
     }
 }
 
@@ -1388,13 +1393,7 @@ void MatchInstance::CommitWinningPlay(ecs::Entity player, ecs::Entity card) {
               {"from_ordinal", ordinal.value_or(0)}});
     last_play_ =
         LastPlay{player, card, static_cast<uint32_t>(ordinal.value_or(0))};
-    // INFO: a wild response never drains its own prompt here (see below), so
-    //       adopting its placeholder white would leave the table on a colour
-    //       no card can match. Neither path adopts a wild; a prompt answers
-    //       the colour and writes it through the member bridge.
-    if (!ops::CardHasTag(&assembly_->registries, kind, "wild")) {
-        AdoptPlayedColor(card, kind);
-    }
+    AdoptPlayedColor(card, kind);
     // INFO: the winning response's own behavior graph is not re-drained; the
     //       window's `on_response` route is the resolution continuation.
 }

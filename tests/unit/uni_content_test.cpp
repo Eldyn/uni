@@ -376,8 +376,7 @@ TEST_CASE("uni content: migrated rules replace the shipped kind behaviors") {
     CHECK(entries["no_bluffing:drawn_four"] == "all_of");
     CHECK(entries["draw_stacking:stackable_response"]
           == "plays_stack_response");
-    CHECK(entries["reverse_deflection:reverse_response"]
-          == "plays_reverse_response");
+    CHECK(entries["reverse_deflection:reverse_response"] == "all_of");
 }
 
 TEST_CASE("uni content: every shipped cue is named by a binding") {
