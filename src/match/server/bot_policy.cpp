@@ -259,13 +259,15 @@ json YesNoAnswer(const json& payload) {
 /**
  * @brief Preference score for a window response candidate.
  *
- * Draw penalties punish hardest, then skip/reverse, then everything else.
- * `wild_draw4` is the strongest stack; `draw2` next.
+ * Draw penalties punish hardest, larger `uni:draw_penalty` first, then
+ * skip/reverse, then everything else.
  */
 int WindowCandidateScore(const BotHandCard& card) {
-    if (card.value == "jolly_draw4") return 4;
-    if (card.value == "+2") return 3;
-    if (card.value == "skip" || card.value == "reverse") return 2;
+    constexpr int kSkipOrReverseScore = 2;
+    if (card.draw_penalty > 0) return kSkipOrReverseScore + card.draw_penalty;
+    if (card.value == "skip" || card.value == "reverse") {
+        return kSkipOrReverseScore;
+    }
     return 1;
 }
 
@@ -481,6 +483,12 @@ BotView BuildBotView(const MatchSession& session, const std::string& username) {
             card.color = entry.value("color", std::string());
             card.value = entry.value("value", std::string());
             card.can_play = entry.value("can_play", false);
+            const match::ecs::CompactCardV2 identity{card.bits};
+            if (const auto entity =
+                    session.Engine().Registries().CardEntity(identity)) {
+                card.draw_penalty =
+                    session.Engine().DrawPenaltyMagnitude(*entity);
+            }
             view.hand.push_back(card);
         }
     }

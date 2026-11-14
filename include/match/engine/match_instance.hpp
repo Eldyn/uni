@@ -449,6 +449,11 @@ public:
     MatchAssembly& Assembly() { return *assembly_; }
     /** @brief The owned assembly (const). */
     const MatchAssembly& Assembly() const { return *assembly_; }
+    /**
+     * @brief The draw penalty N of a card: its `uni:draw_penalty` override,
+     * else the kind default, else the property default.
+     */
+    int32_t DrawPenaltyMagnitude(ecs::Entity card) const;
     /** @brief The entity store. */
     ecs::EntityStore& Store() { return assembly_->store; }
     /** @brief The entity store (const). */
@@ -810,9 +815,6 @@ private:
 
     std::optional<std::size_t> DeflectingMember(const WindowPause& group,
                                                 ecs::Entity card) const;
-
-    /** @brief The draw penalty N encoded by a card's face label, else 0. */
-    int32_t DrawPenaltyMagnitude(ecs::Entity card) const;
 
     /**
      * @brief Put `card`'s draw penalty on the seat after `player`.
