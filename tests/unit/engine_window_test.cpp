@@ -628,6 +628,41 @@ TEST_CASE("engine window: timeout routes the default route") {
     CHECK(HasSignal(*engine, "window:default"));
 }
 
+TEST_CASE("engine window: a winning route runs inside the response's play chain") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+    AttachWindowSystem(*engine, WindowGraph(json::object(), "any"));
+    AllowAllPlays(*engine);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 2);
+    REQUIRE(cards.size() == 2);
+    ForceHand(*engine, player0, cards);
+    const std::vector<ecs::Entity> others = OtherCards(*engine, cards);
+    REQUIRE(others.size() == 2);
+    ForceHand(*engine, player1, {others[0]});
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    REQUIRE(engine->RespondWindow("player1", others[0]));
+    REQUIRE(engine->PassWindow("player2"));
+    REQUIRE_FALSE(engine->WindowOpen());
+
+    const json* routed = FindSignalEvent(*engine, "window:responded");
+    REQUIRE(routed != nullptr);
+    std::vector<int64_t> played_ids;
+    for (const json& event : engine->Events()) {
+        if (event.value("type", "") == "card_played") {
+            played_ids.push_back(event["event_id"].get<int64_t>());
+        }
+    }
+    REQUIRE(played_ids.size() == 2);
+    CHECK((*routed)["causal_frame"]["cause_event"] == played_ids[1]);
+}
+
 TEST_CASE("engine window: first response wins and the loser is returned") {
     Content content;
     REQUIRE(LoadContent(content));

@@ -1746,9 +1746,14 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
             context.response = pause.winner_card;
         }
         context.in_window = true;
-        // INFO: the route graph runs inside the play that opened the window,
-        //       so its events and any prompt it parks keep that play's cause.
-        const ResumeCauseScope resume_cause(causal_frame_, pause.cause_event);
+        // INFO: a route that answers a winning response runs inside that
+        //       response's play chain, so its events name the response card;
+        //       a no-response route keeps the play that opened the window.
+        const std::optional<int64_t> route_cause =
+            pause.has_winner && causal_frame_.cause_event.has_value()
+                ? causal_frame_.cause_event
+                : pause.cause_event;
+        const ResumeCauseScope resume_cause(causal_frame_, route_cause);
         ops::ResolutionFrame frame;
         frame.facts = pause.facts;
         const resolver::ResolveResult result =
