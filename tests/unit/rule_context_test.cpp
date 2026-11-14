@@ -616,3 +616,21 @@ TEST_CASE("rule context: a card property without a kind value reads its default"
     REQUIRE(value.has_value());
     CHECK(std::get<int64_t>(*value) == 0);
 }
+
+TEST_CASE("rule context: seat steps follow the turn order from any seat") {
+    RuleWorld world;
+    RuleContext context(world.Deps());
+    const auto seat_ref = [](match::ecs::Entity seat) {
+        return EntityRef{Type::kSeat, seat.index};
+    };
+
+    const auto after_bo = context.SeatStep(seat_ref(world.bo), true);
+    REQUIRE(after_bo.has_value());
+    CHECK(after_bo->id == world.cy.index);
+    const auto before_bo = context.SeatStep(seat_ref(world.bo), false);
+    REQUIRE(before_bo.has_value());
+    CHECK(before_bo->id == world.ana.index);
+
+    CHECK_FALSE(context.SeatStep(EntityRef{Type::kCard, world.card.index}, true).has_value());
+    CHECK_FALSE(context.SeatStep(EntityRef{Type::kSeat, 99999}, true).has_value());
+}

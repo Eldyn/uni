@@ -199,6 +199,9 @@ public:
     // state the world has no vocabulary for, so it reads as false here.
     bool IsPlayable(EntityRef) const override { return false; }
 
+    // INFO: the corpus world has no turn order, so a seat has no neighbour.
+    std::optional<EntityRef> SeatStep(EntityRef, bool) const override { return std::nullopt; }
+
     // INFO: `roll_table` is a resolution-time op; the corpus world has no
     // outcome binding, so `outcome_is` reads false.
     std::optional<std::string> OutcomeKey() const override { return std::nullopt; }

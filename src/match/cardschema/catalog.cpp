@@ -733,6 +733,10 @@ public:
 
     bool IsPlayable(match::expr::EntityRef) const override { return false; }
 
+    std::optional<match::expr::EntityRef> SeatStep(match::expr::EntityRef, bool) const override {
+        return std::nullopt;
+    }
+
     std::optional<std::string> OutcomeKey() const override { return std::nullopt; }
 
 private:

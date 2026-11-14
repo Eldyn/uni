@@ -49,6 +49,11 @@ public:
     // false for a dead card or unknown face facts; the checker rejects a
     // non-card argument, so the body always receives a card.
     virtual bool IsPlayable(EntityRef card) const = 0;
+    // INFO: `next_seat(seat)` / `prev_seat(seat)`: the neighbouring seat in
+    // turn order, `forward` selecting the direction. nullopt when `seat` is
+    // not a live seat or has no neighbour; the evaluator reports that as an
+    // empty selector.
+    virtual std::optional<EntityRef> SeatStep(EntityRef seat, bool forward) const = 0;
     // INFO: the key of the frame's most recent `roll_table` outcome, as the
     // full `namespace:key` token; nullopt when no roll happened or the binding
     // is malformed. `outcome_is(key)` compares through OutcomeKeyMatches.

@@ -607,6 +607,17 @@ bool RuleContext::IsPlayable(EntityRef card) const {
     return ops::IsCardPlayable(deps_.store, *resolved, deps_.registries);
 }
 
+std::optional<EntityRef> RuleContext::SeatStep(EntityRef seat, bool forward) const {
+    if (seat.kind != Type::kSeat) return std::nullopt;
+    const std::optional<ecs::Entity> resolved = ToEntity(seat);
+    if (!resolved.has_value()) return std::nullopt;
+    const auto& step = forward ? deps_.next_seat : deps_.previous_seat;
+    if (!step) return std::nullopt;
+    const std::optional<ecs::Entity> neighbour = step(*resolved);
+    if (!neighbour.has_value()) return std::nullopt;
+    return ToEntityRef(*neighbour, Type::kSeat);
+}
+
 std::optional<std::string> RuleContext::OutcomeKey() const {
     if (deps_.frame == nullptr) return std::nullopt;
     return ops::LastOutcomeKey(*deps_.frame);

@@ -147,6 +147,15 @@ public:
         return playable_cards.count(card.id) > 0;
     }
 
+    // INFO: the four seats wrap around in turn order (Ana, Bo, Cy, Di).
+    std::optional<EntityRef> SeatStep(EntityRef seat, bool forward) const override {
+        constexpr uint64_t kSeatCount = 4;
+        if (seat.kind != Type::kSeat || seat.id >= kSeatCount) return std::nullopt;
+        const uint64_t stepped = forward ? (seat.id + 1) % kSeatCount
+                                         : (seat.id + kSeatCount - 1) % kSeatCount;
+        return EntityRef{Type::kSeat, stepped};
+    }
+
     std::optional<std::string> OutcomeKey() const override { return outcome_key; }
 
     int64_t Random(int64_t low, int64_t /*high*/) override { return NextRandom(low); }
