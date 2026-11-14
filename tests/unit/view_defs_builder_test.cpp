@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "audio_fixtures.hpp"
+#include "model_fixtures.hpp"
 
 /**
  * @file view_defs_builder_test.cpp
@@ -623,4 +624,88 @@ TEST_CASE("view defs: resolves entity sprite tokens to asset URLs") {
         legacy_entry(emoji_def->raw, "sprite_mod:emoji");
     CHECK(emoji->dump() == emoji_legacy.dump());
     CHECK((*emoji)["def_hash"] == emoji_legacy["def_hash"]);
+}
+
+TEST_CASE("view defs: resolves entity model tokens to asset URLs") {
+    struct TempRoot {
+        fs::path root = fs::temp_directory_path()
+                        / ("uni_defs_model_" + std::to_string(::getpid()));
+        TempRoot() {
+            fs::remove_all(root);
+            fs::create_directories(root);
+        }
+        ~TempRoot() { fs::remove_all(root); }
+    } tmp;
+
+    const std::string model_bytes = uni_test::MinimalGlb();
+    auto write_file = [&tmp](const std::string& rel,
+                             const std::string& bytes) {
+        const fs::path path = tmp.root / rel;
+        fs::create_directories(path.parent_path());
+        std::ofstream out(path, std::ios::binary);
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    };
+
+    write_file("model_mod/mod.json",
+               R"({"format_version":"1.0.0","mod":{"identifier":"model_mod",)"
+               R"("name":"t","version":"1"}})");
+    write_file("model_mod/entities/dice.json",
+               R"({"id":"dice","components":{"visual.model":)"
+               R"({"model":"dice","animation":"tumble","size":0.4,)"
+               R"("url":"/assets/evil/dice.glb","hash":"deadbeef"}}})");
+    write_file("model_mod/entities/ghost.json",
+               R"({"id":"ghost","components":{"visual.model":)"
+               R"({"model":"ghost"}}})");
+    write_file("model_mod/assets/art/index.json",
+               R"({"id":"art","license":"CC0-1.0","author":"t","slots":{)"
+               R"("model":[{"tier":"high","file":"dice.glb"}]}})");
+    write_file("model_mod/assets/art/dice.glb", model_bytes);
+
+    LoadResult loaded = ScanModsDirectory(tmp.root.string());
+    REQUIRE(loaded.ok());
+    REQUIRE(loaded.mods.size() == 1);
+    const LoadedMod& mod = loaded.mods[0];
+
+    AssemblyContent content;
+    content.mods.push_back(
+        match::ecs::ModRef{mod.manifest.id, mod.manifest.version});
+    const EntityDef* dice_def = nullptr;
+    for (const EntityDef& entity : mod.entities) {
+        content.entities[entity.entity_id] = entity;
+        if (entity.id == "dice") dice_def = &entity;
+    }
+    REQUIRE(dice_def != nullptr);
+    MatchRegistries registries;
+    registries.content = std::make_shared<AssemblyContent>(content);
+
+    const nlohmann::json defs =
+        match::view::DefsBuilder::Build(registries, loaded.mods);
+    auto find_entity = [](const nlohmann::json& payload,
+                          const std::string& id) -> const nlohmann::json* {
+        for (const nlohmann::json& entry : payload["entities"]) {
+            if (entry["id"] == id) return &entry;
+        }
+        return nullptr;
+    };
+
+    const nlohmann::json* dice = find_entity(defs, "model_mod:dice");
+    REQUIRE(dice != nullptr);
+    const nlohmann::json& model = (*dice)["components"]["visual.model"];
+    CHECK(model["model"] == "dice");
+    CHECK(model["animation"] == "tumble");
+    CHECK(model["size"] == 0.4);
+    CHECK(model["hash"] == FullContentHash(model_bytes));
+    CHECK(model["url"] == "/assets/model_mod/art/model/high/"
+                              + ShortContentHash(model_bytes));
+    CHECK(model["url"] != "/assets/evil/dice.glb");
+    CHECK(dice_def->raw["components"]["visual.model"]["url"]
+          == "/assets/evil/dice.glb");
+
+    const nlohmann::json* ghost = find_entity(defs, "model_mod:ghost");
+    REQUIRE(ghost != nullptr);
+    const nlohmann::json& ghost_model =
+        (*ghost)["components"]["visual.model"];
+    CHECK(ghost_model["model"] == "ghost");
+    CHECK_FALSE(ghost_model.contains("url"));
+    CHECK_FALSE(ghost_model.contains("hash"));
 }
