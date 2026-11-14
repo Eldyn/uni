@@ -337,7 +337,7 @@ TEST_CASE("cards_drawn: a hook that pays a debt marks from_debt") {
     const ecs::Entity player0 = *engine->FindPlayer("player0");
     ForceHand(*engine, player0, {*card});
     match::status::ApplyRequest debt;
-    debt.status_id = std::string(ops::kDrawDebtStatusId);
+    debt.status_id = ops::DrawDebtStatusId(&engine->Registries());
     debt.magnitude = 3;
     REQUIRE(match::status::Apply(engine->Store(), player0, debt).applied);
     engine->TakeEvents();
@@ -481,7 +481,7 @@ TEST_CASE("cards_drawn: a voluntary draw with a debt open never pays the debt") 
     auto engine = MakeEngine(content);
     const ecs::Entity player0 = *engine->FindPlayer("player0");
     match::status::ApplyRequest debt;
-    debt.status_id = std::string(ops::kDrawDebtStatusId);
+    debt.status_id = ops::DrawDebtStatusId(&engine->Registries());
     debt.magnitude = 2;
     REQUIRE(match::status::Apply(engine->Store(), player0, debt).applied);
     engine->TakeEvents();

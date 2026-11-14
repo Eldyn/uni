@@ -183,7 +183,8 @@ std::optional<ecs::Entity> FindCardByKind(MatchInstance& engine,
 
 int64_t DebtOf(MatchInstance& engine, ecs::Entity player) {
     const ecs::Status* debt = match::status::Find(
-        engine.Store(), player, ops::kDrawDebtStatusId);
+        engine.Store(), player,
+        ops::DrawDebtStatusId(&engine.Registries()));
     return debt == nullptr ? 0 : debt->magnitude;
 }
 

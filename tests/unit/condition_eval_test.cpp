@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include <match/engine/match_assembler.hpp>
+#include <match/modload/mod_loader.hpp>
 #include <match/engine/rule_context.hpp>
 #include <match/expr/evaluator.hpp>
 #include <match/expr/parser.hpp>
@@ -184,6 +185,10 @@ struct Fixture : Harness {
         auto content = std::make_shared<match::engine::AssemblyContent>();
         content->card_tags = {{"uni:red_5", {"stackable"}},
                               {"uni:red_7", {"stackable"}}};
+        match::modload::StatusDef debt_def;
+        debt_def.status_id = "uni:draw_debt";
+        debt_def.role = "draw_debt";
+        content->status_defs[debt_def.status_id] = std::move(debt_def);
         registries.content = std::move(content);
     }
 };

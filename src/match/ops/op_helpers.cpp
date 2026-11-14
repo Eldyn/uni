@@ -514,9 +514,7 @@ StatusMove MoveStatusInstances(ecs::EntityStore& store, ecs::Entity from,
 namespace match::ops {
 
 std::string DrawDebtStatusId(const engine::MatchRegistries* registries) {
-    const std::string resolved = StatusIdByRole(registries, "draw_debt");
-    if (!resolved.empty()) return resolved;
-    return std::string(kDrawDebtStatusId);
+    return StatusIdByRole(registries, "draw_debt");
 }
 
 std::string StatusIdByRole(const engine::MatchRegistries* registries,

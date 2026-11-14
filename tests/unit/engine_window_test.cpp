@@ -538,7 +538,8 @@ std::optional<std::pair<ecs::Entity, ecs::Entity>> FindDuplicateColouredKind(
 /** @brief The magnitude of `player`'s draw-debt status, 0 when absent. */
 int64_t DebtOf(const MatchInstance& engine, ecs::Entity player) {
     const ecs::Status* debt = match::status::Find(
-        engine.Store(), player, ops::kDrawDebtStatusId);
+        engine.Store(), player,
+        ops::DrawDebtStatusId(&engine.Registries()));
     return debt == nullptr ? 0 : debt->magnitude;
 }
 
@@ -1371,7 +1372,7 @@ TEST_CASE("engine window: a deflect window deflects a reverse response") {
 
     // INFO: the victim already carries the debt the deflection moves away.
     match::status::ApplyRequest debt;
-    debt.status_id = std::string(ops::kDrawDebtStatusId);
+    debt.status_id = ops::DrawDebtStatusId(&engine->Registries());
     debt.magnitude = 2;
     debt.has_stack_policy = true;
     debt.stack_policy = ecs::StackPolicy::kAccumulate;
@@ -1417,7 +1418,7 @@ TEST_CASE("engine window: a non-reverse response in a deflect window does not de
     ForceHand(*engine, player2, {others[0]});
 
     match::status::ApplyRequest debt;
-    debt.status_id = std::string(ops::kDrawDebtStatusId);
+    debt.status_id = ops::DrawDebtStatusId(&engine->Registries());
     debt.magnitude = 2;
     debt.has_stack_policy = true;
     debt.stack_policy = ecs::StackPolicy::kAccumulate;

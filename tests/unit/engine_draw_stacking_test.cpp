@@ -172,7 +172,8 @@ std::optional<ecs::Entity> FindCard(MatchInstance& engine,
 /** @brief Accumulated `uni:draw_debt` magnitude on `player` (0 = none). */
 int64_t DebtOf(MatchInstance& engine, ecs::Entity player) {
     const ecs::Status* debt = match::status::Find(
-        engine.Store(), player, ops::kDrawDebtStatusId);
+        engine.Store(), player,
+        ops::DrawDebtStatusId(&engine.Registries()));
     return debt == nullptr ? 0 : debt->magnitude;
 }
 

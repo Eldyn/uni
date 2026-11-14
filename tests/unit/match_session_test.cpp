@@ -1474,7 +1474,8 @@ TEST_CASE("match session: a scene sets colour, turn owner, direction and debt") 
         session.Engine().FindPlayer("player2");
     REQUIRE(victim.has_value());
     const ecs::Status* debt = match::status::Find(
-        store, *victim, match::ops::kDrawDebtStatusId);
+        store, *victim,
+        match::ops::DrawDebtStatusId(&session.Engine().Registries()));
     REQUIRE(debt != nullptr);
     CHECK(debt->magnitude == 2);
 }

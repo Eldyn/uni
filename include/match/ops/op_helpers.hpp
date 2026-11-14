@@ -67,20 +67,14 @@ inline constexpr std::string_view kLastOutcomeFrameKey = "$last_outcome";
 inline constexpr std::string_view kTurnsElapsedFrameKey = "$turns_elapsed";
 
 /**
- * @brief Status id whose accumulated magnitude is the draw-stacking debt.
+ * @brief Resolve the draw-debt status id from the status declared with the
+ *        `draw_debt` role.
  *
- * `draw_cards` with `n_from_debt: true` draws this status's
- * magnitude for its target (0 when the target carries no such instance). The
- * status is declared by `mods/uni/rules.json`; the draw-stacking rule
- * accumulates it and its default route clears it.
+ * `draw_cards` with `n_from_debt: true` draws this status's magnitude for its
+ * target. Returns an empty string when no loaded status declares the role;
+ * every debt path then does nothing.
  */
-inline constexpr std::string_view kDrawDebtStatusId = "uni:draw_debt";
-
-/**
- * @brief Resolve the draw-debt status id from loaded content, falling back to
- *        `kDrawDebtStatusId` when no content or role is available.
- */
-std::string DrawDebtStatusId(const engine::MatchRegistries* registries = nullptr);
+std::string DrawDebtStatusId(const engine::MatchRegistries* registries);
 
 /**
  * @brief Resolve a status id by its declared role/tag from loaded content.
