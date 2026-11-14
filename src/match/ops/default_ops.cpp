@@ -58,6 +58,7 @@ void RegisterDefaultOps(OpRuntime& runtime) {
         {"remove_status", &detail::OpRemoveStatus},
         {"modify_status", &detail::OpModifyStatus},
         {"transfer_status", &detail::OpTransferStatus},
+        {"gather_status", &detail::OpGatherStatus},
         // prompt op.
         {"prompt", &detail::OpPrompt},
         // randomness.

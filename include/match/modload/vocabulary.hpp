@@ -409,6 +409,19 @@ inline const std::vector<OpSignature>& OpCatalog() {
             add(std::move(s));
         }
         {
+            // INFO: gather moves every instance of one status id off all seats
+            //       except `into` and `except`, then applies the gathered sum
+            //       plus `add` to `into` under `accumulate`. A non-positive
+            //       total changes nothing.
+            OpSignature s;
+            s.name = "gather_status";
+            s.args = {Arg("into", ArgType::kSelector),
+                      Arg("status", ArgType::kStatusRef),
+                      Arg("add", ArgType::kInt, false),
+                      Arg("except", ArgType::kSelector, false)};
+            add(std::move(s));
+        }
+        {
             OpSignature s;
             s.name = "remove_status";
             s.args = {Arg("target", ArgType::kSelector),

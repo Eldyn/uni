@@ -1,10 +1,12 @@
 #include <match/engine/match_assembler.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/ops/ops.hpp>
+#include <match/saturate.hpp>
 #include <match/status.hpp>
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -476,6 +478,76 @@ OpResult OpTransferStatus(ecs::EntityStore& store, const OpArgs& args,
              {"magnitude", move.magnitude},
              {"duration_unit", duration_unit},
              {"instance", move.applied.instance_id}}));
+    return result;
+}
+
+OpResult OpGatherStatus(ecs::EntityStore& store, const OpArgs& args,
+                        OpContext& ctx) {
+    const std::optional<ecs::Entity> into = args.FirstEntity("into");
+    if (!into.has_value() || !store.IsAlive(*into)) return OpResult::Resolved();
+    std::string raw_status_id;
+    if (!args.GetString("status", raw_status_id) || raw_status_id.empty()) {
+        return OpResult::Resolved();
+    }
+    std::string status_id;
+    if (!NormalizeStatusId(ctx, raw_status_id, status_id)) {
+        return OpResult::Resolved();
+    }
+    int64_t add = 0;
+    if (args.Has("add") && !args.GetInt("add", add)) return OpResult::Resolved();
+
+    std::vector<ecs::Entity> skipped = {*into};
+    if (const std::vector<ecs::Entity>* excluded = args.FindEntities("except")) {
+        skipped.insert(skipped.end(), excluded->begin(), excluded->end());
+    }
+    const auto is_skipped = [&skipped](ecs::Entity seat) {
+        return std::find(skipped.begin(), skipped.end(), seat) != skipped.end();
+    };
+
+    // INFO: read first; a non-positive total mutates nothing, so a rejected
+    //       gather cannot lose debt that sits on another seat.
+    std::vector<ecs::Entity> sources;
+    int64_t total = add;
+    for (ecs::Entity seat : store.EntitiesWith<ecs::PlayerInfo>()) {
+        if (is_skipped(seat)) continue;
+        for (const ecs::Status& instance : status::List(store, seat)) {
+            if (std::string_view(instance.status_id) != status_id) continue;
+            total = SaturatingAdd(total, instance.magnitude);
+            if (sources.empty() || sources.back() != seat) sources.push_back(seat);
+        }
+    }
+    if (total <= 0) return OpResult::Resolved();
+
+    OpResult result = OpResult::Resolved();
+    for (ecs::Entity seat : sources) {
+        for (const ecs::Status& removed : status::Remove(store, seat, status_id)) {
+            result.events.push_back(MakeEvent(
+                "status_removed", json{{"target", EntityJson(seat)},
+                                       {"status_kind", removed.status_id},
+                                       {"instance", removed.instance_id}}));
+        }
+    }
+
+    status::ApplyRequest request;
+    request.status_id = status_id;
+    request.magnitude = static_cast<int32_t>(
+        std::min<int64_t>(total, std::numeric_limits<int32_t>::max()));
+    request.has_stack_policy = true;
+    request.stack_policy = ecs::StackPolicy::kAccumulate;
+    const status::ApplyResult applied = status::Apply(store, *into, request);
+    if (!applied.applied) return result;
+
+    const json payload = {{"into", EntityJson(*into)},
+                          {"status", status_id},
+                          {"magnitude", applied.magnitude}};
+    result.value = payload;
+    result.events.push_back(MakeEvent(
+        "status_applied",
+        json{{"target", EntityJson(*into)},
+             {"status_kind", applied.status_id},
+             {"magnitude", applied.magnitude},
+             {"duration_unit", std::string(UnitToken(applied.duration.unit))},
+             {"instance", applied.instance_id}}));
     return result;
 }
 
