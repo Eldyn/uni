@@ -634,3 +634,17 @@ TEST_CASE("rule context: seat steps follow the turn order from any seat") {
     CHECK_FALSE(context.SeatStep(EntityRef{Type::kCard, world.card.index}, true).has_value());
     CHECK_FALSE(context.SeatStep(EntityRef{Type::kSeat, 99999}, true).has_value());
 }
+
+TEST_CASE("rule context: @attacker selects the seat a window answers") {
+    RuleWorld world;
+    RuleContext unbound(world.Deps());
+    CHECK(unbound.ResolveSelector("attacker").empty());
+
+    auto deps = world.Deps();
+    deps.selectors.attacker = world.cy;
+    RuleContext context(std::move(deps));
+    const auto attacker = context.ResolveSelector("attacker");
+    REQUIRE(attacker.size() == 1);
+    CHECK(attacker[0].id == world.cy.index);
+    CHECK(attacker[0].kind == Type::kSeat);
+}

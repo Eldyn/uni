@@ -1791,6 +1791,7 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
                     reopen_context.response = pause.winner_card;
                 }
                 reopen_context.self = pause.winner;
+                reopen_context.attacker = pause.winner;
                 reopen_context.target = pause.winner;
                 reopen_context.in_window = true;
 
@@ -2596,6 +2597,7 @@ void MatchInstance::ArmSchedule(const resolver::ScheduleRequest& schedule,
              {"pending", schedule.pending},
              {"self", EntityOrNull(context.self)},
              {"target", EntityOrNull(context.target)},
+             {"attacker", EntityOrNull(context.attacker)},
              {"responder", EntityOrNull(context.responder)},
              {"response", EntityOrNull(context.response)},
              {"card", EntityOrNull(context.card)},
@@ -2673,6 +2675,7 @@ void MatchInstance::RunScheduledEnvelope(const nlohmann::json& envelope) {
     resolver::SelectorContext context;
     context.self = EnvelopeEntity(envelope, "self");
     context.target = EnvelopeEntity(envelope, "target");
+    context.attacker = EnvelopeEntity(envelope, "attacker");
     context.responder = EnvelopeEntity(envelope, "responder");
     context.response = EnvelopeEntity(envelope, "response");
     context.card = EnvelopeEntity(envelope, "card");

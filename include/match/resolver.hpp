@@ -67,6 +67,7 @@ struct ResolverConfig {
 struct SelectorContext {
     std::optional<ecs::Entity> self;      /**< `@self`. */
     std::optional<ecs::Entity> target;    /**< `@target`. */
+    std::optional<ecs::Entity> attacker;  /**< `@attacker`: the seat whose play a window answers. */
     std::optional<ecs::Entity> responder; /**< `@responder` (window only). */
     std::optional<ecs::Entity> card;      /**< `@card` (card context only). */
     std::optional<ecs::Entity> response;   /**< `$response` (window route only). */

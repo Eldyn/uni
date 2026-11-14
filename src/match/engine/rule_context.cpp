@@ -291,6 +291,12 @@ std::vector<EntityRef> RuleContext::ResolveSelector(std::string_view name) const
         }
         return out;
     }
+    if (name == "attacker") {
+        if (deps_.selectors.attacker.has_value()) {
+            out.push_back(ToEntityRef(*deps_.selectors.attacker, Type::kSeat));
+        }
+        return out;
+    }
     if (name == "next" || name == "prev") {
         std::optional<ecs::Entity> anchor = deps_.selectors.self;
         if (!anchor.has_value()) anchor = ops::FindCurrentPlayer(deps_.store);

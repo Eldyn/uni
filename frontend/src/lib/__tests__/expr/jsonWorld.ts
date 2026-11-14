@@ -20,7 +20,16 @@ import {
 import type { EntityRef, Schema, Value } from "$lib/expr/types";
 import type { EvalContext } from "$lib/expr/evaluator";
 
-const WORLD_KEYS = ["seats", "self", "target", "match", "settings", "variables", "random"];
+const WORLD_KEYS = [
+	"seats",
+	"self",
+	"target",
+	"attacker",
+	"match",
+	"settings",
+	"variables",
+	"random"
+];
 const SEAT_KEYS = ["name", "properties", "tags"];
 
 const MATCH_ENTITY: EntityRef = { kind: Type.Match, id: 0 };
@@ -72,6 +81,7 @@ export class JsonWorld implements EvalContext {
 	private readonly seatNames = new Map<string, number>();
 	private selfIndex = 0;
 	private targetIndex: number | undefined;
+	private attackerIndex: number | undefined;
 	private readonly cards: CardData[] = [];
 	private readonly cardIds = new Map<string, number>();
 	private readonly matchProperties = new Map<string, Value>();
@@ -100,6 +110,9 @@ export class JsonWorld implements EvalContext {
 		if (name === "self") return [this.seatRef(this.selfIndex)];
 		if (name === "target") {
 			return this.targetIndex === undefined ? [] : [this.seatRef(this.targetIndex)];
+		}
+		if (name === "attacker") {
+			return this.attackerIndex === undefined ? [] : [this.seatRef(this.attackerIndex)];
 		}
 		if (name === "next") return [this.seatRef((this.selfIndex + 1) % this.seats.length)];
 		if (name === "prev") {
@@ -217,6 +230,21 @@ export class JsonWorld implements EvalContext {
 				this.targetIndex = target;
 			} else {
 				fail("world.target must be a seat name or index");
+			}
+		}
+		if (Object.prototype.hasOwnProperty.call(worldObject, "attacker")) {
+			const attacker = worldObject.attacker;
+			if (typeof attacker === "string") {
+				const found = this.seatNames.get(attacker);
+				if (found === undefined) fail(`unknown seat "${attacker}"`);
+				this.attackerIndex = found;
+			} else if (isInteger(attacker)) {
+				if (attacker < 0 || (this.seats.length > 0 && attacker >= this.seats.length)) {
+					fail("world.attacker is out of range");
+				}
+				this.attackerIndex = attacker;
+			} else {
+				fail("world.attacker must be a seat name or index");
 			}
 		}
 		if (Object.prototype.hasOwnProperty.call(worldObject, "match")) {

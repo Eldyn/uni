@@ -59,8 +59,8 @@ inline Schema MakeTestSchema() {
 
 // INFO: the only keys a world object and a seat object may carry; an unknown
 // key is a typo the loader reports instead of dropping.
-constexpr std::string_view kWorldKeys[] = {"seats", "self", "target", "match",
-                                           "settings", "variables", "random"};
+constexpr std::string_view kWorldKeys[] = {"seats", "self", "target", "attacker",
+                                           "match", "settings", "variables", "random"};
 constexpr std::string_view kSeatKeys[] = {"name", "properties", "tags"};
 
 template <size_t Count>
@@ -108,6 +108,10 @@ public:
         if (name == "target") {
             return target_.has_value() ? std::vector<EntityRef>{SeatRef(*target_)}
                                        : std::vector<EntityRef>{};
+        }
+        if (name == "attacker") {
+            return attacker_.has_value() ? std::vector<EntityRef>{SeatRef(*attacker_)}
+                                         : std::vector<EntityRef>{};
         }
         if (name == "next") {
             return {SeatRef((self_ + 1) % seats_.size())};
@@ -320,6 +324,27 @@ private:
                 target_ = static_cast<size_t>(index);
             } else {
                 error_ = "world.target must be a seat name or index";
+                return;
+            }
+        }
+        if (const auto attacker = world.find("attacker"); attacker != world.end()) {
+            if (attacker->is_string()) {
+                const auto found = seat_names_.find(attacker->get<std::string>());
+                if (found == seat_names_.end()) {
+                    error_ = "unknown seat \"" + attacker->get<std::string>() + "\"";
+                    return;
+                }
+                attacker_ = found->second;
+            } else if (attacker->is_number_integer()) {
+                const int64_t index = attacker->get<int64_t>();
+                if (index < 0 ||
+                    (!seats_.empty() && static_cast<size_t>(index) >= seats_.size())) {
+                    error_ = "world.attacker is out of range";
+                    return;
+                }
+                attacker_ = static_cast<size_t>(index);
+            } else {
+                error_ = "world.attacker must be a seat name or index";
                 return;
             }
         }
@@ -704,6 +729,7 @@ private:
     std::map<std::string, size_t> seat_names_;
     size_t self_ = 0;
     std::optional<size_t> target_;
+    std::optional<size_t> attacker_;
     std::vector<CardData> cards_;
     std::map<std::string, size_t> card_ids_;
     std::map<std::string, Value> match_;

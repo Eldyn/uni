@@ -283,6 +283,7 @@ resolver::SelectorContext ContextFromPayload(const ecs::HookPayload& payload) {
     resolver::SelectorContext context;
     context.self = PayloadEntity(payload.data, "player");
     context.target = PayloadEntity(payload.data, "target");
+    if (payload.hook.name == "play") context.attacker = context.self;
     context.responder = PayloadEntity(payload.data, "responder");
     context.card = PayloadEntity(payload.data, "card");
     context.in_card_context = context.card.has_value();
