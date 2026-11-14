@@ -3,10 +3,18 @@
   "rule": {
     "identifier": "draw_stacking:stack_penalty",
     "title": "Draw Stacking",
-    "description": "Stack +2 and +4 draw cards to pass the penalty to the next player. A draw-penalty play records its N as uni:draw_debt on the next seat and opens a response window for that victim only. The victim may answer with any stackable draw card in any combination and colour: the engine carries the accumulated debt on to the seat after the responder, hands the responder the turn and re-opens the window. When the victim does not stack, the default route has them draw the whole debt, clears it and skips their turn.",
+    "description": "Stack +2 and +4 draw cards to pass the penalty to the next player. A stackable draw-penalty play records its uni:draw_penalty as uni:draw_debt on the next seat and opens a response window for that victim only. The victim may answer with any stackable draw card in any combination and colour: the rule gathers the accumulated debt, adds the response's own penalty and puts the total on the seat after the responder, hands the responder the turn and re-opens the window. When the victim does not stack, the default route has them draw the whole debt, clears it and skips their turn.",
     "event": "after:play",
     "when": "has_tag(@match.top, 'draw_penalty')",
     "steps": [
+      {
+        "gather_status": {
+          "status": "uni:draw_debt",
+          "into": "@next",
+          "add": "$played.uni:draw_penalty"
+        },
+        "when": "has_tag($played, 'stackable')"
+      },
       {
         "open_window": {
           "responders": "@next",
@@ -37,6 +45,14 @@
             }
           ],
           "if_someone_responds": [
+            {
+              "gather_status": {
+                "status": "uni:draw_debt",
+                "into": "next_seat($responder)",
+                "add": "$response.uni:draw_penalty"
+              },
+              "when": "has_tag($response, 'draw_penalty')"
+            },
             {
               "redirect_turn": {
                 "target": "$responder"

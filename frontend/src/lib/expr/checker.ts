@@ -88,6 +88,7 @@ function setReadMessage(setType: Type): string {
 const SELECTOR_NAMES = [
 	"self",
 	"target",
+	"attacker",
 	"next",
 	"prev",
 	"rand_all",

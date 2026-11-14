@@ -922,6 +922,11 @@ bool IsExpressionPlaceholder(const nlohmann::json& value) {
 
 class Checker {
    public:
+    /** @brief Schemas of mods outside `mods_` that a rule may read. */
+    void SetRequiredSchemas(const ModSchemaLookup* required_schemas) {
+        required_schemas_ = required_schemas;
+    }
+
     Checker(std::vector<const LoadedMod*> mods, bool match_set,
             const DeckDef* deck)
         : mods_(std::move(mods)), match_set_(match_set), deck_(deck) {
@@ -973,6 +978,26 @@ class Checker {
             }
         }
         return filename;
+    }
+
+    /** @brief `mod`'s card schema plus the properties of the mods it requires. */
+    cardschema::ModSchema RuleView(const LoadedMod& mod) const {
+        const ModSchemaLookup lookup =
+            [this](const std::string& mod_id) -> const cardschema::ModSchema* {
+            if (required_schemas_ != nullptr) {
+                if (const cardschema::ModSchema* found =
+                        (*required_schemas_)(mod_id)) {
+                    return found;
+                }
+            }
+            for (const LoadedMod* candidate : mods_) {
+                if (candidate->manifest.id == mod_id) {
+                    return &candidate->card_schema;
+                }
+            }
+            return nullptr;
+        };
+        return RuleViewSchema(mod.card_schema, mod.manifest, lookup);
     }
 
     void CollectDeclarations() {
@@ -1575,11 +1600,11 @@ class Checker {
         }
         if (!event_ok) return;
 
+        const cardschema::ModSchema rule_view = RuleView(mod);
         const match::expr::Schema schema = RuleSchema(
             event_name, SettingsSchema(mod.manifest),
-            CardPropertySchema(mod.card_schema),
-            CardSlotSchema(mod.card_schema),
-            MatchPropertySchema(mod.card_schema));
+            CardPropertySchema(rule_view), CardSlotSchema(rule_view),
+            MatchPropertySchema(rule_view));
 
         match::expr::GuardState guard;
         const auto when = rule.raw.find("when");
@@ -3333,11 +3358,12 @@ class Checker {
                         std::string name;
                         std::string phase;
                         (void)ResolveHook(hook.hook, name, phase);
+                        const cardschema::ModSchema rule_view = RuleView(*mod);
                         const match::expr::Schema schema = RuleSchema(
                             name, SettingsSchema(mod->manifest),
-                            CardPropertySchema(mod->card_schema),
-                            CardSlotSchema(mod->card_schema),
-                            MatchPropertySchema(mod->card_schema));
+                            CardPropertySchema(rule_view),
+                            CardSlotSchema(rule_view),
+                            MatchPropertySchema(rule_view));
                         const std::string when_pointer =
                             v1_body ? "/rule/when" : "/when";
                         const match::expr::ConditionCheckResult checked =
@@ -4994,6 +5020,7 @@ class Checker {
     }
 
     std::vector<const LoadedMod*> mods_;
+    const ModSchemaLookup* required_schemas_ = nullptr;
     std::vector<std::string> active_mod_ids_;
     bool match_set_ = false;
     const DeckDef* deck_ = nullptr;
@@ -5289,7 +5316,7 @@ std::vector<LoadError> AllStageErrors(
 }  // namespace
 
 std::vector<LoadError> SemanticValidator::ValidateMod(
-    const LoadedMod& mod) const {
+    const LoadedMod& mod, const ModSchemaLookup* required_schemas) const {
     std::vector<const LoadedMod*> mods = {&mod};
     const std::vector<std::string> active_mod_ids = {mod.manifest.id};
     std::vector<LoadError> schema_errors =
@@ -5298,14 +5325,16 @@ std::vector<LoadError> SemanticValidator::ValidateMod(
     if (!schema_errors.empty()) return schema_errors;
 
     Checker checker(mods, /*match_set=*/false, nullptr);
+    checker.SetRequiredSchemas(required_schemas);
     checker.Run();
     return FirstFailingStage(checker.buckets(), mods);
 }
 
 std::vector<LoadWarning> SemanticValidator::WarningsOf(
-    const LoadedMod& mod) const {
+    const LoadedMod& mod, const ModSchemaLookup* required_schemas) const {
     std::vector<const LoadedMod*> mods = {&mod};
     Checker checker(mods, /*match_set=*/false, nullptr);
+    checker.SetRequiredSchemas(required_schemas);
     checker.Run();
     return checker.buckets().warnings;
 }
@@ -5374,10 +5403,27 @@ void ValidateLoadedMods(LoadResult& result,
                       "stages are skipped: ", mod_schema.error);
         return;
     }
+    /* INFO: a mod is checked alone, yet its rules may read a property a
+     *       required mod declares. Only the property tables are snapshotted,
+     *       because `result.mods` is moved out while the loop runs. */
+    std::map<std::string, cardschema::ModSchema> property_tables;
+    for (const LoadedMod& mod : result.mods) {
+        cardschema::ModSchema table;
+        table.properties = mod.card_schema.properties;
+        property_tables.emplace(mod.manifest.id, std::move(table));
+    }
+    const ModSchemaLookup required_schemas =
+        [&property_tables](const std::string& mod_id)
+        -> const cardschema::ModSchema* {
+        const auto found = property_tables.find(mod_id);
+        return found == property_tables.end() ? nullptr : &found->second;
+    };
     std::vector<LoadedMod> kept;
     for (LoadedMod& mod : result.mods) {
-        std::vector<LoadError> errors = validator.ValidateMod(mod);
-        std::vector<LoadWarning> warnings = validator.WarningsOf(mod);
+        std::vector<LoadError> errors =
+            validator.ValidateMod(mod, &required_schemas);
+        std::vector<LoadWarning> warnings =
+            validator.WarningsOf(mod, &required_schemas);
         for (ModReport& report : result.reports) {
             if (report.mod_id != mod.manifest.id) continue;
             report.warnings.insert(report.warnings.end(), warnings.begin(),

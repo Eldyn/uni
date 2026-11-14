@@ -65,8 +65,8 @@ std::string SetReadMessage(Type set_type) {
 
 const std::vector<std::string>& SelectorNames() {
     static const std::vector<std::string> names = {
-        "self", "target", "next",  "prev",    "rand_all", "rand",
-        "all",  "others", "match", "settings"};
+        "self", "target", "attacker", "next",  "prev",    "rand_all", "rand",
+        "all",  "others", "match",    "settings"};
     return names;
 }
 
@@ -580,6 +580,21 @@ private:
         return Narrowed{Type::kBool, bound, bound};
     }
 
+    // INFO: `next_seat(seat)` and `prev_seat(seat)` step one seat along turn
+    // order from a single seat; the result is a seat, so it can be a target.
+    std::optional<Narrowed> CheckSeatStep(const Node& node, Scope scope, Type candidate,
+                                          const std::set<std::string>& bound) {
+        const std::optional<Narrowed> seat = Check(*node.children[0], scope, candidate, bound);
+        if (!seat) {
+            return std::nullopt;
+        }
+        if (seat->type != Type::kSeat) {
+            Error(node.text + " needs a seat");
+            return std::nullopt;
+        }
+        return Narrowed{Type::kSeat, bound, bound};
+    }
+
     // INFO: `outcome_is(key)` reads the frame's most recent `roll_table`
     // outcome (spec §5.9 amendment, Decision D5); a bare local key and a full
     // `namespace:key` are both strings.
@@ -945,6 +960,8 @@ private:
             {"shares", 2, 2, &Checker::CheckShares},
             {"has_tag", 2, 2, &Checker::CheckHasTag},
             {"playable", 1, 1, &Checker::CheckPlayable},
+            {"next_seat", 1, 1, &Checker::CheckSeatStep},
+            {"prev_seat", 1, 1, &Checker::CheckSeatStep},
             {"outcome_is", 1, 1, &Checker::CheckOutcomeIs},
             {"defined", 1, 1, &Checker::CheckDefined},
             {"default", 2, 2, &Checker::CheckDefault},

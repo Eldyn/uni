@@ -1804,11 +1804,17 @@ TEST_CASE("rule verify: definitions are edits, ordinary rule verbs are not") {
                        {{"from", "@self"},
                         {"to", "@next"},
                         {"status", "axe:debt"}}}},
+                 json{{"gather_status",
+                       {{"status", "axe:debt"},
+                        {"into", "@next"},
+                        {"add", 2},
+                        {"except", "@attacker"}}}},
                  json{{"remove_status",
                        {{"target", "@next"}, {"status", "axe:debt"}}}}}));
         const auto errors =
             SemanticValidator(SchemaDir()).ValidateMod(mod);
         CHECK_FALSE(HasError(errors, "manifest.modifies"));
+        CHECK_FALSE(HasError(errors, "step.unknown_verb"));
     }
     SUBCASE("extending a foreign kind needs a kind declaration") {
         LoadedMod mod = CanonicalMod("beta");

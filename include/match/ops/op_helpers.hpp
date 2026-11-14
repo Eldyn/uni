@@ -85,6 +85,17 @@ std::string DrawDebtStatusId(const engine::MatchRegistries* registries);
 std::string StatusIdByRole(const engine::MatchRegistries* registries,
                            std::string_view role);
 
+/**
+ * @brief The stored value of card property `key` on `card`.
+ *
+ * Reads, in order: the card's `CardState` override, the kind template's
+ * `properties` value, the declared property default. Returns nullopt when
+ * the property is undeclared and no value is stored.
+ */
+std::optional<nlohmann::json> CardPropertyValue(
+    const ecs::EntityStore& store, const engine::MatchRegistries* registries,
+    ecs::Entity card, std::string_view key);
+
 // --- traversal -------------------------------------------------------------
 
 /**

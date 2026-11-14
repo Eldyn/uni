@@ -589,3 +589,62 @@ TEST_CASE("rule context: status magnitude") {
     CHECK(context.StatusMagnitude(EntityRef{Type::kSeat, world.bo.index}, "uni:absent") == 0);
     CHECK(context.StatusMagnitude(EntityRef{Type::kSeat, 999}, "uni:burn") == 0);
 }
+
+TEST_CASE("rule context: a card property reads the kind value, then a CardState override") {
+    RuleWorld world;
+    world.content->card_properties["uni:draw_penalty"] = Property("uni:draw_penalty", "int");
+    world.content->kind_properties["uni:draw2"]["uni:draw_penalty"] = 2;
+    RuleContext context(world.Deps());
+    const EntityRef card{Type::kCard, world.card.index};
+
+    const auto kind_value = context.ReadProperty(card, "uni:draw_penalty");
+    REQUIRE(kind_value.has_value());
+    CHECK(std::get<int64_t>(*kind_value) == 2);
+
+    CHECK(context.WriteProperty(card, "uni:draw_penalty", Value(int64_t{5})));
+    const auto overridden = context.ReadProperty(card, "uni:draw_penalty");
+    REQUIRE(overridden.has_value());
+    CHECK(std::get<int64_t>(*overridden) == 5);
+}
+
+TEST_CASE("rule context: a card property without a kind value reads its default") {
+    RuleWorld world;
+    world.content->card_properties["uni:draw_penalty"] = Property("uni:draw_penalty", "int");
+    RuleContext context(world.Deps());
+    const auto value =
+        context.ReadProperty(EntityRef{Type::kCard, world.card.index}, "uni:draw_penalty");
+    REQUIRE(value.has_value());
+    CHECK(std::get<int64_t>(*value) == 0);
+}
+
+TEST_CASE("rule context: seat steps follow the turn order from any seat") {
+    RuleWorld world;
+    RuleContext context(world.Deps());
+    const auto seat_ref = [](match::ecs::Entity seat) {
+        return EntityRef{Type::kSeat, seat.index};
+    };
+
+    const auto after_bo = context.SeatStep(seat_ref(world.bo), true);
+    REQUIRE(after_bo.has_value());
+    CHECK(after_bo->id == world.cy.index);
+    const auto before_bo = context.SeatStep(seat_ref(world.bo), false);
+    REQUIRE(before_bo.has_value());
+    CHECK(before_bo->id == world.ana.index);
+
+    CHECK_FALSE(context.SeatStep(EntityRef{Type::kCard, world.card.index}, true).has_value());
+    CHECK_FALSE(context.SeatStep(EntityRef{Type::kSeat, 99999}, true).has_value());
+}
+
+TEST_CASE("rule context: @attacker selects the seat a window answers") {
+    RuleWorld world;
+    RuleContext unbound(world.Deps());
+    CHECK(unbound.ResolveSelector("attacker").empty());
+
+    auto deps = world.Deps();
+    deps.selectors.attacker = world.cy;
+    RuleContext context(std::move(deps));
+    const auto attacker = context.ResolveSelector("attacker");
+    REQUIRE(attacker.size() == 1);
+    CHECK(attacker[0].id == world.cy.index);
+    CHECK(attacker[0].kind == Type::kSeat);
+}

@@ -1236,7 +1236,7 @@ std::string MatchInstance::WinningRoute(const resolver::WindowRequest& request,
     return request.default_route;
 }
 
-void MatchInstance::OpenWindow(WindowPause pause, bool fresh_situation) {
+void MatchInstance::OpenWindow(WindowPause pause) {
     ecs::EntityStore& store = assembly_->store;
     const ecs::Entity match = assembly_->registries.match;
 
@@ -1313,18 +1313,6 @@ void MatchInstance::OpenWindow(WindowPause pause, bool fresh_situation) {
     //       recursively open a second window from the same pause.
     pending_window_ = std::move(pause);
 
-    // INFO: A stacking window opened by a draw-penalty play
-    //       records that play's N as debt; a re-opened window counts its
-    //       response instead (CommitWinningPlay), so it passes false. The
-    //       flag keeps a second window over the same play (e.g. a jump-in
-    //       window deferring this one) from recording it twice.
-    if (fresh_situation && last_play_.has_value()
-        && !last_play_->penalty_recorded
-        && GroupStacksPenalty(*pending_window_, last_play_->card)) {
-        last_play_->penalty_recorded = true;
-        RecordDrawPenalty(last_play_->card, last_play_->player);
-    }
-
     json hook_data = json{{"window", body}};
     Before("window_open", hook_data);
     After("window_open", hook_data);
@@ -1362,8 +1350,7 @@ void MatchInstance::AdoptPlayedColor(ecs::Entity card,
     }
 }
 
-void MatchInstance::CommitWinningPlay(ecs::Entity player, ecs::Entity card,
-                                      bool stacks_penalty, bool deflects_penalty) {
+void MatchInstance::CommitWinningPlay(ecs::Entity player, ecs::Entity card) {
     ecs::EntityStore& store = assembly_->store;
     if (!store.IsAlive(card)) return;
 
@@ -1399,9 +1386,6 @@ void MatchInstance::CommitWinningPlay(ecs::Entity player, ecs::Entity card,
               {"card", EntityJson(card)},
               {"kind", kind},
               {"from_ordinal", ordinal.value_or(0)}});
-    const std::optional<ecs::Entity> previous_attacker =
-        last_play_.has_value() ? std::optional<ecs::Entity>(last_play_->player)
-                               : std::nullopt;
     last_play_ =
         LastPlay{player, card, static_cast<uint32_t>(ordinal.value_or(0))};
     // INFO: a wild response never drains its own prompt here (see below), so
@@ -1410,16 +1394,6 @@ void MatchInstance::CommitWinningPlay(ecs::Entity player, ecs::Entity card,
     //       the colour and writes it through the member bridge.
     if (!ops::CardHasTag(&assembly_->registries, kind, "wild")) {
         AdoptPlayedColor(card, kind);
-    }
-
-    // INFO: Each response appends its own N to the debt, which
-    //       passes on to the seat after the responder.
-    if (stacks_penalty) {
-        last_play_->penalty_recorded = true;
-        RecordDrawPenalty(card, player);
-    } else if (deflects_penalty) {
-        last_play_->penalty_recorded = true;
-        RecordDeflectedDrawDebt(card, player, previous_attacker);
     }
     // INFO: the winning response's own behavior graph is not re-drained; the
     //       window's `on_response` route is the resolution continuation.
@@ -1454,20 +1428,10 @@ bool MatchInstance::WindowReopens(
     return false;
 }
 
-bool MatchInstance::GroupStacksPenalty(const WindowPause& group,
-                                       ecs::Entity card) const {
-    for (std::size_t member = 0; member < group.MemberCount(); ++member) {
-        if (WindowStacksPenalty(group.Member(member).request, card)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 std::optional<std::size_t> MatchInstance::StackingMember(
     const WindowPause& group, ecs::Entity card) const {
     for (std::size_t member = 0; member < group.MemberCount(); ++member) {
-        if (WindowStacksPenalty(group.Member(member).request, card)
+        if (WindowStacksCard(group.Member(member).request, card)
             && WindowReopens(group.Member(member).request)) {
             return member;
         }
@@ -1475,9 +1439,8 @@ std::optional<std::size_t> MatchInstance::StackingMember(
     return std::nullopt;
 }
 
-bool MatchInstance::WindowStacksPenalty(
-    const resolver::WindowRequest& request, ecs::Entity card) const {
-    if (WindowDeflectsPenalty(request, card)) return false;
+bool MatchInstance::WindowAdmitsCard(const resolver::WindowRequest& request,
+                                     ecs::Entity card) const {
     const std::string kind = ops::CardKindId(assembly_->store, card);
     if (kind.empty() || !request.respond_with.is_object()) return false;
     const auto tags = request.respond_with.find("any_tag");
@@ -1492,35 +1455,20 @@ bool MatchInstance::WindowStacksPenalty(
     return false;
 }
 
-bool MatchInstance::WindowDeflectsPenalty(
-    const resolver::WindowRequest& request, ecs::Entity card) const {
-    const std::string kind = ops::CardKindId(assembly_->store, card);
-    if (kind.empty()) return false;
-    const bool is_reverse = ops::CardHasTag(&assembly_->registries, kind, "reverse")
-        || ops::CardHasTag(&assembly_->registries, kind, "uni:reverse");
-    // INFO: a `deflect` window only deflects a reverse card; a non-reverse
-    //       response short-circuits here and never reads as a deflection.
-    if (!is_reverse) return false;
-    if (WindowRequestDeflects(request)) return true;
-    if (request.kind == "reverse_deflection") return true;
-    if (request.on_response.contains("plays_reverse_response")) return true;
-    return false;
+bool MatchInstance::WindowStacksCard(const resolver::WindowRequest& request,
+                                     ecs::Entity card) const {
+    return !WindowRequestDeflects(request) && WindowAdmitsCard(request, card);
 }
 
-bool MatchInstance::GroupDeflectsPenalty(const WindowPause& group,
-                                         ecs::Entity card) const {
-    for (std::size_t member = 0; member < group.MemberCount(); ++member) {
-        if (WindowDeflectsPenalty(group.Member(member).request, card)) {
-            return true;
-        }
-    }
-    return false;
+bool MatchInstance::WindowDeflectsCard(const resolver::WindowRequest& request,
+                                       ecs::Entity card) const {
+    return WindowRequestDeflects(request) && WindowAdmitsCard(request, card);
 }
 
 std::optional<std::size_t> MatchInstance::DeflectingMember(
     const WindowPause& group, ecs::Entity card) const {
     for (std::size_t member = 0; member < group.MemberCount(); ++member) {
-        if (WindowDeflectsPenalty(group.Member(member).request, card)
+        if (WindowDeflectsCard(group.Member(member).request, card)
             && WindowReopens(group.Member(member).request)) {
             return member;
         }
@@ -1529,147 +1477,14 @@ std::optional<std::size_t> MatchInstance::DeflectingMember(
 }
 
 int32_t MatchInstance::DrawPenaltyMagnitude(ecs::Entity card) const {
-    ecs::EntityStore& store = assembly_->store;
-    if (!store.IsAlive(card)) return 0;
-
-    constexpr const char* kPropertyId = "uni:draw_penalty";
-
-    // INFO: a mutated CardState wins over any kind/property default.
-    if (const ecs::CardState* state = store.Get<ecs::CardState>(card)) {
-        const auto stored = state->properties.find(kPropertyId);
-        if (stored != state->properties.end()) {
-            if (stored->second.is_number_integer()) {
-                return static_cast<int32_t>(stored->second.get<std::int64_t>());
-            }
-            if (stored->second.is_number()) {
-                return static_cast<int32_t>(stored->second.get<double>());
-            }
-        }
+    const std::optional<nlohmann::json> raw = ops::CardPropertyValue(
+        assembly_->store, &assembly_->registries, card, "uni:draw_penalty");
+    if (!raw.has_value()) return 0;
+    if (raw->is_number_integer()) {
+        return static_cast<int32_t>(raw->get<std::int64_t>());
     }
-
-    // INFO: per-kind defaults come from the kind template's `properties`.
-    if (assembly_->registries.content != nullptr) {
-        const ecs::CardIdentity* identity = store.Get<ecs::CardIdentity>(card);
-        if (identity != nullptr) {
-            const auto kind_it =
-                assembly_->registries.content->kind_properties.find(identity->kind_id);
-            if (kind_it != assembly_->registries.content->kind_properties.end()) {
-                const auto value_it = kind_it->second.find(kPropertyId);
-                if (value_it != kind_it->second.end()) {
-                    const nlohmann::json& raw = *value_it;
-                    if (raw.is_number_integer()) {
-                        return static_cast<int32_t>(raw.get<std::int64_t>());
-                    }
-                    if (raw.is_number()) {
-                        return static_cast<int32_t>(raw.get<double>());
-                    }
-                }
-            }
-        }
-
-        const auto property_it =
-            assembly_->registries.content->card_properties.find(kPropertyId);
-        if (property_it != assembly_->registries.content->card_properties.end()) {
-            const nlohmann::json& raw = property_it->second.default_value;
-            if (raw.is_number_integer()) {
-                return static_cast<int32_t>(raw.get<std::int64_t>());
-            }
-            if (raw.is_number()) {
-                return static_cast<int32_t>(raw.get<double>());
-            }
-        }
-    }
-
+    if (raw->is_number()) return static_cast<int32_t>(raw->get<double>());
     return 0;
-}
-
-int32_t MatchInstance::RemoveDrawDebt(std::optional<ecs::Entity> keep) {
-    ecs::EntityStore& store = assembly_->store;
-    int32_t removed_total = 0;
-    for (ecs::Entity holder : store.EntitiesWith<ecs::PlayerInfo>()) {
-        if (keep.has_value() && holder == *keep) continue;
-        for (const ecs::Status& removed :
-             status::Remove(store, holder, ops::DrawDebtStatusId(&assembly_->registries))) {
-            removed_total += removed.magnitude;
-            json payload = json{{"target", EntityJson(holder)},
-                                {"status_kind", removed.status_id},
-                                {"instance", removed.instance_id}};
-            PushEvent(ops::MakeEvent("status_removed", payload));
-            BridgeRunEvent(events_.back());
-        }
-    }
-    return removed_total;
-}
-
-void MatchInstance::RecordDrawPenalty(ecs::Entity card, ecs::Entity player) {
-    ecs::EntityStore& store = assembly_->store;
-    if (!store.IsAlive(card) || assembly_->resolver == nullptr) return;
-    const std::optional<ecs::Entity> victim =
-        assembly_->resolver->NextInTurnOrder(player);
-    if (!victim.has_value()) return;
-    const ecs::Entity target = *victim;
-
-    const std::string kind = ops::CardKindId(store, card);
-    if (kind.empty()
-        || !ops::CardHasTag(&assembly_->registries, kind, "draw_penalty")) {
-        return;
-    }
-
-    const int32_t magnitude = DrawPenaltyMagnitude(card);
-    if (magnitude <= 0) return;
-
-    const int32_t carried = RemoveDrawDebt(target);
-
-    status::ApplyRequest request;
-    request.status_id = std::string(ops::DrawDebtStatusId(&assembly_->registries));
-    request.magnitude = magnitude + carried;
-    request.has_stack_policy = true;
-    request.stack_policy = ecs::StackPolicy::kAccumulate;
-    const status::ApplyResult applied =
-        status::Apply(store, target, request);
-    if (!applied.applied) return;
-
-    json payload = json{{"target", EntityJson(target)},
-                        {"status_kind", applied.status_id},
-                        {"magnitude", applied.magnitude},
-                        {"instance", applied.instance_id}};
-    PushEvent(ops::MakeEvent("status_applied", payload));
-    BridgeRunEvent(events_.back());
-}
-
-void MatchInstance::RecordDeflectedDrawDebt(ecs::Entity card, ecs::Entity player,
-                                            std::optional<ecs::Entity> attacker) {
-    ecs::EntityStore& store = assembly_->store;
-    if (!store.IsAlive(card) || assembly_->resolver == nullptr) return;
-
-    ecs::Entity target{};
-    if (attacker.has_value() && store.IsAlive(*attacker)) {
-        target = *attacker;
-    } else {
-        const std::optional<ecs::Entity> prev =
-            assembly_->resolver->PreviousInTurnOrder(player);
-        if (!prev.has_value()) return;
-        target = *prev;
-    }
-
-    const int32_t carried = RemoveDrawDebt(target);
-    if (carried <= 0) return;
-
-    status::ApplyRequest request;
-    request.status_id = std::string(ops::DrawDebtStatusId(&assembly_->registries));
-    request.magnitude = carried;
-    request.has_stack_policy = true;
-    request.stack_policy = ecs::StackPolicy::kAccumulate;
-    const status::ApplyResult applied =
-        status::Apply(store, target, request);
-    if (!applied.applied) return;
-
-    json payload = json{{"target", EntityJson(target)},
-                        {"status_kind", applied.status_id},
-                        {"magnitude", applied.magnitude},
-                        {"instance", applied.instance_id}};
-    PushEvent(ops::MakeEvent("status_applied", payload));
-    BridgeRunEvent(events_.back());
 }
 
 void MatchInstance::CloseWindowRoute(const std::string& outcome) {
@@ -1688,11 +1503,8 @@ void MatchInstance::CloseWindowRoute(const std::string& outcome) {
     //       carried debt accumulates, the turn is redirected and the window
     //       re-opens. Any other winner supersedes the play instead.
     std::size_t route_member = group.winner_member;
-    bool stacks = false;
-    bool deflects = false;
     if (group.has_winner && store.IsAlive(group.winner_card)) {
-        const bool debt_pending =
-            last_play_.has_value() && last_play_->penalty_recorded;
+        const bool debt_pending = DebtPending();
         const std::optional<std::size_t> stacker =
             StackingMember(group, group.winner_card);
         const std::optional<std::size_t> deflector =
@@ -1702,16 +1514,7 @@ void MatchInstance::CloseWindowRoute(const std::string& outcome) {
         } else if (debt_pending && deflector.has_value()) {
             route_member = *deflector;
         }
-        stacks = WindowStacksPenalty(group.Member(route_member).request,
-                                     group.winner_card);
-        deflects = WindowDeflectsPenalty(group.Member(route_member).request,
-                                         group.winner_card);
-        // INFO: a non-stacking, non-deflecting win supersedes the play, so the debt the group
-        //       recorded for it is stale and must not linger. With the shipped
-        //       mods no jump-in on a debt-carrying play reaches this: it
-        //       stacks above.
-        if (!stacks && !deflects && debt_pending) RemoveDrawDebt(std::nullopt);
-        CommitWinningPlay(group.winner, group.winner_card, stacks, deflects);
+        CommitWinningPlay(group.winner, group.winner_card);
     }
 
     // INFO: a winning response supersedes the play: only its owning member
@@ -1790,9 +1593,14 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
             context.response = pause.winner_card;
         }
         context.in_window = true;
-        // INFO: the route graph runs inside the play that opened the window,
-        //       so its events and any prompt it parks keep that play's cause.
-        const ResumeCauseScope resume_cause(causal_frame_, pause.cause_event);
+        // INFO: a route that answers a winning response runs inside that
+        //       response's play chain, so its events name the response card;
+        //       a no-response route keeps the play that opened the window.
+        const std::optional<int64_t> route_cause =
+            pause.has_winner && causal_frame_.cause_event.has_value()
+                ? causal_frame_.cause_event
+                : pause.cause_event;
+        const ResumeCauseScope resume_cause(causal_frame_, route_cause);
         ops::ResolutionFrame frame;
         frame.facts = pause.facts;
         const resolver::ResolveResult result =
@@ -1835,6 +1643,7 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
                     reopen_context.response = pause.winner_card;
                 }
                 reopen_context.self = pause.winner;
+                reopen_context.attacker = pause.winner;
                 reopen_context.target = pause.winner;
                 reopen_context.in_window = true;
 
@@ -1906,7 +1715,7 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
                         }
                     }
 
-                    OpenWindow(std::move(next), /*fresh_situation=*/false);
+                    OpenWindow(std::move(next));
                     return;
                 }
                 AppendResult(reopened, pause.system_index, pause.mod_id,
@@ -2030,8 +1839,7 @@ bool MatchInstance::RespondWindow(const std::string& username,
     //       wire reports that member's kind; any other win reports the
     //       owning member kind.
     const std::string& window_kind_for_loser = window->kind;
-    const bool debt_pending =
-        last_play_.has_value() && last_play_->penalty_recorded;
+    const bool debt_pending = DebtPending();
     std::optional<std::size_t> stacker;
     if (winning && debt_pending) {
         stacker = StackingMember(*pending_window_, card);
@@ -2137,6 +1945,13 @@ bool MatchInstance::HoldsDrawDebt(ecs::Entity player) const {
     const ecs::Status* debt =
         status::Find(assembly_->store, player, ops::DrawDebtStatusId(&assembly_->registries));
     return debt != nullptr && debt->magnitude > 0;
+}
+
+bool MatchInstance::DebtPending() const {
+    for (ecs::Entity seat : assembly_->store.EntitiesWith<ecs::PlayerInfo>()) {
+        if (HoldsDrawDebt(seat)) return true;
+    }
+    return false;
 }
 
 int64_t MatchInstance::WindowHoldMs() const {
@@ -2563,7 +2378,7 @@ void MatchInstance::AppendResult(const resolver::ResolveResult& result,
         next.actor = actor;
         next.cause_event = frame.causal.cause_event;
         next.facts = frame.facts;
-        OpenWindow(std::move(next), /*fresh_situation=*/false);
+        OpenWindow(std::move(next));
         return;
     }
     if (result.status == resolver::ResolveStatus::kSchedule
@@ -2606,7 +2421,7 @@ bool MatchInstance::OpenDeferredWindow(bool settle_play, ecs::Entity actor) {
     }
     group.settle_play = settle_play;
     group.actor = actor;
-    OpenWindow(std::move(group), /*fresh_situation=*/true);
+    OpenWindow(std::move(group));
     return true;
 }
 
@@ -2640,6 +2455,7 @@ void MatchInstance::ArmSchedule(const resolver::ScheduleRequest& schedule,
              {"pending", schedule.pending},
              {"self", EntityOrNull(context.self)},
              {"target", EntityOrNull(context.target)},
+             {"attacker", EntityOrNull(context.attacker)},
              {"responder", EntityOrNull(context.responder)},
              {"response", EntityOrNull(context.response)},
              {"card", EntityOrNull(context.card)},
@@ -2717,6 +2533,7 @@ void MatchInstance::RunScheduledEnvelope(const nlohmann::json& envelope) {
     resolver::SelectorContext context;
     context.self = EnvelopeEntity(envelope, "self");
     context.target = EnvelopeEntity(envelope, "target");
+    context.attacker = EnvelopeEntity(envelope, "attacker");
     context.responder = EnvelopeEntity(envelope, "responder");
     context.response = EnvelopeEntity(envelope, "response");
     context.card = EnvelopeEntity(envelope, "card");

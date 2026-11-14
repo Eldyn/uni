@@ -50,6 +50,7 @@ OpResult OpApplyStatus(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpRemoveStatus(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpModifyStatus(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpTransferStatus(ecs::EntityStore&, const OpArgs&, OpContext&);
+OpResult OpGatherStatus(ecs::EntityStore&, const OpArgs&, OpContext&);
 
 // --- prompt op --------------------------------------------------------
 OpResult OpPrompt(ecs::EntityStore&, const OpArgs&, OpContext&);

@@ -530,6 +530,35 @@ std::string StatusIdByRole(const engine::MatchRegistries* registries,
     return {};
 }
 
+std::optional<nlohmann::json> CardPropertyValue(
+    const ecs::EntityStore& store, const engine::MatchRegistries* registries,
+    ecs::Entity card, std::string_view key) {
+    if (!store.IsAlive(card)) return std::nullopt;
+    const std::string property_id(key);
+
+    if (const ecs::CardState* state = store.Get<ecs::CardState>(card)) {
+        const auto stored = state->properties.find(property_id);
+        if (stored != state->properties.end()) return stored->second;
+    }
+    if (registries == nullptr || registries->content == nullptr) {
+        return std::nullopt;
+    }
+
+    const engine::AssemblyContent& content = *registries->content;
+    if (const ecs::CardIdentity* identity = store.Get<ecs::CardIdentity>(card)) {
+        const auto kind = content.kind_properties.find(identity->kind_id);
+        if (kind != content.kind_properties.end()) {
+            const auto value = kind->second.find(property_id);
+            if (value != kind->second.end()) return *value;
+        }
+    }
+    const auto declared = content.card_properties.find(property_id);
+    if (declared != content.card_properties.end()) {
+        return declared->second.default_value;
+    }
+    return std::nullopt;
+}
+
 resolver::ConditionRegistry& StoreDefaultConditions() {
     // INFO: built once via the same registration point the engine uses
     //       (`RegisterDefaultConditions`), so ops without a Resolver registry
