@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "audio_fixtures.hpp"
+#include "model_fixtures.hpp"
 
 namespace fs = std::filesystem;
 using namespace match::modload;
@@ -44,6 +45,18 @@ struct TempModsRoot {
         std::ofstream out(file);
         out << contents;
         out.close();
+        return file;
+    }
+
+    fs::path WriteBytes(const std::string& folder,
+                        const std::string& name,
+                        const std::string& contents) const {
+        fs::path dir = root / folder;
+        fs::create_directories(dir);
+        fs::path file = dir / name;
+        if (file.has_parent_path()) fs::create_directories(file.parent_path());
+        std::ofstream out(file, std::ios::binary);
+        out.write(contents.data(), static_cast<std::streamsize>(contents.size()));
         return file;
     }
 
@@ -1715,6 +1728,73 @@ TEST_CASE("modloader: a variant with a disallowed extension is rejected") {
 
     LoadResult result = ScanModsDirectory(tmp.root.string());
     CHECK(HasCheck(result.errors, "asset.extension"));
+    CHECK(result.mods.empty());
+}
+
+TEST_CASE("modloader: a valid glb model is accepted") {
+    TempModsRoot tmp;
+    tmp.Write("modelmod", "mod.json",
+              R"({"format_version":"1.0.0","mod":{"identifier":"modelmod",)"
+              R"("name":"M","version":"1.0.0"}})");
+    tmp.Write("modelmod", "entities/dice.json",
+              R"({"id":"dice","components":{"visual.model":{"model":"dice"}}})");
+    tmp.Write("modelmod", "assets/dice/index.json",
+              R"({"id":"dice","slots":{"model":[)"
+              R"({"tier":"high","file":"dice.glb"}]}})");
+    tmp.WriteBytes("modelmod", "assets/dice/dice.glb", uni_test::MinimalGlb());
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    REQUIRE(result.ok());
+    REQUIRE(result.mods.size() == 1);
+    REQUIRE(result.mods[0].assets[0].slots.size() == 1);
+    CHECK(result.mods[0].assets[0].slots[0].name == "model");
+}
+
+TEST_CASE("modloader: an entity-referenced model bundle is not unreferenced") {
+    TempModsRoot tmp;
+    tmp.Write("modelmod", "mod.json",
+              R"({"format_version":"1.0.0","mod":{"identifier":"modelmod",)"
+              R"("name":"M","version":"1.0.0"}})");
+    tmp.Write("modelmod", "entities/dice.json",
+              R"({"id":"dice","components":{"visual.model":{"model":"dice"}}})");
+    tmp.Write("modelmod", "assets/dice/index.json",
+              R"({"id":"dice","slots":{"model":[)"
+              R"({"tier":"high","file":"dice.glb"}]}})");
+    tmp.WriteBytes("modelmod", "assets/dice/dice.glb", uni_test::MinimalGlb());
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    REQUIRE(result.ok());
+    CHECK_FALSE(HasWarning(result.warnings, "asset.unreferenced"));
+}
+
+TEST_CASE("modloader: a glb with a bad envelope is rejected") {
+    TempModsRoot tmp;
+    tmp.Write("modelmod", "mod.json",
+              R"({"format_version":"1.0.0","mod":{"identifier":"modelmod",)"
+              R"("name":"M","version":"1.0.0"}})");
+    tmp.Write("modelmod", "assets/dice/index.json",
+              R"({"id":"dice","slots":{"model":[)"
+              R"({"tier":"high","file":"dice.glb"}]}})");
+    tmp.Write("modelmod", "assets/dice/dice.glb", "not a glb");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.model.format"));
+    CHECK(result.mods.empty());
+}
+
+TEST_CASE("modloader: a gltf with an external resource is rejected") {
+    TempModsRoot tmp;
+    tmp.Write("modelmod", "mod.json",
+              R"({"format_version":"1.0.0","mod":{"identifier":"modelmod",)"
+              R"("name":"M","version":"1.0.0"}})");
+    tmp.Write("modelmod", "assets/dice/index.json",
+              R"({"id":"dice","slots":{"model":[)"
+              R"({"tier":"high","file":"dice.gltf"}]}})");
+    tmp.Write("modelmod", "assets/dice/dice.gltf",
+              uni_test::ExternalGltf());
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.model.external"));
     CHECK(result.mods.empty());
 }
 
