@@ -32,7 +32,13 @@ function checkSelfContained(path, bytes) {
 	const document = JSON.parse(bytes.toString("utf8"));
 	for (const key of ["buffers", "images"]) {
 		for (const item of document[key] ?? []) {
-			if (item.uri !== undefined && !item.uri.startsWith("data:")) {
+			if (item.uri === undefined) {
+				// A glTF buffer must embed its bytes; only an image may point at a
+				// bufferView instead.
+				if (key === "buffers") throw new Error("a buffer has no uri");
+				continue;
+			}
+			if (!item.uri.startsWith("data:")) {
 				throw new Error(`${key} uri '${item.uri}' is not an embedded data: URI`);
 			}
 		}
