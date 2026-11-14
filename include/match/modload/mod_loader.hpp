@@ -1,6 +1,7 @@
 #pragma once
 
 #include "match/modload/artifacts.hpp"
+#include "match/modload/rule_schema.hpp"
 
 #include <cstdint>
 #include <map>
@@ -86,7 +87,8 @@ LoadResult LoadModsFromEnv();
 bool ParseModFolder(const std::string& folder_path,
                     const std::string& folder_name,
                     LoadedMod& out,
-                    std::vector<LoadError>& errors);
+                    std::vector<LoadError>& errors,
+                    const ModSchemaLookup* required_schemas = nullptr);
 
 /** @brief True when `id` matches `[a-z0-9_]+` in 1..32 chars. */
 bool IsValidLocalId(const std::string& id);

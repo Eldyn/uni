@@ -124,8 +124,9 @@ TEST_CASE("uni content: mods load and validate clean") {
 
     const SemanticValidator validator((root / "contract" / "schemas").string());
 
+    const ModSchemaLookup lookup = LookupModSchemas(load.mods);
     for (const auto& mod : load.mods) {
-        const std::vector<LoadError> errors = validator.ValidateMod(mod);
+        const std::vector<LoadError> errors = validator.ValidateMod(mod, &lookup);
         CHECK_MESSAGE(errors.empty(),
                       "mod '" << mod.manifest.id << "': "
                               << JoinErrors(errors));
@@ -285,7 +286,12 @@ TEST_CASE("uni content: migrated rules replace the shipped kind behaviors") {
     const RuleDef* stack_window =
         find_rule(*stacking, "draw_stacking:stack_penalty");
     REQUIRE(stack_window != nullptr);
-    const auto& sw = steps_of(*stack_window)[0]["open_window"];
+    const auto& stack_steps = steps_of(*stack_window);
+    const auto& record = stack_steps[0]["gather_status"];
+    CHECK(record["status"] == "uni:draw_debt");
+    CHECK(record["into"] == "@next");
+    CHECK(record["add"] == "$played.uni:draw_penalty");
+    const auto& sw = stack_steps[1]["open_window"];
     CHECK(sw["responders"] == "@next");
     CHECK(sw["reopen"] == true);
     CHECK_FALSE(sw.contains("duration_ms"));
@@ -295,7 +301,10 @@ TEST_CASE("uni content: migrated rules replace the shipped kind behaviors") {
     CHECK(sw["if_nobody_responds"][1]["remove_status"]["status"]
           == "uni:draw_debt");
     CHECK(sw["if_nobody_responds"][2].contains("skip_turn"));
-    CHECK(sw["if_someone_responds"][0]["redirect_turn"]["target"]
+    const auto& stack_response = sw["if_someone_responds"][0]["gather_status"];
+    CHECK(stack_response["into"] == "next_seat($responder)");
+    CHECK(stack_response["add"] == "$response.uni:draw_penalty");
+    CHECK(sw["if_someone_responds"][1]["redirect_turn"]["target"]
           == "$responder");
     REQUIRE(stacking->mutations.size() == 1);
     CHECK(stacking->mutations.front().mutation_id

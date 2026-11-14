@@ -3,7 +3,7 @@
   "rule": {
     "identifier": "reverse_deflection:window",
     "title": "Reverse Deflection",
-    "description": "After a draw penalty, the victim may answer with a matching-colour Reverse to deflect the debt back to the attacker.",
+    "description": "After a draw penalty, the victim may answer with a matching-colour Reverse to deflect the debt back to the attacker: the rule gathers the debt onto the attacker and hands the turn to the responder.",
     "event": "after:play",
     "when": "has_tag(@match.top, 'draw_penalty')",
     "steps": [
@@ -41,6 +41,12 @@
             }
           ],
           "if_someone_responds": [
+            {
+              "gather_status": {
+                "status": "uni:draw_debt",
+                "into": "@attacker"
+              }
+            },
             {
               "redirect_turn": {
                 "target": "$responder"

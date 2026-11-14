@@ -369,7 +369,7 @@ TEST_CASE("engine draw_stacking: +N play opens the window and records debt") {
     CHECK(window["responders"][0] == "player1");
     // INFO: the default route is the first step of `if_nobody_responds` in
     //       source order (the compiler generated `s1` for the debt draw).
-    CHECK(window["default_route"] == "s1");
+    CHECK(window["default_route"] == "s2");
     // INFO: a window that declares no kind stays generic on the env duration.
     CHECK(window["kind"] == "generic");
     const json* opened = FindEvent(*engine, "window_opened");

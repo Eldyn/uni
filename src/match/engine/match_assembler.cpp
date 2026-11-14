@@ -872,10 +872,23 @@ AssemblyContentResult MatchAssembler::PrepareContent(
                     std::string event_name;
                     std::string phase;
                     if (modload::ResolveHook(entry.hook, event_name, phase)) {
+                        const cardschema::ModSchema rule_view =
+                            modload::RuleViewSchema(
+                                mod->card_schema, mod->manifest,
+                                [&active](const std::string& mod_id)
+                                    -> const cardschema::ModSchema* {
+                                    for (const modload::LoadedMod* candidate :
+                                         active) {
+                                        if (candidate->manifest.id == mod_id) {
+                                            return &candidate->card_schema;
+                                        }
+                                    }
+                                    return nullptr;
+                                });
                         rule_options.step_schema = modload::RuleSchema(
                             event_name, modload::SettingsSchema(mod->manifest),
-                            modload::CardPropertySchema(mod->card_schema),
-                            modload::CardSlotSchema(mod->card_schema),
+                            modload::CardPropertySchema(rule_view),
+                            modload::CardSlotSchema(rule_view),
                             match_properties);
                     }
                     system.graph = CompileMutations(entry.graph,

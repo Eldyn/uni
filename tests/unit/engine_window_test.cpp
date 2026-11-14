@@ -569,7 +569,7 @@ TEST_CASE("engine window: opens on a draw-penalty (+2/+4) play") {
     CHECK(window["open"] == true);
     REQUIRE(window["responders"].is_array());
     CHECK(window["responders"].size() == 1);
-    CHECK(window["default_route"] == "s1");
+    CHECK(window["default_route"] == "s2");
     CHECK(engine->PendingWindow().has_value());
 }
 
@@ -1385,8 +1385,13 @@ TEST_CASE("engine window: a deflect window deflects a reverse response") {
 
     const StepCompileResult compiled = CompileWindow(
         json{{"responders", "@others"},
+             {"respond_with", json{{"any_tag", json::array({"reverse"})}}},
              {"deflect", true},
-             {"duration_ms", 400}});
+             {"duration_ms", 400},
+             {"if_someone_responds",
+              json::array({json{{"gather_status",
+                                 {{"status", "uni:draw_debt"},
+                                  {"into", "@attacker"}}}}})}});
     REQUIRE(compiled.diagnostics.empty());
     AttachWindowSystem(*engine, compiled.graph);
     AllowAllPlays(*engine);
@@ -1419,8 +1424,8 @@ TEST_CASE("engine window: a deflect window deflects a reverse response") {
     REQUIRE(engine->PassWindow("player2"));
     CHECK_FALSE(engine->WindowOpen());
 
-    // INFO: the reverse response delegated every other seat's debt to the
-    //       attacker, so the responder is clear and the attacker carries it.
+    // INFO: the window's own `gather_status` route moved every other seat's
+    //       debt onto the attacker, so the responder is clear.
     CHECK(DebtOf(*engine, player1) == 0);
     CHECK(DebtOf(*engine, player0) == 2);
 }
