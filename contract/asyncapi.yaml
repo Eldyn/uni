@@ -1900,9 +1900,10 @@ components:
           additionalProperties: true
           description: >
             Component name to its parameter object; the client entity runtime interprets them.
-            Params are authored verbatim except `visual.sprite.url` and `visual.sprite.hash`,
-            which are server-owned: the server adds the resolved asset URL and content hash and
-            drops any authored value, so the client only fetches verified addresses.
+            Params are authored verbatim except `visual.sprite.url`, `visual.sprite.hash`,
+            `visual.model.url` and `visual.model.hash`, which are server-owned: the server adds
+            the resolved asset URL and content hash and drops any authored value, so the client
+            only fetches verified addresses.
 
     # Per-event entry in the `defs` packet. The field audiences stay on the
     # server.
