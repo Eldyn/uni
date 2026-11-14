@@ -82,5 +82,8 @@ jobs:
       - name: Generate contract schemas
         run: npm run generate:contract
 
+      - name: Validate mod models
+        run: npm run validate:models
+
       - name: Unit tests (Vitest)
         run: npm test

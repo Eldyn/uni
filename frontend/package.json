@@ -12,12 +12,14 @@
 		"perf:build": "vite build --mode development",
 		"test": "vitest run",
 		"test:ui": "vitest --ui",
+		"validate:models": "node scripts/validate-models.mjs",
 		"lint": "prettier --check .",
 		"format": "prettier --write .",
 		"docs": "typedoc",
 		"pdf": "mkdir -p docs/build && cat docs/markdown/**/*.md > docs/build/_tsdoc.md && node docs/md2pdf-pixel.cjs docs/build/_tsdoc.md frontend-manual.pdf"
 	},
 	"devDependencies": {
+		"@gltf-transform/core": "^4.5.1",
 		"@inlang/paraglide-js": "^2.25.0",
 		"@sveltejs/vite-plugin-svelte": "^7.2.0",
 		"@testing-library/jest-dom": "^7.0.0",
