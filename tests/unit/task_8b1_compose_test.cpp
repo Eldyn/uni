@@ -361,6 +361,18 @@ TEST_CASE("8b1 compose: prompt, playable, outcome and window resolve end to end"
     Fixture fixture = LoadComposeFixture();
     std::unique_ptr<MatchInstance> engine =
         Assemble(fixture.mod, fixture.deck);
+    // INFO: the fixture mod ships no legality rule, so install the colour and
+    //       value deny that `playable($card)` reads through the pipeline.
+    ecs::PlayRestriction* pipeline = engine->Store().Get<ecs::PlayRestriction>(
+        engine->Registries().match);
+    REQUIRE(pipeline != nullptr);
+    ecs::RestrictionEntry mismatch;
+    mismatch.id = "test:match_type_or_value";
+    mismatch.phase = ecs::RestrictionPhase::kDeny;
+    mismatch.condition = json{
+        {"none_of", json::array({json{{"plays_matches_active", json::object()}},
+                                 json{{"plays_matches_top", json::object()}}})}};
+    pipeline->entries.push_back(std::move(mismatch));
 
     const ecs::Entity player0 = *engine->FindPlayer("player0");
     const ecs::Entity player1 = *engine->FindPlayer("player1");

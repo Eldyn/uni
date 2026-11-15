@@ -190,6 +190,9 @@ MatchInstance::MatchInstance(std::unique_ptr<MatchAssembly> assembly,
     if (assembly_->resolver != nullptr) {
         assembly_->resolver->SetCausalSource(&causal_frame_);
     }
+    assembly_->registries.playable_probe = [this](ecs::Entity card) {
+        return CardPlayableNow(card);
+    };
     streaks_.SetDefinitions(assembly_->registries.content->streaks);
     derived_.SetDefinitions(assembly_->registries.content->derived);
     Start();
@@ -1112,17 +1115,23 @@ modload::PlayDecision MatchInstance::CheckPlayRestrictions(
     return MakePlayEvaluator().Check(attempt);
 }
 
-bool MatchInstance::DrawnCardPlayable(ecs::Entity player,
-                                      ecs::Entity card) const {
+bool MatchInstance::DrawnCardPlayable(ecs::Entity player, ecs::Entity card) const {
     // INFO: `CheckPlayRestrictions` is a pure probe (it only evaluates the
     //       ordered pipeline; it never emits `play_rejected` or mutates the
     //       store), so it is safe to ask mid-draw.
-    // INFO: accepted divergence - the hold gates on the full restriction
-    //       pipeline (`CheckPlayRestrictions`), whereas `force_play` and
-    //       `progressive` gate on `EvalDrawnCardPlayable`
-    //       (`condition_eval.cpp`). The two predicates are intentionally not
-    //       converged.
     return CheckPlayRestrictions(BuildPlayAttempt(player, card, true)).allowed;
+}
+
+bool MatchInstance::CardPlayableNow(ecs::Entity card) const {
+    const ecs::EntityStore& store = assembly_->store;
+    std::optional<ecs::Entity> holder = CurrentPlayer();
+    if (const std::optional<ecs::ZoneRef> zone = ops::FindCardZone(store, card);
+        zone.has_value() && zone->kind == ecs::ZoneKind::kHand) {
+        holder = zone->owner;
+    }
+    if (!holder.has_value()) return false;
+    const bool in_turn = CurrentPlayer() == holder;
+    return CheckPlayRestrictions(BuildPlayAttempt(*holder, card, in_turn)).allowed;
 }
 
 PlayEvaluator MatchInstance::MakePlayEvaluator() const {

@@ -738,6 +738,9 @@ private:
      */
     bool DrawnCardPlayable(ecs::Entity player, ecs::Entity card) const;
 
+    /** @brief True when `card` is a legal play for its holder right now. */
+    bool CardPlayableNow(ecs::Entity card) const;
+
     /** @brief Flags the latest `cards_drawn` event that lists `card` as held. */
     void MarkHeldDraw(ecs::Entity card);
 

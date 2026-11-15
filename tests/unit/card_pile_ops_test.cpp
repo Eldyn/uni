@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "playable_probe_support.hpp"
+
 #include <match/ops/op_helpers.hpp>
 #include <match/ops/ops.hpp>
 #include <match/engine/match_assembler.hpp>
@@ -128,6 +130,7 @@ struct Harness {
     uint32_t next_index = 0;
 
     Harness() {
+        match::testing::InstallFacePlayableProbe(store, registries);
         auto content = std::make_shared<match::engine::AssemblyContent>();
         match::modload::StatusDef debt;
         debt.status_id = "uni:draw_debt";

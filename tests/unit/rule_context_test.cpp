@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "playable_probe_support.hpp"
+
 #include "rule_test_support.hpp"
 
 #include <match/ops/op_helpers.hpp>
@@ -197,6 +199,7 @@ TEST_CASE("rule context: card slots and kind") {
 
 TEST_CASE("rule context: playable cards") {
     RuleWorld world;
+    match::testing::InstallFacePlayableProbe(world.store, world.registries);
     // INFO: RuleWorld has no face facts, so the predicate needs real cards:
     // active colour is red and the discard top is red_7 (legacy tokens).
     world.store.Add(world.match, match::ecs::ActiveTypeReq{"red"});

@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "playable_probe_support.hpp"
+
 #include <match/engine/match_assembler.hpp>
 #include <match/modload/mod_loader.hpp>
 #include <match/engine/rule_context.hpp>
@@ -120,6 +122,7 @@ struct Harness {
 
     Harness() : ctx(bus, ledger, frame) {
         ctx.registries = &registries;
+        match::testing::InstallFacePlayableProbe(store, registries);
         RegisterDefaultConditions(conditions);
     }
 
