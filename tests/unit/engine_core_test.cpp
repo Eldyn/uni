@@ -345,8 +345,12 @@ TEST_CASE("engine core: emptying the hand wins and records placement") {
 
     const nlohmann::json* placement = FindEvent(*engine, "placement_set");
     REQUIRE(placement != nullptr);
-    CHECK((*placement)["payload"]["player"] == "player0");
+    // INFO: the `end_match` step records the placement, so the raw event names
+    //       the seat entity; the wire projection still resolves the username.
+    CHECK((*placement)["payload"]["player"]["index"]
+          == engine->FindPlayer("player0")->index);
     CHECK((*placement)["payload"]["place"] == 1);
+    CHECK((*placement)["payload"]["kind"] == "normal");
 
     // INFO: a finished match refuses further input.
     CHECK_FALSE(engine->DrawCard("player1"));

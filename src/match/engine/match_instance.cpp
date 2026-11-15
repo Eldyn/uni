@@ -759,7 +759,7 @@ void MatchInstance::Tick() {
 // --- turn advance ----------------------------------------------------------
 
 void MatchInstance::AdvanceTurn() {
-    if (EndRaceIfTargetReached()) return;
+    if (EndMatchIfPlaced()) return;
 
     const std::optional<ecs::Entity> before = CurrentPlayer();
 
@@ -937,14 +937,12 @@ void MatchInstance::SettleAfterPlay(ecs::Entity player) {
     }
 
     // INFO: `win_check` before-veto blocks the default; a non-null rewrite of
-    //       `data.player` declares a different finisher, null blocks it.
+    //       `data.player` declares a different finisher, null blocks it. The
+    //       settled candidate (null when blocked) is what `after:win_check`
+    //       rules see; the shipped `uni:win_empty_hand` rule ends the match
+    //       from there.
     json win_data = json{{"player", EntityJson(player)}};
     const bool block_win = Before("win_check", win_data);
-    After("win_check", win_data);
-    if (Paused()) {
-        MarkSettleOnPause(player);
-        return;
-    }
 
     std::optional<ecs::Entity> winner = player;
     if (win_data.is_object()) {
@@ -960,73 +958,62 @@ void MatchInstance::SettleAfterPlay(ecs::Entity player) {
             // WARN: a malformed non-null rewrite keeps the default candidate.
         }
     }
-
     if (block_win || !winner.has_value() || !store.IsAlive(*winner)
         || !store.Has<ecs::PlayerInfo>(*winner)) {
+        winner = std::nullopt;
+    }
+    win_data = json{{"player", winner.has_value() ? EntityJson(*winner)
+                                                  : json(nullptr)}};
+
+    const ecs::Placements* placed =
+        store.Get<ecs::Placements>(assembly_->registries.match);
+    const std::size_t placements_before =
+        placed == nullptr ? 0 : placed->order.size();
+    After("win_check", win_data);
+    if (Paused()) {
+        MarkSettleOnPause(player);
+        return;
+    }
+    FinishAfterWin(placements_before);
+}
+
+void MatchInstance::FinishAfterWin(std::size_t placements_before) {
+    ecs::EntityStore& store = assembly_->store;
+    ecs::Placements* placements =
+        store.Get<ecs::Placements>(assembly_->registries.match);
+    if (placements == nullptr || placements->order.size() <= placements_before) {
         AdvanceTurn();
         return;
     }
-    DeclareHandEmptyWin(*winner);
-}
-
-void MatchInstance::DeclareHandEmptyWin(ecs::Entity player) {
-    ecs::EntityStore& store = assembly_->store;
-    MatchRegistries& registries = assembly_->registries;
-
-    ecs::Placements* placements =
-        store.Get<ecs::Placements>(registries.match);
-    const uint32_t race_target = ops::RaceTarget(store);
-    if (race_target > 0 && placements != nullptr) {
-        DeclareRaceFinish(player, *placements, race_target);
+    if (ops::RaceTarget(store) > 0) {
+        // INFO: `winner` stays empty until the race ends; mid-match finishers
+        //       are read from the placements.
+        if (placements->order.size() < ops::RaceTarget(store)) {
+            AdvanceTurn();
+            return;
+        }
+        EndRace(*placements);
         return;
     }
-    const uint32_t place =
-        placements == nullptr
-            ? 1u
-            : static_cast<uint32_t>(placements->order.size()) + 1u;
-    if (placements != nullptr) placements->order.push_back(player);
-
-    winner_ = player;
+    winner_ = placements->order[placements_before];
     finished_ = true;
-    Emit("placement_set",
-         json{{"player", PlayerUsername(store, player)}, {"place", place}});
     EmitMatchEnd();
 }
 
-void MatchInstance::DeclareRaceFinish(ecs::Entity player,
-                                      ecs::Placements& placements,
-                                      uint32_t race_target) {
-    ecs::EntityStore& store = assembly_->store;
-
-    // INFO: a finisher already placed (a mod rewrite naming them again) is
-    //       not re-ranked; play simply moves on.
-    if (std::find(placements.order.begin(), placements.order.end(), player)
-        == placements.order.end()) {
-        placements.order.push_back(player);
-        Emit("placement_set",
-             json{{"player", PlayerUsername(store, player)},
-                  {"place", placements.order.size()}});
-    }
-
-    // INFO: `winner` stays empty until the race ends; mid-match finishers are
-    //       read from the placements.
-    if (placements.order.size() < race_target) {
-        AdvanceTurn();
-        return;
-    }
-    EndRace(placements);
-}
-
-bool MatchInstance::EndRaceIfTargetReached() {
+bool MatchInstance::EndMatchIfPlaced() {
     if (finished_ || assembly_ == nullptr) return false;
     ecs::EntityStore& store = assembly_->store;
     const uint32_t race_target = ops::RaceTarget(store);
-    if (race_target == 0) return false;
     ecs::Placements* placements =
         store.Get<ecs::Placements>(assembly_->registries.match);
-    if (placements == nullptr || placements->order.size() < race_target) {
-        return false;
+    if (placements == nullptr || placements->order.empty()) return false;
+    if (race_target == 0) {
+        winner_ = placements->order.front();
+        finished_ = true;
+        EmitMatchEnd();
+        return true;
     }
+    if (placements->order.size() < race_target) return false;
     EndRace(*placements);
     return true;
 }

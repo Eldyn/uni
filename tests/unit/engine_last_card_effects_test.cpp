@@ -9,6 +9,8 @@
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
 #include <match/modload/artifacts.hpp>
+#include <match/modload/rule_schema.hpp>
+#include <match/modload/step_compiler.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <nlohmann/json.hpp>
 
@@ -49,6 +51,8 @@ CardDef RedCard(const std::string& local, const std::string& label) {
     return card;
 }
 
+void AttachWinSystem(MatchInstance& engine);
+
 std::unique_ptr<MatchInstance> AssembleThreeSeats() {
     LoadedMod base;
     base.manifest = Manifest("base");
@@ -73,7 +77,9 @@ std::unique_ptr<MatchInstance> AssembleThreeSeats() {
     AssemblyResult result =
         MatchAssembler::Assemble({std::move(base)}, deck, options);
     REQUIRE_MESSAGE(result.ok(), "assembly failed");
-    return std::make_unique<MatchInstance>(std::move(result.assembly));
+    auto engine = std::make_unique<MatchInstance>(std::move(result.assembly));
+    AttachWinSystem(*engine);
+    return engine;
 }
 
 void ForceHand(MatchInstance& engine, ecs::Entity player,
@@ -100,6 +106,30 @@ std::optional<ecs::Entity> FindKindCard(MatchInstance& engine,
         if (identity != nullptr && identity->kind_id == kind_id) return card;
     }
     return std::nullopt;
+}
+
+/** @brief The shipped win rule: `end_match` for the `$player` of `win_check`. */
+void AttachWinSystem(MatchInstance& engine) {
+    const match::modload::StepCompileResult compiled =
+        match::modload::CompileSteps(
+            json::array({json{{"end_match", {{"player", "$player"}}},
+                             {"when", "defined($player)"}}}),
+            match::modload::RuleSchema("win_check"), "test/win.json", "/steps");
+    REQUIRE(compiled.diagnostics.empty());
+    MatchAssembly& assembly = engine.Assembly();
+    ModSystem system;
+    system.mod_id = "test";
+    system.registration_index = 0;
+    system.hook = ecs::HookId{"win_check", ecs::HookPhase::kAfter};
+    system.source_id = "test:win_empty_hand";
+    system.graph = compiled.graph;
+    const std::size_t index = assembly.systems.size();
+    assembly.systems.push_back(std::move(system));
+    MatchAssembly* self = &engine.Assembly();
+    assembly.bus.Subscribe("test", 0, assembly.systems[index].hook,
+                           [self, index](ecs::HookPayload& payload) {
+                               self->RunSystem(index, payload);
+                           });
 }
 
 /** @brief `pass_hands` forward on every `after:play`, as the 0 card does. */
@@ -209,4 +239,43 @@ TEST_CASE("last card hand swap: the chosen seat receives the empty hand and wins
     REQUIRE(engine->SubmitInput("player0", json("player2")));
 
     CHECK(engine->GetWinner() == "player2");
+}
+
+TEST_CASE("end_match from any rule ends the match when the turn advances") {
+    std::unique_ptr<MatchInstance> engine = AssembleThreeSeats();
+
+    // INFO: a rule that is not the win rule calls `end_match` on `after:play`.
+    //       The engine finishes the match at the next turn advance, so the
+    //       win does not depend on emptying a hand.
+    const match::modload::StepCompileResult compiled =
+        match::modload::CompileSteps(
+            json::array({json{{"end_match", {{"player", "@self"}}}}}),
+            match::modload::RuleSchema("play"), "test/early.json", "/steps");
+    REQUIRE(compiled.diagnostics.empty());
+    MatchAssembly& assembly = engine->Assembly();
+    ModSystem system;
+    system.mod_id = "test";
+    system.registration_index = 0;
+    system.hook = ecs::HookId{"play", ecs::HookPhase::kAfter};
+    system.source_id = "test:early_win";
+    system.graph = compiled.graph;
+    const std::size_t index = assembly.systems.size();
+    assembly.systems.push_back(std::move(system));
+    MatchAssembly* self = &engine->Assembly();
+    assembly.bus.Subscribe("test", 0, assembly.systems[index].hook,
+                           [self, index](ecs::HookPayload& payload) {
+                               self->RunSystem(index, payload);
+                           });
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const std::optional<ecs::Entity> pad = FindKindCard(*engine, "base:pad");
+    const std::optional<ecs::Entity> last = FindKindCard(*engine, "base:last");
+    REQUIRE(pad.has_value());
+    REQUIRE(last.has_value());
+    ForceHand(*engine, player0, {*pad, *last});
+
+    REQUIRE(engine->PlayCard("player0", *pad));
+
+    CHECK(engine->IsMatchOver());
+    CHECK(engine->GetWinner() == "player0");
 }
