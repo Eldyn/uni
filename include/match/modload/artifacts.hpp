@@ -689,6 +689,10 @@ struct SettingDecl {
     nlohmann::json default_value;
     std::optional<nlohmann::json> range;
     std::string description;
+    std::string label;                  /**< Text key of the lobby label. */
+    std::string unit;                   /**< Text key; `{count}` is the value. */
+    int step = 1;                       /**< Lobby slider step. */
+    bool lobby_visible = false;         /**< `visibility: lobby`. */
     nlohmann::json raw;
 };
 

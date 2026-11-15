@@ -558,6 +558,16 @@ void ParseSettingsDecls(const nlohmann::json& manifest,
         (void)ParseStringField(entry, "id", decl.id);
         (void)ParseStringField(entry, "type", decl.type);
         (void)ParseStringField(entry, "description", decl.description);
+        (void)ParseStringField(entry, "label", decl.label);
+        (void)ParseStringField(entry, "unit", decl.unit);
+        if (const auto step = entry.find("step");
+            step != entry.end() && step->is_number_integer() && step->get<int>() >= 1) {
+            decl.step = step->get<int>();
+        }
+        if (const auto visibility = entry.find("visibility");
+            visibility != entry.end() && visibility->is_string()) {
+            decl.lobby_visible = visibility->get<std::string>() == "lobby";
+        }
         auto def = entry.find("default");
         if (def != entry.end()) decl.default_value = *def;
         auto range = entry.find("range");

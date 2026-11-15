@@ -1121,6 +1121,24 @@ const std::vector<SchemaDocument>& SchemaDocuments() {
           "range": {},
           "description": {
             "type": "string"
+          },
+          "label": {
+            "type": "string",
+            "description": "Text key of the lobby label, looked up in the mod's texts."
+          },
+          "unit": {
+            "type": "string",
+            "description": "Text key of the value format; `{count}` is the value."
+          },
+          "step": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Lobby slider step; default 1."
+          },
+          "visibility": {
+            "type": "string",
+            "enum": ["lobby", "hidden"],
+            "description": "`lobby` shows the setting in the lobby form; `hidden` keeps it to the deck. Default `hidden`."
           }
         }
       }
