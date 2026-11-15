@@ -1109,6 +1109,7 @@ ExpandedDeck ExpandDeckWithKindIds(const std::vector<ModSchema>& mods,
     }
     result.name = deck->name;
     result.mods = deck->mods;
+    result.deal = deck->deal;
 
     // INFO: the active mods are the mods whose members and templates the deck
     // may use; an empty active set means every loaded mod. The member index
@@ -1306,6 +1307,28 @@ ExpandedDeck ExpandDeck(const CatalogResult& catalog, const std::vector<ModSchem
         }
     }
     return ExpandDeckWithKindIds(mods, deck_id, active_mods, settings, active_kind_ids);
+}
+
+std::optional<int> ResolveHandSize(const DealSpec& deal, const std::string& file,
+                                   const std::map<std::string, int64_t>& settings,
+                                   std::vector<Diagnostic>& diagnostics) {
+    if (!deal.declared || deal.hand_size.is_null()) return 0;
+    const std::string pointer = match::expr::AppendPointerToken(deal.pointer, "hand_size");
+    if (deal.hand_size.is_number_integer()) {
+        const int64_t value = deal.hand_size.get<int64_t>();
+        if (value < 0 || value > static_cast<int64_t>(kMaximumCopiesValue)) {
+            AddError(diagnostics, file, pointer, "hand_size must be between 0 and " +
+                                                    std::to_string(kMaximumCopiesValue));
+            return std::nullopt;
+        }
+        return static_cast<int>(value);
+    }
+    if (!deal.hand_size.is_string()) {
+        AddError(diagnostics, file, pointer, "hand_size must be an int or an expression");
+        return std::nullopt;
+    }
+    return EvaluateCopiesExpression(deal.hand_size.get<std::string>(), file, pointer, settings,
+                                    diagnostics);
 }
 
 }  // namespace match::cardschema

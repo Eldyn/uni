@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -69,6 +70,7 @@ struct ExpandedDeck {
     std::string name;
     std::vector<std::string> mods;                    // from DeckSpec.mods
     std::vector<std::pair<std::string, int>> cards;   // kind_id -> count, first-seen order
+    DealSpec deal;                                    // from DeckSpec.deal
     int total = 0;
     std::vector<Diagnostic> diagnostics;
 };
@@ -108,5 +110,13 @@ ExpandedDeck ExpandDeck(const CatalogResult& catalog, const std::vector<ModSchem
                         const std::string& deck_id,
                         const std::set<std::string>& active_mods,
                         const std::map<std::string, int64_t>& settings);
+
+// INFO: the opening hand size of `deal` over `settings`: an int literal or an
+// int expression with only `@settings` readable. A hand size of 0 is valid
+// (the deck deals nothing). Problems are reported in `diagnostics` and give
+// nullopt. An undeclared hand size is 0.
+std::optional<int> ResolveHandSize(const DealSpec& deal, const std::string& file,
+                                   const std::map<std::string, int64_t>& settings,
+                                   std::vector<Diagnostic>& diagnostics);
 
 }  // namespace match::cardschema

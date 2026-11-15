@@ -294,6 +294,10 @@ DeckDef BuildDeckDef(const match::cardschema::ExpandedDeck& expanded,
     deck.cards = expanded.cards;
     deck.settings = nlohmann::json::object();
     for (const auto& [name, value] : settings) deck.settings[name] = value;
+    if (expanded.deal.declared) {
+        deck.deal = {{"hand_size", expanded.deal.hand_size},
+                     {"order", expanded.deal.order}};
+    }
     nlohmann::json cards = nlohmann::json::object();
     for (const auto& [kind_id, count] : deck.cards) cards[kind_id] = count;
     deck.raw = nlohmann::json::object();

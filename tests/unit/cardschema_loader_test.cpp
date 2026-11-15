@@ -1255,6 +1255,56 @@ TEST_CASE("max_cards_over_limit") {
           "key \"max_cards\" must be between 1 and 1024");
 }
 
+TEST_CASE("deck_deal_block_is_parsed") {
+    CardSchemaTempDir dir;
+    dir.Write("uni/decks/mini.json",
+              R"({"format_version":"1.0.0","deck":{"identifier":"uni:mini",)"
+              R"("deal":{"hand_size":"@settings.uni:starting_cards","order":"round_robin"}}})");
+
+    const match::cardschema::LoadOutcome outcome = LoadModSchema(dir.root / "uni", "uni");
+
+    REQUIRE(outcome.diagnostics.empty());
+    REQUIRE(outcome.schema.decks.size() == 1);
+    const match::cardschema::DealSpec& deal = outcome.schema.decks[0].deal;
+    CHECK(deal.declared);
+    CHECK(deal.hand_size.get<std::string>() == "@settings.uni:starting_cards");
+    CHECK(deal.order == "round_robin");
+}
+
+TEST_CASE("deck_deal_order_defaults_to_sequential") {
+    CardSchemaTempDir dir;
+    dir.Write("uni/decks/mini.json",
+              R"({"format_version":"1.0.0","deck":{"identifier":"uni:mini","deal":{"hand_size":7}}})");
+
+    const match::cardschema::LoadOutcome outcome = LoadModSchema(dir.root / "uni", "uni");
+
+    REQUIRE(outcome.diagnostics.empty());
+    CHECK(outcome.schema.decks[0].deal.order == "sequential");
+    CHECK(outcome.schema.decks[0].deal.hand_size.get<int>() == 7);
+}
+
+TEST_CASE("deck_deal_block_errors_name_the_pointer") {
+    CardSchemaTempDir dir;
+    dir.Write("uni/decks/mini.json",
+              R"({"format_version":"1.0.0","deck":{"identifier":"uni:mini",)"
+              R"("deal":{"order":"shuffled","extra":1}}})");
+
+    const match::cardschema::LoadOutcome outcome = LoadModSchema(dir.root / "uni", "uni");
+
+    std::vector<std::string> messages;
+    for (const auto& diagnostic : outcome.diagnostics) {
+        messages.push_back(FormatDiagnostic(diagnostic));
+    }
+    const auto has = [&messages](const std::string& needle) {
+        return std::any_of(messages.begin(), messages.end(), [&](const std::string& message) {
+            return message.find(needle) != std::string::npos;
+        });
+    };
+    CHECK(has("#/deck/deal/hand_size: key \"hand_size\" is required"));
+    CHECK(has("#/deck/deal/order: key \"order\" must be"));
+    CHECK(has("#/deck/deal"));
+}
+
 TEST_CASE("selector_all") {
     CardSchemaTempDir dir;
     dir.Write("uni/decks/mini.json",
