@@ -3,7 +3,7 @@
   "mod": {
     "identifier": "draw_stacking",
     "name": "Draw Stacking",
-    "version": "1.1.0",
+    "version": "1.0.0",
     "description": "Rule-only mod: +2/+4 stack through a response window; each response appends draw debt and re-opens the window.",
     "author": "eldyn",
     "requires": [

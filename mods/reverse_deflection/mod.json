@@ -3,7 +3,7 @@
   "mod": {
     "identifier": "reverse_deflection",
     "name": "Reverse Deflection",
-    "version": "1.1.0",
+    "version": "1.0.0",
     "description": "Rule-only mod: play a matching-color Reverse card during a draw-debt window to deflect the penalty back to the attacker.",
     "author": "eldyn",
     "requires": [
