@@ -44,9 +44,6 @@ export interface LobbySettings {
 	/** If true, a player's voluntary quit will permanently delete the save. */
 	quit_deletes_match: boolean;
 
-	/** Number of cards dealt to each player at the start of the match. */
-	starting_cards: number;
-
 	/** Maximum humans+bots this lobby accepts. */
 	max_players: number;
 	/** Number of bots to add automatically when the match starts. */

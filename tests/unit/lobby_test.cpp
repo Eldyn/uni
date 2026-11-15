@@ -23,13 +23,11 @@ TEST_CASE("LobbyMember defaults to not ready") {
 TEST_CASE("lobby: Sanitize clamps out-of-range numeric fields") {
     LobbySettings settings;
     settings.turn_time_limit_ms = contract::kTurnTimeMinMs - 1;
-    settings.starting_cards     = contract::kStartingCardsMax + 1;
     settings.bot_count          = contract::kBotCountMax + 1;
 
     settings.Sanitize();
 
     CHECK(settings.turn_time_limit_ms == contract::kTurnTimeMinMs);
-    CHECK(settings.starting_cards == contract::kStartingCardsMax);
     CHECK(settings.bot_count == contract::kBotCountMax);
 }
 
@@ -54,28 +52,35 @@ TEST_CASE("lobby: Sanitize clamps max_players against a caller-supplied ceiling"
     CHECK_EQ(settings.max_players, 6);
 }
 
-TEST_CASE("lobby: Sanitize clamps starting_cards down when it would exceed the deck size") {
+/** @brief A deck snapshot whose deal reads the hand size from `uni:starting_cards`. */
+nlohmann::json DealtDeck(int cards, int hand_size) {
+    return nlohmann::json{{"cards", {{"uni:red_0", cards}}},
+                          {"settings", {{"uni:starting_cards", hand_size}}},
+                          {"deal", {{"hand_size", "@settings.uni:starting_cards"},
+                                    {"order", "sequential"}}}};
+}
+
+TEST_CASE("lobby: Sanitize clamps the declared hand size down when it would exceed the deck size") {
     LobbySettings settings;
     settings.max_players = contract::kMaxLobbyMembers;
-    settings.starting_cards = contract::kStartingCardsMax;
-    settings.deck = nlohmann::json{{"cards", {{"uni:red_0", 40}}}};
+    settings.deck = DealtDeck(40, 20);
     REQUIRE_EQ(settings.DeckSize(), 40);
 
     settings.Sanitize();
 
-    CHECK_EQ(settings.starting_cards, settings.DeckSize() / settings.max_players);
+    CHECK_EQ(settings.deck["settings"]["uni:starting_cards"].get<int>(),
+             settings.DeckSize() / settings.max_players);
 }
 
 TEST_CASE("lobby: Sanitize floors the deck-size clamp at one card") {
     LobbySettings settings;
     settings.max_players = contract::kMaxLobbyMembers;
-    settings.starting_cards = 7;
-    settings.deck = nlohmann::json{{"cards", {{"uni:red_0", 4}}}};
+    settings.deck = DealtDeck(4, 7);
     REQUIRE_EQ(settings.DeckSize(), 4);
 
     settings.Sanitize();
 
-    CHECK_EQ(settings.starting_cards, 1);
+    CHECK_EQ(settings.deck["settings"]["uni:starting_cards"].get<int>(), 1);
 }
 
 TEST_CASE("lobby: Sanitize clamps out-of-range bot_mode") {
@@ -196,7 +201,6 @@ void AttachSession(Lobby& lobby,
     }
 
     match::engine::MatchAssemblyOptions options;
-    options.starting_cards = lobby.settings.starting_cards;
     options.seed = 12345;
     for (const auto& [username, is_bot] : players) {
         options.players.push_back({username, is_bot, true, true});
@@ -722,7 +726,7 @@ TEST_CASE("lobby: AddOrHijack never drives settings.bot_count below zero") {
 
 TEST_CASE("lobby: Create builds a sanitized lobby with the host as first member") {
     Lobby lobby = Lobby::Create(7, "Alice", nullptr, true, "Alice's Room",
-                                 contract::kTurnTimeMinMs - 1, contract::kStartingCardsMax + 1,
+                                 contract::kTurnTimeMinMs - 1,
                                  [](const std::string&) { return false; });
 
     CHECK_EQ(lobby.id, 7);
@@ -730,7 +734,6 @@ TEST_CASE("lobby: Create builds a sanitized lobby with the host as first member"
     CHECK_EQ(lobby.name, "Alice's Room");
     CHECK(lobby.settings.is_public);
     CHECK_EQ(lobby.settings.turn_time_limit_ms, contract::kTurnTimeMinMs);
-    CHECK_EQ(lobby.settings.starting_cards, contract::kStartingCardsMax);
     REQUIRE_EQ(lobby.members.size(), 1);
     CHECK_EQ(lobby.members[0].username, "Alice");
     CHECK_FALSE(lobby.invite_code.empty());
@@ -738,7 +741,7 @@ TEST_CASE("lobby: Create builds a sanitized lobby with the host as first member"
 
 TEST_CASE("lobby: Create retries on invite code collision") {
     int attempts = 0;
-    Lobby lobby = Lobby::Create(1, "Alice", nullptr, false, "Room", 15000, 7,
+    Lobby lobby = Lobby::Create(1, "Alice", nullptr, false, "Room", 15000,
                                  [&](const std::string&) { return ++attempts < 3; });
 
     CHECK_GE(attempts, 3);
@@ -747,7 +750,7 @@ TEST_CASE("lobby: Create retries on invite code collision") {
 
 TEST_CASE("lobby: Create throws after exhausting collision retries") {
     CHECK_THROWS_AS(
-        Lobby::Create(1, "Alice", nullptr, false, "Room", 15000, 7,
+        Lobby::Create(1, "Alice", nullptr, false, "Room", 15000,
                       [](const std::string&) { return true; }),
         std::runtime_error);
 }
@@ -935,4 +938,21 @@ TEST_CASE("match session: payouts start unsettled and keep what is set") {
     lobby.session->SetPayouts({{"Alice", 100}});
     CHECK(lobby.session->PayoutsSettled());
     CHECK(lobby.session->Payouts().at("Alice") == 100);
+}
+
+TEST_CASE("lobby: Sanitize leaves a literal or undeclared hand size alone") {
+    LobbySettings literal;
+    literal.max_players = contract::kMaxLobbyMembers;
+    literal.deck = nlohmann::json{{"cards", {{"uni:red_0", 4}}},
+                                  {"settings", {{"uni:starting_cards", 7}}},
+                                  {"deal", {{"hand_size", 7}}}};
+    literal.Sanitize();
+    CHECK_EQ(literal.deck["settings"]["uni:starting_cards"].get<int>(), 7);
+
+    LobbySettings undeclared;
+    undeclared.max_players = contract::kMaxLobbyMembers;
+    undeclared.deck = nlohmann::json{{"cards", {{"uni:red_0", 4}}},
+                                     {"settings", {{"uni:starting_cards", 7}}}};
+    undeclared.Sanitize();
+    CHECK_EQ(undeclared.deck["settings"]["uni:starting_cards"].get<int>(), 7);
 }

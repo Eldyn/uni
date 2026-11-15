@@ -151,8 +151,6 @@
 	"lobby_settings_players_replace_bots_desc": "When a player wants to join the lobby and a bot is present, the player takes the bot's place",
 	"lobby_settings_bot_takes_over_seat": "Bot Takes Over Empty Seat",
 	"lobby_settings_bot_takes_over_seat_desc": "When a player leaves (and quitting does not stop the match), a bot takes the player's place",
-	"lobby_settings_starting_hand_size": "Starting Hand Size",
-	"lobby_settings_cards_format": "{count} cards",
 	"lobby_settings_turn_timer": "Turn Timer",
 	"lobby_settings_seconds_format": "{count}s",
 	"lobby_settings_max_players": "Max Players",

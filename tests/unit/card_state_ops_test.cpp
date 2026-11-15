@@ -70,7 +70,6 @@ std::vector<LoadedMod> LoadMods() {
 
 MatchAssemblyOptions Players(int count) {
     MatchAssemblyOptions options;
-    options.starting_cards = 0;
     options.seed = 1;
     for (int index = 0; index < count; ++index) {
         MatchPlayerSpec spec;

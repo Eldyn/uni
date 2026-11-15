@@ -83,7 +83,6 @@ std::unique_ptr<MatchInstance> MakeEngine(Content& content,
                                           std::size_t players,
                                           uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = seed;
     for (std::size_t i = 0; i < players; ++i) {
         MatchPlayerSpec spec;
@@ -117,7 +116,6 @@ std::unique_ptr<MatchInstance> MakeWindowEngine(Content& content) {
     DeckDef deck = content.classic;
     deck.mods = {"uni", "draw_stacking"};
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int i = 0; i < 3; ++i) {
         MatchPlayerSpec spec;
@@ -740,7 +738,6 @@ TEST_CASE("view snapshot: jump_in window lights the responder's identical card")
     DeckDef deck = content.classic;
     deck.mods = {"uni", "jump_in"};
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int i = 0; i < 3; ++i) {
         MatchPlayerSpec spec;
@@ -911,7 +908,6 @@ std::unique_ptr<MatchInstance> OpenMergedGroup(
     DeckDef deck = content.classic;
     deck.mods = mods;
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int i = 0; i < 3; ++i) {
         MatchPlayerSpec spec;
@@ -1184,7 +1180,6 @@ TEST_CASE("view snapshot: an armed prompt reports its clock length") {
     clock.now = 1000;
     DeckDef deck = content.classic;
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int i = 0; i < 4; ++i) {
         MatchPlayerSpec spec;
@@ -1219,7 +1214,6 @@ TEST_CASE("view prompt: prompt_open carries the enforced clock length") {
     FakeClock clock;
     clock.now = 1000;
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int i = 0; i < 4; ++i) {
         MatchPlayerSpec spec;
@@ -1255,7 +1249,6 @@ TEST_CASE("view snapshot: prompt_wait exposes only the pending prompt clock") {
     FakeClock clock;
     clock.now = 1000;
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int i = 0; i < 4; ++i) {
         MatchPlayerSpec spec;

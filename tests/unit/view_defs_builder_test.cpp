@@ -74,7 +74,6 @@ bool LoadContent(Content& out) {
 std::unique_ptr<MatchAssembly> AssembleClassic(Content& content,
                                                 std::size_t players) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (std::size_t i = 0; i < players; ++i) {
         MatchPlayerSpec spec;

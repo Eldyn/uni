@@ -2,6 +2,7 @@
 
 #include "match/content_wiring.hpp"
 #include "match/engine/mutation_compiler.hpp"
+#include "match/cardschema/catalog.hpp"
 #include "match/engine/rule_context.hpp"
 #include "match/modload/mod_loader.hpp"
 #include "match/modload/rule_schema.hpp"
@@ -31,6 +32,39 @@
 
 namespace match::engine {
 namespace {
+
+/**
+ * @brief The opening hand size of `deck`, from its `deal` block over its
+ *        settings bag; 0 when the deck declares no deal.
+ *
+ * @return nullopt when the declared hand size does not resolve.
+ */
+std::optional<int> ResolveDeckHandSize(const modload::DeckDef& deck) {
+    if (!deck.deal.is_object()) return 0;
+    match::cardschema::DealSpec deal;
+    deal.declared = true;
+    deal.pointer = "/deal";
+    if (const auto size = deck.deal.find("hand_size"); size != deck.deal.end()) {
+        deal.hand_size = *size;
+    }
+    std::map<std::string, std::int64_t> settings;
+    if (deck.settings.is_object()) {
+        for (auto entry = deck.settings.begin(); entry != deck.settings.end(); ++entry) {
+            if (entry.value().is_number_integer()) {
+                settings[entry.key()] = entry.value().get<std::int64_t>();
+            }
+        }
+    }
+    std::vector<match::cardschema::Diagnostic> diagnostics;
+    const std::optional<int> resolved =
+        match::cardschema::ResolveHandSize(deal, deck.deck_id, settings, diagnostics);
+    if (!resolved.has_value()) {
+        for (const auto& diagnostic : diagnostics) {
+            Logger::Error("[Assembler] ", match::expr::FormatDiagnostic(diagnostic));
+        }
+    }
+    return resolved;
+}
 
 /** @brief Boolean card property: this kind may open the discard pile. */
 constexpr const char* kStarterProperty = "uni:starter";
@@ -945,9 +979,11 @@ AssemblyResult MatchAssembler::Assemble(
     if (options.players.empty()) {
         return fail("assembly.no_players", "no players seated");
     }
-    if (options.starting_cards < 0) {
-        return fail("assembly.starting_cards",
-                    "starting_cards must be non-negative");
+    // INFO: the opening hand size is the deck's own data (`deck.deal`), read
+    //       against the settings bag the match froze.
+    const std::optional<int> hand_size = ResolveDeckHandSize(deck);
+    if (!hand_size.has_value()) {
+        return fail("assembly.deal", "the deck's deal.hand_size does not resolve");
     }
 
     // INFO: validate the deck multiset against the frozen kind table and the
@@ -1098,7 +1134,7 @@ AssemblyResult MatchAssembler::Assemble(
         }
     }
     for (ecs::Entity player : reg.players) {
-        DealCards(store, reg.draw_pile, player, options.starting_cards);
+        DealCards(store, reg.draw_pile, player, *hand_size);
     }
     const std::string starter =
         OpenDiscard(store, reg.draw_pile, reg.discard_pile,

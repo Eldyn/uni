@@ -94,6 +94,8 @@ match::modload::DeckDef DeckDefFromSnapshot(const json& deck) {
     if (settings != deck.end() && settings->is_object()) {
         def.settings = *settings;
     }
+    const auto deal = deck.find("deal");
+    if (deal != deck.end() && deal->is_object()) def.deal = *deal;
     return def;
 }
 
@@ -858,7 +860,6 @@ void LobbyController::HandleCreate(WsContext ctx, const json& message) {
     Lobby built = Lobby::Create(id, username, ctx.socket,
         payload_res->is_public.value_or(false), payload_res->name.value_or(username + "'s lobby"),
         Env::GetInt("DEFAULT_TURN_TIME_MS", LobbySettings{}.turn_time_limit_ms),
-        Env::GetInt("DEFAULT_STARTING_CARDS", LobbySettings{}.starting_cards),
         [this](const std::string& c) { return code_to_id_.count(c) > 0; },
         absolute_max_lobby_members_);
 
@@ -1398,6 +1399,7 @@ bool LobbyController::ApplyDeckSnapshot(
         snapshot["cards"][kind] = count;
     }
     snapshot["settings"] = found->settings;
+    if (!found->deal.is_null()) snapshot["deal"] = found->deal;
     settings.deck = std::move(snapshot);
     return true;
 }
@@ -2158,7 +2160,6 @@ void LobbyController::HandleStartGame(WsContext context, const nlohmann::json& m
     }
 
     match::engine::MatchAssemblyOptions options;
-    options.starting_cards = lobby.settings.starting_cards;
 
     std::vector<const LobbyMember*> seated;
     for (const auto& member : lobby.members) {

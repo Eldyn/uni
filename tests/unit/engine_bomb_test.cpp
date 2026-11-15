@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
@@ -81,7 +83,6 @@ bool LoadContent(Content& out) {
 std::unique_ptr<MatchInstance> AssembleBomb(Content& content, int players,
                                             uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = 3;
     options.seed = seed;
     for (int seat = 0; seat < players; ++seat) {
         MatchPlayerSpec spec;
@@ -89,7 +90,7 @@ std::unique_ptr<MatchInstance> AssembleBomb(Content& content, int players,
         options.players.push_back(spec);
     }
     AssemblyResult result =
-        MatchAssembler::Assemble(content.mods, content.deck, options);
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(content.deck, 3), options);
     REQUIRE_MESSAGE(result.ok(), "assembly failed");
     match::NowMs clock = [] { return 0; };
     return std::make_unique<MatchInstance>(std::move(result.assembly),

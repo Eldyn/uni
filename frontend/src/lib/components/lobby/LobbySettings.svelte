@@ -18,8 +18,6 @@
 	import * as m from "$lib/paraglide/messages.js";
 	import { ErrorCode } from "$lib/generated/schemas";
 	import {
-		STARTING_CARDS_MIN,
-		STARTING_CARDS_MAX,
 		TURN_TIME_MIN_MS,
 		TURN_TIME_MAX_MS,
 		BOT_COUNT_MIN,
@@ -53,7 +51,6 @@
 		allow_bot_replacement: storeLobby.current?.settings.allow_bot_replacement ?? false,
 		allow_bot_takeover: storeLobby.current?.settings.allow_bot_takeover ?? false,
 
-		starting_cards: storeLobby.current?.settings.starting_cards ?? 7,
 		max_players: storeLobby.current?.settings.max_players ?? 4,
 
 		quit_deletes_match: storeLobby.current?.settings.quit_deletes_match ?? false,
@@ -265,16 +262,6 @@
 					)}
 				</p>
 			{/if}
-			<Slider
-				id="card-count"
-				label={m.lobby_settings_starting_hand_size({}, { locale: storeI18n.locale })}
-				value={settings.starting_cards}
-				min={STARTING_CARDS_MIN}
-				max={STARTING_CARDS_MAX}
-				disabled={!isHost}
-				format={(v) => m.lobby_settings_cards_format({ count: v }, { locale: storeI18n.locale })}
-				oncommit={(v) => commit("starting_cards", v)}
-			/>
 			<DeckSettingsForm disabled={!isHost} />
 			<Slider
 				id="turn-timer"

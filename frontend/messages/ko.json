@@ -151,8 +151,6 @@
 	"lobby_settings_players_replace_bots_desc": "플레이어가 로비에 참가할 때 봇이 있으면 봇의 자리를 대신 차지합니다",
 	"lobby_settings_bot_takes_over_seat": "봇이 빈 자리 차지",
 	"lobby_settings_bot_takes_over_seat_desc": "플레이어가 퇴장할 때(퇴장이 경기를 중단시키지 않는 경우), 봇이 그 자리를 대신합니다",
-	"lobby_settings_starting_hand_size": "시작 손패 크기",
-	"lobby_settings_cards_format": "카드 {count}장",
 	"lobby_settings_turn_timer": "턴 타이머",
 	"lobby_settings_seconds_format": "{count}초",
 	"lobby_settings_max_players": "최대 플레이어 수",

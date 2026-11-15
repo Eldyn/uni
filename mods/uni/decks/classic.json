@@ -6,6 +6,10 @@
     "mods": [
       "uni"
     ],
+    "deal": {
+      "hand_size": "@settings.uni:starting_cards",
+      "order": "sequential"
+    },
     "cards": [
       {
         "kind": "uni:numbered",

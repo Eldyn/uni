@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
@@ -127,9 +129,8 @@ LoadedMod AutoTriggerMod(const json& nodes = SignalNodes("wp9x_auto_fired"),
     return mod;
 }
 
-MatchAssemblyOptions Players(int count, int starting_cards, uint64_t seed) {
+MatchAssemblyOptions Players(int count, uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = starting_cards;
     options.seed = seed;
     for (int i = 0; i < count; ++i) {
         MatchPlayerSpec spec;
@@ -139,8 +140,8 @@ MatchAssemblyOptions Players(int count, int starting_cards, uint64_t seed) {
     return options;
 }
 
-MatchAssemblyOptions TestPlayers(int cards, uint64_t seed) {
-    return Players(2, cards, seed);
+MatchAssemblyOptions TestPlayers(uint64_t seed) {
+    return Players(2, seed);
 }
 
 DeckDef AutoDeck(const Content& content) {
@@ -151,8 +152,9 @@ DeckDef AutoDeck(const Content& content) {
 }
 
 AssemblyResult AssembleAuto(const Content& content, int cards, uint64_t seed) {
-    return MatchAssembler::Assemble(content.mods, AutoDeck(content),
-                                    TestPlayers(cards, seed));
+    return MatchAssembler::Assemble(
+        content.mods, match::testing::WithHandSize(AutoDeck(content), cards),
+        TestPlayers(seed));
 }
 
 std::unique_ptr<MatchInstance> MakeAutoEngine(Content& content, int cards,

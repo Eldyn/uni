@@ -1417,6 +1417,70 @@ TEST_CASE("settings: deck_settings rejects a setting the deck does not offer") {
     CHECK(lp->settings.deck["settings"]["uni:count_zeros"] == 1);
 }
 
+TEST_CASE("settings: deck_settings edits a lobby-visible setting and clamps it") {
+    LobbyFixture f{ProjectModsRoot()};
+    std::string code = f.alice_creates();
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-deck"},
+             {"deck_id", "uni:classic"}});
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    CHECK(lp->settings.deck["settings"]["uni:starting_cards"] == 7);
+    CHECK(lp->settings.deck["deal"]["hand_size"] == "@settings.uni:starting_cards");
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-hand"},
+             {"deck_settings", json{{"uni:starting_cards", 5}}}});
+    CHECK(lp->settings.deck["settings"]["uni:starting_cards"] == 5);
+
+    // INFO: the manifest range is 2..20; the server clamps, it does not trust.
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-big"},
+             {"deck_settings", json{{"uni:starting_cards", 99}}}});
+    CHECK(lp->settings.deck["settings"]["uni:starting_cards"] == 20);
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-small"},
+             {"deck_settings", json{{"uni:starting_cards", -3}}}});
+    CHECK(lp->settings.deck["settings"]["uni:starting_cards"] == 2);
+
+    // INFO: a non-integer value is a payload error and leaves the bag alone.
+    f.bus.Clear();
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-text"},
+             {"deck_settings", json{{"uni:starting_cards", "many"}}}});
+    auto rejected = json::parse(f.bus.FramesFor(f.alice_sock).back().payload);
+    CHECK(rejected.value("action", "") == "error");
+    CHECK(lp->settings.deck["settings"]["uni:starting_cards"] == 2);
+}
+
+TEST_CASE("decks: the catalog lists only lobby-visible settings with their declaration") {
+    auto mods = ShippedMods();
+    REQUIRE(!mods.empty());
+    const json catalog = LobbyController::DeckCatalogJson(mods);
+    const json* classic = nullptr;
+    for (const json& deck : catalog["decks"]) {
+        if (deck["id"] == "classic") classic = &deck;
+    }
+    REQUIRE(classic != nullptr);
+    REQUIRE((*classic)["setting_decls"].size() == 1);
+    const json& decl = (*classic)["setting_decls"][0];
+    CHECK(decl["key"] == "uni:starting_cards");
+    CHECK(decl["min"] == 2);
+    CHECK(decl["max"] == 20);
+    CHECK(decl["default"] == 7);
+    CHECK(decl["label"] == "uni:setting.starting_cards.label");
+}
+
 TEST_CASE("settings: unknown deck id returns an error and keeps freestyle") {
     LobbyFixture f{ProjectModsRoot()};
     std::string code = f.alice_creates();
@@ -1451,12 +1515,10 @@ TEST_CASE("settings: freestyle edits still apply after a deck is selected") {
         f.actx(),
         json{{"action", ws::ClientAction::kLobbyUpdateSettings},
              {"request_id", "req-free"},
-             {"starting_cards", 5},
              {"ranked", false}});
 
     Lobby* lp = f.lobby.GetLobbyByCode(code);
     REQUIRE(lp);
-    CHECK(lp->settings.starting_cards == 5);
     CHECK_FALSE(lp->settings.ranked);
     // The loaded snapshot survives later freestyle scalar edits.
     CHECK(lp->settings.deck.value("id", "") == "classic");

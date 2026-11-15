@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
@@ -79,7 +81,6 @@ std::unique_ptr<MatchInstance> MakeEngine(Content& content,
     DeckDef deck = content.classic;
     deck.mods = {"uni"};
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int index = 0; index < player_count; ++index) {
         MatchPlayerSpec spec;
@@ -192,14 +193,13 @@ std::unique_ptr<MatchInstance> MakeRollerEngine(
     deck.cards = {{"base:roller", 12}};
 
     MatchAssemblyOptions options;
-    options.starting_cards = 2;
     options.seed = 7;
     for (int index = 0; index < 2; ++index) {
         MatchPlayerSpec spec;
         spec.username = "player" + std::to_string(index);
         options.players.push_back(spec);
     }
-    AssemblyResult result = MatchAssembler::Assemble(mods, deck, options);
+    AssemblyResult result = MatchAssembler::Assemble(mods, match::testing::WithHandSize(deck, 2), options);
     REQUIRE(result.ok());
     return std::make_unique<MatchInstance>(std::move(result.assembly));
 }

@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
@@ -99,9 +101,8 @@ DeckDef FixtureDeck(const std::vector<std::string>& mods,
     return deck;
 }
 
-MatchAssemblyOptions Players(int count, int starting_cards, uint64_t seed) {
+MatchAssemblyOptions Players(int count, uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = starting_cards;
     options.seed = seed;
     for (int i = 0; i < count; ++i) {
         MatchPlayerSpec spec;
@@ -114,8 +115,7 @@ MatchAssemblyOptions Players(int count, int starting_cards, uint64_t seed) {
 std::unique_ptr<MatchInstance> Assemble(const std::vector<LoadedMod>& mods,
                                         const DeckDef& deck, int players = 2,
                                         int cards = 2, uint64_t seed = 7) {
-    AssemblyResult result = MatchAssembler::Assemble(
-        mods, deck, Players(players, cards, seed));
+    AssemblyResult result = MatchAssembler::Assemble(mods, match::testing::WithHandSize(deck, cards), Players(players, seed));
     REQUIRE_MESSAGE(result.ok(), AssemblyMessage(result));
     return std::make_unique<MatchInstance>(std::move(result.assembly));
 }

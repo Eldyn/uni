@@ -85,7 +85,6 @@ Content LoadContent() {
 std::unique_ptr<MatchAssembly> Assemble(Content& content, int players,
                                         const std::string& prefix) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int index = 0; index < players; ++index) {
         MatchPlayerSpec spec;

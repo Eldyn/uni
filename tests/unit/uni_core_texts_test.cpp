@@ -191,7 +191,12 @@ TEST_CASE("uni texts: en holds the keys of the entries, the members and the kind
     // INFO: the play log and reaction texts (`uni:log.*`) belong to the play log
     //       lines, not to a glossary entry, a member, or a kind.
     unused.erase(std::remove_if(unused.begin(), unused.end(),
-                                [](const std::string& key) { return key.rfind("uni:log.", 0) == 0; }),
+                                [](const std::string& key) {
+                                    // INFO: setting labels belong to the manifest
+                                    //       (`label` / `unit`), not to an entry.
+                                    return key.rfind("uni:log.", 0) == 0
+                                           || key.rfind("uni:setting.", 0) == 0;
+                                }),
                  unused.end());
     const std::set<std::string> fallback = CardFallbackKeys(UniMod());
     std::vector<std::string> fallback_only;

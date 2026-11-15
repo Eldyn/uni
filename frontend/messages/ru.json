@@ -151,8 +151,6 @@
 	"lobby_settings_players_replace_bots_desc": "Когда игрок хочет присоединиться к лобби и присутствует бот, игрок занимает место бота",
 	"lobby_settings_bot_takes_over_seat": "Бот занимает пустое место",
 	"lobby_settings_bot_takes_over_seat_desc": "Когда игрок уходит (и выход не останавливает матч), бот занимает место игрока",
-	"lobby_settings_starting_hand_size": "Начальный размер руки",
-	"lobby_settings_cards_format": "{count} карт",
 	"lobby_settings_turn_timer": "Таймер хода",
 	"lobby_settings_seconds_format": "{count}с",
 	"lobby_settings_max_players": "Макс. игроков",

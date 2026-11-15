@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
@@ -183,7 +185,6 @@ Fixture MakeFixture(json card_nodes, int player_count = 2) {
     deck.cards = {{"base:flipper", 12}};
 
     MatchAssemblyOptions options;
-    options.starting_cards = 2;
     options.seed = 7;
     for (int index = 0; index < player_count; ++index) {
         MatchPlayerSpec spec;
@@ -191,7 +192,7 @@ Fixture MakeFixture(json card_nodes, int player_count = 2) {
         options.players.push_back(spec);
     }
     AssemblyResult result =
-        MatchAssembler::Assemble(fixture.mods, deck, options);
+        MatchAssembler::Assemble(fixture.mods, match::testing::WithHandSize(deck, 2), options);
     REQUIRE(result.ok());
     fixture.engine =
         std::make_unique<MatchInstance>(std::move(result.assembly));

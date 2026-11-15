@@ -70,7 +70,6 @@ bool LoadContent(Content& out) {
 std::unique_ptr<MatchInstance> MakeRace(Content& content, int players,
                                         uint32_t race_target) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     options.race_target = race_target;
     for (int i = 0; i < players; ++i) {

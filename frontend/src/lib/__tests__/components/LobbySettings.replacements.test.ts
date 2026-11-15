@@ -22,7 +22,6 @@ vi.mock("$stores/lobby.svelte", () => ({
 				turn_time_limit_ms: 15000,
 				allow_bot_replacement: false,
 				allow_bot_takeover: false,
-				starting_cards: 7,
 				max_players: 4,
 				quit_deletes_match: false,
 				bot_mode: 0,

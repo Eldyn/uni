@@ -127,7 +127,6 @@ json PlayMatch(uint64_t seed) {
     REQUIRE_FALSE(classic.deck_id.empty());
 
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = seed;
     MatchSession::SocketMap sockets;
     for (int index = 0; index < 4; ++index) {
