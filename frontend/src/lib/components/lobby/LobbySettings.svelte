@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Toggle from "./settings/Toggle.svelte";
 	import Slider from "./settings/Slider.svelte";
+	import DeckSettingsForm from "./settings/DeckSettingsForm.svelte";
 	import Divisor from "$components/common/Divisor.svelte";
 	import EnumSelector from "./settings/EnumSelector.svelte";
 	import DeckSelector from "./settings/DeckSelector.svelte";
@@ -274,6 +275,7 @@
 				format={(v) => m.lobby_settings_cards_format({ count: v }, { locale: storeI18n.locale })}
 				oncommit={(v) => commit("starting_cards", v)}
 			/>
+			<DeckSettingsForm disabled={!isHost} />
 			<Slider
 				id="turn-timer"
 				label={m.lobby_settings_turn_timer({}, { locale: storeI18n.locale })}

@@ -83,8 +83,8 @@ export interface LobbySettings {
 		mods?: string[];
 		/** Card multiset the deck defines. */
 		cards?: unknown;
-		/** Deck-level settings bag applied on selection. */
-		settings?: unknown;
+		/** Deck-level settings bag applied on selection, keyed `<mod>:<setting>`. */
+		settings?: Record<string, number>;
 	};
 }
 
@@ -481,7 +481,8 @@ class StoreLobby implements SessionStore {
 	 * @returns The commit outcome, including the wire code when rejected.
 	 */
 	async updateSettings(
-		settings: Partial<LobbySettings> & Partial<{ name: string; deck_id: string }>
+		settings: Partial<LobbySettings> &
+			Partial<{ name: string; deck_id: string; deck_settings: Record<string, number> }>
 	): Promise<SettingsUpdateResult> {
 		try {
 			await ws.connect();

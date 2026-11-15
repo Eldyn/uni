@@ -1148,6 +1148,15 @@ components:
           description: >-
             Deck catalog id (namespace:id or bare id); empty string clears to
             freestyle.
+        deck_settings:
+          type: object
+          description: >-
+            Values for the selected deck's lobby-visible settings, keyed
+            `<mod>:<setting>`. Each key must be declared by a mod of the deck
+            with `visibility: lobby`; a value is an integer and is clamped to
+            the declared range. Applied after `deck_id` in the same message.
+          additionalProperties:
+            type: integer
 
     ChatSendPayload:
       type: object

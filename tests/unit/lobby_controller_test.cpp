@@ -1377,6 +1377,46 @@ TEST_CASE("settings: host selecting a deck loads the whole snapshot") {
     CHECK(resp.value("action", "") != "error");
 }
 
+TEST_CASE("settings: deck_settings rejects a setting the deck does not offer") {
+    LobbyFixture f{ProjectModsRoot()};
+    std::string code = f.alice_creates();
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-deck"},
+             {"deck_id", "uni:classic"}});
+    f.bus.Clear();
+
+    // INFO: `count_zeros` is declared but hidden, so the lobby cannot edit it.
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-hidden"},
+             {"deck_settings", json{{"uni:count_zeros", 5}}}});
+    auto hidden = json::parse(f.bus.FramesFor(f.alice_sock).back().payload);
+    CHECK(hidden.value("action", "") == "error");
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-unknown"},
+             {"deck_settings", json{{"uni:ghost", 1}}}});
+    auto unknown = json::parse(f.bus.FramesFor(f.alice_sock).back().payload);
+    CHECK(unknown.value("action", "") == "error");
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-shape"},
+             {"deck_settings", json::array()}});
+    auto shape = json::parse(f.bus.FramesFor(f.alice_sock).back().payload);
+    CHECK(shape.value("action", "") == "error");
+
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    CHECK(lp->settings.deck["settings"]["uni:count_zeros"] == 1);
+}
+
 TEST_CASE("settings: unknown deck id returns an error and keeps freestyle") {
     LobbyFixture f{ProjectModsRoot()};
     std::string code = f.alice_creates();

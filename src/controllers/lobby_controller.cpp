@@ -13,6 +13,7 @@
 #include <common/ws.hpp>
 #include <common/payloads.hpp>
 #include <match/modload/base_mod.hpp>
+#include <match/modload/setting_range.hpp>
 #include <match/modload/mod_loader.hpp>
 #include <match/modload/asset_index.hpp>
 #include <match/modload/semantic_validator.hpp>
@@ -1304,12 +1305,34 @@ json LobbyController::DeckCatalogJson(
                     break;
                 }
             }
+            // INFO: the lobby form is built from the declarations of the deck's
+            //       mods: only `visibility: lobby` integer settings appear.
+            json setting_decls = json::array();
+            for (const auto& declaring : mods) {
+                if (std::ranges::find(deck.mods, declaring.manifest.id) == deck.mods.end()) {
+                    continue;
+                }
+                for (const auto& decl : declaring.manifest.settings) {
+                    if (!decl.lobby_visible || decl.type != "int") continue;
+                    const auto bounds = match::modload::BoundsOf(decl);
+                    json entry = {{"key", declaring.manifest.id + ":" + decl.id},
+                                  {"mod", declaring.manifest.id},
+                                  {"label", decl.label},
+                                  {"unit", decl.unit},
+                                  {"step", decl.step},
+                                  {"default", decl.default_value}};
+                    if (bounds.low.has_value()) entry["min"] = *bounds.low;
+                    if (bounds.high.has_value()) entry["max"] = *bounds.high;
+                    setting_decls.push_back(std::move(entry));
+                }
+            }
             decks.push_back({
-                {"id",        deck.id},
-                {"name",      deck.name},
-                {"namespace", deck.namespace_id},
-                {"mods",      deck.mods},
-                {"valid",     valid}
+                {"id",            deck.id},
+                {"name",          deck.name},
+                {"namespace",     deck.namespace_id},
+                {"mods",          deck.mods},
+                {"valid",         valid},
+                {"setting_decls", std::move(setting_decls)}
             });
         }
     }
@@ -1859,6 +1882,49 @@ void LobbyController::HandleUpdateSettings(WsContext ctx, const json& message) {
     //       `deck` patch would bypass the catalogue and the prod freestyle gate.
     patch.erase("deck");
     patch.erase("name");  // name lives on Lobby, not LobbySettings
+
+    // INFO: `deck_settings` edits the selected snapshot's typed bag. Every key
+    //       must be a lobby-visible integer setting of a mod of the deck, and
+    //       the value is clamped into the declared range, so a client cannot
+    //       write a value the mod never offered.
+    if (message.contains("deck_settings")) {
+        const json& requested = message["deck_settings"];
+        if (!requested.is_object()) {
+            broadcaster_.SendError(ctx.socket, ctx.op_code, contract::ErrorCode::kInvalidPayload,
+                                   request_id, "invalid deck_settings");
+            return;
+        }
+        const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
+        const auto deck_mods = new_settings.deck.find("mods");
+        json bag = new_settings.deck.value("settings", json::object());
+        for (auto entry = requested.begin(); entry != requested.end(); ++entry) {
+            const match::modload::SettingDecl* decl = nullptr;
+            if (deck_mods != new_settings.deck.end() && deck_mods->is_array()) {
+                for (const auto& declaring : snapshot->loaded.mods) {
+                    if (std::ranges::find(*deck_mods, json(declaring.manifest.id))
+                        == deck_mods->end()) {
+                        continue;
+                    }
+                    for (const auto& candidate : declaring.manifest.settings) {
+                        if (candidate.lobby_visible && candidate.type == "int"
+                            && declaring.manifest.id + ":" + candidate.id == entry.key()) {
+                            decl = &candidate;
+                        }
+                    }
+                }
+            }
+            if (decl == nullptr || !entry.value().is_number_integer()) {
+                broadcaster_.SendError(ctx.socket, ctx.op_code,
+                                       contract::ErrorCode::kInvalidPayload, request_id,
+                                       "invalid deck setting: " + entry.key());
+                return;
+            }
+            bag[entry.key()] =
+                match::modload::ClampSettingValue(*decl, entry.value().get<std::int64_t>());
+        }
+        new_settings.deck["settings"] = std::move(bag);
+    }
+    patch.erase("deck_settings");
 
     json current_settings = new_settings;
     current_settings.merge_patch(patch);
