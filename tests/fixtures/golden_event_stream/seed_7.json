@@ -9,7 +9,7 @@
     "sequence"
    ],
    "id": "defs",
-   "payload_digest": "d1438140fb091e02",
+   "payload_digest": "0aab878bdfee40d7",
    "payload_keys": [
     "attributes",
     "defs_digest",
@@ -32,7 +32,7 @@
     "sequence"
    ],
    "id": "match_start",
-   "payload_digest": "e8bd95d2b1ba65fc",
+   "payload_digest": "461a521bdcfcb5f8",
    "payload_keys": [
     "deck_id",
     "deck_name",
@@ -1612,7 +1612,7 @@
     "sequence"
    ],
    "id": "defs",
-   "payload_digest": "d1438140fb091e02",
+   "payload_digest": "0aab878bdfee40d7",
    "payload_keys": [
     "attributes",
     "defs_digest",
@@ -1635,7 +1635,7 @@
     "sequence"
    ],
    "id": "match_start",
-   "payload_digest": "e8bd95d2b1ba65fc",
+   "payload_digest": "461a521bdcfcb5f8",
    "payload_keys": [
     "deck_id",
     "deck_name",
@@ -3144,7 +3144,7 @@
     "sequence"
    ],
    "id": "defs",
-   "payload_digest": "d1438140fb091e02",
+   "payload_digest": "0aab878bdfee40d7",
    "payload_keys": [
     "attributes",
     "defs_digest",

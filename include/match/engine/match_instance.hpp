@@ -449,11 +449,6 @@ public:
     MatchAssembly& Assembly() { return *assembly_; }
     /** @brief The owned assembly (const). */
     const MatchAssembly& Assembly() const { return *assembly_; }
-    /**
-     * @brief The draw penalty N of a card: its `uni:draw_penalty` override,
-     * else the kind default, else the property default.
-     */
-    int32_t DrawPenaltyMagnitude(ecs::Entity card) const;
     /** @brief The entity store. */
     ecs::EntityStore& Store() { return assembly_->store; }
     /** @brief The entity store (const). */

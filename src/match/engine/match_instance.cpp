@@ -1484,17 +1484,6 @@ std::optional<std::size_t> MatchInstance::DeflectingMember(
     return std::nullopt;
 }
 
-int32_t MatchInstance::DrawPenaltyMagnitude(ecs::Entity card) const {
-    const std::optional<nlohmann::json> raw = ops::CardPropertyValue(
-        assembly_->store, &assembly_->registries, card, "uni:draw_penalty");
-    if (!raw.has_value()) return 0;
-    if (raw->is_number_integer()) {
-        return static_cast<int32_t>(raw->get<std::int64_t>());
-    }
-    if (raw->is_number()) return static_cast<int32_t>(raw->get<double>());
-    return 0;
-}
-
 void MatchInstance::CloseWindowRoute(const std::string& outcome) {
     if (!pending_window_.has_value() || assembly_ == nullptr) return;
     WindowPause group = std::move(*pending_window_);

@@ -11,6 +11,11 @@
       "uni:wild",
       "uni:draw_penalty"
     ],
+    "properties": {
+      "uni:draw_penalty": 4,
+      "uni:bot_priority": 5,
+      "uni:bot_hold": true
+    },
     "identifier_format": "wild_draw4",
     "title_format": "Wild Draw Four",
     "label_key": "uni:wild_draw4.label",
@@ -20,9 +25,6 @@
       "color": "white",
       "label": "jolly_draw4",
       "art_version": 1
-    },
-    "properties": {
-      "uni:draw_penalty": 4
     }
   }
 }

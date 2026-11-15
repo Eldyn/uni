@@ -13,6 +13,9 @@
       "color": "white",
       "label": "🌟",
       "art_version": 1
+    },
+    "properties": {
+      "uni:bot_hold": true
     }
   }
 }

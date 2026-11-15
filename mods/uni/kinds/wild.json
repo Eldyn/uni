@@ -7,6 +7,9 @@
       "action",
       "uni:wild"
     ],
+    "properties": {
+      "uni:bot_hold": true
+    },
     "identifier_format": "wild",
     "title_format": "Wild",
     "label_key": "uni:wild.label",

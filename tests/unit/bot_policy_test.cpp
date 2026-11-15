@@ -119,14 +119,24 @@ AppWebSocket* PlayerSocket(int index) {
         static_cast<std::uintptr_t>(0x200 + index));
 }
 
-BotHandCard PenaltyCard(uint32_t bits, std::string color, std::string value,
-                        int32_t draw_penalty) {
+BotHandCard PriorityCard(uint32_t bits, std::string color, std::string value,
+                         int32_t bot_priority) {
     BotHandCard card;
     card.bits = bits;
     card.color = std::move(color);
     card.value = std::move(value);
     card.can_play = true;
-    card.draw_penalty = draw_penalty;
+    card.bot_priority = bot_priority;
+    return card;
+}
+
+BotHandCard HeldCard(uint32_t bits, std::string color, std::string value) {
+    BotHandCard card;
+    card.bits = bits;
+    card.color = std::move(color);
+    card.value = std::move(value);
+    card.can_play = true;
+    card.bot_hold = true;
     return card;
 }
 
@@ -240,7 +250,7 @@ TEST_CASE("bot policy: choose_color is the most common hand colour") {
     BotView view = View("bot0");
     view.prompt_kind = "choose_color";
     view.hand = {Card(1, "red", "1"), Card(2, "blue", "2"),
-                 Card(3, "red", "3"), Card(4, "white", "jolly")};
+                 Card(3, "red", "3"), HeldCard(4, "white", "jolly")};
     CHECK(policy.ChoosePrompt(view) == json("red"));
 
     // INFO: the enum filters the hand - an undeclared colour never wins even
@@ -251,7 +261,7 @@ TEST_CASE("bot policy: choose_color is the most common hand colour") {
 
     // INFO: wilds carry no chosen colour; an all-wild hand falls back to the
     //       enum's first member.
-    view.hand = {Card(8, "white", "jolly")};
+    view.hand = {HeldCard(8, "white", "jolly")};
     CHECK(policy.ChoosePrompt(view) == json("red"));
 
     // INFO: the constructor installs no enum of its own. Without an injected
@@ -394,7 +404,7 @@ TEST_CASE("bot policy: window response is deterministic and ~20%") {
     BotView view = View(name);
     view.window_open = true;
     view.is_responder = true;
-    view.hand = {Card(11, "red", "skip"), PenaltyCard(12, "blue", "+2", 2)};
+    view.hand = {PriorityCard(11, "red", "skip", 1), PriorityCard(12, "blue", "+2", 3)};
 
     int responded = 0;
     int first_responded_window = -1;
@@ -953,14 +963,14 @@ TEST_CASE("scripted: a mismatched answer pops and a later answer runs") {
     CHECK((*queues)["bot0"].empty());
 }
 
-TEST_CASE("bot policy: window responses rank by numeric draw penalty") {
+TEST_CASE("bot policy: window responses rank by their declared bot priority") {
     HeuristicBotPolicy policy(999, {});
     BotView view = View("bot0");
     view.window_open = true;
     view.is_responder = true;
-    view.hand = {Card(1, "red", "5"), Card(2, "red", "skip"),
-                 PenaltyCard(3, "blue", "reskinned", 2),
-                 PenaltyCard(4, "white", "reskinned", 4)};
+    view.hand = {Card(1, "red", "5"), PriorityCard(2, "red", "reskinned", 1),
+                 PriorityCard(3, "blue", "reskinned", 3),
+                 PriorityCard(4, "white", "reskinned", 5)};
 
     std::vector<uint32_t> offered;
     for (uint64_t window_id = 0; window_id < 200 && offered.empty();
@@ -971,7 +981,7 @@ TEST_CASE("bot policy: window responses rank by numeric draw penalty") {
     REQUIRE(offered.size() == 4);
     CHECK(offered == std::vector<uint32_t>{4, 3, 2, 1});
 
-    view.hand[2].draw_penalty = 9;
+    view.hand[2].bot_priority = 9;
     view.window_id = 0;
     for (uint64_t window_id = 0; window_id < 200; ++window_id) {
         view.window_id = window_id;
