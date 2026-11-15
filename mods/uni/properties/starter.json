@@ -1,0 +1,11 @@
+{
+  "format_version": "1.0.0",
+  "property": {
+    "identifier": "uni:starter",
+    "scope": "card",
+    "type": "boolean",
+    "default": false,
+    "visibility": "hidden",
+    "sync_to_clients": false
+  }
+}

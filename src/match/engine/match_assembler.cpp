@@ -32,6 +32,9 @@
 namespace match::engine {
 namespace {
 
+/** @brief Boolean card property: this kind may open the discard pile. */
+constexpr const char* kStarterProperty = "uni:starter";
+
 using nlohmann::json;
 
 /** @brief Copy a modload face kind into the `ecs::FaceKind` enum. */
@@ -187,12 +190,6 @@ const modload::LoadedMod* FindLoadedMod(
         if (mod.manifest.id == id) return &mod;
     }
     return nullptr;
-}
-
-/** @brief True when the card kind declares the (legacy numeric) `numbered`. */
-bool IsNumbered(const modload::CardDef& card) {
-    return std::find(card.tags.begin(), card.tags.end(), "numbered")
-        != card.tags.end();
 }
 
 /**
@@ -383,15 +380,15 @@ void DealCards(ecs::EntityStore& store, ecs::Entity draw_pile,
 /**
  * @brief Open the discard with a numeric starter and set the active type.
  *
- * Mirrors legacy `MatchInstance::Start`: take
- * the top-most numeric card from the draw pile, else the top card; the match
+ * Takes the top-most card from the draw pile whose kind sets the boolean
+ * property `uni:starter`, else the top card; the match
  * active type becomes that card's face colour.
  *
  * @return The starter card's kind id, or empty when the draw pile is empty.
  */
 std::string OpenDiscard(ecs::EntityStore& store, ecs::Entity draw_pile,
                         ecs::Entity discard_pile,
-                        const std::map<std::string, bool>& numbered) {
+                        const MatchRegistries& registries) {
     ecs::PileContents* draw = store.Get<ecs::PileContents>(draw_pile);
     if (draw == nullptr || draw->cards.empty()) return "";
 
@@ -400,8 +397,9 @@ std::string OpenDiscard(ecs::EntityStore& store, ecs::Entity draw_pile,
         const ecs::Entity card = draw->cards[i - 1];
         const ecs::CardIdentity* identity = store.Get<ecs::CardIdentity>(card);
         if (identity == nullptr) continue;
-        const auto it = numbered.find(identity->kind_id);
-        if (it != numbered.end() && it->second) {
+        const std::optional<nlohmann::json> flag = ops::CardPropertyValue(
+            store, &registries, card, kStarterProperty);
+        if (flag.has_value() && flag->is_boolean() && flag->get<bool>()) {
             starter = card;
             break;
         }
@@ -658,7 +656,6 @@ AssemblyContentResult MatchAssembler::PrepareContent(
             facts.value = card.face.label.value_or("");
             facts.tags = card.tags;
             content->card_facts[card.kind_id] = std::move(facts);
-            content->numbered[card.kind_id] = IsNumbered(card);
             active_cards.push_back(card);
         }
     }
@@ -1104,7 +1101,8 @@ AssemblyResult MatchAssembler::Assemble(
         DealCards(store, reg.draw_pile, player, options.starting_cards);
     }
     const std::string starter =
-        OpenDiscard(store, reg.draw_pile, reg.discard_pile, frozen.numbered);
+        OpenDiscard(store, reg.draw_pile, reg.discard_pile,
+                    assembly->registries);
     if (!starter.empty()) {
         const auto facts = frozen.card_facts.find(starter);
         if (facts != frozen.card_facts.end()) {

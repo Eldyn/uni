@@ -255,8 +255,6 @@ struct AssemblyContent {
     std::unordered_map<std::string, KindIndex> kind_index;
     /** Content facts for the lookup, keyed by kind id. */
     std::map<std::string, modload::PlayCardFacts> card_facts;
-    /** `kind_id` -> true when the kind counts as numbered (starter pick). */
-    std::map<std::string, bool> numbered;
     /** `kind_id` -> ECS components derived from its definition. */
     std::map<std::string, CardKindContent> kinds;
     /** `kind_id` -> declared card-property defaults from the kind template. */

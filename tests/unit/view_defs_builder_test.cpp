@@ -177,9 +177,9 @@ TEST_CASE("view defs: publishes the additive card schema sections") {
     REQUIRE(defs["attributes"].is_array());
     REQUIRE(defs["members"].is_array());
     REQUIRE(defs["properties"].is_array());
-    // INFO: the shipped uni mod declares its match-active colour and the
-    //       numeric draw penalty as property files.
-    REQUIRE(defs["properties"].size() == 2u);
+    // INFO: the shipped uni mod declares its match-active colour, the numeric
+    //       draw penalty and the starter flag as property files.
+    REQUIRE(defs["properties"].size() == 3u);
     const nlohmann::json* active_color =
         FindSchemaEntry(defs["properties"], "uni:active_color");
     REQUIRE(active_color != nullptr);
@@ -192,6 +192,13 @@ TEST_CASE("view defs: publishes the additive card schema sections") {
     CHECK((*draw_penalty)["scope"] == "card");
     CHECK((*draw_penalty)["type"] == "int");
     CHECK((*draw_penalty)["default"] == 0);
+
+    const nlohmann::json* starter =
+        FindSchemaEntry(defs["properties"], "uni:starter");
+    REQUIRE(starter != nullptr);
+    CHECK((*starter)["scope"] == "card");
+    CHECK((*starter)["type"] == "boolean");
+    CHECK((*starter)["default"] == false);
 
     const nlohmann::json* color =
         FindSchemaEntry(defs["attributes"], "uni:color");
