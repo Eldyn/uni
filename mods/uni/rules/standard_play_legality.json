@@ -3,7 +3,7 @@
   "rule": {
     "identifier": "uni:standard_play_legality",
     "title": "Standard Play Legality",
-    "description": "Uni play restrictions. Installed once at match start as the first entries of the play_restriction pipeline; removable via remove_restriction. Order is significant: the first matching deny supplies the rejection reason.",
+    "description": "Uni play restrictions. Installed once at match start as the first entries of the play_restriction pipeline; removable via remove_restriction. Order is significant: the first matching deny supplies the rejection reason. A card is legal when it carries uni:wild, matches the active colour or matches the top card's value.",
     "event": "after:match_start",
     "steps": [
       {
@@ -23,7 +23,19 @@
             "id": "uni:match_type_or_value",
             "phase": "deny",
             "condition": {
-              "plays_mismatch": {}
+              "none_of": [
+                {
+                  "plays_tag": {
+                    "tag": "uni:wild"
+                  }
+                },
+                {
+                  "plays_matches_active": {}
+                },
+                {
+                  "plays_matches_top": {}
+                }
+              ]
             }
           }
         }

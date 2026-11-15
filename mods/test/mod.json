@@ -6,6 +6,11 @@
     "version": "1.0.0",
     "description": "Test mod: a Bomb card that makes the player choose a seat to draw two from.",
     "author": "eldyn",
-    "development_only": true
+    "development_only": true,
+    "tags": {
+      "uses": [
+        "uni:wild"
+      ]
+    }
   }
 }

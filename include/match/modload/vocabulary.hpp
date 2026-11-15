@@ -735,7 +735,6 @@ inline const std::vector<ConditionSignature>& ConditionCatalog() {
         // must equal the active type or value must equal the discard top.
         add_play("plays_matches_active");
         add_play("plays_matches_top");
-        add_play("plays_mismatch");
         // jump_in.cpp:14-15: same type AND same value as the discard top.
         add_play("plays_identical_to_top");
         // jump_in.cpp:9: the jump-in rescue form, out of turn only.

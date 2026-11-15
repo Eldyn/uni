@@ -33,6 +33,13 @@ json Cond(const std::string& keyword, json args = json::object()) {
     return json{{keyword, std::move(args)}};
 }
 
+/** @brief The shipped `uni:match_type_or_value` deny, expressed in data. */
+json MismatchCondition() {
+    return json{{"none_of", json::array({Cond("plays_tag", {{"tag", "wild"}}),
+                                         Cond("plays_matches_active"),
+                                         Cond("plays_matches_top")})}};
+}
+
 /** @brief The shipped no-bluffing deny condition, expressed in data. */
 json NoBluffingCondition() {
     return json{{"all_of",
@@ -277,27 +284,27 @@ TEST_CASE("play_conditions: plays_matches_top") {
                         Attempt("uni:red_5", true, "red")));
 }
 
-TEST_CASE("play_conditions: plays_mismatch mirrors StandardRule") {
+TEST_CASE("play_conditions: the match_type_or_value deny mirrors StandardRule") {
     PlayConditionMatcher matcher(Lookup());
     // matches active colour -> legal.
-    CHECK_FALSE(matcher(Cond("plays_mismatch"),
+    CHECK_FALSE(matcher(MismatchCondition(),
                         Attempt("uni:red_5", true, "red",
                                 "uni:blue_7")));
     // matches top value -> legal.
-    CHECK_FALSE(matcher(Cond("plays_mismatch"),
+    CHECK_FALSE(matcher(MismatchCondition(),
                         Attempt("uni:red_5", true, "blue",
                                 "uni:red_5")));
     // neither -> mismatch.
-    CHECK(matcher(Cond("plays_mismatch"),
+    CHECK(matcher(MismatchCondition(),
                   Attempt("uni:blue_5", true, "red",
                           "uni:green_7")));
     // wild is always legal.
-    CHECK_FALSE(matcher(Cond("plays_mismatch"),
+    CHECK_FALSE(matcher(MismatchCondition(),
                         Attempt("uni:white_wild4", true, "red",
                                 "uni:green_7")));
     // empty discard + non-wild, non-active -> mismatch.
-    CHECK(matcher(Cond("plays_mismatch"), Attempt("uni:blue_5", true)));
-    CHECK_FALSE(matcher(Cond("plays_mismatch"),
+    CHECK(matcher(MismatchCondition(), Attempt("uni:blue_5", true)));
+    CHECK_FALSE(matcher(MismatchCondition(),
                         Attempt("uni:blue_5", true, "blue")));
 }
 
@@ -461,7 +468,9 @@ TEST_CASE("play_conditions: fail-safe when unbound or unresolved") {
                 {"uni:red_5"});
     CHECK_FALSE(EvaluatePlayCondition(Cond("plays_value", {{"value", "5"}}),
                                       &ghost, lookup));
-    CHECK_FALSE(EvaluatePlayCondition(Cond("plays_mismatch"), &ghost, lookup));
+    // INFO: an unknown kind carries no wild tag and matches nothing, so the
+    //       composed deny now rejects it instead of letting it through.
+    CHECK(EvaluatePlayCondition(MismatchCondition(), &ghost, lookup));
     // Empty lookup -> facts predicates false; turn and ownership still work.
     const PlayCardLookup none;
     CHECK(EvaluatePlayCondition(Cond("in_turn"), &attempt, none));
@@ -489,7 +498,7 @@ TEST_CASE("play_conditions: matcher drives the restriction pipeline") {
     PlayConditionMatcher matcher(Lookup());
     const std::vector<RestrictionEntry> entries = {
         {"uni:turn_order", "deny", Cond("plays_out_of_turn")},
-        {"uni:match_type_or_value", "deny", Cond("plays_mismatch")},
+        {"uni:match_type_or_value", "deny", MismatchCondition()},
         {"uni:must_own_card", "deny", Cond("plays_unowned")},
     };
     // Legal in-turn play of an owned, colour-matching card.
@@ -566,7 +575,6 @@ TEST_CASE("validator: accepts every new play-context keyword") {
         Cond("plays_out_of_turn"),
         Cond("plays_matches_active"),
         Cond("plays_matches_top"),
-        Cond("plays_mismatch"),
         Cond("plays_identical_to_top"),
         Cond("plays_identical_out_of_turn"),
         Cond("plays_kind", {{"kind", "alpha:c1"}}),
@@ -594,7 +602,7 @@ TEST_CASE("validator: rejects malformed play-context conditions") {
     // No-arg predicate with arguments.
     CHECK(HasCheck(
         validator.ValidateMod(
-            PlayMod(json{{"plays_mismatch", {{"bogus", 1}}}})),
+            PlayMod(json{{"plays_matches_active", {{"bogus", 1}}}})),
         "op.arity"));
     // Required arg missing.
     CHECK(HasCheck(
