@@ -185,7 +185,6 @@ std::unique_ptr<Lobby> CreateLobby(const Content& content, uint64_t seed,
         mark = now;
     };
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = seed;
     MatchSession::SocketMap sockets;
     for (std::size_t index = 0; index < kSeats.size(); ++index) {

@@ -85,7 +85,6 @@ bool LoadContent(Content& out) {
 
 std::unique_ptr<MatchInstance> MakeEngine(Content& content, int players) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int index = 0; index < players; ++index) {
         MatchPlayerSpec spec;

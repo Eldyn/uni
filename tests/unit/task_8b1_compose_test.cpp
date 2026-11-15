@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
@@ -135,7 +137,6 @@ std::vector<std::string> SignalNames(const BehaviorGraph& graph) {
 std::unique_ptr<MatchInstance> Assemble(const LoadedMod& mod,
                                         const DeckDef& deck) {
     MatchAssemblyOptions options;
-    options.starting_cards = 2;
     options.seed = 20261026;
     for (int index = 0; index < 3; ++index) {
         MatchPlayerSpec spec;
@@ -144,7 +145,7 @@ std::unique_ptr<MatchInstance> Assemble(const LoadedMod& mod,
     }
     std::vector<LoadedMod> mods;
     mods.push_back(mod);
-    AssemblyResult result = MatchAssembler::Assemble(mods, deck, options);
+    AssemblyResult result = MatchAssembler::Assemble(mods, match::testing::WithHandSize(deck, 2), options);
     INFO((result.error.has_value() ? result.error->message
                                    : std::string("assembly failed")));
     REQUIRE(result.ok());

@@ -1,4 +1,5 @@
 #include "match/modload/semantic_validator.hpp"
+#include "match/modload/setting_range.hpp"
 
 #include "logger.hpp"
 #include "match/modload/asset_tokens.hpp"
@@ -4956,23 +4957,9 @@ class Checker {
          *       exactly; the `double` path below loses values above 2^53.
          *       Float bounds keep the double comparison. */
         if (value.is_number_integer()) {
-            std::optional<std::int64_t> low;
-            std::optional<std::int64_t> high;
-            if (decl.range->is_object()) {
-                if (decl.range->contains("min")
-                    && (*decl.range)["min"].is_number_integer()) {
-                    low = (*decl.range)["min"].get<std::int64_t>();
-                }
-                if (decl.range->contains("max")
-                    && (*decl.range)["max"].is_number_integer()) {
-                    high = (*decl.range)["max"].get<std::int64_t>();
-                }
-            } else if (decl.range->is_array() && decl.range->size() == 2
-                       && (*decl.range)[0].is_number_integer()
-                       && (*decl.range)[1].is_number_integer()) {
-                low = (*decl.range)[0].get<std::int64_t>();
-                high = (*decl.range)[1].get<std::int64_t>();
-            }
+            const SettingBounds bounds = BoundsOf(decl);
+            const std::optional<std::int64_t>& low = bounds.low;
+            const std::optional<std::int64_t>& high = bounds.high;
             if (low.has_value() || high.has_value()) {
                 const std::int64_t number = value.get<std::int64_t>();
                 if ((low.has_value() && number < *low)

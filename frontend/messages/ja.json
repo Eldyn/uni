@@ -151,8 +151,6 @@
 	"lobby_settings_players_replace_bots_desc": "プレイヤーがロビーに参加する際、ボットがいる場合はボットの枠を引き継ぎます",
 	"lobby_settings_bot_takes_over_seat": "ボットが空き枠を引き継ぐ",
 	"lobby_settings_bot_takes_over_seat_desc": "プレイヤーが離脱した際（退出しても試合が中断しない場合）、ボットがその枠を引き継ぎます",
-	"lobby_settings_starting_hand_size": "初期手札枚数",
-	"lobby_settings_cards_format": "{count}枚",
 	"lobby_settings_turn_timer": "ターンタイマー",
 	"lobby_settings_seconds_format": "{count}秒",
 	"lobby_settings_max_players": "最大プレイヤー数",

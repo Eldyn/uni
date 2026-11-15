@@ -5,6 +5,8 @@
  */
 
 #include <doctest/doctest.h>
+
+#include "hand_size_support.hpp"
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
@@ -67,7 +69,6 @@ std::unique_ptr<MatchInstance> AssembleThreeSeats() {
     deck.cards = {{"base:pad", 30}, {"base:last", 4}};
 
     MatchAssemblyOptions options;
-    options.starting_cards = 3;
     options.seed = 20261016;
     for (int seat = 0; seat < 3; ++seat) {
         MatchPlayerSpec spec;
@@ -75,7 +76,7 @@ std::unique_ptr<MatchInstance> AssembleThreeSeats() {
         options.players.push_back(spec);
     }
     AssemblyResult result =
-        MatchAssembler::Assemble({std::move(base)}, deck, options);
+        MatchAssembler::Assemble({std::move(base)}, match::testing::WithHandSize(deck, 3), options);
     REQUIRE_MESSAGE(result.ok(), "assembly failed");
     auto engine = std::make_unique<MatchInstance>(std::move(result.assembly));
     AttachWinSystem(*engine);

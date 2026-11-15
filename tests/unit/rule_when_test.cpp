@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
@@ -133,9 +135,8 @@ const modload::LoadError* FindError(const modload::LoadResult& result,
     return nullptr;
 }
 
-match::engine::MatchAssemblyOptions Players(int count, int cards) {
+match::engine::MatchAssemblyOptions Players(int count) {
     match::engine::MatchAssemblyOptions options;
-    options.starting_cards = cards;
     options.seed = 7;
     for (int i = 0; i < count; ++i) {
         match::engine::MatchPlayerSpec spec;
@@ -298,7 +299,7 @@ TEST_CASE("rule dispatch: a loaded when gates the rule graph on $event") {
     mods.push_back(local.mods[0]);
 
     match::engine::AssemblyResult assembled =
-        match::engine::MatchAssembler::Assemble(mods, deck, Players(2, 5));
+        match::engine::MatchAssembler::Assemble(mods, match::testing::WithHandSize(deck, 5), Players(2));
     REQUIRE_MESSAGE(assembled.ok(), "assembly failed");
     match::engine::MatchInstance engine(std::move(assembled.assembly));
     REQUIRE(engine.GetCurrentPlayerUsername() == "player0");

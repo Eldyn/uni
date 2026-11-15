@@ -277,6 +277,11 @@ struct DeckDef {
     std::vector<std::string> mods;      /**< Mod list this deck activates. */
     std::vector<std::pair<std::string, int>> cards; /**< Kind -> count. */
     nlohmann::json settings = nlohmann::json::object(); /**< Typed bag. */
+    /**
+     * Opening deal, frozen with the snapshot: `{hand_size, order}`. Null when
+     * the deck declares none (it then deals no cards).
+     */
+    nlohmann::json deal;
     nlohmann::json raw;
 };
 
@@ -684,6 +689,10 @@ struct SettingDecl {
     nlohmann::json default_value;
     std::optional<nlohmann::json> range;
     std::string description;
+    std::string label;                  /**< Text key of the lobby label. */
+    std::string unit;                   /**< Text key; `{count}` is the value. */
+    int step = 1;                       /**< Lobby slider step. */
+    bool lobby_visible = false;         /**< `visibility: lobby`. */
     nlohmann::json raw;
 };
 

@@ -152,7 +152,6 @@ bool HasMagentaFive(const MatchAssembly& assembly) {
 
 MatchAssemblyOptions TwoPlayers() {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 11;
     MatchPlayerSpec first;
     first.username = "alice";

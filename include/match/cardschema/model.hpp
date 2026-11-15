@@ -198,12 +198,23 @@ struct DeckEntry {
     std::string pointer;
 };
 
+/** @brief How a deck deals its opening hands. */
+struct DealSpec {
+    bool declared = false;
+    /** An int, or an int expression over `@settings`. Unset until declared. */
+    json hand_size;
+    /** `sequential` (all of seat 0, then seat 1, ...) or `round_robin`. */
+    std::string order = "sequential";
+    std::string pointer;  // JSON pointer of the "deal" object, for errors
+};
+
 struct DeckSpec {
     std::string identifier;
     std::string name;
     int max_cards = kMaximumDeckCards;
     ContributionMap contribute;          // back side
     std::vector<DeckEntry> cards;
+    DealSpec deal;
     std::vector<std::string> mods;       // optional "mods" list, copied to DeckDef.mods
     std::string file;
 };

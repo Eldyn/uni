@@ -43,7 +43,7 @@
  *   match entity (`MatchMeta` / `Placements` / `RngState` / `PlayRestriction` /
  *   `ActiveTypeReq` / `PendingSchedule` / `BudgetLedger`);
  * - seeds the RNG,
- *   shuffles the draw pile, deals `starting_cards` to each player in seat order
+ *   shuffles the draw pile, deals the deck's `deal.hand_size` to each player in seat order
  *   and opens the discard with a numeric starter card (legacy `GenerateDeck` /
  *   `Start` semantics);
  * - subscribes every rule hook and card behavior as a mod system on the
@@ -79,7 +79,6 @@ struct MatchPlayerSpec {
  */
 struct MatchAssemblyOptions {
     std::vector<MatchPlayerSpec> players;  /**< seat order, seat 0 first. */
-    int starting_cards = 7;                /**< legacy `starting_cards`. */
     std::optional<uint64_t> seed;          /**< explicit; else env / random. */
     /**
      * Race finishers that end the match. 0 keeps the standard mode; with

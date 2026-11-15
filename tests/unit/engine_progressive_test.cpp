@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
@@ -111,9 +113,8 @@ LoadedMod ProgressiveMod() {
     return mod;
 }
 
-MatchAssemblyOptions Players(int count, int starting_cards, uint64_t seed) {
+MatchAssemblyOptions Players(int count, uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = starting_cards;
     options.seed = seed;
     for (int i = 0; i < count; ++i) {
         MatchPlayerSpec spec;
@@ -172,7 +173,7 @@ TEST_CASE("engine: progressive draw-until-playable runs via the op") {
     DeckDef deck = content.classic;
     deck.mods = {"uni", "wp9d1b_progressive"};
     AssemblyResult result =
-        MatchAssembler::Assemble(content.mods, deck, Players(2, 5, 7));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(deck, 5), Players(2, 7));
     REQUIRE_MESSAGE(result.ok(), AssemblyMessage(result));
 
     MatchAssembly& assembly = *result.assembly;
@@ -278,7 +279,7 @@ std::unique_ptr<MatchInstance> ArmedProgressiveEngine(
     DeckDef deck = content.classic;
     deck.mods = {"uni", "progressive"};
     AssemblyResult result =
-        MatchAssembler::Assemble(content.mods, deck, Players(2, 5, 7));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(deck, 5), Players(2, 7));
     REQUIRE_MESSAGE(result.ok(), AssemblyMessage(result));
 
     MatchAssembly& assembly = *result.assembly;

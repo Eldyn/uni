@@ -223,7 +223,6 @@ match::engine::AssemblyResult AssembleShippedMods(
     REQUIRE_FALSE(deck.deck_id.empty());
 
     match::engine::MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int i = 0; i < 2; ++i) {
         match::engine::MatchPlayerSpec spec;
@@ -746,7 +745,6 @@ TEST_CASE("entities_presentations: defs publishes entity and presentation manife
     REQUIRE(found);
 
     match::engine::MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int i = 0; i < 2; ++i) {
         match::engine::MatchPlayerSpec spec;
@@ -797,7 +795,6 @@ TEST_CASE("entities_presentations: manifest def_hash tracks the def content") {
     REQUIRE_FALSE(deck.deck_id.empty());
 
     match::engine::MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int i = 0; i < 2; ++i) {
         match::engine::MatchPlayerSpec spec;

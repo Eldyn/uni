@@ -8,6 +8,27 @@
  */
 
 /**
+ * @interface DeckSettingDecl
+ * @brief One lobby-visible setting a deck's mods declare.
+ */
+export interface DeckSettingDecl {
+	/** Bag key, `<mod>:<setting>`. */
+	key: string;
+	/** Id of the declaring mod. */
+	mod: string;
+	/** Text key of the label, resolved from the mod's texts. */
+	label: string;
+	/** Text key of the value format; `{count}` is the value. */
+	unit: string;
+	/** Slider step. */
+	step: number;
+	/** Manifest default. */
+	default: number;
+	min?: number;
+	max?: number;
+}
+
+/**
  * @interface DeckInfo
  * @brief A single deck offered by the catalog.
  */
@@ -20,6 +41,8 @@ export interface DeckInfo {
 	namespace: string;
 	/** Ids of the mods this deck depends on and activates. */
 	mods: string[];
+	/** Lobby-visible settings of the deck's mods; the lobby form is built from these. */
+	setting_decls?: DeckSettingDecl[];
 }
 
 /**

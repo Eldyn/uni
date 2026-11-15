@@ -65,16 +65,14 @@ struct LobbySettings {
     /**< If true, a player who leaves is replaced by a bot instead of stopping the game. */
     bool allow_bot_replacement = true;
 
-    int starting_cards       = 7;           /**< Number of cards drawn at the start. */
-
     /**
      * @brief Total card count in the selected deck snapshot.
      *
      * The snapshot's `cards` object is the authoritative multiset the match
      * will deal, so this counts it directly. That includes every colour a
      * loaded mod contributes (the fifth-colour deck is 133, not the old
-     * four-colour 108). An empty or freestyle lobby reports 0 and leaves
-     * `starting_cards` unclamped.
+     * four-colour 108). An empty or freestyle lobby reports 0 and leaves the
+     * deal unclamped.
      */
     int DeckSize() const {
         if (!deck.is_object()) return 0;
@@ -122,7 +120,7 @@ struct LobbySettings {
 };
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LobbySettings,
-    turn_time_limit_ms, active_mods, bot_count, bot_mode, starting_cards,
+    turn_time_limit_ms, active_mods, bot_count, bot_mode,
     allow_bot_takeover, allow_bot_replacement, quit_deletes_match, is_public,
     max_players, ranked, creative, scene, mode, race_percent, deck
 )
@@ -374,7 +372,6 @@ struct Lobby {
      * @param is_public Whether the lobby appears in the public list.
      * @param name Display name of the lobby.
      * @param turn_time_limit_ms Initial turn time limit, before Sanitize() clamps it.
-     * @param starting_cards Initial starting card count, before Sanitize() clamps it.
      * @param code_taken Predicate returning true if a candidate invite code is
      * already registered elsewhere (queries the caller's own registry, e.g.
      * LobbyController::code_to_id_).
@@ -388,7 +385,6 @@ struct Lobby {
      */
     static Lobby Create(uint32_t id, const std::string& host, AppWebSocket* host_socket,
                          bool is_public, const std::string& name, int turn_time_limit_ms,
-                         int starting_cards,
                          const std::function<bool(const std::string&)>& code_taken,
                          int max_players_ceiling = contract::kMaxLobbyMembers);
 

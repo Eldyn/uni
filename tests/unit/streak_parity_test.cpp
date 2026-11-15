@@ -389,7 +389,6 @@ struct Played {
 
 Played PlayMatch(uint64_t seed, Content& content) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = seed;
     for (int index = 0; index < 4; ++index) {
         MatchPlayerSpec spec;
@@ -519,7 +518,6 @@ class Scenario {
     explicit Scenario(int seat_count = 3)
         : content_(LoadContent()), seat_count_(seat_count) {
         MatchAssemblyOptions options;
-        options.starting_cards = 7;
         options.seed = 42;
         for (int index = 0; index < seat_count; ++index) {
             MatchPlayerSpec spec;

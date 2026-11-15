@@ -78,8 +78,6 @@ int LobbySettings::RaceTarget(int seats) const {
 void LobbySettings::Sanitize(int max_players_ceiling) {
     turn_time_limit_ms = std::clamp(turn_time_limit_ms,
                                      contract::kTurnTimeMinMs, contract::kTurnTimeMaxMs);
-    starting_cards = std::clamp(starting_cards,
-                                 contract::kStartingCardsMin, contract::kStartingCardsMax);
     bot_count = std::clamp(bot_count, contract::kBotCountMin, contract::kBotCountMax);
     max_players = std::clamp(max_players, 2, max_players_ceiling);
     if (mode != "race") mode = "standard";
@@ -88,9 +86,29 @@ void LobbySettings::Sanitize(int max_players_ceiling) {
     race_percent = (race_percent + contract::kRacePercentStep / 2)
                    / contract::kRacePercentStep * contract::kRacePercentStep;
 
+    // INFO: a hand must fit the deck for every seat. The deck's `deal` names
+    //       the setting that sets the hand size (`@settings.<mod>:<setting>`),
+    //       so the clamp follows the declaration and no key is named here.
     const int deck_size = DeckSize();
-    if (deck_size > 0) {
-        starting_cards = std::max(1, std::min(starting_cards, deck_size / max_players));
+    if (deck_size > 0 && deck.is_object()) {
+        const auto deal = deck.find("deal");
+        const auto settings = deck.find("settings");
+        if (deal != deck.end() && deal->is_object() && settings != deck.end()
+            && settings->is_object()) {
+            const auto hand_size = deal->find("hand_size");
+            const std::string size = hand_size != deal->end() && hand_size->is_string()
+                                         ? hand_size->get<std::string>()
+                                         : std::string();
+            constexpr std::string_view kSettingPrefix = "@settings.";
+            if (size.rfind(kSettingPrefix, 0) == 0) {
+                const std::string key = size.substr(kSettingPrefix.size());
+                const auto stored = settings->find(key);
+                if (stored != settings->end() && stored->is_number_integer()) {
+                    (*settings)[key] = std::max(
+                        1, std::min(stored->get<int>(), deck_size / std::max(1, max_players)));
+                }
+            }
+        }
     }
 
     bot_mode = static_cast<BotTakeoverMode>(std::clamp(
@@ -328,7 +346,6 @@ JoinResult Lobby::AddOrHijack(const std::string& username, AppWebSocket* socket)
 
 Lobby Lobby::Create(uint32_t id, const std::string& host, AppWebSocket* host_socket,
                      bool is_public, const std::string& name, int turn_time_limit_ms,
-                     int starting_cards,
                      const std::function<bool(const std::string&)>& code_taken,
                      int max_players_ceiling) {
     std::string code;
@@ -343,7 +360,6 @@ Lobby Lobby::Create(uint32_t id, const std::string& host, AppWebSocket* host_soc
     lobby.id                          = id;
     lobby.settings.is_public          = is_public;
     lobby.settings.turn_time_limit_ms = turn_time_limit_ms;
-    lobby.settings.starting_cards     = starting_cards;
     lobby.invite_code                 = code;
     lobby.host                        = host;
     lobby.name                        = name;

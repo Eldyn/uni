@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
@@ -81,7 +83,6 @@ Content LoadContent() {
 
 std::unique_ptr<MatchInstance> MakeEngine(Content& content) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int index = 0; index < kPlayerCount; ++index) {
         MatchPlayerSpec spec;
@@ -234,14 +235,13 @@ std::vector<json> PlayProbeWith(const json& node) {
     deck.cards = {{"base:probe", 24}};
 
     MatchAssemblyOptions options;
-    options.starting_cards = 3;
     options.seed = 7;
     for (int index = 0; index < kPlayerCount; ++index) {
         MatchPlayerSpec spec;
         spec.username = "player" + std::to_string(index);
         options.players.push_back(spec);
     }
-    AssemblyResult result = MatchAssembler::Assemble({base}, deck, options);
+    AssemblyResult result = MatchAssembler::Assemble({base}, match::testing::WithHandSize(deck, 3), options);
     REQUIRE(result.ok());
     MatchInstance engine(std::move(result.assembly));
 

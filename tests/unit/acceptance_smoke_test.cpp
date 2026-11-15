@@ -140,7 +140,6 @@ struct RunResult {
 
 RunResult PlayToTheEnd(Content content, uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = seed;
     MatchSession::SocketMap sockets;
     for (std::size_t index = 0; index < kSeats.size(); ++index) {

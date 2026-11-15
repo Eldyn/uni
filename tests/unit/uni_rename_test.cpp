@@ -53,7 +53,6 @@ const LoadedMod* FindMod(const LoadResult& load, const std::string& id) {
 
 MatchAssemblyOptions TwoPlayers() {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 1;
     for (int index = 0; index < 2; ++index) {
         MatchPlayerSpec spec;

@@ -112,7 +112,6 @@ std::unique_ptr<MatchInstance> MakeEngine(
     Content& content,
     std::optional<std::vector<std::string>> event_context = std::nullopt) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int index = 0; index < 3; ++index) {
         MatchPlayerSpec spec;

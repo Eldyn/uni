@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/cardschema/model.hpp>
 #include <match/ecs/compact_card.hpp>
 #include <match/ecs/components.hpp>
@@ -100,7 +102,6 @@ bool LoadContent(Content& out) {
 std::unique_ptr<MatchInstance> MakeEngine(Content& content, int players,
                                           uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = seed;
     for (int i = 0; i < players; ++i) {
         MatchPlayerSpec spec;
@@ -550,15 +551,13 @@ struct HeldDraw {
 bool OpenHeldDraw(HeldDraw& out) {
     if (!LoadContent(out.content)) return false;
     MatchAssemblyOptions options;
-    options.starting_cards = 5;
     options.seed = 7;
     for (int index = 0; index < 2; ++index) {
         MatchPlayerSpec spec;
         spec.username = "bot" + std::to_string(index);
         options.players.push_back(spec);
     }
-    AssemblyResult result = MatchAssembler::Assemble(
-        out.content.mods, out.content.classic, options);
+    AssemblyResult result = MatchAssembler::Assemble(out.content.mods, match::testing::WithHandSize(out.content.classic, 5), options);
     REQUIRE_MESSAGE(result.ok(), AssemblyMessage(result));
     auto engine = std::make_unique<MatchInstance>(std::move(result.assembly));
     MatchInstance& raw = *engine;
@@ -615,7 +614,6 @@ bool OpenDebtGroup(DebtGroup& group) {
     if (!LoadContent(group.content)) return false;
     group.content.classic.mods = {"uni", "jump_in", "draw_stacking"};
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int index = 0; index < 3; ++index) {
         MatchPlayerSpec spec;
@@ -715,7 +713,6 @@ TEST_CASE("bot policy: nobody passes a jump_in-only window") {
     content.classic.mods = {"uni", "jump_in"};
     StepClock clock;
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int index = 0; index < 3; ++index) {
         MatchPlayerSpec spec;

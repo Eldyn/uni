@@ -393,7 +393,6 @@ std::unique_ptr<MatchInstance> BuildScenario(Content& content,
     }
 
     MatchAssemblyOptions options;
-    options.starting_cards = 0;
     options.seed = 20260919;
     for (std::size_t p = 0; p < fixture.usernames.size(); ++p) {
         MatchPlayerSpec spec;

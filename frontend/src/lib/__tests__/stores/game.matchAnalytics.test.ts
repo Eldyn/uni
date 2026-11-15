@@ -6,6 +6,22 @@ vi.mock("$lib/stores/analytics.svelte", () => ({ storeAnalytics: { track: trackM
 
 vi.mock("$lib/stores/auth.svelte", () => ({ storeAuth: { username: "alice" } }));
 
+vi.mock("$lib/stores/deckCatalog.svelte", () => ({
+	storeDeckCatalog: {
+		decks: [
+			{
+				id: "uni:classic",
+				name: "Classic",
+				namespace: "uni",
+				mods: ["uni"],
+				setting_decls: [
+					{ key: "uni:starting_cards", mod: "uni", label: "", unit: "", step: 1, default: 7 }
+				]
+			}
+		]
+	}
+}));
+
 vi.mock("$lib/stores/navigation.svelte", () => ({
 	storeNavigation: { current: "game", initialScreen: null, goto: vi.fn() }
 }));
@@ -14,7 +30,7 @@ vi.mock("$lib/stores/lobby.svelte", () => ({
 	storeLobby: {
 		current: {
 			host: "alice",
-			settings: { active_mods: [], bot_count: 0, starting_cards: 7 },
+			settings: { active_mods: [], bot_count: 0 },
 			members: []
 		},
 		matchKey: "test-match-key"
@@ -156,6 +172,23 @@ describe("storeGame match analytics", () => {
 		expect(params.auto_plays).toBe(1);
 		expect(params.cards_drawn).toBe(2);
 		expect(params.winner_is_bot).toBe(false);
+	});
+
+	it("reports the deck's lobby-visible settings as match_settings params", () => {
+		const current = (storeLobby as any).current;
+		current.settings.deck = {
+			id: "uni:classic",
+			settings: { "uni:starting_cards": 9, "uni:count_zeros": 1 }
+		};
+		handler("match_state_updated")(snapshot("alice"));
+		handler("match_over")({ winner: "alice" });
+		delete current.settings.deck;
+
+		const [params] = callsFor("match_settings");
+		expect(params.deck_setting_uni_starting_cards).toBe(9);
+		// INFO: a setting the lobby never offered is not reported.
+		expect(params.deck_setting_uni_count_zeros).toBeUndefined();
+		expect(params.starting_cards).toBeUndefined();
 	});
 
 	it("emits match_abandoned (not match_end/match_saved) with no winner and no reason", () => {

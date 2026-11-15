@@ -33,8 +33,8 @@
  *   save (true abort/delete). Carries duration + depth, player/human counts,
  *   and `host_disconnects` so a flaky-network abort is distinguishable.
  * - `match_settings`: fired alongside match_end/match_saved/match_abandoned,
- *   carrying the full flattened ruleset (mods, bot_count, starting_cards,
- *   etc.) as separate params rather than a JSON blob, so GA4 can graph each
+ *   carrying the full flattened ruleset (mods, bot_count, the deck's
+ *   lobby-visible settings, etc.) as separate params rather than a JSON blob, so GA4 can graph each
  *   field.
  * - `match_key`: a random, per-match, non-identifying join key present on
  *   match_start/match_end/match_saved/match_abandoned/match_settings. GA4's UI

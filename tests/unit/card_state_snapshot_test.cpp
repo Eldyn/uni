@@ -91,7 +91,6 @@ DeckDef Deck() {
 
 std::unique_ptr<MatchInstance> MakeMatch(const std::vector<LoadedMod>& mods) {
     MatchAssemblyOptions options;
-    options.starting_cards = 0;
     options.seed = 1;
     for (const char* player : {"Alice", "Bob"}) {
         MatchPlayerSpec spec;

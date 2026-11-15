@@ -239,7 +239,6 @@ struct MatchFixture {
         }
 
         match::engine::MatchAssemblyOptions options;
-        options.starting_cards = settings.starting_cards;
         options.seed = 12345;
         for (const auto& member : target.members) {
             options.players.push_back({member.username, member.is_bot,
@@ -1140,7 +1139,6 @@ TEST_CASE("SetTurnTimer: bot turn uses the bot-thinking delay, not the full turn
     }
     const Content& content = ContentCache();
     match::engine::MatchAssemblyOptions options;
-    options.starting_cards = settings.starting_cards;
     options.seed = 12345;
     for (const auto& member : store.lobby.members) {
         options.players.push_back({member.username, member.is_bot,

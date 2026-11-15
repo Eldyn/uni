@@ -151,8 +151,6 @@
 	"lobby_settings_players_replace_bots_desc": "Cuando un jugador desea unirse a la sala y hay un bot, el jugador ocupa el lugar del bot",
 	"lobby_settings_bot_takes_over_seat": "El bot ocupa el asiento vacío",
 	"lobby_settings_bot_takes_over_seat_desc": "Cuando un jugador se va (y salir no detiene la partida), un bot toma su lugar",
-	"lobby_settings_starting_hand_size": "Tamaño de mano inicial",
-	"lobby_settings_cards_format": "{count} cartas",
 	"lobby_settings_turn_timer": "Temporizador de turno",
 	"lobby_settings_seconds_format": "{count}s",
 	"lobby_settings_max_players": "Máximo de jugadores",

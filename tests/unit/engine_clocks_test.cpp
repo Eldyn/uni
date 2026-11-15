@@ -71,7 +71,6 @@ std::unique_ptr<MatchInstance> MakeUniEngine(match::NowMs clock) {
     classic.mods = {"uni"};
 
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int i = 0; i < 2; ++i) {
         MatchPlayerSpec spec;

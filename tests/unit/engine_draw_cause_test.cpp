@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
@@ -102,9 +104,8 @@ LoadedMod EffectDrawMod() {
     return mod;
 }
 
-MatchAssemblyOptions Players(int count, int starting_cards, uint64_t seed) {
+MatchAssemblyOptions Players(int count, uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = starting_cards;
     options.seed = seed;
     for (int i = 0; i < count; ++i) {
         MatchPlayerSpec spec;
@@ -214,7 +215,7 @@ TEST_CASE("engine: progressive keeps drawing without re-entering itself") {
     DeckDef deck = content.classic;
     deck.mods = {"uni", "progressive"};
     AssemblyResult result =
-        MatchAssembler::Assemble(content.mods, deck, Players(2, 5, 7));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(deck, 5), Players(2, 7));
     REQUIRE(result.ok());
 
     const std::optional<ecs::Entity> playable =
@@ -248,7 +249,7 @@ struct ProgressiveFixture {
         DeckDef deck = content.classic;
         deck.mods = mods;
         AssemblyResult result =
-            MatchAssembler::Assemble(content.mods, deck, Players(2, 5, 7));
+            MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(deck, 5), Players(2, 7));
         REQUIRE(result.ok());
         playable = StackDrawPile(*result.assembly, unplayable_count);
         REQUIRE(playable.has_value());
@@ -356,7 +357,7 @@ TEST_CASE("engine: force play ignores a card drawn by an effect") {
     DeckDef deck = content.classic;
     deck.mods = {"uni", "force_play", "draw_cause_test"};
     AssemblyResult result =
-        MatchAssembler::Assemble(content.mods, deck, Players(2, 5, 7));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(deck, 5), Players(2, 7));
     REQUIRE(result.ok());
 
     const std::optional<ecs::Entity> playable =
@@ -385,7 +386,7 @@ TEST_CASE("engine: force play still plays a playable voluntary draw") {
     DeckDef deck = content.classic;
     deck.mods = {"uni", "force_play"};
     AssemblyResult result =
-        MatchAssembler::Assemble(content.mods, deck, Players(2, 5, 7));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(deck, 5), Players(2, 7));
     REQUIRE(result.ok());
 
     const std::optional<ecs::Entity> playable =

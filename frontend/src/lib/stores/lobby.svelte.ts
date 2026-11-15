@@ -44,9 +44,6 @@ export interface LobbySettings {
 	/** If true, a player's voluntary quit will permanently delete the save. */
 	quit_deletes_match: boolean;
 
-	/** Number of cards dealt to each player at the start of the match. */
-	starting_cards: number;
-
 	/** Maximum humans+bots this lobby accepts. */
 	max_players: number;
 	/** Number of bots to add automatically when the match starts. */
@@ -83,8 +80,8 @@ export interface LobbySettings {
 		mods?: string[];
 		/** Card multiset the deck defines. */
 		cards?: unknown;
-		/** Deck-level settings bag applied on selection. */
-		settings?: unknown;
+		/** Deck-level settings bag applied on selection, keyed `<mod>:<setting>`. */
+		settings?: Record<string, number>;
 	};
 }
 
@@ -481,7 +478,8 @@ class StoreLobby implements SessionStore {
 	 * @returns The commit outcome, including the wire code when rejected.
 	 */
 	async updateSettings(
-		settings: Partial<LobbySettings> & Partial<{ name: string; deck_id: string }>
+		settings: Partial<LobbySettings> &
+			Partial<{ name: string; deck_id: string; deck_settings: Record<string, number> }>
 	): Promise<SettingsUpdateResult> {
 		try {
 			await ws.connect();

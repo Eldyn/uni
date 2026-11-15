@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/cardschema/catalog.hpp>
 #include <match/engine/match_assembler.hpp>
 #include <match/modload/mod_loader.hpp>
@@ -111,7 +113,6 @@ DeckDef MiniDeck(const match::cardschema::ExpandedDeck& expanded,
 
 MatchAssemblyOptions TwoPlayers() {
     MatchAssemblyOptions options;
-    options.starting_cards = 1;
     options.seed = 7;
     MatchPlayerSpec first;
     first.username = "alice";
@@ -160,7 +161,7 @@ TEST_CASE("assembly_without_magenta_has_no_magenta_kind") {
     const DeckDef deck = MiniDeck(ExpandMini(result, {"uni"}), {"uni"});
 
     const AssemblyResult assembly =
-        MatchAssembler::Assemble(result.mods, deck, TwoPlayers());
+        MatchAssembler::Assemble(result.mods, match::testing::WithHandSize(deck, 1), TwoPlayers());
 
     REQUIRE_MESSAGE(assembly.ok(), AssemblyMessage(assembly));
     CHECK(assembly.assembly->registries.content->kind_index.count(
@@ -177,7 +178,7 @@ TEST_CASE("assembly_with_magenta_has_it") {
         MiniDeck(ExpandMini(result, {"uni", "magenta"}), {"uni", "magenta"});
 
     const AssemblyResult assembly =
-        MatchAssembler::Assemble(result.mods, deck, TwoPlayers());
+        MatchAssembler::Assemble(result.mods, match::testing::WithHandSize(deck, 1), TwoPlayers());
 
     REQUIRE_MESSAGE(assembly.ok(), AssemblyMessage(assembly));
     CHECK(assembly.assembly->registries.content->kind_index.count(
@@ -199,7 +200,7 @@ TEST_CASE("deck_with_inactive_kind_is_rejected") {
     deck.cards = {{"uni:magenta_0", 1}};
 
     const AssemblyResult assembly =
-        MatchAssembler::Assemble(result.mods, deck, TwoPlayers());
+        MatchAssembler::Assemble(result.mods, match::testing::WithHandSize(deck, 1), TwoPlayers());
 
     REQUIRE_FALSE(assembly.ok());
     REQUIRE(assembly.error.has_value());
