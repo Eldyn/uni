@@ -160,7 +160,7 @@ RunResult PlayToTheEnd(Content content, uint64_t seed) {
                                                   window, clock.Fn());
     MatchSession session(std::move(engine), std::move(content.mods), sockets);
     session.BindViewer(kSpectator, SocketOf(kSeats.size()));
-    HeuristicBotPolicy policy(12345, {});
+    HeuristicBotPolicy policy(12345, session.PromptSchemas());
     FakeBroadcaster fake;
 
     session.EmitMatchStart(fake);

@@ -118,7 +118,7 @@ TEST_CASE("uni content: mods load and validate clean") {
     CHECK(declared_restrictions["uni:turn_order"]
           == "plays_out_of_turn");
     CHECK(declared_restrictions["uni:match_type_or_value"]
-          == "plays_mismatch");
+          == "none_of");
     CHECK(declared_restrictions["uni:must_own_card"]
           == "plays_unowned");
 

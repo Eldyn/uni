@@ -1,3 +1,4 @@
+#include <match/engine/match_assembler.hpp>
 #include <match/expr/context.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/status.hpp>
@@ -362,40 +363,10 @@ bool EvalPlayContextUnbound(ecs::EntityStore&, const json&, OpContext&) {
 }  // namespace
 
 bool IsCardPlayable(ecs::EntityStore& store, ecs::Entity card,
-                     const engine::MatchRegistries* registries) {
+                    const engine::MatchRegistries* registries) {
     if (!store.IsAlive(card)) return false;
-
-    const ecs::CardIdentity* identity = store.Get<ecs::CardIdentity>(card);
-    const std::string kind_id = identity == nullptr ? std::string()
-                                                    : identity->kind_id;
-    // INFO: wild cards are legal against any colour; identify them by their
-    //       declared `wild` tag rather than a face-colour literal.
-    if (registries != nullptr && !kind_id.empty()
-        && ops::CardHasTag(registries, kind_id, "wild")) {
-        return true;
-    }
-    if (kind_id.find("wild") != std::string::npos) return true;
-
-    const ecs::FaceSpec* face = store.Get<ecs::FaceSpec>(card);
-    if (face == nullptr) return false;
-
-    if (const std::optional<ecs::Entity> match = FindMatch(store);
-        match.has_value()) {
-        const ecs::ActiveTypeReq* req = store.Get<ecs::ActiveTypeReq>(*match);
-        if (req != nullptr && req->type.has_value()
-            && *req->type == face->color) {
-            return true;
-        }
-    }
-
-    const std::optional<ecs::Entity> pile =
-        FindPile(store, ecs::PileKind::kDiscard);
-    if (!pile.has_value()) return false;
-    const ecs::PileContents* contents = store.Get<ecs::PileContents>(*pile);
-    if (contents == nullptr || contents->cards.empty()) return false;
-    const ecs::FaceSpec* top =
-        store.Get<ecs::FaceSpec>(contents->cards.back());
-    return top != nullptr && !face->label.empty() && face->label == top->label;
+    if (registries == nullptr || !registries->playable_probe) return true;
+    return registries->playable_probe(card);
 }
 
 void RegisterDefaultConditions(resolver::ConditionRegistry& registry) {

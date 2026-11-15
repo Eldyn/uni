@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "playable_probe_support.hpp"
+
 #include <match/engine/match_assembler.hpp>
 #include <match/modload/mod_loader.hpp>
 #include <match/engine/rule_context.hpp>
@@ -120,6 +122,7 @@ struct Harness {
 
     Harness() : ctx(bus, ledger, frame) {
         ctx.registries = &registries;
+        match::testing::InstallFacePlayableProbe(store, registries);
         RegisterDefaultConditions(conditions);
     }
 
@@ -208,8 +211,8 @@ TEST_CASE("condition_eval: every catalog keyword is registered") {
         }
     }
     CHECK(store_conditions == 18);
-    CHECK(play_conditions == 16);
-    CHECK(ConditionCatalog().size() == 34);
+    CHECK(play_conditions == 15);
+    CHECK(ConditionCatalog().size() == 33);
     CHECK_FALSE(fixture.conditions.Has("no_such_condition"));
 }
 

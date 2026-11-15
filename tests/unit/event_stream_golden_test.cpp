@@ -151,7 +151,7 @@ json PlayMatch(uint64_t seed) {
     session.BindViewer("watcher", Socket(9));
     session.SetSeatPrivacy("bot1", true);
     session.EmitMatchStart(fake);
-    HeuristicBotPolicy policy(seed, {});
+    HeuristicBotPolicy policy(seed, session.PromptSchemas());
 
     int idle = 0;
     for (int steps = 0; steps < 20000 && !session.Engine().IsMatchOver();

@@ -240,7 +240,7 @@ ScanReport PlayAndScanEveryone(uint64_t seed,
     FakeBroadcaster fake;
     ScanReport report;
     session.BindViewer("watcher", SocketOf(3));
-    HeuristicBotPolicy policy(12345, {});
+    HeuristicBotPolicy policy(12345, session.PromptSchemas());
 
     const auto scan_all = [&]() {
         for (Recipient& recipient : recipients) {

@@ -663,6 +663,40 @@ TEST_CASE("engine window: a winning route runs inside the response's play chain"
     CHECK((*routed)["causal_frame"]["cause_event"] == played_ids[1]);
 }
 
+TEST_CASE("engine playable: the probe follows the restriction pipeline") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+    AllowAllPlays(*engine);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 1);
+    REQUIRE(cards.size() == 1);
+    ForceHand(*engine, player0, cards);
+    REQUIRE(engine->Registries().playable_probe);
+    CHECK(engine->Registries().playable_probe(cards[0]));
+
+    // INFO: a deny entry on numbered cards removes them from `playable()`
+    //       without touching any C++ colour or label rule.
+    ecs::PlayRestriction* pipeline =
+        engine->Store().Get<ecs::PlayRestriction>(engine->Registries().match);
+    REQUIRE(pipeline != nullptr);
+    ecs::RestrictionEntry deny;
+    deny.id = "test:deny_numbered";
+    deny.phase = ecs::RestrictionPhase::kDeny;
+    deny.condition = json{{"plays_tag", {{"tag", "numbered"}}}};
+    pipeline->entries.insert(pipeline->entries.begin(), std::move(deny));
+    pipeline->entries.erase(
+        std::remove_if(pipeline->entries.begin(), pipeline->entries.end(),
+                       [](const ecs::RestrictionEntry& entry) {
+                           return entry.id == "test:allow_all";
+                       }),
+        pipeline->entries.end());
+    CHECK_FALSE(engine->Registries().playable_probe(cards[0]));
+}
+
 TEST_CASE("engine window: first response wins and the loser is returned") {
     Content content;
     REQUIRE(LoadContent(content));

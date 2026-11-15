@@ -449,11 +449,6 @@ public:
     MatchAssembly& Assembly() { return *assembly_; }
     /** @brief The owned assembly (const). */
     const MatchAssembly& Assembly() const { return *assembly_; }
-    /**
-     * @brief The draw penalty N of a card: its `uni:draw_penalty` override,
-     * else the kind default, else the property default.
-     */
-    int32_t DrawPenaltyMagnitude(ecs::Entity card) const;
     /** @brief The entity store. */
     ecs::EntityStore& Store() { return assembly_->store; }
     /** @brief The entity store (const). */
@@ -647,15 +642,17 @@ private:
     /** @brief Top-of-discard card entity, or nullopt. */
     std::optional<ecs::Entity> TopDiscard() const;
 
-    /** @brief Apply the engine default win/placement for `player`. */
-    void DeclareHandEmptyWin(ecs::Entity player);
-
     /**
-     * @brief Race placement: rank `player`, then either pass the turn or,
-     *        once `race_target` seats finished, rank the rest and end.
+     * @brief Settle the match after a `win_check` whose rules may have placed
+     *        finishers.
+     *
+     * With no new placement the turn simply advances. Otherwise a race ranks
+     * the rest and ends once `race_target` seats finished; a standard match
+     * ends with the first newly placed seat as the winner.
+     *
+     * @param placements_before Placement count before the rules ran.
      */
-    void DeclareRaceFinish(ecs::Entity player, ecs::Placements& placements,
-                           uint32_t race_target);
+    void FinishAfterWin(std::size_t placements_before);
 
     /**
      * @brief Ranks every seat still holding cards below the finishers (fewest
@@ -664,12 +661,12 @@ private:
     void EndRace(ecs::Placements& placements);
 
     /**
-     * @brief Ends a running race whose placements already reached the target
-     *        (a mod's `add_placement` can get there without a hand-empty
-     *        finish).
-     * @return true when the race ended.
+     * @brief Ends a match whose placements are already complete: a race at
+     *        its target, or a standard match with any placement (a rule's
+     *        `end_match` can get there outside a hand-empty finish).
+     * @return true when the match ended.
      */
-    bool EndRaceIfTargetReached();
+    bool EndMatchIfPlaced();
 
     /** @brief Dispatch and emit the closing `match_ended`. */
     void EmitMatchEnd();
@@ -737,6 +734,9 @@ private:
      * mere probe never mutates the match.
      */
     bool DrawnCardPlayable(ecs::Entity player, ecs::Entity card) const;
+
+    /** @brief True when `card` is a legal play for its holder right now. */
+    bool CardPlayableNow(ecs::Entity card) const;
 
     /** @brief Flags the latest `cards_drawn` event that lists `card` as held. */
     void MarkHeldDraw(ecs::Entity card);

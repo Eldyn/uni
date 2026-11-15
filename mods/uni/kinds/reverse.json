@@ -12,6 +12,9 @@
         "attribute": "uni:color"
       }
     ],
+    "properties": {
+      "uni:bot_priority": 1
+    },
     "identifier_format": "{color}_reverse",
     "title_format": "{color} Reverse",
     "label_key": "uni:reverse.label",

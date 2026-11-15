@@ -14,7 +14,8 @@
       }
     ],
     "properties": {
-      "uni:draw_penalty": 2
+      "uni:draw_penalty": 2,
+      "uni:bot_priority": 3
     },
     "identifier_format": "{color}_draw2",
     "title_format": "{color} Draw Two",

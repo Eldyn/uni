@@ -1,0 +1,11 @@
+{
+  "format_version": "1.0.0",
+  "property": {
+    "identifier": "uni:bot_priority",
+    "scope": "card",
+    "type": "int",
+    "default": 0,
+    "visibility": "hidden",
+    "sync_to_clients": false
+  }
+}

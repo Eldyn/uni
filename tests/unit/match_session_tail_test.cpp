@@ -135,7 +135,7 @@ AppWebSocket* Socket(int index) {
 struct BotTable {
     std::unique_ptr<FakeClock> clock = std::make_unique<FakeClock>();
     std::unique_ptr<MatchSession> session;
-    HeuristicBotPolicy policy{12345, {}};
+    std::unique_ptr<HeuristicBotPolicy> policy;
     FakeBroadcaster fake;
 };
 
@@ -159,6 +159,8 @@ std::unique_ptr<BotTable> MakeBotTable(uint64_t seed,
     table->session = std::make_unique<MatchSession>(
         MakeEngine(content, seats, {}, *table->clock, seed),
         std::move(content.mods), sockets);
+    table->policy = std::make_unique<HeuristicBotPolicy>(
+        12345, table->session->PromptSchemas());
     table->session->EmitMatchStart(table->fake);
     return table;
 }
@@ -172,18 +174,18 @@ void Drive(BotTable& table, int steps) {
         if (pending.has_value()) {
             const std::string target = match::view::ResolvePlayer(
                 session.Engine(), pending->value("target", json()));
-            if (!target.empty()) BotStep(session, table.policy, target);
+            if (!target.empty()) BotStep(session, *table.policy, target);
         } else if (session.Engine().WindowOpen()) {
             const json window = session.Engine().ExportWindow();
             for (const json& responder :
                  window.value("responders", json::array())) {
                 if (!responder.is_string()) continue;
-                BotStep(session, table.policy, responder.get<std::string>());
+                BotStep(session, *table.policy, responder.get<std::string>());
             }
         } else {
             const std::string current =
                 session.Engine().GetCurrentPlayerUsername();
-            if (!current.empty()) BotStep(session, table.policy, current);
+            if (!current.empty()) BotStep(session, *table.policy, current);
         }
         session.Tick();
         session.EmitEvents(table.fake);

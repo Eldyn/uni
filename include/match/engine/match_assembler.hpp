@@ -14,6 +14,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <functional>
+
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -122,6 +124,15 @@ struct MatchRegistries {
      * populate it directly.
      */
     std::shared_ptr<const AssemblyContent> content;
+
+    /**
+     * @brief Answers "would this card be a legal play now?" for `playable()`.
+     *
+     * Set by the owning `MatchInstance`; it asks the same restriction
+     * pipeline a real play uses. Unset (unit fixtures without an engine), so
+     * every card reads as playable.
+     */
+    std::function<bool(ecs::Entity card)> playable_probe;
 
     /** Card entities in creation (kind-sorted) order. */
     std::vector<ecs::Entity> cards;
@@ -255,8 +266,6 @@ struct AssemblyContent {
     std::unordered_map<std::string, KindIndex> kind_index;
     /** Content facts for the lookup, keyed by kind id. */
     std::map<std::string, modload::PlayCardFacts> card_facts;
-    /** `kind_id` -> true when the kind counts as numbered (starter pick). */
-    std::map<std::string, bool> numbered;
     /** `kind_id` -> ECS components derived from its definition. */
     std::map<std::string, CardKindContent> kinds;
     /** `kind_id` -> declared card-property defaults from the kind template. */

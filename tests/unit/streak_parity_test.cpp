@@ -406,7 +406,7 @@ Played PlayMatch(uint64_t seed, Content& content) {
          {"bot1", PlayerSocket(1)},
          {"bot2", PlayerSocket(2)},
          {"bot3", PlayerSocket(3)}});
-    HeuristicBotPolicy policy(seed, {});
+    HeuristicBotPolicy policy(seed, session.PromptSchemas());
     std::vector<HandSizes> step_hands;
     DriveToCompletion(session, policy, step_hands);
     REQUIRE(session.Engine().IsMatchOver());

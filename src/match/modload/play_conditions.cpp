@@ -65,12 +65,6 @@ bool HasTag(const std::vector<std::string>& tags, const std::string& tag) {
     return std::find(tags.begin(), tags.end(), tag) != tags.end();
 }
 
-/** @brief Wild cards carry the `wild` tag. */
-bool IsWild(const PlayCardFacts& facts) {
-    return std::find(facts.tags.begin(), facts.tags.end(), "wild")
-           != facts.tags.end();
-}
-
 /** @brief Resolve the attempted card's facts; false when unknown/unbound. */
 bool ResolveAttempted(const PlayAttempt& attempt, const PlayCardLookup& lookup,
                       PlayCardFacts& out) {
@@ -161,7 +155,7 @@ bool EvaluateGroup(ConditionGroupKind group, const json& body,
 bool NeedsAttemptedFacts(const std::string& keyword) {
     return keyword == "plays_tag" || keyword == "plays_color"
         || keyword == "plays_value" || keyword == "plays_matches_active"
-        || keyword == "plays_matches_top" || keyword == "plays_mismatch"
+        || keyword == "plays_matches_top"
         || keyword == "plays_identical_to_top"
         || keyword == "plays_stack_response"
         || keyword == "plays_identical_out_of_turn";
@@ -256,15 +250,6 @@ bool EvaluatePlayCondition(const nlohmann::json& condition,
         PlayCardFacts top;
         if (!ResolveTop(*attempt, lookup, top)) return false;
         return HasTag(top.tags, *tag);
-    }
-    if (keyword == "plays_mismatch") {
-        // standard.cpp:13-36: invalid iff not wild, not active-type match and
-        // not top-value match. This is the `match_type_or_value` deny.
-        if (IsWild(attempted)) return false;
-        const bool matches_active = AttemptedMatchesActive(*attempt, attempted);
-        const bool matches_top =
-            AttemptedMatchesTop(*attempt, lookup, attempted);
-        return !matches_active && !matches_top;
     }
     return false;
 }
