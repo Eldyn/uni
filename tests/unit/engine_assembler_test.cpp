@@ -374,6 +374,65 @@ TEST_CASE("engine assembler: per-match card tags are isolated") {
                                        "alpha"));
 }
 
+namespace {
+
+/** @brief The wire ids of `seat`'s hand, in the order the cards were dealt. */
+std::vector<uint32_t> DealtHand(const AssemblyResult& result, std::size_t seat) {
+    const ecs::Entity player = result.assembly->registries.players[seat];
+    std::vector<uint32_t> bits;
+    for (const ecs::Entity card : match::ops::HandOf(result.assembly->store, player)) {
+        bits.push_back(result.assembly->registries.CardId(card)->bits);
+    }
+    return bits;
+}
+
+}  // namespace
+
+TEST_CASE("engine assembler: the deal order decides who holds which dealt card") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    DeckDef sequential = match::testing::WithHandSize(content.classic, 2);
+    DeckDef round_robin = sequential;
+    round_robin.deal["order"] = "round_robin";
+
+    AssemblyResult first = MatchAssembler::Assemble(content.mods, sequential, Players(2, 31));
+    AssemblyResult second = MatchAssembler::Assemble(content.mods, round_robin, Players(2, 31));
+    REQUIRE_MESSAGE(first.ok(), AssemblyMessage(first));
+    REQUIRE_MESSAGE(second.ok(), AssemblyMessage(second));
+
+    // INFO: the same seed shuffles the same pile. Sequential deals c0 c1 to
+    //       seat 0 and c2 c3 to seat 1; round robin deals c0 c2 and c1 c3.
+    const std::vector<uint32_t> s0 = DealtHand(first, 0);
+    const std::vector<uint32_t> s1 = DealtHand(first, 1);
+    REQUIRE(s0.size() == 2);
+    REQUIRE(s1.size() == 2);
+    CHECK(DealtHand(second, 0) == std::vector<uint32_t>{s0[0], s1[0]});
+    CHECK(DealtHand(second, 1) == std::vector<uint32_t>{s0[1], s1[1]});
+}
+
+TEST_CASE("engine assembler: a deck without a deal block deals no cards") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    DeckDef deck = content.classic;
+    deck.deal = nlohmann::json();
+
+    AssemblyResult result = MatchAssembler::Assemble(content.mods, deck, Players(2, 5));
+    REQUIRE_MESSAGE(result.ok(), AssemblyMessage(result));
+    CHECK(DealtHand(result, 0).empty());
+    CHECK(DealtHand(result, 1).empty());
+}
+
+TEST_CASE("engine assembler: a deal that does not resolve fails assembly") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    DeckDef deck = content.classic;
+    deck.deal = nlohmann::json{{"hand_size", "@settings.uni:no_such_setting"}};
+
+    AssemblyResult result = MatchAssembler::Assemble(content.mods, deck, Players(2, 5));
+    CHECK_FALSE(result.ok());
+    CHECK(AssemblyMessage(result).find("deal") != std::string::npos);
+}
+
 TEST_CASE("engine assembler: all active mods subscribe restrictions") {
     Content content;
     REQUIRE(LoadContent(content));

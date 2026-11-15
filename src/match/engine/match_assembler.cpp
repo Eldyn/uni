@@ -399,15 +399,36 @@ void ShufflePile(ecs::EntityStore& store, ecs::Entity pile, Rng& rng) {
     }
 }
 
-/** @brief Draw and deal `n` cards from `draw_pile` into `player`'s hand. */
-void DealCards(ecs::EntityStore& store, ecs::Entity draw_pile,
-               ecs::Entity player, int n) {
-    for (int i = 0; i < n; ++i) {
-        const std::optional<ecs::Entity> card = ops::DrawTop(store, draw_pile);
-        if (!card.has_value()) return;
-        ops::MoveCardToZone(
-            store, *card,
-            ecs::ZoneRef{ecs::ZoneKind::kHand, player});
+/** @brief Draw the top card of `draw_pile` into `player`'s hand. */
+bool DealOneCard(ecs::EntityStore& store, ecs::Entity draw_pile, ecs::Entity player) {
+    const std::optional<ecs::Entity> card = ops::DrawTop(store, draw_pile);
+    if (!card.has_value()) return false;
+    ops::MoveCardToZone(store, *card, ecs::ZoneRef{ecs::ZoneKind::kHand, player});
+    return true;
+}
+
+/**
+ * @brief Deal `hand_size` cards to every seat in seat order.
+ *
+ * `sequential` gives all of seat 0, then all of seat 1, and so on.
+ * `round_robin` gives one card per seat per pass. Either stops when the draw
+ * pile runs dry.
+ */
+void DealHands(ecs::EntityStore& store, ecs::Entity draw_pile,
+               const std::vector<ecs::Entity>& players, int hand_size,
+               std::string_view order) {
+    if (order == "round_robin") {
+        for (int pass = 0; pass < hand_size; ++pass) {
+            for (ecs::Entity player : players) {
+                if (!DealOneCard(store, draw_pile, player)) return;
+            }
+        }
+        return;
+    }
+    for (ecs::Entity player : players) {
+        for (int card = 0; card < hand_size; ++card) {
+            if (!DealOneCard(store, draw_pile, player)) return;
+        }
     }
 }
 
@@ -981,6 +1002,13 @@ AssemblyResult MatchAssembler::Assemble(
     }
     // INFO: the opening hand size is the deck's own data (`deck.deal`), read
     //       against the settings bag the match froze.
+    std::string deal_order = "sequential";
+    if (deck.deal.is_object()) {
+        const auto order = deck.deal.find("order");
+        if (order != deck.deal.end() && order->is_string()) {
+            deal_order = order->get<std::string>();
+        }
+    }
     const std::optional<int> hand_size = ResolveDeckHandSize(deck);
     if (!hand_size.has_value()) {
         return fail("assembly.deal", "the deck's deal.hand_size does not resolve");
@@ -1133,9 +1161,7 @@ AssemblyResult MatchAssembler::Assemble(
             ShufflePile(store, reg.draw_pile, rng);
         }
     }
-    for (ecs::Entity player : reg.players) {
-        DealCards(store, reg.draw_pile, player, *hand_size);
-    }
+    DealHands(store, reg.draw_pile, reg.players, *hand_size, deal_order);
     const std::string starter =
         OpenDiscard(store, reg.draw_pile, reg.discard_pile,
                     assembly->registries);
