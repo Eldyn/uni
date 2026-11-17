@@ -178,6 +178,36 @@ describe("fxBudget model cache cap", () => {
 	});
 });
 
+describe("fxBudget shader cache cap", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		storeFxBudget.maxShaders = DEFAULT_FX_BUDGET.maxShaders;
+	});
+
+	it("documents the shader cap baseline", () => {
+		expect(DEFAULT_FX_BUDGET.maxShaders).toBe(16);
+	});
+
+	it("exposes the shader cap on the store, floored at one", () => {
+		expect(storeFxBudget.maxShaders).toBeGreaterThanOrEqual(MIN_FX_BUDGET);
+		expect(Number.isInteger(storeFxBudget.maxShaders)).toBe(true);
+	});
+
+	it("reads a VITE_-prefixed shader override and clamps it", () => {
+		vi.stubEnv("VITE_UNI_FX_MAX_SHADERS", "0");
+		expect(readEnvInt("UNI_FX_MAX_SHADERS", DEFAULT_FX_BUDGET.maxShaders)).toBe(MIN_FX_BUDGET);
+
+		vi.stubEnv("VITE_UNI_FX_MAX_SHADERS", "-4");
+		expect(readEnvInt("UNI_FX_MAX_SHADERS", DEFAULT_FX_BUDGET.maxShaders)).toBe(MIN_FX_BUDGET);
+
+		vi.stubEnv("VITE_UNI_FX_MAX_SHADERS", "12.9");
+		expect(readEnvInt("UNI_FX_MAX_SHADERS", DEFAULT_FX_BUDGET.maxShaders)).toBe(12);
+
+		vi.stubEnv("VITE_UNI_FX_MAX_SHADERS", "");
+		expect(readEnvInt("UNI_FX_MAX_SHADERS", DEFAULT_FX_BUDGET.maxShaders)).toBe(16);
+	});
+});
+
 describe("fxBudget consumers honour injected budget values", () => {
 	afterEach(() => {
 		storeFxBudget.maxEntities = DEFAULT_FX_BUDGET.maxEntities;
