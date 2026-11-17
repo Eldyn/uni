@@ -148,6 +148,36 @@ describe("fxBudget camera impulse cap", () => {
 	});
 });
 
+describe("fxBudget model cache cap", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		storeFxBudget.maxModels = DEFAULT_FX_BUDGET.maxModels;
+	});
+
+	it("documents the model cap baseline", () => {
+		expect(DEFAULT_FX_BUDGET.maxModels).toBe(32);
+	});
+
+	it("exposes the model cap on the store, floored at one", () => {
+		expect(storeFxBudget.maxModels).toBeGreaterThanOrEqual(MIN_FX_BUDGET);
+		expect(Number.isInteger(storeFxBudget.maxModels)).toBe(true);
+	});
+
+	it("reads a VITE_-prefixed model override and clamps it", () => {
+		vi.stubEnv("VITE_UNI_FX_MAX_MODELS", "0");
+		expect(readEnvInt("UNI_FX_MAX_MODELS", DEFAULT_FX_BUDGET.maxModels)).toBe(MIN_FX_BUDGET);
+
+		vi.stubEnv("VITE_UNI_FX_MAX_MODELS", "-12");
+		expect(readEnvInt("UNI_FX_MAX_MODELS", DEFAULT_FX_BUDGET.maxModels)).toBe(MIN_FX_BUDGET);
+
+		vi.stubEnv("VITE_UNI_FX_MAX_MODELS", "12.9");
+		expect(readEnvInt("UNI_FX_MAX_MODELS", DEFAULT_FX_BUDGET.maxModels)).toBe(12);
+
+		vi.stubEnv("VITE_UNI_FX_MAX_MODELS", "");
+		expect(readEnvInt("UNI_FX_MAX_MODELS", DEFAULT_FX_BUDGET.maxModels)).toBe(32);
+	});
+});
+
 describe("fxBudget consumers honour injected budget values", () => {
 	afterEach(() => {
 		storeFxBudget.maxEntities = DEFAULT_FX_BUDGET.maxEntities;

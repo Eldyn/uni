@@ -8,7 +8,7 @@
 	import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
 	import { entityPose, type EntityVisual } from "../entity/entityVisual";
 	import type { Entity } from "../entity/registry";
-	import { assetModels } from "./assetModels";
+	import { assetModels, type ModelLease } from "./assetModels";
 	import { fitScale, selectClip } from "./modelPlayback";
 
 	let {
@@ -25,18 +25,24 @@
 	let pivot = $state<Group>();
 	let mixer: AnimationMixer | null = null;
 	let model: Object3D | null = null;
+	let lease: ModelLease | null = null;
 
 	$effect(() => {
 		if (!root || !pivot) return;
 		let cancelled = false;
 
-		void assetModels.get(visual.url, visual.hash).then((loaded) => {
-			if (cancelled || loaded === null) return;
-			model = cloneSkeleton(loaded.scene);
+		void assetModels.acquire(visual.url, visual.hash).then((acquired) => {
+			if (acquired === null) return;
+			if (cancelled) {
+				acquired.release();
+				return;
+			}
+			lease = acquired;
+			model = cloneSkeleton(acquired.model.scene);
 			const bounds = new Box3().setFromObject(model);
 			model.scale.setScalar(fitScale(bounds.getSize(new Vector3()), visual.size));
 			pivot.add(model);
-			const clip = selectClip(loaded.animations, visual.animation);
+			const clip = selectClip(acquired.model.animations, visual.animation);
 			if (clip !== null) {
 				mixer = new AnimationMixer(model);
 				mixer.clipAction(clip).play();
@@ -50,6 +56,8 @@
 			model?.removeFromParent();
 			mixer = null;
 			model = null;
+			lease?.release();
+			lease = null;
 		};
 	});
 
