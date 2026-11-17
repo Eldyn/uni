@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { createCardRegistry } from "$components/game/animation/cardRegistry.svelte";
 import { EntityRuntime } from "$components/game/entity/entityRuntime.svelte";
 import type { AnimationBeat } from "$components/game/animation/types";
+import { entityVisual } from "$components/game/entity/entityVisual";
 
 /**
  * acceptance: the client-side dice chain, driven through the IR player.
@@ -10,14 +11,22 @@ import type { AnimationBeat } from "$components/game/animation/types";
  * binds `$last_outcome` and emits `outcome_rolled` (tested in
  * `tests/unit/entities_presentations_test.cpp`); no backend IR emitter exists in
  * so this test drives the equivalent IR beat directly and asserts the
- * entity lifecycle and the `outcome.resolver` selection the chain describes.
+ * entity lifecycle, the `outcome.resolver` selection and the clip override the
+ * chain describes.
  *
  * The `dice` components mirror `mods/test/entities/dice.json` (movement.arc and
  * audio.sound are dropped for a deterministic, anchor-free unit replay; the
- * resolver keys and ttl are verbatim).
+ * model URL and hash are the shipped fixture values, the resolver keys and ttl
+ * are verbatim).
  */
 const DICE_COMPONENTS = {
-	"visual.emoji": { glyph: "🎲", size: 0.4 },
+	"visual.model": {
+		model: "dice",
+		animation: "tumble",
+		size: 0.4,
+		url: "/assets/test/dice/model/high/f39a81e9848efd9c",
+		hash: "f39a81e9848efd9c9aa655bd66e6b7f54baccd2afd29f5d7740a95edaa204d27"
+	},
 	"movement.static": {},
 	"motion.spin": { axis: "y", turns: 3, hz: 1.0 },
 	"outcome.resolver": {
@@ -53,6 +62,7 @@ describe("dice acceptance: spawn → systems tick → ttl → despawn", () => {
 
 		const dice = runtime.resolve("entity:dice");
 		expect(dice).toBeDefined();
+		expect(entityVisual(dice!)).toMatchObject({ kind: "model", animation: "land_6" });
 		expect(dice?.state.outcome).toEqual({ animation: "land_6", sound: "clack" });
 		expect(dice?.state.outcomeKey).toBe("test:six");
 		expect(runtime.liveCount).toBe(1);
@@ -98,6 +108,10 @@ describe("dice acceptance: spawn → systems tick → ttl → despawn", () => {
 		await playDice(registry, "test:rare");
 
 		expect(runtime.resolve("entity:dice")?.state.outcome).toEqual({});
+		expect(entityVisual(runtime.resolve("entity:dice")!)).toMatchObject({
+			kind: "model",
+			animation: "tumble"
+		});
 	});
 
 	it("records the key even when no descriptor resolves (tolerant miss)", async () => {

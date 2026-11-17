@@ -47,9 +47,31 @@
       "type": "object",
       "required": ["model"],
       "additionalProperties": true,
+      "description": "`url` and `hash` are server-owned: the server adds them when `model` resolves against the owning mod's asset bundle and drops any authored value, so a mod cannot point the client at an unverified address. `model`, `animation` and `size` stay authored.",
       "properties": {
-        "model": { "type": "string" },
-        "animation": { "type": "string" }
+        "model": {
+          "type": "string",
+          "description": "Asset slot token in the mod's `model` bundle; the server resolves it to a served .glb/.gltf URL plus content hash."
+        },
+        "animation": {
+          "type": "string",
+          "description": "Clip name to play at spawn. An `outcome.resolver` descriptor's `animation` overrides it."
+        },
+        "size": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Target largest bounding-box dimension in world units. Defaults to 1."
+        },
+        "url": {
+          "type": "string",
+          "readOnly": true,
+          "description": "Server-added resolved asset URL. Authored values are dropped from the published defs."
+        },
+        "hash": {
+          "type": "string",
+          "readOnly": true,
+          "description": "Server-added full content hash of the resolved file. Authored values are dropped from the published defs."
+        }
       }
     },
     "visual.shader": {

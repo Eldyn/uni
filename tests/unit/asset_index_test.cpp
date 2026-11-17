@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "audio_fixtures.hpp"
+#include "model_fixtures.hpp"
 
 namespace fs = std::filesystem;
 using namespace match::modload;
@@ -47,6 +48,15 @@ struct TempRoot {
         std::ofstream out(file, std::ios::binary);
         out.write(reinterpret_cast<const char*>(bytes.data()),
                   static_cast<std::streamsize>(bytes.size()));
+    }
+
+    void WriteBytes(const std::string& folder,
+                    const std::string& name,
+                    const std::string& contents) const {
+        fs::path file = root / folder / name;
+        fs::create_directories(file.parent_path());
+        std::ofstream out(file, std::ios::binary);
+        out.write(contents.data(), static_cast<std::streamsize>(contents.size()));
     }
 };
 
@@ -128,6 +138,42 @@ TEST_CASE("asset index: content types follow the allowlist") {
     CHECK(AssetContentType("a.ogg") == "audio/ogg");
     CHECK(AssetContentType("a.bmp").empty());
     CHECK(AssetContentType("a").empty());
+}
+
+TEST_CASE("asset index: model files get glTF content types") {
+    TempRoot tmp;
+    tmp.Write("modelmod", "mod.json",
+              R"({"format_version":"1.0.0","mod":{"identifier":"modelmod",)"
+              R"("name":"M","version":"1.0.0"}})");
+    tmp.Write("modelmod", "assets/dice/index.json",
+              R"({"id":"dice","slots":{"model":[)"
+              R"({"tier":"high","file":"dice.glb"},)"
+              R"({"tier":"low","file":"dice.gltf"}]}})");
+    tmp.WriteBytes("modelmod/assets/dice", "dice.glb",
+                   uni_test::MinimalGlb());
+    tmp.WriteBytes("modelmod/assets/dice", "dice.gltf",
+                   uni_test::EmbeddedGltf());
+
+    LoadResult loaded = ScanModsDirectory(tmp.root.string());
+    REQUIRE(loaded.ok());
+    const AssetIndex index = AssetIndex::Build(loaded);
+    REQUIRE(index.entries().size() == 2);
+
+    std::string high_type;
+    std::string low_type;
+    std::string high_url;
+    for (const AssetEntry& entry : index.entries()) {
+        if (entry.tier == AssetTier::kHigh) {
+            high_type = entry.content_type;
+            high_url = AssetIndex::Url(entry.mod_id, entry.bundle_id,
+                                       entry.slot, entry.tier, entry.hash);
+        } else {
+            low_type = entry.content_type;
+        }
+    }
+    CHECK(high_type == "model/gltf-binary");
+    CHECK(low_type == "model/gltf+json");
+    CHECK(high_url.find("/assets/modelmod/dice/model/high/") == 0);
 }
 
 TEST_CASE("asset index: a cue take is indexed under sound/low") {

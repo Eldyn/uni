@@ -1,0 +1,8 @@
+{
+  "id": "dice",
+  "license": "CC0-1.0",
+  "author": "eldyn",
+  "slots": {
+    "model": [{ "tier": "high", "file": "dice.glb" }]
+  }
+}

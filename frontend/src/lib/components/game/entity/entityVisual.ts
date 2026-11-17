@@ -31,10 +31,22 @@ export type EntityVisual =
 			hash?: string;
 			size: number;
 	  }
+	| {
+			kind: "model";
+			/** Server-resolved asset URL. A bare authored token is never stored. */
+			url: string;
+			/** Server-declared content hash; absent when the URL suffix pins it. */
+			hash?: string;
+			/** Largest bounding-box dimension in world units. */
+			size: number;
+			/** Named clip, already overridden by the bound outcome descriptor. */
+			animation?: string;
+	  }
 	| null;
 
 export const DEFAULT_EMOJI_SIZE = 0.4;
 export const DEFAULT_SPRITE_SIZE = 1;
+export const DEFAULT_MODEL_SIZE = 1;
 
 function nonEmptyString(value: unknown): string | undefined {
 	return typeof value === "string" && value.length > 0 ? value : undefined;
@@ -46,10 +58,12 @@ function positive(value: unknown, fallback: number): number {
 
 /**
  * @brief The drawable visual, or null when the entity has none this slice
- *        understands (`visual.model` waits for the model loader).
+ *        understands.
  *
  * Emoji wins over sprite if both are present; the semantic validator allows
  * only one visual family per entity, so that is a tolerance, not a contract.
+ * A model is drawn only when the server resolved its URL;
+ * `entity.state.outcome.animation` wins over the authored clip.
  */
 export function entityVisual(entity: Entity): EntityVisual {
 	const emoji = entity.components["visual.emoji"] as
@@ -74,6 +88,26 @@ export function entityVisual(entity: Entity): EntityVisual {
 			declaredHash !== undefined && isVerifiableHash(declaredHash) ? declaredHash : undefined;
 		const size = positive(sprite?.size, DEFAULT_SPRITE_SIZE);
 		return hash === undefined ? { kind: "sprite", url, size } : { kind: "sprite", url, hash, size };
+	}
+
+	const model = entity.components["visual.model"] as
+		| { model?: unknown; animation?: unknown; size?: unknown; url?: unknown; hash?: unknown }
+		| undefined;
+	const modelUrl = nonEmptyString(model?.url);
+	if (modelUrl !== undefined) {
+		const declaredHash = nonEmptyString(model?.hash);
+		const hash =
+			declaredHash !== undefined && isVerifiableHash(declaredHash) ? declaredHash : undefined;
+		const outcome = entity.state.outcome as { animation?: unknown } | undefined;
+		const animation = nonEmptyString(outcome?.animation) ?? nonEmptyString(model?.animation);
+		const size = positive(model?.size, DEFAULT_MODEL_SIZE);
+		return {
+			kind: "model",
+			url: modelUrl,
+			size,
+			...(hash === undefined ? {} : { hash }),
+			...(animation === undefined ? {} : { animation })
+		};
 	}
 
 	return null;

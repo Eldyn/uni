@@ -5,7 +5,9 @@
 #include "logger.hpp"
 #include "match/modload/base_mod.hpp"
 #include "match/modload/binding_definition_keys.hpp"
+#include "match/modload/asset_tokens.hpp"
 #include "match/modload/audio_probe.hpp"
+#include "match/modload/model_probe.hpp"
 #include "match/modload/sound_definition_keys.hpp"
 #include "match/modload/derived_definition_keys.hpp"
 #include "match/modload/event_definition_keys.hpp"
@@ -3028,13 +3030,22 @@ bool IsPathWithin(const fs::path& root, const fs::path& candidate) {
     return root_it == root.end();
 }
 
+/** INFO: lowercase extension without the leading dot (`.GLB` -> `glb`). */
+std::string LowercaseExtension(const fs::path& path) {
+    std::string extension = path.extension().string();
+    if (!extension.empty() && extension.front() == '.') extension.erase(0, 1);
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char c) {
+                       return static_cast<char>(std::tolower(c));
+                   });
+    return extension;
+}
+
 bool IsAllowedAssetExtension(const fs::path& path) {
-    std::string ext = path.extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
-    return ext == ".png" || ext == ".webp" || ext == ".jpg" || ext == ".gif"
-        || ext == ".json" || ext == ".m4a" || ext == ".ogg";
+    const std::string ext = LowercaseExtension(path);
+    return ext == "png" || ext == "webp" || ext == "jpg" || ext == "gif"
+        || ext == "json" || ext == "m4a" || ext == "ogg" || ext == "glb"
+        || ext == "gltf";
 }
 
 /* INFO: resolve a slot variant's relative path under its bundle folder,
@@ -3216,6 +3227,49 @@ bool ValidateModContent(LoadedMod& mod,
                      "bundle '" + bundle.id + "' binds unknown card '"
                          + *bundle.card + "'");
             ok = false;
+        }
+    }
+
+    // Entity components reference bundle slots by token. Count them as
+    // references so a model or sprite bundle is not warned as unused.
+    for (const EntityDef& entity : mod.entities) {
+        for (const ComponentDef& component : entity.components) {
+            const char* slot_name = nullptr;
+            const char* param = nullptr;
+            if (component.name == "visual.sprite") {
+                slot_name = "sprite";
+                param = "sprite";
+            } else if (component.name == "visual.model") {
+                slot_name = "model";
+                param = "model";
+            } else if (component.name == "visual.shader") {
+                slot_name = "shader";
+                param = "shader";
+            } else if (component.name == "audio.sound") {
+                slot_name = "sound";
+                param = "clip";
+            }
+            if (slot_name == nullptr || !component.params.is_object()) continue;
+            const auto token = component.params.find(param);
+            if (token == component.params.end() || !token->is_string()) continue;
+            const std::string& value = token->get_ref<const std::string&>();
+            for (const AssetBundleDef& bundle : mod.assets) {
+                bool matches = false;
+                for (const AssetSlot& slot : bundle.slots) {
+                    if (slot.name != slot_name) continue;
+                    for (const AssetVariant& variant : slot.variants) {
+                        if (variant.value.has_value()
+                            && *variant.value == value) {
+                            matches = true;
+                        }
+                        if (variant.file.has_value()
+                            && AssetFileMatchesToken(*variant.file, value)) {
+                            matches = true;
+                        }
+                    }
+                }
+                if (matches) referenced_bundles.insert(bundle.id);
+            }
         }
     }
 
@@ -3403,6 +3457,37 @@ bool ValidateModContent(LoadedMod& mod,
                 }
                 asset_bytes += size;
                 referenced_files.insert(resolved.string());
+
+                if (size <= kMaxAssetFileBytes) {
+                    const std::string extension = LowercaseExtension(resolved);
+                    if (extension == "glb" || extension == "gltf") {
+                        std::ifstream input(resolved, std::ios::binary);
+                        if (!input.is_open()) {
+                            AddError(errors, "asset.missing", "assets",
+                                     resolved.string(),
+                                     "asset file '" + *variant.file
+                                         + "' could not be opened");
+                            ok = false;
+                            continue;
+                        }
+                        const std::string raw(
+                            (std::istreambuf_iterator<char>(input)),
+                            std::istreambuf_iterator<char>());
+                        const auto* data =
+                            reinterpret_cast<const std::uint8_t*>(raw.data());
+                        const ModelProbeResult probe = ProbeModel(
+                            std::span<const std::uint8_t>(data, raw.size()),
+                            extension);
+                        if (!probe.ok) {
+                            AddError(errors, std::string(probe.error), "assets",
+                                     resolved.string(),
+                                     "asset file '" + *variant.file
+                                         + "' is not a valid " + extension
+                                         + " model");
+                            ok = false;
+                        }
+                    }
+                }
             }
         }
 

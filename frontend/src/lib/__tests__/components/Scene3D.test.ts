@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import MockThrelte from "./MockThrelte.svelte";
 import MockAllCards3D from "./MockAllCards3D.svelte";
 import MockBillboard from "./MockBillboard.svelte";
+import MockEntityModel from "./MockEntityModel.svelte";
 
 let preloadResolve: () => void;
 let preloadReject: (err: unknown) => void;
@@ -65,6 +66,10 @@ vi.mock("$components/game/three/cardFaceAtlas", async (importOriginal) => ({
 
 vi.mock("$components/game/three/AllCards3D.svelte", () => ({
 	default: MockAllCards3D
+}));
+
+vi.mock("$components/game/three/EntityModel.svelte", () => ({
+	default: MockEntityModel
 }));
 
 import { render, cleanup } from "@testing-library/svelte";
@@ -381,6 +386,43 @@ describe("Scene3D entity layer", () => {
 
 		runtime.despawn(instanceId);
 		await tick();
+		expect(queryAllByTestId("entity-visual")).toHaveLength(0);
+	});
+
+	it("mounts a model instance for a model visual", async () => {
+		const viewport = { width: 1200, height: 800, aspect: 1.5, orientation: "landscape" as const };
+		const runtime = new EntityRuntime();
+		runtime.define("test:dice", {
+			components: {
+				"visual.model": {
+					model: "dice",
+					url: "/assets/test/dice/model/high/f39a81e9848efd9c",
+					hash: "f39a81e9848efd9c9aa655bd66e6b7f54baccd2afd29f5d7740a95edaa204d27",
+					size: 0.4
+				}
+			}
+		});
+
+		const { queryAllByTestId } = render(Scene3D, {
+			props: {
+				mappedOpponents: [],
+				viewport,
+				geometry: computeSceneGeometry(viewport, 0),
+				colorFor: () => "#ff0000",
+				selectedId: null,
+				onSelectionChange: vi.fn(),
+				onPlay: vi.fn(),
+				entityRuntime: runtime
+			},
+			context: new Map<any, any>([
+				[CARD_BUS_KEY, new CardBus()],
+				[CARD_REGISTRY_KEY, new CardRegistry()]
+			])
+		});
+
+		runtime.spawn("test:dice");
+		await tick();
+		expect(queryAllByTestId("entity-model")).toHaveLength(1);
 		expect(queryAllByTestId("entity-visual")).toHaveLength(0);
 	});
 });

@@ -130,14 +130,15 @@ bool PathEndsWith(const std::string& path, const std::string& relative) {
  *       validator-only spelling with no file to serve. The file-variant
  *       spellings come from `modload` so this matches validation exactly. */
 /**
- * @brief The richest matching `sprite` file entry of a mod, or nullptr.
+ * @brief The richest matching `slot_name` file entry of a mod, or nullptr.
  *
  * The owning mod's bundles are searched high, medium, low; the first variant
- * that answers to the token and has a servable file wins.
+ * that answers to the token and has a servable file wins. A sprite and a model
+ * differ only by slot, so the same lookup serves both.
  */
-const match::modload::AssetEntry* ResolveSpriteEntry(
-    const match::modload::LoadedMod& mod, const std::string& token,
-    const match::modload::AssetIndex& index) {
+const match::modload::AssetEntry* ResolveAssetEntry(
+    const match::modload::LoadedMod& mod, const std::string& slot_name,
+    const std::string& token, const match::modload::AssetIndex& index) {
     static constexpr match::modload::AssetTier kRichestFirst[] = {
         match::modload::AssetTier::kHigh,
         match::modload::AssetTier::kMedium,
@@ -146,7 +147,7 @@ const match::modload::AssetEntry* ResolveSpriteEntry(
     for (const match::modload::AssetTier tier : kRichestFirst) {
         for (const match::modload::AssetBundleDef& bundle : mod.assets) {
             for (const match::modload::AssetSlot& slot : bundle.slots) {
-                if (slot.name != "sprite") continue;
+                if (slot.name != slot_name) continue;
                 for (const match::modload::AssetVariant& variant :
                      slot.variants) {
                     if (variant.tier != tier || !variant.file.has_value()) {
@@ -160,7 +161,7 @@ const match::modload::AssetEntry* ResolveSpriteEntry(
                          index.entries()) {
                         if (entry.mod_id != mod.manifest.id
                             || entry.bundle_id != bundle.id
-                            || entry.slot != "sprite" || entry.tier != tier) {
+                            || entry.slot != slot_name || entry.tier != tier) {
                             continue;
                         }
                         if (!PathEndsWith(entry.path, *variant.file)) continue;
@@ -174,14 +175,41 @@ const match::modload::AssetEntry* ResolveSpriteEntry(
 }
 
 /**
- * @brief One entity manifest entry with any `visual.sprite` URL resolved.
+ * @brief Stamp server-owned `url` and `hash` onto one visual component.
  *
- * The sprite token stays verbatim and an authored `size` is kept; `url` and
- * `hash` are server-owned, so an authored value is always dropped before the
- * resolved pair is added. That keeps a mod from pointing the client at an
- * unverified address when its token does not resolve. An entity with no sprite
- * component is returned unchanged, so emoji-only defs keep their old bytes and
- * hash.
+ * The token stays verbatim; `url` and `hash` are always dropped first, so an
+ * authored pair can never point the client at an unverified address when the
+ * token does not resolve. A missing component or a null mod is a no-op.
+ */
+void ResolveVisualComponent(json& components, const std::string& component_name,
+                            const std::string& slot_name,
+                            const char* token_key,
+                            const match::modload::LoadedMod* mod,
+                            const match::modload::AssetIndex& index) {
+    auto component = components.find(component_name);
+    if (component == components.end() || !component->is_object()) return;
+    component->erase("url");
+    component->erase("hash");
+    auto token = component->find(token_key);
+    if (mod == nullptr || token == component->end() || !token->is_string()) {
+        return;
+    }
+    const match::modload::AssetEntry* resolved = ResolveAssetEntry(
+        *mod, slot_name, token->get<std::string>(), index);
+    if (resolved == nullptr) return;
+    (*component)["url"] = match::modload::AssetIndex::Url(
+        resolved->mod_id, resolved->bundle_id, resolved->slot, resolved->tier,
+        resolved->hash);
+    (*component)["hash"] = resolved->full_hash;
+}
+
+/**
+ * @brief One entity manifest entry with visual asset URLs resolved.
+ *
+ * Both `visual.sprite` and `visual.model` tokens are resolved to the owning
+ * mod's richest servable variant; an authored `size` and `animation` are kept
+ * verbatim. An entity with no visual component is returned unchanged, so
+ * emoji-only defs keep their old bytes and hash.
  */
 json EntityManifestEntry(const match::modload::EntityDef& def,
                          const std::string& full_id,
@@ -190,23 +218,10 @@ json EntityManifestEntry(const match::modload::EntityDef& def,
     json raw = def.raw.is_object() ? def.raw : json::object();
     auto components = raw.find("components");
     if (components != raw.end() && components->is_object()) {
-        auto component = components->find("visual.sprite");
-        if (component != components->end() && component->is_object()) {
-            component->erase("url");
-            component->erase("hash");
-            auto token = component->find("sprite");
-            if (mod != nullptr && token != component->end()
-                && token->is_string()) {
-                const match::modload::AssetEntry* resolved = ResolveSpriteEntry(
-                    *mod, token->get<std::string>(), index);
-                if (resolved != nullptr) {
-                    (*component)["url"] = match::modload::AssetIndex::Url(
-                        resolved->mod_id, resolved->bundle_id, resolved->slot,
-                        resolved->tier, resolved->hash);
-                    (*component)["hash"] = resolved->full_hash;
-                }
-            }
-        }
+        ResolveVisualComponent(*components, "visual.sprite", "sprite",
+                               "sprite", mod, index);
+        ResolveVisualComponent(*components, "visual.model", "model", "model",
+                               mod, index);
     }
     return ManifestEntry(raw, full_id);
 }
