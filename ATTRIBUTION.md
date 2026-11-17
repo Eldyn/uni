@@ -33,6 +33,9 @@ eligible for copyright protection.
 
 - **TinyUnicode**, by DuffsDevice.
 
+The shipped subsets of PixulBrush, Habbo and PyPx add Latin-1 accented letters, ß, ¡
+and ¿ drawn for this project (`scripts/fonts_add_latin1.py`).
+
 ### Icons
 
 - **Social Connect Icons Pack**, by lunggolfs (<https://lunggolfs.itch.io/social-connect-icons-pack>).
