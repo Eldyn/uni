@@ -105,6 +105,7 @@ export function selectorType(selector: string): Type | undefined {
 	if (
 		selector === "self" ||
 		selector === "target" ||
+		selector === "attacker" ||
 		selector === "next" ||
 		selector === "prev" ||
 		selector === "rand" ||

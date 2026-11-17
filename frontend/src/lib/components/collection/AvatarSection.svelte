@@ -6,17 +6,23 @@
      only ever sends the worn look, and leaving the section drops every
      try-on, so nothing the account does not own is saved. A locked swatch is
      a colour try-on too: it shows on the stage, the action bar offers its
-     palette, and only a bought palette lets the colour into a save. -->
+     palette, and only a bought palette lets the colour into a save.
+     An owned colour pick is a draft: the stage shows it, and a Save and
+     Revert bar stays under the stage until it is saved or reverted. Slots
+     keep the draft; leaving the wardrobe asks first (a match start does not
+     wait and drops it). -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import { onMount, tick, untrack } from "svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
+	import Modal from "$components/common/Modal.svelte";
 	import CollectionTile from "$components/collection/CollectionTile.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import AvatarStage from "$components/shop/AvatarStage.svelte";
 	import ItemStage from "$components/shop/ItemStage.svelte";
 	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
 	import ColourRow from "$components/wardrobe/ColourRow.svelte";
-	import { activeSale, getCatalogue, isNew as isNewItem } from "$lib/avatar/catalogue";
+	import { activeSale, getCatalogue, isNew as isNewItem, slotDefault } from "$lib/avatar/catalogue";
 	import {
 		isPaletteBuyable,
 		isPaletteOwned,
@@ -51,6 +57,16 @@
 		tryOnLoadout,
 		wearChoice
 	} from "$lib/collection/avatarDraft";
+	import {
+		applyColourDraft,
+		draftColour,
+		EMPTY_COLOUR_DRAFT,
+		isColourDraftDirty,
+		itemDefaultColours,
+		pruneColourDraft,
+		resetSlotColours,
+		type ColourDraft
+	} from "$lib/collection/colourDraft";
 	import {
 		AVATAR_SLOT_DEFS,
 		OPTIONAL_SLOTS,
@@ -95,7 +111,7 @@
 	} = $props();
 
 	const catalogue = getCatalogue();
-	const nowMs = Date.now();
+	const nowMs = serverNow();
 	const sectionId = $props.id();
 	const locale = $derived(storeI18n.locale);
 	const guest = $derived(storeAuth.isGuest);
@@ -124,6 +140,12 @@
 	let tryOns = $state<TryOns>({});
 	/** The locked colour on show; never part of a save. */
 	let colourTryOn = $state<ColourTryOn | null>(null);
+	/** The owned colour picks waiting for Save. */
+	let colourDraft = $state<ColourDraft>(EMPTY_COLOUR_DRAFT);
+	let savingColours = $state(false);
+	let colourSaveFailed = $state(false);
+	/** The move the leave dialog holds back; null while the dialog is closed. */
+	let pendingLeave = $state<(() => void) | null>(null);
 	/** True once the player changes the look, so a late loadout never overwrites it. */
 	let userEdited = $state(false);
 
@@ -136,9 +158,13 @@
 		}
 	});
 
-	/** The worn look with each part try-on on top, the set first. */
+	/** The worn look with the unsaved colour picks on top. */
+	const drafted = $derived(applyColourDraft(worn, colourDraft));
+	const coloursDirty = $derived(isColourDraftDirty(worn, colourDraft));
+
+	/** The drafted look with each part try-on on top, the set first. */
 	const outfit = $derived.by(() => {
-		let look = worn;
+		let look = drafted;
 		const ordered = Object.entries(tryOns).sort(([a], [b]) =>
 			a === "set" ? -1 : b === "set" ? 1 : 0
 		);
@@ -186,6 +212,8 @@
 	let confirming = $state<CatalogueItem | Palette | null>(null);
 	let buying = $state(false);
 	let buyError = $state<BuyFailure | null>(null);
+	let changedPrice = $state(0);
+	const priceOverride = $derived(buyError === "price_changed" ? changedPrice : null);
 
 	let activeIndex = $state<Record<Block, number>>({ featured: 0, owned: 0, all: 0 });
 
@@ -230,18 +258,22 @@
 	const openDef = $derived(SLOT_DEFS.find((def) => def.id === slot));
 	const slotBlocked = $derived(slot !== null && blocked.has(slot as PartSlot));
 	const allowNone = $derived(slot !== null && OPTIONAL_SLOTS.includes(slot));
+	/** The standard item of a slot that cannot be empty; it leads the Owned grid. */
+	const standardId = $derived(slot === null || allowNone ? null : (slotDefault(slot)?.id ?? null));
 
-	const blocks = $derived(
-		slot === null
-			? { featured: [], owned: [], all: [] }
-			: buildSectionItems({
-					slots: [slot],
-					catalogue,
-					owned: ownedIds,
-					featuredIds: catalogue.curation.hero,
-					nowMs
-				})
-	);
+	const blocks = $derived.by(() => {
+		if (slot === null) return { featured: [], owned: [], all: [] };
+		const items = buildSectionItems({
+			slots: [slot],
+			catalogue,
+			owned: ownedIds,
+			featuredIds: catalogue.curation.hero,
+			nowMs
+		});
+		const standard = items.owned.filter((item) => item.id === standardId);
+		const others = items.owned.filter((item) => item.id !== standardId);
+		return { ...items, owned: [...standard, ...others] };
+	});
 
 	const draftItemId = $derived(slot === null ? null : wornIn(draft, slot));
 	const wornItemId = $derived(slot === null ? null : wornIn(worn, slot));
@@ -277,6 +309,18 @@
 	const colourSlot = $derived(slot === null || slot === "shape" ? null : slot);
 	const colourChoice = $derived(colourSlot === null ? undefined : draft.slots[colourSlot]);
 	const colourItem = $derived(itemById(colourChoice?.item));
+	/** True when the open slot's owned item shows other than its default colours. */
+	const canResetColours = $derived.by(() => {
+		if (colourSlot === null || tryOns[colourSlot]) return false;
+		const choice = drafted.slots[colourSlot];
+		if (!choice) return false;
+		const defaults = itemDefaultColours(choice.item, drafted.skin);
+		if (defaults === null) return false;
+		return (
+			defaults.length !== choice.colours.length ||
+			defaults.some((colour, index) => colour !== choice.colours[index])
+		);
+	});
 	const regionLabels = $derived(
 		Array.from({ length: Math.max(1, colourItem?.regions ?? 1) }, (_, index) => index + 1).map(
 			(region) => shopItemText(`wardrobe_region_${region}`, `Region ${region}`, locale)
@@ -314,6 +358,24 @@
 		shopItemText("wardrobe_swatch_locked", "Locked colour", locale)
 	);
 	const palettesLabel = $derived(shopItemText("wardrobe_palettes", "Palettes", locale));
+	const unsavedLabel = $derived(
+		shopItemText("wardrobe_colours_unsaved", "Unsaved colours", locale)
+	);
+	const saveColoursText = $derived(shopItemText("wardrobe_colours_save", "Save", locale));
+	const saveColoursLabel = $derived(
+		shopItemText("wardrobe_colours_save_label", "Save colours", locale)
+	);
+	const savingLabel = $derived(shopItemText("wardrobe_colours_saving", "Saving…", locale));
+	const revertLabel = $derived(shopItemText("wardrobe_colours_revert", "Revert", locale));
+	const resetLabel = $derived(shopItemText("wardrobe_colours_reset", "Reset to default", locale));
+	const colourSaveFailedText = $derived(
+		shopItemText("wardrobe_colours_save_failed", "Could not save your colours.", locale)
+	);
+	const leaveText = $derived(
+		shopItemText("wardrobe_leave_text", "Save your colour changes before you leave?", locale)
+	);
+	const discardLabel = $derived(shopItemText("wardrobe_leave_discard", "Discard", locale));
+	const stayLabel = $derived(shopItemText("wardrobe_leave_stay", "Keep editing", locale));
 
 	function countText(count: { owned: number; total: number }): string {
 		return shopItemText("collection_slot_count", `${count.owned}/${count.total}`, locale, count);
@@ -378,7 +440,7 @@
 	 * Only the latest save may report: a failure goes back to the last look the
 	 * server accepted, the try-ons stay on show.
 	 */
-	async function commit(next: Loadout): Promise<void> {
+	async function commit(next: Loadout): Promise<boolean> {
 		const token = ++saveToken;
 		userEdited = true;
 		equipFailed = false;
@@ -394,10 +456,10 @@
 			confirmedToken = token;
 			confirmed = payload;
 		}
-		if (token !== saveToken) return;
+		if (token !== saveToken) return result.ok;
 		if (result.ok) {
 			equipFailed = false;
-			return;
+			return true;
 		}
 		worn = cloneLoadout(confirmed);
 		equipFailed = true;
@@ -405,6 +467,64 @@
 			await storeShop.fetchMine?.();
 			ownedVersion++;
 		}
+		return false;
+	}
+
+	/**
+	 * @brief Saves the drafted colours. The draft stays until the server
+	 * accepts it, so a failed save loses nothing; a pick made meanwhile stays
+	 * a draft.
+	 */
+	async function saveColours(): Promise<boolean> {
+		if (savingColours) return false;
+		savingColours = true;
+		colourSaveFailed = false;
+		const payload = applyColourDraft(worn, colourDraft);
+		const ok = await commit(payload);
+		savingColours = false;
+		if (ok) colourDraft = pruneColourDraft(colourDraft, payload);
+		else colourSaveFailed = true;
+		return ok;
+	}
+
+	function revertColours(): void {
+		colourDraft = EMPTY_COLOUR_DRAFT;
+		colourSaveFailed = false;
+		colourTryOn = null;
+	}
+
+	function resetColours(): void {
+		if (colourSlot === null) return;
+		colourSaveFailed = false;
+		colourDraft = resetSlotColours(colourDraft, drafted, colourSlot);
+	}
+
+	/**
+	 * @brief Lets a move out of the wardrobe go on, or holds it behind the
+	 * unsaved-colours dialog.
+	 * @return True when the caller may move now.
+	 */
+	export function requestLeave(proceed: () => void): boolean {
+		if (!coloursDirty) return true;
+		pendingLeave = proceed;
+		return false;
+	}
+
+	function stay(): void {
+		pendingLeave = null;
+	}
+
+	function discardAndLeave(): void {
+		const proceed = pendingLeave;
+		pendingLeave = null;
+		revertColours();
+		proceed?.();
+	}
+
+	async function saveAndLeave(): Promise<void> {
+		const proceed = pendingLeave;
+		pendingLeave = null;
+		if (await saveColours()) proceed?.();
 	}
 
 	function tapItem(item: CatalogueItem): void {
@@ -443,6 +563,22 @@
 			if (next) tryOns = { ...tryOns, [target]: next };
 			return;
 		}
+		userEdited = true;
+		colourSaveFailed = false;
+		colourDraft = draftColour(colourDraft, drafted, target, region, swatchId);
+	}
+
+	/**
+	 * @brief Saves a colour from a just-bought palette, and moves a draft of
+	 * the same region along, so the draft never hides the bought colour.
+	 */
+	function commitBoughtColour(target: AvatarSlot, region: number, swatchId: string): void {
+		const entry = target === "shape" ? undefined : colourDraft.slots[target];
+		const drafting =
+			target === "shape"
+				? colourDraft.skin !== undefined
+				: entry !== undefined && entry.item === worn.slots[target]?.item;
+		if (drafting) colourDraft = draftColour(colourDraft, drafted, target, region, swatchId);
 		void commit(setColour(worn, target, region, swatchId));
 	}
 
@@ -477,16 +613,17 @@
 	 * CONFIRM: buy the item, wear the tried-on choice and save the look. A
 	 * bought palette sends the tried colour through the owned-colour path.
 	 */
-	async function confirmPurchase(): Promise<void> {
+	async function confirmPurchase(shownPrice: number): Promise<void> {
 		const entry = confirming;
 		if (!entry || buying) return;
 
 		buying = true;
-		const result = await storeShop.buy(entry.id);
+		const result = await storeShop.buy(entry.id, shownPrice);
 		buying = false;
 
 		if (!result.ok) {
 			buyError = result.reason;
+			if (result.reason === "price_changed") changedPrice = result.price;
 			return;
 		}
 		ownedVersion++;
@@ -510,7 +647,10 @@
 				if (!sameColour(colourTryOn, colour)) return;
 				if (lockedSwatches.has(colour.swatchId)) return;
 			}
-			pickColour(colour.target, colour.region, colour.swatchId);
+			if (colourTryOn?.target === colour.target && colourTryOn.region === colour.region) {
+				colourTryOn = null;
+			}
+			commitBoughtColour(colour.target, colour.region, colour.swatchId);
 			return;
 		}
 		const item = entry;
@@ -542,6 +682,10 @@
 	}
 
 	onMount(() => {
+		// INFO: a match start never waits for a dialog; its move goes through.
+		storeNavigation.setLeaveGuard((to) =>
+			to === "game" ? true : requestLeave(() => storeNavigation.goto(to))
+		);
 		if (!guest) {
 			// INFO: the deep-link fallback; the App's hydration is the primary path.
 			if (storeAvatar.loadout === null && storeAvatar.status === "idle") {
@@ -555,6 +699,7 @@
 			unmounted = true;
 			tryOns = {};
 			colourTryOn = null;
+			storeNavigation.setLeaveGuard(null);
 			onleave?.();
 		};
 	});
@@ -571,6 +716,7 @@
 		{nowMs}
 		tabStop={isTabStop(block, index, length)}
 		disabled={slotBlocked}
+		isDefault={item.id === standardId}
 		onselect={() => tapItem(item)}
 	/>
 {/snippet}
@@ -628,6 +774,44 @@
 					<div class="avatar-stage-box" data-equipped={domIdOf(draftItemId)}>
 						<AvatarStage loadout={draft} />
 					</div>
+					{#if coloursDirty || savingColours || colourSaveFailed}
+						<div class="colour-draft-bar" data-state={savingColours ? "saving" : "dirty"}>
+							<p class="colour-draft-status" role="status">
+								{#if coloursDirty}
+									<span class="colour-draft-dot" aria-hidden="true"></span>
+									<span>{unsavedLabel}</span>
+								{/if}
+							</p>
+							{#if colourSaveFailed}
+								<p class="colour-draft-error" role="alert">{colourSaveFailedText}</p>
+							{/if}
+							<div class="colour-draft-actions">
+								<button
+									type="button"
+									class="btn-secondary colour-draft-button"
+									disabled={savingColours || !coloursDirty}
+									onclick={revertColours}
+								>
+									{revertLabel}
+								</button>
+								{#if savingColours}
+									<button type="button" class="btn colour-draft-button" disabled>
+										{savingLabel}
+									</button>
+								{:else}
+									<button
+										type="button"
+										class="btn colour-draft-button"
+										aria-label={saveColoursLabel}
+										disabled={!coloursDirty}
+										onclick={() => void saveColours()}
+									>
+										{saveColoursText}
+									</button>
+								{/if}
+							</div>
+						</div>
+					{/if}
 				</div>
 
 				{#if slot !== null}
@@ -669,6 +853,12 @@
 								{skinLabel}
 								onpick={(region, swatchId) => pickColour(target, region, swatchId)}
 							/>
+							{#if canResetColours}
+								<button type="button" class="btn-secondary colour-reset" onclick={resetColours}>
+									<span class="pixelart-icons-font-reload" aria-hidden="true"></span>
+									<span>{resetLabel}</span>
+								</button>
+							{/if}
 						{/if}
 					</div>
 
@@ -854,6 +1044,31 @@
 	</div>
 {/if}
 
+{#if pendingLeave}
+	<Modal open={true} ariaLabel={unsavedLabel} onclose={stay}>
+		<div class="leave-dialog">
+			<h2 class="leave-title">{unsavedLabel}</h2>
+			<p class="leave-text">{leaveText}</p>
+			<div class="leave-actions">
+				<button type="button" class="btn-secondary leave-button" onclick={stay}>
+					{stayLabel}
+				</button>
+				<button type="button" class="btn-secondary leave-button" onclick={discardAndLeave}>
+					{discardLabel}
+				</button>
+				<button
+					type="button"
+					class="btn leave-button"
+					aria-label={saveColoursLabel}
+					onclick={() => void saveAndLeave()}
+				>
+					{saveColoursText}
+				</button>
+			</div>
+		</div>
+	</Modal>
+{/if}
+
 {#if confirming}
 	<PurchaseModal
 		item={confirming}
@@ -865,6 +1080,7 @@
 		loadout={storefrontBase(storeAvatar.loadout)}
 		pending={buying}
 		error={buyError}
+		{priceOverride}
 		onconfirm={confirmPurchase}
 		oncancel={closeConfirm}
 		onregister={registerFromCollection}
@@ -882,7 +1098,7 @@
 		padding: 2rem 1rem;
 		font-family: var(--tiny);
 		text-align: center;
-		color: var(--text);
+		color: var(--backdrop-text);
 	}
 
 	/* INFO: portrait stacks one column; the side box dissolves so the stage
@@ -940,6 +1156,107 @@
 
 	.slot-colours:empty {
 		display: none;
+	}
+
+	.colour-reset {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		align-self: flex-start;
+		min-height: 44px;
+		margin-top: 0.5rem;
+	}
+
+	/* INFO: the bar lives in the stage band, so in portrait it sticks with
+	   the stage and stays in view while the tiles scroll under it. */
+	.colour-draft-bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem 0.75rem;
+		margin-top: 0.5rem;
+		padding: 0.5rem 0.75rem;
+		border: 2px solid var(--accent);
+		background: color-mix(in srgb, var(--surface) 97%, transparent);
+	}
+
+	.colour-draft-status,
+	.colour-draft-error {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		margin: 0;
+		font-family: var(--pypx);
+		font-weight: 800;
+		font-size: 0.8rem;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--text-h);
+	}
+
+	.colour-draft-error {
+		flex-basis: 100%;
+		order: 3;
+		font-family: var(--tiny);
+		font-weight: 400;
+		text-transform: none;
+		letter-spacing: 0;
+		color: var(--danger, #ff6b6b);
+	}
+
+	.colour-draft-dot {
+		width: 8px;
+		height: 8px;
+		background: var(--accent);
+		box-shadow: 0 0 0 2px var(--pixel-shadow);
+	}
+
+	.colour-draft-actions {
+		display: flex;
+		gap: 0.5rem;
+		margin-left: auto;
+	}
+
+	.colour-draft-button {
+		min-width: 44px;
+		min-height: 44px;
+	}
+
+	.leave-dialog {
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+		max-width: 26rem;
+	}
+
+	.leave-title {
+		margin: 0;
+		font-family: var(--pypx);
+		font-weight: 800;
+		font-size: 1.1rem;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--text-h);
+	}
+
+	.leave-text {
+		margin: 0;
+		font-family: var(--tiny);
+		font-size: 0.9rem;
+		color: var(--text);
+	}
+
+	.leave-actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 0.5rem;
+	}
+
+	.leave-button {
+		min-width: 44px;
+		min-height: 44px;
 	}
 
 	.slot-action {
@@ -1217,7 +1534,7 @@
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
 		overflow-wrap: anywhere;
-		color: var(--text-h);
+		color: var(--backdrop-text-h);
 	}
 
 	.slot-title {
@@ -1236,11 +1553,11 @@
 	}
 
 	.slot-error {
-		color: var(--danger, #ff6b6b);
+		color: var(--backdrop-danger);
 	}
 
 	.slot-blocked {
-		color: var(--text);
+		color: var(--backdrop-text);
 	}
 
 	.collection-block {

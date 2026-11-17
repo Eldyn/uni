@@ -5,8 +5,10 @@
 	import { storeLobby } from "$stores/lobby.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import { storeShop } from "$stores/shop.svelte";
+	import { storeBlanks } from "$stores/blanks.svelte";
 	import Avatar from "$components/common/Avatar.svelte";
 	import BalanceChip from "$components/shop/BalanceChip.svelte";
+	import GetBlanksSheet from "$components/shop/GetBlanksSheet.svelte";
 	import TextEffects from "$components/common/TextEffects.svelte";
 	import { acceleratorKey } from "$lib/actions/keyboardAccelerators";
 	import { storeTopbarContent } from "$stores/topbarContent.svelte";
@@ -70,21 +72,27 @@
 	function openProfile() {
 		storeNavigation.goto("profile");
 	}
+
+	function openGetBlanks() {
+		void storeBlanks.openSheet();
+	}
 </script>
 
 <header class="shell-topbar">
 	<div class="shell-topbar-left">
-		<h1 class="shell-topbar-title" class:hide-mobile-title={isLobbyScreen}>{title}</h1>
 		{#if swapTarget}
-			<button
-				class="shell-topbar-swap pixel-corners"
-				onclick={() => storeNavigation.goto(swapTarget, { replace: true })}
-				title={swapLabel}
-				aria-label={swapLabel}
-			>
-				<i class="pia pixelart-icons-font-arrows-horizontal" aria-hidden="true"></i>
-			</button>
+			<div class="shell-topbar-swap-slot">
+				<button
+					class="shell-topbar-swap pixel-corners"
+					onclick={() => storeNavigation.goto(swapTarget, { replace: true })}
+					title={swapLabel}
+					aria-label={swapLabel}
+				>
+					<i class="pia pixelart-icons-font-arrows-horizontal" aria-hidden="true"></i>
+				</button>
+			</div>
 		{/if}
+		<h1 class="shell-topbar-title" class:hide-mobile-title={isLobbyScreen}>{title}</h1>
 		{#if storeTopbarContent.actions}
 			<div class="shell-topbar-actions">
 				{@render storeTopbarContent.actions()}
@@ -146,10 +154,14 @@
 			</span>
 		</button>
 		{#if showBalance}
-			<BalanceChip balance={storeShop.balance} />
+			<BalanceChip balance={storeShop.balance} onadd={openGetBlanks} />
 		{/if}
 	</div>
 </header>
+
+{#if storeBlanks.open}
+	<GetBlanksSheet />
+{/if}
 
 <style>
 	.shell-topbar {
@@ -180,13 +192,20 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
+	/* INFO: the swap leads the row in a fixed slot, so the Shop and My
+	   Collection titles (any length, any locale) never move or resize it. */
+	.shell-topbar-swap-slot {
+		display: flex;
+		flex: none;
+		width: 44px;
+		height: 44px;
+	}
 	.shell-topbar-swap {
 		display: flex;
-		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		min-width: 44px;
-		min-height: 44px;
+		width: 44px;
+		height: 44px;
 		padding: 0;
 		background: transparent;
 		border: 2px solid var(--border);

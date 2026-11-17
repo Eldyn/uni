@@ -8,6 +8,7 @@ import type { PixelImage } from "./pixels";
 import { loadoutHash, resolveLayers } from "./slotRules";
 import type { Loadout } from "./types";
 import { assetUrl } from "$lib/utils/assetUrl";
+import { contentAssetUrl } from "$lib/content/contentAssetUrl";
 
 export interface BakeDeps {
 	loadImage(path: string): Promise<PixelImage>;
@@ -135,10 +136,11 @@ let singleton: BakeCache | undefined;
  * The served URL for a catalogue-relative avatar asset path. INFO: the
  * catalogue stores paths relative to the avatar asset root, and assets live
  * under the hashed `public/assets/avatar/` directory, so a raw path must be
- * resolved here before it is fetched.
+ * resolved here before it is fetched. A `content:<sha>` path is a live-content
+ * asset served by the content API, not the bundled avatar root.
  */
 export function avatarAssetUrl(path: string): string {
-	return assetUrl(`/assets/avatar/${path}`);
+	return contentAssetUrl(path) ?? assetUrl(`/assets/avatar/${path}`);
 }
 
 /**

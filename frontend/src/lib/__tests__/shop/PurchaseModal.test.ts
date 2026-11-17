@@ -81,6 +81,7 @@ describe("PurchaseModal", () => {
 
 		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 		expect(onconfirm).toHaveBeenCalledTimes(1);
+		expect(onconfirm).toHaveBeenCalledWith(600);
 
 		await fireEvent.click(within(dialog).getByRole("button", { name: "CANCEL" }));
 		expect(oncancel).toHaveBeenCalledTimes(1);
@@ -286,5 +287,26 @@ describe("PurchaseModal sale price", () => {
 
 		expect(within(dialog).getByRole("alert")).toHaveTextContent(/not enough blank/i);
 		expect(within(dialog).getByRole("button", { name: "CANCEL" })).toBeInTheDocument();
+	});
+
+	describe("after a price_changed refusal", () => {
+		it("shows the new price and the reason line", () => {
+			renderModal(makeItem(), { error: "price_changed", priceOverride: 450 });
+			const dialog = screen.getByRole("dialog");
+			expect(dialog.textContent).toContain("450");
+			expect(dialog.textContent).not.toContain("600");
+			expect(within(dialog).getByRole("alert").textContent).toMatch(/price changed/i);
+		});
+
+		it("confirms again at the new price", async () => {
+			const { onconfirm } = renderModal(makeItem(), {
+				error: "price_changed",
+				priceOverride: 450
+			});
+			await fireEvent.click(
+				within(screen.getByRole("dialog")).getByRole("button", { name: "CONFIRM" })
+			);
+			expect(onconfirm).toHaveBeenCalledWith(450);
+		});
 	});
 });

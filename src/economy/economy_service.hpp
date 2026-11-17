@@ -71,12 +71,63 @@ enum class BuyStatus {
     kAlreadyOwned,
     kInsufficient,
     kNoAccount,
+    kPriceChanged,
 };
 
-/** @brief A buy's status and the balance after it (unchanged on failure). */
+/**
+ * @brief A buy's status and the balance after it (unchanged on failure).
+ *
+ * `price` is the price now in force; it is set only with `kPriceChanged`.
+ */
 struct BuyResult {
     BuyStatus status;
     std::int64_t balance;
+    int price = 0;
+};
+
+/** @brief Seconds in one UTC calendar day. */
+inline constexpr std::int64_t kSecondsPerDay = 86400;
+
+/** @brief 00:00 UTC of the day that holds `now_unix`. */
+constexpr std::int64_t UtcDayStart(std::int64_t now_unix) {
+    return now_unix - (now_unix % kSecondsPerDay);
+}
+
+/**
+ * @brief A repeatable reward: one amount, a cooldown between claims and a cap
+ *        per UTC day. `source` is the ledger source its rows are written under.
+ */
+struct RewardRule {
+    std::string source;
+    std::int64_t amount;
+    std::int64_t cooldown_s;
+    int daily_cap;
+};
+
+/** @brief The outcome of `EconomyService::GrantReward`. */
+enum class GrantStatus {
+    kOk,
+    kCooldown,
+    kDailyCap,
+    kNoAccount,
+};
+
+/**
+ * @brief A grant's status and the balance after it. `retry_at` is set on
+ *        `kCooldown` and `resets_at` on `kDailyCap` (unix seconds).
+ */
+struct GrantResult {
+    GrantStatus status;
+    std::int64_t balance = 0;
+    std::int64_t retry_at = 0;
+    std::int64_t resets_at = 0;
+};
+
+/** @brief How far `username` is through one `RewardRule` right now. */
+struct RewardState {
+    int claims_today;
+    std::int64_t next_at;
+    std::int64_t resets_at;
 };
 
 /** @brief One row of the most-bought ranking, with its public wishlist count. */
@@ -120,9 +171,33 @@ class EconomyService : public uni::avatar::IOwnership {
      * One transaction checks the catalogues, ownership and balance, then writes
      * the ledger row, the ownership row and the balance together. A replay of
      * `request_id` returns the stored balance with `kOk`.
+     *
+     * When `expected_price` is set and differs from the price in force, the
+     * buy charges nothing and returns `kPriceChanged` with the new price.
      */
     BuyResult Buy(const std::string& username, const std::string& item_id,
-                  const std::string& request_id, std::int64_t now);
+                  const std::string& request_id, std::int64_t now,
+                  std::optional<int> expected_price = std::nullopt);
+
+    /**
+     * @brief Credit `rule.amount` once per `request_id`, within the rule's
+     *        cooldown and daily cap.
+     *
+     * One transaction on the database worker checks, in order: the account, a
+     * replay of `(rule.source, request_id)` (returns `kOk` with the stored
+     * balance and no new credit), the daily cap (rows since 00:00 UTC) and the
+     * cooldown (newest row of the day), then writes the ledger row and balance.
+     */
+    GrantResult GrantReward(const std::string& username, const RewardRule& rule,
+                            const std::string& request_id, std::int64_t now);
+
+    /**
+     * @brief Claims made today and the next claim time under `rule`.
+     * @return `std::nullopt` when there is no account.
+     */
+    std::optional<RewardState> RewardStatus(const std::string& username,
+                                            const RewardRule& rule,
+                                            std::int64_t now) const;
 
     /**
      * @brief Ownership without payment, once per item.
@@ -169,6 +244,15 @@ class EconomyService : public uni::avatar::IOwnership {
      */
     bool SetCosmetic(const std::string& username, const std::string& slot,
                      const std::string& item_id);
+
+    /**
+     * @brief Take the item off `slot`, so the slot shows the default look.
+     *
+     * Clearing an empty slot succeeds. `slot` must be one of
+     * `EquippableCosmeticSlots()`.
+     * @return false for an unknown account or slot, or a database failure.
+     */
+    bool ClearCosmetic(const std::string& username, const std::string& slot);
 
     /**
      * @brief True for a starter item, a starter rule set or an owned

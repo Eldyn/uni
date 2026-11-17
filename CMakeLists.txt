@@ -254,10 +254,14 @@ if(UNI_BUILD_TESTS)
         ${TEST_SOURCES}
         src/avatar/catalogue.cpp
         src/avatar/rules.cpp
+        src/content/content_validate.cpp
+        src/content/content_store.cpp
+        src/content/content_boot.cpp
         src/avatar/loadout.cpp
         src/avatar/loadout_repository.cpp
         src/economy/economy_service.cpp
         src/economy/payout.cpp
+        src/economy/blanks_registry.cpp
         src/common/rate_limiter.cpp
         src/common/login_throttle.cpp
         src/common/lobby.cpp
@@ -319,6 +323,7 @@ if(UNI_BUILD_TESTS)
         src/controllers/stats_controller.cpp
         src/controllers/avatar_controller.cpp
         src/controllers/economy_controller.cpp
+        src/controllers/content_controller.cpp
         src/controllers/friend_controller.cpp
         src/controllers/chat_controller.cpp
         src/services/auth_service.cpp

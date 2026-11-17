@@ -1,8 +1,11 @@
 <!-- A marketplace hero tile: the item name top centre in Pypx thick, the art
      behind it, and the price bottom right with the Blank icon. A set or
-     collection prefers its wide hero image and falls back to the baked avatar
-     preview when the file is missing. The whole tile opens the purchase modal. -->
+     collection prefers its wide hero image, which has the title painted in,
+     so it draws no name text; it falls back to the baked avatar preview and
+     the name text when the file is missing. The whole tile opens the
+     purchase modal. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import AvatarSprite from "$components/common/AvatarSprite.svelte";
 	import PriceTag from "$components/shop/PriceTag.svelte";
 	import RarityFrame from "$components/shop/RarityFrame.svelte";
@@ -18,7 +21,7 @@
 		loadout,
 		onselect,
 		size = "small",
-		nowMs = Date.now()
+		nowMs = serverNow()
 	}: {
 		item: CatalogueItem;
 		owned: boolean;
@@ -48,6 +51,8 @@
 	/** The item whose hero image failed to load; it falls back to the avatar preview. */
 	let failedId = $state<string | null>(null);
 	const imageFailed = $derived(failedId === item.id);
+	/** A hero image has the item title painted in, so the tile draws no name. */
+	const showsHeroImage = $derived(isCollection && !imageFailed);
 
 	const avatarSize = $derived(size === "large" ? 192 : 96);
 </script>
@@ -55,7 +60,7 @@
 <article class="shop-hero" data-hero-id={item.id} data-featured-id={item.id} data-size={size}>
 	<RarityFrame rarity={item.rarity} class="hero-frame">
 		<span class="hero-art" aria-hidden="true">
-			{#if isCollection && !imageFailed}
+			{#if showsHeroImage}
 				<img
 					class="hero-image"
 					src={assetUrl(heroPath)}
@@ -70,7 +75,9 @@
 			{/if}
 		</span>
 
-		<span class="hero-name">{name}</span>
+		{#if !showsHeroImage}
+			<span class="hero-name">{name}</span>
+		{/if}
 
 		{#if owned}
 			<span class="hero-owned">{ownedLabel}</span>

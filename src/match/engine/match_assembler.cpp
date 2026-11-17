@@ -2,6 +2,7 @@
 
 #include "match/content_wiring.hpp"
 #include "match/engine/mutation_compiler.hpp"
+#include "match/cardschema/catalog.hpp"
 #include "match/engine/rule_context.hpp"
 #include "match/modload/mod_loader.hpp"
 #include "match/modload/rule_schema.hpp"
@@ -31,6 +32,42 @@
 
 namespace match::engine {
 namespace {
+
+/**
+ * @brief The opening hand size of `deck`, from its `deal` block over its
+ *        settings bag; 0 when the deck declares no deal.
+ *
+ * @return nullopt when the declared hand size does not resolve.
+ */
+std::optional<int> ResolveDeckHandSize(const modload::DeckDef& deck) {
+    if (!deck.deal.is_object()) return 0;
+    match::cardschema::DealSpec deal;
+    deal.declared = true;
+    deal.pointer = "/deal";
+    if (const auto size = deck.deal.find("hand_size"); size != deck.deal.end()) {
+        deal.hand_size = *size;
+    }
+    std::map<std::string, std::int64_t> settings;
+    if (deck.settings.is_object()) {
+        for (auto entry = deck.settings.begin(); entry != deck.settings.end(); ++entry) {
+            if (entry.value().is_number_integer()) {
+                settings[entry.key()] = entry.value().get<std::int64_t>();
+            }
+        }
+    }
+    std::vector<match::cardschema::Diagnostic> diagnostics;
+    const std::optional<int> resolved =
+        match::cardschema::ResolveHandSize(deal, deck.deck_id, settings, diagnostics);
+    if (!resolved.has_value()) {
+        for (const auto& diagnostic : diagnostics) {
+            Logger::Error("[Assembler] ", match::expr::FormatDiagnostic(diagnostic));
+        }
+    }
+    return resolved;
+}
+
+/** @brief Boolean card property: this kind may open the discard pile. */
+constexpr const char* kStarterProperty = "uni:starter";
 
 using nlohmann::json;
 
@@ -189,12 +226,6 @@ const modload::LoadedMod* FindLoadedMod(
     return nullptr;
 }
 
-/** @brief True when the card kind declares the (legacy numeric) `numbered`. */
-bool IsNumbered(const modload::CardDef& card) {
-    return std::find(card.tags.begin(), card.tags.end(), "numbered")
-        != card.tags.end();
-}
-
 /**
  * @brief Order the active mods by `requires`, then by mod identifier.
  *
@@ -283,6 +314,7 @@ resolver::SelectorContext ContextFromPayload(const ecs::HookPayload& payload) {
     resolver::SelectorContext context;
     context.self = PayloadEntity(payload.data, "player");
     context.target = PayloadEntity(payload.data, "target");
+    if (payload.hook.name == "play") context.attacker = context.self;
     context.responder = PayloadEntity(payload.data, "responder");
     context.card = PayloadEntity(payload.data, "card");
     context.in_card_context = context.card.has_value();
@@ -367,30 +399,51 @@ void ShufflePile(ecs::EntityStore& store, ecs::Entity pile, Rng& rng) {
     }
 }
 
-/** @brief Draw and deal `n` cards from `draw_pile` into `player`'s hand. */
-void DealCards(ecs::EntityStore& store, ecs::Entity draw_pile,
-               ecs::Entity player, int n) {
-    for (int i = 0; i < n; ++i) {
-        const std::optional<ecs::Entity> card = ops::DrawTop(store, draw_pile);
-        if (!card.has_value()) return;
-        ops::MoveCardToZone(
-            store, *card,
-            ecs::ZoneRef{ecs::ZoneKind::kHand, player});
+/** @brief Draw the top card of `draw_pile` into `player`'s hand. */
+bool DealOneCard(ecs::EntityStore& store, ecs::Entity draw_pile, ecs::Entity player) {
+    const std::optional<ecs::Entity> card = ops::DrawTop(store, draw_pile);
+    if (!card.has_value()) return false;
+    ops::MoveCardToZone(store, *card, ecs::ZoneRef{ecs::ZoneKind::kHand, player});
+    return true;
+}
+
+/**
+ * @brief Deal `hand_size` cards to every seat in seat order.
+ *
+ * `sequential` gives all of seat 0, then all of seat 1, and so on.
+ * `round_robin` gives one card per seat per pass. Either stops when the draw
+ * pile runs dry.
+ */
+void DealHands(ecs::EntityStore& store, ecs::Entity draw_pile,
+               const std::vector<ecs::Entity>& players, int hand_size,
+               std::string_view order) {
+    if (order == "round_robin") {
+        for (int pass = 0; pass < hand_size; ++pass) {
+            for (ecs::Entity player : players) {
+                if (!DealOneCard(store, draw_pile, player)) return;
+            }
+        }
+        return;
+    }
+    for (ecs::Entity player : players) {
+        for (int card = 0; card < hand_size; ++card) {
+            if (!DealOneCard(store, draw_pile, player)) return;
+        }
     }
 }
 
 /**
  * @brief Open the discard with a numeric starter and set the active type.
  *
- * Mirrors legacy `MatchInstance::Start`: take
- * the top-most numeric card from the draw pile, else the top card; the match
+ * Takes the top-most card from the draw pile whose kind sets the boolean
+ * property `uni:starter`, else the top card; the match
  * active type becomes that card's face colour.
  *
  * @return The starter card's kind id, or empty when the draw pile is empty.
  */
 std::string OpenDiscard(ecs::EntityStore& store, ecs::Entity draw_pile,
                         ecs::Entity discard_pile,
-                        const std::map<std::string, bool>& numbered) {
+                        const MatchRegistries& registries) {
     ecs::PileContents* draw = store.Get<ecs::PileContents>(draw_pile);
     if (draw == nullptr || draw->cards.empty()) return "";
 
@@ -399,8 +452,9 @@ std::string OpenDiscard(ecs::EntityStore& store, ecs::Entity draw_pile,
         const ecs::Entity card = draw->cards[i - 1];
         const ecs::CardIdentity* identity = store.Get<ecs::CardIdentity>(card);
         if (identity == nullptr) continue;
-        const auto it = numbered.find(identity->kind_id);
-        if (it != numbered.end() && it->second) {
+        const std::optional<nlohmann::json> flag = ops::CardPropertyValue(
+            store, &registries, card, kStarterProperty);
+        if (flag.has_value() && flag->is_boolean() && flag->get<bool>()) {
             starter = card;
             break;
         }
@@ -657,7 +711,6 @@ AssemblyContentResult MatchAssembler::PrepareContent(
             facts.value = card.face.label.value_or("");
             facts.tags = card.tags;
             content->card_facts[card.kind_id] = std::move(facts);
-            content->numbered[card.kind_id] = IsNumbered(card);
             active_cards.push_back(card);
         }
     }
@@ -871,10 +924,23 @@ AssemblyContentResult MatchAssembler::PrepareContent(
                     std::string event_name;
                     std::string phase;
                     if (modload::ResolveHook(entry.hook, event_name, phase)) {
+                        const cardschema::ModSchema rule_view =
+                            modload::RuleViewSchema(
+                                mod->card_schema, mod->manifest,
+                                [&active](const std::string& mod_id)
+                                    -> const cardschema::ModSchema* {
+                                    for (const modload::LoadedMod* candidate :
+                                         active) {
+                                        if (candidate->manifest.id == mod_id) {
+                                            return &candidate->card_schema;
+                                        }
+                                    }
+                                    return nullptr;
+                                });
                         rule_options.step_schema = modload::RuleSchema(
                             event_name, modload::SettingsSchema(mod->manifest),
-                            modload::CardPropertySchema(mod->card_schema),
-                            modload::CardSlotSchema(mod->card_schema),
+                            modload::CardPropertySchema(rule_view),
+                            modload::CardSlotSchema(rule_view),
                             match_properties);
                     }
                     system.graph = CompileMutations(entry.graph,
@@ -934,9 +1000,18 @@ AssemblyResult MatchAssembler::Assemble(
     if (options.players.empty()) {
         return fail("assembly.no_players", "no players seated");
     }
-    if (options.starting_cards < 0) {
-        return fail("assembly.starting_cards",
-                    "starting_cards must be non-negative");
+    // INFO: the opening hand size is the deck's own data (`deck.deal`), read
+    //       against the settings bag the match froze.
+    std::string deal_order = "sequential";
+    if (deck.deal.is_object()) {
+        const auto order = deck.deal.find("order");
+        if (order != deck.deal.end() && order->is_string()) {
+            deal_order = order->get<std::string>();
+        }
+    }
+    const std::optional<int> hand_size = ResolveDeckHandSize(deck);
+    if (!hand_size.has_value()) {
+        return fail("assembly.deal", "the deck's deal.hand_size does not resolve");
     }
 
     // INFO: validate the deck multiset against the frozen kind table and the
@@ -1086,11 +1161,10 @@ AssemblyResult MatchAssembler::Assemble(
             ShufflePile(store, reg.draw_pile, rng);
         }
     }
-    for (ecs::Entity player : reg.players) {
-        DealCards(store, reg.draw_pile, player, options.starting_cards);
-    }
+    DealHands(store, reg.draw_pile, reg.players, *hand_size, deal_order);
     const std::string starter =
-        OpenDiscard(store, reg.draw_pile, reg.discard_pile, frozen.numbered);
+        OpenDiscard(store, reg.draw_pile, reg.discard_pile,
+                    assembly->registries);
     if (!starter.empty()) {
         const auto facts = frozen.card_facts.find(starter);
         if (facts != frozen.card_facts.end()) {

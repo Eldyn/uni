@@ -2,6 +2,7 @@
 
 #include <match/engine/match_assembler.hpp>
 #include <match/modload/mod_loader.hpp>
+#include <match/modload/status_options.hpp>
 #include <match/ops/op_helpers.hpp>
 
 #include <algorithm>
@@ -52,7 +53,6 @@ const LoadedMod* FindMod(const LoadResult& load, const std::string& id) {
 
 MatchAssemblyOptions TwoPlayers() {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 1;
     for (int index = 0; index < 2; ++index) {
         MatchPlayerSpec spec;
@@ -180,8 +180,11 @@ TEST_CASE("uni rename: no shipped mod keeps a vanilla kind id") {
     }
 }
 
-TEST_CASE("uni rename: the draw debt status id reads uni:draw_debt") {
-    CHECK(match::ops::kDrawDebtStatusId == "uni:draw_debt");
+TEST_CASE("uni rename: shipped mods declare uni:draw_debt as the debt role") {
+    LoadResult load = LoadShippedMods();
+    REQUIRE(load.ok());
+    CHECK(DrawDebtStatusId(load.mods) == "uni:draw_debt");
+    CHECK(DrawDebtStatusId(std::vector<LoadedMod>{}).empty());
 }
 
 TEST_CASE("uni rename: a saved deck with vanilla kinds fails safely") {

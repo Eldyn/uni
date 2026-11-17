@@ -6,6 +6,11 @@ HttpRouter& HttpRouter::Get(const std::string& path, HttpHandler handler) {
     return *this;
 }
 
+HttpRouter& HttpRouter::Head(const std::string& path, HttpHandler handler) {
+    routes_.emplace_back("HEAD", path, std::move(handler));
+    return *this;
+}
+
 HttpRouter& HttpRouter::Post(const std::string& path, HttpHandler handler) {
     routes_.emplace_back("POST", path, std::move(handler));
     return *this;
@@ -66,6 +71,10 @@ void HttpRouter::Attach(AppHttp& app) {
 
         if (route.method == "GET") {
             app.get(route.path, [wrapped](AppResponse* res, AppRequest* req) {
+                wrapped(res, req);
+            });
+        } else if (route.method == "HEAD") {
+            app.head(route.path, [wrapped](AppResponse* res, AppRequest* req) {
                 wrapped(res, req);
             });
         } else if (route.method == "POST") {

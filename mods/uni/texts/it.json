@@ -202,5 +202,7 @@
   "uni:log.color_red": "rosso",
   "uni:log.color_yellow": "giallo",
   "uni:log.color_green": "verde",
-  "uni:log.color_blue": "blu"
+  "uni:log.color_blue": "blu",
+  "uni:setting.starting_cards.label": "Numero di carte iniziali",
+  "uni:setting.starting_cards.unit": "{count} carte"
 }

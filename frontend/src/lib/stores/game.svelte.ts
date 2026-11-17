@@ -38,6 +38,7 @@ import type { CardBus } from "$components/game/card-bus.svelte";
 import { bindingOnlyBeat, mapMatchEventPacket, type MatchEventBeat } from "./matchEventMap";
 import { bindingRegistry } from "$lib/presentation/eventBindings";
 import { storeModTexts } from "$lib/stores/modTexts.svelte";
+import { storeDeckCatalog } from "$lib/stores/deckCatalog.svelte";
 import { storeModGlossary } from "$lib/stores/modGlossary.svelte";
 import { storeModSounds } from "$lib/stores/modSounds.svelte";
 import { parseLoadout } from "$lib/avatar/loadoutSchema";
@@ -371,6 +372,29 @@ function holdsDrawDebt(player: { statuses?: unknown[] } | null): boolean {
  * @class StoreGame
  * @brief Synchronizes the frontend state with the server Game Engine in real time.
  */
+/**
+ * @brief Analytics params for the lobby-visible deck settings of the deck.
+ *
+ * The deck's mods declare which settings the lobby edits (`setting_decls` in the
+ * deck catalog), so no setting is named here. A param is `deck_setting_<mod>_<id>`.
+ */
+function deckSettingParams(
+	deck: { id?: string; namespace?: string; settings?: Record<string, number> } | undefined
+): Record<string, number> {
+	if (!deck?.id) return {};
+	const entry = storeDeckCatalog.decks.find(
+		(candidate) => candidate.id === deck.id || candidate.id === `${deck.namespace ?? ""}:${deck.id}`
+	);
+	const params: Record<string, number> = {};
+	for (const decl of entry?.setting_decls ?? []) {
+		const value = deck.settings?.[decl.key];
+		if (typeof value === "number") {
+			params[`deck_setting_${decl.key.replace(/[^a-z0-9]/gi, "_")}`.slice(0, 40)] = value;
+		}
+	}
+	return params;
+}
+
 class StoreGame implements SessionStore {
 	/** The current state of the match (players, deck, cards on the table). */
 	state = $state<GameState | null>(null);
@@ -929,7 +953,7 @@ class StoreGame implements SessionStore {
 					match_key: storeLobby.matchKey ?? undefined,
 					mods: active_mods.join(",") || "none",
 					mod_count: active_mods.length,
-					starting_cards: s?.starting_cards,
+					...deckSettingParams(s?.deck),
 					turn_time_limit_ms: s?.turn_time_limit_ms,
 					bot_count: s?.bot_count,
 					bot_mode: s?.bot_mode,

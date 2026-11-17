@@ -92,7 +92,6 @@ bool LoadContent(Content& out) {
 std::unique_ptr<MatchInstance> MakeEngine(Content& content, int players,
                                           uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = seed;
     for (int i = 0; i < players; ++i) {
         MatchPlayerSpec spec;
@@ -129,7 +128,6 @@ std::unique_ptr<MatchInstance> MakeEngineFrom(
     const std::shared_ptr<const match::engine::AssemblyContent>& content,
     const DeckDef& deck, int players, uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = seed;
     for (int i = 0; i < players; ++i) {
         MatchPlayerSpec spec;
@@ -1474,7 +1472,8 @@ TEST_CASE("match session: a scene sets colour, turn owner, direction and debt") 
         session.Engine().FindPlayer("player2");
     REQUIRE(victim.has_value());
     const ecs::Status* debt = match::status::Find(
-        store, *victim, match::ops::kDrawDebtStatusId);
+        store, *victim,
+        match::ops::DrawDebtStatusId(&session.Engine().Registries()));
     REQUIRE(debt != nullptr);
     CHECK(debt->magnitude == 2);
 }

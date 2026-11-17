@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/cardschema/model.hpp>
 #include <match/ecs/compact_card.hpp>
 #include <match/ecs/components.hpp>
@@ -100,7 +102,6 @@ bool LoadContent(Content& out) {
 std::unique_ptr<MatchInstance> MakeEngine(Content& content, int players,
                                           uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = seed;
     for (int i = 0; i < players; ++i) {
         MatchPlayerSpec spec;
@@ -117,6 +118,27 @@ std::unique_ptr<MatchInstance> MakeEngine(Content& content, int players,
 AppWebSocket* PlayerSocket(int index) {
     return reinterpret_cast<AppWebSocket*>(
         static_cast<std::uintptr_t>(0x200 + index));
+}
+
+BotHandCard PriorityCard(uint32_t bits, std::string color, std::string value,
+                         int32_t bot_priority) {
+    BotHandCard card;
+    card.bits = bits;
+    card.color = std::move(color);
+    card.value = std::move(value);
+    card.can_play = true;
+    card.bot_priority = bot_priority;
+    return card;
+}
+
+BotHandCard HeldCard(uint32_t bits, std::string color, std::string value) {
+    BotHandCard card;
+    card.bits = bits;
+    card.color = std::move(color);
+    card.value = std::move(value);
+    card.can_play = true;
+    card.bot_hold = true;
+    return card;
 }
 
 BotHandCard Card(uint32_t bits, std::string color, std::string value) {
@@ -229,7 +251,7 @@ TEST_CASE("bot policy: choose_color is the most common hand colour") {
     BotView view = View("bot0");
     view.prompt_kind = "choose_color";
     view.hand = {Card(1, "red", "1"), Card(2, "blue", "2"),
-                 Card(3, "red", "3"), Card(4, "white", "jolly")};
+                 Card(3, "red", "3"), HeldCard(4, "white", "jolly")};
     CHECK(policy.ChoosePrompt(view) == json("red"));
 
     // INFO: the enum filters the hand - an undeclared colour never wins even
@@ -240,7 +262,7 @@ TEST_CASE("bot policy: choose_color is the most common hand colour") {
 
     // INFO: wilds carry no chosen colour; an all-wild hand falls back to the
     //       enum's first member.
-    view.hand = {Card(8, "white", "jolly")};
+    view.hand = {HeldCard(8, "white", "jolly")};
     CHECK(policy.ChoosePrompt(view) == json("red"));
 
     // INFO: the constructor installs no enum of its own. Without an injected
@@ -383,7 +405,7 @@ TEST_CASE("bot policy: window response is deterministic and ~20%") {
     BotView view = View(name);
     view.window_open = true;
     view.is_responder = true;
-    view.hand = {Card(11, "red", "skip"), Card(12, "blue", "+2")};
+    view.hand = {PriorityCard(11, "red", "skip", 1), PriorityCard(12, "blue", "+2", 3)};
 
     int responded = 0;
     int first_responded_window = -1;
@@ -529,15 +551,13 @@ struct HeldDraw {
 bool OpenHeldDraw(HeldDraw& out) {
     if (!LoadContent(out.content)) return false;
     MatchAssemblyOptions options;
-    options.starting_cards = 5;
     options.seed = 7;
     for (int index = 0; index < 2; ++index) {
         MatchPlayerSpec spec;
         spec.username = "bot" + std::to_string(index);
         options.players.push_back(spec);
     }
-    AssemblyResult result = MatchAssembler::Assemble(
-        out.content.mods, out.content.classic, options);
+    AssemblyResult result = MatchAssembler::Assemble(out.content.mods, match::testing::WithHandSize(out.content.classic, 5), options);
     REQUIRE_MESSAGE(result.ok(), AssemblyMessage(result));
     auto engine = std::make_unique<MatchInstance>(std::move(result.assembly));
     MatchInstance& raw = *engine;
@@ -594,7 +614,6 @@ bool OpenDebtGroup(DebtGroup& group) {
     if (!LoadContent(group.content)) return false;
     group.content.classic.mods = {"uni", "jump_in", "draw_stacking"};
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int index = 0; index < 3; ++index) {
         MatchPlayerSpec spec;
@@ -694,7 +713,6 @@ TEST_CASE("bot policy: nobody passes a jump_in-only window") {
     content.classic.mods = {"uni", "jump_in"};
     StepClock clock;
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int index = 0; index < 3; ++index) {
         MatchPlayerSpec spec;
@@ -940,4 +958,33 @@ TEST_CASE("scripted: a mismatched answer pops and a later answer runs") {
 
     CHECK_EQ(policy.ChoosePrompt(view), json(true));
     CHECK((*queues)["bot0"].empty());
+}
+
+TEST_CASE("bot policy: window responses rank by their declared bot priority") {
+    HeuristicBotPolicy policy(999, {});
+    BotView view = View("bot0");
+    view.window_open = true;
+    view.is_responder = true;
+    view.hand = {Card(1, "red", "5"), PriorityCard(2, "red", "reskinned", 1),
+                 PriorityCard(3, "blue", "reskinned", 3),
+                 PriorityCard(4, "white", "reskinned", 5)};
+
+    std::vector<uint32_t> offered;
+    for (uint64_t window_id = 0; window_id < 200 && offered.empty();
+         ++window_id) {
+        view.window_id = window_id;
+        offered = policy.ChooseWindowResponses(view);
+    }
+    REQUIRE(offered.size() == 4);
+    CHECK(offered == std::vector<uint32_t>{4, 3, 2, 1});
+
+    view.hand[2].bot_priority = 9;
+    view.window_id = 0;
+    for (uint64_t window_id = 0; window_id < 200; ++window_id) {
+        view.window_id = window_id;
+        offered = policy.ChooseWindowResponses(view);
+        if (!offered.empty()) break;
+    }
+    REQUIRE_FALSE(offered.empty());
+    CHECK(offered.front() == 3u);
 }

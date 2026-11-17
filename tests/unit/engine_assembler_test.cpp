@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/engine/match_assembler.hpp>
 #include <match/ecs/compact_card.hpp>
 #include <match/modload/mod_loader.hpp>
@@ -68,10 +70,8 @@ bool LoadContent(Content& out) {
     return !out.classic.deck_id.empty();
 }
 
-MatchAssemblyOptions Players(int count, int starting_cards,
-                             uint64_t seed) {
+MatchAssemblyOptions Players(int count, uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = starting_cards;
     options.seed = seed;
     for (int i = 0; i < count; ++i) {
         MatchPlayerSpec spec;
@@ -145,9 +145,7 @@ TEST_CASE("engine assembler: classic deck builds entities and hands") {
     REQUIRE(LoadContent(content));
 
     AssemblyResult result =
-        MatchAssembler::Assemble(content.mods, content.classic,
-                                 Players(/*count=*/4, /*cards=*/7,
-                                         /*seed=*/42));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(content.classic, /*cards=*/7), Players(/*count=*/4, /*seed=*/42));
     REQUIRE_MESSAGE(result.ok(), AssemblyMessage(result));
     MatchAssembly& assembly = *result.assembly;
 
@@ -178,8 +176,7 @@ TEST_CASE("engine assembler: kind table and CompactCardV2 round-trip") {
     Content content;
     REQUIRE(LoadContent(content));
     AssemblyResult result =
-        MatchAssembler::Assemble(content.mods, content.classic,
-                                 Players(2, 7, 7));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(content.classic, 7), Players(2, 7));
     REQUIRE(result.ok());
     MatchAssembly& assembly = *result.assembly;
     const MatchRegistries& reg = assembly.registries;
@@ -224,11 +221,9 @@ TEST_CASE("engine assembler: same seed assembles identically") {
     Content content;
     REQUIRE(LoadContent(content));
     AssemblyResult a =
-        MatchAssembler::Assemble(content.mods, content.classic,
-                                 Players(4, 7, 123456789));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(content.classic, 7), Players(4, 123456789));
     AssemblyResult b =
-        MatchAssembler::Assemble(content.mods, content.classic,
-                                 Players(4, 7, 123456789));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(content.classic, 7), Players(4, 123456789));
     REQUIRE(a.ok());
     REQUIRE(b.ok());
 
@@ -254,13 +249,12 @@ TEST_CASE("engine assembler: matches share prepared content, not entities") {
         MatchAssembler::PrepareContent(content.mods, content.classic);
     REQUIRE(prepared.ok());
 
-    MatchAssemblyOptions second_options = Players(2, 7, 222);
+    MatchAssemblyOptions second_options = Players(2, 222);
     second_options.players[0].username = "other0";
     second_options.players[1].username = "other1";
 
     AssemblyResult first =
-        MatchAssembler::Assemble(prepared.content, content.classic,
-                                 Players(2, 7, 111));
+        MatchAssembler::Assemble(prepared.content, match::testing::WithHandSize(content.classic, 7), Players(2, 111));
     AssemblyResult second =
         MatchAssembler::Assemble(prepared.content, content.classic,
                                  second_options);
@@ -283,8 +277,7 @@ TEST_CASE("engine assembler: matches share prepared content, not entities") {
           != second.assembly->registries.players.data());
 
     AssemblyResult legacy =
-        MatchAssembler::Assemble(content.mods, content.classic,
-                                 Players(2, 7, 333));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(content.classic, 7), Players(2, 333));
     REQUIRE_MESSAGE(legacy.ok(), AssemblyMessage(legacy));
 }
 
@@ -293,8 +286,7 @@ TEST_CASE("engine assembler: RNG seeding is explicit and deterministic") {
     REQUIRE(LoadContent(content));
 
     AssemblyResult first =
-        MatchAssembler::Assemble(content.mods, content.classic,
-                                 Players(2, 7, 987654321));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(content.classic, 7), Players(2, 987654321));
     REQUIRE(first.ok());
     const ecs::RngState* state = first.assembly->store.Get<ecs::RngState>(
         first.assembly->registries.match);
@@ -307,8 +299,7 @@ TEST_CASE("engine assembler: RNG seeding is explicit and deterministic") {
     CHECK(meta->rng_seed == 987654321u);
 
     AssemblyResult other =
-        MatchAssembler::Assemble(content.mods, content.classic,
-                                 Players(2, 7, 111));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(content.classic, 7), Players(2, 111));
     REQUIRE(other.ok());
     const ecs::RngState* other_state = other.assembly->store.Get<ecs::RngState>(
         other.assembly->registries.match);
@@ -321,8 +312,7 @@ TEST_CASE("engine assembler: installs uni restriction entries") {
     Content content;
     REQUIRE(LoadContent(content));
     AssemblyResult result =
-        MatchAssembler::Assemble(content.mods, content.classic,
-                                 Players(4, 7, 5));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(content.classic, 7), Players(4, 5));
     REQUIRE(result.ok());
 
     const ecs::PlayRestriction* pipeline =
@@ -369,11 +359,9 @@ TEST_CASE("engine assembler: per-match card tags are isolated") {
     mod_b.manifest = SynthManifest("mod_b");
     mod_b.cards.push_back(SynthCard("mod_b", {"beta"}));
 
-    AssemblyResult a = MatchAssembler::Assemble({mod_a}, SynthDeck("mod_a"),
-                                                Players(2, 3, 1));
+    AssemblyResult a = MatchAssembler::Assemble({mod_a}, match::testing::WithHandSize(SynthDeck("mod_a"), 3), Players(2, 1));
     REQUIRE_MESSAGE(a.ok(), AssemblyMessage(a));
-    AssemblyResult b = MatchAssembler::Assemble({mod_b}, SynthDeck("mod_b"),
-                                                Players(2, 3, 2));
+    AssemblyResult b = MatchAssembler::Assemble({mod_b}, match::testing::WithHandSize(SynthDeck("mod_b"), 3), Players(2, 2));
     REQUIRE_MESSAGE(b.ok(), AssemblyMessage(b));
 
     CHECK(match::ops::CardHasTag(&a.assembly->registries, "mod_a:card",
@@ -386,6 +374,65 @@ TEST_CASE("engine assembler: per-match card tags are isolated") {
                                        "alpha"));
 }
 
+namespace {
+
+/** @brief The wire ids of `seat`'s hand, in the order the cards were dealt. */
+std::vector<uint32_t> DealtHand(const AssemblyResult& result, std::size_t seat) {
+    const ecs::Entity player = result.assembly->registries.players[seat];
+    std::vector<uint32_t> bits;
+    for (const ecs::Entity card : match::ops::HandOf(result.assembly->store, player)) {
+        bits.push_back(result.assembly->registries.CardId(card)->bits);
+    }
+    return bits;
+}
+
+}  // namespace
+
+TEST_CASE("engine assembler: the deal order decides who holds which dealt card") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    DeckDef sequential = match::testing::WithHandSize(content.classic, 2);
+    DeckDef round_robin = sequential;
+    round_robin.deal["order"] = "round_robin";
+
+    AssemblyResult first = MatchAssembler::Assemble(content.mods, sequential, Players(2, 31));
+    AssemblyResult second = MatchAssembler::Assemble(content.mods, round_robin, Players(2, 31));
+    REQUIRE_MESSAGE(first.ok(), AssemblyMessage(first));
+    REQUIRE_MESSAGE(second.ok(), AssemblyMessage(second));
+
+    // INFO: the same seed shuffles the same pile. Sequential deals c0 c1 to
+    //       seat 0 and c2 c3 to seat 1; round robin deals c0 c2 and c1 c3.
+    const std::vector<uint32_t> s0 = DealtHand(first, 0);
+    const std::vector<uint32_t> s1 = DealtHand(first, 1);
+    REQUIRE(s0.size() == 2);
+    REQUIRE(s1.size() == 2);
+    CHECK(DealtHand(second, 0) == std::vector<uint32_t>{s0[0], s1[0]});
+    CHECK(DealtHand(second, 1) == std::vector<uint32_t>{s0[1], s1[1]});
+}
+
+TEST_CASE("engine assembler: a deck without a deal block deals no cards") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    DeckDef deck = content.classic;
+    deck.deal = nlohmann::json();
+
+    AssemblyResult result = MatchAssembler::Assemble(content.mods, deck, Players(2, 5));
+    REQUIRE_MESSAGE(result.ok(), AssemblyMessage(result));
+    CHECK(DealtHand(result, 0).empty());
+    CHECK(DealtHand(result, 1).empty());
+}
+
+TEST_CASE("engine assembler: a deal that does not resolve fails assembly") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    DeckDef deck = content.classic;
+    deck.deal = nlohmann::json{{"hand_size", "@settings.uni:no_such_setting"}};
+
+    AssemblyResult result = MatchAssembler::Assemble(content.mods, deck, Players(2, 5));
+    CHECK_FALSE(result.ok());
+    CHECK(AssemblyMessage(result).find("deal") != std::string::npos);
+}
+
 TEST_CASE("engine assembler: all active mods subscribe restrictions") {
     Content content;
     REQUIRE(LoadContent(content));
@@ -393,7 +440,7 @@ TEST_CASE("engine assembler: all active mods subscribe restrictions") {
     deck.mods = {"uni", "jump_in", "no_bluffing"};
 
     AssemblyResult result =
-        MatchAssembler::Assemble(content.mods, deck, Players(4, 7, 3));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(deck, 7), Players(4, 3));
     REQUIRE_MESSAGE(result.ok(), AssemblyMessage(result));
     const ecs::PlayRestriction* pipeline =
         result.assembly->store.Get<ecs::PlayRestriction>(
@@ -419,7 +466,7 @@ TEST_CASE("engine assembler: enforces index-space bounds") {
         DeckDef deck = content.classic;
         deck.cards = {{"uni:red_5", 4097}};
         AssemblyResult result =
-            MatchAssembler::Assemble(content.mods, deck, Players(2, 7, 1));
+            MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(deck, 7), Players(2, 1));
         CHECK_FALSE(result.ok());
         REQUIRE(result.error.has_value());
         CHECK(result.error->check == "assembly.copy_count");
@@ -428,7 +475,7 @@ TEST_CASE("engine assembler: enforces index-space bounds") {
         DeckDef deck = content.classic;
         deck.cards = {{"uni:not_a_card", 1}};
         AssemblyResult result =
-            MatchAssembler::Assemble(content.mods, deck, Players(2, 7, 1));
+            MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(deck, 7), Players(2, 1));
         CHECK_FALSE(result.ok());
         REQUIRE(result.error.has_value());
         CHECK(result.error->check == "assembly.unknown_kind");
@@ -437,7 +484,7 @@ TEST_CASE("engine assembler: enforces index-space bounds") {
         DeckDef deck = content.classic;
         deck.mods = {"ghost"};
         AssemblyResult result =
-            MatchAssembler::Assemble(content.mods, deck, Players(2, 7, 1));
+            MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(deck, 7), Players(2, 1));
         CHECK_FALSE(result.ok());
         REQUIRE(result.error.has_value());
         CHECK(result.error->check == "assembly.unknown_mod");

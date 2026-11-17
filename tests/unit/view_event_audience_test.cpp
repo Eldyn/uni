@@ -87,7 +87,6 @@ std::unique_ptr<MatchInstance> MakeEngine(Content& content,
                                           uint64_t seed,
                                           uint32_t race_target = 0) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.race_target = race_target;
     options.seed = seed;
     for (std::size_t index = 0; index < players; ++index) {

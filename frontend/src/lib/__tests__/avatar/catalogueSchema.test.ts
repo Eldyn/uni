@@ -63,6 +63,20 @@ function items(catalogue: Record<string, unknown>): Record<string, unknown>[] {
 	return catalogue.items as Record<string, unknown>[];
 }
 
+function addPaidItem(catalogue: Record<string, unknown>): Record<string, unknown> {
+	const paid = {
+		id: "uni:eyes_paid",
+		slot: "eyes",
+		name: "Paid eyes",
+		asset: { kind: "strip", path: "eyes/uni_eyes_paid.png" },
+		regions: 1,
+		rarity: "common",
+		price: 100
+	};
+	items(catalogue).push(paid);
+	return paid;
+}
+
 describe("parseCatalogue", () => {
 	it("keeps a secret item's hint so the shop can leave it out", () => {
 		const raw = validCatalogue();
@@ -325,6 +339,98 @@ describe("parseCatalogue", () => {
 		expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
 	});
 
+	describe("dates the server also checks", () => {
+		const badDates = [
+			"2026-02-30T00:00:00Z",
+			"2026-01-01T24:00:00Z",
+			"2026-01-01",
+			"2026-01-01T00:00:00.000Z",
+			"2026-01-01T00:00:00+01:00",
+			"tomorrow"
+		];
+
+		for (const field of ["available_from", "available_until", "added"]) {
+			it.each(badDates)(`rejects ${field} %s`, (value) => {
+				const catalogue = validCatalogue();
+				items(catalogue)[1][field] = value;
+				expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
+			});
+
+			it(`accepts a strict ${field}`, () => {
+				const catalogue = validCatalogue();
+				items(catalogue)[1][field] = "2026-12-01T00:00:00Z";
+				expect(() => parseCatalogue(catalogue)).not.toThrow();
+			});
+		}
+	});
+
+	it("accepts a content-addressed asset path", () => {
+		const catalogue = validCatalogue();
+		items(catalogue)[1].asset = {
+			...(items(catalogue)[1].asset as object),
+			path: `content:${"a".repeat(64)}`
+		};
+		expect(() => parseCatalogue(catalogue)).not.toThrow();
+	});
+
+	describe("secret", () => {
+		it.each([null, true, {}, { hint: 3 }, "hint"])("rejects secret %j", (value) => {
+			const catalogue = validCatalogue();
+			items(catalogue)[1].secret = value;
+			expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
+		});
+	});
+
+	describe("min_client and requires", () => {
+		it("accepts both on an item and a palette", () => {
+			const catalogue = validCatalogue();
+			const paid = addPaidItem(catalogue);
+			paid.min_client = "0.7.0";
+			paid.requires = ["neon"];
+			const palettes = catalogue.palettes as Record<string, unknown>[];
+			palettes.push({
+				id: "uni:neon",
+				name: "Neon",
+				price: 250,
+				min_client: "1.0.12",
+				requires: ["neon"],
+				swatches: [{ id: "uni:neon_green", hex: "#00ff00" }]
+			});
+			expect(() => parseCatalogue(catalogue)).not.toThrow();
+		});
+
+		it.each(["0.7", "v0.7.0", "0.7.0-rc.1", "0.7.0 ", 7, null])(
+			"rejects min_client %j",
+			(value) => {
+				const catalogue = validCatalogue();
+				addPaidItem(catalogue).min_client = value;
+				expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
+			}
+		);
+
+		it.each([[[["neon", ""]]], ["neon"], [[3]], [null]])("rejects requires %j", (value) => {
+			const catalogue = validCatalogue();
+			addPaidItem(catalogue).requires = value;
+			expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
+		});
+
+		it("rejects both on a starter item", () => {
+			for (const gate of [{ min_client: "0.7.0" }, { requires: ["neon"] }]) {
+				const catalogue = validCatalogue();
+				Object.assign(items(catalogue)[0], gate);
+				expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
+			}
+		});
+
+		it("rejects both on a starter palette", () => {
+			const catalogue = validCatalogue();
+			Object.assign((catalogue.palettes as Record<string, unknown>[])[0], {
+				min_client: "0.7.0"
+			});
+			expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
+		});
+	});
+
 	it("rejects a swatch id duplicated across palettes", () => {
 		const catalogue = validCatalogue();
 		const palettes = catalogue.palettes as unknown[];
@@ -561,5 +667,80 @@ describe("swatch metadata", () => {
 		const catalogue = validCatalogue();
 		swatches(catalogue)[0].pattern = "checker";
 		expect(() => parseCatalogue(catalogue)).toThrow(ZodError);
+	});
+});
+
+describe("card face skin faces", () => {
+	const CONTENT_HASH = "a".repeat(64);
+
+	function withCardFace(asset: Record<string, unknown>, slot = "card_face") {
+		const catalogue = validCatalogue();
+		(catalogue.items as unknown[]).push({
+			id: "uni:card_face_test",
+			slot,
+			name: "Test",
+			asset: {
+				kind: "still",
+				bob: [
+					[0, 0],
+					[0, 0],
+					[0, 0],
+					[0, 0],
+					[0, 0]
+				],
+				...asset
+			},
+			regions: 0,
+			tint: "none",
+			rarity: "rare",
+			price: 400
+		});
+		return catalogue;
+	}
+
+	function parsedFaces(catalogue: Record<string, unknown>) {
+		const item = parseCatalogue(catalogue).items.find((entry) => entry.id === "uni:card_face_test");
+		return item?.asset.kind === "still" ? item.asset.faces : undefined;
+	}
+
+	it("keeps per-face art for value and layer faces", () => {
+		const faces = {
+			"7": "cards/skins/test/7.png",
+			"+2": "cards/skins/test/plus_two.png",
+			jolly_draw4: `content:${CONTENT_HASH}`,
+			background: "cards/skins/test/background.png"
+		};
+		expect(parsedFaces(withCardFace({ path: "cards", faces }))).toEqual(faces);
+	});
+
+	it("keeps a skin without faces", () => {
+		expect(parsedFaces(withCardFace({ path: "cards/skins/test" }))).toBeUndefined();
+	});
+
+	it("rejects an unknown face name", () => {
+		const faces = { draw_two: "cards/skins/test/plus_two.png" };
+		expect(() => parseCatalogue(withCardFace({ path: "cards", faces }))).toThrow(ZodError);
+	});
+
+	it("rejects an empty faces object", () => {
+		expect(() => parseCatalogue(withCardFace({ path: "cards", faces: {} }))).toThrow(ZodError);
+	});
+
+	it.each([
+		["not a png", "cards/skins/test/7.webp"],
+		["absolute", "/cards/skins/test/7.png"],
+		["parent", "cards/../7.png"],
+		["short hash", "content:abc"],
+		["not a string", 7]
+	])("rejects a face path that is %s", (_label, path) => {
+		const faces = { "7": path };
+		expect(() => parseCatalogue(withCardFace({ path: "cards", faces }))).toThrow(ZodError);
+	});
+
+	it("rejects faces on a slot other than card_face", () => {
+		const faces = { "7": "cards/skins/test/7.png" };
+		expect(() =>
+			parseCatalogue(withCardFace({ path: "cards/backs/stars.png", faces }, "card_back"))
+		).toThrow(ZodError);
 	});
 });

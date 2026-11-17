@@ -142,7 +142,6 @@ constexpr int64_t kStalledStepMs = 1000;
 std::unique_ptr<MatchInstance> MakeEngine(Content& content, uint64_t seed,
                                           FakeClock& clock) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = seed;
     for (const char* name : {"bot0", "bot1", "bot2"}) {
         MatchPlayerSpec spec;
@@ -240,7 +239,7 @@ ScanReport PlayAndScanEveryone(uint64_t seed,
     FakeBroadcaster fake;
     ScanReport report;
     session.BindViewer("watcher", SocketOf(3));
-    HeuristicBotPolicy policy(12345, {});
+    HeuristicBotPolicy policy(12345, session.PromptSchemas());
 
     const auto scan_all = [&]() {
         for (Recipient& recipient : recipients) {

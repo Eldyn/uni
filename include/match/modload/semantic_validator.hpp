@@ -2,6 +2,7 @@
 
 #include "match/modload/artifacts.hpp"
 #include "match/modload/restriction.hpp"
+#include "match/modload/rule_schema.hpp"
 
 #include <array>
 #include <map>
@@ -153,13 +154,17 @@ class SemanticValidator {
      *
      * @return Errors of the first failing check; empty when valid.
      */
-    std::vector<LoadError> ValidateMod(const LoadedMod& mod) const;
+    std::vector<LoadError> ValidateMod(
+        const LoadedMod& mod,
+        const ModSchemaLookup* required_schemas = nullptr) const;
 
     /**
      * @brief The warnings of the checks for one mod (a binding that reads a
      *        field with a partial audience). A warning never removes a mod.
      */
-    std::vector<LoadWarning> WarningsOf(const LoadedMod& mod) const;
+    std::vector<LoadWarning> WarningsOf(
+        const LoadedMod& mod,
+        const ModSchemaLookup* required_schemas = nullptr) const;
 
     /**
      * @brief The warnings of a whole active set, including cross-mod tag

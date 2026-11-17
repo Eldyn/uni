@@ -25,8 +25,10 @@ namespace {
 
 using nlohmann::json;
 
-/** @brief Last-resort colour when the hand and the schema offer none. */
-constexpr char kFallbackColor[] = "red";
+/** @brief Card property: how strongly the bot prefers this card in a window. */
+constexpr const char* kBotPriorityProperty = "uni:bot_priority";
+/** @brief Card property: the bot plays this card only when nothing else is legal. */
+constexpr const char* kBotHoldProperty = "uni:bot_hold";
 
 /** @brief FNV-1a over a username, for the deterministic window roll. */
 uint64_t HashName(const std::string& name) {
@@ -99,7 +101,7 @@ std::string PickMostCommonColor(const std::vector<BotHandCard>& hand,
     std::vector<std::string> order;
     std::map<std::string, int> counts;
     for (const BotHandCard& card : hand) {
-        if (card.color.empty() || card.kind.find("wild") != std::string::npos) continue;
+        if (card.color.empty() || card.bot_hold) continue;
         if (has_enum && !EnumContains(schema, card.color)) continue;
         if (counts.find(card.color) == counts.end()) {
             order.push_back(card.color);
@@ -118,7 +120,7 @@ std::string PickMostCommonColor(const std::vector<BotHandCard>& hand,
     if (!best.empty()) return best;
 
     const std::string fallback = FirstEnumMember(schema);
-    return fallback.empty() ? std::string(kFallbackColor) : fallback;
+    return fallback;
 }
 
 /**
@@ -259,14 +261,10 @@ json YesNoAnswer(const json& payload) {
 /**
  * @brief Preference score for a window response candidate.
  *
- * Draw penalties punish hardest, then skip/reverse, then everything else.
- * `wild_draw4` is the strongest stack; `draw2` next.
+ * A higher `uni:bot_priority` ranks first; a card that declares none scores 1.
  */
 int WindowCandidateScore(const BotHandCard& card) {
-    if (card.value == "jolly_draw4") return 4;
-    if (card.value == "+2") return 3;
-    if (card.value == "skip" || card.value == "reverse") return 2;
-    return 1;
+    return 1 + card.bot_priority;
 }
 
 }  // namespace
@@ -393,7 +391,7 @@ std::optional<uint32_t> HeuristicBotPolicy::ChoosePlay(const BotView& view) {
     std::optional<uint32_t> wild;
     for (const BotHandCard& card : view.hand) {
         if (!card.can_play) continue;
-        if (card.kind.find("wild") == std::string::npos) return card.bits;
+        if (!card.bot_hold) return card.bits;
         if (!wild.has_value()) wild = card.bits;
     }
     return wild;
@@ -481,6 +479,23 @@ BotView BuildBotView(const MatchSession& session, const std::string& username) {
             card.color = entry.value("color", std::string());
             card.value = entry.value("value", std::string());
             card.can_play = entry.value("can_play", false);
+            const match::ecs::CompactCardV2 identity{card.bits};
+            if (const auto entity =
+                    session.Engine().Registries().CardEntity(identity)) {
+                const match::engine::MatchInstance& engine = session.Engine();
+                const auto read = [&](const char* property) {
+                    return match::ops::CardPropertyValue(
+                        engine.Store(), &engine.Registries(), *entity, property);
+                };
+                if (const auto priority = read(kBotPriorityProperty);
+                    priority.has_value() && priority->is_number_integer()) {
+                    card.bot_priority = priority->get<int32_t>();
+                }
+                if (const auto hold = read(kBotHoldProperty);
+                    hold.has_value() && hold->is_boolean()) {
+                    card.bot_hold = hold->get<bool>();
+                }
+            }
             view.hand.push_back(card);
         }
     }

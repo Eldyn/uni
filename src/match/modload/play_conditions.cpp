@@ -65,12 +65,6 @@ bool HasTag(const std::vector<std::string>& tags, const std::string& tag) {
     return std::find(tags.begin(), tags.end(), tag) != tags.end();
 }
 
-/** @brief Wild cards carry the `wild` tag. */
-bool IsWild(const PlayCardFacts& facts) {
-    return std::find(facts.tags.begin(), facts.tags.end(), "wild")
-           != facts.tags.end();
-}
-
 /** @brief Resolve the attempted card's facts; false when unknown/unbound. */
 bool ResolveAttempted(const PlayAttempt& attempt, const PlayCardLookup& lookup,
                       PlayCardFacts& out) {
@@ -138,14 +132,32 @@ bool HoldsActiveColor(const PlayAttempt& attempt,
     return false;
 }
 
+/**
+ * @brief Evaluate a composition group against the same attempt.
+ *
+ * A group body is a non-empty array of conditions. `all_of` is AND, `any_of`
+ * is OR and `none_of` is NOT OR. A malformed body is fail-safe false.
+ */
+bool EvaluateGroup(ConditionGroupKind group, const json& body,
+                   const PlayAttempt& attempt,
+                   const PlayCardLookup& lookup) {
+    if (!body.is_array() || body.empty()) return false;
+    for (const json& child : body) {
+        const bool value = EvaluatePlayCondition(child, &attempt, lookup);
+        if (group == ConditionGroupKind::kAllOf && !value) return false;
+        if (group == ConditionGroupKind::kAnyOf && value) return true;
+        if (group == ConditionGroupKind::kNoneOf && value) return false;
+    }
+    return group != ConditionGroupKind::kAnyOf;
+}
+
 /** @brief Keywords whose args are required; used only for early dispatch. */
 bool NeedsAttemptedFacts(const std::string& keyword) {
     return keyword == "plays_tag" || keyword == "plays_color"
         || keyword == "plays_value" || keyword == "plays_matches_active"
-        || keyword == "plays_matches_top" || keyword == "plays_mismatch"
-        || keyword == "plays_identical_to_top" || keyword == "plays_bluffing"
+        || keyword == "plays_matches_top"
+        || keyword == "plays_identical_to_top"
         || keyword == "plays_stack_response"
-        || keyword == "plays_reverse_response"
         || keyword == "plays_identical_out_of_turn";
 }
 
@@ -160,11 +172,22 @@ bool EvaluatePlayCondition(const nlohmann::json& condition,
 
     const auto it = condition.begin();
     const std::string& keyword = it.key();
+    const ConditionGroupKind group = ConditionGroupOf(keyword);
+    if (group != ConditionGroupKind::kNone) {
+        return EvaluateGroup(group, it.value(), *attempt, lookup);
+    }
     const json args = it.value().is_object() ? it.value() : json::object();
 
     // Turn context: no card facts required.
     if (keyword == "in_turn") return attempt->in_turn;
     if (keyword == "plays_out_of_turn") return !attempt->in_turn;
+    // Window context: the play answers an open response window.
+    if (keyword == "responding") return attempt->responding;
+
+    // Hand against the active type: no attempted-card facts required.
+    if (keyword == "holds_active_color") {
+        return HoldsActiveColor(*attempt, lookup);
+    }
 
     // Identity by kind: reads `card_kind` directly, no facts lookup.
     if (keyword == "plays_kind") {
@@ -228,32 +251,6 @@ bool EvaluatePlayCondition(const nlohmann::json& condition,
         if (!ResolveTop(*attempt, lookup, top)) return false;
         return HasTag(top.tags, *tag);
     }
-    if (keyword == "plays_reverse_response") {
-        if (!attempt->responding) return false;
-        if (!HasTag(attempted.tags, "reverse") && !HasTag(attempted.tags, "uni:reverse")) {
-            return false;
-        }
-        return AttemptedMatchesActive(*attempt, attempted);
-    }
-    if (keyword == "plays_mismatch") {
-        // standard.cpp:13-36: invalid iff not wild, not active-type match and
-        // not top-value match. This is the `match_type_or_value` deny.
-        if (IsWild(attempted)) return false;
-        const bool matches_active = AttemptedMatchesActive(*attempt, attempted);
-        const bool matches_top =
-            AttemptedMatchesTop(*attempt, lookup, attempted);
-        return !matches_active && !matches_top;
-    }
-    if (keyword == "plays_bluffing") {
-        // no_bluffing.cpp:10: out-of-turn attempts are never a bluff (the
-        // legacy ValidatePlay returns early before the +4 check).
-        if (!attempt->in_turn) return false;
-        // no_bluffing.cpp:12-30: value is the +4 AND the player holds a card
-        // whose type equals the active type.
-        const std::optional<std::string> value = ArgString(args, "value");
-        if (!value.has_value() || attempted.value != *value) return false;
-        return HoldsActiveColor(*attempt, lookup);
-    }
     return false;
 }
 
@@ -271,6 +268,7 @@ bool PlayConditionMatcher::Matches(const nlohmann::json& condition,
 }
 
 bool IsPlayConditionKeyword(const std::string& keyword) {
+    if (ConditionGroupOf(keyword) != ConditionGroupKind::kNone) return true;
     const ConditionSignature* signature = FindCondition(keyword);
     return signature != nullptr && signature->play_context;
 }

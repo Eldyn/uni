@@ -1414,15 +1414,19 @@
   "old": null
  },
  {
-  "event": "active_type_changed",
+  "event": "turn_advance",
+  "old": null
+ },
+ {
+  "event": "card_played",
   "old": {
    "skip_run": 0,
    "reverse_run": 0,
    "draw_run": 0,
    "total_draws": 18,
-   "wild_run": 1,
-   "last_wild_color": "red",
-   "prev_wild_color": "yellow",
+   "wild_run": 0,
+   "last_wild_color": "yellow",
+   "prev_wild_color": "blue",
    "near_win_target": "bot3",
    "near_win_open": true
   }
@@ -1439,26 +1443,8 @@
    "draw_run": 0,
    "total_draws": 18,
    "wild_run": 0,
-   "last_wild_color": "red",
-   "prev_wild_color": "yellow",
-   "near_win_target": "bot3",
-   "near_win_open": true
-  }
- },
- {
-  "event": "turn_advance",
-  "old": null
- },
- {
-  "event": "card_played",
-  "old": {
-   "skip_run": 0,
-   "reverse_run": 0,
-   "draw_run": 0,
-   "total_draws": 18,
-   "wild_run": 0,
-   "last_wild_color": "red",
-   "prev_wild_color": "yellow",
+   "last_wild_color": "yellow",
+   "prev_wild_color": "blue",
    "near_win_target": "bot3",
    "near_win_open": true
   }
@@ -1475,8 +1461,8 @@
    "draw_run": 0,
    "total_draws": 18,
    "wild_run": 0,
-   "last_wild_color": "red",
-   "prev_wild_color": "yellow",
+   "last_wild_color": "yellow",
+   "prev_wild_color": "blue",
    "near_win_target": "bot3",
    "near_win_open": true
   }

@@ -211,7 +211,7 @@
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
 		overflow-wrap: anywhere;
-		color: var(--text-h);
+		color: var(--backdrop-text-h);
 	}
 
 	.palette-grid {

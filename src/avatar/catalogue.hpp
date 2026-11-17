@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 /**
@@ -54,6 +55,8 @@ struct Item {
     std::vector<std::string> shapes;
     std::optional<SaleWindow> sale;
     bool secret = false;
+    std::string min_client;
+    std::vector<std::string> requires_features;
 };
 
 /** @brief One color a player can pick: a namespaced id and a `#rrggbb` hex. */
@@ -72,6 +75,8 @@ struct Palette {
     std::vector<Swatch> swatches;
     int price = 0;
     bool starter = false;
+    std::string min_client;
+    std::vector<std::string> requires_features;
 };
 
 /**
@@ -86,9 +91,13 @@ class Catalogue {
   public:
     /**
      * @brief Validate a parsed JSON document into a catalogue.
+     *
+     * A `featured` id must name an item or one of `rule_set_ids`.
      * @throws std::runtime_error when any rule fails.
      */
-    static Catalogue Parse(const nlohmann::json& doc);
+    static Catalogue Parse(
+        const nlohmann::json& doc,
+        const std::unordered_set<std::string>& rule_set_ids = {});
 
     /**
      * @brief Merge the per-element tree at `directory` into one catalogue
@@ -115,6 +124,9 @@ class Catalogue {
      * the caller lets it abort the boot with a clear message.
      */
     static void LoadGlobal(const std::string& path = "");
+
+    /** @brief Install an already validated catalogue as the process-wide one. */
+    static void LoadGlobalFrom(Catalogue&& catalogue);
 
     /** @brief The item with `id`, or `nullptr` when it is not in the catalogue. */
     const Item* FindItem(const std::string& id) const;
@@ -181,7 +193,9 @@ class Catalogue {
 
   private:
     /** @brief `Parse` without the JSON-exception normalisation wrapper. */
-    static Catalogue ParseDoc(const nlohmann::json& doc);
+    static Catalogue ParseDoc(
+        const nlohmann::json& doc,
+        const std::unordered_set<std::string>& rule_set_ids);
 
     std::vector<Item> items_;
     std::vector<Palette> palettes_;

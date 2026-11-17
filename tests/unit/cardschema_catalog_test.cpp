@@ -1239,3 +1239,28 @@ TEST_CASE("card_not_in_active_catalog") {
 }
 
 }  // TEST_SUITE("cardschema deck")
+
+TEST_CASE("resolve_hand_size_reads_literals_expressions_and_the_undeclared") {
+    using match::cardschema::DealSpec;
+    std::vector<match::cardschema::Diagnostic> diagnostics;
+
+    CHECK(match::cardschema::ResolveHandSize(DealSpec{}, "deck.json", {}, diagnostics) == 0);
+
+    DealSpec literal;
+    literal.declared = true;
+    literal.hand_size = 5;
+    literal.pointer = "/deck/deal";
+    CHECK(match::cardschema::ResolveHandSize(literal, "deck.json", {}, diagnostics) == 5);
+
+    DealSpec expression = literal;
+    expression.hand_size = "@settings.uni:starting_cards";
+    CHECK(match::cardschema::ResolveHandSize(expression, "deck.json",
+                                            {{"uni:starting_cards", 9}}, diagnostics) == 9);
+    CHECK(diagnostics.empty());
+
+    DealSpec negative = literal;
+    negative.hand_size = -1;
+    CHECK_FALSE(match::cardschema::ResolveHandSize(negative, "deck.json", {}, diagnostics)
+                    .has_value());
+    CHECK(diagnostics.size() == 1);
+}

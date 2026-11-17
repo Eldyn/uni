@@ -107,6 +107,35 @@ describe("storeCosmetics", () => {
 		expect(storeCosmetics.slots.playmat).toBe("uni:mat_felt");
 	});
 
+	it("unequip clears the slot optimistically and sends a null item", async () => {
+		vi.mocked(fetch)
+			.mockResolvedValueOnce(jsonResponse({ slots: SLOTS }))
+			.mockResolvedValueOnce(jsonResponse({ slots: { ...SLOTS, card_face: null } }));
+		await storeCosmetics.fetch();
+
+		const pending = storeCosmetics.unequip("card_face");
+		expect(storeCosmetics.slots.card_face).toBeNull();
+
+		expect(await pending).toEqual({ ok: true });
+		expect(fetch).toHaveBeenLastCalledWith("/cosmetics/me", {
+			method: "PUT",
+			credentials: "include",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ slot: "card_face", item: null })
+		});
+		expect(storeCosmetics.slots).toEqual({ ...SLOTS, card_face: null });
+	});
+
+	it("unequip rolls the slot back when the server refuses", async () => {
+		vi.mocked(fetch)
+			.mockResolvedValueOnce(jsonResponse({ slots: SLOTS }))
+			.mockResolvedValueOnce(jsonResponse({ error: "internal" }, 500));
+		await storeCosmetics.fetch();
+
+		expect(await storeCosmetics.unequip("card_face")).toEqual({ ok: false, code: "internal" });
+		expect(storeCosmetics.slots.card_face).toBe("uni:face_neon");
+	});
+
 	it("reset clears the previous account's slots", async () => {
 		vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ slots: SLOTS }));
 		await storeCosmetics.fetch();

@@ -32,6 +32,8 @@ using uni::avatar::Catalogue;
 using uni::avatar::ValidateLoadout;
 using uni::economy::BuyStatus;
 using uni::economy::EconomyService;
+using uni::economy::GrantStatus;
+using uni::economy::RewardRule;
 using uni::economy::LedgerRow;
 using uni::economy::PopularItem;
 
@@ -526,6 +528,147 @@ TEST_CASE("economy: Credit and Balance fail for a user without a row") {
     CHECK_FALSE(economy.Balance(Name("ghost")).has_value());
 }
 
+namespace {
+
+constexpr std::int64_t kSecondsPerDay = 86400;
+constexpr std::int64_t kDayStart = 1760000000 - (1760000000 % kSecondsPerDay);
+
+/** @brief A 25-Blank reward with a 300 s cooldown and 3 claims a day. */
+RewardRule TestRewardRule() { return RewardRule{"blanks:test", 25, 300, 3}; }
+
+}  // namespace
+
+TEST_CASE("economy: GrantReward credits the reward and writes one ledger row") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("grant");
+    MakeUser(user);
+
+    const auto result =
+        economy.GrantReward(user, TestRewardRule(), "req-1", kDayStart + 100);
+    CHECK(result.status == GrantStatus::kOk);
+    CHECK(result.balance == 25);
+    CHECK(economy.Balance(user) == 25);
+    CHECK(LedgerCount(user) == 1);
+    const auto rows = economy.Recent(user, 5);
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].source == "blanks:test");
+    CHECK(rows[0].ref == "req-1");
+    CHECK(rows[0].amount == 25);
+}
+
+TEST_CASE("economy: GrantReward replays a request id without a second credit") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("grant_replay");
+    MakeUser(user);
+
+    REQUIRE(economy.GrantReward(user, TestRewardRule(), "req-1", kDayStart + 100)
+                .status == GrantStatus::kOk);
+    const auto replay =
+        economy.GrantReward(user, TestRewardRule(), "req-1", kDayStart + 101);
+    CHECK(replay.status == GrantStatus::kOk);
+    CHECK(replay.balance == 25);
+    CHECK(economy.Balance(user) == 25);
+    CHECK(LedgerCount(user) == 1);
+}
+
+TEST_CASE("economy: GrantReward refuses inside the cooldown and allows after it") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("grant_cooldown");
+    MakeUser(user);
+    const std::int64_t first = kDayStart + 100;
+    REQUIRE(economy.GrantReward(user, TestRewardRule(), "req-1", first).status ==
+            GrantStatus::kOk);
+
+    const auto early =
+        economy.GrantReward(user, TestRewardRule(), "req-2", first + 299);
+    CHECK(early.status == GrantStatus::kCooldown);
+    CHECK(early.retry_at == first + 300);
+    CHECK(early.balance == 25);
+    CHECK(LedgerCount(user) == 1);
+
+    const auto ready =
+        economy.GrantReward(user, TestRewardRule(), "req-2", first + 300);
+    CHECK(ready.status == GrantStatus::kOk);
+    CHECK(ready.balance == 50);
+    CHECK(LedgerCount(user) == 2);
+}
+
+TEST_CASE("economy: GrantReward stops at the daily cap and resets at UTC midnight") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("grant_cap");
+    MakeUser(user);
+    const RewardRule rule = TestRewardRule();
+    std::int64_t now = kDayStart + 100;
+    for (int claim = 0; claim < rule.daily_cap; ++claim) {
+        REQUIRE(economy.GrantReward(user, rule, "req-" + std::to_string(claim), now)
+                    .status == GrantStatus::kOk);
+        now += rule.cooldown_s;
+    }
+
+    const auto capped = economy.GrantReward(user, rule, "req-over", now);
+    CHECK(capped.status == GrantStatus::kDailyCap);
+    CHECK(capped.resets_at == kDayStart + kSecondsPerDay);
+    CHECK(LedgerCount(user) == rule.daily_cap);
+
+    const auto replay = economy.GrantReward(user, rule, "req-0", now);
+    CHECK(replay.status == GrantStatus::kOk);
+    CHECK(LedgerCount(user) == rule.daily_cap);
+
+    const auto next_day =
+        economy.GrantReward(user, rule, "req-next", kDayStart + kSecondsPerDay);
+    CHECK(next_day.status == GrantStatus::kOk);
+    CHECK(LedgerCount(user) == rule.daily_cap + 1);
+}
+
+TEST_CASE("economy: GrantReward fails for a user without a row") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+
+    const auto result = economy.GrantReward(Name("ghost"), TestRewardRule(),
+                                            "req-1", kDayStart + 100);
+    CHECK(result.status == GrantStatus::kNoAccount);
+}
+
+TEST_CASE("economy: RewardStatus reports claims today, next claim and reset") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("grant_status");
+    MakeUser(user);
+    const RewardRule rule = TestRewardRule();
+
+    const auto idle = economy.RewardStatus(user, rule, kDayStart + 50);
+    REQUIRE(idle.has_value());
+    CHECK(idle->claims_today == 0);
+    CHECK(idle->next_at == 0);
+    CHECK(idle->resets_at == kDayStart + kSecondsPerDay);
+
+    REQUIRE(economy.GrantReward(user, rule, "req-1", kDayStart + 100).status ==
+            GrantStatus::kOk);
+    const auto busy = economy.RewardStatus(user, rule, kDayStart + 150);
+    REQUIRE(busy.has_value());
+    CHECK(busy->claims_today == 1);
+    CHECK(busy->next_at == kDayStart + 400);
+
+    CHECK_FALSE(economy.RewardStatus(Name("ghost"), rule, kDayStart).has_value());
+}
+
+TEST_CASE("economy: UtcDayStart rounds down to 00:00 UTC") {
+    CHECK(uni::economy::UtcDayStart(kDayStart) == kDayStart);
+    CHECK(uni::economy::UtcDayStart(kDayStart + kSecondsPerDay - 1) == kDayStart);
+    CHECK(uni::economy::UtcDayStart(kDayStart + kSecondsPerDay) ==
+          kDayStart + kSecondsPerDay);
+}
+
 TEST_CASE("economy: Buy exactly at price leaves balance 0") {
     EconomyFixture fixture;
     const Catalogue catalogue = Catalogue::Parse(ValidDoc());
@@ -641,6 +784,28 @@ TEST_CASE("economy: Buy charges the list price at the sale end") {
         economy.Buy(user, "uni:hat_cap", "req-sale-end", kSaleUntil);
     CHECK(result.status == BuyStatus::kOk);
     CHECK(result.balance == 50);
+}
+
+TEST_CASE("economy: Buy with a stale expected price returns kPriceChanged and writes nothing") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(SaleDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("stale_price");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 500, "grant", "seed", kSaleFrom));
+
+    const auto stale =
+        economy.Buy(user, "uni:hat_cap", "req-stale", kSaleFrom, 80);
+    CHECK(stale.status == BuyStatus::kPriceChanged);
+    CHECK(stale.price == 60);
+    CHECK(economy.Balance(user) == 500);
+    CHECK(LedgerCount(user) == 1);
+    CHECK(OwnedCount(user) == 0);
+
+    const auto fresh =
+        economy.Buy(user, "uni:hat_cap", "req-fresh", kSaleFrom, 60);
+    CHECK(fresh.status == BuyStatus::kOk);
+    CHECK(fresh.balance == 440);
 }
 
 TEST_CASE("economy: Buy at the sale price works only while the sale runs") {
@@ -1349,6 +1514,38 @@ TEST_CASE("economy: SetCosmetic equips an owned background and rejects the rest"
     CHECK_FALSE(economy.SetCosmetic(user, "background", "uni:playmat_dusk"));
     CHECK_FALSE(economy.SetCosmetic(user, "playmat", "uni:backdrop_midnight"));
     CHECK(*economy.Cosmetic(user, "background") == "uni:backdrop_midnight");
+}
+
+TEST_CASE("economy: ClearCosmetic restores the default look of one slot") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("cosmetic_clear");
+    MakeUser(user);
+    AddOwnership(user, "uni:card_face_midnight", "purchase", 0);
+    AddOwnership(user, "uni:playmat_dusk", "purchase", 0);
+    REQUIRE(economy.SetCosmetic(user, "card_face", "uni:card_face_midnight"));
+    REQUIRE(economy.SetCosmetic(user, "playmat", "uni:playmat_dusk"));
+
+    CHECK(economy.ClearCosmetic(user, "card_face"));
+    CHECK_FALSE(economy.Cosmetic(user, "card_face").has_value());
+    CHECK(*economy.Cosmetic(user, "playmat") == "uni:playmat_dusk");
+
+    CHECK(economy.ClearCosmetic(user, "card_face"));
+    CHECK(economy.ClearCosmetic(user, "background"));
+    CHECK(economy.SetCosmetic(user, "card_face", "uni:card_face_midnight"));
+}
+
+TEST_CASE("economy: ClearCosmetic rejects bad slots and ghost users") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("cosmetic_clear_bad");
+    MakeUser(user);
+
+    CHECK_FALSE(economy.ClearCosmetic(user, "hat"));
+    CHECK_FALSE(economy.ClearCosmetic(user, "fx_win"));
+    CHECK_FALSE(economy.ClearCosmetic(Name("ghost"), "card_face"));
 }
 
 TEST_CASE("economy: SetCosmetic rejects the catalogue-only fx slots") {

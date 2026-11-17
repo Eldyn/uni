@@ -140,7 +140,6 @@ struct RunResult {
 
 RunResult PlayToTheEnd(Content content, uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = seed;
     MatchSession::SocketMap sockets;
     for (std::size_t index = 0; index < kSeats.size(); ++index) {
@@ -160,7 +159,7 @@ RunResult PlayToTheEnd(Content content, uint64_t seed) {
                                                   window, clock.Fn());
     MatchSession session(std::move(engine), std::move(content.mods), sockets);
     session.BindViewer(kSpectator, SocketOf(kSeats.size()));
-    HeuristicBotPolicy policy(12345, {});
+    HeuristicBotPolicy policy(12345, session.PromptSchemas());
     FakeBroadcaster fake;
 
     session.EmitMatchStart(fake);

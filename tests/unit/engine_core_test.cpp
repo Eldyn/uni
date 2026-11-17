@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
 #include <match/ecs/compact_card.hpp>
@@ -74,9 +76,8 @@ bool LoadContent(Content& out) {
     return !out.classic.deck_id.empty();
 }
 
-MatchAssemblyOptions Players(int count, int starting_cards, uint64_t seed) {
+MatchAssemblyOptions Players(int count, uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = starting_cards;
     options.seed = seed;
     for (int i = 0; i < count; ++i) {
         MatchPlayerSpec spec;
@@ -88,8 +89,7 @@ MatchAssemblyOptions Players(int count, int starting_cards, uint64_t seed) {
 
 std::unique_ptr<MatchInstance> MakeEngine(Content& content, int players,
                                           int cards, uint64_t seed) {
-    AssemblyResult result = MatchAssembler::Assemble(
-        content.mods, content.classic, Players(players, cards, seed));
+    AssemblyResult result = MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(content.classic, cards), Players(players, seed));
     REQUIRE_MESSAGE(result.ok(), AssemblyMessage(result));
     return std::make_unique<MatchInstance>(std::move(result.assembly));
 }
@@ -207,10 +207,12 @@ TEST_CASE("engine core: legal play discards and advances the turn") {
 
     const std::size_t discard_before =
         PileSize(*engine, ecs::PileKind::kDiscard);
+    const nlohmann::json active_before = engine->ExportState()["active_type"];
     REQUIRE(engine->PlayCard("player0", wilds[0]));
     // INFO: uni:wild's on_play behavior opens a choose_color prompt
     // the engine pauses until the actor submits a colour.
     REQUIRE(engine->PendingInput().has_value());
+    CHECK(engine->ExportState()["active_type"] == active_before);
     REQUIRE(engine->SubmitInput("player0", "red"));
     CHECK(engine->GetCurrentPlayerUsername() == "player1");
     CHECK_FALSE(engine->IsMatchOver());
@@ -343,8 +345,12 @@ TEST_CASE("engine core: emptying the hand wins and records placement") {
 
     const nlohmann::json* placement = FindEvent(*engine, "placement_set");
     REQUIRE(placement != nullptr);
-    CHECK((*placement)["payload"]["player"] == "player0");
+    // INFO: the `end_match` step records the placement, so the raw event names
+    //       the seat entity; the wire projection still resolves the username.
+    CHECK((*placement)["payload"]["player"]["index"]
+          == engine->FindPlayer("player0")->index);
     CHECK((*placement)["payload"]["place"] == 1);
+    CHECK((*placement)["payload"]["kind"] == "normal");
 
     // INFO: a finished match refuses further input.
     CHECK_FALSE(engine->DrawCard("player1"));

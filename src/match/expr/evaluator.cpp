@@ -895,6 +895,31 @@ EvalResult CallValue(const Node& node, EvalContext& context,
         return Value(context.IsPlayable(card));
     }
 
+    if (name == "next_seat" || name == "prev_seat") {
+        if (node.children.size() != 1) {
+            return Fail("type_mismatch", name + " takes 1 argument, got " +
+                                            std::to_string(node.children.size()));
+        }
+        const EvalResult seat_result = EvaluateNode(*node.children[0], context, candidate);
+        if (std::holds_alternative<EvalError>(seat_result)) {
+            return seat_result;
+        }
+        const EvalResult entity_result = ExpectSingleEntity(
+            std::get<Value>(seat_result), *node.children[0], name + " needs a seat");
+        if (std::holds_alternative<EvalError>(entity_result)) {
+            return entity_result;
+        }
+        const EntityRef from = std::get<EntityRef>(std::get<Value>(entity_result));
+        if (from.kind != Type::kSeat) {
+            return Fail("type_mismatch", name + " needs a seat");
+        }
+        const std::optional<EntityRef> stepped = context.SeatStep(from, name == "next_seat");
+        if (!stepped.has_value()) {
+            return Fail("empty_selector", name + " finds no neighbouring seat");
+        }
+        return Value(*stepped);
+    }
+
     if (name == "outcome_is") {
         if (node.children.size() != 1) {
             return Fail("type_mismatch", "outcome_is takes 1 argument, got " +

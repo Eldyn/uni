@@ -296,6 +296,10 @@ DeckDef BuildDeckDef(const match::cardschema::ExpandedDeck& expanded,
     deck.cards = expanded.cards;
     deck.settings = nlohmann::json::object();
     for (const auto& [name, value] : settings) deck.settings[name] = value;
+    if (expanded.deal.declared) {
+        deck.deal = {{"hand_size", expanded.deal.hand_size},
+                     {"order", expanded.deal.order}};
+    }
     nlohmann::json cards = nlohmann::json::object();
     for (const auto& [kind_id, count] : deck.cards) cards[kind_id] = count;
     deck.raw = nlohmann::json::object();
@@ -556,6 +560,16 @@ void ParseSettingsDecls(const nlohmann::json& manifest,
         (void)ParseStringField(entry, "id", decl.id);
         (void)ParseStringField(entry, "type", decl.type);
         (void)ParseStringField(entry, "description", decl.description);
+        (void)ParseStringField(entry, "label", decl.label);
+        (void)ParseStringField(entry, "unit", decl.unit);
+        if (const auto step = entry.find("step");
+            step != entry.end() && step->is_number_integer() && step->get<int>() >= 1) {
+            decl.step = step->get<int>();
+        }
+        if (const auto visibility = entry.find("visibility");
+            visibility != entry.end() && visibility->is_string()) {
+            decl.lobby_visible = visibility->get<std::string>() == "lobby";
+        }
         auto def = entry.find("default");
         if (def != entry.end()) decl.default_value = *def;
         auto range = entry.find("range");
@@ -3717,7 +3731,8 @@ std::string NamespaceRuleViolation(const std::string& mod_id,
 bool ParseModFolder(const std::string& folder_path,
                     const std::string& folder_name,
                     LoadedMod& out,
-                    std::vector<LoadError>& errors) {
+                    std::vector<LoadError>& errors,
+                    const ModSchemaLookup* required_schemas) {
     fs::path root(folder_path);
     fs::path manifest_path = root / "mod.json";
 
@@ -3781,8 +3796,15 @@ bool ParseModFolder(const std::string& folder_path,
         ok = false;
     }
     loaded.card_schema = std::move(outcome.schema);
-    if (!ScanRulesDirectory(root / "rules", loaded.manifest,
-                            loaded.card_schema, loaded.rules, errors)) {
+    /* INFO: a rule may read a property a required mod declares, so its
+     *       expressions check against the mod's schema plus those properties. */
+    const cardschema::ModSchema rule_view =
+        required_schemas == nullptr
+            ? loaded.card_schema
+            : RuleViewSchema(loaded.card_schema, loaded.manifest,
+                             *required_schemas);
+    if (!ScanRulesDirectory(root / "rules", loaded.manifest, rule_view,
+                            loaded.rules, errors)) {
         ok = false;
     }
     if (!ScanStatusesDirectory(root / "statuses", loaded.manifest.id,
@@ -3926,6 +3948,24 @@ LoadResult ScanModsDirectory(const std::string& root,
      *       card catalog can be expanded once over all of them; the generated
      *       cards and decks are then attached to their host mods. Pass two runs
      *       the whole-mod validation and publishes the reports. */
+    /* INFO: rules are checked while a folder parses, before the other mods
+     *       are known, so each mod's declared properties are read up front. */
+    std::map<std::string, cardschema::ModSchema> schemas_by_mod;
+    for (const auto& folder : folders) {
+        ModManifest manifest;
+        std::vector<LoadError> ignored;
+        if (!ParseManifest(folder / "mod.json", manifest, ignored)) continue;
+        cardschema::LoadOutcome outcome =
+            cardschema::LoadModSchema(folder, manifest.id);
+        schemas_by_mod.emplace(manifest.id, std::move(outcome.schema));
+    }
+    const ModSchemaLookup required_schemas =
+        [&schemas_by_mod](const std::string& mod_id)
+        -> const cardschema::ModSchema* {
+        const auto found = schemas_by_mod.find(mod_id);
+        return found == schemas_by_mod.end() ? nullptr : &found->second;
+    };
+
     std::vector<PendingMod> pending;
     std::unordered_set<std::string> seen_ids;
     for (const auto& folder : folders) {
@@ -3934,7 +3974,7 @@ LoadResult ScanModsDirectory(const std::string& root,
         entry.report.mod_id = folder.filename().string();
 
         bool ok = ParseModFolder(folder.string(), folder.filename().string(),
-                                 entry.mod, entry.errors);
+                                 entry.mod, entry.errors, &required_schemas);
         if (ok && entry.mod.manifest.dev_only && !DevContentAllowed()) {
             continue;
         }

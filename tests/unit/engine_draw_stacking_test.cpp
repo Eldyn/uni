@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
@@ -101,9 +103,8 @@ bool LoadContent(Content& out) {
     return !out.classic.deck_id.empty();
 }
 
-MatchAssemblyOptions Players(int count, int starting_cards, uint64_t seed) {
+MatchAssemblyOptions Players(int count, uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = starting_cards;
     options.seed = seed;
     for (int i = 0; i < count; ++i) {
         MatchPlayerSpec spec;
@@ -119,8 +120,7 @@ std::unique_ptr<MatchInstance> Assemble(
     match::NowMs clock) {
     DeckDef deck = content.classic;
     if (!mods.empty()) deck.mods = mods;
-    AssemblyResult result = MatchAssembler::Assemble(
-        content.mods, deck, Players(players, cards, seed));
+    AssemblyResult result = MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(deck, cards), Players(players, seed));
     REQUIRE_MESSAGE(result.ok(), AssemblyMessage(result));
     return std::make_unique<MatchInstance>(std::move(result.assembly), config,
                                            std::move(clock));
@@ -172,7 +172,8 @@ std::optional<ecs::Entity> FindCard(MatchInstance& engine,
 /** @brief Accumulated `uni:draw_debt` magnitude on `player` (0 = none). */
 int64_t DebtOf(MatchInstance& engine, ecs::Entity player) {
     const ecs::Status* debt = match::status::Find(
-        engine.Store(), player, ops::kDrawDebtStatusId);
+        engine.Store(), player,
+        ops::DrawDebtStatusId(&engine.Registries()));
     return debt == nullptr ? 0 : debt->magnitude;
 }
 
@@ -368,7 +369,7 @@ TEST_CASE("engine draw_stacking: +N play opens the window and records debt") {
     CHECK(window["responders"][0] == "player1");
     // INFO: the default route is the first step of `if_nobody_responds` in
     //       source order (the compiler generated `s1` for the debt draw).
-    CHECK(window["default_route"] == "s1");
+    CHECK(window["default_route"] == "s2");
     // INFO: a window that declares no kind stays generic on the env duration.
     CHECK(window["kind"] == "generic");
     const json* opened = FindEvent(*engine, "window_opened");

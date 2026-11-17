@@ -161,9 +161,10 @@ export class ShopMock implements ShopBackend {
 	}
 
 	/**
-	 * @brief Equips `item` in `slot`, following the server's guest rule.
+	 * @brief Equips `item` in `slot`, or clears it for a null `item`,
+	 * following the server's guest rule.
 	 */
-	async equipCosmetic(slot: CosmeticSlot, item: string): Promise<CosmeticsResult> {
+	async equipCosmetic(slot: CosmeticSlot, item: string | null): Promise<CosmeticsResult> {
 		if (this.#guest) return { ok: false, code: "guest" };
 		this.#slots = { ...this.#slots, [slot]: item };
 		return { ok: true, slots: this.#slots };

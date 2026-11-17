@@ -741,7 +741,7 @@ bool ParseKind(const json& value, const std::string& mod_id, const std::string& 
 
 const std::vector<std::string>& DeckKeys() {
     static const std::vector<std::string> keys = {"identifier", "name", "max_cards", "mods",
-                                                  "contribute", "cards"};
+                                                  "contribute", "cards", "deal"};
     return keys;
 }
 
@@ -1015,6 +1015,56 @@ void ParseDeckMaxCards(const json& value, const std::string& file, const std::st
     deck.max_cards = static_cast<int>(number);
 }
 
+const std::vector<std::string>& DealKeys() {
+    static const std::vector<std::string> keys = {"hand_size", "order"};
+    return keys;
+}
+
+const std::vector<std::string>& DealOrders() {
+    static const std::vector<std::string> orders = {"sequential", "round_robin"};
+    return orders;
+}
+
+void ParseDeckDeal(const json& value, const std::string& file, const std::string& pointer,
+                   std::vector<Diagnostic>& diagnostics, DeckSpec& deck) {
+    const auto deal = value.find("deal");
+    if (deal == value.end()) {
+        return;
+    }
+    const std::string deal_pointer = match::expr::AppendPointerToken(pointer, "deal");
+    if (!deal->is_object()) {
+        AddError(diagnostics, file, deal_pointer, "key \"deal\" must be an object");
+        return;
+    }
+    CheckUnknownKeys(*deal, DealKeys(), file, deal_pointer, diagnostics);
+    deck.deal.declared = true;
+    deck.deal.pointer = deal_pointer;
+
+    const auto hand_size = deal->find("hand_size");
+    const std::string hand_pointer = match::expr::AppendPointerToken(deal_pointer, "hand_size");
+    if (hand_size == deal->end()) {
+        AddError(diagnostics, file, hand_pointer, "key \"hand_size\" is required");
+    } else if (hand_size->is_number_integer() || hand_size->is_string()) {
+        deck.deal.hand_size = *hand_size;
+    } else {
+        AddError(diagnostics, file, hand_pointer,
+                 "key \"hand_size\" must be an integer or an expression string");
+    }
+
+    const auto order = deal->find("order");
+    if (order != deal->end()) {
+        const std::string order_pointer = match::expr::AppendPointerToken(deal_pointer, "order");
+        if (!order->is_string() ||
+            std::find(DealOrders().begin(), DealOrders().end(), order->get<std::string>()) ==
+                DealOrders().end()) {
+            AddError(diagnostics, file, order_pointer,
+                     "key \"order\" must be \"sequential\" or \"round_robin\"");
+        } else {
+            deck.deal.order = order->get<std::string>();
+        }
+    }
+}
+
 bool ParseDeck(const json& value, const std::string& mod_id, const std::string& file,
                const std::string& pointer, std::vector<Diagnostic>& diagnostics, DeckSpec& deck) {
     if (!value.is_object()) {
@@ -1040,6 +1090,7 @@ bool ParseDeck(const json& value, const std::string& mod_id, const std::string& 
     }
 
     ParseDeckMaxCards(value, file, pointer, diagnostics, deck);
+    ParseDeckDeal(value, file, pointer, diagnostics, deck);
 
     ReadStringArray(value, "mods", "mod entry must be a non-empty string",
                     "duplicate mod entry", file, pointer, diagnostics, deck.mods);

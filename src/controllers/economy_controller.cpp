@@ -31,6 +31,7 @@ namespace {
 
 /** @brief The documented body limit for a `POST /shop/buy`. */
 constexpr std::size_t kMaxBuyBytes = 8 * 1024;
+constexpr std::int64_t kMaxExpectedPrice = 1000000000;
 
 /** @brief The same 8 KiB rule for the wishlist and cosmetic writes. */
 constexpr std::size_t kMaxWriteBytes = 8 * 1024;
@@ -121,10 +122,16 @@ void ReadItemBody(AppResponse* res,
     });
 }
 
-/** @brief Read a capped `{ slot, item }` body and hand both to `next`. */
+/**
+ * @brief Read a capped `{ slot, item }` body and hand both to `next`.
+ *
+ * `item` is a non-empty id, or `null` to clear the slot back to the default
+ * look; a missing `item` is rejected.
+ */
 void ReadCosmeticBody(
     AppResponse* res,
-    std::function<void(const std::string&, const std::string&)> next) {
+    std::function<void(const std::string&, const std::optional<std::string>&)>
+        next) {
     http::ReadBody(res, kReadBodyCapBytes,
                    [res, next = std::move(next)](const std::string& body) {
         if (body.size() > kMaxWriteBytes) {
@@ -134,17 +141,21 @@ void ReadCosmeticBody(
         }
 
         const json request = json::parse(body, nullptr, false);
+        const bool has_item = request.is_object() && request.contains("item");
+        const bool item_is_id = has_item && request["item"].is_string();
+        const bool item_is_clear = has_item && request["item"].is_null();
         if (request.is_discarded() || !request.is_object() ||
             !request.contains("slot") || !request["slot"].is_string() ||
-            !request.contains("item") || !request["item"].is_string()) {
+            !(item_is_id || item_is_clear)) {
             WriteError(res, "400 Bad Request", "bad_json",
                        "body must be {slot, item}");
             return;
         }
 
         const std::string slot = request["slot"].get<std::string>();
-        const std::string item = request["item"].get<std::string>();
-        if (slot.empty() || item.empty()) {
+        std::optional<std::string> item;
+        if (item_is_id) item = request["item"].get<std::string>();
+        if (slot.empty() || (item.has_value() && item->empty())) {
             WriteError(res, "400 Bad Request", "bad_json",
                        "slot and item must be non-empty");
             return;
@@ -225,18 +236,58 @@ BuyError BuyErrorFor(uni::economy::BuyStatus status) {
                     "the item is not for sale right now"};
         case BuyStatus::kNoAccount:
             return {"403 Forbidden", "guest", "guests cannot buy items"};
+        case BuyStatus::kPriceChanged:
+            return {"409 Conflict", "price_changed",
+                    "the price changed since it was shown"};
         case BuyStatus::kOk:
             break;
     }
     return {"500 Internal Server Error", "internal", "unknown buy status"};
 }
 
+/** @brief The status, code and extra field a non-`kOk` grant maps to. */
+json GrantErrorBody(const uni::economy::GrantResult& result) {
+    using uni::economy::GrantStatus;
+    switch (result.status) {
+        case GrantStatus::kCooldown:
+            return {{"error", "cooldown"},
+                    {"detail", "this reward is cooling down"},
+                    {"retry_at", result.retry_at}};
+        case GrantStatus::kDailyCap:
+            return {{"error", "daily_cap"},
+                    {"detail", "today's limit for this reward is reached"},
+                    {"resets_at", result.resets_at}};
+        case GrantStatus::kNoAccount:
+            return {{"error", "guest"}, {"detail", "guests cannot claim Blanks"}};
+        case GrantStatus::kOk:
+            break;
+    }
+    return {{"error", "internal"}, {"detail", "unknown grant status"}};
+}
+
+/** @brief The HTTP status line for a non-`kOk` grant. */
+const char* GrantHttpStatus(uni::economy::GrantStatus status) {
+    return status == uni::economy::GrantStatus::kNoAccount
+               ? "403 Forbidden"
+               : "429 Too Many Requests";
+}
+
 }  // namespace
 
 EconomyController::EconomyController(HttpRouter& router,
                                      uni::economy::EconomyService& economy,
-                                     const uni::avatar::Catalogue& catalogue)
-    : economy_(economy), catalogue_(catalogue) {
+                                     const uni::avatar::Catalogue& catalogue,
+                                     const uni::economy::BlanksRegistry& blanks)
+    : economy_(economy), catalogue_(catalogue), blanks_(blanks) {
+    router.Get("/economy/blanks", [this](AppResponse* res, AppRequest* req) {
+        HandleGetBlanks(res, req);
+    });
+
+    router.Post("/economy/blanks/claim",
+                [this](AppResponse* res, AppRequest* req) {
+        HandleClaimBlanks(res, req);
+    });
+
     router.Get("/economy/me", [this](AppResponse* res, AppRequest* req) {
         HandleGetMe(res, req);
     });
@@ -312,6 +363,103 @@ void EconomyController::HandleGetMe(AppResponse* res, AppRequest* req) {
                  .dump());
 }
 
+void EconomyController::HandleGetBlanks(AppResponse* res, AppRequest* req) {
+    const std::optional<std::string> username =
+        RequireAccount(res, req, economy_, "guests cannot claim Blanks");
+    if (!username) return;
+
+    const std::int64_t now = static_cast<std::int64_t>(std::time(nullptr));
+    json providers = json::array();
+    for (const uni::economy::BlanksProviderRule* provider : blanks_.Enabled()) {
+        const std::optional<uni::economy::RewardState> state =
+            economy_.RewardStatus(*username, provider->reward, now);
+        if (!state) continue;
+        providers.push_back({{"id", provider->id},
+                             {"reward", provider->reward.amount},
+                             {"cooldown_s", provider->reward.cooldown_s},
+                             {"daily_cap", provider->reward.daily_cap},
+                             {"claims_today", state->claims_today},
+                             {"next_at", state->next_at},
+                             {"resets_at", state->resets_at}});
+    }
+
+    res->writeHeader("Content-Type", "application/json")
+       ->end(json({{"providers", providers}, {"now", now}}).dump());
+}
+
+void EconomyController::HandleClaimBlanks(AppResponse* res, AppRequest* req) {
+    const std::optional<std::string> username =
+        RequireAccount(res, req, economy_, "guests cannot claim Blanks");
+    if (!username) return;
+
+    http::ReadBody(res, kReadBodyCapBytes,
+                   [this, res, username = *username](const std::string& body) {
+        if (body.size() > kMaxWriteBytes) {
+            WriteError(res, "400 Bad Request", "bad_json",
+                       "claim body too large");
+            return;
+        }
+
+        const json request = json::parse(body, nullptr, false);
+        if (request.is_discarded() || !request.is_object() ||
+            !request.contains("provider") || !request["provider"].is_string() ||
+            !request.contains("request_id") ||
+            !request["request_id"].is_string() ||
+            (request.contains("proof") && !request["proof"].is_null() &&
+             !request["proof"].is_string())) {
+            WriteError(res, "400 Bad Request", "bad_json",
+                       "body must be {provider, request_id, proof?}");
+            return;
+        }
+
+        const std::string provider_id = request["provider"].get<std::string>();
+        const std::string request_id = request["request_id"].get<std::string>();
+        const std::string proof = request.contains("proof") &&
+                                          request["proof"].is_string()
+                                      ? request["proof"].get<std::string>()
+                                      : std::string();
+        if (provider_id.empty() || request_id.empty()) {
+            WriteError(res, "400 Bad Request", "bad_json",
+                       "provider and request_id must be non-empty");
+            return;
+        }
+
+        const uni::economy::BlanksProviderRule* provider =
+            blanks_.Find(provider_id);
+        if (provider == nullptr) {
+            WriteError(res, "404 Not Found", "unknown_provider",
+                       "no such Blanks provider");
+            return;
+        }
+        if (!provider->enabled) {
+            WriteError(res, "403 Forbidden", "provider_disabled",
+                       "this Blanks provider is not available");
+            return;
+        }
+        if (provider->verifier == nullptr || !provider->verifier->Verify(proof)) {
+            WriteError(res, "403 Forbidden", "unverified",
+                       "the claim could not be verified");
+            return;
+        }
+
+        const uni::economy::GrantResult result = economy_.GrantReward(
+            username, provider->reward, request_id,
+            static_cast<std::int64_t>(std::time(nullptr)));
+        if (result.status != uni::economy::GrantStatus::kOk) {
+            res->writeStatus(GrantHttpStatus(result.status))
+               ->writeHeader("Content-Type", "application/json")
+               ->end(GrantErrorBody(result).dump());
+            return;
+        }
+
+        res->writeHeader("Content-Type", "application/json")
+           ->end(json({{"balance", result.balance},
+                       {"reward", provider->reward.amount},
+                       {"provider", provider->id}})
+                     .dump());
+    });
+}
+
 void EconomyController::HandleBuy(AppResponse* res, AppRequest* req) {
     const std::optional<std::string> token = SessionToken(req);
     if (!token) {
@@ -356,8 +504,31 @@ void EconomyController::HandleBuy(AppResponse* res, AppRequest* req) {
             return;
         }
 
+        std::optional<int> expected_price;
+        const auto expected_node = request.find("expected_price");
+        if (expected_node != request.end() && !expected_node->is_null()) {
+            if (!expected_node->is_number_integer() ||
+                expected_node->get<std::int64_t>() < 0 ||
+                expected_node->get<std::int64_t>() > kMaxExpectedPrice) {
+                WriteError(res, "400 Bad Request", "bad_json",
+                           "expected_price must be a non-negative integer");
+                return;
+            }
+            expected_price = expected_node->get<int>();
+        }
+
         const uni::economy::BuyResult result = economy_.Buy(
-            username, item, request_id, static_cast<std::int64_t>(std::time(nullptr)));
+            username, item, request_id, static_cast<std::int64_t>(std::time(nullptr)),
+            expected_price);
+        if (result.status == uni::economy::BuyStatus::kPriceChanged) {
+            res->writeStatus("409 Conflict")
+               ->writeHeader("Content-Type", "application/json")
+               ->end(json({{"error", "price_changed"},
+                           {"detail", "the price changed since it was shown"},
+                           {"price", result.price}})
+                         .dump());
+            return;
+        }
         if (result.status != uni::economy::BuyStatus::kOk) {
             const BuyError error = BuyErrorFor(result.status);
             WriteError(res, error.status, error.code, error.detail);
@@ -461,7 +632,20 @@ void EconomyController::HandlePutCosmetics(AppResponse* res, AppRequest* req) {
     if (!username) return;
 
     ReadCosmeticBody(res, [this, res, username = *username](
-                              const std::string& slot, const std::string& item) {
+                              const std::string& slot,
+                              const std::optional<std::string>& requested) {
+        if (!requested.has_value()) {
+            if (!economy_.ClearCosmetic(username, slot)) {
+                WriteError(res, "500 Internal Server Error", "internal",
+                           "could not clear the cosmetic");
+                return;
+            }
+            res->writeHeader("Content-Type", "application/json")
+               ->end(CosmeticSlotsJson(economy_, username).dump());
+            return;
+        }
+
+        const std::string& item = *requested;
         const uni::avatar::Item* entry = catalogue_.FindItem(item);
         if (entry == nullptr) {
             WriteError(res, "404 Not Found", "unknown_item",

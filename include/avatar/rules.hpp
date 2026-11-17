@@ -1,5 +1,7 @@
 #pragma once
 
+#include <nlohmann/json_fwd.hpp>
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -42,6 +44,8 @@ struct RuleSet {
     bool unlisted = false;
     std::optional<std::int64_t> available_from;
     std::optional<std::int64_t> available_until;
+    std::string min_client;
+    std::vector<std::string> requires_features;
 };
 
 /**
@@ -60,6 +64,13 @@ class RuleCatalogue {
      */
     static RuleCatalogue LoadDirectory(const std::string& directory);
 
+    /**
+     * @brief Validate `{ "official": [mod ids], "items": [rule sets] }`, the
+     *        form a published content bundle carries.
+     * @throws std::runtime_error when any rule fails.
+     */
+    static RuleCatalogue Parse(const nlohmann::json& doc);
+
     /** @brief The process-wide catalogue; only valid after `LoadGlobal`. */
     static const RuleCatalogue& Instance();
 
@@ -71,6 +82,9 @@ class RuleCatalogue {
      * is rethrown, so the caller lets it abort the boot with a clear message.
      */
     static void LoadGlobal(const std::string& path = "");
+
+    /** @brief Install an already validated catalogue as the process-wide one. */
+    static void LoadGlobalFrom(RuleCatalogue&& catalogue);
 
     /** @brief The rule set with `id`, or `nullptr` when it is not listed. */
     const RuleSet* Find(const std::string& id) const;
@@ -99,6 +113,13 @@ class RuleCatalogue {
     std::vector<std::string> ModsOf(const std::string& id) const;
 
   private:
+    /** @brief One rule-set entry and the name its errors carry. */
+    struct Entry;
+
+    /** @brief Sort, de-duplicate and store the parsed entries. */
+    static RuleCatalogue Assemble(std::vector<std::string> official_mods,
+                                  const std::vector<Entry>& entries);
+
     std::vector<RuleSet> sets_;
     std::vector<std::string> official_mods_;
 };

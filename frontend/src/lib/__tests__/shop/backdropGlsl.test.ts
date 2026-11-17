@@ -1,11 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
+	BACKDROP_DRIFT_STEP_S,
 	BACKDROP_FRAGMENT_SOURCE,
-	BACKDROP_GRID_COLUMNS,
-	BACKDROP_MAX_SHADE,
-	BACKDROP_SHIFT_STEP_S
+	BACKDROP_GLINT_PERIOD_S,
+	BACKDROP_GLINT_SWEEP_SHARE
 } from "$lib/shop/backdrop.glsl";
+import { BACKDROP_STILL_TIME_S } from "$lib/shop/backdropTiming";
 import homeFragment from "$lib/shaders/rippleQuad.frag.glsl?raw";
+import bayerDither from "$lib/shaders/chunks/bayerDither.glsl?raw";
 
 const source = BACKDROP_FRAGMENT_SOURCE;
 
@@ -23,57 +25,30 @@ describe("backdrop fragment source", () => {
 		}
 	});
 
-	it("dithers two crossing diagonal waves", () => {
-		expect(source).toMatch(/\bsin\(/);
-		expect(source).toContain("uv.x + uv.y");
-		expect(source).toContain("uv.x - uv.y");
-		expect(source).toContain("smoothstep");
-		expect(source).toContain("const float BAND_A_PERIOD_S = 32.0;");
-		expect(source).toContain("const float BAND_B_PERIOD_S = 48.0;");
-		expect(BACKDROP_MAX_SHADE).toBeLessThanOrEqual(0.5);
+	it("uses the home Bayer matrix on one canvas pixel per cell", () => {
+		expect(source).toContain(bayerDither);
+		expect(homeFragment).toContain("bayer4(gl_FragCoord.xy / cellSize) + 0.0001");
+		expect(source).toContain("vec2 cell = floor(gl_FragCoord.xy);");
+		expect(source).toContain("float threshold = bayer4(cell) + 0.0001;");
 	});
 
-	it("makes the bands cross the viewport often enough to see", () => {
-		expect(source).toContain("(uv.x + uv.y) * 1.8");
-		expect(source).toContain("(uv.x - uv.y) * 1.4");
-		expect(source).toContain("const float BAND_SHADE = 0.35;");
-	});
-
-	it("keeps the bands narrow and symmetric around the middle", () => {
-		expect(source).toContain("smoothstep(0.50, 0.80, waveA)");
-		expect(source).toContain("smoothstep(0.50, 0.80, waveB)");
-		expect(source).toContain("0.6 * smoothstep(0.50, 0.80, waveB)");
-		expect(source).toContain("BAND_SHADE * (bands - 0.75)");
-	});
-
-	it("adds the bands to the shade before the dither step", () => {
-		const bandTerm = source.indexOf("uShade + BAND_SHADE * (bands - 0.75)");
-		expect(bandTerm).toBeGreaterThan(-1);
-		expect(bandTerm).toBeLessThan(source.indexOf("step(threshold, shade)"));
-	});
-
-	it("has no gradient or dust", () => {
-		for (const removed of ["uDim", "uPixelSize", "uAccent", "hash(", "GRADIENT", "DUST", "lift"]) {
-			expect(source).not.toContain(removed);
+	it("draws a pattern of its own, not the home ripples or the old bands", () => {
+		for (const homeOnly of ["uCentersX", "uRadii", "smin(", "wobble("]) {
+			expect(source).not.toContain(homeOnly);
 		}
-		expect(source).not.toMatch(/\*=/);
-	});
-
-	it("uses the home Bayer matrix and pixel grid", () => {
-		expect(source).toContain("float bayer4(vec2 pixelCoord)");
-		expect(source).toContain("bayer4(cell + shift) + 0.0001");
-		expect(BACKDROP_GRID_COLUMNS).toBe(180);
-		expect(homeFragment).toContain("const float GRID_COLUMNS = 180.0;");
-		expect(source).toContain("const float GRID_COLUMNS = 180.0;");
-		expect(source).toContain("floor(gl_FragCoord.xy / cellSize)");
+		expect(source).not.toContain("uv.x + uv.y");
+		expect(source).toContain("float roundedBox(vec2 point, vec2 halfSize, float corner)");
+		expect(source).toContain("LATTICE_PITCH");
 	});
 
 	it("paints exactly one of the two palette colors per cell", () => {
-		expect(source).toContain("float dark = step(threshold, shade);");
+		expect(source).toContain("float dark = step(threshold, clamp(shade, 0.0, MAX_CELL_SHADE));");
 		expect(source).toContain("mix(uHint, uBase, dark)");
 		expect(source).not.toMatch(/\*=/);
-		expect(BACKDROP_MAX_SHADE).toBeLessThanOrEqual(0.5);
-		expect(source).toContain(`const float MAX_SHADE = ${BACKDROP_MAX_SHADE.toFixed(2)};`);
+	});
+
+	it("keeps every cell at most 10 of 16 dark so text stays readable", () => {
+		expect(source).toContain("const float MAX_CELL_SHADE = 0.625;");
 	});
 
 	it("always writes alpha 1.0", () => {
@@ -85,9 +60,26 @@ describe("backdrop fragment source", () => {
 		expect(source).not.toContain("discard");
 	});
 
-	it("moves only by a slow step shift of the pattern", () => {
-		expect(BACKDROP_SHIFT_STEP_S).toBeGreaterThanOrEqual(1);
-		expect(source).toContain("floor(uTime / SHIFT_STEP_S)");
+	it("drifts the lattice in whole cell steps", () => {
+		expect(BACKDROP_DRIFT_STEP_S).toBeGreaterThanOrEqual(1);
+		expect(source).toContain("float drift = floor(uTime / DRIFT_STEP_S);");
+	});
+
+	it("rests the glint for part of each period", () => {
+		expect(BACKDROP_GLINT_SWEEP_SHARE).toBeGreaterThan(0);
+		expect(BACKDROP_GLINT_SWEEP_SHARE).toBeLessThan(1);
+		expect(source).toContain("step(sweep, 1.0)");
+	});
+
+	it("shows no glint in the reduced-motion still frame", () => {
+		const phase = (BACKDROP_STILL_TIME_S / BACKDROP_GLINT_PERIOD_S) % 1;
+		expect(phase / BACKDROP_GLINT_SWEEP_SHARE).toBeGreaterThan(1);
+	});
+
+	it("does not shadow GLSL built-in function names", () => {
+		for (const builtin of ["distance", "length", "step", "mix", "clamp"]) {
+			expect(source).not.toMatch(new RegExp(`float ${builtin}\\s*=`));
+		}
 	});
 
 	it("has balanced braces", () => {

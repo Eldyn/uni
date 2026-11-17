@@ -72,7 +72,10 @@
 
 		<div class="view-info">
 			<h2 class="view-name font-heading" tabindex="-1" bind:this={heading}>{name}</h2>
-			<p class="view-rarity font-tiny" style="color: {rarityLabelColour(rarity)}">
+			<p
+				class="view-rarity font-tiny"
+				style:color={rarityLabelColour(rarity, "var(--backdrop-text)")}
+			>
 				{rarityName}
 			</p>
 
@@ -148,6 +151,7 @@
 		gap: 0.4rem;
 		min-height: 44px;
 		padding: 0.5rem 0.75rem;
+		color: var(--backdrop-accent);
 	}
 
 	.view-stage-column {
@@ -178,7 +182,7 @@
 		min-width: 0;
 		overflow-wrap: anywhere;
 		font-size: 1.25rem;
-		color: var(--text-h);
+		color: var(--backdrop-text-h);
 	}
 
 	/* INFO: the title only takes focus from script (on open, after a buy). */
@@ -207,7 +211,7 @@
 		margin: 0;
 		padding: 0;
 		list-style: none;
-		color: var(--text);
+		color: var(--backdrop-text);
 	}
 
 	.swatch-names li {
@@ -225,7 +229,8 @@
 
 	/* INFO: the chat launcher (ChatDock.svelte: w-12, right-4 plus the right
 	   safe area) floats over the bottom-right corner on every layout, so the
-	   bar keeps that footprint free and the price is never covered. */
+	   bar keeps that footprint free and the price is never covered. The bar
+	   has no fill, so only its opaque button takes clicks. */
 	.action-bar {
 		--chat-launcher-reserve: calc(3rem + 1rem + env(safe-area-inset-right, 0px));
 
@@ -238,8 +243,11 @@
 		margin-top: auto;
 		padding: 0.75rem 0 calc(0.75rem + env(safe-area-inset-bottom, 0px));
 		padding-inline-end: var(--chat-launcher-reserve);
-		background: var(--bg);
-		border-top: 2px solid var(--border);
+		pointer-events: none;
+	}
+
+	.action-bar > * {
+		pointer-events: auto;
 	}
 
 	.item-action {
@@ -254,6 +262,13 @@
 
 	.item-action[data-state="owned"] {
 		justify-content: center;
+	}
+
+	/* INFO: the global half-opacity would let the shader show through the
+	   button; this opaque mix is the fill it had on the old bar. */
+	.item-action:disabled {
+		opacity: 1;
+		background: color-mix(in srgb, var(--accent) 50%, var(--bg));
 	}
 
 	.action-label {

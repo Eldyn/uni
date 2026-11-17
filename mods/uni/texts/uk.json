@@ -202,5 +202,7 @@
   "uni:log.color_red": "червоний",
   "uni:log.color_yellow": "жовтий",
   "uni:log.color_green": "зелений",
-  "uni:log.color_blue": "синій"
+  "uni:log.color_blue": "синій",
+  "uni:setting.starting_cards.label": "Початковий розмір руки",
+  "uni:setting.starting_cards.unit": "{count} карт"
 }

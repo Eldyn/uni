@@ -202,5 +202,7 @@
   "uni:log.color_red": "red",
   "uni:log.color_yellow": "yellow",
   "uni:log.color_green": "green",
-  "uni:log.color_blue": "blue"
+  "uni:log.color_blue": "blue",
+  "uni:setting.starting_cards.label": "Starting Hand Size",
+  "uni:setting.starting_cards.unit": "{count} cards"
 }

@@ -220,6 +220,22 @@ TEST_CASE("playable_forwards_the_card_to_the_context") {
           std::string::npos);
 }
 
+TEST_CASE("seat_steps_walk_the_turn_order_from_any_seat") {
+    match::expr::testing::FakeContext context;
+    // INFO: self is Di, so next_seat(@self) wraps to Ana and prev_seat is Cy.
+    CHECK(std::get<EntityRef>(ValueOf("next_seat(@self)", context)) == context.kAna);
+    CHECK(std::get<EntityRef>(ValueOf("prev_seat(@self)", context)) == context.kCy);
+    CHECK(std::get<EntityRef>(ValueOf("next_seat(@next)", context)) == context.kBo);
+    CHECK(std::get<EntityRef>(ValueOf("prev_seat(@next)", context)) == context.kDi);
+
+    CHECK(ErrorOf("next_seat(1)", context).message.find("next_seat needs a seat") !=
+          std::string::npos);
+    CHECK(ErrorOf("prev_seat(@all)", context).message.find("prev_seat needs a seat") !=
+          std::string::npos);
+    context.unbound_next = true;
+    CHECK(ErrorOf("next_seat(@next)", context).code == "empty_selector");
+}
+
 TEST_CASE("outcome_is_compares_the_context_key") {
     match::expr::testing::FakeContext context;
     CHECK(std::get<bool>(ValueOf("outcome_is('six')", context)) == false);

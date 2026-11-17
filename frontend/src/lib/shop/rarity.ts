@@ -16,9 +16,13 @@ export const RARITY_COLOURS: Record<Rarity, string> = {
 	special: "#c084fc"
 };
 
-/** The rarity label color. Basic is too dark to read as text. */
-export function rarityLabelColour(rarity: Rarity): string {
-	return rarity === "basic" ? "var(--text)" : RARITY_COLOURS[rarity];
+/**
+ * The rarity label color. Basic is too dark to read as text, so it takes
+ * `basicColour`: the scheme text on a panel, `var(--backdrop-text)` on the
+ * Shop backdrop.
+ */
+export function rarityLabelColour(rarity: Rarity, basicColour = "var(--text)"): string {
+	return rarity === "basic" ? basicColour : RARITY_COLOURS[rarity];
 }
 
 /**

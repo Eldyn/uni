@@ -244,6 +244,22 @@ describe("ShopBackdrop", () => {
 		expect(uniformValues(fake.uniform1f, "uShade")).toEqual([0.15]);
 	});
 
+	it("draws one canvas pixel per dither cell whatever the DPR", () => {
+		mockContext(fakeWebgl2().gl);
+		vi.stubGlobal("devicePixelRatio", 3);
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+			width: 1440,
+			height: 900
+		} as DOMRect);
+
+		const { container } = render(ShopBackdrop, { props: {} });
+		flushSync();
+
+		const canvas = container.querySelector("canvas");
+		expect(canvas?.width).toBe(180);
+		expect(canvas?.height).toBe(113);
+	});
+
 	it("cancels the loop and releases the context on destroy", () => {
 		const fake = fakeWebgl2();
 		mockContext(fake.gl);

@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <regex>
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
@@ -142,6 +143,40 @@ std::vector<std::string> StringListField(const json& node, const char* key,
     return values;
 }
 
+/** @brief `min_client`: optional `major.minor.patch`; "" when absent. */
+std::string ParseMinClient(const json& node, const std::string& where) {
+    const auto it = node.find("min_client");
+    if (it == node.end()) return std::string();
+    static const std::regex kVersion(R"(\d+\.\d+\.\d+)");
+    if (!it->is_string() || !std::regex_match(it->get<std::string>(), kVersion)) {
+        Reject(where + " 'min_client' must be major.minor.patch");
+    }
+    return it->get<std::string>();
+}
+
+/** @brief `requires`: optional array of non-empty feature names. */
+std::vector<std::string> ParseRequires(const json& node,
+                                       const std::string& where) {
+    const auto it = node.find("requires");
+    if (it == node.end()) return {};
+    if (!it->is_array()) Reject(where + " 'requires' must be an array");
+    std::vector<std::string> features;
+    for (const json& entry : *it) {
+        if (!entry.is_string() || entry.get<std::string>().empty()) {
+            Reject(where + " 'requires' must hold non-empty strings");
+        }
+        features.push_back(entry.get<std::string>());
+    }
+    return features;
+}
+
+/** @brief Rejects `min_client` / `requires` on entries every account owns. */
+void RejectGatingOnStarter(const json& node, const std::string& where) {
+    if (node.contains("min_client") || node.contains("requires")) {
+        Reject(where + " is a starter and cannot set 'min_client' or 'requires'");
+    }
+}
+
 json ReadFile(const fs::path& path) {
     std::ifstream input(path, std::ios::binary);
     if (!input.is_open()) {
@@ -180,6 +215,9 @@ RuleSet ParseRuleSet(const json& node, const std::string& where) {
     rule.starter = BoolField(node, "starter", where);
     rule.hidden = BoolField(node, "hidden", where);
     rule.unlisted = BoolField(node, "unlisted", where);
+    if (rule.starter) RejectGatingOnStarter(node, where);
+    rule.min_client = ParseMinClient(node, where);
+    rule.requires_features = ParseRequires(node, where);
     rule.available_from = TimestampField(node, "available_from", where);
     rule.available_until = TimestampField(node, "available_until", where);
     if (rule.available_from.has_value() && rule.available_until.has_value()
@@ -214,31 +252,23 @@ std::vector<fs::path> SortedJsonFiles(const fs::path& root) {
 
 }  // namespace
 
-RuleCatalogue RuleCatalogue::LoadDirectory(const std::string& directory) {
-    const fs::path rules = fs::path(directory) / "rules";
-    std::error_code error;
-    if (!fs::is_directory(rules, error)) {
-        Reject("'" + rules.generic_string() + "' is not a directory");
-    }
+struct RuleCatalogue::Entry {
+    std::string where;
+    json node;
+};
 
+RuleCatalogue RuleCatalogue::Assemble(std::vector<std::string> official_mods,
+                                      const std::vector<Entry>& entries) {
     RuleCatalogue catalogue;
+    catalogue.official_mods_ = std::move(official_mods);
     std::map<std::string, std::string> item_ids;
 
-    for (const fs::path& path : SortedJsonFiles(rules)) {
-        const std::string filename = path.filename().string();
-        const std::string where = "'" + filename + "'";
-        const json node = ReadFile(path);
-        if (filename == "official.json") {
-            catalogue.official_mods_ =
-                StringListField(node, "mods", where, true);
-            continue;
-        }
-
-        RuleSet rule = ParseRuleSet(node, where);
-        const auto [position, inserted] = item_ids.emplace(rule.id, where);
+    for (const Entry& entry : entries) {
+        RuleSet rule = ParseRuleSet(entry.node, entry.where);
+        const auto [position, inserted] = item_ids.emplace(rule.id, entry.where);
         if (!inserted) {
             Reject("duplicate rule-set id '" + rule.id + "' in "
-                   + position->second + " and " + where);
+                   + position->second + " and " + entry.where);
         }
         catalogue.sets_.push_back(std::move(rule));
     }
@@ -248,6 +278,48 @@ RuleCatalogue RuleCatalogue::LoadDirectory(const std::string& directory) {
                   return a.order != b.order ? a.order < b.order : a.id < b.id;
               });
     return catalogue;
+}
+
+RuleCatalogue RuleCatalogue::LoadDirectory(const std::string& directory) {
+    const fs::path rules = fs::path(directory) / "rules";
+    std::error_code error;
+    if (!fs::is_directory(rules, error)) {
+        Reject("'" + rules.generic_string() + "' is not a directory");
+    }
+
+    std::vector<std::string> official_mods;
+    std::vector<Entry> entries;
+    for (const fs::path& path : SortedJsonFiles(rules)) {
+        const std::string filename = path.filename().string();
+        const std::string where = "'" + filename + "'";
+        json node = ReadFile(path);
+        if (filename == "official.json") {
+            RejectGatingOnStarter(node, where);
+            official_mods = StringListField(node, "mods", where, true);
+            continue;
+        }
+        entries.push_back(Entry{where, std::move(node)});
+    }
+    return Assemble(std::move(official_mods), entries);
+}
+
+RuleCatalogue RuleCatalogue::Parse(const json& doc) {
+    try {
+        if (!doc.is_object()) Reject("document must be an object");
+        const std::string where = "rules";
+        std::vector<std::string> official_mods =
+            StringListField(doc, "official", where, true);
+        const json& items = RequireField(doc, "items", where);
+        if (!items.is_array()) Reject("'items' must be an array");
+
+        std::vector<Entry> entries;
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            entries.push_back(Entry{"items[" + std::to_string(i) + "]", items[i]});
+        }
+        return Assemble(std::move(official_mods), entries);
+    } catch (const json::exception& error) {
+        Reject(std::string("malformed document: ") + error.what());
+    }
 }
 
 const RuleCatalogue& RuleCatalogue::Instance() {
@@ -271,6 +343,11 @@ void RuleCatalogue::LoadGlobal(const std::string& path) {
         throw;
     }
     Logger::Info("[Avatar] rule catalogue loaded from '" + resolved + "'");
+}
+
+void RuleCatalogue::LoadGlobalFrom(RuleCatalogue&& catalogue) {
+    Global().catalogue = std::move(catalogue);
+    Global().loaded = true;
 }
 
 const RuleSet* RuleCatalogue::Find(const std::string& id) const {

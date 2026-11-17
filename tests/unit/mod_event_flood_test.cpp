@@ -105,7 +105,6 @@ Content LoadContent() {
 std::unique_ptr<MatchInstance> MakeEngine(
     Content& content, std::optional<EventDef> extra_event = std::nullopt) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int index = 0; index < kPlayerCount; ++index) {
         MatchPlayerSpec spec;
@@ -471,7 +470,6 @@ TEST_CASE("mod event flood: a drop never removes a core event") {
     REQUIRE_FALSE(deck.deck_id.empty());
     deck.mods = {"uni", "draw_stacking", "test"};
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int index = 0; index < kPlayerCount; ++index) {
         MatchPlayerSpec spec;

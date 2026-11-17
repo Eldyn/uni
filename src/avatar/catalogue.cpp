@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -116,14 +117,6 @@ std::string StringField(const json& node, const char* key,
     return value.get<std::string>();
 }
 
-std::string OptionalStringField(const json& node, const char* key,
-                                const std::string& where) {
-    const auto it = node.find(key);
-    if (it == node.end() || it->is_null()) return std::string();
-    if (!it->is_string()) Reject(where + " '" + key + "' must be a string");
-    return it->get<std::string>();
-}
-
 bool BoolField(const json& node, const char* key, const std::string& where) {
     const auto it = node.find(key);
     if (it == node.end() || it->is_null()) return false;
@@ -131,11 +124,81 @@ bool BoolField(const json& node, const char* key, const std::string& where) {
     return it->get<bool>();
 }
 
-/** @brief True for `YYYY-MM-DDTHH:MM:SSZ`, the format `ToIso8601Utc` emits. */
+/**
+ * @brief True for `YYYY-MM-DDTHH:MM:SSZ` naming a real calendar instant.
+ *        Rejects `2026-02-30T00:00:00Z` and `2026-01-01T24:00:00Z`.
+ */
 bool IsIso8601Utc(const std::string& text) {
     static const std::regex kPattern(
-        R"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)");
-    return std::regex_match(text, kPattern);
+        R"((\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z)");
+    std::smatch parts;
+    if (!std::regex_match(text, parts, kPattern)) return false;
+    const int year = std::stoi(parts[1]);
+    const unsigned month = static_cast<unsigned>(std::stoi(parts[2]));
+    const unsigned day = static_cast<unsigned>(std::stoi(parts[3]));
+    const int hour = std::stoi(parts[4]);
+    const int minute = std::stoi(parts[5]);
+    const int second = std::stoi(parts[6]);
+    const std::chrono::year_month_day date{std::chrono::year{year},
+                                           std::chrono::month{month},
+                                           std::chrono::day{day}};
+    return date.ok() && hour <= 23 && minute <= 59 && second <= 59;
+}
+
+/** @brief Optional date field: absent gives "", present must be strict UTC. */
+std::string OptionalDateField(const json& node, const char* key,
+                              const std::string& where) {
+    const auto it = node.find(key);
+    if (it == node.end() || it->is_null()) return std::string();
+    if (!it->is_string() || !IsIso8601Utc(it->get<std::string>())) {
+        Reject(where + " '" + key + "' must be YYYY-MM-DDTHH:MM:SSZ UTC");
+    }
+    return it->get<std::string>();
+}
+
+/** @brief `secret`: absent is false, an object with a string `hint` is true. */
+bool ParseSecret(const json& node, const std::string& where) {
+    const auto it = node.find("secret");
+    if (it == node.end()) return false;
+    if (!it->is_object() || !it->contains("hint")
+        || !(*it)["hint"].is_string()) {
+        Reject(where + " 'secret' must be an object with a string 'hint'");
+    }
+    return true;
+}
+
+/** @brief `min_client`: optional `major.minor.patch`; "" when absent. */
+std::string ParseMinClient(const json& node, const std::string& where) {
+    const auto it = node.find("min_client");
+    if (it == node.end()) return std::string();
+    static const std::regex kVersion(R"(\d+\.\d+\.\d+)");
+    if (!it->is_string() || !std::regex_match(it->get<std::string>(), kVersion)) {
+        Reject(where + " 'min_client' must be major.minor.patch");
+    }
+    return it->get<std::string>();
+}
+
+/** @brief `requires`: optional array of non-empty feature names. */
+std::vector<std::string> ParseRequires(const json& node,
+                                       const std::string& where) {
+    const auto it = node.find("requires");
+    if (it == node.end()) return {};
+    if (!it->is_array()) Reject(where + " 'requires' must be an array");
+    std::vector<std::string> features;
+    for (const json& entry : *it) {
+        if (!entry.is_string() || entry.get<std::string>().empty()) {
+            Reject(where + " 'requires' must hold non-empty strings");
+        }
+        features.push_back(entry.get<std::string>());
+    }
+    return features;
+}
+
+/** @brief Rejects `min_client` / `requires` on entries every account owns. */
+void RejectGatingOnStarter(const json& node, const std::string& where) {
+    if (node.contains("min_client") || node.contains("requires")) {
+        Reject(where + " is a starter and cannot set 'min_client' or 'requires'");
+    }
 }
 
 /** @brief Quantity fields: an integer that is not negative. */
@@ -197,6 +260,61 @@ std::size_t ParseMasks(const json& asset, const std::string& where) {
     return masks->size();
 }
 
+/**
+ * @brief Faces a `card_face` skin may map to art: the shared layers, then the
+ *        value layers. INFO: frontend/src/lib/cards/skinFaces.ts lists the
+ *        same names. Change both together.
+ */
+const std::vector<std::string>& SkinFaceNames() {
+    static const std::vector<std::string> kNames = {
+        "background", "border", "0", "1", "2",    "3",     "4",          "5",
+        "6",          "7",      "8", "9", "skip", "reverse", "+2", "jolly",
+        "jolly_draw4"};
+    return kNames;
+}
+
+/** @brief `content:` plus 64 lowercase hex digits. */
+bool IsContentReference(const std::string& path) {
+    static const std::regex kReference("content:[0-9a-f]{64}");
+    return std::regex_match(path, kReference);
+}
+
+/** @brief A relative `.png` path under `/assets/` that never climbs with `..`. */
+bool IsBuiltInPng(const std::string& path) {
+    static const std::regex kPng(R"([\w+\-/]+\.png)");
+    if (!std::regex_match(path, kPng) || path.front() == '/') return false;
+    return path.find("/../") == std::string::npos && !path.starts_with("../");
+}
+
+/**
+ * @brief Validates the optional `faces` map of an asset.
+ *
+ * Only a `card_face` item may carry one. Each key must be a known face name
+ * and each value a built-in PNG path or a `content:<sha256>` reference.
+ */
+void ParseCardFaces(const json& asset, const std::string& slot,
+                    const std::string& where) {
+    const auto faces = asset.find("faces");
+    if (faces == asset.end()) return;
+    if (slot != "card_face") {
+        Reject(where + ".asset 'faces' is only for card_face items");
+    }
+    if (!faces->is_object() || faces->empty()) {
+        Reject(where + ".asset 'faces' must be a non-empty object");
+    }
+    for (const auto& [name, path] : faces->items()) {
+        if (!Contains(SkinFaceNames(), name)) {
+            Reject(where + ".asset.faces has unknown face '" + name + "'");
+        }
+        if (!path.is_string()
+            || !(IsContentReference(path.get<std::string>())
+                 || IsBuiltInPng(path.get<std::string>()))) {
+            Reject(where + ".asset.faces." + name
+                   + " must be a .png path or content:<sha256>");
+        }
+    }
+}
+
 /** @brief Every shape must name all four sockets with an [x, y] offset. */
 void ParseShapeSockets(const json& doc) {
     const json& tables = RequireField(doc, "shape_sockets", "catalogue");
@@ -233,6 +351,9 @@ std::vector<Palette> ParsePalettes(const json& doc) {
         (void)StringField(node, "name", where);
         palette.price = NonNegativeIntField(node, "price", where);
         palette.starter = BoolField(node, "starter", where);
+        if (palette.starter) RejectGatingOnStarter(node, where);
+        palette.min_client = ParseMinClient(node, where);
+        palette.requires_features = ParseRequires(node, where);
 
         const json& swatches = RequireField(node, "swatches", where);
         if (!swatches.is_array()) Reject(where + ".swatches must be an array");
@@ -364,6 +485,7 @@ std::vector<Item> ParseItems(const json& doc) {
         const json& asset = RequireField(node, "asset", where);
         const std::string kind = ParseAsset(asset, where);
         const std::size_t extra_masks = ParseMasks(asset, where);
+        ParseCardFaces(asset, item.slot, where);
 
         const json& regions = RequireField(node, "regions", where);
         if (!regions.is_number_integer()) {
@@ -451,8 +573,8 @@ std::vector<Item> ParseItems(const json& doc) {
         item.starter = BoolField(node, "starter", where);
         item.hidden = BoolField(node, "hidden", where);
         item.unlisted = BoolField(node, "unlisted", where);
-        item.available_from = OptionalStringField(node, "available_from", where);
-        item.available_until = OptionalStringField(node, "available_until", where);
+        item.available_from = OptionalDateField(node, "available_from", where);
+        item.available_until = OptionalDateField(node, "available_until", where);
         if (!item.available_from.empty() && !item.available_until.empty()
             && item.available_until < item.available_from) {
             Reject("item '" + item.id
@@ -480,8 +602,10 @@ std::vector<Item> ParseItems(const json& doc) {
             }
             item.sale = std::move(sale);
         }
-        const auto secret_node = node.find("secret");
-        item.secret = secret_node != node.end() && !secret_node->is_null();
+        item.secret = ParseSecret(node, where);
+        if (item.starter) RejectGatingOnStarter(node, where);
+        item.min_client = ParseMinClient(node, where);
+        item.requires_features = ParseRequires(node, where);
 
         if (item.starter) starter_slots.insert(item.slot);
         parsed_items.push_back(std::move(item));
@@ -496,7 +620,8 @@ std::vector<Item> ParseItems(const json& doc) {
 }
 
 std::vector<std::string> ParseFeatured(
-    const json& doc, const std::unordered_set<std::string>& item_ids) {
+    const json& doc, const std::unordered_set<std::string>& item_ids,
+    const std::unordered_set<std::string>& rule_set_ids) {
     const json& featured = RequireField(doc, "featured", "catalogue");
     if (!featured.is_array()) Reject("'featured' must be an array");
 
@@ -506,8 +631,8 @@ std::vector<std::string> ParseFeatured(
             Reject("featured[" + std::to_string(i) + "] must be a string");
         }
         const std::string id = featured[i].get<std::string>();
-        if (!item_ids.contains(id)) {
-            Reject("featured id '" + id + "' is not an item");
+        if (!item_ids.contains(id) && !rule_set_ids.contains(id)) {
+            Reject("featured id '" + id + "' is not an item or rule set");
         }
         parsed.push_back(id);
     }
@@ -615,9 +740,28 @@ void ClaimId(std::map<std::string, std::string>& seen, const std::string& id,
     }
 }
 
+/** @brief Ids of the rule-set files under `<directory>/rules`, if any. */
+std::unordered_set<std::string> RuleSetIdsIn(const std::string& directory) {
+    std::unordered_set<std::string> ids;
+    std::error_code error;
+    const fs::path rules = fs::path(directory) / "rules";
+    if (!fs::is_directory(rules, error)) return ids;
+    for (const auto& entry : fs::directory_iterator(rules, error)) {
+        if (!entry.is_regular_file() || entry.path().extension() != ".json") continue;
+        if (entry.path().filename() == "official.json") continue;
+        std::ifstream input(entry.path(), std::ios::binary);
+        const json node = json::parse(input, nullptr, false);
+        if (node.is_object() && node.contains("id") && node["id"].is_string()) {
+            ids.insert(node["id"].get<std::string>());
+        }
+    }
+    return ids;
+}
+
 }  // namespace
 
-Catalogue Catalogue::ParseDoc(const json& doc) {
+Catalogue Catalogue::ParseDoc(const json& doc,
+                              const std::unordered_set<std::string>& rule_set_ids) {
     if (!doc.is_object()) Reject("document must be an object");
 
     const json& version = RequireField(doc, "version", "catalogue");
@@ -645,13 +789,14 @@ Catalogue Catalogue::ParseDoc(const json& doc) {
 
     std::unordered_set<std::string> item_ids;
     for (const Item& item : catalogue.items_) item_ids.insert(item.id);
-    catalogue.featured_ = ParseFeatured(doc, item_ids);
+    catalogue.featured_ = ParseFeatured(doc, item_ids, rule_set_ids);
     return catalogue;
 }
 
-Catalogue Catalogue::Parse(const nlohmann::json& doc) {
+Catalogue Catalogue::Parse(const nlohmann::json& doc,
+                           const std::unordered_set<std::string>& rule_set_ids) {
     try {
-        return ParseDoc(doc);
+        return ParseDoc(doc, rule_set_ids);
     } catch (const json::exception& error) {
         Reject(std::string("malformed document: ") + error.what());
     }
@@ -757,7 +902,7 @@ json Catalogue::MergeDirectory(const std::string& directory) {
 
 Catalogue Catalogue::LoadDirectory(const std::string& directory) {
     try {
-        return Parse(MergeDirectory(directory));
+        return Parse(MergeDirectory(directory), RuleSetIdsIn(directory));
     } catch (const json::exception& error) {
         throw std::runtime_error("avatar catalogue: '" + directory
                                  + "': " + error.what());
@@ -784,6 +929,11 @@ void Catalogue::LoadGlobal(const std::string& path) {
         throw;
     }
     Logger::Info("[Avatar] catalogue loaded from '" + resolved + "'");
+}
+
+void Catalogue::LoadGlobalFrom(Catalogue&& catalogue) {
+    Global().catalogue = std::move(catalogue);
+    Global().loaded = true;
 }
 
 const Item* Catalogue::FindItem(const std::string& id) const {
@@ -859,7 +1009,7 @@ bool Catalogue::IsBuyable(const std::string& item_id,
     if (!item->available_from.empty() && now < item->available_from) {
         return false;
     }
-    if (!item->available_until.empty() && now > item->available_until) {
+    if (!item->available_until.empty() && now >= item->available_until) {
         return false;
     }
     return true;

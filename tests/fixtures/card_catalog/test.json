@@ -16,6 +16,7 @@
     },
     "tags": [
       "wild",
+      "uni:wild",
       "action"
     ],
     "behavior_sha256": "",
@@ -33,6 +34,7 @@
     },
     "tags": [
       "wild",
+      "uni:wild",
       "action"
     ],
     "behavior_sha256": "",

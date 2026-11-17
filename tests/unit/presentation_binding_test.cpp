@@ -1092,10 +1092,12 @@ TEST_CASE("standard mods: each binding validates cleanly") {
         REQUIRE_MESSAGE(found != nullptr, "the mod is not loaded: " << mod_id);
         CAPTURE(mod_id);
         CHECK_FALSE(found->bindings.empty());
-        const auto errors = validator.ValidateMod(*found);
+        const match::modload::ModSchemaLookup lookup =
+            match::modload::LookupModSchemas(loaded.mods);
+        const auto errors = validator.ValidateMod(*found, &lookup);
         CAPTURE(Describe(errors));
         CHECK(errors.empty());
-        CHECK(validator.WarningsOf(*found).empty());
+        CHECK(validator.WarningsOf(*found, &lookup).empty());
     }
 }
 

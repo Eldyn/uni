@@ -128,3 +128,31 @@ describe("rule catalogue file", () => {
 		expect(() => RuleSetItemSchema.parse({ ...item, mods: [] })).toThrow();
 	});
 });
+
+describe("rule set gating", () => {
+	const ruleSet = {
+		id: "uni:rules_gated",
+		name: "Gated",
+		mods: ["party"],
+		rarity: "common",
+		price: 100,
+		order: 10
+	};
+
+	it("accepts min_client and requires", () => {
+		const parsed = RuleSetItemSchema.parse({ ...ruleSet, min_client: "0.7.0", requires: ["x"] });
+		expect(parsed.min_client).toBe("0.7.0");
+		expect(parsed.requires).toEqual(["x"]);
+	});
+
+	it("rejects a malformed min_client or empty requires entry", () => {
+		expect(() => RuleSetItemSchema.parse({ ...ruleSet, min_client: "0.7" })).toThrow();
+		expect(() => RuleSetItemSchema.parse({ ...ruleSet, requires: [""] })).toThrow();
+	});
+
+	it("rejects gating on a starter rule set", () => {
+		const starter = { ...ruleSet, starter: true };
+		expect(() => RuleSetItemSchema.parse({ ...starter, min_client: "0.7.0" })).toThrow();
+		expect(() => RuleSetItemSchema.parse({ ...starter, requires: ["x"] })).toThrow();
+	});
+});

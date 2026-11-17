@@ -291,6 +291,12 @@ std::vector<EntityRef> RuleContext::ResolveSelector(std::string_view name) const
         }
         return out;
     }
+    if (name == "attacker") {
+        if (deps_.selectors.attacker.has_value()) {
+            out.push_back(ToEntityRef(*deps_.selectors.attacker, Type::kSeat));
+        }
+        return out;
+    }
     if (name == "next" || name == "prev") {
         std::optional<ecs::Entity> anchor = deps_.selectors.self;
         if (!anchor.has_value()) anchor = ops::FindCurrentPlayer(deps_.store);
@@ -394,12 +400,9 @@ std::optional<Value> RuleContext::ReadProperty(EntityRef entity,
             }
             const auto property = content.card_properties.find(std::string(key));
             if (property != content.card_properties.end()) {
-                nlohmann::json raw = property->second.default_value;
-                if (const ecs::CardState* state = deps_.store.Get<ecs::CardState>(target);
-                    state != nullptr) {
-                    const auto stored = state->properties.find(std::string(key));
-                    if (stored != state->properties.end()) raw = stored->second;
-                }
+                const nlohmann::json raw =
+                    ops::CardPropertyValue(deps_.store, deps_.registries, target, key)
+                        .value_or(property->second.default_value);
                 const std::optional<Type> declared =
                     match::modload::ExprTypeOfPropertyType(property->second.type);
                 if (!declared.has_value()) return DecodeStoredFact(raw);
@@ -608,6 +611,17 @@ bool RuleContext::IsPlayable(EntityRef card) const {
     const std::optional<ecs::Entity> resolved = ToEntity(card);
     if (!resolved.has_value()) return false;
     return ops::IsCardPlayable(deps_.store, *resolved, deps_.registries);
+}
+
+std::optional<EntityRef> RuleContext::SeatStep(EntityRef seat, bool forward) const {
+    if (seat.kind != Type::kSeat) return std::nullopt;
+    const std::optional<ecs::Entity> resolved = ToEntity(seat);
+    if (!resolved.has_value()) return std::nullopt;
+    const auto& step = forward ? deps_.next_seat : deps_.previous_seat;
+    if (!step) return std::nullopt;
+    const std::optional<ecs::Entity> neighbour = step(*resolved);
+    if (!neighbour.has_value()) return std::nullopt;
+    return ToEntityRef(*neighbour, Type::kSeat);
 }
 
 std::optional<std::string> RuleContext::OutcomeKey() const {

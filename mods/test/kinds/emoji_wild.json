@@ -5,6 +5,7 @@
     "title_format": "Emoji Wild",
     "tags": [
       "wild",
+      "uni:wild",
       "action"
     ],
     "face": {
@@ -12,6 +13,9 @@
       "color": "white",
       "label": "🌟",
       "art_version": 1
+    },
+    "properties": {
+      "uni:bot_hold": true
     }
   }
 }

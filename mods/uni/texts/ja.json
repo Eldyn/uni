@@ -202,5 +202,7 @@
   "uni:log.color_red": "赤",
   "uni:log.color_yellow": "黄",
   "uni:log.color_green": "緑",
-  "uni:log.color_blue": "青"
+  "uni:log.color_blue": "青",
+  "uni:setting.starting_cards.label": "初期手札枚数",
+  "uni:setting.starting_cards.unit": "{count}枚"
 }

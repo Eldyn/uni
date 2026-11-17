@@ -67,20 +67,14 @@ inline constexpr std::string_view kLastOutcomeFrameKey = "$last_outcome";
 inline constexpr std::string_view kTurnsElapsedFrameKey = "$turns_elapsed";
 
 /**
- * @brief Status id whose accumulated magnitude is the draw-stacking debt.
+ * @brief Resolve the draw-debt status id from the status declared with the
+ *        `draw_debt` role.
  *
- * `draw_cards` with `n_from_debt: true` draws this status's
- * magnitude for its target (0 when the target carries no such instance). The
- * status is declared by `mods/uni/rules.json`; the draw-stacking rule
- * accumulates it and its default route clears it.
+ * `draw_cards` with `n_from_debt: true` draws this status's magnitude for its
+ * target. Returns an empty string when no loaded status declares the role;
+ * every debt path then does nothing.
  */
-inline constexpr std::string_view kDrawDebtStatusId = "uni:draw_debt";
-
-/**
- * @brief Resolve the draw-debt status id from loaded content, falling back to
- *        `kDrawDebtStatusId` when no content or role is available.
- */
-std::string DrawDebtStatusId(const engine::MatchRegistries* registries = nullptr);
+std::string DrawDebtStatusId(const engine::MatchRegistries* registries);
 
 /**
  * @brief Resolve a status id by its declared role/tag from loaded content.
@@ -90,6 +84,17 @@ std::string DrawDebtStatusId(const engine::MatchRegistries* registries = nullptr
  */
 std::string StatusIdByRole(const engine::MatchRegistries* registries,
                            std::string_view role);
+
+/**
+ * @brief The stored value of card property `key` on `card`.
+ *
+ * Reads, in order: the card's `CardState` override, the kind template's
+ * `properties` value, the declared property default. Returns nullopt when
+ * the property is undeclared and no value is stored.
+ */
+std::optional<nlohmann::json> CardPropertyValue(
+    const ecs::EntityStore& store, const engine::MatchRegistries* registries,
+    ecs::Entity card, std::string_view key);
 
 // --- traversal -------------------------------------------------------------
 
@@ -331,17 +336,13 @@ std::optional<std::string> LastOutcomeTable(
 // --- card legality (legacy drawn-card bridge) ------------------------------
 
 /**
- * @brief True when `card` is playable under the uni colour/value rules.
+ * @brief True when `card` would be a legal play right now.
  *
- * The one implementation of the legacy `drawn_card_playable` predicate, shared
- * by that condition and the canonical `playable(card)` expression function
- * (spec §5.9 amendment, Decision D5), so the two cannot drift. Playable means
- * the face is wild (`white`), or its colour is the active type, or its face
- * label equals the discard top's label. Fail-safe false when the card is dead
- * or its face facts are unknown.
- *
- * This is a Phase-4 bridge: deck legality is still hardcoded (§5.12), and the
- * real rule replaces this once legality is canonical.
+ * The one implementation behind the `drawn_card_playable` condition and the
+ * `playable(card)` expression function. It asks the match's restriction
+ * pipeline through `MatchRegistries::playable_probe`, so it can never drift
+ * from real play legality. Fail-safe false for a dead card; true when no
+ * probe is installed (a fixture without an engine).
  */
 bool IsCardPlayable(ecs::EntityStore& store, ecs::Entity card,
                                  const engine::MatchRegistries* registries = nullptr);

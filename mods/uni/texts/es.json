@@ -202,5 +202,7 @@
   "uni:log.color_red": "rojo",
   "uni:log.color_yellow": "amarillo",
   "uni:log.color_green": "verde",
-  "uni:log.color_blue": "azul"
+  "uni:log.color_blue": "azul",
+  "uni:setting.starting_cards.label": "Tamaño de mano inicial",
+  "uni:setting.starting_cards.unit": "{count} cartas"
 }

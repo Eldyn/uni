@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
@@ -96,7 +98,6 @@ Content LoadContent() {
 std::unique_ptr<MatchInstance> MakeEngine(Content& content,
                                           match::NowMs clock = nullptr) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = 42;
     for (int index = 0; index < kPlayerCount; ++index) {
         MatchPlayerSpec spec;
@@ -272,14 +273,13 @@ std::vector<json> PlayDrawerWith() {
     deck.cards = {{"base:drawer", 16}};
 
     MatchAssemblyOptions options;
-    options.starting_cards = 2;
     options.seed = 7;
     for (int index = 0; index < 2; ++index) {
         MatchPlayerSpec spec;
         spec.username = "player" + std::to_string(index);
         options.players.push_back(spec);
     }
-    AssemblyResult result = MatchAssembler::Assemble({base}, deck, options);
+    AssemblyResult result = MatchAssembler::Assemble({base}, match::testing::WithHandSize(deck, 2), options);
     REQUIRE(result.ok());
     MatchInstance engine(std::move(result.assembly));
 
@@ -337,7 +337,7 @@ TEST_CASE("cards_drawn: a hook that pays a debt marks from_debt") {
     const ecs::Entity player0 = *engine->FindPlayer("player0");
     ForceHand(*engine, player0, {*card});
     match::status::ApplyRequest debt;
-    debt.status_id = std::string(ops::kDrawDebtStatusId);
+    debt.status_id = ops::DrawDebtStatusId(&engine->Registries());
     debt.magnitude = 3;
     REQUIRE(match::status::Apply(engine->Store(), player0, debt).applied);
     engine->TakeEvents();
@@ -481,7 +481,7 @@ TEST_CASE("cards_drawn: a voluntary draw with a debt open never pays the debt") 
     auto engine = MakeEngine(content);
     const ecs::Entity player0 = *engine->FindPlayer("player0");
     match::status::ApplyRequest debt;
-    debt.status_id = std::string(ops::kDrawDebtStatusId);
+    debt.status_id = ops::DrawDebtStatusId(&engine->Registries());
     debt.magnitude = 2;
     REQUIRE(match::status::Apply(engine->Store(), player0, debt).applied);
     engine->TakeEvents();

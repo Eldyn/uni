@@ -202,5 +202,7 @@
   "uni:log.color_red": "红色",
   "uni:log.color_yellow": "黄色",
   "uni:log.color_green": "绿色",
-  "uni:log.color_blue": "蓝色"
+  "uni:log.color_blue": "蓝色",
+  "uni:setting.starting_cards.label": "起始手牌数量",
+  "uni:setting.starting_cards.unit": "{count} 张牌"
 }

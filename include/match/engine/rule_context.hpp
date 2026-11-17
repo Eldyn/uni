@@ -52,6 +52,8 @@ public:
     int64_t StatusMagnitude(match::expr::EntityRef seat,
                             std::string_view status) const override;
     bool IsPlayable(match::expr::EntityRef card) const override;
+    std::optional<match::expr::EntityRef> SeatStep(match::expr::EntityRef seat,
+                                                   bool forward) const override;
     std::optional<std::string> OutcomeKey() const override;
 
     std::optional<ecs::Entity> ToEntity(match::expr::EntityRef entity) const;

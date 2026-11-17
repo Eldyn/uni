@@ -479,7 +479,6 @@ private:
         ecs::Entity player{};
         ecs::Entity card{};
         uint32_t hand_ordinal = 0;
-        bool penalty_recorded = false; /**< its draw debt is on record. */
     };
 
     /** @brief A paused op awaiting `SubmitInput`. */
@@ -643,15 +642,17 @@ private:
     /** @brief Top-of-discard card entity, or nullopt. */
     std::optional<ecs::Entity> TopDiscard() const;
 
-    /** @brief Apply the engine default win/placement for `player`. */
-    void DeclareHandEmptyWin(ecs::Entity player);
-
     /**
-     * @brief Race placement: rank `player`, then either pass the turn or,
-     *        once `race_target` seats finished, rank the rest and end.
+     * @brief Settle the match after a `win_check` whose rules may have placed
+     *        finishers.
+     *
+     * With no new placement the turn simply advances. Otherwise a race ranks
+     * the rest and ends once `race_target` seats finished; a standard match
+     * ends with the first newly placed seat as the winner.
+     *
+     * @param placements_before Placement count before the rules ran.
      */
-    void DeclareRaceFinish(ecs::Entity player, ecs::Placements& placements,
-                           uint32_t race_target);
+    void FinishAfterWin(std::size_t placements_before);
 
     /**
      * @brief Ranks every seat still holding cards below the finishers (fewest
@@ -660,12 +661,12 @@ private:
     void EndRace(ecs::Placements& placements);
 
     /**
-     * @brief Ends a running race whose placements already reached the target
-     *        (a mod's `add_placement` can get there without a hand-empty
-     *        finish).
-     * @return true when the race ended.
+     * @brief Ends a match whose placements are already complete: a race at
+     *        its target, or a standard match with any placement (a rule's
+     *        `end_match` can get there outside a hand-empty finish).
+     * @return true when the match ended.
      */
-    bool EndRaceIfTargetReached();
+    bool EndMatchIfPlaced();
 
     /** @brief Dispatch and emit the closing `match_ended`. */
     void EmitMatchEnd();
@@ -698,16 +699,11 @@ private:
      *
      * Ensures a `WindowState`, fills responders / routes / filter, arms the
      * The timer layer window timer (suspending the turn clock), emits
-     * `window_opened` and parks the pause in `pending_window_`. When
-     * `fresh_situation` is true and the last play was a `draw_penalty` card,
-     * the engine records that card's N as `uni:draw_debt` on the current
-     * target; a re-open passes false so the response, not the situation, is
-     * counted.
+     * `window_opened` and parks the pause in `pending_window_`.
      *
-     * @param pause           Parked resolver continuation.
-     * @param fresh_situation True for a window opened by the triggering play.
+     * @param pause Parked resolver continuation.
      */
-    void OpenWindow(WindowPause pause, bool fresh_situation = true);
+    void OpenWindow(WindowPause pause);
 
     /**
      * @brief Merge windows collected in one dispatch into a single group.
@@ -738,6 +734,9 @@ private:
      * mere probe never mutates the match.
      */
     bool DrawnCardPlayable(ecs::Entity player, ecs::Entity card) const;
+
+    /** @brief True when `card` is a legal play for its holder right now. */
+    bool CardPlayableNow(ecs::Entity card) const;
 
     /** @brief Flags the latest `cards_drawn` event that lists `card` as held. */
     void MarkHeldDraw(ecs::Entity card);
@@ -770,67 +769,42 @@ private:
     /**
      * @brief Commit the winning response card: move to discard + zone events.
      *
-     * when `stacks_penalty` (the window stacks draw penalties) its
-     * own N is appended to the accumulated `uni:draw_debt`, which moves
-     * onto the seat after the responder. The window's `on_response` route
-     * remains the resolution continuation; re-opening the window is
+     * The window's `on_response` route stays the resolution continuation and
+     * owns any draw debt the response carries; re-opening the window is
      * `CloseWindowRoute`'s.
      */
-    void CommitWinningPlay(ecs::Entity player, ecs::Entity card,
-                           bool stacks_penalty, bool deflects_penalty = false);
+    void CommitWinningPlay(ecs::Entity player, ecs::Entity card);
 
     /** @brief Sets the match's active type to the played card's colour. */
     void AdoptPlayedColor(ecs::Entity card, const std::string& kind_id);
 
-    /**
-     * @brief Remove every seat's `uni:draw_debt`, emitting removals.
-     *
-     * @param keep Seat whose debt is left alone (may be empty).
-     * @return the summed magnitude removed.
-     */
-    int32_t RemoveDrawDebt(std::optional<ecs::Entity> keep);
-
     /** @brief True when the window node declares engine-owned chaining. */
     bool WindowReopens(const resolver::WindowRequest& request) const;
 
-    /**
-     * @brief True when the window's `any_tag` filter would accept `card`, i.e.
-     *        the window answers that draw penalty by stacking onto it.
-     */
-    bool WindowStacksPenalty(const resolver::WindowRequest& request,
-                             ecs::Entity card) const;
+    /** @brief True when the window's `any_tag` filter would accept `card`. */
+    bool WindowAdmitsCard(const resolver::WindowRequest& request,
+                          ecs::Entity card) const;
 
     /**
-     * @brief True when `card` is a reverse response deflecting draw debt.
+     * @brief True when the window answers `card` by stacking onto the debt
+     *        it carries: `card` is admitted and the window does not deflect.
      */
-    bool WindowDeflectsPenalty(const resolver::WindowRequest& request,
-                              ecs::Entity card) const;
+    bool WindowStacksCard(const resolver::WindowRequest& request,
+                          ecs::Entity card) const;
 
-    bool GroupDeflectsPenalty(const WindowPause& group, ecs::Entity card) const;
+    /**
+     * @brief True when the window answers `card` by deflecting the debt: the
+     *        window declares `deflect` and admits `card`.
+     */
+    bool WindowDeflectsCard(const resolver::WindowRequest& request,
+                            ecs::Entity card) const;
 
+    /**
+     * @brief First member (mod load order) whose window deflects `card` and
+     *        re-opens, i.e. the member that resolves a deflection.
+     */
     std::optional<std::size_t> DeflectingMember(const WindowPause& group,
                                                 ecs::Entity card) const;
-
-    /** @brief The draw penalty N encoded by a card's face label, else 0. */
-    int32_t DrawPenaltyMagnitude(ecs::Entity card) const;
-
-    /**
-     * @brief Put `card`'s draw penalty on the seat after `player`.
-     *
-     * The victim is the next seat in turn order from the player who laid the
-     * card. Debt already accumulated on any other seat moves onto the victim
-     * with it, so a stacked chain always sits on exactly one player.
-     * Fail-safe no-op when the card is dead / not a `draw_penalty` card or its
-     * magnitude is 0. Uses `status::Apply` with `accumulate`; emits and bridges
-     * `status_removed` / `status_applied` events.
-     */
-    void RecordDrawPenalty(ecs::Entity card, ecs::Entity player);
-
-    /**
-     * @brief Deflect accumulated draw debt back to the attacker.
-     */
-    void RecordDeflectedDrawDebt(ecs::Entity card, ecs::Entity player,
-                                 std::optional<ecs::Entity> attacker = std::nullopt);
 
     /**
      * @brief Close the open window group, emit one `window_closed` and resume.
@@ -848,6 +822,9 @@ private:
     /** @brief True when `player` carries a positive `uni:draw_debt`. */
     bool HoldsDrawDebt(ecs::Entity player) const;
 
+    /** @brief True when any seat carries a positive `uni:draw_debt`. */
+    bool DebtPending() const;
+
     /**
      * @brief Resume the queued member routes in order.
      *
@@ -862,9 +839,6 @@ private:
      */
     std::optional<std::size_t> StackingMember(const WindowPause& group,
                                               ecs::Entity card) const;
-
-    /** @brief True when any group member's window stacks `card`'s penalty. */
-    bool GroupStacksPenalty(const WindowPause& group, ecs::Entity card) const;
 
     // --- the engine hook / resolver path
     // ---------------------------------------

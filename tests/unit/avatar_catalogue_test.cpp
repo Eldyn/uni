@@ -10,6 +10,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 /**
  * @file avatar_catalogue_test.cpp
@@ -254,6 +255,65 @@ TEST_CASE("avatar catalogue: regions above 3 need an extra mask file") {
     }
 }
 
+/** @brief ValidDoc plus a `card_face` skin whose asset carries `faces`. */
+json DocWithCardFaces(const json& faces, const std::string& slot = "card_face") {
+    json doc = ValidDoc();
+    json item = {{"id", "uni:card_face_dusk"},
+                 {"slot", slot},
+                 {"name", "Dusk"},
+                 {"asset",
+                  {{"kind", "still"},
+                   {"path", "cards"},
+                   {"bob", json::array({json::array({0, 0}), json::array({0, 0}),
+                                        json::array({0, 0}), json::array({0, 0}),
+                                        json::array({0, 0})})},
+                   {"faces", faces}}},
+                 {"regions", 0},
+                 {"tint", "none"},
+                 {"rarity", "rare"},
+                 {"price", 400}};
+    doc["items"].push_back(std::move(item));
+    return doc;
+}
+
+TEST_CASE("avatar catalogue: card_face skins may map faces to art") {
+    SUBCASE("accepts value and layer faces as PNG paths or content hashes") {
+        const json faces = {{"7", "cards/skins/dusk/7.png"},
+                            {"+2", "cards/skins/dusk/plus_two.png"},
+                            {"jolly_draw4", "content:" + std::string(64, 'a')},
+                            {"background", "cards/skins/dusk/background.png"}};
+        CHECK_NOTHROW(Catalogue::Parse(DocWithCardFaces(faces)));
+    }
+    SUBCASE("rejects an unknown face name") {
+        const json faces = {{"draw_two", "cards/skins/dusk/plus_two.png"}};
+        CHECK_THROWS_AS(Catalogue::Parse(DocWithCardFaces(faces)), std::runtime_error);
+    }
+    SUBCASE("rejects an empty faces object") {
+        CHECK_THROWS_AS(Catalogue::Parse(DocWithCardFaces(json::object())),
+                        std::runtime_error);
+    }
+    SUBCASE("rejects faces that is not an object") {
+        CHECK_THROWS_AS(Catalogue::Parse(DocWithCardFaces(json::array())),
+                        std::runtime_error);
+    }
+    SUBCASE("rejects a bad face path") {
+        for (const json& path : {json("cards/skins/dusk/7.webp"),
+                                 json("/cards/skins/dusk/7.png"),
+                                 json("cards/../7.png"), json("content:abc"),
+                                 json(7)}) {
+            CAPTURE(path.dump());
+            const json faces = {{"7", path}};
+            CHECK_THROWS_AS(Catalogue::Parse(DocWithCardFaces(faces)),
+                            std::runtime_error);
+        }
+    }
+    SUBCASE("rejects faces on a slot other than card_face") {
+        const json faces = {{"7", "cards/skins/dusk/7.png"}};
+        CHECK_THROWS_AS(Catalogue::Parse(DocWithCardFaces(faces, "card_back")),
+                        std::runtime_error);
+    }
+}
+
 TEST_CASE("avatar catalogue: rejects a missing shape starter") {
     json doc = ValidDoc();
     ItemAt(doc, "uni:round")["starter"] = false;
@@ -314,6 +374,93 @@ TEST_CASE("avatar catalogue: rejects the rest of the schema rules") {
         doc["version"] = 2;
         CHECK_THROWS_AS(Catalogue::Parse(doc), std::runtime_error);
     }
+}
+
+namespace {
+
+json DocWithSaleFor(const std::string& from) {
+    json doc = ValidDoc();
+    ItemAt(doc, "uni:hat_cap")["sale"] =
+        json{{"price", 60}, {"from", from}, {"until", "2030-01-01T00:00:00Z"}};
+    return doc;
+}
+
+}  // namespace
+
+TEST_CASE("avatar catalogue: dates must be strict calendar UTC") {
+    const std::vector<std::string> bad_dates = {
+        "2026-02-30T00:00:00Z", "2026-01-01T24:00:00Z", "2026-01-01",
+        "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00+01:00",
+        "2026-13-01T00:00:00Z", "2026-01-01T00:60:00Z", ""};
+    for (const std::string& bad : bad_dates) {
+        CAPTURE(bad);
+        for (const char* field : {"available_from", "available_until"}) {
+            CAPTURE(field);
+            json doc = ValidDoc();
+            ItemAt(doc, "uni:hat_cap")[field] = bad;
+            CHECK_THROWS_AS(Catalogue::Parse(doc), std::runtime_error);
+        }
+        json sale_doc = DocWithSaleFor(bad);
+        CHECK_THROWS_AS(Catalogue::Parse(sale_doc), std::runtime_error);
+    }
+    json leap = ValidDoc();
+    ItemAt(leap, "uni:hat_cap")["available_from"] = "2028-02-29T23:59:59Z";
+    CHECK_NOTHROW(Catalogue::Parse(leap));
+}
+
+TEST_CASE("avatar catalogue: secret needs an object with a string hint") {
+    for (const json& bad : {json(nullptr), json(true), json::object(),
+                            json{{"hint", 5}}, json("x")}) {
+        CAPTURE(bad.dump());
+        json doc = ValidDoc();
+        ItemAt(doc, "uni:hat_cap")["secret"] = bad;
+        CHECK_THROWS_AS(Catalogue::Parse(doc), std::runtime_error);
+    }
+    json doc = ValidDoc();
+    ItemAt(doc, "uni:hat_cap")["secret"] = json{{"hint", "x"}};
+    CHECK(Catalogue::Parse(doc).FindItem("uni:hat_cap")->secret);
+    CHECK_FALSE(Catalogue::Parse(ValidDoc()).FindItem("uni:hat_cap")->secret);
+}
+
+TEST_CASE("avatar catalogue: parses min_client and requires") {
+    json doc = ValidDoc();
+    ItemAt(doc, "uni:hat_cap")["min_client"] = "0.7.1";
+    ItemAt(doc, "uni:hat_cap")["requires"] = json::array({"fx_v2", "layers"});
+    doc["palettes"][1]["min_client"] = "1.0.0";
+    const Catalogue catalogue = Catalogue::Parse(doc);
+
+    const Item* hat = catalogue.FindItem("uni:hat_cap");
+    REQUIRE(hat != nullptr);
+    CHECK(hat->min_client == "0.7.1");
+    CHECK(hat->requires_features == std::vector<std::string>{"fx_v2", "layers"});
+    CHECK(catalogue.FindPalette("uni:neon")->min_client == "1.0.0");
+    CHECK(catalogue.FindItem("uni:eyes_dot")->min_client.empty());
+    CHECK(catalogue.FindItem("uni:eyes_dot")->requires_features.empty());
+}
+
+TEST_CASE("avatar catalogue: rejects bad min_client and requires") {
+    for (const json& bad : {json("1.2"), json("v1.2.3"), json(7), json("")}) {
+        CAPTURE(bad.dump());
+        json doc = ValidDoc();
+        ItemAt(doc, "uni:hat_cap")["min_client"] = bad;
+        CHECK_THROWS_AS(Catalogue::Parse(doc), std::runtime_error);
+    }
+    for (const json& bad : {json("fx"), json::array({""}), json::array({3})}) {
+        CAPTURE(bad.dump());
+        json doc = ValidDoc();
+        ItemAt(doc, "uni:hat_cap")["requires"] = bad;
+        CHECK_THROWS_AS(Catalogue::Parse(doc), std::runtime_error);
+    }
+}
+
+TEST_CASE("avatar catalogue: starters cannot be gated") {
+    json item_doc = ValidDoc();
+    ItemAt(item_doc, "uni:eyes_dot")["min_client"] = "0.7.0";
+    CHECK_THROWS_AS(Catalogue::Parse(item_doc), std::runtime_error);
+
+    json palette_doc = ValidDoc();
+    palette_doc["palettes"][0]["requires"] = json::array({"fx_v2"});
+    CHECK_THROWS_AS(Catalogue::Parse(palette_doc), std::runtime_error);
 }
 
 TEST_CASE("avatar catalogue: FindItem returns null for unknown ids") {
@@ -411,7 +558,8 @@ TEST_CASE("avatar catalogue: IsBuyable follows starter, flags and the window") {
         ItemAt(doc, "uni:hat_cap")["available_until"] = "2026-06-01T00:00:00Z";
         const Catalogue catalogue = Catalogue::Parse(doc);
         CHECK(catalogue.IsBuyable("uni:hat_cap", kWindowStart));
-        CHECK(catalogue.IsBuyable("uni:hat_cap", kWindowEnd));
+        CHECK(catalogue.IsBuyable("uni:hat_cap", kWindowEnd - 1));
+        CHECK_FALSE(catalogue.IsBuyable("uni:hat_cap", kWindowEnd));
     }
     SUBCASE("an unknown id is not buyable") {
         const Catalogue catalogue = Catalogue::Parse(ValidDoc());

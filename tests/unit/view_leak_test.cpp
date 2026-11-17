@@ -97,7 +97,6 @@ bool LoadContent(Content& out) {
 std::unique_ptr<MatchInstance> MakeEngine(Content& content, int players,
                                           uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = seed;
     for (int index = 0; index < players; ++index) {
         MatchPlayerSpec spec;
@@ -180,7 +179,7 @@ LeakReport PlayAndScan(uint64_t seed, const SpectatorPlan& plan = {}) {
     std::unique_ptr<MatchInstance> engine = MakeEngine(content, 4, seed);
     MatchSession session(std::move(engine), std::move(content.mods),
                          socket_map);
-    HeuristicBotPolicy policy(12345, {});
+    HeuristicBotPolicy policy(12345, session.PromptSchemas());
     FakeBroadcaster fake;
     LeakReport report;
     std::map<std::string, std::size_t> cursors;

@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/ecs/components.hpp>
 #include <match/ecs/entity_store.hpp>
 #include <match/engine/match_assembler.hpp>
@@ -64,9 +66,8 @@ bool LoadContent(const fs::path& root, Content& out) {
     return !out.deck.deck_id.empty();
 }
 
-MatchAssemblyOptions Players(int count, int starting_cards, uint64_t seed) {
+MatchAssemblyOptions Players(int count, uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = starting_cards;
     options.seed = seed;
     for (int i = 0; i < count; ++i) {
         MatchPlayerSpec spec;
@@ -143,7 +144,7 @@ TEST_CASE("no_component_by_default") {
     REQUIRE(LoadContent(FixtureClean(), content));
 
     const auto result =
-        MatchAssembler::Assemble(content.mods, content.deck, Players(2, 3, 1));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(content.deck, 3), Players(2, 1));
     REQUIRE(result.ok());
     REQUIRE_FALSE(result.assembly->registries.cards.empty());
 

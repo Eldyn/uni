@@ -3,8 +3,10 @@
      isolated grey dummy; a table cosmetic or set shows its poster art. A
      locked secret shows a black silhouette and ??? and never loads the real
      art. Equipped draws a green border and a check, selected an accent border,
-     NEW a small dot. The whole tile is one button. -->
+     NEW a small dot, the standard item of a slot a Default chip. The whole
+     tile is one button. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import ItemStage from "$components/shop/ItemStage.svelte";
@@ -22,9 +24,10 @@
 		equipped,
 		selected,
 		isNew,
-		nowMs = Date.now(),
+		nowMs = serverNow(),
 		tabStop,
 		disabled = false,
+		isDefault = false,
 		onselect
 	}: {
 		item: CatalogueItem;
@@ -40,6 +43,8 @@
 		tabStop?: boolean;
 		/** True while the slot is blocked, for example by a worn set. */
 		disabled?: boolean;
+		/** True for the slot's standard item, the look a new account starts with. */
+		isDefault?: boolean;
 		onselect: () => void;
 	} = $props();
 
@@ -56,6 +61,7 @@
 			: shopItemText(itemLabelKey(item.id), item.name, locale)
 	);
 	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
+	const defaultLabel = $derived(shopItemText("collection_default", "Default", locale));
 	const showPrice = $derived(!owned && !lockedSecret);
 	const sale = $derived(showPrice ? activeSale(item, nowMs) : null);
 	const currentPrice = $derived(sale?.price ?? item.price);
@@ -65,6 +71,7 @@
 		const parts = lockedSecret
 			? [shopItemText("collection_tile_secret", "Secret item", locale)]
 			: [name];
+		if (isDefault) parts.push(defaultLabel);
 		if (equipped) parts.push(shopItemText("collection_tile_equipped", "Equipped", locale));
 		if (!owned) parts.push(shopItemText("collection_tile_locked", "Locked", locale));
 		if (showPrice) {
@@ -112,6 +119,9 @@
 		{/if}
 		{#if isNew}
 			<span class="tile-new-dot"></span>
+		{/if}
+		{#if isDefault}
+			<span class="tile-default pixel-bordered">{defaultLabel}</span>
 		{/if}
 	</span>
 	<span class="tile-strip" aria-hidden="true">
@@ -210,6 +220,22 @@
 		color: var(--blackCard);
 		--pc-border: var(--pixel-shadow);
 		--pc-fill: var(--greenCard);
+	}
+
+	.tile-default {
+		position: absolute;
+		bottom: 0.3rem;
+		left: 0.3rem;
+		padding: 2px calc(0.2rem + 2px);
+		font-family: var(--pypx);
+		font-weight: 800;
+		font-size: 0.6rem;
+		line-height: 1;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		color: var(--text-h);
+		--pc-border: var(--pixel-shadow);
+		--pc-fill: var(--surface-deep);
 	}
 
 	.tile-new-dot {

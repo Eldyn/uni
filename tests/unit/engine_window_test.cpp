@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
 #include <match/ecs/components.hpp>
@@ -103,9 +105,8 @@ bool LoadContent(Content& out) {
     return !out.classic.deck_id.empty();
 }
 
-MatchAssemblyOptions Players(int count, int starting_cards, uint64_t seed) {
+MatchAssemblyOptions Players(int count, uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = starting_cards;
     options.seed = seed;
     for (int i = 0; i < count; ++i) {
         MatchPlayerSpec spec;
@@ -121,8 +122,7 @@ std::unique_ptr<MatchInstance> Assemble(
     match::NowMs clock) {
     DeckDef deck = content.classic;
     if (!mods.empty()) deck.mods = mods;
-    AssemblyResult result = MatchAssembler::Assemble(
-        content.mods, deck, Players(players, cards, seed));
+    AssemblyResult result = MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(deck, cards), Players(players, seed));
     REQUIRE_MESSAGE(result.ok(), AssemblyMessage(result));
     return std::make_unique<MatchInstance>(std::move(result.assembly), config,
                                            std::move(clock));
@@ -538,7 +538,8 @@ std::optional<std::pair<ecs::Entity, ecs::Entity>> FindDuplicateColouredKind(
 /** @brief The magnitude of `player`'s draw-debt status, 0 when absent. */
 int64_t DebtOf(const MatchInstance& engine, ecs::Entity player) {
     const ecs::Status* debt = match::status::Find(
-        engine.Store(), player, ops::kDrawDebtStatusId);
+        engine.Store(), player,
+        ops::DrawDebtStatusId(&engine.Registries()));
     return debt == nullptr ? 0 : debt->magnitude;
 }
 
@@ -568,7 +569,7 @@ TEST_CASE("engine window: opens on a draw-penalty (+2/+4) play") {
     CHECK(window["open"] == true);
     REQUIRE(window["responders"].is_array());
     CHECK(window["responders"].size() == 1);
-    CHECK(window["default_route"] == "s1");
+    CHECK(window["default_route"] == "s2");
     CHECK(engine->PendingWindow().has_value());
 }
 
@@ -625,6 +626,75 @@ TEST_CASE("engine window: timeout routes the default route") {
     CHECK((*close)["payload"]["outcome"] == "timeout");
     CHECK((*close)["payload"]["route"] == "n2");
     CHECK(HasSignal(*engine, "window:default"));
+}
+
+TEST_CASE("engine window: a winning route runs inside the response's play chain") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+    AttachWindowSystem(*engine, WindowGraph(json::object(), "any"));
+    AllowAllPlays(*engine);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 2);
+    REQUIRE(cards.size() == 2);
+    ForceHand(*engine, player0, cards);
+    const std::vector<ecs::Entity> others = OtherCards(*engine, cards);
+    REQUIRE(others.size() == 2);
+    ForceHand(*engine, player1, {others[0]});
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    REQUIRE(engine->RespondWindow("player1", others[0]));
+    REQUIRE(engine->PassWindow("player2"));
+    REQUIRE_FALSE(engine->WindowOpen());
+
+    const json* routed = FindSignalEvent(*engine, "window:responded");
+    REQUIRE(routed != nullptr);
+    std::vector<int64_t> played_ids;
+    for (const json& event : engine->Events()) {
+        if (event.value("type", "") == "card_played") {
+            played_ids.push_back(event["event_id"].get<int64_t>());
+        }
+    }
+    REQUIRE(played_ids.size() == 2);
+    CHECK((*routed)["causal_frame"]["cause_event"] == played_ids[1]);
+}
+
+TEST_CASE("engine playable: the probe follows the restriction pipeline") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+    AllowAllPlays(*engine);
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 1);
+    REQUIRE(cards.size() == 1);
+    ForceHand(*engine, player0, cards);
+    REQUIRE(engine->Registries().playable_probe);
+    CHECK(engine->Registries().playable_probe(cards[0]));
+
+    // INFO: a deny entry on numbered cards removes them from `playable()`
+    //       without touching any C++ colour or label rule.
+    ecs::PlayRestriction* pipeline =
+        engine->Store().Get<ecs::PlayRestriction>(engine->Registries().match);
+    REQUIRE(pipeline != nullptr);
+    ecs::RestrictionEntry deny;
+    deny.id = "test:deny_numbered";
+    deny.phase = ecs::RestrictionPhase::kDeny;
+    deny.condition = json{{"plays_tag", {{"tag", "numbered"}}}};
+    pipeline->entries.insert(pipeline->entries.begin(), std::move(deny));
+    pipeline->entries.erase(
+        std::remove_if(pipeline->entries.begin(), pipeline->entries.end(),
+                       [](const ecs::RestrictionEntry& entry) {
+                           return entry.id == "test:allow_all";
+                       }),
+        pipeline->entries.end());
+    CHECK_FALSE(engine->Registries().playable_probe(cards[0]));
 }
 
 TEST_CASE("engine window: first response wins and the loser is returned") {
@@ -1349,8 +1419,13 @@ TEST_CASE("engine window: a deflect window deflects a reverse response") {
 
     const StepCompileResult compiled = CompileWindow(
         json{{"responders", "@others"},
+             {"respond_with", json{{"any_tag", json::array({"reverse"})}}},
              {"deflect", true},
-             {"duration_ms", 400}});
+             {"duration_ms", 400},
+             {"if_someone_responds",
+              json::array({json{{"gather_status",
+                                 {{"status", "uni:draw_debt"},
+                                  {"into", "@attacker"}}}}})}});
     REQUIRE(compiled.diagnostics.empty());
     AttachWindowSystem(*engine, compiled.graph);
     AllowAllPlays(*engine);
@@ -1371,7 +1446,7 @@ TEST_CASE("engine window: a deflect window deflects a reverse response") {
 
     // INFO: the victim already carries the debt the deflection moves away.
     match::status::ApplyRequest debt;
-    debt.status_id = std::string(ops::kDrawDebtStatusId);
+    debt.status_id = ops::DrawDebtStatusId(&engine->Registries());
     debt.magnitude = 2;
     debt.has_stack_policy = true;
     debt.stack_policy = ecs::StackPolicy::kAccumulate;
@@ -1383,8 +1458,8 @@ TEST_CASE("engine window: a deflect window deflects a reverse response") {
     REQUIRE(engine->PassWindow("player2"));
     CHECK_FALSE(engine->WindowOpen());
 
-    // INFO: the reverse response delegated every other seat's debt to the
-    //       attacker, so the responder is clear and the attacker carries it.
+    // INFO: the window's own `gather_status` route moved every other seat's
+    //       debt onto the attacker, so the responder is clear.
     CHECK(DebtOf(*engine, player1) == 0);
     CHECK(DebtOf(*engine, player0) == 2);
 }
@@ -1417,7 +1492,7 @@ TEST_CASE("engine window: a non-reverse response in a deflect window does not de
     ForceHand(*engine, player2, {others[0]});
 
     match::status::ApplyRequest debt;
-    debt.status_id = std::string(ops::kDrawDebtStatusId);
+    debt.status_id = ops::DrawDebtStatusId(&engine->Registries());
     debt.magnitude = 2;
     debt.has_stack_policy = true;
     debt.stack_policy = ecs::StackPolicy::kAccumulate;

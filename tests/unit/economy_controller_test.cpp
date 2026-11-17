@@ -2,6 +2,7 @@
 
 #include <avatar/catalogue.hpp>
 #include <controllers/economy_controller.hpp>
+#include <economy/blanks_registry.hpp>
 #include <database.hpp>
 #include <economy/economy_service.hpp>
 #include <http_router.hpp>
@@ -35,7 +36,12 @@
 
 using nlohmann::json;
 using uni::avatar::Catalogue;
+using uni::economy::BlanksProviderRule;
+using uni::economy::BlanksRegistry;
 using uni::economy::EconomyService;
+using uni::economy::IRewardVerifier;
+using uni::economy::RejectAllVerifier;
+using uni::economy::RewardRule;
 
 namespace {
 
@@ -45,6 +51,8 @@ constexpr const char* kBuyPath = "/shop/buy";
 constexpr const char* kWishlistPath = "/shop/wishlist";
 constexpr const char* kPopularPath = "/shop/popular";
 constexpr const char* kCosmeticsPath = "/cosmetics/me";
+constexpr const char* kBlanksPath = "/economy/blanks";
+constexpr const char* kBlanksClaimPath = "/economy/blanks/claim";
 
 /** @brief A tiny catalogue with starters, two buyable items and one hidden. */
 json ValidDoc() {
@@ -314,9 +322,34 @@ void CleanupRows() {
                 .has_value());
 }
 
+/** @brief Accepts only the proof "good", so a case can tell pass from fail. */
+class ProofGoodVerifier : public IRewardVerifier {
+  public:
+    bool Verify(const std::string& proof) const override { return proof == "good"; }
+};
+
+/**
+ * @brief An enabled `test` provider (25 Blanks, 1 h cooldown, 2 a day) that
+ *        needs the proof "good", a disabled `ad`, and an enabled `strict`
+ *        provider that rejects every proof.
+ */
+BlanksRegistry TestBlanksRegistry() {
+    const auto rule = [](const std::string& id, bool enabled,
+                         std::shared_ptr<const IRewardVerifier> verifier) {
+        return BlanksProviderRule{
+            id, RewardRule{BlanksRegistry::SourceOf(id), 25, 3600, 2}, enabled,
+            std::move(verifier)};
+    };
+    return BlanksRegistry({rule("test", true, std::make_shared<ProofGoodVerifier>()),
+                           rule("ad", false, std::make_shared<RejectAllVerifier>()),
+                           rule("strict", true, std::make_shared<RejectAllVerifier>())});
+}
+
 /** @brief A live server exposing the EconomyController routes. */
 struct EconomyTestServer {
     std::shared_ptr<Catalogue> catalogue;
+    std::shared_ptr<BlanksRegistry> blanks =
+        std::make_shared<BlanksRegistry>(TestBlanksRegistry());
     std::shared_ptr<EconomyService> economy;
     std::thread server_thread;
     uWS::Loop* loop{nullptr};
@@ -339,7 +372,7 @@ struct EconomyTestServer {
             options.cert_file_name = "cert.pem";
 
             HttpRouter router;
-            EconomyController economy_controller(router, *economy, *catalogue);
+            EconomyController economy_controller(router, *economy, *catalogue, *blanks);
 
             AppHttp app(options);
             router.Attach(app);
@@ -465,6 +498,48 @@ TEST_CASE("economy controller: buy succeeds and returns the new balance") {
     REQUIRE(res.status == 200);
     CHECK(res.body["item"] == "uni:hat_cap");
     CHECK(res.body["balance"] == 150);
+}
+
+TEST_CASE("economy controller: a stale expected_price is 409 price_changed and free") {
+    EconomyTestServer server;
+    const TestUser user = RegisterUser(Name("stale"));
+    REQUIRE(server.economy->Credit(user.username, 250, "grant", "seed", 1000));
+
+    const auto stale = Curl("POST", kBuyPath, user.cookies,
+                            json{{"item", "uni:hat_cap"},
+                                 {"request_id", "req-stale"},
+                                 {"expected_price", 50}}
+                                .dump());
+    REQUIRE(stale.status == 409);
+    CHECK(stale.body["error"] == "price_changed");
+    CHECK(stale.body["price"] == 100);
+    CHECK(server.economy->Balance(user.username) == 250);
+    CHECK(server.economy->Recent(user.username).size() == 1);
+
+    const auto fresh = Curl("POST", kBuyPath, user.cookies,
+                            json{{"item", "uni:hat_cap"},
+                                 {"request_id", "req-fresh"},
+                                 {"expected_price", 100}}
+                                .dump());
+    REQUIRE(fresh.status == 200);
+    CHECK(fresh.body["balance"] == 150);
+}
+
+TEST_CASE("economy controller: a bad expected_price is 400 bad_json") {
+    EconomyTestServer server;
+    const TestUser user = RegisterUser(Name("badprice"));
+    REQUIRE(server.economy->Credit(user.username, 250, "grant", "seed", 1000));
+
+    for (const json& bad : {json(-1), json("80"), json(8.5)}) {
+        const auto res = Curl("POST", kBuyPath, user.cookies,
+                              json{{"item", "uni:hat_cap"},
+                                   {"request_id", "req-badprice"},
+                                   {"expected_price", bad}}
+                                  .dump());
+        CHECK(res.status == 400);
+        CHECK(res.body["error"] == "bad_json");
+    }
+    CHECK(server.economy->Balance(user.username) == 250);
 }
 
 TEST_CASE("economy controller: buy with a bad body is 400 bad_json") {
@@ -783,6 +858,81 @@ TEST_CASE("economy controller: cosmetics start empty and equip owned items") {
     CHECK(loaded.body["slots"] == backdrop.body["slots"]);
 }
 
+TEST_CASE("economy controller: a null item clears a cosmetic slot") {
+    EconomyTestServer server;
+    const TestUser user = RegisterUser(Name("cosmetics_clear"));
+    REQUIRE(server.economy->GrantItem(user.username, "uni:backdrop_midnight",
+                                      "test", 1000));
+    REQUIRE(server.economy->GrantItem(user.username, "uni:card_back_stars",
+                                      "test", 1000));
+    REQUIRE(Curl("PUT", kCosmeticsPath, user.cookies,
+                 json{{"slot", "background"}, {"item", "uni:backdrop_midnight"}}
+                     .dump())
+                .status == 200);
+    REQUIRE(Curl("PUT", kCosmeticsPath, user.cookies,
+                 json{{"slot", "card_back"}, {"item", "uni:card_back_stars"}}
+                     .dump())
+                .status == 200);
+
+    const auto cleared =
+        Curl("PUT", kCosmeticsPath, user.cookies,
+             json{{"slot", "background"}, {"item", nullptr}}.dump());
+    REQUIRE(cleared.status == 200);
+    CHECK(cleared.body["slots"]["background"].is_null());
+    CHECK(cleared.body["slots"]["card_back"] == "uni:card_back_stars");
+
+    const auto again =
+        Curl("PUT", kCosmeticsPath, user.cookies,
+             json{{"slot", "background"}, {"item", nullptr}}.dump());
+    REQUIRE(again.status == 200);
+    CHECK(again.body["slots"]["background"].is_null());
+
+    const auto loaded = Curl("GET", kCosmeticsPath, user.cookies, "");
+    REQUIRE(loaded.status == 200);
+    CHECK(loaded.body["slots"]["background"].is_null());
+    CHECK(loaded.body["slots"]["card_back"] == "uni:card_back_stars");
+}
+
+TEST_CASE("economy controller: clearing a cosmetic stays strict") {
+    EconomyTestServer server;
+    const TestUser user = RegisterUser(Name("cosmetics_strict"));
+
+    const auto missing_item = Curl("PUT", kCosmeticsPath, user.cookies,
+                                   json{{"slot", "background"}}.dump());
+    REQUIRE(missing_item.status == 400);
+    CHECK(missing_item.body["error"] == "bad_json");
+
+    const auto number_item =
+        Curl("PUT", kCosmeticsPath, user.cookies,
+             json{{"slot", "background"}, {"item", 7}}.dump());
+    REQUIRE(number_item.status == 400);
+    CHECK(number_item.body["error"] == "bad_json");
+
+    const auto empty_item =
+        Curl("PUT", kCosmeticsPath, user.cookies,
+             json{{"slot", "background"}, {"item", ""}}.dump());
+    REQUIRE(empty_item.status == 400);
+    CHECK(empty_item.body["error"] == "bad_json");
+
+    const auto bad_slot = Curl("PUT", kCosmeticsPath, user.cookies,
+                               json{{"slot", "hat"}, {"item", nullptr}}.dump());
+    REQUIRE(bad_slot.status == 400);
+    CHECK(bad_slot.body["error"] == "bad_json");
+
+    const auto fx_slot =
+        Curl("PUT", kCosmeticsPath, user.cookies,
+             json{{"slot", "fx_win"}, {"item", nullptr}}.dump());
+    REQUIRE(fx_slot.status == 400);
+    CHECK(fx_slot.body["error"] == "bad_json");
+
+    const TestUser guest = MakeGuest();
+    const auto as_guest =
+        Curl("PUT", kCosmeticsPath, guest.cookies,
+             json{{"slot", "background"}, {"item", nullptr}}.dump());
+    REQUIRE(as_guest.status == 403);
+    CHECK(as_guest.body["error"] == "guest");
+}
+
 TEST_CASE("economy controller: cosmetics reject unowned, unknown and bad slots") {
     EconomyTestServer server;
     const TestUser user = RegisterUser(Name("cosmetics_rules"));
@@ -827,4 +977,154 @@ TEST_CASE("economy controller: cosmetics reject unowned, unknown and bad slots")
     const auto as_guest = Curl("GET", kCosmeticsPath, guest.cookies, "");
     REQUIRE(as_guest.status == 403);
     CHECK(as_guest.body["error"] == "guest");
+}
+
+namespace {
+
+/** @brief The claim body for `provider` under `request_id`. */
+std::string ClaimBody(const std::string& provider, const std::string& request_id,
+                      const std::string& proof = "good") {
+    return json{{"provider", provider}, {"request_id", request_id}, {"proof", proof}}
+        .dump();
+}
+
+/** @brief The number of `blanks:%` ledger rows for `username`. */
+int BlanksRowCount(const std::string& username) {
+    auto row = Database::Get().QueryOne(
+        "SELECT COUNT(*) AS count FROM cash_ledger WHERE source LIKE 'blanks:%' "
+        "AND user_id = (SELECT id FROM users WHERE username = ?);",
+        {username});
+    REQUIRE(row.has_value());
+    REQUIRE(row->has_value());
+    return row.value()->Get<int>("count");
+}
+
+}  // namespace
+
+TEST_CASE("economy controller: blanks routes need a session and refuse guests") {
+    EconomyTestServer server;
+    const TestUser guest = MakeGuest();
+
+    CHECK(Curl("GET", kBlanksPath, "", "").status == 401);
+    CHECK(Curl("POST", kBlanksClaimPath, "", ClaimBody("test", "r")).status == 401);
+
+    const auto list = Curl("GET", kBlanksPath, guest.cookies, "");
+    REQUIRE(list.status == 403);
+    CHECK(list.body["error"] == "guest");
+    const auto claim = Curl("POST", kBlanksClaimPath, guest.cookies, ClaimBody("test", "r"));
+    REQUIRE(claim.status == 403);
+    CHECK(claim.body["error"] == "guest");
+}
+
+TEST_CASE("economy controller: GET blanks lists only enabled providers") {
+    EconomyTestServer server;
+    const TestUser user = RegisterUser(Name("blanks_list"));
+
+    const auto res = Curl("GET", kBlanksPath, user.cookies, "");
+    REQUIRE(res.status == 200);
+    REQUIRE(res.body["providers"].size() == 2);
+    const json& provider = res.body["providers"][0];
+    CHECK(provider["id"] == "test");
+    CHECK(provider["reward"] == 25);
+    CHECK(provider["cooldown_s"] == 3600);
+    CHECK(provider["daily_cap"] == 2);
+    CHECK(provider["claims_today"] == 0);
+    CHECK(provider["next_at"].is_number_integer());
+    CHECK(provider["resets_at"].is_number_integer());
+    CHECK(res.body["providers"][1]["id"] == "strict");
+    CHECK(res.body["now"].is_number_integer());
+    CHECK(provider["resets_at"].get<std::int64_t>() > res.body["now"].get<std::int64_t>());
+}
+
+TEST_CASE("economy controller: POST blanks claim rejects bad bodies and providers") {
+    EconomyTestServer server;
+    const TestUser user = RegisterUser(Name("blanks_bad"));
+
+    const auto bad = Curl("POST", kBlanksClaimPath, user.cookies, "{\"provider\":1}");
+    REQUIRE(bad.status == 400);
+    CHECK(bad.body["error"] == "bad_json");
+    const auto no_request = Curl("POST", kBlanksClaimPath, user.cookies,
+                                 json{{"provider", "test"}}.dump());
+    CHECK(no_request.status == 400);
+
+    const auto unknown = Curl("POST", kBlanksClaimPath, user.cookies, ClaimBody("nope", "r"));
+    REQUIRE(unknown.status == 404);
+    CHECK(unknown.body["error"] == "unknown_provider");
+
+    const auto disabled = Curl("POST", kBlanksClaimPath, user.cookies, ClaimBody("ad", "r"));
+    REQUIRE(disabled.status == 403);
+    CHECK(disabled.body["error"] == "provider_disabled");
+
+    const auto rejected =
+        Curl("POST", kBlanksClaimPath, user.cookies, ClaimBody("strict", "r"));
+    REQUIRE(rejected.status == 403);
+    CHECK(rejected.body["error"] == "unverified");
+    const auto bad_proof =
+        Curl("POST", kBlanksClaimPath, user.cookies, ClaimBody("test", "r", "bad"));
+    CHECK(bad_proof.status == 403);
+    CHECK(BlanksRowCount(user.username) == 0);
+}
+
+TEST_CASE("economy controller: POST blanks claim over 8 KiB is 400") {
+    EconomyTestServer server;
+    const TestUser user = RegisterUser(Name("blanks_big"));
+
+    const auto res = Curl("POST", kBlanksClaimPath, user.cookies,
+                          ClaimBody("test", "r", std::string(9000, 'x')));
+    REQUIRE(res.status == 400);
+    CHECK(res.body["error"] == "bad_json");
+}
+
+TEST_CASE("economy controller: POST blanks claim grants once per request id") {
+    EconomyTestServer server;
+    const TestUser user = RegisterUser(Name("blanks_grant"));
+
+    const auto first = Curl("POST", kBlanksClaimPath, user.cookies, ClaimBody("test", "req-1"));
+    REQUIRE(first.status == 200);
+    CHECK(first.body["balance"] == 25);
+    CHECK(first.body["reward"] == 25);
+    CHECK(first.body["provider"] == "test");
+    CHECK(BlanksRowCount(user.username) == 1);
+
+    const auto replay = Curl("POST", kBlanksClaimPath, user.cookies, ClaimBody("test", "req-1"));
+    REQUIRE(replay.status == 200);
+    CHECK(replay.body["balance"] == 25);
+    CHECK(BlanksRowCount(user.username) == 1);
+
+    const auto list = Curl("GET", kBlanksPath, user.cookies, "");
+    REQUIRE(list.status == 200);
+    CHECK(list.body["providers"][0]["claims_today"] == 1);
+}
+
+TEST_CASE("economy controller: POST blanks claim answers cooldown with retry_at") {
+    EconomyTestServer server;
+    const TestUser user = RegisterUser(Name("blanks_cooldown"));
+    REQUIRE(Curl("POST", kBlanksClaimPath, user.cookies, ClaimBody("test", "req-1")).status
+            == 200);
+
+    const auto res = Curl("POST", kBlanksClaimPath, user.cookies, ClaimBody("test", "req-2"));
+    REQUIRE(res.status == 429);
+    CHECK(res.body["error"] == "cooldown");
+    CHECK(res.body["retry_at"].is_number_integer());
+    CHECK(BlanksRowCount(user.username) == 1);
+}
+
+TEST_CASE("economy controller: POST blanks claim answers the daily cap with resets_at") {
+    EconomyTestServer server;
+    const TestUser user = RegisterUser(Name("blanks_cap"));
+    const std::int64_t now = static_cast<std::int64_t>(std::time(nullptr));
+    const RewardRule rule = server.blanks->Find("test")->reward;
+    const std::int64_t day_start = uni::economy::UtcDayStart(now);
+    for (int claim = 0; claim < rule.daily_cap; ++claim) {
+        REQUIRE(server.economy
+                    ->GrantReward(user.username, rule, "seed-" + std::to_string(claim),
+                                  day_start + claim * rule.cooldown_s)
+                    .status == uni::economy::GrantStatus::kOk);
+    }
+
+    const auto res = Curl("POST", kBlanksClaimPath, user.cookies, ClaimBody("test", "req-over"));
+    REQUIRE(res.status == 429);
+    CHECK(res.body["error"] == "daily_cap");
+    CHECK(res.body["resets_at"].get<std::int64_t>() ==
+          uni::economy::UtcDayStart(now) + uni::economy::kSecondsPerDay);
 }

@@ -15,4 +15,13 @@ describe("avatarAssetUrl", () => {
 			"/assets/avatar/head_top/uni_hat_cap.png"
 		);
 	});
+
+	it("resolves a content-addressed path to the content API", () => {
+		const sha = "ab".repeat(32);
+		expect(avatarAssetUrl(`content:${sha}`)).toBe(`/content/a/${sha}.png`);
+	});
+
+	it("treats a malformed content path as a bundled path", () => {
+		expect(avatarAssetUrl("content:xyz")).toBe("/assets/avatar/content:xyz");
+	});
 });

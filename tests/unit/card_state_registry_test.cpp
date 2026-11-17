@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/engine/match_assembler.hpp>
 #include <match/modload/mod_loader.hpp>
 
@@ -68,9 +70,8 @@ bool LoadContent(const fs::path& root, Content& out) {
     return !out.deck.deck_id.empty();
 }
 
-MatchAssemblyOptions Players(int count, int starting_cards, uint64_t seed) {
+MatchAssemblyOptions Players(int count, uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = starting_cards;
     options.seed = seed;
     for (int i = 0; i < count; ++i) {
         MatchPlayerSpec spec;
@@ -101,7 +102,7 @@ TEST_CASE("slot_members_dealt") {
     REQUIRE(LoadContent(FixtureClean(), content));
 
     const auto result =
-        MatchAssembler::Assemble(content.mods, content.deck, Players(2, 0, 1));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(content.deck, 0), Players(2, 1));
     REQUIRE(result.ok());
 
     const auto found =
@@ -118,7 +119,7 @@ TEST_CASE("attribute_visibility_loaded") {
     REQUIRE(LoadContent(FixtureClean(), content));
 
     const auto result =
-        MatchAssembler::Assemble(content.mods, content.deck, Players(2, 0, 1));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(content.deck, 0), Players(2, 1));
     REQUIRE(result.ok());
 
     const auto found = result.assembly->registries.content->attribute_visibility
@@ -133,7 +134,7 @@ TEST_CASE("member_attribute_loaded") {
     REQUIRE(LoadContent(FixtureClean(), content));
 
     const auto result =
-        MatchAssembler::Assemble(content.mods, content.deck, Players(2, 0, 1));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(content.deck, 0), Players(2, 1));
     REQUIRE(result.ok());
 
     const auto found =
@@ -148,7 +149,7 @@ TEST_CASE("card_property_loaded") {
     REQUIRE(LoadContent(FixtureClean(), content));
 
     const auto result =
-        MatchAssembler::Assemble(content.mods, content.deck, Players(2, 0, 1));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(content.deck, 0), Players(2, 1));
     REQUIRE(result.ok());
 
     const auto found =
@@ -225,7 +226,7 @@ TEST_CASE("inactive_mod_members_absent") {
     deck.cards = std::move(kept);
 
     const auto result =
-        MatchAssembler::Assemble(content.mods, deck, Players(2, 0, 1));
+        MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(deck, 0), Players(2, 1));
     REQUIRE(result.ok());
 
     const auto& registries = result.assembly->registries;

@@ -9,7 +9,7 @@
     "sequence"
    ],
    "id": "defs",
-   "payload_digest": "1afd32ae8969ef45",
+   "payload_digest": "fdcc63e687d59758",
    "payload_keys": [
     "attributes",
     "defs_digest",
@@ -32,7 +32,7 @@
     "sequence"
    ],
    "id": "match_start",
-   "payload_digest": "67f2a09af6565428",
+   "payload_digest": "07677a53b5d76a18",
    "payload_keys": [
     "deck_id",
     "deck_name",
@@ -536,7 +536,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "a2b7b5fbe9d1b938",
+   "payload_digest": "bbcbcaa3403d472e",
    "payload_keys": [
     "color",
     "previous_color"
@@ -944,7 +944,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "508c51470163ae2b",
+   "payload_digest": "b274d819fff7e248",
    "payload_keys": [
     "color",
     "previous_color"
@@ -1157,7 +1157,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "dbd475238ee0bea4",
+   "payload_digest": "8756f8007c9f0696",
    "payload_keys": [
     "color",
     "previous_color"
@@ -1471,7 +1471,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "dbd475238ee0bea4",
+   "payload_digest": "0edd5cb634468682",
    "payload_keys": [
     "color",
     "previous_color"
@@ -2505,7 +2505,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "a2b7b5fbe9d1b938",
+   "payload_digest": "65f89dab4d5e6271",
    "payload_keys": [
     "color",
     "previous_color"
@@ -4597,7 +4597,7 @@
     "sequence"
    ],
    "id": "defs",
-   "payload_digest": "1afd32ae8969ef45",
+   "payload_digest": "fdcc63e687d59758",
    "payload_keys": [
     "attributes",
     "defs_digest",
@@ -4620,7 +4620,7 @@
     "sequence"
    ],
    "id": "match_start",
-   "payload_digest": "67f2a09af6565428",
+   "payload_digest": "07677a53b5d76a18",
    "payload_keys": [
     "deck_id",
     "deck_name",
@@ -5144,7 +5144,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "a2b7b5fbe9d1b938",
+   "payload_digest": "bbcbcaa3403d472e",
    "payload_keys": [
     "color",
     "previous_color"
@@ -5567,7 +5567,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "508c51470163ae2b",
+   "payload_digest": "b274d819fff7e248",
    "payload_keys": [
     "color",
     "previous_color"
@@ -5760,7 +5760,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "dbd475238ee0bea4",
+   "payload_digest": "8756f8007c9f0696",
    "payload_keys": [
     "color",
     "previous_color"
@@ -6078,7 +6078,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "dbd475238ee0bea4",
+   "payload_digest": "0edd5cb634468682",
    "payload_keys": [
     "color",
     "previous_color"
@@ -7128,7 +7128,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "a2b7b5fbe9d1b938",
+   "payload_digest": "65f89dab4d5e6271",
    "payload_keys": [
     "color",
     "previous_color"
@@ -9221,7 +9221,7 @@
     "sequence"
    ],
    "id": "defs",
-   "payload_digest": "1afd32ae8969ef45",
+   "payload_digest": "fdcc63e687d59758",
    "payload_keys": [
     "attributes",
     "defs_digest",
@@ -9729,7 +9729,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "a2b7b5fbe9d1b938",
+   "payload_digest": "bbcbcaa3403d472e",
    "payload_keys": [
     "color",
     "previous_color"
@@ -10138,7 +10138,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "508c51470163ae2b",
+   "payload_digest": "b274d819fff7e248",
    "payload_keys": [
     "color",
     "previous_color"
@@ -10331,7 +10331,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "dbd475238ee0bea4",
+   "payload_digest": "8756f8007c9f0696",
    "payload_keys": [
     "color",
     "previous_color"
@@ -10630,7 +10630,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "dbd475238ee0bea4",
+   "payload_digest": "0edd5cb634468682",
    "payload_keys": [
     "color",
     "previous_color"
@@ -11667,7 +11667,7 @@
     "turn"
    ],
    "id": "active_type_changed",
-   "payload_digest": "a2b7b5fbe9d1b938",
+   "payload_digest": "65f89dab4d5e6271",
    "payload_keys": [
     "color",
     "previous_color"

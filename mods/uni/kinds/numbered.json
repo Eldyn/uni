@@ -13,6 +13,9 @@
         "attribute": "uni:value"
       }
     ],
+    "properties": {
+      "uni:starter": true
+    },
     "identifier_format": "{color}_{value}",
     "title_format": "{color} {value}",
     "label_key": "uni:numbered.label",

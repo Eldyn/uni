@@ -2,6 +2,7 @@
      and price, and a rule set's mods. It carries no actions; the purchase modal
      owns CONFIRM, CANCEL and the cosmetic equip controls. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import AvatarFit from "$components/common/AvatarFit.svelte";
 	import PriceTag from "$components/shop/PriceTag.svelte";
 	import RarityFrame from "$components/shop/RarityFrame.svelte";
@@ -25,7 +26,8 @@
 		owned,
 		loadout,
 		error = null,
-		nowMs = Date.now()
+		nowMs = serverNow(),
+		priceOverride = null
 	}: {
 		item: ShopEntry;
 		owned: boolean;
@@ -33,6 +35,7 @@
 		loadout: Loadout;
 		error?: BuyFailure | null;
 		nowMs?: number;
+		priceOverride?: number | null;
 	} = $props();
 
 	const locale = $derived(storeI18n.locale);
@@ -69,7 +72,7 @@
 		{rarityName}
 	</p>
 	<p class="detail-price font-pixel">
-		<PriceTag {item} {nowMs} />
+		<PriceTag {item} {nowMs} {priceOverride} />
 	</p>
 
 	{#if ruleSet}

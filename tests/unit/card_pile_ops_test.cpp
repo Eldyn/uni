@@ -1,8 +1,11 @@
 #include <doctest/doctest.h>
 
+#include "playable_probe_support.hpp"
+
 #include <match/ops/op_helpers.hpp>
 #include <match/ops/ops.hpp>
 #include <match/engine/match_assembler.hpp>
+#include <match/modload/mod_loader.hpp>
 #include <match/status.hpp>
 
 #include <nlohmann/json.hpp>
@@ -126,6 +129,16 @@ struct Harness {
     match::engine::MatchRegistries registries;
     uint32_t next_index = 0;
 
+    Harness() {
+        match::testing::InstallFacePlayableProbe(store, registries);
+        auto content = std::make_shared<match::engine::AssemblyContent>();
+        match::modload::StatusDef debt;
+        debt.status_id = "uni:draw_debt";
+        debt.role = "draw_debt";
+        content->status_defs[debt.status_id] = std::move(debt);
+        registries.content = std::move(content);
+    }
+
     /** @brief Register `card` at `bits` in the fixture index map. */
     void RegisterCard(Entity card, uint32_t bits) {
         match::ecs::CompactCardV2 id;
@@ -234,13 +247,13 @@ TEST_CASE("card_pile_ops: draw_cards bounds n=0 and n over 1000") {
 }
 
 /* INFO: apply an accumulated `uni:draw_debt` status for n_from_debt. */
-void ApplyDebt(EntityStore& store, Entity target, int32_t magnitude) {
+void ApplyDebt(Harness& h, Entity target, int32_t magnitude) {
     match::status::ApplyRequest request;
-    request.status_id = std::string(match::ops::kDrawDebtStatusId);
+    request.status_id = match::ops::DrawDebtStatusId(&h.registries);
     request.magnitude = magnitude;
     request.has_stack_policy = true;
     request.stack_policy = StackPolicy::kAccumulate;
-    REQUIRE(match::status::Apply(store, target, request).applied);
+    REQUIRE(match::status::Apply(h.store, target, request).applied);
 }
 
 TEST_CASE("card_pile_ops: draw_cards n_from_debt draws the debt magnitude") {
@@ -253,7 +266,7 @@ TEST_CASE("card_pile_ops: draw_cards n_from_debt draws the debt magnitude") {
     PutInPile(h.store, draw, c1);
     PutInPile(h.store, draw, c2);
     PutInPile(h.store, draw, c3);
-    ApplyDebt(h.store, player, 3);
+    ApplyDebt(h, player, 3);
 
     const OpResult result = h.Invoke(
         "draw_cards", json{{"n_from_debt", true}}, {{"target", {player}}});
@@ -262,6 +275,20 @@ TEST_CASE("card_pile_ops: draw_cards n_from_debt draws the debt magnitude") {
     CHECK(result.value["drawn"] == 3);
     REQUIRE(result.events.size() == 1);
     CHECK(result.events[0]["payload"]["count"] == 3);
+}
+
+TEST_CASE("card_pile_ops: draw_cards n_from_debt without a debt role draws nothing") {
+    Harness h;
+    h.registries.content = std::make_shared<match::engine::AssemblyContent>();
+    Entity player = AddPlayer(h.store, "p", 0);
+    Entity draw = AddPile(h.store, PileKind::kDraw);
+    PutInPile(h.store, draw, MakeCard(h.store, "uni:red_1", "red"));
+    CHECK(match::ops::DrawDebtStatusId(&h.registries).empty());
+
+    const OpResult result = h.Invoke(
+        "draw_cards", json{{"n_from_debt", true}}, {{"target", {player}}});
+    CHECK(result.status == OpStatus::kResolved);
+    CHECK(HandOf(h.store, player).empty());
 }
 
 TEST_CASE("card_pile_ops: draw_cards n_from_debt with no debt is a no-op") {
@@ -287,7 +314,7 @@ TEST_CASE("card_pile_ops: draw_cards n_from_debt fail-safe cases") {
     PutInPile(h.store, draw, c1);
 
     /* INFO: a negative stored magnitude clamps to zero, never underflows. */
-    ApplyDebt(h.store, player, -5);
+    ApplyDebt(h, player, -5);
     const OpResult negative = h.Invoke(
         "draw_cards", json{{"n_from_debt", true}}, {{"target", {player}}});
     CHECK(negative.status == OpStatus::kResolved);

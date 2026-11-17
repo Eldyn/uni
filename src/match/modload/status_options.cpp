@@ -26,9 +26,7 @@ std::string StatusIdByRole(const std::vector<LoadedMod>& mods,
 }
 
 std::string DrawDebtStatusId(const std::vector<LoadedMod>& mods) {
-    const std::string resolved = StatusIdByRole(mods, "draw_debt");
-    if (!resolved.empty()) return resolved;
-    return "uni:draw_debt";
+    return StatusIdByRole(mods, "draw_debt");
 }
 
 }  // namespace match::modload

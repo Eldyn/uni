@@ -2019,6 +2019,73 @@
             }
         },
         {
+            "name": "selector_attacker_property",
+            "expression": "@attacker.seat",
+            "expect": {
+                "value": 1
+            },
+            "world": {
+                "seats": [
+                    {
+                        "name": "Ana",
+                        "properties": {
+                            "seat": 0
+                        }
+                    },
+                    {
+                        "name": "Bo",
+                        "properties": {
+                            "seat": 1
+                        }
+                    }
+                ],
+                "self": 0,
+                "attacker": "Bo"
+            }
+        },
+        {
+            "name": "selector_attacker_by_index",
+            "expression": "@attacker.seat",
+            "expect": {
+                "value": 0
+            },
+            "world": {
+                "seats": [
+                    {
+                        "name": "Ana",
+                        "properties": {
+                            "seat": 0
+                        }
+                    },
+                    {
+                        "name": "Bo",
+                        "properties": {
+                            "seat": 1
+                        }
+                    }
+                ],
+                "self": 1,
+                "attacker": 0
+            }
+        },
+        {
+            "name": "selector_attacker_unbound",
+            "expression": "@attacker.seat",
+            "expect": {
+                "error": "empty_selector"
+            },
+            "world": {
+                "seats": [
+                    {
+                        "name": "Ana",
+                        "properties": {
+                            "seat": 0
+                        }
+                    }
+                ]
+            }
+        },
+        {
             "name": "member_identifier_kind_equality",
             "expression": "$played.kind == 'uni:red_draw2'",
             "expect": {

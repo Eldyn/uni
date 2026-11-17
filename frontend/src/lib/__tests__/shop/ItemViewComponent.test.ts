@@ -217,7 +217,12 @@ describe("ItemView preview modes", () => {
 		availability.game = false;
 		const { container } = renderView(cardFaceItem());
 
-		expect(screen.queryByRole("radiogroup")).toBeNull();
+		// INFO: jsdom cannot resolve the computed styles of the card layers;
+		//       `hidden: true` skips its accessibility pass.
+		expect(screen.queryByRole("radiogroup", { name: "Preview mode", hidden: true })).toBeNull();
+		expect(
+			screen.getByRole("radiogroup", { name: "Card faces", hidden: true })
+		).toBeInTheDocument();
 		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("poster");
 		expect(stageProbe.mounts).toBe(0);
 	});
@@ -428,6 +433,26 @@ describe("ItemView source", () => {
 		expect(viewSource).toMatch(
 			/\.action-bar\s*\{[^}]*padding-inline-end:\s*var\(--chat-launcher-reserve\)/
 		);
+	});
+
+	it("draws no box behind the action bar and lets clicks through its gaps", () => {
+		const bar = viewSource.match(/\n\t\.action-bar\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(bar).toMatch(/position:\s*sticky/);
+		expect(bar).not.toMatch(/background|border|box-shadow/);
+		expect(bar).toMatch(/pointer-events:\s*none/);
+		expect(viewSource).toMatch(/\.action-bar > \*\s*\{[^}]*pointer-events:\s*auto/);
+	});
+
+	it("keeps the disabled Owned button opaque over the shader backdrop", () => {
+		const owned = viewSource.match(/\.item-action:disabled\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(owned).toMatch(/opacity:\s*1/);
+		expect(owned).toMatch(/background:\s*color-mix\(/);
+	});
+
+	it("keeps the wishlist toggle on an opaque pixel-bordered fill", () => {
+		const toggle = viewSource.match(/\.wishlist-toggle\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(toggle).toMatch(/--pc-fill:\s*var\(--surface\)/);
+		expect(viewSource).toMatch(/class="wishlist-toggle pixel-bordered"/);
 	});
 
 	it("draws no focus ring on the programmatically focused title", () => {

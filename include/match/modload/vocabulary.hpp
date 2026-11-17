@@ -150,6 +150,26 @@ struct ConditionSignature {
 };
 
 /**
+ * @enum ConditionGroupKind
+ * @brief The composition forms of a condition.
+ *
+ * A group object holds exactly one key, `all_of`, `any_of` or `none_of`. Its
+ * body is a non-empty array of conditions. `all_of` is AND, `any_of` is OR and
+ * `none_of` is NOT OR, the same semantics as the expression condition groups.
+ * A group is grammar, not a catalog keyword: both condition evaluators and the
+ * semantic validator handle it structurally.
+ */
+enum class ConditionGroupKind { kNone, kAllOf, kAnyOf, kNoneOf };
+
+/** @brief Classify @p keyword as a condition group; `kNone` when it is not. */
+inline ConditionGroupKind ConditionGroupOf(std::string_view keyword) {
+    if (keyword == "all_of") return ConditionGroupKind::kAllOf;
+    if (keyword == "any_of") return ConditionGroupKind::kAnyOf;
+    if (keyword == "none_of") return ConditionGroupKind::kNoneOf;
+    return ConditionGroupKind::kNone;
+}
+
+/**
  * @struct HookSpec
  * @brief One row of the section 8 hook catalog (bare name + phases).
  */
@@ -386,6 +406,19 @@ inline const std::vector<OpSignature>& OpCatalog() {
             s.args = {Arg("from", ArgType::kSelector),
                       Arg("to", ArgType::kSelector),
                       Arg("status", ArgType::kStatusRef)};
+            add(std::move(s));
+        }
+        {
+            // INFO: gather moves every instance of one status id off all seats
+            //       except `into` and `except`, then applies the gathered sum
+            //       plus `add` to `into` under `accumulate`. A non-positive
+            //       total changes nothing.
+            OpSignature s;
+            s.name = "gather_status";
+            s.args = {Arg("into", ArgType::kSelector),
+                      Arg("status", ArgType::kStatusRef),
+                      Arg("add", ArgType::kInt, false),
+                      Arg("except", ArgType::kSelector, false)};
             add(std::move(s));
         }
         {
@@ -695,12 +728,13 @@ inline const std::vector<ConditionSignature>& ConditionCatalog() {
 
         // standard.cpp:8 (`if (event.is_out_of_turn) invalid`).
         add_play("in_turn");
+        // The play answers an open response window.
+        add_play("responding");
         add_play("plays_out_of_turn");
         // standard.cpp:16/23/27-34: wild is always legal; otherwise colour
         // must equal the active type or value must equal the discard top.
         add_play("plays_matches_active");
         add_play("plays_matches_top");
-        add_play("plays_mismatch");
         // jump_in.cpp:14-15: same type AND same value as the discard top.
         add_play("plays_identical_to_top");
         // jump_in.cpp:9: the jump-in rescue form, out of turn only.
@@ -714,14 +748,11 @@ inline const std::vector<ConditionSignature>& ConditionCatalog() {
         // form (a deny entry cannot express `not`).
         add_play("owns_card");
         add_play("plays_unowned");
-        // no_bluffing.cpp:12-30: playing `value` while holding a card whose
-        // colour equals the active type.
-        add_play("plays_bluffing", {Arg("value", ArgType::kString)});
+        // The actor holds a card whose colour equals the active type.
+        add_play("holds_active_color");
         // draw_stacking.cpp: a window reply laying the same `tag`ged draw
         // value as the discard top.
         add_play("plays_stack_response", {Arg("tag", ArgType::kTagRef)});
-        // reverse_deflection: a window reply deflecting draw debt using a matching-color reverse.
-        add_play("plays_reverse_response");
 
         return out;
     }();

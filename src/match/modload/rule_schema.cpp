@@ -2,6 +2,8 @@
 
 #include <match/modload/event_catalogue.hpp>
 
+#include <set>
+
 namespace match::modload {
 
 std::optional<match::expr::Type> ExprTypeOfPropertyType(std::string_view type) {
@@ -64,6 +66,35 @@ ExprTypeMap MatchPropertySchema(const cardschema::ModSchema& schema) {
         }
     }
     return out;
+}
+
+ModSchemaLookup LookupModSchemas(const std::vector<LoadedMod>& mods) {
+    return [&mods](const std::string& mod_id) -> const cardschema::ModSchema* {
+        for (const LoadedMod& mod : mods) {
+            if (mod.manifest.id == mod_id) return &mod.card_schema;
+        }
+        return nullptr;
+    };
+}
+
+cardschema::ModSchema RuleViewSchema(const cardschema::ModSchema& own,
+                                     const ModManifest& manifest,
+                                     const ModSchemaLookup& lookup) {
+    cardschema::ModSchema view = own;
+    std::set<std::string> declared;
+    for (const cardschema::PropertyDef& property : view.properties) {
+        declared.insert(property.identifier);
+    }
+    for (const ModRequirement& requirement : manifest.requirements) {
+        const cardschema::ModSchema* required = lookup(requirement.mod);
+        if (required == nullptr) continue;
+        for (const cardschema::PropertyDef& property : required->properties) {
+            if (declared.insert(property.identifier).second) {
+                view.properties.push_back(property);
+            }
+        }
+    }
+    return view;
 }
 
 match::expr::Schema RuleSchema(std::string_view hook, const ExprTypeMap& settings,

@@ -10,7 +10,13 @@ import type { ShopStatus } from "$lib/stores/shopServer.svelte";
 import { storeAuth } from "$lib/stores/auth.svelte";
 import { storeCatalog } from "$lib/stores/catalog.svelte";
 import { getRuleSet } from "$lib/shop/rules";
-import type { BuyResult, PopularItem, ShopBackend } from "$lib/shop/shopBackend";
+import type {
+	BlanksClaimResult,
+	BlanksStatusResult,
+	BuyResult,
+	PopularItem,
+	ShopBackend
+} from "$lib/shop/shopBackend";
 
 /** A backend plus the optional account-side surface the server store offers. */
 type Backend = ShopBackend & {
@@ -35,7 +41,11 @@ export type ShopStore = {
 	readonly wishlist: ReadonlySet<string>;
 	/** The 7-day popular shelf, empty until fetched. */
 	readonly popular: readonly PopularItem[];
-	buy(itemId: string): Promise<BuyResult>;
+	buy(itemId: string, expectedPrice?: number): Promise<BuyResult>;
+	/** Lists the enabled Blanks providers; an empty list when the backend has none. */
+	blanksStatus(): Promise<BlanksStatusResult>;
+	/** Claims a provider's reward and refreshes the balance from the server. */
+	claimBlanks(provider: string, proof?: string): Promise<BlanksClaimResult>;
 	/** Adds or removes the item optimistically, rolling back on failure. */
 	toggleWishlist(itemId: string): Promise<void>;
 	/** How many accounts want the item, 0 when it is not on the popular shelf. */
@@ -81,12 +91,20 @@ export const storeShop: ShopStore = {
 	get popular(): readonly PopularItem[] {
 		return popular;
 	},
-	async buy(itemId: string): Promise<BuyResult> {
-		const result = await backend.buy(itemId);
+	async buy(itemId: string, expectedPrice?: number): Promise<BuyResult> {
+		const result = await backend.buy(itemId, expectedPrice);
 		// INFO: ownership is part of the rule metadata, so a bought rule set
 		// makes the session's cached copy stale.
 		if (result.ok && getRuleSet(itemId) !== undefined) storeCatalog.invalidate();
 		return result;
+	},
+	async blanksStatus(): Promise<BlanksStatusResult> {
+		if (backend.blanksStatus === undefined) return { ok: true, providers: [], now: 0 };
+		return backend.blanksStatus();
+	},
+	async claimBlanks(provider: string, proof?: string): Promise<BlanksClaimResult> {
+		if (backend.claimBlanks === undefined) return { ok: false, reason: "unknown_provider" };
+		return backend.claimBlanks(provider, proof);
 	},
 	async toggleWishlist(itemId: string): Promise<void> {
 		if (storeAuth.isGuest) return;

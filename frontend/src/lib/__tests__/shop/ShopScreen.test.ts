@@ -17,6 +17,7 @@ import { storeCosmetics } from "$stores/cosmetics.svelte";
 import { storeI18n } from "$stores/i18n.svelte";
 import { storeNavigation } from "$stores/navigation.svelte";
 import { storeNavContext } from "$stores/navContext.svelte";
+import { storeBlanks } from "$stores/blanks.svelte";
 import { storeShopSpace } from "$stores/shopSpace.svelte";
 import type { BuyResult, PopularItem } from "$lib/shop/shopBackend";
 import type { Catalogue, CatalogueItem } from "$lib/avatar/types";
@@ -709,7 +710,9 @@ describe("ShopScreen", () => {
 		const dialog = screen.getByRole("dialog");
 		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
-		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith(BACKDROP_MIDNIGHT.id));
+		await vi.waitFor(() =>
+			expect(shopMock.buy).toHaveBeenCalledWith(BACKDROP_MIDNIGHT.id, expect.any(Number))
+		);
 		await vi.waitFor(() => expect(itemAction(container).dataset.state).toBe("owned"));
 	});
 
@@ -922,7 +925,9 @@ describe("ShopScreen", () => {
 		const dialog = await openPurchase(container, RULE_ITEM.id);
 		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
-		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith(RULE_ITEM.id));
+		await vi.waitFor(() =>
+			expect(shopMock.buy).toHaveBeenCalledWith(RULE_ITEM.id, expect.any(Number))
+		);
 		await vi.waitFor(() => expect(itemAction(container)).toHaveTextContent("OWNED"));
 		await closeItemView(container);
 		expect(within(cardFor(container, RULE_ITEM.id)).getByText("OWNED")).toBeInTheDocument();
@@ -1229,7 +1234,9 @@ describe("ShopScreen", () => {
 		const dialog = await openPurchase(container, "uni:hat_cap");
 		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
-		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith("uni:hat_cap"));
+		await vi.waitFor(() =>
+			expect(shopMock.buy).toHaveBeenCalledWith("uni:hat_cap", expect.any(Number))
+		);
 		await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 		expect(itemAction(container)).toHaveTextContent("OWNED");
 		expect(itemAction(container).dataset.state).toBe("owned");
@@ -1455,7 +1462,9 @@ describe("ShopScreen", () => {
 
 		const dialog = await openPurchase(container, "uni:hat_cap");
 		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
-		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith("uni:hat_cap"));
+		await vi.waitFor(() =>
+			expect(shopMock.buy).toHaveBeenCalledWith("uni:hat_cap", expect.any(Number))
+		);
 
 		// INFO: a refetch that replaces the saved look must not move the base.
 		storeAvatar.loadout = { shape: "uni:round", skin: "basic:red", slots: {} };
@@ -1617,7 +1626,9 @@ describe("ShopScreen", () => {
 		expect(dialog.querySelector("[data-purchase-balance-after]")).toHaveTextContent("1250");
 		await fireEvent.click(within(dialog).getByRole("button", { name: "CONFIRM" }));
 
-		await vi.waitFor(() => expect(shopMock.buy).toHaveBeenCalledWith("uni:neon"));
+		await vi.waitFor(() =>
+			expect(shopMock.buy).toHaveBeenCalledWith("uni:neon", expect.any(Number))
+		);
 		await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 		expect(paletteAction(container)).toHaveTextContent("OWNED");
 		expect(paletteAction(container)).toBeDisabled();
@@ -1711,7 +1722,7 @@ describe("ShopScreen", () => {
 });
 
 describe("ShopScreen nav context", () => {
-	const SHOP_FEED_IDS = ["home", "new", "popular", "sale", "cheapest", "wishlist"];
+	const SHOP_FEED_IDS = ["home", "new", "popular", "sale", "cheapest", "wishlist", "get_blanks"];
 
 	beforeEach(() => {
 		storeShopSpace.feed = "home";
@@ -1738,6 +1749,29 @@ describe("ShopScreen nav context", () => {
 
 		expect(storeShopSpace.feed).toBe("sale");
 		expect(storeNavContext.current?.activeId).toBe("sale");
+	});
+
+	it("opens the Get Blanks sheet from the nav and keeps the feed", () => {
+		const openSheet = vi.spyOn(storeBlanks, "openSheet").mockResolvedValue(undefined);
+		render(ShopScreen);
+		flushSync();
+
+		storeNavContext.current?.onSelect("get_blanks");
+		flushSync();
+
+		expect(openSheet).toHaveBeenCalledOnce();
+		expect(storeShopSpace.feed).toBe("home");
+		expect(storeNavContext.current?.activeId).toBe("home");
+		openSheet.mockRestore();
+	});
+
+	it("leaves Get Blanks out of the nav for a guest", () => {
+		storeAuth.isGuest = true;
+		render(ShopScreen);
+		flushSync();
+
+		expect(storeNavContext.current?.items.map((item) => item.id)).not.toContain("get_blanks");
+		storeAuth.isGuest = false;
 	});
 
 	it("goes back through the navigation store from Home", () => {

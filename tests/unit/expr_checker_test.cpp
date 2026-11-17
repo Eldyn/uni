@@ -360,6 +360,17 @@ TEST_CASE("membership_and_tags_return_bool") {
     CHECK(tagged.type == Type::kBool);
 }
 
+TEST_CASE("seat_steps_take_one_seat_and_return_a_seat") {
+    const CheckResult next = Check("next_seat(@self)");
+    REQUIRE(next.diagnostics.empty());
+    CHECK(next.type == Type::kSeat);
+    CHECK(Check("prev_seat(next_seat(@self))").type == Type::kSeat);
+
+    CHECK(Mentions(Check("next_seat(@all)"), "next_seat needs a seat"));
+    CHECK(Mentions(Check("prev_seat(1)"), "prev_seat needs a seat"));
+    CHECK(Mentions(Check("next_seat(@self, @next)"), "next_seat takes 1 argument, got 2"));
+}
+
 TEST_CASE("playable_takes_one_card_and_returns_bool") {
     const CheckResult card = Check("playable($played)");
     REQUIRE(card.diagnostics.empty());

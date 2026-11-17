@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "hand_size_support.hpp"
+
 #include <match/ecs/components.hpp>
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
@@ -92,9 +94,8 @@ bool LoadContent(Content& out) {
     return !out.classic.deck_id.empty();
 }
 
-MatchAssemblyOptions Players(int count, int starting_cards, uint64_t seed) {
+MatchAssemblyOptions Players(int count, uint64_t seed) {
     MatchAssemblyOptions options;
-    options.starting_cards = starting_cards;
     options.seed = seed;
     for (int i = 0; i < count; ++i) {
         MatchPlayerSpec spec;
@@ -110,8 +111,7 @@ std::unique_ptr<MatchInstance> Assemble(
     match::NowMs clock) {
     DeckDef deck = content.classic;
     if (!mods.empty()) deck.mods = mods;
-    AssemblyResult result = MatchAssembler::Assemble(
-        content.mods, deck, Players(players, cards, seed));
+    AssemblyResult result = MatchAssembler::Assemble(content.mods, match::testing::WithHandSize(deck, cards), Players(players, seed));
     REQUIRE_MESSAGE(result.ok(), AssemblyMessage(result));
     return std::make_unique<MatchInstance>(std::move(result.assembly), config,
                                            std::move(clock));
@@ -183,7 +183,8 @@ std::optional<ecs::Entity> FindCardByKind(MatchInstance& engine,
 
 int64_t DebtOf(MatchInstance& engine, ecs::Entity player) {
     const ecs::Status* debt = match::status::Find(
-        engine.Store(), player, ops::kDrawDebtStatusId);
+        engine.Store(), player,
+        ops::DrawDebtStatusId(&engine.Registries()));
     return debt == nullptr ? 0 : debt->magnitude;
 }
 
@@ -250,6 +251,62 @@ TEST_CASE("engine reverse_deflection: matching reverse deflects debt back to att
     CHECK(DebtOf(*engine, player0) == 0);
     // Player 0 had 1 card left, draws 2 from debt -> 3 cards
     CHECK(HandSize(*engine, player0) == p0_initial_hand - 1 + 2);
+}
+
+TEST_CASE("engine reverse_deflection: the deflected debt names the reverse play as its cause") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine = MakeEngine(
+        content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const ecs::Entity player2 = *engine->FindPlayer("player2");
+    const std::optional<ecs::Entity> blue_draw2 = FindCard(*engine, "blue", "+2");
+    const std::optional<ecs::Entity> blue_rev = FindCard(*engine, "blue", "reverse");
+    const std::optional<ecs::Entity> filler0 = FindCard(*engine, "blue", "5");
+    const std::optional<ecs::Entity> filler1 = FindCard(*engine, "blue", "6");
+    const std::optional<ecs::Entity> filler2 = FindCard(*engine, "blue", "7");
+    REQUIRE(blue_draw2.has_value());
+    REQUIRE(blue_rev.has_value());
+    REQUIRE(filler0.has_value());
+    REQUIRE(filler1.has_value());
+    REQUIRE(filler2.has_value());
+    ForceHand(*engine, player0, {*blue_draw2, *filler0});
+    ForceHand(*engine, player1, {*blue_rev, *filler1});
+    ForceHand(*engine, player2, {*filler2});
+    engine->Store().Get<ecs::ActiveTypeReq>(engine->Registries().match)->type = "blue";
+
+    REQUIRE(engine->PlayCard("player0", *blue_draw2));
+    REQUIRE(engine->WindowOpen());
+    REQUIRE(engine->PlayCard("player1", *blue_rev));
+
+    std::vector<std::string> order;
+    std::optional<nlohmann::json> reverse_play;
+    std::optional<nlohmann::json> deflected;
+    for (const nlohmann::json& event : engine->Events()) {
+        const std::string type = event.value("type", "");
+        if (type == "card_played") reverse_play = event;
+        if (type == "status_applied") deflected = event;
+        if (type == "window_closed" || type == "status_removed"
+            || type == "status_applied" || type == "window_opened") {
+            order.push_back(type);
+        }
+    }
+    REQUIRE(reverse_play.has_value());
+    REQUIRE(deflected.has_value());
+    CHECK((*deflected)["causal_frame"]["cause_event"] == (*reverse_play)["event_id"]);
+
+    // INFO: the attacker's debt is recorded before the window opens, and the
+    //       deflection moves it once the window closes on the response.
+    REQUIRE(order.size() >= 4);
+    CHECK(order[0] == "status_applied");
+    CHECK(order[1] == "window_opened");
+    const auto closed = std::find(order.begin(), order.end(), "window_closed");
+    REQUIRE(closed != order.end());
+    CHECK(std::next(closed) != order.end());
+    CHECK(DebtOf(*engine, player0) == 2);
 }
 
 TEST_CASE("engine reverse_deflection: mismatching color reverse is rejected") {

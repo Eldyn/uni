@@ -1,0 +1,17 @@
+{
+  "format_version": "1.0.0",
+  "rule": {
+    "identifier": "uni:win_empty_hand",
+    "title": "Win by Emptying the Hand",
+    "description": "The player who empties their hand finishes the match. The engine detects the empty hand and offers that player as $player on the win_check event; a mod may veto or rewrite the candidate before this rule runs, in which case $player is the rewritten seat, or undefined when the win is blocked.",
+    "event": "after:win_check",
+    "when": "defined($player)",
+    "steps": [
+      {
+        "end_match": {
+          "player": "$player"
+        }
+      }
+    ]
+  }
+}

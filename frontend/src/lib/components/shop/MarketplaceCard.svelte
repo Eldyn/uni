@@ -5,6 +5,7 @@
      top-right. The whole card opens the purchase modal; the wishlist toggle is
      a separate control in the corner that never opens it. -->
 <script lang="ts">
+	import { serverNow } from "$lib/content/serverClock";
 	import AvatarFit from "$components/common/AvatarFit.svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
 	import RarityFrame from "$components/shop/RarityFrame.svelte";
@@ -24,7 +25,7 @@
 		wishlisted = false,
 		wishlistCount = 0,
 		showWishlist = true,
-		nowMs = Date.now(),
+		nowMs = serverNow(),
 		showTypePlate = true,
 		onselect,
 		ontoggle

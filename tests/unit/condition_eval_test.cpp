@@ -1,6 +1,9 @@
 #include <doctest/doctest.h>
 
+#include "playable_probe_support.hpp"
+
 #include <match/engine/match_assembler.hpp>
+#include <match/modload/mod_loader.hpp>
 #include <match/engine/rule_context.hpp>
 #include <match/expr/evaluator.hpp>
 #include <match/expr/parser.hpp>
@@ -119,6 +122,7 @@ struct Harness {
 
     Harness() : ctx(bus, ledger, frame) {
         ctx.registries = &registries;
+        match::testing::InstallFacePlayableProbe(store, registries);
         RegisterDefaultConditions(conditions);
     }
 
@@ -184,6 +188,10 @@ struct Fixture : Harness {
         auto content = std::make_shared<match::engine::AssemblyContent>();
         content->card_tags = {{"uni:red_5", {"stackable"}},
                               {"uni:red_7", {"stackable"}}};
+        match::modload::StatusDef debt_def;
+        debt_def.status_id = "uni:draw_debt";
+        debt_def.role = "draw_debt";
+        content->status_defs[debt_def.status_id] = std::move(debt_def);
         registries.content = std::move(content);
     }
 };
@@ -203,8 +211,8 @@ TEST_CASE("condition_eval: every catalog keyword is registered") {
         }
     }
     CHECK(store_conditions == 18);
-    CHECK(play_conditions == 16);
-    CHECK(ConditionCatalog().size() == 34);
+    CHECK(play_conditions == 15);
+    CHECK(ConditionCatalog().size() == 33);
     CHECK_FALSE(fixture.conditions.Has("no_such_condition"));
 }
 
@@ -421,6 +429,22 @@ TEST_CASE("condition_eval: active_type_is") {
     Fixture cleared;
     cleared.store.Get<ActiveTypeReq>(cleared.match)->type.reset();
     CHECK_FALSE(cleared.Eval(Cond("active_type_is", {{"type", "red"}})));
+}
+
+TEST_CASE("condition_eval: groups compose store conditions") {
+    Fixture f;
+    const json all = json{
+        {"all_of", json::array({Cond("player_count",
+                                     {{"cmp", "eq"}, {"n", 2}}),
+                                Cond("active_type_is", {{"type", "red"}})})}};
+    CHECK(f.Eval(all));
+    const json any = json{
+        {"any_of", json::array({Cond("active_type_is", {{"type", "blue"}}),
+                                Cond("active_type_is", {{"type", "red"}})})}};
+    CHECK(f.Eval(any));
+    const json none = json{
+        {"none_of", json::array({Cond("active_type_is", {{"type", "blue"}})})}};
+    CHECK(f.Eval(none));
 }
 
 TEST_CASE("condition_eval: top_of_discard kind, tag and type") {

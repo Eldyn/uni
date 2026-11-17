@@ -39,7 +39,6 @@ export function makeLobby(overrides?: Partial<Lobby>): Lobby {
 		active_mods: [],
 		turn_time_limit_ms: 15000,
 		quit_deletes_match: false,
-		starting_cards: 7,
 		max_players: 4,
 		bot_count: 0,
 		bot_mode: 0 as BotTakeoverMode,

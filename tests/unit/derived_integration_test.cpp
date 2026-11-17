@@ -98,7 +98,6 @@ std::unique_ptr<MatchInstance> MakeEngine(
     Content& content, uint64_t seed = 42,
     const std::vector<StreakDef>& extra_streaks = {}) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = seed;
     for (int index = 0; index < 3; ++index) {
         MatchPlayerSpec spec;

@@ -12,7 +12,7 @@ import { CARD_COLOR_MAP } from "$lib/palette";
 import { assetOrigin, isAllowedAssetUrl } from "./assetTrust";
 import type { Card } from "$stores/game.svelte";
 import { assetUrl } from "$lib/utils/assetUrl";
-import { cardBackUrl, cardFaceUrl } from "$lib/cards/skinPaths";
+import { cardBackUrl, cardFaceUrlCandidates } from "$lib/cards/skinPaths";
 import type { FaceOverride } from "$components/game/affliction/overrideChannel";
 import {
 	PersistentFaceStore,
@@ -102,24 +102,19 @@ function loadedArtKey(name: string, skinId?: string | null, backId?: string | nu
 /**
  * @brief The URL candidates for every standard art name under the equipped skins.
  *
- * A `card_face` skin is a folder of per-value PNGs, so each front name is tried
- * from that folder first and falls back to the base file. The back tile is a
- * single `card_back` PNG instead, and never comes from the face folder.
+ * A `card_face` skin is a folder of per-value PNGs that may map single faces
+ * to their own art, so each front name is tried from that art, then from the
+ * folder, and falls back to the base file. The back tile is a single
+ * `card_back` PNG instead, and never comes from the face skin.
  */
 export function standardArtUrls(
 	skinId?: string | null,
 	backId?: string | null
 ): StandardArtSource[] {
 	return STANDARD_ART_NAMES.map((name) => {
+		if (name !== "back") return { name, urls: cardFaceUrlCandidates(name, skinId) };
 		const base = assetUrl(`/assets/cards/${name}.png`);
-		const skinned =
-			name === "back"
-				? backId
-					? cardBackUrl(backId)
-					: null
-				: skinId
-					? cardFaceUrl(name, skinId)
-					: null;
+		const skinned = backId ? cardBackUrl(backId) : null;
 		return { name, urls: skinned && skinned !== base ? [skinned, base] : [base] };
 	});
 }

@@ -12,6 +12,9 @@
         "attribute": "uni:color"
       }
     ],
+    "properties": {
+      "uni:bot_priority": 1
+    },
     "identifier_format": "{color}_skip",
     "title_format": "{color} Skip",
     "label_key": "uni:skip.label",

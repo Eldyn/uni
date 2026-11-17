@@ -1,5 +1,6 @@
 #pragma once
 #include <avatar/catalogue.hpp>
+#include <economy/blanks_registry.hpp>
 #include <economy/economy_service.hpp>
 #include <http_router.hpp>
 
@@ -27,11 +28,15 @@ public:
      * @param economy The ledger service that owns the balance and the buys.
      * @param catalogue The catalogue that decides which item is visible and
      *        which slot a cosmetic fits. Defaults to the process catalogue.
+     * @param blanks The free-Blanks providers. Defaults to none; the registry
+     *        must outlive the controller.
      */
     EconomyController(
         HttpRouter& router, uni::economy::EconomyService& economy,
         const uni::avatar::Catalogue& catalogue =
-            uni::avatar::Catalogue::Instance());
+            uni::avatar::Catalogue::Instance(),
+        const uni::economy::BlanksRegistry& blanks =
+            uni::economy::BlanksRegistry::Empty());
 
 private:
     /**
@@ -90,6 +95,23 @@ private:
      */
     void HandlePutCosmetics(AppResponse* res, AppRequest* req);
 
+    /**
+     * @brief Handler for the GET route `/economy/blanks`.
+     * Returns `{ providers: [{ id, reward, cooldown_s, daily_cap, claims_today,
+     * next_at, resets_at }], now }` for the enabled providers. 401 without a
+     * session, 403 for a guest.
+     */
+    void HandleGetBlanks(AppResponse* res, AppRequest* req);
+
+    /**
+     * @brief Handler for the POST route `/economy/blanks/claim`.
+     * Body `{ provider, request_id, proof? }`. 200 `{ balance, reward,
+     * provider }`; 400 bad body, 403 guest/provider_disabled/unverified, 404
+     * unknown_provider, 429 cooldown (`retry_at`) or daily_cap (`resets_at`).
+     */
+    void HandleClaimBlanks(AppResponse* res, AppRequest* req);
+
     uni::economy::EconomyService& economy_;
     const uni::avatar::Catalogue& catalogue_;
+    const uni::economy::BlanksRegistry& blanks_;
 };

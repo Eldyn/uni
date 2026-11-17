@@ -92,7 +92,6 @@ std::unique_ptr<MatchInstance> MakeEngine(
     DeckDef deck = content.classic;
     if (!mods.empty()) deck.mods = mods;
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = seed;
     for (int index = 0; index < 3; ++index) {
         MatchPlayerSpec spec;

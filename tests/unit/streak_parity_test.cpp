@@ -40,7 +40,10 @@
  * `expected_seed_<n>.json` hold the values of the old `StreakTracker` for the
  * same log events. The frontend test `streakParity.test.ts` wrote them from
  * the real tracker before the tracker was deleted. They are stored expected
- * output now: nothing rewrites them.
+ * output now: nothing rewrites them. The `expected_seed_42.json` oracle was
+ * adjusted by hand on 2026-11-10: the approved wild-colour fix removes the
+ * placeholder-white `active_type_changed` event, so one row was removed and
+ * three later `last_wild_color` values follow the corrected stream.
  *
  * Set `UNI_UPDATE_GOLDEN=1` to write `seed_<n>.json` again; a default run
  * never writes a golden file.
@@ -386,7 +389,6 @@ struct Played {
 
 Played PlayMatch(uint64_t seed, Content& content) {
     MatchAssemblyOptions options;
-    options.starting_cards = 7;
     options.seed = seed;
     for (int index = 0; index < 4; ++index) {
         MatchPlayerSpec spec;
@@ -403,7 +405,7 @@ Played PlayMatch(uint64_t seed, Content& content) {
          {"bot1", PlayerSocket(1)},
          {"bot2", PlayerSocket(2)},
          {"bot3", PlayerSocket(3)}});
-    HeuristicBotPolicy policy(seed, {});
+    HeuristicBotPolicy policy(seed, session.PromptSchemas());
     std::vector<HandSizes> step_hands;
     DriveToCompletion(session, policy, step_hands);
     REQUIRE(session.Engine().IsMatchOver());
@@ -516,7 +518,6 @@ class Scenario {
     explicit Scenario(int seat_count = 3)
         : content_(LoadContent()), seat_count_(seat_count) {
         MatchAssemblyOptions options;
-        options.starting_cards = 7;
         options.seed = 42;
         for (int index = 0; index < seat_count; ++index) {
             MatchPlayerSpec spec;

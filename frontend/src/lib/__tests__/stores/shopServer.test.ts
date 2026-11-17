@@ -174,6 +174,37 @@ describe("ShopServer", () => {
 			expect(store.owned.size).toBe(0);
 		});
 
+		it("omits expected_price when the caller gives none", async () => {
+			vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ balance: 1400, item: "uni:hat_cap" }));
+			await store.buy("uni:hat_cap");
+			expect(sentBody(0)).not.toHaveProperty("expected_price");
+		});
+
+		it("sends the price the player saw as expected_price", async () => {
+			vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ balance: 1400, item: "uni:hat_cap" }));
+			await store.buy("uni:hat_cap", 600);
+			expect(sentBody(0)).toMatchObject({ expected_price: 600 });
+		});
+
+		it("types a 409 price_changed answer with the new price and charges nothing", async () => {
+			vi.mocked(fetch).mockResolvedValueOnce(
+				jsonResponse({ error: "price_changed", detail: "changed", price: 450 }, 409)
+			);
+			const result = await store.buy("uni:hat_cap", 600);
+			expect(result).toEqual({ ok: false, reason: "price_changed", price: 450 });
+			expect(store.balance).toBe(0);
+			expect(store.owned.size).toBe(0);
+		});
+
+		it("uses a fresh request id after a price_changed answer", async () => {
+			vi.mocked(fetch)
+				.mockResolvedValueOnce(jsonResponse({ error: "price_changed", price: 450 }, 409))
+				.mockResolvedValueOnce(jsonResponse({ balance: 1400, item: "uni:hat_cap" }));
+			await store.buy("uni:hat_cap", 600);
+			await store.buy("uni:hat_cap", 450);
+			expect(sentBody(1).request_id).not.toBe(sentBody(0).request_id);
+		});
+
 		it("returns network and changes nothing on a network error", async () => {
 			vi.mocked(fetch).mockRejectedValueOnce(new TypeError("connection lost"));
 
@@ -372,6 +403,17 @@ describe("ShopServer", () => {
 				slot: "card_face",
 				item: "uni:face_other"
 			});
+		});
+
+		it("clears a slot with PUT and a null item", async () => {
+			vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ slots: { ...slots, playmat: null } }));
+
+			const result = await store.equipCosmetic("playmat", null);
+
+			expect(result).toEqual({ ok: true, slots: { ...slots, playmat: null } });
+			const [, init] = vi.mocked(fetch).mock.calls[0];
+			expect(init).toMatchObject({ method: "PUT" });
+			expect(JSON.parse(String(init?.body))).toEqual({ slot: "playmat", item: null });
 		});
 
 		it("returns the server's error code and network for a malformed body", async () => {

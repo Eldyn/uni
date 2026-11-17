@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SKIN_FACE_NAMES } from "$lib/cards/skinFaces";
 import type { AvatarSlot, Catalogue, Socket } from "./types";
 import {
 	AVATAR_LOOK_SLOTS,
@@ -34,13 +35,32 @@ const shapeSocketsSchema = z.record(
 
 const extraMasks = z.array(z.string()).max(MAX_EXTRA_MASKS).optional();
 
+const CONTENT_REFERENCE = /^content:[0-9a-f]{64}$/;
+const BUILT_IN_PNG = /^[\w+\-/]+\.png$/;
+
+/** A built-in PNG under `/assets/` (no leading slash, no `..`) or a content hash. */
+function isSkinFacePath(path: string): boolean {
+	if (CONTENT_REFERENCE.test(path)) return true;
+	return BUILT_IN_PNG.test(path) && !path.startsWith("/") && !path.split("/").includes("..");
+}
+
+const skinFacesSchema = z
+	.partialRecord(
+		z.enum(SKIN_FACE_NAMES),
+		z.string().refine(isSkinFacePath, {
+			message: "a face must be a .png path under /assets/ or content:<sha256>"
+		})
+	)
+	.refine((faces) => Object.keys(faces).length > 0, { message: "faces must not be empty" });
+
 const itemAssetSchema = z.discriminatedUnion("kind", [
 	z.object({ kind: z.literal("strip"), path: z.string(), masks: extraMasks }),
 	z.object({
 		kind: z.literal("still"),
 		path: z.string(),
 		bob: z.array(z.tuple([z.number(), z.number()])).length(5),
-		masks: extraMasks
+		masks: extraMasks,
+		faces: skinFacesSchema.optional()
 	})
 ]);
 
@@ -57,10 +77,18 @@ export function isStrictUtcTimestamp(value: string): boolean {
 	return parsed.toISOString().replace(".000Z", "Z") === value;
 }
 
-// INFO: the server accepts only this exact form for sale dates.
+// INFO: the server accepts only this exact form for sale and availability dates.
 const strictSaleDate = z.string().refine(isStrictUtcTimestamp, {
 	message: "must be a UTC timestamp like 2026-12-01T00:00:00Z"
 });
+
+/** Version floor for an entry: `major.minor.patch`, nothing else. */
+export const minClientSchema = z.string().regex(/^\d+\.\d+\.\d+$/, "must be major.minor.patch");
+
+/** Feature names the client must know before it shows an entry. */
+export const requiresSchema = z.array(z.string().min(1, "feature names must not be empty"));
+
+export const GATING_ON_STARTER_MESSAGE = "a starter cannot set min_client or requires";
 
 const saleSchema = z.object({
 	price: z.number().int().nonnegative(),
@@ -103,11 +131,13 @@ const itemSchema = z.object({
 	starter: z.boolean().optional(),
 	hidden: z.boolean().optional(),
 	unlisted: z.boolean().optional(),
-	available_from: z.string().optional(),
-	available_until: z.string().optional(),
-	added: isoDate.optional(),
+	available_from: strictSaleDate.optional(),
+	available_until: strictSaleDate.optional(),
+	added: strictSaleDate.optional(),
 	sale: saleSchema.optional(),
-	secret: z.object({ hint: z.string() }).optional()
+	secret: z.object({ hint: z.string() }).optional(),
+	min_client: minClientSchema.optional(),
+	requires: requiresSchema.optional()
 });
 
 const swatchSchema = z.object({
@@ -126,7 +156,9 @@ const paletteSchema = z.object({
 	name: z.string(),
 	swatches: z.array(swatchSchema),
 	price: z.number().int().nonnegative(),
-	starter: z.boolean().optional()
+	starter: z.boolean().optional(),
+	min_client: minClientSchema.optional(),
+	requires: requiresSchema.optional()
 });
 
 const baseCatalogueSchema = z.object({
@@ -210,6 +242,13 @@ function refineCatalogue(
 				path: ["items", index, "sale", "price"]
 			});
 		}
+		if (item.asset.kind === "still" && item.asset.faces && item.slot !== "card_face") {
+			ctx.addIssue({
+				code: "custom",
+				message: `item "${item.id}" is not a card_face and takes no faces`,
+				path: ["items", index, "asset", "faces"]
+			});
+		}
 		if (item.asset.kind === "still" && PART_SLOTS.includes(item.slot) && !item.socket) {
 			ctx.addIssue({
 				code: "custom",
@@ -281,6 +320,13 @@ function refineCatalogue(
 				});
 			});
 		}
+		if (item.starter && (item.min_client !== undefined || item.requires !== undefined)) {
+			ctx.addIssue({
+				code: "custom",
+				message: `item "${item.id}": ${GATING_ON_STARTER_MESSAGE}`,
+				path: ["items", index, "starter"]
+			});
+		}
 		if (item.available_from && item.available_until && item.available_until < item.available_from) {
 			ctx.addIssue({
 				code: "custom",
@@ -300,6 +346,13 @@ function refineCatalogue(
 			});
 		}
 		seenIds.add(palette.id);
+		if (palette.starter && (palette.min_client !== undefined || palette.requires !== undefined)) {
+			ctx.addIssue({
+				code: "custom",
+				message: `palette "${palette.id}": ${GATING_ON_STARTER_MESSAGE}`,
+				path: ["palettes", paletteIndex, "starter"]
+			});
+		}
 		palette.swatches.forEach((swatch, swatchIndex) => {
 			if (seenSwatches.has(swatch.id)) {
 				ctx.addIssue({
