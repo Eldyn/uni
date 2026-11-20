@@ -8,6 +8,7 @@
 #include "match/modload/asset_tokens.hpp"
 #include "match/modload/audio_probe.hpp"
 #include "match/modload/model_probe.hpp"
+#include "match/modload/shader_probe.hpp"
 #include "match/modload/sound_definition_keys.hpp"
 #include "match/modload/derived_definition_keys.hpp"
 #include "match/modload/event_definition_keys.hpp"
@@ -3045,7 +3046,7 @@ bool IsAllowedAssetExtension(const fs::path& path) {
     const std::string ext = LowercaseExtension(path);
     return ext == "png" || ext == "webp" || ext == "jpg" || ext == "gif"
         || ext == "json" || ext == "m4a" || ext == "ogg" || ext == "glb"
-        || ext == "gltf";
+        || ext == "gltf" || ext == "frag";
 }
 
 /* INFO: resolve a slot variant's relative path under its bundle folder,
@@ -3484,6 +3485,27 @@ bool ValidateModContent(LoadedMod& mod,
                                      "asset file '" + *variant.file
                                          + "' is not a valid " + extension
                                          + " model");
+                            ok = false;
+                        }
+                    } else if (extension == "frag") {
+                        std::ifstream input(resolved, std::ios::binary);
+                        if (!input.is_open()) {
+                            AddError(errors, "asset.missing", "assets",
+                                     resolved.string(),
+                                     "asset file '" + *variant.file
+                                         + "' could not be opened");
+                            ok = false;
+                            continue;
+                        }
+                        const std::string raw(
+                            (std::istreambuf_iterator<char>(input)),
+                            std::istreambuf_iterator<char>());
+                        const ShaderProbeResult probe = ProbeShader(raw);
+                        if (!probe.ok) {
+                            AddError(errors, std::string(probe.error), "assets",
+                                     resolved.string(),
+                                     "asset file '" + *variant.file
+                                         + "' is not a valid shader");
                             ok = false;
                         }
                     }

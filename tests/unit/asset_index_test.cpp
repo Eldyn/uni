@@ -136,6 +136,7 @@ TEST_CASE("asset index: content types follow the allowlist") {
     CHECK(AssetContentType("a.json") == "application/json");
     CHECK(AssetContentType("a.m4a") == "audio/mp4");
     CHECK(AssetContentType("a.ogg") == "audio/ogg");
+    CHECK(AssetContentType("a.frag") == "text/plain");
     CHECK(AssetContentType("a.bmp").empty());
     CHECK(AssetContentType("a").empty());
 }

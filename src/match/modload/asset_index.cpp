@@ -51,6 +51,7 @@ std::string AssetContentType(const std::string& path) {
     if (ext == ".gif") return "image/gif";
     if (ext == ".glb") return "model/gltf-binary";
     if (ext == ".gltf") return "model/gltf+json";
+    if (ext == ".frag") return "text/plain";
     if (ext == ".json") return "application/json";
     if (ext == ".m4a") return std::string(sound_keys::kMimeAac);
     if (ext == ".ogg") return std::string(sound_keys::kMimeOpus);
