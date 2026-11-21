@@ -1,0 +1,25 @@
+{
+  "format_version": "1.0.0",
+  "kind": {
+    "identifier": "test:glow_card",
+    "title_format": "Glow",
+    "tags": ["test"],
+    "attributes": [{ "attribute": "test:glow_tint" }],
+    "face": {
+      "kind": "text",
+      "color": "white",
+      "label": "glow",
+      "art_version": 1
+    },
+    "contribute": {
+      "glow_tint": {
+        "shader": "glow",
+        "parameters": [
+          [0.2, 0.6, 1.0, 1.0],
+          [2.0, 0.0, 0.0, 0.0]
+        ],
+        "band": "base"
+      }
+    }
+  }
+}
