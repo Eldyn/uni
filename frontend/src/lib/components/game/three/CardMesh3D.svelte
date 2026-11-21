@@ -46,8 +46,8 @@
 
 <script lang="ts">
 	import { T, useTask } from "@threlte/core";
-	import { untrack } from "svelte";
-	import { Color, DoubleSide, type MeshBasicMaterial } from "three";
+	import { onDestroy, untrack } from "svelte";
+	import { Color, DoubleSide, type MeshBasicMaterial, type ShaderMaterial } from "three";
 	import type { Card, CardType } from "$stores/game.svelte";
 	import { loadSilhouette } from "./textures";
 	import { CARD_HOVER_LIFT, CARD_HOVER_SCALE, computeValueFlipRad } from "./units";
@@ -69,6 +69,10 @@
 	import { assetTextures, contentHashFromUrl } from "./assetTextures";
 	import { contributionSpritePlanes } from "./contributionSprites";
 	import { assetOrigin, isAllowedAssetUrl } from "./assetTrust";
+	import { assetShaders, type ShaderLease } from "./assetShaders";
+	import { createCardShaderMaterial, updateCardShaderFrame } from "./cardShaderMaterial";
+	import { shaderFailed } from "$components/game/fx/modShader";
+	import { storeMaterialEffect } from "$stores/materialEffect.svelte";
 	import AtlasLayerMesh from "./AtlasLayerMesh.svelte";
 	import { CARD_COLOR_MAP } from "$lib/palette";
 	import { storePresentation } from "$stores/presentation.svelte";
@@ -332,6 +336,69 @@
 	// A winning contribution tint replaces the baked colour for the body and
 	// value/border layers. With no tint this is exactly the old lookup.
 	let renderedFace = $derived(renderedFaceFromComposed(composedFace, facePlan.color ?? card.type));
+
+	// One mod shader per card: the topmost resolved contribution. The source is
+	// fetched only from a trusted, hash-pinned URL; a stale or failed hash
+	// leaves the atlas face in place.
+	const shaderCardId = String(card.id);
+	let shaderMaterial = $state<ShaderMaterial>();
+	let shaderLease: ShaderLease | null = null;
+	let mountedShaderIdentity = "";
+	let shaderAge = 0;
+	let shaderTime = 0;
+
+	function releaseCardShader(): void {
+		if (shaderMaterial !== undefined) {
+			storeMaterialEffect.unregister(shaderCardId);
+			shaderMaterial.dispose();
+			shaderMaterial = undefined;
+		}
+		shaderLease?.release();
+		shaderLease = null;
+	}
+
+	$effect(() => {
+		const shader = renderedFace.shader;
+		if (shader === undefined) {
+			if (mountedShaderIdentity !== "") {
+				mountedShaderIdentity = "";
+				releaseCardShader();
+			}
+			return;
+		}
+		const identity = `${shader.url}#${shader.hash ?? ""}`;
+		if (identity === mountedShaderIdentity && shaderMaterial !== undefined) return;
+		const hash = shader.hash ?? shader.url;
+		if (shaderFailed(hash)) {
+			mountedShaderIdentity = identity;
+			releaseCardShader();
+			return;
+		}
+		const faceTexture = atlasTexture;
+		if (!faceTexture) return;
+		mountedShaderIdentity = identity;
+		releaseCardShader();
+		shaderAge = 0;
+		const baseParams = shader.params;
+		let cancelled = false;
+		assetShaders.acquire(shader.url, shader.hash).then((lease) => {
+			if (cancelled || lease === null) return;
+			shaderLease = lease;
+			shaderMaterial = createCardShaderMaterial({
+				source: lease.source,
+				hash,
+				face: faceTexture,
+				params: baseParams
+			});
+			storeMaterialEffect.register(shaderCardId, baseParams);
+		});
+		return () => {
+			cancelled = true;
+		};
+	});
+
+	onDestroy(releaseCardShader);
+
 	let bgColor = $derived(renderedFace.color);
 	// INFO: mirror `bakeSlot`'s tint rule — a wild lying under a chosen colour
 	//       tints its value/border (background stays the card's own colour).
@@ -394,6 +461,29 @@
 	let meshColor = $derived(
 		WHITE.clone().multiplyScalar((1 + (DIM_FACTOR - 1) * dimT) * brightness)
 	);
+
+	useTask((delta) => {
+		const material = shaderMaterial;
+		if (material === undefined) return;
+		shaderTime += delta;
+		shaderAge += delta;
+		const faceTexture = atlasTexture;
+		if (faceTexture) material.uniforms.uFace.value = faceTexture;
+		const params = storeMaterialEffect.paramsFor(shaderCardId);
+		updateCardShaderFrame(material, {
+			uTime: shaderTime,
+			uDelta: delta,
+			uAge: shaderAge,
+			...(params === undefined ? {} : { params }),
+			faceRect: {
+				x: activeFront.u0,
+				y: activeFront.v0,
+				z: activeFront.u1 - activeFront.u0,
+				w: activeFront.v1 - activeFront.v0
+			},
+			turned
+		});
+	});
 
 	// Three.js draws opaque objects before transparent ones and only applies
 	// renderOrder within a pass, so a dragged card must join the transparent
@@ -707,6 +797,10 @@
 							/>
 						{/if}
 					{/if}
+				{:else if shaderMaterial && !turned}
+					<T.Mesh {renderOrder} material={shaderMaterial}>
+						<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} />
+					</T.Mesh>
 				{:else}
 					<T.Mesh {renderOrder}>
 						<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} />

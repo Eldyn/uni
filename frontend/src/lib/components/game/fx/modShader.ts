@@ -35,10 +35,12 @@ vec4 sampleFace() {
 `;
 
 /** Runs the mod body, then the standard alpha test. */
+/** Runs the mod body, then the card's standard alpha test. The 0.5 matches
+ *  `CARD_ALPHA_TEST`; the atlas supplies the rounded-corner alpha. */
 const ENGINE_MAIN = `
 void main() {
     vec4 diffuseColor = modFragment(vUv, sampleFace());
-    #include <alphatest_fragment>
+    if (diffuseColor.a < 0.5) discard;
     gl_FragColor = diffuseColor;
 }
 `;
