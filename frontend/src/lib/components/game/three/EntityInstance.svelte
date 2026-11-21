@@ -8,6 +8,7 @@
 	import { assetOrigin, isAllowedAssetUrl } from "./assetTrust";
 	import { assetTextures, contentHashFromUrl } from "./assetTextures";
 	import EntityModel from "./EntityModel.svelte";
+	import EntityShader from "./EntityShader.svelte";
 	import { entityPose, entityVisual } from "../entity/entityVisual";
 	import type { Entity } from "../entity/registry";
 
@@ -16,7 +17,7 @@
 	const visual = entityVisual(entity);
 
 	function textureFor(value: typeof visual): Texture | null {
-		if (value === null || value.kind === "model") return null;
+		if (value === null || value.kind === "model" || value.kind === "shader") return null;
 		if (value.kind === "emoji") {
 			return typeof document === "undefined" ? null : assetTextures.getGlyph(value.glyph);
 		}
@@ -47,6 +48,8 @@
 
 {#if visual?.kind === "model"}
 	<EntityModel {entity} {visual} />
+{:else if visual?.kind === "shader"}
+	<EntityShader {entity} {visual} />
 {:else if visual !== null && texture !== null}
 	<Billboard bind:ref={group}>
 		<T.Group bind:ref={inner}>

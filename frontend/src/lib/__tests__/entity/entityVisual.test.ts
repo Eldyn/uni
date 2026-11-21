@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	DEFAULT_EMOJI_SIZE,
 	DEFAULT_MODEL_SIZE,
+	DEFAULT_SHADER_SIZE,
 	DEFAULT_SPRITE_SIZE,
 	entityPose,
 	entityVisual
@@ -177,6 +178,53 @@ describe("entityVisual", () => {
 		expect(
 			entityVisual(entity({ "visual.model": { model: "dice", url: MODEL_URL, size: 0 } }))
 		).toMatchObject({ size: DEFAULT_MODEL_SIZE });
+	});
+
+	const SHADER_URL = "/assets/test/glow/shader/high/0123456789abcdef";
+
+	it("reads a resolved shader URL, hash, size and rows", () => {
+		expect(
+			entityVisual(
+				entity({
+					"visual.shader": {
+						shader: "glow",
+						url: SHADER_URL,
+						hash: SPRITE_HASH,
+						size: 0.5,
+						parameters: [[1, 2], [3]]
+					}
+				})
+			)
+		).toEqual({
+			kind: "shader",
+			url: SHADER_URL,
+			hash: SPRITE_HASH,
+			size: 0.5,
+			params: [[1, 2], [3]]
+		});
+	});
+
+	it("defaults the shader size and zeroes malformed rows", () => {
+		expect(
+			entityVisual(
+				entity({ "visual.shader": { shader: "glow", url: SHADER_URL, parameters: "bad" } })
+			)
+		).toEqual({ kind: "shader", url: SHADER_URL, size: DEFAULT_SHADER_SIZE, params: [] });
+		expect(entityVisual(entity({ "visual.shader": { url: SHADER_URL, size: 0 } }))).toMatchObject({
+			size: DEFAULT_SHADER_SIZE
+		});
+	});
+
+	it("omits a non-verifiable shader hash", () => {
+		const visual = entityVisual(entity({ "visual.shader": { url: SHADER_URL, hash: "deadbeef" } }));
+		expect(visual).toMatchObject({ kind: "shader", url: SHADER_URL });
+		expect(visual).not.toHaveProperty("hash");
+	});
+
+	it("rejects a shader with no server-resolved URL", () => {
+		expect(entityVisual(entity({ "visual.shader": { shader: "glow" } }))).toBeNull();
+		expect(entityVisual(entity({ "visual.shader": { url: 7 } }))).toBeNull();
+		expect(entityVisual(entity({ "visual.shader": {} }))).toBeNull();
 	});
 
 	it("returns null for a malformed entity", () => {
