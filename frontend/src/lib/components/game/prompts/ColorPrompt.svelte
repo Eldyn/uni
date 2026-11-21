@@ -8,12 +8,16 @@
 
 	let { prompt }: { prompt: PromptOpenedPayload } = $props();
 
-	const TYPE_BUTTONS = [
-		{ name: "red" },
-		{ name: "yellow" },
-		{ name: "green" },
-		{ name: "blue" }
-	] as const;
+	const FALLBACK_COLORS = ["red", "yellow", "green", "blue"];
+
+	function colorOptions(schema: Record<string, unknown>): string[] {
+		if (Array.isArray(schema.enum) && schema.enum.length > 0) {
+			return schema.enum.map((value) => String(value));
+		}
+		return FALLBACK_COLORS;
+	}
+
+	let colors = $derived(colorOptions(prompt.response_schema as Record<string, unknown>));
 </script>
 
 <div class="inline-action-container">
@@ -23,20 +27,22 @@
 		</h2>
 		<br />
 		<div class="color-buttons">
-			{#each TYPE_BUTTONS as { name }, index}
+			{#each colors as color, index}
 				<button
 					type="button"
 					use:autofocus={{ enabled: index === 0, key: prompt.prompt_id }}
-					class="btn pixel-corners color-button color-{name}"
+					class="btn pixel-corners color-button color-{color}"
+					title={color}
+					aria-label={color}
 					disabled={storeGame.isActionPending}
 					onclick={() => {
 						// PLACEHOLDER-SFX: sfx.color.confirm, confirmation blip when the
 						// player picks a wild-card colour; a human may want per-colour pitch.
 						storeAudio.playSfx("sfx.color.confirm");
-						storeGame.respondToPrompt(prompt.prompt_id, name);
+						storeGame.respondToPrompt(prompt.prompt_id, color);
 					}}
 				>
-					{name.charAt(0).toUpperCase()}
+					{color.charAt(0).toUpperCase()}
 				</button>
 			{/each}
 		</div>

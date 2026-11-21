@@ -627,6 +627,16 @@ TEST_CASE("main_dispatch_ignores_values") {
     CHECK(result.err == kSchemaUsage);
 }
 
+TEST_CASE("deck_without_deal_block_warns") {
+    const RunResult result = RunMods({"verify", "--mods-root", Fixture("no_deal")});
+
+    CHECK(result.code == 0);
+    CHECK(result.out == "ok\ndeck uni:mini: 8 cards\n");
+    CHECK(result.err ==
+          "warning: mods/uni/decks/mini.json#/deck: deck 'uni:mini' declares "
+          "no \"deal\" block; it deals no cards\n");
+}
+
 TEST_CASE("main_dispatch_runs_the_mods_verifier") {
     const RunResult result =
         RunCommand({"verify", "--mods-root", Fixture("clean")});

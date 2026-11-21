@@ -9,6 +9,7 @@
 #include <match/ops/op_helpers.hpp>
 #include <match/status.hpp>
 #include <match/timers.hpp>
+#include <match/view/view_builder.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -184,6 +185,29 @@ const json* FindEvent(const MatchInstance& engine, const std::string& type) {
         }
     }
     return nullptr;
+}
+
+/**
+ * @brief First index of `type` at or after `from`; `events.size()` if none.
+ *
+ * A non-empty `status_kind` also matches the payload, so a test can find the
+ * applied debt event among the other status traffic.
+ */
+std::size_t EventIndex(const MatchInstance& engine, std::size_t from,
+                       const std::string& type,
+                       const std::string& status_kind = "") {
+    const std::vector<json>& events = engine.Events();
+    for (std::size_t index = from; index < events.size(); ++index) {
+        const json& event = events[index];
+        if (!event.is_object() || event.value("type", "") != type) continue;
+        if (status_kind.empty()) return index;
+        const json& payload = event["payload"];
+        if (payload.is_object()
+            && payload.value("status_kind", "") == status_kind) {
+            return index;
+        }
+    }
+    return events.size();
 }
 
 std::size_t CountEvents(const MatchInstance& engine,
@@ -470,6 +494,55 @@ TEST_CASE("engine draw_stacking: stack response stacks and re-opens") {
     CHECK(HandSize(*engine, player2) == victim_hand + 4);
     CHECK(HandSize(*engine, player1) == 1);
     CHECK(engine->GetCurrentPlayerUsername() == "player0");
+}
+
+TEST_CASE("engine draw_stacking: debt events keep the client counter in step") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine = MakeStackingEngine(
+        content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const std::optional<ecs::Entity> draw2 = FindCard(*engine, "red", "+2");
+    const std::optional<ecs::Entity> stack2 = FindCard(*engine, "green", "+2");
+    const std::optional<ecs::Entity> filler0 = FindCard(*engine, "blue", "5");
+    const std::optional<ecs::Entity> filler1 = FindCard(*engine, "blue", "6");
+    REQUIRE(draw2.has_value());
+    REQUIRE(stack2.has_value());
+    REQUIRE(filler0.has_value());
+    REQUIRE(filler1.has_value());
+    ForceHand(*engine, player0, {*draw2, *filler0});
+    ForceHand(*engine, player1, {*stack2, *filler1});
+    engine->Store().Get<ecs::ActiveTypeReq>(engine->Registries().match)->type =
+        "red";
+
+    match::view::ViewBuilder builder(*engine, content.mods);
+    match::view::EventSink sink;
+    const auto pending = [&]() {
+        return builder.BuildSnapshot(match::view::Viewer::Player("player0"),
+                                     sink)["match_state"]["pending_draws"]
+            .get<int64_t>();
+    };
+    const std::string debt = ops::DrawDebtStatusId(&engine->Registries());
+
+    // INFO: the debt is recorded before the window opens, so a client that
+    //       reconnects on `window_opened` already reads the count.
+    REQUIRE(engine->PlayCard("player0", *draw2));
+    REQUIRE(engine->WindowOpen());
+    CHECK(pending() == 2);
+    CHECK(EventIndex(*engine, 0, "status_applied", debt)
+          < EventIndex(*engine, 0, "window_opened"));
+
+    // INFO: a stack moves the debt after the close; the counter reads the next
+    //       snapshot, so the badge follows the re-opened window.
+    const std::size_t after_open = engine->Events().size();
+    REQUIRE(engine->RespondWindow("player1", *stack2));
+    REQUIRE(engine->WindowOpen());
+    CHECK(pending() == 4);
+    CHECK(EventIndex(*engine, after_open, "window_closed")
+          < EventIndex(*engine, after_open, "status_applied", debt));
 }
 
 TEST_CASE("engine draw_stacking: a +4 answers a +2 window") {

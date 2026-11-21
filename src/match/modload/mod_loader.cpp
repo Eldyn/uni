@@ -4174,6 +4174,12 @@ LoadResult ScanModsDirectory(const std::string& root,
                 entry.ok = false;
                 break;
             }
+            if (!expanded.deal.declared) {
+                AddWarning(entry.warnings, "deck.no_deal", "deck",
+                           deck.file + "#/deck",
+                           "deck '" + expanded.deck_id
+                               + "' declares no \"deal\" block; it deals no cards");
+            }
             entry.mod.decks.push_back(
                 BuildDeckDef(expanded, active_mods, settings));
         }
