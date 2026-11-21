@@ -1551,6 +1551,9 @@ void MatchInstance::CloseWindowRoute(const std::string& outcome) {
     json hook_data = json{{"window", body}};
     Before("window_close", hook_data);
     After("window_close", hook_data);
+    // INFO: the routes (and the debt status events they emit) run after this
+    //       event; the client counter reads the next snapshot, so the badge
+    //       stays in step with `pending_draws`.
     Emit("window_closed", body);
 
     // INFO: routes queued by an enclosing group wait behind this window's.
