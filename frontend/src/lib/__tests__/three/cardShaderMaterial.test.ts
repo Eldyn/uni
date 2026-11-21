@@ -27,12 +27,17 @@ describe("createCardShaderMaterial", () => {
 		expect(material.uniforms.uTurned.value).toBe(0);
 		expect(material.uniforms.uTime.value).toBe(0);
 
-		const rows = material.uniforms.uParams.value as number[][];
+		const rows = material.uniforms.uParams.value as Vector4[];
 		expect(rows).toHaveLength(8);
-		for (const row of rows) expect(row).toEqual([0, 0, 0, 0]);
+		for (const row of rows) {
+			expect(row).toBeInstanceOf(Vector4);
+			expect(row.toArray()).toEqual([0, 0, 0, 0]);
+		}
 
 		expect(material.fragmentShader).toContain(BODY);
 		expect(material.vertexShader).toContain("vUv = uv;");
+		expect(material.uniforms.uCardTint.value).toBeInstanceOf(Vector4);
+		expect(material.uniforms.uCardTint.value.toArray()).toEqual([1, 1, 1, 1]);
 		expect(material.transparent).toBe(true);
 		expect(material.toneMapped).toBe(false);
 		expect(material.side).toBe(DoubleSide);
@@ -45,10 +50,10 @@ describe("createCardShaderMaterial", () => {
 			face,
 			params: [[1, 2, 3, 4], [5]]
 		});
-		const rows = seeded.uniforms.uParams.value as number[][];
-		expect(rows[0]).toEqual([1, 2, 3, 4]);
-		expect(rows[1]).toEqual([5, 0, 0, 0]);
-		expect(rows[7]).toEqual([0, 0, 0, 0]);
+		const rows = seeded.uniforms.uParams.value as Vector4[];
+		expect(rows[0].toArray()).toEqual([1, 2, 3, 4]);
+		expect(rows[1].toArray()).toEqual([5, 0, 0, 0]);
+		expect(rows[7].toArray()).toEqual([0, 0, 0, 0]);
 		seeded.dispose();
 	});
 
@@ -64,6 +69,8 @@ describe("updateCardShaderFrame", () => {
 			uDelta: 0.016,
 			uAge: 1.25,
 			params: [[9, 8]],
+			tint: [0.5, 0.25, 0.75],
+			opacity: 0.4,
 			faceRect: { x: 0.1, y: 0.2, z: 0.3, w: 0.4 },
 			turned: true
 		});
@@ -71,8 +78,9 @@ describe("updateCardShaderFrame", () => {
 		expect(material.uniforms.uTime.value).toBe(2.5);
 		expect(material.uniforms.uDelta.value).toBe(0.016);
 		expect(material.uniforms.uAge.value).toBe(1.25);
-		const rows = material.uniforms.uParams.value as number[][];
-		expect(rows[0]).toEqual([9, 8, 0, 0]);
+		const rows = material.uniforms.uParams.value as Vector4[];
+		expect(rows[0].toArray()).toEqual([9, 8, 0, 0]);
+		expect(material.uniforms.uCardTint.value.toArray()).toEqual([0.5, 0.25, 0.75, 0.4]);
 		expect(material.uniforms.uTurned.value).toBe(1);
 		const rect = material.uniforms.uFaceRect.value as Vector4;
 		expect([rect.x, rect.y, rect.z, rect.w]).toEqual([0.1, 0.2, 0.3, 0.4]);
@@ -88,8 +96,8 @@ describe("updateCardShaderFrame", () => {
 		});
 		updateCardShaderFrame(material, { uTime: 2, uDelta: 0.01, uAge: 2 });
 
-		const rows = material.uniforms.uParams.value as number[][];
-		expect(rows[0]).toEqual([4, 4, 0, 0]);
+		const rows = material.uniforms.uParams.value as Vector4[];
+		expect(rows[0].toArray()).toEqual([4, 4, 0, 0]);
 		expect(material.uniforms.uTurned.value).toBe(0);
 	});
 });

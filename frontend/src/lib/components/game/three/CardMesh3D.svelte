@@ -406,7 +406,8 @@
 	let layerTintColor = $derived(
 		wildColor ? (CARD_COLOR_MAP[wildColor] ?? "#ffffff") : renderedFace.color
 	);
-	let layerColor = $derived(new Color(layerTintColor).multiply(meshColor));
+	let layerTint = $derived(new Color(layerTintColor));
+	let layerColor = $derived(layerTint.clone().multiply(meshColor));
 	let backgroundLayerColor = $derived(new Color(bgColor).multiply(meshColor));
 
 	const ART_INNER_MARGIN = 0.12;
@@ -474,7 +475,10 @@
 			uTime: shaderTime,
 			uDelta: delta,
 			uAge: shaderAge,
+			uActiveColor: [layerTint.r, layerTint.g, layerTint.b],
 			...(params === undefined ? {} : { params }),
+			tint: [meshColor.r, meshColor.g, meshColor.b],
+			opacity,
 			faceRect: {
 				x: activeFront.u0,
 				y: activeFront.v0,
@@ -501,6 +505,16 @@
 	// The held draw needs the same escape as a dragged card: skip the opaque
 	// depth pass so it renders on top of both piles.
 	let passesDepth = $derived(!dragging && !holdLifted);
+
+	// A shader face replaces the atlas face, so it must follow the same pass,
+	// depth and fade rules as that branch instead of always drawing transparent.
+	$effect(() => {
+		const material = shaderMaterial;
+		if (material === undefined) return;
+		material.transparent = dragging || holdLifted || opacity < 1;
+		material.depthTest = passesDepth;
+		material.depthWrite = true;
+	});
 
 	let totalSpinDeg = $derived(spinDeg + hoverSpinDeg);
 	let spinRad = $derived((totalSpinDeg * Math.PI) / 180);

@@ -27,6 +27,7 @@ varying vec2 vUv;
 uniform sampler2D uFace;
 uniform vec4 uFaceRect;
 uniform float uTurned;
+uniform vec4 uCardTint;
 
 vec4 sampleFace() {
     vec2 baseUv = vec2(uTurned > 0.5 ? 1.0 - vUv.x : vUv.x, vUv.y);
@@ -34,12 +35,13 @@ vec4 sampleFace() {
 }
 `;
 
-/** Runs the mod body, then the standard alpha test. */
-/** Runs the mod body, then the card's standard alpha test. The 0.5 matches
- *  `CARD_ALPHA_TEST`; the atlas supplies the rounded-corner alpha. */
+/** Runs the mod body, applies the card's tint/opacity, then the standard alpha
+ *  test. The 0.5 matches `CARD_ALPHA_TEST`; the atlas supplies the
+ *  rounded-corner alpha. */
 const ENGINE_MAIN = `
 void main() {
     vec4 diffuseColor = modFragment(vUv, sampleFace());
+    diffuseColor *= uCardTint;
     if (diffuseColor.a < 0.5) discard;
     gl_FragColor = diffuseColor;
 }

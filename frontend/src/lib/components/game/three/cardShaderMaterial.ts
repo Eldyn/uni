@@ -14,7 +14,8 @@ import {
 	setParams,
 	updateUniformBlock,
 	type UniformBlock,
-	type UniformFrame
+	type UniformFrame,
+	type Vec3Tuple
 } from "$components/game/fx/uniformAbi";
 import { assembleFragmentShader, SHADER_VERTEX } from "$components/game/fx/modShader";
 
@@ -24,6 +25,9 @@ export const CARD_SHADER_PROGRAM_PREFIX = "CardModShader_";
 export interface CardShaderFrame extends UniformFrame {
 	uAge: number;
 	params?: number[][];
+	/** Card colour/dim/brightness multiplier, applied after the mod body. */
+	tint?: Vec3Tuple;
+	opacity?: number;
 	faceRect?: { x: number; y: number; z: number; w: number };
 	turned?: boolean;
 }
@@ -59,11 +63,17 @@ export function createCardShaderMaterial(options: CardShaderMaterialOptions): Sh
 	return material;
 }
 
-/** Copies one frame into the material: clock, optional params, face rect. */
+/** Copies one frame into the material: clock, params, tint, face rect. */
 export function updateCardShaderFrame(material: ShaderMaterial, frame: CardShaderFrame): void {
 	const uniforms = material.uniforms as Record<string, { value: unknown }> & UniformBlock;
 	updateUniformBlock(uniforms, frame);
 	if (frame.params !== undefined) setParams(uniforms, frame.params);
+
+	const tint = uniforms.uCardTint.value;
+	if (frame.tint !== undefined) {
+		tint.set(frame.tint[0], frame.tint[1], frame.tint[2], tint.w);
+	}
+	if (frame.opacity !== undefined) tint.w = frame.opacity;
 
 	const rect = uniforms.uFaceRect.value as Vector4 | undefined;
 	if (rect !== undefined && frame.faceRect !== undefined) {

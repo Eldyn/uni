@@ -45,6 +45,15 @@ describe("assembleFragmentShader", () => {
 		expect(source.match(/varying vec2 vUv;/g)).toHaveLength(1);
 		expect(source).toContain("uniform sampler2D uFace;");
 		expect(source).toContain("uniform float uTurned;");
+		expect(source).toContain("uniform vec4 uCardTint;");
+	});
+
+	it("applies the card tint and opacity before the alpha test", () => {
+		const source = assembleFragmentShader(BODY);
+		expect(source).toContain("diffuseColor *= uCardTint;");
+		expect(source.indexOf("diffuseColor *= uCardTint;")).toBeLessThan(
+			source.indexOf("if (diffuseColor.a < 0.5)")
+		);
 	});
 
 	it("keeps the shared vertex stage a plain quad", () => {
