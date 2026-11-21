@@ -14,7 +14,11 @@
 		Vector4,
 		type Texture
 	} from "three";
-	import { assembleFragmentShader, SHADER_VERTEX } from "$components/game/fx/modShader";
+	import {
+		assembleFragmentShader,
+		SHADER_VERTEX,
+		shaderFailed
+	} from "$components/game/fx/modShader";
 	import {
 		createUniformBlock,
 		setParams,
@@ -48,6 +52,8 @@
 
 	$effect(() => {
 		let cancelled = false;
+		const hash = visual.hash ?? visual.url;
+		if (shaderFailed(hash)) return;
 		void assetShaders.acquire(visual.url, visual.hash).then((acquired) => {
 			if (cancelled || acquired === null) return;
 			lease = acquired;
@@ -108,9 +114,11 @@
 <T.Group bind:ref={root}>
 	<Billboard>
 		<T.Group bind:ref={inner}>
-			<T.Mesh {material}>
-				<T.PlaneGeometry args={[visual.size, visual.size]} />
-			</T.Mesh>
+			{#if material}
+				<T.Mesh {material}>
+					<T.PlaneGeometry args={[visual.size, visual.size]} />
+				</T.Mesh>
+			{/if}
 		</T.Group>
 	</Billboard>
 </T.Group>
