@@ -1,6 +1,7 @@
 {
   "format_version": "1.0.0",
   "deck": {
+    "deal": { "hand_size": 7 },
     "identifier": "alpha:one",
     "name": "A",
     "mods": ["alpha", "beta"],
