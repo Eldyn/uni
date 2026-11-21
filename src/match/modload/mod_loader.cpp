@@ -3274,6 +3274,41 @@ bool ValidateModContent(LoadedMod& mod,
         }
     }
 
+    // Contribution shader tokens reference shader bundles too, so a shader
+    // used only by a kind or member contribution is not warned as unused.
+    const auto mark_contribution_shaders =
+        [&](const match::cardschema::ContributionMap& contributions) {
+            for (const auto& [slot, contribution] : contributions) {
+                if (!contribution.shader.has_value()) continue;
+                const std::string& value = *contribution.shader;
+                for (const AssetBundleDef& bundle : mod.assets) {
+                    bool matches = false;
+                    for (const AssetSlot& bundle_slot : bundle.slots) {
+                        if (bundle_slot.name != "shader") continue;
+                        for (const AssetVariant& variant :
+                             bundle_slot.variants) {
+                            if (variant.value.has_value()
+                                && *variant.value == value) {
+                                matches = true;
+                            }
+                            if (variant.file.has_value()
+                                && AssetFileMatchesToken(*variant.file, value)) {
+                                matches = true;
+                            }
+                        }
+                    }
+                    if (matches) referenced_bundles.insert(bundle.id);
+                }
+            }
+        };
+    for (const match::cardschema::KindTemplate& kind : mod.card_schema.kinds) {
+        mark_contribution_shaders(kind.contribute);
+    }
+    for (const match::cardschema::MemberDef& member :
+         mod.card_schema.members) {
+        mark_contribution_shaders(member.contribute);
+    }
+
     // Per-bundle slots and files.
     for (AssetBundleDef& bundle : mod.assets) {
         const fs::path bundle_dir(bundle.folder);
