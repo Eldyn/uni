@@ -54,6 +54,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Fixed
 
+- **Modded colour prompts** — the wild colour prompt builds its buttons from the server's `response_schema.enum`, so a mod that declares a fifth colour offers it. The classic four stay as a fallback when no enum arrives.
 - **Backgrounds behind the cards** — an equipped background no longer shows in front of an empty board. The post-processing stack now always draws the idle scene to the canvas. The same bug froze the animation clock and caused the `beat N exceeded the 8000ms watchdog` warnings.
 - **Readable text on the backdrop** — headings and labels drawn on the Shop and My Collection backdrop use fixed light colours in both colour schemes.
 - **Single hero title** — the Shop hero no longer draws its name over a hero image that already shows the title.
