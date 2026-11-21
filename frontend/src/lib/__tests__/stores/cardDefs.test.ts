@@ -260,6 +260,16 @@ describe("storeCardDefs kind table", () => {
 										surfaces: { frame: { mask: "border", channel: "red" } },
 										band: "attribute",
 										explicit_override: true
+									},
+									shader_frame: {
+										shader: "glow",
+										shader_url: "/assets/uni/glow/shader/high/abc123",
+										shader_hash: "abc123",
+										parameters: [
+											[1, 2],
+											[3]
+										],
+										band: "base"
 									}
 								}
 							}
@@ -306,6 +316,21 @@ describe("storeCardDefs kind table", () => {
 			surfaces: { frame: { mask: "border", channel: "red" } },
 			band: "attribute",
 			explicitOverride: true
+		});
+		expect(member?.contribute?.shader_frame).toEqual({
+			sprite: undefined,
+			tint: undefined,
+			shader: "glow",
+			shader_url: "/assets/uni/glow/shader/high/abc123",
+			shader_hash: "abc123",
+			when: undefined,
+			parameters: [
+				[1, 2],
+				[3]
+			],
+			surfaces: {},
+			band: "base",
+			explicitOverride: false
 		});
 		expect(storeCardDefs.membersOfAttribute("uni:color").map((entry) => entry.id)).toEqual([
 			"uni:red"

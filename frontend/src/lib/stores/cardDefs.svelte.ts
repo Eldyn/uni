@@ -59,9 +59,13 @@ export interface ContributionDef {
 	sprite?: string;
 	tint?: string;
 	shader?: string;
+	/** Server-resolved shader address and hash for `shader`. */
+	shader_url?: string;
+	shader_hash?: string;
 	/** Expression text; evaluated by the compositor for the current card. */
 	when?: string;
-	parameters: Record<string, unknown>;
+	/** Raw authored `uParams` rows; the shader parser clamps them. */
+	parameters: unknown;
 	surfaces: Record<string, ContributionSurfaceDef>;
 	band: "base" | "attribute" | "override" | "runtime";
 	explicitOverride: boolean;
@@ -176,8 +180,10 @@ const RawContributionSchema = z.looseObject({
 	sprite: z.string().optional(),
 	tint: z.string().optional(),
 	shader: z.string().optional(),
+	shader_url: z.string().optional(),
+	shader_hash: z.string().optional(),
 	when: z.string().optional(),
-	parameters: z.record(z.string(), z.unknown()).optional(),
+	parameters: z.unknown().optional(),
 	surfaces: z.record(z.string(), RawSurfaceSchema).optional(),
 	band: z.enum(["base", "attribute", "override", "runtime"]).optional(),
 	explicit_override: z.boolean().optional()
@@ -296,8 +302,10 @@ function normalizeContribute(
 			sprite: contribution.sprite,
 			tint: contribution.tint,
 			shader: contribution.shader,
+			shader_url: contribution.shader_url,
+			shader_hash: contribution.shader_hash,
 			when: contribution.when,
-			parameters: contribution.parameters ?? {},
+			parameters: contribution.parameters ?? [],
 			surfaces: contribution.surfaces ?? {},
 			band: contribution.band ?? "base",
 			explicitOverride: contribution.explicit_override ?? false
