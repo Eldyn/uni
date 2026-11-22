@@ -1239,11 +1239,16 @@ components:
         op:
           type: string
           description: >
-            Renderer key. Unknown ops (client older than schema version) must
-            no-op, not fail the sequence.
+            Renderer key. `animate` switches a model or sprite clip on an
+            entity and never blocks the beat. Unknown ops (client older than
+            schema version) must no-op, not fail the sequence.
         target:
           type: string
           description: Card id, player/seat id, or the literal "screen".
+        atS:
+          type: number
+          minimum: 0
+          description: Start offset in seconds within the beat.
         payload:
           type: object
           description: >
@@ -1922,6 +1927,10 @@ components:
             `visual.model.url` and `visual.model.hash`, which are server-owned: the server adds
             the resolved asset URL and content hash and drops any authored value, so the client
             only fetches verified addresses.
+            `visual.sprite` also accepts `animation` and a `sheet` frame grid (`columns`,
+            `rows`, `count`, `fps`, `loop`, named `clips`). `visual.model` and an
+            `outcome.resolver` descriptor accept `animation_loop`, `animation_speed` and
+            `animation_fade`. The client clamps every value; the server passes them through.
 
     # Per-event entry in the `defs` packet. The field audiences stay on the
     # server.

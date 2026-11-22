@@ -108,6 +108,87 @@
       "def_hash": "0042f8150200491c",
       "format_version": "1.0.0",
       "id": "test:apple_eaten_shown"
+    },
+    {
+      "binding": {
+        "cases": [
+          {
+            "present": {
+              "beats": [
+                [
+                  {
+                    "op": "spawnEntity",
+                    "payload": {
+                      "as": "spark",
+                      "entity": "test:sprite_probe",
+                      "persistent": true
+                    },
+                    "target": "screen"
+                  },
+                  {
+                    "op": "animate",
+                    "payload": {
+                      "clip": "hit",
+                      "fade": 0,
+                      "loop": "once",
+                      "speed": 1
+                    },
+                    "target": "entity:spark"
+                  },
+                  {
+                    "op": "setEntityState",
+                    "payload": {
+                      "state": {
+                        "offset": [
+                          0,
+                          1.2,
+                          0
+                        ]
+                      }
+                    },
+                    "target": "entity:spark"
+                  },
+                  {
+                    "op": "spawnEntity",
+                    "payload": {
+                      "as": "glow",
+                      "entity": "test:glow",
+                      "persistent": true
+                    },
+                    "target": "screen"
+                  },
+                  {
+                    "op": "setEntityState",
+                    "payload": {
+                      "state": {
+                        "offset": [
+                          0.6,
+                          1.2,
+                          0
+                        ]
+                      }
+                    },
+                    "target": "entity:glow"
+                  }
+                ]
+              ]
+            },
+            "tests": [
+              {
+                "tag": "test:glow",
+                "test": "has_tag"
+              }
+            ]
+          }
+        ],
+        "description": {
+          "identifier": "test:glow_played"
+        },
+        "event": "card_played"
+      },
+      "def_hash": "a4d22144e2460061",
+      "format_version": "1.0.0",
+      "id": "test:glow_played"
     }
   ]
 }

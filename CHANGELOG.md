@@ -11,6 +11,8 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Added
 
+- **Animated sprite sheets** — a `visual.sprite` can carry a `sheet` grid (`columns`, `rows`, `count`, `fps`, `loop`, named clips). The client draws one frame per entity with its own UV clock, so the shared image cache stays immutable. An invalid sheet falls back to the whole image.
+- **Live model and sprite clips** — `visual.model` and an outcome descriptor accept `animation_loop`, `animation_speed` and `animation_fade`, and a new `animate` beat step switches a model or sprite clip on a live entity with a crossfade. `once` holds the last frame; the step never blocks.
 - **Per-face card skins** — a card skin can map its own art to each card face (`0` to `9`, `skip`, `reverse`, `+2`, `jolly`, `jolly_draw4`, plus `background` and `border`). Faces it does not map fall back to its folder and then to the standard deck. The Shop item view and the My Collection Art view show a labelled gallery of every face the skin defines. The publish command hashes and uploads the mapped faces.
 - **Default tile for every slot** — My Collection leads each card, board and background grid with a Default tile that clears the slot and brings back the standard look. The server accepts `PUT /cosmetics/me` with `item: null` to clear a slot. Required avatar slots mark their starter item as the default.
 - **Colour draft** — picking a colour only previews it. A bar with Revert and Save, and Reset to default where the item has one colour set, appears while there are unsaved colours. Leaving the wardrobe asks to keep editing, discard or save. A match start drops an unsaved draft.

@@ -212,10 +212,11 @@ inline constexpr std::size_t kMaxCauseDepth = 8;
  * @brief The animation IR ops of the client (the renderer registry of
  *        `cardRegistry.svelte.ts`). A test compares this list with that file.
  */
-inline constexpr std::array<std::string_view, 12> kBeatOps = {
-    "move",        "flip",          "shake",        "screenEffect",
-    "materialEffect", "impact",     "spawnEntity",  "despawnEntity",
-    "setEntityState", "attachTo",   "emitParticles", "emitSound"};
+inline constexpr std::array<std::string_view, 13> kBeatOps = {
+    "move",        "flip",          "shake",         "screenEffect",
+    "materialEffect", "impact",     "spawnEntity",   "despawnEntity",
+    "setEntityState", "animate",    "attachTo",      "emitParticles",
+    "emitSound"};
 
 /**
  * @brief The sound ids of the client catalog `SFX_CATALOG`

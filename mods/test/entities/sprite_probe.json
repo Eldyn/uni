@@ -1,0 +1,22 @@
+{
+  "id": "sprite_probe",
+  "components": {
+    "visual.sprite": {
+      "sprite": "bot_strip",
+      "size": 0.5,
+      "animation": "spin",
+      "sheet": {
+        "columns": 5,
+        "rows": 1,
+        "count": 5,
+        "fps": 8,
+        "loop": true,
+        "clips": {
+          "spin": { "from": 0, "to": 4, "fps": 8, "loop": true },
+          "hit": { "from": 0, "to": 4, "fps": 24, "loop": false }
+        }
+      }
+    },
+    "lifetime.ttl": { "seconds": 30.0 }
+  }
+}

@@ -587,6 +587,20 @@ const std::vector<SchemaDocument>& SchemaDocuments() {
           "type": "string",
           "description": "Clip name to play at spawn. An `outcome.resolver` descriptor's `animation` overrides it."
         },
+        "animation_loop": {
+          "type": "string",
+          "enum": ["repeat", "once"],
+          "default": "repeat",
+          "description": "`once` plays the clip and holds the last frame."
+        },
+        "animation_speed": { "type": "number", "minimum": 0, "maximum": 4, "default": 1 },
+        "animation_fade": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.15,
+          "description": "Crossfade seconds when the clip changes."
+        },
         "size": {
           "type": "number",
           "minimum": 0,
@@ -640,7 +654,7 @@ const std::vector<SchemaDocument>& SchemaDocuments() {
       "type": "object",
       "required": ["sprite"],
       "additionalProperties": true,
-      "description": "`url` and `hash` are server-owned: the server adds them when `sprite` resolves against the owning mod's asset bundle and drops any authored value, so a mod cannot point the client at an unverified address. `sprite` and `size` stay authored.",
+      "description": "`url` and `hash` are server-owned: the server adds them when `sprite` resolves against the owning mod's asset bundle and drops any authored value, so a mod cannot point the client at an unverified address. `sprite`, `size`, `animation` and `sheet` stay authored.",
       "properties": {
         "sprite": {
           "type": "string",
@@ -656,7 +670,46 @@ const std::vector<SchemaDocument>& SchemaDocuments() {
           "readOnly": true,
           "description": "Server-added full content hash of the resolved file. Authored values are dropped from the published defs."
         },
-        "size": { "type": "number", "minimum": 0 }
+        "size": { "type": "number", "minimum": 0 },
+        "animation": {
+          "type": "string",
+          "description": "Sheet clip name to play at spawn. Ignored without a valid `sheet`."
+        },
+        "sheet": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["columns", "rows"],
+          "description": "Frame grid over one image. The client clamps every value; the server does not inspect the image.",
+          "properties": {
+            "columns": { "type": "integer", "minimum": 1, "maximum": 64 },
+            "rows": { "type": "integer", "minimum": 1, "maximum": 64 },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 256,
+              "description": "Used frames in reading order. Default `columns * rows`."
+            },
+            "fps": { "type": "number", "minimum": 0, "maximum": 60, "default": 10 },
+            "loop": { "type": "boolean", "default": true },
+            "clips": {
+              "type": "object",
+              "description": "At most 16 named clips. Extra names are ignored.",
+              "additionalProperties": { "$ref": "#/$defs/spriteClip" }
+            }
+          }
+        }
+      }
+    },
+    "spriteClip": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "An inclusive column range inside one sheet row.",
+      "properties": {
+        "row": { "type": "integer", "minimum": 0, "default": 0 },
+        "from": { "type": "integer", "minimum": 0, "default": 0 },
+        "to": { "type": "integer", "minimum": 0 },
+        "fps": { "type": "number", "minimum": 0, "maximum": 60 },
+        "loop": { "type": "boolean" }
       }
     },
     "visual.emoji": {
@@ -814,6 +867,13 @@ const std::vector<SchemaDocument>& SchemaDocuments() {
       "additionalProperties": true,
       "properties": {
         "animation": { "type": "string" },
+        "animation_loop": {
+          "type": "string",
+          "enum": ["repeat", "once"],
+          "default": "repeat"
+        },
+        "animation_speed": { "type": "number", "minimum": 0, "maximum": 4, "default": 1 },
+        "animation_fade": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.15 },
         "sound": { "type": "string" },
         "motion": { "type": "string" },
         "model": { "type": "string" }

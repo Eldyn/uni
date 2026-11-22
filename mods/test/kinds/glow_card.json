@@ -3,8 +3,15 @@
   "kind": {
     "identifier": "test:glow_card",
     "title_format": "Glow",
-    "tags": ["test"],
-    "attributes": [{ "attribute": "test:glow_tint" }],
+    "tags": [
+      "test",
+      "test:glow"
+    ],
+    "attributes": [
+      {
+        "attribute": "test:glow_tint"
+      }
+    ],
     "face": {
       "kind": "text",
       "color": "white",
@@ -15,8 +22,18 @@
       "glow_tint": {
         "shader": "glow",
         "parameters": [
-          [0.2, 0.6, 1.0, 1.0],
-          [2.0, 0.0, 0.0, 0.0]
+          [
+            0.2,
+            0.6,
+            1.0,
+            1.0
+          ],
+          [
+            2.0,
+            0.0,
+            0.0,
+            0.0
+          ]
         ],
         "band": "base"
       }
