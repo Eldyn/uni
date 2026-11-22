@@ -9,6 +9,7 @@
  */
 
 import { contentHashFromUrl, isVerifiableHash } from "../assetHash";
+import { parseShaderParams } from "$components/game/fx/modShader";
 import type { Entity, Vec3 } from "./registry";
 import { readNumber, readVec3 } from "./systems/util";
 
@@ -42,11 +43,23 @@ export type EntityVisual =
 			/** Named clip, already overridden by the bound outcome descriptor. */
 			animation?: string;
 	  }
+	| {
+			kind: "shader";
+			/** Server-resolved shader URL. A bare authored token is never stored. */
+			url: string;
+			/** Server-declared content hash; absent when the URL suffix pins it. */
+			hash?: string;
+			/** Billboard side length in world units. */
+			size: number;
+			/** Authored `uParams` rows, already clamped. */
+			params: number[][];
+	  }
 	| null;
 
 export const DEFAULT_EMOJI_SIZE = 0.4;
 export const DEFAULT_SPRITE_SIZE = 1;
 export const DEFAULT_MODEL_SIZE = 1;
+export const DEFAULT_SHADER_SIZE = 1;
 
 function nonEmptyString(value: unknown): string | undefined {
 	return typeof value === "string" && value.length > 0 ? value : undefined;
@@ -88,6 +101,23 @@ export function entityVisual(entity: Entity): EntityVisual {
 			declaredHash !== undefined && isVerifiableHash(declaredHash) ? declaredHash : undefined;
 		const size = positive(sprite?.size, DEFAULT_SPRITE_SIZE);
 		return hash === undefined ? { kind: "sprite", url, size } : { kind: "sprite", url, hash, size };
+	}
+
+	const shader = entity.components["visual.shader"] as
+		| { shader?: unknown; url?: unknown; hash?: unknown; size?: unknown; parameters?: unknown }
+		| undefined;
+	const shaderUrl = nonEmptyString(shader?.url);
+	if (shaderUrl !== undefined) {
+		const declaredHash = nonEmptyString(shader?.hash);
+		const hash =
+			declaredHash !== undefined && isVerifiableHash(declaredHash) ? declaredHash : undefined;
+		return {
+			kind: "shader",
+			url: shaderUrl,
+			size: positive(shader?.size, DEFAULT_SHADER_SIZE),
+			params: parseShaderParams(shader?.parameters),
+			...(hash === undefined ? {} : { hash })
+		};
 	}
 
 	const model = entity.components["visual.model"] as

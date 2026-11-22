@@ -1688,12 +1688,26 @@ components:
           description: "`#rrggbb` color."
         shader:
           type: string
+        shader_url:
+          type: string
+          readOnly: true
+          description: Server-added resolved shader URL. Authored values are dropped.
+        shader_hash:
+          type: string
+          readOnly: true
+          description: Server-added full content hash of the resolved shader.
         when:
           type: string
           description: Expression text; the client evaluates it for the card.
         parameters:
-          type: object
-          additionalProperties: true
+          type: array
+          maxItems: 8
+          description: Positional `uParams` rows; each row holds at most four numbers.
+          items:
+            type: array
+            maxItems: 4
+            items:
+              type: number
         surfaces:
           type: object
           description: Surface slot to the mask and channel it fills.

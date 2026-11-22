@@ -1004,7 +1004,7 @@ TEST_CASE("kind_contribution_parsed") {
     dir.Write("uni/kinds/draw2.json",
               R"({"format_version":"1.0.0","kind":{"identifier":"uni:draw2",)"
               R"("contribute":{"base":{"sprite":"cards/base","tint":"#e5383b",)"
-              R"("band":"override","explicit":true,"parameters":{"shade":1}},)"
+              R"("band":"override","explicit":true,"parameters":[[1,2]]},)"
               R"("all":{"sprite":"cards/all"}}}})");
 
     const match::cardschema::LoadOutcome outcome = LoadModSchema(dir.root / "uni", "uni");
@@ -1018,7 +1018,7 @@ TEST_CASE("kind_contribution_parsed") {
     CHECK(contribute.at("base").band == Band::kOverride);
     CHECK(contribute.at("base").explicit_override);
     CHECK(contribute.at("base").parameters ==
-          match::cardschema::json::parse(R"({"shade":1})"));
+          match::cardschema::json::parse(R"([[1,2]])"));
     CHECK(contribute.at("base").pointer == "/kind/contribute/base");
     CHECK(contribute.at("all").sprite == "cards/all");
     CHECK(contribute.at("all").band == Band::kBase);
@@ -1199,7 +1199,7 @@ TEST_CASE("contribution_explicit_must_be_boolean") {
           "key \"explicit\" must be a boolean");
 }
 
-TEST_CASE("contribution_parameters_must_be_object") {
+TEST_CASE("contribution_parameters_must_be_rows") {
     CardSchemaTempDir dir;
     dir.Write("uni/kinds/draw2.json",
               R"({"format_version":"1.0.0","kind":{"identifier":"uni:draw2",)"
@@ -1210,7 +1210,7 @@ TEST_CASE("contribution_parameters_must_be_object") {
     REQUIRE(outcome.diagnostics.size() == 1);
     CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
           "mods/uni/kinds/draw2.json#/kind/contribute/base/parameters: "
-          "key \"parameters\" must be an object");
+          "key \"parameters\" must be an array of at most 8 rows of at most 4 numbers");
 }
 
 TEST_CASE("contribution_surfaces_must_be_object") {

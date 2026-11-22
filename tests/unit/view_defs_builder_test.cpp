@@ -726,6 +726,104 @@ TEST_CASE("view defs: resolves entity model tokens to asset URLs") {
     CHECK_FALSE(ghost_model.contains("hash"));
 }
 
+TEST_CASE("view defs: resolves contribution and entity shader tokens") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    std::unique_ptr<MatchAssembly> assembly = AssembleClassic(content, 4);
+    REQUIRE(assembly != nullptr);
+
+    LoadedMod* uni = FindMod(content, "uni");
+    REQUIRE(uni != nullptr);
+
+    const std::string shader_bytes =
+        "vec4 modFragment(vec2 uv, vec4 face) { return face; }\n";
+    const fs::path shader_root =
+        fs::temp_directory_path()
+        / ("uni_defs_shader_" + std::to_string(::getpid()));
+    fs::remove_all(shader_root);
+    fs::create_directories(shader_root);
+    {
+        std::ofstream out(shader_root / "glow.frag", std::ios::binary);
+        out.write(shader_bytes.data(),
+                  static_cast<std::streamsize>(shader_bytes.size()));
+    }
+
+    AssetBundleDef bundle;
+    bundle.id = "glow";
+    bundle.namespace_id = "uni";
+    bundle.bundle_id = "uni:glow";
+    bundle.folder = shader_root.string();
+    AssetVariant variant;
+    variant.tier = AssetTier::kHigh;
+    variant.file = "glow.frag";
+    bundle.slots.push_back(AssetSlot{"shader", {variant}});
+    uni->assets.push_back(std::move(bundle));
+
+    match::cardschema::KindTemplate* numbered =
+        FindTemplate(*uni, "uni:numbered");
+    REQUIRE(numbered != nullptr);
+    match::cardschema::Contribution contribution;
+    contribution.shader = "glow";
+    numbered->contribute["frame"] = contribution;
+    match::cardschema::Contribution unresolved;
+    unresolved.shader = "ghost";
+    numbered->contribute["base"] = unresolved;
+
+    EntityDef entity;
+    entity.id = "glow";
+    entity.namespace_id = "uni";
+    entity.entity_id = "uni:glow";
+    const nlohmann::json entity_visual{
+        {"shader", "glow"},
+        {"size", 0.5},
+        {"url", "/assets/evil/glow.frag"},
+        {"hash", "deadbeef"},
+    };
+    entity.components.push_back(ComponentDef{"visual.shader", entity_visual});
+    entity.raw = nlohmann::json{{"id", "glow"},
+                                {"components",
+                                 {{"visual.shader", entity_visual}}}};
+    AssemblyContent mutable_content = *assembly->registries.content;
+    mutable_content.entities["uni:glow"] = entity;
+    MatchRegistries registries;
+    registries.content =
+        std::make_shared<AssemblyContent>(std::move(mutable_content));
+
+    const nlohmann::json defs =
+        match::view::DefsBuilder::Build(registries, content.mods);
+
+    const nlohmann::json* one = FindKindDef(defs, "uni:red_1");
+    REQUIRE(one != nullptr);
+    const nlohmann::json& resolved = (*one)["contribute"]["frame"];
+    CHECK(resolved["shader"] == "glow");
+    CHECK(resolved["shader_hash"] == FullContentHash(shader_bytes));
+    CHECK(resolved["shader_url"]
+          == "/assets/uni/glow/shader/high/"
+              + ShortContentHash(shader_bytes));
+
+    const nlohmann::json& ghost = (*one)["contribute"]["base"];
+    CHECK(ghost["shader"] == "ghost");
+    CHECK_FALSE(ghost.contains("shader_url"));
+    CHECK_FALSE(ghost.contains("shader_hash"));
+
+    const nlohmann::json* glow = nullptr;
+    for (const nlohmann::json& entry : defs["entities"]) {
+        if (entry["id"] == "uni:glow") glow = &entry;
+    }
+    REQUIRE(glow != nullptr);
+    const nlohmann::json& visual =
+        (*glow)["components"]["visual.shader"];
+    CHECK(visual["shader"] == "glow");
+    CHECK(visual["size"] == 0.5);
+    CHECK(visual["hash"] == FullContentHash(shader_bytes));
+    CHECK(visual["url"] == "/assets/uni/glow/shader/high/"
+                               + ShortContentHash(shader_bytes));
+    CHECK(visual["url"] != "/assets/evil/glow.frag");
+    CHECK(visual["hash"] != "deadbeef");
+
+    fs::remove_all(shader_root);
+}
+
 TEST_CASE("view defs: the shipped dice model resolves") {
     const fs::path root = ProjectRoot();
     REQUIRE_FALSE(root.empty());

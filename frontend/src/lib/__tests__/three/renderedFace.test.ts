@@ -136,3 +136,54 @@ describe("renderedFaceFromComposed", () => {
 		expect(face.fallback).toBe(true);
 	});
 });
+
+describe("renderedFaceFromComposed: shaders", () => {
+	function shaderMember(url?: string): CompositorMemberDef {
+		return {
+			id: "uni:red",
+			attribute: "uni:color",
+			contribute: {
+				color: {
+					shader: "glow",
+					...(url === undefined ? {} : { shader_url: url }),
+					shader_hash: "abc123",
+					parameters: [[1, 2], [3]],
+					surfaces: {},
+					band: "base"
+				}
+			}
+		};
+	}
+
+	function composeWithShader(url?: string) {
+		return compose({
+			lookups: {
+				member: (id) => (id === "uni:red" ? shaderMember(url) : members[id]),
+				property: () => undefined
+			}
+		});
+	}
+
+	it("exposes the topmost resolved shader with parsed rows", () => {
+		const composed = composeWithShader("/assets/uni/glow/shader/high/abc123");
+		const face = renderedFaceFromComposed(composed, "red");
+
+		expect(face.shader).toEqual({
+			url: "/assets/uni/glow/shader/high/abc123",
+			hash: "abc123",
+			params: [[1, 2], [3]]
+		});
+	});
+
+	it("ignores a shader layer with no server-resolved URL", () => {
+		const composed = composeWithShader();
+		const face = renderedFaceFromComposed(composed, "red");
+
+		expect(face.shader).toBeUndefined();
+	});
+
+	it("has no shader when nothing contributes one", () => {
+		const face = renderedFaceFromComposed(compose({ members: { color: "uni:red" } }), "red");
+		expect(face.shader).toBeUndefined();
+	});
+});

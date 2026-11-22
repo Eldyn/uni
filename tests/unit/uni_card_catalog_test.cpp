@@ -232,8 +232,8 @@ TEST_CASE("classic_bombs_deck_equals_old_cards") {
         total += dealt.second;
     }
     CHECK(actual == expected);
-    CHECK(actual.size() == 56);
-    CHECK(total == 120);
+    CHECK(actual.size() == 57);
+    CHECK(total == 122);
 }
 
 }  // TEST_SUITE

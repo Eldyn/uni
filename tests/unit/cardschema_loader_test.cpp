@@ -1211,6 +1211,62 @@ TEST_CASE("kind_contribute_must_be_object") {
           "key \"contribute\" must be an object");
 }
 
+TEST_CASE("kind_contribute_parameters_rows") {
+    CardSchemaTempDir dir;
+    dir.Write("uni/kinds/numbered.json",
+              R"({"format_version":"1.0.0","kind":{"identifier":"uni:numbered",)"
+              R"("contribute":{"color":{"shader":"glow",)"
+              R"("parameters":[[1,2],[3]]}}}})");
+
+    const match::cardschema::LoadOutcome outcome = LoadModSchema(dir.root / "uni", "uni");
+
+    REQUIRE(outcome.ok());
+    REQUIRE(outcome.schema.kinds.size() == 1);
+    const auto& contribution = outcome.schema.kinds[0].contribute.at("color");
+    CHECK(contribution.parameters ==
+          match::cardschema::json::parse(R"([[1,2],[3]])"));
+}
+
+TEST_CASE("kind_contribute_parameters_rejects_an_object") {
+    CardSchemaTempDir dir;
+    dir.Write("uni/kinds/numbered.json",
+              R"({"format_version":"1.0.0","kind":{"identifier":"uni:numbered",)"
+              R"("contribute":{"color":{"parameters":{"speed":2}}}}})");
+
+    const match::cardschema::LoadOutcome outcome = LoadModSchema(dir.root / "uni", "uni");
+
+    REQUIRE(outcome.diagnostics.size() == 1);
+    CHECK(FormatDiagnostic(outcome.diagnostics[0]) ==
+          "mods/uni/kinds/numbered.json#/kind/contribute/color/parameters: "
+          "key \"parameters\" must be an array of at most 8 rows of at most 4 numbers");
+}
+
+TEST_CASE("kind_contribute_parameters_rejects_more_than_eight_rows") {
+    CardSchemaTempDir dir;
+    dir.Write("uni/kinds/numbered.json",
+              R"({"format_version":"1.0.0","kind":{"identifier":"uni:numbered",)"
+              R"("contribute":{"color":{"parameters":[[],[],[],[],[],[],[],[],[]]}}}})");
+
+    const match::cardschema::LoadOutcome outcome = LoadModSchema(dir.root / "uni", "uni");
+
+    REQUIRE(outcome.diagnostics.size() == 1);
+    CHECK(FormatDiagnostic(outcome.diagnostics[0]).find("at most 8 rows") !=
+          std::string::npos);
+}
+
+TEST_CASE("kind_contribute_parameters_rejects_five_components") {
+    CardSchemaTempDir dir;
+    dir.Write("uni/kinds/numbered.json",
+              R"({"format_version":"1.0.0","kind":{"identifier":"uni:numbered",)"
+              R"("contribute":{"color":{"parameters":[[1,2,3,4,5]]}}}})");
+
+    const match::cardschema::LoadOutcome outcome = LoadModSchema(dir.root / "uni", "uni");
+
+    REQUIRE(outcome.diagnostics.size() == 1);
+    CHECK(FormatDiagnostic(outcome.diagnostics[0]).find("at most 4 numbers") !=
+          std::string::npos);
+}
+
 TEST_CASE("loads_deck") {
     CardSchemaTempDir dir;
     dir.Write("uni/decks/mini.json",

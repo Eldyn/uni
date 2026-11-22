@@ -1,6 +1,8 @@
 // Mod graphics SP3 slice 1: the fixed, engine-owned uniform ABI (v1).
 // Names are stable and additive-only; version bumps ride the mod `api` gate.
 
+import { Vector4 } from "three";
+
 export const UNIFORM_ABI_VERSION = 1;
 
 export const ENGINE_UNIFORM_NAMES = Object.freeze([
@@ -77,7 +79,10 @@ export interface UniformBlock {
 	uResolution: UniformValue<Vec2Tuple>;
 	uSceneColor: UniformValue<unknown>;
 	uIntensity: UniformValue<number>;
-	uParams: UniformValue<Vec4Tuple[]>;
+	// INFO: three's array upload path calls `.toArray()` on every element of a
+	//       `vec4[]` uniform, so the rows must stay Vector4 objects.
+	uParams: UniformValue<Vector4[]>;
+	uCardTint: UniformValue<Vector4>;
 }
 
 export interface UniformFrame {
@@ -114,9 +119,9 @@ const ENGINE_VEC3_NAMES = [
 ] as const;
 
 export function createUniformBlock(): UniformBlock {
-	const slots: Vec4Tuple[] = [];
+	const slots: Vector4[] = [];
 	for (let i = 0; i < MOD_PARAM_SLOTS; i++) {
-		slots.push([0, 0, 0, 0]);
+		slots.push(new Vector4(0, 0, 0, 0));
 	}
 	return {
 		uTime: { value: 0 },
@@ -128,13 +133,14 @@ export function createUniformBlock(): UniformBlock {
 		uLifetime: { value: 0 },
 		uOutcomeValue: { value: 0 },
 		uOutcomeIndex: { value: 0 },
-		uActiveColor: { value: [0, 0, 0] },
+		uActiveColor: { value: [1, 1, 1] },
 		uTargetPosition: { value: [0, 0, 0] },
 		uOriginPosition: { value: [0, 0, 0] },
 		uResolution: { value: [0, 0] },
 		uSceneColor: { value: null },
 		uIntensity: { value: 0 },
-		uParams: { value: slots }
+		uParams: { value: slots },
+		uCardTint: { value: new Vector4(1, 1, 1, 1) }
 	};
 }
 
@@ -165,7 +171,7 @@ export function setParams(block: UniformBlock, params: number[][]): void {
 		const src = params[i];
 		for (let c = 0; c < 4; c++) {
 			const v = src === undefined ? undefined : src[c];
-			row[c] = typeof v === "number" && Number.isFinite(v) ? v : 0;
+			row.setComponent(c, typeof v === "number" && Number.isFinite(v) ? v : 0);
 		}
 	}
 }

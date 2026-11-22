@@ -608,8 +608,32 @@ const std::vector<SchemaDocument>& SchemaDocuments() {
       "type": "object",
       "required": ["shader"],
       "additionalProperties": true,
+      "description": "`url` and `hash` are server-owned. The server adds them when `shader` resolves against the owning mod's `shader` asset bundle and drops authored values.",
       "properties": {
-        "shader": { "type": "string" }
+        "shader": { "type": "string" },
+        "size": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Billboard size in world units. A non-positive value falls back to the client default."
+        },
+        "parameters": {
+          "type": "array",
+          "description": "Positional `uParams` rows: at most 8 rows of at most 4 numbers. The client clamps extra rows and columns.",
+          "items": {
+            "type": "array",
+            "items": { "type": "number" }
+          }
+        },
+        "url": {
+          "type": "string",
+          "readOnly": true,
+          "description": "Server-added resolved shader URL. Authored values are dropped."
+        },
+        "hash": {
+          "type": "string",
+          "readOnly": true,
+          "description": "Server-added full content hash of the resolved shader."
+        }
       }
     },
     "visual.sprite": {
