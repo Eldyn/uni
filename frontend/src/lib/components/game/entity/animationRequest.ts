@@ -17,6 +17,15 @@ export interface AnimationPayload {
 	restart: boolean;
 }
 
+/** Stored on `entity.state.animation`. The monotonic token marks a new request. */
+export interface AnimationRequest {
+	name: string;
+	loop: ModelLoop;
+	speed: number;
+	fade: number;
+	token: number;
+}
+
 export function parseAnimationPayload(payload: unknown): AnimationPayload | null {
 	if (payload === null || typeof payload !== "object") return null;
 	const raw = payload as Record<string, unknown>;

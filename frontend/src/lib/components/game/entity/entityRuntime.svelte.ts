@@ -21,7 +21,7 @@ import { moveSystems } from "./systems/move";
 import { motionSystems } from "./systems/motion";
 import { lifetimeSystems } from "./systems/lifetime";
 import { noopEntityRenderer, type EntityRenderer } from "./entityRenderer";
-import type { AnimationPayload } from "./animationRequest";
+import type { AnimationPayload, AnimationRequest } from "./animationRequest";
 import { DEFAULT_FX_BUDGET } from "$stores/fxBudget.svelte";
 
 const MOVE_ORDER = ["movement.static", "movement.linear", "movement.arc", "movement.ballistic"];
@@ -202,13 +202,14 @@ export class EntityRuntime {
 		if (entity === undefined) return false;
 		const current = entity.state.animation as { name?: unknown } | undefined;
 		if (!payload.restart && current?.name === payload.clip) return false;
-		entity.state.animation = {
+		const request: AnimationRequest = {
 			name: payload.clip,
 			loop: payload.loop,
 			speed: payload.speed,
 			fade: payload.fade,
 			token: ++this.#animationToken
 		};
+		entity.state.animation = request;
 		return true;
 	}
 

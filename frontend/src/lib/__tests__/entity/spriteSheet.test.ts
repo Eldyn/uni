@@ -69,10 +69,14 @@ describe("parseSpriteSheet", () => {
 	});
 
 	it("keeps at most sixteen clips and drops bad names", () => {
-		const clips: Record<string, unknown> = {};
+		const clips: Record<string, unknown> = {
+			"": { from: 0, to: 0 },
+			["x".repeat(65)]: { from: 0, to: 0 }
+		};
 		for (let i = 0; i < 20; i++) clips[`clip_${i}`] = { from: 0, to: 0 };
-		clips[""] = { from: 0, to: 0 };
-		expect(parseSpriteSheet({ columns: 1, rows: 1, clips })?.clips).toHaveLength(16);
+		const parsed = parseSpriteSheet({ columns: 1, rows: 1, clips });
+		expect(parsed?.clips).toHaveLength(16);
+		expect(parsed?.clips.every((clip) => clip.name.startsWith("clip_"))).toBe(true);
 	});
 });
 

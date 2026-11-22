@@ -9,10 +9,11 @@
 	import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
 	import { storeAnimation } from "$stores/animation.svelte";
 	import { entityPose, type EntityVisual } from "../entity/entityVisual";
+	import type { AnimationRequest } from "../entity/animationRequest";
 	import type { Entity } from "../entity/registry";
 	import { assetModels, type ModelLease } from "./assetModels";
 	import { ModelClipController } from "./modelClipController";
-	import { fitScale, parseModelPlayback } from "./modelPlayback";
+	import { fitScale, parseModelPlayback, type ModelPlayback } from "./modelPlayback";
 
 	let {
 		entity,
@@ -30,6 +31,22 @@
 	let model: Object3D | null = null;
 	let lease: ModelLease | null = null;
 	let lastToken = 0;
+	const warned = new Set<string>();
+
+	function warnOnce(key: string, message: string): void {
+		if (warned.has(key)) return;
+		warned.add(key);
+		console.warn(message);
+	}
+
+	function playbackFor(request: Partial<AnimationRequest> | undefined): ModelPlayback {
+		if (request === undefined) return visual.playback;
+		return parseModelPlayback(
+			request.loop ?? visual.playback.loop,
+			request.speed ?? visual.playback.speed,
+			request.fade ?? visual.playback.fade
+		);
+	}
 
 	$effect(() => {
 		if (!root || !pivot) return;
@@ -49,13 +66,14 @@
 			const mixer = new AnimationMixer(model);
 			const next = new ModelClipController(mixer, acquired.model.animations);
 			controller = next;
-			const request = entity.state.animation as Record<string, unknown> | undefined;
+			const request = entity.state.animation as Partial<AnimationRequest> | undefined;
 			const name = typeof request?.name === "string" ? request.name : visual.animation;
-			const playback =
-				request === undefined
-					? visual.playback
-					: parseModelPlayback(request.loop, request.speed, request.fade);
-			next.play(name, playback);
+			if (!next.play(name, playbackFor(request))) {
+				warnOnce(
+					`initial:${String(name)}`,
+					`EntityModel: unknown clip "${name}" — keeping the rest pose.`
+				);
+			}
 			lastToken = typeof request?.token === "number" ? request.token : 0;
 			invalidate();
 		});
@@ -77,13 +95,15 @@
 		const pose = entityPose(entity);
 		root.position.set(pose.position[0], pose.position[1], pose.position[2]);
 		pivot.rotation.set(pose.rotation[0], pose.rotation[1], pose.rotation[2]);
-		const request = entity.state.animation as Record<string, unknown> | undefined;
+		const request = entity.state.animation as Partial<AnimationRequest> | undefined;
 		if (controller !== null && typeof request?.token === "number" && request.token !== lastToken) {
 			lastToken = request.token;
-			const playback = parseModelPlayback(request.loop, request.speed, request.fade);
-			const name = typeof request.name === "string" ? request.name : undefined;
-			if (!controller.play(name, playback)) {
-				console.warn(`EntityModel: unknown clip "${name}" — keeping the current action.`);
+			const name = typeof request.name === "string" ? request.name : visual.animation;
+			if (!controller.play(name, playbackFor(request))) {
+				warnOnce(
+					`clip:${String(name)}`,
+					`EntityModel: unknown clip "${name}" — keeping the current action.`
+				);
 			}
 		}
 		if (storeAnimation.enabled) {
