@@ -1240,11 +1240,17 @@ components:
           type: string
           description: >
             Renderer key. `animate` switches a model or sprite clip on an
-            entity and never blocks the beat. Unknown ops (client older than
+            entity and never blocks the beat. `moveEntity` moves an entity to
+            a named anchor (`payload.to`, optional `from`, `height`, `duration`,
+            `ease`) and blocks for the flight. Unknown ops (client older than
             schema version) must no-op, not fail the sequence.
         target:
           type: string
-          description: Card id, player/seat id, or the literal "screen".
+          description: >
+            Card id, player/seat id, the literal "screen", or `entity:<handle>`
+            for entity ops. A `$payload.<field>` token, alone or embedded
+            (for example `seat:$payload.target`), is replaced from the event
+            payload before the renderer runs.
         atS:
           type: number
           minimum: 0

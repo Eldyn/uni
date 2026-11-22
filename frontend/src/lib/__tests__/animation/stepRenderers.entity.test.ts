@@ -191,6 +191,16 @@ describe("emitSound renderer", () => {
 		playSfx.mockRestore();
 	});
 
+	it("stays silent while fast-forwarding", () => {
+		const playSfx = vi.spyOn(storeAudio, "playSfx").mockImplementation(() => {});
+		emitSoundRenderer(
+			{ op: "emitSound", target: "screen", payload: { sound: "boom" } },
+			{ ...ctxWith(runtimeWithDice()), fastForwarding: true }
+		);
+		expect(playSfx).not.toHaveBeenCalled();
+		playSfx.mockRestore();
+	});
+
 	it("degrades with a warning when no sound id is given", () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const playSfx = vi.spyOn(storeAudio, "playSfx").mockImplementation(() => {});

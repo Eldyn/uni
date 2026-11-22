@@ -8,6 +8,7 @@ import { EntityRuntime } from "$components/game/entity/entityRuntime.svelte";
 import { storeAnimation } from "$stores/animation.svelte";
 import { storeFxBudget } from "$stores/fxBudget.svelte";
 import { moveRenderer } from "./stepRenderers/move";
+import { moveEntityRenderer } from "./stepRenderers/moveEntity";
 import { flipRenderer } from "./stepRenderers/flip";
 import { shakeRenderer } from "./stepRenderers/shake";
 import { screenEffectRenderer } from "./stepRenderers/screenEffect";
@@ -123,6 +124,7 @@ interface PendingBatch {
 export class CardRegistry {
 	#registry: Record<string, StepRenderer> = {
 		move: moveRenderer,
+		moveEntity: moveEntityRenderer,
 		flip: flipRenderer,
 		shake: shakeRenderer,
 		screenEffect: screenEffectRenderer,

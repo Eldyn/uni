@@ -23,6 +23,22 @@
       ],
       "id": "test:apple_eaten",
       "retention": "log"
+    },
+    {
+      "context": [],
+      "def_hash": "b10297254d5c1543",
+      "fields": [
+        {
+          "name": "actor",
+          "type": "seat"
+        },
+        {
+          "name": "target",
+          "type": "seat"
+        }
+      ],
+      "id": "test:bomb_chosen",
+      "retention": "log"
     }
   ],
   "presentations": [
@@ -108,6 +124,72 @@
       "def_hash": "0042f8150200491c",
       "format_version": "1.0.0",
       "id": "test:apple_eaten_shown"
+    },
+    {
+      "binding": {
+        "cases": [
+          {
+            "present": {
+              "beats": [
+                [
+                  {
+                    "op": "spawnEntity",
+                    "payload": {
+                      "as": "bomb",
+                      "entity": "test:bomb_visual",
+                      "persistent": true
+                    },
+                    "target": "screen"
+                  },
+                  {
+                    "op": "moveEntity",
+                    "payload": {
+                      "duration": 0.7,
+                      "height": 2.0,
+                      "to": "seat:$payload.target"
+                    },
+                    "target": "entity:bomb"
+                  }
+                ],
+                [
+                  {
+                    "op": "emitParticles",
+                    "payload": {
+                      "particles": {
+                        "color": "#ffb02e",
+                        "count": 36,
+                        "lifetime": 0.6,
+                        "speed": 5,
+                        "spreadDeg": 180
+                      }
+                    },
+                    "target": "seat:$payload.target"
+                  },
+                  {
+                    "op": "emitSound",
+                    "payload": {
+                      "sound": "boom",
+                      "volume": 0.9
+                    },
+                    "target": "screen"
+                  },
+                  {
+                    "op": "despawnEntity",
+                    "target": "entity:bomb"
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "description": {
+          "identifier": "test:bomb_chosen_flight"
+        },
+        "event": "test:bomb_chosen"
+      },
+      "def_hash": "18c7d403eb53c07a",
+      "format_version": "1.0.0",
+      "id": "test:bomb_chosen_flight"
     },
     {
       "binding": {

@@ -1,0 +1,12 @@
+{
+  "format_version": "1.0.0",
+  "event": {
+    "uni:description": { "uni:identifier": "test:bomb_chosen" },
+    "uni:payload": {
+      "uni:fields": {
+        "actor": { "uni:type": "seat", "uni:audience": "all" },
+        "target": { "uni:type": "seat", "uni:audience": "all" }
+      }
+    }
+  }
+}

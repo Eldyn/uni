@@ -408,6 +408,15 @@ export class BindingRegistry {
 					for (const cue of bindingCase.sounds) {
 						ids.add(qualifySound(binding.id, cue.sound));
 					}
+					for (const beat of bindingCase.beats) {
+						for (const step of beat) {
+							if (step.op !== "emitSound") continue;
+							const sound = step.payload?.sound;
+							if (typeof sound === "string" && !sound.includes(PAYLOAD_TARGET_PREFIX)) {
+								ids.add(qualifySound(binding.id, sound));
+							}
+						}
+					}
 				}
 			}
 		}
@@ -553,18 +562,62 @@ function caseApplies(
 	});
 }
 
-function resolveStepTarget(step: AnimationStep, event: ClientEvent): AnimationStep | null {
-	if (!step.target.startsWith(PAYLOAD_TARGET_PREFIX)) return { ...step };
-	const value = event.payload[step.target.slice(PAYLOAD_TARGET_PREFIX.length)];
-	if (typeof value !== "string" && typeof value !== "number") return null;
-	return { ...step, target: String(value) };
+function resolvePayloadValue(value: unknown, payload: Record<string, unknown>): unknown {
+	if (typeof value === "string" && value.includes(PAYLOAD_TARGET_PREFIX)) {
+		return value.replace(/\$payload\.([A-Za-z0-9_]+)/g, (match, key: string) => {
+			const resolved = payload[key];
+			return typeof resolved === "string" || typeof resolved === "number"
+				? String(resolved)
+				: match;
+		});
+	}
+	if (Array.isArray(value)) return value.map((item) => resolvePayloadValue(item, payload));
+	if (value !== null && typeof value === "object") {
+		const out: Record<string, unknown> = {};
+		for (const [key, item] of Object.entries(value)) {
+			out[key] = resolvePayloadValue(item, payload);
+		}
+		return out;
+	}
+	return value;
 }
 
-function resolveBeats(beats: AnimationBeat[], event: ClientEvent): AnimationBeat[] {
+function resolveStepTarget(
+	step: AnimationStep,
+	event: ClientEvent,
+	bindingId: string
+): AnimationStep | null {
+	let target = step.target;
+	if (target.startsWith(PAYLOAD_TARGET_PREFIX)) {
+		const value = event.payload[target.slice(PAYLOAD_TARGET_PREFIX.length)];
+		if (typeof value !== "string" && typeof value !== "number") return null;
+		target = String(value);
+	} else if (target.includes(PAYLOAD_TARGET_PREFIX)) {
+		target = String(resolvePayloadValue(target, event.payload));
+	}
+
+	let payload =
+		step.payload === undefined
+			? undefined
+			: (resolvePayloadValue(step.payload, event.payload) as Record<string, unknown>);
+	if (step.op === "emitSound" && payload !== undefined) {
+		const sound = payload.sound;
+		if (typeof sound === "string") {
+			payload = { ...payload, sound: qualifySound(bindingId, sound) };
+		}
+	}
+	return { ...step, target, ...(payload === undefined ? {} : { payload }) };
+}
+
+function resolveBeats(
+	beats: AnimationBeat[],
+	event: ClientEvent,
+	bindingId: string
+): AnimationBeat[] {
 	const resolved: AnimationBeat[] = [];
 	for (const beat of beats) {
 		const steps = beat
-			.map((step) => resolveStepTarget(step, event))
+			.map((step) => resolveStepTarget(step, event, bindingId))
 			.filter((step): step is AnimationStep => step !== null);
 		if (steps.length > 0) resolved.push(steps);
 	}
@@ -661,7 +714,7 @@ export function presentEvent(
 			const cause = causeOfCase(bindingCase, event, causeRecall);
 			outputs.push({
 				bindingId: binding.id,
-				beats: resolveBeats(bindingCase.beats, event),
+				beats: resolveBeats(bindingCase.beats, event, binding.id),
 				sounds: bindingCase.sounds.map((cue) => ({
 					...cue,
 					sound: qualifySound(binding.id, cue.sound)

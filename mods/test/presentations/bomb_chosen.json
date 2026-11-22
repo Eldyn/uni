@@ -1,0 +1,55 @@
+{
+  "format_version": "1.0.0",
+  "binding": {
+    "description": { "identifier": "test:bomb_chosen_flight" },
+    "event": "test:bomb_chosen",
+    "cases": [
+      {
+        "present": {
+          "beats": [
+            [
+              {
+                "op": "spawnEntity",
+                "target": "screen",
+                "payload": { "entity": "test:bomb_visual", "as": "bomb", "persistent": true }
+              },
+              {
+                "op": "moveEntity",
+                "target": "entity:bomb",
+                "payload": {
+                  "to": "seat:$payload.target",
+                  "height": 2.0,
+                  "duration": 0.7
+                }
+              }
+            ],
+            [
+              {
+                "op": "emitParticles",
+                "target": "seat:$payload.target",
+                "payload": {
+                  "particles": {
+                    "count": 36,
+                    "color": "#ffb02e",
+                    "speed": 5,
+                    "lifetime": 0.6,
+                    "spreadDeg": 180
+                  }
+                }
+              },
+              {
+                "op": "emitSound",
+                "target": "screen",
+                "payload": { "sound": "boom", "volume": 0.9 }
+              },
+              {
+                "op": "despawnEntity",
+                "target": "entity:bomb"
+              }
+            ]
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "id": "bomb_visual",
+  "components": {
+    "visual.sprite": { "sprite": "bomb_sprite", "size": 0.7 },
+    "lifetime.ttl": { "seconds": 3.0 }
+  }
+}
