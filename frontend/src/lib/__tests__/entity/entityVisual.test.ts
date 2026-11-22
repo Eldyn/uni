@@ -167,7 +167,8 @@ describe("entityVisual", () => {
 			url: MODEL_URL,
 			hash: MODEL_HASH,
 			size: 0.4,
-			animation: "tumble"
+			animation: "tumble",
+			playback: { loop: "repeat", speed: 1, fade: 0.15 }
 		});
 	});
 
@@ -175,8 +176,32 @@ describe("entityVisual", () => {
 		expect(entityVisual(entity({ "visual.model": { model: "dice", url: MODEL_URL } }))).toEqual({
 			kind: "model",
 			url: MODEL_URL,
-			size: DEFAULT_MODEL_SIZE
+			size: DEFAULT_MODEL_SIZE,
+			playback: { loop: "repeat", speed: 1, fade: 0.15 }
 		});
+	});
+
+	it("uses visual playback defaults and lets the outcome override them", () => {
+		const visual = entityVisual(
+			entity(
+				{
+					"visual.model": {
+						model: "dice",
+						url: MODEL_URL,
+						animation: "tumble",
+						animation_loop: "once",
+						animation_speed: 2,
+						animation_fade: 0.3
+					}
+				},
+				{
+					outcome: { animation: "land_6", animation_loop: "repeat", animation_speed: 0.5 }
+				}
+			)
+		);
+		if (visual?.kind !== "model") throw new Error("expected a model");
+		expect(visual.animation).toBe("land_6");
+		expect(visual.playback).toEqual({ loop: "repeat", speed: 0.5, fade: 0.3 });
 	});
 
 	it("lets the bound outcome animation override the authored clip", () => {
