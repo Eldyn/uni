@@ -6,7 +6,8 @@ import { storeAudio } from "$stores/audio.svelte";
 /** Plays a one-shot SFX through the shared audio store's 2D player. Audio is
  *  fire-and-forget: the beat never waits on it, so the handle is non-blocking
  *  and its `skip()` is a no-op. */
-export function emitSoundRenderer(step: AnimationStep, _ctx: RenderContext): EffectHandle {
+export function emitSoundRenderer(step: AnimationStep, ctx: RenderContext): EffectHandle {
+	if (ctx.fastForwarding) return noopEffectHandle();
 	const sound = step.payload?.sound ?? step.payload?.id;
 	if (typeof sound !== "string") {
 		console.warn(

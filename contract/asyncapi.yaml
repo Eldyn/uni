@@ -1246,7 +1246,11 @@ components:
             schema version) must no-op, not fail the sequence.
         target:
           type: string
-          description: Card id, player/seat id, or the literal "screen".
+          description: >
+            Card id, player/seat id, the literal "screen", or `entity:<handle>`
+            for entity ops. A `$payload.<field>` token, alone or embedded
+            (for example `seat:$payload.target`), is replaced from the event
+            payload before the renderer runs.
         atS:
           type: number
           minimum: 0

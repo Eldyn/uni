@@ -17,7 +17,7 @@
       {
         "emit_event": {
           "event": "test:bomb_chosen",
-          "payload": { "actor": "@self", "target": "$pick_player" }
+          "payload": { "actor": "@self", "target": "@choose_player" }
         }
       },
       {

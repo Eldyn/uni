@@ -14,7 +14,11 @@ function runtimeWith(): EntityRuntime {
 function ctx(runtime: EntityRuntime): RenderContext {
 	return {
 		entityRuntime: runtime,
-		resolveAnchor: (name: string) => (name === "seat:b" ? [5, 0, 5] : [0, 0, 0])
+		resolveAnchor: (name: string) => {
+			if (name === "seat:a") return [0, 0, 0];
+			if (name === "seat:b") return [5, 0, 5];
+			throw new Error(`unknown anchor ${name}`);
+		}
 	} as RenderContext;
 }
 
@@ -39,6 +43,22 @@ describe("moveEntityRenderer", () => {
 		const runtime = runtimeWith();
 		const timeline = moveEntityRenderer(
 			{ op: "moveEntity", target: "entity:p1", payload: {} },
+			ctx(runtime)
+		);
+		expect(warn).toHaveBeenCalled();
+		expect(timeline.duration()).toBe(0);
+		warn.mockRestore();
+	});
+
+	it("warns and skips an anchor that throws", () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const runtime = runtimeWith();
+		const timeline = moveEntityRenderer(
+			{
+				op: "moveEntity",
+				target: "entity:p1",
+				payload: { from: "table", to: "seat:b" }
+			},
 			ctx(runtime)
 		);
 		expect(warn).toHaveBeenCalled();

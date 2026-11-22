@@ -21,6 +21,19 @@ function positionOf(value: unknown): [number, number, number] {
 	];
 }
 
+function anchorOf(
+	ctx: RenderContext,
+	name: string,
+	target: string
+): [number, number, number] | null {
+	try {
+		return ctx.resolveAnchor(name);
+	} catch {
+		console.warn(`moveEntity step: anchor "${name}" for "${target}" did not resolve — skipped.`);
+		return null;
+	}
+}
+
 /** Moves a live entity along an arc to a named anchor. Blocking: the beat
  *  waits for the flight, then the next beat can explode or despawn it. */
 export function moveEntityRenderer(step: AnimationStep, ctx: RenderContext): gsap.core.Timeline {
@@ -38,11 +51,11 @@ export function moveEntityRenderer(step: AnimationStep, ctx: RenderContext): gsa
 		console.warn(`moveEntity step: no payload.to for target "${step.target}" — skipped.`);
 		return gsap.timeline();
 	}
-	const start =
-		typeof payload.from === "string"
-			? ctx.resolveAnchor(payload.from)
-			: positionOf(entity.state.position);
-	const end = ctx.resolveAnchor(to);
+	const end = anchorOf(ctx, to, step.target);
+	if (end === null) return gsap.timeline();
+	const from = typeof payload.from === "string" ? anchorOf(ctx, payload.from, step.target) : null;
+	if (payload.from !== undefined && from === null) return gsap.timeline();
+	const start = from ?? positionOf(entity.state.position);
 	const duration = numberIn(payload.duration, DEFAULT_DURATION, 0.05, 5);
 	const height = numberIn(payload.height, DEFAULT_HEIGHT, 0, 10);
 	const ease = typeof payload.ease === "string" ? payload.ease : DEFAULT_EASE;

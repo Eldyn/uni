@@ -418,7 +418,7 @@ describe("presentEvent outputs", () => {
 		expect(output?.beats).toEqual([
 			[
 				{ op: "shake", target: "screen" },
-				{ op: "emitSound", target: "screen", payload: { sound: "x" }, atS: 0.2 }
+				{ op: "emitSound", target: "screen", payload: { sound: "my_mod:x" }, atS: 0.2 }
 			]
 		]);
 		expect(output?.sounds).toEqual([{ sound: "sfx.ui.tick", pitch: 1.1 }]);
@@ -466,6 +466,35 @@ describe("presentEvent outputs", () => {
 				payload: { from: "seat:bob", to: ["seat:bob"] }
 			}
 		]);
+	});
+
+	it("replaces $payload. embedded in a step target", () => {
+		const registry = registryOf(
+			entry([
+				{
+					present: { beats: [[{ op: "emitParticles", target: "seat:$payload.target" }]] }
+				}
+			])
+		);
+		const [output] = presentEvent(registry, event(), viewerOf("ann"));
+		expect(output?.beats[0]).toEqual([{ op: "emitParticles", target: "seat:bob" }]);
+	});
+
+	it("qualifies an emitSound cue and lists it for prefetch", () => {
+		const registry = registryOf(
+			entry([
+				{
+					present: {
+						beats: [[{ op: "emitSound", target: "screen", payload: { sound: "boom" } }]]
+					}
+				}
+			])
+		);
+		const [output] = presentEvent(registry, event(), viewerOf("ann"));
+		expect(output?.beats[0]).toEqual([
+			{ op: "emitSound", target: "screen", payload: { sound: "my_mod:boom" } }
+		]);
+		expect(registry.soundIds()).toContain("my_mod:boom");
 	});
 
 	it("drops a step whose payload target is absent for this viewer", () => {

@@ -19,9 +19,9 @@
  * @brief Content gate for the shipped sound packs.
  *
  * The `uni` pack owns seven match cues, each with an AAC-LC `.m4a` and an Ogg
- * Opus `.ogg` take, and `mods/test` keeps its dice click in an explicit
- * `uni:sounds` cue. The assertions live at the loader and `defs` seams so a
- * content edit cannot pass by changing a fixture.
+ * Opus `.ogg` take, and `mods/test` keeps its dice click and explosion in
+ * explicit `uni:sounds` cues. The assertions live at the loader and `defs`
+ * seams so a content edit cannot pass by changing a fixture.
  */
 
 namespace fs = std::filesystem;
@@ -203,7 +203,7 @@ TEST_CASE("mod sfx: the uni pack carries the planned mix values") {
     }
 }
 
-TEST_CASE("mod sfx: the test mod's roll cue resolves to both codecs") {
+TEST_CASE("mod sfx: the test mod's roll and boom cues resolve to both codecs") {
     const LoadResult load = LoadShippedMods();
     REQUIRE_MESSAGE(load.ok(), "shipped mods failed to load");
     const LoadedMod* test_mod = FindMod(load, "test");
@@ -211,15 +211,18 @@ TEST_CASE("mod sfx: the test mod's roll cue resolves to both codecs") {
     const AssetBundleDef* bundle = FindBundle(*test_mod, "sfx");
     REQUIRE(bundle != nullptr);
 
-    const SoundCueDef* roll = FindCue(*bundle, "roll");
-    REQUIRE(roll != nullptr);
-    CHECK_FALSE(roll->from_slot);
-    REQUIRE(roll->takes.size() == 2);
-    CHECK(Codecs(*roll) == kBothCodecs);
-    for (const auto& take : roll->takes) {
-        CAPTURE(take.path);
-        CHECK(take.bytes > 0);
-        CHECK(take.duration_ms > 0);
+    for (const std::string_view cue_id : {"roll", "boom"}) {
+        CAPTURE(cue_id);
+        const SoundCueDef* cue = FindCue(*bundle, cue_id);
+        REQUIRE(cue != nullptr);
+        CHECK_FALSE(cue->from_slot);
+        REQUIRE(cue->takes.size() == 2);
+        CHECK(Codecs(*cue) == kBothCodecs);
+        for (const auto& take : cue->takes) {
+            CAPTURE(take.path);
+            CHECK(take.bytes > 0);
+            CHECK(take.duration_ms > 0);
+        }
     }
 
     const ModReport* report = FindReport(load, "test");

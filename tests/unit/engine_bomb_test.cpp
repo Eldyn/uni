@@ -175,6 +175,19 @@ TEST_CASE("engine bomb: the chosen seat draws two") {
     CHECK(saw_player);
     CHECK_FALSE(engine->PendingInput().has_value());
 
+    const std::vector<json> events = engine->TakeEvents();
+    bool saw_chosen = false;
+    for (const json& event : events) {
+        if (event.value("type", std::string()) != "mod_event") continue;
+        const json& payload = event["payload"];
+        if (payload.value("id", std::string()) != "test:bomb_chosen") continue;
+        saw_chosen = true;
+        const json& fields = payload["payload"];
+        CHECK(fields.value("actor", std::string()) == "player0");
+        CHECK(fields.value("target", std::string()) == "player1");
+    }
+    CHECK(saw_chosen);
+
     CHECK(HandSize(*engine, player1) == chosen_before + 2);
     CHECK(HandSize(*engine, player2) == other_before);
     CHECK_FALSE(engine->WindowOpen());

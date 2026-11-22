@@ -145,7 +145,6 @@
                     "op": "moveEntity",
                     "payload": {
                       "duration": 0.7,
-                      "from": "table",
                       "height": 2.0,
                       "to": "seat:$payload.target"
                     },
@@ -188,7 +187,7 @@
         },
         "event": "test:bomb_chosen"
       },
-      "def_hash": "83f711c94a310ade",
+      "def_hash": "18c7d403eb53c07a",
       "format_version": "1.0.0",
       "id": "test:bomb_chosen_flight"
     },

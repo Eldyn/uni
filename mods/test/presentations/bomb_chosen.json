@@ -17,7 +17,6 @@
                 "op": "moveEntity",
                 "target": "entity:bomb",
                 "payload": {
-                  "from": "table",
                   "to": "seat:$payload.target",
                   "height": 2.0,
                   "duration": 0.7
