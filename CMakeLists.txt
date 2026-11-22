@@ -258,6 +258,7 @@ if(UNI_BUILD_TESTS)
         src/content/content_store.cpp
         src/content/content_boot.cpp
         src/workshop/bundle.cpp
+        src/workshop/object_store.cpp
         src/avatar/loadout.cpp
         src/avatar/loadout_repository.cpp
         src/economy/economy_service.cpp
