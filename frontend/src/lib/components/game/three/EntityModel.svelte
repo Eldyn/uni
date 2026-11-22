@@ -1,15 +1,18 @@
 <!-- One live entity drawn from a verified glTF model. The cached scene is
      cloned per instance so two dice never share a transform, and a skeleton
      clone keeps skinned models independent. The authored origin is the entity
-     anchor; the model is scaled so its largest box dimension is `visual.size`. -->
+     anchor; the model is scaled so its largest box dimension is `visual.size`.
+     A runtime `animate` request switches the clip with a crossfade. -->
 <script lang="ts">
 	import { T, useTask, useThrelte } from "@threlte/core";
 	import { AnimationMixer, Box3, Group, Vector3, type Object3D } from "three";
 	import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
+	import { storeAnimation } from "$stores/animation.svelte";
 	import { entityPose, type EntityVisual } from "../entity/entityVisual";
 	import type { Entity } from "../entity/registry";
 	import { assetModels, type ModelLease } from "./assetModels";
-	import { fitScale, selectClip } from "./modelPlayback";
+	import { ModelClipController } from "./modelClipController";
+	import { fitScale, parseModelPlayback } from "./modelPlayback";
 
 	let {
 		entity,
@@ -23,9 +26,10 @@
 
 	let root = $state<Group>();
 	let pivot = $state<Group>();
-	let mixer: AnimationMixer | null = null;
+	let controller: ModelClipController | null = null;
 	let model: Object3D | null = null;
 	let lease: ModelLease | null = null;
+	let lastToken = 0;
 
 	$effect(() => {
 		if (!root || !pivot) return;
@@ -42,22 +46,29 @@
 			const bounds = new Box3().setFromObject(model);
 			model.scale.setScalar(fitScale(bounds.getSize(new Vector3()), visual.size));
 			pivot.add(model);
-			const clip = selectClip(acquired.model.animations, visual.animation);
-			if (clip !== null) {
-				mixer = new AnimationMixer(model);
-				mixer.clipAction(clip).play();
-			}
+			const mixer = new AnimationMixer(model);
+			const next = new ModelClipController(mixer, acquired.model.animations);
+			controller = next;
+			const request = entity.state.animation as Record<string, unknown> | undefined;
+			const name = typeof request?.name === "string" ? request.name : visual.animation;
+			const playback =
+				request === undefined
+					? visual.playback
+					: parseModelPlayback(request.loop, request.speed, request.fade);
+			next.play(name, playback);
+			lastToken = typeof request?.token === "number" ? request.token : 0;
 			invalidate();
 		});
 
 		return () => {
 			cancelled = true;
-			mixer?.stopAllAction();
+			controller?.stop();
+			controller = null;
 			model?.removeFromParent();
-			mixer = null;
 			model = null;
 			lease?.release();
 			lease = null;
+			lastToken = 0;
 		};
 	});
 
@@ -66,7 +77,18 @@
 		const pose = entityPose(entity);
 		root.position.set(pose.position[0], pose.position[1], pose.position[2]);
 		pivot.rotation.set(pose.rotation[0], pose.rotation[1], pose.rotation[2]);
-		mixer?.update(delta);
+		const request = entity.state.animation as Record<string, unknown> | undefined;
+		if (controller !== null && typeof request?.token === "number" && request.token !== lastToken) {
+			lastToken = request.token;
+			const playback = parseModelPlayback(request.loop, request.speed, request.fade);
+			const name = typeof request.name === "string" ? request.name : undefined;
+			if (!controller.play(name, playback)) {
+				console.warn(`EntityModel: unknown clip "${name}" — keeping the current action.`);
+			}
+		}
+		if (storeAnimation.enabled) {
+			controller?.update(delta * Math.max(0.1, storeAnimation.speedMultiplier));
+		}
 	});
 </script>
 
