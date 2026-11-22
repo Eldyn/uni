@@ -9,6 +9,30 @@
 
 import type { AnimationClip } from "three";
 
+export type ModelLoop = "repeat" | "once";
+
+export interface ModelPlayback {
+	loop: ModelLoop;
+	speed: number;
+	fade: number;
+}
+
+export const DEFAULT_MODEL_FADE = 0.15;
+
+function clamp(value: unknown, min: number, max: number, fallback: number): number {
+	return typeof value === "number" && Number.isFinite(value)
+		? Math.min(Math.max(value, min), max)
+		: fallback;
+}
+
+export function parseModelPlayback(loop: unknown, speed: unknown, fade: unknown): ModelPlayback {
+	return {
+		loop: loop === "once" ? "once" : "repeat",
+		speed: clamp(speed, 0, 4, 1),
+		fade: clamp(fade, 0, 1, DEFAULT_MODEL_FADE)
+	};
+}
+
 export function selectClip(
 	clips: readonly AnimationClip[],
 	name: string | undefined
