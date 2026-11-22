@@ -440,6 +440,34 @@ describe("presentEvent outputs", () => {
 		expect(output?.beats[0]).toEqual([{ op: "shake", target: "bob" }]);
 	});
 
+	it("replaces $payload. strings inside nested step payloads", () => {
+		const registry = registryOf(
+			entry([
+				{
+					present: {
+						beats: [
+							[
+								{
+									op: "moveEntity",
+									target: "entity:bomb",
+									payload: { from: "seat:$payload.target", to: ["seat:$payload.target"] }
+								}
+							]
+						]
+					}
+				}
+			])
+		);
+		const [output] = presentEvent(registry, event(), viewerOf("ann"));
+		expect(output?.beats[0]).toEqual([
+			{
+				op: "moveEntity",
+				target: "entity:bomb",
+				payload: { from: "seat:bob", to: ["seat:bob"] }
+			}
+		]);
+	});
+
 	it("drops a step whose payload target is absent for this viewer", () => {
 		const registry = registryOf(
 			entry([

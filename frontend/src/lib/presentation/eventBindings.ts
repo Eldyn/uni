@@ -553,11 +553,37 @@ function caseApplies(
 	});
 }
 
+function resolvePayloadValue(value: unknown, payload: Record<string, unknown>): unknown {
+	if (typeof value === "string" && value.includes(PAYLOAD_TARGET_PREFIX)) {
+		return value.replace(/\$payload\.([A-Za-z0-9_]+)/g, (match, key: string) => {
+			const resolved = payload[key];
+			return typeof resolved === "string" || typeof resolved === "number"
+				? String(resolved)
+				: match;
+		});
+	}
+	if (Array.isArray(value)) return value.map((item) => resolvePayloadValue(item, payload));
+	if (value !== null && typeof value === "object") {
+		const out: Record<string, unknown> = {};
+		for (const [key, item] of Object.entries(value)) {
+			out[key] = resolvePayloadValue(item, payload);
+		}
+		return out;
+	}
+	return value;
+}
+
 function resolveStepTarget(step: AnimationStep, event: ClientEvent): AnimationStep | null {
-	if (!step.target.startsWith(PAYLOAD_TARGET_PREFIX)) return { ...step };
+	const payload =
+		step.payload === undefined
+			? undefined
+			: (resolvePayloadValue(step.payload, event.payload) as Record<string, unknown>);
+	if (!step.target.startsWith(PAYLOAD_TARGET_PREFIX)) {
+		return payload === undefined ? { ...step } : { ...step, payload };
+	}
 	const value = event.payload[step.target.slice(PAYLOAD_TARGET_PREFIX.length)];
 	if (typeof value !== "string" && typeof value !== "number") return null;
-	return { ...step, target: String(value) };
+	return { ...step, target: String(value), ...(payload === undefined ? {} : { payload }) };
 }
 
 function resolveBeats(beats: AnimationBeat[], event: ClientEvent): AnimationBeat[] {
