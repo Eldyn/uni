@@ -8,6 +8,9 @@
     "cues": {
       "roll": {
         "takes": [{ "src": "roll.m4a" }, { "src": "roll.ogg" }]
+      },
+      "boom": {
+        "takes": [{ "src": "boom.m4a" }, { "src": "boom.ogg" }]
       }
     }
   }

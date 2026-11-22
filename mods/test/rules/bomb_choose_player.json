@@ -15,6 +15,12 @@
         "id": "pick_player"
       },
       {
+        "emit_event": {
+          "event": "test:bomb_chosen",
+          "payload": { "actor": "@self", "target": "$pick_player" }
+        }
+      },
+      {
         "draw_cards": {
           "target": "$pick_player",
           "count": 2
