@@ -1240,7 +1240,9 @@ components:
           type: string
           description: >
             Renderer key. `animate` switches a model or sprite clip on an
-            entity and never blocks the beat. Unknown ops (client older than
+            entity and never blocks the beat. `moveEntity` moves an entity to
+            a named anchor (`payload.to`, optional `from`, `height`, `duration`,
+            `ease`) and blocks for the flight. Unknown ops (client older than
             schema version) must no-op, not fail the sequence.
         target:
           type: string
