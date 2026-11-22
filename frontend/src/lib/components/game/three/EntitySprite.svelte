@@ -37,18 +37,27 @@
 	const source = sourceTexture();
 	const sheet = visual.kind === "sprite" ? visual.sheet : undefined;
 	const view = source !== null && sheet !== undefined ? createSheetView(source) : source;
-	const clip = sheet === undefined ? null : sheetClip(sheet, visual.animation);
+	let activeClip = sheet === undefined ? null : sheetClip(sheet, visual.animation);
+	let activeLoop = activeClip?.loop ?? true;
+	let activeSpeed = 1;
+	let lastToken = 0;
 
-	if (sheet !== undefined && clip === null) {
+	if (sheet !== undefined && activeClip === null) {
 		console.warn("EntitySprite: unknown sheet clip; holding frame 0.", visual.animation);
 	}
 	if (view !== null && sheet !== undefined) {
-		applyFrame(view, sheet, clip === null ? 0 : frameIndexAt(clip, 0));
+		applyFrame(view, sheet, activeClip === null ? 0 : frameIndexAt(activeClip, 0));
 	}
 
 	let elapsed = 0;
 	let group = $state<Group>();
 	let inner = $state<Group>();
+
+	function clampSpeed(value: unknown): number {
+		return typeof value === "number" && Number.isFinite(value)
+			? Math.min(Math.max(value, 0), 4)
+			: 1;
+	}
 
 	useTask((delta) => {
 		if (group !== undefined && inner !== undefined) {
@@ -56,10 +65,26 @@
 			group.position.set(pose.position[0], pose.position[1], pose.position[2]);
 			inner.rotation.set(pose.rotation[0], pose.rotation[1], pose.rotation[2]);
 		}
-		if (view === null || sheet === undefined || clip === null) return;
-		if (storeAnimation.enabled) {
-			elapsed += delta * Math.max(0.1, storeAnimation.speedMultiplier);
-			applyFrame(view, sheet, frameIndexAt(clip, elapsed));
+		const request = entity.state.animation as
+			{ name?: unknown; loop?: unknown; speed?: unknown; token?: unknown } | undefined;
+		if (sheet !== undefined && typeof request?.token === "number" && request.token !== lastToken) {
+			lastToken = request.token;
+			const next = sheetClip(sheet, typeof request.name === "string" ? request.name : undefined);
+			if (next === null) {
+				console.warn(`EntitySprite: unknown clip "${request.name}" — keeping the frame.`);
+			} else {
+				activeClip = next;
+				activeLoop = request.loop !== "once";
+				activeSpeed = clampSpeed(request.speed);
+				elapsed = 0;
+			}
+		}
+		if (view !== null && sheet !== undefined && activeClip !== null) {
+			if (storeAnimation.enabled) {
+				elapsed += delta * Math.max(0.1, storeAnimation.speedMultiplier) * activeSpeed;
+				const timed = { ...activeClip, loop: activeLoop };
+				applyFrame(view, sheet, frameIndexAt(timed, elapsed));
+			}
 		}
 	});
 

@@ -26,6 +26,16 @@
                 }
               },
               {
+                "op": "animate",
+                "target": "entity:spark",
+                "payload": {
+                  "clip": "hit",
+                  "loop": "once",
+                  "speed": 1,
+                  "fade": 0
+                }
+              },
+              {
                 "op": "setEntityState",
                 "target": "entity:spark",
                 "payload": {
