@@ -1,0 +1,217 @@
+#include "workshop/workshop_store.hpp"
+
+#include <ctime>
+#include <utility>
+
+namespace workshop {
+namespace {
+
+int NowSeconds() { return static_cast<int>(std::time(nullptr)); }
+
+WorkshopMod RowToMod(const DbRow& row) {
+    WorkshopMod mod;
+    mod.mod_id = row.Get<std::string>("mod_id");
+    mod.owner_user_id = row.Get<int>("owner_user_id");
+    mod.origin = row.Get<std::string>("origin");
+    mod.visibility = row.Get<std::string>("visibility");
+    mod.status = row.Get<std::string>("status");
+    mod.version = row.Get<std::string>("version");
+    mod.bundle_hash = row.Get<std::string>("bundle_hash");
+    mod.bundle_bytes = row.Get<int>("bundle_bytes");
+    mod.storage_key = row.Get<std::string>("storage_key");
+    mod.created_s = row.GetOr<int>("created_s", 0);
+    mod.updated_s = row.GetOr<int>("updated_s", 0);
+    mod.published_s = row.GetOr<int>("published_s", 0);
+    mod.entitlement_required = row.GetOr<int>("entitlement_required", 0) != 0;
+    return mod;
+}
+
+bool ValidVisibility(std::string_view visibility) {
+    return visibility == "private" || visibility == "public" ||
+           visibility == "whitelist" || visibility == "friends";
+}
+
+bool ValidStatus(std::string_view status) {
+    return status == "draft" || status == "published" || status == "blocked";
+}
+
+}  // namespace
+
+WorkshopStore::WorkshopStore(Database& db, std::set<std::string> official_ids)
+    : db_(db), official_ids_(std::move(official_ids)) {}
+
+VoidResult WorkshopStore::Upsert(const WorkshopMod& mod) {
+    TransactionGuard tx(db_);
+    if (!tx.Ok()) return std::unexpected(tx.GetError());
+
+    const int now = NowSeconds();
+    auto result = db_.Exec(
+        "INSERT INTO workshop_mods (mod_id, owner_user_id, origin, visibility, "
+        "status, version, bundle_hash, bundle_bytes, storage_key, created_s, "
+        "updated_s, published_s, entitlement_required) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(mod_id) DO UPDATE SET "
+        "owner_user_id=excluded.owner_user_id, origin=excluded.origin, "
+        "visibility=excluded.visibility, status=excluded.status, "
+        "version=excluded.version, bundle_hash=excluded.bundle_hash, "
+        "bundle_bytes=excluded.bundle_bytes, storage_key=excluded.storage_key, "
+        "updated_s=excluded.updated_s, published_s=excluded.published_s, "
+        "entitlement_required=excluded.entitlement_required;",
+        {mod.mod_id, mod.owner_user_id, mod.origin, mod.visibility, mod.status,
+         mod.version, mod.bundle_hash, mod.bundle_bytes, mod.storage_key,
+         mod.created_s > 0 ? mod.created_s : now, now,
+         mod.published_s, mod.entitlement_required ? 1 : 0});
+    if (!result) return result;
+
+    auto version = db_.Exec(
+        "INSERT OR REPLACE INTO workshop_versions "
+        "(mod_id, version, bundle_hash, bundle_bytes, storage_key, created_s) "
+        "VALUES (?, ?, ?, ?, ?, ?);",
+        {mod.mod_id, mod.version, mod.bundle_hash, mod.bundle_bytes,
+         mod.storage_key, now});
+    if (!version) return version;
+
+    if (auto committed = tx.Commit(); !committed) {
+        return committed;
+    }
+    return {};
+}
+
+std::optional<WorkshopMod> WorkshopStore::Get(std::string_view mod_id) {
+    auto row = db_.QueryOne("SELECT * FROM workshop_mods WHERE mod_id = ?;",
+                            {std::string(mod_id)});
+    if (!row || !row.value()) return std::nullopt;
+    return RowToMod(*row.value());
+}
+
+std::vector<WorkshopMod> WorkshopStore::ListFor(const WorkshopViewer& viewer) {
+    auto rows = db_.Query("SELECT * FROM workshop_mods ORDER BY updated_s DESC;", {});
+    std::vector<WorkshopMod> result;
+    if (!rows) return result;
+    for (const DbRow& row : *rows) {
+        const WorkshopMod mod = RowToMod(row);
+        if (CanUse(viewer, mod.mod_id)) result.push_back(mod);
+    }
+    return result;
+}
+
+VoidResult WorkshopStore::SetVisibility(std::string_view mod_id,
+                                        int owner_user_id,
+                                        std::string_view visibility) {
+    if (!ValidVisibility(visibility)) {
+        return std::unexpected(Error::InvalidInput("unknown visibility"));
+    }
+    const auto mod = Get(mod_id);
+    if (!mod || mod->owner_user_id != owner_user_id) {
+        return std::unexpected(Error::NotFound("mod not found"));
+    }
+    return db_.Exec(
+        "UPDATE workshop_mods SET visibility = ?, updated_s = ? WHERE mod_id = ?;",
+        {std::string(visibility), NowSeconds(), std::string(mod_id)});
+}
+
+VoidResult WorkshopStore::SetStatus(std::string_view mod_id,
+                                    std::string_view status) {
+    if (!ValidStatus(status)) {
+        return std::unexpected(Error::InvalidInput("unknown status"));
+    }
+    const auto mod = Get(mod_id);
+    if (!mod) return std::unexpected(Error::NotFound("mod not found"));
+    const int now = NowSeconds();
+    const int published = status == "published" ? now : mod->published_s;
+    return db_.Exec(
+        "UPDATE workshop_mods SET status = ?, updated_s = ?, published_s = ? "
+        "WHERE mod_id = ?;",
+        {std::string(status), now, published, std::string(mod_id)});
+}
+
+VoidResult WorkshopStore::SetAccess(std::string_view mod_id, int owner_user_id,
+                                    const std::vector<int>& user_ids) {
+    const auto mod = Get(mod_id);
+    if (!mod || mod->owner_user_id != owner_user_id) {
+        return std::unexpected(Error::NotFound("mod not found"));
+    }
+    TransactionGuard tx(db_);
+    if (!tx.Ok()) return std::unexpected(tx.GetError());
+    auto cleared = db_.Exec("DELETE FROM workshop_access WHERE mod_id = ?;",
+                            {std::string(mod_id)});
+    if (!cleared) return cleared;
+    const int now = NowSeconds();
+    for (int user_id : user_ids) {
+        auto inserted = db_.Exec(
+            "INSERT OR IGNORE INTO workshop_access (mod_id, user_id, granted_s) "
+            "VALUES (?, ?, ?);",
+            {std::string(mod_id), user_id, now});
+        if (!inserted) return inserted;
+    }
+    if (auto committed = tx.Commit(); !committed) {
+        return committed;
+    }
+    return {};
+}
+
+bool WorkshopStore::IsEntitled(int user_id, std::string_view mod_id) {
+    auto row = db_.QueryOne(
+        "SELECT 1 FROM workshop_entitlements WHERE user_id = ? AND mod_id = ?;",
+        {user_id, std::string(mod_id)});
+    return row && row.value().has_value();
+}
+
+VoidResult WorkshopStore::GrantEntitlement(int user_id, std::string_view mod_id,
+                                           std::string_view source,
+                                           std::string_view ref) {
+    return db_.Exec(
+        "INSERT OR IGNORE INTO workshop_entitlements "
+        "(user_id, mod_id, source, ref, granted_s) VALUES (?, ?, ?, ?, ?);",
+        {user_id, std::string(mod_id), std::string(source), std::string(ref),
+         NowSeconds()});
+}
+
+bool WorkshopStore::CanUse(const WorkshopViewer& viewer,
+                           std::string_view mod_id) {
+    if (IsOfficial(mod_id)) return true;
+    const auto mod = Get(mod_id);
+    if (!mod || mod->status == "blocked") return false;
+    if (mod->owner_user_id == viewer.user_id) return true;
+    if (mod->visibility == "private") return false;
+    if (mod->visibility == "public") {
+        if (mod->status != "published") return false;
+    } else if (mod->visibility == "whitelist") {
+        if (!HasAccess(viewer.user_id, mod_id)) return false;
+    } else if (mod->visibility == "friends") {
+        const auto owner = db_.QueryOne("SELECT username FROM users WHERE id = ?;",
+                                        {mod->owner_user_id});
+        if (!owner || !owner.value()) return false;
+        if (!IsFriend(viewer.username, owner.value()->Get<std::string>("username"))) {
+            return false;
+        }
+    } else {
+        return false;
+    }
+    if (mod->entitlement_required && !IsEntitled(viewer.user_id, mod_id)) {
+        return false;
+    }
+    return true;
+}
+
+bool WorkshopStore::IsOfficial(std::string_view mod_id) const {
+    return official_ids_.contains(std::string(mod_id));
+}
+
+bool WorkshopStore::HasAccess(int user_id, std::string_view mod_id) {
+    auto row = db_.QueryOne(
+        "SELECT 1 FROM workshop_access WHERE mod_id = ? AND user_id = ?;",
+        {std::string(mod_id), user_id});
+    return row && row.value().has_value();
+}
+
+bool WorkshopStore::IsFriend(const std::string& user_a, const std::string& user_b) {
+    if (user_a.empty() || user_b.empty() || user_a == user_b) return false;
+    auto row = db_.QueryOne(
+        "SELECT 1 FROM friends WHERE status = 'accepted' AND "
+        "((user_a = ? AND user_b = ?) OR (user_a = ? AND user_b = ?));",
+        {user_a, user_b, user_b, user_a});
+    return row && row.value().has_value();
+}
+
+}  // namespace workshop

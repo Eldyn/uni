@@ -1,0 +1,79 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <database.hpp>
+#include <result.hpp>
+
+/**
+ * @file workshop_store.hpp
+ * @brief SQLite registry for Workshop mods, versions, access and entitlements.
+ *
+ * Visibility is checked here, server-side. The store never reads or writes
+ * bundle bytes; it only holds metadata and the object key.
+ */
+
+namespace workshop {
+
+struct WorkshopMod {
+    std::string mod_id;
+    int owner_user_id = 0;
+    std::string origin;      // official | workshop
+    std::string visibility;  // private | public | whitelist | friends
+    std::string status;      // draft | published | blocked
+    std::string version;
+    std::string bundle_hash;
+    int bundle_bytes = 0;
+    std::string storage_key;
+    int created_s = 0;
+    int updated_s = 0;
+    int published_s = 0;
+    bool entitlement_required = false;
+};
+
+struct WorkshopViewer {
+    int user_id = 0;
+    std::string username;
+};
+
+class WorkshopStore {
+public:
+    WorkshopStore(Database& db, std::set<std::string> official_ids);
+
+    /** @brief Insert the current version or update it. Adds a version row. */
+    VoidResult Upsert(const WorkshopMod& mod);
+
+    std::optional<WorkshopMod> Get(std::string_view mod_id);
+    std::vector<WorkshopMod> ListFor(const WorkshopViewer& viewer);
+
+    /** @brief Owner-only visibility change. */
+    VoidResult SetVisibility(std::string_view mod_id, int owner_user_id,
+                             std::string_view visibility);
+    /** @brief Review-token status change (draft/published/blocked). */
+    VoidResult SetStatus(std::string_view mod_id, std::string_view status);
+    /** @brief Owner-only whitelist replacement. */
+    VoidResult SetAccess(std::string_view mod_id, int owner_user_id,
+                         const std::vector<int>& user_ids);
+
+    bool IsEntitled(int user_id, std::string_view mod_id);
+    VoidResult GrantEntitlement(int user_id, std::string_view mod_id,
+                                std::string_view source, std::string_view ref);
+
+    bool CanUse(const WorkshopViewer& viewer, std::string_view mod_id);
+    bool IsOfficial(std::string_view mod_id) const;
+
+private:
+    bool IsFriend(const std::string& user_a, const std::string& user_b);
+    bool HasAccess(int user_id, std::string_view mod_id);
+
+    Database& db_;
+    std::set<std::string> official_ids_;
+};
+
+}  // namespace workshop
