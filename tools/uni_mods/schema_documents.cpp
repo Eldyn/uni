@@ -654,7 +654,7 @@ const std::vector<SchemaDocument>& SchemaDocuments() {
       "type": "object",
       "required": ["sprite"],
       "additionalProperties": true,
-      "description": "`url` and `hash` are server-owned: the server adds them when `sprite` resolves against the owning mod's asset bundle and drops any authored value, so a mod cannot point the client at an unverified address. `sprite` and `size` stay authored.",
+      "description": "`url` and `hash` are server-owned: the server adds them when `sprite` resolves against the owning mod's asset bundle and drops any authored value, so a mod cannot point the client at an unverified address. `sprite`, `size`, `animation` and `sheet` stay authored.",
       "properties": {
         "sprite": {
           "type": "string",
