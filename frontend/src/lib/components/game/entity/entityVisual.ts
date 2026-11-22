@@ -11,6 +11,7 @@
 import { contentHashFromUrl, isVerifiableHash } from "../assetHash";
 import { parseShaderParams } from "$components/game/fx/modShader";
 import type { Entity, Vec3 } from "./registry";
+import { parseSpriteSheet, type SpriteSheet } from "./spriteSheet";
 import { readNumber, readVec3 } from "./systems/util";
 
 /** @brief What the entity layer should draw for one entity. */
@@ -31,6 +32,10 @@ export type EntityVisual =
 			 */
 			hash?: string;
 			size: number;
+			/** Optional frame grid; absent means one static image. */
+			sheet?: SpriteSheet;
+			/** Authored clip name for the sheet. */
+			animation?: string;
 	  }
 	| {
 			kind: "model";
@@ -100,7 +105,16 @@ export function entityVisual(entity: Entity): EntityVisual {
 		const hash =
 			declaredHash !== undefined && isVerifiableHash(declaredHash) ? declaredHash : undefined;
 		const size = positive(sprite?.size, DEFAULT_SPRITE_SIZE);
-		return hash === undefined ? { kind: "sprite", url, size } : { kind: "sprite", url, hash, size };
+		const sheet = parseSpriteSheet(sprite?.sheet);
+		const animation = nonEmptyString(sprite?.animation);
+		return {
+			kind: "sprite",
+			url,
+			size,
+			...(hash === undefined ? {} : { hash }),
+			...(sheet === null ? {} : { sheet }),
+			...(animation === undefined ? {} : { animation })
+		};
 	}
 
 	const shader = entity.components["visual.shader"] as

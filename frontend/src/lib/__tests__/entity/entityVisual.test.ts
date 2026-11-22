@@ -64,6 +64,35 @@ describe("entityVisual", () => {
 		});
 	});
 
+	it("carries a parsed sheet and clip name on a resolved sprite", () => {
+		const visual = entityVisual(
+			entity({
+				"visual.sprite": {
+					sprite: "spark",
+					url: SPRITE_URL,
+					size: 0.5,
+					animation: "spin",
+					sheet: { columns: 2, rows: 1, fps: 8 }
+				}
+			})
+		);
+		expect(visual).toMatchObject({ kind: "sprite", animation: "spin", size: 0.5 });
+		if (visual?.kind !== "sprite") throw new Error("expected a sprite");
+		expect(visual.sheet?.columns).toBe(2);
+		expect(visual.sheet?.clips[0].name).toBe("default");
+	});
+
+	it("drops an invalid sheet and keeps the static sprite", () => {
+		const visual = entityVisual(
+			entity({
+				"visual.sprite": { sprite: "spark", url: SPRITE_URL, sheet: { columns: 0, rows: 0 } }
+			})
+		);
+		expect(visual?.kind).toBe("sprite");
+		if (visual?.kind !== "sprite") throw new Error("expected a sprite");
+		expect(visual.sheet).toBeUndefined();
+	});
+
 	it("falls back to the authored URL when the resolved URL is unusable", () => {
 		for (const url of [undefined, null, "", 7, {}]) {
 			expect(entityVisual(entity({ "visual.sprite": { sprite: LEGACY_URL, url } }))).toEqual({
