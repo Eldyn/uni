@@ -1,0 +1,8 @@
+{
+  "id": "sprite_probe",
+  "license": "CC0-1.0",
+  "author": "uni",
+  "slots": {
+    "sprite": [{ "tier": "high", "file": "bot_strip.png" }]
+  }
+}
