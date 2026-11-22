@@ -16,6 +16,7 @@ import { impactRenderer } from "./stepRenderers/impact";
 import { spawnEntityRenderer } from "./stepRenderers/spawnEntity";
 import { despawnEntityRenderer } from "./stepRenderers/despawnEntity";
 import { setEntityStateRenderer } from "./stepRenderers/setEntityState";
+import { animateRenderer } from "./stepRenderers/animate";
 import { attachToRenderer } from "./stepRenderers/attachTo";
 import { emitParticlesRenderer } from "./stepRenderers/emitParticles";
 import { emitSoundRenderer } from "./stepRenderers/emitSound";
@@ -130,6 +131,7 @@ export class CardRegistry {
 		spawnEntity: spawnEntityRenderer,
 		despawnEntity: despawnEntityRenderer,
 		setEntityState: setEntityStateRenderer,
+		animate: animateRenderer,
 		attachTo: attachToRenderer,
 		emitParticles: emitParticlesRenderer,
 		emitSound: emitSoundRenderer

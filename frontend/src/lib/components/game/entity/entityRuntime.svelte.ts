@@ -21,6 +21,7 @@ import { moveSystems } from "./systems/move";
 import { motionSystems } from "./systems/motion";
 import { lifetimeSystems } from "./systems/lifetime";
 import { noopEntityRenderer, type EntityRenderer } from "./entityRenderer";
+import type { AnimationPayload } from "./animationRequest";
 import { DEFAULT_FX_BUDGET } from "$stores/fxBudget.svelte";
 
 const MOVE_ORDER = ["movement.static", "movement.linear", "movement.arc", "movement.ballistic"];
@@ -75,6 +76,7 @@ function defaultRegistry(): ComponentRegistry {
  */
 export class EntityRuntime {
 	#nextId = 1;
+	#animationToken = 0;
 	/** Reactive map the Threlte entity layer observes: spawn/despawn drive what
 	 *  it mounts (mirrors cardRegistry's SvelteSet idiom). The optional
 	 *  `EntityRenderer` callbacks stay reserved for a non-Threlte renderer. */
@@ -190,6 +192,24 @@ export class EntityRuntime {
 			return;
 		}
 		Object.assign(entity.state, patch);
+	}
+
+	/** Start a clip on a live entity. The token lets the renderer tell a repeat
+	 *  request from a no-op. An unknown id or a same-clip non-restart is
+	 *  ignored. */
+	animate(instanceId: number, payload: AnimationPayload): boolean {
+		const entity = this.#entities.get(instanceId);
+		if (entity === undefined) return false;
+		const current = entity.state.animation as { name?: unknown } | undefined;
+		if (!payload.restart && current?.name === payload.clip) return false;
+		entity.state.animation = {
+			name: payload.clip,
+			loop: payload.loop,
+			speed: payload.speed,
+			fade: payload.fade,
+			token: ++this.#animationToken
+		};
+		return true;
 	}
 
 	/** Register the entity under an anchor address so movement `$origin` /

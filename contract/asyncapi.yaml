@@ -1239,8 +1239,9 @@ components:
         op:
           type: string
           description: >
-            Renderer key. Unknown ops (client older than schema version) must
-            no-op, not fail the sequence.
+            Renderer key. `animate` switches a model or sprite clip on an
+            entity and never blocks the beat. Unknown ops (client older than
+            schema version) must no-op, not fail the sequence.
         target:
           type: string
           description: Card id, player/seat id, or the literal "screen".
