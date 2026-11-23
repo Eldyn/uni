@@ -58,6 +58,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Fixed
 
+- **Backdrop field stays black and fills the pane** — the Shop and My Collection backdrop keeps its base `#16171d` field free of dither and dithers only the card faces with `#2c354d`, so the empty void no longer reads blue; the canvas stays fixed over the whole pane at every scroll offset, so scrolling no longer leaves a flat `#2c354d` strip below the fold, and the dim value now sets how faint the cards are (`0.15` Shop, `0.45` My Collection).
 - **Loader card border** — the match loader draws the equipped card face skin's own border, falling back to the skin folder and then the base border, so the loading card matches the table.
 - **Modded colour prompts** — the wild colour prompt builds its buttons from the server's `response_schema.enum`, so a mod that declares a fifth colour offers it. The classic four stay as a fallback when no enum arrives.
 - **Backgrounds behind the cards** — an equipped background no longer shows in front of an empty board. The post-processing stack now always draws the idle scene to the canvas. The same bug froze the animation clock and caused the `beat N exceeded the 8000ms watchdog` warnings.
