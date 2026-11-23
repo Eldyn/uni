@@ -12,16 +12,23 @@
 		baseDeckSettingDecls,
 		baseDeckSettings,
 		buildDeckPayload,
+		buildInlineDeckPayload,
 		DECK_DESCRIPTION_LIMIT,
 		DECK_NAME_LIMIT,
 		findBaseDeck,
 		missingMods,
 		modChoices,
 		seedDeckDraft,
+		seedDraftFromSnapshot,
+		snapshotBaseKey,
 		totalCards,
 		validateDeckDraft,
+		validateInlineDraft,
+		type DeckActionOutcome,
 		type DeckDraft,
-		type DeckDraftError
+		type DeckDraftError,
+		type DeckInlinePayload,
+		type DeckSnapshot
 	} from "$lib/decks/deckEditor";
 	import {
 		storeDecks,
@@ -33,16 +40,30 @@
 
 	let {
 		deckId = null,
+		mode = "stored",
+		snapshot = null,
+		activeMods = [],
 		onback,
-		onsaved
+		onsaved = null,
+		onapply = null,
+		onapplied = null
 	}: {
 		/** The deck to edit; null starts a new deck. */
 		deckId?: number | null;
+		/** `inline` edits the lobby's current snapshot and has no metadata. */
+		mode?: "stored" | "inline";
+		/** The server-authored lobby snapshot, for `inline` mode. */
+		snapshot?: DeckSnapshot | null;
+		/** The lobby's active mods, for `inline` mode. */
+		activeMods?: string[];
 		onback: () => void;
-		onsaved: (deckId: number) => void;
+		onsaved?: ((deckId: number) => void) | null;
+		onapply?: ((payload: DeckInlinePayload) => Promise<DeckActionOutcome>) | null;
+		onapplied?: (() => void) | null;
 	} = $props();
 
 	const locale = $derived(storeI18n.locale);
+	const isInline = $derived(mode === "inline");
 
 	type EditorStatus =
 		| "loading"
@@ -63,6 +84,7 @@
 
 	let savePending = $state(false);
 	let saveFailure = $state<DeckFailure | null>(null);
+	let applyFailure = $state<DeckActionOutcome | null>(null);
 	let attempted = $state(false);
 	let cardLimitRejected = $state(false);
 	let settingsRejected = $state(false);
@@ -75,9 +97,17 @@
 	const decls = $derived(baseDeckSettingDecls(base));
 	const total = $derived(draft === null ? null : totalCards(draft, base));
 	const overLimit = $derived(total !== null && cardLimit !== null && total > cardLimit);
-	const payload = $derived(draft === null ? null : buildDeckPayload(draft, base));
+	const payload = $derived(
+		draft === null
+			? null
+			: isInline
+				? buildInlineDeckPayload(draft, base)
+				: buildDeckPayload(draft, base)
+	);
 	const preview = $derived(payload === null ? "" : JSON.stringify(payload, null, 2));
-	const errors = $derived(draft === null ? [] : validateDeckDraft(draft));
+	const errors = $derived(
+		draft === null ? [] : isInline ? validateInlineDraft(draft) : validateDeckDraft(draft)
+	);
 	const baseMissing = $derived(draft !== null && draft.baseKey.trim() !== "" && base === null);
 	const descriptionCount = $derived(draft === null ? 0 : [...draft.description].length);
 	const canSave = $derived(draft !== null && missing.length === 0 && !savePending);
@@ -93,13 +123,14 @@
 	async function load(): Promise<void> {
 		status = "loading";
 		saveFailure = null;
+		applyFailure = null;
 		attempted = false;
 		cardLimitRejected = false;
 		settingsRejected = false;
 		cardLimit = null;
 
 		const deckPromise: Promise<{ ok: true; data: DeckRow } | DeckFailure | null> =
-			deckId === null ? Promise.resolve(null) : storeDecks.getDeck(deckId);
+			isInline || deckId === null ? Promise.resolve(null) : storeDecks.getDeck(deckId);
 		const [deckResult, basesResult, modsResult, slotsResult] = await Promise.all([
 			deckPromise,
 			storeDecks.loadBaseDecks(),
@@ -123,6 +154,22 @@
 			return;
 		}
 
+		bases = basesResult.data;
+		mods = modsResult.data;
+		cardLimit = slotsResult.ok ? slotsResult.data.card_limit : null;
+
+		if (isInline) {
+			if (bases.length === 0) {
+				status = "empty";
+				return;
+			}
+			const named = findBaseDeck(bases, snapshotBaseKey(snapshot));
+			const startBase = named ?? bases.find((entry) => entry.valid) ?? bases[0] ?? null;
+			draft = seedDraftFromSnapshot(startBase, named === null ? null : snapshot, activeMods);
+			status = "ready";
+			return;
+		}
+
 		const loadedDeck = deckResult !== null && deckResult.ok ? deckResult.data : null;
 		if (loadedDeck !== null && !loadedDeck.owned) {
 			// INFO: edit is owner-only; the server answers a non-owner update
@@ -132,9 +179,6 @@
 		}
 
 		original = loadedDeck;
-		bases = basesResult.data;
-		mods = modsResult.data;
-		cardLimit = slotsResult.ok ? slotsResult.data.card_limit : null;
 
 		if (bases.length === 0 && loadedDeck === null) {
 			status = "empty";
@@ -150,8 +194,10 @@
 	}
 
 	$effect(() => {
-		// INFO: the id is read here, so opening another deck reloads the form.
+		// INFO: the id and mode are read here, so opening another deck or
+		//       switching to the inline form reloads it.
 		void deckId;
+		void mode;
 		void load();
 	});
 
@@ -226,8 +272,25 @@
 		if (draft === null || savePending) return;
 		attempted = true;
 		saveFailure = null;
+		applyFailure = null;
 
 		if (errors.length > 0 || missing.length > 0) return;
+
+		if (isInline) {
+			if (onapply === null) return;
+			const inlineBody = buildInlineDeckPayload(draft, base);
+			savePending = true;
+			const outcome = await onapply(inlineBody);
+			savePending = false;
+			if (outcome.ok) {
+				onapplied?.();
+				return;
+			}
+			applyFailure = outcome;
+			cardLimitRejected = /card/i.test(outcome.detail ?? "");
+			settingsRejected = /setting/i.test(outcome.detail ?? "");
+			return;
+		}
 
 		const body = buildDeckPayload(draft, base);
 		savePending = true;
@@ -238,7 +301,7 @@
 		savePending = false;
 
 		if (result.ok) {
-			onsaved(result.data.deck_id);
+			onsaved?.(result.data.deck_id);
 			return;
 		}
 
@@ -259,6 +322,13 @@
 		return m.decks_editor_error_save({}, { locale });
 	}
 
+	function inlineFailureTitle(value: DeckActionOutcome): string {
+		if (value.code === "not_host") return m.decks_lobby_error_not_host({}, { locale });
+		if (value.code === "lobby_not_found") return m.decks_lobby_error_not_found({}, { locale });
+		if (value.code === "invalid_payload") return m.decks_lobby_error_invalid({}, { locale });
+		return m.decks_lobby_error_generic({}, { locale });
+	}
+
 	/** `used / limit` when both are known, `used` without a limit, or a dash. */
 	function cardUsageText(value: number | null): string {
 		if (value === null) return m.decks_cards_unknown({}, { locale });
@@ -270,9 +340,11 @@
 <div class="deck-editor">
 	<button type="button" class="deck-back font-tiny" onclick={onback}>
 		<i class="pia pixelart-icons-font-arrow-left" aria-hidden="true"></i>
-		{deckId === null
-			? m.decks_editor_back_browse({}, { locale })
-			: m.decks_editor_back({}, { locale })}
+		{isInline
+			? m.decks_lobby_inline_back({}, { locale })
+			: deckId === null
+				? m.decks_editor_back_browse({}, { locale })
+				: m.decks_editor_back({}, { locale })}
 	</button>
 
 	{#if status === "loading"}
@@ -308,9 +380,11 @@
 	{:else if draft}
 		<header class="deck-editor-head">
 			<h2>
-				{deckId === null
-					? m.decks_editor_new_title({}, { locale })
-					: m.decks_editor_title({}, { locale })}
+				{isInline
+					? m.decks_lobby_inline_title({}, { locale })
+					: deckId === null
+						? m.decks_editor_new_title({}, { locale })
+						: m.decks_editor_title({}, { locale })}
 			</h2>
 			{#if original !== null}
 				<p class="deck-editor-original font-tiny">{original.name}</p>
@@ -318,65 +392,67 @@
 		</header>
 
 		<form class="deck-editor-form" onsubmit={save} novalidate>
-			<section class="deck-editor-section">
-				<h3>{m.decks_editor_details({}, { locale })}</h3>
+			{#if !isInline}
+				<section class="deck-editor-section">
+					<h3>{m.decks_editor_details({}, { locale })}</h3>
 
-				<label class="deck-field">
-					<span class="deck-field-label font-tiny">{m.decks_editor_name({}, { locale })}</span>
-					<input
-						class="deck-control"
-						type="text"
-						maxlength={DECK_NAME_LIMIT}
-						disabled={savePending}
-						bind:value={draft.name}
-						placeholder={m.decks_editor_name_placeholder({}, { locale })}
-						aria-invalid={fieldError("name_required") !== null ||
-							fieldError("name_too_long") !== null}
+					<label class="deck-field">
+						<span class="deck-field-label font-tiny">{m.decks_editor_name({}, { locale })}</span>
+						<input
+							class="deck-control"
+							type="text"
+							maxlength={DECK_NAME_LIMIT}
+							disabled={savePending}
+							bind:value={draft.name}
+							placeholder={m.decks_editor_name_placeholder({}, { locale })}
+							aria-invalid={fieldError("name_required") !== null ||
+								fieldError("name_too_long") !== null}
+						/>
+					</label>
+					{#if fieldError("name_required")}
+						<p class="deck-editor-field-error font-tiny" role="alert">
+							{fieldError("name_required")}
+						</p>
+					{/if}
+					{#if fieldError("name_too_long")}
+						<p class="deck-editor-field-error font-tiny" role="alert">
+							{fieldError("name_too_long")}
+						</p>
+					{/if}
+
+					<label class="deck-field">
+						<span class="deck-field-label font-tiny">
+							{m.decks_editor_description({}, { locale })}
+						</span>
+						<textarea
+							class="deck-control deck-description"
+							rows="3"
+							maxlength={DECK_DESCRIPTION_LIMIT}
+							disabled={savePending}
+							bind:value={draft.description}
+							placeholder={m.decks_editor_description_placeholder({}, { locale })}
+							aria-invalid={fieldError("description_too_long") !== null}></textarea>
+					</label>
+					<p class="deck-editor-hint font-tiny">
+						{m.decks_editor_description_counter(
+							{ count: descriptionCount, limit: DECK_DESCRIPTION_LIMIT },
+							{ locale }
+						)}
+					</p>
+					{#if fieldError("description_too_long")}
+						<p class="deck-editor-field-error font-tiny" role="alert">
+							{fieldError("description_too_long")}
+						</p>
+					{/if}
+
+					<h3>{m.decks_visibility({}, { locale })}</h3>
+					<DeckVisibilityPicker
+						value={draft.visibility}
+						pending={savePending}
+						onselect={selectVisibility}
 					/>
-				</label>
-				{#if fieldError("name_required")}
-					<p class="deck-editor-field-error font-tiny" role="alert">
-						{fieldError("name_required")}
-					</p>
-				{/if}
-				{#if fieldError("name_too_long")}
-					<p class="deck-editor-field-error font-tiny" role="alert">
-						{fieldError("name_too_long")}
-					</p>
-				{/if}
-
-				<label class="deck-field">
-					<span class="deck-field-label font-tiny">
-						{m.decks_editor_description({}, { locale })}
-					</span>
-					<textarea
-						class="deck-control deck-description"
-						rows="3"
-						maxlength={DECK_DESCRIPTION_LIMIT}
-						disabled={savePending}
-						bind:value={draft.description}
-						placeholder={m.decks_editor_description_placeholder({}, { locale })}
-						aria-invalid={fieldError("description_too_long") !== null}></textarea>
-				</label>
-				<p class="deck-editor-hint font-tiny">
-					{m.decks_editor_description_counter(
-						{ count: descriptionCount, limit: DECK_DESCRIPTION_LIMIT },
-						{ locale }
-					)}
-				</p>
-				{#if fieldError("description_too_long")}
-					<p class="deck-editor-field-error font-tiny" role="alert">
-						{fieldError("description_too_long")}
-					</p>
-				{/if}
-
-				<h3>{m.decks_visibility({}, { locale })}</h3>
-				<DeckVisibilityPicker
-					value={draft.visibility}
-					pending={savePending}
-					onselect={selectVisibility}
-				/>
-			</section>
+				</section>
+			{/if}
 
 			<section class="deck-editor-section">
 				<h3>{m.decks_field_base_deck({}, { locale })}</h3>
@@ -604,11 +680,26 @@
 				</div>
 			{/if}
 
+			{#if applyFailure}
+				<div class="deck-editor-error pixel-bordered" role="alert">
+					<p class="deck-editor-error-title">{inlineFailureTitle(applyFailure)}</p>
+					{#if applyFailure.detail}
+						<p class="deck-editor-error-detail font-tiny">
+							{m.decks_editor_error_detail({}, { locale })}: {applyFailure.detail}
+						</p>
+					{/if}
+				</div>
+			{/if}
+
 			<div class="deck-editor-actions">
 				<button type="submit" class="btn" disabled={!canSave} aria-busy={savePending}>
-					{savePending
-						? m.decks_editor_saving({}, { locale })
-						: m.decks_editor_save({}, { locale })}
+					{isInline
+						? savePending
+							? m.decks_lobby_applying({}, { locale })
+							: m.decks_lobby_apply({}, { locale })
+						: savePending
+							? m.decks_editor_saving({}, { locale })
+							: m.decks_editor_save({}, { locale })}
 				</button>
 				<button type="button" class="btn-secondary" disabled={savePending} onclick={onback}>
 					{m.decks_editor_cancel({}, { locale })}

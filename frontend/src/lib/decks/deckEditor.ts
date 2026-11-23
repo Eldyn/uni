@@ -43,9 +43,42 @@ export interface DeckModChoice {
 	ok: boolean;
 }
 
+/** The server-authored lobby snapshot of the deck in use. */
+export interface DeckSnapshot {
+	id?: string;
+	name?: string;
+	namespace?: string;
+	mods?: string[];
+	cards?: unknown;
+	settings?: Record<string, number>;
+}
+
+/** The inline lobby payload: a reference plus overrides, no deck metadata. */
+export interface DeckInlinePayload {
+	base_deck: string;
+	mods: string[];
+	overrides: { cards: Record<string, number>; settings: Record<string, number> };
+}
+
+/** The outcome of a lobby deck action, in terms the editor can translate. */
+export interface DeckActionOutcome {
+	ok: boolean;
+	code?: string;
+	detail?: string;
+}
+
 /** The canonical `namespace:id` form of a base deck. */
 export function baseDeckKey(base: DeckBaseDeck): string {
 	return base.id.includes(":") ? base.id : `${base.namespace}:${base.id}`;
+}
+
+/** The `namespace:id` key a lobby snapshot names. */
+export function snapshotBaseKey(snapshot: DeckSnapshot | null): string {
+	if (snapshot?.id === undefined || snapshot.id === "") return "";
+	if (snapshot.id.includes(":")) return snapshot.id;
+	return snapshot.namespace === undefined || snapshot.namespace === ""
+		? snapshot.id
+		: `${snapshot.namespace}:${snapshot.id}`;
 }
 
 /** The base deck a stored key names, in either the full or the local form. */
@@ -61,6 +94,12 @@ function numericValues(values: Record<string, unknown>): Record<string, number> 
 		if (typeof value === "number" && Number.isFinite(value)) out[key] = value;
 	}
 	return out;
+}
+
+/** Only the numeric values of a value whose shape is not yet known. */
+function numericObject(value: unknown): Record<string, number> {
+	if (value === null || typeof value !== "object") return {};
+	return numericValues(value as Record<string, unknown>);
 }
 
 /** The base settings as resolved values, from the map or the declarations. */
@@ -119,6 +158,28 @@ export function seedDeckDraft(base: DeckBaseDeck | null, existing: DeckRow | nul
 }
 
 /**
+ * Seeds the inline editor from the lobby snapshot plus `active_mods`. The
+ * snapshot is the server-authored resolved configuration, so its counts and
+ * settings already include every override.
+ */
+export function seedDraftFromSnapshot(
+	base: DeckBaseDeck | null,
+	snapshot: DeckSnapshot | null,
+	activeMods: string[]
+): DeckDraft {
+	return {
+		...seedDeckDraft(base, null),
+		baseKey: snapshotBaseKey(snapshot) || (base === null ? "" : baseDeckKey(base)),
+		mods: [...new Set([...(base?.mods ?? []), ...(snapshot?.mods ?? []), ...activeMods])].sort(),
+		cards: { ...(base?.cards ?? {}), ...numericObject(snapshot?.cards) },
+		settings: {
+			...baseDeckSettings(base),
+			...numericObject(snapshot?.settings)
+		}
+	};
+}
+
+/**
  * Builds the body the routes accept. Only a value that differs from the base
  * deck becomes an override, so an unchanged deck stores empty overrides.
  */
@@ -143,6 +204,19 @@ export function buildDeckPayload(draft: DeckDraft, base: DeckBaseDeck | null): D
 		base_deck: draft.baseKey,
 		mods: [...new Set(draft.mods)].sort(),
 		overrides: { cards, settings }
+	};
+}
+
+/** The inline lobby body: the same reference and overrides, no metadata. */
+export function buildInlineDeckPayload(
+	draft: DeckDraft,
+	base: DeckBaseDeck | null
+): DeckInlinePayload {
+	const payload = buildDeckPayload(draft, base);
+	return {
+		base_deck: payload.base_deck,
+		mods: payload.mods,
+		overrides: payload.overrides
 	};
 }
 
@@ -198,4 +272,9 @@ export function validateDeckDraft(draft: DeckDraft): DeckDraftError[] {
 	if (codePoints(draft.description) > DECK_DESCRIPTION_LIMIT) errors.push("description_too_long");
 	if (draft.baseKey.trim() === "") errors.push("base_required");
 	return errors;
+}
+
+/** The inline editor has no metadata, so only the base deck is required. */
+export function validateInlineDraft(draft: DeckDraft): DeckDraftError[] {
+	return draft.baseKey.trim() === "" ? ["base_required"] : [];
 }
