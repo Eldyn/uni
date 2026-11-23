@@ -240,6 +240,7 @@ TEST_CASE("workshop: disabled answers 404") {
     WorkshopTestServer server("disabled", false);
     const HttpReply reply = Curl("GET", "/workshop/mods");
     CHECK(reply.status == 404);
+    CHECK(json::parse(reply.body)["error"] == "disabled");
 }
 
 TEST_CASE("workshop: a guest cannot upload") {
@@ -277,7 +278,10 @@ TEST_CASE("workshop: upload, replay and private detail") {
     const HttpReply own = Curl("GET", "/workshop/mods/author:mod",
                                CookieHeader(owner));
     REQUIRE(own.status == 200);
-    CHECK(json::parse(own.body)["versions"].size() == 1);
+    const json own_body = json::parse(own.body);
+    CHECK(own_body["versions"].size() == 1);
+    CHECK(own_body["owner"] == owner.username);
+    CHECK(own_body["user_ids"].is_array());
 
     const HttpReply stranger = Curl("GET", "/workshop/mods/author:mod",
                                     CookieHeader(other));
@@ -351,6 +355,14 @@ TEST_CASE("workshop: whitelist admits only the listed users") {
                CookieHeader(allowed)).status == 200);
     CHECK(Curl("GET", "/workshop/mods/author:whitelist",
                CookieHeader(denied)).status == 404);
+
+    const HttpReply own = Curl("GET", "/workshop/mods/author:whitelist",
+                               CookieHeader(owner));
+    REQUIRE(own.status == 200);
+    const json own_body = json::parse(own.body);
+    REQUIRE(own_body["user_ids"].is_array());
+    CHECK(own_body["user_ids"].size() == 1);
+    CHECK(own_body["user_ids"][0] == allowed_id);
 }
 
 TEST_CASE("workshop: a non-owner cannot update or delete") {

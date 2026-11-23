@@ -156,7 +156,9 @@ bool WorkshopController::Enabled(AppResponse* res) const {
         !Env::Get("WORKSHOP_BUNDLE_KEY", "").empty()) {
         return true;
     }
-    NotFound(res);
+    // INFO: the body separates "feature off" from "not found". Both stay 404,
+    //       so nothing leaks about a hidden mod.
+    WriteJson(res, "404 Not Found", json{{"error", "disabled"}});
     return false;
 }
 
@@ -429,8 +431,27 @@ void WorkshopController::HandleDetail(AppResponse* res, AppRequest* req) {
                                 {"bundle_bytes", version.bundle_bytes},
                                 {"created_s", version.created_s}});
     }
-    json body = ModJson(*mod, mod->owner_user_id == viewer->user_id);
+    const bool owned = mod->owner_user_id == viewer->user_id;
+    json body = ModJson(*mod, owned);
     body["versions"] = std::move(versions);
+    auto owner = db_.QueryOne("SELECT username FROM users WHERE id = ?;",
+                              {mod->owner_user_id});
+    if (owner && owner->has_value()) {
+        body["owner"] = owner->value().Get<std::string>("username");
+    }
+    if (owned) {
+        json user_ids = json::array();
+        auto rows = db_.Query(
+            "SELECT user_id FROM workshop_access WHERE mod_id = ? "
+            "ORDER BY user_id;",
+            {mod_id});
+        if (rows) {
+            for (const DbRow& row : *rows) {
+                user_ids.push_back(row.Get<int>("user_id"));
+            }
+        }
+        body["user_ids"] = std::move(user_ids);
+    }
     WriteJson(res, "200 OK", body);
 }
 
