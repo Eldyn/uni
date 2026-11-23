@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import MarketplaceCard from "$components/shop/MarketplaceCard.svelte";
 import cardSource from "../../components/shop/MarketplaceCard.svelte?raw";
+import { cardFaceTileBox } from "$lib/collection/cardFaceThumb";
+import { cardFaceFitScale } from "$lib/shop/skinGallery";
 import type { CatalogueItem, Loadout } from "$lib/avatar/types";
 
 vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
@@ -193,7 +195,7 @@ describe("MarketplaceCard card face", () => {
 			})
 		);
 
-		const face = document.querySelector(".marketplace-face .skin-face");
+		const face = document.querySelector(".marketplace-card-art .skin-face");
 		expect(face?.getAttribute("data-face")).toBe("7");
 		expect(face?.innerHTML).toContain("/assets/cards/skins/midnight/7.png");
 		expect(face?.innerHTML).toContain("/assets/cards/skins/midnight/border.png");
@@ -216,6 +218,94 @@ describe("MarketplaceCard card face", () => {
 	});
 });
 
+describe("MarketplaceCard card fit", () => {
+	const TILE = 200;
+	const FOOTER = 50;
+
+	it("fits a card on both axes inside the area above the footer", () => {
+		const free = cardFaceFitScale(TILE, TILE - FOOTER);
+		const whole = cardFaceFitScale(TILE, TILE);
+
+		expect(whole).toBe(3);
+		expect(free).toBe(2);
+
+		const box = cardFaceTileBox(free);
+		expect(box.height).toBeLessThanOrEqual(TILE - FOOTER);
+		expect(box.width).toBeLessThanOrEqual(TILE);
+	});
+
+	it("reserves the footer under the card instead of letting it cover the art", () => {
+		const { container } = renderCard(
+			makeItem({
+				id: "uni:midnight",
+				slot: "card_face",
+				asset: { kind: "still", path: "cards/skins/midnight" }
+			})
+		);
+
+		const art = container.querySelector<HTMLElement>(".marketplace-card-art");
+		expect(art?.getAttribute("style")).toContain("--card-footer");
+		expect(cardSource).toMatch(/bind:clientHeight=\{footerHeight\}/);
+
+		const rule = cssBlock(cardSource, ".marketplace-card-art");
+		expect(rule).toMatch(/inset:\s*0 0 var\(--card-footer/);
+		expect(rule).toMatch(/place-items:\s*center/);
+	});
+
+	it("draws the composed face at a whole pixel scale, not by width only", () => {
+		renderCard(
+			makeItem({
+				id: "uni:midnight",
+				slot: "card_face",
+				asset: { kind: "still", path: "cards/skins/midnight" }
+			})
+		);
+
+		const face = document.querySelector<HTMLElement>(".marketplace-card-art .skin-face");
+		const style = face?.getAttribute("style") ?? "";
+		const width = Number(style.match(/width:\s*(\d+)px/)?.[1]);
+		const height = Number(style.match(/height:\s*(\d+)px/)?.[1]);
+		expect(height / width).toBeCloseTo(60 / 43);
+		expect(cardSource).toMatch(/cardFaceFitScale\(artWidth/);
+		expect(cardSource).not.toMatch(/cardFaceTileScale/);
+	});
+
+	it("draws a card back as a contained card above the footer", () => {
+		const { container } = renderCard(
+			makeItem({
+				id: "uni:stars",
+				slot: "card_back",
+				asset: { kind: "still", path: "cards/backs/stars.png" }
+			})
+		);
+
+		const art = container.querySelector<HTMLImageElement>(".marketplace-card-art img");
+		expect(art?.getAttribute("src")).toBe("/assets/cards/backs/stars.png");
+		expect(art?.getAttribute("style")).toContain("width: 43px");
+		expect(art?.getAttribute("style")).toContain("height: 60px");
+		expect(container.querySelector(".marketplace-art-image")).toBeNull();
+
+		const rule = cssBlock(cardSource, ".marketplace-card-art-image");
+		expect(rule).toMatch(/object-fit:\s*contain/);
+		expect(rule).not.toMatch(/object-fit:\s*cover/);
+		expect(rule).toMatch(/image-rendering:\s*pixelated/);
+	});
+
+	it("draws the base back when a card back has no poster", () => {
+		const { container } = renderCard(
+			makeItem({
+				id: "uni:backless",
+				slot: "card_back",
+				asset: { kind: "still", path: "" }
+			})
+		);
+
+		expect(
+			container.querySelector<HTMLImageElement>(".marketplace-card-art img")?.getAttribute("src")
+		).toBe("/assets/cards/back.png");
+	});
+});
+
 describe("MarketplaceCard table art", () => {
 	it.each(["background", "playmat"] as const)("bleeds a %s art to the tile edges", (slot) => {
 		const { container } = renderCard(
@@ -229,7 +319,7 @@ describe("MarketplaceCard table art", () => {
 		expect(container.querySelector(".marketplace-art-image")).toHaveClass("full-bleed-art");
 	});
 
-	it("keeps a card back contained with its margin", () => {
+	it("keeps a card back out of the full-bleed table rule", () => {
 		const { container } = renderCard(
 			makeItem({
 				id: "uni:card_back_x",
@@ -238,7 +328,8 @@ describe("MarketplaceCard table art", () => {
 			})
 		);
 
-		expect(container.querySelector(".marketplace-art-image")).not.toHaveClass("full-bleed-art");
+		expect(container.querySelector(".marketplace-art-image")).toBeNull();
+		expect(container.querySelector(".marketplace-card-art")).not.toBeNull();
 	});
 
 	it("draws table art with no inset and keeps pixel art crisp", () => {
