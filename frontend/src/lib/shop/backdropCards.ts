@@ -7,7 +7,7 @@
  * trail samples are the same pose function evaluated a few frames back.
  */
 
-import { BACKDROP_FACE_DEFAULT_COUNT } from "$lib/shop/cardFaceAtlas";
+import { BACKDROP_FACE_BODY_ASPECT, BACKDROP_FACE_DEFAULT_COUNT } from "$lib/shop/cardFaceAtlas";
 import { BACKDROP_MAX_FPS } from "$lib/shop/backdropTiming";
 
 /** Cards drawn at once. Must match the shader's CARD_COUNT. */
@@ -16,8 +16,8 @@ export const BACKDROP_CARD_COUNT = 11;
 /** Magnetic poles the cards orbit. */
 export const BACKDROP_POLE_COUNT = 4;
 
-/** Card back aspect: the shipped back.png is 43x60. */
-export const BACKDROP_CARD_ASPECT = 43 / 60;
+/** Card body aspect: the painted face inside an 86x120 atlas cell is 70x104. */
+export const BACKDROP_CARD_ASPECT = BACKDROP_FACE_BODY_ASPECT;
 
 /** Trailing ghost samples, one per trail step. */
 export const BACKDROP_TRAIL_SAMPLES = 4;
@@ -386,8 +386,44 @@ export function backdropCardPoses(
 }
 
 /**
+ * Orbit ellipse uniforms: per card `(pole x, pole y, major, minor)` in device
+ * px, used by the shader to draw the thin field lines behind the cards.
+ */
+export function backdropOrbitUniforms(
+	timeSeconds: number,
+	widthPx: number,
+	heightPx: number
+): Float32Array {
+	const { width, height } = numericSize(widthPx, heightPx);
+	const time = Number.isFinite(timeSeconds) ? timeSeconds : 0;
+	const poles = backdropPoles(time, width, height);
+	const orbits = new Float32Array(BACKDROP_POLE_COUNT * 4);
+	const representative: number[] = new Array(BACKDROP_POLE_COUNT).fill(-1);
+
+	for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
+		const orbit = backdropCardOrbit(index, width, height);
+		if (representative[orbit.poleIndex] === -1) {
+			representative[orbit.poleIndex] = index;
+		}
+	}
+
+	for (let poleIndex = 0; poleIndex < BACKDROP_POLE_COUNT; poleIndex += 1) {
+		const index = representative[poleIndex];
+		const pole = poles[poleIndex];
+		const offset = poleIndex * 4;
+		const orbit = index >= 0 ? backdropCardOrbit(index, width, height) : null;
+		orbits[offset] = pole.x;
+		orbits[offset + 1] = pole.y;
+		orbits[offset + 2] = orbit ? orbit.major : 1;
+		orbits[offset + 3] = orbit ? orbit.minor : 1;
+	}
+
+	return orbits;
+}
+
+/**
  * One pose per trail sample and card: `(centre x, centre y, cos, sin)`.
- * The samples are the same pose function at `t - k * BACKDROP_TRAIL_LAG_S`, so the trail
+ * The samples are the same pose function at `t - k / 30 s`, so the trail
  * follows the orbit instead of a straight tangent.
  */
 export function backdropTrailPoses(

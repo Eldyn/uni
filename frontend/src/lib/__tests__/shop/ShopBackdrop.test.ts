@@ -39,6 +39,8 @@ function fakeWebgl2() {
 	const uniform1i = vi.fn();
 	const uniform4fv = vi.fn();
 	const uniform2fv = vi.fn();
+	const uniform2f = vi.fn();
+	const uniform4f = vi.fn();
 	const texImage2D = vi.fn();
 	const deleteTexture = vi.fn();
 	const getUniformLocation = vi.fn((_program: unknown, name: string) => ({ name }));
@@ -52,6 +54,7 @@ function fakeWebgl2() {
 		TEXTURE_2D: 3553,
 		TEXTURE0: 33984,
 		TEXTURE1: 33985,
+		TEXTURE2: 33986,
 		RGBA: 6408,
 		UNSIGNED_BYTE: 5121,
 		TEXTURE_MIN_FILTER: 10241,
@@ -83,8 +86,9 @@ function fakeWebgl2() {
 		getUniformLocation,
 		uniform1f,
 		uniform1i,
-		uniform2f: vi.fn(),
+		uniform2f,
 		uniform3f: vi.fn(),
+		uniform4f,
 		uniform4fv,
 		uniform2fv,
 		viewport: vi.fn(),
@@ -106,6 +110,8 @@ function fakeWebgl2() {
 		uniform1i,
 		uniform4fv,
 		uniform2fv,
+		uniform2f,
+		uniform4f,
 		texImage2D,
 		deleteTexture,
 		getUniformLocation
@@ -268,13 +274,13 @@ describe("ShopBackdrop", () => {
 
 		expect(fake.drawArrays).toHaveBeenCalledTimes(1);
 		expect(requestAnimationFrame).not.toHaveBeenCalled();
-		const poses = backdropCardPoses(BACKDROP_STILL_TIME_S, 1440, 900);
+		const poses = backdropCardPoses(BACKDROP_STILL_TIME_S, 864, 540);
 		expect(Array.from(vectorValues(fake.uniform4fv, "uCards[0]") ?? [])).toEqual(
 			Array.from(poses.cards)
 		);
-		const trail = backdropTrailPoses(BACKDROP_STILL_TIME_S, 1440, 900);
+		const trail = backdropTrailPoses(BACKDROP_STILL_TIME_S, 864, 540);
 		expect(Array.from(vectorValues(fake.uniform4fv, "uTrail[0]") ?? [])).toEqual(Array.from(trail));
-		expect(uniformValues(fake.uniform1f, "uTrailLimit")).toEqual([270]);
+		expect(uniformValues(fake.uniform1f, "uTrailLimit")).toEqual([162]);
 	});
 
 	it("draws one still frame on a slow-update display", () => {
@@ -289,7 +295,7 @@ describe("ShopBackdrop", () => {
 		expect(requestAnimationFrame).not.toHaveBeenCalled();
 	});
 
-	it("draws at most 12 frames per second", () => {
+	it("draws at most 30 frames per second", () => {
 		const fake = fakeWebgl2();
 		mockContext(fake.gl);
 
@@ -299,10 +305,10 @@ describe("ShopBackdrop", () => {
 
 		frameCallback?.(1000);
 		frameCallback?.(1010);
-		frameCallback?.(1083);
-		frameCallback?.(1084);
-		frameCallback?.(1167);
-		frameCallback?.(1168);
+		frameCallback?.(1033);
+		frameCallback?.(1034);
+		frameCallback?.(1067);
+		frameCallback?.(1068);
 
 		expect(fake.drawArrays).toHaveBeenCalledTimes(3);
 	});
@@ -325,6 +331,16 @@ describe("ShopBackdrop", () => {
 				"uCardFaces",
 				"uFaceCount",
 				"uFaceMask",
+				"uFaceUvRect",
+				"uHole",
+				"uHasHole",
+				"uHoleCenter",
+				"uHoleHalfSize",
+				"uHoleRotation",
+				"uHoleGlowRadius",
+				"uHoleGlowShare",
+				"uOrbits[0]",
+				"uFieldLineShare",
 				"uCards[0]",
 				"uCardMotion[0]",
 				"uCardSize[0]",
@@ -350,6 +366,54 @@ describe("ShopBackdrop", () => {
 		expect(fake.uniform1i).toHaveBeenCalledWith(expect.objectContaining({ name: "uCardFaces" }), 1);
 	});
 
+	it("binds the hole sprite to unit 2", () => {
+		const fake = fakeWebgl2();
+		const images = stubImages();
+		mockContext(fake.gl);
+
+		render(ShopBackdrop, { props: {} });
+		flushSync();
+
+		expect(fake.gl.activeTexture).toHaveBeenCalledWith(fake.gl.TEXTURE2);
+		expect(fake.uniform1i).toHaveBeenCalledWith(expect.objectContaining({ name: "uHole" }), 2);
+		images[2].onload?.();
+		frameCallback?.(0);
+		expect(uniformValues(fake.uniform1f, "uHasHole")).toEqual([1]);
+	});
+
+	it("sends the face body rect, orbit ellipses and hole state", () => {
+		const fake = fakeWebgl2();
+		const images = stubImages();
+		mockContext(fake.gl);
+
+		render(ShopBackdrop, { props: {} });
+		flushSync();
+		images[1].onload?.();
+		frameCallback?.(0);
+
+		const uv = fake.uniform4f.mock.calls
+			.find(([location]) => (location as { name: string }).name === "uFaceUvRect")
+			?.slice(1) as number[];
+		expect(uv[0]).toBeCloseTo(8 / 86);
+		expect(uv[1]).toBeCloseTo(8 / 120);
+		expect(uv[2]).toBeCloseTo(70 / 86);
+		expect(uv[3]).toBeCloseTo(104 / 120);
+
+		const orbits = vectorValues(fake.uniform4fv, "uOrbits[0]");
+		expect(orbits).toHaveLength(4 * 4);
+		expect(orbits?.[2]).toBeGreaterThan(0);
+		expect(orbits?.[3]).toBeGreaterThan(0);
+
+		const field = uniformValues(fake.uniform1f, "uFieldLineShare");
+		expect(field.at(-1)).toBeCloseTo(0.32);
+
+		const centers = fake.uniform2f.mock.calls.filter(
+			([location]) => (location as { name: string }).name === "uHoleCenter"
+		);
+		expect(centers.length).toBeGreaterThan(0);
+		expect(centers.at(-1)?.[1]).toBeGreaterThan(0);
+	});
+
 	it("loads the committed face atlas and reports the mask", () => {
 		const fake = fakeWebgl2();
 		const images = stubImages();
@@ -358,8 +422,9 @@ describe("ShopBackdrop", () => {
 		render(ShopBackdrop, { props: {} });
 		flushSync();
 
-		expect(images).toHaveLength(2);
+		expect(images).toHaveLength(3);
 		expect(images[1].src).toBe("/assets/cards/backdrop/faces.png");
+		expect(images[2].src).toBe("/assets/cards/backdrop/black_hole.png");
 		frameCallback?.(0);
 		expect(uniformValues(fake.uniform1i, "uFaceMask")[0]).toBe(0);
 
@@ -379,7 +444,7 @@ describe("ShopBackdrop", () => {
 		flushSync();
 
 		images[1].onerror?.();
-		const fallback = images.slice(2);
+		const fallback = images.slice(3);
 		expect(fallback.map((image) => image.src)).toEqual(
 			Array.from({ length: 10 }, (_, face) => `/assets/cards/${face}.png`)
 		);
@@ -402,7 +467,7 @@ describe("ShopBackdrop", () => {
 		flushSync();
 
 		images[1].onerror?.();
-		const fallback = images.slice(2);
+		const fallback = images.slice(3);
 		fallback.forEach((image, face) => {
 			if (face === 4) image.onerror?.();
 			else image.onload?.();
@@ -537,7 +602,7 @@ describe("ShopBackdrop", () => {
 		expect(uniformValues(fake.uniform1f, "uShade")).toEqual([0.15]);
 	});
 
-	it("renders at CSS pixels on a 1x display", () => {
+	it("renders at 0.6 CSS pixels on a 1x display", () => {
 		mockContext(fakeWebgl2().gl);
 		mockPaneBox(1440, 900);
 
@@ -545,8 +610,8 @@ describe("ShopBackdrop", () => {
 		flushSync();
 
 		const canvas = container.querySelector("canvas");
-		expect(canvas?.width).toBe(1440);
-		expect(canvas?.height).toBe(900);
+		expect(canvas?.width).toBe(864);
+		expect(canvas?.height).toBe(540);
 	});
 
 	it("caps the backing store at the pixel ratio limit", () => {
@@ -558,8 +623,8 @@ describe("ShopBackdrop", () => {
 		flushSync();
 
 		const canvas = container.querySelector("canvas");
-		expect(canvas?.width).toBe(2160);
-		expect(canvas?.height).toBe(1350);
+		expect(canvas?.width).toBe(864);
+		expect(canvas?.height).toBe(540);
 	});
 
 	it("cancels the loop, releases the context and deletes the texture on destroy", () => {
