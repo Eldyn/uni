@@ -292,6 +292,49 @@ describe("ItemView preview modes", () => {
 		expect(container.querySelector(".item-stage")?.getAttribute("data-wide")).toBe("true");
 	});
 
+	it("draws the name behind the art in Art mode and keeps one accessible name", async () => {
+		const playmat = {
+			...cardFaceItem(),
+			id: "uni:playmat_dusk",
+			slot: "playmat",
+			name: "Dusk",
+			asset: { kind: "still", path: "playmat/dusk.png" }
+		} as CatalogueItem;
+		const { container } = renderView(playmat);
+
+		await fireEvent.click(screen.getByRole("radio", { name: "Art" }));
+
+		const headings = screen.getAllByRole("heading", { level: 2 });
+		expect(headings).toHaveLength(1);
+		expect(headings[0]).toHaveClass("sr-only");
+		const title = container.querySelector(".stage-title");
+		expect(title?.textContent?.trim()).toBe("Dusk");
+		expect(title?.getAttribute("aria-hidden")).toBe("true");
+		const section = container.querySelector(".item-view");
+		expect(section?.getAttribute("aria-labelledby")).toBe(headings[0].id);
+		expect(section?.hasAttribute("aria-label")).toBe(false);
+	});
+
+	it("draws the gallery title behind a card face in Art mode", async () => {
+		const { container } = renderView(cardFaceItem());
+
+		await fireEvent.click(screen.getByRole("radio", { name: "Art" }));
+
+		expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(1);
+		const titles = container.querySelectorAll(".gallery-title");
+		expect(titles).toHaveLength(1);
+		expect(titles[0].textContent?.trim()).toBe("Neon");
+		expect(container.querySelector(".stage-title")).toBeNull();
+	});
+
+	it("keeps the visible name in the info column outside Art mode", () => {
+		const { container } = renderView(catalogueItem("uni:eyes_wide"));
+
+		const heading = screen.getByRole("heading", { level: 2 });
+		expect(heading).not.toHaveClass("sr-only");
+		expect(container.querySelector(".stage-title")).toBeNull();
+	});
+
 	it("shows a rule set's mods without a stage or a mode toggle", () => {
 		const { container } = renderView(ruleSetItem());
 

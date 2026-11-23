@@ -144,4 +144,56 @@ describe("CardSkinGallery", () => {
 		expect(rule).toMatch(/min-height:\s*44px/);
 		expect(gallerySource).toMatch(/prefers-reduced-motion/);
 	});
+
+	it("styles the face row with the accented scrollbar, hidden for chips", () => {
+		const { container } = renderGallery(skin("cards/skins/midnight"));
+		const row = container.querySelector(".gallery-row");
+
+		expect(row?.classList.contains("scrollbar-accent")).toBe(true);
+		const rowRule = gallerySource.match(/\n\t\.gallery-row\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(rowRule).not.toMatch(/scrollbar-width/);
+		expect(gallerySource).toMatch(
+			/\.gallery-row\[data-style="chips"\]\s*\{[^}]*scrollbar-width:\s*none/
+		);
+	});
+
+	it("draws the skin name as a backdrop behind the large card", () => {
+		const { container } = renderGallery(skin("cards/skins/midnight"));
+
+		const title = container.querySelector(".gallery-title");
+		expect(title?.textContent?.trim()).toBe("Test");
+		expect(title?.getAttribute("aria-hidden")).toBe("true");
+		expect(container.querySelectorAll(".gallery-title")).toHaveLength(1);
+		expect(gallerySource).toMatch(
+			/\.gallery-title\s*\{[^}]*color:\s*color-mix\(in srgb, var\(--backdrop-text\)/
+		);
+		expect(gallerySource).toMatch(/\.gallery-title\s*\{[^}]*font-family:\s*var\(--font-heading\)/);
+	});
+
+	it("expands the gallery in place and closes on Escape with focus back on the control", async () => {
+		const { container } = renderGallery(skin("cards/skins/midnight"));
+		const gallery = container.querySelector<HTMLElement>(".skin-gallery")!;
+		const control = screen.getByRole("button", { name: /^Fullscreen/ });
+
+		await fireEvent.click(control);
+
+		expect(gallery.classList.contains("is-fullscreen")).toBe(true);
+		expect(control.getAttribute("aria-expanded")).toBe("true");
+		expect(document.activeElement).toBe(control);
+		expect(container.querySelectorAll(".skin-gallery")).toHaveLength(1);
+
+		await fireEvent.keyDown(window, { key: "Escape" });
+
+		expect(gallery.classList.contains("is-fullscreen")).toBe(false);
+		expect(control.getAttribute("aria-expanded")).toBe("false");
+		expect(document.activeElement).toBe(control);
+	});
+
+	it("leaves the control out when the gallery is decorative", () => {
+		render(CardSkinGallery, {
+			props: { asset: skin("cards/skins/midnight").asset, itemName: "Test", controls: false }
+		});
+
+		expect(screen.queryByRole("button", { name: /Fullscreen/ })).toBeNull();
+	});
 });

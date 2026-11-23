@@ -11,6 +11,7 @@
 	import { BOB_LOOP_MS, bobDelayMs } from "$components/common/AvatarSprite.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import CardSkinGallery from "$components/shop/CardSkinGallery.svelte";
+	import FullscreenPreview from "$components/shop/FullscreenPreview.svelte";
 	import LazyGamePreviewStage from "$components/shop/LazyGamePreviewStage.svelte";
 	import type { ArtBounds } from "$lib/avatar/artBounds";
 	import { loadItemArtBounds } from "$lib/avatar/artBoundsLoader";
@@ -38,7 +39,8 @@
 		owned,
 		mode,
 		wide = false,
-		decorative = false
+		decorative = false,
+		backdropTitle = null
 	}: {
 		item: CatalogueItem;
 		/** The viewer's saved look: the on-me preview wears the item on it. */
@@ -49,6 +51,9 @@
 		wide?: boolean;
 		/** Drawn inside a control that owns the name: no role, label or clicks. */
 		decorative?: boolean;
+		/** The item name drawn behind the art. The caller keeps the one
+		 *  accessible heading; this layer is decorative. */
+		backdropTitle?: string | null;
 	} = $props();
 
 	const baked = createBakedAvatar();
@@ -83,6 +88,22 @@
 	/** The art mode of a card face skin draws its gallery, which names itself. */
 	const skinGallery = $derived(posterUrl !== null && item.slot === "card_face" && !decorative);
 	const unnamedStage = $derived(decorative || mode === "game" || skinGallery);
+	/** A tile has no fullscreen control; a real preview stage always has one. */
+	const showControls = $derived(!decorative);
+	/** The gallery draws its own watermark, so only the plain art gets this one. */
+	const artTitle = $derived(skinGallery ? null : backdropTitle);
+	/** Large, but scaled down by the stage so it never reaches the controls. */
+	const titleSize = $derived(Math.round(Math.min(140, Math.max(22, stageWidth * 0.17))));
+
+	let fullscreen = $state(false);
+	let shownMode = $state<PreviewMode | null>(null);
+
+	$effect(() => {
+		if (shownMode === mode) return;
+		const firstRun = shownMode === null;
+		shownMode = mode;
+		if (!firstRun) fullscreen = false;
+	});
 
 	const isolated = $derived(mode === "isolated" ? isolatedLoadout(item, getCatalogue()) : null);
 	const bakeLoadout = $derived.by((): Loadout | null => {
@@ -142,45 +163,65 @@
 
 <div
 	class="item-stage"
+	class:is-fullscreen={fullscreen}
 	data-mode={mode}
 	data-wide={wide || mode === "game" ? "true" : undefined}
 	data-decorative={decorative ? "true" : undefined}
-	role={unnamedStage ? undefined : "img"}
-	aria-label={unnamedStage ? undefined : stageLabel}
 	aria-hidden={decorative ? "true" : undefined}
 	bind:clientWidth={stageWidth}
 >
 	{#if mode === "game" && !decorative}
-		<LazyGamePreviewStage override={gameOverride} posterUrl={cosmeticArt} label={gameLabel} />
+		<LazyGamePreviewStage
+			override={gameOverride}
+			posterUrl={cosmeticArt}
+			label={gameLabel}
+			controls={showControls}
+		/>
 	{:else if skinGallery}
 		<CardSkinGallery asset={item.asset} {itemName} />
-	{:else if posterUrl}
-		<img
-			class="stage-poster"
-			src={posterUrl}
-			alt=""
-			aria-hidden="true"
-			onerror={() => (failedId = item.id)}
-		/>
-	{:else if baked.url && boundsReady}
-		<div
-			class="stage-sprite"
-			data-scale={pixel}
-			aria-hidden="true"
-			style="
-				--strip-width: {FRAME_COUNT * spriteSize}px;
-				width: {spriteSize}px;
-				height: {spriteSize}px;
-				transform: translate({offsetX}px, {offsetY}px);
-				background-image: url('{baked.url}');
-				background-size: {FRAME_COUNT * spriteSize}px {spriteSize}px;
-				animation-duration: {BOB_LOOP_MS}ms;
-				animation-timing-function: steps({FRAME_COUNT});
-				animation-delay: {delayMs}ms;
-			"
-		></div>
 	{:else}
-		<div class="stage-skeleton" aria-hidden="true"></div>
+		<div
+			class="stage-art"
+			role={unnamedStage ? undefined : "img"}
+			aria-label={unnamedStage ? undefined : stageLabel}
+		>
+			{#if artTitle}
+				<span class="stage-title" aria-hidden="true" style="font-size: {titleSize}px">
+					{artTitle}
+				</span>
+			{/if}
+			{#if posterUrl}
+				<img
+					class="stage-poster"
+					src={posterUrl}
+					alt=""
+					aria-hidden="true"
+					onerror={() => (failedId = item.id)}
+				/>
+			{:else if baked.url && boundsReady}
+				<div
+					class="stage-sprite"
+					data-scale={pixel}
+					aria-hidden="true"
+					style="
+						--strip-width: {FRAME_COUNT * spriteSize}px;
+						width: {spriteSize}px;
+						height: {spriteSize}px;
+						transform: translate({offsetX}px, {offsetY}px);
+						background-image: url('{baked.url}');
+						background-size: {FRAME_COUNT * spriteSize}px {spriteSize}px;
+						animation-duration: {BOB_LOOP_MS}ms;
+						animation-timing-function: steps({FRAME_COUNT});
+						animation-delay: {delayMs}ms;
+					"
+				></div>
+			{:else}
+				<div class="stage-skeleton" aria-hidden="true"></div>
+			{/if}
+		</div>
+		{#if showControls}
+			<FullscreenPreview bind:open={fullscreen} label={stageLabel} />
+		{/if}
 	{/if}
 </div>
 
@@ -213,10 +254,63 @@
 		pointer-events: none;
 	}
 
+	/* INFO: the art sits above the name; the name is part of the stage
+	   backdrop, only a step brighter than the panel, never a foreground
+	   label. The fullscreen control is outside this layer, so it stays on
+	   top of both. */
+	.stage-art {
+		position: absolute;
+		inset: 0;
+		z-index: 1;
+	}
+
+	.stage-title {
+		position: absolute;
+		inset: 18% 12%;
+		z-index: 0;
+		display: grid;
+		place-items: center;
+		overflow: hidden;
+		font-family: var(--font-heading);
+		font-weight: 500;
+		line-height: 0.95;
+		letter-spacing: 0.02em;
+		text-align: center;
+		text-wrap: balance;
+		overflow-wrap: anywhere;
+		color: color-mix(in srgb, var(--backdrop-text) 32%, transparent);
+		pointer-events: none;
+		user-select: none;
+	}
+
+	/* INFO: a full-viewport preview is the same element, so a live game
+	   stage keeps one canvas and one lease; the ring of page colour covers
+	   the shop behind it. */
+	.item-stage.is-fullscreen {
+		position: fixed;
+		inset: 0;
+		z-index: 200;
+		margin: auto;
+		width: min(100vw, 100vh);
+		height: min(100vw, 100vh);
+		width: min(100vw, 100dvh);
+		height: min(100vw, 100dvh);
+		border: none;
+		box-shadow: 0 0 0 100vmax var(--bg);
+	}
+
+	.item-stage.is-fullscreen[data-wide="true"] {
+		width: min(100vw, calc(100vh * 4 / 3));
+		height: min(75vw, 100vh);
+		width: min(100vw, calc(100dvh * 4 / 3));
+		height: min(75vw, 100dvh);
+	}
+
 	.stage-sprite {
 		position: absolute;
 		top: 0;
 		left: 0;
+		z-index: 1;
 		background-repeat: no-repeat;
 		background-position-x: 0;
 		image-rendering: pixelated;
@@ -236,6 +330,7 @@
 	.stage-poster {
 		position: absolute;
 		inset: 0;
+		z-index: 1;
 		width: 100%;
 		height: 100%;
 		padding: 8%;
@@ -247,6 +342,7 @@
 	.stage-skeleton {
 		position: absolute;
 		inset: 0;
+		z-index: 1;
 		background: color-mix(in srgb, var(--surface) 60%, transparent);
 	}
 
