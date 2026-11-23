@@ -51,6 +51,7 @@ function fakeWebgl2() {
 		LINK_STATUS: 35714,
 		TEXTURE_2D: 3553,
 		TEXTURE0: 33984,
+		TEXTURE1: 33985,
 		RGBA: 6408,
 		UNSIGNED_BYTE: 5121,
 		TEXTURE_MIN_FILTER: 10241,
@@ -111,13 +112,22 @@ function fakeWebgl2() {
 	};
 }
 
-function mockContext(gl: WebGL2RenderingContext | null): void {
+function mockContext(
+	gl: WebGL2RenderingContext | null,
+	options: { draw2d?: boolean } = {}
+): { drawImage: ReturnType<typeof vi.fn> } {
+	const drawImage = vi.fn();
 	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
 		this: HTMLCanvasElement,
 		type: string
 	) {
-		return type === "webgl2" ? gl : null;
+		if (type === "webgl2") return gl;
+		if (type === "2d" && options.draw2d !== false) {
+			return { drawImage } as unknown as CanvasRenderingContext2D;
+		}
+		return null;
 	} as unknown as HTMLCanvasElement["getContext"]);
+	return { drawImage };
 }
 
 function setMatchingQueries(matching: string[]): void {
@@ -152,6 +162,8 @@ interface FakeImageInstance {
 	onerror: (() => void) | null;
 	decoding: string;
 	src: string;
+	width: number;
+	height: number;
 }
 
 /** Captures every `new Image()` so a test can fire load or error. */
@@ -162,6 +174,8 @@ function stubImages(): FakeImageInstance[] {
 		onerror: (() => void) | null = null;
 		decoding = "";
 		src = "";
+		width = 860;
+		height = 120;
 		constructor() {
 			created.push(this);
 		}
@@ -305,6 +319,8 @@ describe("ShopBackdrop", () => {
 				"uShade",
 				"uCardBack",
 				"uHasCardBack",
+				"uCardFaces",
+				"uFaceMask",
 				"uCards[0]",
 				"uCardMotion[0]",
 				"uCardSize[0]"
@@ -315,7 +331,7 @@ describe("ShopBackdrop", () => {
 		}
 	});
 
-	it("binds the card back texture to unit 0", () => {
+	it("binds the back to unit 0 and the face atlas to unit 1", () => {
 		const fake = fakeWebgl2();
 		mockContext(fake.gl);
 
@@ -323,7 +339,96 @@ describe("ShopBackdrop", () => {
 		flushSync();
 
 		expect(fake.gl.activeTexture).toHaveBeenCalledWith(fake.gl.TEXTURE0);
+		expect(fake.gl.activeTexture).toHaveBeenCalledWith(fake.gl.TEXTURE1);
 		expect(fake.uniform1i).toHaveBeenCalledWith(expect.objectContaining({ name: "uCardBack" }), 0);
+		expect(fake.uniform1i).toHaveBeenCalledWith(expect.objectContaining({ name: "uCardFaces" }), 1);
+	});
+
+	it("loads the committed face atlas and reports the mask", () => {
+		const fake = fakeWebgl2();
+		const images = stubImages();
+		mockContext(fake.gl);
+
+		render(ShopBackdrop, { props: {} });
+		flushSync();
+
+		expect(images).toHaveLength(2);
+		expect(images[1].src).toBe("/assets/cards/backdrop/faces.png");
+		frameCallback?.(0);
+		expect(uniformValues(fake.uniform1i, "uFaceMask")[0]).toBe(0);
+
+		images[1].onload?.();
+		frameCallback?.(1000);
+
+		expect(uniformValues(fake.uniform1i, "uFaceMask").at(-1)).toBe(1023);
+	});
+
+	it("composes the per-face files when the atlas fails", () => {
+		const fake = fakeWebgl2();
+		const images = stubImages();
+		const { drawImage } = mockContext(fake.gl);
+
+		render(ShopBackdrop, { props: {} });
+		flushSync();
+
+		images[1].onerror?.();
+		const fallback = images.slice(2);
+		expect(fallback.map((image) => image.src)).toEqual(
+			Array.from({ length: 10 }, (_, face) => `/assets/cards/${face}.png`)
+		);
+
+		frameCallback?.(0);
+		for (const image of fallback) image.onload?.();
+		frameCallback?.(1000);
+
+		expect(drawImage).toHaveBeenCalledTimes(10);
+		expect(uniformValues(fake.uniform1i, "uFaceMask").at(-1)).toBe(1023);
+	});
+
+	it("keeps a failed fallback face out of the mask", () => {
+		const fake = fakeWebgl2();
+		const images = stubImages();
+		mockContext(fake.gl);
+
+		render(ShopBackdrop, { props: {} });
+		flushSync();
+
+		images[1].onerror?.();
+		const fallback = images.slice(2);
+		fallback.forEach((image, face) => {
+			if (face === 4) image.onerror?.();
+			else image.onload?.();
+		});
+		frameCallback?.(0);
+
+		expect(uniformValues(fake.uniform1i, "uFaceMask").at(-1)).toBe(1023 & ~(1 << 4));
+	});
+
+	it("keeps the procedural faces without a 2D atlas context", () => {
+		const fake = fakeWebgl2();
+		const images = stubImages();
+		mockContext(fake.gl, { draw2d: false });
+
+		render(ShopBackdrop, { props: {} });
+		flushSync();
+		images[1].onerror?.();
+		frameCallback?.(0);
+
+		expect(uniformValues(fake.uniform1i, "uFaceMask")).toEqual([0]);
+	});
+
+	it("sends one vec4 of card size, face and spare per card", () => {
+		const fake = fakeWebgl2();
+		mockContext(fake.gl);
+
+		render(ShopBackdrop, { props: {} });
+		flushSync();
+		frameCallback?.(0);
+
+		const size = vectorValues(fake.uniform4fv, "uCardSize[0]");
+		expect(size).toHaveLength(11 * 4);
+		expect(size?.[2]).toBeGreaterThanOrEqual(0);
+		expect(size?.[2]).toBeLessThan(10);
 	});
 
 	it("uploads a transparent 1x1 texel before the image arrives", () => {

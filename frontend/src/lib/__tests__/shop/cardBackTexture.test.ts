@@ -6,6 +6,8 @@ interface FakeImageInstance {
 	onerror: (() => void) | null;
 	decoding: string;
 	src: string;
+	width: number;
+	height: number;
 }
 
 function stubImages(): FakeImageInstance[] {
@@ -15,6 +17,8 @@ function stubImages(): FakeImageInstance[] {
 		onerror: (() => void) | null = null;
 		decoding = "";
 		src = "";
+		width = 86;
+		height = 120;
 		constructor() {
 			created.push(this);
 		}
@@ -29,6 +33,8 @@ function fakeContext() {
 	const deleteTexture = vi.fn();
 	const gl = {
 		TEXTURE_2D: 3553,
+		TEXTURE0: 33984,
+		TEXTURE1: 33985,
 		RGBA: 6408,
 		UNSIGNED_BYTE: 5121,
 		TEXTURE_MIN_FILTER: 10241,
@@ -38,6 +44,7 @@ function fakeContext() {
 		NEAREST: 9728,
 		CLAMP_TO_EDGE: 33071,
 		createTexture: vi.fn(() => ({ kind: "texture" })),
+		activeTexture: vi.fn(),
 		bindTexture: vi.fn(),
 		texParameteri,
 		texImage2D,
@@ -80,7 +87,7 @@ describe("loadCardBackTexture", () => {
 		const onReady = vi.fn();
 
 		const handle = loadCardBackTexture(fake.gl, onReady);
-		expect(images[0].src).toBe("/assets/cards/back.png");
+		expect(images[0].src).toBe("/assets/cards/backdrop/back.png");
 
 		images[0].onload?.();
 
@@ -122,6 +129,30 @@ describe("loadCardBackTexture", () => {
 		loadCardBackTexture(fake.gl, () => {}).dispose();
 
 		expect(fake.deleteTexture).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the procedural back when the image has zero size", () => {
+		const images = stubImages();
+		const fake = fakeContext();
+		const onReady = vi.fn();
+
+		const handle = loadCardBackTexture(fake.gl, onReady);
+		images[0].width = 0;
+		images[0].height = 0;
+		images[0].onload?.();
+
+		expect(handle.ready).toBe(false);
+		expect(onReady).not.toHaveBeenCalled();
+		expect(fake.texImage2D).toHaveBeenCalledTimes(1);
+	});
+
+	it("binds to the requested texture unit", () => {
+		stubImages();
+		const fake = fakeContext();
+
+		loadCardBackTexture(fake.gl, () => {}, "/assets/cards/backdrop/back.png", 1);
+
+		expect(fake.gl.activeTexture).toHaveBeenCalledWith(fake.gl.TEXTURE1);
 	});
 
 	it("survives an environment without Image", () => {

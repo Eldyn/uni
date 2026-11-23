@@ -1,11 +1,12 @@
 <!-- The Shop and My Collection backdrop: one WebGL2 canvas that paints cards
      flowing across the pane in the two home colours, dithered on a 2x2
      device-pixel grid (the dim prop fades the cards and never the void), with
-     alpha 1.0. Cards drift, spin and flip between the normal back sprite and
-     a plain face. It renders at CSS-pixel resolution up to the capped DPR, so
-     the cost stays bounded. It sits behind the screen, ignores pointer
-     events, draws at most 12 frames per second, stops while the tab is
-     hidden, and draws one still frame under reduced motion or on a
+     alpha 1.0. Cards travel straight-ish lanes with a slow sway, flip between
+     a face value from the runtime atlas and the normal back sprite, and fade
+     off at every edge. It renders at CSS-pixel resolution up to the capped
+     DPR, so the cost stays bounded. It sits behind the screen, ignores
+     pointer events, draws at most 12 frames per second, stops while the tab
+     is hidden, and draws one still frame under reduced motion or on a
      slow-update display. It is fixed over the pane's measured rect, so it
      covers the whole pane at every scroll offset and never paints over the
      shell chrome. Without WebGL2 the flat base colour of the host is the
@@ -20,7 +21,12 @@
 		prefersStillBackdrop,
 		shouldDrawFrame
 	} from "$lib/shop/backdropTiming";
-	import { loadCardBackTexture, type CardBackTexture } from "$lib/shop/cardBackTexture";
+	import {
+		BACKDROP_CARD_BACK_URL,
+		loadCardBackTexture,
+		type CardBackTexture
+	} from "$lib/shop/cardBackTexture";
+	import { loadCardFaceAtlas, type CardFaceAtlas } from "$lib/shop/cardFaceAtlas";
 	import { HOME_BACKGROUND_BASE_CSS } from "$lib/shaders/homePalette";
 
 	// A full-screen triangle: the vertex shader writes clip space directly, so
@@ -41,12 +47,15 @@ void main() {
 	let canvas: HTMLCanvasElement | null = null;
 	let program: WebGLProgram | null = null;
 	let cardBack: CardBackTexture | null = null;
+	let faceAtlas: CardFaceAtlas | null = null;
 	let uniforms: {
 		base: WebGLUniformLocation | null;
 		hint: WebGLUniformLocation | null;
 		shade: WebGLUniformLocation | null;
 		cardBack: WebGLUniformLocation | null;
 		hasCardBack: WebGLUniformLocation | null;
+		cardFaces: WebGLUniformLocation | null;
+		faceMask: WebGLUniformLocation | null;
 		cards: WebGLUniformLocation | null;
 		motion: WebGLUniformLocation | null;
 		size: WebGLUniformLocation | null;
@@ -145,9 +154,10 @@ void main() {
 		gl.uniform3f(uniforms.hint, ...palette.hint);
 		gl.uniform1f(uniforms.shade, palette.shade);
 		gl.uniform1f(uniforms.hasCardBack, cardBack?.ready ? 1 : 0);
+		gl.uniform1i(uniforms.faceMask, faceAtlas?.mask ?? 0);
 		gl.uniform4fv(uniforms.cards, poses.cards);
 		gl.uniform4fv(uniforms.motion, poses.motion);
-		gl.uniform2fv(uniforms.size, poses.size);
+		gl.uniform4fv(uniforms.size, poses.size);
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 		lastDrawSeconds = timeSeconds;
 	}
@@ -187,6 +197,10 @@ void main() {
 		if (stillFrame && lastDrawSeconds !== null) draw(lastDrawSeconds);
 	}
 
+	function onFaceAtlasReady(): void {
+		if (stillFrame && lastDrawSeconds !== null) draw(lastDrawSeconds);
+	}
+
 	function dispose(): void {
 		stop();
 		resizeObserver?.disconnect();
@@ -197,6 +211,8 @@ void main() {
 		}
 		cardBack?.dispose();
 		cardBack = null;
+		faceAtlas?.dispose();
+		faceAtlas = null;
 		if (gl) {
 			gl.getExtension("WEBGL_lose_context")?.loseContext();
 		}
@@ -244,6 +260,8 @@ void main() {
 				shade: context.getUniformLocation(linked, "uShade"),
 				cardBack: context.getUniformLocation(linked, "uCardBack"),
 				hasCardBack: context.getUniformLocation(linked, "uHasCardBack"),
+				cardFaces: context.getUniformLocation(linked, "uCardFaces"),
+				faceMask: context.getUniformLocation(linked, "uFaceMask"),
 				cards: context.getUniformLocation(linked, "uCards[0]"),
 				motion: context.getUniformLocation(linked, "uCardMotion[0]"),
 				size: context.getUniformLocation(linked, "uCardSize[0]")
@@ -253,8 +271,13 @@ void main() {
 
 			context.activeTexture(context.TEXTURE0);
 			context.uniform1i(uniforms.cardBack, 0);
-			cardBack = loadCardBackTexture(context, onCardBackReady);
+			cardBack = loadCardBackTexture(context, onCardBackReady, BACKDROP_CARD_BACK_URL, 0);
 			context.bindTexture(context.TEXTURE_2D, cardBack.texture);
+
+			context.activeTexture(context.TEXTURE1);
+			context.uniform1i(uniforms.cardFaces, 1);
+			faceAtlas = loadCardFaceAtlas(context, onFaceAtlasReady, { unit: 1 });
+			context.bindTexture(context.TEXTURE_2D, faceAtlas.texture);
 
 			ready = true;
 		} catch {

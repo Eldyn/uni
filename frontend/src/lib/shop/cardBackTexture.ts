@@ -6,11 +6,11 @@
  */
 
 /**
- * The shipped card back. To use a custom grayscale or alpha mask, add the
- * mask under `frontend/public/assets/cards/` and point this at it; the game's
- * own back.png stays untouched.
+ * The committed card back: 86x120, grayscale+alpha, the normal back motif.
+ * Repaint this file (or point this at another grayscale/alpha PNG) to change
+ * the backdrop back; the game's own back.png stays untouched.
  */
-export const BACKDROP_CARD_BACK_URL = "/assets/cards/back.png";
+export const BACKDROP_CARD_BACK_URL = "/assets/cards/backdrop/back.png";
 
 export interface CardBackTexture {
 	readonly texture: WebGLTexture | null;
@@ -28,12 +28,14 @@ export interface CardBackTexture {
 export function loadCardBackTexture(
 	gl: WebGL2RenderingContext,
 	onReady: () => void,
-	url: string = BACKDROP_CARD_BACK_URL
+	url: string = BACKDROP_CARD_BACK_URL,
+	unit = 0
 ): CardBackTexture {
 	const texture = gl.createTexture();
 	let ready = false;
 	let disposed = false;
 
+	gl.activeTexture(gl.TEXTURE0 + unit);
 	gl.bindTexture(gl.TEXTURE_2D, texture);
 	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
 	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -46,6 +48,9 @@ export function loadCardBackTexture(
 		image.decoding = "async";
 		image.onload = () => {
 			if (disposed || !texture) return;
+			// INFO: a zero-size decode is as unusable as a failed request.
+			if (!image.width || !image.height) return;
+			gl.activeTexture(gl.TEXTURE0 + unit);
 			gl.bindTexture(gl.TEXTURE_2D, texture);
 			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
 			ready = true;

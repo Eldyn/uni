@@ -7,39 +7,47 @@
 
 import bayerDither from "$lib/shaders/chunks/bayerDither.glsl?raw";
 import { BACKDROP_CARD_COUNT } from "$lib/shop/backdropCards";
+import { BACKDROP_FACE_COUNT } from "$lib/shop/cardFaceAtlas";
 import { BACKDROP_MAX_FPS } from "$lib/shop/backdropTiming";
 
 /** One animation step, in seconds. The smear trail uses the same step. */
 const FRAME_SECONDS = (1 / BACKDROP_MAX_FPS).toFixed(5);
 
 /**
- * "Card stream": several cards drift across the pane, each with its own
- * velocity, spin and front/back flip. The pose uniforms are computed once
- * per frame on the CPU (see backdropCards.ts); the shader only transforms a
- * pixel into each card's local space, so no trigonometry runs per pixel.
+ * "Card flow": several cards travel straight-ish lanes across the pane, each
+ * with its own slow lateral sway, gentle orientation wobble and independent
+ * front/back flip. The pose uniforms are computed once per frame on the CPU
+ * (see backdropCards.ts), so no trigonometry runs per pixel.
  *
  * Two colours, no blending. The void is always uBase and never dithers.
  * A card face adds uHint through the home 4x4 Bayer matrix on 2x2
  * device-pixel cells, so every canvas pixel is exactly one of the two
  * palette colours and alpha is always 1.
  *
- * The card back is one texture, mapped to the palette by luminance and
- * alpha: dark pixels (the sprite's own outline) stay base, mid tones dither
- * sparsely and light pixels dither densely. The shipped back.png works
- * unchanged, and pointing BACKDROP_CARD_BACK_URL at a grayscale or alpha
- * mask PNG of the same aspect changes the backdrop without touching this
- * shader or the game's back.png. Until the texture loads, or if the URL
- * fails, the procedural back below draws instead.
+ * Faces come from one committed atlas: ten 86x120 grayscale+alpha cells in a
+ * row (BACKDROP_FACE_ATLAS), sampled with the card's deterministic face
+ * value and a small inset so NEAREST never bleeds between cells. Luminance
+ * and alpha choose the hint share, so a white card body dithers densely and
+ * the transparent digit holes stay base. If the atlas fails or has zero
+ * size, the ten base-deck files are composed into the same row at runtime. A
+ * face with no bit in uFaceMask falls back to the plain face field.
+ *
+ * The back is one texture, mapped with a steeper luminance ramp than the
+ * faces: the sprite's own dark outline stays base, the two mid greys become
+ * clearly different dither shares and the bright border is the densest. A
+ * failed back URL draws the procedural back below instead.
  *
  * The flip is a horizontal scale, not a second texture: uCardMotion.w is the
  * signed cosine of the flip phase. A negative value shows the back sprite,
- * a positive value shows the plain face field. The card dither-fades out as
- * it turns edge-on, so a 1px line never pops into view.
+ * a positive value shows the face atlas. The card dither-fades out as it
+ * turns edge-on, so a 1px line never pops into view.
  *
  * Dim: uShade multiplies the whole card field, so a higher dim means a
  * sparser hint dither and fainter cards; it never touches the void. The
  * share is clamped to MAX_HINT_SHARE (10 of 16 Bayer cells), the same
- * contract as the old lattice, so backdrop text keeps its contrast.
+ * contract as the old lattice, so backdrop text keeps its contrast. The
+ * bright end of every ramp is deliberately high so digits and the weave stay
+ * legible at dim 0.45.
  *
  * Smear: the trailing edge samples the card silhouette one and two frames
  * back along the card's own velocity, analytically, and takes the strongest
@@ -52,6 +60,7 @@ export const BACKDROP_FRAGMENT_SOURCE = `#version 300 es
 precision highp float;
 
 const int CARD_COUNT = ${BACKDROP_CARD_COUNT};
+const int FACE_COUNT = ${BACKDROP_FACE_COUNT};
 const float FRAME_S = ${FRAME_SECONDS};
 const int SMEAR_SAMPLES = 2;
 
@@ -60,19 +69,26 @@ uniform vec3 uHint;
 uniform float uShade;
 uniform sampler2D uCardBack;
 uniform float uHasCardBack;
+uniform sampler2D uCardFaces;
+uniform int uFaceMask;
 uniform vec4 uCards[CARD_COUNT];
 uniform vec4 uCardMotion[CARD_COUNT];
-uniform vec2 uCardSize[CARD_COUNT];
+uniform vec4 uCardSize[CARD_COUNT];
 
 out vec4 fragColor;
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 const float FACE_LIGHT = 0.62;
-const float BACK_DARK_LIGHT = 0.34;
-const float BACK_LIGHT_LIGHT = 0.6;
+const float FACE_DARK_LIGHT = 0.2;
+const float FACE_BRIGHT_LIGHT = 1.0;
+const float FACE_LUMA_CUT = 0.2;
+const float FACE_LUMA_FLOOR = 0.22;
+const float FACE_LUMA_CEIL = 0.6;
+const float BACK_DARK_LIGHT = 0.5;
+const float BACK_LIGHT_LIGHT = 1.0;
 const float BACK_LUMA_CUT = 0.14;
-const float BACK_LUMA_FLOOR = 0.16;
-const float BACK_LUMA_CEIL = 0.62;
+const float BACK_LUMA_FLOOR = 0.3;
+const float BACK_LUMA_CEIL = 0.55;
 const float MAX_HINT_SHARE = 0.625;
 const float DITHER_SCALE = 0.5;
 const float CORNER_SHARE = 0.12;
@@ -96,17 +112,34 @@ float proceduralBack(vec2 point, vec2 halfSize) {
 	return frame * FACE_LIGHT + motif * (1.0 - outline) * (1.0 - frame);
 }
 
+bool faceReady(int face) {
+	return ((uFaceMask >> face) & 1) == 1;
+}
+
+float cardFacesLight(vec2 point, vec2 halfSize, int face) {
+	vec2 cardUv = vec2(0.5 + point.x / (2.0 * halfSize.x), 0.5 - point.y / (2.0 * halfSize.y));
+	float atlasX = (float(face) + clamp(cardUv.x, 0.005, 0.995)) / float(FACE_COUNT);
+	vec4 texel = texture(uCardFaces, vec2(atlasX, clamp(cardUv.y, 0.005, 0.995)));
+	float luma = dot(texel.rgb, LUMA);
+	float shape = step(0.5, texel.a) * step(FACE_LUMA_CUT, luma);
+	float level = smoothstep(FACE_LUMA_FLOOR, FACE_LUMA_CEIL, luma);
+	return mix(FACE_DARK_LIGHT, FACE_BRIGHT_LIGHT, level) * shape;
+}
+
 float cardBackLight(vec2 point, vec2 halfSize) {
-	vec2 uv = vec2(0.5) + point / (2.0 * halfSize);
-	vec4 texel = texture(uCardBack, uv);
+	vec2 cardUv = vec2(0.5 + point.x / (2.0 * halfSize.x), 0.5 - point.y / (2.0 * halfSize.y));
+	vec4 texel = texture(uCardBack, clamp(cardUv, 0.005, 0.995));
 	float luma = dot(texel.rgb, LUMA);
 	float shape = step(BACK_LUMA_CUT, luma) * step(0.5, texel.a);
 	float level = smoothstep(BACK_LUMA_FLOOR, BACK_LUMA_CEIL, luma);
 	return mix(BACK_DARK_LIGHT, BACK_LIGHT_LIGHT, level) * shape;
 }
 
-float cardFaceLight(vec2 point, vec2 halfSize, float flip) {
-	if (flip >= 0.0) return FACE_LIGHT;
+float cardFaceLight(vec2 point, vec2 halfSize, int face, float flip) {
+	if (flip >= 0.0) {
+		if (faceReady(face)) return cardFacesLight(point, halfSize, face);
+		return FACE_LIGHT;
+	}
 	if (uHasCardBack > 0.5) return cardBackLight(point, halfSize);
 	return proceduralBack(point, halfSize);
 }
@@ -118,7 +151,9 @@ void main() {
 	for (int index = 0; index < CARD_COUNT; index++) {
 		vec4 pose = uCards[index];
 		vec4 motion = uCardMotion[index];
-		vec2 halfSize = uCardSize[index];
+		vec4 cardSize = uCardSize[index];
+		vec2 halfSize = cardSize.xy;
+		int face = int(cardSize.z + 0.5);
 
 		vec2 delta = pixel - pose.xy;
 		vec2 local = vec2(
@@ -142,10 +177,10 @@ void main() {
 
 		float lit = 0.0;
 		if (boxDistance <= 0.0) {
-			float face = cardFaceLight(point, halfSize, flip);
+			float faceLight = cardFaceLight(point, halfSize, face, flip);
 			float borderWidth = min(halfSize.x, halfSize.y) * BORDER_SHARE;
 			float border = step(0.0, flip) * step(-borderWidth, boxDistance);
-			lit = face * (1.0 - border);
+			lit = faceLight * (1.0 - border);
 		}
 
 		// INFO: only pixels near the silhouette need the trailing samples.
@@ -160,7 +195,7 @@ void main() {
 				float weight = 1.0 - float(lag) / float(SMEAR_SAMPLES + 1);
 				float trail = step(trailDistance, 0.0) * weight;
 				if (trail > 0.0) {
-					lit = max(lit, trail * cardFaceLight(trailPoint, halfSize, flip));
+					lit = max(lit, trail * cardFaceLight(trailPoint, halfSize, face, flip));
 				}
 			}
 		}
