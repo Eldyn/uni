@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { storeNavigation, type AppScreen } from "$stores/navigation.svelte";
+	import { storeNavigation } from "$stores/navigation.svelte";
 	import { storeAuth } from "$stores/auth.svelte";
 	import { storeAvatar } from "$stores/avatar.svelte";
 	import { storeLobby } from "$stores/lobby.svelte";
@@ -12,6 +12,7 @@
 	import TextEffects from "$components/common/TextEffects.svelte";
 	import { acceleratorKey } from "$lib/actions/keyboardAccelerators";
 	import { storeTopbarContent } from "$stores/topbarContent.svelte";
+	import ShopSpaceTabs from "./ShopSpaceTabs.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 
 	const SCREEN_TITLES: Partial<Record<string, () => string>> = {
@@ -22,27 +23,18 @@
 		shop: () => m.shop_title({}, { locale: storeI18n.locale }),
 		wardrobe: () => m.wardrobe_title({}, { locale: storeI18n.locale }),
 		collection: () => m.collection_title({}, { locale: storeI18n.locale }),
+		workshop: () => m.workshop_title({}, { locale: storeI18n.locale }),
 		profile: () => m.profile_title({}, { locale: storeI18n.locale }),
 		stats: () => m.leaderboard_title({}, { locale: storeI18n.locale }),
 		settings: () => m.settings_title({}, { locale: storeI18n.locale })
 	};
 
-	// Shop and My Collection are two tabs of one space; the title flips between them.
-	const TITLE_SWAPS: Partial<Record<AppScreen, AppScreen>> = {
-		shop: "collection",
-		collection: "shop"
-	};
+	// The Shop space's screens share one tab strip; its tabs already name the
+	// screen on the phone layout, so the title there would only crowd them.
+	const SHOP_SPACE_SCREENS = new Set(["shop", "collection", "workshop"]);
 
 	const title = $derived(SCREEN_TITLES[storeNavigation.current]?.() ?? "");
-	const swapTarget = $derived(TITLE_SWAPS[storeNavigation.current]);
-	const swapLabel = $derived(
-		swapTarget
-			? m.title_swap_to(
-					{ target: SCREEN_TITLES[swapTarget]?.() ?? "" },
-					{ locale: storeI18n.locale }
-				)
-			: ""
-	);
+	const isShopSpace = $derived(SHOP_SPACE_SCREENS.has(storeNavigation.current));
 	// The lobby screen promotes its settings control into the topbar on mobile
 	// (the secondary header keeps it on desktop), so the topbar needs to know
 	// when to make room for it.
@@ -80,19 +72,12 @@
 
 <header class="shell-topbar">
 	<div class="shell-topbar-left">
-		{#if swapTarget}
-			<div class="shell-topbar-swap-slot">
-				<button
-					class="shell-topbar-swap pixel-corners"
-					onclick={() => storeNavigation.goto(swapTarget, { replace: true })}
-					title={swapLabel}
-					aria-label={swapLabel}
-				>
-					<i class="pia pixelart-icons-font-arrows-horizontal" aria-hidden="true"></i>
-				</button>
-			</div>
+		{#if isShopSpace}
+			<ShopSpaceTabs />
 		{/if}
-		<h1 class="shell-topbar-title" class:hide-mobile-title={isLobbyScreen}>{title}</h1>
+		<h1 class="shell-topbar-title" class:hide-mobile-title={isLobbyScreen || isShopSpace}>
+			{title}
+		</h1>
 		{#if storeTopbarContent.actions}
 			<div class="shell-topbar-actions">
 				{@render storeTopbarContent.actions()}
@@ -175,7 +160,6 @@
 		padding: var(--space-2) var(--space-4);
 		background: var(--bg);
 		border-bottom: 2px solid var(--border);
-		--swap-glyph-size: 1.75rem;
 	}
 	.shell-topbar-left {
 		display: flex;
@@ -192,39 +176,8 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	/* INFO: the swap leads the row in a fixed slot, so the Shop and My
-	   Collection titles (any length, any locale) never move or resize it. */
-	.shell-topbar-swap-slot {
-		display: flex;
-		flex: none;
-		width: 44px;
-		height: 44px;
-	}
-	.shell-topbar-swap {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 44px;
-		height: 44px;
-		padding: 0;
-		background: transparent;
-		border: 2px solid var(--border);
-		color: var(--text-h);
-		font-size: var(--swap-glyph-size);
-		cursor: pointer;
-	}
-	.shell-topbar-swap:hover {
-		border-color: var(--accent);
-		color: var(--accent);
-	}
-	/* The pixel-corners clip hides any outline drawn outside the box, so the
-	   focus ring sits inside the border. */
-	.shell-topbar-swap:focus-visible {
-		border-color: var(--accent);
-		color: var(--accent);
-		outline: 2px solid var(--accent);
-		outline-offset: -6px;
-	}
+	/* INFO: the shop-space tab strip leads the row, so the Shop, My
+	   Collection and Workshop titles (any length, any locale) never move it. */
 	.shell-topbar-exit {
 		display: flex;
 		align-items: center;
@@ -263,12 +216,9 @@
 		}
 	}
 	@media (max-width: 767px) and (min-height: 600px) {
-		/* The phone row shares its width with the swap and identity buttons, so
-		   the identity drops to its avatar and long titles ("My Collection")
-		   step down a size instead of wrapping. */
-		.shell-topbar {
-			--swap-glyph-size: 28px;
-		}
+		/* The phone row shares its width with the tab strip and identity
+		   buttons, so the identity drops to its avatar and long titles
+		   ("My Collection") step down a size instead of wrapping. */
 		.shell-topbar-title {
 			font-size: clamp(0.875rem, 4vw - 0.125rem, 1.25rem);
 		}

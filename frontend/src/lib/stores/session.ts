@@ -17,6 +17,7 @@ import { storeGame } from "$stores/game.svelte";
 import { storeNavigation } from "$stores/navigation.svelte";
 import { storeShop } from "$stores/shop.svelte";
 import { storeStats } from "$stores/stats.svelte";
+import { storeWorkshop } from "$stores/workshopStore.svelte";
 import type { SessionStore } from "$stores/sessionStore";
 
 const sessionStores: SessionStore[] = [
@@ -27,7 +28,8 @@ const sessionStores: SessionStore[] = [
 	storeAvatar,
 	storeCosmetics,
 	storeShop,
-	storeCatalog
+	storeCatalog,
+	storeWorkshop
 ];
 
 let installed = false;

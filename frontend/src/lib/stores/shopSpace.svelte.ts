@@ -1,18 +1,19 @@
 /**
  * @file shopSpace.svelte.ts
- * @brief Shared state for the shop space, whose two tabs are the Shop and My
- * Collection screens. Remembers the tab used last so the primary nav's Shop
- * entry reopens it, and holds the current shop feed and collection section.
+ * @brief Shared state for the shop space, whose three tabs are the Shop, My
+ * Collection and Workshop screens. Remembers the tab used last so the primary
+ * nav's Shop entry reopens it, and holds the current shop feed and collection
+ * section.
  */
 
-export type ShopSpaceTab = "shop" | "collection";
+export type ShopSpaceTab = "shop" | "collection" | "workshop";
 export type ShopFeed = "home" | "new" | "popular" | "sale" | "cheapest" | "wishlist";
 export type CollectionSection =
 	"avatar" | "cards" | "board" | "rules" | "background" | "palettes" | "fx";
 
 export const SHOP_SPACE_STORAGE_KEY = "uni:shop-space-tab";
 
-const SHOP_SPACE_TABS: readonly ShopSpaceTab[] = ["shop", "collection"];
+const SHOP_SPACE_TABS: readonly ShopSpaceTab[] = ["shop", "collection", "workshop"];
 
 function isShopSpaceTab(value: string | null): value is ShopSpaceTab {
 	return SHOP_SPACE_TABS.includes(value as ShopSpaceTab);
