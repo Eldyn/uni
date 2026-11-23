@@ -71,4 +71,24 @@ TEST_CASE("Reconnect keeps one entry per username") {
     CHECK(presence.OnlineCount() == 0);
 }
 
+TEST_CASE("Two live sockets keep the user online until the last one closes") {
+    PresenceRegistry presence;
+    auto sd = SocketFor("dave");
+
+    presence.OnOpen(FakeSocket(11), &sd);
+    presence.OnOpen(FakeSocket(12), &sd);
+    CHECK(presence.OnlineCount() == 1);
+    CHECK(presence.GetSocket("dave") == FakeSocket(12));
+
+    // Closing one tab must not log the account out or route DMs into a dead
+    // socket; the other connection takes over.
+    presence.OnClose(FakeSocket(12), &sd);
+    CHECK(presence.IsOnline("dave"));
+    CHECK(presence.GetSocket("dave") == FakeSocket(11));
+
+    presence.OnClose(FakeSocket(11), &sd);
+    CHECK_FALSE(presence.IsOnline("dave"));
+    CHECK(presence.GetSocket("dave") == nullptr);
+}
+
 }  // TEST_SUITE

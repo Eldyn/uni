@@ -782,6 +782,18 @@ void WebServer::OnSocketMessage(AppWebSocket *socket, std::string_view message,
     PerSocketData* socket_data = socket->getUserData();
     const std::string& key =
         !socket_data->ip.empty() ? socket_data->ip : socket_data->username;
+
+    // INFO: the protocol is text: a JSON message smuggled through a binary
+    //       frame was executed and answered in kind. Refuse it, and answer in
+    //       text so the client's parser sees a normal error frame.
+    if (op_code == uWS::OpCode::BINARY) {
+        Logger::Warn("[WS] Rejected binary frame from " + socket_data->username);
+        ws::SendError(socket, uWS::OpCode::TEXT,
+                      contract::ErrorCode::kInvalidPayload,
+                      std::string(in.request_id));
+        return;
+    }
+
     if (!ws_limiter_.Allow(key)) {
         Logger::Warn("[WS] rate limited: " + socket_data->username);
         ws::SendError(socket, op_code, contract::ErrorCode::kRateLimited,
