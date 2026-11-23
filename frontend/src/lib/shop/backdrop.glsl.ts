@@ -26,9 +26,10 @@ const FRAME_SECONDS = (1 / BACKDROP_MAX_FPS).toFixed(5);
  * The card back is one texture, mapped to the palette by luminance and
  * alpha: dark pixels (the sprite's own outline) stay base, mid tones dither
  * sparsely and light pixels dither densely. The shipped back.png works
- * unchanged, and a grayscale or alpha mask PNG of the same aspect can
- * replace it without touching this shader. Until the texture loads, or if
- * the URL fails, the procedural back below draws instead.
+ * unchanged, and pointing BACKDROP_CARD_BACK_URL at a grayscale or alpha
+ * mask PNG of the same aspect changes the backdrop without touching this
+ * shader or the game's back.png. Until the texture loads, or if the URL
+ * fails, the procedural back below draws instead.
  *
  * The flip is a horizontal scale, not a second texture: uCardMotion.w is the
  * signed cosine of the flip phase. A negative value shows the back sprite,

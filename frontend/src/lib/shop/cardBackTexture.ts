@@ -5,7 +5,11 @@
  * shader's procedural back in place, so the backdrop never fails.
  */
 
-/** The shipped card back. Replace with a grayscale or alpha mask of any size. */
+/**
+ * The shipped card back. To use a custom grayscale or alpha mask, add the
+ * mask under `frontend/public/assets/cards/` and point this at it; the game's
+ * own back.png stays untouched.
+ */
 export const BACKDROP_CARD_BACK_URL = "/assets/cards/back.png";
 
 export interface CardBackTexture {
