@@ -744,3 +744,109 @@ TEST_CASE("mod source: an unavailable id is reported, not dropped") {
     CHECK(lease.error().code == Error::Code::kInvalidInput);
     CHECK(lease.error().message.find("nothere") != std::string::npos);
 }
+
+TEST_CASE("mod source: official content always wins a local-id collision") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    WriteOfficialMod(official.path, "uni");
+    Workshop workshop;
+    const int owner = EnsureUser("source_collision_owner");
+    workshop.Publish("author:uni", owner, "public", "published");
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    const workshop::WorkshopViewer viewer{owner, "source_collision_owner"};
+
+    auto by_local = source->SelectUnion({viewer}, "", {"uni"});
+    REQUIRE(by_local.candidates.size() == 1);
+    CHECK(by_local.candidates[0].origin == "official");
+    CHECK(by_local.candidates[0].id == "uni");
+
+    // INFO: even an explicitly named bundle id may not shadow the shipped mod.
+    auto by_bundle = source->SelectUnion({viewer}, "", {"author:uni"});
+    REQUIRE(by_bundle.candidates.size() == 1);
+    CHECK(by_bundle.candidates[0].origin == "official");
+
+    // INFO: an official-only acquisition never sees the Workshop candidate.
+    auto only = source->SelectUnion({viewer}, "", {"author:uni"}, true);
+    CHECK(only.candidates.empty());
+    REQUIRE(only.missing.size() == 1);
+    CHECK(only.missing[0] == "author:uni");
+
+    const auto catalog = source->Catalog({viewer});
+    REQUIRE(catalog.size() == 1);
+    CHECK(catalog[0].local_id == "uni");
+    CHECK(catalog[0].origin == "official");
+}
+
+TEST_CASE("mod source: the official lease never stages a workshop collision") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    WriteOfficialMod(official.path, "uni");
+    Workshop workshop;
+    const int owner = EnsureUser("source_collision_lease");
+    workshop.Publish("author:uni", owner, "public", "published");
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    ModCache cache(source);
+    auto lease = cache.AcquireUnion({}, "", source->OfficialIds(), true);
+    REQUIRE(lease.has_value());
+    REQUIRE((*lease)->loaded.mods.size() == 1);
+    const fs::path linked = fs::read_symlink((*lease)->root / "uni");
+    CHECK(linked == fs::absolute(official.path / "uni"));
+    CHECK(source->SnapshotStats().decrypts == 0);
+}
+
+TEST_CASE("mod source: concurrent release and re-stage keep the folder") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    WriteOfficialMod(official.path, "alpha");
+    Workshop workshop;
+    const int owner = EnsureUser("source_teardown_owner");
+    workshop.Publish("teardown:priv", owner, "private", "draft");
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    ModCache cache(source);
+    const workshop::WorkshopViewer viewer{owner, "source_teardown_owner"};
+
+    std::atomic<int> acquire_failures{0};
+    std::atomic<int> dangling{0};
+    auto worker = [&] {
+        for (int i = 0; i < 40; ++i) {
+            std::vector<std::string> required{"priv"};
+            if (i % 2 != 0) required.push_back("alpha");
+            auto lease = cache.Acquire(viewer, required);
+            if (!lease) {
+                ++acquire_failures;
+                continue;
+            }
+            // INFO: a lease always carries its plaintext; a release that beats
+            //       a re-stage must never delete the successor's folder.
+            if (!fs::exists((*lease)->root / "priv" / "mod.json")) {
+                ++dangling;
+            }
+        }
+    };
+    std::thread first(worker);
+    std::thread second(worker);
+    std::thread third(worker);
+    first.join();
+    second.join();
+    third.join();
+    CAPTURE(acquire_failures.load());
+    CAPTURE(dangling.load());
+    CHECK(acquire_failures == 0);
+    CHECK(dangling == 0);
+    CHECK(source->SnapshotStats().decrypts >= 1);
+}

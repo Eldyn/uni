@@ -184,7 +184,7 @@ struct WorkshopTestServer {
             options.cert_file_name = "cert.pem";
 
             HttpRouter router;
-            workshop::WorkshopStore store(Database::Get(), {"uni:classic"});
+            workshop::WorkshopStore store(Database::Get(), {"uni"});
             workshop::WorkshopObjectStore objects(
                 root, Crypto::LoadKeyFromEnv("WORKSHOP_BUNDLE_KEY"));
             WorkshopController controller(router, Database::Get(), store, objects);
@@ -291,9 +291,18 @@ TEST_CASE("workshop: upload, replay and private detail") {
 TEST_CASE("workshop: an official id is rejected") {
     WorkshopTestServer server("official");
     const TestUser owner = RegisterUser("official");
+    // INFO: official ids are bare; a bundle id carries the publisher, so the
+    //       guard must compare the local half or `author:uni` would shadow the
+    //       shipped `uni` mod.
     const HttpReply reply =
-        Upload(owner, BundleBody("uni:classic", "1.0.0"), "req-official");
+        Upload(owner, BundleBody("author:uni", "1.0.0"), "req-official");
     CHECK(reply.status == 409);
+    CHECK(reply.body.find("official_id") != std::string::npos);
+
+    // A different local id under the same publisher is accepted.
+    const HttpReply allowed =
+        Upload(owner, BundleBody("author:classic", "1.0.0"), "req-not-official");
+    CHECK(allowed.status == 201);
 }
 
 TEST_CASE("workshop: public needs review, then other users can read") {

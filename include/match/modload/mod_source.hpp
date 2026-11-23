@@ -52,6 +52,8 @@ struct ModCandidate {
     std::string bundle_hash;   /**< Workshop plaintext hash, else empty. */
     std::string folder_hash;   /**< Official boot-time folder hash. */
     std::filesystem::path folder;  /**< Official source folder. */
+    std::string name;          /**< Official manifest name, else empty. */
+    std::string description;   /**< Official manifest description. */
     int owner_user_id = 0;     /**< Workshop owner, for the object path. */
     int updated_s = 0;         /**< Registry update time, for the ruling. */
     bool persistent = false;   /**< Official or public+published. */
@@ -72,6 +74,22 @@ std::string StageKey(const std::vector<ModCandidate>& candidates);
 struct ModSelection {
     std::vector<ModCandidate> candidates;
     std::vector<std::string> missing;
+};
+
+/**
+ * @struct ModCatalogEntry
+ * @brief One picker row, built without staging, scanning or hashing.
+ *
+ * The picker lists the local id the loader, deck and client use; the registry
+ * id is kept beside it so a Workshop mod stays traceable to its owner.
+ */
+struct ModCatalogEntry {
+    std::string id;
+    std::string local_id;
+    std::string version;
+    std::string origin;  /**< official | workshop */
+    std::string name;
+    std::string description;
 };
 
 /**
@@ -152,6 +170,7 @@ struct ModSourceConfig {
     std::filesystem::path official_root;  /**< Image-baked `mods/` root. */
     std::filesystem::path stage_dir;      /**< Persistent staged class. */
     std::filesystem::path scratch_dir;    /**< Parent of per-process scratch. */
+    /** @brief Soft cap: current copies are counted and logged, never evicted. */
     std::size_t stage_cap_bytes = 512ULL * 1024ULL * 1024ULL;
 };
 
@@ -162,6 +181,9 @@ struct ModSourceConfig {
  * The registry view is rebuilt only when the generation changes, and official
  * mods are scanned once per process. `Sweep` runs at construction and removes
  * leftovers of dead processes plus staged folders no current row points to.
+ *
+ * `stage_dir` is owned by exactly one server process: the boot sweeper assumes
+ * no other process is staging into it.
  */
 class ModSource {
 public:
@@ -182,6 +204,15 @@ public:
     std::vector<ModCandidate> UnionCandidates(
         const std::vector<workshop::WorkshopViewer>& viewers);
 
+    /**
+     * @brief Picker rows for `viewers`, built from candidates only.
+     *
+     * No decrypt, no extract, no scan, no asset hash: a caller can list the
+     * union on every request without touching plaintext.
+     */
+    std::vector<ModCatalogEntry> Catalog(
+        const std::vector<workshop::WorkshopViewer>& viewers);
+
     /** @brief Every official candidate, scanned once per process. */
     std::vector<ModCandidate> OfficialCandidates();
 
@@ -194,15 +225,17 @@ public:
     /**
      * @brief Choose one candidate per required id from the viewers' union.
      *
-     * An empty `required_ids` means every local id the union exposes. When two
-     * candidates claim one local id, the host's candidate wins, then the
-     * newest `updated_s`, then the lowest owner id. An id with no candidate is
-     * reported in `missing`, never silently dropped.
+     * An empty `required_ids` means every local id the union exposes. An
+     * official candidate always wins a local id collision; then the host's
+     * candidate, then the newest `updated_s`, then the lowest owner id. With
+     * `official_only`, Workshop candidates are ignored entirely. An id with no
+     * candidate is reported in `missing`, never silently dropped.
      */
     ModSelection SelectUnion(
         const std::vector<workshop::WorkshopViewer>& viewers,
         const std::string& host_username,
-        const std::vector<std::string>& required_ids);
+        const std::vector<std::string>& required_ids,
+        bool official_only = false);
 
     /**
      * @brief Stage, scan and index `candidates`.
@@ -222,15 +255,16 @@ private:
     struct FolderToken;
     struct FileGate;
     struct RootCleanup;
+    struct StagedFolder;
 
     std::filesystem::path ScratchRoot();
     std::filesystem::path StagedRoot();
+    /** @brief Called with the folder's gate held. */
     std::shared_ptr<void> FolderTokenFor(const std::filesystem::path& folder);
     std::shared_ptr<FileGate> ModGateFor(const std::string& key);
     std::vector<workshop::WorkshopMod> RegistryView(
         const workshop::WorkshopViewer& viewer);
-    std::filesystem::path StageWorkshopMod(const ModCandidate& candidate,
-                                           std::string& error);
+    Result<StagedFolder> StageWorkshopMod(const ModCandidate& candidate);
     bool WriteStageMeta(const ModCandidate& candidate,
                         const std::filesystem::path& base);
     void SweepScratch();
@@ -291,17 +325,25 @@ public:
      *
      * `required_ids` is resolved against every member's visible candidates; an
      * empty list stages everything the union exposes. Ids nobody may use are
-     * an invalid-input error naming them, not an empty set.
+     * an invalid-input error naming them, not an empty set. `official_only`
+     * forbids every Workshop candidate, for the official default lease.
      */
     Result<StagingLease> AcquireUnion(
         const std::vector<workshop::WorkshopViewer>& viewers,
         const std::string& host_username,
-        const std::vector<std::string>& required_ids);
+        const std::vector<std::string>& required_ids,
+        bool official_only = false);
 
     /** @brief Distinct candidates any of `viewers` may use. */
     std::vector<ModCandidate> UnionCandidates(
         const std::vector<workshop::WorkshopViewer>& viewers) {
         return source_->UnionCandidates(viewers);
+    }
+
+    /** @brief Picker rows for `viewers`, built without staging. */
+    std::vector<ModCatalogEntry> Catalog(
+        const std::vector<workshop::WorkshopViewer>& viewers) {
+        return source_->Catalog(viewers);
     }
 
     std::optional<workshop::WorkshopViewer> ViewerFor(

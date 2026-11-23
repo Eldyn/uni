@@ -94,6 +94,13 @@ public:
 
     bool CanUse(const WorkshopViewer& viewer, std::string_view mod_id);
     bool IsOfficial(std::string_view mod_id) const;
+    /**
+     * @brief True when a bundle id's local part is an official mod id.
+     *
+     * Official ids are bare local ids; a bundle id is `namespace:local`. The
+     * upload guard uses this so `author:uni` can never shadow `uni`.
+     */
+    bool IsOfficialBundleId(std::string_view bundle_mod_id) const;
 
 private:
     bool IsFriend(const std::string& user_a, const std::string& user_b);

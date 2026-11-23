@@ -241,8 +241,9 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
                    "the path id and the bundle id differ");
         return;
     }
-    // INFO: a Workshop mod must never shadow an official id.
-    if (store_.IsOfficial(bundle->mod_id)) {
+    // INFO: a Workshop mod must never shadow an official id. Official ids are
+    //       bare local ids, so compare the manifest half of the bundle id.
+    if (store_.IsOfficialBundleId(bundle->mod_id)) {
         WriteError(res, "409 Conflict", "official_id",
                    "the id belongs to an official mod");
         return;

@@ -321,6 +321,14 @@ bool WorkshopStore::IsOfficial(std::string_view mod_id) const {
     return official_ids_.contains(std::string(mod_id));
 }
 
+bool WorkshopStore::IsOfficialBundleId(std::string_view bundle_mod_id) const {
+    const std::size_t colon = bundle_mod_id.find(':');
+    const std::string_view local = colon == std::string_view::npos
+        ? bundle_mod_id
+        : bundle_mod_id.substr(colon + 1);
+    return !local.empty() && official_ids_.contains(std::string(local));
+}
+
 bool WorkshopStore::HasAccess(int user_id, std::string_view mod_id) {
     auto row = db_.QueryOne(
         "SELECT 1 FROM workshop_access WHERE mod_id = ? AND user_id = ?;",

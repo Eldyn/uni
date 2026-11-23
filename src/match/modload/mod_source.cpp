@@ -139,25 +139,45 @@ std::uintmax_t DirectoryBytes(const fs::path& root) {
 
 }  // namespace
 
+/** @brief Serializes staging and teardown of one content folder. */
+struct ModSource::FileGate {
+    std::mutex mutex;
+};
+
 /**
  * @struct ModSource::FolderToken
  * @brief One staged folder's lifetime, shared by every set that links it.
  *
- * The last token for a private folder removes the folder and any parent that
- * has no other staged version left.
+ * Destruction runs under the folder's staging gate and only deletes when no
+ * successor token was installed, so a re-stage never fights a release.
  */
 struct ModSource::FolderToken {
+    ModSource* owner = nullptr;
+    std::string key;
     fs::path path;
 
     ~FolderToken() {
+        if (owner == nullptr) return;
+        const std::shared_ptr<FileGate> gate = owner->ModGateFor(key);
+        std::lock_guard<std::mutex> serial(gate->mutex);
+        {
+            std::lock_guard<std::mutex> guard(owner->folder_mutex_);
+            const auto found = owner->folders_.find(key);
+            if (found != owner->folders_.end()) {
+                const auto live = found->second.lock();
+                if (live && live.get() != this) return;  // a successor owns it
+                owner->folders_.erase(found);
+            }
+        }
         std::error_code error;
         fs::remove_all(path, error);
     }
 };
 
-/** @brief Serializes staging of one `<local>/<version>/<hash>` folder. */
-struct ModSource::FileGate {
-    std::mutex mutex;
+/** @brief One staged folder plus the token that keeps a private one alive. */
+struct ModSource::StagedFolder {
+    fs::path path;
+    std::shared_ptr<void> token;
 };
 
 struct ModSource::RootCleanup {
@@ -307,12 +327,19 @@ std::filesystem::path ModSource::StagedRoot() {
 std::shared_ptr<void> ModSource::FolderTokenFor(const fs::path& folder) {
     const std::string key = folder.string();
     std::lock_guard<std::mutex> guard(folder_mutex_);
+    if (folders_.size() > 256) {
+        std::erase_if(folders_, [](const auto& entry) {
+            return entry.second.expired();
+        });
+    }
     if (auto alive = folders_[key].lock()) return alive;
-    // INFO: another set may have released the folder between the staging check
-    //       and this lookup; a token for a missing folder would be a lie.
+    // INFO: the caller holds this folder's gate, so nothing can remove it
+    //       between the staging check and this install.
     std::error_code error;
     if (!fs::is_directory(folder, error)) return nullptr;
     auto token = std::make_shared<FolderToken>();
+    token->owner = this;
+    token->key = key;
     token->path = folder;
     folders_[key] = token;
     return token;
@@ -377,6 +404,8 @@ std::vector<ModCandidate> ModSource::OfficialCandidates() {
         candidate.origin = "official";
         candidate.folder_hash = mod.content_hash;
         candidate.folder = mod.path;
+        candidate.name = mod.manifest.name;
+        candidate.description = mod.manifest.description;
         candidate.persistent = true;
         official_.push_back(std::move(candidate));
     }
@@ -463,6 +492,12 @@ namespace {
 /** @brief True when `candidate` wins the one-local-id conflict over `current`. */
 bool PreferCandidate(const ModCandidate& candidate,
                      const ModCandidate& current, int host_user_id) {
+    // INFO: an official id is not up for auction: a Workshop mod reusing it
+    //       must never shadow the shipped content.
+    const bool candidate_official = candidate.origin == "official";
+    const bool current_official = current.origin == "official";
+    if (candidate_official != current_official) return candidate_official;
+    if (candidate.origin != current.origin) return candidate.origin < current.origin;
     const bool candidate_is_host =
         host_user_id != 0 && candidate.owner_user_id == host_user_id;
     const bool current_is_host =
@@ -483,17 +518,22 @@ bool PreferCandidate(const ModCandidate& candidate,
 ModSelection ModSource::SelectUnion(
     const std::vector<workshop::WorkshopViewer>& viewers,
     const std::string& host_username,
-    const std::vector<std::string>& required_ids) {
+    const std::vector<std::string>& required_ids, bool official_only) {
     const std::vector<ModCandidate> candidates = UnionCandidates(viewers);
     int host_user_id = 0;
     if (const auto host = ViewerFor(host_username)) {
         host_user_id = host->user_id;
     }
 
+    auto eligible = [official_only](const ModCandidate& candidate) {
+        return !official_only || candidate.origin == "official";
+    };
+
     std::vector<std::string> ids = required_ids;
     if (ids.empty()) {
         std::set<std::string> local_ids;
         for (const ModCandidate& candidate : candidates) {
+            if (!eligible(candidate)) continue;
             if (local_ids.insert(candidate.local_id).second) {
                 ids.push_back(candidate.local_id);
             }
@@ -508,6 +548,7 @@ ModSelection ModSource::SelectUnion(
         const ModCandidate* best = nullptr;
         bool conflict = false;
         for (const ModCandidate& candidate : candidates) {
+            if (!eligible(candidate)) continue;
             if (candidate.id != id && candidate.local_id != id) continue;
             if (best == nullptr) {
                 best = &candidate;
@@ -523,6 +564,17 @@ ModSelection ModSource::SelectUnion(
             selection.missing.push_back(id);
             continue;
         }
+        // INFO: even an explicitly named bundle id may not shadow shipped
+        //       content: the official candidate owns its local id.
+        if (best->origin != "official") {
+            for (const ModCandidate& candidate : candidates) {
+                if (candidate.origin != "official") continue;
+                if (candidate.local_id != best->local_id) continue;
+                best = &candidate;
+                conflict = true;
+                break;
+            }
+        }
         if (!used_local.insert(best->local_id).second) continue;
         if (conflict) {
             Logger::Warn("[ModSource] version conflict for '", best->local_id,
@@ -533,32 +585,84 @@ ModSelection ModSource::SelectUnion(
     return selection;
 }
 
-std::filesystem::path ModSource::StageWorkshopMod(
-    const ModCandidate& candidate, std::string& error) {
+std::vector<ModCatalogEntry> ModSource::Catalog(
+    const std::vector<workshop::WorkshopViewer>& viewers) {
+    // INFO: the picker needs ids and names only. Building it from candidates
+    //       keeps private plaintext off the list path entirely.
+    const std::vector<ModCandidate> candidates = UnionCandidates(viewers);
+    std::vector<const ModCandidate*> chosen;
+    for (const ModCandidate& candidate : candidates) {
+        const ModCandidate* best = nullptr;
+        for (const ModCandidate* existing : chosen) {
+            if (existing->local_id != candidate.local_id) continue;
+            best = existing;
+            break;
+        }
+        if (best == nullptr) {
+            chosen.push_back(&candidate);
+            continue;
+        }
+        // INFO: the picker shows the same winner the stage would take.
+        if (PreferCandidate(candidate, *best, 0)) {
+            for (const ModCandidate*& entry : chosen) {
+                if (entry == best) entry = &candidate;
+            }
+        }
+    }
+    std::vector<ModCatalogEntry> entries;
+    entries.reserve(chosen.size());
+    for (const ModCandidate* candidate : chosen) {
+        ModCatalogEntry entry;
+        entry.id = candidate->id;
+        entry.local_id = candidate->local_id;
+        entry.version = candidate->version;
+        entry.origin = candidate->origin;
+        entry.name = candidate->name.empty() ? candidate->local_id
+                                             : candidate->name;
+        entry.description = candidate->description;
+        entries.push_back(std::move(entry));
+    }
+    std::sort(entries.begin(), entries.end(),
+              [](const ModCatalogEntry& a, const ModCatalogEntry& b) {
+                  return a.local_id < b.local_id;
+              });
+    return entries;
+}
+
+Result<ModSource::StagedFolder> ModSource::StageWorkshopMod(
+    const ModCandidate& candidate) {
     if (!IsSha256Hex(candidate.bundle_hash)) {
-        error = "bundle hash is invalid";
-        return {};
+        return std::unexpected(Error::BadRequest("bundle hash is invalid"));
     }
     if (!IsSafeVersion(candidate.version)) {
-        error = "version is invalid";
-        return {};
+        return std::unexpected(Error::BadRequest("version is invalid"));
     }
     const fs::path base = candidate.persistent ? config_.stage_dir
                                                : StagedRoot();
     if (base.empty()) {
-        error = "no staging root is configured";
-        return {};
+        return std::unexpected(
+            Error::Internal("no staging root is configured"));
     }
     const fs::path target = base / candidate.local_id / candidate.version
         / candidate.bundle_hash;
 
     // INFO: two sets with different stage keys can name the same mod; one
     //       gate per content folder means only one of them decrypts and
-    //       extracts it.
-    const std::string gate_key = candidate.local_id + '/' + candidate.version
-        + '/' + candidate.bundle_hash;
+    //       extracts it. The token is installed under the same gate, so a
+    //       release can never race a re-stage. The gate key is the folder path,
+    //       which is exactly the key the token's destructor uses.
+    const std::string gate_key = target.string();
     const std::shared_ptr<FileGate> gate = ModGateFor(gate_key);
     std::lock_guard<std::mutex> serial(gate->mutex);
+
+    auto take_token = [&]() -> std::shared_ptr<void> {
+        if (candidate.persistent) return nullptr;
+        std::shared_ptr<void> token = FolderTokenFor(target);
+        if (!token) {
+            return nullptr;
+        }
+        return token;
+    };
 
     std::error_code fs_error;
     if (fs::is_directory(target, fs_error)) {
@@ -566,33 +670,32 @@ std::filesystem::path ModSource::StageWorkshopMod(
             Logger::Warn("[ModSource] cannot write stage metadata for '",
                          candidate.id, "'");
         }
-        return target;
+        StagedFolder staged{target, take_token()};
+        if (!candidate.persistent && !staged.token) {
+            return std::unexpected(
+                Error::Internal("private folder vanished while staging"));
+        }
+        return staged;
     }
     if (objects_ == nullptr) {
-        error = "the workshop object store is not configured";
-        return {};
+        return std::unexpected(
+            Error::Internal("the workshop object store is not configured"));
     }
     auto body = objects_->Fetch(candidate.id, candidate.owner_user_id,
                                 candidate.version, candidate.bundle_hash);
     decrypts_.fetch_add(1);
-    if (!body) {
-        error = body.error().message;
-        return {};
-    }
+    if (!body) return std::unexpected(body.error());
     auto bundle = workshop::ParseBundle(*body);
-    if (!bundle) {
-        error = bundle.error().message;
-        return {};
-    }
+    if (!bundle) return std::unexpected(bundle.error());
     if (bundle->mod_id != candidate.id || bundle->version != candidate.version) {
-        error = "bundle identity does not match the registry row";
-        return {};
+        return std::unexpected(
+            Error::Internal("bundle identity does not match the registry row"));
     }
     const fs::path parent = target.parent_path();
     fs::create_directories(parent, fs_error);
     if (fs_error) {
-        error = "cannot create the staging directory";
-        return {};
+        return std::unexpected(
+            Error::Internal("cannot create the staging directory"));
     }
     static std::atomic<std::uint64_t> temp_counter{0};
     const fs::path temporary = parent
@@ -603,16 +706,15 @@ std::filesystem::path ModSource::StageWorkshopMod(
     auto extracted = workshop::ExtractBundle(*bundle, temporary);
     if (!extracted) {
         fs::remove_all(temporary, fs_error);
-        error = extracted.error().message;
-        return {};
+        return std::unexpected(extracted.error());
     }
     fs::rename(temporary, target, fs_error);
     if (fs_error) {
         fs::remove_all(temporary, fs_error);
         // INFO: a writer that lost the race may have published the folder.
         if (!fs::is_directory(target, fs_error)) {
-            error = "cannot publish the staged folder";
-            return {};
+            return std::unexpected(
+                Error::Internal("cannot publish the staged folder"));
         }
     }
     if (!WriteStageMeta(candidate, base)) {
@@ -620,7 +722,12 @@ std::filesystem::path ModSource::StageWorkshopMod(
                      candidate.id, "'");
     }
     stages_.fetch_add(1);
-    return target;
+    StagedFolder staged{target, take_token()};
+    if (!candidate.persistent && !staged.token) {
+        return std::unexpected(
+            Error::Internal("private folder vanished while staged"));
+    }
+    return staged;
 }
 
 bool ModSource::WriteStageMeta(const ModCandidate& candidate,
@@ -672,29 +779,15 @@ Result<StagedSet> ModSource::Stage(
             }
             folder = candidate.folder;
         } else {
-            std::string error;
-            folder = StageWorkshopMod(candidate, error);
-            if (folder.empty()) {
+            auto staged = StageWorkshopMod(candidate);
+            if (!staged) {
                 Logger::Warn("[ModSource] cannot stage '", candidate.id,
-                             "': ", error);
+                             "': ", staged.error().message);
                 continue;
             }
-            if (!candidate.persistent) {
-                // INFO: a private folder lives exactly as long as some set
-                //       links it; another set never keeps it alive. The token
-                //       exists only while the folder does, so a set that lost
-                //       the race re-stages once.
-                std::shared_ptr<void> token = FolderTokenFor(folder);
-                if (!token) {
-                    folder = StageWorkshopMod(candidate, error);
-                    if (!folder.empty()) token = FolderTokenFor(folder);
-                }
-                if (!token) {
-                    Logger::Warn("[ModSource] private folder vanished for '",
-                                 candidate.id, "'");
-                    continue;
-                }
-                folder_tokens.push_back(std::move(token));
+            folder = staged->path;
+            if (staged->token) {
+                folder_tokens.push_back(std::move(staged->token));
             }
         }
         folders.emplace_back(candidate.local_id, folder);
@@ -862,13 +955,14 @@ void ModSource::SweepPersistent() {
         fs::remove(local_it->path(), ignored);
     }
 
-    // INFO: a current copy is what a lobby would stage next; the cap never
-    //       evicts it, because deleting it only forces an immediate re-decrypt.
+    // INFO: a current copy is what a lobby would stage next; the cap is a
+    //       soft limit and never evicts it, because deleting it only forces an
+    //       immediate re-decrypt. Only one process may own this stage dir.
     std::uintmax_t total = 0;
     for (const StagedCopy& copy : kept) total += copy.bytes;
     if (total > config_.stage_cap_bytes) {
         Logger::Warn("[ModSource] persistent stage holds ", total,
-                     " bytes over the cap; every copy is current");
+                     " bytes over the soft cap; every copy is current");
     }
 }
 
@@ -936,9 +1030,10 @@ Result<StagingLease> ModCache::AcquireForUsername(
 Result<StagingLease> ModCache::AcquireUnion(
     const std::vector<workshop::WorkshopViewer>& viewers,
     const std::string& host_username,
-    const std::vector<std::string>& required_ids) {
+    const std::vector<std::string>& required_ids, bool official_only) {
     ModSelection selection =
-        source_->SelectUnion(viewers, host_username, required_ids);
+        source_->SelectUnion(viewers, host_username, required_ids,
+                             official_only);
     if (!selection.missing.empty()) {
         // INFO: an id no member may use is a caller error, not an empty set:
         //       the empty set would hide the rejection from the lobby.
