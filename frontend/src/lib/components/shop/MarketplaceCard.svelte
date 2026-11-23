@@ -13,8 +13,10 @@
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import { activeSale, isNew } from "$lib/avatar/catalogue";
 	import { cosmeticArtUrl } from "$lib/avatar/cosmeticArt";
-	import { cardFaceThumb, cardFaceTileScale } from "$lib/collection/cardFaceThumb";
+	import { cardBackUrl, tableArtUrl } from "$lib/cards/skinPaths";
+	import { cardFaceThumb, cardFaceTileBox } from "$lib/collection/cardFaceThumb";
 	import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
+	import { cardFaceFitScale } from "$lib/shop/skinGallery";
 	import { SHOP_TYPE_META, shopTypeOf } from "$lib/shop/itemTypes";
 	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
 	import { storeI18n } from "$stores/i18n.svelte";
@@ -63,8 +65,18 @@
 	const artUrl = $derived(cosmeticArtUrl(item));
 	/** A backdrop or playmat is the whole square, not a picture inside it. */
 	const fullBleedArt = $derived(item.slot === "background" || item.slot === "playmat");
+	/** A face or back is one 43:60 card, so it fits above the footer. */
+	const isCardArt = $derived(item.slot === "card_face" || item.slot === "card_back");
+	/** The back's own PNG, else the base back: either way one 43:60 card. */
+	const cardBackSrc = $derived(item.slot === "card_back" ? backArtUrl(item) : null);
+	const cardSrc = $derived(cardBackSrc ?? artUrl);
 	let artWidth = $state(0);
-	const faceScale = $derived(cardFaceTileScale(artWidth));
+	let artHeight = $state(0);
+	let footerHeight = $state(0);
+	// INFO: fit the card into the art above the footer, on both axes, so its
+	// bottom edge never hides under the strip.
+	const cardScale = $derived(cardFaceFitScale(artWidth, Math.max(0, artHeight - footerHeight)));
+	const cardBox = $derived(cardFaceTileBox(cardScale));
 	const shopType = $derived(shopTypeOf(item));
 	const typeMeta = $derived(SHOP_TYPE_META[shopType]);
 	const typeLabel = $derived(shopItemText(typeMeta.labelKey, typeMeta.fallback, locale));
@@ -79,6 +91,11 @@
 	const openLabel = $derived(
 		[name, typeLabel, flaggedNew ? newLabel : "", priceSummary].filter(Boolean).join(", ")
 	);
+
+	/** A card back's art URL: the item's own PNG, else the base back. */
+	function backArtUrl(cardBack: CatalogueItem): string {
+		return cardBack.asset.path === "" ? cardBackUrl(null) : tableArtUrl(cardBack.asset.path);
+	}
 
 	function activate(event: KeyboardEvent): void {
 		if (event.key !== "Enter") return;
@@ -106,16 +123,26 @@
 		onkeydown={activate}
 	>
 		<RarityFrame rarity={item.rarity}>
-			<span class="marketplace-art-tile" bind:clientWidth={artWidth}>
+			<span class="marketplace-art-tile" bind:clientWidth={artWidth} bind:clientHeight={artHeight}>
 				<span class="marketplace-art" aria-hidden="true">
-					{#if faceThumb}
-						<span class="marketplace-face">
-							<CardSkinFace
-								asset={faceThumb.asset}
-								face={faceThumb.face}
-								colour={faceThumb.colour}
-								scale={faceScale}
-							/>
+					{#if isCardArt}
+						<span class="marketplace-card-art" style="--card-footer: {footerHeight}px">
+							{#if faceThumb}
+								<CardSkinFace
+									asset={faceThumb.asset}
+									face={faceThumb.face}
+									colour={faceThumb.colour}
+									scale={cardScale}
+								/>
+							{:else if cardSrc}
+								<img
+									class="marketplace-card-art-image"
+									src={cardSrc}
+									style="width: {cardBox.width}px; height: {cardBox.height}px"
+									alt=""
+									draggable="false"
+								/>
+							{/if}
 						</span>
 					{:else if artUrl}
 						<img
@@ -135,7 +162,7 @@
 					>{newLabel}</span
 				>
 			{/if}
-			<span class="marketplace-footer">
+			<span class="marketplace-footer" bind:clientHeight={footerHeight}>
 				<span class="marketplace-name">{name}</span>
 				<span class="marketplace-meta">
 					{#if owned}
@@ -260,17 +287,25 @@
 	}
 
 	.marketplace-art {
+		position: relative;
 		display: block;
 		width: 100%;
 		height: 100%;
 	}
 
-	/* INFO: a composed face keeps its own 43x60 shape inside the square. */
-	.marketplace-face {
+	/* INFO: a card is 43:60, so it centres in the area the footer leaves free
+	   and its bottom edge never hides under the strip. */
+	.marketplace-card-art {
+		position: absolute;
+		inset: 0 0 var(--card-footer, 0px) 0;
 		display: grid;
 		place-items: center;
-		width: 100%;
-		height: 100%;
+	}
+
+	.marketplace-card-art-image {
+		display: block;
+		object-fit: contain;
+		image-rendering: pixelated;
 	}
 
 	.marketplace-art-image {
