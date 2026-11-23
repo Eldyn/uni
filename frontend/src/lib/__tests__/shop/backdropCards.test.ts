@@ -7,6 +7,7 @@ import {
 	BACKDROP_CARD_EDGE_PX,
 	BACKDROP_ORBIT_SPEED_MIN_SHARE,
 	BACKDROP_POLE_COUNT,
+	BACKDROP_TRAIL_LAG_S,
 	BACKDROP_TRAIL_SAMPLES,
 	backdropCardFace,
 	backdropCardMotion,
@@ -138,11 +139,11 @@ describe("backdropCardMotion", () => {
 		}
 	});
 
-	it("never jumps or stops between 12 fps samples", () => {
+	it("never jumps or stops between 30 fps samples", () => {
 		let previousPosition: { x: number; y: number } | null = null;
 		let previousAngle: number | null = null;
-		for (let frame = 0; frame <= 12 * 20; frame += 1) {
-			const motion = backdropCardMotion(0, frame / 12, WIDTH, HEIGHT);
+		for (let frame = 0; frame <= 30 * 20; frame += 1) {
+			const motion = backdropCardMotion(0, frame / 30, WIDTH, HEIGHT);
 			if (previousPosition && previousAngle !== null) {
 				const step = Math.hypot(motion.x - previousPosition.x, motion.y - previousPosition.y);
 				expect(step).toBeGreaterThan(0);
@@ -307,7 +308,7 @@ describe("backdropTrailPoses", () => {
 		const trail = backdropTrailPoses(12, WIDTH, HEIGHT);
 		expect(trail).toHaveLength(BACKDROP_TRAIL_SAMPLES * BACKDROP_CARD_COUNT * 4);
 		for (let lag = 1; lag <= BACKDROP_TRAIL_SAMPLES; lag += 1) {
-			const poses = backdropCardPoses(12 - lag / 12, WIDTH, HEIGHT);
+			const poses = backdropCardPoses(12 - lag * BACKDROP_TRAIL_LAG_S, WIDTH, HEIGHT);
 			for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
 				const destination = ((lag - 1) * BACKDROP_CARD_COUNT + index) * 4;
 				const source = index * 4;

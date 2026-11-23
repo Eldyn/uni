@@ -1,11 +1,11 @@
 /**
  * @file backdropTiming.ts
- * @brief Frame pacing for the Shop and Wardrobe backdrop: the 12 fps draw
+ * @brief Frame pacing for the Shop and Wardrobe backdrop: the 30 fps draw
  * lock and the rule for when to draw one still frame and stop.
  */
 
-/** The animation is locked to 12 frames per second. */
-export const BACKDROP_MAX_FPS = 12;
+/** The animation is locked to 30 frames per second. */
+export const BACKDROP_MAX_FPS = 30;
 export const BACKDROP_FRAME_INTERVAL_MS = 1000 / BACKDROP_MAX_FPS;
 
 /** Shader time of the still frame. */

@@ -19,8 +19,11 @@ export const BACKDROP_POLE_COUNT = 4;
 /** Card back aspect: the shipped back.png is 43x60. */
 export const BACKDROP_CARD_ASPECT = 43 / 60;
 
-/** Trailing ghost samples, one per 12 fps frame. */
+/** Trailing ghost samples, one per trail step. */
 export const BACKDROP_TRAIL_SAMPLES = 4;
+
+/** Seconds between two trail samples. Decoupled from the draw rate. */
+export const BACKDROP_TRAIL_LAG_S = 1 / 12;
 
 /** Orbit speed range, as a share of the pane's shorter side per second. */
 export const BACKDROP_ORBIT_SPEED_MIN_SHARE = 0.08;
@@ -158,7 +161,7 @@ function cardLayout(widthPx: number, heightPx: number): CardLayout {
 	const { width, height } = numericSize(widthPx, heightPx);
 	const shortSide = Math.min(width, height);
 	const trailAllowance =
-		shortSide * BACKDROP_ORBIT_SPEED_MAX_SHARE * (BACKDROP_TRAIL_SAMPLES / BACKDROP_MAX_FPS) +
+		shortSide * BACKDROP_ORBIT_SPEED_MAX_SHARE * (BACKDROP_TRAIL_SAMPLES * BACKDROP_TRAIL_LAG_S) +
 		shortSide * 0.02 +
 		WRAP_PADDING_PX;
 
@@ -384,7 +387,7 @@ export function backdropCardPoses(
 
 /**
  * One pose per trail sample and card: `(centre x, centre y, cos, sin)`.
- * The samples are the same pose function at `t - k / 12 s`, so the trail
+ * The samples are the same pose function at `t - k * BACKDROP_TRAIL_LAG_S`, so the trail
  * follows the orbit instead of a straight tangent.
  */
 export function backdropTrailPoses(
@@ -396,7 +399,7 @@ export function backdropTrailPoses(
 	const time = Number.isFinite(timeSeconds) ? timeSeconds : 0;
 
 	for (let lag = 1; lag <= BACKDROP_TRAIL_SAMPLES; lag += 1) {
-		const poses = backdropCardPoses(time - lag / BACKDROP_MAX_FPS, widthPx, heightPx);
+		const poses = backdropCardPoses(time - lag * BACKDROP_TRAIL_LAG_S, widthPx, heightPx);
 		for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
 			const destination = ((lag - 1) * BACKDROP_CARD_COUNT + index) * 4;
 			const source = index * 4;
