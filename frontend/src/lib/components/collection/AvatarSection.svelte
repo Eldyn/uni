@@ -1195,6 +1195,7 @@
 	   the tile grids, so a pick never needs a scroll past every tile. */
 	.slot-colours {
 		order: 1;
+		flex: 0 0 auto;
 		min-width: 0;
 	}
 
@@ -1313,6 +1314,7 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.75rem;
+		min-width: 0;
 		padding: 0.75rem;
 		border: 2px solid var(--border);
 		/* INFO: not fully opaque on purpose: Chrome culls the backdrop canvas
@@ -1363,10 +1365,28 @@
 		.slot-action {
 			position: static;
 		}
+
+		/* INFO: a phone on its side has little height, so the side column
+		   scrolls inside the pane instead of pushing the page down; the stage
+		   and the Buy bar stay one scroll away. */
+		@media (orientation: landscape) and (max-height: 520px) {
+			.avatar-side {
+				justify-content: flex-start;
+				overflow-y: auto;
+				overscroll-behavior: contain;
+				padding-right: 0.25rem;
+				scrollbar-width: thin;
+			}
+
+			.avatar-stage-box {
+				height: min(38vh, 12rem);
+			}
+		}
 	}
 
 	.action-info {
 		display: flex;
+		flex: 1 1 9rem;
 		flex-direction: column;
 		align-items: flex-start;
 		gap: 0.3rem;

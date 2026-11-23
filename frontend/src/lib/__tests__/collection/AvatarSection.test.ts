@@ -9,6 +9,9 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/sve
 import { flushSync } from "svelte";
 import MockThrelte from "$lib/__tests__/components/MockThrelte.svelte";
 import AvatarSection from "$components/collection/AvatarSection.svelte";
+import sectionSource from "../../components/collection/AvatarSection.svelte?raw";
+import pickerSource from "../../components/wardrobe/PalettePicker.svelte?raw";
+import colourRowSource from "../../components/wardrobe/ColourRow.svelte?raw";
 import { setShopBackend } from "$lib/stores/shop.svelte";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
 import { storeTileMode } from "$lib/collection/tileMode.svelte";
@@ -1261,5 +1264,43 @@ describe("AvatarSection guest", () => {
 		expect(screen.getByText(/register to customise/i)).toBeInTheDocument();
 		expect(container.querySelector(".slot-row")).toBeNull();
 		expect(container.querySelector(".avatar-stage")).toBeNull();
+	});
+});
+
+describe("AvatarSection colour block styles", () => {
+	function rule(source: string, selector: string): string {
+		const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		return source.match(new RegExp(`${escaped}\\s*\\{[^}]*\\}`))?.[0] ?? "";
+	}
+
+	it("fits the rarity pill to its label inside the pixel-bordered inset", () => {
+		const pill = rule(sectionSource, ".action-rarity");
+		expect(pill).toMatch(/display:\s*inline-flex/);
+		expect(pill).toMatch(/align-items:\s*center/);
+		expect(pill).toMatch(/line-height:\s*1;/);
+		expect(pill).toMatch(/padding:\s*calc\([^;]*var\(--pc-width, 2px\)\)/);
+		expect(pill).toMatch(/white-space:\s*nowrap/);
+	});
+
+	it("gives every palette card one width and a label that is not clipped", () => {
+		expect(rule(pickerSource, ".palette-tile")).toMatch(/min-width:\s*6\.5rem/);
+		expect(rule(pickerSource, ".palette-tile")).toMatch(/min-height:\s*4\.25rem/);
+		const name = rule(pickerSource, ".palette-tile-name");
+		expect(name).toMatch(/text-overflow:\s*ellipsis/);
+		expect(name).toMatch(/line-height:\s*1\.4/);
+	});
+
+	it("keeps the swatch grid in its own bounded strip", () => {
+		const strip = rule(colourRowSource, ".colour-swatches");
+		expect(strip).toMatch(/max-height:\s*6\.5rem/);
+		expect(strip).toMatch(/overflow-y:\s*auto/);
+		expect(strip).toMatch(/overflow-x:\s*hidden/);
+	});
+
+	it("gives every swatch a 44px target around a smaller colour cell", () => {
+		const swatch = rule(colourRowSource, ".colour-swatch");
+		expect(swatch).toMatch(/width:\s*44px/);
+		expect(swatch).toMatch(/height:\s*44px/);
+		expect(rule(colourRowSource, ".colour-swatch::before")).toMatch(/inset:\s*7px/);
 	});
 });

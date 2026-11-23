@@ -171,19 +171,22 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.6rem;
+		min-width: 0;
 	}
 
 	.colour-regions {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.35rem;
+		min-width: 0;
 	}
 
 	.colour-region {
 		display: flex;
 		align-items: center;
-		gap: 0.3rem;
-		padding: 0.2rem 0.4rem;
+		gap: 0.35rem;
+		min-height: 44px;
+		padding: 0.2rem 0.5rem;
 		border: 2px solid var(--border);
 		background: none;
 		color: var(--text);
@@ -214,38 +217,62 @@
 		color: var(--text);
 	}
 
+	/* INFO: the swatch grid is its own bounded strip: it wraps and scrolls
+	   vertically inside itself, so a long palette never widens the pane. */
 	.colour-swatches {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.35rem;
+		gap: 0.15rem;
+		max-height: 6.5rem;
+		padding: 0.25rem;
+		border: 2px solid var(--border);
+		background: var(--surface-deep);
+		overflow-x: hidden;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: thin;
 	}
 
+	/* INFO: a 44px hit area around a 30px visible colour cell. */
 	.colour-swatch {
-		display: grid;
-		place-items: center;
-		width: 28px;
-		height: 28px;
+		position: relative;
+		display: block;
+		flex: 0 0 auto;
+		width: 44px;
+		height: 44px;
 		padding: 0;
-		border: 2px solid var(--border);
-		background: var(--swatch);
+		border: none;
+		background: none;
 		cursor: pointer;
 		/* Swatches are square tiles, so they opt out of the global notch clip. */
 		clip-path: none;
 	}
 
-	.colour-swatch[aria-pressed="true"] {
+	.colour-swatch::before {
+		content: "";
+		position: absolute;
+		inset: 7px;
+		border: 2px solid var(--border);
+		background: var(--swatch);
+		box-sizing: border-box;
+	}
+
+	.colour-swatch[aria-pressed="true"]::before {
 		border-color: var(--accent);
 		box-shadow: 0 0 0 2px var(--accent);
 	}
 
-	.colour-swatch--none {
+	.colour-swatch--none::before {
 		background: repeating-conic-gradient(var(--surface) 0% 25%, var(--border) 0% 50%) 0 0 / 8px 8px;
 	}
 
 	.colour-swatch[data-locked="true"] {
 		opacity: 0.4;
 		cursor: not-allowed;
-		/* A diagonal strike marks a paid palette the account does not own. */
+	}
+
+	/* A diagonal strike marks a paid palette the account does not own. */
+	.colour-swatch[data-locked="true"]::before {
 		background:
 			linear-gradient(
 				135deg,
@@ -255,5 +282,13 @@
 				transparent 55%
 			),
 			var(--swatch);
+	}
+
+	/* INFO: a phone on its side has little height; keep the swatch strip
+	   shorter and let it scroll inside itself. */
+	@media (orientation: landscape) and (max-height: 520px) {
+		.colour-swatches {
+			max-height: 4.5rem;
+		}
 	}
 </style>
