@@ -1127,8 +1127,14 @@
 {/if}
 
 <style>
+	/* INFO: the section fills its pane so the wide layout can centre the stage
+	   in the space it has, and reads as a size container for that height. The
+	   tile lists draw past it, and the screen scrolls them. */
 	.avatar-section {
-		container: avatar-section / inline-size;
+		container: avatar-section / size;
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
 		min-width: 0;
 	}
 
@@ -1144,6 +1150,7 @@
 	   sticks to the top and the action bar to the bottom of the section. */
 	.avatar-layout {
 		display: flex;
+		flex: 1 1 auto;
 		flex-direction: column;
 		gap: 1rem;
 		min-width: 0;
@@ -1320,6 +1327,10 @@
 			align-items: start;
 		}
 
+		/* INFO: the side takes the pane's height and centres the stage in it,
+		   instead of letting the stage sit at the top of the column with empty
+		   room below. A tall tile list keeps it shorter than the row, so it
+		   still sticks while the list scrolls. */
 		.avatar-side {
 			position: sticky;
 			top: 0;
@@ -1327,7 +1338,10 @@
 			grid-row: 1;
 			display: flex;
 			flex-direction: column;
+			justify-content: center;
+			justify-content: safe center;
 			gap: 0.75rem;
+			height: 100cqh;
 		}
 
 		.avatar-main {

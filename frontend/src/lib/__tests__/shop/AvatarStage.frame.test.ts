@@ -28,6 +28,22 @@ function ruleBody(source: string, selector: string): string {
 	return "";
 }
 
+/** The body of the `@container avatar-section (min-width: 640px)` block. */
+function wideBlock(source: string): string {
+	const header = source.indexOf("@container avatar-section (min-width: 640px)");
+	if (header < 0) return "";
+	const open = source.indexOf("{", header);
+	let depth = 0;
+	for (let index = open; index < source.length; index += 1) {
+		if (source[index] === "{") depth += 1;
+		else if (source[index] === "}") {
+			depth -= 1;
+			if (depth === 0) return source.slice(open + 1, index);
+		}
+	}
+	return "";
+}
+
 describe("AvatarStage frame", () => {
 	it("draws no purple rim frame behind the avatar", () => {
 		expect(stageSource).not.toContain("c084fc");
@@ -50,6 +66,18 @@ describe("AvatarStage frame", () => {
 		expect(avatarSectionSource).not.toContain("HOME_BACKGROUND_HINT_CSS");
 		const box = ruleBody(avatarSectionSource, ".avatar-stage-box");
 		expect(box).not.toMatch(/position:\s*sticky/);
+	});
+
+	it("centres the stage in the pane on the wide layout", () => {
+		const side = ruleBody(wideBlock(avatarSectionSource), ".avatar-side");
+		expect(side).toMatch(/position:\s*sticky/);
+		expect(side).toMatch(/height:\s*100cqh/);
+		expect(side).toMatch(/justify-content:\s*center/);
+		const section = ruleBody(avatarSectionSource, ".avatar-section");
+		expect(section).toMatch(/container:\s*avatar-section\s*\/\s*size/);
+		expect(section).toMatch(/flex:\s*1 1 auto/);
+		const layout = ruleBody(avatarSectionSource, ".avatar-layout");
+		expect(layout).toMatch(/flex:\s*1 1 auto/);
 	});
 
 	it("keeps the bottom action bar slightly translucent so the backdrop never shows a hole", () => {
