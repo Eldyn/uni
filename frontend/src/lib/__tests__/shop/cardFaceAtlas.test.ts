@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	BACKDROP_FACE_ATLAS,
-	BACKDROP_FACE_BODY_ASPECT,
-	BACKDROP_FACE_BODY_UV,
 	BACKDROP_FACE_CELL_ASPECT,
+	BACKDROP_FACE_FULL_UV,
 	BACKDROP_FACE_CELL_HEIGHT,
 	BACKDROP_FACE_CELL_WIDTH,
 	BACKDROP_FACE_DEFAULT_COUNT,
@@ -89,11 +88,8 @@ describe("cardFaceAtlas", () => {
 		expect(BACKDROP_FACE_MAX_COUNT).toBe(30);
 		expect(BACKDROP_FACE_CELL_ASPECT).toBeCloseTo(43 / 60);
 		expect(BACKDROP_FACE_ATLAS).toBe("/assets/cards/backdrop/faces.png");
-		expect(BACKDROP_FACE_BODY_ASPECT).toBeCloseTo(70 / 104);
-		expect(BACKDROP_FACE_BODY_UV[0]).toBeCloseTo(8 / 86);
-		expect(BACKDROP_FACE_BODY_UV[1]).toBeCloseTo(8 / 120);
-		expect(BACKDROP_FACE_BODY_UV[2]).toBeCloseTo(70 / 86);
-		expect(BACKDROP_FACE_BODY_UV[3]).toBeCloseTo(104 / 120);
+		expect(BACKDROP_FACE_CELL_ASPECT).toBeCloseTo(43 / 60);
+		expect(BACKDROP_FACE_FULL_UV).toEqual([0, 0, 1, 1]);
 		expect(BACKDROP_FACE_CELL_WIDTH).toBe(43);
 		expect(BACKDROP_FACE_CELL_HEIGHT).toBe(60);
 	});
@@ -128,7 +124,7 @@ describe("cardFaceAtlas", () => {
 		images[0].onload?.();
 
 		expect(handle.count).toBe(15);
-		expect(handle.uvRect).toEqual(BACKDROP_FACE_BODY_UV);
+		expect(handle.uvRect).toEqual(BACKDROP_FACE_FULL_UV);
 		expect(handle.mask).toBe((1 << 15) - 1);
 		expect(handle.ready).toBe(true);
 		expect(onReady).toHaveBeenCalledTimes(1);

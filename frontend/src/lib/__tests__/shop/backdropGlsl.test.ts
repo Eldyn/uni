@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { BACKDROP_FRAGMENT_SOURCE, BACKDROP_TRAIL_DITHER } from "$lib/shop/backdrop.glsl";
 import {
 	BACKDROP_CARD_COUNT,
+	BACKDROP_POLE_COUNT,
+	BACKDROP_TRAIL_ENABLED,
 	BACKDROP_TRAIL_SAMPLES,
 	backdropCardPoses
 } from "$lib/shop/backdropCards";
@@ -20,6 +22,7 @@ function colorDistance(first: number[], second: number[]): number {
 }
 
 const BASE = [22 / 255, 23 / 255, 29 / 255];
+const MID = [28 / 255, 35 / 255, 53 / 255];
 const HINT = [44 / 255, 53 / 255, 77 / 255];
 
 describe("backdrop fragment source", () => {
@@ -27,9 +30,10 @@ describe("backdrop fragment source", () => {
 		expect(source.startsWith("#version 300 es\n")).toBe(true);
 	});
 
-	it("declares the palette, card, trail, field and hole uniforms", () => {
+	it("declares the palette, card, field and hole uniforms", () => {
 		for (const name of [
 			"uBase",
+			"uMid",
 			"uHint",
 			"uShade",
 			"uCardBack",
@@ -46,21 +50,22 @@ describe("backdrop fragment source", () => {
 		for (const name of ["uFaceUvRect", "uHoleCenter", "uHoleHalfSize", "uHoleRotation"]) {
 			expect(source).toMatch(new RegExp(`uniform vec[24] ${name};`));
 		}
-		for (const name of ["uFieldLineShare", "uHoleGlowRadius", "uHoleGlowShare", "uTrailLimit"]) {
+		for (const name of ["uFieldLineShare", "uFieldPhase", "uHoleGlowRadius", "uHoleGlowStrength"]) {
 			expect(source).toMatch(new RegExp(`uniform float ${name};`));
 		}
 		expect(source).toContain("uniform vec4 uOrbits[FIELD_LINE_COUNT];");
-		expect(source).toContain("uniform vec4 uTrail[SMEAR_SAMPLES * CARD_COUNT];");
 		expect(source).toContain("uniform vec4 uCardSize[CARD_COUNT];");
 		for (const removed of ["uDim", "uPixelSize", "uAccent", "uResolution", "uTime"]) {
 			expect(source).not.toContain(removed);
 		}
 	});
 
-	it("draws the same number of cards and trail samples as the layout", () => {
+	it("draws the same number of cards, field lines and trail samples as the layout", () => {
 		expect(BACKDROP_CARD_COUNT).toBe(11);
+		expect(BACKDROP_POLE_COUNT).toBe(4);
 		expect(BACKDROP_TRAIL_SAMPLES).toBe(4);
 		expect(source).toContain(`const int CARD_COUNT = ${BACKDROP_CARD_COUNT};`);
+		expect(source).toContain(`const int FIELD_LINE_COUNT = ${BACKDROP_POLE_COUNT};`);
 		expect(source).toContain(`const int SMEAR_SAMPLES = ${BACKDROP_TRAIL_SAMPLES};`);
 	});
 
@@ -72,63 +77,66 @@ describe("backdrop fragment source", () => {
 		expect(epsilon).toBe(0.2);
 		expect(colorDistance(HINT, BASE)).toBeGreaterThan(epsilon);
 		expect(colorDistance([0, 0, 0], BASE)).toBeLessThan(epsilon);
+		// INFO: mid is the broad glow tone, between base and hint.
+		expect(colorDistance(MID, BASE)).toBeLessThan(colorDistance(HINT, BASE));
 		for (const removed of ["FACE_SOLID_CUT", "BACK_SOLID_CUT", "LUMA", "texelColour"]) {
 			expect(source).not.toContain(removed);
 		}
 	});
 
-	it("crops the face to the painted body inside the atlas cell", () => {
+	it("samples the whole face cell so the frame and pips are present", () => {
 		expect(source).toContain("vec2 cellUv = uFaceUvRect.xy + cardUv * uFaceUvRect.zw;");
-		expect(source).toContain(
-			"float atlasX = (float(face) + clamp(cellUv.x, 0.005, 0.995)) / faceCount;"
-		);
 		expect(source).toContain("vec2 cardUv = clamp(");
+		expect(source).toContain("return texelInk(texture(uCardFaces, vec2(atlasX");
 	});
 
-	it("draws solid cards and gives the silhouette to the sprite alpha", () => {
+	it("draws solid palette cards and leaves the glow and lines dither", () => {
 		expect(source).toContain("float opaque = step(0.5, texel.a);");
 		expect(source).toContain("solidHint = ink.y;");
 		expect(source).toContain("solidCovered = ink.x;");
-		expect(source).not.toContain("smoothstep(");
-		expect(source.match(/mix\(/g)?.length).toBe(1);
-		expect(source).toContain("mix(uBase, uHint, hint)");
+		// INFO: the card path has no mid share; the glow uses mid.
+		expect(source).toContain("if (midLit > 0.5) colour = uMid;");
+		expect(source).toContain("if (hintLit > 0.5) colour = uHint;");
+		expect(source).toContain("if (solidCovered > 0.5) colour = mix(uBase, uHint, solidHint);");
 	});
 
-	it("keeps the trail outside every card rectangle", () => {
-		expect(source).toContain("if (boxDistance > 0.0) {");
-		expect(source).toContain("rectCovered = 1.0;");
-		expect(source).toContain("(1.0 - rectCovered)");
-	});
-
-	it("defaults the trail to a solid ghost and keeps the dithered path", () => {
+	it("disables the motion smear and keeps its code behind the switch", () => {
+		expect(BACKDROP_TRAIL_ENABLED).toBe(false);
 		expect(BACKDROP_TRAIL_DITHER).toBe(false);
-		expect(source).toContain("const bool TRAIL_DITHER = false;");
+		expect(source).toContain("#define TRAIL_ENABLED 0");
+		expect(source).toContain("#if TRAIL_ENABLED");
+		expect(source).toContain("uniform vec4 uTrail[SMEAR_SAMPLES * CARD_COUNT];");
 		expect(source).toContain(
 			"float trailHint = TRAIL_DITHER ? step(threshold, trail) : step(0.5, trailCoverage);"
 		);
-		expect(source).toContain("const float TRAIL_RIM_SHARE = 0.07;");
-		expect(source).toContain("float rim = min(halfSize.x, halfSize.y) * TRAIL_RIM_SHARE;");
-		expect(source).toContain(
-			"float trail = clamp(trailCoverage * (1.0 - uShade), 0.0, MAX_TRAIL_SHARE);"
-		);
 	});
 
-	it("draws thin dithered orbit field lines", () => {
-		expect(source).toContain("uniform vec4 uOrbits[FIELD_LINE_COUNT];");
-		expect(source).toContain("for (int index = 0; index < FIELD_LINE_COUNT; index++) {");
+	it("draws thin wavy dithered field lines", () => {
 		expect(source).toContain("float fieldLineShare(vec2 pixel) {");
-		expect(source).toContain("vec2 q = (pixel - orbit.xy) / radii;");
+		expect(source).toContain("for (int index = 0; index < FIELD_LINE_COUNT; index++) {");
+		expect(source).toContain("float angle = atan(q.y, q.x);");
+		expect(source).toContain(
+			"float wave = FIELD_WAVE_AMPLITUDE * sin(angle * FIELD_WAVE_LOBES + uFieldPhase + float(index));"
+		);
 		expect(source).toContain("float gap = abs(level) / max(length(gradient), 0.0001);");
 		expect(source).toContain("(1.0 - step(FIELD_LINE_WIDTH, gap)) * uFieldLineShare");
 		expect(shaderConstant("FIELD_LINE_WIDTH")).toBeLessThanOrEqual(1);
 	});
 
-	it("draws the focal card with a stepped ring halo", () => {
-		expect(source).toContain("vec2 holeLocal = vec2(");
-		expect(source).toContain("if (abs(holeLocal.x) <= uHoleHalfSize.x");
-		expect(source).toContain("float holeHaloShare(vec2 pixel) {");
-		expect(source).toContain("float ring = 1.0 - step(HALO_WIDTH, abs(radius - uHoleGlowRadius));");
-		expect(source).toContain("HALO_OUTER_SCALE");
+	it("draws a broad diffuse dithered glow, not rings", () => {
+		expect(source).toContain("float holeGlowT(vec2 pixel) {");
+		expect(source).toContain(
+			"return clamp(1.0 - (distanceToHole - core) / (radius - core), 0.0, 1.0);"
+		);
+		expect(source).toContain("float midShare = glowT * GLOW_MID_SHARE * strength;");
+		expect(source).toContain(
+			"float hintShare = smoothstep(0.55, 1.0, glowT) * GLOW_HINT_SHARE * strength;"
+		);
+		expect(shaderConstant("GLOW_MID_SHARE")).toBe(0.85);
+		expect(shaderConstant("GLOW_HINT_SHARE")).toBe(0.45);
+		for (const removed of ["HALO_WIDTH", "HALO_OUTER_SCALE", "HALO_OUTER_SHARE"]) {
+			expect(source).not.toContain(removed);
+		}
 		expect(source).toContain("vec2 ink = holeInk(holeLocal, uHoleHalfSize);");
 	});
 
@@ -152,21 +160,19 @@ describe("backdrop fragment source", () => {
 		expect(source).toContain("((uFaceMask >> face) & 1) == 1");
 		expect(source).toContain("if (uHasCardBack > 0.5) return backInk(point, halfSize);");
 		expect(source).toContain("if (uHasHole > 0.5) {");
-		expect(source).toContain("if (uHasCardBack > 0.5) return backInk(point, halfSize);");
-		expect(source).toContain("return vec2(1.0, proceduralHoleHint(point, halfSize));");
 	});
 
-	it("reads trailing poses from the same pose function", () => {
-		expect(source).toContain("vec4 trailPose = uTrail[(lag - 1) * CARD_COUNT + index];");
-		expect(source).toContain("if (length(pose.xy - trailPose.xy) > uTrailLimit) continue;");
+	it("keeps the field lines and glow out of card rectangles", () => {
+		expect(source).toContain("rectCovered = 1.0;");
+		expect(source).toContain("fieldLineShare(pixel) * (1.0 - rectCovered) * (1.0 - uShade)");
+		expect(source).toContain("holeGlowT(pixel) * (1.0 - rectCovered)");
 	});
 
-	it("always writes exactly one of the two palette colors at alpha 1", () => {
+	it("always writes exactly one palette color at alpha 1", () => {
 		const writes = source.match(/fragColor\s*=[^;]*;/g) ?? [];
 		expect(writes.length).toBe(1);
-		expect(writes[0]).toBe("fragColor = vec4(mix(uBase, uHint, hint), 1.0);");
+		expect(writes[0]).toBe("fragColor = vec4(colour, 1.0);");
 		expect(source).not.toContain("discard");
-		expect(source).not.toContain("mix(uHint, uBase");
 	});
 
 	it("keeps the still frame deterministic", () => {

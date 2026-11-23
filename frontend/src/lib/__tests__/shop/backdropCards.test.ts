@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
 	BACKDROP_CARD_ASPECT,
 	BACKDROP_CARD_COUNT,
+	BACKDROP_TRAIL_ENABLED,
 	BACKDROP_FLOW_WOBBLE_MAX_RAD,
 	BACKDROP_ORBIT_MINOR_MIN_RATIO,
 	BACKDROP_ORBIT_SPEED_MAX_SHARE,
@@ -265,13 +266,17 @@ describe("backdropCardPoses", () => {
 		}
 	});
 
-	it("uses the painted face body aspect", () => {
-		expect(BACKDROP_CARD_ASPECT).toBeCloseTo(70 / 104);
+	it("uses the full 86x120 card cell aspect", () => {
+		expect(BACKDROP_CARD_ASPECT).toBeCloseTo(43 / 60);
 		const poses = backdropCardPoses(3, WIDTH, HEIGHT);
 		for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
 			const ratio = poses.size[index * 4] / poses.size[index * 4 + 1];
 			expect(ratio).toBeCloseTo(BACKDROP_CARD_ASPECT);
 		}
+	});
+
+	it("keeps the motion smear disabled", () => {
+		expect(BACKDROP_TRAIL_ENABLED).toBe(false);
 	});
 
 	it("packs one field-line ellipse per pole", () => {

@@ -1,11 +1,12 @@
 <!-- The Shop and My Collection backdrop: one WebGL2 canvas that paints solid
      two-tone cards sweeping large arcs around drifting magnetic poles, in the
-     two home colours and alpha 1.0. Thin dithered field lines follow the
-     orbits; a focal card at a fixed anchor carries a stepped dither halo. The
-     trailing ghost is a solid silhouette by default (BACKDROP_TRAIL_DITHER
-     restores the Bayer fade), and the dim prop fades that ghost, never the
-     cards or the void. Cards flip between a face value from the committed
-     atlas and the normal back sprite, and leave the pane fully before they
+     palette of bg_full.png (base, mid, hint) and alpha 1.0. Thin wavy
+     dithered field lines follow the orbits; a focal card at a fixed anchor
+     carries a broad diffuse dither glow. Motion smear is off for now behind
+     BACKDROP_TRAIL_ENABLED in backdropCards.ts. The dim prop fades the field
+     lines and glow, never the cards or the void. Cards sample the whole
+     86x120 face cell, so the frame, pips and artwork are present, and flip
+     to the normal back sprite; they leave the pane fully before they
      reappear. The backing store renders at 0.6x CSS resolution with the DPR
      capped at 1, then CSS-upscales with image-rendering: pixelated. It sits
      behind the screen, ignores pointer events, draws at most 30 frames per
@@ -18,6 +19,7 @@
 	import { onDestroy, onMount } from "svelte";
 	import { BACKDROP_FIELD_LINE_SHARE, BACKDROP_FRAGMENT_SOURCE } from "$lib/shop/backdrop.glsl";
 	import {
+		BACKDROP_TRAIL_ENABLED,
 		backdropCardPoses,
 		backdropOrbitUniforms,
 		backdropTrailPoses
@@ -35,7 +37,7 @@
 	} from "$lib/shop/cardBackTexture";
 	import {
 		BACKDROP_FACE_DEFAULT_COUNT,
-		BACKDROP_FACE_FALLBACK_UV,
+		BACKDROP_FACE_FULL_UV,
 		loadCardFaceAtlas,
 		type CardFaceAtlas
 	} from "$lib/shop/cardFaceAtlas";
@@ -64,6 +66,7 @@ void main() {
 	let holeTexture: CardBackTexture | null = null;
 	let uniforms: {
 		base: WebGLUniformLocation | null;
+		mid: WebGLUniformLocation | null;
 		hint: WebGLUniformLocation | null;
 		shade: WebGLUniformLocation | null;
 		cardBack: WebGLUniformLocation | null;
@@ -78,9 +81,10 @@ void main() {
 		holeHalfSize: WebGLUniformLocation | null;
 		holeRotation: WebGLUniformLocation | null;
 		holeGlowRadius: WebGLUniformLocation | null;
-		holeGlowShare: WebGLUniformLocation | null;
+		holeGlowStrength: WebGLUniformLocation | null;
 		orbits: WebGLUniformLocation | null;
 		fieldLineShare: WebGLUniformLocation | null;
+		fieldPhase: WebGLUniformLocation | null;
 		cards: WebGLUniformLocation | null;
 		motion: WebGLUniformLocation | null;
 		size: WebGLUniformLocation | null;
@@ -176,13 +180,16 @@ void main() {
 		if (!gl || !program || !uniforms || !canvas) return;
 		const palette = backdropUniforms(dim);
 		const faceCount = faceAtlas?.count || BACKDROP_FACE_DEFAULT_COUNT;
-		const faceUv = faceAtlas?.uvRect ?? BACKDROP_FACE_FALLBACK_UV;
+		const faceUv = faceAtlas?.uvRect ?? BACKDROP_FACE_FULL_UV;
 		const poses = backdropCardPoses(timeSeconds, canvas.width, canvas.height, faceCount);
-		const trail = backdropTrailPoses(timeSeconds, canvas.width, canvas.height);
 		const orbits = backdropOrbitUniforms(timeSeconds, canvas.width, canvas.height);
+		const trail = BACKDROP_TRAIL_ENABLED
+			? backdropTrailPoses(timeSeconds, canvas.width, canvas.height)
+			: null;
 		const hole = backdropHoleState(timeSeconds, canvas.width, canvas.height);
 		gl.useProgram(program);
 		gl.uniform3f(uniforms.base, ...palette.base);
+		gl.uniform3f(uniforms.mid, ...palette.mid);
 		gl.uniform3f(uniforms.hint, ...palette.hint);
 		gl.uniform1f(uniforms.shade, palette.shade);
 		gl.uniform1f(uniforms.hasCardBack, cardBack?.ready ? 1 : 0);
@@ -194,14 +201,17 @@ void main() {
 		gl.uniform2f(uniforms.holeHalfSize, hole.halfWidth, hole.halfHeight);
 		gl.uniform2f(uniforms.holeRotation, hole.cos, hole.sin);
 		gl.uniform1f(uniforms.holeGlowRadius, hole.glowRadius);
-		gl.uniform1f(uniforms.holeGlowShare, hole.glowShare);
+		gl.uniform1f(uniforms.holeGlowStrength, hole.glowStrength);
 		gl.uniform4fv(uniforms.orbits, orbits);
 		gl.uniform1f(uniforms.fieldLineShare, BACKDROP_FIELD_LINE_SHARE);
+		gl.uniform1f(uniforms.fieldPhase, timeSeconds * 0.2);
 		gl.uniform4fv(uniforms.cards, poses.cards);
 		gl.uniform4fv(uniforms.motion, poses.motion);
 		gl.uniform4fv(uniforms.size, poses.size);
-		gl.uniform4fv(uniforms.trail, trail);
-		gl.uniform1f(uniforms.trailLimit, Math.min(canvas.width, canvas.height) * 0.3);
+		if (trail) {
+			gl.uniform4fv(uniforms.trail, trail);
+			gl.uniform1f(uniforms.trailLimit, Math.min(canvas.width, canvas.height) * 0.3);
+		}
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 		lastDrawSeconds = timeSeconds;
 	}
@@ -306,6 +316,7 @@ void main() {
 			program = linked;
 			uniforms = {
 				base: context.getUniformLocation(linked, "uBase"),
+				mid: context.getUniformLocation(linked, "uMid"),
 				hint: context.getUniformLocation(linked, "uHint"),
 				shade: context.getUniformLocation(linked, "uShade"),
 				cardBack: context.getUniformLocation(linked, "uCardBack"),
@@ -320,9 +331,10 @@ void main() {
 				holeHalfSize: context.getUniformLocation(linked, "uHoleHalfSize"),
 				holeRotation: context.getUniformLocation(linked, "uHoleRotation"),
 				holeGlowRadius: context.getUniformLocation(linked, "uHoleGlowRadius"),
-				holeGlowShare: context.getUniformLocation(linked, "uHoleGlowShare"),
+				holeGlowStrength: context.getUniformLocation(linked, "uHoleGlowStrength"),
 				orbits: context.getUniformLocation(linked, "uOrbits[0]"),
 				fieldLineShare: context.getUniformLocation(linked, "uFieldLineShare"),
+				fieldPhase: context.getUniformLocation(linked, "uFieldPhase"),
 				cards: context.getUniformLocation(linked, "uCards[0]"),
 				motion: context.getUniformLocation(linked, "uCardMotion[0]"),
 				size: context.getUniformLocation(linked, "uCardSize[0]"),

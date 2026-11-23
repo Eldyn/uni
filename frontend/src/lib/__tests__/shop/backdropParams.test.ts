@@ -6,7 +6,11 @@ import {
 	BACKDROP_MAX_SHADE,
 	BACKDROP_RENDER_SCALE
 } from "$lib/shop/backdropParams";
-import { HOME_BACKGROUND_BASE_HEX, HOME_BACKGROUND_HINT_HEX } from "$lib/shaders/homePalette";
+import {
+	HOME_BACKGROUND_BASE_HEX,
+	HOME_BACKGROUND_HINT_HEX,
+	HOME_BACKGROUND_MID_HEX
+} from "$lib/shaders/homePalette";
 import { BACKDROP_FRAGMENT_SOURCE } from "$lib/shop/backdrop.glsl";
 
 describe("backdropRenderSize", () => {
@@ -47,6 +51,12 @@ describe("backdropUniforms", () => {
 		]);
 		expect(hint).toEqual([44 / 255, 53 / 255, 77 / 255]);
 		expect(HOME_BACKGROUND_HINT_HEX).toBe(0x2c354d);
+		expect(backdropUniforms(0).mid).toEqual([
+			((HOME_BACKGROUND_MID_HEX >> 16) & 255) / 255,
+			((HOME_BACKGROUND_MID_HEX >> 8) & 255) / 255,
+			(HOME_BACKGROUND_MID_HEX & 255) / 255
+		]);
+		expect(HOME_BACKGROUND_MID_HEX).toBe(0x1c2335);
 	});
 
 	it("passes a dim inside the range as the shade", () => {
@@ -54,16 +64,13 @@ describe("backdropUniforms", () => {
 		expect(backdropUniforms(0.45).shade).toBe(0.45);
 	});
 
-	it("fades only the motion trail as the dim share rises", () => {
-		const maxTrail = Number(
-			BACKDROP_FRAGMENT_SOURCE.match(/const float MAX_TRAIL_SHARE = ([0-9.]+);/)?.[1]
+	it("fades the field lines and glow, never the solid cards", () => {
+		expect(BACKDROP_FRAGMENT_SOURCE).toContain(
+			"fieldLineShare(pixel) * (1.0 - rectCovered) * (1.0 - uShade)"
 		);
-		const trailShare = (dim: number) => maxTrail * (1 - backdropUniforms(dim).shade);
-		expect(trailShare(0)).toBeGreaterThan(trailShare(0.15));
-		expect(trailShare(0.15)).toBeGreaterThan(trailShare(0.45));
-		expect(trailShare(0.45)).toBeGreaterThan(0);
-		expect(BACKDROP_FRAGMENT_SOURCE).toContain("trailCoverage * (1.0 - uShade)");
+		expect(BACKDROP_FRAGMENT_SOURCE).toContain("uHoleGlowStrength * (1.0 - 0.35 * uShade)");
 		expect(BACKDROP_FRAGMENT_SOURCE).not.toMatch(/solidHint\s*\*\s*\(1\.0 - uShade\)/);
+		expect(backdropUniforms(0.45).shade).toBeGreaterThan(backdropUniforms(0.15).shade);
 	});
 
 	it("clamps the shade to the maximum dark share", () => {
