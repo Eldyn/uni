@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+	BACKDROP_CARD_ASPECT,
 	BACKDROP_CARD_COUNT,
 	BACKDROP_FLOW_WOBBLE_MAX_RAD,
 	BACKDROP_ORBIT_MINOR_MIN_RATIO,
@@ -13,6 +14,7 @@ import {
 	backdropCardMotion,
 	backdropCardOrbit,
 	backdropCardPoses,
+	backdropOrbitUniforms,
 	backdropPoles,
 	backdropTrailPoses,
 	backdropWrapMargin,
@@ -260,6 +262,29 @@ describe("backdropCardPoses", () => {
 			expect(face).toBeGreaterThanOrEqual(0);
 			expect(face).toBeLessThan(BACKDROP_FACE_DEFAULT_COUNT);
 			expect(poses.size[index * 4 + 3]).toBeGreaterThan(0);
+		}
+	});
+
+	it("uses the painted face body aspect", () => {
+		expect(BACKDROP_CARD_ASPECT).toBeCloseTo(70 / 104);
+		const poses = backdropCardPoses(3, WIDTH, HEIGHT);
+		for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
+			const ratio = poses.size[index * 4] / poses.size[index * 4 + 1];
+			expect(ratio).toBeCloseTo(BACKDROP_CARD_ASPECT);
+		}
+	});
+
+	it("packs one orbit ellipse per card for the field lines", () => {
+		const orbits = backdropOrbitUniforms(5, WIDTH, HEIGHT);
+		expect(orbits).toHaveLength(BACKDROP_CARD_COUNT * 4);
+		const poles = backdropPoles(5, WIDTH, HEIGHT);
+		for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
+			const orbit = backdropCardOrbit(index, WIDTH, HEIGHT);
+			const pole = poles[orbit.poleIndex];
+			expect(orbits[index * 4]).toBeCloseTo(pole.x);
+			expect(orbits[index * 4 + 1]).toBeCloseTo(pole.y);
+			expect(orbits[index * 4 + 2]).toBeCloseTo(orbit.major);
+			expect(orbits[index * 4 + 3]).toBeCloseTo(orbit.minor);
 		}
 	});
 
