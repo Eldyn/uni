@@ -3,7 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StoreDecks, newDeckRequestId } from "$stores/decksStore.svelte";
-import type { DeckRow } from "$stores/decksStore.svelte";
+import type { DeckBaseDeck, DeckModRow, DeckPayload, DeckRow } from "$stores/decksStore.svelte";
 
 global.fetch = vi.fn();
 
@@ -242,6 +242,151 @@ describe("StoreDecks", () => {
 		expect(lastCall()[1]?.method).toBe("DELETE");
 		expect(deleted.ok).toBe(true);
 		expect(store.decks).toEqual([]);
+	});
+
+	it("reads the base deck catalog and the installed mods", async () => {
+		const base: DeckBaseDeck = {
+			id: "classic",
+			name: "Classic",
+			namespace: "uni",
+			mods: ["uni"],
+			cards: { "uni:red": 20 },
+			settings: { "uni:starting_cards": 7 },
+			valid: true,
+			setting_decls: []
+		};
+		const mods: DeckModRow[] = [
+			{ id: "uni", folder: "uni", ok: true },
+			{ id: "broken", folder: "broken", ok: false }
+		];
+		vi.mocked(fetch)
+			.mockResolvedValueOnce(jsonResponse({ decks: [base] }))
+			.mockResolvedValueOnce(jsonResponse({ mods }));
+
+		const bases = await store.loadBaseDecks();
+		expect(lastCall()[0]).toBe("/api/decks");
+		expect(bases.ok && bases.data).toEqual([base]);
+
+		const catalog = await store.loadModCatalog();
+		expect(lastCall()[0]).toBe("/api/mods");
+		expect(catalog.ok && catalog.data).toEqual(mods);
+	});
+
+	it("defaults the optional base-deck fields an older server omits", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(
+			jsonResponse({ decks: [{ id: "classic", name: "Classic", namespace: "uni" }] })
+		);
+
+		const result = await store.loadBaseDecks();
+
+		expect(result.ok).toBe(true);
+		if (result.ok) {
+			expect(result.data[0]).toEqual({
+				id: "classic",
+				name: "Classic",
+				namespace: "uni",
+				mods: [],
+				cards: {},
+				settings: {},
+				valid: true,
+				setting_decls: []
+			});
+		}
+	});
+
+	it("creates a deck with the exact payload and reads the answer", async () => {
+		const payload: DeckPayload = {
+			name: "Chaos Classic",
+			description: "Seven-zero stack.",
+			visibility: "private",
+			base_deck: "uni:classic",
+			mods: ["seven_zero", "uni"],
+			overrides: { cards: { "uni:seven": 4 }, settings: { "uni:starting_cards": 9 } }
+		};
+		vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ deck: { ...DECK, deck_id: 12 } }, 201));
+
+		const result = await store.createDeck(payload);
+
+		const [url, init] = lastCall();
+		expect(url).toBe("/decks");
+		expect(init?.method).toBe("POST");
+		expect(init?.body).toBe(JSON.stringify(payload));
+		expect(result.ok && result.data.deck_id).toBe(12);
+	});
+
+	it("updates an owned deck with PUT", async () => {
+		const payload: DeckPayload = {
+			name: "Renamed",
+			description: "",
+			visibility: "public",
+			base_deck: "uni:classic",
+			mods: ["uni"],
+			overrides: { cards: {}, settings: {} }
+		};
+		vi.mocked(fetch).mockResolvedValueOnce(
+			jsonResponse({ deck: { ...DECK, name: "Renamed", visibility: "public" } })
+		);
+
+		const result = await store.updateDeck(7, payload);
+
+		const [url, init] = lastCall();
+		expect(url).toBe("/decks/7");
+		expect(init?.method).toBe("PUT");
+		expect(init?.body).toBe(JSON.stringify(payload));
+		expect(result.ok && result.data.name).toBe("Renamed");
+	});
+
+	it("surfaces a 422 card-limit detail as invalid input", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(
+			jsonResponse(
+				{ error: "invalid_input", detail: "deck has 2000 cards; the limit is 1024" },
+				422
+			)
+		);
+
+		const result = await store.createDeck({
+			name: "Huge",
+			description: "",
+			visibility: "private",
+			base_deck: "uni:classic",
+			mods: ["uni"],
+			overrides: { cards: {}, settings: {} }
+		});
+
+		expect(result).toEqual({
+			ok: false,
+			code: "invalid_input",
+			detail: "deck has 2000 cards; the limit is 1024",
+			status: 422
+		});
+	});
+
+	it("keeps the missing mods of a refused create", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(
+			jsonResponse(
+				{
+					error: "missing_mods",
+					detail: "the deck needs mods this account does not own",
+					missing_mods: ["seven_zero"]
+				},
+				403
+			)
+		);
+
+		const result = await store.createDeck({
+			name: "Needs a mod",
+			description: "",
+			visibility: "private",
+			base_deck: "uni:classic",
+			mods: ["uni", "seven_zero"],
+			overrides: { cards: {}, settings: {} }
+		});
+
+		expect(result.ok).toBe(false);
+		if (!result.ok) {
+			expect(result.code).toBe("missing_mods");
+			expect(result.missing_mods).toEqual(["seven_zero"]);
+		}
 	});
 
 	it("clears every field on reset", async () => {

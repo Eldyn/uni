@@ -65,6 +65,7 @@ function props(overrides: Record<string, unknown> = {}) {
 		onunlock: noop,
 		onopen: noop,
 		onopencode: noop,
+		oncreate: noop,
 		...overrides
 	};
 }
@@ -218,6 +219,21 @@ describe("DecksBrowse", () => {
 
 		expect(screen.getByText(/Sign in to save, copy and share decks/)).toBeInTheDocument();
 		expect(screen.queryByText(/slots used/)).not.toBeInTheDocument();
+	});
+
+	it("opens the create editor from the browse screen", async () => {
+		const oncreate = vi.fn();
+		render(DecksBrowse, props({ decks: [OWN], oncreate }));
+
+		await fireEvent.click(screen.getByRole("button", { name: "New deck" }));
+
+		expect(oncreate).toHaveBeenCalledTimes(1);
+	});
+
+	it("hides the create entry from a guest", () => {
+		render(DecksBrowse, props({ isGuest: true, slots: null, slotsStatus: "guest" }));
+
+		expect(screen.queryByRole("button", { name: "New deck" })).not.toBeInTheDocument();
 	});
 
 	it("validates the share code before opening it", async () => {

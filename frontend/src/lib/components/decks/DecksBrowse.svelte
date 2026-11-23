@@ -35,7 +35,8 @@
 		onretry,
 		onunlock,
 		onopen,
-		onopencode
+		onopencode,
+		oncreate
 	}: {
 		decks: DeckRow[];
 		status: DeckListStatus;
@@ -47,6 +48,7 @@
 		onunlock: () => void;
 		onopen: (deckId: number) => void;
 		onopencode: (code: string) => void;
+		oncreate: () => void;
 	} = $props();
 
 	const locale = $derived(storeI18n.locale);
@@ -110,19 +112,26 @@
 </script>
 
 <div class="decks-browse">
-	<div class="deck-tabs" role="tablist" aria-label={m.decks_scope_label({}, { locale })}>
-		{#each SCOPES as scope (scope)}
-			<button
-				type="button"
-				role="tab"
-				class="deck-tab pixel-bordered"
-				aria-selected={filter.scope === scope}
-				onclick={() => (filter.scope = scope)}
-			>
-				{scopeLabel(scope)}
-				<span class="deck-tab-count">{scopeCount(scope)}</span>
+	<div class="deck-browse-head">
+		<div class="deck-tabs" role="tablist" aria-label={m.decks_scope_label({}, { locale })}>
+			{#each SCOPES as scope (scope)}
+				<button
+					type="button"
+					role="tab"
+					class="deck-tab pixel-bordered"
+					aria-selected={filter.scope === scope}
+					onclick={() => (filter.scope = scope)}
+				>
+					{scopeLabel(scope)}
+					<span class="deck-tab-count">{scopeCount(scope)}</span>
+				</button>
+			{/each}
+		</div>
+		{#if !isGuest}
+			<button type="button" class="btn deck-new" onclick={oncreate}>
+				{m.decks_new({}, { locale })}
 			</button>
-		{/each}
+		{/if}
 	</div>
 
 	<div class="deck-toolbar" role="search">
@@ -286,6 +295,18 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
+	}
+
+	.deck-browse-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2);
+	}
+
+	.deck-new {
+		min-height: 44px;
 	}
 
 	.deck-tabs {

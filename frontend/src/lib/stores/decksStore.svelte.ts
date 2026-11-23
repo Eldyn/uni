@@ -48,6 +48,50 @@ export interface DeckRow {
 	updated_s: number;
 }
 
+/** One settable value declared by the mods a base deck needs. */
+export interface DeckBaseSetting {
+	key: string;
+	mod: string;
+	label: string;
+	unit: string;
+	step: number;
+	default: number;
+	min?: number;
+	max?: number;
+}
+
+/**
+ * A mod-provided base deck from `GET /api/decks`. `cards` and `settings` are
+ * optional on the wire: an older server sends only the setting declarations.
+ */
+export interface DeckBaseDeck {
+	id: string;
+	name: string;
+	namespace: string;
+	mods: string[];
+	cards: Record<string, number>;
+	settings: Record<string, number>;
+	valid: boolean;
+	setting_decls: DeckBaseSetting[];
+}
+
+/** One row of `GET /api/mods`, reduced to what the editor needs. */
+export interface DeckModRow {
+	id: string;
+	folder: string;
+	ok: boolean;
+}
+
+/** The exact body `POST /decks` and `PUT /decks/:id` accept. */
+export interface DeckPayload {
+	name: string;
+	description: string;
+	visibility: DeckVisibility;
+	base_deck: string;
+	mods: string[];
+	overrides: { cards: Record<string, number>; settings: Record<string, number> };
+}
+
 /** The caller's slot accounting, price included. */
 export interface DeckSlots {
 	used: number;
@@ -127,6 +171,42 @@ const DeckSchema = z.looseObject({
 const DeckListSchema = z.looseObject({ decks: z.array(DeckSchema) });
 const DeckEnvelopeSchema = z.looseObject({ deck: DeckSchema });
 
+/** Wire shape of one declared base-deck setting. */
+const BaseSettingSchema = z.looseObject({
+	key: z.string(),
+	mod: z.string().default(""),
+	label: z.string().default(""),
+	unit: z.string().default(""),
+	step: z.number().int().default(1),
+	default: z.number().int().default(0),
+	min: z.number().int().optional(),
+	max: z.number().int().optional()
+});
+
+/** Wire shape of one base deck. Counts and settings may be absent. */
+const BaseDeckSchema = z.looseObject({
+	id: z.string(),
+	name: z.string(),
+	namespace: z.string(),
+	mods: z.array(z.string()).default([]),
+	cards: z.record(z.string(), z.number().int().nonnegative()).default({}),
+	settings: z.record(z.string(), z.number()).default({}),
+	valid: z.boolean().default(true),
+	setting_decls: z.array(BaseSettingSchema).default([])
+});
+
+const BaseDeckListSchema = z.looseObject({ decks: z.array(BaseDeckSchema) });
+
+const ModCatalogSchema = z.looseObject({
+	mods: z.array(
+		z.looseObject({
+			id: z.string(),
+			folder: z.string().default(""),
+			ok: z.boolean().default(true)
+		})
+	)
+});
+
 const SlotsSchema = z.looseObject({
 	used: z.number().int().nonnegative(),
 	available: z.number().int().nonnegative(),
@@ -155,6 +235,8 @@ const RevokedSchema = z.looseObject({
 const UnlockSchema = z.looseObject({});
 
 const DECKS_URL = "/decks";
+const BASE_DECKS_URL = "/api/decks";
+const MOD_CATALOG_URL = "/api/mods";
 const LIST_LIMIT = 200;
 const MAX_REQUEST_ID_BYTES = 128;
 
@@ -289,6 +371,28 @@ export class StoreDecks implements SessionStore {
 		return this.#deck(`${DECKS_URL}/shared/${encodeURIComponent(code)}`);
 	}
 
+	/** @brief Reads the mod-provided base decks the editor builds from. */
+	async loadBaseDecks(): Promise<DeckResult<DeckBaseDeck[]>> {
+		const result = await this.#request(BASE_DECKS_URL, BaseDeckListSchema, "GET", undefined, false);
+		return result.ok ? { ok: true, data: result.data.decks } : result;
+	}
+
+	/** @brief Reads the installed mods the editor offers as toggles. */
+	async loadModCatalog(): Promise<DeckResult<DeckModRow[]>> {
+		const result = await this.#request(MOD_CATALOG_URL, ModCatalogSchema, "GET", undefined, false);
+		return result.ok ? { ok: true, data: result.data.mods } : result;
+	}
+
+	/** @brief Creates a deck from the editor's payload. */
+	createDeck(payload: DeckPayload): Promise<DeckResult<DeckRow>> {
+		return this.#deck(DECKS_URL, "POST", payload);
+	}
+
+	/** @brief Replaces an owned deck with the editor's payload. */
+	updateDeck(deckId: number, payload: DeckPayload): Promise<DeckResult<DeckRow>> {
+		return this.#deck(`${DECKS_URL}/${deckId}`, "PUT", payload);
+	}
+
 	/** @brief Copies a visible deck into the caller's slots. */
 	copyDeck(deckId: number): Promise<DeckResult<DeckRow>> {
 		return this.#deck(`${DECKS_URL}/${deckId}/copy`, "POST");
@@ -348,16 +452,28 @@ export class StoreDecks implements SessionStore {
 	}
 
 	/** Reads a route that answers `{deck:{...}}`. */
-	async #deck(url: string, method: "GET" | "POST" = "GET"): Promise<DeckResult<DeckRow>> {
-		const result = await this.#request(url, DeckEnvelopeSchema, method);
+	async #deck(
+		url: string,
+		method: "GET" | "POST" | "PUT" = "GET",
+		body?: unknown
+	): Promise<DeckResult<DeckRow>> {
+		const result = await this.#request(url, DeckEnvelopeSchema, method, body);
 		return result.ok ? { ok: true, data: result.data.deck } : result;
 	}
 
+	/**
+	 * Sends one deck request.
+	 *
+	 * `trackAvailability` is false for the public catalog routes: they exist
+	 * even when the account deck routes are switched off, so their answer must
+	 * not decide whether the decks feature is available.
+	 */
 	async #request<T>(
 		url: string,
 		schema: z.ZodType<T>,
-		method: "GET" | "POST" | "DELETE",
-		body?: unknown
+		method: "GET" | "POST" | "PUT" | "DELETE",
+		body?: unknown,
+		trackAvailability = true
 	): Promise<DeckResult<T>> {
 		try {
 			const res = await fetch(url, {
@@ -379,7 +495,7 @@ export class StoreDecks implements SessionStore {
 			if (!parsed.success) {
 				return { ok: false, code: "server", detail: "", status: res.status };
 			}
-			this.#available = true;
+			if (trackAvailability) this.#available = true;
 			return { ok: true, data: parsed.data };
 		} catch {
 			return { ok: false, code: "network", detail: "" };
@@ -427,6 +543,19 @@ export class StoreDecks implements SessionStore {
 
 		if (res.status === 409) {
 			return { ok: false, code: "slots_full", detail: body?.detail ?? "", status: 409 };
+		}
+
+		// INFO: a resolved deck over the server's card limit is a value error.
+		//       The client cannot predict the limit, so the server's detail is
+		//       the only authority and the editor surfaces it.
+		if (res.status === 422) {
+			return {
+				ok: false,
+				code: body?.code === "missing_mods" ? "missing_mods" : "invalid_input",
+				detail: body?.detail ?? "",
+				status: 422,
+				...(body && body.missing_mods.length > 0 ? { missing_mods: body.missing_mods } : {})
+			};
 		}
 
 		if (res.status === 402) {

@@ -1,17 +1,15 @@
-<!-- The Decks screen: browse, one deck, the shared-by-code view and the edit
-     entry point. It owns the list and slot loads; the detail owns its own deck
-     request. -->
+<!-- The Decks screen: browse, one deck, the shared-by-code view and the create
+     and edit editor. It owns the list and slot loads; the detail and editor
+     own their own deck requests. -->
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { storeI18n } from "$stores/i18n.svelte";
 	import { storeAuth } from "$stores/auth.svelte";
 	import { storeShop } from "$stores/shop.svelte";
 	import { storeShopSpace } from "$stores/shopSpace.svelte";
-	import * as m from "$lib/paraglide/messages.js";
 	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
 	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 	import DeckDetail from "$components/decks/DeckDetail.svelte";
-	import DeckPanel from "$components/decks/DeckPanel.svelte";
+	import DeckEditor from "$components/decks/DeckEditor.svelte";
 	import DeckUnlockDialog from "$components/decks/DeckUnlockDialog.svelte";
 	import DecksBrowse from "$components/decks/DecksBrowse.svelte";
 	import { sharedCodeFromSearch } from "$lib/decks/decksFormat";
@@ -21,9 +19,8 @@
 		| { kind: "browse" }
 		| { kind: "detail"; deckId: number }
 		| { kind: "shared"; code: string }
-		| { kind: "edit"; deckId: number };
+		| { kind: "edit"; deckId: number | null };
 
-	const locale = $derived(storeI18n.locale);
 	const isGuest = $derived(storeAuth.isGuest);
 	const balance = $derived(storeShop.status === "ready" ? storeShop.balance : null);
 
@@ -50,6 +47,24 @@
 
 	function openEdit(deckId: number): void {
 		view = { kind: "edit", deckId };
+	}
+
+	function openCreate(): void {
+		view = { kind: "edit", deckId: null };
+	}
+
+	function saved(deckId: number): void {
+		refresh();
+		openDetail(deckId);
+	}
+
+	function backFromEdit(): void {
+		if (view.kind !== "edit") return;
+		if (view.deckId === null) {
+			openBrowse();
+			return;
+		}
+		openDetail(view.deckId);
 	}
 
 	function copied(deckId: number): void {
@@ -93,6 +108,7 @@
 				onunlock={() => (unlockOpen = true)}
 				onopen={openDetail}
 				onopencode={openShared}
+				oncreate={openCreate}
 			/>
 		{:else if view.kind === "detail"}
 			<DeckDetail
@@ -111,15 +127,7 @@
 				oncopied={copied}
 			/>
 		{:else}
-			<div class="decks-editor">
-				<button type="button" class="btn-secondary" onclick={() => openDetail(view.deckId)}>
-					{m.decks_editor_back({}, { locale })}
-				</button>
-				<DeckPanel
-					title={m.decks_editor_title({}, { locale })}
-					body={m.decks_editor_body({}, { locale })}
-				/>
-			</div>
+			<DeckEditor deckId={view.deckId} onback={backFromEdit} onsaved={saved} />
 		{/if}
 	</main>
 
@@ -152,12 +160,5 @@
 		gap: 1rem;
 		min-width: 0;
 		min-height: 0;
-	}
-
-	.decks-editor {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		gap: 1rem;
 	}
 </style>
