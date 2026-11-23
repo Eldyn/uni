@@ -319,6 +319,7 @@ if(UNI_BUILD_TESTS)
         src/match/ops/win_ops.cpp
         src/match/ops/meta_ops.cpp
         src/controllers/lobby_controller.cpp
+        src/controllers/deck_controller.cpp
         src/controllers/match_controller.cpp
         src/controllers/auth_controller.cpp
         src/controllers/password_reset_controller.cpp
