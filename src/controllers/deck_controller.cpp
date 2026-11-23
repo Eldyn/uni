@@ -56,12 +56,12 @@ bool IsGuest(const std::string& username) {
     return username.starts_with("Guest#");
 }
 
-/** @brief Session token: ws_token first (guests, embeds), then auth_token. */
+/** @brief Session token: auth_token first, then ws_token for guests/embeds. */
 std::optional<std::string> SessionToken(AppRequest* req) {
     std::string_view cookies = req->getHeader("cookie");
-    auto token = http::GetCookieValue(cookies, "ws_token");
+    auto token = http::GetCookieValue(cookies, "auth_token");
     if (!token || token->empty()) {
-        token = http::GetCookieValue(cookies, "auth_token");
+        token = http::GetCookieValue(cookies, "ws_token");
     }
     if (!token || token->empty()) return std::nullopt;
     return token;

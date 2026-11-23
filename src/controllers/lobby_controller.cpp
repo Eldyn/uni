@@ -2498,6 +2498,12 @@ void LobbyController::HandleUpdateSettings(WsContext ctx, const json& message) {
 void LobbyController::HandleSelectDeck(WsContext ctx, const json& message) {
     const std::string& code       = ctx.socket_data->lobby_code;
     const std::string& request_id = ws::GetOr<std::string>(message, "request_id", "");
+    if (!AuthService::IsFullMember(ctx.socket_data->username)) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id,
+                               "a verified account is required");
+        return;
+    }
 
     Lobby* lobby_ptr = GetLobbyByCode(code);
     if (!lobby_ptr) {
@@ -2569,6 +2575,12 @@ void LobbyController::HandleSelectDeck(WsContext ctx, const json& message) {
 void LobbyController::HandleApplyDeck(WsContext ctx, const json& message) {
     const std::string& code       = ctx.socket_data->lobby_code;
     const std::string& request_id = ws::GetOr<std::string>(message, "request_id", "");
+    if (!AuthService::IsFullMember(ctx.socket_data->username)) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id,
+                               "a verified account is required");
+        return;
+    }
 
     Lobby* lobby_ptr = GetLobbyByCode(code);
     if (!lobby_ptr) {
@@ -2672,6 +2684,12 @@ void LobbyController::HandleClearDeck(WsContext ctx, const json& message) {
 void LobbyController::HandleSaveDeck(WsContext ctx, const json& message) {
     const std::string& code       = ctx.socket_data->lobby_code;
     const std::string& request_id = ws::GetOr<std::string>(message, "request_id", "");
+    if (!AuthService::IsFullMember(ctx.socket_data->username)) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id,
+                               "a verified account is required");
+        return;
+    }
 
     Lobby* lobby_ptr = GetLobbyByCode(code);
     if (!lobby_ptr) {

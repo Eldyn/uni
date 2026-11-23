@@ -373,6 +373,11 @@ int EnsureLobbyUser(const std::string& username) {
         "VALUES (?, 'h', 's', ?);",
         {username, username + "@example.test"});
     REQUIRE(insert.has_value());
+    // INFO: lobby players are verified members; unverified accounts are a
+    //       separate case and are refused by the deck actions.
+    auto verify = Database::Get().Exec(
+        "UPDATE users SET email_verified = 1 WHERE username = ?;", {username});
+    REQUIRE(verify.has_value());
     auto row = Database::Get().QueryOne(
         "SELECT id FROM users WHERE username = ?;", {username});
     REQUIRE(row.has_value());
