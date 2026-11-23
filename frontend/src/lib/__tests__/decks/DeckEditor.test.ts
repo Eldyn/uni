@@ -10,6 +10,7 @@ const store = vi.hoisted(() => ({
 	getDeck: vi.fn(),
 	loadBaseDecks: vi.fn(),
 	loadModCatalog: vi.fn(),
+	loadSlots: vi.fn(),
 	createDeck: vi.fn(),
 	updateDeck: vi.fn()
 }));
@@ -103,6 +104,16 @@ describe("DeckEditor", () => {
 		vi.resetAllMocks();
 		store.loadBaseDecks.mockReturnValue(ok([BASE, OTHER]));
 		store.loadModCatalog.mockReturnValue(ok(MODS));
+		store.loadSlots.mockReturnValue(
+			ok({
+				used: 2,
+				available: 1,
+				slots: 3,
+				max_slots: 5,
+				next_price: 100,
+				card_limit: 1024
+			})
+		);
 		store.getDeck.mockReturnValue(ok(STORED));
 		store.createDeck.mockReturnValue(ok({ ...STORED, deck_id: 12, name: "Chaos" }));
 		store.updateDeck.mockReturnValue(ok(STORED));
@@ -113,13 +124,36 @@ describe("DeckEditor", () => {
 
 		expect(screen.getByLabelText("Deck name")).toHaveValue("");
 		expect(screen.getByLabelText("Base deck")).toHaveValue("uni:classic");
-		expect(screen.getByText("Total: 40 cards")).toBeInTheDocument();
+		expect(screen.getByText("40 / 1024 cards")).toBeInTheDocument();
 		expect(screen.getByLabelText("Count of uni:red")).toHaveValue(20);
 		expect(screen.getByLabelText("Starting cards")).toHaveValue(7);
 		expect(screen.getByRole("checkbox", { name: /uni Required/ })).toBeChecked();
 		expect(screen.getByRole("checkbox", { name: /uni Required/ })).toBeDisabled();
 		expect(screen.getByRole("checkbox", { name: /seven_zero/ })).not.toBeChecked();
 		expect(screen.getByRole("checkbox", { name: /broken/ })).toBeDisabled();
+	});
+
+	it("shows the total without a fake limit on an older server", async () => {
+		store.loadSlots.mockReturnValue(
+			ok({ used: 2, available: 1, slots: 3, max_slots: 5, next_price: 100, card_limit: null })
+		);
+		await createReady();
+
+		expect(screen.getByText("40 cards")).toBeInTheDocument();
+		expect(screen.queryByText(/\/ \d+ cards/)).not.toBeInTheDocument();
+	});
+
+	it("warns when the resolved total is over the server limit", async () => {
+		store.loadSlots.mockReturnValue(
+			ok({ used: 2, available: 1, slots: 3, max_slots: 5, next_price: 100, card_limit: 30 })
+		);
+		await createReady();
+
+		const usage = screen.getByText("40 / 30 cards");
+		expect(usage).toHaveAttribute("data-over-limit", "true");
+		expect(
+			screen.getByText("Over the 30-card limit. The server will refuse this deck.")
+		).toBeInTheDocument();
 	});
 
 	it("reseeds the cards and mods when another base deck is chosen", async () => {
@@ -129,7 +163,7 @@ describe("DeckEditor", () => {
 			target: { value: "uni:small" }
 		});
 
-		expect(screen.getByText("Total: 10 cards")).toBeInTheDocument();
+		expect(screen.getByText("10 / 1024 cards")).toBeInTheDocument();
 		expect(screen.getByLabelText("Count of uni:red")).toHaveValue(10);
 		expect(screen.queryByLabelText("Count of uni:blue")).not.toBeInTheDocument();
 		expect(screen.getByRole("checkbox", { name: /small_rules Required/ })).toBeChecked();
@@ -191,7 +225,7 @@ describe("DeckEditor", () => {
 		await screen.findByRole("heading", { name: "Deck editor" });
 
 		expect(screen.getByLabelText("Deck name")).toHaveValue("Chaos Classic");
-		expect(screen.getByText("Total: 24 cards")).toBeInTheDocument();
+		expect(screen.getByText("24 / 1024 cards")).toBeInTheDocument();
 		expect(screen.getByLabelText("Count of uni:red")).toHaveValue(4);
 		expect(screen.getByLabelText("Starting cards")).toHaveValue(9);
 
@@ -333,6 +367,6 @@ describe("DeckEditor", () => {
 				"This deck's base deck is not in the server catalog. Its cards and settings cannot be shown until the mod returns."
 			)
 		).toBeInTheDocument();
-		expect(screen.getByText("Total: —")).toBeInTheDocument();
+		expect(screen.getByText("—")).toBeInTheDocument();
 	});
 });

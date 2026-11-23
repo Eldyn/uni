@@ -100,6 +100,8 @@ export interface DeckSlots {
 	max_slots: number;
 	/** Null once every slot is unlocked; the server owns this price. */
 	next_price: number | null;
+	/** The server's total card limit; null when an older server omits it. */
+	card_limit: number | null;
 }
 
 /** A minted or existing share code. */
@@ -212,7 +214,9 @@ const SlotsSchema = z.looseObject({
 	available: z.number().int().nonnegative(),
 	slots: z.number().int().nonnegative(),
 	max_slots: z.number().int().nonnegative(),
-	next_price: z.number().int().nonnegative().nullable()
+	next_price: z.number().int().nonnegative().nullable(),
+	// INFO: an older server omits the card limit; null means "show no limit".
+	card_limit: z.number().int().positive().nullable().default(null)
 });
 
 const ShareSchema = z.looseObject({

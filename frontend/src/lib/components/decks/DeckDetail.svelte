@@ -12,6 +12,7 @@
 	import DeckShareDialog from "$components/decks/DeckShareDialog.svelte";
 	import DeckVisibilityBadge from "$components/decks/DeckVisibilityBadge.svelte";
 	import { formatDeckTime, overrideCounts } from "$lib/decks/decksFormat";
+	import { findBaseDeck, resolvedCardTotal } from "$lib/decks/deckEditor";
 	import { storeDecks, type DeckFailure, type DeckRow } from "$stores/decksStore.svelte";
 
 	let {
@@ -41,8 +42,11 @@
 	let copyFailure = $state<DeckFailure | null>(null);
 	let deleteOpen = $state(false);
 	let shareOpen = $state(false);
+	let cardTotal = $state<number | null>(null);
+	let cardLimit = $state<number | null>(null);
 
 	const overrides = $derived(deck === null ? { cards: 0, settings: 0 } : overrideCounts(deck));
+	const overLimit = $derived(cardTotal !== null && cardLimit !== null && cardTotal > cardLimit);
 
 	function failureStatus(value: DeckFailure): DetailStatus {
 		if (value.code === "unavailable") return "unavailable";
@@ -53,7 +57,11 @@
 	}
 
 	async function load(): Promise<void> {
-		if (deck === null) status = "loading";
+		// INFO: read no state that `load` writes here. The effect tracks every
+		//       synchronous read, so reading `deck` would reload forever.
+		status = "loading";
+		cardTotal = null;
+		cardLimit = null;
 		const result =
 			shareCode !== null
 				? await storeDecks.getDeckByCode(shareCode)
@@ -61,12 +69,26 @@
 					? await storeDecks.getDeck(deckId)
 					: { ok: false as const, code: "not_found" as const, detail: "" };
 		if (result.ok) {
+			const [bases, slots] = await Promise.all([
+				storeDecks.loadBaseDecks(),
+				storeDecks.loadSlots()
+			]);
+			const base = bases.ok ? findBaseDeck(bases.data, result.data.base_deck) : null;
+			cardTotal = resolvedCardTotal(base, result.data.overrides.cards);
+			cardLimit = slots.ok ? slots.data.card_limit : null;
 			deck = result.data;
 			status = "ready";
 			return;
 		}
 		deck = null;
 		status = failureStatus(result);
+	}
+
+	/** `used / limit` when both are known, `used` without a limit, or a dash. */
+	function cardTotalText(): string {
+		if (cardTotal === null) return m.decks_cards_unknown({}, { locale });
+		if (cardLimit === null) return m.decks_cards_used({ used: cardTotal }, { locale });
+		return m.decks_cards_usage({ used: cardTotal, limit: cardLimit }, { locale });
 	}
 
 	$effect(() => {
@@ -254,6 +276,18 @@
 							)}
 				</dd>
 			</div>
+			<div class="deck-fact">
+				<dt>{m.decks_field_cards_total({}, { locale })}</dt>
+				<dd
+					class="deck-card-total"
+					data-over-limit={overLimit}
+					title={overLimit && cardLimit !== null
+						? m.decks_cards_over_limit({ limit: cardLimit }, { locale })
+						: undefined}
+				>
+					{cardTotalText()}
+				</dd>
+			</div>
 		</dl>
 
 		<section class="deck-section">
@@ -426,6 +460,10 @@
 		font-weight: 800;
 		color: var(--text-h);
 		overflow-wrap: anywhere;
+	}
+
+	.deck-card-total[data-over-limit="true"] {
+		color: var(--danger);
 	}
 
 	.deck-section {

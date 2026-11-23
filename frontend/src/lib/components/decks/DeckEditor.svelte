@@ -66,6 +66,7 @@
 	let attempted = $state(false);
 	let cardLimitRejected = $state(false);
 	let settingsRejected = $state(false);
+	let cardLimit = $state<number | null>(null);
 
 	const base = $derived(draft === null ? null : findBaseDeck(bases, draft.baseKey));
 	const choices = $derived(modChoices(base, mods));
@@ -73,6 +74,7 @@
 	const cardKinds = $derived(baseDeckCardKinds(base));
 	const decls = $derived(baseDeckSettingDecls(base));
 	const total = $derived(draft === null ? null : totalCards(draft, base));
+	const overLimit = $derived(total !== null && cardLimit !== null && total > cardLimit);
 	const payload = $derived(draft === null ? null : buildDeckPayload(draft, base));
 	const preview = $derived(payload === null ? "" : JSON.stringify(payload, null, 2));
 	const errors = $derived(draft === null ? [] : validateDeckDraft(draft));
@@ -94,13 +96,15 @@
 		attempted = false;
 		cardLimitRejected = false;
 		settingsRejected = false;
+		cardLimit = null;
 
 		const deckPromise: Promise<{ ok: true; data: DeckRow } | DeckFailure | null> =
 			deckId === null ? Promise.resolve(null) : storeDecks.getDeck(deckId);
-		const [deckResult, basesResult, modsResult] = await Promise.all([
+		const [deckResult, basesResult, modsResult, slotsResult] = await Promise.all([
 			deckPromise,
 			storeDecks.loadBaseDecks(),
-			storeDecks.loadModCatalog()
+			storeDecks.loadModCatalog(),
+			storeDecks.loadSlots()
 		]);
 
 		if (deckResult !== null && !deckResult.ok) {
@@ -130,6 +134,7 @@
 		original = loadedDeck;
 		bases = basesResult.data;
 		mods = modsResult.data;
+		cardLimit = slotsResult.ok ? slotsResult.data.card_limit : null;
 
 		if (bases.length === 0 && loadedDeck === null) {
 			status = "empty";
@@ -252,6 +257,13 @@
 		if (value.code === "guest" || value.code === "unauthorised")
 			return m.decks_unauthorized_title({}, { locale });
 		return m.decks_editor_error_save({}, { locale });
+	}
+
+	/** `used / limit` when both are known, `used` without a limit, or a dash. */
+	function cardUsageText(value: number | null): string {
+		if (value === null) return m.decks_cards_unknown({}, { locale });
+		if (cardLimit === null) return m.decks_cards_used({ used: value }, { locale });
+		return m.decks_cards_usage({ used: value, limit: cardLimit }, { locale });
 	}
 </script>
 
@@ -460,11 +472,14 @@
 				data-invalid={cardLimitRejected}
 			>
 				<h3>{m.decks_editor_cards({}, { locale })}</h3>
-				<p class="deck-editor-total" aria-live="polite">
-					{total === null
-						? m.decks_editor_cards_unknown({}, { locale })
-						: m.decks_editor_cards_total({ total }, { locale })}
+				<p class="deck-editor-total" aria-live="polite" data-over-limit={overLimit}>
+					{cardUsageText(total)}
 				</p>
+				{#if overLimit && cardLimit !== null}
+					<p class="deck-editor-field-error font-tiny" role="status">
+						{m.decks_cards_over_limit({ limit: cardLimit }, { locale })}
+					</p>
+				{/if}
 				{#if total === null}
 					<p class="deck-editor-hint font-tiny">
 						{m.decks_editor_cards_unknown_hint({}, { locale })}
@@ -680,6 +695,10 @@
 		font-family: var(--pypx);
 		font-weight: 800;
 		color: var(--text-h);
+	}
+
+	.deck-editor-total[data-over-limit="true"] {
+		color: var(--danger);
 	}
 
 	.deck-editor-field-rejected {

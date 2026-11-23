@@ -13,6 +13,7 @@ import {
 	findBaseDeck,
 	missingMods,
 	modChoices,
+	resolvedCardTotal,
 	seedDeckDraft,
 	totalCards,
 	validateDeckDraft,
@@ -208,6 +209,22 @@ describe("totalCards", () => {
 	it("has no total when the base sent no card counts", () => {
 		expect(totalCards(draft(), { ...BASE, cards: {} })).toBeNull();
 		expect(totalCards(draft(), null)).toBeNull();
+	});
+});
+
+describe("resolvedCardTotal", () => {
+	it("applies stored overrides to the base counts", () => {
+		expect(resolvedCardTotal(BASE, {})).toBe(40);
+		expect(resolvedCardTotal(BASE, { "uni:red": 4 })).toBe(24);
+	});
+
+	it("ignores kinds the base deck does not list", () => {
+		expect(resolvedCardTotal(BASE, { "uni:seven": 100 })).toBe(40);
+	});
+
+	it("has no total without base counts", () => {
+		expect(resolvedCardTotal({ ...BASE, cards: {} }, { "uni:red": 4 })).toBeNull();
+		expect(resolvedCardTotal(null, { "uni:red": 4 })).toBeNull();
 	});
 });
 

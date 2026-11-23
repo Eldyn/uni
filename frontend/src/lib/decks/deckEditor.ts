@@ -147,17 +147,23 @@ export function buildDeckPayload(draft: DeckDraft, base: DeckBaseDeck | null): D
 }
 
 /**
- * The resolved card total, or null when the base deck sent no card counts.
- *
- * TODO: render `used / limit` once the API exposes a `card_limit` field. The
- * server owns the limit today, so the editor shows the total it can compute
- * and surfaces the server's refusal.
+ * The resolved total from a base deck's card counts and a card override map.
+ * Null when the base deck sent no counts, so the caller shows a dash instead
+ * of inventing a total.
  */
-export function totalCards(draft: DeckDraft, base: DeckBaseDeck | null): number | null {
+export function resolvedCardTotal(
+	base: DeckBaseDeck | null,
+	cards: Record<string, number>
+): number | null {
 	if (base === null || Object.keys(base.cards).length === 0) return null;
 	let total = 0;
-	for (const kind of Object.keys(base.cards)) total += draft.cards[kind] ?? base.cards[kind];
+	for (const kind of Object.keys(base.cards)) total += cards[kind] ?? base.cards[kind];
 	return total;
+}
+
+/** The editor's resolved total; see `resolvedCardTotal`. */
+export function totalCards(draft: DeckDraft, base: DeckBaseDeck | null): number | null {
+	return resolvedCardTotal(base, draft.cards);
 }
 
 /** The selected mods this server cannot supply. */

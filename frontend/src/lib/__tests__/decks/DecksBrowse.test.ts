@@ -48,7 +48,8 @@ const SLOTS: DeckSlots = {
 	available: 1,
 	slots: 3,
 	max_slots: 5,
-	next_price: 100
+	next_price: 100,
+	card_limit: 1024
 };
 
 const noop = () => {};
@@ -206,7 +207,14 @@ describe("DecksBrowse", () => {
 		render(
 			DecksBrowse,
 			props({
-				slots: { used: 5, available: 0, slots: 5, max_slots: 5, next_price: null }
+				slots: {
+					used: 5,
+					available: 0,
+					slots: 5,
+					max_slots: 5,
+					next_price: null,
+					card_limit: 1024
+				}
 			})
 		);
 

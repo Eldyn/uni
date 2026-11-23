@@ -190,7 +190,8 @@ describe("StoreDecks", () => {
 					available: 1,
 					slots: 3,
 					max_slots: 5,
-					next_price: 100
+					next_price: 100,
+					card_limit: 1024
 				})
 			)
 			.mockResolvedValueOnce(jsonResponse({}))
@@ -200,13 +201,16 @@ describe("StoreDecks", () => {
 					available: 2,
 					slots: 4,
 					max_slots: 5,
-					next_price: 200
+					next_price: 200,
+					card_limit: 1024
 				})
 			);
 
 		const slots = await store.loadSlots();
 		expect(lastCall()[0]).toBe("/decks/slots");
 		expect(slots.ok && slots.data.next_price).toBe(100);
+		expect(slots.ok && slots.data.card_limit).toBe(1024);
+		expect(store.slots?.card_limit).toBe(1024);
 
 		const unlocked = await store.unlockSlot("req-42");
 		const [url, init] = lastCall();
@@ -219,6 +223,17 @@ describe("StoreDecks", () => {
 		expect(unlockCall[0]).toBe("/decks/slots/unlock");
 		expect(unlockCall[1]?.method).toBe("POST");
 		expect(unlockCall[1]?.body).toBe(JSON.stringify({ request_id: "req-42" }));
+	});
+
+	it("leaves the card limit null when an older server omits it", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(
+			jsonResponse({ used: 1, available: 2, slots: 3, max_slots: 5, next_price: 100 })
+		);
+
+		const result = await store.loadSlots();
+
+		expect(result.ok).toBe(true);
+		expect(store.slots?.card_limit).toBeNull();
 	});
 
 	it("mints, revokes and deletes through their methods", async () => {

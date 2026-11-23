@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import DeckDetail from "$components/decks/DeckDetail.svelte";
-import type { DeckRow } from "$stores/decksStore.svelte";
+import type { DeckBaseDeck, DeckRow, DeckSlots } from "$stores/decksStore.svelte";
 
 const store = vi.hoisted(() => ({
 	getDeck: vi.fn(),
@@ -13,6 +13,8 @@ const store = vi.hoisted(() => ({
 	copyDeck: vi.fn(),
 	copySharedDeck: vi.fn(),
 	deleteDeck: vi.fn(),
+	loadBaseDecks: vi.fn(),
+	loadSlots: vi.fn(),
 	mintShareCode: vi.fn(),
 	revokeShareCode: vi.fn()
 }));
@@ -39,6 +41,26 @@ const DECK: DeckRow = {
 	updated_s: 1_760_000_100
 };
 
+const BASE: DeckBaseDeck = {
+	id: "classic",
+	name: "Classic",
+	namespace: "uni",
+	mods: ["uni"],
+	cards: { "uni:seven": 20, "uni:blue": 20 },
+	settings: {},
+	valid: true,
+	setting_decls: []
+};
+
+const SLOTS: DeckSlots = {
+	used: 1,
+	available: 2,
+	slots: 3,
+	max_slots: 5,
+	next_price: 100,
+	card_limit: 1024
+};
+
 const noop = () => {};
 
 function props(overrides: Record<string, unknown> = {}) {
@@ -63,6 +85,8 @@ function fail(code: string, detail = "", status = 400) {
 describe("DeckDetail", () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
+		store.loadBaseDecks.mockReturnValue(Promise.resolve({ ok: true as const, data: [BASE] }));
+		store.loadSlots.mockReturnValue(Promise.resolve({ ok: true as const, data: SLOTS }));
 	});
 
 	it("renders every deck field", async () => {
@@ -79,7 +103,41 @@ describe("DeckDetail", () => {
 		expect(screen.getByText("Playable")).toBeInTheDocument();
 		expect(screen.getByText("Every required mod is available.")).toBeInTheDocument();
 		expect(screen.getByText("1 card overrides · 1 setting overrides")).toBeInTheDocument();
+		expect(screen.getByText("Card total")).toBeInTheDocument();
+		expect(screen.getByText("24 / 1024 cards")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Copy deck" })).toBeEnabled();
+	});
+
+	it("shows the total without a fake limit on an older server", async () => {
+		store.getDeck.mockReturnValue(ok(DECK));
+		store.loadSlots.mockReturnValue(
+			Promise.resolve({ ok: true as const, data: { ...SLOTS, card_limit: null } })
+		);
+		render(DeckDetail, props());
+
+		await waitFor(() => expect(screen.getByText("24 cards")).toBeInTheDocument());
+		expect(screen.queryByText(/\/ \d+ cards/)).not.toBeInTheDocument();
+	});
+
+	it("shows a dash when the base deck counts are unknown", async () => {
+		store.getDeck.mockReturnValue(ok(DECK));
+		store.loadBaseDecks.mockReturnValue(Promise.resolve({ ok: true as const, data: [] }));
+		render(DeckDetail, props());
+
+		await waitFor(() => expect(screen.getByText("Chaos Classic")).toBeInTheDocument());
+		expect(screen.getByText("—")).toBeInTheDocument();
+		expect(screen.queryByText(/1024/)).not.toBeInTheDocument();
+	});
+
+	it("marks an over-limit total in the danger style", async () => {
+		store.getDeck.mockReturnValue(ok(DECK));
+		store.loadSlots.mockReturnValue(
+			Promise.resolve({ ok: true as const, data: { ...SLOTS, card_limit: 20 } })
+		);
+		render(DeckDetail, props());
+
+		const usage = await screen.findByText("24 / 20 cards");
+		expect(usage).toHaveAttribute("data-over-limit", "true");
 	});
 
 	it("renders a hidden or deleted deck as plain not found", async () => {

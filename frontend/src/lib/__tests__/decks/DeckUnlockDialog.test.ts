@@ -18,7 +18,8 @@ const SLOTS: DeckSlots = {
 	available: 0,
 	slots: 3,
 	max_slots: 5,
-	next_price: 100
+	next_price: 100,
+	card_limit: 1024
 };
 
 function props(overrides: Record<string, unknown> = {}) {
@@ -54,7 +55,14 @@ describe("DeckUnlockDialog", () => {
 		const onunlocked = vi.fn();
 		store.unlockSlot.mockResolvedValue({
 			ok: true,
-			data: { used: 3, available: 1, slots: 4, max_slots: 5, next_price: 200 }
+			data: {
+				used: 3,
+				available: 1,
+				slots: 4,
+				max_slots: 5,
+				next_price: 200,
+				card_limit: 1024
+			}
 		});
 		render(DeckUnlockDialog, props({ onunlocked }));
 
