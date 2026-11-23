@@ -127,6 +127,12 @@ std::optional<LoadoutError> ValidateLoadout(const json& loadout,
     if (shape == nullptr || shape->slot != "shape") {
         return Error("unknown_shape", shape_id);
     }
+    // INFO: the shape is bought like any other item, so it needs the same
+    //       ownership check as a slot item; skipping it let a free account
+    //       wear a paid shape.
+    if (!catalogue.IsStarter(shape_id) && !ownership.OwnsItem(username, shape_id)) {
+        return Error("not_owned", shape_id);
+    }
 
     const auto skin_node = loadout.find("skin");
     if (skin_node == loadout.end() || !skin_node->is_string()) {
@@ -152,6 +158,33 @@ std::optional<LoadoutError> ValidateLoadout(const json& loadout,
         if (error.has_value()) return error;
     }
     return std::nullopt;
+}
+
+json NormaliseLoadout(const json& loadout) {
+    json out = json::object();
+    out["shape"] = loadout.value("shape", std::string());
+    out["skin"] = loadout.value("skin", std::string());
+
+    json slots = json::object();
+    const auto slots_node = loadout.find("slots");
+    if (slots_node != loadout.end() && slots_node->is_object()) {
+        for (const auto& [slot, choice] : slots_node->items()) {
+            if (!choice.is_object()) continue;
+            json entry = json::object();
+            entry["item"] = choice.value("item", std::string());
+            json colours = json::array();
+            if (const auto colours_node = choice.find("colours");
+                colours_node != choice.end() && colours_node->is_array()) {
+                for (const auto& colour : *colours_node) {
+                    if (colour.is_string()) colours.push_back(colour);
+                }
+            }
+            entry["colours"] = std::move(colours);
+            slots[slot] = std::move(entry);
+        }
+    }
+    out["slots"] = std::move(slots);
+    return out;
 }
 
 json GuestLoadout(const Catalogue& catalogue, uint32_t seed) {

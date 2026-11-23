@@ -1,7 +1,10 @@
 #pragma once
 #include <controllers/ilobby_store.hpp>
+#include <decks/deck_service.hpp>
+#include <decks/deck_store.hpp>
 #include <match/modload/artifacts.hpp>
 #include <match/modload/asset_index.hpp>
+#include <match/modload/mod_source.hpp>
 #include <common/lobby.hpp>
 #include <common/ws.hpp>
 #include <http_router.hpp>
@@ -219,11 +222,14 @@ public:
 
     /**
      * @brief Builds the `GET /api/decks` response body from a mods scan.
-     * * Emits `{ "decks": [ {id, name, namespace, mods}, ... ] }`, one entry
-     * per `decks/*.json` snapshot across every loaded mod. `id` is the local
-     * deck id, `namespace` the owning mod and `mods` the deck's mod
-     * requirements. Deterministic order: mods are sorted by
-     * manifest id by the loader, decks by filename.
+     * * Emits `{ "decks": [ {id, name, namespace, mods, cards, settings,
+     * valid, setting_decls}, ... ] }`, one entry per `decks/*.json` snapshot
+     * across every loaded mod. `id` is the local deck id, `namespace` the
+     * owning mod, `mods` the deck's requirements, `cards` the compiled
+     * kind-to-count bag and `settings` the deck's own settings bag (never a
+     * re-parsed file). `valid` marks a deck whose required mods all loaded.
+     * Deterministic order: mods are sorted by manifest id by the loader, decks
+     * by filename.
      * @param mods Every loaded mod, as returned by `ScanModsDirectory`.
      * @return nlohmann::json The response body.
      */
@@ -232,15 +238,18 @@ public:
 
     /**
      * @brief Builds the `GET /api/mods` verification log.
-     * * Emits `{ "mods": [ {id, folder, ok, errors[], warnings[],
-     * asset_count, asset_bytes}, ... ] }`, one entry per mod folder the scan
-     * discovered — including the ones that failed to load — so authors can
-     * read exactly why a mod was rejected.
+     * * Emits `{ "mods": [ {id, ok, errors[], warnings[], asset_count,
+     * asset_bytes}, ... ] }`, one entry per mod folder the scan discovered —
+     * including the ones that failed to load — so authors can read exactly why
+     * a mod was rejected. Diagnostic paths are relative to `root_prefix`; a
+     * path that cannot be relativized is omitted.
      * @param loaded The scan result, whose `reports` carry every mod's report.
+     * @param root_prefix The scanned root, stripped from every reported path.
      * @return nlohmann::json The response body.
      */
     static nlohmann::json ModsReportJson(
-        const match::modload::LoadResult& loaded);
+        const match::modload::LoadResult& loaded,
+        std::string_view root_prefix = {});
 
     /**
      * @brief Loads one deck snapshot (mod list + card multiset + typed
@@ -283,26 +292,110 @@ public:
         economy_ = economy;
     }
 
+    /**
+     * @brief Injects the staged-mod cache that replaces the TTL rescan.
+     *
+     * Left null while the Workshop is off: the controller then keeps the 5 s
+     * snapshot and the synchronous scan at match start.
+     * @param cache Process-wide stage cache, or null for the fallback path.
+     */
+    void SetModCache(std::shared_ptr<match::modload::ModCache> cache);
+
+    /**
+     * @brief Injects the deck store behind the lobby deck actions.
+     *
+     * Left null by tests that never select or save a deck; those actions then
+     * answer an internal error instead of dereferencing it.
+     * @param store Process-wide deck store, or null.
+     */
+    void SetDeckStore(uni::decks::DeckStore* store) { deck_store_ = store; }
+
+    /**
+     * @brief The mods `username` may use on their own account routes.
+     *
+     * The caller's own union: official mods, their owned rule sets and the
+     * Workshop mods that user may see (design D7). Never the lobby union.
+     * @param username Account whose own availability to resolve.
+     * @return Sorted, deduplicated mod ids.
+     */
+    std::vector<std::string> OwnAvailableMods(const std::string& username) const;
+
+    /**
+     * @brief The mods `required` stage to for one caller, or null.
+     *
+     * Official ids come from the cached official set and never stage. A
+     * Workshop id stages through the caller's own viewer. Used by the deck API
+     * to resolve a base deck for create, update and copy.
+     * @param username Account whose view chooses the candidate.
+     * @param required Mod ids the resolution needs.
+     */
+    std::shared_ptr<const std::vector<match::modload::LoadedMod>>
+    StagedModsFor(const std::string& username,
+                  const std::vector<std::string>& required) const;
+
+    /**
+     * @brief The lobby's current configuration as a deck row, for one member.
+     *
+     * Reconstructs the reference-plus-overrides row from `settings.deck` and
+     * `settings.active_mods`, `copy_of` from `saved_deck_uid`. The catalogue
+     * `POST /decks {lobby_id}` route uses it; the caller must be seated in
+     * that lobby.
+     * @param lobby_id Lobby to read.
+     * @param username Caller, which must be a member.
+     * @return The row (name/description empty), or `kNotFound` for an unknown
+     *         lobby or a non-member.
+     */
+    Result<uni::decks::DeckRow> LobbyDeckFor(int lobby_id,
+                                             const std::string& username);
+
 private:
     /** Mods scan plus asset index shared by the public HTTP routes. */
     struct ModsSnapshot {
+        match::modload::StagingLease lease;
         match::modload::LoadResult loaded;
         match::modload::AssetIndex index;
         std::chrono::steady_clock::time_point built_at;
+        std::string root;
+
+        const match::modload::LoadResult& Mods() const;
+        const match::modload::AssetIndex& Assets() const;
+        std::string Root() const;
     };
 
-    /** @brief Returns the cached snapshot, rescanning once it is older than the TTL. */
+    /**
+     * @brief The cached official snapshot.
+     *
+     * With the cache on this is one official lease for the process lifetime;
+     * the 5 s rescan is the feature-off fallback only.
+     */
     std::shared_ptr<const ModsSnapshot> HttpModsSnapshot() const;
+
+    /**
+     * @brief The picker rows for `viewers`, cached by generation.
+     *
+     * Built from candidates only: no decrypt, extract, scan or asset hash, and
+     * no private lease is retained. `key` identifies the viewer set.
+     */
+    std::shared_ptr<const std::vector<match::modload::ModCatalogEntry>>
+    CatalogFor(const std::vector<workshop::WorkshopViewer>& viewers,
+               const std::string& key) const;
+
+    /** @brief The official-only lease the HTTP routes serve from. */
+    match::modload::StagingLease DefaultLease() const;
+
+    /** @brief One viewer per seated human member of the lobby. */
+    std::vector<workshop::WorkshopViewer> LobbyViewers(const Lobby& lobby) const;
 
     /**
      * @brief The mods `lobby` may enable.
      *
-     * Starts from the mods scan behind `HttpModsSnapshot`, then resolves the
-     * official mods, the base mod and every rule-set item the host owns. The
-     * host contributes item ids only, so a raw mod id from a member provider
-     * cannot leak in through this path.
+     * Resolves the union over the seated human members: official mods from the
+     * picker catalogue, each member's owned rule-set items, and the Workshop
+     * local ids every seated member may use (visibility and entitlement are
+     * checked by the registry). A member contributes item ids and its own
+     * viewer, never a raw mod id from the wire.
      *
-     * @param lobby Lobby whose host decides rule-set ownership.
+     * @param lobby Lobby whose seated members decide availability.
      * @return The sorted, deduplicated mod ids the lobby may enable.
      */
     std::vector<std::string> AvailableModsFor(const Lobby& lobby) const;
@@ -407,6 +500,10 @@ private:
      * @brief Returns static server metadata (the rule catalog) to the client.
      * Fetched lazily once per session by the frontend catalog store instead of
      * being attached to every join/create/rejoin response.
+     *
+     * The picker lists the requester's own union (official plus the Workshop
+     * mods that requester may use), not the lobby's; choosing a mod inline is
+     * phase-2 UI. The rows come from the picker catalogue, never from staging.
      * @param ctx WebSocket context of the request.
      * @param msg Associated JSON payload.
      */
@@ -414,7 +511,7 @@ private:
 
     /**
      * @brief HTTP handler for `GET /api/decks`.
-     * * Scans `mods_root_` and writes the deck catalog as JSON. Returns 500
+     * * Serves the deck catalogue from the cached official set. Returns 500
      * with an `error` object when the mods folder cannot be scanned.
      * @param res Pointer to the HTTP response (uWS).
      */
@@ -422,9 +519,10 @@ private:
 
     /**
      * @brief HTTP handler for `GET /api/mods`.
-     * * Scans `mods_root_` and writes the per-mod verification log as JSON.
-     * Returns 500 only when the mods folder itself cannot be scanned; an
-     * individual mod failing is reported in the body, not as an HTTP error.
+     * * Serves the official verification reports from the cached official set
+     * plus candidate rows for the public Workshop mods; it never stages or
+     * hashes a Workshop asset. Returns 500 only when the mods folder itself
+     * cannot be scanned; an individual mod failing is reported in the body.
      * @param res Pointer to the HTTP response (uWS).
      */
     void HandleListMods(AppResponse* res);
@@ -460,6 +558,69 @@ private:
      * @param msg Associated JSON payload.
      */
     void HandleUpdateSettings(WsContext ctx, const json& msg);
+
+    /**
+     * @brief Applies a saved deck to the lobby (host only).
+     * @param ctx WebSocket context of the request.
+     * @param msg Associated JSON payload.
+     */
+    void HandleSelectDeck(WsContext ctx, const json& msg);
+
+    /**
+     * @brief Applies an inline deck payload without saving it (host only).
+     *
+     * Validates the payload against the member union (D6) and the deck service,
+     * then writes only `settings.deck` and `settings.active_mods` and clears
+     * `settings.saved_deck_uid`. A failure leaves the lobby unchanged.
+     * @param ctx WebSocket context of the request.
+     * @param msg Associated JSON payload.
+     */
+    void HandleApplyDeck(WsContext ctx, const json& msg);
+
+    /**
+     * @brief Returns the lobby to freestyle and clears the selection (host only).
+     * @param ctx WebSocket context of the request.
+     * @param msg Associated JSON payload.
+     */
+    void HandleClearDeck(WsContext ctx, const json& msg);
+
+    /**
+     * @brief Saves the lobby's current configuration into the caller's slots.
+     * @param ctx WebSocket context of the request.
+     * @param msg Associated JSON payload.
+     */
+    void HandleSaveDeck(WsContext ctx, const json& msg);
+
+    /** @brief The `users.id` of `username`, or `kNotFound` when there is no row. */
+    Result<int> UserIdFor(const std::string& username) const;
+
+    /**
+     * @brief Every seated human member's own available mods (design D6).
+     *
+     * One list per member, for `UnionAvailability`. A lobby with no seated
+     * human falls back to the host.
+     */
+    std::vector<std::vector<std::string>> MemberAvailableMods(
+        const Lobby& lobby) const;
+
+    /**
+     * @brief Resolves `deck` against the union the lobby may stage.
+     *
+     * Official ids reuse the cached official scan and never stage. A Workshop
+     * id stages through the member union. The lease is local: the snapshot is
+     * metadata, so the staged paths are not retained.
+     */
+    Result<uni::decks::ResolvedDeck> ResolveSavedDeck(
+        const Lobby& lobby, const uni::decks::DeckRow& deck) const;
+
+    /**
+     * @brief Rebuilds the lobby's configuration as a reference-plus-overrides
+     *        deck row.
+     *
+     * Errors: `kInvalidInput` when the lobby is freestyle (no deck snapshot)
+     * or a mod needed to rebuild the overrides is not available.
+     */
+    Result<uni::decks::DeckRow> LobbyDeckRow(const Lobby& lobby) const;
 
     /**
      * @brief Starts the match for the current lobby. Initializes the game instance.
@@ -556,8 +717,22 @@ private:
     uni::economy::EconomyService* economy_ = nullptr;
     /**< Mods folder scanned to resolve deck snapshots (env: UNI_MODS_DIR). */
     std::string mods_root_;
+    /**< Staged-mod cache; null keeps the TTL scan path. */
+    std::shared_ptr<match::modload::ModCache> mod_cache_;
+    /**< Deck rows behind select/save; null answers an internal error. */
+    uni::decks::DeckStore* deck_store_ = nullptr;
+    mutable match::modload::StagingLease default_lease_;
     mutable std::mutex mods_snapshot_mutex_;
     mutable std::shared_ptr<const ModsSnapshot> mods_snapshot_;
+    /** Picker rows per viewer set, keyed by generation (60 s fallback). */
+    struct CatalogCacheEntry {
+        std::uint64_t generation = 0;
+        std::chrono::steady_clock::time_point built_at;
+        std::shared_ptr<const std::vector<match::modload::ModCatalogEntry>>
+            entries;
+    };
+    mutable std::mutex catalog_mutex_;
+    mutable std::unordered_map<std::string, CatalogCacheEntry> catalog_cache_;
     /** Mod sets alive in running matches, keyed by their content hashes. */
     std::unordered_map<
         std::string,
@@ -568,13 +743,15 @@ private:
                        std::weak_ptr<match::engine::AssemblyContent>>
         shared_content_sets_;
 
-    std::unordered_map<uint32_t, Lobby> lobbies_;        /**< Primary storage of the lobbies. */
-    std::unordered_map<std::string, uint32_t> code_to_id_; /**< Secondary index for fast lookup. */
+    std::unordered_map<uint32_t, Lobby> lobbies_; /**< Primary storage of the lobbies. */
+    /**< Secondary index for fast lookup. */
+    std::unordered_map<std::string, uint32_t> code_to_id_;
 
     std::atomic<uint32_t> next_id_{1};          /**< Thread-safe counter for the lobby IDs. */
     /** Cached `lobby_list` response body (2s TTL collapses browse bursts). */
     json lobby_list_cache_ = json::array();
-    std::chrono::steady_clock::time_point lobby_list_expires_{};    /**< Grace period (ms) before eviction (env: RECONNECT_GRACE_MS). */
+    /**< Grace period (ms) before eviction (env: RECONNECT_GRACE_MS). */
+    std::chrono::steady_clock::time_point lobby_list_expires_{};
     int reconnect_grace_ms_ = 1'000 * 30;
     /**< Absolute upper bound on LobbySettings::max_players across all lobbies
      * (env: ABSOLUTE_MAX_LOBBY_MEMBERS), clamped to contract::kMaxLobbyMembers. */

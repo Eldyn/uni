@@ -1,0 +1,375 @@
+#pragma once
+
+#include "match/modload/artifacts.hpp"
+#include "match/modload/asset_index.hpp"
+
+#include <workshop/workshop_store.hpp>
+
+#include <result.hpp>
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+/**
+ * @file mod_source.hpp
+ * @brief Server-side source seam: candidates, staging leases and asset routing.
+ *
+ * A lobby stages only the mods it enables. Official mods are linked into the
+ * scan root; Workshop mods are decrypted, extracted once into a content
+ * addressed folder and then linked. Two lobbies with the same content share
+ * one staged set through a weak cache.
+ */
+
+namespace workshop {
+class WorkshopObjectStore;
+}  // namespace workshop
+
+namespace match::modload {
+
+/**
+ * @struct ModCandidate
+ * @brief One mod a source can stage.
+ *
+ * `id` is the registry id (bundle id for Workshop, manifest id for official),
+ * `local_id` is the folder name the loader sees. `source_hash` is the identity
+ * known before any scan: the bundle hash for Workshop, the boot-time folder
+ * hash for official. It never uses the loader's content hash.
+ */
+struct ModCandidate {
+    std::string id;
+    std::string local_id;
+    std::string version;
+    std::string origin;        /**< official | workshop */
+    std::string bundle_hash;   /**< Workshop plaintext hash, else empty. */
+    std::string folder_hash;   /**< Official boot-time folder hash. */
+    std::filesystem::path folder;  /**< Official source folder. */
+    std::string name;          /**< Official manifest name, else empty. */
+    std::string description;   /**< Official manifest description. */
+    int owner_user_id = 0;     /**< Workshop owner, for the object path. */
+    int updated_s = 0;         /**< Registry update time, for the ruling. */
+    bool persistent = false;   /**< Official or public+published. */
+
+    /** @brief The identity the stage key uses for this mod. */
+    std::string SourceHash() const {
+        return bundle_hash.empty() ? folder_hash : bundle_hash;
+    }
+};
+
+/** @brief Sorted `id@source_hash` list of one loadable set. */
+std::string StageKey(const std::vector<ModCandidate>& candidates);
+
+/**
+ * @struct ModSelection
+ * @brief The candidate chosen for each required id, plus the ids with none.
+ */
+struct ModSelection {
+    std::vector<ModCandidate> candidates;
+    std::vector<std::string> missing;
+};
+
+/**
+ * @struct ModCatalogEntry
+ * @brief One picker row, built without staging, scanning or hashing.
+ *
+ * The picker lists the local id the loader, deck and client use; the registry
+ * id is kept beside it so a Workshop mod stays traceable to its owner.
+ */
+struct ModCatalogEntry {
+    std::string id;
+    std::string local_id;
+    std::string version;
+    std::string origin;  /**< official | workshop */
+    std::string name;
+    std::string description;
+};
+
+/**
+ * @struct StagedSet
+ * @brief One staged, scanned and indexed mod set.
+ *
+ * `root` is assembled from symlinks to immutable folders; `stage_root` is the
+ * folder those folders live in. The `lifetime` pointer removes the scan root
+ * and, for a non-public set, the ephemeral root when the last lease drops.
+ */
+struct StagedSet {
+    std::filesystem::path root;
+    std::filesystem::path stage_root;
+    LoadResult loaded;
+    AssetIndex index;
+    bool persistent = false;
+    std::vector<ModCandidate> candidates;
+    std::shared_ptr<void> lifetime;
+};
+
+/** @brief Shared ownership of one staged set; the lease is the lifetime. */
+using StagingLease = std::shared_ptr<const StagedSet>;
+
+/** @brief One servable asset resolved through the registry. */
+struct RegistryAsset {
+    std::string path;
+    std::string content_type;
+    std::string hash;
+};
+
+/**
+ * @class AssetRegistry
+ * @brief Process-wide map from the asset route tuple to a live staged file.
+ *
+ * The asset route has no lobby id, so it cannot reach a lobby's index. Entries
+ * hold a weak pointer to their set: an entry resolves only while the set is
+ * alive, and a dead entry answers "not found". Nothing unregisters on release.
+ * A tuple may be registered by several live sets; the first live owner wins.
+ */
+class AssetRegistry {
+public:
+    static AssetRegistry& Instance();
+
+    /** @brief Register every entry of `set`, holding only a weak pointer. */
+    void Add(const std::shared_ptr<const StagedSet>& set);
+
+    /** @brief Resolve a route tuple, or nullopt when it is dead or unknown. */
+    std::optional<RegistryAsset> Resolve(const std::string& mod_id,
+                                         const std::string& bundle_id,
+                                         const std::string& slot,
+                                         const std::string& tier,
+                                         const std::string& hash) const;
+
+    /** @brief Number of tuples with at least one live owner. */
+    std::size_t Size() const;
+    /** @brief Drop every entry. Tests and shutdown only. */
+    void Reset();
+
+private:
+    struct Entry {
+        RegistryAsset asset;
+        std::weak_ptr<const StagedSet> owner;
+    };
+
+    mutable std::mutex mutex_;
+    mutable std::unordered_map<std::string, std::vector<Entry>> entries_;
+};
+
+/** @brief Counters a cache hit must not move. */
+struct ModSourceStats {
+    std::uint64_t stages = 0;
+    std::uint64_t scans = 0;
+    std::uint64_t decrypts = 0;
+};
+
+/** @brief Where a `ModSource` reads and writes. */
+struct ModSourceConfig {
+    std::filesystem::path official_root;  /**< Image-baked `mods/` root. */
+    std::filesystem::path stage_dir;      /**< Persistent staged class. */
+    std::filesystem::path scratch_dir;    /**< Parent of per-process scratch. */
+    /** @brief Soft cap: current copies are counted and logged, never evicted. */
+    std::size_t stage_cap_bytes = 512ULL * 1024ULL * 1024ULL;
+};
+
+/**
+ * @class ModSource
+ * @brief Lists candidates, stages a set and keeps the registry view cached.
+ *
+ * The registry view is rebuilt only when the generation changes, and official
+ * mods are scanned once per process. `Sweep` runs at construction and removes
+ * leftovers of dead processes plus staged folders no current row points to.
+ *
+ * `stage_dir` is owned by exactly one server process: the boot sweeper assumes
+ * no other process is staging into it.
+ */
+class ModSource {
+public:
+    ModSource(ModSourceConfig config, workshop::WorkshopStore* registry,
+              workshop::WorkshopObjectStore* objects);
+    ~ModSource();
+
+    ModSource(const ModSource&) = delete;
+    ModSource& operator=(const ModSource&) = delete;
+
+    /** @brief Boot sweeper: dead every-process roots, orphans, stage cap. */
+    void Sweep();
+
+    /** @brief Official plus Workshop candidates `viewer` may use. */
+    std::vector<ModCandidate> List(const workshop::WorkshopViewer& viewer);
+
+    /** @brief Distinct candidates any of `viewers` may use. */
+    std::vector<ModCandidate> UnionCandidates(
+        const std::vector<workshop::WorkshopViewer>& viewers);
+
+    /**
+     * @brief Picker rows for `viewers`, built from candidates only.
+     *
+     * No decrypt, no extract, no scan, no asset hash: a caller can list the
+     * union on every request without touching plaintext.
+     */
+    std::vector<ModCatalogEntry> Catalog(
+        const std::vector<workshop::WorkshopViewer>& viewers);
+
+    /** @brief Every official candidate, scanned once per process. */
+    std::vector<ModCandidate> OfficialCandidates();
+
+    /** @brief Official manifest ids, sorted. */
+    std::vector<std::string> OfficialIds();
+
+    /** @brief Resolve a username to a viewer, or nullopt when unknown. */
+    std::optional<workshop::WorkshopViewer> ViewerFor(const std::string& username);
+
+    /**
+     * @brief Choose one candidate per required id from the viewers' union.
+     *
+     * An empty `required_ids` means every local id the union exposes. An
+     * official candidate always wins a local id collision; then the host's
+     * candidate, then the newest `updated_s`, then the lowest owner id. With
+     * `official_only`, Workshop candidates are ignored entirely. An id with no
+     * candidate is reported in `missing`, never silently dropped.
+     */
+    ModSelection SelectUnion(
+        const std::vector<workshop::WorkshopViewer>& viewers,
+        const std::string& host_username,
+        const std::vector<std::string>& required_ids,
+        bool official_only = false);
+
+    /**
+     * @brief Stage, scan and index `candidates`.
+     *
+     * A candidate that fails to stage is dropped from the set; the scan never
+     * sees it. The returned set owns its roots through `lifetime`.
+     */
+    Result<StagedSet> Stage(const std::vector<ModCandidate>& candidates);
+
+    /** @brief Identity of the Workshop registry, bumped on every write. */
+    std::uint64_t Generation() const { return generation_.load(); }
+    void BumpGeneration() { generation_.fetch_add(1); }
+
+    ModSourceStats SnapshotStats() const;
+
+private:
+    struct FolderToken;
+    struct FileGate;
+    struct RootCleanup;
+    struct StagedFolder;
+
+    std::filesystem::path ScratchRoot();
+    std::filesystem::path StagedRoot();
+    /** @brief Called with the folder's gate held. */
+    std::shared_ptr<void> FolderTokenFor(const std::filesystem::path& folder);
+    std::shared_ptr<FileGate> ModGateFor(const std::string& key);
+    std::vector<workshop::WorkshopMod> RegistryView(
+        const workshop::WorkshopViewer& viewer);
+    Result<StagedFolder> StageWorkshopMod(const ModCandidate& candidate);
+    bool WriteStageMeta(const ModCandidate& candidate,
+                        const std::filesystem::path& base);
+    void SweepScratch();
+    void SweepPersistent();
+
+    ModSourceConfig config_;
+    workshop::WorkshopStore* registry_ = nullptr;
+    workshop::WorkshopObjectStore* objects_ = nullptr;
+
+    std::mutex official_mutex_;
+    bool official_scanned_ = false;
+    std::vector<ModCandidate> official_;
+
+    std::atomic<std::uint64_t> generation_{0};
+    struct CachedView {
+        std::uint64_t generation = 0;
+        std::vector<workshop::WorkshopMod> mods;
+    };
+    std::mutex view_mutex_;
+    std::unordered_map<std::string, CachedView> views_;
+
+    std::mutex staged_root_mutex_;
+    std::filesystem::path staged_root_;
+    std::mutex folder_mutex_;
+    std::unordered_map<std::string, std::weak_ptr<FolderToken>> folders_;
+    std::mutex mod_gate_mutex_;
+    std::unordered_map<std::string, std::weak_ptr<FileGate>> mod_gates_;
+
+    std::filesystem::path scratch_root_;
+    std::string boot_id_;
+
+    std::atomic<std::uint64_t> stages_{0};
+    std::atomic<std::uint64_t> scans_{0};
+    std::atomic<std::uint64_t> decrypts_{0};
+};
+
+/**
+ * @class ModCache
+ * @brief Tier 3 cache: one staged set per stage key, shared while alive.
+ *
+ * A per-key gate makes two concurrent lobbies stage one time. Entries are weak
+ * and die with their last lease; expired entries are erased on the next miss.
+ */
+class ModCache {
+public:
+    explicit ModCache(std::shared_ptr<ModSource> source);
+
+    /** @brief Acquire the staged set `required_ids` describes for `viewer`. */
+    Result<StagingLease> Acquire(const workshop::WorkshopViewer& viewer,
+                                 const std::vector<std::string>& required_ids);
+
+    /** @brief Acquire for a username; an unknown name sees official only. */
+    Result<StagingLease> AcquireForUsername(
+        const std::string& username, const std::vector<std::string>& required_ids);
+
+    /**
+     * @brief Acquire the union set of several lobby members.
+     *
+     * `required_ids` is resolved against every member's visible candidates; an
+     * empty list stages everything the union exposes. Ids nobody may use are
+     * an invalid-input error naming them, not an empty set. `official_only`
+     * forbids every Workshop candidate, for the official default lease.
+     */
+    Result<StagingLease> AcquireUnion(
+        const std::vector<workshop::WorkshopViewer>& viewers,
+        const std::string& host_username,
+        const std::vector<std::string>& required_ids,
+        bool official_only = false);
+
+    /** @brief Distinct candidates any of `viewers` may use. */
+    std::vector<ModCandidate> UnionCandidates(
+        const std::vector<workshop::WorkshopViewer>& viewers) {
+        return source_->UnionCandidates(viewers);
+    }
+
+    /** @brief Picker rows for `viewers`, built without staging. */
+    std::vector<ModCatalogEntry> Catalog(
+        const std::vector<workshop::WorkshopViewer>& viewers) {
+        return source_->Catalog(viewers);
+    }
+
+    std::optional<workshop::WorkshopViewer> ViewerFor(
+        const std::string& username) {
+        return source_->ViewerFor(username);
+    }
+
+    std::uint64_t Generation() const { return source_->Generation(); }
+    void BumpGeneration() { source_->BumpGeneration(); }
+
+    ModSource& Source() { return *source_; }
+    const ModSource& Source() const { return *source_; }
+
+private:
+    struct Gate {
+        std::mutex mutex;
+    };
+
+    std::shared_ptr<Gate> GateFor(const std::string& key);
+    Result<StagingLease> AcquireSelected(
+        const std::vector<ModCandidate>& chosen);
+
+    std::shared_ptr<ModSource> source_;
+    mutable std::mutex mutex_;
+    std::unordered_map<std::string, std::weak_ptr<const StagedSet>> sets_;
+    std::unordered_map<std::string, std::weak_ptr<Gate>> gates_;
+};
+
+}  // namespace match::modload

@@ -4,9 +4,9 @@
 	import DeckSettingsForm from "./settings/DeckSettingsForm.svelte";
 	import Divisor from "$components/common/Divisor.svelte";
 	import EnumSelector from "./settings/EnumSelector.svelte";
-	import DeckSelector from "./settings/DeckSelector.svelte";
 	import RulesGrid from "./settings/RulesGrid.svelte";
 	import type { RuleDef } from "./settings/RulesGrid.svelte";
+	import LobbyDeckPanel from "$components/decks/LobbyDeckPanel.svelte";
 	import { onMount } from "svelte";
 	import { BotTakeoverMode, type LobbySettings, storeLobby } from "$stores/lobby.svelte";
 	import { storeDeckCatalog } from "$stores/deckCatalog.svelte";
@@ -60,9 +60,7 @@
 		bot_count: storeLobby.current?.settings.bot_count ?? 0,
 
 		mode: storeLobby.current?.settings.mode ?? "standard",
-		race_percent: storeLobby.current?.settings.race_percent ?? RACE_PERCENT_DEFAULT,
-
-		deck: storeLobby.current?.settings.deck
+		race_percent: storeLobby.current?.settings.race_percent ?? RACE_PERCENT_DEFAULT
 	} as LobbySettings);
 
 	onMount(() => {
@@ -193,13 +191,7 @@
 	<section class="settings-section">
 		<Divisor text={m.lobby_settings_section_deck({}, { locale: storeI18n.locale })} />
 		<div class="section-content">
-			<DeckSelector
-				value={settings.deck?.id ?? ""}
-				disabled={!isHost}
-				oncommit={(id) => {
-					if (isHost) storeLobby.updateSettings({ deck_id: id });
-				}}
-			/>
+			<LobbyDeckPanel />
 		</div>
 	</section>
 

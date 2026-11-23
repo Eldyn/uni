@@ -1,5 +1,30 @@
 # Security notes
 
+## Session and request rules
+
+- **Tokens bind the account, not just the name.** A JWT carries `sub`
+  (username), `uid` (immutable `users.id`), `ver` (token version) and `guest`.
+  Verification rejects a token whose `uid` or `ver` does not match the row, and
+  rejects every non-guest token whose account no longer exists. Any path that
+  bumps `token_version` (reset, revoke, bulk delete) must also drop the cached
+  version: `AuthService::InvalidateTokenVersion` or
+  `ClearTokenVersionCache`.
+- **State-changing HTTP requests are same-origin.** `POST`, `PUT`, `PATCH` and
+  `DELETE` need an `Origin` that matches the `Host` header, or an entry in
+  `WS_ALLOWED_ORIGINS`; requests without `Origin` (curl, native) are allowed.
+  This is the CSRF defence, and it is why `ws_token` may stay
+  `SameSite=None`.
+- **Prefer `auth_token`.** It is `SameSite=Strict`; `ws_token` is the fallback
+  for guests and embeds. Reading `ws_token` first let a cross-site write
+  authenticate.
+- **The client IP is normalised once.** uWebSockets reports IPv4 peers as the
+  fully expanded IPv4-mapped form (`0000:...:ffff:7f00:0001`), so
+  `http::UnwrapIpv4MappedIpv6` handles both that and `::ffff:1.2.3.4`. IPv6
+  limit keys collapse to the /64 through `http::IpThrottleKey`.
+- **Writes need a verified member.** Lobby deck actions, economy, avatar
+  saves and payouts check `AuthService::IsFullMember`; an unverified account
+  can play but cannot write.
+
 ## Third-party scripts and SRI
 
 `frontend/index.html` loads Google AdSense (`pagead2.googlesyndication.com`) and

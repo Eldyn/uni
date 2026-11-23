@@ -29,6 +29,7 @@ export type AppScreen =
 	| "shop"
 	| "wardrobe"
 	| "collection"
+	| "workshop"
 	| "settings";
 
 const SCREEN_PATHS: Record<AppScreen, string> = {
@@ -42,6 +43,7 @@ const SCREEN_PATHS: Record<AppScreen, string> = {
 	shop: "/shop",
 	wardrobe: "/wardrobe",
 	collection: "/collection",
+	workshop: "/workshop",
 	settings: "/settings"
 };
 
@@ -130,7 +132,8 @@ const SCREEN_GUARDS: Partial<Record<AppScreen, () => boolean>> = {
 	game: () => storeGame.inMatch,
 	profile: () => storeAuth.isLoggedIn || storeAuth.isGuest,
 	stats: () => storeAuth.isLoggedIn || storeAuth.isGuest,
-	collection: () => storeAuth.isLoggedIn || storeAuth.isGuest
+	collection: () => storeAuth.isLoggedIn || storeAuth.isGuest,
+	workshop: () => storeAuth.isLoggedIn || storeAuth.isGuest
 };
 
 /**
@@ -146,7 +149,8 @@ const PERSISTED_SCREENS = new Set<AppScreen>([
 	"stats",
 	"decks",
 	"shop",
-	"collection"
+	"collection",
+	"workshop"
 ]);
 
 /** A screen's veto on leaving it: false keeps the user on the screen. */

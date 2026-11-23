@@ -158,8 +158,10 @@ add_executable(uni_mods
     tools/uni_mods/content.cpp
     tools/uni_mods/verify_mods.cpp
     tools/uni_mods/explain.cpp
+    tools/uni_mods/pack.cpp
     tools/uni_mods/schema_export.cpp
-    tools/uni_mods/schema_documents.cpp)
+    tools/uni_mods/schema_documents.cpp
+    src/workshop/bundle.cpp)
 target_include_directories(uni_mods PRIVATE tools)
 target_link_libraries(uni_mods PRIVATE uni_modload uni_expr uni_cardschema nlohmann_json::nlohmann_json)
 
@@ -257,6 +259,11 @@ if(UNI_BUILD_TESTS)
         src/content/content_validate.cpp
         src/content/content_store.cpp
         src/content/content_boot.cpp
+        src/decks/deck_store.cpp
+        src/decks/deck_service.cpp
+        src/workshop/bundle.cpp
+        src/workshop/object_store.cpp
+        src/workshop/workshop_store.cpp
         src/avatar/loadout.cpp
         src/avatar/loadout_repository.cpp
         src/economy/economy_service.cpp
@@ -269,6 +276,7 @@ if(UNI_BUILD_TESTS)
         tools/uni_mods/content.cpp
         tools/uni_mods/verify_mods.cpp
         tools/uni_mods/explain.cpp
+        tools/uni_mods/pack.cpp
         tools/uni_mods/schema_export.cpp
         tools/uni_mods/schema_documents.cpp
         src/match/ecs/entity_store.cpp
@@ -317,6 +325,7 @@ if(UNI_BUILD_TESTS)
         src/match/ops/win_ops.cpp
         src/match/ops/meta_ops.cpp
         src/controllers/lobby_controller.cpp
+        src/controllers/deck_controller.cpp
         src/controllers/match_controller.cpp
         src/controllers/auth_controller.cpp
         src/controllers/password_reset_controller.cpp
@@ -324,6 +333,7 @@ if(UNI_BUILD_TESTS)
         src/controllers/avatar_controller.cpp
         src/controllers/economy_controller.cpp
         src/controllers/content_controller.cpp
+        src/controllers/workshop_controller.cpp
         src/controllers/friend_controller.cpp
         src/controllers/chat_controller.cpp
         src/services/auth_service.cpp

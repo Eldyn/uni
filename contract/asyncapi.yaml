@@ -68,6 +68,10 @@ channels:
           - $ref: "#/components/messages/LobbyPromote"
           - $ref: "#/components/messages/LobbyKick"
           - $ref: "#/components/messages/LobbyUpdateSettings"
+          - $ref: "#/components/messages/LobbySelectDeck"
+          - $ref: "#/components/messages/LobbyApplyDeck"
+          - $ref: "#/components/messages/LobbyClearDeck"
+          - $ref: "#/components/messages/LobbySaveDeck"
           - $ref: "#/components/messages/LobbyStartMatch"
           - $ref: "#/components/messages/ChatSend"
           - $ref: "#/components/messages/ChatHistoryRequest"
@@ -766,6 +770,63 @@ components:
       payload:
         $ref: "#/components/schemas/LobbyUpdateSettingsPayload"
 
+    LobbySelectDeck:
+      name: lobby_select_deck
+      title: Apply a Saved Deck (Host Only)
+      description: >
+        Resolves the saved deck against the lobby's staged mods and writes the
+        same `settings.deck` and `settings.active_mods` an inline update uses.
+        Every required mod must be available to at least one seated member
+        (design D6). The game mode, ranked flag, publicity and turn limit are
+        never copied from the deck. A deck the host cannot see answers the
+        generic `deck_not_found`, exactly like a missing deck (design D13).
+      payload:
+        $ref: "#/components/schemas/LobbySelectDeckPayload"
+
+    LobbyApplyDeck:
+      name: lobby_apply_deck
+      title: Apply an Inline Deck (Host Only)
+      description: >
+        Resolves an inline deck payload without saving it, the Apply action of
+        the lobby's inline editor. The payload has the same reference-plus-
+        overrides shape a saved deck resolves to (design D8, D9). Every
+        required mod must be available to at least one seated member (design
+        D6) and the server stages a mod only when it is not official. The
+        server validates the base deck, the card kinds, the settings ranges and
+        `UNI_DECK_CARD_LIMIT`, then writes only `settings.deck` and
+        `settings.active_mods` and clears the saved-deck selection. The game
+        mode, ranked flag, publicity and turn limit are never touched (design
+        D2). Any failure answers the usual structured error and leaves the
+        lobby unchanged.
+      payload:
+        $ref: "#/components/schemas/LobbyApplyDeckPayload"
+
+    LobbyClearDeck:
+      name: lobby_clear_deck
+      title: Return the Lobby to Freestyle (Host Only)
+      description: >
+        Clears the saved-deck selection and leaves the lobby freestyle. Dev
+        content only, matching the empty `deck_id` update.
+      payload:
+        type: object
+        properties:
+          action:
+            type: string
+            enum: ["lobby_clear_deck"]
+          request_id:
+            type: string
+
+    LobbySaveDeck:
+      name: lobby_save_deck
+      title: Save the Current Configuration Into Your Slots
+      description: >
+        Any lobby member may save the lobby's current configuration into their
+        own deck slots (design D8). Every required mod must be available to the
+        caller (design D7); a missing mod answers `rule_not_owned` with the
+        missing ids. `copy_of` records `saved_deck_uid` when one is set.
+      payload:
+        $ref: "#/components/schemas/LobbySaveDeckPayload"
+
     LobbyStartMatch:
       name: lobby_start_match
       title: Start the Match
@@ -964,6 +1025,17 @@ components:
       maxLength: 50
       x-constants: { maxLength: LobbyNameMax }
 
+    DeckName:
+      type: string
+      minLength: 1
+      maxLength: 64
+      x-constants: { maxLength: DeckNameMax }
+
+    DeckDescription:
+      type: string
+      maxLength: 500
+      x-constants: { maxLength: DeckDescriptionMax }
+
     LobbyCode:
       type: string
       minLength: 6
@@ -1152,6 +1224,58 @@ components:
             the declared range. Applied after `deck_id` in the same message.
           additionalProperties:
             type: integer
+
+    LobbySelectDeckPayload:
+      type: object
+      required:
+        - deck_id
+      properties:
+        deck_id:
+          type: integer
+          minimum: 1
+          description: Saved deck row id from the account deck API.
+
+    LobbyApplyDeckPayload:
+      type: object
+      required:
+        - base_deck
+        - mods
+        - overrides
+      properties:
+        base_deck:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: >
+            Full `namespace:id` of the base deck. It must resolve among the
+            mods staged for the lobby.
+        mods:
+          type: array
+          description: >
+            Local manifest ids the configuration needs. The list must include
+            the base deck's own mod. An id no seated member can supply is an
+            `invalid_payload` that names the missing ids.
+          items:
+            type: string
+        overrides:
+          type: object
+          additionalProperties: true
+          description: >
+            `cards` maps a card kind to a count and `settings` maps a declared
+            setting key to an integer. An unknown key, card kind or setting is
+            an `invalid_payload`, never a silent drop. WARN: the generator maps
+            an open object to an empty C++ struct, so the controller reads
+            this field from the raw message.
+
+    LobbySaveDeckPayload:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          $ref: "#/components/schemas/DeckName"
+        description:
+          $ref: "#/components/schemas/DeckDescription"
 
     ChatSendPayload:
       type: object
@@ -2973,3 +3097,4 @@ components:
         SpectatorCannotAct: spectator_cannot_act
         InternalError: internal_error
         RuleNotOwned: rule_not_owned
+        DeckNotFound: deck_not_found

@@ -33,7 +33,8 @@ vi.mock("$lib/stores/navigation.svelte", () => ({
 			return navState.current;
 		},
 		goto: vi.fn(() => true)
-	}
+	},
+	pathForScreen: (screen: string) => `/${screen}`
 }));
 vi.mock("$lib/stores/auth.svelte", () => ({
 	storeAuth: { username: "eldyn", avatar: "", isGuest: false }
@@ -122,37 +123,47 @@ describe("TopBar", () => {
 		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("My Collection");
 	});
 
-	it.each([
-		{ from: "shop", label: "Switch to My Collection", target: "collection" },
-		{ from: "collection", label: "Switch to Shop", target: "shop" }
-	])("swaps $from to $target from the title", async ({ from, label, target }) => {
-		navState.current = from;
-		vi.mocked(storeNavigation.goto).mockClear();
-		render(TopBar);
-
-		await fireEvent.click(screen.getByRole("button", { name: label }));
-
-		expect(storeNavigation.goto).toHaveBeenCalledWith(target, { replace: true });
-	});
-
-	it.each(["shop", "collection"])(
-		"puts the swap before the %s title, so the title length cannot move it",
+	it.each(["shop", "collection", "workshop", "decks"])(
+		"shows the Shop space's four tabs on %s",
 		(current) => {
 			navState.current = current;
 			render(TopBar);
 
-			const swap = screen.getByRole("button", { name: /^Switch to/ });
-			const title = screen.getByRole("heading", { level: 1 });
-			expect(swap.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-			expect(swap.parentElement).toHaveClass("shell-topbar-swap-slot");
-			expect(swap.parentElement).not.toContainElement(title);
+			expect(screen.getByRole("link", { name: "Shop" })).toBeInTheDocument();
+			expect(screen.getByRole("link", { name: "My Collection" })).toBeInTheDocument();
+			expect(screen.getByRole("link", { name: "Workshop" })).toBeInTheDocument();
+			expect(screen.getByRole("link", { name: "Decks" })).toBeInTheDocument();
 		}
 	);
 
-	it.each(["main", "decks"])("has no title swap on %s", (current) => {
-		navState.current = current;
+	it.each([
+		{ from: "shop", name: "My Collection", target: "collection" },
+		{ from: "collection", name: "Workshop", target: "workshop" },
+		{ from: "workshop", name: "Decks", target: "decks" },
+		{ from: "decks", name: "Shop", target: "shop" }
+	])("moves $from to $target from the tab strip", async ({ from, name, target }) => {
+		navState.current = from;
+		vi.mocked(storeNavigation.goto).mockClear();
 		render(TopBar);
-		expect(screen.queryByRole("button", { name: /^Switch to/ })).not.toBeInTheDocument();
+
+		await fireEvent.click(screen.getByRole("link", { name }));
+
+		expect(storeNavigation.goto).toHaveBeenCalledWith(target, { replace: true });
+	});
+
+	it("puts the tabs before the title, so the title length cannot move them", () => {
+		navState.current = "collection";
+		render(TopBar);
+
+		const tabs = screen.getByRole("link", { name: "Workshop" });
+		const title = screen.getByRole("heading", { level: 1 });
+		expect(tabs.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	});
+
+	it("has no Shop space tabs on main", () => {
+		navState.current = "main";
+		render(TopBar);
+		expect(screen.queryByRole("link", { name: "Workshop" })).not.toBeInTheDocument();
 	});
 
 	it("shows the username", () => {
@@ -326,51 +337,5 @@ describe("TopBar title CSS", () => {
 		expect(compactUsername).toMatch(/display:\s*none/);
 		const outsideBottomBar = bottomBarBlocks.reduce((css, block) => css.replace(block, ""), source);
 		expect(rulesFor(".shell-topbar-username", outsideBottomBar)).toEqual([]);
-	});
-
-	it("draws the swap glyph in the heading colour", () => {
-		const swapRule = rulesFor(".shell-topbar-swap").join("\n");
-		expect(swapRule).toMatch(/color:\s*var\(--text-h\)/);
-	});
-
-	it("gives the chromeless swap button a visible keyboard focus ring", () => {
-		const focusRule = rulesFor(".shell-topbar-swap:focus-visible").join("\n");
-		expect(focusRule).toMatch(/outline:\s*2px solid var\(--accent\)/);
-	});
-
-	it("sizes the swap glyph proportionally to the title", () => {
-		const swapRule = rulesFor(".shell-topbar-swap").join("\n");
-		expect(swapRule).toMatch(/font-size:/);
-	});
-
-	it("boxes the swap button with the shell's 2px pixel border", () => {
-		const swapRule = rulesFor(".shell-topbar-swap").join("\n");
-		expect(swapRule).toMatch(/border:\s*2px solid var\(--border\)/);
-		expect(source).toMatch(/class="shell-topbar-swap pixel-corners"/);
-	});
-
-	it("turns the swap box accent on hover and focus", () => {
-		for (const state of [":hover", ":focus-visible"]) {
-			const stateRule = rulesFor(`.shell-topbar-swap${state}`).join("\n");
-			expect(stateRule).toMatch(/border-color:\s*var\(--accent\)/);
-			expect(stateRule).toMatch(/color:\s*var\(--accent\)/);
-		}
-	});
-
-	it("gives the swap a fixed 44px slot that never grows or shrinks", () => {
-		const slotRule = rulesFor(".shell-topbar-swap-slot").join("\n");
-		expect(slotRule).toMatch(/flex:\s*none/);
-		expect(slotRule).toMatch(/width:\s*44px/);
-		const swapRule = rulesFor(".shell-topbar-swap").join("\n");
-		expect(swapRule).toMatch(/\bwidth:\s*44px/);
-		expect(swapRule).toMatch(/\bheight:\s*44px/);
-	});
-
-	it("draws the swap glyph at 24px or more on the bottom-bar layout", () => {
-		const compactSize = bottomBarBlocks
-			.flatMap((block) => rulesFor(".shell-topbar", block))
-			.join("\n")
-			.match(/--swap-glyph-size:\s*(\d+)px/);
-		expect(Number(compactSize?.[1])).toBeGreaterThanOrEqual(24);
 	});
 });

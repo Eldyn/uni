@@ -18,6 +18,12 @@ describe("storeShopSpace", () => {
 		expect(storeShopSpace.lastTab).toBe("collection");
 	});
 
+	it("restores a stored decks tab", async () => {
+		localStorage.setItem(STORAGE_KEY, "decks");
+		const { storeShopSpace } = await loadStore();
+		expect(storeShopSpace.lastTab).toBe("decks");
+	});
+
 	it("falls back to shop for an invalid stored value", async () => {
 		localStorage.setItem(STORAGE_KEY, "garbage");
 		const { storeShopSpace } = await loadStore();

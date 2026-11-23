@@ -46,12 +46,12 @@ uint32_t GuestSeed(const std::string& username) {
     return hash;
 }
 
-/** @brief Session token: ws_token first (guests, embeds), then auth_token. */
+/** @brief Session token: auth_token first, then ws_token for guests/embeds. */
 std::optional<std::string> SessionToken(AppRequest* req) {
     std::string_view cookies = req->getHeader("cookie");
-    auto token = http::GetCookieValue(cookies, "ws_token");
+    auto token = http::GetCookieValue(cookies, "auth_token");
     if (!token || token->empty()) {
-        token = http::GetCookieValue(cookies, "auth_token");
+        token = http::GetCookieValue(cookies, "ws_token");
     }
     if (!token || token->empty()) return std::nullopt;
     return token;
@@ -145,6 +145,12 @@ void AvatarController::HandlePutMe(AppResponse* res, AppRequest* req) {
         return;
     }
 
+    if (!AuthService::IsFullMember(payload->username)) {
+        WriteError(res, "403 Forbidden", "guest",
+                   "verify your email address to save a loadout");
+        return;
+    }
+
     const std::string username = payload->username;
     http::ReadBody(res, kReadBodyCapBytes,
                    [this, res, username](const std::string& body) {
@@ -167,13 +173,17 @@ void AvatarController::HandlePutMe(AppResponse* res, AppRequest* req) {
             return;
         }
 
-        if (!repository_.Save(username, loadout)) {
+        // INFO: only the schema keys are stored and rebroadcast; an unknown
+        //       field must not ride along into every lobby and match.
+        const json cleaned = uni::avatar::NormaliseLoadout(loadout);
+
+        if (!repository_.Save(username, cleaned)) {
             WriteError(res, "500 Internal Server Error", "internal",
                        "could not save the loadout");
             return;
         }
 
-        if (on_saved) on_saved(username, loadout);
-        WriteLoadout(res, loadout);
+        if (on_saved) on_saved(username, cleaned);
+        WriteLoadout(res, cleaned);
     });
 }

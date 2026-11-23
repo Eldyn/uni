@@ -70,8 +70,8 @@ public:
     uint32_t GetUserLobbyId(const std::string& username) const;
 
 private:
-    /**< Primary storage: username -> live socket pointer. */
-    std::unordered_map<std::string, AppWebSocket*> sockets_;
+    /**< Primary storage: username -> live sockets (newest last). */
+    std::unordered_map<std::string, std::vector<AppWebSocket*>> sockets_;
     /**< Secondary index: username -> current lobby ID. */
     std::unordered_map<std::string, uint32_t> user_to_lobby_id_;
 };

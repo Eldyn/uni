@@ -3,9 +3,15 @@
 #include <App.h>
 #include <action_router.hpp>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <random>
 #include <websocket_context.hpp>
 #include <webserver.hpp>
+
+namespace match::modload {
+struct StagedSet;
+}  // namespace match::modload
 
 /**
  * @file lobby.hpp
@@ -108,6 +114,15 @@ struct LobbySettings {
     nlohmann::json deck = nlohmann::json::object();
 
     /**
+     * @brief The saved deck the current configuration came from, if any.
+     *
+     * Set when the host selects a saved deck and null for an inline
+     * configuration (design D8). Any inline change that alters `deck` or
+     * `active_mods` clears it. Saving the lobby records it as the copy source.
+     */
+    std::optional<int> saved_deck_uid;
+
+    /**
      * @brief Clamps numeric fields into contract bounds and deduplicates
      * entries from active_mods in place (order-preserving; unknown mod names
      * are left for the mod loader to ignore).
@@ -119,11 +134,70 @@ struct LobbySettings {
     void Sanitize(int max_players_ceiling = contract::kMaxLobbyMembers);
 };
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LobbySettings,
-    turn_time_limit_ms, active_mods, bot_count, bot_mode,
-    allow_bot_takeover, allow_bot_replacement, quit_deletes_match, is_public,
-    max_players, ranked, creative, scene, mode, race_percent, deck
-)
+/**
+ * @brief Serializes every lobby setting to the wire shape.
+ *
+ * `saved_deck_uid` is the one nullable field: it is `null` for an inline
+ * configuration and an integer when a saved deck is the source. The macro
+ * form cannot carry a `std::optional`, so the pair is written out. A missing
+ * key in `from_json` keeps the struct default, matching the macro's
+ * `WITH_DEFAULT` behaviour.
+ */
+inline void to_json(nlohmann::json& j, const LobbySettings& s) {
+    j = nlohmann::json{
+        {"turn_time_limit_ms", s.turn_time_limit_ms},
+        {"active_mods", s.active_mods},
+        {"bot_count", s.bot_count},
+        {"bot_mode", s.bot_mode},
+        {"allow_bot_takeover", s.allow_bot_takeover},
+        {"allow_bot_replacement", s.allow_bot_replacement},
+        {"quit_deletes_match", s.quit_deletes_match},
+        {"is_public", s.is_public},
+        {"max_players", s.max_players},
+        {"ranked", s.ranked},
+        {"creative", s.creative},
+        {"scene", s.scene},
+        {"mode", s.mode},
+        {"race_percent", s.race_percent},
+        {"deck", s.deck}
+    };
+    j["saved_deck_uid"] = s.saved_deck_uid.has_value()
+                              ? nlohmann::json(*s.saved_deck_uid)
+                              : nlohmann::json(nullptr);
+}
+
+inline void from_json(const nlohmann::json& j, LobbySettings& s) {
+    if (!j.is_object()) {
+        throw nlohmann::json::type_error::create(
+            302, "LobbySettings must be a JSON object", &j);
+    }
+    auto read = [&j](const char* key, auto& out) {
+        const auto it = j.find(key);
+        if (it != j.end() && !it->is_null()) it->get_to(out);
+    };
+    read("turn_time_limit_ms", s.turn_time_limit_ms);
+    read("active_mods", s.active_mods);
+    read("bot_count", s.bot_count);
+    read("bot_mode", s.bot_mode);
+    read("allow_bot_takeover", s.allow_bot_takeover);
+    read("allow_bot_replacement", s.allow_bot_replacement);
+    read("quit_deletes_match", s.quit_deletes_match);
+    read("is_public", s.is_public);
+    read("max_players", s.max_players);
+    read("ranked", s.ranked);
+    read("creative", s.creative);
+    read("scene", s.scene);
+    read("mode", s.mode);
+    read("race_percent", s.race_percent);
+    read("deck", s.deck);
+    if (const auto it = j.find("saved_deck_uid"); it != j.end()) {
+        if (it->is_null()) {
+            s.saved_deck_uid.reset();
+        } else if (it->is_number_integer()) {
+            s.saved_deck_uid = it->get<int>();
+        }
+    }
+}
 
 /**
  * @struct LobbyMember
@@ -240,6 +314,15 @@ struct Lobby {
     /**< Textual name of the lobby (for display in the list). */
     std::string              name;
     LobbySettings            settings;      /**< Current settings of the match in this lobby. */
+
+    /**
+     * @brief Staged mod set this lobby enables, held for its whole life.
+     *
+     * Declared before `session` so the session (and any asset request during
+     * the match) cannot outlive the staged folders. A path is valid only
+     * while a lease is held.
+     */
+    std::shared_ptr<const match::modload::StagedSet> staging;
 
     /**
      * @brief The new-engine match session.

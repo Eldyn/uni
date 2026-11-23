@@ -65,6 +65,15 @@ std::optional<LoadoutError> ValidateLoadout(const nlohmann::json& loadout,
                                             const std::string& username);
 
 /**
+ * @brief Rebuild a loadout from the keys the schema defines.
+ *
+ * Validation accepts unknown keys so an older server can read a newer client's
+ * payload, but the stored blob is broadcast to lobbies and matches. Stripping
+ * the extras keeps an unsaved field from riding along as arbitrary data.
+ */
+nlohmann::json NormaliseLoadout(const nlohmann::json& loadout);
+
+/**
  * @brief The stable default look for a guest session.
  *
  * The default shape and eyes/mouth items; the skin is a basic-palette swatch

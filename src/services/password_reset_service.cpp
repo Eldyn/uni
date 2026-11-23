@@ -4,6 +4,7 @@
 #include <common/env.hpp>
 #include <logger.hpp>
 #include <openssl/rand.h>
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 
@@ -53,9 +54,24 @@ int PasswordResetService::TokenTtlSeconds() {
 }
 
 Result<IssuedReset> PasswordResetService::IssueTokenForEmail(const std::string& email) {
+    // INFO: Match login's normalisation so a mixed-case or padded address still
+    //       finds the account, and keep NUL/control input out of the query.
+    std::string normalised = email;
+    const auto first = normalised.find_first_not_of(" \t\r\n");
+    const auto last = normalised.find_last_not_of(" \t\r\n");
+    if (first == std::string::npos) return std::unexpected(Error::NotFound("User not found"));
+    normalised = normalised.substr(first, last - first + 1);
+    std::transform(normalised.begin(), normalised.end(), normalised.begin(),
+                   [](unsigned char c) { return std::tolower(c); });
+    for (const unsigned char c : normalised) {
+        if (c <= 0x20 || c == 0x7f) {
+            return std::unexpected(Error::NotFound("User not found"));
+        }
+    }
+
     auto row_result = db_.QueryOne(
-        "SELECT id, email, username, locale FROM users WHERE email = ?;",
-        {email});
+        "SELECT id, email, username, locale FROM users WHERE lower(email) = ?;",
+        {normalised});
     if (!row_result) return std::unexpected(row_result.error());
     if (!row_result->has_value()) {
         return std::unexpected(Error::NotFound("User not found"));
@@ -163,5 +179,11 @@ Result<std::string> PasswordResetService::ConsumeToken(const std::string& token,
                          std::to_string(user_id));
             return username;
         });
-    return fut.get();
+
+    auto result = fut.get();
+    // INFO: the reset bumped token_version in SQL, so every session issued
+    //       before it is dead. The verification cache must forget the account
+    //       or it keeps honouring the old version (and rejects new tokens).
+    if (result) AuthService::InvalidateTokenVersion(*result);
+    return result;
 }

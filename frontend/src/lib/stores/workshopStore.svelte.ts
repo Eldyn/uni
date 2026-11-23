@@ -1,0 +1,451 @@
+/**
+ * @file workshopStore.svelte.ts
+ * @brief The Workshop's server-backed state. The client uploads a bundle as
+ * opaque bytes with an `X-Request-Id` and renders the server's answers; it
+ * never reads, validates or decrypts the file.
+ */
+
+import { z } from "zod";
+import type { SessionStore } from "$stores/sessionStore";
+
+/** Per-mod visibility the server accepts. */
+export type WorkshopVisibility = "private" | "public" | "whitelist" | "friends";
+
+/** Review state of one mod. */
+export type WorkshopStatus = "draft" | "published" | "blocked";
+
+/** Lifecycle of the browse list. */
+export type WorkshopListStatus =
+	"idle" | "loading" | "ready" | "error" | "unavailable" | "unauthorized" | "guest";
+
+/** One row of `GET /workshop/mods`. */
+export interface WorkshopMod {
+	mod_id: string;
+	version: string;
+	visibility: WorkshopVisibility;
+	status: WorkshopStatus;
+	bundle_bytes: number;
+	updated_s: number;
+	published_s: number;
+	entitlement_required: boolean;
+	owned: boolean;
+}
+
+/** One entry of a mod's version history. */
+export interface WorkshopVersion {
+	version: string;
+	bundle_hash: string;
+	bundle_bytes: number;
+	created_s: number;
+}
+
+/** `GET /workshop/mods/:id`: a row plus its versions. */
+export interface WorkshopModDetail extends WorkshopMod {
+	versions: WorkshopVersion[];
+}
+
+/** Why a request failed, in terms the screens can translate. */
+export type WorkshopFailureCode =
+	| "bad_json"
+	| "request_id"
+	| "exists"
+	| "official_id"
+	| "mod_id_mismatch"
+	| "quota"
+	| "invalid_bundle"
+	| "unauthorized"
+	| "guest"
+	| "forbidden"
+	| "not_found"
+	| "unavailable"
+	| "storage"
+	| "server"
+	| "network";
+
+/** A failed Workshop request. `detail` is the server's own explanation. */
+export interface WorkshopFailure {
+	ok: false;
+	code: WorkshopFailureCode;
+	detail: string;
+	status?: number;
+}
+
+/** A Workshop request's outcome. */
+export type WorkshopResult<T> = { ok: true; data: T } | WorkshopFailure;
+
+/** Bytes sent so far, for the upload bar. */
+export interface WorkshopUploadProgress {
+	loaded: number;
+	total: number;
+	percent: number;
+}
+
+const VisibilitySchema = z.enum(["private", "public", "whitelist", "friends"]);
+const StatusSchema = z.enum(["draft", "published", "blocked"]);
+
+/** Wire shape of one mod. Loose, so the server may add fields. */
+const ModSchema = z.looseObject({
+	mod_id: z.string().min(1),
+	version: z.string(),
+	visibility: VisibilitySchema,
+	status: StatusSchema,
+	bundle_bytes: z.number().int().nonnegative(),
+	updated_s: z.number().int().nonnegative(),
+	published_s: z.number().int().nonnegative(),
+	entitlement_required: z.boolean(),
+	owned: z.boolean()
+});
+
+const VersionSchema = z.looseObject({
+	version: z.string(),
+	bundle_hash: z.string(),
+	bundle_bytes: z.number().int().nonnegative(),
+	created_s: z.number().int().nonnegative()
+});
+
+const ModDetailSchema = ModSchema.extend({
+	versions: z.array(VersionSchema)
+});
+
+const ModListSchema = z.looseObject({
+	mods: z.array(ModSchema)
+});
+
+/** The error codes the server sends, mapped to their client meaning. */
+const FAILURE_CODES = new Set<string>([
+	"bad_json",
+	"request_id",
+	"exists",
+	"official_id",
+	"mod_id_mismatch",
+	"quota",
+	"invalid_bundle",
+	"guest",
+	"forbidden",
+	"storage"
+]);
+
+const LIST_URL = "/workshop/mods";
+const MAX_REQUEST_ID_BYTES = 128;
+
+/** A fresh idempotency key for one upload attempt. */
+export function newRequestId(): string {
+	const id = crypto.randomUUID();
+	return id.length > MAX_REQUEST_ID_BYTES ? id.slice(0, MAX_REQUEST_ID_BYTES) : id;
+}
+
+/** The error body the server writes for a refused request. */
+function readErrorBody(text: string): { code: string; detail: string } | null {
+	if (text.trim() === "") return null;
+	try {
+		const body = JSON.parse(text) as { error?: unknown; detail?: unknown };
+		return {
+			code: typeof body.error === "string" ? body.error : "",
+			detail: typeof body.detail === "string" ? body.detail : ""
+		};
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * @class StoreWorkshop
+ * @brief Holds the browse list and sends every Workshop request.
+ */
+export class StoreWorkshop implements SessionStore {
+	/** The public and owned mods of the last successful list. */
+	mods = $state<WorkshopMod[]>([]);
+
+	/** Lifecycle of the browse list. */
+	status = $state<WorkshopListStatus>("idle");
+
+	/** The last list failure, for the error panel. */
+	failure = $state<WorkshopFailure | null>(null);
+
+	/**
+	 * True once any Workshop route answered, false once a route answered the
+	 * feature-off 404, null before the first answer. A later 404 on a detail
+	 * is a missing mod only when this is true.
+	 */
+	#available: boolean | null = null;
+
+	/** @brief Clears the previous account's Workshop. */
+	reset(): void {
+		this.mods = [];
+		this.status = "idle";
+		this.failure = null;
+		this.#available = null;
+	}
+
+	/** True when the server proved the feature is on. */
+	get available(): boolean {
+		return this.#available === true;
+	}
+
+	/** @brief Reads the public mods plus the caller's own. */
+	async listWorkshopMods(): Promise<WorkshopResult<WorkshopMod[]>> {
+		// INFO: a refresh keeps the rows on screen; only the first load shows
+		// the loading panel.
+		if (this.mods.length === 0) this.status = "loading";
+		this.failure = null;
+
+		const result = await this.#getJson(LIST_URL, ModListSchema);
+		if (result.ok) {
+			this.mods = result.data.mods;
+			this.status = "ready";
+			return { ok: true, data: result.data.mods };
+		}
+
+		this.failure = result;
+		this.status =
+			result.code === "unavailable"
+				? "unavailable"
+				: result.code === "unauthorized"
+					? "unauthorized"
+					: result.code === "guest"
+						? "guest"
+						: "error";
+		return result;
+	}
+
+	/** @brief Reads one mod and its version list. */
+	getWorkshopMod(modId: string): Promise<WorkshopResult<WorkshopModDetail>> {
+		return this.#getJson(`${LIST_URL}/${encodeURIComponent(modId)}`, ModDetailSchema);
+	}
+
+	/**
+	 * @brief Uploads a first version of `file`.
+	 * @param file The publisher's bundle, sent as opaque bytes.
+	 * @param requestId A fresh idempotency key for this attempt.
+	 * @param onprogress Reports the bytes the browser has sent.
+	 */
+	uploadWorkshopMod(
+		file: Blob,
+		requestId: string,
+		onprogress?: (progress: WorkshopUploadProgress) => void
+	): Promise<WorkshopResult<WorkshopMod>> {
+		return this.#sendBundle("POST", LIST_URL, file, requestId, onprogress);
+	}
+
+	/**
+	 * @brief Uploads a new version of an existing mod.
+	 * @param modId The mod the version belongs to; it must match the bundle id.
+	 * @param file The publisher's bundle, sent as opaque bytes.
+	 * @param requestId A fresh idempotency key for this attempt.
+	 * @param onprogress Reports the bytes the browser has sent.
+	 */
+	uploadWorkshopVersion(
+		modId: string,
+		file: Blob,
+		requestId: string,
+		onprogress?: (progress: WorkshopUploadProgress) => void
+	): Promise<WorkshopResult<WorkshopMod>> {
+		return this.#sendBundle(
+			"PUT",
+			`${LIST_URL}/${encodeURIComponent(modId)}`,
+			file,
+			requestId,
+			onprogress
+		);
+	}
+
+	/** @brief Sets one mod's visibility; the server keeps the old value on failure. */
+	setWorkshopVisibility(
+		modId: string,
+		visibility: WorkshopVisibility
+	): Promise<WorkshopResult<{ mod_id: string; visibility: WorkshopVisibility }>> {
+		const Schema = z.looseObject({ mod_id: z.string(), visibility: VisibilitySchema });
+		return this.#postJson(
+			`${LIST_URL}/${encodeURIComponent(modId)}/visibility`,
+			{ visibility },
+			Schema
+		);
+	}
+
+	/** @brief Replaces one mod's whitelist with `userIds`. */
+	setWorkshopAccess(
+		modId: string,
+		userIds: number[]
+	): Promise<WorkshopResult<{ mod_id: string; user_ids: number[] }>> {
+		const Schema = z.looseObject({ mod_id: z.string(), user_ids: z.array(z.number().int()) });
+		return this.#postJson(
+			`${LIST_URL}/${encodeURIComponent(modId)}/access`,
+			{ user_ids: userIds },
+			Schema
+		);
+	}
+
+	/** @brief Withdraws one mod. Open lobbies keep their staged copy. */
+	async deleteWorkshopMod(
+		modId: string
+	): Promise<WorkshopResult<{ mod_id: string; deleted: true }>> {
+		try {
+			const res = await fetch(`${LIST_URL}/${encodeURIComponent(modId)}`, {
+				method: "DELETE",
+				credentials: "include",
+				headers: { "Content-Type": "application/json" }
+			});
+			const text = await res.text().catch(() => "");
+			if (!res.ok) return this.#failure(res, text);
+			const parsed = z
+				.looseObject({ mod_id: z.string(), deleted: z.literal(true) })
+				.safeParse(text.trim() === "" ? null : JSON.parse(text));
+			if (!parsed.success) return { ok: false, code: "server", detail: "" };
+			this.#dropMod(modId);
+			return { ok: true, data: parsed.data };
+		} catch {
+			return { ok: false, code: "network", detail: "" };
+		}
+	}
+
+	/** Drops one mod from the cached browse list after a withdrawal. */
+	#dropMod(modId: string): void {
+		this.mods = this.mods.filter((mod) => mod.mod_id !== modId);
+	}
+
+	async #postJson<T>(url: string, body: unknown, schema: z.ZodType<T>): Promise<WorkshopResult<T>> {
+		try {
+			const res = await fetch(url, {
+				method: "POST",
+				credentials: "include",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(body)
+			});
+			const text = await res.text().catch(() => "");
+			if (!res.ok) return this.#failure(res, text);
+			const parsed = schema.safeParse(text.trim() === "" ? null : JSON.parse(text));
+			if (!parsed.success) return { ok: false, code: "server", detail: "" };
+			return { ok: true, data: parsed.data };
+		} catch {
+			return { ok: false, code: "network", detail: "" };
+		}
+	}
+
+	async #getJson<T>(url: string, schema: z.ZodType<T>): Promise<WorkshopResult<T>> {
+		try {
+			const res = await fetch(url, {
+				credentials: "include",
+				headers: { "Content-Type": "application/json" }
+			});
+			const text = await res.text().catch(() => "");
+			if (!res.ok) return this.#failure(res, text);
+			const parsed = schema.safeParse(text.trim() === "" ? null : JSON.parse(text));
+			if (!parsed.success) return { ok: false, code: "server", detail: "" };
+			this.#available = true;
+			return { ok: true, data: parsed.data };
+		} catch {
+			return { ok: false, code: "network", detail: "" };
+		}
+	}
+
+	/** Maps a non-2xx answer to a failure the screens can translate. */
+	#failure(res: Response, text: string): WorkshopFailure {
+		const body = readErrorBody(text);
+
+		if (res.status === 401) {
+			return { ok: false, code: "unauthorized", detail: body?.detail ?? "", status: 401 };
+		}
+
+		if (res.status === 404) {
+			// INFO: the feature-off answer has no body; a hidden mod has none either.
+			if (body === null) {
+				if (this.#available === true) {
+					return { ok: false, code: "not_found", detail: "", status: 404 };
+				}
+				this.#available = false;
+				return { ok: false, code: "unavailable", detail: "", status: 404 };
+			}
+			return { ok: false, code: "not_found", detail: body.detail, status: 404 };
+		}
+
+		if (res.status === 403) {
+			return {
+				ok: false,
+				code: body?.code === "guest" ? "guest" : "forbidden",
+				detail: body?.detail ?? "",
+				status: 403
+			};
+		}
+
+		if (body && FAILURE_CODES.has(body.code)) {
+			return {
+				ok: false,
+				code: body.code as WorkshopFailureCode,
+				detail: body.detail,
+				status: res.status
+			};
+		}
+
+		return {
+			ok: false,
+			code: res.status === 404 ? "not_found" : "server",
+			detail: body?.detail ?? "",
+			status: res.status
+		};
+	}
+
+	/**
+	 * Sends one bundle over XHR, because `fetch` reports no upload progress.
+	 * The response is the same JSON the server writes for a normal request.
+	 */
+	#sendBundle(
+		method: "POST" | "PUT",
+		url: string,
+		file: Blob,
+		requestId: string,
+		onprogress?: (progress: WorkshopUploadProgress) => void
+	): Promise<WorkshopResult<WorkshopMod>> {
+		return new Promise((resolve) => {
+			let xhr: XMLHttpRequest;
+			try {
+				xhr = new XMLHttpRequest();
+			} catch {
+				resolve({ ok: false, code: "network", detail: "" });
+				return;
+			}
+
+			xhr.open(method, url);
+			xhr.withCredentials = true;
+			xhr.setRequestHeader("Content-Type", "application/json");
+			xhr.setRequestHeader("X-Request-Id", requestId);
+
+			xhr.upload.onprogress = (event: ProgressEvent) => {
+				if (!event.lengthComputable || event.total <= 0) return;
+				onprogress?.({
+					loaded: event.loaded,
+					total: event.total,
+					percent: Math.min(100, Math.round((event.loaded / event.total) * 100))
+				});
+			};
+
+			xhr.onerror = () => resolve({ ok: false, code: "network", detail: "" });
+			xhr.onload = () => {
+				const status = xhr.status;
+				const text = xhr.responseText ?? "";
+				if (status >= 200 && status < 300) {
+					let body: unknown = null;
+					try {
+						body = text.trim() === "" ? null : JSON.parse(text);
+					} catch {
+						body = null;
+					}
+					const parsed = ModSchema.safeParse(body);
+					if (parsed.success) {
+						this.#available = true;
+						resolve({ ok: true, data: parsed.data });
+						return;
+					}
+					resolve({ ok: false, code: "server", detail: "" });
+					return;
+				}
+				const answer = new Response(null, { status });
+				resolve(this.#failure(answer, text));
+			};
+
+			xhr.send(file);
+		});
+	}
+}
+
+/** Singleton instance exported for the screens. */
+export const storeWorkshop = new StoreWorkshop();

@@ -149,11 +149,32 @@ void WebServer::RegisterRoutes() {
     //       and is intentionally left to the edge.
     http_router_.OnAny([this](AppResponse* res, AppRequest* req) -> bool {
         MaybeEvict();
+        // INFO: CSRF defence for cookie-authenticated writes. A same-origin
+        //       fetch and every cross-site form POST carry an Origin; it must
+        //       match the Host or the explicit allowlist. Non-browser clients
+        //       send no Origin and cannot be CSRF'd. GET/HEAD stay open so
+        //       embeds and link previews keep working.
+        const std::string_view method = req->getMethod();
+        if (method != "GET" && method != "HEAD" && method != "OPTIONS") {
+            const std::string origin = std::string(req->getHeader("origin"));
+            const std::string host = std::string(req->getHeader("host"));
+            if (!http::IsAllowedWsOrigin(origin, host, Env::Get("WS_ALLOWED_ORIGINS", ""))) {
+                Logger::Warn("[HTTP] Rejected cross-origin write, origin=" + origin);
+                res->writeStatus("403 Forbidden")
+                   ->writeHeader("Content-Type", "application/json")
+                   ->end(json({{"error", "forbidden"}}).dump());
+                return false;
+            }
+        }
         const std::string ip = http::GetClientIp(res, req, trust_proxy_);
-        const bool is_auth = req->getUrl().starts_with("/auth/");
+        const std::string throttle_key = http::IpThrottleKey(ip);
+        // INFO: only the write side of /auth is the brute-force/CPU surface;
+        //       a GET /auth/me poll must not drain the tiny auth bucket.
+        const bool is_auth = req->getUrl().starts_with("/auth/") &&
+                             req->getMethod() != "GET";
         RateLimiter& limiter = is_auth ? auth_limiter_ : http_limiter_;
 
-        if (!limiter.Allow(ip)) {
+        if (!limiter.Allow(throttle_key)) {
             Logger::Warn("[HTTP] 429 rate limited: " + ip);
             res->writeStatus("429 Too Many Requests")
                ->writeHeader("Retry-After", "1")
@@ -761,6 +782,18 @@ void WebServer::OnSocketMessage(AppWebSocket *socket, std::string_view message,
     PerSocketData* socket_data = socket->getUserData();
     const std::string& key =
         !socket_data->ip.empty() ? socket_data->ip : socket_data->username;
+
+    // INFO: the protocol is text: a JSON message smuggled through a binary
+    //       frame was executed and answered in kind. Refuse it, and answer in
+    //       text so the client's parser sees a normal error frame.
+    if (op_code == uWS::OpCode::BINARY) {
+        Logger::Warn("[WS] Rejected binary frame from " + socket_data->username);
+        ws::SendError(socket, uWS::OpCode::TEXT,
+                      contract::ErrorCode::kInvalidPayload,
+                      std::string(in.request_id));
+        return;
+    }
+
     if (!ws_limiter_.Allow(key)) {
         Logger::Warn("[WS] rate limited: " + socket_data->username);
         ws::SendError(socket, op_code, contract::ErrorCode::kRateLimited,

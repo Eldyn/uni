@@ -25,6 +25,16 @@ VoidResult FriendService::SendRequest(const std::string& from, const std::string
         return std::unexpected(Error::BadRequest("Cannot send a friend request to yourself"));
     }
 
+    // INFO: Without this the request was stored against any string, leaving
+    //       pending rows that no account could ever answer.
+    auto target = db_.QueryOne("SELECT id FROM users WHERE username = ?;", {to});
+    if (!target) {
+        return std::unexpected(target.error());
+    }
+    if (!target->has_value()) {
+        return std::unexpected(Error::NotFound("No such user"));
+    }
+
     auto existing = db_.QueryOne(
         "SELECT status FROM friends WHERE (user_a = ? AND user_b = ?) "
         "OR (user_a = ? AND user_b = ?);",
@@ -42,6 +52,7 @@ VoidResult FriendService::SendRequest(const std::string& from, const std::string
     if (!insert) {
         return std::unexpected(insert.error());
     }
+    if (on_write) on_write();
     return {};
 }
 
@@ -72,6 +83,7 @@ VoidResult FriendService::RespondToRequest(const std::string& responder,
             return std::unexpected(remove.error());
         }
     }
+    if (on_write) on_write();
     return {};
 }
 
@@ -94,6 +106,7 @@ VoidResult FriendService::RemoveFriend(const std::string& user, const std::strin
     if (!remove) {
         return std::unexpected(remove.error());
     }
+    if (on_write) on_write();
     return {};
 }
 
