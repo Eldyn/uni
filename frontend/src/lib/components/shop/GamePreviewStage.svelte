@@ -209,6 +209,7 @@
 	data-state={stageState}
 	{posterUrl}
 	{label}
+	{override}
 	bind:element={stageElement}
 	live={stageState === "live" ? liveBoard : undefined}
 />

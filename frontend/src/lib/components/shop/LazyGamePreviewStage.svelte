@@ -33,9 +33,9 @@
 </script>
 
 {#await loading}
-	<PreviewPoster {posterUrl} {label} />
+	<PreviewPoster {posterUrl} {label} {override} />
 {:then { default: GamePreviewStage }}
 	<GamePreviewStage {override} {posterUrl} {label} />
 {:catch}
-	<PreviewPoster {posterUrl} {label} />
+	<PreviewPoster {posterUrl} {label} {override} />
 {/await}

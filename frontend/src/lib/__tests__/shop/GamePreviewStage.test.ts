@@ -229,10 +229,23 @@ describe("GamePreviewStage", () => {
 		const { observer, stage } = renderStage();
 		observer.show(1);
 
-		expect(stage().getAttribute("role")).toBe("img");
-		expect(stage().getAttribute("aria-label")).toBe("Dusk, in game");
+		const visual = stage().querySelector(".preview-visual");
+		expect(visual?.getAttribute("role")).toBe("img");
+		expect(visual?.getAttribute("aria-label")).toBe("Dusk, in game");
 		const board = stage().querySelector('[data-testid="preview-board"]');
 		expect(board?.closest('[aria-hidden="true"]')).not.toBeNull();
+	});
+
+	it("draws a table with a hand, not a lone card, when the board cannot run", () => {
+		capability.hardwareAccelerated = false;
+		const { observer, stage } = renderStage({ card_face: "uni:face_neon" });
+		observer.show(1);
+
+		expect(stage().dataset.state).toBe("poster");
+		expect(stage().querySelectorAll(".still-hand .skin-face")).toHaveLength(5);
+		expect(stage().querySelectorAll(".still-bot img")).toHaveLength(6);
+		expect(stage().querySelector(".still-table")?.getAttribute("src")).toBe("/assets/playmat.png");
+		expect(stage().querySelector(".preview-poster")).toBeNull();
 	});
 
 	it("waits until a quarter of the stage is visible before it mounts", () => {
