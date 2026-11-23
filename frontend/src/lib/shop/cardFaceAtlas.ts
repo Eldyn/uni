@@ -1,37 +1,49 @@
 /**
  * @file cardFaceAtlas.ts
- * @brief The face texture for the Shop backdrop: the committed ten-value
- * atlas, or a runtime composition of the base deck art if that atlas fails.
- * The shader maps luminance and alpha onto the two home colours, so missing
+ * @brief The face texture for the Shop backdrop: the committed action atlas,
+ * or a runtime composition of the base deck art if that atlas fails. The
+ * shader maps palette colours and alpha onto the two home colours, so missing
  * faces fall back to a procedural face and a failed atlas never fails the
  * backdrop.
  */
 
-/** Faces in one row. Must match the shader's FACE_COUNT. */
-export const BACKDROP_FACE_COUNT = 10;
-
 /**
- * Primary atlas: ten 86x120 grayscale+alpha cells in one row, values 0..9
- * left to right. Repaint this file to change the backdrop faces; keep the
- * 10x1 grid, the 86x120 cell, the 43:60 aspect and grayscale+alpha only.
+ * Committed atlas: one row of 86x120 cells, values 0..9, skip, reverse, +4,
+ * +2 and blank, painted in the final palette. The cell count is derived from
+ * the image width: cellWidth = height * 43/60, count = width / cellWidth.
  */
 export const BACKDROP_FACE_ATLAS = "/assets/cards/backdrop/faces.png";
-export const BACKDROP_FACE_ATLAS_CELL_WIDTH = 86;
-export const BACKDROP_FACE_ATLAS_CELL_HEIGHT = 120;
+export const BACKDROP_FACE_CELL_ASPECT = 43 / 60;
 
-/**
- * Fallback face art, used only when the atlas fails to load or has zero
- * size: one file per value, composed into the same row at runtime.
- */
+/** Face count before the atlas loads; matches the committed 1290x120 file. */
+export const BACKDROP_FACE_DEFAULT_COUNT = 15;
+
+/** Fallback composition: the ten base-deck value files. */
+export const BACKDROP_FACE_FALLBACK_COUNT = 10;
 export const BACKDROP_FACE_URLS: readonly string[] = Array.from(
-	{ length: BACKDROP_FACE_COUNT },
+	{ length: BACKDROP_FACE_FALLBACK_COUNT },
 	(_, face) => `/assets/cards/${face}.png`
 );
 export const BACKDROP_FACE_CELL_WIDTH = 43;
 export const BACKDROP_FACE_CELL_HEIGHT = 60;
 
+/** Bits available in the shader's uFaceMask. */
+export const BACKDROP_FACE_MAX_COUNT = 30;
+
+/**
+ * Cells in one atlas row, derived from its dimensions. The atlas height is
+ * the cell height and the cell width follows the 43:60 card aspect.
+ */
+export function faceAtlasCellCount(width: number, height: number): number {
+	if (!(width > 0) || !(height > 0)) return 0;
+	const cellWidth = height * BACKDROP_FACE_CELL_ASPECT;
+	return Math.min(BACKDROP_FACE_MAX_COUNT, Math.max(1, Math.round(width / cellWidth)));
+}
+
 export interface CardFaceAtlas {
 	readonly texture: WebGLTexture | null;
+	/** Cells in the loaded row, 0 until the atlas or a fallback lands. */
+	readonly count: number;
 	/** Bit i is set when face i is available; the shader falls back when clear. */
 	readonly mask: number;
 	readonly ready: boolean;
@@ -58,10 +70,10 @@ function newImage(): HTMLImageElement | null {
 /**
  * Creates a NEAREST-filtered texture holding one row of faces.
  *
- * The committed atlas is loaded first. If it errors or reports a zero size,
- * the ten base-deck files are composed into a row instead; a single broken
- * fallback file only clears that face's bit, so only cards showing that value
- * use the procedural face.
+ * The committed atlas is loaded first and its cell count derived from the
+ * image. If it errors or reports a zero size, the ten base-deck files are
+ * composed into a row instead; a single broken fallback file only clears that
+ * face's bit, so only cards showing that value use the procedural face.
  */
 export function loadCardFaceAtlas(
 	gl: WebGL2RenderingContext,
@@ -75,6 +87,7 @@ export function loadCardFaceAtlas(
 
 	const texture = gl.createTexture();
 	const images: HTMLImageElement[] = [];
+	let count = 0;
 	let mask = 0;
 	let disposed = false;
 	let fallbackStarted = false;
@@ -99,6 +112,9 @@ export function loadCardFaceAtlas(
 		get texture() {
 			return texture;
 		},
+		get count() {
+			return count;
+		},
 		get mask() {
 			return mask;
 		},
@@ -120,15 +136,16 @@ export function loadCardFaceAtlas(
 	const composeFallback = () => {
 		if (disposed || fallbackStarted) return;
 		fallbackStarted = true;
+		count = Math.min(BACKDROP_FACE_FALLBACK_COUNT, BACKDROP_FACE_MAX_COUNT);
 
 		const canvas = makeCanvas();
 		if (!canvas) return;
-		canvas.width = BACKDROP_FACE_COUNT * BACKDROP_FACE_CELL_WIDTH;
+		canvas.width = count * BACKDROP_FACE_CELL_WIDTH;
 		canvas.height = BACKDROP_FACE_CELL_HEIGHT;
 		const context = canvas.getContext("2d");
 		if (!context) return;
 
-		for (let face = 0; face < BACKDROP_FACE_COUNT; face += 1) {
+		for (let face = 0; face < count; face += 1) {
 			const image = newImage();
 			if (!image) break;
 			image.onload = () => {
@@ -151,13 +168,15 @@ export function loadCardFaceAtlas(
 		if (atlas) {
 			atlas.onload = () => {
 				if (disposed) return;
+				const cells = faceAtlasCellCount(atlas.width, atlas.height);
 				// INFO: a zero-size decode is as unusable as a failed request.
-				if (!atlas.width || !atlas.height) {
+				if (!cells) {
 					composeFallback();
 					return;
 				}
+				count = cells;
 				upload(atlas);
-				mask = (1 << BACKDROP_FACE_COUNT) - 1;
+				mask = (1 << count) - 1;
 				onReady();
 			};
 			atlas.onerror = () => {

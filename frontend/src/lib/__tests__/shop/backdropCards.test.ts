@@ -4,6 +4,7 @@ import {
 	BACKDROP_FLOW_WOBBLE_MAX_RAD,
 	BACKDROP_ORBIT_MINOR_MIN_RATIO,
 	BACKDROP_ORBIT_SPEED_MAX_SHARE,
+	BACKDROP_CARD_EDGE_PX,
 	BACKDROP_ORBIT_SPEED_MIN_SHARE,
 	BACKDROP_POLE_COUNT,
 	BACKDROP_TRAIL_SAMPLES,
@@ -16,7 +17,7 @@ import {
 	backdropWrapMargin,
 	wrapCard
 } from "$lib/shop/backdropCards";
-import { BACKDROP_FACE_COUNT } from "$lib/shop/cardFaceAtlas";
+import { BACKDROP_FACE_DEFAULT_COUNT } from "$lib/shop/cardFaceAtlas";
 
 const WIDTH = 1440;
 const HEIGHT = 900;
@@ -222,15 +223,32 @@ describe("backdropCardPoses", () => {
 
 	it("gives each card a deterministic face value per respawn", () => {
 		const faces = new Set<number>();
-		for (let respawn = 0; respawn < 12; respawn += 1) {
+		for (let respawn = 0; respawn < 20; respawn += 1) {
 			const face = backdropCardFace(3, respawn);
 			expect(face).toBe(backdropCardFace(3, respawn));
 			expect(Number.isInteger(face)).toBe(true);
 			expect(face).toBeGreaterThanOrEqual(0);
-			expect(face).toBeLessThan(BACKDROP_FACE_COUNT);
+			expect(face).toBeLessThan(BACKDROP_FACE_DEFAULT_COUNT);
 			faces.add(face);
 		}
 		expect(faces.size).toBeGreaterThan(1);
+	});
+
+	it("spans the 15 committed cells and any custom count", () => {
+		for (const count of [15, 10]) {
+			const faces = new Set<number>();
+			for (let respawn = 0; respawn < 40; respawn += 1) {
+				const face = backdropCardFace(3, respawn, count);
+				expect(face).toBeGreaterThanOrEqual(0);
+				expect(face).toBeLessThan(count);
+				faces.add(face);
+			}
+			expect(faces.size).toBeGreaterThan(1);
+		}
+		const poses = backdropCardPoses(12, WIDTH, HEIGHT, 10);
+		for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
+			expect(poses.size[index * 4 + 2]).toBeLessThan(10);
+		}
 	});
 
 	it("writes the face value into each card pose", () => {
@@ -239,8 +257,8 @@ describe("backdropCardPoses", () => {
 			const face = poses.size[index * 4 + 2];
 			expect(Number.isInteger(face)).toBe(true);
 			expect(face).toBeGreaterThanOrEqual(0);
-			expect(face).toBeLessThan(BACKDROP_FACE_COUNT);
-			expect(poses.size[index * 4 + 3]).toBe(0);
+			expect(face).toBeLessThan(BACKDROP_FACE_DEFAULT_COUNT);
+			expect(poses.size[index * 4 + 3]).toBeGreaterThan(0);
 		}
 	});
 
@@ -249,6 +267,19 @@ describe("backdropCardPoses", () => {
 		for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
 			expect(poses.size[index * 4]).toBeGreaterThan(0);
 			expect(poses.size[index * 4 + 1]).toBeGreaterThan(poses.size[index * 4]);
+		}
+	});
+
+	it("gives every card a solid edge half-width that never collapses", () => {
+		const poses = backdropCardPoses(3, WIDTH, HEIGHT);
+		const reference = (BACKDROP_CARD_EDGE_PX * SHORT_SIDE) / 900;
+		for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
+			const halfWidth = poses.size[index * 4];
+			const edge = poses.size[index * 4 + 3];
+			expect(edge).toBeGreaterThanOrEqual(reference - 1e-9);
+			expect(edge).toBeLessThan(halfWidth);
+			// INFO: at 90 degrees the slab is still two edge widths wide.
+			expect(edge * 2).toBeGreaterThanOrEqual(BACKDROP_CARD_EDGE_PX * 2 - 1e-9);
 		}
 	});
 

@@ -7,7 +7,7 @@
  * trail samples are the same pose function evaluated a few frames back.
  */
 
-import { BACKDROP_FACE_COUNT } from "$lib/shop/cardFaceAtlas";
+import { BACKDROP_FACE_DEFAULT_COUNT } from "$lib/shop/cardFaceAtlas";
 import { BACKDROP_MAX_FPS } from "$lib/shop/backdropTiming";
 
 /** Cards drawn at once. Must match the shader's CARD_COUNT. */
@@ -35,6 +35,16 @@ export const BACKDROP_ORBIT_MINOR_MIN_RATIO = 0.82;
 
 /** Largest wobble around the arc tangent, in radians. */
 export const BACKDROP_FLOW_WOBBLE_MAX_RAD = 0.17;
+
+/**
+ * Solid card edge half-width at the 900 px reference pane, in device px.
+ * Scales with the pane's shorter side so a card never vanishes edge-on.
+ */
+export const BACKDROP_CARD_EDGE_PX = 3;
+
+/** Minimum projected half-width as a share of the card half-width. */
+const CARD_EDGE_MIN_SHARE = 0.02;
+const CARD_EDGE_REFERENCE_SHORT_SIDE = 900;
 
 const TAU = Math.PI * 2;
 
@@ -91,7 +101,7 @@ export interface BackdropCardPoses {
 	cards: Float32Array;
 	/** vec4 per card: vx, vy (device px/s), angle rate (rad/s), flip scale. */
 	motion: Float32Array;
-	/** vec4 per card: half width, half height, face value, unused. */
+	/** vec4 per card: half width, half height, face value, edge half-width. */
 	size: Float32Array;
 }
 
@@ -110,9 +120,14 @@ export function wrapCard(value: number, minimum: number, maximum: number): numbe
 }
 
 /** The face a card shows for a given respawn; cycles as it wraps offscreen. */
-export function backdropCardFace(index: number, respawn: number): number {
-	const value = Math.floor(random(index * 131 + respawn * 17 + 7) * BACKDROP_FACE_COUNT);
-	return Math.min(BACKDROP_FACE_COUNT - 1, Math.max(0, value));
+export function backdropCardFace(
+	index: number,
+	respawn: number,
+	faceCount: number = BACKDROP_FACE_DEFAULT_COUNT
+): number {
+	const count = Math.max(1, Math.floor(faceCount));
+	const value = Math.floor(random(index * 131 + respawn * 17 + 7) * count);
+	return Math.min(count - 1, Math.max(0, value));
 }
 
 /** A card's half diagonal: the farthest its silhouette reaches from centre. */
@@ -325,7 +340,8 @@ export function backdropCardMotion(
 export function backdropCardPoses(
 	timeSeconds: number,
 	widthPx: number,
-	heightPx: number
+	heightPx: number,
+	faceCount: number = BACKDROP_FACE_DEFAULT_COUNT
 ): BackdropCardPoses {
 	const layout = cardLayout(widthPx, heightPx);
 
@@ -340,7 +356,7 @@ export function backdropCardPoses(
 		const y = wrapCard(state.y, -layout.margin, layout.height + layout.margin);
 		const wrapsX = Math.floor((state.x + layout.margin) / layout.spanX);
 		const wrapsY = Math.floor((state.y + layout.margin) / layout.spanY);
-		const face = backdropCardFace(index, wrapsX + wrapsY * 3);
+		const face = backdropCardFace(index, wrapsX + wrapsY * 3, faceCount);
 
 		const card = index * 4;
 		cards[card] = x;
@@ -353,10 +369,14 @@ export function backdropCardPoses(
 		motion[card + 2] = state.angleRate;
 		motion[card + 3] = state.flip;
 
-		size[card] = layout.halfWidths[index];
+		const halfWidth = layout.halfWidths[index];
+		size[card] = halfWidth;
 		size[card + 1] = layout.halfHeights[index];
 		size[card + 2] = face;
-		size[card + 3] = 0;
+		size[card + 3] = Math.max(
+			halfWidth * CARD_EDGE_MIN_SHARE,
+			(BACKDROP_CARD_EDGE_PX * layout.shortSide) / CARD_EDGE_REFERENCE_SHORT_SIDE
+		);
 	}
 
 	return { cards, motion, size };
