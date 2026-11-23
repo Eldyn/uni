@@ -12,6 +12,22 @@ const avatarSectionSource: string = readFileSync(
 	"utf8"
 );
 
+/** The body of the first rule whose selector is `selector`. */
+function ruleBody(source: string, selector: string): string {
+	const start = source.indexOf(`${selector} {`);
+	if (start < 0) return "";
+	const open = source.indexOf("{", start);
+	let depth = 0;
+	for (let index = open; index < source.length; index += 1) {
+		if (source[index] === "{") depth += 1;
+		else if (source[index] === "}") {
+			depth -= 1;
+			if (depth === 0) return source.slice(open + 1, index);
+		}
+	}
+	return "";
+}
+
 describe("AvatarStage frame", () => {
 	it("draws no purple rim frame behind the avatar", () => {
 		expect(stageSource).not.toContain("c084fc");
@@ -26,14 +42,13 @@ describe("AvatarStage frame", () => {
 		}
 	});
 
-	it("puts the sticky portrait stage on a full-width band, not on the stage box", () => {
-		const band = avatarSectionSource.match(/\.avatar-stage-band\s*\{[^}]*\}/)?.[0] ?? "";
+	it("puts the sticky portrait stage on a spacer band with no fill", () => {
+		const band = ruleBody(avatarSectionSource, ".avatar-stage-band");
 		expect(band).toMatch(/position:\s*sticky/);
-		expect(band).toMatch(
-			/background:\s*linear-gradient\([\s\S]*var\(--stage-band\)[\s\S]*transparent/
-		);
-		expect(band).not.toMatch(/border|box-shadow|outline/);
-		const box = avatarSectionSource.match(/\.avatar-stage-box\s*\{[^}]*\}/)?.[0] ?? "";
+		expect(band).not.toMatch(/background|box-shadow|outline/);
+		expect(avatarSectionSource).not.toContain("--stage-band");
+		expect(avatarSectionSource).not.toContain("HOME_BACKGROUND_HINT_CSS");
+		const box = ruleBody(avatarSectionSource, ".avatar-stage-box");
 		expect(box).not.toMatch(/position:\s*sticky/);
 	});
 

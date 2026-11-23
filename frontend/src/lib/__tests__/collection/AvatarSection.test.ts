@@ -184,6 +184,16 @@ describe("AvatarSection landing", () => {
 		expect(row(container, "mask")).toHaveTextContent("None");
 	});
 
+	it("leaves the stage on the backdrop the screen already paints", () => {
+		const { container } = render(AvatarSection);
+		flushSync();
+
+		const section = container.querySelector<HTMLElement>(".avatar-section");
+		const band = container.querySelector<HTMLElement>(".avatar-stage-band");
+		expect(section?.getAttribute("style")).toBeNull();
+		expect(band?.getAttribute("style")).toBeNull();
+	});
+
 	it("opens a slot with its icon strip and Featured, Owned and All blocks", async () => {
 		const catalogue = avatarFixture();
 		catalogue.curation.hero = ["uni:eyes_wide"];

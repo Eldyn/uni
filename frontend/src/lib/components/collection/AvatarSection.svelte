@@ -41,7 +41,6 @@
 		unequip
 	} from "$lib/avatar/draftLoadout";
 	import { storefrontBase } from "$lib/avatar/previewLoadout";
-	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
 	import type {
 		AvatarSlot,
 		CatalogueItem,
@@ -790,12 +789,7 @@
 {#if guest}
 	<p class="avatar-guest">{guestLabel}</p>
 {:else}
-	<div
-		class="avatar-section"
-		data-slot={slot ?? "list"}
-		style:--stage-band={HOME_BACKGROUND_HINT_CSS}
-		bind:this={sectionEl}
-	>
+	<div class="avatar-section" data-slot={slot ?? "list"} bind:this={sectionEl}>
 		<div class="avatar-layout">
 			<div class="avatar-side">
 				<div class="avatar-stage-band">
@@ -1159,10 +1153,9 @@
 		display: contents;
 	}
 
-	/* INFO: in portrait the stage sticks to the top on a full-width band of
-	   the screen colour that fades out at its foot, so the tiles scroll under
-	   the band and never through the frameless avatar. The band also covers
-	   the screen's 1rem top padding, where the tiles would show above it. */
+	/* INFO: in portrait the stage sticks to the top of the scrolling tiles.
+	   The band is a spacer only: the stage stays transparent, so the screen's
+	   own backdrop shows behind the avatar. */
 	.avatar-stage-band {
 		position: sticky;
 		top: -1rem;
@@ -1171,7 +1164,6 @@
 		margin-top: -1rem;
 		padding-top: 1rem;
 		padding-bottom: 1.25rem;
-		background: linear-gradient(to bottom, var(--stage-band) calc(100% - 1.25rem), transparent);
 	}
 
 	.avatar-stage-box {
@@ -1347,7 +1339,6 @@
 			position: static;
 			margin-top: 0;
 			padding: 0;
-			background: none;
 		}
 
 		.avatar-stage-box {
