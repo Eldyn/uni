@@ -7,12 +7,12 @@
      a username or after losing the lease, the stage shows a still poster. -->
 <script lang="ts">
 	import { onDestroy, onMount, untrack } from "svelte";
-	import GameBoard, { type GameBoardPreview } from "$components/game/GameBoard.svelte";
+	import { type GameBoardPreview } from "$components/game/GameBoard.svelte";
+	import PreviewBoard from "$components/shop/PreviewBoard.svelte";
 	import PreviewPoster from "$components/shop/PreviewPoster.svelte";
 	import { fireCosmeticFx } from "$lib/cosmetics/fxHooks";
 	import {
 		overrideCosmeticView,
-		provideCosmeticView,
 		storeCosmeticView,
 		type TableLook
 	} from "$lib/cosmetics/cosmeticView.svelte";
@@ -55,7 +55,6 @@
 	}
 
 	const view = overrideCosmeticView(storeCosmeticView, () => override);
-	provideCosmeticView(view);
 
 	const beatListeners = new Set<(beat: MatchEventBeat) => void>();
 	const beatSource: GameBoardPreview = {
@@ -201,7 +200,7 @@
 
 {#snippet liveBoard()}
 	<div class="preview-board" aria-hidden="true">
-		<GameBoard preview={beatSource} />
+		<PreviewBoard {view} beats={beatSource} />
 	</div>
 {/snippet}
 

@@ -415,6 +415,18 @@ describe("GamePreviewStage", () => {
 		expect(boardProbe.mounts).toBe(1);
 	});
 
+	it("hands the previewed card skins to the live board", () => {
+		const { observer } = renderStage({
+			card_face: "uni:card_face_midnight",
+			card_back: "uni:card_back_stars"
+		});
+		observer.show(1);
+
+		expect(boardProbe.mounts).toBe(1);
+		expect(boardProbe.view?.look.card_face).toBe("uni:card_face_midnight");
+		expect(boardProbe.view?.look.card_back).toBe("uni:card_back_stars");
+	});
+
 	it("fires the win fx once and draws no WIN tag over the table", () => {
 		const { observer, stage } = renderStage();
 		observer.show(1);
