@@ -2,6 +2,7 @@
 #include <controllers/ilobby_store.hpp>
 #include <match/modload/artifacts.hpp>
 #include <match/modload/asset_index.hpp>
+#include <match/modload/mod_source.hpp>
 #include <common/lobby.hpp>
 #include <common/ws.hpp>
 #include <http_router.hpp>
@@ -232,15 +233,18 @@ public:
 
     /**
      * @brief Builds the `GET /api/mods` verification log.
-     * * Emits `{ "mods": [ {id, folder, ok, errors[], warnings[],
-     * asset_count, asset_bytes}, ... ] }`, one entry per mod folder the scan
-     * discovered — including the ones that failed to load — so authors can
-     * read exactly why a mod was rejected.
+     * * Emits `{ "mods": [ {id, ok, errors[], warnings[], asset_count,
+     * asset_bytes}, ... ] }`, one entry per mod folder the scan discovered —
+     * including the ones that failed to load — so authors can read exactly why
+     * a mod was rejected. Diagnostic paths are relative to `root_prefix`; a
+     * path that cannot be relativized is omitted.
      * @param loaded The scan result, whose `reports` carry every mod's report.
+     * @param root_prefix The scanned root, stripped from every reported path.
      * @return nlohmann::json The response body.
      */
     static nlohmann::json ModsReportJson(
-        const match::modload::LoadResult& loaded);
+        const match::modload::LoadResult& loaded,
+        std::string_view root_prefix = {});
 
     /**
      * @brief Loads one deck snapshot (mod list + card multiset + typed
@@ -283,26 +287,63 @@ public:
         economy_ = economy;
     }
 
+    /**
+     * @brief Injects the staged-mod cache that replaces the TTL rescan.
+     *
+     * Left null while the Workshop is off: the controller then keeps the 5 s
+     * snapshot and the synchronous scan at match start.
+     * @param cache Process-wide stage cache, or null for the fallback path.
+     */
+    void SetModCache(std::shared_ptr<match::modload::ModCache> cache);
+
 private:
     /** Mods scan plus asset index shared by the public HTTP routes. */
     struct ModsSnapshot {
+        match::modload::StagingLease lease;
         match::modload::LoadResult loaded;
         match::modload::AssetIndex index;
         std::chrono::steady_clock::time_point built_at;
+        std::string root;
+
+        const match::modload::LoadResult& Mods() const;
+        const match::modload::AssetIndex& Assets() const;
+        std::string Root() const;
     };
 
-    /** @brief Returns the cached snapshot, rescanning once it is older than the TTL. */
+    /**
+     * @brief The cached official snapshot.
+     *
+     * With the cache on this is one official lease for the process lifetime;
+     * the 5 s rescan is the feature-off fallback only.
+     */
     std::shared_ptr<const ModsSnapshot> HttpModsSnapshot() const;
+
+    /**
+     * @brief The picker rows for `viewers`, cached by generation.
+     *
+     * Built from candidates only: no decrypt, extract, scan or asset hash, and
+     * no private lease is retained. `key` identifies the viewer set.
+     */
+    std::shared_ptr<const std::vector<match::modload::ModCatalogEntry>>
+    CatalogFor(const std::vector<workshop::WorkshopViewer>& viewers,
+               const std::string& key) const;
+
+    /** @brief The official-only lease the HTTP routes serve from. */
+    match::modload::StagingLease DefaultLease() const;
+
+    /** @brief One viewer per seated human member of the lobby. */
+    std::vector<workshop::WorkshopViewer> LobbyViewers(const Lobby& lobby) const;
 
     /**
      * @brief The mods `lobby` may enable.
      *
-     * Starts from the mods scan behind `HttpModsSnapshot`, then resolves the
-     * official mods, the base mod and every rule-set item the host owns. The
-     * host contributes item ids only, so a raw mod id from a member provider
-     * cannot leak in through this path.
+     * Resolves the union over the seated human members: official mods from the
+     * picker catalogue, each member's owned rule-set items, and the Workshop
+     * local ids every seated member may use (visibility and entitlement are
+     * checked by the registry). A member contributes item ids and its own
+     * viewer, never a raw mod id from the wire.
      *
-     * @param lobby Lobby whose host decides rule-set ownership.
+     * @param lobby Lobby whose seated members decide availability.
      * @return The sorted, deduplicated mod ids the lobby may enable.
      */
     std::vector<std::string> AvailableModsFor(const Lobby& lobby) const;
@@ -407,6 +448,10 @@ private:
      * @brief Returns static server metadata (the rule catalog) to the client.
      * Fetched lazily once per session by the frontend catalog store instead of
      * being attached to every join/create/rejoin response.
+     *
+     * The picker lists the requester's own union (official plus the Workshop
+     * mods that requester may use), not the lobby's; choosing a mod inline is
+     * phase-2 UI. The rows come from the picker catalogue, never from staging.
      * @param ctx WebSocket context of the request.
      * @param msg Associated JSON payload.
      */
@@ -414,7 +459,7 @@ private:
 
     /**
      * @brief HTTP handler for `GET /api/decks`.
-     * * Scans `mods_root_` and writes the deck catalog as JSON. Returns 500
+     * * Serves the deck catalogue from the cached official set. Returns 500
      * with an `error` object when the mods folder cannot be scanned.
      * @param res Pointer to the HTTP response (uWS).
      */
@@ -422,9 +467,10 @@ private:
 
     /**
      * @brief HTTP handler for `GET /api/mods`.
-     * * Scans `mods_root_` and writes the per-mod verification log as JSON.
-     * Returns 500 only when the mods folder itself cannot be scanned; an
-     * individual mod failing is reported in the body, not as an HTTP error.
+     * * Serves the official verification reports from the cached official set
+     * plus candidate rows for the public Workshop mods; it never stages or
+     * hashes a Workshop asset. Returns 500 only when the mods folder itself
+     * cannot be scanned; an individual mod failing is reported in the body.
      * @param res Pointer to the HTTP response (uWS).
      */
     void HandleListMods(AppResponse* res);
@@ -556,8 +602,20 @@ private:
     uni::economy::EconomyService* economy_ = nullptr;
     /**< Mods folder scanned to resolve deck snapshots (env: UNI_MODS_DIR). */
     std::string mods_root_;
+    /**< Staged-mod cache; null keeps the TTL scan path. */
+    std::shared_ptr<match::modload::ModCache> mod_cache_;
+    mutable match::modload::StagingLease default_lease_;
     mutable std::mutex mods_snapshot_mutex_;
     mutable std::shared_ptr<const ModsSnapshot> mods_snapshot_;
+    /** Picker rows per viewer set, keyed by generation (60 s fallback). */
+    struct CatalogCacheEntry {
+        std::uint64_t generation = 0;
+        std::chrono::steady_clock::time_point built_at;
+        std::shared_ptr<const std::vector<match::modload::ModCatalogEntry>>
+            entries;
+    };
+    mutable std::mutex catalog_mutex_;
+    mutable std::unordered_map<std::string, CatalogCacheEntry> catalog_cache_;
     /** Mod sets alive in running matches, keyed by their content hashes. */
     std::unordered_map<
         std::string,

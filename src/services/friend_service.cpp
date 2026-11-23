@@ -42,6 +42,7 @@ VoidResult FriendService::SendRequest(const std::string& from, const std::string
     if (!insert) {
         return std::unexpected(insert.error());
     }
+    if (on_write) on_write();
     return {};
 }
 
@@ -72,6 +73,7 @@ VoidResult FriendService::RespondToRequest(const std::string& responder,
             return std::unexpected(remove.error());
         }
     }
+    if (on_write) on_write();
     return {};
 }
 
@@ -94,6 +96,7 @@ VoidResult FriendService::RemoveFriend(const std::string& user, const std::strin
     if (!remove) {
         return std::unexpected(remove.error());
     }
+    if (on_write) on_write();
     return {};
 }
 

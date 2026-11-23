@@ -274,6 +274,25 @@ TEST_CASE("database: migration 15 adds the shop tables and ownership index") {
     CHECK(index->size() == 1);
 }
 
+TEST_CASE("database: migration 17 adds the workshop upload idempotency table") {
+    auto applied = Database::Get().RunMigrations();
+    REQUIRE(applied.has_value());
+
+    auto rows = Database::Get().Query(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?;",
+        {std::string("workshop_uploads")});
+    REQUIRE(rows.has_value());
+    CHECK(rows->size() == 1);
+
+    auto cols = Database::Get().Query("PRAGMA table_info(workshop_uploads);", {});
+    REQUIRE(cols.has_value());
+    bool has_request_id = false;
+    for (const auto& row : *cols) {
+        if (row.Get<std::string>("name") == "request_id") has_request_id = true;
+    }
+    CHECK(has_request_id);
+}
+
 TEST_CASE("DbRow: Get/GetOr/Has round-trip through a real query") {
     auto drop = Database::Get().Exec("DROP TABLE IF EXISTS test_db_scratch;");
     REQUIRE(drop.has_value());

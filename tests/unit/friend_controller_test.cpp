@@ -51,4 +51,36 @@ TEST_SUITE("FriendController") {
         
         delete ctx.socket_data;
     }
+
+    TEST_CASE("A friendship write invalidates the mod cache") {
+        FriendFixture f;
+        const std::string sender = "friend_test_writer";
+        const std::string target = "friend_test_target";
+        AuthService auth;
+        REQUIRE(auth.Register(sender, "fw@example.com", "password123").has_value());
+        REQUIRE(auth.Register(target, "ft@example.com", "password123").has_value());
+        (void)Database::Get().Exec(
+            "UPDATE users SET email_verified = 1 WHERE username IN (?, ?);",
+            {sender, target});
+
+        ActionRouter router;
+        FakeBroadcaster broadcast;
+        FakePresenceStore presence;
+        FriendController controller(router, broadcast, presence);
+        int writes = 0;
+        controller.on_write = [&writes] { ++writes; };
+
+        PerSocketData sd;
+        sd.username = sender;
+        WsContext ctx;
+        ctx.socket = nullptr;
+        ctx.op_code = uWS::OpCode::TEXT;
+        ctx.socket_data = &sd;
+        router.Dispatch(ctx, json{{"action", ws::ClientAction::kFriendRequest},
+                                  {"username", target}});
+
+        // INFO: a friends-only Workshop mod becomes visible on acceptance, so
+        //       every friendship write must invalidate the cached view.
+        CHECK(writes == 1);
+    }
 }

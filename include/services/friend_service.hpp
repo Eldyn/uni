@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <vector>
+#include <functional>
 #include <result.hpp>
 #include <database.hpp>
 
@@ -31,6 +32,15 @@ public:
      * @param db Database to read/write friend rows from.
      */
     explicit FriendService(Database& db = Database::Get());
+
+    /**
+     * @brief Called after every successful friendship write.
+     *
+     * A friends-only Workshop mod becomes visible when a friendship is
+     * accepted and invisible when it is removed, so the mod cache must be
+     * invalidated on every path, including `RemoveFriend`.
+     */
+    std::function<void()> on_write;
 
     /**
      * @brief Sends a friend request from one user to another.

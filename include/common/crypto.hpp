@@ -31,17 +31,24 @@ struct EncryptedBlob {
 };
 
 /**
- * @brief Reads the 32-byte AES-256 key from the `CHAT_DM_KEY` environment
- * variable (base64-encoded). Fails fast at startup rather than deep in a
- * request handler if the key is missing or the wrong size.
+ * @brief Reads a 32-byte AES-256 key from a named environment variable
+ * (base64-encoded). Fails fast when the variable is missing or the key is the
+ * wrong size.
  */
-inline std::vector<uint8_t> LoadKey() {
-    auto key = Base64::Decode(Env::Require("CHAT_DM_KEY"));
+inline std::vector<uint8_t> LoadKeyFromEnv(std::string_view name) {
+    const std::string key_name(name);
+    auto key = Base64::Decode(Env::Require(key_name));
     if (key.size() != kKeyBytes) {
-        throw std::runtime_error("[Crypto] CHAT_DM_KEY must decode to 32 bytes");
+        throw std::runtime_error("[Crypto] " + key_name +
+                                 " must decode to 32 bytes");
     }
     return key;
 }
+
+/**
+ * @brief Reads the 32-byte AES-256 key from `CHAT_DM_KEY`.
+ */
+inline std::vector<uint8_t> LoadKey() { return LoadKeyFromEnv("CHAT_DM_KEY"); }
 
 /**
  * @brief Encrypts `plaintext` with AES-256-GCM under `key`, using a fresh

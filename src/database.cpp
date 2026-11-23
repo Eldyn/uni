@@ -222,6 +222,68 @@ static constexpr Migration MIGRATIONS[] = {
         CREATE INDEX IF NOT EXISTS idx_item_ownership_purchased
             ON item_ownership(source, acquired_at, item_id);
     )sql" },
+    // Migration v16: Workshop registry. Metadata only; the encrypted bundle
+    // bytes live in the object store. Visibility and entitlement are checked
+    // server-side at staging time.
+    { 16, R"sql(
+        CREATE TABLE IF NOT EXISTS workshop_mods (
+            mod_id               TEXT PRIMARY KEY,
+            owner_user_id        INTEGER NOT NULL,
+            origin               TEXT NOT NULL,
+            visibility           TEXT NOT NULL,
+            status               TEXT NOT NULL,
+            version              TEXT NOT NULL,
+            bundle_hash          TEXT NOT NULL,
+            bundle_bytes         INTEGER NOT NULL,
+            storage_key          TEXT NOT NULL,
+            created_s            INTEGER NOT NULL,
+            updated_s            INTEGER NOT NULL,
+            published_s          INTEGER NOT NULL DEFAULT 0,
+            entitlement_required INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS workshop_versions (
+            mod_id       TEXT NOT NULL,
+            version      TEXT NOT NULL,
+            bundle_hash  TEXT NOT NULL,
+            bundle_bytes INTEGER NOT NULL,
+            storage_key  TEXT NOT NULL,
+            created_s    INTEGER NOT NULL,
+            PRIMARY KEY (mod_id, version)
+        );
+        CREATE TABLE IF NOT EXISTS workshop_access (
+            mod_id    TEXT NOT NULL,
+            user_id   INTEGER NOT NULL,
+            granted_s INTEGER NOT NULL,
+            PRIMARY KEY (mod_id, user_id)
+        );
+        CREATE TABLE IF NOT EXISTS workshop_entitlements (
+            user_id    INTEGER NOT NULL,
+            mod_id     TEXT NOT NULL,
+            source     TEXT NOT NULL,
+            ref        TEXT NOT NULL,
+            granted_s  INTEGER NOT NULL,
+            PRIMARY KEY (user_id, mod_id),
+            UNIQUE (source, ref)
+        );
+        CREATE INDEX IF NOT EXISTS idx_workshop_mods_owner
+            ON workshop_mods(owner_user_id);
+        CREATE INDEX IF NOT EXISTS idx_workshop_mods_visibility
+            ON workshop_mods(visibility, status);
+    )sql" },
+    // Migration v17: Workshop upload idempotency. One row per (user, request)
+    // so a retried upload returns the stored result and writes no second
+    // object.
+    { 17, R"sql(
+        CREATE TABLE IF NOT EXISTS workshop_uploads (
+            user_id     INTEGER NOT NULL,
+            request_id  TEXT    NOT NULL,
+            mod_id      TEXT    NOT NULL,
+            version     TEXT    NOT NULL,
+            bundle_hash TEXT    NOT NULL,
+            created_s   INTEGER NOT NULL,
+            PRIMARY KEY (user_id, request_id)
+        );
+    )sql" },
     // Migration v18: player decks. A deck is a reference (`base_deck`) plus the
     // required mods and JSON overrides, never a frozen snapshot. `share_code`
     // is a bearer secret for view and copy only. `user_deck_slots` carries the
