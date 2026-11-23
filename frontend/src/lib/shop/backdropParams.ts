@@ -11,14 +11,11 @@ import {
 } from "$lib/shaders/homePalette";
 
 /**
- * Backing-store scale against CSS pixels. The backdrop deliberately renders
- * below CSS resolution so the pixel art reads chunkier; the canvas is
- * CSS-upscaled with image-rendering: pixelated.
+ * Largest device-pixel ratio the backdrop renders at. A 1x display draws one
+ * canvas pixel per CSS pixel; a high-DPR display gains a little crispness,
+ * but the full-pane fragment cost stays bounded.
  */
-export const BACKDROP_RENDER_SCALE = 0.6;
-
-/** The DPR never raises the scale above CSS pixels. */
-export const BACKDROP_MAX_PIXEL_RATIO = 1;
+export const BACKDROP_MAX_PIXEL_RATIO = 1.5;
 
 /**
  * Largest dim a screen may ask for. The dim fades the cards only; the void
@@ -38,8 +35,9 @@ export interface BackdropUniforms {
 }
 
 /**
- * Backing-store size in device pixels: BACKDROP_RENDER_SCALE of the CSS
- * size, with the DPR capped at 1 so a retina screen does not add pixels.
+ * Backing-store size in device pixels: CSS pixels at 1x, never below CSS
+ * pixels, and never above BACKDROP_MAX_PIXEL_RATIO so a 3x or 4x screen does
+ * not multiply the full-pane fragment cost.
  */
 export function backdropRenderSize(
 	cssWidth: number,
@@ -47,8 +45,10 @@ export function backdropRenderSize(
 	pixelRatio = 1
 ): BackdropSize {
 	if (!(cssWidth > 0) || !(cssHeight > 0)) return { width: 1, height: 1 };
-	const dpr = Number.isFinite(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1;
-	const ratio = BACKDROP_RENDER_SCALE * Math.min(dpr, BACKDROP_MAX_PIXEL_RATIO);
+	const ratio = Math.min(
+		Math.max(Number.isFinite(pixelRatio) ? pixelRatio : 1, 1),
+		BACKDROP_MAX_PIXEL_RATIO
+	);
 	return {
 		width: Math.max(1, Math.round(cssWidth * ratio)),
 		height: Math.max(1, Math.round(cssHeight * ratio))

@@ -20,25 +20,6 @@ export const BACKDROP_FACE_CELL_ASPECT = 43 / 60;
 /** Face count before the atlas loads; matches the committed 1290x120 file. */
 export const BACKDROP_FACE_DEFAULT_COUNT = 15;
 
-/**
- * Painted card body inside each 86x120 cell: an 8 px transparent margin all
- * round, leaving a 70x104 body. The backdrop crops to this rect so the card
- * silhouette is the art silhouette, not the cell plus its margin. Repainting
- * the atlas must keep this margin, or update these constants.
- */
-export const BACKDROP_FACE_BODY_INSET_PX = 8;
-export const BACKDROP_FACE_BODY_WIDTH = 70;
-export const BACKDROP_FACE_BODY_HEIGHT = 104;
-export const BACKDROP_FACE_BODY_ASPECT = BACKDROP_FACE_BODY_WIDTH / BACKDROP_FACE_BODY_HEIGHT;
-export const BACKDROP_FACE_BODY_UV: readonly [number, number, number, number] = [
-	8 / 86,
-	8 / 120,
-	70 / 86,
-	104 / 120
-];
-/** The fallback art has no transparent margin. */
-export const BACKDROP_FACE_FALLBACK_UV: readonly [number, number, number, number] = [0, 0, 1, 1];
-
 /** Fallback composition: the ten base-deck value files. */
 export const BACKDROP_FACE_FALLBACK_COUNT = 10;
 export const BACKDROP_FACE_URLS: readonly string[] = Array.from(
@@ -65,8 +46,6 @@ export interface CardFaceAtlas {
 	readonly texture: WebGLTexture | null;
 	/** Cells in the loaded row, 0 until the atlas or a fallback lands. */
 	readonly count: number;
-	/** Body sub-rect inside one cell: u0, v0, du, dv. */
-	readonly uvRect: readonly [number, number, number, number];
 	/** Bit i is set when face i is available; the shader falls back when clear. */
 	readonly mask: number;
 	readonly ready: boolean;
@@ -111,7 +90,6 @@ export function loadCardFaceAtlas(
 	const texture = gl.createTexture();
 	const images: HTMLImageElement[] = [];
 	let count = 0;
-	let uvRect: readonly [number, number, number, number] = BACKDROP_FACE_FALLBACK_UV;
 	let mask = 0;
 	let disposed = false;
 	let fallbackStarted = false;
@@ -138,9 +116,6 @@ export function loadCardFaceAtlas(
 		},
 		get count() {
 			return count;
-		},
-		get uvRect() {
-			return uvRect;
 		},
 		get mask() {
 			return mask;
@@ -203,7 +178,6 @@ export function loadCardFaceAtlas(
 		if (disposed || fallbackStarted) return;
 		fallbackStarted = true;
 		count = Math.min(BACKDROP_FACE_FALLBACK_COUNT, BACKDROP_FACE_MAX_COUNT);
-		uvRect = BACKDROP_FACE_FALLBACK_UV;
 
 		const canvas = makeCanvas();
 		if (!canvas) return;
@@ -244,7 +218,6 @@ export function loadCardFaceAtlas(
 					return;
 				}
 				count = cells;
-				uvRect = BACKDROP_FACE_BODY_UV;
 				upload(atlas);
 				mask = (1 << count) - 1;
 				onReady();
