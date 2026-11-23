@@ -1,10 +1,10 @@
 <!-- One My Collection tile: the item art in a square, then a strip with the
      name and, for an unowned item, the price. An avatar part shows on the
-     isolated grey dummy; a table cosmetic or set shows its poster art. A
-     locked secret shows a black silhouette and ??? and never loads the real
-     art. Equipped draws a green border and a check, selected an accent border,
-     NEW a small dot, the standard item of a slot a Default chip. The whole
-     tile is one button. -->
+     isolated grey dummy, or worn by the viewer in the Avatar tile mode; a
+     table cosmetic or set shows its poster art. A locked secret shows a black
+     silhouette and ??? and never loads the real art. Equipped draws a green
+     border and a square check, selected an accent border, NEW a small dot, the
+     standard item of a slot a Default chip. The whole tile is one button. -->
 <script lang="ts">
 	import { serverNow } from "$lib/content/serverClock";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
@@ -15,7 +15,7 @@
 	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
 	import { cardFaceThumb, cardFaceTileScale } from "$lib/collection/cardFaceThumb";
 	import { isLockedSecret, publicItemId } from "$lib/collection/collectionRows";
-	import { stillPreviewMode } from "$lib/shop/itemView";
+	import { tilePreviewMode, type TileIconMode } from "$lib/shop/itemView";
 	import { rarityTileBackground } from "$lib/shop/rarity";
 	import { storeI18n } from "$stores/i18n.svelte";
 
@@ -30,6 +30,7 @@
 		tabStop,
 		disabled = false,
 		isDefault = false,
+		iconMode = "item",
 		onselect
 	}: {
 		item: CatalogueItem;
@@ -47,6 +48,8 @@
 		disabled?: boolean;
 		/** True for the slot's standard item, the look a new account starts with. */
 		isDefault?: boolean;
+		/** The icon: the item alone (Item) or worn by the viewer (Avatar). */
+		iconMode?: TileIconMode;
 		onselect: () => void;
 	} = $props();
 
@@ -55,7 +58,7 @@
 	const lockedSecret = $derived(isLockedSecret(item, ownedSet));
 	const domId = $derived(publicItemId(item, ownedSet, getCatalogue()));
 	const tileState = $derived(lockedSecret ? "secret" : owned ? "owned" : "locked");
-	const stageMode = $derived(stillPreviewMode(item));
+	const stageMode = $derived(tilePreviewMode(item, iconMode));
 	const faceThumb = $derived(lockedSecret ? null : cardFaceThumb(item));
 	let artWidth = $state(0);
 	const faceScale = $derived(cardFaceTileScale(artWidth));
@@ -234,7 +237,11 @@
 		position: absolute;
 		top: 0.3rem;
 		left: 0.3rem;
-		padding: 2px calc(0.2rem + 2px);
+		display: grid;
+		place-items: center;
+		width: 1.5rem;
+		height: 1.5rem;
+		padding: 0;
 		font-family: var(--pypx);
 		font-weight: 800;
 		font-size: 0.75rem;

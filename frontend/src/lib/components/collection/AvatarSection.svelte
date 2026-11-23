@@ -1,13 +1,14 @@
 <!-- The My Collection Avatar section, the wardrobe. The landing lists the
      eight slots with the worn item and the owned count; a slot opens its
-     Featured, Owned and All tiles under a strip of slot icons. The stage shows
-     the worn look plus any try-ons. An owned tile is worn and saved at once;
-     an unowned tile is only tried on, and the action bar offers Buy. A save
-     only ever sends the worn look, and leaving the section drops every
-     try-on, so nothing the account does not own is saved. A locked swatch is
-     a colour try-on too: it shows on the stage, the action bar offers its
-     palette, and only a bought palette lets the colour into a save.
-     An owned colour pick is a draft: the stage shows it, and a Save and
+     Featured, Owned and All tiles under a strip of slot icons. A tile-icon
+     toggle above the grids picks the item alone (Item) or worn by the viewer
+     (Avatar). The stage shows the worn look plus any try-ons. An owned tile is
+     worn and saved at once; an unowned tile is only tried on, and the action
+     bar offers Buy. A save only ever sends the worn look, and leaving the
+     section drops every try-on, so nothing the account does not own is saved.
+     A locked swatch is a colour try-on too: it shows on the stage, the action
+     bar offers its palette, and only a bought palette lets the colour into a
+     save. An owned colour pick is a draft: the stage shows it, and a Save and
      Revert bar stays under the stage until it is saved or reverted. Slots
      keep the draft; leaving the wardrobe asks first (a match start does not
      wait and drops it). -->
@@ -67,6 +68,7 @@
 		resetSlotColours,
 		type ColourDraft
 	} from "$lib/collection/colourDraft";
+	import { storeTileMode } from "$lib/collection/tileMode.svelte";
 	import {
 		AVATAR_SLOT_DEFS,
 		OPTIONAL_SLOTS,
@@ -78,7 +80,7 @@
 		publicItemId,
 		slotCount
 	} from "$lib/collection/collectionRows";
-	import { stillPreviewMode } from "$lib/shop/itemView";
+	import { stillPreviewMode, type TileIconMode } from "$lib/shop/itemView";
 	import { paletteRarity, rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
 	import { rovingFocus } from "$lib/shop/rovingFocus";
 	import type { BuyFailure } from "$lib/shop/shopBackend";
@@ -96,6 +98,13 @@
 	/** The selection id of the None tile, which no catalogue item uses. */
 	const NONE_ID = "";
 	const SLOT_DEFS = AVATAR_SLOT_DEFS;
+	const TILE_ICON_MODES: readonly TileIconMode[] = ["item", "avatar"];
+	const TILE_ICON_STEP: Record<string, number> = {
+		ArrowRight: 1,
+		ArrowDown: 1,
+		ArrowLeft: -1,
+		ArrowUp: -1
+	};
 
 	let {
 		activeSlot = null,
@@ -206,6 +215,7 @@
 	let equipFailed = $state(false);
 	let saveToken = 0;
 	let confirmedToken = 0;
+	let tileModeButtons = $state<HTMLButtonElement[]>([]);
 	/** Set on unmount, so a purchase that settles late changes nothing. */
 	let unmounted = false;
 
@@ -376,6 +386,9 @@
 	);
 	const discardLabel = $derived(shopItemText("wardrobe_leave_discard", "Discard", locale));
 	const stayLabel = $derived(shopItemText("wardrobe_leave_stay", "Keep editing", locale));
+	const tileModesLabel = $derived(shopItemText("collection_tile_mode", "Tile icons", locale));
+	const tileItemLabel = $derived(shopItemText("collection_tile_mode_item", "Item", locale));
+	const tileAvatarLabel = $derived(shopItemText("collection_tile_mode_avatar", "Avatar", locale));
 
 	function countText(count: { owned: number; total: number }): string {
 		return shopItemText("collection_slot_count", `${count.owned}/${count.total}`, locale, count);
@@ -681,6 +694,20 @@
 		return index === Math.min(activeIndex[block], length - 1);
 	}
 
+	/** The tile-icon radios: one tab stop, the arrows wrap and pick at once. */
+	function moveTileMode(event: KeyboardEvent, index: number): void {
+		let next: number;
+		if (event.key === "Home") next = 0;
+		else if (event.key === "End") next = TILE_ICON_MODES.length - 1;
+		else if (event.key in TILE_ICON_STEP) {
+			next = (index + TILE_ICON_STEP[event.key] + TILE_ICON_MODES.length) % TILE_ICON_MODES.length;
+		} else return;
+
+		event.preventDefault();
+		storeTileMode.mode = TILE_ICON_MODES[next];
+		tileModeButtons[next]?.focus();
+	}
+
 	onMount(() => {
 		// INFO: a match start never waits for a dialog; its move goes through.
 		storeNavigation.setLeaveGuard((to) =>
@@ -717,6 +744,7 @@
 		tabStop={isTabStop(block, index, length)}
 		disabled={slotBlocked}
 		isDefault={item.id === standardId}
+		iconMode={storeTileMode.mode}
 		onselect={() => tapItem(item)}
 	/>
 {/snippet}
@@ -1011,6 +1039,23 @@
 						{#if openDef}
 							<h2 class="slot-title">{slotLabel(openDef)}</h2>
 						{/if}
+
+						<div class="tile-mode pixel-bordered" role="radiogroup" aria-label={tileModesLabel}>
+							{#each TILE_ICON_MODES as entry, index (entry)}
+								<button
+									type="button"
+									class="tile-mode-option"
+									role="radio"
+									aria-checked={storeTileMode.mode === entry}
+									tabindex={storeTileMode.mode === entry ? 0 : -1}
+									bind:this={tileModeButtons[index]}
+									onclick={() => (storeTileMode.mode = entry)}
+									onkeydown={(event) => moveTileMode(event, index)}
+								>
+									{entry === "item" ? tileItemLabel : tileAvatarLabel}
+								</button>
+							{/each}
+						</div>
 
 						{#if equipFailed}
 							<p class="slot-error" role="alert">{equipFailedText}</p>
@@ -1545,6 +1590,50 @@
 		font-size: 1.05rem;
 	}
 
+	.tile-mode {
+		--pc-fill: var(--surface-deep);
+		--pc-border: var(--border);
+
+		display: flex;
+		align-self: flex-start;
+		gap: 0.25rem;
+		padding: calc(0.25rem + 2px);
+	}
+
+	.tile-mode-option {
+		min-width: 44px;
+		min-height: 44px;
+		padding: 0.5rem 1rem;
+		border: none;
+		background: transparent;
+		color: var(--text);
+		font-family: var(--pypx);
+		font-weight: 800;
+		font-size: 0.8rem;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		white-space: nowrap;
+		cursor: pointer;
+		transition: background-color 0.12s ease;
+	}
+
+	.tile-mode-option[aria-checked="true"] {
+		background: var(--accent);
+		color: var(--bg);
+	}
+
+	/* INFO: the accent fill of the checked option hides the global inset ring,
+	   so two rings in text and page colour stay visible on both options. */
+	.tile-mode-option:focus-visible {
+		box-shadow:
+			inset 0 0 0 2px var(--text-h),
+			inset 0 0 0 4px var(--bg);
+	}
+
+	.tile-mode-option:hover:not([aria-checked="true"]) {
+		color: var(--accent);
+	}
+
 	.slot-error,
 	.slot-blocked {
 		margin: 0;
@@ -1649,6 +1738,10 @@
 	@media (prefers-reduced-motion: reduce) {
 		.collection-row {
 			scroll-behavior: auto;
+		}
+
+		.tile-mode-option {
+			transition: none;
 		}
 	}
 </style>

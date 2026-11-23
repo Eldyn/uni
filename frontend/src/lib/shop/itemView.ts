@@ -12,6 +12,9 @@ import { shopTypeOf } from "./itemTypes";
 
 export type PreviewMode = "isolated" | "onme" | "game" | "poster";
 
+/** A collection tile's icon mode: the item alone or worn by the viewer. */
+export type TileIconMode = "item" | "avatar";
+
 export type StageViewport = { centerX: number; centerY: number; span: number };
 
 /** INFO: the least saturated swatch of the `basic` palette (#8a8a8a). */
@@ -42,6 +45,16 @@ export function previewModesFor(item: CatalogueItem, gameAvailable: boolean): Pr
 /** The mode of a still thumbnail (a tile or a row): never the live game. */
 export function stillPreviewMode(item: CatalogueItem): PreviewMode {
 	return previewModesFor(item, false)[0] ?? "poster";
+}
+
+/**
+ * The mode of a collection tile's icon: Item shows the item alone, Avatar the
+ * item worn by the viewer. A set or a table cosmetic has no worn form, so it
+ * keeps its poster in both modes.
+ */
+export function tilePreviewMode(item: CatalogueItem, mode: TileIconMode): PreviewMode {
+	if (mode === "avatar" && previewModesFor(item, false).includes("onme")) return "onme";
+	return stillPreviewMode(item);
 }
 
 /**
