@@ -70,6 +70,7 @@ void FriendController::HandleFriendRequest(WsContext ctx, const json& message) {
     }
 
     broadcaster_.SendSuccess(ctx.socket, ctx.op_code, request_id);
+    if (on_write) on_write();
     SendFriendListTo(username);
     SendFriendListTo(payload_res->username);
 }
@@ -101,6 +102,7 @@ void FriendController::HandleFriendResponse(WsContext ctx, const json& message) 
     }
 
     broadcaster_.SendSuccess(ctx.socket, ctx.op_code, request_id);
+    if (on_write) on_write();
     SendFriendListTo(username);
     SendFriendListTo(payload_res->username);
 }
