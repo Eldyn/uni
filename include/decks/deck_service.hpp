@@ -70,6 +70,23 @@ DeckAvailability Availability(const DeckRow& deck,
                               const std::vector<std::string>& available_mod_ids);
 
 /**
+ * @brief Rebuilds a reference-plus-overrides row from a lobby snapshot.
+ *
+ * A lobby holds the resolved snapshot, not the row that produced it. Saving
+ * the lobby as a deck reverses the resolution: `base_deck` names the base
+ * deck, `mods` is the snapshot's mod list plus `active_mods`, and each
+ * `overrides` entry is only a card count or setting that differs from the
+ * base deck.
+ *
+ * Errors: `kNotFound` when the base deck is not staged; `kInvalidInput` when
+ * the snapshot names a card kind or setting the base deck does not declare.
+ */
+Result<DeckRow> FromSnapshot(
+    const nlohmann::json& snapshot,
+    const std::vector<std::string>& active_mods,
+    const std::vector<match::modload::LoadedMod>& staged_mods);
+
+/**
  * @brief The mods no lobby member can supply.
  *
  * The union of every member's mods gates lobby selection (D6): one member with

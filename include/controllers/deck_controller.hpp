@@ -40,13 +40,27 @@ public:
         std::function<std::vector<std::string>(const std::string& username)>;
 
     /**
-     * @brief The mods staged for a resolution, or null when none are available.
+     * @brief The mods staged for one caller's resolution, or null.
      *
      * `decks::Resolve` reads the base deck and settings from this list. It is
-     * shared rather than copied because a resolution only reads it.
+     * shared rather than copied because a resolution only reads it. `required`
+     * names the deck's mods so only those stage.
      */
     using StagedModsProvider = std::function<
-        std::shared_ptr<const std::vector<match::modload::LoadedMod>>()>;
+        std::shared_ptr<const std::vector<match::modload::LoadedMod>>(
+            const std::string& username,
+            const std::vector<std::string>& required)>;
+
+    /**
+     * @brief A lobby's current configuration as a deck row, for one saver.
+     *
+     * Used by `POST /decks {lobby_id}`. Returns `kNotFound` when the caller is
+     * not in that lobby and `kInvalidInput` when the configuration cannot be
+     * rebuilt. The route fills `name`, `description` and `visibility`.
+     */
+    using LobbyDeckProvider =
+        std::function<Result<uni::decks::DeckRow>(int lobby_id,
+                                                  const std::string& username)>;
 
     /**
      * @brief Constructor of the DeckController.
@@ -61,6 +75,16 @@ public:
     DeckController(HttpRouter& router, uni::decks::DeckStore& store,
                    AvailabilityProvider available_mods,
                    StagedModsProvider staged_mods = {});
+
+    /**
+     * @brief Injects the lobby configuration source behind `{lobby_id}`.
+     *
+     * Left null by tests that do not exercise a lobby save; the route then
+     * answers 501, as it did before the lobby integration.
+     */
+    void SetLobbyDeckProvider(LobbyDeckProvider provider) {
+        lobby_deck_ = std::move(provider);
+    }
 
 private:
     /** @brief One authenticated request: name plus the resolved users row id. */
@@ -114,7 +138,17 @@ private:
         const uni::decks::DeckRow* existing) const;
 
     /** @brief Resolve the base deck and enforce the card limit, when possible. */
-    bool ResolveDeck(AppResponse* res, const uni::decks::DeckRow& deck);
+    bool ResolveDeck(AppResponse* res, const uni::decks::DeckRow& deck,
+                     const std::string& username);
+
+    /**
+     * @brief Gate `deck` on the caller's mods, resolve it, then create it.
+     *
+     * Shared by a plain create and a `{lobby_id}` save so both enforce the
+     * ownership gate (design D7), the card limit and the slot count once.
+     */
+    void SaveNewDeck(AppResponse* res, const Viewer& viewer,
+                     const uni::decks::DeckRow& deck);
 
     /** @brief Copy `source` into the viewer's slots, if its mods are owned. */
     void CopyInto(AppResponse* res, const uni::decks::DeckRow& source,
@@ -157,4 +191,5 @@ private:
     uni::decks::DeckStore& store_;
     AvailabilityProvider   available_mods_;
     StagedModsProvider     staged_mods_;
+    LobbyDeckProvider      lobby_deck_;
 };

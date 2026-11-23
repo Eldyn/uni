@@ -3,12 +3,30 @@
 #include <decks/deck_service.hpp>
 #include <nlohmann/json.hpp>
 
+#include <match/modload/mod_loader.hpp>
+
 #include <cstdlib>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace {
+
+/** @brief Locate the shipped `mods/` tree from this file. */
+std::string ProjectModsRoot() {
+    std::filesystem::path p(__FILE__);
+    while (!p.empty()) {
+        std::error_code ec;
+        if (std::filesystem::is_directory(p / "contract" / "schemas", ec)) {
+            return (p / "mods").string();
+        }
+        std::filesystem::path parent = p.parent_path();
+        if (parent == p) break;
+        p = parent;
+    }
+    return "mods";
+}
 
 using nlohmann::json;
 using match::modload::DeckDef;
@@ -256,6 +274,71 @@ TEST_CASE("availability: reports the missing mods, sorted") {
     auto none = uni::decks::Availability(deck, {});
     CHECK_FALSE(none.ok);
     CHECK(none.missing_mods == std::vector<std::string>{"seven_zero", "uni"});
+}
+
+TEST_CASE("resolve: a settings override re-expands the card counts") {
+    auto loaded = match::modload::ScanModsDirectory(ProjectModsRoot());
+    REQUIRE(loaded.ok());
+
+    DeckRow plain   = MakeDeck();
+    auto base       = uni::decks::Resolve(plain, loaded.mods);
+    REQUIRE(base.has_value());
+
+    DeckRow deck   = MakeDeck();
+    deck.overrides = {{"cards", json::object()},
+                      {"settings", {{"uni:count_numbered", 5}}}};
+    auto resolved  = uni::decks::Resolve(deck, loaded.mods);
+    REQUIRE(resolved.has_value());
+    // INFO: `copies` is an expression over a setting, so the snapshot must
+    //       carry the re-expanded counts, not the default expansion.
+    CHECK(base->snapshot["cards"]["uni:red_1"] == 2);
+    CHECK(resolved->snapshot["cards"]["uni:red_1"] == 5);
+    CHECK(resolved->total_cards > base->total_cards);
+    // INFO: the deal keeps its `@settings...` expression and the assembler
+    //       resolves it against the snapshot bag, so a hand-size override
+    //       needs no rewrite here.
+    CHECK(resolved->snapshot["deal"]["hand_size"]
+          == "@settings.uni:starting_cards");
+}
+
+TEST_CASE("snapshot: rebuilds a base reference and only the override diff") {
+    DeckRow deck  = MakeDeck();
+    deck.mods     = {"seven_zero", "uni"};
+    deck.overrides = {{"cards", {{"uni:seven", 6}}},
+                      {"settings", {{"uni:starting_cards", 9}}}};
+    auto resolved = uni::decks::Resolve(deck, StagedMods());
+    REQUIRE(resolved.has_value());
+
+    auto row = uni::decks::FromSnapshot(resolved->snapshot,
+                                        resolved->active_mods, StagedMods());
+    REQUIRE(row.has_value());
+    CHECK(row->base_deck == "uni:classic");
+    CHECK(row->mods == std::vector<std::string>{"seven_zero", "uni"});
+    CHECK(row->overrides["cards"] == json{{"uni:seven", 6}});
+    CHECK(row->overrides["settings"] == json{{"uni:starting_cards", 9}});
+
+    auto again = uni::decks::Resolve(*row, StagedMods());
+    REQUIRE(again.has_value());
+    CHECK(again->snapshot["cards"]["uni:seven"] == 6);
+    CHECK(again->snapshot["cards"]["uni:wild"] == 2);
+    CHECK(again->snapshot["settings"]["uni:starting_cards"] == 9);
+    CHECK(again->total_cards == resolved->total_cards);
+}
+
+TEST_CASE("snapshot: an unknown card kind or setting is refused") {
+    DeckRow deck = MakeDeck();
+    auto resolved = uni::decks::Resolve(deck, StagedMods());
+    REQUIRE(resolved.has_value());
+
+    json snapshot = resolved->snapshot;
+    snapshot["cards"]["uni:bogus"] = 1;
+    CHECK_FALSE(uni::decks::FromSnapshot(snapshot, resolved->active_mods,
+                                         StagedMods()).has_value());
+
+    snapshot = resolved->snapshot;
+    snapshot["settings"]["uni:bogus"] = 1;
+    CHECK_FALSE(uni::decks::FromSnapshot(snapshot, resolved->active_mods,
+                                         StagedMods()).has_value());
 }
 
 TEST_CASE("availability: the lobby union accepts a mod any member supplies") {

@@ -198,9 +198,17 @@ void CleanupRows() {
     (void)db.Exec("DELETE FROM users WHERE username LIKE 'deck_ctrl_%';");
 }
 
+/** @brief The lobby configuration the `{lobby_id}` route reads in tests. */
+struct LobbyStub {
+    std::mutex mutex;
+    std::string member;                 /**< Only this user is seated. */
+    std::optional<uni::decks::DeckRow> row;
+};
+
 /** @brief A live server exposing the DeckController routes. */
 struct DeckTestServer {
-    std::shared_ptr<ModState> state = std::make_shared<ModState>();
+    std::shared_ptr<ModState>  state = std::make_shared<ModState>();
+    std::shared_ptr<LobbyStub> lobby = std::make_shared<LobbyStub>();
     std::thread server_thread;
     uWS::Loop* loop{nullptr};
     us_listen_socket_t* listen_socket{nullptr};
@@ -222,12 +230,26 @@ struct DeckTestServer {
             HttpRouter router;
             DeckStore store;
             const std::shared_ptr<ModState> state = this->state;
+            const std::shared_ptr<LobbyStub> lobby = this->lobby;
             DeckController decks(
                 router, store,
                 [state](const std::string& username) {
                     return state->For(username);
                 },
-                [state]() { return state->Staged(); });
+                [state](const std::string&, const std::vector<std::string>&) {
+                    return state->Staged();
+                });
+            decks.SetLobbyDeckProvider(
+                [lobby](int lobby_id,
+                        const std::string& username)
+                    -> Result<uni::decks::DeckRow> {
+                    std::lock_guard<std::mutex> guard(lobby->mutex);
+                    if (lobby_id != 7 || username != lobby->member
+                        || !lobby->row.has_value()) {
+                        return std::unexpected(Error::NotFound("lobby not found"));
+                    }
+                    return *lobby->row;
+                });
 
             AppHttp app(options);
             router.Attach(app);
@@ -428,6 +450,57 @@ TEST_CASE("deck controller: create returns the documented row and strips control
     REQUIRE(fetched.status == 200);
     CHECK_EQ(fetched.body["deck"]["deck_id"], deck["deck_id"]);
     CHECK_EQ(fetched.body["deck"]["name"], "MyDeck");
+}
+
+TEST_CASE("deck controller: a lobby save uses the lobby row for the caller") {
+    DeckTestServer server;
+    const TestUser owner = RegisterUser("lobby_owner");
+
+    uni::decks::DeckRow row;
+    row.name       = "Lobby copy";
+    row.base_deck  = "uni:classic";
+    row.mods       = {"uni"};
+    row.overrides  = {{"cards", json::object()},
+                      {"settings", {{"uni:starting_cards", 9}}}};
+    row.copy_of    = 42;
+    {
+        std::lock_guard<std::mutex> guard(server.lobby->mutex);
+        server.lobby->member = owner.username;
+        server.lobby->row    = row;
+    }
+
+    const auto created = Curl("POST", kDecksPath, owner.cookies,
+                              json{{"lobby_id", 7}, {"name", "From lobby"}}.dump());
+    REQUIRE(created.status == 201);
+    CHECK_EQ(created.body["deck"]["name"], "From lobby");
+    CHECK_EQ(created.body["deck"]["base_deck"], "uni:classic");
+    CHECK_EQ(created.body["deck"]["copy_of"], 42);
+    CHECK_EQ(created.body["deck"]["overrides"]["settings"]["uni:starting_cards"], 9);
+
+    // INFO: the caller leaves the lobby, then the route answers like a
+    //       missing lobby; no deck row exists to leak.
+    {
+        std::lock_guard<std::mutex> guard(server.lobby->mutex);
+        server.lobby->member = "someone_else";
+    }
+    const auto denied = Curl("POST", kDecksPath, owner.cookies,
+                             json{{"lobby_id", 7}}.dump());
+    CHECK_EQ(denied.status, 404);
+    CHECK_EQ(denied.raw_body, R"({"error":"not_found","detail":"lobby not found"})");
+
+    // INFO: the caller does not own a mod the lobby needs (design D7).
+    {
+        std::lock_guard<std::mutex> guard(server.lobby->mutex);
+        server.lobby->member = owner.username;
+        row.mods             = {"uni", "seven_zero"};
+        server.lobby->row    = row;
+    }
+    server.state->Set(owner.username, {"uni"});
+    const auto missing = Curl("POST", kDecksPath, owner.cookies,
+                              json{{"lobby_id", 7}}.dump());
+    CHECK_EQ(missing.status, 403);
+    CHECK_EQ(missing.body["error"], "missing_mods");
+    CHECK_EQ(missing.body["missing_mods"], json::array({"seven_zero"}));
 }
 
 TEST_CASE("deck controller: three free slots, the fourth is 409, delete frees one") {

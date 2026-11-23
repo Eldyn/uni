@@ -31,19 +31,15 @@
 #include <economy/economy_service.hpp>
 #include <logger.hpp>
 #include <match/modload/base_mod.hpp>
-#include <match/modload/mod_loader.hpp>
 #include <match/modload/semantic_validator.hpp>
 #include <nlohmann/json.hpp>
 #include <nlohmann/json_fwd.hpp>
 #include <transport/presence_registry.hpp>
 #include <webserver.hpp>
 
-#include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <iostream>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
@@ -77,82 +73,6 @@ int RunValidateContent(const char* bundle_file) {
     }
     std::cout << "ok\n";
     return 0;
-}
-
-/**
- * @brief The staged mods behind the deck routes, with a short shared TTL.
- *
- * Mirrors the lobby snapshot: one scan and one validation run serve every
- * request inside five seconds, so a request rate cannot drive filesystem
- * parsing. TODO(sp5): add the Workshop union to the availability provider
- * when that branch merges.
- */
-struct DeckModsCache {
-    std::mutex mutex;
-    std::shared_ptr<const std::vector<match::modload::LoadedMod>> mods;
-    std::chrono::steady_clock::time_point built_at;
-};
-
-std::shared_ptr<const std::vector<match::modload::LoadedMod>> DeckMods(
-    DeckModsCache& cache) {
-    std::lock_guard<std::mutex> guard(cache.mutex);
-    const auto now = std::chrono::steady_clock::now();
-    if (cache.mods && now - cache.built_at < std::chrono::seconds(5)) {
-        return cache.mods;
-    }
-
-    match::modload::LoadResult loaded =
-        match::modload::ScanModsDirectory(Env::Get("UNI_MODS_DIR", "mods"));
-    if (!loaded.fatal()) {
-        const match::modload::SemanticValidator validator(
-            Env::Get("UNI_SCHEMA_DIR", "contract/schemas"));
-        match::modload::ValidateLoadedMods(loaded, validator);
-    }
-    cache.mods = std::make_shared<const std::vector<match::modload::LoadedMod>>(
-        std::move(loaded.mods));
-    cache.built_at = now;
-    return cache.mods;
-}
-
-/**
- * @brief The mods `username` may save or copy: official plus owned rule sets.
- *
- * TODO(sp5): the Workshop union replaces this once its branch merges. Until
- * then this is the host's Phase 1 source, per user instead of per lobby.
- */
-std::vector<std::string> DeckAvailableMods(
-    DeckModsCache& cache, uni::economy::EconomyService& economy,
-    const std::string& username) {
-    const std::shared_ptr<const std::vector<match::modload::LoadedMod>> mods =
-        DeckMods(cache);
-
-    std::vector<std::string> loaded;
-    loaded.reserve(mods->size());
-    for (const match::modload::LoadedMod& mod : *mods) {
-        loaded.push_back(mod.manifest.id);
-    }
-
-    std::vector<uni::lobby::ModProvider> providers;
-    uni::lobby::ModProvider owned;
-    for (const uni::avatar::RuleSet& rule :
-         uni::avatar::RuleCatalogue::Instance().All()) {
-        if (economy.OwnsItem(username, rule.id)) owned.mods.push_back(rule.id);
-    }
-    providers.push_back(std::move(owned));
-
-    std::vector<std::string> available =
-        uni::lobby::AvailableMods(loaded, providers);
-
-    // INFO: the base mod is always on and never sold, so `official.json`
-    //       cannot name it; the deck gate must still accept it.
-    const std::string base(match::modload::kBaseModId);
-    if (std::ranges::find(loaded, base) != loaded.end()) {
-        available.push_back(base);
-        std::ranges::sort(available);
-        available.erase(std::unique(available.begin(), available.end()),
-                        available.end());
-    }
-    return available;
 }
 
 }  // namespace
@@ -196,10 +116,9 @@ int main(int argc, char** argv) {
         //       database-backed ownership the loadout rules and the shop use.
         uni::economy::EconomyService economy(Database::Get(),
                                              uni::avatar::Catalogue::Instance());
-        // INFO: the deck store and its mod scan live for the whole server so
-        //       the deck routes share one cached scan.
+        // INFO: the deck store lives for the whole server so the deck routes
+        //       and the lobby share one connection and one slot view.
         uni::decks::DeckStore deck_store;
-        DeckModsCache       deck_mods_cache;
         // INFO: the Workshop stays inert until both env vars are set. The
         //       stores, the source and the cache are declared before the
         //       lobby so they outlive every lobby lease at shutdown.
@@ -245,6 +164,7 @@ int main(int argc, char** argv) {
                                &server.GetHTTPRouter());
         lobby.SetEconomyService(&economy);
         lobby.SetModCache(mod_cache);
+        lobby.SetDeckStore(&deck_store);
         ChatController   chat(server.GetActionRouter(), server.GetBroadcaster(), presence, -1,
                               ChatController::kUnsetHistoryLimit, &lobby);
 
@@ -265,12 +185,22 @@ int main(int argc, char** argv) {
         stats.SetOnlineCountProvider([&presence] { return presence.OnlineCount(); });
         AvatarController avatar(server.GetHTTPRouter(),
                                 uni::avatar::Catalogue::Instance(), economy);
+        // INFO: the deck routes resolve availability per caller (official,
+        //       owned, Workshop visible to that user) and stage only what the
+        //       deck names. A lobby save reads the lobby's own configuration.
         DeckController decks(
             server.GetHTTPRouter(), deck_store,
-            [&economy, &deck_mods_cache](const std::string& username) {
-                return DeckAvailableMods(deck_mods_cache, economy, username);
+            [&lobby](const std::string& username) {
+                return lobby.OwnAvailableMods(username);
             },
-            [&deck_mods_cache] { return DeckMods(deck_mods_cache); });
+            [&lobby](const std::string& username,
+                     const std::vector<std::string>& required) {
+                return lobby.StagedModsFor(username, required);
+            });
+        decks.SetLobbyDeckProvider(
+            [&lobby](int lobby_id, const std::string& username) {
+                return lobby.LobbyDeckFor(lobby_id, username);
+            });
         // INFO: A saved loadout reaches the saver's room as `loadout_changed`;
         //       the controller resolves the room and no-ops when there is none.
         avatar.on_saved = [&lobby](const std::string& username,

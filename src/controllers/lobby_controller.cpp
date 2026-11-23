@@ -12,6 +12,8 @@
 #include <common/env.hpp>
 #include <common/ws.hpp>
 #include <common/payloads.hpp>
+#include <database.hpp>
+#include <decks/deck_service.hpp>
 #include <match/modload/base_mod.hpp>
 #include <match/modload/setting_range.hpp>
 #include <match/modload/mod_loader.hpp>
@@ -132,6 +134,16 @@ match::modload::DeckDef ExpandFreestyleDeck(
     }
     return match::modload::ExpandDeckDef(mods, "uni:classic", {"uni"}, counts,
                                          error);
+}
+
+/** @brief `ids` joined for one error detail, in stable order. */
+std::string JoinIds(const std::vector<std::string>& ids) {
+    std::string joined;
+    for (const std::string& id : ids) {
+        if (!joined.empty()) joined += ", ";
+        joined += id;
+    }
+    return joined;
 }
 
 /**
@@ -308,6 +320,24 @@ LobbyController::LobbyController(IActionRouter& router, IBroadcaster& broadcast,
     action_router_.On(ws::ClientAction::kLobbyUpdateSettings,
                       [this](WsContext ctx, const json& msg) {
         HandleUpdateSettings(ctx, msg);
+        return true;
+    });
+
+    action_router_.On(ws::ClientAction::kLobbySelectDeck,
+                      [this](WsContext ctx, const json& msg) {
+        HandleSelectDeck(ctx, msg);
+        return true;
+    });
+
+    action_router_.On(ws::ClientAction::kLobbyClearDeck,
+                      [this](WsContext ctx, const json& msg) {
+        HandleClearDeck(ctx, msg);
+        return true;
+    });
+
+    action_router_.On(ws::ClientAction::kLobbySaveDeck,
+                      [this](WsContext ctx, const json& msg) {
+        HandleSaveDeck(ctx, msg);
         return true;
     });
 
@@ -571,7 +601,11 @@ void LobbyController::RecordMatchResult(Lobby& lobby,
 
         return {};
         });
-        try { fut2.get(); } catch (const std::exception& e) { Logger::Error("[Lobby DB Error] ", e.what()); }
+        try {
+            (void)fut2.get();
+        } catch (const std::exception& e) {
+            Logger::Error("[Lobby DB Error] ", e.what());
+        }
         // INFO: the payout normally ran before match_over was sent
         //       (SettleMatchPayout). This call covers the sole-survivor path
         //       and is a no-op for a settled session. It runs after the txn
@@ -638,7 +672,11 @@ void LobbyController::RecordMatchAborted(Lobby& lobby) {
 
         return {};
         });
-        try { fut2.get(); } catch (const std::exception& e) { Logger::Error("[Lobby DB Error] ", e.what()); }
+        try {
+            (void)fut2.get();
+        } catch (const std::exception& e) {
+            Logger::Error("[Lobby DB Error] ", e.what());
+        }
     } catch (const std::exception& e) {
         Logger::Error("[Lobby DB Error] ", e.what());
     }
@@ -1683,15 +1721,20 @@ std::vector<workshop::WorkshopViewer> LobbyController::LobbyViewers(
     return viewers;
 }
 
-std::vector<std::string> LobbyController::AvailableModsFor(
-    const Lobby& lobby) const {
-    // INFO: availability is the union over the seated members: official mods
-    //       from the picker, each member's owned rule sets, and the Workshop
-    //       local ids a member may use.
-    const std::vector<workshop::WorkshopViewer> viewers = LobbyViewers(lobby);
-    std::string key = "lobby:";
-    for (const workshop::WorkshopViewer& viewer : viewers) {
-        key += std::to_string(viewer.user_id) + ':' + viewer.username + ';';
+std::vector<std::string> LobbyController::OwnAvailableMods(
+    const std::string& username) const {
+    // INFO: one user's own union: official from the picker catalogue, their
+    //       owned rule sets, and the Workshop local ids that user may see.
+    //       Official wins a local-id collision, so a Workshop mod can never
+    //       shadow a shipped one here.
+    std::vector<workshop::WorkshopViewer> viewers;
+    std::string key = "user:" + username;
+    if (mod_cache_ != nullptr) {
+        if (const auto viewer = mod_cache_->ViewerFor(username)) {
+            viewers.push_back(*viewer);
+            key = "user:" + std::to_string(viewer->user_id) + ':'
+                + viewer->username;
+        }
     }
     const auto catalog = CatalogFor(viewers, key);
 
@@ -1708,24 +1751,19 @@ std::vector<std::string> LobbyController::AvailableModsFor(
 
     std::vector<uni::lobby::ModProvider> providers;
     if (economy_ != nullptr) {
-        for (const LobbyMember& member : lobby.members) {
-            if (member.is_bot) continue;
-            uni::lobby::ModProvider provider;
-            for (const uni::avatar::RuleSet& rule :
-                 uni::avatar::RuleCatalogue::Instance().All()) {
-                if (economy_->OwnsItem(member.username, rule.id)) {
-                    provider.mods.push_back(rule.id);
-                }
+        uni::lobby::ModProvider provider;
+        for (const uni::avatar::RuleSet& rule :
+             uni::avatar::RuleCatalogue::Instance().All()) {
+            if (economy_->OwnsItem(username, rule.id)) {
+                provider.mods.push_back(rule.id);
             }
-            providers.push_back(std::move(provider));
         }
+        providers.push_back(std::move(provider));
     }
 
     std::vector<std::string> available =
         uni::lobby::AvailableMods(official_ids, providers);
-    for (const std::string& mod : workshop_ids) {
-        available.push_back(mod);
-    }
+    available.insert(available.end(), workshop_ids.begin(), workshop_ids.end());
 
     // INFO: the base mod is always on and is never sold, so it is never in
     //       `official.json`. The gate below must still accept it.
@@ -1737,6 +1775,181 @@ std::vector<std::string> LobbyController::AvailableModsFor(
     available.erase(std::unique(available.begin(), available.end()),
                     available.end());
     return available;
+}
+
+std::vector<std::string> LobbyController::AvailableModsFor(
+    const Lobby& lobby) const {
+    // INFO: availability is the union over the seated members (design D6):
+    //       official mods, each member's owned rule sets, and the Workshop
+    //       local ids a member may use. A spectator contributes nothing.
+    std::vector<std::string> available;
+    for (const std::vector<std::string>& member : MemberAvailableMods(lobby)) {
+        available.insert(available.end(), member.begin(), member.end());
+    }
+    std::ranges::sort(available);
+    available.erase(std::unique(available.begin(), available.end()),
+                    available.end());
+    return available;
+}
+
+std::vector<std::vector<std::string>> LobbyController::MemberAvailableMods(
+    const Lobby& lobby) const {
+    std::vector<std::vector<std::string>> members;
+    for (const LobbyMember& member : lobby.members) {
+        if (member.is_bot || member.seat_index < 0) continue;
+        members.push_back(OwnAvailableMods(member.username));
+    }
+    if (members.empty()) {
+        members.push_back(OwnAvailableMods(lobby.host));
+    }
+    return members;
+}
+
+std::shared_ptr<const std::vector<match::modload::LoadedMod>>
+LobbyController::StagedModsFor(
+    const std::string& username,
+    const std::vector<std::string>& required) const {
+    const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
+    if (snapshot->Mods().fatal()) return nullptr;
+    auto official = std::make_shared<const std::vector<match::modload::LoadedMod>>(
+        snapshot->Mods().mods);
+    if (mod_cache_ == nullptr) return official;
+
+    // INFO: an official id never stages; the default lease already holds the
+    //       shipped content. A Workshop id stages through this caller's own
+    //       view, so a private mod another user owns is never used here.
+    bool official_only = true;
+    const std::vector<std::string>& official_ids =
+        mod_cache_->Source().OfficialIds();
+    for (const std::string& id : required) {
+        if (!std::ranges::contains(official_ids, id)) {
+            official_only = false;
+            break;
+        }
+    }
+    if (official_only) return official;
+
+    auto acquired = mod_cache_->AcquireForUsername(username, required);
+    if (!acquired) {
+        Logger::Error("[Deck] cannot stage the deck's mods for '", username,
+                      "': ", acquired.error().message);
+        return nullptr;
+    }
+    // INFO: the lease is local. The returned copy is metadata only; a staged
+    //       private folder is reclaimed when the lease dies.
+    return std::make_shared<const std::vector<match::modload::LoadedMod>>(
+        (*acquired)->loaded.mods);
+}
+
+Result<int> LobbyController::UserIdFor(const std::string& username) const {
+    auto row = Database::Get().QueryOne(
+        "SELECT id FROM users WHERE username = ?;", {username});
+    if (!row) return std::unexpected(row.error());
+    if (!row->has_value()) return std::unexpected(Error::NotFound("no such user"));
+    return row.value()->Get<int>("id");
+}
+
+Result<uni::decks::ResolvedDeck> LobbyController::ResolveSavedDeck(
+    const Lobby& lobby, const uni::decks::DeckRow& deck) const {
+    const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
+    if (snapshot->Mods().fatal()) {
+        return std::unexpected(Error::Internal("the mods folder cannot be scanned"));
+    }
+    bool official_only = mod_cache_ == nullptr;
+    if (mod_cache_ != nullptr) {
+        const std::vector<std::string> official_ids =
+            mod_cache_->Source().OfficialIds();
+        official_only = true;
+        for (const std::string& id : deck.mods) {
+            if (!std::ranges::contains(official_ids, id)) {
+                official_only = false;
+                break;
+            }
+        }
+    }
+
+    const std::vector<match::modload::LoadedMod>* staged =
+        &snapshot->Mods().mods;
+    match::modload::StagingLease lease;
+    if (!official_only) {
+        auto acquired = mod_cache_->AcquireUnion(
+            LobbyViewers(lobby), lobby.host, deck.mods);
+        if (!acquired) {
+            return std::unexpected(Error::InvalidInput(acquired.error().message));
+        }
+        lease = std::move(*acquired);
+        staged = &lease->loaded.mods;
+    }
+    return uni::decks::Resolve(deck, *staged);
+}
+
+Result<uni::decks::DeckRow> LobbyController::LobbyDeckRow(
+    const Lobby& lobby) const {
+    if (!DeckSnapshotHasCards(lobby.settings.deck)) {
+        return std::unexpected(
+            Error::InvalidInput("the lobby has no deck to save"));
+    }
+    std::vector<std::string> required = lobby.settings.active_mods;
+    const auto mods = lobby.settings.deck.find("mods");
+    if (mods != lobby.settings.deck.end() && mods->is_array()) {
+        for (const auto& value : *mods) {
+            if (value.is_string()) required.push_back(value.get<std::string>());
+        }
+    }
+    std::ranges::sort(required);
+    required.erase(std::unique(required.begin(), required.end()),
+                   required.end());
+
+    const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
+    if (snapshot->Mods().fatal()) {
+        return std::unexpected(Error::Internal("the mods folder cannot be scanned"));
+    }
+    bool official_only = mod_cache_ == nullptr;
+    if (mod_cache_ != nullptr) {
+        const std::vector<std::string> official_ids =
+            mod_cache_->Source().OfficialIds();
+        official_only = true;
+        for (const std::string& id : required) {
+            if (!std::ranges::contains(official_ids, id)) {
+                official_only = false;
+                break;
+            }
+        }
+    }
+
+    const std::vector<match::modload::LoadedMod>* staged =
+        &snapshot->Mods().mods;
+    match::modload::StagingLease lease;
+    if (!official_only) {
+        auto acquired = mod_cache_->AcquireUnion(
+            LobbyViewers(lobby), lobby.host, required);
+        if (!acquired) {
+            return std::unexpected(Error::InvalidInput(acquired.error().message));
+        }
+        lease = std::move(*acquired);
+        staged = &lease->loaded.mods;
+    }
+
+    // INFO: rebuild against the same staged set the lobby would play. A
+    //       missing base deck is content trouble in an existing lobby, not a
+    //       missing lobby, so it stays an invalid-input answer.
+    auto row = uni::decks::FromSnapshot(lobby.settings.deck,
+                                        lobby.settings.active_mods, *staged);
+    if (!row) return std::unexpected(Error::InvalidInput(row.error().message));
+    row->name        = lobby.settings.deck.value("name", "");
+    row->description = "";
+    row->visibility  = "private";
+    row->copy_of     = lobby.settings.saved_deck_uid;
+    return *row;
+}
+
+Result<uni::decks::DeckRow> LobbyController::LobbyDeckFor(
+    int lobby_id, const std::string& username) {
+    Lobby* lobby = GetLobbyById(static_cast<uint32_t>(lobby_id));
+    if (lobby == nullptr || lobby->FindMember(username) == nullptr) {
+        return std::unexpected(Error::NotFound("lobby not found"));
+    }
+    return LobbyDeckRow(*lobby);
 }
 
 bool LobbyController::UserInOtherLobby(const std::string& username, uint32_t except_lobby_id) {
@@ -2145,6 +2358,9 @@ void LobbyController::HandleUpdateSettings(WsContext ctx, const json& message) {
     //       `deck` patch would bypass the catalogue and the prod freestyle gate.
     patch.erase("deck");
     patch.erase("name");  // name lives on Lobby, not LobbySettings
+    // INFO: server-authored: only selection sets it, and an inline change
+    //       below clears it (design D8).
+    patch.erase("saved_deck_uid");
 
     // INFO: `deck_settings` edits the selected snapshot's typed bag. Every key
     //       must be a lobby-visible integer setting of a mod of the deck, and
@@ -2221,6 +2437,13 @@ void LobbyController::HandleUpdateSettings(WsContext ctx, const json& message) {
         return;
     }
 
+    // INFO: a change to the deck or its mods makes this an inline
+    //       configuration, so it is no longer the selected saved deck.
+    if (new_settings.deck != lobby.settings.deck
+        || new_settings.active_mods != lobby.settings.active_mods) {
+        new_settings.saved_deck_uid.reset();
+    }
+
     lobby.settings = std::move(new_settings);
     if (new_name) lobby.name = std::move(*new_name);
 
@@ -2232,6 +2455,181 @@ void LobbyController::HandleUpdateSettings(WsContext ctx, const json& message) {
 
     broadcaster_.SendSuccess(ctx.socket, uWS::OpCode::TEXT, request_id);
     BroadcastUpdate(lobby);
+}
+
+void LobbyController::HandleSelectDeck(WsContext ctx, const json& message) {
+    const std::string& code       = ctx.socket_data->lobby_code;
+    const std::string& request_id = ws::GetOr<std::string>(message, "request_id", "");
+
+    Lobby* lobby_ptr = GetLobbyByCode(code);
+    if (!lobby_ptr) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kLobbyNotFound, request_id);
+        return;
+    }
+    Lobby& lobby = *lobby_ptr;
+    if (ctx.socket_data->username != lobby.host) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kNotHost, request_id);
+        return;
+    }
+    if (deck_store_ == nullptr) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInternalError, request_id);
+        return;
+    }
+    auto payload = ws::ParsePayload<ws::LobbySelectDeckPayload>(message);
+    if (!payload) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id);
+        return;
+    }
+
+    // INFO: visibility comes first, so a hidden deck answers exactly like a
+    //       missing one (design D13). A guest resolves as viewer 0 and sees
+    //       only public decks.
+    const int viewer_id = UserIdFor(ctx.socket_data->username).value_or(0);
+    auto deck = deck_store_->Get(payload->deck_id, viewer_id);
+    if (!deck) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kDeckNotFound, request_id);
+        return;
+    }
+
+    // INFO: one member who can supply a mod is enough (design D6). A missing
+    //       id is an invalid payload with the list, never a silent drop.
+    const auto available = uni::decks::UnionAvailability(
+        *deck, MemberAvailableMods(lobby));
+    if (!available.ok) {
+        broadcaster_.SendError(
+            ctx.socket, ctx.op_code, contract::ErrorCode::kInvalidPayload,
+            request_id, "mod not available: " + JoinIds(available.missing_mods));
+        return;
+    }
+
+    auto resolved = ResolveSavedDeck(lobby, *deck);
+    if (!resolved) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id,
+                               resolved.error().message);
+        return;
+    }
+
+    // INFO: only the deck configuration changes. Mode, ranked, publicity and
+    //       the turn limit are lobby choices and are never copied from a deck
+    //       (design D2).
+    LobbySettings next = lobby.settings;
+    next.deck          = resolved->snapshot;
+    next.active_mods   = resolved->active_mods;
+    next.saved_deck_uid = deck->id;
+    lobby.settings     = std::move(next);
+
+    broadcaster_.SendSuccess(ctx.socket, ctx.op_code, request_id);
+    BroadcastUpdate(lobby);
+}
+
+void LobbyController::HandleClearDeck(WsContext ctx, const json& message) {
+    const std::string& code       = ctx.socket_data->lobby_code;
+    const std::string& request_id = ws::GetOr<std::string>(message, "request_id", "");
+
+    Lobby* lobby_ptr = GetLobbyByCode(code);
+    if (!lobby_ptr) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kLobbyNotFound, request_id);
+        return;
+    }
+    Lobby& lobby = *lobby_ptr;
+    if (ctx.socket_data->username != lobby.host) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kNotHost, request_id);
+        return;
+    }
+    // INFO: clears to freestyle, the same dev-only state as an empty deck_id.
+    if (!match::modload::IsDevContentAllowed()) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id,
+                               "a deck is required");
+        return;
+    }
+
+    lobby.settings.deck = json::object();
+    lobby.settings.saved_deck_uid.reset();
+    broadcaster_.SendSuccess(ctx.socket, ctx.op_code, request_id);
+    BroadcastUpdate(lobby);
+}
+
+void LobbyController::HandleSaveDeck(WsContext ctx, const json& message) {
+    const std::string& code       = ctx.socket_data->lobby_code;
+    const std::string& request_id = ws::GetOr<std::string>(message, "request_id", "");
+
+    Lobby* lobby_ptr = GetLobbyByCode(code);
+    if (!lobby_ptr) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kLobbyNotFound, request_id);
+        return;
+    }
+    if (deck_store_ == nullptr) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInternalError, request_id);
+        return;
+    }
+    auto payload = ws::ParsePayload<ws::LobbySaveDeckPayload>(message);
+    if (!payload) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id);
+        return;
+    }
+    auto owner = UserIdFor(ctx.socket_data->username);
+    if (!owner) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id,
+                               "saving a deck needs a registered account");
+        return;
+    }
+
+    auto source = LobbyDeckRow(*lobby_ptr);
+    if (!source) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id,
+                               source.error().message);
+        return;
+    }
+    uni::decks::DeckRow deck = *source;
+    deck.name        = payload->name;
+    deck.description = payload->description.value_or("");
+    deck.visibility  = "private";
+
+    // INFO: the saver must own every mod the configuration needs, even when
+    //       another member can supply it for the match (design D7).
+    const auto available = uni::decks::Availability(
+        deck, OwnAvailableMods(ctx.socket_data->username));
+    if (!available.ok) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kRuleNotOwned, request_id,
+                               JoinIds(available.missing_mods));
+        return;
+    }
+    // INFO: resolve the rebuilt row before it is stored, so the base deck and
+    //       the card limit (design D12) are enforced on save as well.
+    if (auto resolved = ResolveSavedDeck(*lobby_ptr, deck); !resolved) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id,
+                               resolved.error().message);
+        return;
+    }
+
+    auto created = deck_store_->Create(*owner, deck);
+    if (!created) {
+        const bool full = created.error().code == Error::Code::kConflict;
+        broadcaster_.SendError(
+            ctx.socket, ctx.op_code,
+            full ? contract::ErrorCode::kInvalidPayload
+                 : contract::ErrorCode::kInternalError,
+            request_id, created.error().message);
+        return;
+    }
+    broadcaster_.SendSuccess(ctx.socket, ctx.op_code, request_id,
+                             json{{"deck_id", *created}});
 }
 
 /**
@@ -2354,6 +2752,21 @@ void LobbyController::HandleStartGame(WsContext context, const nlohmann::json& m
                 return;
             }
         }
+    }
+
+    // INFO: the card limit may have tightened since selection, so re-check it
+    //       at the match boundary. A refusal keeps the lobby open.
+    const int card_limit  = uni::decks::DeckCardLimit();
+    const int total_cards = lobby.settings.DeckSize();
+    if (total_cards > card_limit) {
+        const std::string detail = "deck has " + std::to_string(total_cards)
+                                 + " cards; the limit is "
+                                 + std::to_string(card_limit);
+        Logger::Error("[Lobby] Start failed: ", detail);
+        broadcaster_.SendError(context.socket, context.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id,
+                               detail);
+        return;
     }
 
     match::modload::LoadResult off_path_loaded;

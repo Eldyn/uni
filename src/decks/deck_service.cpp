@@ -2,10 +2,13 @@
 
 #include <common/env.hpp>
 #include <match/cardschema/model.hpp>
+#include <match/modload/mod_loader.hpp>
 
 #include <algorithm>
+#include <cstdint>
 #include <map>
 #include <set>
+#include <string>
 #include <utility>
 
 namespace uni::decks {
@@ -195,17 +198,40 @@ Result<ResolvedDeck> Resolve(const DeckRow& deck,
         }
     }
 
-    ResolvedDeck resolved;
-    nlohmann::json cards;
-    if (VoidResult applied = ApplyCardOverrides(*base, overrides, cards,
-                                                resolved.total_cards);
+    nlohmann::json settings = base->settings.is_object() ? base->settings
+                                                         : nlohmann::json::object();
+    if (VoidResult applied = ApplySettingOverrides(staged_mods, settings, overrides);
         !applied) {
         return std::unexpected(applied.error());
     }
 
-    nlohmann::json settings = base->settings.is_object() ? base->settings
-                                                         : nlohmann::json::object();
-    if (VoidResult applied = ApplySettingOverrides(staged_mods, settings, overrides);
+    // INFO: a setting can drive a card's `copies`, so a settings override
+    //       must rebuild the base deck before the card overrides are layered
+    //       on. Without this, raising `count_numbered` would change the
+    //       snapshot's settings but keep the counts expanded at load time.
+    //       The deal keeps its `@settings...` expressions; the assembler
+    //       resolves them against the snapshot bag.
+    const DeckDef* expanded = base;
+    DeckDef rebuilt;
+    if (!overrides["settings"].empty()) {
+        std::map<std::string, std::int64_t> values;
+        for (auto entry = settings.begin(); entry != settings.end(); ++entry) {
+            if (entry.value().is_number_integer()) {
+                values[entry.key()] = entry.value().get<std::int64_t>();
+            }
+        }
+        std::string error;
+        rebuilt = match::modload::ExpandDeckDef(staged_mods, base->deck_id,
+                                                base->mods, values, error);
+        // INFO: a mod that ships no card schema (a synthetic test fixture)
+        //       cannot re-expand; the already-loaded base stays authoritative.
+        if (error.empty()) expanded = &rebuilt;
+    }
+
+    ResolvedDeck resolved;
+    nlohmann::json cards;
+    if (VoidResult applied = ApplyCardOverrides(*expanded, overrides, cards,
+                                                resolved.total_cards);
         !applied) {
         return std::unexpected(applied.error());
     }
@@ -217,8 +243,95 @@ Result<ResolvedDeck> Resolve(const DeckRow& deck,
     resolved.snapshot["mods"]             = mods;
     resolved.snapshot["cards"]            = std::move(cards);
     resolved.snapshot["settings"]         = std::move(settings);
-    if (!base->deal.is_null()) resolved.snapshot["deal"] = base->deal;
+    if (!expanded->deal.is_null()) resolved.snapshot["deal"] = expanded->deal;
     return resolved;
+}
+
+Result<DeckRow> FromSnapshot(
+    const nlohmann::json& snapshot,
+    const std::vector<std::string>& active_mods,
+    const std::vector<LoadedMod>& staged_mods) {
+    if (!snapshot.is_object()) {
+        return std::unexpected(Error::InvalidInput("the lobby has no deck"));
+    }
+    const auto cards = snapshot.find("cards");
+    if (cards == snapshot.end() || !cards->is_object() || cards->empty()) {
+        return std::unexpected(Error::InvalidInput("the lobby has no deck"));
+    }
+
+    const std::string local = snapshot.value("id", "");
+    const std::string ns    = snapshot.value("namespace", "");
+    if (local.empty()) {
+        return std::unexpected(Error::InvalidInput("the lobby deck has no id"));
+    }
+    const std::string base_id = ns.empty() ? local : ns + ":" + local;
+    const DeckDef* base = FindBaseDeck(staged_mods, base_id);
+    if (base == nullptr) {
+        return std::unexpected(
+            Error::NotFound("base deck '" + base_id + "' is not available"));
+    }
+
+    DeckRow row;
+    row.base_deck = base_id;
+    row.mods      = UniqueMods(base->mods);
+    const auto snapshot_mods = snapshot.find("mods");
+    if (snapshot_mods != snapshot.end() && snapshot_mods->is_array()) {
+        for (const auto& mod : *snapshot_mods) {
+            if (mod.is_string()) row.mods.push_back(mod.get<std::string>());
+        }
+    }
+    row.mods.insert(row.mods.end(), active_mods.begin(), active_mods.end());
+    if (std::find(row.mods.begin(), row.mods.end(), base->namespace_id)
+        == row.mods.end()) {
+        row.mods.push_back(base->namespace_id);
+    }
+    row.mods = UniqueMods(row.mods);
+
+    std::map<std::string, int> base_cards;
+    for (const auto& [kind, count] : base->cards) base_cards[kind] = count;
+
+    nlohmann::json card_overrides = nlohmann::json::object();
+    std::set<std::string> seen;
+    for (auto entry = cards->begin(); entry != cards->end(); ++entry) {
+        const auto found = base_cards.find(entry.key());
+        if (found == base_cards.end()) {
+            return std::unexpected(Error::InvalidInput(
+                "card kind '" + entry.key() + "' is not in the base deck"));
+        }
+        if (!entry.value().is_number_integer()) {
+            return std::unexpected(Error::InvalidInput(
+                "card count for '" + entry.key() + "' must be an integer"));
+        }
+        seen.insert(entry.key());
+        const int count = entry.value().get<int>();
+        if (count != found->second) card_overrides[entry.key()] = count;
+    }
+    for (const auto& [kind, count] : base_cards) {
+        if (!seen.contains(kind)) card_overrides[kind] = 0;
+    }
+
+    nlohmann::json base_settings = base->settings.is_object()
+                                       ? base->settings
+                                       : nlohmann::json::object();
+    nlohmann::json setting_overrides = nlohmann::json::object();
+    const auto snapshot_settings = snapshot.find("settings");
+    if (snapshot_settings != snapshot.end() && snapshot_settings->is_object()) {
+        for (auto entry = snapshot_settings->begin();
+             entry != snapshot_settings->end(); ++entry) {
+            if (!base_settings.contains(entry.key())) {
+                return std::unexpected(Error::InvalidInput(
+                    "setting '" + entry.key()
+                    + "' is not declared by the base deck"));
+            }
+            if (entry.value() != base_settings[entry.key()]) {
+                setting_overrides[entry.key()] = entry.value();
+            }
+        }
+    }
+
+    row.overrides = {{"cards", std::move(card_overrides)},
+                     {"settings", std::move(setting_overrides)}};
+    return row;
 }
 
 DeckAvailability Availability(const DeckRow& deck,

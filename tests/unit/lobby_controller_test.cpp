@@ -4,6 +4,8 @@
 #include <avatar/rules.hpp>
 #include <controllers/lobby_controller.hpp>
 #include <controllers/match_controller.hpp>
+#include <decks/deck_service.hpp>
+#include <decks/deck_store.hpp>
 #include <http_router.hpp>
 #include <common/payloads.hpp>
 #include <common/ws.hpp>
@@ -320,6 +322,7 @@ struct LobbyFixture {
     PresenceRegistry presence;
     std::string      mods_root;
     LobbyController  lobby;
+    uni::decks::DeckStore decks;
 
     PerSocketData alice_sd, bob_sd;
     AppWebSocket* alice_sock;
@@ -327,9 +330,11 @@ struct LobbyFixture {
 
     explicit LobbyFixture(std::string root = "")
         : mods_root(std::move(root)),
-          lobby(router, bus, timers, presence, nullptr, mods_root) {
+          lobby(router, bus, timers, presence, nullptr, mods_root),
+          decks(Database::Get()) {
         LoadAvatarCatalogueForTests();
         InstallLobbyRuleCatalogue();
+        lobby.SetDeckStore(&decks);
         alice_sd.username = "alice";
         bob_sd.username   = "bob";
         alice_sock        = fake_sock(alice_sd);
@@ -442,6 +447,82 @@ match::modload::ModSourceConfig LobbySourceConfig(const std::string& name) {
     config.scratch_dir = std::filesystem::temp_directory_path()
         / ("uni_lobby_scratch_" + name);
     return config;
+}
+
+/** @brief A deck row the lobby cases save and select. */
+uni::decks::DeckRow SavedLobbyDeck(const std::string& name,
+                                   std::vector<std::string> mods = {"uni"}) {
+    uni::decks::DeckRow row;
+    row.name        = name;
+    row.description = "lobby deck fixture";
+    row.visibility  = "private";
+    row.base_deck   = "uni:classic";
+    row.mods        = std::move(mods);
+    row.overrides   = {{"cards", json::object()}, {"settings", json::object()}};
+    return row;
+}
+
+/** @brief Drop the deck rows and slots the lobby cases insert. */
+void CleanupSavedDecks() {
+    REQUIRE(Database::Get().RunMigrations().has_value());
+    Database& db = Database::Get();
+    (void)db.Exec(
+        "DELETE FROM item_ownership WHERE user_id IN "
+        "(SELECT id FROM users WHERE username IN ('alice', 'bob'));");
+    (void)db.Exec(
+        "DELETE FROM user_decks WHERE owner_user_id IN "
+        "(SELECT id FROM users WHERE username IN ('alice', 'bob', "
+        "'stranger_deck'));");
+    (void)db.Exec(
+        "DELETE FROM user_deck_slots WHERE user_id IN "
+        "(SELECT id FROM users WHERE username IN ('alice', 'bob', "
+        "'stranger_deck'));");
+}
+
+json select_deck_msg(int deck_id, const std::string& req = "req-deck") {
+    return {{"action", ws::ClientAction::kLobbySelectDeck},
+            {"request_id", req},
+            {"deck_id", deck_id}};
+}
+
+json clear_deck_msg(const std::string& req = "req-clear") {
+    return {{"action", ws::ClientAction::kLobbyClearDeck}, {"request_id", req}};
+}
+
+json save_deck_msg(const std::string& name, const std::string& req = "req-save") {
+    return {{"action", ws::ClientAction::kLobbySaveDeck},
+            {"request_id", req},
+            {"name", name},
+            {"description", "saved from the lobby"}};
+}
+
+/** @brief Sets one env var for a test case and restores it after. */
+struct EnvGuard {
+    EnvGuard(const std::string& key, const std::string& value) : key_(key) {
+        const char* current = std::getenv(key.c_str());
+        if (current != nullptr) previous_ = std::string(current);
+        setenv(key.c_str(), value.c_str(), 1);
+    }
+    ~EnvGuard() {
+        if (previous_.has_value()) {
+            setenv(key_.c_str(), previous_->c_str(), 1);
+        } else {
+            unsetenv(key_.c_str());
+        }
+    }
+    EnvGuard(const EnvGuard&)            = delete;
+    EnvGuard& operator=(const EnvGuard&) = delete;
+
+private:
+    std::string                key_;
+    std::optional<std::string> previous_;
+};
+
+/** @brief The last frame `sock` received, parsed. */
+json LastFrame(LobbyFixture& f, AppWebSocket* sock) {
+    auto frames = f.bus.FramesFor(sock);
+    REQUIRE(!frames.empty());
+    return json::parse(frames.back().payload);
 }
 
 }  // namespace
@@ -3622,3 +3703,310 @@ TEST_CASE("api/mods: two requests stage the official set once") {
     // INFO: the public Workshop mod is listed from candidates, never staged.
     CHECK(second.find("\"pub\"") != std::string::npos);
 }
+
+// ---------------------------------------------------------------------------
+// Saved decks in the lobby (Decks Task 4)
+// ---------------------------------------------------------------------------
+
+namespace {
+
+/** @brief The lobby fixture plus the economy the ownership gate reads. */
+struct DeckLobbyFixture {
+    LobbyFixture                 f;
+    uni::economy::EconomyService economy;
+
+    explicit DeckLobbyFixture(std::string root = "")
+        : f(std::move(root)),
+          economy(Database::Get(), uni::avatar::Catalogue::Instance()) {
+        f.lobby.SetEconomyService(&economy);
+    }
+};
+
+}  // namespace
+
+TEST_SUITE("LobbyController::Decks") {
+TEST_CASE("select: applies the snapshot, the mods and the saved id") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    const int alice_id = EnsureLobbyUser("alice");
+    auto created = f.f.decks.Create(alice_id, SavedLobbyDeck("Saved chaos"));
+    REQUIRE(created.has_value());
+
+    const std::string code = f.f.alice_creates();
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    // INFO: these are lobby choices, never part of the deck (design D2).
+    lp->settings.mode              = "race";
+    lp->settings.ranked            = false;
+    lp->settings.turn_time_limit_ms = 40'000;
+    f.f.bus.Clear();
+
+    f.f.router.Dispatch(f.f.actx(), select_deck_msg(*created));
+
+    const json resp = LastFrame(f.f, f.f.alice_sock);
+    CHECK(resp.value("action", "") == "success");
+    CHECK(lp->settings.saved_deck_uid == *created);
+    CHECK(lp->settings.deck["id"] == "classic");
+    CHECK(lp->settings.deck["namespace"] == "uni");
+    REQUIRE(lp->settings.active_mods.size() == 1);
+    CHECK(lp->settings.active_mods.front() == "uni");
+    CHECK(lp->settings.mode == "race");
+    CHECK(lp->settings.ranked == false);
+    CHECK(lp->settings.is_public == false);
+    CHECK(lp->settings.turn_time_limit_ms == 40'000);
+}
+
+TEST_CASE("select: an inline deck edit clears the saved id") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    const int alice_id = EnsureLobbyUser("alice");
+    auto created = f.f.decks.Create(alice_id, SavedLobbyDeck("Saved"));
+    REQUIRE(created.has_value());
+
+    const std::string code = f.f.alice_creates();
+    f.f.router.Dispatch(f.f.actx(), select_deck_msg(*created));
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    REQUIRE(lp->settings.saved_deck_uid.has_value());
+
+    f.f.bus.Clear();
+    f.f.router.Dispatch(
+        f.f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-inline"},
+             {"deck_settings", {{"uni:starting_cards", 9}}}});
+
+    CHECK(LastFrame(f.f, f.f.alice_sock).value("action", "") == "success");
+    CHECK(lp->settings.deck["settings"]["uni:starting_cards"] == 9);
+    CHECK_FALSE(lp->settings.saved_deck_uid.has_value());
+}
+
+TEST_CASE("select: a change that leaves the deck alone keeps the saved id") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    const int alice_id = EnsureLobbyUser("alice");
+    auto created = f.f.decks.Create(alice_id, SavedLobbyDeck("Saved"));
+    REQUIRE(created.has_value());
+
+    const std::string code = f.f.alice_creates();
+    f.f.router.Dispatch(f.f.actx(), select_deck_msg(*created));
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    REQUIRE(lp->settings.saved_deck_uid.has_value());
+
+    f.f.bus.Clear();
+    f.f.router.Dispatch(
+        f.f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-bots"},
+             {"bot_count", 1}});
+
+    CHECK(LastFrame(f.f, f.f.alice_sock).value("action", "") == "success");
+    CHECK(lp->settings.saved_deck_uid == *created);
+}
+
+TEST_CASE("select: only the host may select or clear a deck") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    const int alice_id = EnsureLobbyUser("alice");
+    auto created = f.f.decks.Create(alice_id, SavedLobbyDeck("Saved"));
+    REQUIRE(created.has_value());
+
+    const std::string code = f.f.alice_creates();
+    f.f.bob_joins(code);
+
+    f.f.router.Dispatch(f.f.bctx(), select_deck_msg(*created, "req-bob-select"));
+    CHECK(LastFrame(f.f, f.f.bob_sock).value("code", "") == "not_host");
+
+    f.f.router.Dispatch(f.f.bctx(), clear_deck_msg("req-bob-clear"));
+    CHECK(LastFrame(f.f, f.f.bob_sock).value("code", "") == "not_host");
+
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    CHECK_FALSE(lp->settings.saved_deck_uid.has_value());
+}
+
+TEST_CASE("clear: the host returns to freestyle and drops the saved id") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    const int alice_id = EnsureLobbyUser("alice");
+    auto created = f.f.decks.Create(alice_id, SavedLobbyDeck("Saved"));
+    REQUIRE(created.has_value());
+
+    const std::string code = f.f.alice_creates();
+    f.f.router.Dispatch(f.f.actx(), select_deck_msg(*created));
+    f.f.bus.Clear();
+    f.f.router.Dispatch(
+        f.f.actx(),
+        json{{"action", ws::ClientAction::kLobbyClearDeck},
+             {"request_id", "req-clear-dev"}});
+
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    // INFO: clearing to freestyle is the dev-only state, as with deck_id "".
+    if (match::modload::IsDevContentAllowed()) {
+        CHECK(LastFrame(f.f, f.f.alice_sock).value("action", "") == "success");
+        CHECK(lp->settings.deck.empty());
+        CHECK_FALSE(lp->settings.saved_deck_uid.has_value());
+    } else {
+        CHECK(LastFrame(f.f, f.f.alice_sock).value("code", "")
+              == "invalid_payload");
+        CHECK(lp->settings.saved_deck_uid == *created);
+    }
+}
+
+TEST_CASE("save: any member saves the configuration as a copy") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    const int alice_id = EnsureLobbyUser("alice");
+    const int bob_id   = EnsureLobbyUser("bob");
+    auto created = f.f.decks.Create(alice_id, SavedLobbyDeck("Saved"));
+    REQUIRE(created.has_value());
+
+    const std::string code = f.f.alice_creates();
+    f.f.bob_joins(code);
+    f.f.router.Dispatch(f.f.actx(), select_deck_msg(*created));
+    f.f.bus.Clear();
+
+    f.f.router.Dispatch(f.f.bctx(), save_deck_msg("Bob's copy", "req-bob-save"));
+
+    const json resp = LastFrame(f.f, f.f.bob_sock);
+    CHECK(resp.value("action", "") == "success");
+    REQUIRE(resp.contains("deck_id"));
+    auto saved = f.f.decks.Get(resp["deck_id"].get<int>(), bob_id);
+    REQUIRE(saved.has_value());
+    CHECK(saved->owner_user_id == bob_id);
+    CHECK(saved->name == "Bob's copy");
+    CHECK(saved->base_deck == "uni:classic");
+    CHECK(saved->copy_of == *created);
+    CHECK(saved->mods == std::vector<std::string>{"uni"});
+}
+
+TEST_CASE("save: a mod the saver does not own is refused with the ids") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    const int alice_id = EnsureLobbyUser("alice");
+    EnsureLobbyUser("bob");
+    GrantRuleOwnership("alice", kLobbyRuleItem);
+    auto created = f.f.decks.Create(
+        alice_id, SavedLobbyDeck("Paid", {"uni", kLobbySoldMod}));
+    REQUIRE(created.has_value());
+
+    const std::string code = f.f.alice_creates();
+    f.f.bob_joins(code);
+    f.f.router.Dispatch(f.f.actx(), select_deck_msg(*created));
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    REQUIRE(lp->settings.saved_deck_uid.has_value());
+    f.f.bus.Clear();
+
+    f.f.router.Dispatch(f.f.bctx(), save_deck_msg("Bob's paid copy"));
+
+    const json resp = LastFrame(f.f, f.f.bob_sock);
+    CHECK(resp.value("action", "") == "error");
+    CHECK(resp.value("code", "") == "rule_not_owned");
+    CHECK(resp.value("detail", "").find(kLobbySoldMod) != std::string::npos);
+}
+
+TEST_CASE("start: a mod only the non-host member owns is enough") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    const int alice_id = EnsureLobbyUser("alice");
+    EnsureLobbyUser("bob");
+    GrantRuleOwnership("bob", kLobbyRuleItem);
+    auto created = f.f.decks.Create(
+        alice_id, SavedLobbyDeck("Union", {"uni", kLobbySoldMod}));
+    REQUIRE(created.has_value());
+
+    const std::string code = f.f.alice_creates();
+    f.f.bob_joins(code);
+    f.f.router.Dispatch(f.f.actx(), select_deck_msg(*created));
+    f.f.bus.Clear();
+    f.f.router.Dispatch(f.f.actx(), toggle_ready_msg());
+    f.f.router.Dispatch(f.f.bctx(), toggle_ready_msg());
+    f.f.bus.Clear();
+    f.f.router.Dispatch(f.f.actx(), start_msg());
+
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    CHECK(lp->session != nullptr);
+}
+
+TEST_CASE("start: a deck whose mod vanished is refused and the lobby stays open") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    const int alice_id = EnsureLobbyUser("alice");
+    const int bob_id   = EnsureLobbyUser("bob");
+    GrantRuleOwnership("bob", kLobbyRuleItem);
+    auto created = f.f.decks.Create(
+        alice_id, SavedLobbyDeck("Union", {"uni", kLobbySoldMod}));
+    REQUIRE(created.has_value());
+
+    const std::string code = f.f.alice_creates();
+    f.f.bob_joins(code);
+    f.f.router.Dispatch(f.f.actx(), select_deck_msg(*created));
+    f.f.bus.Clear();
+    f.f.router.Dispatch(f.f.actx(), toggle_ready_msg());
+    f.f.router.Dispatch(f.f.bctx(), toggle_ready_msg());
+
+    // INFO: the entitlement disappears after selection, before the start.
+    REQUIRE(Database::Get()
+                .Exec("DELETE FROM item_ownership WHERE user_id = ?;", {bob_id})
+                .has_value());
+    f.f.bus.Clear();
+    f.f.router.Dispatch(f.f.actx(), start_msg());
+
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    CHECK(lp->session == nullptr);
+    CHECK(lp->members.size() >= 2);
+    CHECK(LastFrame(f.f, f.f.alice_sock).value("code", "") == "rule_not_owned");
+}
+
+TEST_CASE("start: a deck over the card limit is refused and the lobby stays open") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    const int alice_id = EnsureLobbyUser("alice");
+    auto created = f.f.decks.Create(alice_id, SavedLobbyDeck("Saved"));
+    REQUIRE(created.has_value());
+
+    const std::string code = f.f.alice_creates();
+    f.f.bob_joins(code);
+    f.f.router.Dispatch(f.f.actx(), select_deck_msg(*created));
+    f.f.router.Dispatch(f.f.actx(), toggle_ready_msg());
+    f.f.router.Dispatch(f.f.bctx(), toggle_ready_msg());
+    f.f.bus.Clear();
+
+    // INFO: the limit tightens after selection, so the start must re-check it.
+    const EnvGuard limit("UNI_DECK_CARD_LIMIT", "10");
+    f.f.router.Dispatch(f.f.actx(), start_msg());
+
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    CHECK(lp->session == nullptr);
+    CHECK(LastFrame(f.f, f.f.alice_sock).value("code", "") == "invalid_payload");
+}
+
+TEST_CASE("select: a hidden deck answers the generic not-found") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    const int stranger = EnsureLobbyUser("stranger_deck");
+    auto created = f.f.decks.Create(stranger, SavedLobbyDeck("Private"));
+    REQUIRE(created.has_value());
+
+    const std::string code = f.f.alice_creates();
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    const json before = lp->settings.deck;
+    f.f.bus.Clear();
+
+    f.f.router.Dispatch(f.f.actx(), select_deck_msg(*created));
+
+    const json resp = LastFrame(f.f, f.f.alice_sock);
+    CHECK(resp.value("action", "") == "error");
+    CHECK(resp.value("code", "") == "deck_not_found");
+    CHECK_FALSE(resp.contains("detail"));
+    CHECK(lp->settings.deck == before);
+    CHECK_FALSE(lp->settings.saved_deck_uid.has_value());
+}
+}  // TEST_SUITE("LobbyController::Decks")

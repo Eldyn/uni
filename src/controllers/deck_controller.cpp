@@ -44,6 +44,10 @@ constexpr std::size_t kReadBodyCapBytes = 64 * 1024;
 constexpr const char* kNotFoundBody =
     R"({"error":"not_found","detail":"deck not found"})";
 
+/** @brief A `{lobby_id}` save by a caller outside that lobby. */
+constexpr const char* kLobbyNotFoundBody =
+    R"({"error":"not_found","detail":"lobby not found"})";
+
 /** @brief Guests are the only identities whose name carries a '#'. */
 bool IsGuest(const std::string& username) {
     return username.starts_with("Guest#");
@@ -377,11 +381,16 @@ std::optional<uni::decks::DeckRow> DeckController::ParseDeckBody(
     return deck;
 }
 
-bool DeckController::ResolveDeck(AppResponse* res, const uni::decks::DeckRow& deck) {
+bool DeckController::ResolveDeck(AppResponse* res, const uni::decks::DeckRow& deck,
+                                 const std::string& username) {
     if (!staged_mods_) return true;
     const std::shared_ptr<const std::vector<match::modload::LoadedMod>> staged =
-        staged_mods_();
-    if (!staged) return true;
+        staged_mods_(username, deck.mods);
+    if (!staged) {
+        WriteError(res, "500 Internal Server Error", "internal",
+                   "could not stage the deck's mods");
+        return false;
+    }
 
     auto resolved = uni::decks::Resolve(deck, *staged);
     if (!resolved) {
@@ -411,7 +420,7 @@ void DeckController::CopyInto(AppResponse* res,
     copy.overrides   = source.overrides;
     copy.copy_of     = source.id;
 
-    if (!ResolveDeck(res, copy)) return;
+    if (!ResolveDeck(res, copy, viewer.username)) return;
 
     auto created = store_.Create(viewer.user_id, copy);
     if (!created) {
@@ -538,36 +547,89 @@ void DeckController::HandleCreate(AppResponse* res, AppRequest* req) {
 
         const json request = json::parse(body, nullptr, false);
         if (request.is_object() && request.contains("lobby_id")) {
-            // INFO: saving a live lobby arrives with the lobby integration.
-            WriteError(res, "501 Not Implemented", "not_implemented",
-                       "saving a lobby as a deck is not available yet");
+            if (!lobby_deck_) {
+                WriteError(res, "501 Not Implemented", "not_implemented",
+                           "saving a lobby as a deck is not available yet");
+                return;
+            }
+            if (!request["lobby_id"].is_number_integer()
+                || request["lobby_id"].get<int>() <= 0) {
+                WriteError(res, "400 Bad Request", "bad_json",
+                           "lobby_id must be a positive integer");
+                return;
+            }
+            auto source =
+                lobby_deck_(request["lobby_id"].get<int>(), viewer.username);
+            if (!source) {
+                if (source.error().code == Error::Code::kNotFound) {
+                    res->writeStatus("404 Not Found")
+                       ->writeHeader("Content-Type", "application/json")
+                       ->end(kLobbyNotFoundBody);
+                } else {
+                    WriteStoreError(res, source.error());
+                }
+                return;
+            }
+            uni::decks::DeckRow deck = *source;
+            if (request.contains("name")) {
+                if (!request["name"].is_string()) {
+                    WriteError(res, "400 Bad Request", "bad_json",
+                               "name must be a string");
+                    return;
+                }
+                deck.name = request["name"].get<std::string>();
+            }
+            if (request.contains("description")) {
+                if (!request["description"].is_string()) {
+                    WriteError(res, "400 Bad Request", "bad_json",
+                               "description must be a string");
+                    return;
+                }
+                deck.description = request["description"].get<std::string>();
+            }
+            if (deck.name.empty()) deck.name = "Lobby deck";
+            if (request.contains("visibility")) {
+                if (!request["visibility"].is_string()
+                    || !uni::decks::IsValidDeckVisibility(
+                        request["visibility"].get<std::string>())) {
+                    WriteError(res, "400 Bad Request", "bad_json",
+                               "visibility must be private, friends or public");
+                    return;
+                }
+                deck.visibility = request["visibility"].get<std::string>();
+            }
+            SaveNewDeck(res, viewer, deck);
             return;
         }
 
         auto deck = ParseDeckBody(res, request, nullptr);
         if (!deck) return;
-
-        const uni::decks::DeckAvailability availability =
-            AvailabilityOf(*deck, viewer.username);
-        if (!availability.ok) {
-            WriteMissingMods(res, availability);
-            return;
-        }
-        if (!ResolveDeck(res, *deck)) return;
-
-        auto created = store_.Create(viewer.user_id, *deck);
-        if (!created) {
-            WriteStoreError(res, created.error());
-            return;
-        }
-        auto stored = store_.Get(*created, viewer.user_id);
-        if (!stored) {
-            WriteError(res, "500 Internal Server Error", "internal",
-                       "could not read the new deck");
-            return;
-        }
-        WriteDeck(res, "201 Created", *stored, viewer);
+        SaveNewDeck(res, viewer, *deck);
     });
+}
+
+void DeckController::SaveNewDeck(AppResponse* res, const Viewer& viewer,
+                                 const uni::decks::DeckRow& deck) {
+    const uni::decks::DeckAvailability availability =
+        AvailabilityOf(deck, viewer.username);
+    if (!availability.ok) {
+        WriteMissingMods(res, availability);
+        return;
+    }
+    if (!ResolveDeck(res, deck, viewer.username)) return;
+
+    auto created = store_.Create(viewer.user_id, deck);
+    if (!created) {
+        WriteStoreError(res, created.error());
+        return;
+    }
+    auto stored = store_.Get(*created, viewer.user_id);
+    if (!stored) {
+        WriteError(res, "500 Internal Server Error", "internal",
+                   "could not read the new deck");
+        return;
+    }
+    WriteDeck(res, "201 Created", *stored, viewer);
 }
 
 void DeckController::HandleUpdate(AppResponse* res, AppRequest* req) {
@@ -601,7 +663,7 @@ void DeckController::HandleUpdate(AppResponse* res, AppRequest* req) {
             WriteMissingMods(res, availability);
             return;
         }
-        if (!ResolveDeck(res, *deck)) return;
+        if (!ResolveDeck(res, *deck, viewer.username)) return;
 
         if (VoidResult updated = store_.Update(viewer.user_id, deck_id, *deck);
             !updated) {
