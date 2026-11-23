@@ -820,4 +820,11 @@
 		min-width: 0;
 		min-height: 0;
 	}
+
+	/* INFO: a preview expanded to the viewport must clear the shell top bar.
+	   The pane is its own stacking context, so the overlay's z-index cannot
+	   reach past it from inside. */
+	.shop-screen:has(:global(.is-fullscreen)) .shop-main {
+		z-index: 300;
+	}
 </style>
