@@ -1,4 +1,4 @@
-<!-- The shop home type tiles: one pixel-cornered button per shop type, its
+<!-- The shop home type tiles: one notched, bordered button per shop type, its
      glyph and label in the type colour. The row scrolls sideways when it does
      not fit. Pressing a tile asks the screen to open that type. -->
 <script lang="ts">
@@ -23,7 +23,7 @@
 		{@const meta = SHOP_TYPE_META[type]}
 		<button
 			type="button"
-			class="type-tile pixel-corners"
+			class="type-tile pixel-bordered"
 			data-type={type}
 			style="--type-colour: {meta.color}"
 			onclick={() => onselect(type)}
@@ -58,8 +58,8 @@
 		min-width: 7.5rem;
 		min-height: 44px;
 		padding: 0.5rem 1rem;
-		border: 2px solid var(--type-colour);
-		background: color-mix(in srgb, var(--type-colour) 12%, var(--surface-deep));
+		--pc-border: var(--type-colour);
+		--pc-fill: color-mix(in srgb, var(--type-colour) 12%, var(--surface-deep));
 		color: var(--type-colour);
 		font-family: var(--pypx);
 		font-weight: 800;
@@ -77,13 +77,13 @@
 	}
 
 	.type-tile:hover {
-		background: color-mix(in srgb, var(--type-colour) 24%, var(--surface-deep));
+		--pc-fill: color-mix(in srgb, var(--type-colour) 24%, var(--surface-deep));
 	}
 
-	/* INFO: the notch clip hides an outside outline, so draw it inside. */
+	/* INFO: the notch rings sit behind the content, so draw the focus inside. */
 	.type-tile:focus-visible {
 		outline: 2px solid var(--accent);
 		outline-offset: -6px;
-		background: color-mix(in srgb, var(--type-colour) 24%, var(--surface-deep));
+		--pc-fill: color-mix(in srgb, var(--type-colour) 24%, var(--surface-deep));
 	}
 </style>
