@@ -95,6 +95,28 @@ std::vector<WorkshopMod> WorkshopStore::ListFor(const WorkshopViewer& viewer) {
     return result;
 }
 
+std::optional<WorkshopViewer> WorkshopStore::ViewerFor(
+    std::string_view username) {
+    if (username.empty()) return std::nullopt;
+    auto row = db_.QueryOne(
+        "SELECT id, username FROM users WHERE username = ?;",
+        {std::string(username)});
+    if (!row || !row.value().has_value()) return std::nullopt;
+    const DbRow& found = row.value().value();
+    return WorkshopViewer{found.Get<int>("id"),
+                          found.Get<std::string>("username")};
+}
+
+bool WorkshopStore::HasCurrentBundle(std::string_view mod_id,
+                                     std::string_view version,
+                                     std::string_view bundle_hash) {
+    auto row = db_.QueryOne(
+        "SELECT 1 FROM workshop_mods WHERE mod_id = ? AND version = ? "
+        "AND bundle_hash = ?;",
+        {std::string(mod_id), std::string(version), std::string(bundle_hash)});
+    return row && row.value().has_value();
+}
+
 VoidResult WorkshopStore::SetVisibility(std::string_view mod_id,
                                         int owner_user_id,
                                         std::string_view visibility) {

@@ -59,6 +59,11 @@ public:
 
     std::optional<WorkshopMod> Get(std::string_view mod_id);
     std::vector<WorkshopMod> ListFor(const WorkshopViewer& viewer);
+    /** @brief The viewer row for `username`, or nullopt when it is unknown. */
+    std::optional<WorkshopViewer> ViewerFor(std::string_view username);
+    /** @brief True when a current row carries this version and bundle. */
+    bool HasCurrentBundle(std::string_view mod_id, std::string_view version,
+                          std::string_view bundle_hash);
 
     /** @brief Owner-only visibility change. */
     VoidResult SetVisibility(std::string_view mod_id, int owner_user_id,
