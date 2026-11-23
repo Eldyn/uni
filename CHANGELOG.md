@@ -58,6 +58,9 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Fixed
 
+- **Preview titles and the WIN tag** — the art backdrop text uses the thickest Pypx cut, a card skin gallery draws the picked face behind the card and the skin name small in the top-left corner (clear of the fullscreen control), and the shop game preview no longer draws a WIN! tag over the table.
+- **One border per shop card** — the art tile inside the rarity frame no longer draws its own pixel border, so a marketplace card shows a single frame.
+- **Search type chips** — the type filter chips in the search overlay use the pixel-bordered style, with the selected chip filled by its type colour.
 - **Backdrop field stays black and fills the pane** — the Shop and My Collection backdrop keeps its base `#16171d` field free of dither and dithers only the card faces with `#2c354d`, so the empty void no longer reads blue; the canvas stays fixed over the whole pane at every scroll offset, so scrolling no longer leaves a flat `#2c354d` strip below the fold, and the dim value now sets how faint the cards are (`0.15` Shop, `0.45` My Collection).
 - **Loader card border** — the match loader draws the equipped card face skin's own border, falling back to the skin folder and then the base border, so the loading card matches the table.
 - **Modded colour prompts** — the wild colour prompt builds its buttons from the server's `response_schema.enum`, so a mod that declares a fifth colour offers it. The classic four stay as a fallback when no enum arrives.
