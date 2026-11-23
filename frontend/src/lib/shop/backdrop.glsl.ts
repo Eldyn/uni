@@ -9,39 +9,39 @@ import bayerDither from "$lib/shaders/chunks/bayerDither.glsl?raw";
 import { BACKDROP_CARD_COUNT, BACKDROP_TRAIL_SAMPLES } from "$lib/shop/backdropCards";
 
 /**
- * "Card field": a handful of cards sweep large arcs around slowly drifting
- * magnetic poles. The pose uniforms are computed once per frame on the CPU
- * (see backdropCards.ts), so no trigonometry runs per pixel.
+ * Ship the card silhouette as the painted art, not the full atlas cell.
+ * `false` keeps the trail a solid silhouette ghost; `true` restores the
+ * ordered-dither fade for comparison.
+ */
+export const BACKDROP_TRAIL_DITHER = false;
+
+/** Dither share for the orbit field lines and the hole halo. */
+export const BACKDROP_FIELD_LINE_SHARE = 0.42;
+
+/**
+ * "Card field": cards sweep large arcs around slowly drifting magnetic poles,
+ * with thin field lines, a black-hole focal card and a pulsed dither halo.
  *
- * The card is solid two-tone. The atlas and back are painted in the final
- * palette, so the shader takes the sprite colour directly and only uses alpha
- * to keep the card silhouette; a missing face or back is drawn procedurally
- * from the two home colours. There is no Bayer stipple inside the card, its
- * glyphs or its weave.
+ * The card is solid two-tone. The face body is cropped out of the atlas cell
+ * (uFaceUvRect) so the silhouette is the painted art, and the sprite alpha is
+ * the coverage: transparent margins, corner notches and glyph holes are not
+ * part of the card. The trail is drawn only outside every card rectangle, so
+ * no ghost is trapped in a transparent margin. The palette is resolved by
+ * colour distance from uBase, so the owner's painted blue is hint and its
+ * black is base; a grayscale fallback still maps by the same rule.
  *
- * Only the trailing ghost is dithered. uTrail holds the same pose function
- * evaluated one to four frames back; each covered sample contributes a
- * weight to a trail share, and the shared Bayer matrix turns that share into
- * a pixel-art fade. A solid card always covers a trail.
+ * The trail is a solid silhouette ghost by default. BACKDROP_TRAIL_DITHER
+ * switches it back to the Bayer fade; the ghost is always two colours with
+ * alpha 1.
  *
- * A slab has thickness. The solid half-width is clamped to uCardSize.w, so a
- * card never collapses to nothing at 90 degrees. Within that edge band the
- * card draws a screen-space slab: a solid hint body with a base rim, no atlas
- * sampling. The front/back swap therefore happens while the thin edge is on
- * screen, not while the card is invisible. Trails keep the old silhouette and
- * may fade through edge-on via their dither.
+ * A slab has thickness. The solid half-width is clamped to uCardSize.w so a
+ * card never collapses at 90 degrees; within that band the card draws a
+ * screen-space slab with a solid hint body and a base rim, no atlas sampling.
  *
- * Faces come from one committed atlas: 86x120 cells in one row. The cell
- * count comes from the image dimensions and is passed as uFaceCount, so owner
- * artwork with more values just works; a face with no bit in uFaceMask falls
- * back to a plain solid field.
- *
- * The flip is a horizontal scale, not a second texture: uCardMotion.w is the
- * signed cosine of the flip phase. A negative value shows the back sprite,
- * a positive value shows the face atlas.
- *
- * Dim: uShade applies to the trail share only. Solid card values stay fully
- * legible at dim 0.45; the ghost fades instead.
+ * Thin field lines follow each card's orbit ellipse. They are one-pixel
+ * dithered hint arcs and are drawn only in the gaps between card rectangles.
+ * The focal card sits at a fixed anchor, rotates slowly in plane and carries
+ * a ring halo whose radius/share step through eight quantized phases.
  *
  * WebGL2 / GLSL ES 3.00.
  */
@@ -50,6 +50,8 @@ precision highp float;
 
 const int CARD_COUNT = ${BACKDROP_CARD_COUNT};
 const int SMEAR_SAMPLES = ${BACKDROP_TRAIL_SAMPLES};
+const int SOLID_TRAIL_SAMPLES = 2;
+const bool TRAIL_DITHER = ${BACKDROP_TRAIL_DITHER ? "true" : "false"};
 
 uniform vec3 uBase;
 uniform vec3 uHint;
@@ -59,26 +61,48 @@ uniform float uHasCardBack;
 uniform sampler2D uCardFaces;
 uniform int uFaceCount;
 uniform int uFaceMask;
+uniform vec4 uFaceUvRect;
+uniform sampler2D uHole;
+uniform float uHasHole;
 uniform vec4 uCards[CARD_COUNT];
 uniform vec4 uCardMotion[CARD_COUNT];
 uniform vec4 uCardSize[CARD_COUNT];
 uniform vec4 uTrail[SMEAR_SAMPLES * CARD_COUNT];
 uniform float uTrailLimit;
+uniform vec4 uOrbits[CARD_COUNT];
+uniform float uFieldLineShare;
+uniform vec2 uHoleCenter;
+uniform vec2 uHoleHalfSize;
+uniform vec2 uHoleRotation;
+uniform float uHoleGlowRadius;
+uniform float uHoleGlowShare;
 
 out vec4 fragColor;
 
+const float PALETTE_EPSILON = 0.2;
 const float MAX_TRAIL_SHARE = 0.8;
 const float DITHER_SCALE = 0.5;
 const float CORNER_SHARE = 0.12;
-const float BORDER_SHARE = 0.045;
 const float EDGE_OUTLINE_SHARE = 0.34;
 const float TRAIL_MIN_FLIP = 0.02;
+const float FIELD_LINE_WIDTH = 0.7;
+const float HALO_WIDTH = 2.0;
+const float HALO_OUTER_SCALE = 1.28;
+const float HALO_OUTER_SHARE = 0.55;
 
 ${bayerDither}
 
 float roundedBox(vec2 point, vec2 halfSize, float corner) {
 	vec2 outside = abs(point) - halfSize + corner;
 	return length(max(outside, 0.0)) + min(max(outside.x, outside.y), 0.0) - corner;
+}
+
+float proceduralHoleHint(vec2 point, vec2 halfSize) {
+	vec2 q = point / halfSize;
+	float radius = length(q);
+	float core = step(radius, 0.34);
+	float rim = step(0.58, radius) * step(radius, 0.72);
+	return 1.0 - max(core, rim);
 }
 
 float proceduralBackHint(vec2 point, vec2 halfSize) {
@@ -91,49 +115,93 @@ float proceduralBackHint(vec2 point, vec2 halfSize) {
 	return (1.0 - outline) * (frame + (1.0 - frame) * motif);
 }
 
-/** The sprite already carries the two palette colours; alpha keeps the card. */
-vec3 texelColour(vec4 texel) {
-	return texel.a > 0.5 ? texel.rgb : uBase;
+/** Coverage and hint for one sprite texel: alpha keeps the silhouette. */
+vec2 texelInk(vec4 texel) {
+	float opaque = step(0.5, texel.a);
+	float hint = step(PALETTE_EPSILON, length(texel.rgb - uBase));
+	return vec2(opaque, opaque * hint);
 }
 
 bool faceReady(int face) {
 	return ((uFaceMask >> face) & 1) == 1;
 }
 
-vec3 cardFacesColour(vec2 point, vec2 halfSize, int face) {
-	vec2 cardUv = vec2(0.5 + point.x / (2.0 * halfSize.x), 0.5 - point.y / (2.0 * halfSize.y));
+vec2 faceInk(vec2 point, vec2 halfSize, int face) {
+	vec2 cardUv = clamp(
+		vec2(0.5 + point.x / (2.0 * halfSize.x), 0.5 - point.y / (2.0 * halfSize.y)),
+		0.002,
+		0.998
+	);
+	vec2 cellUv = uFaceUvRect.xy + cardUv * uFaceUvRect.zw;
 	float faceCount = float(max(uFaceCount, 1));
-	float atlasX = (float(face) + clamp(cardUv.x, 0.005, 0.995)) / faceCount;
-	return texelColour(texture(uCardFaces, vec2(atlasX, clamp(cardUv.y, 0.005, 0.995))));
+	float atlasX = (float(face) + clamp(cellUv.x, 0.005, 0.995)) / faceCount;
+	return texelInk(texture(uCardFaces, vec2(atlasX, clamp(cellUv.y, 0.005, 0.995))));
 }
 
-vec3 cardBackColour(vec2 point, vec2 halfSize) {
-	vec2 cardUv = vec2(0.5 + point.x / (2.0 * halfSize.x), 0.5 - point.y / (2.0 * halfSize.y));
-	return texelColour(texture(uCardBack, clamp(cardUv, 0.005, 0.995)));
+vec2 backInk(vec2 point, vec2 halfSize) {
+	vec2 cardUv = clamp(
+		vec2(0.5 + point.x / (2.0 * halfSize.x), 0.5 - point.y / (2.0 * halfSize.y)),
+		0.005,
+		0.995
+	);
+	return texelInk(texture(uCardBack, cardUv));
 }
 
-/** A face with no art still reads as a card: hint body, base rim. */
-vec3 plainCardColour(vec2 point, vec2 halfSize) {
-	float corner = min(halfSize.x, halfSize.y) * CORNER_SHARE;
-	float boxDistance = roundedBox(point, halfSize, corner);
-	float rimWidth = min(halfSize.x, halfSize.y) * BORDER_SHARE;
-	float rim = step(0.0, step(-rimWidth, boxDistance));
-	return mix(uHint, uBase, rim);
-}
-
-vec3 cardColour(vec2 point, vec2 halfSize, int face, float flip) {
+vec2 cardInk(vec2 point, vec2 halfSize, int face, float flip) {
 	if (flip >= 0.0) {
-		if (faceReady(face)) return cardFacesColour(point, halfSize, face);
-		return plainCardColour(point, halfSize);
+		if (faceReady(face)) return faceInk(point, halfSize, face);
+		return vec2(1.0, 1.0);
 	}
-	if (uHasCardBack > 0.5) return cardBackColour(point, halfSize);
-	return mix(uBase, uHint, proceduralBackHint(point, halfSize));
+	if (uHasCardBack > 0.5) return backInk(point, halfSize);
+	return vec2(1.0, proceduralBackHint(point, halfSize));
+}
+
+vec2 holeInk(vec2 point, vec2 halfSize) {
+	if (uHasHole > 0.5) {
+		vec2 cardUv = clamp(
+			vec2(0.5 + point.x / (2.0 * halfSize.x), 0.5 - point.y / (2.0 * halfSize.y)),
+			0.005,
+			0.995
+		);
+		return texelInk(texture(uHole, cardUv));
+	}
+	if (uHasCardBack > 0.5) return backInk(point, halfSize);
+	return vec2(1.0, proceduralHoleHint(point, halfSize));
+}
+
+/**
+ * Distance to the level set of the ellipse, in device pixels, so the field
+ * line stays thin wherever it runs.
+ */
+float fieldLineShare(vec2 pixel) {
+	float share = 0.0;
+	for (int index = 0; index < CARD_COUNT; index++) {
+		vec4 orbit = uOrbits[index];
+		vec2 radii = max(orbit.zw, vec2(1.0));
+		vec2 q = (pixel - orbit.xy) / radii;
+		float level = dot(q, q) - 1.0;
+		vec2 gradient = (2.0 * q) / radii;
+		float gap = abs(level) / max(length(gradient), 0.0001);
+		share = max(share, (1.0 - step(FIELD_LINE_WIDTH, gap)) * uFieldLineShare);
+	}
+	return share;
+}
+
+float holeHaloShare(vec2 pixel) {
+	float radius = length(pixel - uHoleCenter);
+	float ring = 1.0 - step(HALO_WIDTH, abs(radius - uHoleGlowRadius));
+	float outer = 1.0 - step(
+		HALO_WIDTH,
+		abs(radius - uHoleGlowRadius * HALO_OUTER_SCALE)
+	);
+	return max(ring * uHoleGlowShare, outer * uHoleGlowShare * HALO_OUTER_SHARE);
 }
 
 void main() {
 	vec2 pixel = gl_FragCoord.xy;
 	float solidCovered = 0.0;
-	vec3 solidColour = uBase;
+	float solidHint = 0.0;
+	float rectCovered = 0.0;
 	float trailShare = 0.0;
 
 	for (int index = 0; index < CARD_COUNT; index++) {
@@ -167,24 +235,28 @@ void main() {
 		if (boxDistance > reach) continue;
 
 		if (boxDistance <= 0.0) {
+			rectCovered = 1.0;
 			if (projectedHalfWidth <= edgeHalfWidth) {
 				// INFO: edge-on slab: no atlas sampling, solid hint + base rim.
 				float edgeCorner = min(edgeHalfWidth, halfSize.y) * CORNER_SHARE;
 				float edgeDistance = roundedBox(local, vec2(edgeHalfWidth, halfSize.y), edgeCorner);
 				float edgeRim = edgeHalfWidth * EDGE_OUTLINE_SHARE;
 				float rim = 1.0 - step(-edgeRim, edgeDistance);
-				solidColour = mix(uHint, uBase, rim);
+				solidHint = 1.0 - rim;
+				solidCovered = step(edgeDistance, 0.0);
 			} else {
-				solidColour = cardColour(point, halfSize, face, flip);
+				vec2 ink = cardInk(point, halfSize, face, flip);
+				solidHint = ink.y;
+				solidCovered = ink.x;
 			}
-			solidCovered = 1.0;
 		}
 
-		// INFO: only pixels near the silhouette need the trailing samples.
-		if (boxDistance > -reach) {
+		// INFO: the ghost only exists outside card rectangles.
+		if (boxDistance > 0.0) {
 			for (int lag = 1; lag <= SMEAR_SAMPLES; lag++) {
+				// INFO: the solid ghost uses fewer frames so it reads as motion.
+				if (!TRAIL_DITHER && lag > SOLID_TRAIL_SAMPLES) break;
 				vec4 trailPose = uTrail[(lag - 1) * CARD_COUNT + index];
-				// INFO: a trail sample across a torus wrap is not a real ghost.
 				if (length(pose.xy - trailPose.xy) > uTrailLimit) continue;
 				vec2 trailDelta = pixel - trailPose.xy;
 				vec2 trailLocal = vec2(
@@ -193,19 +265,34 @@ void main() {
 				);
 				float trailScale = max(flipAbs, TRAIL_MIN_FLIP);
 				vec2 trailPoint = vec2(trailLocal.x / trailScale, trailLocal.y);
-				float trailDistance = roundedBox(trailPoint, halfSize, corner);
+				vec2 ink = cardInk(trailPoint, halfSize, face, flip);
 				float weight = 1.0 - float(lag) / float(SMEAR_SAMPLES + 1);
-				float covered = step(trailDistance, 0.0) * weight;
-				trailShare = max(trailShare, covered);
+				trailShare = max(trailShare, ink.x * weight);
 			}
 		}
 	}
 
-	// INFO: the card is solid; only the trailing ghost is dithered.
+	// INFO: the focal card is drawn last, on top of the flow.
+	vec2 holeDelta = pixel - uHoleCenter;
+	vec2 holeLocal = vec2(
+		uHoleRotation.x * holeDelta.x + uHoleRotation.y * holeDelta.y,
+		-uHoleRotation.y * holeDelta.x + uHoleRotation.x * holeDelta.y
+	);
+	if (abs(holeLocal.x) <= uHoleHalfSize.x && abs(holeLocal.y) <= uHoleHalfSize.y) {
+		vec2 ink = holeInk(holeLocal, uHoleHalfSize);
+		solidHint = ink.y;
+		solidCovered = ink.x;
+		rectCovered = 1.0;
+	}
+
+	float lineShare = max(fieldLineShare(pixel), holeHaloShare(pixel)) * (1.0 - rectCovered);
 	float threshold = bayer4(floor(pixel * DITHER_SCALE)) + 0.0001;
-	float trail = clamp(trailShare * (1.0 - uShade), 0.0, MAX_TRAIL_SHARE);
-	float ditherHint = step(threshold, trail);
-	vec3 colour = solidCovered > 0.5 ? solidColour : mix(uBase, uHint, ditherHint);
-	fragColor = vec4(colour, 1.0);
+	float trailCoverage = trailShare * (1.0 - rectCovered);
+	float trail = clamp(trailCoverage * (1.0 - uShade), 0.0, MAX_TRAIL_SHARE);
+	// INFO: the solid ghost stays visible at any dim; only the dither fades.
+	float trailHint = TRAIL_DITHER ? step(threshold, trail) : step(0.5, trailCoverage);
+	float lineHint = step(threshold, lineShare);
+	float hint = solidCovered > 0.5 ? solidHint : max(trailHint, lineHint);
+	fragColor = vec4(mix(uBase, uHint, hint), 1.0);
 }
 `;
