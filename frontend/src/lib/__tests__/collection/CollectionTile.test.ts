@@ -228,11 +228,44 @@ describe("CollectionTile", () => {
 		expect(screen.queryByRole("img", { name: /Wide eyes/ })).toBeNull();
 	});
 
-	it("draws a card face as a poster image", () => {
+	it("composes the face and its border in a card face thumbnail", () => {
 		const { container } = renderTile(cardFaceItem());
 
+		const face = container.querySelector(".tile-face .skin-face");
+		expect(face?.getAttribute("data-face")).toBe("7");
+		expect(face?.innerHTML).toContain("/assets/cards/faces/uni_face_neon/7.png");
+		expect(face?.innerHTML).toContain("/assets/cards/faces/uni_face_neon/border.png");
+		expect(container.querySelector("img.stage-poster")).toBeNull();
+	});
+
+	it("draws the composed card face on a locked tile too", () => {
+		const { container } = renderTile(cardFaceItem(), { owned: false });
+
+		expect(tileButton(container).getAttribute("data-state")).toBe("locked");
+		expect(container.querySelector(".tile-face .skin-face")).toBeTruthy();
+		expect(container.querySelector(".skin-face")?.innerHTML).toContain("/border.png");
+	});
+
+	it("falls back to the poster when the skin defines no face art", () => {
+		const item = cardFaceItem({
+			asset: {
+				kind: "still",
+				path: "cards",
+				bob: [
+					[0, 0],
+					[0, 0],
+					[0, 0],
+					[0, 0],
+					[0, 0]
+				],
+				faces: {}
+			}
+		});
+		const { container } = renderTile(item);
+
+		expect(container.querySelector(".skin-face")).toBeNull();
 		const image = container.querySelector<HTMLImageElement>("img.stage-poster");
-		expect(image?.getAttribute("src")).toContain("/assets/cards/faces/uni_face_neon");
+		expect(image?.getAttribute("src")).toContain("/assets/cards/7.png");
 	});
 
 	it("names the tile with the item and its state", () => {

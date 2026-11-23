@@ -8,10 +8,12 @@
 <script lang="ts">
 	import { serverNow } from "$lib/content/serverClock";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
+	import CardSkinFace from "$components/shop/CardSkinFace.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import ItemStage from "$components/shop/ItemStage.svelte";
 	import { activeSale, getCatalogue } from "$lib/avatar/catalogue";
 	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
+	import { cardFaceThumb, cardFaceTileScale } from "$lib/collection/cardFaceThumb";
 	import { isLockedSecret, publicItemId } from "$lib/collection/collectionRows";
 	import { stillPreviewMode } from "$lib/shop/itemView";
 	import { rarityTileBackground } from "$lib/shop/rarity";
@@ -54,6 +56,9 @@
 	const domId = $derived(publicItemId(item, ownedSet, getCatalogue()));
 	const tileState = $derived(lockedSecret ? "secret" : owned ? "owned" : "locked");
 	const stageMode = $derived(stillPreviewMode(item));
+	const faceThumb = $derived(lockedSecret ? null : cardFaceThumb(item));
+	let artWidth = $state(0);
+	const faceScale = $derived(cardFaceTileScale(artWidth));
 
 	const name = $derived(
 		lockedSecret
@@ -104,12 +109,21 @@
 	onclick={onselect}
 	onkeydown={activate}
 >
-	<span class="tile-art" aria-hidden="true">
+	<span class="tile-art" aria-hidden="true" bind:clientWidth={artWidth}>
 		{#if lockedSecret}
 			<span class="tile-silhouette">
 				<svg viewBox="0 0 16 16" shape-rendering="crispEdges">
 					<path d="M5 2h6v1h1v5h-1v1H5V8H4V3h1z M3 10h10v1h1v4H2v-4h1z" />
 				</svg>
+			</span>
+		{:else if faceThumb}
+			<span class="tile-face">
+				<CardSkinFace
+					asset={faceThumb.asset}
+					face={faceThumb.face}
+					colour={faceThumb.colour}
+					scale={faceScale}
+				/>
 			</span>
 		{:else}
 			<ItemStage {item} {viewer} {owned} mode={stageMode} decorative />
@@ -191,6 +205,14 @@
 	.tile-art :global(.item-stage) {
 		border: none;
 		background-color: transparent;
+	}
+
+	/* INFO: a composed face keeps its own 43x60 shape inside the square. */
+	.tile-face {
+		position: absolute;
+		inset: 0;
+		display: grid;
+		place-items: center;
 	}
 
 	.tile-silhouette {
