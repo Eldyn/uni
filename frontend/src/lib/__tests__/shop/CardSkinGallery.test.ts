@@ -145,6 +145,18 @@ describe("CardSkinGallery", () => {
 		expect(gallerySource).toMatch(/prefers-reduced-motion/);
 	});
 
+	it("styles the face row with the accented scrollbar, hidden for chips", () => {
+		const { container } = renderGallery(skin("cards/skins/midnight"));
+		const row = container.querySelector(".gallery-row");
+
+		expect(row?.classList.contains("scrollbar-accent")).toBe(true);
+		const rowRule = gallerySource.match(/\n\t\.gallery-row\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(rowRule).not.toMatch(/scrollbar-width/);
+		expect(gallerySource).toMatch(
+			/\.gallery-row\[data-style="chips"\]\s*\{[^}]*scrollbar-width:\s*none/
+		);
+	});
+
 	it("draws the skin name as a backdrop behind the large card", () => {
 		const { container } = renderGallery(skin("cards/skins/midnight"));
 

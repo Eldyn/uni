@@ -98,7 +98,7 @@
 
 	{#if faces.length > 1}
 		<div
-			class="gallery-row"
+			class="gallery-row scrollbar-accent"
 			data-style={rowStyle}
 			role="radiogroup"
 			aria-label={groupLabel}
@@ -186,7 +186,6 @@
 		overflow-y: hidden;
 		overscroll-behavior-x: contain;
 		scroll-snap-type: x proximity;
-		scrollbar-width: thin;
 	}
 
 	.gallery-face {
