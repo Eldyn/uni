@@ -216,6 +216,41 @@ describe("MarketplaceCard card face", () => {
 	});
 });
 
+describe("MarketplaceCard table art", () => {
+	it.each(["background", "playmat"] as const)("bleeds a %s art to the tile edges", (slot) => {
+		const { container } = renderCard(
+			makeItem({
+				id: `uni:${slot}_x`,
+				slot,
+				asset: { kind: "still", path: "backdrops/dusk_sky.png" }
+			})
+		);
+
+		expect(container.querySelector(".marketplace-art-image")).toHaveClass("full-bleed-art");
+	});
+
+	it("keeps a card back contained with its margin", () => {
+		const { container } = renderCard(
+			makeItem({
+				id: "uni:card_back_x",
+				slot: "card_back",
+				asset: { kind: "still", path: "cards/backs/stars.png" }
+			})
+		);
+
+		expect(container.querySelector(".marketplace-art-image")).not.toHaveClass("full-bleed-art");
+	});
+
+	it("draws table art with no inset and keeps pixel art crisp", () => {
+		const bleed = cssBlock(cardSource, ".marketplace-art-image.full-bleed-art");
+		expect(bleed).toMatch(/padding:\s*0/);
+		expect(bleed).toMatch(/object-fit:\s*cover/);
+
+		const base = cssBlock(cardSource, ".marketplace-art-image");
+		expect(base).toMatch(/image-rendering:\s*pixelated/);
+	});
+});
+
 const NOW = Date.parse("2026-10-26T12:00:00Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
 

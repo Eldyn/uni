@@ -61,6 +61,8 @@
 	const faceThumb = $derived(cardFaceThumb(item));
 	/** A table cosmetic shows its own art; an avatar item shows on the avatar. */
 	const artUrl = $derived(cosmeticArtUrl(item));
+	/** A backdrop or playmat is the whole square, not a picture inside it. */
+	const fullBleedArt = $derived(item.slot === "background" || item.slot === "playmat");
 	let artWidth = $state(0);
 	const faceScale = $derived(cardFaceTileScale(artWidth));
 	const shopType = $derived(shopTypeOf(item));
@@ -116,7 +118,13 @@
 							/>
 						</span>
 					{:else if artUrl}
-						<img class="marketplace-art-image" src={artUrl} alt="" draggable="false" />
+						<img
+							class="marketplace-art-image"
+							class:full-bleed-art={fullBleedArt}
+							src={artUrl}
+							alt=""
+							draggable="false"
+						/>
 					{:else}
 						<AvatarFit loadout={preview} />
 					{/if}
@@ -273,6 +281,13 @@
 		box-sizing: border-box;
 		object-fit: contain;
 		image-rendering: pixelated;
+	}
+
+	/* INFO: a backdrop or mat art is the tile itself, so it bleeds edge to
+	   edge and keeps no inner frame. */
+	.marketplace-art-image.full-bleed-art {
+		padding: 0;
+		object-fit: cover;
 	}
 
 	.marketplace-footer {
