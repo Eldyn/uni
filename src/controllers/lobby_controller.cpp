@@ -2498,6 +2498,15 @@ void LobbyController::HandleUpdateSettings(WsContext ctx, const json& message) {
 void LobbyController::HandleSelectDeck(WsContext ctx, const json& message) {
     const std::string& code       = ctx.socket_data->lobby_code;
     const std::string& request_id = ws::GetOr<std::string>(message, "request_id", "");
+
+    // INFO: the generated payload reads deck_id with get<int>, which truncates
+    //       1.5 to 1. A fractional id must be refused, not rounded.
+    if (message.contains("deck_id") && !message["deck_id"].is_number_integer()) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id,
+                               "deck_id must be an integer");
+        return;
+    }
     if (!AuthService::IsFullMember(ctx.socket_data->username)) {
         broadcaster_.SendError(ctx.socket, ctx.op_code,
                                contract::ErrorCode::kInvalidPayload, request_id,
@@ -3339,14 +3348,25 @@ Lobby* LobbyController::FindLobbyForUser(const std::string& username) {
 }
 
 void LobbyController::HandleUserUpdatePrivacy(WsContext context, const nlohmann::json& message) {
-    bool privacy = ws::GetOr<bool>(message, "privacy_mode", false);
     if (!context.socket_data) return;
+    if (message.contains("privacy_mode") && !message["privacy_mode"].is_boolean()) {
+        broadcaster_.SendError(context.socket, context.op_code,
+                               contract::ErrorCode::kInvalidPayload,
+                               ws::GetOr<std::string>(message, "request_id", ""),
+                               "privacy_mode must be a boolean");
+        return;
+    }
+    bool privacy = ws::GetOr<bool>(message, "privacy_mode", false);
     if (context.socket_data->privacy_mode == privacy) return;
     context.socket_data->privacy_mode = privacy;
     const std::string& username = context.socket_data->username;
-    if (auto saved = AuthService::SetPrivacyMode(username, privacy); !saved) {
-        Logger::Warn("[Lobby] Privacy mode not saved for '", username,
-                     "': ", saved.error().message);
+    // INFO: a guest has no row; SetPrivacyMode answered with an UPDATE attempt
+    //       per frame. Keep the in-lobby flag for guests, skip the database.
+    if (!username.starts_with("Guest#")) {
+        if (auto saved = AuthService::SetPrivacyMode(username, privacy); !saved) {
+            Logger::Warn("[Lobby] Privacy mode not saved for '", username,
+                         "': ", saved.error().message);
+        }
     }
     Lobby* lobby = GetLobbyById(context.socket_data->lobby_id);
     if (lobby) {
