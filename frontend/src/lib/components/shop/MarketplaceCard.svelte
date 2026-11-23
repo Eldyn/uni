@@ -98,7 +98,7 @@
 		onkeydown={activate}
 	>
 		<RarityFrame rarity={item.rarity}>
-			<span class="marketplace-art-tile pixel-bordered">
+			<span class="marketplace-art-tile">
 				<span class="marketplace-art" aria-hidden="true">
 					{#if artUrl}
 						<img class="marketplace-art-image" src={artUrl} alt="" draggable="false" />
@@ -233,7 +233,7 @@
 		aspect-ratio: 1;
 		overflow: hidden;
 		border-radius: 0;
-		--pc-fill: var(--surface);
+		background: var(--surface);
 	}
 
 	.marketplace-art {

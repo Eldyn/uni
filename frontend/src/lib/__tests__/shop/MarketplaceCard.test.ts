@@ -168,6 +168,20 @@ describe("MarketplaceCard", () => {
 		expect(footer).toMatch(/position:\s*absolute/);
 		expect(footer).toMatch(/bottom:\s*0/);
 	});
+
+	it("keeps one border: the frame's, not a second one on the art tile", () => {
+		const { container } = renderCard();
+
+		const tile = container.querySelector(".marketplace-art-tile");
+		expect(tile).not.toHaveClass("pixel-bordered");
+		expect(tile?.querySelector(".marketplace-art")).not.toBeNull();
+
+		const tileRule = cssBlock(cardSource, ".marketplace-art-tile");
+		expect(tileRule).toMatch(/aspect-ratio:\s*1/);
+		expect(tileRule).toMatch(/background:\s*var\(--surface\)/);
+		expect(tileRule).not.toMatch(/--pc-fill/);
+		expect(tileRule).not.toMatch(/pixel-bordered/);
+	});
 });
 
 const NOW = Date.parse("2026-10-26T12:00:00Z");
