@@ -47,7 +47,7 @@
 	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
 	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 	import ItemView from "$components/shop/ItemView.svelte";
-	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
+	import { HOME_BACKGROUND_BASE_CSS } from "$lib/shaders/homePalette";
 	import ShopHome from "$components/shop/ShopHome.svelte";
 	import FeedGrid from "$components/shop/FeedGrid.svelte";
 	import PaletteCard from "$components/shop/PaletteCard.svelte";
@@ -700,7 +700,7 @@
 	{/if}
 {/snippet}
 
-<div class="shop-screen" style:background-color={HOME_BACKGROUND_HINT_CSS}>
+<div class="shop-screen" style:background-color={HOME_BACKGROUND_BASE_CSS}>
 	<ShopBackdrop dim={0.15} />
 
 	<main
@@ -819,5 +819,12 @@
 		gap: 1rem;
 		min-width: 0;
 		min-height: 0;
+	}
+
+	/* INFO: a preview expanded to the viewport must clear the shell top bar.
+	   The pane is its own stacking context, so the overlay's z-index cannot
+	   reach past it from inside. */
+	.shop-screen:has(:global(.is-fullscreen)) .shop-main {
+		z-index: 300;
 	}
 </style>

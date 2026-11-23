@@ -170,7 +170,7 @@
 				{#if pageCount > 1}
 					<button
 						type="button"
-						class="hero-arrow pixel-corners"
+						class="hero-arrow pixel-bordered"
 						aria-label={previousLabel}
 						aria-disabled={currentPage === 0}
 						onclick={showPreviousPage}
@@ -179,7 +179,7 @@
 					</button>
 					<button
 						type="button"
-						class="hero-arrow pixel-corners"
+						class="hero-arrow pixel-bordered"
 						aria-label={nextLabel}
 						aria-disabled={currentPage === lastPage}
 						onclick={showNextPage}
@@ -256,8 +256,8 @@
 		min-width: 44px;
 		min-height: 44px;
 		padding: 0;
-		border: 2px solid var(--accent);
-		background: var(--surface-deep);
+		--pc-border: var(--accent);
+		--pc-fill: var(--surface-deep);
 		color: var(--accent);
 		font-family: var(--pypx);
 		font-weight: 800;
@@ -267,7 +267,7 @@
 	}
 
 	.hero-arrow:hover:not([aria-disabled="true"]) {
-		background: var(--accent-bg);
+		--pc-fill: color-mix(in srgb, var(--accent) 18%, var(--surface-deep));
 		color: var(--accent-h);
 	}
 
@@ -277,7 +277,7 @@
 	}
 
 	.hero-arrow[aria-disabled="true"] {
-		border-color: var(--border);
+		--pc-border: var(--border);
 		color: var(--text);
 		cursor: default;
 		opacity: 0.6;

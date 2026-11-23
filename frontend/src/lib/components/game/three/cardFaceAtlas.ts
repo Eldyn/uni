@@ -100,6 +100,16 @@ function loadedArtKey(name: string, skinId?: string | null, backId?: string | nu
 }
 
 /**
+ * @brief True when the key carries a skin id, so its pixels may be base art.
+ *
+ * A skinned name falls back to the base file when the skin file fails, so a
+ * bake made from it must stay session-only rather than be persisted.
+ */
+function isSkinnedKey(key: CardFaceKey): boolean {
+	return Boolean(key.skinId || key.backId);
+}
+
+/**
  * @brief The URL candidates for every standard art name under the equipped skins.
  *
  * A `card_face` skin is a folder of per-value PNGs that may map single faces
@@ -518,6 +528,10 @@ function paintSlot(slot: AllocatedSlot, row: StoredFace): boolean {
  * that needs no compressor dependency, at ~10 KB per face.
  */
 function persistSlot(slot: AllocatedSlot): void {
+	// INFO: a skin falls back to the base file when its own fetch fails, so a
+	//  persisted bake could outlive the failure. Skins re-bake from source
+	//  each session instead of being stored.
+	if (isSkinnedKey(slot.key)) return;
 	const ctx = pages[slot.page]?.ctx;
 	if (!ctx) return;
 	let data: Uint8Array;
@@ -548,9 +562,19 @@ export function hydrateAtlasFaces(): Promise<void> {
 		const rows = await getFaceStore().entries();
 		let painted = 0;
 		for (const row of rows) {
-			if (cache.has(row.hash)) continue;
 			const meta = row.meta as PersistedFaceMeta | undefined;
 			if (!meta?.key) continue;
+			// INFO: older builds could bake base art under a skin hash when the
+			//  skin file failed. Drop those rows so the skin re-bakes here.
+			if (isSkinnedKey(meta.key)) {
+				void getFaceStore()
+					.remove(row.hash)
+					.catch(() => {
+						// WARN: a failed delete only wastes space; the row is ignored.
+					});
+				continue;
+			}
+			if (cache.has(row.hash)) continue;
 			const { slot } = allocateSlot(row.hash, meta.key, meta.layer);
 			if (paintSlot(slot, row)) painted++;
 		}

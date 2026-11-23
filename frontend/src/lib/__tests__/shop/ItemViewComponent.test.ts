@@ -4,7 +4,7 @@
 // action bar (wishlist toggle and the buy / use / owned button).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import type { CatalogueItem } from "$lib/avatar/types";
 import type { RuleSetItem } from "$lib/shop/rules";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
@@ -213,18 +213,33 @@ describe("ItemView preview modes", () => {
 		expect(stageProbe.latest?.posterUrl).toBe(`/assets/${path}`);
 	});
 
-	it("shows only the art of a table cosmetic when the game preview cannot run", () => {
+	it("keeps the Game and Art picker and opens on the art without a runnable game", () => {
 		availability.game = false;
 		const { container } = renderView(cardFaceItem());
 
-		// INFO: jsdom cannot resolve the computed styles of the card layers;
+		// INFO: the picker stays so every table cosmetic offers the same modes;
+		//       jsdom cannot resolve the computed styles of the card layers, so
 		//       `hidden: true` skips its accessibility pass.
-		expect(screen.queryByRole("radiogroup", { name: "Preview mode", hidden: true })).toBeNull();
+		const group = screen.getByRole("radiogroup", { name: "Preview mode", hidden: true });
+		expect(group).toBeInTheDocument();
 		expect(
-			screen.getByRole("radiogroup", { name: "Card faces", hidden: true })
-		).toBeInTheDocument();
+			within(group)
+				.getAllByRole("radio")
+				.map((radio) => radio.textContent?.trim())
+		).toEqual(["Game", "Art"]);
+		expect(within(group).getByRole("radio", { name: "Art" })).toHaveAttribute(
+			"aria-checked",
+			"true"
+		);
 		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("poster");
 		expect(stageProbe.mounts).toBe(0);
+	});
+
+	it("offers no picker and only the art for a set", () => {
+		const { container } = renderView(catalogueItem("uni:set_suit"));
+
+		expect(screen.queryByRole("radiogroup")).toBeNull();
+		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("poster");
 	});
 
 	it("keeps a single game stage while the modes switch", async () => {
@@ -290,6 +305,50 @@ describe("ItemView preview modes", () => {
 		await fireEvent.click(screen.getByRole("radio", { name: "Art" }));
 		expect(stage()?.getAttribute("data-shape")).toBe("wide");
 		expect(container.querySelector(".item-stage")?.getAttribute("data-wide")).toBe("true");
+	});
+
+	it("draws the name behind the art in Art mode and keeps one accessible name", async () => {
+		const playmat = {
+			...cardFaceItem(),
+			id: "uni:playmat_dusk",
+			slot: "playmat",
+			name: "Dusk",
+			asset: { kind: "still", path: "playmat/dusk.png" }
+		} as CatalogueItem;
+		const { container } = renderView(playmat);
+
+		await fireEvent.click(screen.getByRole("radio", { name: "Art" }));
+
+		const headings = screen.getAllByRole("heading", { level: 2 });
+		expect(headings).toHaveLength(1);
+		expect(headings[0]).toHaveClass("sr-only");
+		const title = container.querySelector(".stage-title");
+		expect(title?.textContent?.trim()).toBe("Dusk");
+		expect(title?.getAttribute("aria-hidden")).toBe("true");
+		const section = container.querySelector(".item-view");
+		expect(section?.getAttribute("aria-labelledby")).toBe(headings[0].id);
+		expect(section?.hasAttribute("aria-label")).toBe(false);
+	});
+
+	it("draws the gallery title behind a card face in Art mode", async () => {
+		const { container } = renderView(cardFaceItem());
+
+		await fireEvent.click(screen.getByRole("radio", { name: "Art" }));
+
+		expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(1);
+		const titles = container.querySelectorAll(".gallery-title");
+		expect(titles).toHaveLength(1);
+		expect(titles[0].textContent?.trim()).toBe("7");
+		expect(container.querySelector(".gallery-name")?.textContent?.trim()).toBe("Neon");
+		expect(container.querySelector(".stage-title")).toBeNull();
+	});
+
+	it("keeps the visible name in the info column outside Art mode", () => {
+		const { container } = renderView(catalogueItem("uni:eyes_wide"));
+
+		const heading = screen.getByRole("heading", { level: 2 });
+		expect(heading).not.toHaveClass("sr-only");
+		expect(container.querySelector(".stage-title")).toBeNull();
 	});
 
 	it("shows a rule set's mods without a stage or a mode toggle", () => {

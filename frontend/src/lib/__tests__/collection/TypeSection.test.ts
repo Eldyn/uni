@@ -26,6 +26,8 @@ vi.mock("$lib/avatar/artBoundsLoader", () => ({
 }));
 
 import TypeSection from "$components/collection/TypeSection.svelte";
+import defaultTileSource from "../../components/collection/DefaultTile.svelte?raw";
+import typeSectionSource from "../../components/collection/TypeSection.svelte?raw";
 
 const NOW = Date.parse("2026-10-26T12:00:00Z");
 
@@ -111,11 +113,24 @@ function renderSection(props: SectionProps = {}) {
 	});
 }
 
-function block(name: string): HTMLElement {
+function findBlock(name: string, scope: ParentNode = document): HTMLElement | null {
+	const headings = [...scope.querySelectorAll<HTMLElement>("h2, h3")];
+	const heading = headings.find((node) => node.textContent?.trim() === name);
+	const section = heading?.closest("section");
+	return section instanceof HTMLElement ? section : null;
+}
+
+function block(name: string, scope: ParentNode = document): HTMLElement {
+	const found = findBlock(name, scope);
+	if (!found) throw new Error(`no section for heading ${name}`);
+	return found;
+}
+
+function cardGroup(name: "Card faces" | "Card backs"): HTMLElement {
 	const heading = screen.getByRole("heading", { level: 2, name });
-	const section = heading.closest("section");
-	if (!section) throw new Error(`no section for heading ${name}`);
-	return section;
+	const group = heading.closest<HTMLElement>("[data-group]");
+	if (!group) throw new Error(`no card group for heading ${name}`);
+	return group;
 }
 
 function tileIds(container: HTMLElement): string[] {
@@ -135,61 +150,78 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("TypeSection cards", () => {
-	it("splits card faces and backs into Featured, Owned and All", () => {
+	it("splits card faces and backs into their own labelled groups", () => {
 		renderSection({ owned: [BACK_STARS.id] });
+		const faces = cardGroup("Card faces");
+		const backs = cardGroup("Card backs");
 
-		expect(tileIds(block("Featured"))).toEqual([BACK_GOLD.id]);
-		expect(tileIds(block("Owned"))).toEqual([
-			"default:card_face",
-			"default:card_back",
-			FACE_STARTER.id,
-			BACK_STARS.id
-		]);
-		expect(tileIds(block("All")).sort()).toEqual(
-			[FACE_STARTER.id, FACE_NEON.id, BACK_STARS.id, BACK_GOLD.id].sort()
-		);
+		expect(within(faces).queryByRole("heading", { name: "Featured" })).toBeNull();
+		expect(tileIds(block("Featured", backs))).toEqual([BACK_GOLD.id]);
+		expect(tileIds(block("Owned", faces))).toEqual(["default:card_face", FACE_STARTER.id]);
+		expect(tileIds(block("Owned", backs))).toEqual(["default:card_back", BACK_STARS.id]);
+		expect(tileIds(block("All", faces)).sort()).toEqual([FACE_STARTER.id, FACE_NEON.id].sort());
+		expect(tileIds(block("All", backs)).sort()).toEqual([BACK_STARS.id, BACK_GOLD.id].sort());
 		expect(document.querySelector(`[data-item-id="${MAT_FELT.id}"]`)).toBeNull();
 		expect(document.querySelector(`[data-item-id="${EYES.id}"]`)).toBeNull();
 	});
 
 	it("marks the equipped tile and shows owned tiles as owned", () => {
 		renderSection({ owned: [BACK_STARS.id], equipped: [BACK_STARS.id] });
-		const tile = block("Owned").querySelector<HTMLElement>(`[data-item-id="${BACK_STARS.id}"]`);
+		const tile = block("Owned", cardGroup("Card backs")).querySelector<HTMLElement>(
+			`[data-item-id="${BACK_STARS.id}"]`
+		);
 		expect(tile?.dataset.equipped).toBe("true");
 		expect(tile?.dataset.state).toBe("owned");
-		const locked = block("All").querySelector<HTMLElement>(`[data-item-id="${FACE_NEON.id}"]`);
+		const locked = block("All", cardGroup("Card faces")).querySelector<HTMLElement>(
+			`[data-item-id="${FACE_NEON.id}"]`
+		);
 		expect(locked?.dataset.state).toBe("locked");
 	});
 
-	it("hides the Featured block when nothing is featured", () => {
+	it("hides the Featured block and an empty subsection", () => {
 		setCatalogueForTest(catalogue([FACE_STARTER, FACE_NEON]));
 		renderSection();
 		expect(screen.queryByRole("heading", { name: "Featured" })).toBeNull();
-		expect(screen.getByRole("heading", { level: 2, name: "Owned" })).toBeTruthy();
-		expect(screen.getByRole("heading", { level: 2, name: "All" })).toBeTruthy();
+		expect(screen.queryByRole("heading", { name: "Card backs" })).toBeNull();
+		expect(screen.getAllByRole("heading", { name: "Owned" })).toHaveLength(1);
+		expect(screen.getAllByRole("heading", { name: "All" })).toHaveLength(1);
+		expect(cardGroup("Card faces")).toBeTruthy();
 	});
 
-	it("shows the empty text and a Browse Shop button when nothing is owned", async () => {
+	it("does not show the empty Owned prompt while the Default tiles are owned", () => {
 		setCatalogueForTest(catalogue([FACE_NEON, BACK_STARS]));
 		renderSection();
-		const owned = block("Owned");
-		expect(within(owned).getByText("Nothing yet.")).toBeTruthy();
-		expect(tileIds(owned)).toEqual(["default:card_face", "default:card_back"]);
-		await fireEvent.click(within(owned).getByRole("button", { name: /Browse Shop/ }));
-		expect(navigation.goto).toHaveBeenCalledWith("shop");
+		const cases = [
+			["Card faces", "default:card_face"],
+			["Card backs", "default:card_back"]
+		] as const;
+		for (const [name, defaultId] of cases) {
+			const owned = block("Owned", cardGroup(name));
+			expect(tileIds(owned)).toContain(defaultId);
+			expect(within(owned).queryByText("Nothing yet.")).toBeNull();
+			expect(within(owned).queryByRole("button", { name: /Browse Shop/ })).toBeNull();
+		}
+		expect(navigation.goto).not.toHaveBeenCalled();
 	});
 
-	it("gives each row and grid exactly one tab stop", () => {
+	it("gives every row and grid exactly one tab stop", () => {
 		renderSection({ owned: [BACK_STARS.id] });
-		for (const name of ["Featured", "Owned", "All"]) {
-			const tabStops = block(name).querySelectorAll('[data-item-id][tabindex="0"]');
-			expect(tabStops).toHaveLength(1);
+		for (const name of ["Card faces", "Card backs"] as const) {
+			const scope = cardGroup(name);
+			for (const blockName of ["Featured", "Owned", "All"]) {
+				const found = findBlock(blockName, scope);
+				if (found) {
+					expect(found.querySelectorAll('[data-item-id][tabindex="0"]')).toHaveLength(1);
+				}
+			}
 		}
 	});
 
 	it("moves the tab stop with the arrow keys", async () => {
 		renderSection();
-		const tiles = [...block("All").querySelectorAll<HTMLElement>("[data-item-id]")];
+		const tiles = [
+			...block("All", cardGroup("Card faces")).querySelectorAll<HTMLElement>("[data-item-id]")
+		];
 		tiles[0].focus();
 		await fireEvent.keyDown(tiles[0], { key: "ArrowRight" });
 		flushSync();
@@ -204,10 +236,20 @@ describe("TypeSection cards", () => {
 	it("calls ontile with the item when a tile is clicked", async () => {
 		const ontile = vi.fn();
 		renderSection({ ontile });
-		const tile = block("All").querySelector<HTMLElement>(`[data-item-id="${FACE_NEON.id}"]`);
+		const tile = block("All", cardGroup("Card faces")).querySelector<HTMLElement>(
+			`[data-item-id="${FACE_NEON.id}"]`
+		);
 		if (!tile) throw new Error("missing tile");
 		await fireEvent.click(tile);
 		expect(ontile).toHaveBeenCalledWith(expect.objectContaining({ id: FACE_NEON.id }));
+	});
+
+	it("gives the Featured row the shared accent scrollbar", () => {
+		renderSection({ owned: [BACK_STARS.id] });
+		const row = block("Featured", cardGroup("Card backs")).querySelector(".collection-row");
+		expect(row).toHaveClass("scrollbar-accent");
+		expect(typeSectionSource).not.toMatch(/scrollbar-width:\s*thin/);
+		expect(typeSectionSource).not.toMatch(/scrollbar-color:/);
 	});
 });
 
@@ -220,19 +262,24 @@ describe("TypeSection Default tiles", () => {
 
 	it("puts the Default tiles first in Owned only, never with a price", () => {
 		renderSection({ owned: [BACK_STARS.id] });
-		expect(tileIds(block("All"))).not.toContain("default:card_face");
-		expect(tileIds(block("Featured"))).not.toContain("default:card_face");
+		const faces = cardGroup("Card faces");
+		const backs = cardGroup("Card backs");
+		expect(tileIds(block("All", faces))).not.toContain("default:card_face");
+		expect(tileIds(block("All", backs))).not.toContain("default:card_back");
+		expect(tileIds(block("Featured", backs))).not.toContain("default:card_back");
 		const face = defaultTile("card_face");
 		expect(face).toHaveTextContent("Default");
 		expect(face.getAttribute("aria-label")).toMatch(/default.*card face/i);
 		expect(face.querySelector(".tile-price")).toBeNull();
 	});
 
-	it("shows the base card art on the face and back Default tiles", () => {
+	it("composes the standard face and its border on the Default card face tile", () => {
 		renderSection();
-		expect(defaultTile("card_face").querySelector("img")?.getAttribute("src")).toContain(
-			"/assets/cards/7.png"
-		);
+		const face = defaultTile("card_face").querySelector(".tile-face .skin-face");
+		expect(face?.getAttribute("data-face")).toBe("7");
+		expect(face?.innerHTML).toContain("/assets/cards/7.png");
+		expect(face?.innerHTML).toContain("/assets/cards/border.png");
+		expect(defaultTile("card_face").querySelector("img.default-art")).toBeNull();
 		expect(defaultTile("card_back").querySelector("img")?.getAttribute("src")).toContain(
 			"/assets/cards/back.png"
 		);
@@ -242,7 +289,11 @@ describe("TypeSection Default tiles", () => {
 		renderSection({ owned: [BACK_STARS.id], emptySlots: ["card_face"] });
 		expect(defaultTile("card_face").dataset.equipped).toBe("true");
 		expect(defaultTile("card_face").getAttribute("aria-label")).toMatch(/equipped/i);
+		expect(defaultTile("card_face").querySelector(".tile-equipped")).toHaveTextContent("✓");
 		expect(defaultTile("card_back").dataset.equipped).toBe("false");
+		expect(defaultTileSource).toMatch(
+			/\.tile-equipped\s*\{[^}]*width:\s*1\.5rem;[^}]*height:\s*1\.5rem;/s
+		);
 	});
 
 	it("marks the selected Default tile and reports its slot on click", async () => {
@@ -253,17 +304,24 @@ describe("TypeSection Default tiles", () => {
 		expect(ondefault).toHaveBeenCalledWith("playmat");
 	});
 
-	it("keeps one tab stop in Owned with the Default tiles in it", () => {
+	it("keeps one tab stop in each Owned grid with the Default tiles in it", () => {
 		renderSection({ owned: [BACK_STARS.id] });
-		expect(block("Owned").querySelectorAll('[data-item-id][tabindex="0"]')).toHaveLength(1);
+		for (const name of ["Card faces", "Card backs"] as const) {
+			expect(
+				block("Owned", cardGroup(name)).querySelectorAll('[data-item-id][tabindex="0"]')
+			).toHaveLength(1);
+		}
 	});
 
-	it("draws the background Default as the flat table colour", () => {
+	it("draws the background Default as the neutral table backdrop", () => {
 		setCatalogueForTest(catalogue([BACKDROP_MIDNIGHT]));
 		renderSection({ section: "background" });
 		const tile = defaultTile("background");
 		expect(tile.querySelector("img")).toBeNull();
-		expect(tile.querySelector(".default-flat")).not.toBeNull();
+		const flat = tile.querySelector<HTMLElement>('.default-flat[data-slot="background"]');
+		expect(flat).not.toBeNull();
+		expect(defaultTileSource).toMatch(/\.default-flat\s*\{[^}]*background-color:\s*var\(--table\)/);
+		expect(defaultTileSource).toMatch(/\.default-flat\s*\{[^}]*inset:\s*0;/);
 	});
 });
 
@@ -297,12 +355,12 @@ describe("TypeSection background", () => {
 		expect(document.querySelector(`[data-item-id="${FX_SPARK.id}"]`)).toBeNull();
 	});
 
-	it("points an empty Owned grid to the Shop", async () => {
+	it("does not show the empty Owned prompt while the Default background is owned", () => {
 		renderSection({ section: "background" });
 		const owned = block("Owned");
-		expect(within(owned).getByText("Nothing yet.")).toBeTruthy();
-		await fireEvent.click(within(owned).getByRole("button", { name: /Browse Shop/ }));
-		expect(navigation.goto).toHaveBeenCalledWith("shop");
+		expect(tileIds(owned)).toEqual(["default:background"]);
+		expect(within(owned).queryByText("Nothing yet.")).toBeNull();
+		expect(within(owned).queryByRole("button", { name: /Browse Shop/ })).toBeNull();
 	});
 
 	it("draws a background tile with its poster art", () => {
@@ -338,6 +396,26 @@ describe("TypeSection rules", () => {
 	it("lists an owned hidden rule set", () => {
 		renderSection({ section: "rules", owned: [HIDDEN.id] });
 		expect(tileIds(block("Owned"))).toEqual([CLASSIC.id, HIDDEN.id]);
+	});
+
+	it("shows the empty Owned prompt only when the grid is truly empty", async () => {
+		setRuleCatalogueForTest({ official: [], items: [PARTY] });
+		renderSection({ section: "rules" });
+		const owned = block("Owned");
+		expect(tileIds(owned)).toEqual([]);
+		expect(within(owned).getByText("Nothing yet.")).toBeTruthy();
+		const prompt = owned.querySelector<HTMLElement>(".owned-empty")!;
+		const browse = within(owned).getByRole("button", { name: /Browse Shop/ });
+		expect(prompt).toHaveClass("pixel-bordered");
+		expect(prompt).not.toHaveClass("pixel-corners");
+		expect(browse).toHaveClass("pixel-bordered");
+		expect(browse).not.toHaveClass("pixel-corners");
+		const css = typeSectionSource.slice(typeSectionSource.indexOf("<style>"));
+		expect(css).toMatch(/\.owned-empty\s*\{[^}]*--pc-fill:\s*var\(--surface-deep\)/);
+		expect(css).toMatch(/\.browse-shop\s*\{[^}]*--pc-border:\s*var\(--accent\)/);
+		expect(css).not.toMatch(/\.browse-shop\s*\{[^}]*border:\s*2px solid/);
+		await fireEvent.click(browse);
+		expect(navigation.goto).toHaveBeenCalledWith("shop");
 	});
 
 	it("gives each rule grid one tab stop and calls onruleset on click", async () => {

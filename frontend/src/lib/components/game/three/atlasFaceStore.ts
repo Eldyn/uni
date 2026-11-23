@@ -155,6 +155,11 @@ export class PersistentFaceStore {
 		});
 	}
 
+	/** Deletes one face by hash. */
+	remove(hash: string): Promise<void> {
+		return this.enqueue(() => this.backend.remove(hash));
+	}
+
 	/** All stored faces, for hydration; does not touch recency. */
 	entries(): Promise<StoredFace[]> {
 		return this.enqueue(() => this.backend.readAll());

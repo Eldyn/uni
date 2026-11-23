@@ -7,13 +7,12 @@
      a username or after losing the lease, the stage shows a still poster. -->
 <script lang="ts">
 	import { onDestroy, onMount, untrack } from "svelte";
-	import GameBoard, { type GameBoardPreview } from "$components/game/GameBoard.svelte";
-	import { shopItemText } from "$components/shop/ItemCard.svelte";
+	import { type GameBoardPreview } from "$components/game/GameBoard.svelte";
+	import PreviewBoard from "$components/shop/PreviewBoard.svelte";
 	import PreviewPoster from "$components/shop/PreviewPoster.svelte";
 	import { fireCosmeticFx } from "$lib/cosmetics/fxHooks";
 	import {
 		overrideCosmeticView,
-		provideCosmeticView,
 		storeCosmeticView,
 		type TableLook
 	} from "$lib/cosmetics/cosmeticView.svelte";
@@ -30,12 +29,12 @@
 	import type { MatchEventBeat } from "$lib/stores/matchEventMap";
 	import { storeAuth } from "$stores/auth.svelte";
 	import { storeGame } from "$stores/game.svelte";
-	import { storeI18n } from "$stores/i18n.svelte";
 
 	let {
 		override,
 		posterUrl,
-		label
+		label,
+		controls = true
 	}: {
 		/** The table slots to show in place of the equipped items. */
 		override: Partial<TableLook>;
@@ -43,10 +42,11 @@
 		posterUrl: string | null;
 		/** The accessible name of the stage. */
 		label: string;
+		/** The fullscreen control; off only inside a tile. */
+		controls?: boolean;
 	} = $props();
 
 	const VISIBLE_RATIO = 0.25;
-	const WIN_LABEL_MS = 900;
 
 	interface Session {
 		lease: Lease;
@@ -55,7 +55,6 @@
 	}
 
 	const view = overrideCosmeticView(storeCosmeticView, () => override);
-	provideCosmeticView(view);
 
 	const beatListeners = new Set<(beat: MatchEventBeat) => void>();
 	const beatSource: GameBoardPreview = {
@@ -76,8 +75,6 @@
 	/** The store refused the preview (a real match is starting). */
 	let refused = $state(false);
 	let session = $state.raw<Session | null>(null);
-	let winShown = $state(false);
-	let winTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const eligible = $derived(gamePreviewAvailable());
 	const sessionWanted = $derived(eligible && seenOnScreen && !lostLease && !refused);
@@ -88,28 +85,15 @@
 		return "poster";
 	});
 
-	const locale = $derived(storeI18n.locale);
-	const winText = $derived(shopItemText("shop_preview_win", "WIN!", locale));
-
-	function hideWinLabel(): void {
-		if (winTimer !== null) clearTimeout(winTimer);
-		winTimer = null;
-		winShown = false;
-	}
-
 	function onStep(kind: PreviewStepKind): void {
 		if (kind !== "win") return;
 		fireCosmeticFx("win", view);
-		hideWinLabel();
-		winShown = true;
-		winTimer = setTimeout(hideWinLabel, WIN_LABEL_MS);
 	}
 
 	function endSession(): void {
 		const ending = session;
 		if (ending === null) return;
 		session = null;
-		hideWinLabel();
 		ending.driver.stop();
 		ending.handle.release();
 		ending.lease.release();
@@ -160,7 +144,6 @@
 			current.driver.resume();
 		} else {
 			current.driver.pause();
-			untrack(hideWinLabel);
 		}
 	});
 
@@ -209,40 +192,21 @@
 	data-state={stageState}
 	{posterUrl}
 	{label}
+	{override}
+	{controls}
 	bind:element={stageElement}
 	live={stageState === "live" ? liveBoard : undefined}
 />
 
 {#snippet liveBoard()}
 	<div class="preview-board" aria-hidden="true">
-		<GameBoard preview={beatSource} />
+		<PreviewBoard {view} beats={beatSource} />
 	</div>
-	{#if winShown}
-		<span class="win-label pixel-bordered" aria-hidden="true">{winText}</span>
-	{/if}
 {/snippet}
 
 <style>
 	.preview-board {
 		position: absolute;
 		inset: 0;
-	}
-
-	/* INFO: a small tag at the top edge, so the table and the previewed item
-	   stay in view while it shows. */
-	.win-label {
-		--pc-fill: var(--surface-deep);
-		--pc-border: var(--accent);
-		position: absolute;
-		top: 4%;
-		left: 50%;
-		z-index: 3;
-		transform: translateX(-50%);
-		padding: calc(0.15rem + 2px) calc(0.5rem + 2px);
-		font-family: var(--font-pixel);
-		font-size: clamp(0.7rem, 5cqi, 1.1rem);
-		color: var(--accent);
-		pointer-events: none;
-		white-space: nowrap;
 	}
 </style>

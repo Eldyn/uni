@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { flushSync } from "svelte";
 import PaletteSection from "$components/collection/PaletteSection.svelte";
+import paletteSectionSource from "../../components/collection/PaletteSection.svelte?raw";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
 import { avatarFixture } from "$lib/__tests__/avatar/avatarFixture";
 import type { Catalogue, Loadout } from "$lib/avatar/types";
@@ -109,7 +110,17 @@ describe("PaletteSection grids", () => {
 
 		const owned = grid("Owned");
 		expect(owned).toHaveTextContent("Nothing yet.");
-		await fireEvent.click(within(owned).getByRole("button", { name: /browse shop/i }));
+		const prompt = owned.querySelector<HTMLElement>(".owned-empty")!;
+		const browse = within(owned).getByRole("button", { name: /browse shop/i });
+		expect(prompt).toHaveClass("pixel-bordered");
+		expect(prompt).not.toHaveClass("pixel-corners");
+		expect(browse).toHaveClass("pixel-bordered");
+		expect(browse).not.toHaveClass("pixel-corners");
+		const css = paletteSectionSource.slice(paletteSectionSource.indexOf("<style>"));
+		expect(css).toMatch(/\.owned-empty\s*\{[^}]*--pc-fill:\s*var\(--surface-deep\)/);
+		expect(css).toMatch(/\.browse-shop\s*\{[^}]*--pc-border:\s*var\(--accent\)/);
+		expect(css).not.toMatch(/\.browse-shop\s*\{[^}]*border:\s*2px solid/);
+		await fireEvent.click(browse);
 
 		expect(storeNavigation.goto).toHaveBeenCalledWith("shop");
 	});
@@ -172,5 +183,21 @@ describe("PaletteSection selection", () => {
 		)) {
 			expect(tile).toHaveAttribute("aria-pressed", "true");
 		}
+	});
+});
+
+describe("PaletteSection styles", () => {
+	function rule(selector: string): string {
+		const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		return paletteSectionSource.match(new RegExp(`${escaped}\\s*\\{[^}]*\\}`))?.[0] ?? "";
+	}
+
+	it("fits the rarity pill to its label inside the pixel-bordered inset", () => {
+		const pill = rule(".action-rarity");
+		expect(pill).toMatch(/display:\s*inline-flex/);
+		expect(pill).toMatch(/align-items:\s*center/);
+		expect(pill).toMatch(/line-height:\s*1;/);
+		expect(pill).toMatch(/padding:\s*calc\([^;]*var\(--pc-width, 2px\)\)/);
+		expect(pill).toMatch(/white-space:\s*nowrap/);
 	});
 });

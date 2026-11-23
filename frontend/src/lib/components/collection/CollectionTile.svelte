@@ -1,19 +1,21 @@
 <!-- One My Collection tile: the item art in a square, then a strip with the
      name and, for an unowned item, the price. An avatar part shows on the
-     isolated grey dummy; a table cosmetic or set shows its poster art. A
-     locked secret shows a black silhouette and ??? and never loads the real
-     art. Equipped draws a green border and a check, selected an accent border,
-     NEW a small dot, the standard item of a slot a Default chip. The whole
-     tile is one button. -->
+     isolated grey dummy, or worn by the viewer in the Avatar tile mode; a
+     table cosmetic or set shows its poster art. A locked secret shows a black
+     silhouette and ??? and never loads the real art. Equipped draws a green
+     border and a square check, selected an accent border, NEW a small dot, the
+     standard item of a slot a Default chip. The whole tile is one button. -->
 <script lang="ts">
 	import { serverNow } from "$lib/content/serverClock";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
+	import CardSkinFace from "$components/shop/CardSkinFace.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import ItemStage from "$components/shop/ItemStage.svelte";
 	import { activeSale, getCatalogue } from "$lib/avatar/catalogue";
 	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
+	import { cardFaceThumb, cardFaceTileScale } from "$lib/collection/cardFaceThumb";
 	import { isLockedSecret, publicItemId } from "$lib/collection/collectionRows";
-	import { stillPreviewMode } from "$lib/shop/itemView";
+	import { tilePreviewMode, type TileIconMode } from "$lib/shop/itemView";
 	import { rarityTileBackground } from "$lib/shop/rarity";
 	import { storeI18n } from "$stores/i18n.svelte";
 
@@ -28,6 +30,7 @@
 		tabStop,
 		disabled = false,
 		isDefault = false,
+		iconMode = "item",
 		onselect
 	}: {
 		item: CatalogueItem;
@@ -45,6 +48,8 @@
 		disabled?: boolean;
 		/** True for the slot's standard item, the look a new account starts with. */
 		isDefault?: boolean;
+		/** The icon: the item alone (Item) or worn by the viewer (Avatar). */
+		iconMode?: TileIconMode;
 		onselect: () => void;
 	} = $props();
 
@@ -53,7 +58,10 @@
 	const lockedSecret = $derived(isLockedSecret(item, ownedSet));
 	const domId = $derived(publicItemId(item, ownedSet, getCatalogue()));
 	const tileState = $derived(lockedSecret ? "secret" : owned ? "owned" : "locked");
-	const stageMode = $derived(stillPreviewMode(item));
+	const stageMode = $derived(tilePreviewMode(item, iconMode));
+	const faceThumb = $derived(lockedSecret ? null : cardFaceThumb(item));
+	let artWidth = $state(0);
+	const faceScale = $derived(cardFaceTileScale(artWidth));
 
 	const name = $derived(
 		lockedSecret
@@ -104,12 +112,21 @@
 	onclick={onselect}
 	onkeydown={activate}
 >
-	<span class="tile-art" aria-hidden="true">
+	<span class="tile-art" aria-hidden="true" bind:clientWidth={artWidth}>
 		{#if lockedSecret}
 			<span class="tile-silhouette">
 				<svg viewBox="0 0 16 16" shape-rendering="crispEdges">
 					<path d="M5 2h6v1h1v5h-1v1H5V8H4V3h1z M3 10h10v1h1v4H2v-4h1z" />
 				</svg>
+			</span>
+		{:else if faceThumb}
+			<span class="tile-face">
+				<CardSkinFace
+					asset={faceThumb.asset}
+					face={faceThumb.face}
+					colour={faceThumb.colour}
+					scale={faceScale}
+				/>
 			</span>
 		{:else}
 			<ItemStage {item} {viewer} {owned} mode={stageMode} decorative />
@@ -193,6 +210,14 @@
 		background-color: transparent;
 	}
 
+	/* INFO: a composed face keeps its own 43x60 shape inside the square. */
+	.tile-face {
+		position: absolute;
+		inset: 0;
+		display: grid;
+		place-items: center;
+	}
+
 	.tile-silhouette {
 		position: absolute;
 		inset: 0;
@@ -212,7 +237,11 @@
 		position: absolute;
 		top: 0.3rem;
 		left: 0.3rem;
-		padding: 2px calc(0.2rem + 2px);
+		display: grid;
+		place-items: center;
+		width: 1.5rem;
+		height: 1.5rem;
+		padding: 0;
 		font-family: var(--pypx);
 		font-weight: 800;
 		font-size: 0.75rem;

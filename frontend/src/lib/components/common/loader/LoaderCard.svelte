@@ -1,6 +1,6 @@
 <script lang="ts">
 	import TintedSprite from "$components/common/TintedSprite.svelte";
-	import { cardBackUrl, cardFaceUrl } from "$lib/cards/skinPaths";
+	import { cardBackUrl, cardFaceUrl, cardFaceUrlCandidates } from "$lib/cards/skinPaths";
 	import { storeCosmetics } from "$stores/cosmetics.svelte";
 	import type { LoaderFace } from "./loaderFaces";
 
@@ -20,6 +20,19 @@
 	const skinFaceSrc = $derived(cardFaceUrl(face.value, storeCosmetics.slots.card_face));
 	let failedFaceSrc = $state<string | null>(null);
 	const faceSrc = $derived(failedFaceSrc === skinFaceSrc ? baseFaceSrc : skinFaceSrc);
+
+	const baseBorderSrc = $derived(cardFaceUrl("border", null));
+	const borderCandidates = $derived(
+		cardFaceUrlCandidates("border", storeCosmetics.slots.card_face)
+	);
+	let failedBorderSrcs = $state<string[]>([]);
+	const borderSrc = $derived(
+		borderCandidates.find((url) => !failedBorderSrcs.includes(url)) ?? borderCandidates.at(-1)!
+	);
+	function markBorderFailed(url: string): void {
+		if (!failedBorderSrcs.includes(url)) failedBorderSrcs = [...failedBorderSrcs, url];
+	}
+
 	const backSrc = $derived(cardBackUrl(storeCosmetics.slots.card_back));
 	const baseBackSrc = cardBackUrl(null);
 	let failedBackSrc = $state<string | null>(null);
@@ -39,16 +52,26 @@
 				onerror={() => (failedFaceSrc = skinFaceSrc)}
 			/>
 		{/if}
+		{#if borderSrc !== baseBorderSrc}
+			<img
+				src={borderSrc}
+				alt=""
+				class="skin-probe"
+				aria-hidden="true"
+				data-testid="loader-card-border-probe"
+				onerror={() => markBorderFailed(borderSrc)}
+			/>
+		{/if}
 		{#if tinted}
 			<div class="layer">
 				<TintedSprite src={faceSrc} color="var(--card-color)" fit="100% 100%" />
 			</div>
-			<div class="layer">
-				<TintedSprite src="/assets/cards/border.png" color="var(--card-color)" fit="100% 100%" />
+			<div class="layer" data-testid="loader-card-border">
+				<TintedSprite src={borderSrc} color="var(--card-color)" fit="100% 100%" />
 			</div>
 		{:else}
 			<img src={faceSrc} alt="" class="layer" />
-			<img src="/assets/cards/border.png" alt="" class="layer" />
+			<img src={borderSrc} alt="" class="layer" data-testid="loader-card-border" />
 		{/if}
 	</div>
 	<div class="side back">

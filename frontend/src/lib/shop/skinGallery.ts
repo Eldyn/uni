@@ -84,6 +84,19 @@ export function cardFaceScale(boxWidth: number, boxHeight: number): number {
 	return Number.isFinite(scale) ? Math.max(1, Math.floor(scale)) : 1;
 }
 
+/** Empty pixels a shop card keeps from the edge of the area it fits in. */
+export const CARD_FIT_MARGIN_PX = 2;
+
+/**
+ * The largest whole pixel scale at which a card face fits a box on both axes
+ * with the margin kept clear, so a 43:60 card is never cut by a square tile.
+ */
+export function cardFaceFitScale(boxWidth: number, boxHeight: number): number {
+	const width = boxWidth - 2 * CARD_FIT_MARGIN_PX;
+	const height = boxHeight - 2 * CARD_FIT_MARGIN_PX;
+	return cardFaceScale(width, height);
+}
+
 /**
  * A stage shorter than this lists the faces as text chips, not small cards,
  * so the large card keeps at least twice the art size.

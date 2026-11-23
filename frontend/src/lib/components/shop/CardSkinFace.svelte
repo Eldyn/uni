@@ -16,7 +16,8 @@
 		colour,
 		scale
 	}: {
-		asset: ItemAsset;
+		/** The skin's asset; null draws the base deck. */
+		asset: ItemAsset | null;
 		face: CardValueFace;
 		colour: GalleryColour;
 		/** Whole pixels per art pixel. */
