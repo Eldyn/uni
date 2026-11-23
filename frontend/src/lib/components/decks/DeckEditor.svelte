@@ -2,6 +2,7 @@
      mods and up to every installed mod, card counts, declared settings, the
      missing-mod panel, the resolved card total and the exact save payload. -->
 <script lang="ts">
+	import { untrack } from "svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 	import DeckPanel from "$components/decks/DeckPanel.svelte";
@@ -195,10 +196,14 @@
 
 	$effect(() => {
 		// INFO: the id and mode are read here, so opening another deck or
-		//       switching to the inline form reloads it.
+		// INFO: switching to the inline form reloads it. `load` reads store
+		// INFO: state synchronously and writes it back, so it stays untracked
+		// INFO: or the effect reloads itself forever.
 		void deckId;
 		void mode;
-		void load();
+		untrack(() => {
+			void load();
+		});
 	});
 
 	function errorText(code: DeckDraftError): string {
