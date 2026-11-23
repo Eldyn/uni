@@ -1,7 +1,7 @@
 /**
  * @file backdropParams.ts
- * @brief Pure inputs of the Shop and My Collection backdrop: the size of the
- * dither grid the canvas is drawn at, and the palette uniforms.
+ * @brief Pure inputs of the Shop and My Collection backdrop: the backing-store
+ * size the full-pane shader draws at, and the palette uniforms.
  */
 
 import {
@@ -10,17 +10,22 @@ import {
 	hexToRgb01
 } from "$lib/shaders/homePalette";
 
-/** Square cells across the canvas width. Equal to the home ripple grid. */
-export const BACKDROP_GRID_COLUMNS = 180;
 /**
- * Largest dim a screen may ask for. The dim fades the card faces only; the
- * field stays the base color at every dim (see backdrop.glsl.ts).
+ * Largest device-pixel ratio the backdrop renders at. A 1x display draws one
+ * canvas pixel per CSS pixel; a high-DPR display gains a little crispness,
+ * but the full-pane fragment cost stays bounded.
+ */
+export const BACKDROP_MAX_PIXEL_RATIO = 1.5;
+
+/**
+ * Largest dim a screen may ask for. The dim fades the cards only; the void
+ * stays the base colour at every dim (see backdrop.glsl.ts).
  */
 export const BACKDROP_MAX_SHADE = 0.5;
 
-export interface BackdropGridSize {
-	columns: number;
-	rows: number;
+export interface BackdropSize {
+	width: number;
+	height: number;
 }
 
 export interface BackdropUniforms {
@@ -30,13 +35,24 @@ export interface BackdropUniforms {
 }
 
 /**
- * The canvas draws one pixel per dither cell and CSS scales it up, so the
- * fragment cost is one grid (about 20k cells on a desktop) at any DPR.
+ * Backing-store size in device pixels: CSS pixels at 1x, never below CSS
+ * pixels, and never above BACKDROP_MAX_PIXEL_RATIO so a 3x or 4x screen does
+ * not multiply the full-pane fragment cost.
  */
-export function backdropGridSize(cssWidth: number, cssHeight: number): BackdropGridSize {
-	const columns = BACKDROP_GRID_COLUMNS;
-	if (!(cssWidth > 0) || !(cssHeight > 0)) return { columns, rows: 1 };
-	return { columns, rows: Math.max(1, Math.round((columns * cssHeight) / cssWidth)) };
+export function backdropRenderSize(
+	cssWidth: number,
+	cssHeight: number,
+	pixelRatio = 1
+): BackdropSize {
+	if (!(cssWidth > 0) || !(cssHeight > 0)) return { width: 1, height: 1 };
+	const ratio = Math.min(
+		Math.max(Number.isFinite(pixelRatio) ? pixelRatio : 1, 1),
+		BACKDROP_MAX_PIXEL_RATIO
+	);
+	return {
+		width: Math.max(1, Math.round(cssWidth * ratio)),
+		height: Math.max(1, Math.round(cssHeight * ratio))
+	};
 }
 
 export function backdropUniforms(dim: number): BackdropUniforms {

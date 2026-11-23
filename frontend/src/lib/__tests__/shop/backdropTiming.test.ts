@@ -19,9 +19,9 @@ describe("backdropTiming", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("caps the draw rate at about 20 fps", () => {
-		expect(BACKDROP_MAX_FPS).toBe(20);
-		expect(BACKDROP_FRAME_INTERVAL_MS).toBe(50);
+	it("locks the animation to 12 fps", () => {
+		expect(BACKDROP_MAX_FPS).toBe(12);
+		expect(BACKDROP_FRAME_INTERVAL_MS).toBeCloseTo(1000 / 12);
 	});
 
 	it("always draws the first frame", () => {
@@ -30,11 +30,13 @@ describe("backdropTiming", () => {
 
 	it("skips a frame that comes too soon", () => {
 		expect(shouldDrawFrame(1010, 1000)).toBe(false);
-		expect(shouldDrawFrame(1049, 1000)).toBe(false);
+		expect(shouldDrawFrame(1083, 1000)).toBe(false);
 	});
 
-	it("draws again once the interval has passed", () => {
-		expect(shouldDrawFrame(1050, 1000)).toBe(true);
+	it("draws again once the 12 fps interval has passed", () => {
+		expect(shouldDrawFrame(1084, 1000)).toBe(true);
+		expect(shouldDrawFrame(1166, 1083.34)).toBe(false);
+		expect(shouldDrawFrame(1167, 1083.34)).toBe(true);
 	});
 
 	it("uses a fixed still time", () => {

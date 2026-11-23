@@ -1,13 +1,14 @@
 // jsdom has no WebGL at all, so `getContext` is mocked. Tests cover the two
 // paths that matter: a real (fake) WebGL2 context drives a requestAnimationFrame
-// loop, and a missing context falls back to the CSS gradient layer without ever
-// scheduling a frame.
+// loop locked to 12 fps, and a missing context falls back to the flat base
+// layer without ever scheduling a frame.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/svelte";
 import { flushSync } from "svelte";
 import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 import backdropSource from "../../components/shop/ShopBackdrop.svelte?raw";
+import { backdropCardPoses } from "$lib/shop/backdropCards";
 import { BACKDROP_STILL_TIME_S } from "$lib/shop/backdropTiming";
 
 /** The body of a top-level function in the component source. */
@@ -35,6 +36,11 @@ function fakeWebgl2() {
 	const loseContext = vi.fn();
 	const drawArrays = vi.fn();
 	const uniform1f = vi.fn();
+	const uniform1i = vi.fn();
+	const uniform4fv = vi.fn();
+	const uniform2fv = vi.fn();
+	const texImage2D = vi.fn();
+	const deleteTexture = vi.fn();
 	const getUniformLocation = vi.fn((_program: unknown, name: string) => ({ name }));
 	const gl = {
 		TRIANGLES: 4,
@@ -43,6 +49,16 @@ function fakeWebgl2() {
 		FLOAT: 5126,
 		COMPILE_STATUS: 35713,
 		LINK_STATUS: 35714,
+		TEXTURE_2D: 3553,
+		TEXTURE0: 33984,
+		RGBA: 6408,
+		UNSIGNED_BYTE: 5121,
+		TEXTURE_MIN_FILTER: 10241,
+		TEXTURE_MAG_FILTER: 10240,
+		TEXTURE_WRAP_S: 10242,
+		TEXTURE_WRAP_T: 10243,
+		NEAREST: 9728,
+		CLAMP_TO_EDGE: 33071,
 		createShader: vi.fn(() => ({})),
 		shaderSource: vi.fn(),
 		compileShader: vi.fn(),
@@ -65,14 +81,34 @@ function fakeWebgl2() {
 		vertexAttribPointer: vi.fn(),
 		getUniformLocation,
 		uniform1f,
+		uniform1i,
 		uniform2f: vi.fn(),
 		uniform3f: vi.fn(),
+		uniform4fv,
+		uniform2fv,
 		viewport: vi.fn(),
 		drawArrays,
+		activeTexture: vi.fn(),
+		createTexture: vi.fn(() => ({})),
+		bindTexture: vi.fn(),
+		texParameteri: vi.fn(),
+		texImage2D,
+		deleteTexture,
 		getExtension: vi.fn((name: string) => (name === "WEBGL_lose_context" ? { loseContext } : null))
 	} as unknown as WebGL2RenderingContext;
 
-	return { gl, drawArrays, loseContext, uniform1f, getUniformLocation };
+	return {
+		gl,
+		drawArrays,
+		loseContext,
+		uniform1f,
+		uniform1i,
+		uniform4fv,
+		uniform2fv,
+		texImage2D,
+		deleteTexture,
+		getUniformLocation
+	};
 }
 
 function mockContext(gl: WebGL2RenderingContext | null): void {
@@ -100,10 +136,53 @@ function setReducedMotion(reduced: boolean): void {
 	setMatchingQueries(reduced ? ["(prefers-reduced-motion: reduce)"] : []);
 }
 
+function mockPaneBox(width = 1440, height = 900): void {
+	vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+		top: 0,
+		left: 0,
+		right: width,
+		bottom: height,
+		width,
+		height
+	} as DOMRect);
+}
+
+interface FakeImageInstance {
+	onload: (() => void) | null;
+	onerror: (() => void) | null;
+	decoding: string;
+	src: string;
+}
+
+/** Captures every `new Image()` so a test can fire load or error. */
+function stubImages(): FakeImageInstance[] {
+	const created: FakeImageInstance[] = [];
+	class FakeImage {
+		onload: (() => void) | null = null;
+		onerror: (() => void) | null = null;
+		decoding = "";
+		src = "";
+		constructor() {
+			created.push(this);
+		}
+	}
+	vi.stubGlobal("Image", FakeImage as unknown as typeof Image);
+	return created;
+}
+
 function uniformValues(uniform1f: ReturnType<typeof vi.fn>, uniformName: string): number[] {
 	return uniform1f.mock.calls
 		.filter(([location]) => (location as { name: string }).name === uniformName)
 		.map(([, value]) => value as number);
+}
+
+function vectorValues(
+	uniform4fv: ReturnType<typeof vi.fn>,
+	uniformName: string
+): Float32Array | undefined {
+	return uniform4fv.mock.calls.find(
+		([location]) => (location as { name: string }).name === uniformName
+	)?.[1] as Float32Array | undefined;
 }
 
 let frameCallback: FrameRequestCallback | null = null;
@@ -118,6 +197,7 @@ describe("ShopBackdrop", () => {
 			})
 		);
 		vi.stubGlobal("cancelAnimationFrame", vi.fn());
+		stubImages();
 		setReducedMotion(false);
 	});
 
@@ -129,7 +209,7 @@ describe("ShopBackdrop", () => {
 		delete (document as { hidden?: boolean }).hidden;
 	});
 
-	it("mounts without WebGL and falls back to the CSS gradient layer", () => {
+	it("mounts without WebGL and falls back to the flat base layer", () => {
 		mockContext(null);
 
 		const { container } = render(ShopBackdrop, { props: { dim: 0 } });
@@ -166,6 +246,7 @@ describe("ShopBackdrop", () => {
 	it("draws one still frame at the fixed still time under reduced motion", () => {
 		const fake = fakeWebgl2();
 		mockContext(fake.gl);
+		mockPaneBox();
 		setReducedMotion(true);
 
 		render(ShopBackdrop, { props: {} });
@@ -173,7 +254,10 @@ describe("ShopBackdrop", () => {
 
 		expect(fake.drawArrays).toHaveBeenCalledTimes(1);
 		expect(requestAnimationFrame).not.toHaveBeenCalled();
-		expect(uniformValues(fake.uniform1f, "uTime")).toEqual([BACKDROP_STILL_TIME_S]);
+		const poses = backdropCardPoses(BACKDROP_STILL_TIME_S, 1440, 900);
+		expect(Array.from(vectorValues(fake.uniform4fv, "uCards[0]") ?? [])).toEqual(
+			Array.from(poses.cards)
+		);
 	});
 
 	it("draws one still frame on a slow-update display", () => {
@@ -188,7 +272,7 @@ describe("ShopBackdrop", () => {
 		expect(requestAnimationFrame).not.toHaveBeenCalled();
 	});
 
-	it("draws at most 20 frames per second", () => {
+	it("draws at most 12 frames per second", () => {
 		const fake = fakeWebgl2();
 		mockContext(fake.gl);
 
@@ -198,13 +282,15 @@ describe("ShopBackdrop", () => {
 
 		frameCallback?.(1000);
 		frameCallback?.(1010);
-		frameCallback?.(1049);
-		frameCallback?.(1050);
+		frameCallback?.(1083);
+		frameCallback?.(1084);
+		frameCallback?.(1167);
+		frameCallback?.(1168);
 
-		expect(fake.drawArrays).toHaveBeenCalledTimes(2);
+		expect(fake.drawArrays).toHaveBeenCalledTimes(3);
 	});
 
-	it("asks for the home palette uniforms and no accent", () => {
+	it("asks for the card uniforms and the optional card back texture", () => {
 		const fake = fakeWebgl2();
 		mockContext(fake.gl);
 
@@ -213,11 +299,94 @@ describe("ShopBackdrop", () => {
 
 		const names = fake.getUniformLocation.mock.calls.map(([, name]) => name);
 		expect(names).toEqual(
-			expect.arrayContaining(["uTime", "uResolution", "uBase", "uHint", "uShade"])
+			expect.arrayContaining([
+				"uBase",
+				"uHint",
+				"uShade",
+				"uCardBack",
+				"uHasCardBack",
+				"uCards[0]",
+				"uCardMotion[0]",
+				"uCardSize[0]"
+			])
 		);
-		expect(names).not.toContain("uAccent");
-		expect(names).not.toContain("uDim");
-		expect(names).not.toContain("uPixelSize");
+		for (const removed of ["uAccent", "uDim", "uPixelSize", "uResolution", "uTime"]) {
+			expect(names).not.toContain(removed);
+		}
+	});
+
+	it("binds the card back texture to unit 0", () => {
+		const fake = fakeWebgl2();
+		mockContext(fake.gl);
+
+		render(ShopBackdrop, { props: {} });
+		flushSync();
+
+		expect(fake.gl.activeTexture).toHaveBeenCalledWith(fake.gl.TEXTURE0);
+		expect(fake.uniform1i).toHaveBeenCalledWith(expect.objectContaining({ name: "uCardBack" }), 0);
+	});
+
+	it("uploads a transparent 1x1 texel before the image arrives", () => {
+		const fake = fakeWebgl2();
+		mockContext(fake.gl);
+
+		render(ShopBackdrop, { props: {} });
+		flushSync();
+		frameCallback?.(0);
+
+		const placeholder = fake.texImage2D.mock.calls.find((call) => call.length === 9);
+		expect(placeholder).toBeTruthy();
+		expect(placeholder?.[3]).toBe(1);
+		expect(placeholder?.[4]).toBe(1);
+		expect(uniformValues(fake.uniform1f, "uHasCardBack")).toEqual([0]);
+	});
+
+	it("uploads the card back and turns the shader flag on when it loads", () => {
+		const fake = fakeWebgl2();
+		const images = stubImages();
+		mockContext(fake.gl);
+
+		render(ShopBackdrop, { props: {} });
+		flushSync();
+		frameCallback?.(0);
+		expect(uniformValues(fake.uniform1f, "uHasCardBack")).toEqual([0]);
+
+		images[0].onload?.();
+		frameCallback?.(1000);
+
+		expect(uniformValues(fake.uniform1f, "uHasCardBack")).toEqual([0, 1]);
+		expect(
+			fake.texImage2D.mock.calls.some((call) => call.length === 6 && call[5] === images[0])
+		).toBe(true);
+	});
+
+	it("keeps the procedural back when the image fails", () => {
+		const fake = fakeWebgl2();
+		const images = stubImages();
+		mockContext(fake.gl);
+
+		render(ShopBackdrop, { props: {} });
+		flushSync();
+		images[0].onerror?.();
+		frameCallback?.(0);
+
+		expect(uniformValues(fake.uniform1f, "uHasCardBack")).toEqual([0]);
+	});
+
+	it("repaints the still frame when the card back arrives late", () => {
+		const fake = fakeWebgl2();
+		const images = stubImages();
+		mockContext(fake.gl);
+		setReducedMotion(true);
+
+		render(ShopBackdrop, { props: {} });
+		flushSync();
+		expect(fake.drawArrays).toHaveBeenCalledTimes(1);
+
+		images[0].onload?.();
+
+		expect(fake.drawArrays).toHaveBeenCalledTimes(2);
+		expect(uniformValues(fake.uniform1f, "uHasCardBack")).toEqual([0, 1]);
 	});
 
 	it("falls back to the base color in CSS when WebGL2 is missing", () => {
@@ -233,7 +402,7 @@ describe("ShopBackdrop", () => {
 		expect(style).not.toContain("gradient");
 	});
 
-	it("sends dim as the dark cell share, clamped to the maximum", () => {
+	it("sends dim as the card shade, clamped to the maximum", () => {
 		const fake = fakeWebgl2();
 		mockContext(fake.gl);
 		setReducedMotion(true);
@@ -255,23 +424,32 @@ describe("ShopBackdrop", () => {
 		expect(uniformValues(fake.uniform1f, "uShade")).toEqual([0.15]);
 	});
 
-	it("draws one canvas pixel per dither cell whatever the DPR", () => {
+	it("renders at CSS pixels on a 1x display", () => {
 		mockContext(fakeWebgl2().gl);
-		vi.stubGlobal("devicePixelRatio", 3);
-		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
-			width: 1440,
-			height: 900
-		} as DOMRect);
+		mockPaneBox(1440, 900);
 
 		const { container } = render(ShopBackdrop, { props: {} });
 		flushSync();
 
 		const canvas = container.querySelector("canvas");
-		expect(canvas?.width).toBe(180);
-		expect(canvas?.height).toBe(113);
+		expect(canvas?.width).toBe(1440);
+		expect(canvas?.height).toBe(900);
 	});
 
-	it("cancels the loop and releases the context on destroy", () => {
+	it("caps the backing store at the pixel ratio limit", () => {
+		mockContext(fakeWebgl2().gl);
+		vi.stubGlobal("devicePixelRatio", 3);
+		mockPaneBox(1440, 900);
+
+		const { container } = render(ShopBackdrop, { props: {} });
+		flushSync();
+
+		const canvas = container.querySelector("canvas");
+		expect(canvas?.width).toBe(2160);
+		expect(canvas?.height).toBe(1350);
+	});
+
+	it("cancels the loop, releases the context and deletes the texture on destroy", () => {
 		const fake = fakeWebgl2();
 		mockContext(fake.gl);
 
@@ -280,6 +458,7 @@ describe("ShopBackdrop", () => {
 		unmount();
 
 		expect(cancelAnimationFrame).toHaveBeenCalled();
+		expect(fake.deleteTexture).toHaveBeenCalled();
 		expect(fake.loseContext).toHaveBeenCalled();
 	});
 });
