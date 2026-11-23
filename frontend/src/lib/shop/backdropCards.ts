@@ -7,7 +7,7 @@
  * trail samples are the same pose function evaluated a few frames back.
  */
 
-import { BACKDROP_FACE_BODY_ASPECT, BACKDROP_FACE_DEFAULT_COUNT } from "$lib/shop/cardFaceAtlas";
+import { BACKDROP_FACE_CELL_ASPECT, BACKDROP_FACE_DEFAULT_COUNT } from "$lib/shop/cardFaceAtlas";
 import { BACKDROP_MAX_FPS } from "$lib/shop/backdropTiming";
 
 /** Cards drawn at once. Must match the shader's CARD_COUNT. */
@@ -16,8 +16,11 @@ export const BACKDROP_CARD_COUNT = 11;
 /** Magnetic poles the cards orbit. */
 export const BACKDROP_POLE_COUNT = 4;
 
-/** Card body aspect: the painted face inside an 86x120 atlas cell is 70x104. */
-export const BACKDROP_CARD_ASPECT = BACKDROP_FACE_BODY_ASPECT;
+/** Card aspect: the whole 86x120 atlas cell, including its frame and pips. */
+export const BACKDROP_CARD_ASPECT = BACKDROP_FACE_CELL_ASPECT;
+
+/** Motion smear, off for now; the pose/trail code stays behind this switch. */
+export const BACKDROP_TRAIL_ENABLED = false;
 
 /** Trailing ghost samples, one per trail step. */
 export const BACKDROP_TRAIL_SAMPLES = 4;
@@ -160,10 +163,11 @@ interface CardLayout {
 function cardLayout(widthPx: number, heightPx: number): CardLayout {
 	const { width, height } = numericSize(widthPx, heightPx);
 	const shortSide = Math.min(width, height);
-	const trailAllowance =
-		shortSide * BACKDROP_ORBIT_SPEED_MAX_SHARE * (BACKDROP_TRAIL_SAMPLES * BACKDROP_TRAIL_LAG_S) +
-		shortSide * 0.02 +
-		WRAP_PADDING_PX;
+	const trailAllowance = BACKDROP_TRAIL_ENABLED
+		? shortSide * BACKDROP_ORBIT_SPEED_MAX_SHARE * (BACKDROP_TRAIL_SAMPLES * BACKDROP_TRAIL_LAG_S) +
+			shortSide * 0.02 +
+			WRAP_PADDING_PX
+		: WRAP_PADDING_PX;
 
 	const halfWidths: number[] = [];
 	const halfHeights: number[] = [];

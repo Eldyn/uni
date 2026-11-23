@@ -8,7 +8,7 @@ import { cleanup, render } from "@testing-library/svelte";
 import { flushSync } from "svelte";
 import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 import backdropSource from "../../components/shop/ShopBackdrop.svelte?raw";
-import { backdropCardPoses, backdropTrailPoses } from "$lib/shop/backdropCards";
+import { backdropCardPoses } from "$lib/shop/backdropCards";
 import { BACKDROP_STILL_TIME_S } from "$lib/shop/backdropTiming";
 
 /** The body of a top-level function in the component source. */
@@ -40,6 +40,7 @@ function fakeWebgl2() {
 	const uniform4fv = vi.fn();
 	const uniform2fv = vi.fn();
 	const uniform2f = vi.fn();
+	const uniform3f = vi.fn();
 	const uniform4f = vi.fn();
 	const texImage2D = vi.fn();
 	const deleteTexture = vi.fn();
@@ -87,7 +88,7 @@ function fakeWebgl2() {
 		uniform1f,
 		uniform1i,
 		uniform2f,
-		uniform3f: vi.fn(),
+		uniform3f,
 		uniform4f,
 		uniform4fv,
 		uniform2fv,
@@ -111,6 +112,7 @@ function fakeWebgl2() {
 		uniform4fv,
 		uniform2fv,
 		uniform2f,
+		uniform3f,
 		uniform4f,
 		texImage2D,
 		deleteTexture,
@@ -278,9 +280,6 @@ describe("ShopBackdrop", () => {
 		expect(Array.from(vectorValues(fake.uniform4fv, "uCards[0]") ?? [])).toEqual(
 			Array.from(poses.cards)
 		);
-		const trail = backdropTrailPoses(BACKDROP_STILL_TIME_S, 864, 540);
-		expect(Array.from(vectorValues(fake.uniform4fv, "uTrail[0]") ?? [])).toEqual(Array.from(trail));
-		expect(uniformValues(fake.uniform1f, "uTrailLimit")).toEqual([162]);
 	});
 
 	it("draws one still frame on a slow-update display", () => {
@@ -338,14 +337,14 @@ describe("ShopBackdrop", () => {
 				"uHoleHalfSize",
 				"uHoleRotation",
 				"uHoleGlowRadius",
-				"uHoleGlowShare",
+				"uHoleGlowStrength",
 				"uOrbits[0]",
 				"uFieldLineShare",
+				"uFieldPhase",
+				"uMid",
 				"uCards[0]",
 				"uCardMotion[0]",
-				"uCardSize[0]",
-				"uTrail[0]",
-				"uTrailLimit"
+				"uCardSize[0]"
 			])
 		);
 		for (const removed of ["uAccent", "uDim", "uPixelSize", "uResolution", "uTime"]) {
@@ -394,10 +393,7 @@ describe("ShopBackdrop", () => {
 		const uv = fake.uniform4f.mock.calls
 			.find(([location]) => (location as { name: string }).name === "uFaceUvRect")
 			?.slice(1) as number[];
-		expect(uv[0]).toBeCloseTo(8 / 86);
-		expect(uv[1]).toBeCloseTo(8 / 120);
-		expect(uv[2]).toBeCloseTo(70 / 86);
-		expect(uv[3]).toBeCloseTo(104 / 120);
+		expect(uv).toEqual([0, 0, 1, 1]);
 
 		const orbits = vectorValues(fake.uniform4fv, "uOrbits[0]");
 		expect(orbits).toHaveLength(4 * 4);
@@ -406,6 +402,12 @@ describe("ShopBackdrop", () => {
 
 		const field = uniformValues(fake.uniform1f, "uFieldLineShare");
 		expect(field.at(-1)).toBeCloseTo(0.32);
+		const phase = uniformValues(fake.uniform1f, "uFieldPhase");
+		expect(phase.length).toBeGreaterThan(0);
+		const mid = fake.uniform3f.mock.calls.filter(
+			([location]) => (location as { name: string }).name === "uMid"
+		);
+		expect(mid.length).toBeGreaterThan(0);
 
 		const centers = fake.uniform2f.mock.calls.filter(
 			([location]) => (location as { name: string }).name === "uHoleCenter"
@@ -488,6 +490,18 @@ describe("ShopBackdrop", () => {
 		frameCallback?.(0);
 
 		expect(uniformValues(fake.uniform1i, "uFaceMask")).toEqual([0]);
+	});
+
+	it("does not upload trail samples while smear is disabled", () => {
+		const fake = fakeWebgl2();
+		mockContext(fake.gl);
+
+		render(ShopBackdrop, { props: {} });
+		flushSync();
+		frameCallback?.(0);
+
+		expect(vectorValues(fake.uniform4fv, "uTrail[0]")).toBeUndefined();
+		expect(uniformValues(fake.uniform1f, "uTrailLimit")).toEqual([]);
 	});
 
 	it("sends one vec4 of card size, face and spare per card", () => {

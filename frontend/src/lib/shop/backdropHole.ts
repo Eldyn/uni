@@ -31,10 +31,14 @@ export const BACKDROP_HOLE_PULSE_PERIOD_S = 3.2;
 /** Discrete glow stages per pulse. */
 export const BACKDROP_HOLE_PHASES = 8;
 
-/** Glow radius per phase, as a share of the pane's shorter side. */
-const GLOW_RADIUS_SHARES = [0.11, 0.115, 0.12, 0.125, 0.13, 0.125, 0.12, 0.115];
-/** Glow dither share per phase. */
-const GLOW_SHARES = [0.55, 0.5, 0.45, 0.4, 0.35, 0.4, 0.45, 0.5];
+/**
+ * Diffuse glow radius as a multiple of the card half-height: a broad radial
+ * falloff (roughly 3-5x), matching bg_full.png, not a ring.
+ */
+export const BACKDROP_HOLE_GLOW_RADIUS_FACTOR = 3.2;
+
+/** Subtle strength pulse per phase; the glow stays diffuse, never a ring. */
+const GLOW_STRENGTH_STEPS = [0.82, 0.86, 0.9, 0.94, 0.98, 0.94, 0.9, 0.86];
 
 export interface BackdropHoleState {
 	x: number;
@@ -48,7 +52,7 @@ export interface BackdropHoleState {
 	pulse: number;
 	phaseIndex: number;
 	glowRadius: number;
-	glowShare: number;
+	glowStrength: number;
 }
 
 export function backdropHoleState(
@@ -78,7 +82,8 @@ export function backdropHoleState(
 		sin: Math.sin(angle),
 		pulse: phaseIndex / BACKDROP_HOLE_PHASES,
 		phaseIndex,
-		glowRadius: shortSide * GLOW_RADIUS_SHARES[phaseIndex],
-		glowShare: GLOW_SHARES[phaseIndex]
+		glowRadius:
+			halfHeight * (BACKDROP_HOLE_GLOW_RADIUS_FACTOR + 0.08 * (phaseIndex / BACKDROP_HOLE_PHASES)),
+		glowStrength: GLOW_STRENGTH_STEPS[phaseIndex]
 	};
 }

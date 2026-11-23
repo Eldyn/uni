@@ -3,6 +3,7 @@ import {
 	BACKDROP_HOLE_ANCHOR_X_SHARE,
 	BACKDROP_HOLE_ANCHOR_Y_SHARE,
 	BACKDROP_HOLE_ASPECT,
+	BACKDROP_HOLE_GLOW_RADIUS_FACTOR,
 	BACKDROP_HOLE_PHASES,
 	BACKDROP_HOLE_PULSE_PERIOD_S,
 	BACKDROP_HOLE_SPIN_RAD_S,
@@ -41,21 +42,26 @@ describe("backdropHoleState", () => {
 		expect(state.sin).toBeCloseTo(Math.sin(angle));
 	});
 
-	it("steps the glow through eight quantized phases", () => {
+	it("steps a broad diffuse glow through eight quantized phases", () => {
 		const radii = new Set<string>();
-		const shares = new Set<number>();
+		const strengths = new Set<number>();
 		for (let phase = 0; phase < BACKDROP_HOLE_PHASES; phase += 1) {
 			const time = (phase * BACKDROP_HOLE_PULSE_PERIOD_S) / BACKDROP_HOLE_PHASES + 0.01;
 			const state = backdropHoleState(time, WIDTH, HEIGHT);
 			expect(state.phaseIndex).toBe(phase);
 			expect(state.pulse).toBeCloseTo(phase / BACKDROP_HOLE_PHASES);
-			expect(state.glowRadius).toBeGreaterThan(0);
-			expect(state.glowShare).toBeGreaterThan(0);
+			expect(state.glowRadius / state.halfHeight).toBeGreaterThanOrEqual(
+				BACKDROP_HOLE_GLOW_RADIUS_FACTOR
+			);
+			expect(state.glowRadius / state.halfHeight).toBeLessThanOrEqual(
+				BACKDROP_HOLE_GLOW_RADIUS_FACTOR + 0.08
+			);
+			expect(state.glowStrength).toBeGreaterThan(0);
 			radii.add(state.glowRadius.toFixed(3));
-			shares.add(state.glowShare);
+			strengths.add(state.glowStrength);
 		}
-		expect(radii.size).toBeGreaterThanOrEqual(4);
-		expect(shares.size).toBeGreaterThanOrEqual(4);
+		expect(radii.size).toBe(BACKDROP_HOLE_PHASES);
+		expect(strengths.size).toBeGreaterThanOrEqual(4);
 	});
 
 	it("wraps the pulse back to phase zero after a period", () => {
@@ -63,7 +69,7 @@ describe("backdropHoleState", () => {
 		const wrapped = backdropHoleState(BACKDROP_HOLE_PULSE_PERIOD_S + 0.01, WIDTH, HEIGHT);
 		expect(wrapped.phaseIndex).toBe(start.phaseIndex);
 		expect(wrapped.glowRadius).toBeCloseTo(start.glowRadius);
-		expect(wrapped.glowShare).toBeCloseTo(start.glowShare);
+		expect(wrapped.glowStrength).toBeCloseTo(start.glowStrength);
 	});
 
 	it("is deterministic and finite", () => {

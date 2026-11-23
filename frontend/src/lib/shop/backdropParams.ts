@@ -7,6 +7,7 @@
 import {
 	HOME_BACKGROUND_BASE_HEX,
 	HOME_BACKGROUND_HINT_HEX,
+	HOME_BACKGROUND_MID_HEX,
 	hexToRgb01
 } from "$lib/shaders/homePalette";
 
@@ -33,6 +34,7 @@ export interface BackdropSize {
 
 export interface BackdropUniforms {
 	base: [number, number, number];
+	mid: [number, number, number];
 	hint: [number, number, number];
 	shade: number;
 }
@@ -59,6 +61,7 @@ export function backdropUniforms(dim: number): BackdropUniforms {
 	const shade = Number.isFinite(dim) ? Math.min(Math.max(dim, 0), BACKDROP_MAX_SHADE) : 0;
 	return {
 		base: hexToRgb01(HOME_BACKGROUND_BASE_HEX),
+		mid: hexToRgb01(HOME_BACKGROUND_MID_HEX),
 		hint: hexToRgb01(HOME_BACKGROUND_HINT_HEX),
 		shade
 	};
