@@ -142,11 +142,13 @@ std::string Exec(const char* cmd) {
 
 /** @brief Drive one request with curl, the way `auth_controller_test` does. */
 TestHttpResponse Curl(const std::string& method, const std::string& path,
-                      const std::string& cookies, const std::string& body) {
+                      const std::string& cookies, const std::string& body,
+                      const std::string& extra_headers = "") {
     std::string cmd = "curl -s -i -k -X " + method +
                       " -H 'Content-Type: application/json' ";
     if (!cookies.empty()) cmd += "-H 'Cookie: " + cookies + "' ";
     if (!body.empty()) cmd += "-d '" + body + "' ";
+    cmd += extra_headers;
     cmd += "'https://127.0.0.1:" + std::to_string(kTestPort) + path + "'";
 
     const std::string output = Exec(cmd.c_str());
@@ -187,6 +189,9 @@ TestHttpResponse Curl(const std::string& method, const std::string& path,
 /** @brief Drop every row this file inserts, so cases cannot leak into each other. */
 void CleanupRows() {
     Database& db = Database::Get();
+    (void)db.Exec(
+        "DELETE FROM cash_ledger WHERE user_id IN "
+        "(SELECT id FROM users WHERE username LIKE 'deck_ctrl_%');");
     (void)db.Exec(
         "DELETE FROM user_decks WHERE owner_user_id IN "
         "(SELECT id FROM users WHERE username LIKE 'deck_ctrl_%');");
@@ -373,6 +378,33 @@ void CheckNotFound(const TestHttpResponse& res) {
     CHECK_FALSE(res.raw_body.find("availability") != std::string::npos);
 }
 
+/** @brief Give `username` a Blanks balance directly, as a purchase would. */
+void SetBalance(const std::string& username, int balance) {
+    REQUIRE(Database::Get()
+                .Exec("UPDATE users SET cash_balance = ? WHERE username = ?;",
+                      {balance, username})
+                .has_value());
+}
+
+/** @brief The ledger amounts of `username`, oldest first. */
+std::vector<int> LedgerAmounts(const std::string& username) {
+    std::vector<int> amounts;
+    auto rows = Database::Get().Query(
+        "SELECT amount FROM cash_ledger WHERE user_id = "
+        "(SELECT id FROM users WHERE username = ?) ORDER BY id;",
+        {username});
+    if (!rows.has_value()) return amounts;
+    for (const DbRow& row : *rows) amounts.push_back(row.Get<int>("amount"));
+    return amounts;
+}
+
+/** @brief POST one unlock with an `X-Request-Id`, optionally with a body. */
+TestHttpResponse UnlockSlot(const TestUser& user, const std::string& request_id,
+                            const std::string& body = "") {
+    return Curl("POST", "/decks/slots/unlock", user.cookies, body,
+                "-H 'X-Request-Id: " + request_id + "' ");
+}
+
 /** @brief Sets `UNI_DECK_CARD_LIMIT` for one test and restores it after. */
 struct CardLimitGuard {
     explicit CardLimitGuard(const std::string& value) {
@@ -539,6 +571,147 @@ TEST_CASE("deck controller: three free slots, the fourth is 409, delete frees on
     CHECK_EQ(after.body["available"], 1);
 
     CHECK_EQ(PostDeck(owner, DeckPayload("slots 5")).status, 201);
+}
+
+TEST_CASE("deck controller: unlock charges 100 then 200 Blanks and reaches five") {
+    DeckTestServer server;
+    const TestUser owner = RegisterUser("unlock_owner");
+    SetBalance(owner.username, 1000);
+
+    // INFO: a body price is ignored: the server owns the price (design D3).
+    const auto first = UnlockSlot(owner, "unlock-4", R"({"price":1})");
+    REQUIRE(first.status == 200);
+    CHECK_EQ(first.body["slots"], 4);
+    CHECK_EQ(first.body["price"], 100);
+    CHECK_EQ(first.body["charged"], 100);
+    CHECK_EQ(first.body["balance"], 900);
+    CHECK_EQ(first.body["next_price"], 200);
+    CHECK_EQ(first.body["replayed"], false);
+    CHECK_EQ(first.body["max_slots"], 5);
+    CHECK_EQ(first.body["used"], 0);
+    CHECK_EQ(first.body["available"], 4);
+
+    const auto second = UnlockSlot(owner, "unlock-5");
+    REQUIRE(second.status == 200);
+    CHECK_EQ(second.body["slots"], 5);
+    CHECK_EQ(second.body["price"], 200);
+    CHECK_EQ(second.body["charged"], 200);
+    CHECK_EQ(second.body["balance"], 700);
+    CHECK(second.body["next_price"].is_null());
+
+    const auto maxed = UnlockSlot(owner, "unlock-6");
+    REQUIRE(maxed.status == 409);
+    CHECK_EQ(maxed.body["error"], "slots_full");
+    CHECK_EQ(maxed.body["slots"], 5);
+    CHECK_EQ(maxed.body["max_slots"], 5);
+
+    CHECK(LedgerAmounts(owner.username) == std::vector<int>({-100, -200}));
+
+    const auto slots = Curl("GET", kSlotsPath, owner.cookies, "");
+    REQUIRE(slots.status == 200);
+    CHECK_EQ(slots.body["slots"], 5);
+    CHECK_EQ(slots.body["used"], 0);
+    CHECK_EQ(slots.body["available"], 5);
+    CHECK(slots.body["next_price"].is_null());
+
+    for (int i = 0; i < 5; ++i) {
+        NewDeck(owner, DeckPayload("unlocked " + std::to_string(i)));
+    }
+    CHECK_EQ(PostDeck(owner, DeckPayload("unlocked 6")).status, 409);
+}
+
+TEST_CASE("deck controller: a replayed unlock charges once and returns the state") {
+    DeckTestServer server;
+    const TestUser owner = RegisterUser("unlock_replay");
+    SetBalance(owner.username, 500);
+
+    const auto first = UnlockSlot(owner, "replay-1");
+    REQUIRE(first.status == 200);
+    CHECK_EQ(first.body["slots"], 4);
+    CHECK_EQ(first.body["charged"], 100);
+    CHECK_EQ(first.body["balance"], 400);
+    CHECK_EQ(first.body["replayed"], false);
+
+    const auto replay = UnlockSlot(owner, "replay-1");
+    REQUIRE(replay.status == 200);
+    CHECK_EQ(replay.body["slots"], 4);
+    CHECK_EQ(replay.body["price"], 100);
+    CHECK_EQ(replay.body["charged"], 0);
+    CHECK_EQ(replay.body["balance"], 400);
+    CHECK_EQ(replay.body["replayed"], true);
+
+    CHECK(LedgerAmounts(owner.username) == std::vector<int>({-100}));
+}
+
+TEST_CASE("deck controller: concurrent retries of one unlock charge once") {
+    DeckTestServer server;
+    const TestUser owner = RegisterUser("unlock_race");
+    SetBalance(owner.username, 500);
+
+    TestHttpResponse first;
+    TestHttpResponse second;
+    std::thread a([&] { first = UnlockSlot(owner, "race-1"); });
+    std::thread b([&] { second = UnlockSlot(owner, "race-1"); });
+    a.join();
+    b.join();
+
+    REQUIRE(first.status == 200);
+    REQUIRE(second.status == 200);
+    CHECK_EQ(first.body["slots"], 4);
+    CHECK_EQ(second.body["slots"], 4);
+    CHECK_EQ(first.body["charged"].get<int>() + second.body["charged"].get<int>(),
+             100);
+    CHECK(first.body["replayed"].get<bool>() != second.body["replayed"].get<bool>());
+    CHECK(LedgerAmounts(owner.username) == std::vector<int>({-100}));
+}
+
+TEST_CASE("deck controller: an unlock without enough Blanks adds no slot") {
+    DeckTestServer server;
+    const TestUser owner = RegisterUser("unlock_poor");
+    SetBalance(owner.username, 50);
+
+    const auto poor = UnlockSlot(owner, "poor-1");
+    REQUIRE(poor.status == 402);
+    CHECK_EQ(poor.body["error"], "insufficient_blanks");
+    CHECK_EQ(poor.body["balance"], 50);
+    CHECK_EQ(poor.body["price"], 100);
+    CHECK_EQ(poor.body["slots"], 3);
+
+    CHECK(LedgerAmounts(owner.username).empty());
+
+    const auto slots = Curl("GET", kSlotsPath, owner.cookies, "");
+    REQUIRE(slots.status == 200);
+    CHECK_EQ(slots.body["slots"], 3);
+    CHECK_EQ(slots.body["available"], 3);
+}
+
+TEST_CASE("deck controller: unlock needs a session, a full member and a request id") {
+    DeckTestServer server;
+    const TestUser owner = RegisterUser("unlock_auth");
+    SetBalance(owner.username, 1000);
+
+    const auto anonymous = Curl("POST", "/decks/slots/unlock", "", "",
+                                "-H 'X-Request-Id: anon-1' ");
+    CHECK_EQ(anonymous.status, 401);
+
+    const TestUser guest = MakeGuest();
+    const auto guest_unlock = UnlockSlot(guest, "guest-1");
+    CHECK_EQ(guest_unlock.status, 403);
+    CHECK_EQ(guest_unlock.body["error"], "guest");
+
+    const TestUser unverified = RegisterUnverified("unlock_unverified");
+    const auto unverified_unlock = UnlockSlot(unverified, "unverified-1");
+    CHECK_EQ(unverified_unlock.status, 403);
+    CHECK_EQ(unverified_unlock.body["error"], "guest");
+
+    const auto no_header = Curl("POST", "/decks/slots/unlock", owner.cookies, "");
+    CHECK_EQ(no_header.status, 400);
+    CHECK_EQ(no_header.body["error"], "request_id");
+
+    CHECK(LedgerAmounts(owner.username).empty());
+    const auto slots = Curl("GET", kSlotsPath, owner.cookies, "");
+    REQUIRE(slots.status == 200);
+    CHECK_EQ(slots.body["slots"], 3);
 }
 
 TEST_CASE("deck controller: private and friends-only decks are invisible to a stranger") {

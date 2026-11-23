@@ -117,6 +117,11 @@ int QueryInt(AppRequest* req, std::string_view key, int fallback) {
     return value;
 }
 
+/** @brief The `X-Request-Id` header, empty when absent. */
+std::string RequestId(AppRequest* req) {
+    return std::string(req->getHeader("x-request-id"));
+}
+
 /** @brief `name` with " (copy)" appended inside the 64-character limit. */
 std::string CopyName(const std::string& name) {
     constexpr std::size_t kSuffix = 7;  // " (copy)"
@@ -154,6 +159,9 @@ void DeckController::RegisterRoutes(HttpRouter& router) {
     });
     router.Get("/decks/slots", [this](AppResponse* res, AppRequest* req) {
         HandleSlots(res, req);
+    });
+    router.Post("/decks/slots/unlock", [this](AppResponse* res, AppRequest* req) {
+        HandleUnlockSlot(res, req);
     });
     router.Get("/decks/shared/:code", [this](AppResponse* res, AppRequest* req) {
         HandleSharedGet(res, req);
@@ -837,10 +845,48 @@ void DeckController::HandleSharedCopy(AppResponse* res, AppRequest* req) {
 void DeckController::HandleSlots(AppResponse* res, AppRequest* req) {
     auto viewer = RequireViewer(res, req, true);
     if (!viewer) return;
+    WriteSlotState(res, *viewer);
+}
 
-    auto slots = store_.Slots(viewer->user_id);
+void DeckController::WriteSlotState(AppResponse* res, const Viewer& viewer) {
+    auto slots = store_.Slots(viewer.user_id);
     if (!slots) {
         WriteStoreError(res, slots.error());
+        return;
+    }
+    auto used = store_.Used(viewer.user_id);
+    if (!used) {
+        WriteStoreError(res, used.error());
+        return;
+    }
+
+    // INFO: the server owns the price (design D3), so the client never keeps
+    //       its own copy of it.
+    const int next_price = uni::decks::NextSlotPrice(*slots);
+    WriteJson(res, "200 OK",
+              json{{"used", *used},
+                   {"available", std::max(0, *slots - *used)},
+                   {"slots", *slots},
+                   {"max_slots", uni::decks::kMaxDeckSlots},
+                   {"next_price",
+                    next_price > 0 ? json(next_price) : json(nullptr)}});
+}
+
+void DeckController::HandleUnlockSlot(AppResponse* res, AppRequest* req) {
+    auto viewer = RequireViewer(res, req, true);
+    if (!viewer) return;
+
+    const std::string request_id = RequestId(req);
+    if (request_id.empty()
+        || request_id.size() > uni::decks::kMaxRequestIdLength) {
+        WriteError(res, "400 Bad Request", "request_id",
+                   "x-request-id is required and must be short");
+        return;
+    }
+
+    auto unlocked = store_.UnlockSlot(viewer->user_id, request_id);
+    if (!unlocked) {
+        WriteStoreError(res, unlocked.error());
         return;
     }
     auto used = store_.Used(viewer->user_id);
@@ -848,18 +894,42 @@ void DeckController::HandleSlots(AppResponse* res, AppRequest* req) {
         WriteStoreError(res, used.error());
         return;
     }
+    const uni::decks::SlotUnlockResult& result = *unlocked;
 
-    // INFO: slot 4 costs 100 Blanks and slot 5 costs 200 (design D3). The
-    //       price is served here so the client never keeps its own copy.
-    json next_price = nullptr;
-    if (*slots < uni::decks::kMaxDeckSlots) {
-        const int step = *slots - uni::decks::kDefaultDeckSlots;
-        next_price = step <= 0 ? 100 : 200;
+    if (result.status == uni::decks::SlotUnlockStatus::kInsufficient) {
+        WriteJson(res, "402 Payment Required",
+                  json{{"error", "insufficient_blanks"},
+                       {"detail", "not enough Blanks for the next deck slot"},
+                       {"balance", result.balance},
+                       {"price", result.price},
+                       {"next_price", result.price},
+                       {"slots", result.slots}});
+        return;
     }
+    if (result.status == uni::decks::SlotUnlockStatus::kMaxSlots) {
+        WriteJson(res, "409 Conflict",
+                  json{{"error", "slots_full"},
+                       {"detail", "all deck slots are already unlocked"},
+                       {"slots", result.slots},
+                       {"max_slots", uni::decks::kMaxDeckSlots}});
+        return;
+    }
+    if (result.status == uni::decks::SlotUnlockStatus::kNoAccount) {
+        WriteError(res, "403 Forbidden", "guest",
+                   "a verified account is required");
+        return;
+    }
+
+    const int next_price = uni::decks::NextSlotPrice(result.slots);
     WriteJson(res, "200 OK",
-              json{{"used", *used},
-                   {"available", std::max(0, *slots - *used)},
-                   {"slots", *slots},
+              json{{"slots", result.slots},
+                   {"used", *used},
+                   {"available", std::max(0, result.slots - *used)},
                    {"max_slots", uni::decks::kMaxDeckSlots},
-                   {"next_price", next_price}});
+                   {"next_price",
+                    next_price > 0 ? json(next_price) : json(nullptr)},
+                   {"price", result.price},
+                   {"charged", result.charged},
+                   {"balance", result.balance},
+                   {"replayed", result.replayed}});
 }

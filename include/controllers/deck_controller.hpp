@@ -125,6 +125,9 @@ private:
     uni::decks::DeckAvailability AvailabilityOf(
         const uni::decks::DeckRow& deck, const std::string& username) const;
 
+    /** @brief Write the slot state the unlock dialog needs. */
+    void WriteSlotState(AppResponse* res, const Viewer& viewer);
+
     /** @brief Write the 403 missing-mods answer. */
     static void WriteMissingMods(AppResponse* res,
                                  const uni::decks::DeckAvailability& availability);
@@ -187,6 +190,8 @@ private:
     void HandleSharedCopy(AppResponse* res, AppRequest* req);
     /** @brief Handler for `GET /decks/slots`. */
     void HandleSlots(AppResponse* res, AppRequest* req);
+    /** @brief Handler for `POST /decks/slots/unlock`. */
+    void HandleUnlockSlot(AppResponse* res, AppRequest* req);
 
     uni::decks::DeckStore& store_;
     AvailabilityProvider   available_mods_;

@@ -405,45 +405,73 @@ Result<int> DeckStore::Used(int user_id) const {
     return (*row)->GetOr<int>("used", 0);
 }
 
-VoidResult DeckStore::UnlockSlot(int user_id, int price, const std::string& request_id) {
+Result<SlotUnlockResult> DeckStore::UnlockSlot(int user_id,
+                                              const std::string& request_id) {
     if (user_id <= 0) {
         return std::unexpected(Error::InvalidInput("slot owner must be a user id"));
     }
-    if (price < 0) {
-        return std::unexpected(Error::InvalidInput("slot price must not be negative"));
-    }
-    if (request_id.empty()) {
-        return std::unexpected(Error::InvalidInput("slot unlock needs a request id"));
+    if (request_id.empty() || request_id.size() > kMaxRequestIdLength) {
+        return std::unexpected(
+            Error::InvalidInput("slot unlock needs a short request id"));
     }
 
-    return db_.RunInTxn([this, user_id, price, request_id](Database&) -> VoidResult {
-        auto row = db_.QueryOne(
-            "SELECT slots, last_request_id FROM user_deck_slots WHERE user_id = ?;",
-            {user_id});
-        if (!row) return std::unexpected(row.error());
+    // INFO: one RunInTxn runs wholly on the DB worker, so the ledger replay
+    //       check, the balance read, the charge and the slot increment cannot
+    //       interleave with another writer. The ledger row is the idempotency
+    //       key, exactly as `EconomyService::Buy` uses it.
+    return db_.RunInTxn(
+               [this, user_id, request_id](Database&) -> Result<SlotUnlockResult> {
+        auto user = db_.QueryOne("SELECT cash_balance FROM users WHERE id = ?;",
+                                 {user_id});
+        if (!user) return std::unexpected(user.error());
+        if (!user->has_value()) return SlotUnlockResult{SlotUnlockStatus::kNoAccount};
 
-        const int now = NowSeconds();
-        if (row->has_value()) {
-            const std::string last = (*row)->GetOr<std::string>("last_request_id", "");
-            if (!last.empty() && last == request_id) return {};
-            const int slots = (*row)->Get<int>("slots");
-            if (slots >= kMaxDeckSlots) {
-                return std::unexpected(Error::Conflict("all deck slots are already unlocked"));
-            }
-            auto update = db_.Exec(
-                "UPDATE user_deck_slots SET slots = ?, last_price = ?, "
-                "last_request_id = ? WHERE user_id = ?;",
-                {slots + 1, price, request_id, user_id});
-            if (!update) return std::unexpected(update.error());
-            return {};
+        const std::int64_t balance = (*user)->GetOr<int>("cash_balance", 0);
+
+        auto slots = Slots(user_id);
+        if (!slots) return std::unexpected(slots.error());
+        const int unlocked = *slots;
+
+        auto ledger = db_.QueryOne(
+            "SELECT amount FROM cash_ledger WHERE user_id = ? AND source = ? "
+            "AND ref = ?;",
+            {user_id, "deck_slot", request_id});
+        if (!ledger) return std::unexpected(ledger.error());
+        if (ledger->has_value()) {
+            const int paid = -(*ledger)->Get<int>("amount");
+            return SlotUnlockResult{SlotUnlockStatus::kOk, unlocked, paid, 0,
+                                    balance, true};
         }
 
-        auto insert = db_.Exec(
-            "INSERT INTO user_deck_slots (user_id, slots, last_price, last_request_id) "
-            "VALUES (?, ?, ?, ?);",
-            {user_id, kDefaultDeckSlots + 1, price, request_id});
-        if (!insert) return std::unexpected(insert.error());
-        return {};
+        const int price = NextSlotPrice(unlocked);
+        if (price <= 0) {
+            return SlotUnlockResult{SlotUnlockStatus::kMaxSlots, unlocked, 0, 0,
+                                    balance};
+        }
+        if (balance < price) {
+            return SlotUnlockResult{SlotUnlockStatus::kInsufficient, unlocked,
+                                    price, 0, balance};
+        }
+
+        auto charge = db_.Exec(
+            "INSERT INTO cash_ledger (user_id, amount, source, ref, created_at) "
+            "VALUES (?, ?, 'deck_slot', ?, ?);",
+            {user_id, -price, request_id, NowSeconds()});
+        if (!charge) return std::unexpected(charge.error());
+
+        auto debit = db_.Exec(
+            "UPDATE users SET cash_balance = cash_balance - ? WHERE id = ?;",
+            {price, user_id});
+        if (!debit) return std::unexpected(debit.error());
+
+        auto increment = db_.Exec(
+            "INSERT INTO user_deck_slots (user_id, slots) VALUES (?, ?) "
+            "ON CONFLICT(user_id) DO UPDATE SET slots = excluded.slots;",
+            {user_id, unlocked + 1});
+        if (!increment) return std::unexpected(increment.error());
+
+        return SlotUnlockResult{SlotUnlockStatus::kOk, unlocked + 1, price, price,
+                                balance - price};
     }).get();
 }
 

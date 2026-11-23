@@ -4,6 +4,8 @@
 #include <nlohmann/json.hpp>
 #include <result.hpp>
 
+#include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -27,6 +29,49 @@ inline constexpr int kDefaultDeckSlots = 3;
 inline constexpr int kMaxDeckSlots = 5;
 inline constexpr int kMaxDeckNameLength = 64;
 inline constexpr int kMaxDeckDescriptionLength = 500;
+inline constexpr std::size_t kMaxRequestIdLength = 128;
+
+/**
+ * @brief Price in Blanks of the slot after `unlocked_slots`.
+ *
+ * Slot 4 costs 100 Blanks and slot 5 costs 200 (design D3). Zero means there
+ * is no slot left to buy. The server owns this number: the client never sends
+ * a price and the store never trusts one.
+ */
+constexpr int NextSlotPrice(int unlocked_slots) {
+    if (unlocked_slots == kDefaultDeckSlots) return 100;
+    if (unlocked_slots == kDefaultDeckSlots + 1) return 200;
+    return 0;
+}
+
+/**
+ * @brief How an unlock ended.
+ *
+ * `kInsufficient` and `kMaxSlots` are ordinary outcomes, not failures: the
+ * route answers them with the balance and price the caller needs.
+ */
+enum class SlotUnlockStatus {
+    kOk,
+    kInsufficient,
+    kMaxSlots,
+    kNoAccount,
+};
+
+/**
+ * @struct SlotUnlockResult
+ * @brief The slot state after an unlock attempt and what it charged.
+ *
+ * `price` is the list price of the next slot, `charged` is what this call took
+ * (0 on a replay) and `balance` is the balance after it.
+ */
+struct SlotUnlockResult {
+    SlotUnlockStatus status   = SlotUnlockStatus::kOk;
+    int              slots    = 0;
+    int              price    = 0;
+    int              charged  = 0;
+    std::int64_t     balance  = 0;
+    bool             replayed = false;
+};
 
 /** @brief True for the closed set `private`, `friends`, `public`. */
 bool IsValidDeckVisibility(const std::string& visibility);
@@ -126,14 +171,19 @@ public:
     Result<int> Used(int user_id) const;
 
     /**
-     * @brief Unlocks the next slot and records the price paid.
+     * @brief Unlocks the next slot with Blanks, in one transaction.
      *
-     * Idempotent by `request_id`: a repeated call with the same id reports
-     * success without unlocking or charging again. The economy ledger is wired
-     * in a later task; this store records the unlock and its price so a retry
-     * can be recognised in the meantime.
+     * The price comes from `NextSlotPrice`, never from the caller. The charge
+     * is a `cash_ledger` row under source `deck_slot` with `request_id` as its
+     * ref, so the ledger's `UNIQUE(user_id, source, ref)` makes a retry a
+     * replay: it returns the stored state and charges nothing. The balance
+     * change and the slot increment commit with that row or not at all.
+     *
+     * @return The slot state after the attempt, or an error for a database
+     *         failure or an invalid request id.
      */
-    VoidResult UnlockSlot(int user_id, int price, const std::string& request_id);
+    Result<SlotUnlockResult> UnlockSlot(int user_id,
+                                        const std::string& request_id);
 
     /**
      * @brief Returns the deck's share code, minting one when absent.

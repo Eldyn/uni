@@ -21,6 +21,8 @@ constexpr int kStranger = 900103;
 
 void CleanupRows() {
     Database& db = Database::Get();
+    (void)db.Exec("DELETE FROM cash_ledger WHERE user_id IN (?, ?, ?);",
+                  {kOwner, kFriend, kStranger});
     (void)db.Exec("DELETE FROM user_decks WHERE owner_user_id IN (?, ?, ?);",
                   {kOwner, kFriend, kStranger});
     (void)db.Exec("DELETE FROM user_deck_slots WHERE user_id IN (?, ?, ?);",
@@ -31,11 +33,11 @@ void CleanupRows() {
                   {kOwner, kFriend, kStranger});
 }
 
-void InsertUser(int id, const std::string& username) {
+void InsertUser(int id, const std::string& username, int cash_balance = 0) {
     auto inserted = Database::Get().Exec(
-        "INSERT INTO users (id, username, pass_hash, salt, email) "
-        "VALUES (?, ?, 'hash', 'salt', ?);",
-        {id, username, username + "@deck.test"});
+        "INSERT INTO users (id, username, pass_hash, salt, email, cash_balance) "
+        "VALUES (?, ?, 'hash', 'salt', ?, ?);",
+        {id, username, username + "@deck.test", cash_balance});
     REQUIRE(inserted.has_value());
 }
 
@@ -64,7 +66,7 @@ struct DeckFixture {
     DeckFixture() {
         REQUIRE(Database::Get().RunMigrations().has_value());
         CleanupRows();
-        InsertUser(kOwner, "deck_test_owner");
+        InsertUser(kOwner, "deck_test_owner", 1000);
         InsertUser(kFriend, "deck_test_friend");
         InsertUser(kStranger, "deck_test_stranger");
     }
@@ -97,24 +99,51 @@ TEST_CASE("slots: unlock raises the count to five and is idempotent") {
     DeckFixture fixture;
     DeckStore store;
 
-    REQUIRE(store.UnlockSlot(kOwner, 100, "unlock-1").has_value());
+    auto first = store.UnlockSlot(kOwner, "unlock-1");
+    REQUIRE(first.has_value());
+    CHECK(first->status == uni::decks::SlotUnlockStatus::kOk);
+    CHECK(first->slots == 4);
+    CHECK(first->price == 100);
+    CHECK(first->charged == 100);
+    CHECK(first->balance == 900);
+    CHECK_FALSE(first->replayed);
     CHECK(store.Slots(kOwner).value() == 4);
 
-    REQUIRE(store.UnlockSlot(kOwner, 100, "unlock-1").has_value());
-    CHECK(store.Slots(kOwner).value() == 4);
+    auto replay = store.UnlockSlot(kOwner, "unlock-1");
+    REQUIRE(replay.has_value());
+    CHECK(replay->status == uni::decks::SlotUnlockStatus::kOk);
+    CHECK(replay->slots == 4);
+    CHECK(replay->price == 100);
+    CHECK(replay->charged == 0);
+    CHECK(replay->balance == 900);
+    CHECK(replay->replayed);
 
-    REQUIRE(store.UnlockSlot(kOwner, 200, "unlock-2").has_value());
-    CHECK(store.Slots(kOwner).value() == 5);
+    auto second = store.UnlockSlot(kOwner, "unlock-2");
+    REQUIRE(second.has_value());
+    CHECK(second->status == uni::decks::SlotUnlockStatus::kOk);
+    CHECK(second->slots == 5);
+    CHECK(second->price == 200);
+    CHECK(second->charged == 200);
+    CHECK(second->balance == 700);
 
-    auto receipt = Database::Get().QueryOne(
-        "SELECT last_price FROM user_deck_slots WHERE user_id = ?;", {kOwner});
-    REQUIRE(receipt.has_value());
-    REQUIRE(receipt->has_value());
-    CHECK((*receipt)->Get<int>("last_price") == 200);
+    auto ledger = Database::Get().Query(
+        "SELECT amount, source, ref FROM cash_ledger WHERE user_id = ? "
+        "ORDER BY id;",
+        {kOwner});
+    REQUIRE(ledger.has_value());
+    REQUIRE(ledger->size() == 2);
+    CHECK((*ledger)[0].Get<int>("amount") == -100);
+    CHECK((*ledger)[0].Get<std::string>("source") == "deck_slot");
+    CHECK((*ledger)[0].Get<std::string>("ref") == "unlock-1");
+    CHECK((*ledger)[1].Get<int>("amount") == -200);
+    CHECK((*ledger)[1].Get<std::string>("ref") == "unlock-2");
 
-    auto sixth = store.UnlockSlot(kOwner, 200, "unlock-3");
-    REQUIRE_FALSE(sixth.has_value());
-    CHECK(sixth.error().code == Error::Code::kConflict);
+    auto sixth = store.UnlockSlot(kOwner, "unlock-3");
+    REQUIRE(sixth.has_value());
+    CHECK(sixth->status == uni::decks::SlotUnlockStatus::kMaxSlots);
+    CHECK(sixth->slots == 5);
+    CHECK(sixth->charged == 0);
+    CHECK(sixth->balance == 700);
 
     for (int i = 0; i < 5; ++i) {
         REQUIRE(store.Create(kOwner, MakeDeck("Deck " + std::to_string(i))).has_value());
@@ -124,11 +153,34 @@ TEST_CASE("slots: unlock raises the count to five and is idempotent") {
     CHECK(overflow.error().code == Error::Code::kConflict);
 }
 
+TEST_CASE("slots: an unlock with too few Blanks adds no slot and charges nothing") {
+    DeckFixture fixture;
+    DeckStore store;
+    REQUIRE(Database::Get()
+                .Exec("UPDATE users SET cash_balance = 50 WHERE id = ?;", {kOwner})
+                .has_value());
+
+    auto poor = store.UnlockSlot(kOwner, "unlock-poor");
+    REQUIRE(poor.has_value());
+    CHECK(poor->status == uni::decks::SlotUnlockStatus::kInsufficient);
+    CHECK(poor->slots == uni::decks::kDefaultDeckSlots);
+    CHECK(poor->price == 100);
+    CHECK(poor->charged == 0);
+    CHECK(poor->balance == 50);
+    CHECK(store.Slots(kOwner).value() == uni::decks::kDefaultDeckSlots);
+
+    auto ledger = Database::Get().QueryOne(
+        "SELECT COUNT(*) AS rows FROM cash_ledger WHERE user_id = ?;", {kOwner});
+    REQUIRE(ledger.has_value());
+    REQUIRE(ledger->has_value());
+    CHECK((*ledger)->Get<int>("rows") == 0);
+}
+
 TEST_CASE("slots: unlock rejects an empty request id") {
     DeckFixture fixture;
     DeckStore store;
 
-    auto result = store.UnlockSlot(kOwner, 100, "");
+    auto result = store.UnlockSlot(kOwner, "");
     REQUIRE_FALSE(result.has_value());
     CHECK(result.error().code == Error::Code::kInvalidInput);
     CHECK(store.Slots(kOwner).value() == uni::decks::kDefaultDeckSlots);
@@ -148,7 +200,7 @@ TEST_CASE("slots: delete frees the slot and keeps the unlock") {
     CHECK(store.Create(kOwner, MakeDeck("Four")).has_value());
     CHECK(store.Used(kOwner).value() == 3);
 
-    REQUIRE(store.UnlockSlot(kOwner, 100, "unlock-delete").has_value());
+    REQUIRE(store.UnlockSlot(kOwner, "unlock-delete").has_value());
     CHECK(store.Slots(kOwner).value() == 4);
 }
 
@@ -519,8 +571,8 @@ TEST_CASE("share: codes are unique across decks") {
     DeckFixture fixture;
     DeckStore store;
 
-    REQUIRE(store.UnlockSlot(kOwner, 100, "share-1").has_value());
-    REQUIRE(store.UnlockSlot(kOwner, 200, "share-2").has_value());
+    REQUIRE(store.UnlockSlot(kOwner, "share-1").has_value());
+    REQUIRE(store.UnlockSlot(kOwner, "share-2").has_value());
 
     std::vector<std::string> codes;
     for (int i = 0; i < 5; ++i) {
