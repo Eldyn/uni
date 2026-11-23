@@ -85,7 +85,9 @@ out vec4 fragColor;
 
 const float PALETTE_EPSILON = 0.2;
 const float DITHER_SCALE = 0.5;
-const float CORNER_SHARE = 0.12;
+/** The glow uses a 4x4 cell instead of the field lines 8x8. */
+const float GLOW_DITHER_SCALE = 1.0;
+const float CORNER_SHARE = 0.0;
 const float EDGE_OUTLINE_SHARE = 0.34;
 const float TRAIL_MIN_FLIP = 0.02;
 const float TRAIL_RIM_SHARE = 0.07;
@@ -304,6 +306,7 @@ void main() {
 	}
 
 	float threshold = bayer4(floor(pixel * DITHER_SCALE)) + 0.0001;
+	float glowThreshold = bayer4(floor(pixel * GLOW_DITHER_SCALE)) + 0.0001;
 	float field = fieldLineShare(pixel) * (1.0 - rectCovered) * (1.0 - uShade);
 	float lineHint = step(threshold, field);
 	float glowT = holeGlowT(pixel) * (1.0 - rectCovered);
@@ -311,8 +314,8 @@ void main() {
 	float midShare = glowT * GLOW_MID_SHARE * strength;
 	float hintShare = smoothstep(0.55, 1.0, glowT) * GLOW_HINT_SHARE * strength;
 	float glowLevel = midShare + hintShare;
-	float midLit = step(threshold, min(glowLevel, 0.999));
-	float hintLit = step(threshold, max(glowLevel - 1.0, 0.0));
+	float midLit = step(glowThreshold, min(glowLevel, 0.999));
+	float hintLit = step(glowThreshold, max(glowLevel - 1.0, 0.0));
 
 	vec3 colour = uBase;
 	if (midLit > 0.5) colour = uMid;
