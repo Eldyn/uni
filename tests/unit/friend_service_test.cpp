@@ -15,6 +15,15 @@ struct FriendFixture {
     FriendFixture() {
         REQUIRE(Database::Get().RunMigrations().has_value());
         CleanupTestRows();
+        // INFO: a friend request only targets a real account, so the fixture
+        //       has to create the pair it talks about.
+        for (const char* name : {"friend_test_alice", "friend_test_bob"}) {
+            auto insert = Database::Get().Exec(
+                "INSERT OR IGNORE INTO users (username, pass_hash, salt, email) "
+                "VALUES (?, 'h', 's', ?);",
+                {std::string(name), std::string(name) + "@example.test"});
+            REQUIRE(insert.has_value());
+        }
     }
     ~FriendFixture() { CleanupTestRows(); }
 };

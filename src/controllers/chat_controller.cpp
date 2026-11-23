@@ -8,6 +8,7 @@
 #include <common/ws.hpp>
 #include <common/payloads.hpp>
 #include <common/env.hpp>
+#include <services/auth_service.hpp>
 #include <optional>
 
 using json = nlohmann::json;
@@ -104,6 +105,14 @@ void ChatController::HandleChatSend(WsContext ctx, const json& message) {
                                request_id);
         return;
     }
+    // INFO: a guest gets a fresh name on every session, so the per-username
+    //       bucket is free to reset. Guests share an IP bucket on top of it.
+    if (username.starts_with("Guest#") &&
+        !chat_service_.AllowSend("ip:" + ctx.socket_data->ip)) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code, contract::ErrorCode::kRateLimited,
+                               request_id);
+        return;
+    }
 
     if (payload_res->channel == kGlobalChatTopic) {
         chat_service_.PostGlobalMessage(username, payload_res->message);
@@ -134,6 +143,13 @@ void ChatController::HandleChatSend(WsContext ctx, const json& message) {
     }
 
     if (payload_res->channel == "dm") {
+        // INFO: Guests rotate identity per session, so a DM from a guest is
+        //       unsolicited mail from an unaccountable name.
+        if (username.starts_with("Guest#")) {
+            broadcaster_.SendError(ctx.socket, ctx.op_code, contract::ErrorCode::kInvalidPayload,
+                                   request_id, "Verify your email to send direct messages");
+            return;
+        }
         if (!payload_res->target.has_value()) {
             broadcaster_.SendError(ctx.socket, ctx.op_code, contract::ErrorCode::kInvalidPayload,
                                    request_id, "Missing DM target");
