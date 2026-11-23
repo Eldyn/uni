@@ -31,7 +31,7 @@
 
 	// The Shop space's screens share one tab strip; its tabs already name the
 	// screen on the phone layout, so the title there would only crowd them.
-	const SHOP_SPACE_SCREENS = new Set(["shop", "collection", "workshop"]);
+	const SHOP_SPACE_SCREENS = new Set(["shop", "collection", "workshop", "decks"]);
 
 	const title = $derived(SCREEN_TITLES[storeNavigation.current]?.() ?? "");
 	const isShopSpace = $derived(SHOP_SPACE_SCREENS.has(storeNavigation.current));

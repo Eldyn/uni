@@ -1,7 +1,7 @@
-<!-- The Shop space's three tabs: Shop, My Collection and the Workshop. They
-     replace the old two-way title swap, so every tab stays one click away.
-     Wide layouts show the full label; the phone bottom-bar layout shows the
-     icon and a three-letter mark instead (SHP / COL / WRK). -->
+<!-- The Shop space's four tabs: Shop, My Collection, the Workshop and Decks.
+     They replace the old two-way title swap, so every tab stays one click
+     away. Wide layouts show the full label; the phone bottom-bar layout shows
+     the icon and a three-letter mark instead (SHP / COL / WRK / DCK). -->
 <script lang="ts">
 	import { storeNavigation, pathForScreen } from "$stores/navigation.svelte";
 	import type { AppScreen } from "$stores/navigation.svelte";
@@ -35,6 +35,12 @@
 			label: m.shop_space_tab_workshop({}, { locale }),
 			mark: m.shop_space_mark_workshop({}, { locale }),
 			icon: "pixelart-icons-font-box"
+		},
+		{
+			screen: "decks",
+			label: m.shop_space_tab_decks({}, { locale }),
+			mark: m.shop_space_mark_decks({}, { locale }),
+			icon: "pixelart-icons-font-grid-3x3"
 		}
 	]);
 
@@ -63,9 +69,11 @@
 <style>
 	.shop-space-tabs {
 		display: flex;
-		flex: none;
+		flex: 0 1 auto;
 		align-items: stretch;
 		gap: var(--space-1);
+		min-width: 0;
+		overflow-x: auto;
 	}
 
 	.shop-space-tab {
@@ -109,7 +117,7 @@
 		display: none;
 	}
 
-	/* Phone bottom-bar layout: three marks share the row with the identity
+	/* Phone bottom-bar layout: four marks share the row with the identity
 	   button, so the full labels give way to the icon and mark. */
 	@media (max-width: 767px) and (min-height: 600px) {
 		.shop-space-tab {

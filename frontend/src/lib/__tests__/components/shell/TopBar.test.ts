@@ -123,8 +123,8 @@ describe("TopBar", () => {
 		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("My Collection");
 	});
 
-	it.each(["shop", "collection", "workshop"])(
-		"shows the Shop space's three tabs on %s",
+	it.each(["shop", "collection", "workshop", "decks"])(
+		"shows the Shop space's four tabs on %s",
 		(current) => {
 			navState.current = current;
 			render(TopBar);
@@ -132,13 +132,15 @@ describe("TopBar", () => {
 			expect(screen.getByRole("link", { name: "Shop" })).toBeInTheDocument();
 			expect(screen.getByRole("link", { name: "My Collection" })).toBeInTheDocument();
 			expect(screen.getByRole("link", { name: "Workshop" })).toBeInTheDocument();
+			expect(screen.getByRole("link", { name: "Decks" })).toBeInTheDocument();
 		}
 	);
 
 	it.each([
 		{ from: "shop", name: "My Collection", target: "collection" },
 		{ from: "collection", name: "Workshop", target: "workshop" },
-		{ from: "workshop", name: "Shop", target: "shop" }
+		{ from: "workshop", name: "Decks", target: "decks" },
+		{ from: "decks", name: "Shop", target: "shop" }
 	])("moves $from to $target from the tab strip", async ({ from, name, target }) => {
 		navState.current = from;
 		vi.mocked(storeNavigation.goto).mockClear();
@@ -158,8 +160,8 @@ describe("TopBar", () => {
 		expect(tabs.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	});
 
-	it.each(["main", "decks"])("has no Shop space tabs on %s", (current) => {
-		navState.current = current;
+	it("has no Shop space tabs on main", () => {
+		navState.current = "main";
 		render(TopBar);
 		expect(screen.queryByRole("link", { name: "Workshop" })).not.toBeInTheDocument();
 	});

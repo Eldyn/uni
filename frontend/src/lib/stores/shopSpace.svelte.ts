@@ -6,14 +6,14 @@
  * section.
  */
 
-export type ShopSpaceTab = "shop" | "collection" | "workshop";
+export type ShopSpaceTab = "shop" | "collection" | "workshop" | "decks";
 export type ShopFeed = "home" | "new" | "popular" | "sale" | "cheapest" | "wishlist";
 export type CollectionSection =
 	"avatar" | "cards" | "board" | "rules" | "background" | "palettes" | "fx";
 
 export const SHOP_SPACE_STORAGE_KEY = "uni:shop-space-tab";
 
-const SHOP_SPACE_TABS: readonly ShopSpaceTab[] = ["shop", "collection", "workshop"];
+const SHOP_SPACE_TABS: readonly ShopSpaceTab[] = ["shop", "collection", "workshop", "decks"];
 
 function isShopSpaceTab(value: string | null): value is ShopSpaceTab {
 	return SHOP_SPACE_TABS.includes(value as ShopSpaceTab);

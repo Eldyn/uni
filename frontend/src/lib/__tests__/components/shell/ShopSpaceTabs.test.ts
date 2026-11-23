@@ -31,15 +31,16 @@ describe("ShopSpaceTabs", () => {
 	it("renders each tab with the notched pixel border", () => {
 		render(ShopSpaceTabs);
 
-		for (const name of ["Shop", "My Collection", "Workshop"]) {
+		for (const name of ["Shop", "My Collection", "Workshop", "Decks"]) {
 			expect(screen.getByRole("link", { name })).toHaveClass("pixel-bordered");
 		}
 	});
 
-	it("marks the Workshop WRK for the compact icon mode", () => {
+	it("marks the Workshop WRK and Decks DCK for the compact icon mode", () => {
 		render(ShopSpaceTabs);
 
 		expect(screen.getByText("WRK")).toBeInTheDocument();
+		expect(screen.getByText("DCK")).toBeInTheDocument();
 		expect(screen.getByText("SHP")).toBeInTheDocument();
 		expect(screen.getByText("COL")).toBeInTheDocument();
 	});
@@ -52,12 +53,19 @@ describe("ShopSpaceTabs", () => {
 		expect(screen.getByRole("link", { name: "Shop" })).not.toHaveAttribute("aria-current");
 	});
 
+	it("marks the Decks tab on the Decks screen", () => {
+		navState.current = "decks";
+		render(ShopSpaceTabs);
+
+		expect(screen.getByRole("link", { name: "Decks" })).toHaveAttribute("aria-current", "page");
+	});
+
 	it("switches tabs in place, without growing the history", async () => {
 		render(ShopSpaceTabs);
 
-		await fireEvent.click(screen.getByRole("link", { name: "Workshop" }));
+		await fireEvent.click(screen.getByRole("link", { name: "Decks" }));
 
-		expect(storeNavigation.goto).toHaveBeenCalledWith("workshop", { replace: true });
+		expect(storeNavigation.goto).toHaveBeenCalledWith("decks", { replace: true });
 	});
 });
 

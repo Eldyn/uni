@@ -1,0 +1,265 @@
+// The Decks store: request shapes for every route, the exact not-found body,
+// missing-mod ids, rate limiting, the unlock body and the slot reload.
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { StoreDecks, newDeckRequestId } from "$stores/decksStore.svelte";
+import type { DeckRow } from "$stores/decksStore.svelte";
+
+global.fetch = vi.fn();
+
+const DECK: DeckRow = {
+	deck_id: 7,
+	name: "Chaos Classic",
+	description: "Seven-zero stack.",
+	visibility: "private",
+	base_deck: "uni:classic",
+	mods: ["uni", "seven_zero"],
+	overrides: { cards: { "uni:seven": 4 }, settings: {} },
+	copy_of: null,
+	shared: false,
+	owned: true,
+	owner: "eldyn",
+	availability: { ok: true, missing_mods: [] },
+	created_s: 1_760_000_000,
+	updated_s: 1_760_000_100
+};
+
+function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+	return new Response(JSON.stringify(body), { status, headers });
+}
+
+function lastCall(): [string, RequestInit | undefined] {
+	const call = vi.mocked(fetch).mock.calls.at(-1);
+	if (!call) throw new Error("fetch was not called");
+	return [String(call[0]), call[1] as RequestInit | undefined];
+}
+
+describe("StoreDecks", () => {
+	let store: StoreDecks;
+
+	beforeEach(() => {
+		vi.resetAllMocks();
+		store = new StoreDecks();
+	});
+
+	it("lists every visible deck with the list limit", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ decks: [DECK] }));
+
+		const result = await store.listDecks();
+
+		const [url, init] = lastCall();
+		expect(url).toBe("/decks?limit=200");
+		expect(init?.method).toBe("GET");
+		expect(init?.credentials).toBe("include");
+		expect(result).toEqual({ ok: true, data: [DECK] });
+		expect(store.decks).toEqual([DECK]);
+		expect(store.status).toBe("ready");
+		expect(store.available).toBe(true);
+	});
+
+	it("reports an expired session as unauthorized", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(
+			jsonResponse({ error: "unauthorised", detail: "a session is required" }, 401)
+		);
+
+		const result = await store.listDecks();
+
+		expect(result.ok).toBe(false);
+		expect(store.status).toBe("unauthorized");
+	});
+
+	it("keeps the feature-off 404 distinct from a missing deck", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 404 }));
+
+		const result = await store.getDeck(7);
+
+		expect(result.ok).toBe(false);
+		if (!result.ok) expect(result.code).toBe("unavailable");
+		expect(store.available).toBe(false);
+	});
+
+	it("reads a deck and its code-shared twin from their routes", async () => {
+		vi.mocked(fetch)
+			.mockResolvedValueOnce(jsonResponse({ deck: DECK }))
+			.mockResolvedValueOnce(jsonResponse({ deck: { ...DECK, owned: false } }));
+
+		await store.getDeck(7);
+		expect(lastCall()[0]).toBe("/decks/7");
+
+		const shared = await store.getDeckByCode("ABCD2345");
+		expect(lastCall()[0]).toBe("/decks/shared/ABCD2345");
+		expect(shared.ok).toBe(true);
+		if (shared.ok) expect(shared.data.owned).toBe(false);
+	});
+
+	it("copies an owned deck and a code-shared deck with POST", async () => {
+		vi.mocked(fetch)
+			.mockResolvedValueOnce(jsonResponse({ deck: { ...DECK, deck_id: 8 } }))
+			.mockResolvedValueOnce(jsonResponse({ deck: { ...DECK, deck_id: 9, owned: true } }));
+
+		const first = await store.copyDeck(7);
+		expect(lastCall()[0]).toBe("/decks/7/copy");
+		expect(lastCall()[1]?.method).toBe("POST");
+		expect(first.ok && first.data.deck_id).toBe(8);
+
+		const second = await store.copySharedDeck("ABCD2345");
+		expect(lastCall()[0]).toBe("/decks/shared/ABCD2345/copy");
+		expect(second.ok && second.data.deck_id).toBe(9);
+	});
+
+	it("answers a hidden deck with the server's exact not-found body", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(
+			jsonResponse({ error: "not_found", detail: "deck not found" }, 404)
+		);
+
+		const result = await store.getDeck(7);
+
+		expect(result).toEqual({
+			ok: false,
+			code: "not_found",
+			detail: "deck not found",
+			status: 404
+		});
+	});
+
+	it("keeps the missing mod ids of a refused copy", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(
+			jsonResponse(
+				{
+					error: "missing_mods",
+					detail: "the deck needs mods this account does not own",
+					missing_mods: ["seven_zero", "draw_stacking"]
+				},
+				403
+			)
+		);
+
+		const result = await store.copyDeck(7);
+
+		expect(result.ok).toBe(false);
+		if (!result.ok) {
+			expect(result.code).toBe("missing_mods");
+			expect(result.missing_mods).toEqual(["seven_zero", "draw_stacking"]);
+		}
+	});
+
+	it("maps a full slot set and a refused payment", async () => {
+		vi.mocked(fetch)
+			.mockResolvedValueOnce(jsonResponse({ error: "slots_full", detail: "" }, 409))
+			.mockResolvedValueOnce(jsonResponse({ error: "insufficient_cash", detail: "" }, 402));
+
+		const full = await store.copyDeck(7);
+		const paid = await store.unlockSlot("req-1");
+
+		expect(full.ok).toBe(false);
+		if (!full.ok) expect(full.code).toBe("slots_full");
+		expect(paid.ok).toBe(false);
+		if (!paid.ok) expect(paid.code).toBe("insufficient_cash");
+	});
+
+	it("reads the Retry-After seconds of a 429", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(
+			jsonResponse({ error: "rate_limited", detail: "" }, 429, { "Retry-After": "12" })
+		);
+
+		const result = await store.getDeckByCode("ABCD2345");
+
+		expect(result.ok).toBe(false);
+		if (!result.ok) {
+			expect(result.code).toBe("rate_limited");
+			expect(result.retry_after_s).toBe(12);
+		}
+	});
+
+	it("reports an unlock route that is not there yet", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(
+			jsonResponse({ error: "not_implemented", detail: "" }, 501)
+		);
+
+		const result = await store.unlockSlot("req-1");
+
+		expect(result.ok).toBe(false);
+		if (!result.ok) expect(result.code).toBe("unavailable");
+	});
+
+	it("loads the slot counter and sends the unlock request id", async () => {
+		vi.mocked(fetch)
+			.mockResolvedValueOnce(
+				jsonResponse({
+					used: 2,
+					available: 1,
+					slots: 3,
+					max_slots: 5,
+					next_price: 100
+				})
+			)
+			.mockResolvedValueOnce(jsonResponse({}))
+			.mockResolvedValueOnce(
+				jsonResponse({
+					used: 2,
+					available: 2,
+					slots: 4,
+					max_slots: 5,
+					next_price: 200
+				})
+			);
+
+		const slots = await store.loadSlots();
+		expect(lastCall()[0]).toBe("/decks/slots");
+		expect(slots.ok && slots.data.next_price).toBe(100);
+
+		const unlocked = await store.unlockSlot("req-42");
+		const [url, init] = lastCall();
+		expect(url).toBe("/decks/slots");
+		expect(init?.method).toBe("GET");
+		expect(unlocked.ok).toBe(true);
+		expect(store.slots?.slots).toBe(4);
+
+		const unlockCall = vi.mocked(fetch).mock.calls[1];
+		expect(unlockCall[0]).toBe("/decks/slots/unlock");
+		expect(unlockCall[1]?.method).toBe("POST");
+		expect(unlockCall[1]?.body).toBe(JSON.stringify({ request_id: "req-42" }));
+	});
+
+	it("mints, revokes and deletes through their methods", async () => {
+		vi.mocked(fetch)
+			.mockResolvedValueOnce(jsonResponse({ deck_id: 7, share_code: "ABCD2345", shared: true }))
+			.mockResolvedValueOnce(jsonResponse({ deck_id: 7, shared: false }))
+			.mockResolvedValueOnce(jsonResponse({ deck_id: 7, deleted: true }));
+
+		const share = await store.mintShareCode(7);
+		expect(lastCall()[0]).toBe("/decks/7/share");
+		expect(lastCall()[1]?.method).toBe("POST");
+		expect(share.ok && share.data.share_code).toBe("ABCD2345");
+
+		await store.revokeShareCode(7);
+		expect(lastCall()[0]).toBe("/decks/7/share");
+		expect(lastCall()[1]?.method).toBe("DELETE");
+
+		store.decks = [DECK];
+		const deleted = await store.deleteDeck(7);
+		expect(lastCall()[0]).toBe("/decks/7");
+		expect(lastCall()[1]?.method).toBe("DELETE");
+		expect(deleted.ok).toBe(true);
+		expect(store.decks).toEqual([]);
+	});
+
+	it("clears every field on reset", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ decks: [DECK] }));
+		await store.listDecks();
+
+		store.reset();
+
+		expect(store.decks).toEqual([]);
+		expect(store.status).toBe("idle");
+		expect(store.failure).toBeNull();
+		expect(store.slots).toBeNull();
+		expect(store.slotsStatus).toBe("idle");
+	});
+
+	it("makes a bounded request id", () => {
+		const id = newDeckRequestId();
+		expect(id.length).toBeGreaterThan(0);
+		expect(id.length).toBeLessThanOrEqual(128);
+	});
+});

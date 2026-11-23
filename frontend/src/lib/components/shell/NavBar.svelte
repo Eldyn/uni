@@ -24,7 +24,7 @@
 
 	let { hasContext = false }: { hasContext?: boolean } = $props();
 
-	const SHOP_SPACE_SCREENS: AppScreen[] = ["shop", "collection", "workshop"];
+	const SHOP_SPACE_SCREENS: AppScreen[] = ["shop", "collection", "workshop", "decks"];
 
 	const DESTINATIONS = $derived<Destination[]>([
 		{
