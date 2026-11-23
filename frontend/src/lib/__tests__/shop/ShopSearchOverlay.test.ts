@@ -130,6 +130,12 @@ describe("ShopSearchOverlay", () => {
 		expect(rule).not.toMatch(/border:\s*2px solid/);
 		expect(rule).not.toMatch(/background:/);
 		expect(rule).toMatch(/min-height:\s*44px/);
+		expect(rule).toMatch(/display:\s*inline-flex/);
+		expect(rule).toMatch(/align-items:\s*center/);
+		expect(rule).toMatch(/justify-content:\s*center/);
+		expect(rule).toMatch(/line-height:\s*1;/);
+		expect(rule).toMatch(/padding:\s*var\(--space-2\)/);
+		expect(rule).not.toMatch(/vertical-align:/);
 		expect(css).toMatch(/\.search-chip:hover\s*\{[^}]*--pc-fill:\s*color-mix/);
 		expect(css).toMatch(
 			/\.search-chip\[aria-pressed="true"\]\s*\{[^}]*--pc-fill:\s*var\(--chip-colour\)/

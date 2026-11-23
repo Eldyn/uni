@@ -443,11 +443,15 @@
 	}
 
 	.search-chip {
+		display: inline-flex;
 		flex: none;
+		align-items: center;
+		justify-content: center;
 		min-height: 44px;
-		padding: 2px calc(var(--space-3) + 2px);
+		padding: var(--space-2) calc(var(--space-3) + 2px);
 		color: var(--chip-colour);
 		font-weight: 800;
+		line-height: 1;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
 		white-space: nowrap;
