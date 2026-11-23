@@ -18,6 +18,17 @@ function functionBody(source: string, name: string): string {
 	return source.slice(start, end === -1 ? source.length : end);
 }
 
+/** The declaration body of the first rule that starts with `selector`. */
+function ruleBody(source: string, selector: string): string {
+	const start = source.indexOf(selector);
+	expect(start).toBeGreaterThan(-1);
+	const open = source.indexOf("{", start);
+	const close = source.indexOf("}", open);
+	expect(open).toBeGreaterThan(-1);
+	expect(close).toBeGreaterThan(open);
+	return source.slice(open + 1, close);
+}
+
 /** A stand-in WebGL2 context: every method is a spy, so the tests can see the
  *  calls a real GPU would receive. */
 function fakeWebgl2() {
@@ -209,7 +220,7 @@ describe("ShopBackdrop", () => {
 		expect(names).not.toContain("uPixelSize");
 	});
 
-	it("falls back to the home colors in CSS when WebGL2 is missing", () => {
+	it("falls back to the base color in CSS when WebGL2 is missing", () => {
 		mockContext(null);
 
 		const { container } = render(ShopBackdrop, { props: {} });
@@ -217,9 +228,9 @@ describe("ShopBackdrop", () => {
 
 		const host = container.querySelector<HTMLElement>(".shop-backdrop");
 		const style = host?.getAttribute("style") ?? "";
-		expect(style).toContain("rgb(44, 53, 77)");
+		expect(style).toContain("rgb(22, 23, 29)");
+		expect(style).not.toContain("rgb(44, 53, 77)");
 		expect(style).not.toContain("gradient");
-		expect(style).not.toContain("rgb(22, 23, 29)");
 	});
 
 	it("sends dim as the dark cell share, clamped to the maximum", () => {
@@ -295,5 +306,79 @@ describe("ShopBackdrop resize handling", () => {
 		expect(functionBody(backdropSource, "dispose")).toContain(
 			'window.removeEventListener("resize"'
 		);
+	});
+});
+
+describe("ShopBackdrop pane anchoring", () => {
+	it("uses the base palette as the under-canvas color", () => {
+		expect(backdropSource).toContain("style:background-color={HOME_BACKGROUND_BASE_CSS}");
+	});
+
+	it("fixes the backdrop so scrolling never moves it off the pane", () => {
+		const rule = ruleBody(backdropSource, ".shop-backdrop");
+		expect(rule).toContain("position: fixed;");
+		expect(rule).toContain("z-index: 0;");
+		expect(rule).toContain("pointer-events: none;");
+	});
+
+	it("copies the pane rect onto the fixed host", () => {
+		const body = functionBody(backdropSource, "place");
+		expect(body).toContain("const pane = host?.parentElement;");
+		expect(body).toContain("const box = pane.getBoundingClientRect();");
+		for (const side of ["top", "left", "width", "height"]) {
+			expect(body).toContain(`host.style.${side} = `);
+		}
+	});
+
+	it("observes the pane, not the fixed host, for layout changes", () => {
+		const mounted = backdropSource.slice(backdropSource.indexOf("onMount("));
+		expect(mounted).toContain("resizeObserver.observe(pane)");
+		expect(mounted).not.toContain("resizeObserver.observe(host)");
+	});
+
+	it("places the host against the pane on mount", () => {
+		mockContext(fakeWebgl2().gl);
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+			top: 52,
+			left: 192,
+			right: 1280,
+			bottom: 800,
+			width: 1088,
+			height: 748
+		} as DOMRect);
+
+		const { container } = render(ShopBackdrop, { props: {} });
+		flushSync();
+
+		const host = container.querySelector<HTMLElement>(".shop-backdrop");
+		expect(host?.style.top).toBe("52px");
+		expect(host?.style.left).toBe("192px");
+		expect(host?.style.width).toBe("1088px");
+		expect(host?.style.height).toBe("748px");
+	});
+
+	it("fills the pane with the base fallback when WebGL2 is missing", () => {
+		mockContext(null);
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+			top: 52,
+			left: 192,
+			right: 1280,
+			bottom: 800,
+			width: 1088,
+			height: 748
+		} as DOMRect);
+
+		const { container } = render(ShopBackdrop, { props: {} });
+		flushSync();
+
+		const host = container.querySelector<HTMLElement>(".shop-backdrop");
+		expect(host?.style.width).toBe("1088px");
+		expect(host?.style.height).toBe("748px");
+		expect(host?.getAttribute("style")).toContain("rgb(22, 23, 29)");
+	});
+
+	it("stays hidden from assistive tech and pointer input", () => {
+		expect(backdropSource).toContain('aria-hidden="true"');
+		expect(ruleBody(backdropSource, ".shop-backdrop")).toContain("pointer-events: none;");
 	});
 });

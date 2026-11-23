@@ -1,12 +1,14 @@
 <!-- The Shop and My Collection backdrop: one WebGL2 canvas that paints a
      drifting lattice of card outlines in the two home colors, with the home
-     ordered dither on the home pixel grid (the dim prop is the share of dark
-     cells in the field), with alpha 1.0. The canvas has one pixel per dither
+     ordered dither on the home pixel grid (the dim prop fades the cards and
+     never the field), with alpha 1.0. The canvas has one pixel per dither
      cell and CSS scales it up, so the cost does not grow with DPR. It sits
      behind the screen, ignores pointer events, draws at most 20 frames per
      second, stops while the tab is hidden, and draws one still frame under
-     reduced motion or on a slow-update display. Without WebGL2 the flat hint
-     color of the host is the whole backdrop. -->
+     reduced motion or on a slow-update display. It is fixed over the pane's
+     measured rect, so it covers the whole pane at every scroll offset and
+     never paints over the shell chrome. Without WebGL2 the flat base color
+     of the host is the whole backdrop. -->
 <script lang="ts">
 	import { onDestroy, onMount } from "svelte";
 	import { BACKDROP_FRAGMENT_SOURCE } from "$lib/shop/backdrop.glsl";
@@ -16,7 +18,7 @@
 		prefersStillBackdrop,
 		shouldDrawFrame
 	} from "$lib/shop/backdropTiming";
-	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
+	import { HOME_BACKGROUND_BASE_CSS } from "$lib/shaders/homePalette";
 
 	// A full-screen triangle: the vertex shader writes clip space directly, so
 	// the fragment shader can derive uv from gl_FragCoord alone.
@@ -104,6 +106,27 @@ void main() {
 		if (lastDrawSeconds !== null) draw(lastDrawSeconds);
 	}
 
+	/**
+	 * Copies the screen pane's box onto the fixed host. A fixed box is placed
+	 * against the viewport, so the pane rect keeps it over the pane; the pane
+	 * scrolls its content without moving, so the host stays put at any scroll
+	 * offset and never paints over the shell's chrome.
+	 */
+	function place(): void {
+		const pane = host?.parentElement;
+		if (!pane || !host) return;
+		const box = pane.getBoundingClientRect();
+		host.style.top = `${box.top}px`;
+		host.style.left = `${box.left}px`;
+		host.style.width = `${box.width}px`;
+		host.style.height = `${box.height}px`;
+	}
+
+	function refresh(): void {
+		place();
+		if (gl && canvas) resize(gl, canvas);
+	}
+
 	let lastDrawSeconds: number | null = null;
 
 	function draw(timeSeconds: number): void {
@@ -171,6 +194,22 @@ void main() {
 		if (typeof window === "undefined") return;
 		stillFrame = prefersStillBackdrop();
 
+		// INFO: place first, so the base colour already fills the pane on the
+		// no-WebGL2 fallback and before the first frame is drawn.
+		refresh();
+
+		// INFO: the fixed host is sized from the pane, so observe the pane: the
+		// host itself no longer changes size when the shell layout moves.
+		const pane = host?.parentElement;
+		if (typeof ResizeObserver !== "undefined" && pane) {
+			resizeObserver = new ResizeObserver(refresh);
+			resizeObserver.observe(pane);
+		}
+
+		// INFO: the ResizeObserver misses zoom changes; repaint on those too.
+		windowResizeHandler = refresh;
+		window.addEventListener("resize", windowResizeHandler);
+
 		const target = document.createElement("canvas");
 		const context = target.getContext("webgl2") as WebGL2RenderingContext | null;
 		if (!context) return;
@@ -197,15 +236,6 @@ void main() {
 			return;
 		}
 
-		if (typeof ResizeObserver !== "undefined" && host) {
-			resizeObserver = new ResizeObserver(() => resize(context, target));
-			resizeObserver.observe(host);
-		}
-
-		// INFO: the ResizeObserver misses zoom changes; repaint on those too.
-		windowResizeHandler = () => resize(context, target);
-		window.addEventListener("resize", windowResizeHandler);
-
 		document.addEventListener("visibilitychange", onVisibilityChange);
 		start();
 	});
@@ -217,14 +247,18 @@ void main() {
 	class="shop-backdrop"
 	data-webgl={ready}
 	bind:this={host}
-	style:background-color={HOME_BACKGROUND_HINT_CSS}
+	style:background-color={HOME_BACKGROUND_BASE_CSS}
 	aria-hidden="true"
 ></div>
 
 <style>
+	/* INFO: fixed, so the canvas stays over the pane at every scroll offset.
+	   `place()` copies the pane's rect onto it; the base color is the fallback
+	   under the canvas and the whole backdrop without WebGL2. */
 	.shop-backdrop {
-		position: absolute;
-		inset: 0;
+		position: fixed;
+		top: 0;
+		left: 0;
 		z-index: 0;
 		overflow: hidden;
 		pointer-events: none;
