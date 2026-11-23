@@ -1,24 +1,39 @@
 /**
  * @file backdropCards.ts
- * @brief Deterministic card flow for the Shop and My Collection backdrop.
- * Each card travels a straight-ish lane, sways on a slow lateral curve and
- * wobbles gently around its travel direction. The fragment shader only
- * receives the per-frame pose uniforms below, so no trigonometry runs per
- * pixel.
+ * @brief Deterministic card orbits for the Shop and My Collection backdrop.
+ * Four slowly drifting poles attract the cards; each card sweeps a large
+ * ellipse around one pole, with orientation along the arc tangent plus a
+ * small wobble. The shader receives only per-frame pose uniforms, and the
+ * trail samples are the same pose function evaluated a few frames back.
  */
 
 import { BACKDROP_FACE_COUNT } from "$lib/shop/cardFaceAtlas";
+import { BACKDROP_MAX_FPS } from "$lib/shop/backdropTiming";
 
 /** Cards drawn at once. Must match the shader's CARD_COUNT. */
 export const BACKDROP_CARD_COUNT = 11;
 
+/** Magnetic poles the cards orbit. */
+export const BACKDROP_POLE_COUNT = 4;
+
 /** Card back aspect: the shipped back.png is 43x60. */
 export const BACKDROP_CARD_ASPECT = 43 / 60;
 
-/** Largest lateral sway, as a share of the pane's shorter side. */
-export const BACKDROP_FLOW_CURVE_MAX_SHARE = 0.0065;
+/** Trailing ghost samples, one per 12 fps frame. */
+export const BACKDROP_TRAIL_SAMPLES = 4;
 
-/** Largest wobble around the travel direction, in radians. */
+/** Orbit speed range, as a share of the pane's shorter side per second. */
+export const BACKDROP_ORBIT_SPEED_MIN_SHARE = 0.08;
+export const BACKDROP_ORBIT_SPEED_MAX_SHARE = 0.15;
+
+/** Semi-major radius range, as a share of the shorter side. */
+export const BACKDROP_ORBIT_RADIUS_MIN_SHARE = 0.42;
+export const BACKDROP_ORBIT_RADIUS_MAX_SHARE = 1.1;
+
+/** Smallest minor/major ratio of an orbit (a mild ellipse). */
+export const BACKDROP_ORBIT_MINOR_MIN_RATIO = 0.82;
+
+/** Largest wobble around the arc tangent, in radians. */
 export const BACKDROP_FLOW_WOBBLE_MAX_RAD = 0.17;
 
 const TAU = Math.PI * 2;
@@ -27,33 +42,54 @@ const TAU = Math.PI * 2;
 const FLIP_PERIOD_MIN_S = 5.5;
 const FLIP_PERIOD_MAX_S = 9.5;
 
-/** Travel speed as a share of the pane's shorter side, per second. */
-const SPEED_MIN_SHARE = 0.014;
-const SPEED_MAX_SHARE = 0.036;
-
 /** Card height as a share of the pane's shorter side. */
 const CARD_HEIGHT_MIN_SHARE = 0.15;
 const CARD_HEIGHT_MAX_SHARE = 0.22;
 
-/** Lateral sway amplitude, as a share of the shorter side (about 2-6 px). */
-const CURVE_AMPLITUDE_MIN_SHARE = 0.0025;
-const CURVE_AMPLITUDE_MAX_SHARE = BACKDROP_FLOW_CURVE_MAX_SHARE;
-const CURVE_PERIOD_MIN_S = 6;
-const CURVE_PERIOD_MAX_S = 14;
-
-/** Orientation wobble around the travel direction (about 5-10 degrees). */
+/** Orientation wobble around the arc tangent (about 5-10 degrees). */
 const WOBBLE_MIN_RAD = 0.1;
 const WOBBLE_MAX_RAD = BACKDROP_FLOW_WOBBLE_MAX_RAD;
 const WOBBLE_PERIOD_MIN_S = 5;
 const WOBBLE_PERIOD_MAX_S = 11;
 
-/** Room left outside the pane so a card can leave before it wraps. */
+/** Pole drift, as a share of the shorter side, over a 30-50 s period. */
+const POLE_DRIFT_MIN_SHARE = 0.04;
+const POLE_DRIFT_MAX_SHARE = 0.08;
+const POLE_PERIOD_MIN_S = 30;
+const POLE_PERIOD_MAX_S = 50;
+
+/** Room left outside the pane after the card and its trail are offscreen. */
 const WRAP_PADDING_PX = 8;
+
+export interface BackdropPole {
+	x: number;
+	y: number;
+	/** Pole drift velocity, in device px/s. */
+	vx: number;
+	vy: number;
+}
+
+export interface BackdropOrbit {
+	poleIndex: number;
+	major: number;
+	minor: number;
+	phase: number;
+	/** +1 counter-clockwise, -1 clockwise. */
+	direction: 1 | -1;
+	angularSpeed: number;
+	/** Target linear speed, in device px/s. */
+	speed: number;
+	wobbleAmplitude: number;
+	wobblePeriod: number;
+	wobblePhase: number;
+	flipPeriod: number;
+	flipPhase: number;
+}
 
 export interface BackdropCardPoses {
 	/** vec4 per card: centre x, centre y, cos(angle), sin(angle). */
 	cards: Float32Array;
-	/** vec4 per card: vx, vy (device px/s), wobble rate (rad/s), flip scale. */
+	/** vec4 per card: vx, vy (device px/s), angle rate (rad/s), flip scale. */
 	motion: Float32Array;
 	/** vec4 per card: half width, half height, face value, unused. */
 	size: Float32Array;
@@ -84,26 +120,36 @@ function halfDiagonal(halfWidth: number, halfHeight: number): number {
 	return Math.hypot(halfWidth, halfHeight);
 }
 
-/**
- * Poses for every card at `timeSeconds`, in device pixels.
- *
- * Cards wrap on a torus that is the pane plus a margin of the largest card
- * half diagonal, so a card leaves the pane completely before it reappears.
- * The face value changes only when that wrap happens, which is offscreen.
- */
-export function backdropCardPoses(
-	timeSeconds: number,
-	widthPx: number,
-	heightPx: number
-): BackdropCardPoses {
-	const width = Number.isFinite(widthPx) && widthPx > 1 ? widthPx : 1;
-	const height = Number.isFinite(heightPx) && heightPx > 1 ? heightPx : 1;
-	const time = Number.isFinite(timeSeconds) ? timeSeconds : 0;
+function numericSize(widthPx: number, heightPx: number): { width: number; height: number } {
+	return {
+		width: Number.isFinite(widthPx) && widthPx > 1 ? widthPx : 1,
+		height: Number.isFinite(heightPx) && heightPx > 1 ? heightPx : 1
+	};
+}
+
+interface CardLayout {
+	width: number;
+	height: number;
+	shortSide: number;
+	halfWidths: number[];
+	halfHeights: number[];
+	margin: number;
+	spanX: number;
+	spanY: number;
+}
+
+/** Shared card sizes and the torus margin: card plus its longest trail. */
+function cardLayout(widthPx: number, heightPx: number): CardLayout {
+	const { width, height } = numericSize(widthPx, heightPx);
 	const shortSide = Math.min(width, height);
+	const trailAllowance =
+		shortSide * BACKDROP_ORBIT_SPEED_MAX_SHARE * (BACKDROP_TRAIL_SAMPLES / BACKDROP_MAX_FPS) +
+		shortSide * 0.02 +
+		WRAP_PADDING_PX;
 
 	const halfWidths: number[] = [];
 	const halfHeights: number[] = [];
-	let margin = WRAP_PADDING_PX;
+	let margin = trailAllowance;
 
 	for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
 		const spread = random(index * 12 + 1);
@@ -114,82 +160,232 @@ export function backdropCardPoses(
 		const halfWidth = Math.max(1, halfHeight * BACKDROP_CARD_ASPECT);
 		halfWidths.push(halfWidth);
 		halfHeights.push(halfHeight);
-		margin = Math.max(margin, halfDiagonal(halfWidth, halfHeight) + WRAP_PADDING_PX);
+		margin = Math.max(margin, halfDiagonal(halfWidth, halfHeight) + trailAllowance);
 	}
 
-	const spanX = width + margin * 2;
-	const spanY = height + margin * 2;
+	return {
+		width,
+		height,
+		shortSide,
+		halfWidths,
+		halfHeights,
+		margin,
+		spanX: width + margin * 2,
+		spanY: height + margin * 2
+	};
+}
+
+/** Margin the pose wraps on, including the card and its trail. */
+export function backdropWrapMargin(widthPx: number, heightPx: number): number {
+	return cardLayout(widthPx, heightPx).margin;
+}
+
+function poleBase(index: number, width: number, height: number): { x: number; y: number } {
+	const insetX = width * 0.15;
+	const insetY = height * 0.15;
+	return {
+		x: insetX + (width - insetX * 2) * random(5000 + index * 17 + 1),
+		y: insetY + (height - insetY * 2) * random(5000 + index * 17 + 2)
+	};
+}
+
+/**
+ * Pole positions and drift at `timeSeconds`. Poles wander on two slow sine
+ * periods, so the field itself moves without ever jumping.
+ */
+export function backdropPoles(
+	timeSeconds: number,
+	widthPx: number,
+	heightPx: number
+): BackdropPole[] {
+	const { width, height } = numericSize(widthPx, heightPx);
+	const shortSide = Math.min(width, height);
+	const time = Number.isFinite(timeSeconds) ? timeSeconds : 0;
+	const poles: BackdropPole[] = [];
+
+	for (let index = 0; index < BACKDROP_POLE_COUNT; index += 1) {
+		const base = poleBase(index, width, height);
+		const drift =
+			shortSide *
+			(POLE_DRIFT_MIN_SHARE +
+				(POLE_DRIFT_MAX_SHARE - POLE_DRIFT_MIN_SHARE) * random(5000 + index * 17 + 3));
+		const periodX =
+			POLE_PERIOD_MIN_S + (POLE_PERIOD_MAX_S - POLE_PERIOD_MIN_S) * random(5000 + index * 17 + 4);
+		const periodY =
+			POLE_PERIOD_MIN_S + (POLE_PERIOD_MAX_S - POLE_PERIOD_MIN_S) * random(5000 + index * 17 + 5);
+		const phaseX = random(5000 + index * 17 + 6) * TAU;
+		const phaseY = random(5000 + index * 17 + 7) * TAU;
+		const swingX = (TAU * time) / periodX + phaseX;
+		const swingY = (TAU * time) / periodY + phaseY;
+
+		poles.push({
+			x: base.x + drift * Math.sin(swingX),
+			y: base.y + drift * Math.cos(swingY),
+			vx: drift * (TAU / periodX) * Math.cos(swingX),
+			vy: -drift * (TAU / periodY) * Math.sin(swingY)
+		});
+	}
+
+	return poles;
+}
+
+/** The orbit parameters for one card. Pure, deterministic, pane-dependent. */
+export function backdropCardOrbit(index: number, widthPx: number, heightPx: number): BackdropOrbit {
+	const { width, height } = numericSize(widthPx, heightPx);
+	const shortSide = Math.min(width, height);
+	const poleIndex = index % BACKDROP_POLE_COUNT;
+	const major =
+		shortSide *
+		(BACKDROP_ORBIT_RADIUS_MIN_SHARE +
+			(BACKDROP_ORBIT_RADIUS_MAX_SHARE - BACKDROP_ORBIT_RADIUS_MIN_SHARE) * random(index * 24 + 2));
+	const minorRatio =
+		BACKDROP_ORBIT_MINOR_MIN_RATIO + (1 - BACKDROP_ORBIT_MINOR_MIN_RATIO) * random(index * 24 + 3);
+	const minor = major * minorRatio;
+	const speed =
+		shortSide *
+		(BACKDROP_ORBIT_SPEED_MIN_SHARE +
+			(BACKDROP_ORBIT_SPEED_MAX_SHARE - BACKDROP_ORBIT_SPEED_MIN_SHARE) * random(index * 24 + 4));
+
+	return {
+		poleIndex,
+		major,
+		minor,
+		phase: random(index * 24 + 5) * TAU,
+		direction: random(index * 24 + 6) < 0.5 ? -1 : 1,
+		angularSpeed: speed / ((major + minor) / 2),
+		speed,
+		wobbleAmplitude: WOBBLE_MIN_RAD + (WOBBLE_MAX_RAD - WOBBLE_MIN_RAD) * random(index * 24 + 7),
+		wobblePeriod:
+			WOBBLE_PERIOD_MIN_S + (WOBBLE_PERIOD_MAX_S - WOBBLE_PERIOD_MIN_S) * random(index * 24 + 8),
+		wobblePhase: random(index * 24 + 9) * TAU,
+		flipPeriod:
+			FLIP_PERIOD_MIN_S + (FLIP_PERIOD_MAX_S - FLIP_PERIOD_MIN_S) * random(index * 24 + 10),
+		flipPhase: random(index * 24 + 11) * TAU
+	};
+}
+
+export interface BackdropCardMotion {
+	/** Unwrapped centre, in device px. */
+	x: number;
+	y: number;
+	/** Screen velocity including the pole drift, in device px/s. */
+	vx: number;
+	vy: number;
+	/** Orientation and its rate, in radians and radians/s. */
+	angle: number;
+	angleRate: number;
+	/** Signed flip scale; negative shows the back. */
+	flip: number;
+}
+
+/**
+ * One card's unwrapped orbit state. The pose function wraps the centre on
+ * the torus; tests and the trail both read the same analytic values.
+ */
+export function backdropCardMotion(
+	index: number,
+	timeSeconds: number,
+	widthPx: number,
+	heightPx: number
+): BackdropCardMotion {
+	const { width, height } = numericSize(widthPx, heightPx);
+	const time = Number.isFinite(timeSeconds) ? timeSeconds : 0;
+	const orbit = backdropCardOrbit(index, width, height);
+	const pole = backdropPoles(time, width, height)[orbit.poleIndex];
+	const theta = orbit.phase + orbit.direction * orbit.angularSpeed * time;
+	const sin = Math.sin(theta);
+	const cos = Math.cos(theta);
+	const dTheta = orbit.direction * orbit.angularSpeed;
+
+	const vxOrbit = -orbit.major * sin * dTheta;
+	const vyOrbit = orbit.minor * cos * dTheta;
+	const tangent = Math.atan2(vyOrbit, vxOrbit);
+	const wobblePhase = orbit.wobblePhase + (TAU * time) / orbit.wobblePeriod;
+
+	return {
+		x: pole.x + orbit.major * cos,
+		y: pole.y + orbit.minor * sin,
+		vx: vxOrbit + pole.vx,
+		vy: vyOrbit + pole.vy,
+		angle: tangent + orbit.wobbleAmplitude * Math.sin(wobblePhase),
+		angleRate:
+			(dTheta * orbit.major * orbit.minor) /
+				(orbit.major * orbit.major * sin * sin + orbit.minor * orbit.minor * cos * cos) +
+			orbit.wobbleAmplitude * (TAU / orbit.wobblePeriod) * Math.cos(wobblePhase),
+		flip: Math.cos(orbit.flipPhase + (TAU * time) / orbit.flipPeriod)
+	};
+}
+
+/**
+ * Poses for every card at `timeSeconds`, in device pixels.
+ *
+ * Positions wrap on a torus that includes the card and its trail, so both
+ * leave the pane completely before the card reappears and its face changes.
+ */
+export function backdropCardPoses(
+	timeSeconds: number,
+	widthPx: number,
+	heightPx: number
+): BackdropCardPoses {
+	const layout = cardLayout(widthPx, heightPx);
 
 	const cards = new Float32Array(BACKDROP_CARD_COUNT * 4);
 	const motion = new Float32Array(BACKDROP_CARD_COUNT * 4);
 	const size = new Float32Array(BACKDROP_CARD_COUNT * 4);
 
 	for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
-		const halfWidth = halfWidths[index];
-		const halfHeight = halfHeights[index];
+		const state = backdropCardMotion(index, timeSeconds, layout.width, layout.height);
 
-		const originX = -margin + random(index * 12 + 2) * spanX;
-		const originY = -margin + random(index * 12 + 3) * spanY;
-		const direction = random(index * 12 + 4) * TAU;
-		const speedShare =
-			SPEED_MIN_SHARE + (SPEED_MAX_SHARE - SPEED_MIN_SHARE) * random(index * 12 + 5);
-		const speed = shortSide * speedShare;
-
-		const curveAmplitude =
-			shortSide *
-			(CURVE_AMPLITUDE_MIN_SHARE +
-				(CURVE_AMPLITUDE_MAX_SHARE - CURVE_AMPLITUDE_MIN_SHARE) * random(index * 12 + 6));
-		const curvePeriod =
-			CURVE_PERIOD_MIN_S + (CURVE_PERIOD_MAX_S - CURVE_PERIOD_MIN_S) * random(index * 12 + 7);
-		const curvePhase = random(index * 12 + 8) * TAU;
-		const curve = (TAU * time) / curvePeriod + curvePhase;
-
-		const wobbleAmplitude =
-			WOBBLE_MIN_RAD + (WOBBLE_MAX_RAD - WOBBLE_MIN_RAD) * random(index * 12 + 9);
-		const wobblePeriod =
-			WOBBLE_PERIOD_MIN_S + (WOBBLE_PERIOD_MAX_S - WOBBLE_PERIOD_MIN_S) * random(index * 12 + 10);
-		const wobblePhase = random(index * 12 + 11) * TAU;
-		const wobble = (TAU * time) / wobblePeriod + wobblePhase;
-
-		const flipPeriod =
-			FLIP_PERIOD_MIN_S + (FLIP_PERIOD_MAX_S - FLIP_PERIOD_MIN_S) * random(index * 12 + 13);
-		const flipPhase = random(index * 12 + 14) * TAU + (TAU * time) / flipPeriod;
-
-		const alongX = Math.cos(direction);
-		const alongY = Math.sin(direction);
-		const acrossX = -alongY;
-		const acrossY = alongX;
-		const lateral = curveAmplitude * Math.sin(curve);
-		const lateralRate = curveAmplitude * (TAU / curvePeriod) * Math.cos(curve);
-
-		const lineX = originX + alongX * speed * time;
-		const lineY = originY + alongY * speed * time;
-		const x = wrapCard(lineX + acrossX * lateral, -margin, width + margin);
-		const y = wrapCard(lineY + acrossY * lateral, -margin, height + margin);
-
-		const wrapsX = Math.floor((lineX + margin) / spanX);
-		const wrapsY = Math.floor((lineY + margin) / spanY);
+		const x = wrapCard(state.x, -layout.margin, layout.width + layout.margin);
+		const y = wrapCard(state.y, -layout.margin, layout.height + layout.margin);
+		const wrapsX = Math.floor((state.x + layout.margin) / layout.spanX);
+		const wrapsY = Math.floor((state.y + layout.margin) / layout.spanY);
 		const face = backdropCardFace(index, wrapsX + wrapsY * 3);
-
-		const angle = direction + wobbleAmplitude * Math.sin(wobble);
-		const angleRate = wobbleAmplitude * (TAU / wobblePeriod) * Math.cos(wobble);
 
 		const card = index * 4;
 		cards[card] = x;
 		cards[card + 1] = y;
-		cards[card + 2] = Math.cos(angle);
-		cards[card + 3] = Math.sin(angle);
+		cards[card + 2] = Math.cos(state.angle);
+		cards[card + 3] = Math.sin(state.angle);
 
-		motion[card] = alongX * speed + acrossX * lateralRate;
-		motion[card + 1] = alongY * speed + acrossY * lateralRate;
-		motion[card + 2] = angleRate;
-		motion[card + 3] = Math.cos(flipPhase);
+		motion[card] = state.vx;
+		motion[card + 1] = state.vy;
+		motion[card + 2] = state.angleRate;
+		motion[card + 3] = state.flip;
 
-		size[card] = halfWidth;
-		size[card + 1] = halfHeight;
+		size[card] = layout.halfWidths[index];
+		size[card + 1] = layout.halfHeights[index];
 		size[card + 2] = face;
 		size[card + 3] = 0;
 	}
 
 	return { cards, motion, size };
+}
+
+/**
+ * One pose per trail sample and card: `(centre x, centre y, cos, sin)`.
+ * The samples are the same pose function at `t - k / 12 s`, so the trail
+ * follows the orbit instead of a straight tangent.
+ */
+export function backdropTrailPoses(
+	timeSeconds: number,
+	widthPx: number,
+	heightPx: number
+): Float32Array {
+	const trail = new Float32Array(BACKDROP_TRAIL_SAMPLES * BACKDROP_CARD_COUNT * 4);
+	const time = Number.isFinite(timeSeconds) ? timeSeconds : 0;
+
+	for (let lag = 1; lag <= BACKDROP_TRAIL_SAMPLES; lag += 1) {
+		const poses = backdropCardPoses(time - lag / BACKDROP_MAX_FPS, widthPx, heightPx);
+		for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
+			const destination = ((lag - 1) * BACKDROP_CARD_COUNT + index) * 4;
+			const source = index * 4;
+			trail[destination] = poses.cards[source];
+			trail[destination + 1] = poses.cards[source + 1];
+			trail[destination + 2] = poses.cards[source + 2];
+			trail[destination + 3] = poses.cards[source + 3];
+		}
+	}
+
+	return trail;
 }
