@@ -274,17 +274,19 @@ describe("backdropCardPoses", () => {
 		}
 	});
 
-	it("packs one orbit ellipse per card for the field lines", () => {
+	it("packs one field-line ellipse per pole", () => {
 		const orbits = backdropOrbitUniforms(5, WIDTH, HEIGHT);
-		expect(orbits).toHaveLength(BACKDROP_CARD_COUNT * 4);
+		expect(orbits).toHaveLength(BACKDROP_POLE_COUNT * 4);
 		const poles = backdropPoles(5, WIDTH, HEIGHT);
-		for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
-			const orbit = backdropCardOrbit(index, WIDTH, HEIGHT);
-			const pole = poles[orbit.poleIndex];
-			expect(orbits[index * 4]).toBeCloseTo(pole.x);
-			expect(orbits[index * 4 + 1]).toBeCloseTo(pole.y);
-			expect(orbits[index * 4 + 2]).toBeCloseTo(orbit.major);
-			expect(orbits[index * 4 + 3]).toBeCloseTo(orbit.minor);
+		for (let poleIndex = 0; poleIndex < BACKDROP_POLE_COUNT; poleIndex += 1) {
+			const representative = Array.from({ length: BACKDROP_CARD_COUNT }, (_, index) =>
+				backdropCardOrbit(index, WIDTH, HEIGHT)
+			).find((orbit) => orbit.poleIndex === poleIndex);
+			expect(representative).toBeTruthy();
+			expect(orbits[poleIndex * 4]).toBeCloseTo(poles[poleIndex].x);
+			expect(orbits[poleIndex * 4 + 1]).toBeCloseTo(poles[poleIndex].y);
+			expect(orbits[poleIndex * 4 + 2]).toBeCloseTo(representative!.major);
+			expect(orbits[poleIndex * 4 + 3]).toBeCloseTo(representative!.minor);
 		}
 	});
 

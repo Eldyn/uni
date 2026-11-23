@@ -49,7 +49,7 @@ describe("backdrop fragment source", () => {
 		for (const name of ["uFieldLineShare", "uHoleGlowRadius", "uHoleGlowShare", "uTrailLimit"]) {
 			expect(source).toMatch(new RegExp(`uniform float ${name};`));
 		}
-		expect(source).toContain("uniform vec4 uOrbits[CARD_COUNT];");
+		expect(source).toContain("uniform vec4 uOrbits[FIELD_LINE_COUNT];");
 		expect(source).toContain("uniform vec4 uTrail[SMEAR_SAMPLES * CARD_COUNT];");
 		expect(source).toContain("uniform vec4 uCardSize[CARD_COUNT];");
 		for (const removed of ["uDim", "uPixelSize", "uAccent", "uResolution", "uTime"]) {
@@ -106,13 +106,16 @@ describe("backdrop fragment source", () => {
 		expect(source).toContain(
 			"float trailHint = TRAIL_DITHER ? step(threshold, trail) : step(0.5, trailCoverage);"
 		);
+		expect(source).toContain("const float TRAIL_RIM_SHARE = 0.07;");
+		expect(source).toContain("float rim = min(halfSize.x, halfSize.y) * TRAIL_RIM_SHARE;");
 		expect(source).toContain(
 			"float trail = clamp(trailCoverage * (1.0 - uShade), 0.0, MAX_TRAIL_SHARE);"
 		);
 	});
 
 	it("draws thin dithered orbit field lines", () => {
-		expect(source).toContain("uniform vec4 uOrbits[CARD_COUNT];");
+		expect(source).toContain("uniform vec4 uOrbits[FIELD_LINE_COUNT];");
+		expect(source).toContain("for (int index = 0; index < FIELD_LINE_COUNT; index++) {");
 		expect(source).toContain("float fieldLineShare(vec2 pixel) {");
 		expect(source).toContain("vec2 q = (pixel - orbit.xy) / radii;");
 		expect(source).toContain("float gap = abs(level) / max(length(gradient), 0.0001);");

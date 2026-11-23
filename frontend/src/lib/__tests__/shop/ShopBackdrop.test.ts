@@ -400,12 +400,12 @@ describe("ShopBackdrop", () => {
 		expect(uv[3]).toBeCloseTo(104 / 120);
 
 		const orbits = vectorValues(fake.uniform4fv, "uOrbits[0]");
-		expect(orbits).toHaveLength(11 * 4);
+		expect(orbits).toHaveLength(4 * 4);
 		expect(orbits?.[2]).toBeGreaterThan(0);
 		expect(orbits?.[3]).toBeGreaterThan(0);
 
 		const field = uniformValues(fake.uniform1f, "uFieldLineShare");
-		expect(field.at(-1)).toBeCloseTo(0.42);
+		expect(field.at(-1)).toBeCloseTo(0.32);
 
 		const centers = fake.uniform2f.mock.calls.filter(
 			([location]) => (location as { name: string }).name === "uHoleCenter"

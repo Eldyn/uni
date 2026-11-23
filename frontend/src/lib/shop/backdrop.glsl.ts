@@ -6,17 +6,21 @@
  */
 
 import bayerDither from "$lib/shaders/chunks/bayerDither.glsl?raw";
-import { BACKDROP_CARD_COUNT, BACKDROP_TRAIL_SAMPLES } from "$lib/shop/backdropCards";
+import {
+	BACKDROP_CARD_COUNT,
+	BACKDROP_POLE_COUNT,
+	BACKDROP_TRAIL_SAMPLES
+} from "$lib/shop/backdropCards";
 
 /**
  * Ship the card silhouette as the painted art, not the full atlas cell.
- * `false` keeps the trail a solid silhouette ghost; `true` restores the
- * ordered-dither fade for comparison.
+ * `false` keeps the trail a solid silhouette outline (two card-shaped
+ * echoes); `true` restores the filled ordered-dither ghost for comparison.
  */
 export const BACKDROP_TRAIL_DITHER = false;
 
 /** Dither share for the orbit field lines and the hole halo. */
-export const BACKDROP_FIELD_LINE_SHARE = 0.42;
+export const BACKDROP_FIELD_LINE_SHARE = 0.32;
 
 /**
  * "Card field": cards sweep large arcs around slowly drifting magnetic poles,
@@ -30,9 +34,9 @@ export const BACKDROP_FIELD_LINE_SHARE = 0.42;
  * colour distance from uBase, so the owner's painted blue is hint and its
  * black is base; a grayscale fallback still maps by the same rule.
  *
- * The trail is a solid silhouette ghost by default. BACKDROP_TRAIL_DITHER
- * switches it back to the Bayer fade; the ghost is always two colours with
- * alpha 1.
+ * The trail is a solid silhouette outline by default: two card-shaped
+ * echoes behind the card. BACKDROP_TRAIL_DITHER switches it back to the
+ * filled Bayer ghost; both are two colours with alpha 1.
  *
  * A slab has thickness. The solid half-width is clamped to uCardSize.w so a
  * card never collapses at 90 degrees; within that band the card draws a
@@ -49,6 +53,7 @@ export const BACKDROP_FRAGMENT_SOURCE = `#version 300 es
 precision highp float;
 
 const int CARD_COUNT = ${BACKDROP_CARD_COUNT};
+const int FIELD_LINE_COUNT = ${BACKDROP_POLE_COUNT};
 const int SMEAR_SAMPLES = ${BACKDROP_TRAIL_SAMPLES};
 const int SOLID_TRAIL_SAMPLES = 2;
 const bool TRAIL_DITHER = ${BACKDROP_TRAIL_DITHER ? "true" : "false"};
@@ -69,7 +74,7 @@ uniform vec4 uCardMotion[CARD_COUNT];
 uniform vec4 uCardSize[CARD_COUNT];
 uniform vec4 uTrail[SMEAR_SAMPLES * CARD_COUNT];
 uniform float uTrailLimit;
-uniform vec4 uOrbits[CARD_COUNT];
+uniform vec4 uOrbits[FIELD_LINE_COUNT];
 uniform float uFieldLineShare;
 uniform vec2 uHoleCenter;
 uniform vec2 uHoleHalfSize;
@@ -85,6 +90,7 @@ const float DITHER_SCALE = 0.5;
 const float CORNER_SHARE = 0.12;
 const float EDGE_OUTLINE_SHARE = 0.34;
 const float TRAIL_MIN_FLIP = 0.02;
+const float TRAIL_RIM_SHARE = 0.07;
 const float FIELD_LINE_WIDTH = 0.7;
 const float HALO_WIDTH = 2.0;
 const float HALO_OUTER_SCALE = 1.28;
@@ -175,7 +181,7 @@ vec2 holeInk(vec2 point, vec2 halfSize) {
  */
 float fieldLineShare(vec2 pixel) {
 	float share = 0.0;
-	for (int index = 0; index < CARD_COUNT; index++) {
+	for (int index = 0; index < FIELD_LINE_COUNT; index++) {
 		vec4 orbit = uOrbits[index];
 		vec2 radii = max(orbit.zw, vec2(1.0));
 		vec2 q = (pixel - orbit.xy) / radii;
@@ -265,9 +271,21 @@ void main() {
 				);
 				float trailScale = max(flipAbs, TRAIL_MIN_FLIP);
 				vec2 trailPoint = vec2(trailLocal.x / trailScale, trailLocal.y);
-				vec2 ink = cardInk(trailPoint, halfSize, face, flip);
+				// INFO: the ghost needs its own silhouette; without this the
+				// clamped sprite edge alpha would stretch into an endless bar.
+				float trailDistance = roundedBox(trailPoint, halfSize, corner);
 				float weight = 1.0 - float(lag) / float(SMEAR_SAMPLES + 1);
-				trailShare = max(trailShare, ink.x * weight);
+				float ghost;
+				if (TRAIL_DITHER) {
+					vec2 ink = cardInk(trailPoint, halfSize, face, flip);
+					ghost = step(trailDistance, 0.0) * ink.x;
+				} else {
+					// INFO: a thin outline reads as motion without merging
+					// into the solid card or turning into a filled blob.
+					float rim = min(halfSize.x, halfSize.y) * TRAIL_RIM_SHARE;
+					ghost = step(trailDistance, 0.0) * (1.0 - step(trailDistance, -rim));
+				}
+				trailShare = max(trailShare, ghost * weight);
 			}
 		}
 	}

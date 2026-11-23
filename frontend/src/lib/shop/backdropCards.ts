@@ -397,16 +397,25 @@ export function backdropOrbitUniforms(
 	const { width, height } = numericSize(widthPx, heightPx);
 	const time = Number.isFinite(timeSeconds) ? timeSeconds : 0;
 	const poles = backdropPoles(time, width, height);
-	const orbits = new Float32Array(BACKDROP_CARD_COUNT * 4);
+	const orbits = new Float32Array(BACKDROP_POLE_COUNT * 4);
+	const representative: number[] = new Array(BACKDROP_POLE_COUNT).fill(-1);
 
 	for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
 		const orbit = backdropCardOrbit(index, width, height);
-		const pole = poles[orbit.poleIndex];
-		const offset = index * 4;
+		if (representative[orbit.poleIndex] === -1) {
+			representative[orbit.poleIndex] = index;
+		}
+	}
+
+	for (let poleIndex = 0; poleIndex < BACKDROP_POLE_COUNT; poleIndex += 1) {
+		const index = representative[poleIndex];
+		const pole = poles[poleIndex];
+		const offset = poleIndex * 4;
+		const orbit = index >= 0 ? backdropCardOrbit(index, width, height) : null;
 		orbits[offset] = pole.x;
 		orbits[offset + 1] = pole.y;
-		orbits[offset + 2] = orbit.major;
-		orbits[offset + 3] = orbit.minor;
+		orbits[offset + 2] = orbit ? orbit.major : 1;
+		orbits[offset + 3] = orbit ? orbit.minor : 1;
 	}
 
 	return orbits;
