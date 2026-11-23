@@ -137,11 +137,11 @@
 		{#if blocks.owned.length > 0}
 			{@render paletteGrid("owned", `${sectionId}-owned`)}
 		{:else}
-			<div class="owned-empty pixel-corners">
+			<div class="owned-empty pixel-bordered">
 				<p class="owned-empty-text">{emptyOwnedText}</p>
 				<button
 					type="button"
-					class="browse-shop pixel-corners"
+					class="browse-shop pixel-bordered"
 					onclick={() => storeNavigation.goto("shop")}
 				>
 					<span>{browseShopLabel}</span>
@@ -315,8 +315,8 @@
 		justify-content: space-between;
 		gap: 0.75rem;
 		padding: 1rem;
-		border: 2px solid var(--border);
-		background: var(--surface-deep);
+		--pc-border: var(--border);
+		--pc-fill: var(--surface-deep);
 	}
 
 	.owned-empty-text {
@@ -334,8 +334,8 @@
 		min-width: 44px;
 		min-height: 44px;
 		padding: 0 0.75rem;
-		border: 2px solid var(--accent);
-		background: var(--surface-deep);
+		--pc-border: var(--accent);
+		--pc-fill: var(--surface-deep);
 		color: var(--accent);
 		font-family: var(--pypx);
 		font-weight: 800;
@@ -347,7 +347,7 @@
 	}
 
 	.browse-shop:hover {
-		background: var(--accent-bg);
+		--pc-fill: color-mix(in srgb, var(--accent) 18%, var(--surface-deep));
 		color: var(--accent-h);
 	}
 

@@ -35,7 +35,7 @@
 			<h2 class="shelf-title" id={headingId}>{title}</h2>
 			<button
 				type="button"
-				class="shelf-see-all pixel-corners"
+				class="shelf-see-all pixel-bordered"
 				aria-describedby={headingId}
 				onclick={onseeall}
 			>
@@ -93,8 +93,8 @@
 		min-width: 44px;
 		min-height: 44px;
 		padding: 0 0.75rem;
-		border: 2px solid var(--accent);
-		background: var(--surface-deep);
+		--pc-border: var(--accent);
+		--pc-fill: var(--surface-deep);
 		color: var(--accent);
 		font-family: var(--pypx);
 		font-weight: 800;
@@ -106,7 +106,7 @@
 	}
 
 	.shelf-see-all:hover {
-		background: var(--accent-bg);
+		--pc-fill: color-mix(in srgb, var(--accent) 18%, var(--surface-deep));
 		color: var(--accent-h);
 	}
 
