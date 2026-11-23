@@ -7,30 +7,36 @@
 
 import bayerDither from "$lib/shaders/chunks/bayerDither.glsl?raw";
 import { BACKDROP_CARD_COUNT, BACKDROP_TRAIL_SAMPLES } from "$lib/shop/backdropCards";
-import { BACKDROP_FACE_COUNT } from "$lib/shop/cardFaceAtlas";
 
 /**
  * "Card field": a handful of cards sweep large arcs around slowly drifting
  * magnetic poles. The pose uniforms are computed once per frame on the CPU
  * (see backdropCards.ts), so no trigonometry runs per pixel.
  *
- * The card itself is solid two-tone. Every sprite texel is a hard yes/no:
- * alpha and luminance above the cut are hint, everything else is base. There
- * is no Bayer stipple inside the card, its digits or its weave. The front
- * border ring and the back outline are base by construction.
+ * The card is solid two-tone. The atlas and back are already painted in the
+ * two home colours, so a texel is hint when its colour is measurably away
+ * from uBase and it is opaque; everything else is base. PALETTE_EPSILON sits
+ * between black (about 0.17 from base) and the hint blue (about 0.24), so the
+ * blue body stays hint while black glyphs and outlines stay base. A grayscale
+ * or white fallback face still maps by the same distance and alpha rule.
+ * There is no Bayer stipple inside the card, its glyphs or its weave.
  *
  * Only the trailing ghost is dithered. uTrail holds the same pose function
  * evaluated one to four frames back; each covered sample contributes a
  * weight to a trail share, and the shared Bayer matrix turns that share into
- * a pixel-art fade. A solid card always covers a trail, so the trail never
- * bleeds through the card.
+ * a pixel-art fade. A solid card always covers a trail.
  *
- * Faces come from one committed atlas: ten 86x120 grayscale+alpha cells in a
- * row (BACKDROP_FACE_ATLAS), sampled with the card's deterministic face
- * value and an inset so NEAREST never bleeds between cells. If the atlas
- * fails or has zero size, the ten base-deck files are composed into the same
- * row at runtime. A face with no bit in uFaceMask falls back to a plain
- * solid field.
+ * A slab has thickness. The solid half-width is clamped to uCardSize.w, so a
+ * card never collapses to nothing at 90 degrees. Within that edge band the
+ * card draws a screen-space slab: a solid hint body with a base rim, no atlas
+ * sampling. The front/back swap therefore happens while the thin edge is on
+ * screen, not while the card is invisible. Trails keep the old silhouette and
+ * may fade through edge-on via their dither.
+ *
+ * Faces come from one committed atlas: 86x120 cells in one row. The cell
+ * count comes from the image dimensions and is passed as uFaceCount, so owner
+ * artwork with more values just works; a face with no bit in uFaceMask falls
+ * back to a plain solid field.
  *
  * The flip is a horizontal scale, not a second texture: uCardMotion.w is the
  * signed cosine of the flip phase. A negative value shows the back sprite,
@@ -45,7 +51,6 @@ export const BACKDROP_FRAGMENT_SOURCE = `#version 300 es
 precision highp float;
 
 const int CARD_COUNT = ${BACKDROP_CARD_COUNT};
-const int FACE_COUNT = ${BACKDROP_FACE_COUNT};
 const int SMEAR_SAMPLES = ${BACKDROP_TRAIL_SAMPLES};
 
 uniform vec3 uBase;
@@ -54,6 +59,7 @@ uniform float uShade;
 uniform sampler2D uCardBack;
 uniform float uHasCardBack;
 uniform sampler2D uCardFaces;
+uniform int uFaceCount;
 uniform int uFaceMask;
 uniform vec4 uCards[CARD_COUNT];
 uniform vec4 uCardMotion[CARD_COUNT];
@@ -63,14 +69,13 @@ uniform float uTrailLimit;
 
 out vec4 fragColor;
 
-const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
-const float FACE_SOLID_CUT = 0.5;
-const float BACK_SOLID_CUT = 0.45;
+const float PALETTE_EPSILON = 0.2;
 const float MAX_TRAIL_SHARE = 0.8;
 const float DITHER_SCALE = 0.5;
 const float CORNER_SHARE = 0.12;
 const float BORDER_SHARE = 0.045;
-const float MIN_FLIP = 0.02;
+const float EDGE_OUTLINE_SHARE = 0.34;
+const float TRAIL_MIN_FLIP = 0.02;
 
 ${bayerDither}
 
@@ -89,21 +94,27 @@ float proceduralBackHint(vec2 point, vec2 halfSize) {
 	return (1.0 - outline) * (frame + (1.0 - frame) * motif);
 }
 
+/** A texel is hint when it is opaque and measurably away from uBase. */
+float paletteHint(vec4 texel) {
+	return step(PALETTE_EPSILON, length(texel.rgb - uBase)) * step(0.5, texel.a);
+}
+
 bool faceReady(int face) {
 	return ((uFaceMask >> face) & 1) == 1;
 }
 
 float cardFacesHint(vec2 point, vec2 halfSize, int face) {
 	vec2 cardUv = vec2(0.5 + point.x / (2.0 * halfSize.x), 0.5 - point.y / (2.0 * halfSize.y));
-	float atlasX = (float(face) + clamp(cardUv.x, 0.005, 0.995)) / float(FACE_COUNT);
+	float faceCount = float(max(uFaceCount, 1));
+	float atlasX = (float(face) + clamp(cardUv.x, 0.005, 0.995)) / faceCount;
 	vec4 texel = texture(uCardFaces, vec2(atlasX, clamp(cardUv.y, 0.005, 0.995)));
-	return step(0.5, texel.a) * step(FACE_SOLID_CUT, dot(texel.rgb, LUMA));
+	return paletteHint(texel);
 }
 
 float cardBackHint(vec2 point, vec2 halfSize) {
 	vec2 cardUv = vec2(0.5 + point.x / (2.0 * halfSize.x), 0.5 - point.y / (2.0 * halfSize.y));
 	vec4 texel = texture(uCardBack, clamp(cardUv, 0.005, 0.995));
-	return step(0.5, texel.a) * step(BACK_SOLID_CUT, dot(texel.rgb, LUMA));
+	return paletteHint(texel);
 }
 
 float cardHint(vec2 point, vec2 halfSize, int face, float flip) {
@@ -127,6 +138,7 @@ void main() {
 		vec4 cardSize = uCardSize[index];
 		vec2 halfSize = cardSize.xy;
 		int face = int(cardSize.z + 0.5);
+		float edgeHalfWidth = max(cardSize.w, 1.0);
 
 		vec2 delta = pixel - pose.xy;
 		vec2 local = vec2(
@@ -134,24 +146,35 @@ void main() {
 			-pose.w * delta.x + pose.z * delta.y
 		);
 
-		// INFO: the flip narrows the card horizontally; MIN_FLIP keeps the
-		// edge-on frame a thin line instead of a divide by zero.
 		float flip = motion.w;
-		float flipAbs = max(abs(flip), MIN_FLIP);
-		vec2 point = vec2(local.x / flipAbs, local.y);
+		float flipAbs = abs(flip);
+		float projectedHalfWidth = flipAbs * halfSize.x;
+		// INFO: the slab has thickness; never let the width collapse to zero.
+		float solidHalfWidth = max(projectedHalfWidth, edgeHalfWidth);
+		float solidScale = solidHalfWidth / halfSize.x;
+
+		vec2 point = vec2(local.x / solidScale, local.y);
 		float corner = min(halfSize.x, halfSize.y) * CORNER_SHARE;
 		float boxDistance = roundedBox(point, halfSize, corner);
 
 		vec4 farTrail = uTrail[(SMEAR_SAMPLES - 1) * CARD_COUNT + index];
 		float trailSpan = min(length(pose.xy - farTrail.xy), uTrailLimit);
-		float reach = trailSpan / flipAbs + 2.0;
+		float reach = trailSpan / solidScale + 2.0;
 		if (boxDistance > reach) continue;
 
 		if (boxDistance <= 0.0) {
-			float hint = cardHint(point, halfSize, face, flip);
-			float borderWidth = min(halfSize.x, halfSize.y) * BORDER_SHARE;
-			float border = step(0.0, flip) * step(-borderWidth, boxDistance);
-			solidHint = hint * (1.0 - border);
+			if (projectedHalfWidth <= edgeHalfWidth) {
+				// INFO: edge-on slab: no atlas sampling, solid hint + base rim.
+				float edgeCorner = min(edgeHalfWidth, halfSize.y) * CORNER_SHARE;
+				float edgeDistance = roundedBox(local, vec2(edgeHalfWidth, halfSize.y), edgeCorner);
+				float edgeRim = edgeHalfWidth * EDGE_OUTLINE_SHARE;
+				solidHint = step(edgeDistance, 0.0) * (1.0 - step(-edgeRim, edgeDistance));
+			} else {
+				float hint = cardHint(point, halfSize, face, flip);
+				float borderWidth = min(halfSize.x, halfSize.y) * BORDER_SHARE;
+				float border = step(0.0, flip) * step(-borderWidth, boxDistance);
+				solidHint = hint * (1.0 - border);
+			}
 			solidCovered = 1.0;
 		}
 
@@ -166,7 +189,8 @@ void main() {
 					trailPose.z * trailDelta.x + trailPose.w * trailDelta.y,
 					-trailPose.w * trailDelta.x + trailPose.z * trailDelta.y
 				);
-				vec2 trailPoint = vec2(trailLocal.x / flipAbs, trailLocal.y);
+				float trailScale = max(flipAbs, TRAIL_MIN_FLIP);
+				vec2 trailPoint = vec2(trailLocal.x / trailScale, trailLocal.y);
 				float trailDistance = roundedBox(trailPoint, halfSize, corner);
 				float weight = 1.0 - float(lag) / float(SMEAR_SAMPLES + 1);
 				float covered = step(trailDistance, 0.0) * weight;

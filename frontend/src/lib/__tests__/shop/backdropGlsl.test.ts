@@ -5,7 +5,6 @@ import {
 	BACKDROP_TRAIL_SAMPLES,
 	backdropCardPoses
 } from "$lib/shop/backdropCards";
-import { BACKDROP_FACE_COUNT } from "$lib/shop/cardFaceAtlas";
 import { BACKDROP_STILL_TIME_S } from "$lib/shop/backdropTiming";
 import homeFragment from "$lib/shaders/rippleQuad.frag.glsl?raw";
 import bayerDither from "$lib/shaders/chunks/bayerDither.glsl?raw";
@@ -16,6 +15,13 @@ function shaderConstant(name: string): number {
 	return Number(source.match(new RegExp(`const float ${name} = ([0-9.]+);`))?.[1]);
 }
 
+function colorDistance(first: number[], second: number[]): number {
+	return Math.hypot(first[0] - second[0], first[1] - second[1], first[2] - second[2]);
+}
+
+const BASE = [22 / 255, 23 / 255, 29 / 255];
+const HINT = [44 / 255, 53 / 255, 77 / 255];
+
 describe("backdrop fragment source", () => {
 	it("starts with the GLSL ES 3.00 version line", () => {
 		expect(source.startsWith("#version 300 es\n")).toBe(true);
@@ -25,6 +31,7 @@ describe("backdrop fragment source", () => {
 		for (const name of ["uBase", "uHint", "uShade", "uCardBack", "uHasCardBack", "uCardFaces"]) {
 			expect(source).toMatch(new RegExp(`uniform (vec[234]|float|sampler2D) ${name};`));
 		}
+		expect(source).toMatch(/uniform int uFaceCount;/);
 		expect(source).toMatch(/uniform int uFaceMask;/);
 		for (const name of ["uCards", "uCardMotion", "uCardSize"]) {
 			expect(source).toMatch(new RegExp(`${name}\\[CARD_COUNT\\];`));
@@ -37,25 +44,33 @@ describe("backdrop fragment source", () => {
 		}
 	});
 
-	it("draws the same number of cards, faces and trail samples as the layout", () => {
+	it("draws the same number of cards and trail samples as the layout", () => {
 		expect(BACKDROP_CARD_COUNT).toBe(11);
-		expect(BACKDROP_FACE_COUNT).toBe(10);
 		expect(BACKDROP_TRAIL_SAMPLES).toBe(4);
 		expect(source).toContain(`const int CARD_COUNT = ${BACKDROP_CARD_COUNT};`);
-		expect(source).toContain(`const int FACE_COUNT = ${BACKDROP_FACE_COUNT};`);
 		expect(source).toContain(`const int SMEAR_SAMPLES = ${BACKDROP_TRAIL_SAMPLES};`);
 	});
 
-	it("draws solid two-tone cards with a hard sprite threshold", () => {
+	it("maps palette art by distance from the base colour, not luminance", () => {
+		expect(source).toContain("float paletteHint(vec4 texel) {");
 		expect(source).toContain(
-			"return step(0.5, texel.a) * step(FACE_SOLID_CUT, dot(texel.rgb, LUMA));"
+			"return step(PALETTE_EPSILON, length(texel.rgb - uBase)) * step(0.5, texel.a);"
 		);
-		expect(source).toContain(
-			"return step(0.5, texel.a) * step(BACK_SOLID_CUT, dot(texel.rgb, LUMA));"
-		);
+		const epsilon = shaderConstant("PALETTE_EPSILON");
+		expect(epsilon).toBe(0.2);
+		// INFO: the owner's blue is hint, black and the base are base.
+		expect(colorDistance(HINT, BASE)).toBeGreaterThan(epsilon);
+		expect(colorDistance([0, 0, 0], BASE)).toBeLessThan(epsilon);
+		// INFO: a white grayscale fallback still reads as hint.
+		expect(colorDistance([1, 1, 1], BASE)).toBeGreaterThan(epsilon);
+		for (const removed of ["FACE_SOLID_CUT", "BACK_SOLID_CUT", "LUMA"]) {
+			expect(source).not.toContain(removed);
+		}
+	});
+
+	it("draws solid two-tone cards with no stipple", () => {
 		expect(source).toContain("float solidHint = 0.0;");
 		expect(source).toContain("solidHint = hint * (1.0 - border);");
-		// INFO: a solid card has no soft ramp or mid share anywhere.
 		expect(source).not.toContain("smoothstep(");
 		expect(source.match(/mix\(/g)?.length).toBe(1);
 		expect(source).toContain("mix(uBase, uHint, hint)");
@@ -69,14 +84,37 @@ describe("backdrop fragment source", () => {
 		expect(source).toContain(
 			"float trail = clamp(trailShare * (1.0 - uShade), 0.0, MAX_TRAIL_SHARE);"
 		);
-		const calls = source.match(/bayer4\(/g) ?? [];
-		expect(calls.length).toBe(2); // the chunk definition plus the trail call
+		expect((source.match(/bayer4\(/g) ?? []).length).toBe(2); // chunk plus trail call
 	});
 
-	it("samples the committed face atlas by the card face value", () => {
-		expect(source).toContain("int face = int(cardSize.z + 0.5);");
+	it("samples a dynamically counted face atlas", () => {
+		expect(source).not.toContain("faceAtlasLight");
+		expect(source).toContain("float faceCount = float(max(uFaceCount, 1));");
+		expect(source).toContain(
+			"float atlasX = (float(face) + clamp(cardUv.x, 0.005, 0.995)) / faceCount;"
+		);
 		expect(source).toContain("texture(uCardFaces, vec2(atlasX, clamp(cardUv.y, 0.005, 0.995)))");
 		expect(source).toContain("if (faceReady(face)) return cardFacesHint(point, halfSize, face);");
+	});
+
+	it("keeps a solid slab edge and never collapses at 90 degrees", () => {
+		expect(source).toContain("float edgeHalfWidth = max(cardSize.w, 1.0);");
+		expect(source).toContain("float projectedHalfWidth = flipAbs * halfSize.x;");
+		expect(source).toContain("float solidHalfWidth = max(projectedHalfWidth, edgeHalfWidth);");
+		expect(source).toContain("float solidScale = solidHalfWidth / halfSize.x;");
+		expect(source).toContain("if (projectedHalfWidth <= edgeHalfWidth) {");
+		expect(source).toContain(
+			"solidHint = step(edgeDistance, 0.0) * (1.0 - step(-edgeRim, edgeDistance));"
+		);
+		const start = source.indexOf("if (projectedHalfWidth <= edgeHalfWidth) {");
+		const end = source.indexOf("} else {", start);
+		expect(start).toBeGreaterThan(-1);
+		expect(end).toBeGreaterThan(start);
+		const edgeBranch = source.slice(start, end);
+		expect(edgeBranch).toContain("roundedBox(local, vec2(edgeHalfWidth, halfSize.y), edgeCorner)");
+		expect(edgeBranch).not.toContain("cardHint");
+		expect(edgeBranch).not.toContain("texture");
+		expect(source).toContain("float trailScale = max(flipAbs, TRAIL_MIN_FLIP);");
 	});
 
 	it("falls back per face and for the back", () => {
@@ -95,7 +133,6 @@ describe("backdrop fragment source", () => {
 
 	it("keeps the trail share bounded and the cards undimmed", () => {
 		expect(shaderConstant("MAX_TRAIL_SHARE")).toBe(0.8);
-		// INFO: the trail is the only path that sees uShade.
 		expect(source).not.toMatch(/solidHint\s*\*/);
 		expect(source).toContain(
 			"float trail = clamp(trailShare * (1.0 - uShade), 0.0, MAX_TRAIL_SHARE);"
@@ -104,7 +141,7 @@ describe("backdrop fragment source", () => {
 
 	it("flips by horizontal scale and keeps the edge-on guard", () => {
 		expect(source).toContain("float flip = motion.w;");
-		expect(source).toContain("float flipAbs = max(abs(flip), MIN_FLIP);");
+		expect(source).toContain("float flipAbs = abs(flip);");
 		expect(source).toContain("step(0.0, flip)");
 		expect(source.match(/sampler2D/g)?.length).toBe(2);
 	});

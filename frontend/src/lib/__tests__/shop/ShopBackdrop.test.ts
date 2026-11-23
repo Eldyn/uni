@@ -174,7 +174,7 @@ function stubImages(): FakeImageInstance[] {
 		onerror: (() => void) | null = null;
 		decoding = "";
 		src = "";
-		width = 860;
+		width = 1290;
 		height = 120;
 		constructor() {
 			created.push(this);
@@ -323,6 +323,7 @@ describe("ShopBackdrop", () => {
 				"uCardBack",
 				"uHasCardBack",
 				"uCardFaces",
+				"uFaceCount",
 				"uFaceMask",
 				"uCards[0]",
 				"uCardMotion[0]",
@@ -365,7 +366,8 @@ describe("ShopBackdrop", () => {
 		images[1].onload?.();
 		frameCallback?.(1000);
 
-		expect(uniformValues(fake.uniform1i, "uFaceMask").at(-1)).toBe(1023);
+		expect(uniformValues(fake.uniform1i, "uFaceMask").at(-1)).toBe(32767);
+		expect(uniformValues(fake.uniform1i, "uFaceCount").at(-1)).toBe(15);
 	});
 
 	it("composes the per-face files when the atlas fails", () => {
@@ -388,6 +390,7 @@ describe("ShopBackdrop", () => {
 
 		expect(drawImage).toHaveBeenCalledTimes(10);
 		expect(uniformValues(fake.uniform1i, "uFaceMask").at(-1)).toBe(1023);
+		expect(uniformValues(fake.uniform1i, "uFaceCount").at(-1)).toBe(10);
 	});
 
 	it("keeps a failed fallback face out of the mask", () => {

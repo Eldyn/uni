@@ -26,7 +26,11 @@
 		loadCardBackTexture,
 		type CardBackTexture
 	} from "$lib/shop/cardBackTexture";
-	import { loadCardFaceAtlas, type CardFaceAtlas } from "$lib/shop/cardFaceAtlas";
+	import {
+		BACKDROP_FACE_DEFAULT_COUNT,
+		loadCardFaceAtlas,
+		type CardFaceAtlas
+	} from "$lib/shop/cardFaceAtlas";
 	import { HOME_BACKGROUND_BASE_CSS } from "$lib/shaders/homePalette";
 
 	// A full-screen triangle: the vertex shader writes clip space directly, so
@@ -55,6 +59,7 @@ void main() {
 		cardBack: WebGLUniformLocation | null;
 		hasCardBack: WebGLUniformLocation | null;
 		cardFaces: WebGLUniformLocation | null;
+		faceCount: WebGLUniformLocation | null;
 		faceMask: WebGLUniformLocation | null;
 		cards: WebGLUniformLocation | null;
 		motion: WebGLUniformLocation | null;
@@ -150,7 +155,8 @@ void main() {
 	function draw(timeSeconds: number): void {
 		if (!gl || !program || !uniforms || !canvas) return;
 		const palette = backdropUniforms(dim);
-		const poses = backdropCardPoses(timeSeconds, canvas.width, canvas.height);
+		const faceCount = faceAtlas?.count || BACKDROP_FACE_DEFAULT_COUNT;
+		const poses = backdropCardPoses(timeSeconds, canvas.width, canvas.height, faceCount);
 		const trail = backdropTrailPoses(timeSeconds, canvas.width, canvas.height);
 		gl.useProgram(program);
 		gl.uniform3f(uniforms.base, ...palette.base);
@@ -158,6 +164,7 @@ void main() {
 		gl.uniform1f(uniforms.shade, palette.shade);
 		gl.uniform1f(uniforms.hasCardBack, cardBack?.ready ? 1 : 0);
 		gl.uniform1i(uniforms.faceMask, faceAtlas?.mask ?? 0);
+		gl.uniform1i(uniforms.faceCount, Math.max(1, faceCount));
 		gl.uniform4fv(uniforms.cards, poses.cards);
 		gl.uniform4fv(uniforms.motion, poses.motion);
 		gl.uniform4fv(uniforms.size, poses.size);
@@ -266,6 +273,7 @@ void main() {
 				cardBack: context.getUniformLocation(linked, "uCardBack"),
 				hasCardBack: context.getUniformLocation(linked, "uHasCardBack"),
 				cardFaces: context.getUniformLocation(linked, "uCardFaces"),
+				faceCount: context.getUniformLocation(linked, "uFaceCount"),
 				faceMask: context.getUniformLocation(linked, "uFaceMask"),
 				cards: context.getUniformLocation(linked, "uCards[0]"),
 				motion: context.getUniformLocation(linked, "uCardMotion[0]"),

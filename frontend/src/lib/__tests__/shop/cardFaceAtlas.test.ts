@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	BACKDROP_FACE_ATLAS,
-	BACKDROP_FACE_ATLAS_CELL_HEIGHT,
-	BACKDROP_FACE_ATLAS_CELL_WIDTH,
+	BACKDROP_FACE_CELL_ASPECT,
 	BACKDROP_FACE_CELL_HEIGHT,
 	BACKDROP_FACE_CELL_WIDTH,
-	BACKDROP_FACE_COUNT,
-	BACKDROP_FACE_URLS,
+	BACKDROP_FACE_DEFAULT_COUNT,
+	BACKDROP_FACE_FALLBACK_COUNT,
+	BACKDROP_FACE_MAX_COUNT,
+	faceAtlasCellCount,
 	loadCardFaceAtlas
 } from "$lib/shop/cardFaceAtlas";
 
@@ -26,7 +27,7 @@ function stubImages(): FakeImageInstance[] {
 		onerror: (() => void) | null = null;
 		decoding = "";
 		src = "";
-		width = 860;
+		width = 1290;
 		height = 120;
 		constructor() {
 			created.push(this);
@@ -80,19 +81,27 @@ describe("cardFaceAtlas", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("names the committed atlas and the fallback files", () => {
-		expect(BACKDROP_FACE_COUNT).toBe(10);
+	it("documents the committed atlas and the fallback", () => {
+		expect(BACKDROP_FACE_DEFAULT_COUNT).toBe(15);
+		expect(BACKDROP_FACE_FALLBACK_COUNT).toBe(10);
+		expect(BACKDROP_FACE_MAX_COUNT).toBe(30);
+		expect(BACKDROP_FACE_CELL_ASPECT).toBeCloseTo(43 / 60);
 		expect(BACKDROP_FACE_ATLAS).toBe("/assets/cards/backdrop/faces.png");
-		expect(BACKDROP_FACE_ATLAS_CELL_WIDTH).toBe(86);
-		expect(BACKDROP_FACE_ATLAS_CELL_HEIGHT).toBe(120);
-		expect(BACKDROP_FACE_URLS).toEqual(
-			Array.from({ length: 10 }, (_, face) => `/assets/cards/${face}.png`)
-		);
 		expect(BACKDROP_FACE_CELL_WIDTH).toBe(43);
 		expect(BACKDROP_FACE_CELL_HEIGHT).toBe(60);
 	});
 
-	it("loads the committed atlas as the primary source", () => {
+	it("derives the cell count from the atlas dimensions", () => {
+		expect(faceAtlasCellCount(1290, 120)).toBe(15);
+		expect(faceAtlasCellCount(860, 120)).toBe(10);
+		expect(faceAtlasCellCount(430, 120)).toBe(5);
+		expect(faceAtlasCellCount(120, 120)).toBe(1);
+		expect(faceAtlasCellCount(0, 120)).toBe(0);
+		expect(faceAtlasCellCount(1290, 0)).toBe(0);
+		expect(faceAtlasCellCount(129000, 120)).toBe(BACKDROP_FACE_MAX_COUNT);
+	});
+
+	it("loads the committed atlas and derives fifteen cells", () => {
 		const images = stubImages();
 		const fake = fakeContext();
 		const onReady = vi.fn();
@@ -101,6 +110,7 @@ describe("cardFaceAtlas", () => {
 
 		expect(images).toHaveLength(1);
 		expect(images[0].src).toBe(BACKDROP_FACE_ATLAS);
+		expect(handle.count).toBe(0);
 		expect(handle.mask).toBe(0);
 		expect(handle.ready).toBe(false);
 
@@ -110,13 +120,14 @@ describe("cardFaceAtlas", () => {
 
 		images[0].onload?.();
 
-		expect(handle.mask).toBe((1 << BACKDROP_FACE_COUNT) - 1);
+		expect(handle.count).toBe(15);
+		expect(handle.mask).toBe((1 << 15) - 1);
 		expect(handle.ready).toBe(true);
 		expect(onReady).toHaveBeenCalledTimes(1);
 		expect(fake.texImage2D.mock.calls.some((call) => call[5] === images[0])).toBe(true);
 	});
 
-	it("composes the ten files when the atlas has zero size", () => {
+	it("composes the ten fallback files when the atlas has zero size", () => {
 		const images = stubImages();
 		const { canvas, drawImage } = fakeCanvas();
 		const fake = fakeContext();
@@ -128,19 +139,21 @@ describe("cardFaceAtlas", () => {
 		images[0].onload?.();
 
 		const fallback = images.slice(1);
-		expect(canvas.width).toBe(BACKDROP_FACE_COUNT * BACKDROP_FACE_CELL_WIDTH);
+		expect(handle.count).toBe(BACKDROP_FACE_FALLBACK_COUNT);
+		expect(canvas.width).toBe(BACKDROP_FACE_FALLBACK_COUNT * BACKDROP_FACE_CELL_WIDTH);
 		expect(canvas.height).toBe(BACKDROP_FACE_CELL_HEIGHT);
-		expect(fallback.map((image) => image.src)).toEqual(BACKDROP_FACE_URLS);
+		expect(fallback.map((image) => image.src)).toEqual(
+			Array.from({ length: BACKDROP_FACE_FALLBACK_COUNT }, (_, face) => `/assets/cards/${face}.png`)
+		);
 
 		fallback[3].onload?.();
 
 		expect(drawImage).toHaveBeenCalledWith(fallback[3], 3 * BACKDROP_FACE_CELL_WIDTH, 0);
 		expect(handle.mask).toBe(1 << 3);
 		expect(onReady).toHaveBeenCalledTimes(1);
-		expect(fake.texImage2D.mock.calls.some((call) => call[5] === canvas)).toBe(true);
 	});
 
-	it("composes the ten files when the atlas request fails", () => {
+	it("composes the fallback when the atlas request fails", () => {
 		const images = stubImages();
 		const { canvas } = fakeCanvas();
 		const fake = fakeContext();
@@ -149,10 +162,11 @@ describe("cardFaceAtlas", () => {
 		images[0].onerror?.();
 
 		const fallback = images.slice(1);
-		expect(fallback).toHaveLength(BACKDROP_FACE_COUNT);
+		expect(fallback).toHaveLength(BACKDROP_FACE_FALLBACK_COUNT);
 		for (const image of fallback) image.onload?.();
 
-		expect(handle.mask).toBe((1 << BACKDROP_FACE_COUNT) - 1);
+		expect(handle.count).toBe(BACKDROP_FACE_FALLBACK_COUNT);
+		expect(handle.mask).toBe((1 << BACKDROP_FACE_FALLBACK_COUNT) - 1);
 	});
 
 	it("keeps a failed fallback face out of the mask", () => {
@@ -165,29 +179,29 @@ describe("cardFaceAtlas", () => {
 			makeCanvas: () => canvas
 		});
 
-		expect(images.map((image) => image.src)).toEqual(BACKDROP_FACE_URLS);
-		for (let face = 0; face < BACKDROP_FACE_COUNT; face += 1) {
+		expect(images).toHaveLength(BACKDROP_FACE_FALLBACK_COUNT);
+		for (let face = 0; face < BACKDROP_FACE_FALLBACK_COUNT; face += 1) {
 			if (face === 4) images[face].onerror?.();
 			else images[face].onload?.();
 		}
 
-		expect(handle.mask).toBe(((1 << BACKDROP_FACE_COUNT) - 1) & ~(1 << 4));
+		expect(handle.mask).toBe(((1 << BACKDROP_FACE_FALLBACK_COUNT) - 1) & ~(1 << 4));
 		expect(handle.ready).toBe(true);
 	});
 
-	it("loads a custom prebuilt atlas instead of the committed one", () => {
+	it("derives a custom atlas count from its dimensions", () => {
 		const images = stubImages();
 		const fake = fakeContext();
 
 		const handle = loadCardFaceAtlas(fake.gl, () => {}, { atlasUrl: "/custom/atlas.png" });
 
-		expect(images).toHaveLength(1);
 		expect(images[0].src).toBe("/custom/atlas.png");
-
+		images[0].width = 860;
+		images[0].height = 120;
 		images[0].onload?.();
 
-		expect(handle.mask).toBe((1 << BACKDROP_FACE_COUNT) - 1);
-		expect(fake.texImage2D.mock.calls.some((call) => call[5] === images[0])).toBe(true);
+		expect(handle.count).toBe(10);
+		expect(handle.mask).toBe((1 << 10) - 1);
 	});
 
 	it("keeps the procedural fallback without a 2D context", () => {
@@ -212,6 +226,7 @@ describe("cardFaceAtlas", () => {
 
 		const handle = loadCardFaceAtlas(fake.gl, () => {}, { makeCanvas: () => canvas });
 
+		expect(handle.count).toBe(0);
 		expect(handle.mask).toBe(0);
 		expect(handle.ready).toBe(false);
 	});
@@ -234,6 +249,7 @@ describe("cardFaceAtlas", () => {
 		handle.dispose();
 		images[0].onload?.();
 
+		expect(handle.count).toBe(0);
 		expect(handle.mask).toBe(0);
 		expect(onReady).not.toHaveBeenCalled();
 		expect(fake.deleteTexture).toHaveBeenCalledTimes(1);
