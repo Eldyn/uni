@@ -271,8 +271,8 @@
 		display: grid;
 		place-items: center;
 		overflow: hidden;
-		font-family: var(--font-heading);
-		font-weight: 500;
+		font-family: var(--pypx);
+		font-weight: 800;
 		line-height: 0.95;
 		letter-spacing: 0.02em;
 		text-align: center;

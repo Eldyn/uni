@@ -323,7 +323,8 @@ describe("ItemView preview modes", () => {
 		expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(1);
 		const titles = container.querySelectorAll(".gallery-title");
 		expect(titles).toHaveLength(1);
-		expect(titles[0].textContent?.trim()).toBe("Neon");
+		expect(titles[0].textContent?.trim()).toBe("7");
+		expect(container.querySelector(".gallery-name")?.textContent?.trim()).toBe("Neon");
 		expect(container.querySelector(".stage-title")).toBeNull();
 	});
 

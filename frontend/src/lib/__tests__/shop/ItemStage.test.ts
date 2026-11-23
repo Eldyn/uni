@@ -286,7 +286,8 @@ describe("ItemStage", () => {
 		expect(screen.getByRole("img", { name: "Suit" })).toBeTruthy();
 		const titleRule = stageSource.match(/\n\t\.stage-title\s*\{([^}]*)\}/)?.[1] ?? "";
 		expect(titleRule).toMatch(/z-index:\s*0/);
-		expect(titleRule).toMatch(/font-family:\s*var\(--font-heading\)/);
+		expect(titleRule).toMatch(/font-family:\s*var\(--pypx\)/);
+		expect(titleRule).toMatch(/font-weight:\s*800/);
 		expect(titleRule).toMatch(/var\(--backdrop-text\)/);
 		expect(stageSource).toMatch(/\.stage-poster\s*\{[^}]*z-index:\s*1/);
 	});

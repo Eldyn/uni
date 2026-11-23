@@ -92,6 +92,7 @@
 </script>
 
 <div class="skin-gallery" class:is-fullscreen={fullscreen} bind:clientHeight={galleryHeight}>
+	<span class="gallery-name" aria-hidden="true">{itemName}</span>
 	<div
 		class="gallery-main"
 		role="img"
@@ -100,7 +101,7 @@
 		bind:clientHeight={mainHeight}
 	>
 		<span class="gallery-title" aria-hidden="true" style="font-size: {titleSize}px">
-			{itemName}
+			{selectedLabel}
 		</span>
 		<span class="gallery-card">
 			<CardSkinFace {asset} face={selected} colour={galleryColour(selected)} scale={mainScale} />
@@ -177,15 +178,34 @@
 		grid-area: 1 / 1;
 	}
 
-	/* INFO: the name is stage backdrop, not a label: one step brighter than
-	   the panel, behind the card, and inert to input. */
+	/* INFO: positioned over the stage corner, clear of the fullscreen control
+	   at the other end. The stage's accessible name already carries the item. */
+	.gallery-name {
+		position: absolute;
+		top: 0.6rem;
+		inset-inline: 0.7rem 3.5rem;
+		z-index: 2;
+		overflow: hidden;
+		font-family: var(--tiny);
+		font-size: 0.7rem;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--backdrop-text-h);
+		pointer-events: none;
+		user-select: none;
+	}
+
+	/* INFO: the picked face is stage backdrop, not a label: one step brighter
+	   than the panel, behind the card, and inert to input. */
 	.gallery-title {
 		z-index: 0;
 		max-width: 92%;
 		max-height: 92%;
 		overflow: hidden;
-		font-family: var(--font-heading);
-		font-weight: 500;
+		font-family: var(--pypx);
+		font-weight: 800;
 		line-height: 0.95;
 		letter-spacing: 0.02em;
 		text-align: center;

@@ -157,17 +157,35 @@ describe("CardSkinGallery", () => {
 		);
 	});
 
-	it("draws the skin name as a backdrop behind the large card", () => {
+	it("draws the picked face as a backdrop behind the large card", async () => {
 		const { container } = renderGallery(skin("cards/skins/midnight"));
 
 		const title = container.querySelector(".gallery-title");
-		expect(title?.textContent?.trim()).toBe("Test");
+		expect(title?.textContent?.trim()).toBe("7");
 		expect(title?.getAttribute("aria-hidden")).toBe("true");
 		expect(container.querySelectorAll(".gallery-title")).toHaveLength(1);
 		expect(gallerySource).toMatch(
 			/\.gallery-title\s*\{[^}]*color:\s*color-mix\(in srgb, var\(--backdrop-text\)/
 		);
-		expect(gallerySource).toMatch(/\.gallery-title\s*\{[^}]*font-family:\s*var\(--font-heading\)/);
+		expect(gallerySource).toMatch(/\.gallery-title\s*\{[^}]*font-family:\s*var\(--pypx\)/);
+		expect(gallerySource).toMatch(/\.gallery-title\s*\{[^}]*font-weight:\s*800/);
+
+		await fireEvent.click(screen.getByRole("radio", { name: "Reverse" }));
+		expect(container.querySelector(".gallery-title")?.textContent?.trim()).toBe("Reverse");
+	});
+
+	it("names the skin small in the top-left corner, clear of the control", () => {
+		const { container } = renderGallery(skin("cards/skins/midnight"));
+
+		const name = container.querySelector(".gallery-name");
+		expect(name?.textContent?.trim()).toBe("Test");
+		expect(name?.getAttribute("aria-hidden")).toBe("true");
+		const nameRule = gallerySource.match(/\n\t\.gallery-name\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(nameRule).toMatch(/font-family:\s*var\(--tiny\)/);
+		expect(nameRule).toMatch(/color:\s*var\(--backdrop-text-h\)/);
+		expect(nameRule).toMatch(/pointer-events:\s*none/);
+		expect(nameRule).toMatch(/text-overflow:\s*ellipsis/);
+		expect(nameRule).toMatch(/inset-inline:\s*[^;]*3\.5rem/);
 	});
 
 	it("expands the gallery in place and closes on Escape with focus back on the control", async () => {
