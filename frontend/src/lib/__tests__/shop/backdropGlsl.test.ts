@@ -162,8 +162,10 @@ describe("backdrop fragment source", () => {
 		expect(source).toContain("if (uHasHole > 0.5) {");
 	});
 
-	it("keeps the field lines and glow out of card rectangles", () => {
-		expect(source).toContain("rectCovered = 1.0;");
+	it("keeps the field lines and glow out of opaque card pixels", () => {
+		expect(source).toContain("rectCovered = max(rectCovered, covered);");
+		expect(source).toContain("rectCovered = max(rectCovered, ink.x);");
+		expect(source).not.toContain("rectCovered = 1.0;");
 		expect(source).toContain("fieldLineShare(pixel) * (1.0 - rectCovered) * (1.0 - uShade)");
 		expect(source).toContain("holeGlowT(pixel) * (1.0 - rectCovered)");
 	});

@@ -245,19 +245,27 @@ void main() {
 #endif
 
 		if (boxDistance <= 0.0) {
-			rectCovered = 1.0;
+			float covered = 0.0;
+			float hint = 0.0;
 			if (projectedHalfWidth <= edgeHalfWidth) {
 				// INFO: edge-on slab: no atlas sampling, solid hint + base rim.
 				float edgeCorner = min(edgeHalfWidth, halfSize.y) * CORNER_SHARE;
 				float edgeDistance = roundedBox(local, vec2(edgeHalfWidth, halfSize.y), edgeCorner);
 				float edgeRim = edgeHalfWidth * EDGE_OUTLINE_SHARE;
 				float rim = 1.0 - step(-edgeRim, edgeDistance);
-				solidHint = 1.0 - rim;
-				solidCovered = step(edgeDistance, 0.0);
+				hint = 1.0 - rim;
+				covered = step(edgeDistance, 0.0);
 			} else {
 				vec2 ink = cardInk(point, halfSize, face, flip);
-				solidHint = ink.y;
-				solidCovered = ink.x;
+				covered = ink.x;
+				hint = ink.y;
+			}
+			// INFO: only opaque sprite pixels hide the glow and field lines, so
+			//        a transparent margin or corner still shows the backdrop.
+			rectCovered = max(rectCovered, covered);
+			if (covered > 0.5) {
+				solidCovered = covered;
+				solidHint = hint;
 			}
 		}
 
@@ -300,9 +308,11 @@ void main() {
 	);
 	if (abs(holeLocal.x) <= uHoleHalfSize.x && abs(holeLocal.y) <= uHoleHalfSize.y) {
 		vec2 ink = holeInk(holeLocal, uHoleHalfSize);
-		solidHint = ink.y;
-		solidCovered = ink.x;
-		rectCovered = 1.0;
+		rectCovered = max(rectCovered, ink.x);
+		if (ink.x > 0.5) {
+			solidHint = ink.y;
+			solidCovered = ink.x;
+		}
 	}
 
 	float threshold = bayer4(floor(pixel * DITHER_SCALE)) + 0.0001;
