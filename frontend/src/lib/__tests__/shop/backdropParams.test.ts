@@ -7,6 +7,7 @@ import {
 } from "$lib/shop/backdropParams";
 import { HOME_BACKGROUND_BASE_HEX, HOME_BACKGROUND_HINT_HEX } from "$lib/shaders/homePalette";
 import homeFragment from "$lib/shaders/rippleQuad.frag.glsl?raw";
+import { BACKDROP_FRAGMENT_SOURCE } from "$lib/shop/backdrop.glsl";
 
 describe("backdropGridSize", () => {
 	it("uses the home grid of 180 square cells across", () => {
@@ -48,6 +49,16 @@ describe("backdropUniforms", () => {
 	it("passes a dim inside the range as the shade", () => {
 		expect(backdropUniforms(0.15).shade).toBe(0.15);
 		expect(backdropUniforms(0.45).shade).toBe(0.45);
+	});
+
+	it("makes a higher dim fainter on the card faces", () => {
+		const faceLight = Number(
+			BACKDROP_FRAGMENT_SOURCE.match(/const float FACE_LIGHT = ([0-9.]+);/)?.[1]
+		);
+		const faceShare = (dim: number) => faceLight * (1 - backdropUniforms(dim).shade);
+		expect(faceShare(0)).toBeGreaterThan(faceShare(0.15));
+		expect(faceShare(0.15)).toBeGreaterThan(faceShare(0.45));
+		expect(faceShare(0.45)).toBeGreaterThan(0);
 	});
 
 	it("clamps the shade to the maximum dark share", () => {
