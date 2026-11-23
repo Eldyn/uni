@@ -144,8 +144,8 @@
 						style="--type-colour: {typeMeta.color}"
 						aria-hidden="true"
 					>
-						<span class="pixelart-icons-font-{typeMeta.glyph}"></span>
-						{typeLabel}
+						<span class="type-glyph pixelart-icons-font-{typeMeta.glyph}"></span>
+						<span class="type-plate-label">{typeLabel}</span>
 					</span>
 				{/if}
 			</span>
@@ -173,6 +173,8 @@
 <style>
 	.marketplace-card {
 		position: relative;
+		container-type: inline-size;
+		container-name: marketplace-card;
 		display: flex;
 		min-width: 0;
 	}
@@ -373,6 +375,14 @@
 	.type-plate[data-type="cards"],
 	.type-plate[data-type="rules"] {
 		color: var(--whiteCard);
+	}
+
+	/* INFO: the compact feed column is 140px wide; below 10rem only the type
+	   icon fits without the label spilling over the art. */
+	@container marketplace-card (max-width: 10rem) {
+		.type-plate-label {
+			display: none;
+		}
 	}
 
 	/* INFO: a 44px hit area around the small visible bookmark box. */

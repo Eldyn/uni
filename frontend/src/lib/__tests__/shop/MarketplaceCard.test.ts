@@ -219,6 +219,17 @@ describe("MarketplaceCard type plate", () => {
 
 		expect(container.querySelector(".type-plate")).toBeNull();
 	});
+
+	it("keeps the type icon and drops the text in a compact card", () => {
+		const { container } = renderCard(eyesItem(), { nowMs: NOW });
+
+		expect(container.querySelector(".type-plate .type-glyph")).toBeTruthy();
+		expect(container.querySelector(".type-plate-label")).toHaveTextContent("Avatar");
+		expect(cardSource).toMatch(/container-type:\s*inline-size/);
+		expect(cardSource).toMatch(
+			/@container marketplace-card \(max-width: 10rem\)[\s\S]*?\.type-plate-label\s*\{[^}]*display:\s*none/
+		);
+	});
 });
 
 describe("MarketplaceCard NEW flag", () => {

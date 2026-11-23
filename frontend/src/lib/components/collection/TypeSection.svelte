@@ -1,8 +1,10 @@
 <!-- One My Collection section for the table types (cards, board, background)
      and rule sets: a Featured row of unowned picks, an Owned grid and an All
-     grid. Each table slot's built-in Default tile leads the Owned grid.
-     Each row or grid keeps one tab stop that the arrow keys move. An empty
-     Owned grid points to the Shop; a section with no items says it is coming
+     grid. Cards split into Card faces and Card backs groups, each with its
+     own lists; a group with no items draws nothing. Each table slot's
+     built-in Default tile leads the Owned grid, and the Shop prompt shows
+     only when that grid is truly empty. Each row or grid keeps one tab stop
+     that the arrow keys move. A section with no items says it is coming
      soon. Rule sets carry no art, so they draw as read-only rule-set cards
      and have no Featured row. -->
 <script lang="ts">
@@ -22,6 +24,17 @@
 
 	type Block = "featured" | "owned" | "all";
 	type Entry = CatalogueItem | RuleSetItem | DefaultEntry;
+	type Group = {
+		id: string;
+		/** A subsection heading; null for a section with one list group. */
+		label: string | null;
+		blocks: Record<Block, Entry[]>;
+	};
+
+	const CARD_GROUP_LABELS: Record<string, { key: string; fallback: string }> = {
+		card_face: { key: "collection_card_faces", fallback: "Card faces" },
+		card_back: { key: "collection_card_backs", fallback: "Card backs" }
+	};
 
 	let {
 		section,
@@ -69,34 +82,64 @@
 			.sort((a, b) => a.order - b.order);
 	}
 
-	const blocks = $derived.by((): Record<Block, Entry[]> => {
+	/**
+	 * The list groups of the section. Cards split into one group per slot so
+	 * faces and backs get their own heading and Featured/Owned/All lists; the
+	 * other sections stay one group. A group with no items draws nothing.
+	 */
+	const groups = $derived.by((): Group[] => {
 		if (section === "rules") {
 			const ruleSets = collectionRuleSets();
-			return { featured: [], owned: ruleSets.filter(isRuleSetOwned), all: ruleSets };
+			if (ruleSets.length === 0) return [];
+			return [
+				{
+					id: "rules",
+					label: null,
+					blocks: { featured: [], owned: ruleSets.filter(isRuleSetOwned), all: ruleSets }
+				}
+			];
 		}
 		const catalogue = getCatalogue();
-		const items = buildSectionItems({
-			slots: sectionSlots(section),
-			catalogue,
-			owned,
-			featuredIds: catalogue.curation.hero,
-			nowMs
-		});
-		return { ...items, owned: [...defaults, ...items.owned] };
+		const allDefaults = defaultEntries(section);
+		const slots = sectionSlots(section);
+		const split = section === "cards";
+		const slotGroups = split
+			? slots.map((slot) => ({ id: slot, slots: [slot], label: CARD_GROUP_LABELS[slot] }))
+			: [{ id: section, slots, label: null }];
+		return slotGroups
+			.map(({ id, slots: groupSlots, label }) => {
+				const items = buildSectionItems({
+					slots: groupSlots,
+					catalogue,
+					owned,
+					featuredIds: catalogue.curation.hero,
+					nowMs
+				});
+				const defaults = allDefaults.filter((entry) => groupSlots.includes(entry.slot));
+				return {
+					id,
+					label: label ? shopItemText(label.key, label.fallback, locale) : null,
+					blocks: { ...items, owned: [...defaults, ...items.owned] }
+				};
+			})
+			.filter((group) => group.blocks.all.length > 0);
 	});
-	const defaults = $derived(defaultEntries(section));
-	const ownsOnlyDefaults = $derived(blocks.owned.length === defaults.length);
 
-	let activeIndex = $state<Record<Block, number>>({ featured: 0, owned: 0, all: 0 });
+	let activeIndex = $state<Record<string, number>>({});
 
 	/** A new section starts every tab stop on the first tile. */
 	$effect(() => {
 		void section;
-		activeIndex = { featured: 0, owned: 0, all: 0 };
+		activeIndex = {};
 	});
 
-	function isTabStop(block: Block, index: number): boolean {
-		return index === Math.min(activeIndex[block], blocks[block].length - 1);
+	function blockKey(group: Group, block: Block): string {
+		return `${group.id}:${block}`;
+	}
+
+	function isTabStop(group: Group, block: Block, index: number): boolean {
+		const active = activeIndex[blockKey(group, block)] ?? 0;
+		return index === Math.min(active, group.blocks[block].length - 1);
 	}
 
 	function isRuleSet(entry: Entry): entry is RuleSetItem {
@@ -150,60 +193,85 @@
 	{/if}
 {/snippet}
 
-{#snippet entryList(block: Block, headingId: string)}
+{#snippet entryList(group: Group, block: Block, headingId: string)}
 	<div
-		class={block === "featured" ? "collection-row" : "collection-grid"}
+		class={block === "featured" ? "collection-row scrollbar-accent" : "collection-grid"}
 		role="list"
 		aria-labelledby={headingId}
 		{@attach rovingFocus({
 			selector: "[data-item-id]",
 			grid: block !== "featured",
-			onactive: (index) => (activeIndex[block] = index)
+			onactive: (index) => (activeIndex[blockKey(group, block)] = index)
 		})}
 	>
-		{#each blocks[block] as entry, index (entry.id)}
+		{#each group.blocks[block] as entry, index (entry.id)}
 			<div class="collection-slot" role="listitem">
-				{@render entryCard(entry, isTabStop(block, index))}
+				{@render entryCard(entry, isTabStop(group, block, index))}
 			</div>
 		{/each}
 	</div>
 {/snippet}
 
 <div class="type-section" data-section={section}>
-	{#if blocks.all.length === 0}
+	{#if groups.length === 0}
 		<p class="type-section-empty">{comingSoonText}</p>
 	{:else}
-		{#if blocks.featured.length > 0}
-			<section class="collection-block" aria-labelledby="{sectionId}-featured">
-				<h2 class="collection-heading" id="{sectionId}-featured">{featuredTitle}</h2>
-				{@render entryList("featured", `${sectionId}-featured`)}
-			</section>
-		{/if}
+		{#each groups as group (group.id)}
+			<div class="collection-group" data-group={group.id}>
+				{#if group.label}
+					<h2 class="collection-heading collection-group-heading">{group.label}</h2>
+				{/if}
 
-		<section class="collection-block" aria-labelledby="{sectionId}-owned">
-			<h2 class="collection-heading" id="{sectionId}-owned">{ownedTitle}</h2>
-			{#if blocks.owned.length > 0}
-				{@render entryList("owned", `${sectionId}-owned`)}
-			{/if}
-			{#if ownsOnlyDefaults}
-				<div class="owned-empty pixel-corners">
-					<p class="owned-empty-text">{emptyOwnedText}</p>
-					<button
-						type="button"
-						class="browse-shop pixel-corners"
-						onclick={() => storeNavigation.goto("shop")}
+				{#if group.blocks.featured.length > 0}
+					<section class="collection-block" aria-labelledby="{sectionId}-{group.id}-featured">
+						<svelte:element
+							this={group.label ? "h3" : "h2"}
+							class="collection-heading"
+							id="{sectionId}-{group.id}-featured"
+						>
+							{featuredTitle}
+						</svelte:element>
+						{@render entryList(group, "featured", `${sectionId}-${group.id}-featured`)}
+					</section>
+				{/if}
+
+				<section class="collection-block" aria-labelledby="{sectionId}-{group.id}-owned">
+					<svelte:element
+						this={group.label ? "h3" : "h2"}
+						class="collection-heading"
+						id="{sectionId}-{group.id}-owned"
 					>
-						<span>{browseShopLabel}</span>
-						<span class="pixelart-icons-font-chevron-right" aria-hidden="true"></span>
-					</button>
-				</div>
-			{/if}
-		</section>
+						{ownedTitle}
+					</svelte:element>
+					{#if group.blocks.owned.length > 0}
+						{@render entryList(group, "owned", `${sectionId}-${group.id}-owned`)}
+					{:else}
+						<div class="owned-empty pixel-corners">
+							<p class="owned-empty-text">{emptyOwnedText}</p>
+							<button
+								type="button"
+								class="browse-shop pixel-corners"
+								onclick={() => storeNavigation.goto("shop")}
+							>
+								<span>{browseShopLabel}</span>
+								<span class="pixelart-icons-font-chevron-right" aria-hidden="true"></span>
+							</button>
+						</div>
+					{/if}
+				</section>
 
-		<section class="collection-block" aria-labelledby="{sectionId}-all">
-			<h2 class="collection-heading" id="{sectionId}-all">{allTitle}</h2>
-			{@render entryList("all", `${sectionId}-all`)}
-		</section>
+				<section class="collection-block" aria-labelledby="{sectionId}-{group.id}-all">
+					<svelte:element
+						this={group.label ? "h3" : "h2"}
+						class="collection-heading"
+						id="{sectionId}-{group.id}-all"
+					>
+						{allTitle}
+					</svelte:element>
+					{@render entryList(group, "all", `${sectionId}-${group.id}-all`)}
+				</section>
+			</div>
+		{/each}
 	{/if}
 </div>
 
@@ -212,6 +280,13 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1.5rem;
+		min-width: 0;
+	}
+
+	.collection-group {
+		display: flex;
+		flex-direction: column;
+		gap: 1.25rem;
 		min-width: 0;
 	}
 
@@ -233,6 +308,11 @@
 		color: var(--backdrop-text-h);
 	}
 
+	.collection-group-heading {
+		font-size: 1.25rem;
+		color: var(--text-h);
+	}
+
 	.collection-grid {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
@@ -250,8 +330,6 @@
 		overscroll-behavior-x: contain;
 		scroll-snap-type: x mandatory;
 		scroll-padding-inline: 0.125rem;
-		scrollbar-width: thin;
-		scrollbar-color: var(--accent) transparent;
 	}
 
 	.collection-slot {

@@ -70,7 +70,7 @@
 		{#if artUrl}
 			<img class="default-art" src={artUrl} alt="" draggable="false" />
 		{:else}
-			<span class="default-flat"></span>
+			<span class="default-flat" data-slot={slot}></span>
 		{/if}
 		{#if equipped}
 			<span class="tile-equipped pixel-bordered">✓</span>
@@ -141,11 +141,20 @@
 		image-rendering: pixelated;
 	}
 
+	/* INFO: the default background is the flat game table, not an image, so
+	   draw that table as a framed, lightly textured swatch. */
 	.default-flat {
 		position: absolute;
 		inset: 12%;
-		background: var(--table);
-		box-shadow: 0 0 0 2px var(--pixel-shadow);
+		background-color: var(--table);
+		background-image: radial-gradient(
+			color-mix(in srgb, var(--table-text) 12%, transparent) 1px,
+			transparent 1px
+		);
+		background-size: 8px 8px;
+		box-shadow:
+			0 0 0 2px var(--pixel-shadow),
+			inset 0 0 0 2px var(--border);
 	}
 
 	.tile-equipped {
