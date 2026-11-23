@@ -3,33 +3,31 @@ import {
 	backdropRenderSize,
 	backdropUniforms,
 	BACKDROP_MAX_PIXEL_RATIO,
-	BACKDROP_MAX_SHADE
+	BACKDROP_MAX_SHADE,
+	BACKDROP_RENDER_SCALE
 } from "$lib/shop/backdropParams";
 import { HOME_BACKGROUND_BASE_HEX, HOME_BACKGROUND_HINT_HEX } from "$lib/shaders/homePalette";
 import { BACKDROP_FRAGMENT_SOURCE } from "$lib/shop/backdrop.glsl";
 
 describe("backdropRenderSize", () => {
-	it("renders one canvas pixel per CSS pixel on a 1x display", () => {
-		expect(backdropRenderSize(1440, 900, 1)).toEqual({ width: 1440, height: 900 });
-		expect(backdropRenderSize(390, 844)).toEqual({ width: 390, height: 844 });
+	it("renders at 0.6 of the CSS size on a 1x display", () => {
+		expect(BACKDROP_RENDER_SCALE).toBe(0.6);
+		expect(backdropRenderSize(1440, 900, 1)).toEqual({ width: 864, height: 540 });
+		expect(backdropRenderSize(390, 844)).toEqual({ width: 234, height: 506 });
 	});
 
-	it("follows the device pixel ratio up to the cap", () => {
-		expect(BACKDROP_MAX_PIXEL_RATIO).toBe(1.5);
-		expect(backdropRenderSize(1440, 900, 1.5)).toEqual({ width: 2160, height: 1350 });
+	it("caps the DPR at 1 so a retina screen adds no pixels", () => {
+		expect(BACKDROP_MAX_PIXEL_RATIO).toBe(1);
+		expect(backdropRenderSize(1440, 900, 2)).toEqual({ width: 864, height: 540 });
+		expect(backdropRenderSize(1440, 900, 4)).toEqual({ width: 864, height: 540 });
 	});
 
-	it("never explodes on a huge DPR", () => {
-		expect(backdropRenderSize(1440, 900, 2)).toEqual({ width: 2160, height: 1350 });
-		expect(backdropRenderSize(1440, 900, 4)).toEqual({ width: 2160, height: 1350 });
-	});
-
-	it("never renders below CSS pixels", () => {
-		expect(backdropRenderSize(1440, 900, 0.5)).toEqual({ width: 1440, height: 900 });
+	it("lets a sub-1 DPR lower the scale further", () => {
+		expect(backdropRenderSize(1440, 900, 0.5)).toEqual({ width: 432, height: 270 });
 	});
 
 	it("treats a missing or invalid ratio as 1", () => {
-		expect(backdropRenderSize(1440, 900, Number.NaN)).toEqual({ width: 1440, height: 900 });
+		expect(backdropRenderSize(1440, 900, Number.NaN)).toEqual({ width: 864, height: 540 });
 	});
 
 	it("never returns an empty backing store for a collapsed box", () => {
@@ -64,7 +62,7 @@ describe("backdropUniforms", () => {
 		expect(trailShare(0)).toBeGreaterThan(trailShare(0.15));
 		expect(trailShare(0.15)).toBeGreaterThan(trailShare(0.45));
 		expect(trailShare(0.45)).toBeGreaterThan(0);
-		expect(BACKDROP_FRAGMENT_SOURCE).toContain("trailShare * (1.0 - uShade)");
+		expect(BACKDROP_FRAGMENT_SOURCE).toContain("trailCoverage * (1.0 - uShade)");
 		expect(BACKDROP_FRAGMENT_SOURCE).not.toMatch(/solidHint\s*\*\s*\(1\.0 - uShade\)/);
 	});
 
