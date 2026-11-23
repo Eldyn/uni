@@ -66,7 +66,7 @@ describe("backdropUniforms", () => {
 
 	it("fades the field lines and glow, never the solid cards", () => {
 		expect(BACKDROP_FRAGMENT_SOURCE).toContain(
-			"fieldLineShare(pixel) * (1.0 - rectCovered) * (1.0 - uShade)"
+			"fieldLineShare(pixel) * (1.0 - opaqueCovered) * (1.0 - uShade)"
 		);
 		expect(BACKDROP_FRAGMENT_SOURCE).toContain("uHoleGlowStrength * (1.0 - 0.35 * uShade)");
 		expect(BACKDROP_FRAGMENT_SOURCE).not.toMatch(/solidHint\s*\*\s*\(1\.0 - uShade\)/);

@@ -19,8 +19,11 @@ import {
  */
 export const BACKDROP_TRAIL_DITHER = false;
 
-/** Dither share for the orbit field lines. */
-export const BACKDROP_FIELD_LINE_SHARE = 0.32;
+/**
+ * Bayer share for the orbit field lines: the fraction of dither cells the
+ * line lights. Together with FIELD_LINE_WIDTH it sets how loud the lines are.
+ */
+export const BACKDROP_FIELD_LINE_SHARE = 0.45;
 
 /**
  * "Card field": solid palette cards sweep large arcs around slowly drifting
@@ -31,8 +34,9 @@ export const BACKDROP_FIELD_LINE_SHARE = 0.32;
  * The card is solid two-tone. The face samples the whole 86x120 cell, so the
  * frame, corner pips and artwork are present; the sprite alpha is the
  * coverage, so the transparent margin stays void. The back maps its full
- * cell. The trail and field lines are suppressed inside the opaque card
- * rectangle, so no ghost or line is trapped in a margin.
+ * cell but takes the face cell's silhouette, so the glow shows through the
+ * same corner cutouts. The trail and field lines are suppressed only on
+ * opaque card pixels, so no ghost or line is trapped in a margin.
  *
  * The glow is a broad monotonic radial falloff around the hole (about 3-5x
  * the card half-height), stippled with the shared Bayer matrix: mid is the
@@ -85,13 +89,12 @@ out vec4 fragColor;
 
 const float PALETTE_EPSILON = 0.2;
 const float DITHER_SCALE = 0.5;
-/** The glow uses a 4x4 cell instead of the field lines 8x8. */
-const float GLOW_DITHER_SCALE = 1.0;
-const float CORNER_SHARE = 0.0;
+const float CORNER_SHARE = 0.12;
 const float EDGE_OUTLINE_SHARE = 0.34;
 const float TRAIL_MIN_FLIP = 0.02;
 const float TRAIL_RIM_SHARE = 0.07;
-const float FIELD_LINE_WIDTH = 0.7;
+// INFO: line half-width in backing-store px; 2.75 is about 4-5 CSS px at 0.6x.
+const float FIELD_LINE_WIDTH = 2.75;
 const float FIELD_WAVE_AMPLITUDE = 0.035;
 const float FIELD_WAVE_LOBES = 5.0;
 const float GLOW_MID_SHARE = 0.85;
@@ -146,22 +149,51 @@ vec2 faceInk(vec2 point, vec2 halfSize, int face) {
 	return texelInk(texture(uCardFaces, vec2(atlasX, clamp(cellUv.y, 0.005, 0.995))));
 }
 
-vec2 backInk(vec2 point, vec2 halfSize) {
+/** The face cell alpha at the same card UV; the front silhouette. */
+float faceAlpha(vec2 point, vec2 halfSize, int face) {
+	vec2 cardUv = clamp(
+		vec2(0.5 + point.x / (2.0 * halfSize.x), 0.5 - point.y / (2.0 * halfSize.y)),
+		0.002,
+		0.998
+	);
+	vec2 cellUv = uFaceUvRect.xy + cardUv * uFaceUvRect.zw;
+	float faceCount = float(max(uFaceCount, 1));
+	float atlasX = (float(face) + clamp(cellUv.x, 0.005, 0.995)) / faceCount;
+	return step(0.5, texture(uCardFaces, vec2(atlasX, clamp(cellUv.y, 0.005, 0.995))).a);
+}
+
+/** Shared rounded card silhouette for procedural fallbacks. */
+float silhouetteCoverage(vec2 point, vec2 halfSize) {
+	float corner = min(halfSize.x, halfSize.y) * CORNER_SHARE;
+	return step(roundedBox(point, halfSize, corner), 0.0);
+}
+
+/**
+ * The back shares the front face cell's silhouette, so its transparent
+ * corner notches let the glow and field lines through. When that face cell is
+ * not ready the shared rounded silhouette stands in, never a full rectangle.
+ */
+vec2 backInk(vec2 point, vec2 halfSize, int face) {
 	vec2 cardUv = clamp(
 		vec2(0.5 + point.x / (2.0 * halfSize.x), 0.5 - point.y / (2.0 * halfSize.y)),
 		0.005,
 		0.995
 	);
-	return texelInk(texture(uCardBack, cardUv));
+	vec4 texel = texture(uCardBack, cardUv);
+	float coverage = faceReady(face)
+		? faceAlpha(point, halfSize, face)
+		: silhouetteCoverage(point, halfSize);
+	float hint = step(PALETTE_EPSILON, length(texel.rgb - uBase)) * step(0.5, texel.a);
+	return vec2(coverage, coverage * hint);
 }
 
 vec2 cardInk(vec2 point, vec2 halfSize, int face, float flip) {
 	if (flip >= 0.0) {
 		if (faceReady(face)) return faceInk(point, halfSize, face);
-		return vec2(1.0, 1.0);
+		return vec2(silhouetteCoverage(point, halfSize), 1.0);
 	}
-	if (uHasCardBack > 0.5) return backInk(point, halfSize);
-	return vec2(1.0, proceduralBackHint(point, halfSize));
+	if (uHasCardBack > 0.5) return backInk(point, halfSize, face);
+	return vec2(silhouetteCoverage(point, halfSize), proceduralBackHint(point, halfSize));
 }
 
 vec2 holeInk(vec2 point, vec2 halfSize) {
@@ -173,8 +205,16 @@ vec2 holeInk(vec2 point, vec2 halfSize) {
 		);
 		return texelInk(texture(uHole, cardUv));
 	}
-	if (uHasCardBack > 0.5) return backInk(point, halfSize);
-	return vec2(1.0, proceduralHoleHint(point, halfSize));
+	if (uHasCardBack > 0.5) {
+		vec2 cardUv = clamp(
+			vec2(0.5 + point.x / (2.0 * halfSize.x), 0.5 - point.y / (2.0 * halfSize.y)),
+			0.005,
+			0.995
+		);
+		vec2 ink = texelInk(texture(uCardBack, cardUv));
+		return vec2(silhouetteCoverage(point, halfSize), ink.y);
+	}
+	return vec2(silhouetteCoverage(point, halfSize), proceduralHoleHint(point, halfSize));
 }
 
 /** Distance to the level set of the wavy ellipse, in device pixels. */
@@ -207,7 +247,7 @@ void main() {
 	vec2 pixel = gl_FragCoord.xy;
 	float solidCovered = 0.0;
 	float solidHint = 0.0;
-	float rectCovered = 0.0;
+	float opaqueCovered = 0.0;
 	float trailShare = 0.0;
 
 	for (int index = 0; index < CARD_COUNT; index++) {
@@ -245,28 +285,20 @@ void main() {
 #endif
 
 		if (boxDistance <= 0.0) {
-			float covered = 0.0;
-			float hint = 0.0;
 			if (projectedHalfWidth <= edgeHalfWidth) {
 				// INFO: edge-on slab: no atlas sampling, solid hint + base rim.
 				float edgeCorner = min(edgeHalfWidth, halfSize.y) * CORNER_SHARE;
 				float edgeDistance = roundedBox(local, vec2(edgeHalfWidth, halfSize.y), edgeCorner);
 				float edgeRim = edgeHalfWidth * EDGE_OUTLINE_SHARE;
 				float rim = 1.0 - step(-edgeRim, edgeDistance);
-				hint = 1.0 - rim;
-				covered = step(edgeDistance, 0.0);
+				solidHint = 1.0 - rim;
+				solidCovered = step(edgeDistance, 0.0);
 			} else {
 				vec2 ink = cardInk(point, halfSize, face, flip);
-				covered = ink.x;
-				hint = ink.y;
+				solidHint = ink.y;
+				solidCovered = ink.x;
 			}
-			// INFO: only opaque sprite pixels hide the glow and field lines, so
-			//        a transparent margin or corner still shows the backdrop.
-			rectCovered = max(rectCovered, covered);
-			if (covered > 0.5) {
-				solidCovered = covered;
-				solidHint = hint;
-			}
+			opaqueCovered = max(opaqueCovered, solidCovered);
 		}
 
 #if TRAIL_ENABLED
@@ -308,32 +340,29 @@ void main() {
 	);
 	if (abs(holeLocal.x) <= uHoleHalfSize.x && abs(holeLocal.y) <= uHoleHalfSize.y) {
 		vec2 ink = holeInk(holeLocal, uHoleHalfSize);
-		rectCovered = max(rectCovered, ink.x);
-		if (ink.x > 0.5) {
-			solidHint = ink.y;
-			solidCovered = ink.x;
-		}
+		solidHint = ink.y;
+		solidCovered = ink.x;
+		opaqueCovered = max(opaqueCovered, ink.x);
 	}
 
 	float threshold = bayer4(floor(pixel * DITHER_SCALE)) + 0.0001;
-	float glowThreshold = bayer4(floor(pixel * GLOW_DITHER_SCALE)) + 0.0001;
-	float field = fieldLineShare(pixel) * (1.0 - rectCovered) * (1.0 - uShade);
+	float field = fieldLineShare(pixel) * (1.0 - opaqueCovered) * (1.0 - uShade);
 	float lineHint = step(threshold, field);
-	float glowT = holeGlowT(pixel) * (1.0 - rectCovered);
+	float glowT = holeGlowT(pixel) * (1.0 - opaqueCovered);
 	float strength = uHoleGlowStrength * (1.0 - 0.35 * uShade);
 	float midShare = glowT * GLOW_MID_SHARE * strength;
 	float hintShare = smoothstep(0.55, 1.0, glowT) * GLOW_HINT_SHARE * strength;
 	float glowLevel = midShare + hintShare;
-	float midLit = step(glowThreshold, min(glowLevel, 0.999));
-	float hintLit = step(glowThreshold, max(glowLevel - 1.0, 0.0));
+	float midLit = step(threshold, min(glowLevel, 0.999));
+	float hintLit = step(threshold, max(glowLevel - 1.0, 0.0));
 
 	vec3 colour = uBase;
 	if (midLit > 0.5) colour = uMid;
 	if (hintLit > 0.5) colour = uHint;
 	if (lineHint > 0.5) colour = uHint;
 #if TRAIL_ENABLED
-	float trail = clamp(trailShare * (1.0 - uShade) * (1.0 - rectCovered), 0.0, 0.8);
-	float trailCoverage = trailShare * (1.0 - rectCovered);
+	float trail = clamp(trailShare * (1.0 - uShade) * (1.0 - opaqueCovered), 0.0, 0.8);
+	float trailCoverage = trailShare * (1.0 - opaqueCovered);
 	float trailHint = TRAIL_DITHER ? step(threshold, trail) : step(0.5, trailCoverage);
 	if (trailHint > 0.5) colour = uHint;
 #endif

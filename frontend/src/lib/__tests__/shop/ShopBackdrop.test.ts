@@ -401,7 +401,7 @@ describe("ShopBackdrop", () => {
 		expect(orbits?.[3]).toBeGreaterThan(0);
 
 		const field = uniformValues(fake.uniform1f, "uFieldLineShare");
-		expect(field.at(-1)).toBeCloseTo(0.32);
+		expect(field.at(-1)).toBeCloseTo(0.45);
 		const phase = uniformValues(fake.uniform1f, "uFieldPhase");
 		expect(phase.length).toBeGreaterThan(0);
 		const mid = fake.uniform3f.mock.calls.filter(
