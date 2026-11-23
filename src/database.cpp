@@ -222,6 +222,39 @@ static constexpr Migration MIGRATIONS[] = {
         CREATE INDEX IF NOT EXISTS idx_item_ownership_purchased
             ON item_ownership(source, acquired_at, item_id);
     )sql" },
+    // Migration v18: player decks. A deck is a reference (`base_deck`) plus the
+    // required mods and JSON overrides, never a frozen snapshot. `share_code`
+    // is a bearer secret for view and copy only. `user_deck_slots` carries the
+    // unlock receipt (`last_price`, `last_request_id`) until the economy ledger
+    // owns the charge; the request id makes a retried unlock a no-op.
+    { 18, R"sql(
+        CREATE TABLE IF NOT EXISTS user_decks (
+            deck_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            owner_user_id  INTEGER NOT NULL,
+            name           TEXT    NOT NULL,
+            description    TEXT    NOT NULL DEFAULT '',
+            visibility     TEXT    NOT NULL,
+            base_deck      TEXT    NOT NULL,
+            mods           TEXT    NOT NULL,
+            overrides      TEXT    NOT NULL,
+            copy_of        INTEGER,
+            share_code     TEXT,
+            created_s      INTEGER NOT NULL,
+            updated_s      INTEGER NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_user_decks_share
+            ON user_decks(share_code) WHERE share_code IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_user_decks_owner
+            ON user_decks(owner_user_id);
+        CREATE INDEX IF NOT EXISTS idx_user_decks_visibility
+            ON user_decks(visibility);
+        CREATE TABLE IF NOT EXISTS user_deck_slots (
+            user_id         INTEGER PRIMARY KEY,
+            slots           INTEGER NOT NULL DEFAULT 3,
+            last_price      INTEGER NOT NULL DEFAULT 0,
+            last_request_id TEXT
+        );
+    )sql" },
 };
 
 }  // namespace
