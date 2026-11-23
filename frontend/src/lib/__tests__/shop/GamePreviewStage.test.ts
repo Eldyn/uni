@@ -63,7 +63,7 @@ vi.mock("$lib/cosmetics/fxHooks", async (importOriginal) => {
 	return { ...original, fireCosmeticFx: vi.fn(() => false) };
 });
 
-import { cleanup, render } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { flushSync } from "svelte";
 import GamePreviewStage from "$components/shop/GamePreviewStage.svelte";
 import { acquirePreview } from "$lib/gamePreview/previewSession";
@@ -75,7 +75,6 @@ import {
 } from "$lib/gamePreview/previewScript";
 import { fireCosmeticFx } from "$lib/cosmetics/fxHooks";
 import { storeGame } from "$lib/stores/game.svelte";
-import { storeI18n } from "$stores/i18n.svelte";
 import { boardProbe } from "./boardProbe";
 
 class FakeIntersectionObserver {
@@ -229,10 +228,47 @@ describe("GamePreviewStage", () => {
 		const { observer, stage } = renderStage();
 		observer.show(1);
 
-		expect(stage().getAttribute("role")).toBe("img");
-		expect(stage().getAttribute("aria-label")).toBe("Dusk, in game");
+		const visual = stage().querySelector(".preview-visual");
+		expect(visual?.getAttribute("role")).toBe("img");
+		expect(visual?.getAttribute("aria-label")).toBe("Dusk, in game");
 		const board = stage().querySelector('[data-testid="preview-board"]');
 		expect(board?.closest('[aria-hidden="true"]')).not.toBeNull();
+		expect(stage().querySelector(".preview-expand")?.getAttribute("aria-expanded")).toBe("false");
+	});
+
+	it("draws a table with a hand, not a lone card, when the board cannot run", () => {
+		capability.hardwareAccelerated = false;
+		const { observer, stage } = renderStage({ card_face: "uni:face_neon" });
+		observer.show(1);
+
+		expect(stage().dataset.state).toBe("poster");
+		expect(stage().querySelectorAll(".still-hand .skin-face")).toHaveLength(5);
+		expect(stage().querySelectorAll(".still-bot img")).toHaveLength(6);
+		expect(stage().querySelector(".still-table")?.getAttribute("src")).toBe("/assets/playmat.png");
+		expect(stage().querySelector(".preview-poster")).toBeNull();
+	});
+
+	it("expands the one live stage in place, without a second canvas or lease", async () => {
+		const { observer, stage } = renderStage();
+		observer.show(1);
+		const control = screen.getByRole("button", { name: /^Fullscreen/ });
+
+		await fireEvent.click(control);
+
+		expect(stage().classList.contains("is-fullscreen")).toBe(true);
+		expect(control.getAttribute("aria-expanded")).toBe("true");
+		expect(screen.getByRole("button", { name: /^Close fullscreen/ })).toBe(control);
+		expect(acquirePreview).toHaveBeenCalledTimes(1);
+		expect(boardProbe.mounts).toBe(1);
+		expect(currentLeaseCount()).toBe(1);
+
+		await fireEvent.keyDown(window, { key: "Escape" });
+
+		expect(stage().classList.contains("is-fullscreen")).toBe(false);
+		expect(document.activeElement).toBe(control);
+		expect(acquirePreview).toHaveBeenCalledTimes(1);
+		expect(boardProbe.mounts).toBe(1);
+		expect(currentLeaseCount()).toBe(1);
 	});
 
 	it("waits until a quarter of the stage is visible before it mounts", () => {
@@ -379,7 +415,19 @@ describe("GamePreviewStage", () => {
 		expect(boardProbe.mounts).toBe(1);
 	});
 
-	it("fires the win fx once and shows the WIN! label for 0.9 s", () => {
+	it("hands the previewed card skins to the live board", () => {
+		const { observer } = renderStage({
+			card_face: "uni:card_face_midnight",
+			card_back: "uni:card_back_stars"
+		});
+		observer.show(1);
+
+		expect(boardProbe.mounts).toBe(1);
+		expect(boardProbe.view?.look.card_face).toBe("uni:card_face_midnight");
+		expect(boardProbe.view?.look.card_back).toBe("uni:card_back_stars");
+	});
+
+	it("fires the win fx once and draws no WIN tag over the table", () => {
 		const { observer, stage } = renderStage();
 		observer.show(1);
 
@@ -391,30 +439,9 @@ describe("GamePreviewStage", () => {
 		const winCalls = vi.mocked(fireCosmeticFx).mock.calls.filter((call) => call[0] === "win");
 		expect(winCalls).toHaveLength(1);
 		expect(winCalls[0][1]).toBe(boardProbe.view);
-		expect(stage().querySelector(".win-label")?.textContent?.trim()).toBe("WIN!");
-		expect(stage().querySelector(".win-label")?.classList.contains("pixel-bordered")).toBe(true);
 
-		vi.advanceTimersByTime(899);
-		flushSync();
-		expect(stage().querySelector(".win-label")).not.toBeNull();
-		vi.advanceTimersByTime(1);
+		vi.advanceTimersByTime(10_000);
 		flushSync();
 		expect(stage().querySelector(".win-label")).toBeNull();
-	});
-
-	it("labels the win in the active locale", async () => {
-		vi.useRealTimers();
-		await storeI18n.setLocale("de");
-		vi.useFakeTimers();
-		try {
-			const { observer, stage } = renderStage();
-			observer.show(1);
-			vi.advanceTimersByTime(PREVIEW_DRAW_DELAY_MS + PREVIEW_PLAY_DELAY_MS + PREVIEW_WIN_DELAY_MS);
-			flushSync();
-			expect(stage().querySelector(".win-label")?.textContent?.trim()).toBe("SIEG!");
-		} finally {
-			vi.useRealTimers();
-			await storeI18n.setLocale("en");
-		}
 	});
 });

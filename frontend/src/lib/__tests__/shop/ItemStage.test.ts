@@ -268,6 +268,122 @@ describe("ItemStage", () => {
 		expect(stageSource).toMatch(/prefers-reduced-motion/);
 	});
 
+	it("fills the stage with a backdrop poster", () => {
+		const item = {
+			id: "uni:backdrop_midnight",
+			slot: "background",
+			name: "Midnight",
+			asset: { kind: "still", path: "backdrops/midnight.png" },
+			regions: 0,
+			rarity: "common",
+			price: 200
+		} as CatalogueItem;
+		const { container } = renderStage(item, "poster");
+		const poster = container.querySelector<HTMLImageElement>("img.stage-poster")!;
+
+		expect(poster.getAttribute("data-slot")).toBe("background");
+		expect(poster.getAttribute("src")).toBe("/assets/backdrops/midnight.png");
+		const coverRule =
+			stageSource.match(/\.stage-poster\[data-slot="background"\]\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(coverRule).toMatch(/padding:\s*0/);
+		expect(coverRule).toMatch(/object-fit:\s*cover/);
+	});
+
+	it("draws a playmat poster at the felt's own size", () => {
+		const item = {
+			id: "uni:playmat_dusk",
+			slot: "playmat",
+			name: "Dusk",
+			asset: { kind: "still", path: "playmat/dusk.png" },
+			regions: 0,
+			rarity: "rare",
+			price: 500
+		} as CatalogueItem;
+		const { container } = renderStage(item, "poster");
+		const poster = container.querySelector<HTMLImageElement>("img.stage-poster")!;
+
+		expect(poster.getAttribute("data-slot")).toBe("playmat");
+		expect(poster.getAttribute("style")).toContain("--mat-poster-width");
+		const boardRule =
+			stageSource.match(/\.stage-poster\[data-slot="playmat"\]\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(boardRule).toMatch(/width:\s*var\(--mat-poster-width\)/);
+		expect(boardRule).toMatch(/height:\s*auto/);
+		expect(boardRule).toMatch(/padding:\s*0/);
+		expect(boardRule).toMatch(/var\(--mat-poster-shift\)/);
+	});
+
+	it("keeps a set poster inside its frame, so avatar art is unaffected", () => {
+		const { container } = renderStage(catalogueItem("uni:set_suit"), "poster");
+		const poster = container.querySelector<HTMLImageElement>("img.stage-poster")!;
+
+		expect(poster.getAttribute("data-slot")).toBe("set");
+		expect(poster.getAttribute("style") ?? "").not.toContain("--mat-poster-width");
+		const baseRule = stageSource.match(/\n\t\.stage-poster\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(baseRule).toMatch(/padding:\s*8%/);
+		expect(baseRule).toMatch(/object-fit:\s*contain/);
+	});
+
+	it("draws the caller's title as a backdrop behind the art", () => {
+		const { container } = render(ItemStage, {
+			props: {
+				item: catalogueItem("uni:set_suit"),
+				viewer: fullLoadout(),
+				owned: false,
+				mode: "poster",
+				backdropTitle: "Suit"
+			}
+		});
+
+		const title = container.querySelector(".stage-title");
+		expect(title?.textContent?.trim()).toBe("Suit");
+		expect(title?.getAttribute("aria-hidden")).toBe("true");
+		expect(container.querySelector(".item-stage")?.getAttribute("role")).toBeNull();
+		expect(screen.getByRole("img", { name: "Suit" })).toBeTruthy();
+		const titleRule = stageSource.match(/\n\t\.stage-title\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(titleRule).toMatch(/z-index:\s*0/);
+		expect(titleRule).toMatch(/font-family:\s*var\(--pypx\)/);
+		expect(titleRule).toMatch(/font-weight:\s*800/);
+		expect(titleRule).toMatch(/var\(--backdrop-text\)/);
+		expect(stageSource).toMatch(/\.stage-poster\s*\{[^}]*z-index:\s*1/);
+	});
+
+	it("draws no backdrop title when the caller keeps it in the info column", () => {
+		const { container } = renderStage(catalogueItem("uni:set_suit"), "poster");
+
+		expect(container.querySelector(".stage-title")).toBeNull();
+	});
+
+	it("expands the art preview in place and closes on Escape", async () => {
+		const { container } = renderStage(catalogueItem("uni:set_suit"), "poster");
+		const stage = container.querySelector<HTMLElement>(".item-stage")!;
+		const control = screen.getByRole("button", { name: /^Fullscreen/ });
+
+		await fireEvent.click(control);
+
+		expect(stage.classList.contains("is-fullscreen")).toBe(true);
+		expect(control.getAttribute("aria-expanded")).toBe("true");
+		expect(document.activeElement).toBe(control);
+
+		await fireEvent.keyDown(window, { key: "Escape" });
+
+		expect(stage.classList.contains("is-fullscreen")).toBe(false);
+		expect(document.activeElement).toBe(control);
+	});
+
+	it("shows no fullscreen control on a decorative tile stage", () => {
+		render(ItemStage, {
+			props: {
+				item: catalogueItem("uni:set_suit"),
+				viewer: fullLoadout(),
+				owned: false,
+				mode: "poster",
+				decorative: true
+			}
+		});
+
+		expect(screen.queryByRole("button", { name: /Fullscreen/ })).toBeNull();
+	});
+
 	describe("game mode", () => {
 		function playmatItem(): CatalogueItem {
 			return {

@@ -1,12 +1,14 @@
 /**
  * @file homePalette.ts
- * @brief The two colors of the home screen background, shared with the Shop
- * and Wardrobe backdrop so both screens use the exact same palette.
+ * @brief The home screen background palette, shared with the Shop and
+ * Wardrobe backdrop so both screens use the exact same colours.
  */
 
 /** Flat field color. Equals `--bg` in app.css. */
 export const HOME_BACKGROUND_BASE_HEX = 0x16171d;
-/** The lighter ripple and band color. */
+/** Broad glow tone between base and hint, as in bg_full.png. */
+export const HOME_BACKGROUND_MID_HEX = 0x1c2335;
+/** The lighter ripple, field line and card color. */
 export const HOME_BACKGROUND_HINT_HEX = 0x2c354d;
 
 /** Raw 0..1 components. Not color managed on purpose (see RippleQuad). */
@@ -18,5 +20,9 @@ export function hexToCss(hex: number): string {
 	return `#${hex.toString(16).padStart(6, "0")}`;
 }
 
-/** The flat backdrop field. Also the color under the canvas and its fallback. */
+/** The flat backdrop field: the base color of every screen that hosts it. */
+export const HOME_BACKGROUND_BASE_CSS = hexToCss(HOME_BACKGROUND_BASE_HEX);
+/** The broad glow tone. */
+export const HOME_BACKGROUND_MID_CSS = hexToCss(HOME_BACKGROUND_MID_HEX);
+/** The lighter ripple, field line and card color. */
 export const HOME_BACKGROUND_HINT_CSS = hexToCss(HOME_BACKGROUND_HINT_HEX);

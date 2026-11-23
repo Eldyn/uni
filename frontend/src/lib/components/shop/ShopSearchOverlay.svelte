@@ -167,7 +167,7 @@
 {#snippet typeChip(id: ShopType | "all", label: string, colour: string)}
 	<button
 		type="button"
-		class="search-chip pixel-corners font-tiny"
+		class="search-chip pixel-bordered font-tiny"
 		data-search-type={id}
 		aria-pressed={typeFilter === id}
 		style="--chip-colour: {colour}"
@@ -443,30 +443,34 @@
 	}
 
 	.search-chip {
+		display: inline-flex;
 		flex: none;
+		align-items: center;
+		justify-content: center;
 		min-height: 44px;
-		padding: 0 var(--space-3);
-		border: 2px solid var(--chip-colour);
-		background: var(--surface-deep);
+		padding: var(--space-2) calc(var(--space-3) + 2px);
 		color: var(--chip-colour);
 		font-weight: 800;
+		line-height: 1;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
 		white-space: nowrap;
 		cursor: pointer;
 		scroll-snap-align: start;
+		--pc-border: var(--chip-colour);
+		--pc-fill: var(--surface-deep);
 	}
 
 	.search-chip:hover {
-		background: color-mix(in srgb, var(--chip-colour) 18%, var(--surface-deep));
+		--pc-fill: color-mix(in srgb, var(--chip-colour) 18%, var(--surface-deep));
 	}
 
 	.search-chip[aria-pressed="true"] {
-		background: var(--chip-colour);
+		--pc-fill: var(--chip-colour);
 		color: var(--surface-deep);
 	}
 
-	/* INFO: the notch clip hides an outside outline, so draw it inside. */
+	/* INFO: the ring sits inside the notch so the square corners stay clear. */
 	.search-chip:focus-visible {
 		outline: 2px solid var(--text-h);
 		outline-offset: -6px;

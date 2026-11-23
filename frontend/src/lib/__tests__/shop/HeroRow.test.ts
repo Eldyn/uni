@@ -144,6 +144,27 @@ describe("HeroRow", () => {
 		expect(row.getAttribute("data-page")).toBe("0");
 	});
 
+	it("draws the arrow border along the notched corners", () => {
+		renderRow(makeItems(6));
+
+		for (const label of ["Previous", "Next"]) {
+			const button = arrow(label)!;
+			expect(button).toHaveClass("pixel-bordered");
+			expect(button).not.toHaveClass("pixel-corners");
+		}
+
+		const css = styleSource(heroRowSource);
+		const rule = css.match(/\.hero-arrow\s*\{([^}]*)\}/)![1];
+		expect(rule).toMatch(/--pc-border:\s*var\(--accent\)/);
+		expect(rule).toMatch(/--pc-fill:\s*var\(--surface-deep\)/);
+		expect(rule).not.toMatch(/border:\s*2px solid/);
+		expect(rule).not.toMatch(/background:/);
+		expect(css).toMatch(
+			/\.hero-arrow:hover:not\(\[aria-disabled="true"\]\)\s*\{[^}]*--pc-fill:\s*color-mix/
+		);
+		expect(css).toMatch(/\.hero-arrow\[aria-disabled="true"\]\s*\{[^}]*--pc-border:/);
+	});
+
 	it("keeps the end arrows focusable and makes them do nothing", async () => {
 		const { container } = renderRow(makeItems(6));
 		const row = container.querySelector(".hero-row")!;

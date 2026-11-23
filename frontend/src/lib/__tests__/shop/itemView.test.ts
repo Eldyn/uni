@@ -8,12 +8,15 @@ import {
 	DUMMY_SKIN_SWATCH,
 	MIN_SPAN,
 	WHOLE_FRAME,
+	defaultPreviewMode,
 	isolatedLoadout,
 	isolatedPixelScale,
 	isolatedViewport,
 	hasWideStage,
+	offeredPreviewModes,
 	previewModesFor,
-	stillPreviewMode
+	stillPreviewMode,
+	tilePreviewMode
 } from "$lib/shop/itemView";
 
 function itemInSlot(slot: AvatarSlot, socket?: Socket): CatalogueItem {
@@ -68,6 +71,41 @@ describe("previewModesFor", () => {
 	});
 });
 
+describe("offeredPreviewModes", () => {
+	it.each(["card_face", "card_back", "playmat", "background"] as const)(
+		"keeps the game and the art on the picker for %s without a runnable game",
+		(slot) => {
+			expect(offeredPreviewModes(itemInSlot(slot))).toEqual(["game", "poster"]);
+		}
+	);
+
+	it.each([
+		["eyes", ["isolated", "onme"]],
+		["set", ["poster"]],
+		["fx_draw", ["poster"]]
+	] as const)("offers %s the modes %j", (slot, modes) => {
+		expect(offeredPreviewModes(itemInSlot(slot))).toEqual(modes);
+	});
+});
+
+describe("defaultPreviewMode", () => {
+	it("opens a table cosmetic on the game while the game preview can run", () => {
+		expect(defaultPreviewMode(["game", "poster"], true)).toBe("game");
+	});
+
+	it("opens a table cosmetic on the art when the game preview cannot run", () => {
+		expect(defaultPreviewMode(["game", "poster"], false)).toBe("poster");
+	});
+
+	it("never opens on the game for a single art mode", () => {
+		expect(defaultPreviewMode(["poster"], false)).toBe("poster");
+	});
+
+	it("opens a part on its first mode", () => {
+		expect(defaultPreviewMode(["isolated", "onme"], false)).toBe("isolated");
+	});
+});
+
 describe("hasWideStage", () => {
 	it.each(["card_face", "card_back", "playmat", "background"] as const)(
 		"gives %s a 4:3 stage",
@@ -91,6 +129,24 @@ describe("stillPreviewMode", () => {
 	] as const)("gives a tile of %s the %s mode, never the game", (slot, mode) => {
 		expect(stillPreviewMode(itemInSlot(slot))).toBe(mode);
 	});
+});
+
+describe("tilePreviewMode", () => {
+	it("keeps Item mode on the isolated dummy for a part", () => {
+		expect(tilePreviewMode(itemInSlot("eyes"), "item")).toBe("isolated");
+	});
+
+	it("wears a part on the viewer in Avatar mode", () => {
+		expect(tilePreviewMode(itemInSlot("eyes"), "avatar")).toBe("onme");
+	});
+
+	it.each(["set", "card_face", "playmat", "background"] as const)(
+		"keeps the poster for %s in both modes",
+		(slot) => {
+			expect(tilePreviewMode(itemInSlot(slot), "item")).toBe("poster");
+			expect(tilePreviewMode(itemInSlot(slot), "avatar")).toBe("poster");
+		}
+	);
 });
 
 describe("isolatedLoadout", () => {

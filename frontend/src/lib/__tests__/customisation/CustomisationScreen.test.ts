@@ -460,7 +460,7 @@ describe("CustomisationScreen table items", () => {
 		expect(storeCosmetics.equip).toHaveBeenCalledWith("playmat", MAT_ID);
 	});
 
-	it("lists the background items with an empty Owned grid", () => {
+	it("lists the background items without an empty prompt while the Default is owned", () => {
 		const { container } = renderSection("background");
 
 		const section = container.querySelector<HTMLElement>(
@@ -470,8 +470,8 @@ describe("CustomisationScreen table items", () => {
 		expect(tile(container, BACKDROP_ID)).toBeTruthy();
 		expect(tile(container, BACKDROP_SKY_ID)).toBeTruthy();
 		expect(container.querySelector(`.collection-tile[data-item-id="${MAT_ID}"]`)).toBeNull();
-		expect(screen.getByText("Nothing yet.")).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: /Browse Shop/ })).toBeInTheDocument();
+		expect(screen.queryByText("Nothing yet.")).toBeNull();
+		expect(screen.queryByRole("button", { name: /Browse Shop/ })).toBeNull();
 	});
 
 	it("equips an owned background in the background section", async () => {
@@ -988,5 +988,15 @@ describe("CustomisationScreen styles", () => {
 		expect(rule(".collection-action")).toMatch(
 			/background:\s*color-mix\(in srgb, var\(--surface\) 97%, transparent\)/
 		);
+	});
+
+	it("fits the rarity pill to its label inside the pixel-bordered inset", () => {
+		const pill = rule(".action-rarity");
+		expect(pill).toMatch(/display:\s*inline-flex/);
+		expect(pill).toMatch(/align-items:\s*center/);
+		expect(pill).toMatch(/justify-content:\s*center/);
+		expect(pill).toMatch(/line-height:\s*1;/);
+		expect(pill).toMatch(/padding:\s*calc\([^;]*var\(--pc-width, 2px\)\)/);
+		expect(pill).toMatch(/white-space:\s*nowrap/);
 	});
 });
