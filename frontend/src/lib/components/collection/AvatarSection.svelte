@@ -41,7 +41,6 @@
 		unequip
 	} from "$lib/avatar/draftLoadout";
 	import { storefrontBase } from "$lib/avatar/previewLoadout";
-	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
 	import type {
 		AvatarSlot,
 		CatalogueItem,
@@ -790,12 +789,7 @@
 {#if guest}
 	<p class="avatar-guest">{guestLabel}</p>
 {:else}
-	<div
-		class="avatar-section"
-		data-slot={slot ?? "list"}
-		style:--stage-band={HOME_BACKGROUND_HINT_CSS}
-		bind:this={sectionEl}
-	>
+	<div class="avatar-section" data-slot={slot ?? "list"} bind:this={sectionEl}>
 		<div class="avatar-layout">
 			<div class="avatar-side">
 				<div class="avatar-stage-band">
@@ -1133,8 +1127,14 @@
 {/if}
 
 <style>
+	/* INFO: the section fills its pane so the wide layout can centre the stage
+	   in the space it has, and reads as a size container for that height. The
+	   tile lists draw past it, and the screen scrolls them. */
 	.avatar-section {
-		container: avatar-section / inline-size;
+		container: avatar-section / size;
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
 		min-width: 0;
 	}
 
@@ -1150,6 +1150,7 @@
 	   sticks to the top and the action bar to the bottom of the section. */
 	.avatar-layout {
 		display: flex;
+		flex: 1 1 auto;
 		flex-direction: column;
 		gap: 1rem;
 		min-width: 0;
@@ -1159,10 +1160,9 @@
 		display: contents;
 	}
 
-	/* INFO: in portrait the stage sticks to the top on a full-width band of
-	   the screen colour that fades out at its foot, so the tiles scroll under
-	   the band and never through the frameless avatar. The band also covers
-	   the screen's 1rem top padding, where the tiles would show above it. */
+	/* INFO: in portrait the stage sticks to the top of the scrolling tiles.
+	   The band is a spacer only: the stage stays transparent, so the screen's
+	   own backdrop shows behind the avatar. */
 	.avatar-stage-band {
 		position: sticky;
 		top: -1rem;
@@ -1171,7 +1171,6 @@
 		margin-top: -1rem;
 		padding-top: 1rem;
 		padding-bottom: 1.25rem;
-		background: linear-gradient(to bottom, var(--stage-band) calc(100% - 1.25rem), transparent);
 	}
 
 	.avatar-stage-box {
@@ -1328,6 +1327,10 @@
 			align-items: start;
 		}
 
+		/* INFO: the side takes the pane's height and centres the stage in it,
+		   instead of letting the stage sit at the top of the column with empty
+		   room below. A tall tile list keeps it shorter than the row, so it
+		   still sticks while the list scrolls. */
 		.avatar-side {
 			position: sticky;
 			top: 0;
@@ -1335,7 +1338,10 @@
 			grid-row: 1;
 			display: flex;
 			flex-direction: column;
+			justify-content: center;
+			justify-content: safe center;
 			gap: 0.75rem;
+			height: 100cqh;
 		}
 
 		.avatar-main {
@@ -1347,7 +1353,6 @@
 			position: static;
 			margin-top: 0;
 			padding: 0;
-			background: none;
 		}
 
 		.avatar-stage-box {
