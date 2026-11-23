@@ -161,7 +161,11 @@
 		position: absolute;
 		top: 0.3rem;
 		left: 0.3rem;
-		padding: 2px calc(0.2rem + 2px);
+		display: grid;
+		place-items: center;
+		width: 1.5rem;
+		height: 1.5rem;
+		padding: 0;
 		font-family: var(--pypx);
 		font-weight: 800;
 		font-size: 0.75rem;

@@ -13,7 +13,8 @@ import {
 	isolatedViewport,
 	hasWideStage,
 	previewModesFor,
-	stillPreviewMode
+	stillPreviewMode,
+	tilePreviewMode
 } from "$lib/shop/itemView";
 
 function itemInSlot(slot: AvatarSlot, socket?: Socket): CatalogueItem {
@@ -91,6 +92,24 @@ describe("stillPreviewMode", () => {
 	] as const)("gives a tile of %s the %s mode, never the game", (slot, mode) => {
 		expect(stillPreviewMode(itemInSlot(slot))).toBe(mode);
 	});
+});
+
+describe("tilePreviewMode", () => {
+	it("keeps Item mode on the isolated dummy for a part", () => {
+		expect(tilePreviewMode(itemInSlot("eyes"), "item")).toBe("isolated");
+	});
+
+	it("wears a part on the viewer in Avatar mode", () => {
+		expect(tilePreviewMode(itemInSlot("eyes"), "avatar")).toBe("onme");
+	});
+
+	it.each(["set", "card_face", "playmat", "background"] as const)(
+		"keeps the poster for %s in both modes",
+		(slot) => {
+			expect(tilePreviewMode(itemInSlot(slot), "item")).toBe("poster");
+			expect(tilePreviewMode(itemInSlot(slot), "avatar")).toBe("poster");
+		}
+	);
 });
 
 describe("isolatedLoadout", () => {

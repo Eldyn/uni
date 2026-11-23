@@ -11,6 +11,7 @@ import MockThrelte from "$lib/__tests__/components/MockThrelte.svelte";
 import AvatarSection from "$components/collection/AvatarSection.svelte";
 import { setShopBackend } from "$lib/stores/shop.svelte";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
+import { storeTileMode } from "$lib/collection/tileMode.svelte";
 import { avatarFixture } from "$lib/__tests__/avatar/avatarFixture";
 import type { Loadout } from "$lib/avatar/types";
 import type { AvatarSaveResult } from "$stores/avatar.svelte";
@@ -81,6 +82,12 @@ function tile(container: HTMLElement, id: string): HTMLElement {
 	return found;
 }
 
+function stageOf(element: HTMLElement): HTMLElement {
+	const found = element.querySelector<HTMLElement>(".item-stage");
+	if (!found) throw new Error("no item stage");
+	return found;
+}
+
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 	let resolve!: (value: T) => void;
 	const promise = new Promise<T>((done) => (resolve = done));
@@ -140,6 +147,7 @@ beforeEach(() => {
 	storeNavigation.gotoAuth.mockReset();
 	storeNavigation.setLeaveGuard.mockReset();
 	bakeSet.mockReset();
+	storeTileMode.reset();
 });
 
 afterEach(() => {
@@ -503,6 +511,92 @@ describe("AvatarSection slot grid", () => {
 			"aria-pressed",
 			"true"
 		);
+	});
+});
+
+describe("AvatarSection tile icon mode", () => {
+	it("starts in Item mode with one tab stop", () => {
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+
+		const group = screen.getByRole("radiogroup", { name: "Tile icons" });
+		const item = within(group).getByRole("radio", { name: "Item" });
+		const avatar = within(group).getByRole("radio", { name: "Avatar" });
+
+		expect(item).toHaveAttribute("aria-checked", "true");
+		expect(avatar).toHaveAttribute("aria-checked", "false");
+		expect(item).toHaveAttribute("tabindex", "0");
+		expect(avatar).toHaveAttribute("tabindex", "-1");
+		expect(stageOf(tile(container, "uni:eyes_wide"))).toHaveAttribute("data-mode", "isolated");
+	});
+
+	it("draws the tiles worn by the viewer in Avatar mode", async () => {
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+
+		await fireEvent.click(screen.getByRole("radio", { name: "Avatar" }));
+		flushSync();
+
+		expect(stageOf(tile(container, "uni:eyes_wide"))).toHaveAttribute("data-mode", "onme");
+		expect(screen.getByRole("radio", { name: "Avatar" })).toHaveAttribute("aria-checked", "true");
+		expect(screen.getByRole("radio", { name: "Item" })).toHaveAttribute("tabindex", "-1");
+	});
+
+	it("keeps the choice across a slot change", async () => {
+		const { container } = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+		await fireEvent.click(screen.getByRole("radio", { name: "Avatar" }));
+		flushSync();
+
+		await fireEvent.click(screen.getByRole("tab", { name: "Hat" }));
+		flushSync();
+
+		expect(stageOf(tile(container, "uni:hat_cap"))).toHaveAttribute("data-mode", "onme");
+		expect(screen.getByRole("radio", { name: "Avatar" })).toHaveAttribute("aria-checked", "true");
+	});
+
+	it("keeps the choice across a section remount", async () => {
+		const first = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+		await fireEvent.click(screen.getByRole("radio", { name: "Avatar" }));
+		flushSync();
+		first.unmount();
+
+		const second = render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+		expect(stageOf(tile(second.container, "uni:eyes_wide"))).toHaveAttribute("data-mode", "onme");
+	});
+
+	it("moves between the radios with the arrow keys and picks as it moves", async () => {
+		render(AvatarSection, { props: { activeSlot: "eyes" } });
+		flushSync();
+
+		const item = screen.getByRole("radio", { name: "Item" });
+		item.focus();
+		await fireEvent.keyDown(item, { key: "ArrowRight" });
+		flushSync();
+
+		const avatar = screen.getByRole("radio", { name: "Avatar" });
+		expect(avatar).toHaveFocus();
+		expect(avatar).toHaveAttribute("aria-checked", "true");
+		expect(item).toHaveAttribute("tabindex", "-1");
+		expect(storeTileMode.mode).toBe("avatar");
+
+		await fireEvent.keyDown(avatar, { key: "ArrowLeft" });
+		flushSync();
+		expect(item).toHaveFocus();
+		expect(item).toHaveAttribute("aria-checked", "true");
+		expect(storeTileMode.mode).toBe("item");
+	});
+
+	it("leaves the None tile without an item stage in both modes", async () => {
+		const { container } = render(AvatarSection, { props: { activeSlot: "head_top" } });
+		flushSync();
+		await fireEvent.click(screen.getByRole("radio", { name: "Avatar" }));
+		flushSync();
+
+		expect(container.querySelector(".none-tile .item-stage")).toBeNull();
+		expect(container.querySelector(".none-tile")).toHaveAttribute("data-equipped", "true");
 	});
 });
 

@@ -287,7 +287,11 @@ describe("TypeSection Default tiles", () => {
 		renderSection({ owned: [BACK_STARS.id], emptySlots: ["card_face"] });
 		expect(defaultTile("card_face").dataset.equipped).toBe("true");
 		expect(defaultTile("card_face").getAttribute("aria-label")).toMatch(/equipped/i);
+		expect(defaultTile("card_face").querySelector(".tile-equipped")).toHaveTextContent("✓");
 		expect(defaultTile("card_back").dataset.equipped).toBe("false");
+		expect(defaultTileSource).toMatch(
+			/\.tile-equipped\s*\{[^}]*width:\s*1\.5rem;[^}]*height:\s*1\.5rem;/s
+		);
 	});
 
 	it("marks the selected Default tile and reports its slot on click", async () => {
