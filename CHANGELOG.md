@@ -58,6 +58,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Fixed
 
+- **Default and full-bleed tile art** — the Default card face tile composes the standard deck face and its border the way a match does, a board tile fills its square with the felt instead of drawing the whole sheet small in the middle, and background art fills its square with no inset.
 - **Preview titles and the WIN tag** — the art backdrop text uses the thickest Pypx cut, a card skin gallery draws the picked face behind the card and the skin name small in the top-left corner (clear of the fullscreen control), and the shop game preview no longer draws a WIN! tag over the table.
 - **One border per shop card** — the art tile inside the rarity frame no longer draws its own pixel border, so a marketplace card shows a single frame.
 - **Search type chips** — the type filter chips in the search overlay use the pixel-bordered style, with the selected chip filled by its type colour and every label centred in the notch.

@@ -21,6 +21,10 @@
 	import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
 	import { FRAME_COUNT, FRAME_SIZE } from "$lib/avatar/types";
 	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
+	import {
+		PLAYMAT_POSTER_SHIFT,
+		PLAYMAT_POSTER_WIDTH
+	} from "$lib/components/game/three/playmatSrc";
 	import type { TableLook } from "$lib/cosmetics/cosmeticView.svelte";
 	import { createBakedAvatar } from "$lib/avatar/useBakedAvatar.svelte";
 	import { assetUrl } from "$lib/utils/assetUrl";
@@ -193,9 +197,12 @@
 			{#if posterUrl}
 				<img
 					class="stage-poster"
+					data-slot={item.slot}
 					src={posterUrl}
 					alt=""
 					aria-hidden="true"
+					style:--mat-poster-width={item.slot === "playmat" ? PLAYMAT_POSTER_WIDTH : null}
+					style:--mat-poster-shift={item.slot === "playmat" ? PLAYMAT_POSTER_SHIFT : null}
 					onerror={() => (failedId = item.id)}
 				/>
 			{:else if baked.url && boundsReady}
@@ -337,6 +344,25 @@
 		box-sizing: border-box;
 		object-fit: contain;
 		image-rendering: pixelated;
+	}
+
+	/* INFO: a backdrop is the whole table behind the match, so its art fills
+	   the stage with no inset. */
+	.stage-poster[data-slot="background"] {
+		padding: 0;
+		object-fit: cover;
+	}
+
+	/* INFO: a playmat sheet is mostly transparent; draw it at the felt's own
+	   share of the sheet so the board fills the stage, not the empty margin. */
+	.stage-poster[data-slot="playmat"] {
+		inset: auto;
+		top: 50%;
+		left: 50%;
+		width: var(--mat-poster-width);
+		height: auto;
+		padding: 0;
+		transform: translate(calc(-50% + var(--mat-poster-shift)), -50%);
 	}
 
 	.stage-skeleton {
