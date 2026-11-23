@@ -46,12 +46,12 @@ bool IsGuest(const std::string& username) {
     return username.starts_with("Guest#");
 }
 
-/** @brief Session token: ws_token first (guests, embeds), then auth_token. */
+/** @brief Session token: auth_token first, then ws_token for guests/embeds. */
 std::optional<std::string> SessionToken(AppRequest* req) {
     std::string_view cookies = req->getHeader("cookie");
-    auto token = http::GetCookieValue(cookies, "ws_token");
+    auto token = http::GetCookieValue(cookies, "auth_token");
     if (!token || token->empty()) {
-        token = http::GetCookieValue(cookies, "auth_token");
+        token = http::GetCookieValue(cookies, "ws_token");
     }
     if (!token || token->empty()) return std::nullopt;
     return token;
@@ -88,6 +88,15 @@ std::optional<std::string> RequireAccount(
 
     if (IsGuest(payload->username) || !economy.Balance(payload->username)) {
         WriteError(res, "403 Forbidden", "guest", guest_detail);
+        return std::nullopt;
+    }
+
+    // INFO: An unverified account can play, but it does not own a wallet or a
+    //       loadout yet; letting it write kept entitlements and purchases
+    //       outside the verification promise.
+    if (!AuthService::IsFullMember(payload->username)) {
+        WriteError(res, "403 Forbidden", "guest",
+                   "verify your email address first");
         return std::nullopt;
     }
     return payload->username;

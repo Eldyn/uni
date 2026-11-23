@@ -408,6 +408,11 @@ struct TestUser {
 TestUser RegisterUser(const std::string& username) {
     AuthService auth;
     REQUIRE(auth.Register(username, username + "@example.com", "password123").has_value());
+    // INFO: write routes need a verified member; the fixture models a real one.
+    REQUIRE(Database::Get()
+                .Exec("UPDATE users SET email_verified = 1 WHERE username = ?;",
+                      {username})
+                .has_value());
     auto token = AuthService::IssueToken(username);
     REQUIRE(token.has_value());
     return {username, "auth_token=" + *token + "; ws_token=" + *token};

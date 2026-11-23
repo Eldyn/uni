@@ -46,12 +46,12 @@ uint32_t GuestSeed(const std::string& username) {
     return hash;
 }
 
-/** @brief Session token: ws_token first (guests, embeds), then auth_token. */
+/** @brief Session token: auth_token first, then ws_token for guests/embeds. */
 std::optional<std::string> SessionToken(AppRequest* req) {
     std::string_view cookies = req->getHeader("cookie");
-    auto token = http::GetCookieValue(cookies, "ws_token");
+    auto token = http::GetCookieValue(cookies, "auth_token");
     if (!token || token->empty()) {
-        token = http::GetCookieValue(cookies, "auth_token");
+        token = http::GetCookieValue(cookies, "ws_token");
     }
     if (!token || token->empty()) return std::nullopt;
     return token;
@@ -142,6 +142,12 @@ void AvatarController::HandlePutMe(AppResponse* res, AppRequest* req) {
 
     if (IsGuest(payload->username)) {
         WriteError(res, "403 Forbidden", "guest", "guests cannot save a loadout");
+        return;
+    }
+
+    if (!AuthService::IsFullMember(payload->username)) {
+        WriteError(res, "403 Forbidden", "guest",
+                   "verify your email address to save a loadout");
         return;
     }
 

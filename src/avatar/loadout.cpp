@@ -127,6 +127,12 @@ std::optional<LoadoutError> ValidateLoadout(const json& loadout,
     if (shape == nullptr || shape->slot != "shape") {
         return Error("unknown_shape", shape_id);
     }
+    // INFO: the shape is bought like any other item, so it needs the same
+    //       ownership check as a slot item; skipping it let a free account
+    //       wear a paid shape.
+    if (!catalogue.IsStarter(shape_id) && !ownership.OwnsItem(username, shape_id)) {
+        return Error("not_owned", shape_id);
+    }
 
     const auto skin_node = loadout.find("skin");
     if (skin_node == loadout.end() || !skin_node->is_string()) {
