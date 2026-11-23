@@ -270,6 +270,20 @@ static constexpr Migration MIGRATIONS[] = {
         CREATE INDEX IF NOT EXISTS idx_workshop_mods_visibility
             ON workshop_mods(visibility, status);
     )sql" },
+    // Migration v17: Workshop upload idempotency. One row per (user, request)
+    // so a retried upload returns the stored result and writes no second
+    // object.
+    { 17, R"sql(
+        CREATE TABLE IF NOT EXISTS workshop_uploads (
+            user_id     INTEGER NOT NULL,
+            request_id  TEXT    NOT NULL,
+            mod_id      TEXT    NOT NULL,
+            version     TEXT    NOT NULL,
+            bundle_hash TEXT    NOT NULL,
+            created_s   INTEGER NOT NULL,
+            PRIMARY KEY (user_id, request_id)
+        );
+    )sql" },
 };
 
 }  // namespace

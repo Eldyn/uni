@@ -327,6 +327,7 @@ if(UNI_BUILD_TESTS)
         src/controllers/avatar_controller.cpp
         src/controllers/economy_controller.cpp
         src/controllers/content_controller.cpp
+        src/controllers/workshop_controller.cpp
         src/controllers/friend_controller.cpp
         src/controllers/chat_controller.cpp
         src/services/auth_service.cpp

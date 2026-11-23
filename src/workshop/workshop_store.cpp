@@ -150,6 +150,87 @@ VoidResult WorkshopStore::SetAccess(std::string_view mod_id, int owner_user_id,
     return {};
 }
 
+VoidResult WorkshopStore::Delete(std::string_view mod_id, int owner_user_id) {
+    const auto mod = Get(mod_id);
+    if (!mod || mod->owner_user_id != owner_user_id) {
+        return std::unexpected(Error::NotFound("mod not found"));
+    }
+    return db_.Exec("DELETE FROM workshop_mods WHERE mod_id = ?;",
+                    {std::string(mod_id)});
+}
+
+VoidResult WorkshopStore::RollbackTo(std::string_view mod_id,
+                                     std::string_view version) {
+    TransactionGuard tx(db_);
+    if (!tx.Ok()) return std::unexpected(tx.GetError());
+    auto row = db_.QueryOne(
+        "SELECT bundle_hash, bundle_bytes, storage_key FROM workshop_versions "
+        "WHERE mod_id = ? AND version = ?;",
+        {std::string(mod_id), std::string(version)});
+    if (!row) return std::unexpected(row.error());
+    if (!row->has_value()) {
+        return std::unexpected(Error::NotFound("version not found"));
+    }
+    const DbRow& found = row->value();
+    auto updated = db_.Exec(
+        "UPDATE workshop_mods SET version = ?, bundle_hash = ?, "
+        "bundle_bytes = ?, storage_key = ?, updated_s = ? WHERE mod_id = ?;",
+        {std::string(version), found.Get<std::string>("bundle_hash"),
+         found.Get<int>("bundle_bytes"), found.Get<std::string>("storage_key"),
+         NowSeconds(), std::string(mod_id)});
+    if (!updated) return updated;
+    return tx.Commit();
+}
+
+std::vector<WorkshopVersion> WorkshopStore::Versions(std::string_view mod_id) {
+    auto rows = db_.Query(
+        "SELECT version, bundle_hash, bundle_bytes, created_s "
+        "FROM workshop_versions WHERE mod_id = ? ORDER BY created_s DESC;",
+        {std::string(mod_id)});
+    std::vector<WorkshopVersion> result;
+    if (!rows) return result;
+    for (const DbRow& row : *rows) {
+        WorkshopVersion version;
+        version.version = row.Get<std::string>("version");
+        version.bundle_hash = row.Get<std::string>("bundle_hash");
+        version.bundle_bytes = row.Get<int>("bundle_bytes");
+        version.created_s = row.GetOr<int>("created_s", 0);
+        result.push_back(std::move(version));
+    }
+    return result;
+}
+
+std::int64_t WorkshopStore::OwnerBytes(int owner_user_id) {
+    auto row = db_.QueryOne(
+        "SELECT COALESCE(SUM(bundle_bytes), 0) AS total FROM workshop_mods "
+        "WHERE owner_user_id = ?;",
+        {owner_user_id});
+    if (!row || !row.value()) return 0;
+    return static_cast<std::int64_t>(row.value()->Get<int>("total"));
+}
+
+std::optional<std::string> WorkshopStore::UploadHash(
+    int user_id, std::string_view request_id) {
+    auto row = db_.QueryOne(
+        "SELECT bundle_hash FROM workshop_uploads "
+        "WHERE user_id = ? AND request_id = ?;",
+        {user_id, std::string(request_id)});
+    if (!row || !row.value()) return std::nullopt;
+    return row.value()->Get<std::string>("bundle_hash");
+}
+
+VoidResult WorkshopStore::RecordUpload(int user_id, std::string_view request_id,
+                                       std::string_view mod_id,
+                                       std::string_view version,
+                                       std::string_view bundle_hash) {
+    return db_.Exec(
+        "INSERT OR IGNORE INTO workshop_uploads "
+        "(user_id, request_id, mod_id, version, bundle_hash, created_s) "
+        "VALUES (?, ?, ?, ?, ?, ?);",
+        {user_id, std::string(request_id), std::string(mod_id),
+         std::string(version), std::string(bundle_hash), NowSeconds()});
+}
+
 bool WorkshopStore::IsEntitled(int user_id, std::string_view mod_id) {
     auto row = db_.QueryOne(
         "SELECT 1 FROM workshop_entitlements WHERE user_id = ? AND mod_id = ?;",

@@ -18,7 +18,12 @@
 #include <controllers/lobby_controller.hpp>
 #include <controllers/match_controller.hpp>
 #include <controllers/stats_controller.hpp>
+#include <controllers/workshop_controller.hpp>
+#include <common/crypto.hpp>
 #include <database.hpp>
+#include <match/modload/mod_loader.hpp>
+#include <workshop/object_store.hpp>
+#include <workshop/workshop_store.hpp>
 #include <economy/economy_service.hpp>
 #include <logger.hpp>
 #include <nlohmann/json.hpp>
@@ -28,7 +33,10 @@
 
 #include <filesystem>
 #include <iostream>
+#include <optional>
+#include <set>
 #include <string>
+#include <utility>
 
 // Mirrors the UNI_HAS_LIBCURL switch in src/common/email_sender.cpp: only
 // uni_server links libcurl (BrevoEmailSender), so curl_global_init/cleanup
@@ -133,6 +141,28 @@ int main(int argc, char** argv) {
         uni::content::ContentStore content_store{
             std::filesystem::path(Env::Get("UNI_CONTENT_DIR", "content"))};
         ContentController content_controller(server.GetHTTPRouter(), content_store);
+        // INFO: the Workshop stays inert until both env vars are set. The
+        //       stores and the controller must outlive the server run, so they
+        //       live in main scope.
+        std::optional<workshop::WorkshopStore> workshop_store;
+        std::optional<workshop::WorkshopObjectStore> workshop_objects;
+        std::optional<WorkshopController> workshop_controller;
+        if (!Env::Get("UNI_WORKSHOP_DIR", "").empty() &&
+            !Env::Get("WORKSHOP_BUNDLE_KEY", "").empty()) {
+            std::set<std::string> official_ids;
+            const auto official_scan = match::modload::ScanModsDirectory(
+                Env::Get("UNI_MODS_DIR", "mods"));
+            for (const auto& mod : official_scan.mods) {
+                official_ids.insert(mod.manifest.id);
+            }
+            workshop_objects.emplace(
+                std::filesystem::path(Env::Get("UNI_WORKSHOP_DIR", "workshop")),
+                Crypto::LoadKeyFromEnv("WORKSHOP_BUNDLE_KEY"));
+            workshop_store.emplace(Database::Get(), std::move(official_ids));
+            workshop_controller.emplace(server.GetHTTPRouter(), Database::Get(),
+                                        *workshop_store, *workshop_objects);
+            Logger::Info("[Workshop] routes enabled");
+        }
         const uni::economy::BlanksRegistry blanks =
             uni::economy::BlanksRegistry::FromEnv();
         EconomyController economy_controller(

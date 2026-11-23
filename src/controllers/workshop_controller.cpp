@@ -1,0 +1,495 @@
+#include <controllers/workshop_controller.hpp>
+
+#include <common/crypto_hash.hpp>
+#include <common/env.hpp>
+#include <common/http.hpp>
+#include <logger.hpp>
+#include <services/auth_service.hpp>
+#include <workshop/bundle.hpp>
+#include <workshop/object_store.hpp>
+
+#include <nlohmann/json.hpp>
+
+#include <openssl/crypto.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+/**
+ * @file workshop_controller.cpp
+ * @brief Resolves the session, then delegates the rules to `WorkshopStore` and
+ *        `WorkshopObjectStore`. Every body is capped before it reaches them.
+ */
+
+using nlohmann::json;
+
+namespace {
+
+namespace ws = workshop;
+
+constexpr std::string_view kBearerPrefix = "Bearer ";
+constexpr std::size_t kMaxSmallBodyBytes = 8 * 1024;
+constexpr std::size_t kMaxRequestIdBytes = 128;
+constexpr std::size_t kMaxWhitelistEntries = 512;
+
+void WriteJson(AppResponse* res, const char* status, const json& body) {
+    res->writeStatus(status)
+       ->writeHeader("Content-Type", "application/json")
+       ->end(body.dump());
+}
+
+void NotFound(AppResponse* res) { res->writeStatus("404 Not Found")->end(); }
+
+void WriteError(AppResponse* res, const char* status, const std::string& code,
+                const std::string& detail) {
+    WriteJson(res, status, json{{"error", code}, {"detail", detail}});
+}
+
+/** @brief Constant-time check of `header` against `Bearer <token>`. */
+bool BearerMatches(std::string_view header, const std::string& token) {
+    if (!header.starts_with(kBearerPrefix)) return false;
+    const std::string given = Sha256Hex(header.substr(kBearerPrefix.size()));
+    const std::string expected = Sha256Hex(token);
+    if (given.empty() || given.size() != expected.size()) return false;
+    return CRYPTO_memcmp(given.data(), expected.data(), given.size()) == 0;
+}
+
+/** @brief Session token: ws_token first (guests, embeds), then auth_token. */
+std::optional<std::string> SessionToken(AppRequest* req) {
+    const std::string_view cookies = req->getHeader("cookie");
+    auto token = http::GetCookieValue(cookies, "ws_token");
+    if (!token || token->empty()) {
+        token = http::GetCookieValue(cookies, "auth_token");
+    }
+    if (!token || token->empty()) return std::nullopt;
+    return token;
+}
+
+/** @brief The client-supplied idempotency key, or "" when it is absent. */
+std::string RequestId(AppRequest* req) {
+    return std::string(req->getHeader("x-request-id"));
+}
+
+std::int64_t EnvInt(const char* name, std::int64_t fallback) {
+    try {
+        return std::stoll(Env::Get(name, std::to_string(fallback)));
+    } catch (...) {
+        return fallback;
+    }
+}
+
+/** @brief Client view of one mod. Never a storage key, path or owner id. */
+json ModJson(const ws::WorkshopMod& mod, bool owned) {
+    return json{{"mod_id", mod.mod_id},
+                {"version", mod.version},
+                {"visibility", mod.visibility},
+                {"status", mod.status},
+                {"bundle_bytes", mod.bundle_bytes},
+                {"updated_s", mod.updated_s},
+                {"published_s", mod.published_s},
+                {"entitlement_required", mod.entitlement_required},
+                {"owned", owned}};
+}
+
+/** @brief Parse a small JSON object body, or write 400. */
+void ReadSmallJson(AppResponse* res, AppRequest* req,
+                   std::function<void(const json&)> next) {
+    http::ReadBody(res, kMaxSmallBodyBytes,
+                   [res, next = std::move(next)](const std::string& body) {
+        const json request = json::parse(body, nullptr, false);
+        if (request.is_discarded() || !request.is_object()) {
+            WriteError(res, "400 Bad Request", "bad_json",
+                       "body must be a JSON object");
+            return;
+        }
+        next(request);
+    });
+}
+
+}  // namespace
+
+WorkshopController::WorkshopController(HttpRouter& router, Database& db,
+                                       workshop::WorkshopStore& store,
+                                       workshop::WorkshopObjectStore& objects)
+    : db_(db), store_(store), objects_(objects) {
+    router.Post("/workshop/mods", [this](AppResponse* res, AppRequest* req) {
+        HandleUpload(res, req, false);
+    });
+    router.Put("/workshop/mods/:id", [this](AppResponse* res, AppRequest* req) {
+        HandleUpload(res, req, true);
+    });
+    router.Post("/workshop/mods/:id/visibility",
+                [this](AppResponse* res, AppRequest* req) {
+        HandleVisibility(res, req);
+    });
+    router.Post("/workshop/mods/:id/access",
+                [this](AppResponse* res, AppRequest* req) {
+        HandleAccess(res, req);
+    });
+    router.Get("/workshop/mods", [this](AppResponse* res, AppRequest* req) {
+        HandleList(res, req);
+    });
+    router.Get("/workshop/mods/:id", [this](AppResponse* res, AppRequest* req) {
+        HandleDetail(res, req);
+    });
+    router.Delete("/workshop/mods/:id",
+                  [this](AppResponse* res, AppRequest* req) {
+        HandleDelete(res, req);
+    });
+    router.Post("/internal/mods/:id/review",
+                [this](AppResponse* res, AppRequest* req) {
+        HandleReview(res, req);
+    });
+    router.Post("/internal/mods/:id/rollback",
+                [this](AppResponse* res, AppRequest* req) {
+        HandleRollback(res, req);
+    });
+}
+
+bool WorkshopController::Enabled(AppResponse* res) const {
+    if (!Env::Get("UNI_WORKSHOP_DIR", "").empty() &&
+        !Env::Get("WORKSHOP_BUNDLE_KEY", "").empty()) {
+        return true;
+    }
+    NotFound(res);
+    return false;
+}
+
+std::optional<WorkshopController::Viewer> WorkshopController::RequireViewer(
+    AppResponse* res, AppRequest* req) {
+    const std::optional<std::string> token = SessionToken(req);
+    if (!token) {
+        res->writeStatus("401 Unauthorized")->end();
+        return std::nullopt;
+    }
+    const auto payload = AuthService::VerifyToken(*token);
+    if (!payload) {
+        res->writeStatus("401 Unauthorized")->end();
+        return std::nullopt;
+    }
+    if (!AuthService::IsFullMember(payload->username)) {
+        WriteError(res, "403 Forbidden", "guest",
+                   "a full account is required to publish mods");
+        return std::nullopt;
+    }
+    auto row = db_.QueryOne("SELECT id FROM users WHERE username = ?;",
+                            {payload->username});
+    if (!row) {
+        WriteError(res, "500 Internal Server Error", "database", row.error().message);
+        return std::nullopt;
+    }
+    if (!row->has_value()) {
+        WriteError(res, "403 Forbidden", "guest",
+                   "the account is not registered");
+        return std::nullopt;
+    }
+    return Viewer{row->value().Get<int>("id"), payload->username};
+}
+
+bool WorkshopController::AuthoriseReviewer(AppResponse* res, AppRequest* req) {
+    const std::string token = Env::Get("UNI_MOD_REVIEW_TOKEN", "");
+    if (token.empty()) {
+        NotFound(res);
+        return false;
+    }
+    if (!BearerMatches(req->getHeader("authorization"), token)) {
+        WriteError(res, "401 Unauthorized", "unauthorized", "review token rejected");
+        return false;
+    }
+    return true;
+}
+
+void WorkshopController::HandleUpload(AppResponse* res, AppRequest* req,
+                                      bool update) {
+    if (!Enabled(res)) return;
+    const std::optional<Viewer> viewer = RequireViewer(res, req);
+    if (!viewer) return;
+    const std::string request_id = RequestId(req);
+    if (request_id.empty() || request_id.size() > kMaxRequestIdBytes) {
+        WriteError(res, "400 Bad Request", "request_id",
+                   "x-request-id is required and must be short");
+        return;
+    }
+    const std::optional<std::string> path_id =
+        update ? std::optional<std::string>(req->getParameter(0)) : std::nullopt;
+    http::ReadBody(res, ws::kMaxBundleBodyBytes,
+                   [this, res, viewer = *viewer, request_id, path_id](
+                       const std::string& body) {
+        Upload(res, viewer, request_id, path_id, body);
+    });
+}
+
+void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
+                                const std::string& request_id,
+                                const std::optional<std::string>& path_id,
+                                const std::string& body) {
+    const auto bundle = ws::ParseBundle(body);
+    if (!bundle) {
+        WriteError(res, "422 Unprocessable Entity", "invalid_bundle",
+                   bundle.error().message);
+        return;
+    }
+    if (path_id && *path_id != bundle->mod_id) {
+        WriteError(res, "400 Bad Request", "mod_id_mismatch",
+                   "the path id and the bundle id differ");
+        return;
+    }
+    // INFO: a Workshop mod must never shadow an official id.
+    if (store_.IsOfficial(bundle->mod_id)) {
+        WriteError(res, "409 Conflict", "official_id",
+                   "the id belongs to an official mod");
+        return;
+    }
+    const auto existing = store_.Get(bundle->mod_id);
+    if (existing && existing->owner_user_id != viewer.user_id) {
+        NotFound(res);
+        return;
+    }
+    if (path_id && !existing) {
+        NotFound(res);
+        return;
+    }
+    // INFO: the replay check comes before the conflict check. A retried POST
+    //       sees the mod it created on the first attempt.
+    if (store_.UploadHash(viewer.user_id, request_id)) {
+        const auto current = store_.Get(bundle->mod_id);
+        if (!current) {
+            WriteJson(res, "200 OK", json{{"mod_id", bundle->mod_id},
+                                          {"version", bundle->version},
+                                          {"replayed", true}});
+            return;
+        }
+        json replay = ModJson(*current, true);
+        replay["replayed"] = true;
+        WriteJson(res, "200 OK", replay);
+        return;
+    }
+    if (!path_id && existing) {
+        WriteError(res, "409 Conflict", "exists",
+                   "use PUT to add a version to an existing mod");
+        return;
+    }
+
+    const std::int64_t quota_mb = EnvInt("UNI_WORKSHOP_QUOTA_MB", 32);
+    const std::int64_t limit = quota_mb * 1024 * 1024;
+    const std::int64_t used = store_.OwnerBytes(viewer.user_id);
+    const std::int64_t replaced = existing ? existing->bundle_bytes : 0;
+    const std::int64_t added = static_cast<std::int64_t>(body.size());
+    if (used - replaced + added > limit) {
+        WriteError(res, "413 Payload Too Large", "quota",
+                   "the workshop quota is full");
+        return;
+    }
+
+    auto stored = objects_.Put(bundle->mod_id, viewer.user_id, bundle->version,
+                               body);
+    if (!stored) {
+        WriteError(res, "500 Internal Server Error", "storage",
+                   stored.error().message);
+        return;
+    }
+
+    ws::WorkshopMod row;
+    row.mod_id = bundle->mod_id;
+    row.owner_user_id = viewer.user_id;
+    row.origin = "workshop";
+    row.visibility = existing ? existing->visibility : "private";
+    row.status = existing ? existing->status : "draft";
+    // INFO: a published mod goes back to review when its bytes change.
+    if (row.visibility == "public") row.status = "draft";
+    row.version = bundle->version;
+    row.bundle_hash = stored->hash;
+    row.bundle_bytes = static_cast<int>(stored->bytes);
+    row.storage_key = stored->storage_key;
+    row.created_s = existing ? existing->created_s : 0;
+    row.published_s =
+        (row.status == "published" && existing) ? existing->published_s : 0;
+    row.entitlement_required = existing ? existing->entitlement_required : false;
+
+    if (auto upserted = store_.Upsert(row); !upserted) {
+        (void)objects_.Remove(stored->storage_key);
+        WriteError(res, "500 Internal Server Error", "storage",
+                   upserted.error().message);
+        return;
+    }
+    if (auto recorded =
+            store_.RecordUpload(viewer.user_id, request_id, row.mod_id,
+                                row.version, row.bundle_hash);
+        !recorded) {
+        WriteError(res, "500 Internal Server Error", "database",
+                   recorded.error().message);
+        return;
+    }
+    if (on_write) on_write();
+    Logger::Info("[Workshop] stored ", row.mod_id, "@", row.version);
+    WriteJson(res, existing ? "200 OK" : "201 Created", ModJson(row, true));
+}
+
+void WorkshopController::HandleVisibility(AppResponse* res, AppRequest* req) {
+    if (!Enabled(res)) return;
+    const std::optional<Viewer> viewer = RequireViewer(res, req);
+    if (!viewer) return;
+    const std::string mod_id(req->getParameter(0));
+    ReadSmallJson(res, req, [this, res, viewer = *viewer,
+                             mod_id](const json& request) {
+        if (!request.contains("visibility") ||
+            !request["visibility"].is_string()) {
+            WriteError(res, "400 Bad Request", "bad_json",
+                       "body must be {visibility}");
+            return;
+        }
+        const std::string visibility = request["visibility"].get<std::string>();
+        auto result = store_.SetVisibility(mod_id, viewer.user_id, visibility);
+        if (!result) {
+            const std::string status = result.error().HttpStatus();
+            WriteError(res, status.c_str(), "visibility",
+                       result.error().message);
+            return;
+        }
+        if (on_write) on_write();
+        WriteJson(res, "200 OK", json{{"mod_id", mod_id},
+                                      {"visibility", visibility}});
+    });
+}
+
+void WorkshopController::HandleAccess(AppResponse* res, AppRequest* req) {
+    if (!Enabled(res)) return;
+    const std::optional<Viewer> viewer = RequireViewer(res, req);
+    if (!viewer) return;
+    const std::string mod_id(req->getParameter(0));
+    ReadSmallJson(res, req, [this, res, viewer = *viewer,
+                             mod_id](const json& request) {
+        if (!request.contains("user_ids") || !request["user_ids"].is_array()) {
+            WriteError(res, "400 Bad Request", "bad_json",
+                       "body must be {user_ids: []}");
+            return;
+        }
+        if (request["user_ids"].size() > kMaxWhitelistEntries) {
+            WriteError(res, "400 Bad Request", "too_many",
+                       "the whitelist is too long");
+            return;
+        }
+        std::vector<int> user_ids;
+        for (const json& entry : request["user_ids"]) {
+            if (!entry.is_number_integer()) {
+                WriteError(res, "400 Bad Request", "bad_json",
+                           "user_ids must be integers");
+                return;
+            }
+            user_ids.push_back(entry.get<int>());
+        }
+        auto result = store_.SetAccess(mod_id, viewer.user_id, user_ids);
+        if (!result) {
+            const std::string status = result.error().HttpStatus();
+            WriteError(res, status.c_str(), "access", result.error().message);
+            return;
+        }
+        if (on_write) on_write();
+        WriteJson(res, "200 OK", json{{"mod_id", mod_id},
+                                      {"user_ids", user_ids}});
+    });
+}
+
+void WorkshopController::HandleList(AppResponse* res, AppRequest* req) {
+    if (!Enabled(res)) return;
+    const std::optional<Viewer> viewer = RequireViewer(res, req);
+    if (!viewer) return;
+    const ws::WorkshopViewer scope{viewer->user_id, viewer->username};
+    json mods = json::array();
+    for (const ws::WorkshopMod& mod : store_.ListFor(scope)) {
+        mods.push_back(ModJson(mod, mod.owner_user_id == viewer->user_id));
+    }
+    WriteJson(res, "200 OK", json{{"mods", mods}});
+}
+
+void WorkshopController::HandleDetail(AppResponse* res, AppRequest* req) {
+    if (!Enabled(res)) return;
+    const std::optional<Viewer> viewer = RequireViewer(res, req);
+    if (!viewer) return;
+    const std::string mod_id(req->getParameter(0));
+    const auto mod = store_.Get(mod_id);
+    if (!mod) {
+        NotFound(res);
+        return;
+    }
+    const ws::WorkshopViewer scope{viewer->user_id, viewer->username};
+    if (!store_.CanUse(scope, mod_id)) {
+        NotFound(res);
+        return;
+    }
+    json versions = json::array();
+    for (const ws::WorkshopVersion& version : store_.Versions(mod_id)) {
+        versions.push_back(json{{"version", version.version},
+                                {"bundle_hash", version.bundle_hash},
+                                {"bundle_bytes", version.bundle_bytes},
+                                {"created_s", version.created_s}});
+    }
+    json body = ModJson(*mod, mod->owner_user_id == viewer->user_id);
+    body["versions"] = std::move(versions);
+    WriteJson(res, "200 OK", body);
+}
+
+void WorkshopController::HandleDelete(AppResponse* res, AppRequest* req) {
+    if (!Enabled(res)) return;
+    const std::optional<Viewer> viewer = RequireViewer(res, req);
+    if (!viewer) return;
+    const std::string mod_id(req->getParameter(0));
+    auto result = store_.Delete(mod_id, viewer->user_id);
+    if (!result) {
+        NotFound(res);
+        return;
+    }
+    if (on_write) on_write();
+    WriteJson(res, "200 OK", json{{"mod_id", mod_id}, {"deleted", true}});
+}
+
+void WorkshopController::HandleReview(AppResponse* res, AppRequest* req) {
+    if (!Enabled(res)) return;
+    if (!AuthoriseReviewer(res, req)) return;
+    const std::string mod_id(req->getParameter(0));
+    ReadSmallJson(res, req, [this, res, mod_id](const json& request) {
+        if (!request.contains("status") || !request["status"].is_string()) {
+            WriteError(res, "400 Bad Request", "bad_json",
+                       "body must be {status}");
+            return;
+        }
+        const std::string status = request["status"].get<std::string>();
+        auto result = store_.SetStatus(mod_id, status);
+        if (!result) {
+            const std::string code = result.error().HttpStatus();
+            WriteError(res, code.c_str(), "status", result.error().message);
+            return;
+        }
+        if (on_write) on_write();
+        Logger::Info("[Workshop] reviewed ", mod_id, " as ", status);
+        WriteJson(res, "200 OK", json{{"mod_id", mod_id}, {"status", status}});
+    });
+}
+
+void WorkshopController::HandleRollback(AppResponse* res, AppRequest* req) {
+    if (!Enabled(res)) return;
+    if (!AuthoriseReviewer(res, req)) return;
+    const std::string mod_id(req->getParameter(0));
+    ReadSmallJson(res, req, [this, res, mod_id](const json& request) {
+        if (!request.contains("version") || !request["version"].is_string()) {
+            WriteError(res, "400 Bad Request", "bad_json",
+                       "body must be {version}");
+            return;
+        }
+        const std::string version = request["version"].get<std::string>();
+        auto result = store_.RollbackTo(mod_id, version);
+        if (!result) {
+            const std::string code = result.error().HttpStatus();
+            WriteError(res, code.c_str(), "version", result.error().message);
+            return;
+        }
+        if (on_write) on_write();
+        Logger::Info("[Workshop] rolled ", mod_id, " back to ", version);
+        WriteJson(res, "200 OK", json{{"mod_id", mod_id}, {"version", version}});
+    });
+}

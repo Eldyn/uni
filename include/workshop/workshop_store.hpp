@@ -42,6 +42,14 @@ struct WorkshopViewer {
     std::string username;
 };
 
+/** @brief One stored version row, for the detail and rollback routes. */
+struct WorkshopVersion {
+    std::string version;
+    std::string bundle_hash;
+    int bundle_bytes = 0;
+    int created_s = 0;
+};
+
 class WorkshopStore {
 public:
     WorkshopStore(Database& db, std::set<std::string> official_ids);
@@ -60,6 +68,20 @@ public:
     /** @brief Owner-only whitelist replacement. */
     VoidResult SetAccess(std::string_view mod_id, int owner_user_id,
                          const std::vector<int>& user_ids);
+
+    /** @brief Owner-only withdraw. Version rows and objects stay. */
+    VoidResult Delete(std::string_view mod_id, int owner_user_id);
+    /** @brief Point the current row back to a stored version. */
+    VoidResult RollbackTo(std::string_view mod_id, std::string_view version);
+    std::vector<WorkshopVersion> Versions(std::string_view mod_id);
+
+    /** @brief Sum of the current version bytes of one owner, for the quota. */
+    std::int64_t OwnerBytes(int owner_user_id);
+    /** @brief Hash of the earlier upload with this request id, if any. */
+    std::optional<std::string> UploadHash(int user_id, std::string_view request_id);
+    VoidResult RecordUpload(int user_id, std::string_view request_id,
+                            std::string_view mod_id, std::string_view version,
+                            std::string_view bundle_hash);
 
     bool IsEntitled(int user_id, std::string_view mod_id);
     VoidResult GrantEntitlement(int user_id, std::string_view mod_id,

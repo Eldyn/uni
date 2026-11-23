@@ -40,6 +40,9 @@ public:
                               const std::string& version,
                               const std::string& hash) const;
 
+    /** @brief Delete one stored object. A missing object is not an error. */
+    VoidResult Remove(const std::string& storage_key);
+
 private:
     std::filesystem::path root_;
     std::vector<std::uint8_t> key_;
