@@ -228,6 +228,29 @@ match::modload::DeckDef ResolveMatchDeck(
     return def;
 }
 
+/**
+ * @brief Reads and validates the opaque `overrides` field of an inline deck.
+ *
+ * The generated payload struct cannot carry it (an open object maps to an
+ * empty struct), so the raw message is the only source. Only the two keys
+ * `Resolve` accepts are allowed and each one must be an object, so a malformed
+ * shape is rejected here instead of reaching the service as an empty bag.
+ *
+ * @param message Raw inbound message.
+ * @return The overrides object, or nullopt when the shape is invalid.
+ */
+std::optional<json> RawDeckOverrides(const json& message) {
+    const auto it = message.find("overrides");
+    if (it == message.end() || !it->is_object()) return std::nullopt;
+    for (auto entry = it->begin(); entry != it->end(); ++entry) {
+        if (entry.key() != "cards" && entry.key() != "settings") {
+            return std::nullopt;
+        }
+        if (!entry.value().is_object()) return std::nullopt;
+    }
+    return *it;
+}
+
 }  // namespace
 
 /**
@@ -326,6 +349,12 @@ LobbyController::LobbyController(IActionRouter& router, IBroadcaster& broadcast,
     action_router_.On(ws::ClientAction::kLobbySelectDeck,
                       [this](WsContext ctx, const json& msg) {
         HandleSelectDeck(ctx, msg);
+        return true;
+    });
+
+    action_router_.On(ws::ClientAction::kLobbyApplyDeck,
+                      [this](WsContext ctx, const json& msg) {
+        HandleApplyDeck(ctx, msg);
         return true;
     });
 
@@ -2532,6 +2561,79 @@ void LobbyController::HandleSelectDeck(WsContext ctx, const json& message) {
     next.active_mods   = resolved->active_mods;
     next.saved_deck_uid = deck->id;
     lobby.settings     = std::move(next);
+
+    broadcaster_.SendSuccess(ctx.socket, ctx.op_code, request_id);
+    BroadcastUpdate(lobby);
+}
+
+void LobbyController::HandleApplyDeck(WsContext ctx, const json& message) {
+    const std::string& code       = ctx.socket_data->lobby_code;
+    const std::string& request_id = ws::GetOr<std::string>(message, "request_id", "");
+
+    Lobby* lobby_ptr = GetLobbyByCode(code);
+    if (!lobby_ptr) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kLobbyNotFound, request_id);
+        return;
+    }
+    Lobby& lobby = *lobby_ptr;
+    if (ctx.socket_data->username != lobby.host) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kNotHost, request_id);
+        return;
+    }
+
+    auto payload = ws::ParsePayload<ws::LobbyApplyDeckPayload>(message);
+    if (!payload) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id);
+        return;
+    }
+
+    // INFO: the generated struct cannot carry an open object, so the
+    //       overrides bag is read from the raw message.
+    const std::optional<json> overrides = RawDeckOverrides(message);
+    if (!overrides) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id);
+        return;
+    }
+
+    uni::decks::DeckRow deck;
+    deck.base_deck = payload->base_deck;
+    deck.mods      = payload->mods;
+    deck.overrides = *overrides;
+
+    // INFO: one member who can supply a mod is enough (design D6); a missing
+    //       id is an invalid payload with the list, never a silent drop.
+    const auto available = uni::decks::UnionAvailability(
+        deck, MemberAvailableMods(lobby));
+    if (!available.ok) {
+        broadcaster_.SendError(
+            ctx.socket, ctx.op_code, contract::ErrorCode::kInvalidPayload,
+            request_id, "mod not available: " + JoinIds(available.missing_mods));
+        return;
+    }
+
+    // INFO: resolve before the settings are touched, so a base deck, card
+    //       kind, setting or the card limit that fails here leaves the lobby
+    //       unchanged. Only a non-official id is staged for the resolve.
+    auto resolved = ResolveSavedDeck(lobby, deck);
+    if (!resolved) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id,
+                               resolved.error().message);
+        return;
+    }
+
+    // INFO: an inline configuration is never a saved deck (design D8), and
+    //       mode, ranked, publicity and the turn limit stay lobby choices
+    //       (design D2).
+    LobbySettings next   = lobby.settings;
+    next.deck            = resolved->snapshot;
+    next.active_mods     = resolved->active_mods;
+    next.saved_deck_uid.reset();
+    lobby.settings       = std::move(next);
 
     broadcaster_.SendSuccess(ctx.socket, ctx.op_code, request_id);
     BroadcastUpdate(lobby);

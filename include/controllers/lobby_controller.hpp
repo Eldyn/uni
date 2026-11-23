@@ -567,6 +567,17 @@ private:
     void HandleSelectDeck(WsContext ctx, const json& msg);
 
     /**
+     * @brief Applies an inline deck payload without saving it (host only).
+     *
+     * Validates the payload against the member union (D6) and the deck service,
+     * then writes only `settings.deck` and `settings.active_mods` and clears
+     * `settings.saved_deck_uid`. A failure leaves the lobby unchanged.
+     * @param ctx WebSocket context of the request.
+     * @param msg Associated JSON payload.
+     */
+    void HandleApplyDeck(WsContext ctx, const json& msg);
+
+    /**
      * @brief Returns the lobby to freestyle and clears the selection (host only).
      * @param ctx WebSocket context of the request.
      * @param msg Associated JSON payload.

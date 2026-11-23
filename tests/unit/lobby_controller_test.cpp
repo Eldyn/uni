@@ -496,6 +496,15 @@ json save_deck_msg(const std::string& name, const std::string& req = "req-save")
             {"description", "saved from the lobby"}};
 }
 
+json apply_deck_msg(const std::string& base_deck, std::vector<std::string> mods,
+                    json overrides, const std::string& req = "req-apply") {
+    return {{"action", ws::ClientAction::kLobbyApplyDeck},
+            {"request_id", req},
+            {"base_deck", base_deck},
+            {"mods", std::move(mods)},
+            {"overrides", std::move(overrides)}};
+}
+
 /** @brief Sets one env var for a test case and restores it after. */
 struct EnvGuard {
     EnvGuard(const std::string& key, const std::string& value) : key_(key) {
@@ -4042,5 +4051,201 @@ TEST_CASE("select: a hidden deck answers the generic not-found") {
     CHECK_FALSE(resp.contains("detail"));
     CHECK(lp->settings.deck == before);
     CHECK_FALSE(lp->settings.saved_deck_uid.has_value());
+}
+
+// ---------------------------------------------------------------------------
+// Inline deck apply (Decks Task 4)
+// ---------------------------------------------------------------------------
+
+TEST_CASE("apply: writes the deck and the mods, clears the saved id, keeps the "
+          "lobby choices") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    const int alice_id = EnsureLobbyUser("alice");
+    auto created = f.f.decks.Create(alice_id, SavedLobbyDeck("Saved"));
+    REQUIRE(created.has_value());
+
+    const std::string code = f.f.alice_creates();
+    f.f.router.Dispatch(f.f.actx(), select_deck_msg(*created));
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    REQUIRE(lp->settings.saved_deck_uid == *created);
+    // INFO: these are lobby choices, never part of a deck (design D2).
+    lp->settings.mode               = "race";
+    lp->settings.ranked             = false;
+    lp->settings.is_public          = false;
+    lp->settings.turn_time_limit_ms = 40'000;
+    f.f.bus.Clear();
+
+    f.f.router.Dispatch(
+        f.f.actx(),
+        apply_deck_msg("uni:classic", {"uni"},
+                       {{"cards", {{"uni:wild", 2}}},
+                        {"settings", {{"uni:starting_cards", 9}}}}));
+
+    CHECK_EQ(LastFrame(f.f, f.f.alice_sock).value("action", ""), "success");
+    CHECK_FALSE(lp->settings.saved_deck_uid.has_value());
+    CHECK_EQ(lp->settings.deck["id"], "classic");
+    CHECK_EQ(lp->settings.deck["namespace"], "uni");
+    CHECK_EQ(lp->settings.deck["cards"]["uni:wild"], 2);
+    CHECK_EQ(lp->settings.deck["settings"]["uni:starting_cards"], 9);
+    REQUIRE(lp->settings.active_mods.size() == 1);
+    CHECK_EQ(lp->settings.active_mods.front(), "uni");
+    CHECK_EQ(lp->settings.mode, "race");
+    CHECK_EQ(lp->settings.ranked, false);
+    CHECK_EQ(lp->settings.is_public, false);
+    CHECK_EQ(lp->settings.turn_time_limit_ms, 40'000);
+
+    // INFO: the apply broadcasts the same lobby_updated frame as select.
+    bool broadcast = false;
+    for (const auto& [topic, payload] : f.f.bus.published) {
+        if (topic != "lobby_" + code) continue;
+        if (json::parse(payload).value("action", "") == "lobby_updated") {
+            broadcast = true;
+        }
+    }
+    CHECK(broadcast);
+}
+
+TEST_CASE("apply: only the host may apply an inline deck") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    EnsureLobbyUser("alice");
+    EnsureLobbyUser("bob");
+
+    const std::string code = f.f.alice_creates();
+    f.f.bob_joins(code);
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    const json before = lp->settings.deck;
+
+    f.f.router.Dispatch(f.f.bctx(),
+                        apply_deck_msg("uni:classic", {"uni"}, json::object(),
+                                       "req-bob-apply"));
+
+    const json resp = LastFrame(f.f, f.f.bob_sock);
+    CHECK_EQ(resp.value("action", ""), "error");
+    CHECK_EQ(resp.value("code", ""), "not_host");
+    CHECK(lp->settings.deck == before);
+    CHECK_FALSE(lp->settings.saved_deck_uid.has_value());
+}
+
+TEST_CASE("apply: a mod only the non-host member owns is enough") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    EnsureLobbyUser("alice");
+    EnsureLobbyUser("bob");
+    GrantRuleOwnership("bob", kLobbyRuleItem);
+
+    const std::string code = f.f.alice_creates();
+    f.f.bob_joins(code);
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    f.f.bus.Clear();
+
+    f.f.router.Dispatch(f.f.actx(),
+                        apply_deck_msg("uni:classic", {"uni", kLobbySoldMod},
+                                       json::object()));
+
+    CHECK_EQ(LastFrame(f.f, f.f.alice_sock).value("action", ""), "success");
+    CHECK(std::ranges::find(lp->settings.active_mods, kLobbySoldMod)
+          != lp->settings.active_mods.end());
+    const std::vector<std::string> mods =
+        lp->settings.deck["mods"].get<std::vector<std::string>>();
+    CHECK(std::ranges::find(mods, kLobbySoldMod) != mods.end());
+}
+
+TEST_CASE("apply: a missing mod is refused with the ids and changes nothing") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    EnsureLobbyUser("alice");
+
+    const std::string code = f.f.alice_creates();
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    const json before = lp->settings.deck;
+    f.f.bus.Clear();
+
+    f.f.router.Dispatch(f.f.actx(),
+                        apply_deck_msg("uni:classic", {"uni", "ghost_mod"},
+                                       json::object()));
+
+    const json resp = LastFrame(f.f, f.f.alice_sock);
+    CHECK_EQ(resp.value("action", ""), "error");
+    CHECK_EQ(resp.value("code", ""), "invalid_payload");
+    CHECK(resp.value("detail", "").find("ghost_mod") != std::string::npos);
+    CHECK(lp->settings.deck == before);
+}
+
+TEST_CASE("apply: a deck over the card limit is refused and changes nothing") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    EnsureLobbyUser("alice");
+
+    const std::string code = f.f.alice_creates();
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    const json before = lp->settings.deck;
+    f.f.bus.Clear();
+    const EnvGuard limit("UNI_DECK_CARD_LIMIT", "10");
+
+    f.f.router.Dispatch(f.f.actx(),
+                        apply_deck_msg("uni:classic", {"uni"}, json::object()));
+
+    const json resp = LastFrame(f.f, f.f.alice_sock);
+    CHECK_EQ(resp.value("action", ""), "error");
+    CHECK_EQ(resp.value("code", ""), "invalid_payload");
+    CHECK(resp.value("detail", "").find("limit") != std::string::npos);
+    CHECK(lp->settings.deck == before);
+}
+
+TEST_CASE("apply: a malformed payload leaves the lobby unchanged") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    EnsureLobbyUser("alice");
+
+    const std::string code = f.f.alice_creates();
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    const json before = lp->settings.deck;
+    const std::vector<std::string> before_mods = lp->settings.active_mods;
+
+    const std::vector<json> malformed = {
+        json{{"action", ws::ClientAction::kLobbyApplyDeck},
+             {"request_id", "req-no-base"},
+             {"mods", {"uni"}},
+             {"overrides", json::object()}},
+        json{{"action", ws::ClientAction::kLobbyApplyDeck},
+             {"request_id", "req-string-overrides"},
+             {"base_deck", "uni:classic"},
+             {"mods", {"uni"}},
+             {"overrides", "nope"}},
+        json{{"action", ws::ClientAction::kLobbyApplyDeck},
+             {"request_id", "req-unknown-key"},
+             {"base_deck", "uni:classic"},
+             {"mods", {"uni"}},
+             {"overrides", {{"extra", json::object()}}}},
+        json{{"action", ws::ClientAction::kLobbyApplyDeck},
+             {"request_id", "req-array-cards"},
+             {"base_deck", "uni:classic"},
+             {"mods", {"uni"}},
+             {"overrides", {{"cards", json::array()}}}},
+        json{{"action", ws::ClientAction::kLobbyApplyDeck},
+             {"request_id", "req-unknown-kind"},
+             {"base_deck", "uni:classic"},
+             {"mods", {"uni"}},
+             {"overrides", {{"cards", {{"uni:bogus", 1}}}}}},
+    };
+
+    for (const json& message : malformed) {
+        f.f.bus.Clear();
+        f.f.router.Dispatch(f.f.actx(), message);
+        const json resp = LastFrame(f.f, f.f.alice_sock);
+        CHECK_EQ(resp.value("action", ""), "error");
+        CHECK_EQ(resp.value("code", ""), "invalid_payload");
+        CHECK(lp->settings.deck == before);
+        CHECK(lp->settings.active_mods == before_mods);
+        CHECK_FALSE(lp->settings.saved_deck_uid.has_value());
+    }
 }
 }  // TEST_SUITE("LobbyController::Decks")
