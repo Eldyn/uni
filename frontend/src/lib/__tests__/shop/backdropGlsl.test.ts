@@ -42,13 +42,36 @@ describe("backdrop fragment source", () => {
 	});
 
 	it("paints exactly one of the two palette colors per cell", () => {
-		expect(source).toContain("float dark = step(threshold, clamp(shade, 0.0, MAX_CELL_SHADE));");
-		expect(source).toContain("mix(uHint, uBase, dark)");
+		expect(source).toContain("mix(uBase, uHint, lit)");
+		expect(source).not.toContain("mix(uHint, uBase");
 		expect(source).not.toMatch(/\*=/);
 	});
 
-	it("keeps every cell at most 10 of 16 dark so text stays readable", () => {
-		expect(source).toContain("const float MAX_CELL_SHADE = 0.625;");
+	it("keeps the field on the base color and adds the hint to features only", () => {
+		expect(source).toContain("float face = present * step(cardDistance, -1.0);");
+		expect(source).toMatch(/float light = face \* mix\(faceLight, glintLight, glint\);/);
+		expect(source).toContain("float lit = step(threshold, clamp(light, 0.0, MAX_HINT_SHARE));");
+	});
+
+	it("fades card faces as the dim share rises", () => {
+		const faceLight = Number(source.match(/const float FACE_LIGHT = ([0-9.]+);/)?.[1]);
+		const faceShare = (dim: number) => faceLight * (1 - dim);
+		expect(faceShare(0)).toBeCloseTo(0.5);
+		expect(faceShare(0.15)).toBeCloseTo(0.425);
+		expect(faceShare(0.45)).toBeCloseTo(0.275);
+		expect(faceShare(0)).toBeGreaterThan(faceShare(0.15));
+		expect(faceShare(0.15)).toBeGreaterThan(faceShare(0.45));
+		expect(source).toContain("float faceLight = FACE_LIGHT * (1.0 - uShade);");
+		expect(source).toContain("float glintLight = GLINT_LIGHT * (1.0 - 0.5 * uShade);");
+		// INFO: the dim may only fade the features, never the field.
+		expect(source).not.toMatch(/float light = [^;]*uShade/);
+	});
+
+	it("keeps every cell at most 10 of 16 hint so text stays readable", () => {
+		const maxHint = Number(source.match(/const float MAX_HINT_SHARE = ([0-9.]+);/)?.[1]);
+		expect(maxHint).toBe(0.625);
+		expect(maxHint * 16).toBeLessThanOrEqual(10);
+		expect(source).toContain("clamp(light, 0.0, MAX_HINT_SHARE)");
 	});
 
 	it("always writes alpha 1.0", () => {

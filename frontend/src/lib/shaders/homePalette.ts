@@ -18,5 +18,7 @@ export function hexToCss(hex: number): string {
 	return `#${hex.toString(16).padStart(6, "0")}`;
 }
 
-/** The flat backdrop field. Also the color under the canvas and its fallback. */
+/** The flat backdrop field: the base color of every screen that hosts it. */
+export const HOME_BACKGROUND_BASE_CSS = hexToCss(HOME_BACKGROUND_BASE_HEX);
+/** The lighter ripple and card color. */
 export const HOME_BACKGROUND_HINT_CSS = hexToCss(HOME_BACKGROUND_HINT_HEX);

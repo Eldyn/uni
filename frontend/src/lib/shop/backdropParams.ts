@@ -12,7 +12,10 @@ import {
 
 /** Square cells across the canvas width. Equal to the home ripple grid. */
 export const BACKDROP_GRID_COLUMNS = 180;
-/** At most this share of the field cells shows the darker home color. */
+/**
+ * Largest dim a screen may ask for. The dim fades the card faces only; the
+ * field stays the base color at every dim (see backdrop.glsl.ts).
+ */
 export const BACKDROP_MAX_SHADE = 0.5;
 
 export interface BackdropGridSize {

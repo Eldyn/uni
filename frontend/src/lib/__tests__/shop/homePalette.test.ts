@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+	HOME_BACKGROUND_BASE_CSS,
 	HOME_BACKGROUND_BASE_HEX,
 	HOME_BACKGROUND_HINT_CSS,
 	HOME_BACKGROUND_HINT_HEX,
@@ -27,6 +28,10 @@ describe("homePalette", () => {
 		expect(rippleQuadSource).toContain("HOME_BACKGROUND_BASE_HEX");
 		expect(rippleQuadSource).toContain("HOME_BACKGROUND_HINT_HEX");
 		expect(rippleQuadSource).not.toMatch(/hexToVec3\(0x[0-9a-fA-F]{6}\)/);
+	});
+
+	it("gives the base color as a CSS string", () => {
+		expect(HOME_BACKGROUND_BASE_CSS).toBe("#16171d");
 	});
 
 	it("gives the hint color as a CSS string", () => {
