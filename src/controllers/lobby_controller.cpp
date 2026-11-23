@@ -2512,6 +2512,13 @@ void LobbyController::HandleSelectDeck(WsContext ctx, const json& message) {
         return;
     }
     Lobby& lobby = *lobby_ptr;
+    // INFO: the deck shapes the match, so it is part of the frozen start
+    //       state: changing it mid-match would desync the clients.
+    if (lobby.session != nullptr) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kMatchAlreadyStarted, request_id);
+        return;
+    }
     if (ctx.socket_data->username != lobby.host) {
         broadcaster_.SendError(ctx.socket, ctx.op_code,
                                contract::ErrorCode::kNotHost, request_id);
@@ -2589,6 +2596,13 @@ void LobbyController::HandleApplyDeck(WsContext ctx, const json& message) {
         return;
     }
     Lobby& lobby = *lobby_ptr;
+    // INFO: the deck shapes the match, so it is part of the frozen start
+    //       state: changing it mid-match would desync the clients.
+    if (lobby.session != nullptr) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kMatchAlreadyStarted, request_id);
+        return;
+    }
     if (ctx.socket_data->username != lobby.host) {
         broadcaster_.SendError(ctx.socket, ctx.op_code,
                                contract::ErrorCode::kNotHost, request_id);
@@ -2662,6 +2676,13 @@ void LobbyController::HandleClearDeck(WsContext ctx, const json& message) {
         return;
     }
     Lobby& lobby = *lobby_ptr;
+    // INFO: the deck shapes the match, so it is part of the frozen start
+    //       state: changing it mid-match would desync the clients.
+    if (lobby.session != nullptr) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kMatchAlreadyStarted, request_id);
+        return;
+    }
     if (ctx.socket_data->username != lobby.host) {
         broadcaster_.SendError(ctx.socket, ctx.op_code,
                                contract::ErrorCode::kNotHost, request_id);
@@ -2824,8 +2845,11 @@ void LobbyController::HandleStartGame(WsContext context, const nlohmann::json& m
         return;
     }
 
+    // INFO: a spectator holds a seat-less member row. Counting it here let a
+    //       lingering spectator block every future start: the gate waited for
+    //       a "ready" flag a spectator has no reason to set.
     const bool everyone_ready = std::ranges::all_of(lobby.members, [](const LobbyMember& m) {
-        return m.is_bot || m.is_ready;
+        return m.is_bot || m.is_ready || m.seat_index == -1;
     });
     if (!everyone_ready) {
         broadcaster_.SendError(context.socket, context.op_code,
