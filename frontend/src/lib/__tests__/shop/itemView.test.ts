@@ -8,10 +8,12 @@ import {
 	DUMMY_SKIN_SWATCH,
 	MIN_SPAN,
 	WHOLE_FRAME,
+	defaultPreviewMode,
 	isolatedLoadout,
 	isolatedPixelScale,
 	isolatedViewport,
 	hasWideStage,
+	offeredPreviewModes,
 	previewModesFor,
 	stillPreviewMode,
 	tilePreviewMode
@@ -66,6 +68,41 @@ describe("previewModesFor", () => {
 
 	it.each(["fx_draw", "fx_win"] as const)("offers only the poster for %s", (slot) => {
 		expect(previewModesFor(itemInSlot(slot), true)).toEqual(["poster"]);
+	});
+});
+
+describe("offeredPreviewModes", () => {
+	it.each(["card_face", "card_back", "playmat", "background"] as const)(
+		"keeps the game and the art on the picker for %s without a runnable game",
+		(slot) => {
+			expect(offeredPreviewModes(itemInSlot(slot))).toEqual(["game", "poster"]);
+		}
+	);
+
+	it.each([
+		["eyes", ["isolated", "onme"]],
+		["set", ["poster"]],
+		["fx_draw", ["poster"]]
+	] as const)("offers %s the modes %j", (slot, modes) => {
+		expect(offeredPreviewModes(itemInSlot(slot))).toEqual(modes);
+	});
+});
+
+describe("defaultPreviewMode", () => {
+	it("opens a table cosmetic on the game while the game preview can run", () => {
+		expect(defaultPreviewMode(["game", "poster"], true)).toBe("game");
+	});
+
+	it("opens a table cosmetic on the art when the game preview cannot run", () => {
+		expect(defaultPreviewMode(["game", "poster"], false)).toBe("poster");
+	});
+
+	it("never opens on the game for a single art mode", () => {
+		expect(defaultPreviewMode(["poster"], false)).toBe("poster");
+	});
+
+	it("opens a part on its first mode", () => {
+		expect(defaultPreviewMode(["isolated", "onme"], false)).toBe("isolated");
 	});
 });
 

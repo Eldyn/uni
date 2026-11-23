@@ -4,7 +4,7 @@
 // action bar (wishlist toggle and the buy / use / owned button).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import type { CatalogueItem } from "$lib/avatar/types";
 import type { RuleSetItem } from "$lib/shop/rules";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
@@ -213,18 +213,33 @@ describe("ItemView preview modes", () => {
 		expect(stageProbe.latest?.posterUrl).toBe(`/assets/${path}`);
 	});
 
-	it("shows only the art of a table cosmetic when the game preview cannot run", () => {
+	it("keeps the Game and Art picker and opens on the art without a runnable game", () => {
 		availability.game = false;
 		const { container } = renderView(cardFaceItem());
 
-		// INFO: jsdom cannot resolve the computed styles of the card layers;
+		// INFO: the picker stays so every table cosmetic offers the same modes;
+		//       jsdom cannot resolve the computed styles of the card layers, so
 		//       `hidden: true` skips its accessibility pass.
-		expect(screen.queryByRole("radiogroup", { name: "Preview mode", hidden: true })).toBeNull();
+		const group = screen.getByRole("radiogroup", { name: "Preview mode", hidden: true });
+		expect(group).toBeInTheDocument();
 		expect(
-			screen.getByRole("radiogroup", { name: "Card faces", hidden: true })
-		).toBeInTheDocument();
+			within(group)
+				.getAllByRole("radio")
+				.map((radio) => radio.textContent?.trim())
+		).toEqual(["Game", "Art"]);
+		expect(within(group).getByRole("radio", { name: "Art" })).toHaveAttribute(
+			"aria-checked",
+			"true"
+		);
 		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("poster");
 		expect(stageProbe.mounts).toBe(0);
+	});
+
+	it("offers no picker and only the art for a set", () => {
+		const { container } = renderView(catalogueItem("uni:set_suit"));
+
+		expect(screen.queryByRole("radiogroup")).toBeNull();
+		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("poster");
 	});
 
 	it("keeps a single game stage while the modes switch", async () => {
