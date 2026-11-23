@@ -273,11 +273,13 @@ describe("TypeSection Default tiles", () => {
 		expect(face.querySelector(".tile-price")).toBeNull();
 	});
 
-	it("shows the base card art on the face and back Default tiles", () => {
+	it("composes the standard face and its border on the Default card face tile", () => {
 		renderSection();
-		expect(defaultTile("card_face").querySelector("img")?.getAttribute("src")).toContain(
-			"/assets/cards/7.png"
-		);
+		const face = defaultTile("card_face").querySelector(".tile-face .skin-face");
+		expect(face?.getAttribute("data-face")).toBe("7");
+		expect(face?.innerHTML).toContain("/assets/cards/7.png");
+		expect(face?.innerHTML).toContain("/assets/cards/border.png");
+		expect(defaultTile("card_face").querySelector("img.default-art")).toBeNull();
 		expect(defaultTile("card_back").querySelector("img")?.getAttribute("src")).toContain(
 			"/assets/cards/back.png"
 		);
@@ -318,8 +320,8 @@ describe("TypeSection Default tiles", () => {
 		expect(tile.querySelector("img")).toBeNull();
 		const flat = tile.querySelector<HTMLElement>('.default-flat[data-slot="background"]');
 		expect(flat).not.toBeNull();
-		expect(defaultTileSource).toMatch(/background-color:\s*var\(--table\)/);
-		expect(defaultTileSource).toMatch(/inset 0 0 0 2px var\(--border\)/);
+		expect(defaultTileSource).toMatch(/\.default-flat\s*\{[^}]*background-color:\s*var\(--table\)/);
+		expect(defaultTileSource).toMatch(/\.default-flat\s*\{[^}]*inset:\s*0;/);
 	});
 });
 

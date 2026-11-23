@@ -10,6 +10,7 @@ import { BASE_CARD_FOLDER, type CardValueFace } from "$lib/cards/skinFaces";
 import {
 	CARD_FACE_PX,
 	cardFaceScale,
+	FIRST_GALLERY_FACE,
 	galleryColour,
 	galleryFaces,
 	initialGalleryFace,
@@ -20,6 +21,12 @@ export type CardFaceThumb = {
 	asset: ItemAsset;
 	face: CardValueFace;
 	colour: GalleryColour;
+};
+
+/** The composed face of an empty slot: the standard deck's first face. */
+export const DEFAULT_CARD_FACE: Omit<CardFaceThumb, "asset"> = {
+	face: FIRST_GALLERY_FACE,
+	colour: galleryColour(FIRST_GALLERY_FACE)
 };
 
 /** True when a skin asset has enough face art to compose a real card. */

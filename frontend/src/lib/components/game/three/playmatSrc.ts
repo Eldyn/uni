@@ -10,11 +10,30 @@
  */
 
 import { getItem } from "$lib/avatar/catalogue";
+import { DESKTOP_MAT_SHEET } from "$lib/components/game/layout/playmat";
 import { assetUrl } from "$lib/utils/assetUrl";
 
 const ASSETS = "/assets";
 const BASE_DESKTOP = "/assets/playmat.png";
 const BASE_MOBILE = "/assets/mobile_playmat.png";
+
+/** The felt's box on the desktop sheet, from its measured bounds. */
+const FELT = DESKTOP_MAT_SHEET.feltUvRect;
+const FELT_WIDTH_SHARE = FELT.right - FELT.left;
+
+/**
+ * @brief The width a playmat sheet is drawn at in a poster box, so the felt
+ * board fills the box instead of the transparent sheet around it. A 16:9
+ * sheet mostly empty around the felt would otherwise shrink the board to a
+ * small rectangle in the middle of the tile.
+ */
+export const PLAYMAT_POSTER_WIDTH = `${(100 / FELT_WIDTH_SHARE).toFixed(2)}%`;
+
+/**
+ * @brief The sideways nudge, as a share of the drawn sheet, that puts the
+ * felt's own centre — a little right of the sheet's — on the box centre.
+ */
+export const PLAYMAT_POSTER_SHIFT = `${((0.5 - (FELT.left + FELT.right) / 2) * 100).toFixed(2)}%`;
 
 /** The catalogue asset path when `itemId` is an equipped playmat. */
 function playmatAsset(itemId: string | null): string | null {
