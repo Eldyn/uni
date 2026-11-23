@@ -402,7 +402,17 @@ describe("TypeSection rules", () => {
 		const owned = block("Owned");
 		expect(tileIds(owned)).toEqual([]);
 		expect(within(owned).getByText("Nothing yet.")).toBeTruthy();
-		await fireEvent.click(within(owned).getByRole("button", { name: /Browse Shop/ }));
+		const prompt = owned.querySelector<HTMLElement>(".owned-empty")!;
+		const browse = within(owned).getByRole("button", { name: /Browse Shop/ });
+		expect(prompt).toHaveClass("pixel-bordered");
+		expect(prompt).not.toHaveClass("pixel-corners");
+		expect(browse).toHaveClass("pixel-bordered");
+		expect(browse).not.toHaveClass("pixel-corners");
+		const css = typeSectionSource.slice(typeSectionSource.indexOf("<style>"));
+		expect(css).toMatch(/\.owned-empty\s*\{[^}]*--pc-fill:\s*var\(--surface-deep\)/);
+		expect(css).toMatch(/\.browse-shop\s*\{[^}]*--pc-border:\s*var\(--accent\)/);
+		expect(css).not.toMatch(/\.browse-shop\s*\{[^}]*border:\s*2px solid/);
+		await fireEvent.click(browse);
 		expect(navigation.goto).toHaveBeenCalledWith("shop");
 	});
 
