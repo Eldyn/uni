@@ -12,6 +12,8 @@
  * +2 and blank, painted in the final palette. The cell count is derived from
  * the image width: cellWidth = height * 43/60, count = width / cellWidth.
  */
+import { HOME_BACKGROUND_BASE_HEX, HOME_BACKGROUND_HINT_HEX } from "$lib/shaders/homePalette";
+
 export const BACKDROP_FACE_ATLAS = "/assets/cards/backdrop/faces.png";
 export const BACKDROP_FACE_CELL_ASPECT = 43 / 60;
 
@@ -133,6 +135,45 @@ export function loadCardFaceAtlas(
 
 	if (!texture) return handle;
 
+	/** The runtime fallback is grayscale; paint it in the two home colours. */
+	const quantizePalette = (canvas: HTMLCanvasElement, x: number, width: number): void => {
+		const context = canvas.getContext("2d");
+		if (!context) return;
+		const base = [
+			(HOME_BACKGROUND_BASE_HEX >> 16) & 255,
+			(HOME_BACKGROUND_BASE_HEX >> 8) & 255,
+			HOME_BACKGROUND_BASE_HEX & 255
+		];
+		const hint = [
+			(HOME_BACKGROUND_HINT_HEX >> 16) & 255,
+			(HOME_BACKGROUND_HINT_HEX >> 8) & 255,
+			HOME_BACKGROUND_HINT_HEX & 255
+		];
+		let pixels: ImageData;
+		try {
+			pixels = context.getImageData(x, 0, width, canvas.height);
+		} catch {
+			// WARN: an unreadable canvas keeps the source art; the backdrop still runs.
+			return;
+		}
+		for (let i = 0; i < pixels.data.length; i += 4) {
+			const r = pixels.data[i];
+			const g = pixels.data[i + 1];
+			const b = pixels.data[i + 2];
+			if (pixels.data[i + 3] < 128) {
+				pixels.data[i + 3] = 0;
+				continue;
+			}
+			const luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+			const colour = luma >= 0.5 ? hint : base;
+			pixels.data[i] = colour[0];
+			pixels.data[i + 1] = colour[1];
+			pixels.data[i + 2] = colour[2];
+			pixels.data[i + 3] = 255;
+		}
+		context.putImageData(pixels, x, 0);
+	};
+
 	const composeFallback = () => {
 		if (disposed || fallbackStarted) return;
 		fallbackStarted = true;
@@ -150,7 +191,9 @@ export function loadCardFaceAtlas(
 			if (!image) break;
 			image.onload = () => {
 				if (disposed) return;
-				context.drawImage(image, face * BACKDROP_FACE_CELL_WIDTH, 0);
+				const cellX = face * BACKDROP_FACE_CELL_WIDTH;
+				context.drawImage(image, cellX, 0);
+				quantizePalette(canvas, cellX, BACKDROP_FACE_CELL_WIDTH);
 				mask |= 1 << face;
 				upload(canvas);
 				onReady();

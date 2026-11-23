@@ -13,13 +13,11 @@ import { BACKDROP_CARD_COUNT, BACKDROP_TRAIL_SAMPLES } from "$lib/shop/backdropC
  * magnetic poles. The pose uniforms are computed once per frame on the CPU
  * (see backdropCards.ts), so no trigonometry runs per pixel.
  *
- * The card is solid two-tone. The atlas and back are already painted in the
- * two home colours, so a texel is hint when its colour is measurably away
- * from uBase and it is opaque; everything else is base. PALETTE_EPSILON sits
- * between black (about 0.17 from base) and the hint blue (about 0.24), so the
- * blue body stays hint while black glyphs and outlines stay base. A grayscale
- * or white fallback face still maps by the same distance and alpha rule.
- * There is no Bayer stipple inside the card, its glyphs or its weave.
+ * The card is solid two-tone. The atlas and back are painted in the final
+ * palette, so the shader takes the sprite colour directly and only uses alpha
+ * to keep the card silhouette; a missing face or back is drawn procedurally
+ * from the two home colours. There is no Bayer stipple inside the card, its
+ * glyphs or its weave.
  *
  * Only the trailing ghost is dithered. uTrail holds the same pose function
  * evaluated one to four frames back; each covered sample contributes a
@@ -69,7 +67,6 @@ uniform float uTrailLimit;
 
 out vec4 fragColor;
 
-const float PALETTE_EPSILON = 0.2;
 const float MAX_TRAIL_SHARE = 0.8;
 const float DITHER_SCALE = 0.5;
 const float CORNER_SHARE = 0.12;
@@ -94,42 +91,49 @@ float proceduralBackHint(vec2 point, vec2 halfSize) {
 	return (1.0 - outline) * (frame + (1.0 - frame) * motif);
 }
 
-/** A texel is hint when it is opaque and measurably away from uBase. */
-float paletteHint(vec4 texel) {
-	return step(PALETTE_EPSILON, length(texel.rgb - uBase)) * step(0.5, texel.a);
+/** The sprite already carries the two palette colours; alpha keeps the card. */
+vec3 texelColour(vec4 texel) {
+	return texel.a > 0.5 ? texel.rgb : uBase;
 }
 
 bool faceReady(int face) {
 	return ((uFaceMask >> face) & 1) == 1;
 }
 
-float cardFacesHint(vec2 point, vec2 halfSize, int face) {
+vec3 cardFacesColour(vec2 point, vec2 halfSize, int face) {
 	vec2 cardUv = vec2(0.5 + point.x / (2.0 * halfSize.x), 0.5 - point.y / (2.0 * halfSize.y));
 	float faceCount = float(max(uFaceCount, 1));
 	float atlasX = (float(face) + clamp(cardUv.x, 0.005, 0.995)) / faceCount;
-	vec4 texel = texture(uCardFaces, vec2(atlasX, clamp(cardUv.y, 0.005, 0.995)));
-	return paletteHint(texel);
+	return texelColour(texture(uCardFaces, vec2(atlasX, clamp(cardUv.y, 0.005, 0.995))));
 }
 
-float cardBackHint(vec2 point, vec2 halfSize) {
+vec3 cardBackColour(vec2 point, vec2 halfSize) {
 	vec2 cardUv = vec2(0.5 + point.x / (2.0 * halfSize.x), 0.5 - point.y / (2.0 * halfSize.y));
-	vec4 texel = texture(uCardBack, clamp(cardUv, 0.005, 0.995));
-	return paletteHint(texel);
+	return texelColour(texture(uCardBack, clamp(cardUv, 0.005, 0.995)));
 }
 
-float cardHint(vec2 point, vec2 halfSize, int face, float flip) {
+/** A face with no art still reads as a card: hint body, base rim. */
+vec3 plainCardColour(vec2 point, vec2 halfSize) {
+	float corner = min(halfSize.x, halfSize.y) * CORNER_SHARE;
+	float boxDistance = roundedBox(point, halfSize, corner);
+	float rimWidth = min(halfSize.x, halfSize.y) * BORDER_SHARE;
+	float rim = step(0.0, step(-rimWidth, boxDistance));
+	return mix(uHint, uBase, rim);
+}
+
+vec3 cardColour(vec2 point, vec2 halfSize, int face, float flip) {
 	if (flip >= 0.0) {
-		if (faceReady(face)) return cardFacesHint(point, halfSize, face);
-		return 1.0;
+		if (faceReady(face)) return cardFacesColour(point, halfSize, face);
+		return plainCardColour(point, halfSize);
 	}
-	if (uHasCardBack > 0.5) return cardBackHint(point, halfSize);
-	return proceduralBackHint(point, halfSize);
+	if (uHasCardBack > 0.5) return cardBackColour(point, halfSize);
+	return mix(uBase, uHint, proceduralBackHint(point, halfSize));
 }
 
 void main() {
 	vec2 pixel = gl_FragCoord.xy;
 	float solidCovered = 0.0;
-	float solidHint = 0.0;
+	vec3 solidColour = uBase;
 	float trailShare = 0.0;
 
 	for (int index = 0; index < CARD_COUNT; index++) {
@@ -168,12 +172,10 @@ void main() {
 				float edgeCorner = min(edgeHalfWidth, halfSize.y) * CORNER_SHARE;
 				float edgeDistance = roundedBox(local, vec2(edgeHalfWidth, halfSize.y), edgeCorner);
 				float edgeRim = edgeHalfWidth * EDGE_OUTLINE_SHARE;
-				solidHint = step(edgeDistance, 0.0) * (1.0 - step(-edgeRim, edgeDistance));
+				float rim = 1.0 - step(-edgeRim, edgeDistance);
+				solidColour = mix(uHint, uBase, rim);
 			} else {
-				float hint = cardHint(point, halfSize, face, flip);
-				float borderWidth = min(halfSize.x, halfSize.y) * BORDER_SHARE;
-				float border = step(0.0, flip) * step(-borderWidth, boxDistance);
-				solidHint = hint * (1.0 - border);
+				solidColour = cardColour(point, halfSize, face, flip);
 			}
 			solidCovered = 1.0;
 		}
@@ -194,9 +196,7 @@ void main() {
 				float trailDistance = roundedBox(trailPoint, halfSize, corner);
 				float weight = 1.0 - float(lag) / float(SMEAR_SAMPLES + 1);
 				float covered = step(trailDistance, 0.0) * weight;
-				if (covered > 0.0) {
-					trailShare = max(trailShare, covered * cardHint(trailPoint, halfSize, face, flip));
-				}
+				trailShare = max(trailShare, covered);
 			}
 		}
 	}
@@ -205,7 +205,7 @@ void main() {
 	float threshold = bayer4(floor(pixel * DITHER_SCALE)) + 0.0001;
 	float trail = clamp(trailShare * (1.0 - uShade), 0.0, MAX_TRAIL_SHARE);
 	float ditherHint = step(threshold, trail);
-	float hint = solidCovered > 0.5 ? solidHint : ditherHint;
-	fragColor = vec4(mix(uBase, uHint, hint), 1.0);
+	vec3 colour = solidCovered > 0.5 ? solidColour : mix(uBase, uHint, ditherHint);
+	fragColor = vec4(colour, 1.0);
 }
 `;
