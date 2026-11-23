@@ -116,12 +116,18 @@ public:
     static Result<std::string> IssueToken(const std::string& username);
 
     /**
-     * @brief Signs a JWT with an already-known token version (no DB hop).
-     * Login fetches `token_version` in its initial user lookup, so it signs
-     * directly instead of paying IssueToken's second SELECT.
+     * @brief Signs a JWT with an already-known account identity (no DB hop).
+     * Login fetches `id` and `token_version` in its initial user lookup, so it
+     * signs directly instead of paying IssueToken's second SELECT.
+     *
+     * The token carries the immutable account id (`uid`) and a guest flag. A
+     * username alone is not enough: after a row is deleted the name can be
+     * registered again, and a token bound to the name would inherit the new
+     * account.
      */
     static Result<std::string> IssueTokenWithVersion(const std::string& username,
-                                                      int version);
+                                                      int version, int user_id,
+                                                      bool guest);
 
     /**
      * @brief Verifies a JWT token and extracts its payload. Called by
@@ -155,6 +161,16 @@ public:
     static VoidResult RevokeAllSessions(const std::string& username);
 
     /**
+     * @brief Drops the cached token version for an account so the next
+     * verification reads the current value from the database.
+     *
+     * Every path that bumps `token_version` outside RevokeAllSessions must call
+     * this, or the cache keeps honouring the old version and the bump is
+     * invisible to verification.
+     */
+    static void InvalidateTokenVersion(const std::string& username);
+
+    /**
      * @brief Reads the Streamer/Privacy Mode of an account.
      * @return true when the account has the mode on; false when it is off, or
      * for a guest, who has no row.
@@ -168,6 +184,13 @@ public:
     static VoidResult SetPrivacyMode(const std::string& username, bool enabled);
 
     static void ClearTokenVersionCacheForTests();
+
+    /**
+     * @brief Drops every cached token version. Verification then re-reads the
+     * database per account, so a deleted account cannot keep a cached version
+     * that still matches its token. Used after a bulk delete.
+     */
+    static void ClearTokenVersionCache();
     static std::uint64_t TokenVersionCacheHitsForTests();
 
 private:

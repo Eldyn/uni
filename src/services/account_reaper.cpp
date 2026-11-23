@@ -1,4 +1,5 @@
 #include "services/account_reaper.hpp"
+#include "services/auth_service.hpp"
 #include "database.hpp"
 #include "logger.hpp"
 #include <sqlite3.h>
@@ -90,6 +91,9 @@ int AccountReaper::SweepAt(std::int64_t now_unix) {
     }
     int deleted = *res;
     if (deleted > 0) {
+        // INFO: the rows are gone; cached token versions must follow, or a
+        //       purged account keeps its session until the process restarts.
+        AuthService::ClearTokenVersionCache();
         Logger::Log("[Reaper] purged ", deleted, " unverified account(s)");
     }
     return deleted;

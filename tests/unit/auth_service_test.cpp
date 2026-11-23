@@ -98,6 +98,64 @@ TEST_CASE("Register: rejects empty email") {
     CHECK(result.error().code == Error::Code::kInvalidInput);
 }
 
+TEST_CASE("Register: rejects an address that is not email-shaped") {
+    AuthFixture f;
+    AuthService svc;
+    for (const std::string bad : {std::string("not-an-email"),
+                                  std::string("no@dot"),
+                                  std::string("a@b."),
+                                  std::string("spaced@example .com"),
+                                  std::string("nul@example.com") + '\0' + 'q'}) {
+        auto result = svc.Register("auth_test_bad_mail", bad, "hunter22");
+        REQUIRE_FALSE(result.has_value());
+        CHECK(result.error().code == Error::Code::kInvalidInput);
+    }
+}
+
+TEST_CASE("Register: normalises the email, and login accepts any case") {
+    AuthFixture f;
+    AuthService svc;
+    REQUIRE(svc.Register("auth_test_norm", "  Auth_Test_Norm@Example.COM ", "hunter22")
+                .has_value());
+    auto row = Database::Get().QueryOne(
+        "SELECT email FROM users WHERE username = 'auth_test_norm';");
+    REQUIRE(row.has_value());
+    REQUIRE(row->has_value());
+    CHECK(row->value().Get<std::string>("email") == "auth_test_norm@example.com");
+
+    auto session = svc.Login("AUTH_TEST_NORM@example.com", "hunter22", "127.0.0.1");
+    REQUIRE(session.has_value());
+    CHECK(session->username == "auth_test_norm");
+}
+
+TEST_CASE("Register: username uniqueness ignores case") {
+    AuthFixture f;
+    AuthService svc;
+    REQUIRE(svc.Register("auth_test_case", "auth_test_case@example.com", "hunter22")
+                .has_value());
+    auto result = svc.Register("AUTH_TEST_CASE", "auth_test_case2@example.com", "hunter22");
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().code == Error::Code::kConflict);
+}
+
+TEST_CASE("Login: a NUL in the email cannot dodge the lockout key") {
+    AuthFixture f;
+    AuthService svc;
+    REQUIRE(svc.Register("auth_test_nul", "auth_test_nul@example.com", "hunter22")
+                .has_value());
+    for (int i = 0; i < 6; ++i) {
+        (void)svc.Login("auth_test_nul@example.com", "wrong-password", "127.0.0.1");
+    }
+    auto locked = svc.Login("auth_test_nul@example.com", "hunter22", "127.0.0.1");
+    REQUIRE_FALSE(locked.has_value());
+    CHECK(locked.error().code == Error::Code::kTooManyRequests);
+
+    const std::string with_nul = std::string("auth_test_nul@example.com") + '\0' + 'x';
+    auto bypass = svc.Login(with_nul, "hunter22", "127.0.0.1");
+    REQUIRE_FALSE(bypass.has_value());
+    CHECK(bypass.error().code == Error::Code::kUnauthorised);
+}
+
 TEST_CASE("Register: password too short is rejected") {
     AuthFixture f;
     AuthService svc;
@@ -250,6 +308,44 @@ TEST_CASE("token_version: bumping revokes an existing token") {
     auto after = AuthService::VerifyToken(*token);
     REQUIRE(!after.has_value());
     CHECK(after.error().code == Error::Code::kUnauthorised);
+}
+
+TEST_CASE("token_version: a token for a deleted account stops verifying") {
+    AuthFixture f;
+    AuthService auth;
+    REQUIRE(auth.Register("rev_test_deleted", "rev_test_deleted@example.com", "hunter22")
+                .has_value());
+    auto token = AuthService::IssueToken("rev_test_deleted");
+    REQUIRE(token.has_value());
+    REQUIRE(AuthService::VerifyToken(*token).has_value());
+
+    REQUIRE(Database::Get().Exec("DELETE FROM users WHERE username = 'rev_test_deleted';")
+                .has_value());
+    // INFO: deletion paths clear the cache; the reaper does it for its bulk
+    //       sweep, a one-off delete must do the same.
+    AuthService::InvalidateTokenVersion("rev_test_deleted");
+
+    CHECK_FALSE(AuthService::VerifyToken(*token).has_value());
+}
+
+TEST_CASE("token_version: a token does not survive re-registering its username") {
+    AuthFixture f;
+    AuthService auth;
+    REQUIRE(auth.Register("rev_test_reborn", "rev_test_reborn@example.com", "hunter22")
+                .has_value());
+    auto old_token = AuthService::IssueToken("rev_test_reborn");
+    REQUIRE(old_token.has_value());
+    REQUIRE(Database::Get().Exec("DELETE FROM users WHERE username = 'rev_test_reborn';")
+                .has_value());
+    AuthService::InvalidateTokenVersion("rev_test_reborn");
+
+    REQUIRE(auth.Register("rev_test_reborn", "rev_test_reborn2@example.com", "hunter22")
+                .has_value());
+    CHECK_FALSE(AuthService::VerifyToken(*old_token).has_value());
+
+    auto session = auth.Login("rev_test_reborn2@example.com", "hunter22", "127.0.0.1");
+    REQUIRE(session.has_value());
+    CHECK(AuthService::VerifyToken(session->token).has_value());
 }
 
 TEST_CASE("token_version: a guest token still verifies (no row)") {
