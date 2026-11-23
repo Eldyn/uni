@@ -989,4 +989,14 @@ describe("CustomisationScreen styles", () => {
 			/background:\s*color-mix\(in srgb, var\(--surface\) 97%, transparent\)/
 		);
 	});
+
+	it("fits the rarity pill to its label inside the pixel-bordered inset", () => {
+		const pill = rule(".action-rarity");
+		expect(pill).toMatch(/display:\s*inline-flex/);
+		expect(pill).toMatch(/align-items:\s*center/);
+		expect(pill).toMatch(/justify-content:\s*center/);
+		expect(pill).toMatch(/line-height:\s*1;/);
+		expect(pill).toMatch(/padding:\s*calc\([^;]*var\(--pc-width, 2px\)\)/);
+		expect(pill).toMatch(/white-space:\s*nowrap/);
+	});
 });

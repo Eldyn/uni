@@ -13,7 +13,12 @@
 	import { activeSale, isNew } from "$lib/avatar/catalogue";
 	import { isCosmeticSlot, type CatalogueItem, type Loadout } from "$lib/avatar/types";
 	import { gamePreviewAvailable } from "$lib/gamePreview/previewAvailability";
-	import { hasWideStage, previewModesFor, type PreviewMode } from "$lib/shop/itemView";
+	import {
+		defaultPreviewMode,
+		hasWideStage,
+		offeredPreviewModes,
+		type PreviewMode
+	} from "$lib/shop/itemView";
 	import { SHOP_TYPE_META, shopTypeOf, type ShopType } from "$lib/shop/itemTypes";
 	import { rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
 	import { readableModId, type RuleSetItem } from "$lib/shop/rules";
@@ -88,11 +93,11 @@
 	const newLabel = $derived(shopItemText("shop_flag_new", "NEW", locale));
 	const flaggedNew = $derived(!owned && catalogueItem !== null && isNew(catalogueItem, nowMs));
 
-	const modes = $derived(
-		catalogueItem ? previewModesFor(catalogueItem, gamePreviewAvailable()) : []
-	);
+	const modes = $derived(catalogueItem ? offeredPreviewModes(catalogueItem) : []);
 	const mode = $derived(
-		chosenMode && modes.includes(chosenMode) ? chosenMode : (modes[0] ?? "poster")
+		chosenMode && modes.includes(chosenMode)
+			? chosenMode
+			: defaultPreviewMode(modes, gamePreviewAvailable())
 	);
 	const wideStage = $derived(catalogueItem !== null && hasWideStage(catalogueItem));
 	const modesLabel = $derived(shopItemText("shop_view_modes", "Preview mode", locale));

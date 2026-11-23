@@ -185,3 +185,19 @@ describe("PaletteSection selection", () => {
 		}
 	});
 });
+
+describe("PaletteSection styles", () => {
+	function rule(selector: string): string {
+		const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		return paletteSectionSource.match(new RegExp(`${escaped}\\s*\\{[^}]*\\}`))?.[0] ?? "";
+	}
+
+	it("fits the rarity pill to its label inside the pixel-bordered inset", () => {
+		const pill = rule(".action-rarity");
+		expect(pill).toMatch(/display:\s*inline-flex/);
+		expect(pill).toMatch(/align-items:\s*center/);
+		expect(pill).toMatch(/line-height:\s*1;/);
+		expect(pill).toMatch(/padding:\s*calc\([^;]*var\(--pc-width, 2px\)\)/);
+		expect(pill).toMatch(/white-space:\s*nowrap/);
+	});
+});

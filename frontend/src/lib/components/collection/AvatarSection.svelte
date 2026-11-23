@@ -1195,6 +1195,7 @@
 	   the tile grids, so a pick never needs a scroll past every tile. */
 	.slot-colours {
 		order: 1;
+		flex: 0 0 auto;
 		min-width: 0;
 	}
 
@@ -1313,6 +1314,7 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.75rem;
+		min-width: 0;
 		padding: 0.75rem;
 		border: 2px solid var(--border);
 		/* INFO: not fully opaque on purpose: Chrome culls the backdrop canvas
@@ -1363,10 +1365,28 @@
 		.slot-action {
 			position: static;
 		}
+
+		/* INFO: a phone on its side has little height, so the side column
+		   scrolls inside the pane instead of pushing the page down; the stage
+		   and the Buy bar stay one scroll away. */
+		@media (orientation: landscape) and (max-height: 520px) {
+			.avatar-side {
+				justify-content: flex-start;
+				overflow-y: auto;
+				overscroll-behavior: contain;
+				padding-right: 0.25rem;
+				scrollbar-width: thin;
+			}
+
+			.avatar-stage-box {
+				height: min(38vh, 12rem);
+			}
+		}
 	}
 
 	.action-info {
 		display: flex;
+		flex: 1 1 9rem;
 		flex-direction: column;
 		align-items: flex-start;
 		gap: 0.3rem;
@@ -1385,13 +1405,19 @@
 	}
 
 	.action-rarity {
-		padding: 2px calc(0.3rem + 2px);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		padding: calc(0.2rem + var(--pc-width, 2px)) calc(0.35rem + var(--pc-width, 2px));
 		font-family: var(--pypx);
 		font-weight: 800;
 		font-size: 0.7rem;
-		line-height: 1.2;
+		/* INFO: Pypx ink is taller than its 1em line box, so the vertical
+		   padding starts inside the pixel-bordered fill inset (--pc-width). */
+		line-height: 1;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
+		white-space: nowrap;
 		color: var(--blackCard);
 		--pc-border: var(--pixel-shadow);
 	}

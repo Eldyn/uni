@@ -42,9 +42,29 @@ export function previewModesFor(item: CatalogueItem, gameAvailable: boolean): Pr
 	return isAvatarPart ? ["isolated", "onme"] : ["poster"];
 }
 
+/**
+ * The mode a view opens on: the game for a table cosmetic while the game
+ * preview can run, else its art; the first mode for anything else.
+ */
+export function defaultPreviewMode(modes: PreviewMode[], gameAvailable: boolean): PreviewMode {
+	const first = modes[0] ?? "poster";
+	if (first !== "game" || gameAvailable) return first;
+	return modes.find((mode) => mode !== "game") ?? "poster";
+}
+
+/**
+ * Every mode the item view may offer. A table cosmetic keeps both its game
+ * and its art on the picker even while the game preview cannot run: the stage
+ * falls back to the poster, and availability only picks the opening mode. A
+ * set and a rule set have one mode only.
+ */
+export function offeredPreviewModes(item: CatalogueItem): PreviewMode[] {
+	return previewModesFor(item, true);
+}
+
 /** The mode of a still thumbnail (a tile or a row): never the live game. */
 export function stillPreviewMode(item: CatalogueItem): PreviewMode {
-	return previewModesFor(item, false)[0] ?? "poster";
+	return defaultPreviewMode(previewModesFor(item, false), false);
 }
 
 /**
