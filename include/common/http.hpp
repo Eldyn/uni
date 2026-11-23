@@ -126,21 +126,90 @@ inline std::optional<std::string> GetCookieValue(std::string_view cookie_header,
 }
 
 /**
- * @brief Unwraps an IPv4-mapped IPv6 address ("::ffff:1.2.3.4") to plain IPv4
- * ("1.2.3.4"). uWebSockets binds dual-stack sockets, so `getRemoteAddressAsText()`
- * reports IPv4 clients in this mapped form; logs and rate-limit keys read far more
- * usefully as plain IPv4. Genuine IPv6 addresses (and anything else) pass through
- * untouched.
+ * @brief Unwraps an IPv4-mapped IPv6 address to plain IPv4 text.
+ *
+ * Two shapes reach this code and both must work:
+ * - the RFC 4291 dotted form, "::ffff:1.2.3.4";
+ * - the fully expanded hex form uWebSockets prints itself,
+ *   "0000:0000:0000:0000:0000:ffff:7f00:0001", which is what this build
+ *   actually reports from getRemoteAddressAsText().
+ *
+ * Anything else (genuine IPv6, plain IPv4, empty) passes through untouched.
  */
-constexpr std::string_view UnwrapIpv4MappedIpv6(std::string_view ip) {
-    constexpr std::string_view kPrefix = "::ffff:";
-    if (ip.substr(0, kPrefix.size()) == kPrefix) {
-        return ip.substr(kPrefix.size());
+inline std::string UnwrapIpv4MappedIpv6(std::string_view ip) {
+    constexpr std::string_view kDottedPrefix = "::ffff:";
+    if (ip.substr(0, kDottedPrefix.size()) == kDottedPrefix) {
+        return std::string(ip.substr(kDottedPrefix.size()));
     }
-    return ip;
+
+    // INFO: 8 groups of 4 hex digits, ':' separated, groups 6 and 7 carrying
+    //       the mapped IPv4 address. The text form is fixed-width.
+    if (ip.size() == 39 && ip[4] == ':' && ip[9] == ':' && ip[14] == ':' &&
+        ip[19] == ':' && ip[24] == ':' && ip[29] == ':' && ip[34] == ':') {
+        const auto group = [ip](std::size_t index) { return ip.substr(index * 5, 4); };
+        const auto hexval = [](char c) -> int {
+            if (c >= '0' && c <= '9') return c - '0';
+            if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+            if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+            return -1;
+        };
+        bool valid = true;
+        for (std::size_t i = 0; i < 8 && valid; ++i) {
+            for (char c : group(i)) {
+                if (hexval(c) < 0) valid = false;
+            }
+        }
+        if (valid) {
+            std::string prefix5(group(5));
+            for (char& c : prefix5) c = static_cast<char>(std::tolower(
+                static_cast<unsigned char>(c)));
+            const bool mapped = prefix5 == "ffff";
+            if (mapped) {
+                const auto nibbles = [&](std::size_t index, int offset) {
+                    return hexval(group(index)[static_cast<std::size_t>(offset)]) * 16 +
+                           hexval(group(index)[static_cast<std::size_t>(offset) + 1]);
+                };
+                return std::to_string(nibbles(6, 0)) + "." +
+                       std::to_string(nibbles(6, 2)) + "." +
+                       std::to_string(nibbles(7, 0)) + "." +
+                       std::to_string(nibbles(7, 2));
+            }
+        }
+    }
+    return std::string(ip);
 }
 
 #ifndef _WIN32
+/**
+ * @brief The key a per-IP limit should use.
+ *
+ * IPv4 (mapped or not) is used as-is. A native IPv6 client usually controls a
+ * whole /64, so keying on the full address handed it a fresh bucket per
+ * address; the first four hextets group it correctly. Compressed forms and
+ * loopback pass through.
+ */
+inline std::string IpThrottleKey(std::string_view ip) {
+    const std::string plain = UnwrapIpv4MappedIpv6(ip);
+    if (plain.find(':') == std::string::npos) return plain;
+
+    std::string key;
+    int groups = 0;
+    std::size_t start = 0;
+    while (start < plain.size() && groups < 4) {
+        const std::size_t colon = plain.find(':', start);
+        const std::string_view part = plain.substr(
+            start, colon == std::string::npos ? std::string::npos : colon - start);
+        if (part.empty()) break;  // "::" compressed form
+        if (!key.empty()) key += ':';
+        key += part;
+        ++groups;
+        if (colon == std::string::npos) break;
+        start = colon + 1;
+    }
+    if (key.empty() || key == plain) return plain;
+    return key + "::/64";
+}
+
 /**
  * @brief True when `ip` is inside IPv4 `prefix/len`. IPv6 is treated as
  * untrusted (the deploy proxy is IPv4 on the docker network); unknown input,
@@ -197,9 +266,10 @@ inline bool IpInIpv4Cidr(std::string_view ip, std::string_view cidr) {
 inline std::string ResolveClientIp(std::string_view peer_ip, std::string_view xff,
                                    std::string_view trusted_cidrs) {
     // INFO: uWS on a dual-stack listener reports IPv4 peers in IPv4-mapped
-    //       form (::ffff:172.x.y.z), which inet_pton(AF_INET) rejects.
-    //       Normalise once so the CIDR check and fallback see plain IPv4.
-    const std::string_view peer = UnwrapIpv4MappedIpv6(peer_ip);
+    //       form (::ffff:172.x.y.z or its padded hex equivalent), which
+    //       inet_pton(AF_INET) rejects. Normalise once so the CIDR check and
+    //       fallback see plain IPv4.
+    const std::string peer = UnwrapIpv4MappedIpv6(peer_ip);
     if (!xff.empty() && !trusted_cidrs.empty()) {
         std::size_t start = 0;
         while (start <= trusted_cidrs.size()) {

@@ -18,6 +18,32 @@ TEST_CASE("UnwrapIpv4MappedIpv6 leaves plain IPv4 and empty input untouched") {
     CHECK(http::UnwrapIpv4MappedIpv6("") == "");
 }
 
+TEST_CASE("UnwrapIpv4MappedIpv6 converts the padded hex form uWS prints") {
+    CHECK(http::UnwrapIpv4MappedIpv6("0000:0000:0000:0000:0000:ffff:7f00:0001") ==
+          "127.0.0.1");
+    CHECK(http::UnwrapIpv4MappedIpv6("0000:0000:0000:0000:0000:ffff:c0a8:0102") ==
+          "192.168.1.2");
+    CHECK(http::UnwrapIpv4MappedIpv6("0000:0000:0000:0000:0000:FFFF:7F00:000B") ==
+          "127.0.0.11");
+    // A genuine, fully expanded IPv6 address stays as it is.
+    CHECK(http::UnwrapIpv4MappedIpv6("0000:0000:0000:0000:0000:0000:0000:0001") ==
+          "0000:0000:0000:0000:0000:0000:0000:0001");
+}
+
+TEST_CASE("ResolveClientIp trusts X-Forwarded-For only from a trusted proxy") {
+    // The peer arrives in the padded form; the CIDR match must still work.
+    CHECK(http::ResolveClientIp("0000:0000:0000:0000:0000:ffff:7f00:0002",
+                                "203.0.113.9", "127.0.0.0/8") == "203.0.113.9");
+    CHECK(http::ResolveClientIp("0000:0000:0000:0000:0000:ffff:7f00:0002",
+                                "203.0.113.9", "10.0.0.0/8") == "127.0.0.2");
+    CHECK(http::ResolveClientIp("0000:0000:0000:0000:0000:ffff:7f00:0002",
+                                "203.0.113.9", "") == "127.0.0.2");
+    // Right-most entry wins; the left side is client-supplied.
+    CHECK(http::ResolveClientIp("0000:0000:0000:0000:0000:ffff:7f00:0002",
+                                "1.1.1.1, 203.0.113.9", "127.0.0.0/8") ==
+          "203.0.113.9");
+}
+
 TEST_CASE("IsClientRoute accepts a bare route with no extension") {
     CHECK(http::IsClientRoute("browse"));
     CHECK(http::IsClientRoute("profile/stats"));

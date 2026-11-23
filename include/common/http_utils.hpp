@@ -166,7 +166,8 @@ ByteRange ParseByteRange(std::string_view header, std::size_t total);
 std::string MakeETag(const std::filesystem::path& file);
 
 /**
- * @brief Whether a WebSocket upgrade from this Origin is acceptable.
+ * @brief Whether a WebSocket upgrade or a state-changing HTTP request from
+ *        this Origin is acceptable.
  *
  * An empty Origin (non-browser client: curl, native, tests) is allowed — such
  * a client cannot be CSRF'd. A non-empty Origin must either appear verbatim in
