@@ -116,6 +116,27 @@ describe("ShopSearchOverlay", () => {
 		expect(chips[0]).toHaveAttribute("aria-pressed", "true");
 	});
 
+	it("draws the type chips with the pixel-bordered contract", () => {
+		renderOverlay();
+
+		const chip = dialog().querySelector('[data-search-type="all"]')!;
+		expect(chip).toHaveClass("pixel-bordered");
+		expect(chip).not.toHaveClass("pixel-corners");
+
+		const css = overlaySource.slice(overlaySource.indexOf("<style>"));
+		const rule = css.match(/\.search-chip\s*\{([^}]*)\}/)![1];
+		expect(rule).toMatch(/--pc-border:\s*var\(--chip-colour\)/);
+		expect(rule).toMatch(/--pc-fill:\s*var\(--surface-deep\)/);
+		expect(rule).not.toMatch(/border:\s*2px solid/);
+		expect(rule).not.toMatch(/background:/);
+		expect(rule).toMatch(/min-height:\s*44px/);
+		expect(css).toMatch(/\.search-chip:hover\s*\{[^}]*--pc-fill:\s*color-mix/);
+		expect(css).toMatch(
+			/\.search-chip\[aria-pressed="true"\]\s*\{[^}]*--pc-fill:\s*var\(--chip-colour\)/
+		);
+		expect(css).toMatch(/\.search-chip:focus-visible\s*\{[^}]*outline:\s*2px solid/);
+	});
+
 	it("shows only rule sets under the Rules chip", async () => {
 		renderOverlay();
 		await fireEvent.click(dialog().querySelector('[data-search-type="rules"]')!);
