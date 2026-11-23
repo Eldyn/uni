@@ -122,6 +122,15 @@ TEST_CASE("workshop bundle: caps are enforced") {
     CHECK_FALSE(workshop::ParseBundle(Body("author:mod", too_big)).has_value());
 }
 
+TEST_CASE("workshop bundle: a dot version is rejected") {
+    for (const std::string version : {".", "..", ".1"}) {
+        CAPTURE(version);
+        json document = json::parse(Body("author:mod", Files()));
+        document["version"] = version;
+        CHECK_FALSE(workshop::ParseBundle(document.dump()).has_value());
+    }
+}
+
 TEST_CASE("workshop bundle: extraction rejects a symlink escape") {
     ScratchDirectory scratch("symlink");
     const fs::path outside = scratch.path() / "outside";

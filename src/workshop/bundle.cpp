@@ -35,6 +35,9 @@ bool IsValidModId(std::string_view id) {
 
 bool IsValidVersion(std::string_view version) {
     if (version.empty() || version.size() > 32) return false;
+    // INFO: a dot-only or dot-prefixed version is a path segment, not a
+    //       version, and would escape or hide the staged folder.
+    if (version.front() == '.') return false;
     for (char c : version) {
         const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
                         (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
