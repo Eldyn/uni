@@ -222,11 +222,14 @@ public:
 
     /**
      * @brief Builds the `GET /api/decks` response body from a mods scan.
-     * * Emits `{ "decks": [ {id, name, namespace, mods}, ... ] }`, one entry
-     * per `decks/*.json` snapshot across every loaded mod. `id` is the local
-     * deck id, `namespace` the owning mod and `mods` the deck's mod
-     * requirements. Deterministic order: mods are sorted by
-     * manifest id by the loader, decks by filename.
+     * * Emits `{ "decks": [ {id, name, namespace, mods, cards, settings,
+     * valid, setting_decls}, ... ] }`, one entry per `decks/*.json` snapshot
+     * across every loaded mod. `id` is the local deck id, `namespace` the
+     * owning mod, `mods` the deck's requirements, `cards` the compiled
+     * kind-to-count bag and `settings` the deck's own settings bag (never a
+     * re-parsed file). `valid` marks a deck whose required mods all loaded.
+     * Deterministic order: mods are sorted by manifest id by the loader, decks
+     * by filename.
      * @param mods Every loaded mod, as returned by `ScanModsDirectory`.
      * @return nlohmann::json The response body.
      */

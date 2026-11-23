@@ -1591,15 +1591,49 @@ TEST_CASE("deck catalog: lists the classic deck with namespace and mods") {
     CHECK(classic->value("name", "") == "Classic");
     CHECK((*classic)["mods"] == json::array({"uni"}));
 
-    // Every entry carries exactly the endpoint's four documented fields.
+    // Every entry carries the endpoint's documented fields.
     for (const auto& deck : catalog["decks"]) {
         CHECK(deck.contains("id"));
         CHECK(deck.contains("name"));
         CHECK(deck.contains("namespace"));
         CHECK(deck.contains("mods"));
         CHECK(deck["mods"].is_array());
+        CHECK(deck.contains("cards"));
+        CHECK(deck["cards"].is_object());
+        CHECK(deck.contains("settings"));
+        CHECK(deck["settings"].is_object());
         CHECK(deck.contains("valid"));
+        CHECK(deck.contains("setting_decls"));
+        CHECK_FALSE(deck.contains("path"));
+        CHECK_FALSE(deck.contains("raw"));
+        CHECK_FALSE(deck.contains("content_hash"));
     }
+}
+
+TEST_CASE("deck catalog: seeds the editor with the base deck cards and settings") {
+    auto mods = ShippedMods();
+    REQUIRE(!mods.empty());
+
+    const json catalog = LobbyController::DeckCatalogJson(mods);
+    const json* classic = nullptr;
+    for (const json& deck : catalog["decks"]) {
+        if (deck.value("id", "") == "classic" &&
+            deck.value("namespace", "") == "uni") {
+            classic = &deck;
+        }
+    }
+    REQUIRE(classic != nullptr);
+
+    // INFO: the editor's card steppers are seeded from the compiled deck, so
+    //       an official deck must arrive with counts, not an empty bag.
+    REQUIRE((*classic)["cards"].is_object());
+    CHECK_FALSE((*classic)["cards"].empty());
+    CHECK((*classic)["cards"]["uni:wild"] == 4);
+    CHECK((*classic)["cards"]["uni:red_0"] == 1);
+
+    // INFO: settings use the deck's own bag, never a re-parsed mod file.
+    REQUIRE((*classic)["settings"].is_object());
+    CHECK((*classic)["settings"]["uni:count_zeros"] == 1);
 }
 
 TEST_CASE("deck catalog: marks a deck with an unavailable mod invalid") {

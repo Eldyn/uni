@@ -252,6 +252,19 @@ TEST_CASE("resolve: the total card limit comes from UNI_DECK_CARD_LIMIT") {
     CHECK(too_many.error().message.find("limit is 3") != std::string::npos);
 }
 
+TEST_CASE("resolve: one card kind over the limit is invalid input naming it") {
+    CardLimitGuard guard("5");
+    DeckRow deck   = MakeDeck();
+    deck.overrides = {{"cards", {{"uni:seven", 6}}},
+                      {"settings", json::object()}};
+
+    auto too_many = uni::decks::Resolve(deck, StagedMods());
+    REQUIRE_FALSE(too_many.has_value());
+    CHECK(too_many.error().code == Error::Code::kInvalidInput);
+    CHECK(too_many.error().message.find("uni:seven") != std::string::npos);
+    CHECK(too_many.error().message.find("limit is 5") != std::string::npos);
+}
+
 TEST_CASE("resolve: the default card limit is 1024") {
     CardLimitGuard guard("0");
     CHECK(uni::decks::DeckCardLimit() == uni::decks::kDefaultDeckCardLimit);

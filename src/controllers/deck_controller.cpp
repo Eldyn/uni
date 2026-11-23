@@ -902,11 +902,15 @@ void DeckController::WriteSlotState(AppResponse* res, const Viewer& viewer) {
     // INFO: the server owns the price (design D3), so the client never keeps
     //       its own copy of it.
     const int next_price = uni::decks::NextSlotPrice(*slots);
+    // INFO: the card limit ships with the slot state because the deck UI
+    //       already reads this route; the client never invents a limit (D12).
+    const int card_limit = uni::decks::DeckCardLimit();
     WriteJson(res, "200 OK",
               json{{"used", *used},
                    {"available", std::max(0, *slots - *used)},
                    {"slots", *slots},
                    {"max_slots", uni::decks::kMaxDeckSlots},
+                   {"card_limit", card_limit},
                    {"next_price",
                     next_price > 0 ? json(next_price) : json(nullptr)}});
 }

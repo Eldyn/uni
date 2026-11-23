@@ -81,6 +81,7 @@ VoidResult CheckSettingRange(const std::vector<LoadedMod>& staged,
 /** @brief Applies `overrides.cards` to the base deck's card multiset. */
 VoidResult ApplyCardOverrides(const DeckDef& base, const nlohmann::json& overrides,
                               nlohmann::json& cards_out, int& total_out) {
+    const int limit = DeckCardLimit();
     std::vector<std::pair<std::string, int>> cards = base.cards;
     std::map<std::string, std::size_t> index;
     for (std::size_t i = 0; i < cards.size(); ++i) index[cards[i].first] = i;
@@ -97,9 +98,12 @@ VoidResult ApplyCardOverrides(const DeckDef& base, const nlohmann::json& overrid
                 "card count for '" + entry.key() + "' must be an integer"));
         }
         const int count = entry.value().get<int>();
-        if (count < 0 || count > match::cardschema::kMaximumDeckCards) {
+        // INFO: one kind can never exceed the whole-deck limit, so the same
+        //       limit names the bound here and in the total check below.
+        if (count < 0 || count > limit) {
             return std::unexpected(Error::InvalidInput(
-                "card count for '" + entry.key() + "' is out of range"));
+                "card count for '" + entry.key() + "' is out of range; the limit is "
+                + std::to_string(limit)));
         }
         cards[found->second].second = count;
     }
@@ -111,7 +115,6 @@ VoidResult ApplyCardOverrides(const DeckDef& base, const nlohmann::json& overrid
         applied[kind] = count;
         total += count;
     }
-    const int limit = DeckCardLimit();
     if (total > limit) {
         return std::unexpected(Error::InvalidInput(
             "deck has " + std::to_string(total) + " cards; the limit is "

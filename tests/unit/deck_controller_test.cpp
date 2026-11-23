@@ -989,6 +989,30 @@ TEST_CASE("deck controller: the card limit applies on create and on update") {
     CHECK_EQ(unchanged.body["deck"]["name"], "limit under");
 }
 
+TEST_CASE("deck controller: slots expose the card limit, default and override") {
+    DeckTestServer server;
+    const TestUser owner = RegisterUser("limit_slots_owner");
+
+    {
+        // INFO: a non-positive value falls back to the documented default.
+        CardLimitGuard guard("0");
+        const auto slots = Curl("GET", kSlotsPath, owner.cookies, "");
+        REQUIRE(slots.status == 200);
+        CHECK_EQ(slots.body["card_limit"], uni::decks::kDefaultDeckCardLimit);
+        CHECK_EQ(slots.body["max_slots"], 5);
+        CHECK_EQ(slots.body["used"], 0);
+    }
+
+    {
+        CardLimitGuard guard("37");
+        const auto slots = Curl("GET", kSlotsPath, owner.cookies, "");
+        REQUIRE(slots.status == 200);
+        CHECK_EQ(slots.body["card_limit"], 37);
+        CHECK_EQ(slots.body["available"], 3);
+        CHECK_EQ(slots.body["next_price"], 100);
+    }
+}
+
 TEST_CASE("deck controller: list filters by owner and visibility") {
     DeckTestServer server;
     const TestUser owner    = RegisterUser("list_owner");

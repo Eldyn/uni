@@ -1413,11 +1413,20 @@ json LobbyController::DeckCatalogJson(
                     setting_decls.push_back(std::move(entry));
                 }
             }
+            // INFO: the editor seeds its card steppers and settings from the
+            //       loaded deck, so it never re-parses mod JSON. Counts come
+            //       from the compiled multiset; an absent bag is `{}`.
+            json cards = json::object();
+            for (const auto& [kind, count] : deck.cards) cards[kind] = count;
+            json deck_settings =
+                deck.settings.is_object() ? deck.settings : json::object();
             decks.push_back({
                 {"id",            deck.id},
                 {"name",          deck.name},
                 {"namespace",     deck.namespace_id},
                 {"mods",          deck.mods},
+                {"cards",         std::move(cards)},
+                {"settings",      std::move(deck_settings)},
                 {"valid",         valid},
                 {"setting_decls", std::move(setting_decls)}
             });
