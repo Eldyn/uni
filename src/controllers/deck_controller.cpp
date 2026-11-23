@@ -1,5 +1,6 @@
 #include <controllers/deck_controller.hpp>
 
+#include <common/env.hpp>
 #include <common/http.hpp>
 #include <database.hpp>
 #include <logger.hpp>
@@ -9,7 +10,9 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -147,9 +150,15 @@ std::string CopyName(const std::string& name) {
 
 DeckController::DeckController(HttpRouter& router, uni::decks::DeckStore& store,
                                 AvailabilityProvider available_mods,
-                                StagedModsProvider staged_mods)
+                                StagedModsProvider staged_mods,
+                                ShareLimits share_limits)
     : store_(store), available_mods_(std::move(available_mods)),
-      staged_mods_(std::move(staged_mods)) {
+      staged_mods_(std::move(staged_mods)), share_limits_(share_limits),
+      share_ip_limiter_(share_limits.per_ip.capacity,
+                        share_limits.per_ip.refill_per_sec),
+      share_user_limiter_(share_limits.per_user.capacity,
+                          share_limits.per_user.refill_per_sec),
+      trust_proxy_(Env::Get("TRUST_PROXY", "0") != "0") {
     RegisterRoutes(router);
 }
 
@@ -287,6 +296,32 @@ uni::decks::DeckAvailability DeckController::AvailabilityOf(
     const std::vector<std::string> available =
         available_mods_ ? available_mods_(username) : std::vector<std::string>{};
     return uni::decks::Availability(deck, available);
+}
+
+bool DeckController::AllowShareLookup(AppResponse* res, AppRequest* req,
+                                      const Viewer& viewer) {
+    const std::string ip = http::GetClientIp(res, req, trust_proxy_);
+    // INFO: both buckets are always consumed. A request denied by one still
+    //       spends from the other, so neither limit can be bypassed by
+    //       leaning on the other.
+    const bool ip_ok   = share_ip_limiter_.Allow("ip:" + ip);
+    const bool user_ok = share_user_limiter_.Allow("user:" + viewer.username);
+    if (ip_ok && user_ok) return true;
+
+    res->writeStatus("429 Too Many Requests")
+       ->writeHeader("Retry-After", std::to_string(RetryAfterSeconds()))
+       ->writeHeader("Content-Type", "application/json")
+       ->end(json{{"error", "rate_limited"},
+                  {"detail", "too many share-code lookups"}}
+                 .dump());
+    return false;
+}
+
+int DeckController::RetryAfterSeconds() const {
+    const double refill = std::min(share_limits_.per_ip.refill_per_sec,
+                                   share_limits_.per_user.refill_per_sec);
+    if (refill <= 0.0) return 60;
+    return std::max(1, static_cast<int>(std::ceil(1.0 / refill)));
 }
 
 void DeckController::WriteMissingMods(
@@ -811,6 +846,9 @@ void DeckController::HandleShareRevoke(AppResponse* res, AppRequest* req) {
 void DeckController::HandleSharedGet(AppResponse* res, AppRequest* req) {
     auto viewer = RequireViewer(res, req, false);
     if (!viewer) return;
+    // INFO: the limit runs before the code is shape-checked or looked up, so a
+    //       throttled caller cannot learn whether the code exists (D11/D13).
+    if (!AllowShareLookup(res, req, *viewer)) return;
 
     const std::string code(req->getParameter(0));
     if (!IsShareCodeShape(code)) {
@@ -828,6 +866,7 @@ void DeckController::HandleSharedGet(AppResponse* res, AppRequest* req) {
 void DeckController::HandleSharedCopy(AppResponse* res, AppRequest* req) {
     auto viewer = RequireViewer(res, req, true);
     if (!viewer) return;
+    if (!AllowShareLookup(res, req, *viewer)) return;
 
     const std::string code(req->getParameter(0));
     if (!IsShareCodeShape(code)) {

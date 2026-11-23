@@ -218,14 +218,14 @@ struct DeckTestServer {
     uWS::Loop* loop{nullptr};
     us_listen_socket_t* listen_socket{nullptr};
 
-    DeckTestServer() {
+    explicit DeckTestServer(ShareLimits share_limits = {}) {
         setenv("JWT_SECRET", "test-jwt-secret", 1);
         setenv("PASSWORD_PEPPER", "test-password-pepper", 1);
         (void)Database::Get().RunMigrations();
         CleanupRows();
 
         std::promise<void> bound;
-        server_thread = std::thread([this, &bound] {
+        server_thread = std::thread([this, &bound, share_limits] {
             loop = uWS::Loop::get();
 
             uWS::SocketContextOptions options;
@@ -243,7 +243,8 @@ struct DeckTestServer {
                 },
                 [state](const std::string&, const std::vector<std::string>&) {
                     return state->Staged();
-                });
+                },
+                share_limits);
             decks.SetLobbyDeckProvider(
                 [lobby](int lobby_id,
                         const std::string& username)
@@ -839,6 +840,78 @@ TEST_CASE("deck controller: share mint is idempotent, the code reaches, revoke i
     const auto owner_view = Curl("GET", id_path, owner.cookies, "");
     REQUIRE(owner_view.status == 200);
     CHECK_EQ(owner_view.body["deck"]["shared"], false);
+}
+
+TEST_CASE("deck controller: share lookups are throttled per user without leaking") {
+    ShareLimits limits;
+    limits.per_ip   = {1000.0, 0.0};
+    limits.per_user = {2.0, 0.0};
+    DeckTestServer server(limits);
+
+    const TestUser owner  = RegisterUser("throttle_owner");
+    const TestUser reader = RegisterUser("throttle_reader");
+    const TestUser other  = RegisterUser("throttle_other");
+
+    const json deck = NewDeck(owner, DeckPayload("throttle share", "private"));
+    const auto minted = Curl(
+        "POST", "/decks/" + std::to_string(deck["deck_id"].get<int>()) + "/share",
+        owner.cookies, "");
+    REQUIRE(minted.status == 200);
+    const std::string code = minted.body["share_code"].get<std::string>();
+
+    CHECK_EQ(Curl("GET", "/decks/shared/" + code, reader.cookies, "").status, 200);
+    CHECK_EQ(Curl("GET", "/decks/shared/" + code, reader.cookies, "").status, 200);
+
+    const auto limited_valid =
+        Curl("GET", "/decks/shared/" + code, reader.cookies, "");
+    REQUIRE(limited_valid.status == 429);
+    CHECK_EQ(limited_valid.body["error"], "rate_limited");
+    CHECK(limited_valid.headers.contains("Retry-After"));
+    CHECK_FALSE(limited_valid.raw_body.find("not_found") != std::string::npos);
+
+    // INFO: at the limit a wrong code answers the same 429 body as a valid
+    //       one, so the throttle is not an existence oracle (D11).
+    const auto limited_wrong =
+        Curl("GET", "/decks/shared/ZZZZZZZZ", reader.cookies, "");
+    REQUIRE(limited_wrong.status == 429);
+    CHECK_EQ(limited_wrong.raw_body, limited_valid.raw_body);
+
+    // INFO: the buckets are per account, so another user on the same IP still
+    //       gets the exact 404 for a wrong code and the deck for the right one.
+    CheckNotFound(Curl("GET", "/decks/shared/ZZZZZZZZ", other.cookies, ""));
+    CHECK_EQ(Curl("GET", "/decks/shared/" + code, other.cookies, "").status, 200);
+}
+
+TEST_CASE("deck controller: share lookups are throttled per client IP") {
+    ShareLimits limits;
+    limits.per_ip   = {2.0, 0.0};
+    limits.per_user = {1000.0, 0.0};
+    DeckTestServer server(limits);
+
+    const TestUser owner  = RegisterUser("ip_throttle_owner");
+    const TestUser reader = RegisterUser("ip_throttle_reader");
+    const TestUser other  = RegisterUser("ip_throttle_other");
+
+    const json deck = NewDeck(owner, DeckPayload("ip throttle share", "private"));
+    const auto minted = Curl(
+        "POST", "/decks/" + std::to_string(deck["deck_id"].get<int>()) + "/share",
+        owner.cookies, "");
+    REQUIRE(minted.status == 200);
+    const std::string code = minted.body["share_code"].get<std::string>();
+
+    CHECK_EQ(Curl("GET", "/decks/shared/" + code, reader.cookies, "").status, 200);
+    CHECK_EQ(Curl("GET", "/decks/shared/" + code, other.cookies, "").status, 200);
+
+    // INFO: the owner's account bucket is untouched, so this 429 comes from
+    //       the shared client-IP bucket.
+    const auto limited =
+        Curl("GET", "/decks/shared/" + code, owner.cookies, "");
+    REQUIRE(limited.status == 429);
+    CHECK(limited.headers.contains("Retry-After"));
+
+    const auto wrong = Curl("GET", "/decks/shared/ZZZZZZZZ", owner.cookies, "");
+    REQUIRE(wrong.status == 429);
+    CHECK_EQ(wrong.raw_body, limited.raw_body);
 }
 
 TEST_CASE("deck controller: a hidden, missing, deleted or malformed id leaks nothing") {

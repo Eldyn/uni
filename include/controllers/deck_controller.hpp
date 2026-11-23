@@ -1,5 +1,6 @@
 #pragma once
 
+#include <common/rate_limiter.hpp>
 #include <decks/deck_service.hpp>
 #include <decks/deck_store.hpp>
 #include <http_router.hpp>
@@ -24,6 +25,24 @@
  * injected providers so tests and the server share one seam, and the Workshop
  * union can replace the provider without touching a route.
  */
+
+/**
+ * @struct ShareLimit
+ * @brief One token bucket for a share-code lookup class.
+ *
+ * A share code is a bearer secret, so both the client IP and the account are
+ * metered. The defaults allow a burst of 10 and then 10 lookups per minute.
+ */
+struct ShareLimit {
+    double capacity       = 10.0;
+    double refill_per_sec = 10.0 / 60.0;
+};
+
+/** @brief The two independent buckets a share-code route checks. */
+struct ShareLimits {
+    ShareLimit per_ip;
+    ShareLimit per_user;
+};
 
 /**
  * @class DeckController
@@ -71,10 +90,13 @@ public:
      *        the save/copy ownership gate.
      * @param staged_mods The mods used to resolve a base deck on create and
      *        update. Empty skips resolution (tests that do not exercise it).
+     * @param share_limits The buckets a share-code lookup must pass. Tests
+     *        narrow them so a limit is reached without sleeping.
      */
     DeckController(HttpRouter& router, uni::decks::DeckStore& store,
                    AvailabilityProvider available_mods,
-                   StagedModsProvider staged_mods = {});
+                   StagedModsProvider staged_mods = {},
+                   ShareLimits share_limits = {});
 
     /**
      * @brief Injects the lobby configuration source behind `{lobby_id}`.
@@ -124,6 +146,19 @@ private:
     /** @brief The caller's availability for `deck`. */
     uni::decks::DeckAvailability AvailabilityOf(
         const uni::decks::DeckRow& deck, const std::string& username) const;
+
+    /**
+     * @brief Consume one share-lookup token per IP and per account.
+     *
+     * Runs before the code is even shape-checked, so a throttled caller gets
+     * the same 429 whether the code exists or not (design D11 and D13).
+     * @return true when both buckets allow the lookup.
+     */
+    bool AllowShareLookup(AppResponse* res, AppRequest* req,
+                          const Viewer& viewer);
+
+    /** @brief Seconds a throttled caller should wait before retrying. */
+    int RetryAfterSeconds() const;
 
     /** @brief Write the slot state the unlock dialog needs. */
     void WriteSlotState(AppResponse* res, const Viewer& viewer);
@@ -197,4 +232,8 @@ private:
     AvailabilityProvider   available_mods_;
     StagedModsProvider     staged_mods_;
     LobbyDeckProvider      lobby_deck_;
+    ShareLimits            share_limits_;
+    RateLimiter            share_ip_limiter_;
+    RateLimiter            share_user_limiter_;
+    bool                   trust_proxy_ = false;
 };
