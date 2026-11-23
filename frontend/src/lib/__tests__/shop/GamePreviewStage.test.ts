@@ -75,7 +75,6 @@ import {
 } from "$lib/gamePreview/previewScript";
 import { fireCosmeticFx } from "$lib/cosmetics/fxHooks";
 import { storeGame } from "$lib/stores/game.svelte";
-import { storeI18n } from "$stores/i18n.svelte";
 import { boardProbe } from "./boardProbe";
 
 class FakeIntersectionObserver {
@@ -416,7 +415,7 @@ describe("GamePreviewStage", () => {
 		expect(boardProbe.mounts).toBe(1);
 	});
 
-	it("fires the win fx once and shows the WIN! label for 0.9 s", () => {
+	it("fires the win fx once and draws no WIN tag over the table", () => {
 		const { observer, stage } = renderStage();
 		observer.show(1);
 
@@ -428,30 +427,9 @@ describe("GamePreviewStage", () => {
 		const winCalls = vi.mocked(fireCosmeticFx).mock.calls.filter((call) => call[0] === "win");
 		expect(winCalls).toHaveLength(1);
 		expect(winCalls[0][1]).toBe(boardProbe.view);
-		expect(stage().querySelector(".win-label")?.textContent?.trim()).toBe("WIN!");
-		expect(stage().querySelector(".win-label")?.classList.contains("pixel-bordered")).toBe(true);
 
-		vi.advanceTimersByTime(899);
-		flushSync();
-		expect(stage().querySelector(".win-label")).not.toBeNull();
-		vi.advanceTimersByTime(1);
+		vi.advanceTimersByTime(10_000);
 		flushSync();
 		expect(stage().querySelector(".win-label")).toBeNull();
-	});
-
-	it("labels the win in the active locale", async () => {
-		vi.useRealTimers();
-		await storeI18n.setLocale("de");
-		vi.useFakeTimers();
-		try {
-			const { observer, stage } = renderStage();
-			observer.show(1);
-			vi.advanceTimersByTime(PREVIEW_DRAW_DELAY_MS + PREVIEW_PLAY_DELAY_MS + PREVIEW_WIN_DELAY_MS);
-			flushSync();
-			expect(stage().querySelector(".win-label")?.textContent?.trim()).toBe("SIEG!");
-		} finally {
-			vi.useRealTimers();
-			await storeI18n.setLocale("en");
-		}
 	});
 });
