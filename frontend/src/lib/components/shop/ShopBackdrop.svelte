@@ -1,23 +1,26 @@
-<!-- The Shop and My Collection backdrop: one WebGL2 canvas that paints a
-     drifting lattice of card outlines in the two home colors, with the home
-     ordered dither on the home pixel grid (the dim prop fades the cards and
-     never the field), with alpha 1.0. The canvas has one pixel per dither
-     cell and CSS scales it up, so the cost does not grow with DPR. It sits
-     behind the screen, ignores pointer events, draws at most 20 frames per
-     second, stops while the tab is hidden, and draws one still frame under
-     reduced motion or on a slow-update display. It is fixed over the pane's
-     measured rect, so it covers the whole pane at every scroll offset and
-     never paints over the shell chrome. Without WebGL2 the flat base color
-     of the host is the whole backdrop. -->
+<!-- The Shop and My Collection backdrop: one WebGL2 canvas that paints cards
+     flowing across the pane in the two home colours, dithered on a 2x2
+     device-pixel grid (the dim prop fades the cards and never the void), with
+     alpha 1.0. Cards drift, spin and flip between the normal back sprite and
+     a plain face. It renders at CSS-pixel resolution up to the capped DPR, so
+     the cost stays bounded. It sits behind the screen, ignores pointer
+     events, draws at most 12 frames per second, stops while the tab is
+     hidden, and draws one still frame under reduced motion or on a
+     slow-update display. It is fixed over the pane's measured rect, so it
+     covers the whole pane at every scroll offset and never paints over the
+     shell chrome. Without WebGL2 the flat base colour of the host is the
+     whole backdrop. -->
 <script lang="ts">
 	import { onDestroy, onMount } from "svelte";
 	import { BACKDROP_FRAGMENT_SOURCE } from "$lib/shop/backdrop.glsl";
-	import { backdropGridSize, backdropUniforms } from "$lib/shop/backdropParams";
+	import { backdropCardPoses } from "$lib/shop/backdropCards";
+	import { backdropRenderSize, backdropUniforms } from "$lib/shop/backdropParams";
 	import {
 		BACKDROP_STILL_TIME_S,
 		prefersStillBackdrop,
 		shouldDrawFrame
 	} from "$lib/shop/backdropTiming";
+	import { loadCardBackTexture, type CardBackTexture } from "$lib/shop/cardBackTexture";
 	import { HOME_BACKGROUND_BASE_CSS } from "$lib/shaders/homePalette";
 
 	// A full-screen triangle: the vertex shader writes clip space directly, so
@@ -37,18 +40,23 @@ void main() {
 	let gl: WebGL2RenderingContext | null = null;
 	let canvas: HTMLCanvasElement | null = null;
 	let program: WebGLProgram | null = null;
+	let cardBack: CardBackTexture | null = null;
 	let uniforms: {
-		time: WebGLUniformLocation | null;
-		resolution: WebGLUniformLocation | null;
 		base: WebGLUniformLocation | null;
 		hint: WebGLUniformLocation | null;
 		shade: WebGLUniformLocation | null;
+		cardBack: WebGLUniformLocation | null;
+		hasCardBack: WebGLUniformLocation | null;
+		cards: WebGLUniformLocation | null;
+		motion: WebGLUniformLocation | null;
+		size: WebGLUniformLocation | null;
 	} | null = null;
 
 	let rafId: number | null = null;
 	let stillFrame = false;
 	let resizeObserver: ResizeObserver | null = null;
 	let windowResizeHandler: (() => void) | null = null;
+	let lastDrawSeconds: number | null = null;
 
 	function compileShader(context: WebGL2RenderingContext, type: number, source: string) {
 		const shader = context.createShader(type);
@@ -96,7 +104,8 @@ void main() {
 
 	function resize(context: WebGL2RenderingContext, target: HTMLCanvasElement): void {
 		const box = host?.getBoundingClientRect();
-		const { columns: width, rows: height } = backdropGridSize(box?.width ?? 0, box?.height ?? 0);
+		const ratio = typeof window === "undefined" ? 1 : window.devicePixelRatio;
+		const { width, height } = backdropRenderSize(box?.width ?? 0, box?.height ?? 0, ratio);
 		if (target.width !== width) target.width = width;
 		if (target.height !== height) target.height = height;
 		context.viewport(0, 0, width, height);
@@ -127,17 +136,18 @@ void main() {
 		if (gl && canvas) resize(gl, canvas);
 	}
 
-	let lastDrawSeconds: number | null = null;
-
 	function draw(timeSeconds: number): void {
 		if (!gl || !program || !uniforms || !canvas) return;
 		const palette = backdropUniforms(dim);
+		const poses = backdropCardPoses(timeSeconds, canvas.width, canvas.height);
 		gl.useProgram(program);
-		gl.uniform1f(uniforms.time, timeSeconds);
-		gl.uniform2f(uniforms.resolution, canvas.width, canvas.height);
 		gl.uniform3f(uniforms.base, ...palette.base);
 		gl.uniform3f(uniforms.hint, ...palette.hint);
 		gl.uniform1f(uniforms.shade, palette.shade);
+		gl.uniform1f(uniforms.hasCardBack, cardBack?.ready ? 1 : 0);
+		gl.uniform4fv(uniforms.cards, poses.cards);
+		gl.uniform4fv(uniforms.motion, poses.motion);
+		gl.uniform2fv(uniforms.size, poses.size);
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 		lastDrawSeconds = timeSeconds;
 	}
@@ -172,6 +182,11 @@ void main() {
 		else start();
 	}
 
+	function onCardBackReady(): void {
+		// INFO: the texture can arrive after the one still frame; repaint it.
+		if (stillFrame && lastDrawSeconds !== null) draw(lastDrawSeconds);
+	}
+
 	function dispose(): void {
 		stop();
 		resizeObserver?.disconnect();
@@ -180,6 +195,8 @@ void main() {
 			window.removeEventListener("resize", windowResizeHandler);
 			windowResizeHandler = null;
 		}
+		cardBack?.dispose();
+		cardBack = null;
 		if (gl) {
 			gl.getExtension("WEBGL_lose_context")?.loseContext();
 		}
@@ -222,14 +239,23 @@ void main() {
 			canvas = target;
 			program = linked;
 			uniforms = {
-				time: context.getUniformLocation(linked, "uTime"),
-				resolution: context.getUniformLocation(linked, "uResolution"),
 				base: context.getUniformLocation(linked, "uBase"),
 				hint: context.getUniformLocation(linked, "uHint"),
-				shade: context.getUniformLocation(linked, "uShade")
+				shade: context.getUniformLocation(linked, "uShade"),
+				cardBack: context.getUniformLocation(linked, "uCardBack"),
+				hasCardBack: context.getUniformLocation(linked, "uHasCardBack"),
+				cards: context.getUniformLocation(linked, "uCards[0]"),
+				motion: context.getUniformLocation(linked, "uCardMotion[0]"),
+				size: context.getUniformLocation(linked, "uCardSize[0]")
 			};
 			resize(context, target);
 			host?.appendChild(target);
+
+			context.activeTexture(context.TEXTURE0);
+			context.uniform1i(uniforms.cardBack, 0);
+			cardBack = loadCardBackTexture(context, onCardBackReady);
+			context.bindTexture(context.TEXTURE_2D, cardBack.texture);
+
 			ready = true;
 		} catch {
 			context.getExtension("WEBGL_lose_context")?.loseContext();

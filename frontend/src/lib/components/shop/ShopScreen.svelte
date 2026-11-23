@@ -47,7 +47,7 @@
 	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
 	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 	import ItemView from "$components/shop/ItemView.svelte";
-	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
+	import { HOME_BACKGROUND_BASE_CSS } from "$lib/shaders/homePalette";
 	import ShopHome from "$components/shop/ShopHome.svelte";
 	import FeedGrid from "$components/shop/FeedGrid.svelte";
 	import PaletteCard from "$components/shop/PaletteCard.svelte";
@@ -700,7 +700,7 @@
 	{/if}
 {/snippet}
 
-<div class="shop-screen" style:background-color={HOME_BACKGROUND_HINT_CSS}>
+<div class="shop-screen" style:background-color={HOME_BACKGROUND_BASE_CSS}>
 	<ShopBackdrop dim={0.15} />
 
 	<main
