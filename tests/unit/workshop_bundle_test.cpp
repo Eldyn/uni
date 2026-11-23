@@ -19,7 +19,7 @@ using nlohmann::json;
 namespace {
 
 const char* kManifest =
-    R"({"format_version":"1.0.0","mod":{"identifier":"author:mod","name":"Mod","version":"1.0.0"}})";
+    R"({"format_version":"1.0.0","mod":{"identifier":"mod","name":"Mod","version":"1.0.0"}})";
 
 std::string Body(const std::string& mod_id,
                  const std::map<std::string, std::string>& files) {
@@ -82,8 +82,16 @@ TEST_CASE("workshop bundle: mod.json is required and must match mod_id") {
     files.erase("mod.json");
     CHECK_FALSE(workshop::ParseBundle(Body("author:mod", files)).has_value());
 
+    // The namespace may change; the local id must still match the manifest.
+    CHECK(workshop::ParseBundle(Body("other:mod", Files())).has_value());
     auto mismatch = Files();
-    CHECK_FALSE(workshop::ParseBundle(Body("other:mod", mismatch)).has_value());
+    CHECK_FALSE(workshop::ParseBundle(Body("author:other", mismatch)).has_value());
+
+    // A namespaced manifest id is not a loader id.
+    auto namespaced = Files();
+    namespaced["mod.json"] =
+        R"({"mod":{"identifier":"author:mod"}})";
+    CHECK_FALSE(workshop::ParseBundle(Body("author:mod", namespaced)).has_value());
 }
 
 TEST_CASE("workshop bundle: unsafe paths are rejected") {

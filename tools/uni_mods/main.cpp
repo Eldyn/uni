@@ -6,6 +6,7 @@
 #include <logger.hpp>
 
 #include "uni_mods/explain.hpp"
+#include "uni_mods/pack.hpp"
 #include "uni_mods/schema_export.hpp"
 #include "uni_mods/verify_mods.hpp"
 
@@ -16,6 +17,7 @@ constexpr const char* kUsage =
     "  verify --mods-root <dir> [--mod <id>] [--deck <identifier>]\n"
     "  verify --schema <file> --expression <text> [--expect <type>]\n"
     "  explain <mod|deck|kind|rule> <identifier> [--mods-root <dir>]\n"
+    "  pack <folder> <out.json>\n"
     "  schema --out <dir>\n";
 
 int Dispatch(const std::vector<std::string>& args) {
@@ -29,6 +31,9 @@ int Dispatch(const std::vector<std::string>& args) {
     }
     if (command == "explain") {
         return uni_mods::RunExplain(args, std::cout, std::cerr);
+    }
+    if (command == "pack") {
+        return uni_mods::RunPackCommand(args, std::cout, std::cerr);
     }
     if (command == "schema") {
         return uni_mods::RunSchemaCommand(args, std::cout, std::cerr);

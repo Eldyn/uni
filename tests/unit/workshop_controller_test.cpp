@@ -109,8 +109,10 @@ std::string B64(const std::string& text) {
 /** @brief A minimal valid bundle for `mod_id`. */
 std::string BundleBody(const std::string& mod_id, const std::string& version,
                        std::size_t filler_bytes = 0) {
+    // The manifest keeps the bare local id; the bundle adds the namespace.
+    const std::string local = mod_id.substr(mod_id.find(':') + 1);
     const std::string manifest =
-        json{{"mod", {{"identifier", mod_id}}}}.dump();
+        json{{"mod", {{"identifier", local}}}}.dump();
     json files;
     files["mod.json"] = B64(manifest);
     if (filler_bytes > 0) {

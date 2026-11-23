@@ -154,9 +154,13 @@ Result<Bundle> ParseBundle(std::string_view body) {
     if (mod_it == manifest.end() || !mod_it->is_object()) {
         return std::unexpected(Error::BadRequest("bundle mod.json has no mod object"));
     }
+    // INFO: the bundle id is `namespace:local`, but the manifest keeps the
+    //       bare local id the mod loader requires. Compare the local part.
     const std::string identifier = mod_it->value("identifier", std::string());
-    if (identifier != mod_id) {
-        return std::unexpected(Error::BadRequest("bundle mod_id does not match mod.json"));
+    const std::string local_id = mod_id.substr(mod_id.find(':') + 1);
+    if (identifier != local_id) {
+        return std::unexpected(Error::BadRequest(
+            "bundle mod.json identifier does not match the bundle local id"));
     }
 
     return Bundle{mod_id, version, std::move(files)};

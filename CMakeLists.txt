@@ -158,8 +158,10 @@ add_executable(uni_mods
     tools/uni_mods/content.cpp
     tools/uni_mods/verify_mods.cpp
     tools/uni_mods/explain.cpp
+    tools/uni_mods/pack.cpp
     tools/uni_mods/schema_export.cpp
-    tools/uni_mods/schema_documents.cpp)
+    tools/uni_mods/schema_documents.cpp
+    src/workshop/bundle.cpp)
 target_include_directories(uni_mods PRIVATE tools)
 target_link_libraries(uni_mods PRIVATE uni_modload uni_expr uni_cardschema nlohmann_json::nlohmann_json)
 
@@ -272,6 +274,7 @@ if(UNI_BUILD_TESTS)
         tools/uni_mods/content.cpp
         tools/uni_mods/verify_mods.cpp
         tools/uni_mods/explain.cpp
+        tools/uni_mods/pack.cpp
         tools/uni_mods/schema_export.cpp
         tools/uni_mods/schema_documents.cpp
         src/match/ecs/entity_store.cpp
