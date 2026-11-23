@@ -116,6 +116,51 @@ VoidResult WorkshopObjectStore::Remove(const std::string& storage_key) {
     return {};
 }
 
+VoidResult WorkshopObjectStore::RemoveModObjects(const std::string& mod_id,
+                                                 std::int64_t owner_id) {
+    if (mod_id.empty() || mod_id.find('/') != std::string::npos ||
+        mod_id.find('\\') != std::string::npos ||
+        mod_id.find("..") != std::string::npos || owner_id <= 0) {
+        return std::unexpected(Error::BadRequest("mod id is invalid"));
+    }
+    const std::filesystem::path base =
+        root_ / "workshop" / mod_id / std::to_string(owner_id);
+    std::error_code error;
+    std::filesystem::remove_all(base, error);
+    if (error) {
+        return std::unexpected(Error::Internal("cannot remove the workshop objects"));
+    }
+    return {};
+}
+
+VoidResult WorkshopObjectStore::RemoveStaleForVersion(
+    const std::string& mod_id, std::int64_t owner_id, const std::string& version,
+    const std::string& keep_hash) {
+    if (mod_id.empty() || mod_id.find('/') != std::string::npos ||
+        mod_id.find('\\') != std::string::npos ||
+        mod_id.find("..") != std::string::npos || owner_id <= 0 ||
+        version.empty() || version.find('/') != std::string::npos ||
+        version.find("..") != std::string::npos || keep_hash.empty()) {
+        return std::unexpected(Error::BadRequest("object identity is invalid"));
+    }
+    const std::filesystem::path directory =
+        root_ / "workshop" / mod_id / std::to_string(owner_id) / version;
+    std::error_code error;
+    if (!std::filesystem::is_directory(directory, error)) return {};
+    const std::string keep = keep_hash + ".bundle.enc";
+    for (const auto& entry : std::filesystem::directory_iterator(directory, error)) {
+        if (error) break;
+        if (!entry.is_regular_file()) continue;
+        if (entry.path().filename() == keep) continue;
+        std::filesystem::remove(entry.path(), error);
+        if (error) {
+            return std::unexpected(
+                Error::Internal("cannot remove a stale workshop object"));
+        }
+    }
+    return {};
+}
+
 Result<std::string> WorkshopObjectStore::Fetch(
     const std::string& mod_id, std::int64_t owner_id, const std::string& version,
     const std::string& hash) const {

@@ -151,3 +151,42 @@ TEST_CASE("workshop store: list hides what the viewer cannot use") {
     CHECK(has_public);
     CHECK_FALSE(has_draft);
 }
+
+TEST_CASE("workshop store: the quota counts every retained version") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_quota");
+
+    auto first = Mod("q:mod", owner, "private", "draft");
+    REQUIRE(store.Upsert(first).has_value());
+    auto second = first;
+    second.version = "1.0.1";
+    second.bundle_hash = std::string(64, 'b');
+    second.bundle_bytes = 25;
+    REQUIRE(store.Upsert(second).has_value());
+
+    // INFO: both versions are objects on disk, so both count against the quota.
+    CHECK(store.OwnerBytes(owner) == 35);
+}
+
+TEST_CASE("workshop store: delete removes the retained versions") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_delete");
+
+    auto mod = Mod("d:mod", owner, "private", "draft");
+    REQUIRE(store.Upsert(mod).has_value());
+    auto next = mod;
+    next.version = "1.0.1";
+    next.bundle_hash = std::string(64, 'c');
+    REQUIRE(store.Upsert(next).has_value());
+
+    REQUIRE(store.Delete("d:mod", owner).has_value());
+
+    auto rows = Db().QueryOne(
+        "SELECT COUNT(*) AS c FROM workshop_versions WHERE mod_id = 'd:mod';");
+    REQUIRE(rows.has_value());
+    REQUIRE(rows->has_value());
+    CHECK(rows->value().Get<int>("c") == 0);
+    CHECK(store.OwnerBytes(owner) == 0);
+}

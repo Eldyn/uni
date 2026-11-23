@@ -59,12 +59,12 @@ bool BearerMatches(std::string_view header, const std::string& token) {
     return CRYPTO_memcmp(given.data(), expected.data(), given.size()) == 0;
 }
 
-/** @brief Session token: ws_token first (guests, embeds), then auth_token. */
+/** @brief Session token: auth_token first, then ws_token for guests/embeds. */
 std::optional<std::string> SessionToken(AppRequest* req) {
     const std::string_view cookies = req->getHeader("cookie");
-    auto token = http::GetCookieValue(cookies, "ws_token");
+    auto token = http::GetCookieValue(cookies, "auth_token");
     if (!token || token->empty()) {
-        token = http::GetCookieValue(cookies, "auth_token");
+        token = http::GetCookieValue(cookies, "ws_token");
     }
     if (!token || token->empty()) return std::nullopt;
     return token;
@@ -258,8 +258,15 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
         return;
     }
     // INFO: the replay check comes before the conflict check. A retried POST
-    //       sees the mod it created on the first attempt.
-    if (store_.UploadHash(viewer.user_id, request_id)) {
+    //       sees the mod it created on the first attempt — but only when the
+    //       bytes match; reusing an id for a different bundle is a conflict,
+    //       not a replay.
+    if (auto recorded_hash = store_.UploadHash(viewer.user_id, request_id)) {
+        if (*recorded_hash != workshop::BundleHash(body)) {
+            WriteError(res, "409 Conflict", "request_id_reused",
+                       "this request id was already used for different content");
+            return;
+        }
         const auto current = store_.Get(bundle->mod_id);
         if (!current) {
             WriteJson(res, "200 OK", json{{"mod_id", bundle->mod_id},
@@ -280,8 +287,14 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
 
     const std::int64_t quota_mb = EnvInt("UNI_WORKSHOP_QUOTA_MB", 32);
     const std::int64_t limit = quota_mb * 1024 * 1024;
+    // INFO: `used` covers every retained version (each is an object on disk).
+    //       Only a same-version re-upload overwrites its object in place, so
+    //       only then does the old size stop counting.
     const std::int64_t used = store_.OwnerBytes(viewer.user_id);
-    const std::int64_t replaced = existing ? existing->bundle_bytes : 0;
+    const bool replaces_this_version =
+        existing && existing->version == bundle->version;
+    const std::int64_t replaced =
+        replaces_this_version ? existing->bundle_bytes : 0;
     const std::int64_t added = static_cast<std::int64_t>(body.size());
     if (used - replaced + added > limit) {
         WriteError(res, "413 Payload Too Large", "quota",
@@ -327,6 +340,12 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
         WriteError(res, "500 Internal Server Error", "database",
                    recorded.error().message);
         return;
+    }
+    // INFO: a same-version re-upload leaves the old object behind: the hash is
+    //       in the path and no row points at it any more.
+    if (replaces_this_version) {
+        (void)objects_.RemoveStaleForVersion(row.mod_id, viewer.user_id,
+                                            row.version, row.bundle_hash);
     }
     if (on_write) on_write();
     Logger::Info("[Workshop] stored ", row.mod_id, "@", row.version);
@@ -466,6 +485,9 @@ void WorkshopController::HandleDelete(AppResponse* res, AppRequest* req) {
         NotFound(res);
         return;
     }
+    // INFO: the registry rows are gone, so their objects must go too; version
+    //       rows are deleted with the mod.
+    (void)objects_.RemoveModObjects(mod_id, viewer->user_id);
     if (on_write) on_write();
     WriteJson(res, "200 OK", json{{"mod_id", mod_id}, {"deleted", true}});
 }

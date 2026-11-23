@@ -43,6 +43,26 @@ public:
     /** @brief Delete one stored object. A missing object is not an error. */
     VoidResult Remove(const std::string& storage_key);
 
+    /**
+     * @brief Delete every stored version of one mod (all versions, all hashes).
+     *
+     * Used when the owner deletes the mod: the registry rows go away, so the
+     * encrypted objects must too, or the account keeps consuming disk it no
+     * longer accounts for.
+     */
+    VoidResult RemoveModObjects(const std::string& mod_id, std::int64_t owner_id);
+
+    /**
+     * @brief Delete every object in one version directory except `keep_hash`.
+     *
+     * Re-uploading the same version with new bytes writes a new object (the
+     * hash is in the path) and the old one keeps no registry row, so nothing
+     * could ever reclaim it.
+     */
+    VoidResult RemoveStaleForVersion(const std::string& mod_id, std::int64_t owner_id,
+                                     const std::string& version,
+                                     const std::string& keep_hash);
+
 private:
     std::filesystem::path root_;
     std::vector<std::uint8_t> key_;

@@ -197,8 +197,17 @@ VoidResult WorkshopStore::Delete(std::string_view mod_id, int owner_user_id) {
     if (!mod || mod->owner_user_id != owner_user_id) {
         return std::unexpected(Error::NotFound("mod not found"));
     }
-    return db_.Exec("DELETE FROM workshop_mods WHERE mod_id = ?;",
-                    {std::string(mod_id)});
+    TransactionGuard tx(db_);
+    if (!tx.Ok()) return std::unexpected(tx.GetError());
+    // INFO: version rows describe objects on disk. Leaving them behind kept the
+    //       objects alive with no row that could ever reclaim them.
+    auto versions = db_.Exec("DELETE FROM workshop_versions WHERE mod_id = ?;",
+                             {std::string(mod_id)});
+    if (!versions) return versions;
+    auto deleted = db_.Exec("DELETE FROM workshop_mods WHERE mod_id = ?;",
+                            {std::string(mod_id)});
+    if (!deleted) return deleted;
+    return tx.Commit();
 }
 
 VoidResult WorkshopStore::RollbackTo(std::string_view mod_id,
@@ -243,9 +252,13 @@ std::vector<WorkshopVersion> WorkshopStore::Versions(std::string_view mod_id) {
 }
 
 std::int64_t WorkshopStore::OwnerBytes(int owner_user_id) {
+    // INFO: count every retained version, not just the current one: each
+    //       version is a separate encrypted object on disk, and a quota that
+    //       ignored them let one account write far past it.
     auto row = db_.QueryOne(
-        "SELECT COALESCE(SUM(bundle_bytes), 0) AS total FROM workshop_mods "
-        "WHERE owner_user_id = ?;",
+        "SELECT COALESCE(SUM(v.bundle_bytes), 0) AS total "
+        "FROM workshop_versions v JOIN workshop_mods m ON m.mod_id = v.mod_id "
+        "WHERE m.owner_user_id = ?;",
         {owner_user_id});
     if (!row || !row.value()) return 0;
     return static_cast<std::int64_t>(row.value()->Get<int>("total"));
