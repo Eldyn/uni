@@ -58,6 +58,8 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Fixed
 
+- **Card skins in the game preview** — the live GAME tab keeps a card face or card back skin after a failed skin fetch: skinned faces now re-bake from source each session instead of being stored, and a stored base-art bake from an older build is dropped.
+- **Fullscreen preview close control** — an expanded card-skin gallery or game preview in the Shop now paints above the shell top bar, so its close control stays visible and clickable.
 - **Default and full-bleed tile art** — the Default card face tile composes the standard deck face and its border the way a match does, a board tile fills its square with the felt instead of drawing the whole sheet small in the middle, and background art fills its square with no inset.
 - **Preview titles and the WIN tag** — the art backdrop text uses the thickest Pypx cut, a card skin gallery draws the picked face behind the card and the skin name small in the top-left corner (clear of the fullscreen control), and the shop game preview no longer draws a WIN! tag over the table.
 - **One border per shop card** — the art tile inside the rarity frame no longer draws its own pixel border, so a marketplace card shows a single frame.
