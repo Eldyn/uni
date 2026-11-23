@@ -4315,4 +4315,30 @@ LoadResult LoadModsFromEnv() {
     return result;
 }
 
+std::set<std::string> ScanOfficialModIds(const std::string& root) {
+    std::set<std::string> ids;
+    std::error_code ec;
+    if (!fs::is_directory(root, ec)) return ids;
+
+    std::vector<fs::path> folders;
+    for (const auto& entry : fs::directory_iterator(root, ec)) {
+        std::error_code status_error;
+        const fs::file_status status = entry.status(status_error);
+        if (status_error || !fs::is_directory(status)) continue;
+        if (!fs::is_regular_file(entry.path() / "mod.json", status_error)) {
+            continue;
+        }
+        folders.push_back(entry.path());
+    }
+    std::sort(folders.begin(), folders.end());
+
+    for (const auto& folder : folders) {
+        ModManifest manifest;
+        std::vector<LoadError> ignored;
+        if (!ParseManifest(folder / "mod.json", manifest, ignored)) continue;
+        ids.insert(manifest.id);
+    }
+    return ids;
+}
+
 }  // namespace match::modload

@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -2266,4 +2267,26 @@ TEST_CASE("modloader: more than two channels is rejected") {
     const LoadResult result = ScanModsDirectory(tmp.root.string());
     CHECK(HasCheck(result.errors, "asset.sound.channels"));
     CHECK(result.mods.empty());
+}
+
+TEST_CASE("ScanOfficialModIds: reads manifests and skips a broken one") {
+    TempModsRoot tmp;
+    tmp.Write("alpha", "mod.json", R"({
+        "format_version": "1.0.0",
+        "mod": {
+            "identifier": "alpha",
+            "name": "Alpha",
+            "version": "1.0.0",
+            "description": "",
+            "author": "test",
+            "requires": []
+        }
+    })");
+    // INFO: a parse failure must not yield an id, or a broken official folder
+    //       would allow a Workshop bundle to claim that id.
+    tmp.Write("beta", "mod.json", "{ not json");
+    tmp.Write("orphan", "readme.txt", "no manifest here");
+
+    const std::set<std::string> ids = ScanOfficialModIds(tmp.root.string());
+    CHECK(ids == std::set<std::string>{"alpha"});
 }

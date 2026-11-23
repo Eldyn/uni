@@ -128,12 +128,12 @@ int main(int argc, char** argv) {
         std::shared_ptr<match::modload::ModCache> mod_cache;
         if (!Env::Get("UNI_WORKSHOP_DIR", "").empty() &&
             !Env::Get("WORKSHOP_BUNDLE_KEY", "").empty()) {
-            std::set<std::string> official_ids;
-            const auto official_scan = match::modload::ScanModsDirectory(
-                Env::Get("UNI_MODS_DIR", "mods"));
-            for (const auto& mod : official_scan.mods) {
-                official_ids.insert(mod.manifest.id);
-            }
+            // INFO: the store only needs the official ids to refuse a
+            //       colliding bundle, so read the manifests and skip the full
+            //       scan (schema parse and asset hash of every mod) at boot.
+            std::set<std::string> official_ids =
+                match::modload::ScanOfficialModIds(
+                    Env::Get("UNI_MODS_DIR", "mods"));
             const std::string workshop_dir =
                 Env::Get("UNI_WORKSHOP_DIR", "workshop");
             workshop_objects.emplace(

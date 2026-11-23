@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -52,6 +53,17 @@ struct ScanOptions {
  */
 LoadResult ScanModsDirectory(const std::string& root,
                              const ScanOptions& options = {});
+
+/**
+ * @brief Reads only the manifest ids of the mods under `root`.
+ *
+ * Boot needs the official id set to refuse a colliding Workshop bundle, and
+ * nothing else. A full `ScanModsDirectory` parses every schema and hashes
+ * every asset for that one set; this reads each `mod.json` and stops. A folder
+ * whose manifest does not parse is skipped, so a broken mod cannot become an
+ * uploadable id.
+ */
+std::set<std::string> ScanOfficialModIds(const std::string& root);
 
 /**
  * @brief Order mod ids by `requires`, then by id (spec §5.14).
