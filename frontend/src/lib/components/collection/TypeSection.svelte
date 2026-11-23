@@ -195,7 +195,7 @@
 
 {#snippet entryList(group: Group, block: Block, headingId: string)}
 	<div
-		class={block === "featured" ? "collection-row" : "collection-grid"}
+		class={block === "featured" ? "collection-row scrollbar-accent" : "collection-grid"}
 		role="list"
 		aria-labelledby={headingId}
 		{@attach rovingFocus({
@@ -330,8 +330,6 @@
 		overscroll-behavior-x: contain;
 		scroll-snap-type: x mandatory;
 		scroll-padding-inline: 0.125rem;
-		scrollbar-width: thin;
-		scrollbar-color: var(--accent) transparent;
 	}
 
 	.collection-slot {

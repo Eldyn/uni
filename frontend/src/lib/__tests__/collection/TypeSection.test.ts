@@ -27,6 +27,7 @@ vi.mock("$lib/avatar/artBoundsLoader", () => ({
 
 import TypeSection from "$components/collection/TypeSection.svelte";
 import defaultTileSource from "../../components/collection/DefaultTile.svelte?raw";
+import typeSectionSource from "../../components/collection/TypeSection.svelte?raw";
 
 const NOW = Date.parse("2026-10-26T12:00:00Z");
 
@@ -243,6 +244,13 @@ describe("TypeSection cards", () => {
 		expect(ontile).toHaveBeenCalledWith(expect.objectContaining({ id: FACE_NEON.id }));
 	});
 
+	it("gives the Featured row the shared accent scrollbar", () => {
+		renderSection({ owned: [BACK_STARS.id] });
+		const row = block("Featured", cardGroup("Card backs")).querySelector(".collection-row");
+		expect(row).toHaveClass("scrollbar-accent");
+		expect(typeSectionSource).not.toMatch(/scrollbar-width:\s*thin/);
+		expect(typeSectionSource).not.toMatch(/scrollbar-color:/);
+	});
 });
 
 describe("TypeSection Default tiles", () => {
