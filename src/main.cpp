@@ -110,13 +110,9 @@ int main(int argc, char** argv) {
         //       database-backed ownership the loadout rules and the shop use.
         uni::economy::EconomyService economy(Database::Get(),
                                              uni::avatar::Catalogue::Instance());
-        LobbyController  lobby(server.GetActionRouter(), server.GetBroadcaster(),
-                               server.GetTimerService(), presence,
-                               &server.GetHTTPRouter());
-        lobby.SetEconomyService(&economy);
         // INFO: the Workshop stays inert until both env vars are set. The
-        //       stores and the controller must outlive the server run, so they
-        //       live in main scope.
+        //       stores, the source and the cache are declared before the
+        //       lobby so they outlive every lobby lease at shutdown.
         std::optional<workshop::WorkshopStore> workshop_store;
         std::optional<workshop::WorkshopObjectStore> workshop_objects;
         std::optional<WorkshopController> workshop_controller;
@@ -152,9 +148,13 @@ int main(int argc, char** argv) {
             workshop_controller->on_write = [cache = mod_cache] {
                 cache->BumpGeneration();
             };
-            lobby.SetModCache(mod_cache);
             Logger::Info("[Workshop] routes enabled");
         }
+        LobbyController  lobby(server.GetActionRouter(), server.GetBroadcaster(),
+                               server.GetTimerService(), presence,
+                               &server.GetHTTPRouter());
+        lobby.SetEconomyService(&economy);
+        lobby.SetModCache(mod_cache);
         ChatController   chat(server.GetActionRouter(), server.GetBroadcaster(), presence, -1,
                               ChatController::kUnsetHistoryLimit, &lobby);
 
@@ -191,6 +191,13 @@ int main(int argc, char** argv) {
         MatchController  game(server.GetActionRouter(), server.GetBroadcaster(),
                               server.GetTimerService(), lobby);
         FriendController friends(server.GetActionRouter(), server.GetBroadcaster(), presence);
+        // INFO: a friendship change flips friends-only Workshop visibility, so
+        //       the cached registry view must be rebuilt.
+        if (mod_cache) {
+            friends.on_write = [cache = mod_cache] {
+                cache->BumpGeneration();
+            };
+        }
 
         // INFO: Logging Middleware (Debug-level: enable with LOG_LEVEL=debug)
         const bool trust_proxy = (Env::Get("TRUST_PROXY", "0") != "0");

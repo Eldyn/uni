@@ -17,6 +17,10 @@
 #include <match/modload/asset_index.hpp>
 #include <match/modload/mod_loader.hpp>
 #include <match/modload/mod_source.hpp>
+#include <workshop/bundle.hpp>
+#include <workshop/object_store.hpp>
+#include <workshop/workshop_store.hpp>
+#include <common/base64.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/server/match_session.hpp>
 #include <match/server/stats_gate.hpp>
@@ -604,6 +608,176 @@ TEST_CASE("start: the match leases the staged set and reuses it") {
     CHECK(source->SnapshotStats().stages == before.stages);
     CHECK(source->SnapshotStats().scans == before.scans);
     CHECK(source->SnapshotStats().decrypts == before.decrypts);
+}
+
+/* INFO: the Workshop fixture the union tests need: a registry, an encrypted
+ *       object store on a temp root, and users the viewer lookup can resolve. */
+namespace {
+
+int EnsureLobbyUser(const std::string& username) {
+    auto insert = Database::Get().Exec(
+        "INSERT OR IGNORE INTO users (username, pass_hash, salt, email) "
+        "VALUES (?, 'h', 's', ?);",
+        {username, username + "@example.test"});
+    REQUIRE(insert.has_value());
+    auto row = Database::Get().QueryOne(
+        "SELECT id FROM users WHERE username = ?;", {username});
+    REQUIRE(row.has_value());
+    REQUIRE(row.value().has_value());
+    return row.value()->Get<int>("id");
+}
+
+struct WorkshopHarness {
+    std::filesystem::path root;
+    std::vector<std::uint8_t> key = std::vector<std::uint8_t>(32, 0x47);
+    workshop::WorkshopStore store{Database::Get(), {}};
+    workshop::WorkshopObjectStore objects;
+
+    explicit WorkshopHarness(const std::string& name)
+        : root(std::filesystem::temp_directory_path()
+               / ("uni_lobby_workshop_" + name)),
+          objects(root / "objects", key) {
+        std::error_code error;
+        std::filesystem::remove_all(root, error);
+        std::filesystem::create_directories(root, error);
+        REQUIRE(Database::Get().RunMigrations().has_value());
+        (void)Database::Get().Exec("DELETE FROM workshop_mods;");
+        (void)Database::Get().Exec("DELETE FROM workshop_versions;");
+        (void)Database::Get().Exec("DELETE FROM workshop_access;");
+        (void)Database::Get().Exec("DELETE FROM workshop_entitlements;");
+    }
+
+    ~WorkshopHarness() {
+        std::error_code error;
+        std::filesystem::remove_all(root, error);
+    }
+
+    void Publish(const std::string& mod_id, int owner,
+                 const std::string& visibility, const std::string& status) {
+        const std::string version = "1.0.0";
+        const std::string local = mod_id.substr(mod_id.find(':') + 1);
+        const std::string manifest =
+            json{{"format_version", "1.0.0"},
+                 {"mod",
+                  {{"identifier", local},
+                   {"name", local},
+                   {"version", version}}}}
+                .dump();
+        const std::vector<std::uint8_t> raw(manifest.begin(), manifest.end());
+        const json files = {{"mod.json", Base64::Encode(raw)}};
+        const std::string body = json{{"format_version", "1.0.0"},
+                                      {"mod_id", mod_id},
+                                      {"version", version},
+                                      {"files", files}}
+                                     .dump();
+        auto stored = objects.Put(mod_id, owner, version, body);
+        REQUIRE(stored.has_value());
+        workshop::WorkshopMod mod;
+        mod.mod_id = mod_id;
+        mod.owner_user_id = owner;
+        mod.origin = "workshop";
+        mod.visibility = visibility;
+        mod.status = status;
+        mod.version = version;
+        mod.bundle_hash = stored->hash;
+        mod.bundle_bytes = static_cast<int>(stored->bytes);
+        mod.storage_key = stored->storage_key;
+        REQUIRE(store.Upsert(mod).has_value());
+    }
+};
+
+match::modload::ModSourceConfig LobbySourceConfig(const std::string& name) {
+    match::modload::ModSourceConfig config;
+    config.official_root = ProjectModsRoot();
+    config.stage_dir = std::filesystem::temp_directory_path()
+        / ("uni_lobby_stage_" + name);
+    config.scratch_dir = std::filesystem::temp_directory_path()
+        / ("uni_lobby_scratch_" + name);
+    return config;
+}
+
+}  // namespace
+
+TEST_CASE("start: a mod only a non-host member may use is offered and starts") {
+    WorkshopHarness workshop("union");
+    const int alice_id = EnsureLobbyUser("alice");
+    const int bob_id = EnsureLobbyUser("bob");
+    REQUIRE(alice_id != bob_id);
+    workshop.Publish("author:wkmod", bob_id, "private", "draft");
+
+    LobbyFixture f{ProjectModsRoot()};
+    auto source = std::make_shared<match::modload::ModSource>(
+        LobbySourceConfig("union"), &workshop.store, &workshop.objects);
+    auto cache = std::make_shared<match::modload::ModCache>(source);
+    f.lobby.SetModCache(cache);
+
+    const std::string code = f.alice_creates();
+    f.bob_joins(code);
+
+    // INFO: the picker lists what each user may use, so bob sees his mod.
+    f.router.Dispatch(f.bctx(), metadata_msg("req-meta-union"));
+    bool offered = false;
+    for (const auto& frame : f.bus.FramesFor(f.bob_sock)) {
+        const json resp = json::parse(frame.payload);
+        if (resp.value("action", "") != "metadata") {
+            continue;
+        }
+        for (const auto& rule : resp["available_rules"]) {
+            if (rule.value("id", "") == "wkmod") offered = true;
+        }
+    }
+    CHECK(offered);
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-active-union"},
+             {"active_mods", json::array({"wkmod"})}});
+    f.bus.Clear();
+    f.router.Dispatch(f.actx(), toggle_ready_msg());
+    f.router.Dispatch(f.bctx(), toggle_ready_msg());
+    f.bus.Clear();
+    f.router.Dispatch(f.actx(), start_msg());
+
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    CHECK(lp->session != nullptr);
+    REQUIRE(lp->staging != nullptr);
+    CHECK(std::filesystem::is_symlink(lp->staging->root / "wkmod"));
+}
+
+TEST_CASE("start: a mod nobody may use is still rejected") {
+    WorkshopHarness workshop("denied");
+    const int stranger = EnsureLobbyUser("stranger_owner");
+    workshop.Publish("author:hidden", stranger, "private", "draft");
+
+    LobbyFixture f{ProjectModsRoot()};
+    auto source = std::make_shared<match::modload::ModSource>(
+        LobbySourceConfig("denied"), &workshop.store, &workshop.objects);
+    auto cache = std::make_shared<match::modload::ModCache>(source);
+    f.lobby.SetModCache(cache);
+
+    const std::string code = f.alice_creates();
+    f.bob_joins(code);
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    // INFO: force the stale setting the gate must catch.
+    lp->settings.active_mods = {"hidden"};
+    f.router.Dispatch(f.actx(), toggle_ready_msg());
+    f.router.Dispatch(f.bctx(), toggle_ready_msg());
+    f.bus.Clear();
+    f.router.Dispatch(f.actx(), start_msg());
+
+    CHECK(lp->session == nullptr);
+    bool rejected = false;
+    for (const auto& frame : f.bus.FramesFor(f.alice_sock)) {
+        const json resp = json::parse(frame.payload);
+        if (resp.value("action", "") == "error"
+            && resp.value("code", "") == "rule_not_owned") {
+            rejected = true;
+        }
+    }
+    CHECK(rejected);
 }
 
 TEST_CASE("start: an unsatisfied requires fails closed") {
@@ -1357,6 +1531,14 @@ TEST_CASE("mods report: surfaces a broken mod with its errors") {
     CHECK(out["mods"][0]["errors"][0]["check"] == "asset.missing");
     REQUIRE(out["mods"][0]["warnings"].size() == 1);
     CHECK(out["mods"][0]["warnings"][0]["check"] == "asset.unreferenced");
+    // INFO: without a known root no server path is sent at all.
+    CHECK_FALSE(out["mods"][0]["errors"][0].contains("path"));
+
+    // INFO: with the scanned root, a path is relative to it.
+    json relative = LobbyController::ModsReportJson(loaded, "/mods");
+    CHECK(relative["mods"][0]["errors"][0]["path"]
+          == "broken/assets/b/index.json");
+    CHECK_FALSE(relative["mods"][0]["warnings"][0].contains("path"));
 }
 
 TEST_CASE("deck snapshot: selection loads mods, cards and settings at once") {
@@ -3257,9 +3439,13 @@ struct AssetRouteServer {
     LobbyController lobby;
 
     AssetRouteServer()
+        : AssetRouteServer(nullptr) {}
+
+    explicit AssetRouteServer(std::shared_ptr<match::modload::ModCache> cache)
         : lobby(router, bus, timers, presence, &http_router,
                 ProjectModsRoot()) {
         setenv("UNI_SCHEMA_DIR", ProjectSchemaDir().c_str(), 1);
+        if (cache) lobby.SetModCache(std::move(cache));
         std::promise<void> bound;
         thread = std::thread([this, &bound] {
             loop = uWS::Loop::get();
@@ -3313,4 +3499,43 @@ TEST_CASE("asset route: a served sound file is nosniff") {
     CHECK(response.rfind("HTTP/1.1 200", 0) == 0);
     CHECK(response.find("X-Content-Type-Options: nosniff")
           != std::string::npos);
+}
+
+TEST_CASE("asset route: the first request stages the official set") {
+    // INFO: with the staged cache on and no lobby yet, the registry has no
+    //       entry; the route stages the official lease once and retries.
+    const match::modload::LoadResult loaded =
+        match::modload::ScanModsDirectory(ProjectModsRoot());
+    REQUIRE(loaded.ok());
+    const match::modload::AssetIndex index =
+        match::modload::AssetIndex::Build(loaded);
+    const match::modload::AssetEntry* sound = nullptr;
+    for (const match::modload::AssetEntry& entry : index.entries()) {
+        if (entry.mod_id == "uni" && entry.slot == "sound") {
+            sound = &entry;
+            break;
+        }
+    }
+    REQUIRE(sound != nullptr);
+    const std::string path = match::modload::AssetIndex::Url(
+        sound->mod_id, sound->bundle_id, sound->slot, sound->tier,
+        sound->hash);
+
+    match::modload::AssetRegistry::Instance().Reset();
+    match::modload::ModSourceConfig config;
+    config.official_root = ProjectModsRoot();
+    config.stage_dir =
+        std::filesystem::temp_directory_path() / "uni_lobby_stage_asset_first";
+    config.scratch_dir =
+        std::filesystem::temp_directory_path() / "uni_lobby_scratch_asset_first";
+    auto source = std::make_shared<match::modload::ModSource>(
+        std::move(config), nullptr, nullptr);
+    auto cache = std::make_shared<match::modload::ModCache>(source);
+    CHECK(source->SnapshotStats().stages == 0);
+
+    AssetRouteServer server(cache);
+    const std::string response = CurlAsset(path);
+    CAPTURE(response);
+    CHECK(response.rfind("HTTP/1.1 200", 0) == 0);
+    CHECK(source->SnapshotStats().scans >= 1);
 }

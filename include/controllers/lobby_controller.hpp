@@ -233,15 +233,18 @@ public:
 
     /**
      * @brief Builds the `GET /api/mods` verification log.
-     * * Emits `{ "mods": [ {id, folder, ok, errors[], warnings[],
-     * asset_count, asset_bytes}, ... ] }`, one entry per mod folder the scan
-     * discovered — including the ones that failed to load — so authors can
-     * read exactly why a mod was rejected.
+     * * Emits `{ "mods": [ {id, ok, errors[], warnings[], asset_count,
+     * asset_bytes}, ... ] }`, one entry per mod folder the scan discovered —
+     * including the ones that failed to load — so authors can read exactly why
+     * a mod was rejected. Diagnostic paths are relative to `root_prefix`; a
+     * path that cannot be relativized is omitted.
      * @param loaded The scan result, whose `reports` carry every mod's report.
+     * @param root_prefix The scanned root, stripped from every reported path.
      * @return nlohmann::json The response body.
      */
     static nlohmann::json ModsReportJson(
-        const match::modload::LoadResult& loaded);
+        const match::modload::LoadResult& loaded,
+        std::string_view root_prefix = {});
 
     /**
      * @brief Loads one deck snapshot (mod list + card multiset + typed
@@ -300,16 +303,28 @@ private:
         match::modload::LoadResult loaded;
         match::modload::AssetIndex index;
         std::chrono::steady_clock::time_point built_at;
+        std::string root;
 
         const match::modload::LoadResult& Mods() const;
         const match::modload::AssetIndex& Assets() const;
+        std::string Root() const;
     };
 
     /** @brief Returns the cached snapshot, rescanning once it is older than the TTL. */
     std::shared_ptr<const ModsSnapshot> HttpModsSnapshot() const;
 
+    /** @brief Snapshot of everything `username` may see (official + Workshop). */
+    std::shared_ptr<const ModsSnapshot> UserModsSnapshot(
+        const std::string& username) const;
+
+    /** @brief Snapshot of everything a signed-out viewer may see. */
+    std::shared_ptr<const ModsSnapshot> AnonymousModsSnapshot() const;
+
     /** @brief The official-only lease the HTTP routes serve from. */
     match::modload::StagingLease DefaultLease() const;
+
+    /** @brief One viewer per human member of the lobby. */
+    std::vector<workshop::WorkshopViewer> LobbyViewers(const Lobby& lobby) const;
 
     /**
      * @brief The mods `lobby` may enable.
