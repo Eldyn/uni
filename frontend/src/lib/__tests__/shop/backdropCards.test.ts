@@ -22,6 +22,12 @@ import {
 	wrapCard
 } from "$lib/shop/backdropCards";
 import { BACKDROP_FACE_DEFAULT_COUNT } from "$lib/shop/cardFaceAtlas";
+import {
+	BACKDROP_HOLE_CORE_SHARE,
+	BACKDROP_HOLE_PULL_RADIUS_SHARE,
+	backdropHolePull,
+	backdropHoleState
+} from "$lib/shop/backdropHole";
 
 const WIDTH = 1440;
 const HEIGHT = 900;
@@ -90,7 +96,7 @@ describe("backdropCardOrbit", () => {
 			const orbit = backdropCardOrbit(index, WIDTH, HEIGHT);
 			const distances: number[] = [];
 			for (const time of sampleTimes) {
-				const motion = backdropCardMotion(index, time, WIDTH, HEIGHT);
+				const motion = backdropCardMotion(index, time, WIDTH, HEIGHT, false);
 				const pole = backdropPoles(time, WIDTH, HEIGHT)[orbit.poleIndex];
 				const dx = motion.x - pole.x;
 				const dy = motion.y - pole.y;
@@ -104,6 +110,22 @@ describe("backdropCardOrbit", () => {
 				expect(distance).toBeLessThanOrEqual(orbit.major * 1.01);
 				expect(Math.abs(distance - mean) / mean).toBeLessThanOrEqual(0.13);
 			}
+		}
+	});
+
+	it("bends cards toward the hole with a bounded pull", () => {
+		for (const index of [0, 3, 7]) {
+			const free = backdropCardMotion(index, 6, WIDTH, HEIGHT, false);
+			const bent = backdropCardMotion(index, 6, WIDTH, HEIGHT);
+			const hole = backdropHoleState(6, WIDTH, HEIGHT);
+			const displacement = Math.hypot(bent.x - free.x, bent.y - free.y);
+			const radius = SHORT_SIDE * BACKDROP_HOLE_PULL_RADIUS_SHARE;
+			const maximum =
+				backdropHolePull(radius * BACKDROP_HOLE_CORE_SHARE, SHORT_SIDE) * Math.hypot(1, 0.2);
+			expect(displacement).toBeLessThanOrEqual(maximum + 1e-9);
+			expect(Math.hypot(hole.x - bent.x, hole.y - bent.y)).toBeLessThanOrEqual(
+				Math.hypot(hole.x - free.x, hole.y - free.y) + 1e-9
+			);
 		}
 	});
 
@@ -143,18 +165,20 @@ describe("backdropCardMotion", () => {
 	});
 
 	it("never jumps or stops between 30 fps samples", () => {
-		let previousPosition: { x: number; y: number } | null = null;
-		let previousAngle: number | null = null;
-		for (let frame = 0; frame <= 30 * 20; frame += 1) {
-			const motion = backdropCardMotion(0, frame / 30, WIDTH, HEIGHT);
-			if (previousPosition && previousAngle !== null) {
-				const step = Math.hypot(motion.x - previousPosition.x, motion.y - previousPosition.y);
-				expect(step).toBeGreaterThan(0);
-				expect(step).toBeLessThan(20);
-				expect(Math.abs(angleDelta(previousAngle, motion.angle))).toBeLessThan(0.1);
+		for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
+			let previousPosition: { x: number; y: number } | null = null;
+			let previousAngle: number | null = null;
+			for (let frame = 0; frame <= 30 * 60; frame += 1) {
+				const motion = backdropCardMotion(index, frame / 30, WIDTH, HEIGHT);
+				if (previousPosition && previousAngle !== null) {
+					const step = Math.hypot(motion.x - previousPosition.x, motion.y - previousPosition.y);
+					expect(step).toBeGreaterThan(0);
+					expect(step).toBeLessThan(20);
+					expect(Math.abs(angleDelta(previousAngle, motion.angle))).toBeLessThan(0.1);
+				}
+				previousPosition = { x: motion.x, y: motion.y };
+				previousAngle = motion.angle;
 			}
-			previousPosition = { x: motion.x, y: motion.y };
-			previousAngle = motion.angle;
 		}
 	});
 });

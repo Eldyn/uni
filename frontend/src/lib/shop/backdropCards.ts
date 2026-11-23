@@ -9,6 +9,11 @@
 
 import { BACKDROP_FACE_CELL_ASPECT, BACKDROP_FACE_DEFAULT_COUNT } from "$lib/shop/cardFaceAtlas";
 import { BACKDROP_MAX_FPS } from "$lib/shop/backdropTiming";
+import {
+	BACKDROP_HOLE_SWIRL_SHARE,
+	backdropHolePull,
+	backdropHoleState
+} from "$lib/shop/backdropHole";
 
 /** Cards drawn at once. Must match the shader's CARD_COUNT. */
 export const BACKDROP_CARD_COUNT = 11;
@@ -308,7 +313,8 @@ export function backdropCardMotion(
 	index: number,
 	timeSeconds: number,
 	widthPx: number,
-	heightPx: number
+	heightPx: number,
+	attraction = true
 ): BackdropCardMotion {
 	const { width, height } = numericSize(widthPx, heightPx);
 	const time = Number.isFinite(timeSeconds) ? timeSeconds : 0;
@@ -324,9 +330,24 @@ export function backdropCardMotion(
 	const tangent = Math.atan2(vyOrbit, vxOrbit);
 	const wobblePhase = orbit.wobblePhase + (TAU * time) / orbit.wobblePeriod;
 
+	let x = pole.x + orbit.major * cos;
+	let y = pole.y + orbit.minor * sin;
+	if (attraction) {
+		const hole = backdropHoleState(time, width, height);
+		const dx = hole.x - x;
+		const dy = hole.y - y;
+		const distance = Math.hypot(dx, dy);
+		if (distance > 0.001) {
+			const pull = backdropHolePull(distance, Math.min(width, height));
+			const swirl = pull * BACKDROP_HOLE_SWIRL_SHARE * orbit.direction;
+			x += (dx / distance) * pull - (dy / distance) * swirl;
+			y += (dy / distance) * pull + (dx / distance) * swirl;
+		}
+	}
+
 	return {
-		x: pole.x + orbit.major * cos,
-		y: pole.y + orbit.minor * sin,
+		x,
+		y,
 		vx: vxOrbit + pole.vx,
 		vy: vyOrbit + pole.vy,
 		angle: tangent + orbit.wobbleAmplitude * Math.sin(wobblePhase),

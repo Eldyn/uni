@@ -11,6 +11,7 @@ import {
 	faceAtlasCellCount,
 	loadCardFaceAtlas
 } from "$lib/shop/cardFaceAtlas";
+import { HOME_BACKGROUND_BASE_HEX } from "$lib/shaders/homePalette";
 
 interface FakeImageInstance {
 	onload: (() => void) | null;
@@ -192,6 +193,53 @@ describe("cardFaceAtlas", () => {
 
 		expect(handle.mask).toBe(((1 << BACKDROP_FACE_FALLBACK_COUNT) - 1) & ~(1 << 4));
 		expect(handle.ready).toBe(true);
+	});
+
+	it("fills enclosed face holes so the back shares the front silhouette", () => {
+		const images = stubImages();
+		const fake = fakeContext();
+		const width = 86;
+		const height = 120;
+		const data = new Uint8ClampedArray(width * height * 4);
+		for (let index = 0; index < width * height; index += 1) {
+			data[index * 4] = 44;
+			data[index * 4 + 1] = 53;
+			data[index * 4 + 2] = 77;
+			data[index * 4 + 3] = 255;
+		}
+		// A transparent margin and one enclosed glyph hole.
+		for (let row = 0; row < height; row += 1) data[row * width * 4 + 3] = 0;
+		for (let column = 40; column <= 41; column += 1) {
+			for (let row = 40; row <= 41; row += 1) {
+				data[(row * width + column) * 4 + 3] = 0;
+			}
+		}
+		const imageData = { width, height, data } as ImageData;
+		const context = {
+			drawImage: vi.fn(),
+			getImageData: vi.fn(() => imageData),
+			putImageData: vi.fn()
+		} as unknown as CanvasRenderingContext2D;
+		const canvas = {
+			width: 0,
+			height: 0,
+			getContext: vi.fn(() => context)
+		} as unknown as HTMLCanvasElement;
+
+		loadCardFaceAtlas(fake.gl, () => {}, { makeCanvas: () => canvas });
+		images[0].onload?.();
+
+		const base = [
+			(HOME_BACKGROUND_BASE_HEX >> 16) & 255,
+			(HOME_BACKGROUND_BASE_HEX >> 8) & 255,
+			HOME_BACKGROUND_BASE_HEX & 255
+		];
+		const holeIndex = (40 * width + 40) * 4;
+		expect(Array.from(data.slice(holeIndex, holeIndex + 4))).toEqual([...base, 255]);
+		// The exterior margin stays transparent.
+		expect(data[3]).toBe(0);
+		expect(context.putImageData).toHaveBeenCalled();
+		expect(fake.texImage2D.mock.calls.some((call) => call[5] === canvas)).toBe(true);
 	});
 
 	it("derives a custom atlas count from its dimensions", () => {

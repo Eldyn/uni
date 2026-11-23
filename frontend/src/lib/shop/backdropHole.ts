@@ -10,6 +10,8 @@
  * in the palette). The owner can point this at another grayscale/alpha or
  * palette sprite later.
  */
+const TAU = Math.PI * 2;
+
 export const BACKDROP_HOLE_URL = "/assets/cards/backdrop/black_hole.png";
 
 /** The focal card is a card back, so it keeps the 43:60 card aspect. */
@@ -24,6 +26,33 @@ export const BACKDROP_HOLE_HEIGHT_SHARE = 0.2;
 
 /** Slow in-plane rotation, in radians per second. */
 export const BACKDROP_HOLE_SPIN_RAD_S = 0.1;
+
+/** Lissajous drift around the anchor, as a share of width/height. */
+export const BACKDROP_HOLE_DRIFT_X_SHARE = 0.035;
+export const BACKDROP_HOLE_DRIFT_Y_SHARE = 0.03;
+export const BACKDROP_HOLE_DRIFT_PERIOD_X_S = 31;
+export const BACKDROP_HOLE_DRIFT_PERIOD_Y_S = 43;
+
+/** Attraction: maximum pull and falloff radius, as shares of the short side. */
+export const BACKDROP_HOLE_PULL_SHARE = 0.022;
+export const BACKDROP_HOLE_PULL_RADIUS_SHARE = 0.16;
+export const BACKDROP_HOLE_SWIRL_SHARE = 0.2;
+/** Share of the falloff radius where the pull eases back to zero. */
+export const BACKDROP_HOLE_CORE_SHARE = 0.25;
+
+/**
+ * Bounded radial pull toward the hole, in device px. It rises with proximity,
+ * eases to zero inside the core (no direction flip at the centre, no
+ * singularity), and is half the maximum at the falloff radius.
+ */
+export function backdropHolePull(distancePx: number, shortSidePx: number): number {
+	const amplitude = shortSidePx * BACKDROP_HOLE_PULL_SHARE;
+	const radius = Math.max(shortSidePx * BACKDROP_HOLE_PULL_RADIUS_SHARE, 1);
+	const core = radius * BACKDROP_HOLE_CORE_SHARE;
+	const distance = Math.max(distancePx, 0);
+	const ease = distance >= core ? 1 : (distance / core) ** 2 * (3 - (2 * distance) / core);
+	return (amplitude * ease) / (1 + (distance / radius) ** 2);
+}
 
 /** One full glow pulse, in seconds. */
 export const BACKDROP_HOLE_PULSE_PERIOD_S = 3.2;
@@ -73,9 +102,18 @@ export function backdropHoleState(
 			BACKDROP_HOLE_PHASES) %
 		BACKDROP_HOLE_PHASES;
 
+	const driftX =
+		width *
+		BACKDROP_HOLE_DRIFT_X_SHARE *
+		Math.sin((TAU * time) / BACKDROP_HOLE_DRIFT_PERIOD_X_S + 0.6);
+	const driftY =
+		height *
+		BACKDROP_HOLE_DRIFT_Y_SHARE *
+		Math.sin((TAU * time) / BACKDROP_HOLE_DRIFT_PERIOD_Y_S + 2.0);
+
 	return {
-		x: width * BACKDROP_HOLE_ANCHOR_X_SHARE,
-		y: height * BACKDROP_HOLE_ANCHOR_Y_SHARE,
+		x: width * BACKDROP_HOLE_ANCHOR_X_SHARE + driftX,
+		y: height * BACKDROP_HOLE_ANCHOR_Y_SHARE + driftY,
 		halfWidth,
 		halfHeight,
 		cos: Math.cos(angle),

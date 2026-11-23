@@ -111,7 +111,7 @@ describe("backdrop fragment source", () => {
 		);
 	});
 
-	it("draws thin wavy dithered field lines", () => {
+	it("draws wavy dithered field lines a few pixels wide", () => {
 		expect(source).toContain("float fieldLineShare(vec2 pixel) {");
 		expect(source).toContain("for (int index = 0; index < FIELD_LINE_COUNT; index++) {");
 		expect(source).toContain("float angle = atan(q.y, q.x);");
@@ -120,7 +120,9 @@ describe("backdrop fragment source", () => {
 		);
 		expect(source).toContain("float gap = abs(level) / max(length(gradient), 0.0001);");
 		expect(source).toContain("(1.0 - step(FIELD_LINE_WIDTH, gap)) * uFieldLineShare");
-		expect(shaderConstant("FIELD_LINE_WIDTH")).toBeLessThanOrEqual(1);
+		const width = shaderConstant("FIELD_LINE_WIDTH");
+		expect(width).toBeGreaterThanOrEqual(2.5);
+		expect(width).toBeLessThanOrEqual(3);
 	});
 
 	it("draws a broad diffuse dithered glow, not rings", () => {
@@ -158,14 +160,26 @@ describe("backdrop fragment source", () => {
 	it("falls back per face and for the back", () => {
 		expect(source).toContain("bool faceReady(int face) {");
 		expect(source).toContain("((uFaceMask >> face) & 1) == 1");
-		expect(source).toContain("if (uHasCardBack > 0.5) return backInk(point, halfSize);");
+		expect(source).toContain("return vec2(silhouetteCoverage(point, halfSize), 1.0);");
+		expect(source).toContain(
+			"return vec2(silhouetteCoverage(point, halfSize), proceduralBackHint(point, halfSize));"
+		);
 		expect(source).toContain("if (uHasHole > 0.5) {");
 	});
 
-	it("keeps the field lines and glow out of card rectangles", () => {
-		expect(source).toContain("rectCovered = 1.0;");
-		expect(source).toContain("fieldLineShare(pixel) * (1.0 - rectCovered) * (1.0 - uShade)");
-		expect(source).toContain("holeGlowT(pixel) * (1.0 - rectCovered)");
+	it("masks the back by the front silhouette, not its own rectangle", () => {
+		expect(source).toContain("float faceAlpha(vec2 point, vec2 halfSize, int face) {");
+		expect(source).toContain(
+			"? faceAlpha(point, halfSize, face)\n\t\t: silhouetteCoverage(point, halfSize);"
+		);
+		expect(source).toContain("return vec2(coverage, coverage * hint);");
+	});
+
+	it("suppresses the glow and lines only on opaque card pixels", () => {
+		expect(source).toContain("opaqueCovered = max(opaqueCovered, solidCovered);");
+		expect(source).toContain("fieldLineShare(pixel) * (1.0 - opaqueCovered) * (1.0 - uShade)");
+		expect(source).toContain("holeGlowT(pixel) * (1.0 - opaqueCovered)");
+		expect(source).not.toContain("rectCovered");
 	});
 
 	it("always writes exactly one palette color at alpha 1", () => {

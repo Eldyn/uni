@@ -148,6 +148,70 @@ export function loadCardFaceAtlas(
 
 	if (!texture) return handle;
 
+	/**
+	 * Fill the transparent holes enclosed by the painted card (the glyph
+	 * cutouts and the inner frame gap) with the base colour, so the cell alpha
+	 * becomes the outer card silhouette. The exterior margin and corner
+	 * notches stay transparent. The back samples this alpha to share the front
+	 * silhouette and let the glow through the same corner cutouts.
+	 */
+	const fillCellSilhouette = (
+		canvas: HTMLCanvasElement,
+		x: number,
+		width: number,
+		height: number
+	): void => {
+		const context = canvas.getContext("2d");
+		if (!context) return;
+		let image: ImageData;
+		try {
+			image = context.getImageData(x, 0, width, height);
+		} catch {
+			// WARN: an unreadable canvas keeps the source alpha; the backdrop still runs.
+			return;
+		}
+		const data = image.data;
+		const total = width * height;
+		const exterior = new Uint8Array(total);
+		const queue: number[] = [];
+		const visit = (index: number): void => {
+			if (exterior[index] || data[index * 4 + 3] >= 128) return;
+			exterior[index] = 1;
+			queue.push(index);
+		};
+		for (let column = 0; column < width; column += 1) {
+			visit(column);
+			visit((height - 1) * width + column);
+		}
+		for (let row = 0; row < height; row += 1) {
+			visit(row * width);
+			visit(row * width + width - 1);
+		}
+		while (queue.length > 0) {
+			const index = queue.pop() as number;
+			const column = index % width;
+			const row = Math.floor(index / width);
+			if (column > 0) visit(index - 1);
+			if (column < width - 1) visit(index + 1);
+			if (row > 0) visit(index - width);
+			if (row < height - 1) visit(index + width);
+		}
+		const base = [
+			(HOME_BACKGROUND_BASE_HEX >> 16) & 255,
+			(HOME_BACKGROUND_BASE_HEX >> 8) & 255,
+			HOME_BACKGROUND_BASE_HEX & 255
+		];
+		for (let index = 0; index < total; index += 1) {
+			if (!exterior[index] && data[index * 4 + 3] < 128) {
+				data[index * 4] = base[0];
+				data[index * 4 + 1] = base[1];
+				data[index * 4 + 2] = base[2];
+				data[index * 4 + 3] = 255;
+			}
+		}
+		context.putImageData(image, x, 0);
+	};
+
 	/** The runtime fallback is grayscale; paint it in the two home colours. */
 	const quantizePalette = (canvas: HTMLCanvasElement, x: number, width: number): void => {
 		const context = canvas.getContext("2d");
@@ -208,6 +272,7 @@ export function loadCardFaceAtlas(
 				const cellX = face * BACKDROP_FACE_CELL_WIDTH;
 				context.drawImage(image, cellX, 0);
 				quantizePalette(canvas, cellX, BACKDROP_FACE_CELL_WIDTH);
+				fillCellSilhouette(canvas, cellX, BACKDROP_FACE_CELL_WIDTH, canvas.height);
 				mask |= 1 << face;
 				upload(canvas);
 				onReady();
@@ -233,7 +298,26 @@ export function loadCardFaceAtlas(
 				}
 				count = cells;
 				uvRect = BACKDROP_FACE_FULL_UV;
-				upload(atlas);
+				const cellWidth = atlas.width / cells;
+				const processed = makeCanvas();
+				if (processed) {
+					processed.width = atlas.width;
+					processed.height = atlas.height;
+					const processedContext = processed.getContext("2d");
+					if (processedContext) {
+						processedContext.drawImage(atlas, 0, 0);
+						for (let face = 0; face < count; face += 1) {
+							const x = Math.round(face * cellWidth);
+							const width = Math.round((face + 1) * cellWidth) - x;
+							fillCellSilhouette(processed, x, width, atlas.height);
+						}
+						upload(processed);
+					} else {
+						upload(atlas);
+					}
+				} else {
+					upload(atlas);
+				}
 				mask = (1 << count) - 1;
 				onReady();
 			};
