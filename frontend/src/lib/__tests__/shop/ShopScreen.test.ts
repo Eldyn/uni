@@ -2010,6 +2010,15 @@ describe("ShopScreen nav context", () => {
 		expect(screen.getByRole("heading", { level: 2, name: "Sale" })).toBeInTheDocument();
 	});
 
+	it("lifts the pane above the shell bar while a preview is fullscreen", () => {
+		// INFO: the pane is its own stacking context, so a fullscreen overlay's
+		// higher z-index is still capped under the shell top bar and its close
+		// control cannot be reached. The pane lifts only while one is open.
+		expect(shopSource).toMatch(
+			/\.shop-screen:has\(:global\(\.is-fullscreen\)\)\s+\.shop-main\s*\{[^}]*z-index:\s*300/
+		);
+	});
+
 	it("clears the nav context on unmount", () => {
 		const { unmount } = render(ShopScreen);
 		flushSync();
