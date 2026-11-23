@@ -12,11 +12,13 @@ import { storeAvatar } from "$stores/avatar.svelte";
 import { storeCatalog } from "$stores/catalog.svelte";
 import { chatStore } from "$stores/chat.svelte";
 import { storeCosmetics } from "$stores/cosmetics.svelte";
+import { storeDecks } from "$stores/decksStore.svelte";
 import { storeLobby } from "$stores/lobby.svelte";
 import { storeGame } from "$stores/game.svelte";
 import { storeNavigation } from "$stores/navigation.svelte";
 import { storeShop } from "$stores/shop.svelte";
 import { storeStats } from "$stores/stats.svelte";
+import { storeWorkshop } from "$stores/workshopStore.svelte";
 import type { SessionStore } from "$stores/sessionStore";
 
 const sessionStores: SessionStore[] = [
@@ -27,7 +29,9 @@ const sessionStores: SessionStore[] = [
 	storeAvatar,
 	storeCosmetics,
 	storeShop,
-	storeCatalog
+	storeCatalog,
+	storeWorkshop,
+	storeDecks
 ];
 
 let installed = false;
