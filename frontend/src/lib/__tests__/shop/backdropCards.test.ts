@@ -1,9 +1,19 @@
 import { describe, it, expect } from "vitest";
 import {
 	BACKDROP_CARD_COUNT,
-	BACKDROP_FLOW_CURVE_MAX_SHARE,
+	BACKDROP_FLOW_WOBBLE_MAX_RAD,
+	BACKDROP_ORBIT_MINOR_MIN_RATIO,
+	BACKDROP_ORBIT_SPEED_MAX_SHARE,
+	BACKDROP_ORBIT_SPEED_MIN_SHARE,
+	BACKDROP_POLE_COUNT,
+	BACKDROP_TRAIL_SAMPLES,
 	backdropCardFace,
+	backdropCardMotion,
+	backdropCardOrbit,
 	backdropCardPoses,
+	backdropPoles,
+	backdropTrailPoses,
+	backdropWrapMargin,
 	wrapCard
 } from "$lib/shop/backdropCards";
 import { BACKDROP_FACE_COUNT } from "$lib/shop/cardFaceAtlas";
@@ -12,79 +22,137 @@ const WIDTH = 1440;
 const HEIGHT = 900;
 const SHORT_SIDE = Math.min(WIDTH, HEIGHT);
 
-function maxHalfDiagonal(size: Float32Array): number {
-	let largest = 0;
-	for (let index = 0; index < size.length; index += 4) {
-		largest = Math.max(largest, Math.hypot(size[index], size[index + 1]));
-	}
-	return largest;
+function angleDelta(first: number, second: number): number {
+	return Math.atan2(Math.sin(second - first), Math.cos(second - first));
 }
 
-/** Unwraps a wrapped series so a torus jump becomes a continuous step. */
-function unwrapSeries(values: number[], span: number): number[] {
-	const result = [values[0]];
-	for (let index = 1; index < values.length; index += 1) {
-		let value = values[index];
-		while (value - result[index - 1] > span / 2) value -= span;
-		while (value - result[index - 1] < -span / 2) value += span;
-		result.push(value);
-	}
-	return result;
+function orbitDistance(index: number, time: number): number {
+	const orbit = backdropCardOrbit(index, WIDTH, HEIGHT);
+	const motion = backdropCardMotion(index, time, WIDTH, HEIGHT);
+	const pole = backdropPoles(time, WIDTH, HEIGHT)[orbit.poleIndex];
+	return Math.hypot(motion.x - pole.x, motion.y - pole.y);
 }
 
-/** Least-squares travel direction and the largest perpendicular residual. */
-function fitLane(series: { x: number; y: number }[]): {
-	angle: number;
-	residual: number;
-} {
-	const count = series.length;
-	const meanX = series.reduce((sum, point) => sum + point.x, 0) / count;
-	const meanY = series.reduce((sum, point) => sum + point.y, 0) / count;
-	let sxx = 0;
-	let syy = 0;
-	let sxy = 0;
-	for (const point of series) {
-		const dx = point.x - meanX;
-		const dy = point.y - meanY;
-		sxx += dx * dx;
-		syy += dy * dy;
-		sxy += dx * dy;
-	}
-	const angle = 0.5 * Math.atan2(2 * sxy, sxx - syy);
-	const alongX = Math.cos(angle);
-	const alongY = Math.sin(angle);
-	let residual = 0;
-	for (const point of series) {
-		const dx = point.x - meanX;
-		const dy = point.y - meanY;
-		residual = Math.max(residual, Math.abs(dx * alongY - dy * alongX));
-	}
-	return { angle, residual };
-}
+describe("magnetic poles", () => {
+	it("places a deterministic set of poles", () => {
+		const first = backdropPoles(5.5, WIDTH, HEIGHT);
+		expect(first).toHaveLength(BACKDROP_POLE_COUNT);
+		expect(first).toEqual(backdropPoles(5.5, WIDTH, HEIGHT));
+		for (const pole of first) {
+			expect(Number.isFinite(pole.x)).toBe(true);
+			expect(Number.isFinite(pole.y)).toBe(true);
+			expect(pole.x).toBeGreaterThan(-WIDTH * 0.1);
+			expect(pole.x).toBeLessThan(WIDTH * 1.1);
+			expect(pole.y).toBeGreaterThan(-HEIGHT * 0.1);
+			expect(pole.y).toBeLessThan(HEIGHT * 1.1);
+		}
+	});
 
-function laneFor(index: number, fromSeconds: number, toSeconds: number) {
-	const margin = maxHalfDiagonal(backdropCardPoses(0, WIDTH, HEIGHT).size) + 8;
-	const spanX = WIDTH + margin * 2;
-	const spanY = HEIGHT + margin * 2;
-	const points: { x: number; y: number }[] = [];
-	const step = 0.25;
-	for (let time = fromSeconds; time <= toSeconds; time += step) {
-		const poses = backdropCardPoses(time, WIDTH, HEIGHT);
-		points.push({
-			x: poses.cards[index * 4],
-			y: poses.cards[index * 4 + 1]
-		});
-	}
-	const xs = unwrapSeries(
-		points.map((point) => point.x),
-		spanX
-	);
-	const ys = unwrapSeries(
-		points.map((point) => point.y),
-		spanY
-	);
-	return fitLane(xs.map((x, position) => ({ x, y: ys[position] })));
-}
+	it("drifts the poles slowly without jumps", () => {
+		const early = backdropPoles(0, WIDTH, HEIGHT);
+		const late = backdropPoles(1, WIDTH, HEIGHT);
+		for (let index = 0; index < BACKDROP_POLE_COUNT; index += 1) {
+			const step = Math.hypot(late[index].x - early[index].x, late[index].y - early[index].y);
+			expect(step).toBeGreaterThan(0);
+			expect(step).toBeLessThan(SHORT_SIDE * 0.02);
+		}
+	});
+});
+
+describe("backdropCardOrbit", () => {
+	it("gives every card a wide, mildly elliptical orbit", () => {
+		for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
+			const orbit = backdropCardOrbit(index, WIDTH, HEIGHT);
+			expect(orbit.major).toBeGreaterThan(orbit.minor);
+			expect(orbit.minor / orbit.major).toBeGreaterThanOrEqual(
+				BACKDROP_ORBIT_MINOR_MIN_RATIO - 1e-12
+			);
+			expect(orbit.major / SHORT_SIDE).toBeGreaterThanOrEqual(0.42);
+			expect(orbit.speed / SHORT_SIDE).toBeGreaterThanOrEqual(
+				BACKDROP_ORBIT_SPEED_MIN_SHARE - 1e-12
+			);
+			expect(orbit.speed / SHORT_SIDE).toBeLessThanOrEqual(BACKDROP_ORBIT_SPEED_MAX_SHARE + 1e-12);
+		}
+	});
+
+	it("is deterministic per card", () => {
+		expect(backdropCardOrbit(3, WIDTH, HEIGHT)).toEqual(backdropCardOrbit(3, WIDTH, HEIGHT));
+	});
+
+	it("keeps each card on its ellipse at a near-constant pole distance", () => {
+		const sampleTimes = [0, 3, 7, 15, 24];
+		for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
+			const orbit = backdropCardOrbit(index, WIDTH, HEIGHT);
+			const distances: number[] = [];
+			for (const time of sampleTimes) {
+				const motion = backdropCardMotion(index, time, WIDTH, HEIGHT);
+				const pole = backdropPoles(time, WIDTH, HEIGHT)[orbit.poleIndex];
+				const dx = motion.x - pole.x;
+				const dy = motion.y - pole.y;
+				const normalized = (dx / orbit.major) ** 2 + (dy / orbit.minor) ** 2;
+				expect(normalized).toBeCloseTo(1, 6);
+				distances.push(Math.hypot(dx, dy));
+			}
+			const mean = distances.reduce((sum, value) => sum + value, 0) / distances.length;
+			for (const distance of distances) {
+				expect(distance).toBeGreaterThanOrEqual(orbit.minor * 0.99);
+				expect(distance).toBeLessThanOrEqual(orbit.major * 1.01);
+				expect(Math.abs(distance - mean) / mean).toBeLessThanOrEqual(0.13);
+			}
+		}
+	});
+
+	it("moves every card at the new magnetic-field speed", () => {
+		for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
+			for (const time of [1, 5, 9, 13]) {
+				const motion = backdropCardMotion(index, time, WIDTH, HEIGHT);
+				const speed = Math.hypot(motion.vx, motion.vy) / SHORT_SIDE;
+				expect(speed).toBeGreaterThan(0.05);
+				expect(speed).toBeLessThan(0.18);
+			}
+			const orbit = backdropCardOrbit(index, WIDTH, HEIGHT);
+			expect(orbit.speed / SHORT_SIDE).toBeGreaterThanOrEqual(
+				BACKDROP_ORBIT_SPEED_MIN_SHARE - 1e-12
+			);
+		}
+	});
+});
+
+describe("backdropCardMotion", () => {
+	it("is deterministic and finite", () => {
+		const first = backdropCardMotion(3, 12, WIDTH, HEIGHT);
+		expect(first).toEqual(backdropCardMotion(3, 12, WIDTH, HEIGHT));
+		for (const value of Object.values(first)) expect(Number.isFinite(value)).toBe(true);
+	});
+
+	it("follows the arc tangent with only the small wobble", () => {
+		for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
+			const orbit = backdropCardOrbit(index, WIDTH, HEIGHT);
+			const motion = backdropCardMotion(index, 5.5, WIDTH, HEIGHT);
+			const pole = backdropPoles(5.5, WIDTH, HEIGHT)[orbit.poleIndex];
+			const tangent = Math.atan2(motion.vy - pole.vy, motion.vx - pole.vx);
+			expect(Math.abs(angleDelta(tangent, motion.angle))).toBeLessThanOrEqual(
+				BACKDROP_FLOW_WOBBLE_MAX_RAD + 1e-9
+			);
+		}
+	});
+
+	it("never jumps or stops between 12 fps samples", () => {
+		let previousPosition: { x: number; y: number } | null = null;
+		let previousAngle: number | null = null;
+		for (let frame = 0; frame <= 12 * 20; frame += 1) {
+			const motion = backdropCardMotion(0, frame / 12, WIDTH, HEIGHT);
+			if (previousPosition && previousAngle !== null) {
+				const step = Math.hypot(motion.x - previousPosition.x, motion.y - previousPosition.y);
+				expect(step).toBeGreaterThan(0);
+				expect(step).toBeLessThan(20);
+				expect(Math.abs(angleDelta(previousAngle, motion.angle))).toBeLessThan(0.1);
+			}
+			previousPosition = { x: motion.x, y: motion.y };
+			previousAngle = motion.angle;
+		}
+	});
+});
 
 describe("backdropCardPoses", () => {
 	it("returns one pose per card", () => {
@@ -100,17 +168,23 @@ describe("backdropCardPoses", () => {
 		);
 	});
 
-	it("keeps every value finite", () => {
-		for (const time of [0, 12, 60, 600]) {
+	it("wraps the analytic position onto the pane", () => {
+		const margin = backdropWrapMargin(WIDTH, HEIGHT);
+		for (const time of [0, 12, 60]) {
 			const poses = backdropCardPoses(time, WIDTH, HEIGHT);
-			for (const value of [...poses.cards, ...poses.motion, ...poses.size]) {
-				expect(Number.isFinite(value)).toBe(true);
+			for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
+				const motion = backdropCardMotion(index, time, WIDTH, HEIGHT);
+				expect(poses.cards[index * 4]).toBeCloseTo(wrapCard(motion.x, -margin, WIDTH + margin), 2);
+				expect(poses.cards[index * 4 + 1]).toBeCloseTo(
+					wrapCard(motion.y, -margin, HEIGHT + margin),
+					2
+				);
 			}
 		}
 	});
 
-	it("wraps a drifting card outside the pane before it reappears", () => {
-		const margin = maxHalfDiagonal(backdropCardPoses(0, WIDTH, HEIGHT).size) + 8;
+	it("keeps every wrapped centre in the torus", () => {
+		const margin = backdropWrapMargin(WIDTH, HEIGHT);
 		for (const time of [0, 60, 600, 3600]) {
 			const poses = backdropCardPoses(time, WIDTH, HEIGHT);
 			for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
@@ -124,41 +198,16 @@ describe("backdropCardPoses", () => {
 		}
 	});
 
-	it("travels straight-ish lanes with a bounded lateral curve", () => {
-		const bound = BACKDROP_FLOW_CURVE_MAX_SHARE * SHORT_SIDE + 1.5;
-		for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
-			const lane = laneFor(index, 0, 18);
-			expect(lane.residual).toBeLessThanOrEqual(bound);
-		}
-		const first = laneFor(0, 0, 40);
-		expect(first.residual).toBeGreaterThan(0.3);
-	});
-
-	it("keeps one travel direction per card over time", () => {
-		const early = laneFor(0, 0, 20).angle;
-		const late = laneFor(0, 20, 40).angle;
-		const delta = Math.atan2(Math.sin(late - early), Math.cos(late - early));
-		expect(Math.abs(delta)).toBeLessThan(0.02);
-	});
-
-	it("has no angle jumps between consecutive 12 fps samples", () => {
-		let previous: number | null = null;
-		let travelled = 0;
-		for (let frame = 0; frame <= 12 * 30; frame += 1) {
-			const poses = backdropCardPoses(frame / 12, WIDTH, HEIGHT);
-			const angle = Math.atan2(poses.cards[3], poses.cards[2]);
-			if (previous !== null) {
-				const delta = Math.atan2(Math.sin(angle - previous), Math.cos(angle - previous));
-				expect(Math.abs(delta)).toBeLessThan(0.04);
-				travelled += Math.abs(delta);
+	it("keeps every value finite", () => {
+		for (const time of [0, 12, 60, 600]) {
+			const poses = backdropCardPoses(time, WIDTH, HEIGHT);
+			for (const value of [...poses.cards, ...poses.motion, ...poses.size]) {
+				expect(Number.isFinite(value)).toBe(true);
 			}
-			previous = angle;
 		}
-		// INFO: the wobble total is a few radians; a free spin would be far more.
-		expect(travelled).toBeLessThan(8);
 	});
 
-	it("keeps the flip and removes the free spin", () => {
+	it("keeps the independent flip and removes free spin", () => {
 		const poses = backdropCardPoses(0, WIDTH, HEIGHT);
 		const later = backdropCardPoses(1, WIDTH, HEIGHT);
 		const flips = new Set<number>();
@@ -171,7 +220,7 @@ describe("backdropCardPoses", () => {
 		expect(flips.size).toBeGreaterThan(1);
 	});
 
-	it("gives each card a deterministic face value", () => {
+	it("gives each card a deterministic face value per respawn", () => {
 		const faces = new Set<number>();
 		for (let respawn = 0; respawn < 12; respawn += 1) {
 			const face = backdropCardFace(3, respawn);
@@ -219,5 +268,29 @@ describe("backdropCardPoses", () => {
 		expect(wrapCard(-1, 0, 10)).toBe(9);
 		expect(wrapCard(11, 0, 10)).toBe(1);
 		expect(wrapCard(4, 0, 10)).toBe(4);
+	});
+});
+
+describe("backdropTrailPoses", () => {
+	it("samples the same pose function one to four frames back", () => {
+		const trail = backdropTrailPoses(12, WIDTH, HEIGHT);
+		expect(trail).toHaveLength(BACKDROP_TRAIL_SAMPLES * BACKDROP_CARD_COUNT * 4);
+		for (let lag = 1; lag <= BACKDROP_TRAIL_SAMPLES; lag += 1) {
+			const poses = backdropCardPoses(12 - lag / 12, WIDTH, HEIGHT);
+			for (let index = 0; index < BACKDROP_CARD_COUNT; index += 1) {
+				const destination = ((lag - 1) * BACKDROP_CARD_COUNT + index) * 4;
+				const source = index * 4;
+				expect(trail[destination]).toBe(poses.cards[source]);
+				expect(trail[destination + 1]).toBe(poses.cards[source + 1]);
+				expect(trail[destination + 2]).toBe(poses.cards[source + 2]);
+				expect(trail[destination + 3]).toBe(poses.cards[source + 3]);
+			}
+		}
+	});
+
+	it("keeps the samples distinct", () => {
+		const trail = backdropTrailPoses(12, WIDTH, HEIGHT);
+		const stride = BACKDROP_CARD_COUNT * 4;
+		expect(trail[0]).not.toBe(trail[stride]);
 	});
 });

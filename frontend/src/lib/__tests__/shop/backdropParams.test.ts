@@ -56,14 +56,16 @@ describe("backdropUniforms", () => {
 		expect(backdropUniforms(0.45).shade).toBe(0.45);
 	});
 
-	it("makes a higher dim fainter on the cards", () => {
-		const faceLight = Number(
-			BACKDROP_FRAGMENT_SOURCE.match(/const float FACE_LIGHT = ([0-9.]+);/)?.[1]
+	it("fades only the motion trail as the dim share rises", () => {
+		const maxTrail = Number(
+			BACKDROP_FRAGMENT_SOURCE.match(/const float MAX_TRAIL_SHARE = ([0-9.]+);/)?.[1]
 		);
-		const faceShare = (dim: number) => faceLight * (1 - backdropUniforms(dim).shade);
-		expect(faceShare(0)).toBeGreaterThan(faceShare(0.15));
-		expect(faceShare(0.15)).toBeGreaterThan(faceShare(0.45));
-		expect(faceShare(0.45)).toBeGreaterThan(0);
+		const trailShare = (dim: number) => maxTrail * (1 - backdropUniforms(dim).shade);
+		expect(trailShare(0)).toBeGreaterThan(trailShare(0.15));
+		expect(trailShare(0.15)).toBeGreaterThan(trailShare(0.45));
+		expect(trailShare(0.45)).toBeGreaterThan(0);
+		expect(BACKDROP_FRAGMENT_SOURCE).toContain("trailShare * (1.0 - uShade)");
+		expect(BACKDROP_FRAGMENT_SOURCE).not.toMatch(/solidHint\s*\*\s*\(1\.0 - uShade\)/);
 	});
 
 	it("clamps the shade to the maximum dark share", () => {

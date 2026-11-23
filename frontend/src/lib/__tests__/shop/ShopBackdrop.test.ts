@@ -8,7 +8,7 @@ import { cleanup, render } from "@testing-library/svelte";
 import { flushSync } from "svelte";
 import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 import backdropSource from "../../components/shop/ShopBackdrop.svelte?raw";
-import { backdropCardPoses } from "$lib/shop/backdropCards";
+import { backdropCardPoses, backdropTrailPoses } from "$lib/shop/backdropCards";
 import { BACKDROP_STILL_TIME_S } from "$lib/shop/backdropTiming";
 
 /** The body of a top-level function in the component source. */
@@ -272,6 +272,9 @@ describe("ShopBackdrop", () => {
 		expect(Array.from(vectorValues(fake.uniform4fv, "uCards[0]") ?? [])).toEqual(
 			Array.from(poses.cards)
 		);
+		const trail = backdropTrailPoses(BACKDROP_STILL_TIME_S, 1440, 900);
+		expect(Array.from(vectorValues(fake.uniform4fv, "uTrail[0]") ?? [])).toEqual(Array.from(trail));
+		expect(uniformValues(fake.uniform1f, "uTrailLimit")).toEqual([270]);
 	});
 
 	it("draws one still frame on a slow-update display", () => {
@@ -323,7 +326,9 @@ describe("ShopBackdrop", () => {
 				"uFaceMask",
 				"uCards[0]",
 				"uCardMotion[0]",
-				"uCardSize[0]"
+				"uCardSize[0]",
+				"uTrail[0]",
+				"uTrailLimit"
 			])
 		);
 		for (const removed of ["uAccent", "uDim", "uPixelSize", "uResolution", "uTime"]) {

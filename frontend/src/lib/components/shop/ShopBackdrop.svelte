@@ -1,20 +1,20 @@
-<!-- The Shop and My Collection backdrop: one WebGL2 canvas that paints cards
-     flowing across the pane in the two home colours, dithered on a 2x2
-     device-pixel grid (the dim prop fades the cards and never the void), with
-     alpha 1.0. Cards travel straight-ish lanes with a slow sway, flip between
-     a face value from the runtime atlas and the normal back sprite, and fade
-     off at every edge. It renders at CSS-pixel resolution up to the capped
-     DPR, so the cost stays bounded. It sits behind the screen, ignores
-     pointer events, draws at most 12 frames per second, stops while the tab
-     is hidden, and draws one still frame under reduced motion or on a
-     slow-update display. It is fixed over the pane's measured rect, so it
-     covers the whole pane at every scroll offset and never paints over the
-     shell chrome. Without WebGL2 the flat base colour of the host is the
-     whole backdrop. -->
+<!-- The Shop and My Collection backdrop: one WebGL2 canvas that paints solid
+     two-tone cards sweeping large arcs around drifting magnetic poles, in the
+     two home colours and alpha 1.0. Only the trailing ghost is dithered (the
+     dim prop fades the trail and never the cards or the void). Cards flip
+     between a face value from the committed atlas and the normal back sprite,
+     and leave the pane fully before they reappear. It renders at CSS-pixel
+     resolution up to the capped DPR, so the cost stays bounded. It sits
+     behind the screen, ignores pointer events, draws at most 12 frames per
+     second, stops while the tab is hidden, and draws one still frame under
+     reduced motion or on a slow-update display. It is fixed over the pane's
+     measured rect, so it covers the whole pane at every scroll offset and
+     never paints over the shell chrome. Without WebGL2 the flat base colour
+     of the host is the whole backdrop. -->
 <script lang="ts">
 	import { onDestroy, onMount } from "svelte";
 	import { BACKDROP_FRAGMENT_SOURCE } from "$lib/shop/backdrop.glsl";
-	import { backdropCardPoses } from "$lib/shop/backdropCards";
+	import { backdropCardPoses, backdropTrailPoses } from "$lib/shop/backdropCards";
 	import { backdropRenderSize, backdropUniforms } from "$lib/shop/backdropParams";
 	import {
 		BACKDROP_STILL_TIME_S,
@@ -59,6 +59,8 @@ void main() {
 		cards: WebGLUniformLocation | null;
 		motion: WebGLUniformLocation | null;
 		size: WebGLUniformLocation | null;
+		trail: WebGLUniformLocation | null;
+		trailLimit: WebGLUniformLocation | null;
 	} | null = null;
 
 	let rafId: number | null = null;
@@ -149,6 +151,7 @@ void main() {
 		if (!gl || !program || !uniforms || !canvas) return;
 		const palette = backdropUniforms(dim);
 		const poses = backdropCardPoses(timeSeconds, canvas.width, canvas.height);
+		const trail = backdropTrailPoses(timeSeconds, canvas.width, canvas.height);
 		gl.useProgram(program);
 		gl.uniform3f(uniforms.base, ...palette.base);
 		gl.uniform3f(uniforms.hint, ...palette.hint);
@@ -158,6 +161,8 @@ void main() {
 		gl.uniform4fv(uniforms.cards, poses.cards);
 		gl.uniform4fv(uniforms.motion, poses.motion);
 		gl.uniform4fv(uniforms.size, poses.size);
+		gl.uniform4fv(uniforms.trail, trail);
+		gl.uniform1f(uniforms.trailLimit, Math.min(canvas.width, canvas.height) * 0.3);
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 		lastDrawSeconds = timeSeconds;
 	}
@@ -264,7 +269,9 @@ void main() {
 				faceMask: context.getUniformLocation(linked, "uFaceMask"),
 				cards: context.getUniformLocation(linked, "uCards[0]"),
 				motion: context.getUniformLocation(linked, "uCardMotion[0]"),
-				size: context.getUniformLocation(linked, "uCardSize[0]")
+				size: context.getUniformLocation(linked, "uCardSize[0]"),
+				trail: context.getUniformLocation(linked, "uTrail[0]"),
+				trailLimit: context.getUniformLocation(linked, "uTrailLimit")
 			};
 			resize(context, target);
 			host?.appendChild(target);
