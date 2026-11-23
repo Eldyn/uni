@@ -1258,70 +1258,79 @@ void LobbyController::HandleList(WsContext ctx, const json& message) {
 void LobbyController::HandleGetMetadata(WsContext ctx, const json& message) {
     std::string request_id = ws::GetOr<std::string>(message, "request_id", "");
 
-    // INFO: Swap: the catalog is now the mod-folder scan
-    //       rather than the legacy in-process RuleRegistry. The base mod
-    //       (`uni`) is always on, so it is not offered as a
-    //       toggleable rule.
+    // INFO: the base mod (`uni`) is always on, so it is never offered as a
+    //       toggleable rule. The rule rows come from the picker catalogue,
+    //       which never stages; only the texts listing below needs a loaded
+    //       official mod.
     json available_rules = json::array();
     json mod_texts = json::array();
     const std::string username =
         ctx.socket_data != nullptr ? ctx.socket_data->username : std::string {};
-    // INFO: the picker lists what this user may use, not only official mods.
-    const std::shared_ptr<const ModsSnapshot> snapshot =
-        UserModsSnapshot(username);
-    const match::modload::LoadResult& loaded = snapshot->Mods();
 
     const uni::avatar::RuleCatalogue& rules =
         uni::avatar::RuleCatalogue::Instance();
     const std::vector<std::string>& official_mods = rules.OfficialMods();
 
+    // INFO: one official lease per process backs the texts listing; Workshop
+    //       texts stay out of it, because retaining their plaintext for a list
+    //       is exactly what the picker must not do.
+    const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
+    const match::modload::LoadResult& loaded = snapshot->Mods();
     if (loaded.fatal()) {
         Logger::Warn("[Lobby] Metadata: mods root unreadable for '", mods_root_,
                      "'");
     } else {
         mod_texts = match::view::DefsBuilder::BuildTextListing(loaded.mods);
-        for (const auto& mod : loaded.mods) {
-            if (match::modload::IsBaseModId(mod.manifest.id)) continue;
+    }
 
-            const std::string& mod_id = mod.manifest.id;
-            const bool official = std::ranges::find(official_mods, mod_id)
-                               != official_mods.end();
-
-            // INFO: an official mod is free for every requester and is never
-            //       sold, so it names no item. Any other mod reports the
-            //       cheapest item that grants it (owned or not), so the client
-            //       can name the shop entry in its ownership hint.
-            bool owned = official;
-            json item = nullptr;
-            if (!official) {
-                int cheapest_price = 0;
-                for (const uni::avatar::RuleSet& rule : rules.All()) {
-                    if (std::ranges::find(rule.mods, mod_id) == rule.mods.end()) {
-                        continue;
-                    }
-                    if (item.is_null() || rule.price < cheapest_price) {
-                        cheapest_price = rule.price;
-                        item = rule.id;
-                    }
-                    if (!owned && economy_ != nullptr && !username.empty()
-                        && economy_->OwnsItem(username, rule.id)) {
-                        owned = true;
-                    }
-                }
-                // INFO: a mod no shop item grants is a Workshop mod. It is
-                //       listed only when the user's union staged it, so it is
-                //       usable as-is.
-                if (item.is_null()) owned = true;
-            }
-
-            available_rules.push_back({
-                {"id",          mod_id},
-                {"label",       mod.manifest.name},
-                {"description", mod.manifest.description},
-                {"owned",       owned},
-                {"item",        std::move(item)}
-            });
+    workshop::WorkshopViewer viewer;
+    std::string key = "anon";
+    if (mod_cache_ != nullptr) {
+        if (const auto resolved = mod_cache_->ViewerFor(username)) {
+            viewer = *resolved;
+            key = std::to_string(viewer.user_id) + ':' + viewer.username;
+        } else if (!username.empty()) {
+            key = "unknown:" + username;
         }
+    }
+    const auto catalog = CatalogFor({viewer}, key);
+    for (const auto& entry : *catalog) {
+        const std::string& mod_id = entry.local_id;
+        if (match::modload::IsBaseModId(mod_id)) continue;
+
+        // INFO: an official mod free to every requester names no item; a sold
+        //       official mod names the cheapest item that grants it. A Workshop
+        //       row is present only because this viewer may use it, so it is
+        //       owned as-is. An unknown official-tree mod is neither.
+        const bool free_official = entry.origin == "official"
+            && std::ranges::find(official_mods, mod_id) != official_mods.end();
+        bool owned = free_official || entry.origin == "workshop";
+        json item = nullptr;
+        if (entry.origin == "official" && !free_official) {
+            int cheapest_price = 0;
+            for (const uni::avatar::RuleSet& rule : rules.All()) {
+                if (std::ranges::find(rule.mods, mod_id) == rule.mods.end()) {
+                    continue;
+                }
+                if (item.is_null() || rule.price < cheapest_price) {
+                    cheapest_price = rule.price;
+                    item = rule.id;
+                }
+                if (!owned && economy_ != nullptr && !username.empty()
+                    && economy_->OwnsItem(username, rule.id)) {
+                    owned = true;
+                }
+            }
+        }
+
+        available_rules.push_back({
+            {"id",          mod_id},
+            {"label",       entry.name},
+            {"description", entry.description},
+            {"origin",      entry.origin},
+            {"owned",       owned},
+            {"item",        std::move(item)}
+        });
     }
 
     auto resp = MakeResponse(ws::ServerAction::kMetadata, request_id);
@@ -1387,13 +1396,14 @@ json LobbyController::ModsReportJson(
     auto relative = [root_prefix](const std::string& raw) {
         std::string path = raw;
         if (path.starts_with("./")) path.erase(0, 2);
-        if (root_prefix.empty() || !path.starts_with(root_prefix)) {
-            return std::string {};
-        }
-        path.erase(0, root_prefix.size());
-        while (!path.empty() && path.front() == '/') path.erase(0, 1);
-        if (path.empty() || path.front() == '/') return std::string {};
-        return path;
+        std::string root(root_prefix);
+        while (!root.empty() && root.back() == '/') root.pop_back();
+        if (root.empty() || path.size() <= root.size()) return std::string {};
+        if (path.compare(0, root.size(), root) != 0) return std::string {};
+        // INFO: the root must end at a separator, or `mods-old/x` would look
+        //       like a child of `mods`.
+        if (path[root.size()] != '/') return std::string {};
+        return path.substr(root.size() + 1);
     };
     auto path_entry = [&relative](const auto& issue) {
         json entry = {{"check", issue.check},
@@ -1566,38 +1576,51 @@ LobbyController::HttpModsSnapshot() const {
     return mods_snapshot_;
 }
 
-std::shared_ptr<const LobbyController::ModsSnapshot>
-LobbyController::UserModsSnapshot(const std::string& username) const {
-    if (mod_cache_ == nullptr) return HttpModsSnapshot();
-    workshop::WorkshopViewer viewer;
-    if (const auto resolved = mod_cache_->ViewerFor(username)) {
-        viewer = *resolved;
+std::shared_ptr<const std::vector<match::modload::ModCatalogEntry>>
+LobbyController::CatalogFor(
+    const std::vector<workshop::WorkshopViewer>& viewers,
+    const std::string& key) const {
+    if (mod_cache_ == nullptr) {
+        // INFO: with the Workshop off the picker is the official scan, which
+        //       is already cached behind the snapshot.
+        const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
+        auto entries =
+            std::make_shared<std::vector<match::modload::ModCatalogEntry>>();
+        entries->reserve(snapshot->Mods().mods.size());
+        for (const auto& mod : snapshot->Mods().mods) {
+            entries->push_back({mod.manifest.id, mod.manifest.id,
+                                mod.manifest.version, "official",
+                                mod.manifest.name, mod.manifest.description});
+        }
+        return entries;
     }
-    auto acquired = mod_cache_->AcquireUnion({viewer}, username, {});
-    if (!acquired) {
-        Logger::Warn("[Lobby] cannot stage the union for '", username, "': ",
-                     acquired.error().message);
-        return HttpModsSnapshot();
+    constexpr auto kTtl = std::chrono::seconds(60);
+    const std::uint64_t generation = mod_cache_->Generation();
+    const auto now = std::chrono::steady_clock::now();
+    {
+        std::lock_guard<std::mutex> guard(catalog_mutex_);
+        const auto found = catalog_cache_.find(key);
+        if (found != catalog_cache_.end()
+            && found->second.generation == generation
+            && now - found->second.built_at < kTtl) {
+            return found->second.entries;
+        }
     }
-    ModsSnapshot built;
-    built.lease = std::move(*acquired);
-    built.built_at = std::chrono::steady_clock::now();
-    return std::make_shared<const ModsSnapshot>(std::move(built));
-}
-
-std::shared_ptr<const LobbyController::ModsSnapshot>
-LobbyController::AnonymousModsSnapshot() const {
-    if (mod_cache_ == nullptr) return HttpModsSnapshot();
-    auto acquired = mod_cache_->AcquireUnion({}, {}, {});
-    if (!acquired) {
-        Logger::Warn("[Lobby] cannot stage the public mod set: ",
-                     acquired.error().message);
-        return HttpModsSnapshot();
+    // INFO: candidates only. Listing must never decrypt, extract, scan or hash
+    //       an asset, and must never hold a private lease.
+    auto entries = std::make_shared<const std::vector<match::modload::ModCatalogEntry>>(
+        mod_cache_->Catalog(viewers));
+    {
+        std::lock_guard<std::mutex> guard(catalog_mutex_);
+        if (catalog_cache_.size() > 128) {
+            std::erase_if(catalog_cache_, [&now, kTtl](const auto& entry) {
+                return now - entry.second.built_at >= kTtl;
+            });
+            if (catalog_cache_.size() > 128) catalog_cache_.clear();
+        }
+        catalog_cache_[key] = CatalogCacheEntry{generation, now, entries};
     }
-    ModsSnapshot built;
-    built.lease = std::move(*acquired);
-    built.built_at = std::chrono::steady_clock::now();
-    return std::make_shared<const ModsSnapshot>(std::move(built));
+    return entries;
 }
 
 void LobbyController::SetModCache(
@@ -1606,14 +1629,18 @@ void LobbyController::SetModCache(
     mod_cache_ = std::move(cache);
     mods_snapshot_.reset();
     default_lease_.reset();
+    std::lock_guard<std::mutex> catalog_guard(catalog_mutex_);
+    catalog_cache_.clear();
 }
 
 match::modload::StagingLease LobbyController::DefaultLease() const {
     std::lock_guard<std::mutex> guard(mods_snapshot_mutex_);
     if (default_lease_) return default_lease_;
     if (mod_cache_ == nullptr) return {};
-    auto acquired =
-        mod_cache_->Acquire({}, mod_cache_->Source().OfficialIds());
+    // INFO: the default lease is the shipped content. Workshop candidates are
+    //       excluded even if one reuses an official local id.
+    auto acquired = mod_cache_->AcquireUnion({}, "", mod_cache_->Source().OfficialIds(),
+                                             /*official_only=*/true);
     if (!acquired) {
         Logger::Error("[Lobby] cannot stage the official mod set: ",
                       acquired.error().message);
@@ -1640,8 +1667,10 @@ std::vector<workshop::WorkshopViewer> LobbyController::LobbyViewers(
     const Lobby& lobby) const {
     std::vector<workshop::WorkshopViewer> viewers;
     if (mod_cache_ == nullptr) return viewers;
+    // INFO: a seated member's own private or draft mod joins the union; a
+    //       spectator's does not.
     for (const LobbyMember& member : lobby.members) {
-        if (member.is_bot) continue;
+        if (member.is_bot || member.seat_index < 0) continue;
         if (const auto viewer = mod_cache_->ViewerFor(member.username)) {
             viewers.push_back(*viewer);
         }
@@ -1656,28 +1685,24 @@ std::vector<workshop::WorkshopViewer> LobbyController::LobbyViewers(
 
 std::vector<std::string> LobbyController::AvailableModsFor(
     const Lobby& lobby) const {
-    // INFO: availability is the union over the human members: an official mod
-    //       the host owns is offered, and so is a Workshop mod any member may
-    //       use. Every member contributes its own rule-set ownership.
+    // INFO: availability is the union over the seated members: official mods
+    //       from the picker, each member's owned rule sets, and the Workshop
+    //       local ids a member may use.
+    const std::vector<workshop::WorkshopViewer> viewers = LobbyViewers(lobby);
+    std::string key = "lobby:";
+    for (const workshop::WorkshopViewer& viewer : viewers) {
+        key += std::to_string(viewer.user_id) + ':' + viewer.username + ';';
+    }
+    const auto catalog = CatalogFor(viewers, key);
+
     std::vector<std::string> official_ids;
     std::vector<std::string> workshop_ids;
-    if (mod_cache_ != nullptr) {
-        for (const auto& candidate :
-             mod_cache_->UnionCandidates(LobbyViewers(lobby))) {
-            if (candidate.origin == "official") {
-                official_ids.push_back(candidate.id);
-                continue;
-            }
-            if (std::ranges::find(workshop_ids, candidate.local_id)
-                == workshop_ids.end()) {
-                workshop_ids.push_back(candidate.local_id);
-            }
-        }
-    } else {
-        const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
-        official_ids.reserve(snapshot->Mods().mods.size());
-        for (const auto& mod : snapshot->Mods().mods) {
-            official_ids.push_back(mod.manifest.id);
+    official_ids.reserve(catalog->size());
+    for (const auto& entry : *catalog) {
+        if (entry.origin == "official") {
+            official_ids.push_back(entry.local_id);
+        } else {
+            workshop_ids.push_back(entry.local_id);
         }
     }
 
@@ -1754,10 +1779,10 @@ void LobbyController::HandleListDecks(AppResponse* res) {
 }
 
 void LobbyController::HandleListMods(AppResponse* res) {
-    // INFO: the report lists what a visitor can use, so public Workshop mods
-    //       appear beside the official set.
-    const std::shared_ptr<const ModsSnapshot> snapshot =
-        AnonymousModsSnapshot();
+    // INFO: official diagnostics come from the cached default lease (one scan
+    //       per process). Workshop rows come from the picker catalogue, so a
+    //       visitor listing mods never stages or hashes a Workshop asset.
+    const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
     const match::modload::LoadResult& loaded = snapshot->Mods();
     if (loaded.fatal()) {
         Logger::Error("[Mods] Mods root unreadable for '", mods_root_, "'");
@@ -1767,8 +1792,33 @@ void LobbyController::HandleListMods(AppResponse* res) {
         return;
     }
 
+    json body = ModsReportJson(loaded, snapshot->Root());
+    if (mod_cache_ != nullptr) {
+        std::set<std::string> reported;
+        for (const auto& report : loaded.reports) {
+            reported.insert(report.mod_id);
+        }
+        const auto catalog = CatalogFor({}, "anon");
+        for (const auto& entry : *catalog) {
+            if (entry.origin != "workshop") continue;
+            // INFO: an official report already owns this id; never list the
+            //       colliding Workshop row twice.
+            if (reported.contains(entry.local_id)) continue;
+            body["mods"].push_back({
+                {"id",          entry.local_id},
+                {"origin",      entry.origin},
+                {"version",     entry.version},
+                {"ok",          true},
+                {"errors",      json::array()},
+                {"warnings",    json::array()},
+                {"asset_count", 0},
+                {"asset_bytes", 0}
+            });
+        }
+    }
+
     res->writeHeader("Content-Type", "application/json")
-       ->end(ModsReportJson(loaded, snapshot->Root()).dump());
+       ->end(body.dump());
 }
 
 void LobbyController::HandleAsset(AppResponse* res, AppRequest* req) {
@@ -2307,6 +2357,9 @@ void LobbyController::HandleStartGame(WsContext context, const nlohmann::json& m
     }
 
     match::modload::LoadResult off_path_loaded;
+    // INFO: the lease is local until the session exists. A failure anywhere
+    //       below returns without handing a private set to the lobby.
+    match::modload::StagingLease staging;
     const match::modload::LoadResult* loaded = nullptr;
     if (mod_cache_ != nullptr) {
         // INFO: stage the union the seated members can use. The cache key is
@@ -2326,8 +2379,8 @@ void LobbyController::HandleStartGame(WsContext context, const nlohmann::json& m
                 request_id, acquired.error().message);
             return;
         }
-        lobby.staging = std::move(*acquired);
-        loaded = &lobby.staging->loaded;
+        staging = std::move(*acquired);
+        loaded = &staging->loaded;
     } else {
         off_path_loaded = ScanAndValidateMods();
         loaded = &off_path_loaded;
@@ -2449,6 +2502,9 @@ void LobbyController::HandleStartGame(WsContext context, const nlohmann::json& m
 
     lobby.session = std::make_unique<match::server::MatchSession>(
         std::move(engine), active_mods, std::move(sockets));
+    // INFO: only a session that exists may own the staged set; every failed
+    //       start above returned before this line.
+    lobby.staging = std::move(staging);
     lobby.match_id =
         "match_" + Lobby::GenerateInviteCode() + Lobby::GenerateInviteCode();
     for (const LobbyMember* member : seated) {
@@ -2691,9 +2747,9 @@ bool LobbyController::RemoveMember(uint32_t lobby_id, const std::string& usernam
         return false;
     }
 
-    // INFO: when a human provider leaves, the mods it made available and the
-    //       items that depend on them must turn off with it. Phase 1 has only
-    //       the host provider, so this is a no-op until the Workshop lands.
+    // INFO: when a member leaves, the mods it made available and the items
+    //       that depend on them must turn off with it. The union is rebuilt
+    //       from the remaining seated members.
     if (result.found) {
         std::vector<std::string> reconciled = uni::lobby::Reconcile(
             lobby.settings.active_mods, AvailableModsFor(lobby));
