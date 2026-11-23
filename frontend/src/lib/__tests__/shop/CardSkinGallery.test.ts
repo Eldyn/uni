@@ -144,4 +144,17 @@ describe("CardSkinGallery", () => {
 		expect(rule).toMatch(/min-height:\s*44px/);
 		expect(gallerySource).toMatch(/prefers-reduced-motion/);
 	});
+
+	it("draws the skin name as a backdrop behind the large card", () => {
+		const { container } = renderGallery(skin("cards/skins/midnight"));
+
+		const title = container.querySelector(".gallery-title");
+		expect(title?.textContent?.trim()).toBe("Test");
+		expect(title?.getAttribute("aria-hidden")).toBe("true");
+		expect(container.querySelectorAll(".gallery-title")).toHaveLength(1);
+		expect(gallerySource).toMatch(
+			/\.gallery-title\s*\{[^}]*color:\s*color-mix\(in srgb, var\(--backdrop-text\)/
+		);
+		expect(gallerySource).toMatch(/\.gallery-title\s*\{[^}]*font-family:\s*var\(--font-heading\)/);
+	});
 });

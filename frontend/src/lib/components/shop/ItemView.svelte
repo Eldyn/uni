@@ -73,6 +73,9 @@
 	let modeButtons = $state<HTMLButtonElement[]>([]);
 	let chosenMode = $state<PreviewMode | null>(null);
 
+	/** The one accessible name of the view, used by the section too. */
+	const headingId = "item-view-name";
+
 	const locale = $derived(storeI18n.locale);
 	const ruleSet = $derived(isRuleSetItem(item) ? item : null);
 	const catalogueItem = $derived(isRuleSetItem(item) ? null : item);
@@ -93,6 +96,8 @@
 	);
 	const wideStage = $derived(catalogueItem !== null && hasWideStage(catalogueItem));
 	const modesLabel = $derived(shopItemText("shop_view_modes", "Preview mode", locale));
+	/** The art draws the name in its backdrop, so the info column hides it. */
+	const backdropName = $derived(catalogueItem !== null && mode === "poster");
 
 	const currencyName = $derived(shopItemText("shop_currency_name", "Blank", locale));
 	const buyLabel = $derived(shopItemText("shop_buy", "BUY", locale));
@@ -135,7 +140,7 @@
 	});
 </script>
 
-<section class="item-view" aria-label={name}>
+<section class="item-view" aria-labelledby={headingId}>
 	<div class="view-scroll" class:has-toggle={modes.length > 1}>
 		<div class="view-top">
 			<button type="button" class="btn-ghost view-close" onclick={onclose}>
@@ -151,7 +156,14 @@
 				data-shape={wideStage ? "wide" : "square"}
 			>
 				{#if catalogueItem}
-					<ItemStage item={catalogueItem} {viewer} {owned} {mode} wide={wideStage} />
+					<ItemStage
+						item={catalogueItem}
+						{viewer}
+						{owned}
+						{mode}
+						wide={wideStage}
+						backdropTitle={backdropName ? name : null}
+					/>
 				{:else}
 					<div class="rule-plate" aria-hidden="true" style="--type-colour: {typeMeta.color}">
 						<span class="rule-plate-glyph pixelart-icons-font-{typeMeta.glyph}"></span>
@@ -194,7 +206,15 @@
 				{/if}
 			</div>
 
-			<h2 class="view-name font-heading" tabindex="-1" bind:this={heading}>{name}</h2>
+			<h2
+				id={headingId}
+				class="view-name font-heading"
+				class:sr-only={backdropName}
+				tabindex="-1"
+				bind:this={heading}
+			>
+				{name}
+			</h2>
 			<p
 				class="view-rarity font-tiny"
 				style:color={rarityLabelColour(item.rarity, "var(--backdrop-text)")}

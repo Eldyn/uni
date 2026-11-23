@@ -38,7 +38,8 @@
 		owned,
 		mode,
 		wide = false,
-		decorative = false
+		decorative = false,
+		backdropTitle = null
 	}: {
 		item: CatalogueItem;
 		/** The viewer's saved look: the on-me preview wears the item on it. */
@@ -49,6 +50,9 @@
 		wide?: boolean;
 		/** Drawn inside a control that owns the name: no role, label or clicks. */
 		decorative?: boolean;
+		/** The item name drawn behind the art. The caller keeps the one
+		 *  accessible heading; this layer is decorative. */
+		backdropTitle?: string | null;
 	} = $props();
 
 	const baked = createBakedAvatar();
@@ -83,6 +87,10 @@
 	/** The art mode of a card face skin draws its gallery, which names itself. */
 	const skinGallery = $derived(posterUrl !== null && item.slot === "card_face" && !decorative);
 	const unnamedStage = $derived(decorative || mode === "game" || skinGallery);
+	/** The gallery draws its own watermark, so only the plain art gets this one. */
+	const artTitle = $derived(skinGallery ? null : backdropTitle);
+	/** Large, but scaled down by the stage so it never reaches the controls. */
+	const titleSize = $derived(Math.round(Math.min(140, Math.max(22, stageWidth * 0.17))));
 
 	const isolated = $derived(mode === "isolated" ? isolatedLoadout(item, getCatalogue()) : null);
 	const bakeLoadout = $derived.by((): Loadout | null => {
@@ -145,8 +153,6 @@
 	data-mode={mode}
 	data-wide={wide || mode === "game" ? "true" : undefined}
 	data-decorative={decorative ? "true" : undefined}
-	role={unnamedStage ? undefined : "img"}
-	aria-label={unnamedStage ? undefined : stageLabel}
 	aria-hidden={decorative ? "true" : undefined}
 	bind:clientWidth={stageWidth}
 >
@@ -154,33 +160,46 @@
 		<LazyGamePreviewStage override={gameOverride} posterUrl={cosmeticArt} label={gameLabel} />
 	{:else if skinGallery}
 		<CardSkinGallery asset={item.asset} {itemName} />
-	{:else if posterUrl}
-		<img
-			class="stage-poster"
-			src={posterUrl}
-			alt=""
-			aria-hidden="true"
-			onerror={() => (failedId = item.id)}
-		/>
-	{:else if baked.url && boundsReady}
-		<div
-			class="stage-sprite"
-			data-scale={pixel}
-			aria-hidden="true"
-			style="
-				--strip-width: {FRAME_COUNT * spriteSize}px;
-				width: {spriteSize}px;
-				height: {spriteSize}px;
-				transform: translate({offsetX}px, {offsetY}px);
-				background-image: url('{baked.url}');
-				background-size: {FRAME_COUNT * spriteSize}px {spriteSize}px;
-				animation-duration: {BOB_LOOP_MS}ms;
-				animation-timing-function: steps({FRAME_COUNT});
-				animation-delay: {delayMs}ms;
-			"
-		></div>
 	{:else}
-		<div class="stage-skeleton" aria-hidden="true"></div>
+		<div
+			class="stage-art"
+			role={unnamedStage ? undefined : "img"}
+			aria-label={unnamedStage ? undefined : stageLabel}
+		>
+			{#if artTitle}
+				<span class="stage-title" aria-hidden="true" style="font-size: {titleSize}px">
+					{artTitle}
+				</span>
+			{/if}
+			{#if posterUrl}
+				<img
+					class="stage-poster"
+					src={posterUrl}
+					alt=""
+					aria-hidden="true"
+					onerror={() => (failedId = item.id)}
+				/>
+			{:else if baked.url && boundsReady}
+				<div
+					class="stage-sprite"
+					data-scale={pixel}
+					aria-hidden="true"
+					style="
+						--strip-width: {FRAME_COUNT * spriteSize}px;
+						width: {spriteSize}px;
+						height: {spriteSize}px;
+						transform: translate({offsetX}px, {offsetY}px);
+						background-image: url('{baked.url}');
+						background-size: {FRAME_COUNT * spriteSize}px {spriteSize}px;
+						animation-duration: {BOB_LOOP_MS}ms;
+						animation-timing-function: steps({FRAME_COUNT});
+						animation-delay: {delayMs}ms;
+					"
+				></div>
+			{:else}
+				<div class="stage-skeleton" aria-hidden="true"></div>
+			{/if}
+		</div>
 	{/if}
 </div>
 
@@ -213,10 +232,39 @@
 		pointer-events: none;
 	}
 
+	/* INFO: the art sits above the name; the name is part of the stage
+	   backdrop, only a step brighter than the panel, never a foreground
+	   label. */
+	.stage-art {
+		position: absolute;
+		inset: 0;
+		z-index: 1;
+	}
+
+	.stage-title {
+		position: absolute;
+		inset: 18% 12%;
+		z-index: 0;
+		display: grid;
+		place-items: center;
+		overflow: hidden;
+		font-family: var(--font-heading);
+		font-weight: 500;
+		line-height: 0.95;
+		letter-spacing: 0.02em;
+		text-align: center;
+		text-wrap: balance;
+		overflow-wrap: anywhere;
+		color: color-mix(in srgb, var(--backdrop-text) 32%, transparent);
+		pointer-events: none;
+		user-select: none;
+	}
+
 	.stage-sprite {
 		position: absolute;
 		top: 0;
 		left: 0;
+		z-index: 1;
 		background-repeat: no-repeat;
 		background-position-x: 0;
 		image-rendering: pixelated;
@@ -236,6 +284,7 @@
 	.stage-poster {
 		position: absolute;
 		inset: 0;
+		z-index: 1;
 		width: 100%;
 		height: 100%;
 		padding: 8%;
@@ -247,6 +296,7 @@
 	.stage-skeleton {
 		position: absolute;
 		inset: 0;
+		z-index: 1;
 		background: color-mix(in srgb, var(--surface) 60%, transparent);
 	}
 

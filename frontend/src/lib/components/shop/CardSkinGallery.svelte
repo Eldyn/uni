@@ -46,6 +46,8 @@
 	const rowStyle = $derived(galleryRowStyle(galleryHeight));
 	const groupLabel = $derived(shopItemText("shop_skin_faces", "Card faces", locale));
 	const selectedLabel = $derived(faceLabel(selected));
+	/** The watermark behind the large card: art, not the accessible name. */
+	const titleSize = $derived(Math.round(Math.min(120, Math.max(20, mainWidth * 0.16))));
 
 	function faceLabel(face: CardValueFace): string {
 		const label = galleryLabel(face);
@@ -86,7 +88,12 @@
 		bind:clientWidth={mainWidth}
 		bind:clientHeight={mainHeight}
 	>
-		<CardSkinFace {asset} face={selected} colour={galleryColour(selected)} scale={mainScale} />
+		<span class="gallery-title" aria-hidden="true" style="font-size: {titleSize}px">
+			{itemName}
+		</span>
+		<span class="gallery-card">
+			<CardSkinFace {asset} face={selected} colour={galleryColour(selected)} scale={mainScale} />
+		</span>
 	</div>
 
 	{#if faces.length > 1}
@@ -131,11 +138,41 @@
 	}
 
 	.gallery-main {
+		position: relative;
 		display: grid;
 		flex: 1 1 0;
 		place-items: center;
 		min-height: 0;
 		overflow: hidden;
+	}
+
+	.gallery-title,
+	.gallery-card {
+		grid-area: 1 / 1;
+	}
+
+	/* INFO: the name is stage backdrop, not a label: one step brighter than
+	   the panel, behind the card, and inert to input. */
+	.gallery-title {
+		z-index: 0;
+		max-width: 92%;
+		max-height: 92%;
+		overflow: hidden;
+		font-family: var(--font-heading);
+		font-weight: 500;
+		line-height: 0.95;
+		letter-spacing: 0.02em;
+		text-align: center;
+		text-wrap: balance;
+		overflow-wrap: anywhere;
+		color: color-mix(in srgb, var(--backdrop-text) 32%, transparent);
+		pointer-events: none;
+		user-select: none;
+	}
+
+	.gallery-card {
+		z-index: 1;
+		display: block;
 	}
 
 	/* INFO: positioned, so a face's offsetLeft is measured from the row. */

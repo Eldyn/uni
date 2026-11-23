@@ -268,6 +268,35 @@ describe("ItemStage", () => {
 		expect(stageSource).toMatch(/prefers-reduced-motion/);
 	});
 
+	it("draws the caller's title as a backdrop behind the art", () => {
+		const { container } = render(ItemStage, {
+			props: {
+				item: catalogueItem("uni:set_suit"),
+				viewer: fullLoadout(),
+				owned: false,
+				mode: "poster",
+				backdropTitle: "Suit"
+			}
+		});
+
+		const title = container.querySelector(".stage-title");
+		expect(title?.textContent?.trim()).toBe("Suit");
+		expect(title?.getAttribute("aria-hidden")).toBe("true");
+		expect(container.querySelector(".item-stage")?.getAttribute("role")).toBeNull();
+		expect(screen.getByRole("img", { name: "Suit" })).toBeTruthy();
+		const titleRule = stageSource.match(/\n\t\.stage-title\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(titleRule).toMatch(/z-index:\s*0/);
+		expect(titleRule).toMatch(/font-family:\s*var\(--font-heading\)/);
+		expect(titleRule).toMatch(/var\(--backdrop-text\)/);
+		expect(stageSource).toMatch(/\.stage-poster\s*\{[^}]*z-index:\s*1/);
+	});
+
+	it("draws no backdrop title when the caller keeps it in the info column", () => {
+		const { container } = renderStage(catalogueItem("uni:set_suit"), "poster");
+
+		expect(container.querySelector(".stage-title")).toBeNull();
+	});
+
 	describe("game mode", () => {
 		function playmatItem(): CatalogueItem {
 			return {
