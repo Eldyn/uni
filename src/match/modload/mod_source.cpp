@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <fstream>
@@ -48,6 +49,9 @@ bool IsSha256Hex(std::string_view value) {
 
 bool IsSafeVersion(std::string_view version) {
     if (version.empty() || version.size() > 32) return false;
+    // INFO: a dot-only or dot-prefixed version is a path segment, not a
+    //       version: it would escape or hide the staged folder.
+    if (version.front() == '.') return false;
     for (char c : version) {
         const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
                         (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
@@ -59,6 +63,21 @@ bool IsSafeVersion(std::string_view version) {
 bool ProcessAlive(std::int64_t pid) {
     if (pid <= 0) return false;
     return ::kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+}
+
+/** @brief A stable per-boot token, so a recycled pid is not mistaken for us. */
+std::string BootId() {
+    std::ifstream in("/proc/sys/kernel/random/boot_id");
+    std::string token;
+    if (!in) return "noboot";
+    in >> token;
+    std::erase(token, '-');
+    if (token.empty()) return "noboot";
+    return token.substr(0, std::min<std::size_t>(8, token.size()));
+}
+
+std::string ScratchDirName(const std::string& boot_id, std::int64_t pid) {
+    return std::string(kScratchPrefix) + boot_id + "-" + std::to_string(pid);
 }
 
 std::string RegistryKey(const std::string& mod_id, const std::string& bundle_id,
@@ -120,18 +139,30 @@ std::uintmax_t DirectoryBytes(const fs::path& root) {
 
 }  // namespace
 
-struct ModSource::EphemeralRoot {
+/**
+ * @struct ModSource::FolderToken
+ * @brief One staged folder's lifetime, shared by every set that links it.
+ *
+ * The last token for a private folder removes the folder and any parent that
+ * has no other staged version left.
+ */
+struct ModSource::FolderToken {
     fs::path path;
 
-    ~EphemeralRoot() {
+    ~FolderToken() {
         std::error_code error;
         fs::remove_all(path, error);
     }
 };
 
+/** @brief Serializes staging of one `<local>/<version>/<hash>` folder. */
+struct ModSource::FileGate {
+    std::mutex mutex;
+};
+
 struct ModSource::RootCleanup {
     fs::path scan_root;
-    std::shared_ptr<EphemeralRoot> ephemeral;
+    std::vector<std::shared_ptr<void>> folders;
 
     ~RootCleanup() {
         std::error_code error;
@@ -165,7 +196,9 @@ void AssetRegistry::Add(const std::shared_ptr<const StagedSet>& set) {
     std::lock_guard<std::mutex> guard(mutex_);
     if (entries_.size() > 4096) {
         std::erase_if(entries_, [](const auto& entry) {
-            return entry.second.owner.expired();
+            return std::ranges::none_of(entry.second, [](const Entry& live) {
+                return !live.owner.expired();
+            });
         });
     }
     for (const AssetEntry& entry : set->index.entries()) {
@@ -174,9 +207,21 @@ void AssetRegistry::Add(const std::shared_ptr<const StagedSet>& set) {
         live.asset.content_type = entry.content_type;
         live.asset.hash = entry.hash;
         live.owner = set;
-        entries_[RegistryKey(entry.mod_id, entry.bundle_id, entry.slot,
-                             ToString(entry.tier), entry.hash)] =
-            std::move(live);
+        auto& owners = entries_[RegistryKey(entry.mod_id, entry.bundle_id,
+                                            entry.slot, ToString(entry.tier),
+                                            entry.hash)];
+        std::erase_if(owners, [](const Entry& existing) {
+            return existing.owner.expired();
+        });
+        bool replaced = false;
+        for (Entry& existing : owners) {
+            if (existing.owner.lock() == set) {
+                existing = std::move(live);
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) owners.push_back(std::move(live));
     }
 }
 
@@ -188,16 +233,30 @@ std::optional<RegistryAsset> AssetRegistry::Resolve(
     const auto found =
         entries_.find(RegistryKey(mod_id, bundle_id, slot, tier, hash));
     if (found == entries_.end()) return std::nullopt;
-    if (found->second.owner.expired()) {
-        entries_.erase(found->first);
+    // INFO: several live sets can hold the same tuple; the first live owner
+    //       answers, and dead owners are pruned here.
+    std::erase_if(found->second, [](const Entry& entry) {
+        return entry.owner.expired();
+    });
+    if (found->second.empty()) {
+        entries_.erase(found);
         return std::nullopt;
     }
-    return found->second.asset;
+    return found->second.front().asset;
 }
 
 std::size_t AssetRegistry::Size() const {
     std::lock_guard<std::mutex> guard(mutex_);
-    return entries_.size();
+    std::size_t live = 0;
+    for (const auto& [key, owners] : entries_) {
+        (void)key;
+        if (std::ranges::any_of(owners, [](const Entry& entry) {
+                return !entry.owner.expired();
+            })) {
+            ++live;
+        }
+    }
+    return live;
 }
 
 void AssetRegistry::Reset() {
@@ -212,8 +271,9 @@ ModSource::ModSource(ModSourceConfig config,
     if (config_.scratch_dir.empty()) {
         config_.scratch_dir = fs::temp_directory_path();
     }
+    boot_id_ = BootId();
     scratch_root_ = config_.scratch_dir
-        / (std::string(kScratchPrefix) + std::to_string(::getpid()));
+        / ScratchDirName(boot_id_, static_cast<std::int64_t>(::getpid()));
     std::error_code error;
     fs::create_directories(scratch_root_, error);
     fs::permissions(scratch_root_, fs::perms::owner_all,
@@ -228,30 +288,61 @@ ModSource::~ModSource() {
 
 std::filesystem::path ModSource::ScratchRoot() { return scratch_root_; }
 
-std::shared_ptr<ModSource::EphemeralRoot> ModSource::EnsureEphemeral() {
-    std::lock_guard<std::mutex> guard(ephemeral_mutex_);
-    if (auto alive = ephemeral_.lock()) return alive;
-    auto root = std::make_shared<EphemeralRoot>();
-    root->path = scratch_root_ / "staged";
+std::filesystem::path ModSource::StagedRoot() {
+    std::lock_guard<std::mutex> guard(staged_root_mutex_);
+    if (!staged_root_.empty()) return staged_root_;
     std::error_code error;
-    fs::create_directories(root->path, error);
-    fs::permissions(root->path, fs::perms::owner_all,
-                    fs::perm_options::replace, error);
+    const fs::path root = scratch_root_ / "staged";
+    fs::create_directories(root, error);
+    fs::permissions(root, fs::perms::owner_all, fs::perm_options::replace,
+                    error);
     if (error) {
         Logger::Error("[ModSource] cannot create the ephemeral staging root");
-        return nullptr;
+        return {};
     }
-    ephemeral_ = root;
-    return root;
+    staged_root_ = root;
+    return staged_root_;
+}
+
+std::shared_ptr<void> ModSource::FolderTokenFor(const fs::path& folder) {
+    const std::string key = folder.string();
+    std::lock_guard<std::mutex> guard(folder_mutex_);
+    if (auto alive = folders_[key].lock()) return alive;
+    // INFO: another set may have released the folder between the staging check
+    //       and this lookup; a token for a missing folder would be a lie.
+    std::error_code error;
+    if (!fs::is_directory(folder, error)) return nullptr;
+    auto token = std::make_shared<FolderToken>();
+    token->path = folder;
+    folders_[key] = token;
+    return token;
+}
+
+std::shared_ptr<ModSource::FileGate> ModSource::ModGateFor(
+    const std::string& key) {
+    std::lock_guard<std::mutex> guard(mod_gate_mutex_);
+    if (mod_gates_.size() > 256) {
+        std::erase_if(mod_gates_, [](const auto& entry) {
+            return entry.second.expired();
+        });
+    }
+    if (auto alive = mod_gates_[key].lock()) return alive;
+    auto gate = std::make_shared<FileGate>();
+    mod_gates_[key] = gate;
+    return gate;
 }
 
 std::vector<workshop::WorkshopMod> ModSource::RegistryView(
     const workshop::WorkshopViewer& viewer) {
     if (registry_ == nullptr) return {};
     const std::uint64_t before = generation_.load();
+    // INFO: friends resolve by username, so the cache key carries both halves
+    //       of the viewer, not only the id.
+    const std::string key =
+        std::to_string(viewer.user_id) + ':' + viewer.username;
     {
         std::lock_guard<std::mutex> guard(view_mutex_);
-        const auto found = views_.find(viewer.user_id);
+        const auto found = views_.find(key);
         if (found != views_.end() && found->second.generation == before) {
             return found->second.mods;
         }
@@ -262,7 +353,7 @@ std::vector<workshop::WorkshopMod> ModSource::RegistryView(
     if (generation_.load() != before) return mods;
     std::lock_guard<std::mutex> guard(view_mutex_);
     if (views_.size() > 64) views_.clear();
-    views_[viewer.user_id] = CachedView{before, mods};
+    views_[key] = CachedView{before, mods};
     return mods;
 }
 
@@ -328,6 +419,7 @@ std::vector<ModCandidate> ModSource::List(
         candidate.origin = "workshop";
         candidate.bundle_hash = mod.bundle_hash;
         candidate.owner_user_id = mod.owner_user_id;
+        candidate.updated_s = mod.updated_s;
         candidate.persistent =
             mod.visibility == "public" && mod.status == "published";
         workshop_mods.push_back(std::move(candidate));
@@ -342,26 +434,107 @@ std::vector<ModCandidate> ModSource::List(
     return candidates;
 }
 
-std::vector<ModCandidate> ModSource::Select(
-    const workshop::WorkshopViewer& viewer,
-    const std::vector<std::string>& required_ids) {
-    const std::vector<ModCandidate> candidates = List(viewer);
-    std::vector<ModCandidate> chosen;
-    std::set<std::string> used_local;
-    for (const std::string& id : required_ids) {
-        for (const ModCandidate& candidate : candidates) {
-            if (candidate.id != id && candidate.local_id != id) continue;
-            if (!used_local.insert(candidate.local_id).second) break;
-            chosen.push_back(candidate);
-            break;
+std::vector<ModCandidate> ModSource::UnionCandidates(
+    const std::vector<workshop::WorkshopViewer>& viewers) {
+    std::vector<workshop::WorkshopViewer> effective = viewers;
+    if (effective.empty()) effective.emplace_back();
+    std::vector<ModCandidate> union_list;
+    std::set<std::string> seen;
+    for (const workshop::WorkshopViewer& viewer : effective) {
+        for (const ModCandidate& candidate : List(viewer)) {
+            const std::string key = candidate.origin + '\x1f' + candidate.id
+                + '\x1f' + candidate.SourceHash() + '\x1f'
+                + std::to_string(candidate.owner_user_id);
+            if (!seen.insert(key).second) continue;
+            union_list.push_back(candidate);
         }
     }
-    return chosen;
+    std::sort(union_list.begin(), union_list.end(),
+              [](const ModCandidate& a, const ModCandidate& b) {
+                  if (a.local_id != b.local_id) return a.local_id < b.local_id;
+                  if (a.id != b.id) return a.id < b.id;
+                  return a.SourceHash() < b.SourceHash();
+              });
+    return union_list;
+}
+
+namespace {
+
+/** @brief True when `candidate` wins the one-local-id conflict over `current`. */
+bool PreferCandidate(const ModCandidate& candidate,
+                     const ModCandidate& current, int host_user_id) {
+    const bool candidate_is_host =
+        host_user_id != 0 && candidate.owner_user_id == host_user_id;
+    const bool current_is_host =
+        host_user_id != 0 && current.owner_user_id == host_user_id;
+    if (candidate_is_host != current_is_host) return candidate_is_host;
+    if (candidate.updated_s != current.updated_s) {
+        return candidate.updated_s > current.updated_s;
+    }
+    if (candidate.owner_user_id != current.owner_user_id) {
+        return candidate.owner_user_id < current.owner_user_id;
+    }
+    if (candidate.id != current.id) return candidate.id < current.id;
+    return candidate.SourceHash() < current.SourceHash();
+}
+
+}  // namespace
+
+ModSelection ModSource::SelectUnion(
+    const std::vector<workshop::WorkshopViewer>& viewers,
+    const std::string& host_username,
+    const std::vector<std::string>& required_ids) {
+    const std::vector<ModCandidate> candidates = UnionCandidates(viewers);
+    int host_user_id = 0;
+    if (const auto host = ViewerFor(host_username)) {
+        host_user_id = host->user_id;
+    }
+
+    std::vector<std::string> ids = required_ids;
+    if (ids.empty()) {
+        std::set<std::string> local_ids;
+        for (const ModCandidate& candidate : candidates) {
+            if (local_ids.insert(candidate.local_id).second) {
+                ids.push_back(candidate.local_id);
+            }
+        }
+    }
+    std::sort(ids.begin(), ids.end());
+    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+
+    ModSelection selection;
+    std::set<std::string> used_local;
+    for (const std::string& id : ids) {
+        const ModCandidate* best = nullptr;
+        bool conflict = false;
+        for (const ModCandidate& candidate : candidates) {
+            if (candidate.id != id && candidate.local_id != id) continue;
+            if (best == nullptr) {
+                best = &candidate;
+                continue;
+            }
+            if (best->local_id != candidate.local_id) continue;
+            conflict = true;
+            if (PreferCandidate(candidate, *best, host_user_id)) {
+                best = &candidate;
+            }
+        }
+        if (best == nullptr) {
+            selection.missing.push_back(id);
+            continue;
+        }
+        if (!used_local.insert(best->local_id).second) continue;
+        if (conflict) {
+            Logger::Warn("[ModSource] version conflict for '", best->local_id,
+                         "': staging ", best->id, "@", best->version);
+        }
+        selection.candidates.push_back(*best);
+    }
+    return selection;
 }
 
 std::filesystem::path ModSource::StageWorkshopMod(
-    const ModCandidate& candidate, EphemeralRoot* ephemeral,
-    std::string& error) {
+    const ModCandidate& candidate, std::string& error) {
     if (!IsSha256Hex(candidate.bundle_hash)) {
         error = "bundle hash is invalid";
         return {};
@@ -370,16 +543,31 @@ std::filesystem::path ModSource::StageWorkshopMod(
         error = "version is invalid";
         return {};
     }
-    const fs::path base = ephemeral != nullptr ? ephemeral->path
-                                               : config_.stage_dir;
+    const fs::path base = candidate.persistent ? config_.stage_dir
+                                               : StagedRoot();
     if (base.empty()) {
         error = "no staging root is configured";
         return {};
     }
     const fs::path target = base / candidate.local_id / candidate.version
         / candidate.bundle_hash;
+
+    // INFO: two sets with different stage keys can name the same mod; one
+    //       gate per content folder means only one of them decrypts and
+    //       extracts it.
+    const std::string gate_key = candidate.local_id + '/' + candidate.version
+        + '/' + candidate.bundle_hash;
+    const std::shared_ptr<FileGate> gate = ModGateFor(gate_key);
+    std::lock_guard<std::mutex> serial(gate->mutex);
+
     std::error_code fs_error;
-    if (fs::is_directory(target, fs_error)) return target;
+    if (fs::is_directory(target, fs_error)) {
+        if (!WriteStageMeta(candidate, base)) {
+            Logger::Warn("[ModSource] cannot write stage metadata for '",
+                         candidate.id, "'");
+        }
+        return target;
+    }
     if (objects_ == nullptr) {
         error = "the workshop object store is not configured";
         return {};
@@ -406,7 +594,11 @@ std::filesystem::path ModSource::StageWorkshopMod(
         error = "cannot create the staging directory";
         return {};
     }
-    const fs::path temporary = parent / ("." + candidate.bundle_hash + ".tmp");
+    static std::atomic<std::uint64_t> temp_counter{0};
+    const fs::path temporary = parent
+        / ("." + candidate.bundle_hash + ".tmp."
+           + std::to_string(::getpid()) + "."
+           + std::to_string(temp_counter.fetch_add(1)));
     fs::remove_all(temporary, fs_error);
     auto extracted = workshop::ExtractBundle(*bundle, temporary);
     if (!extracted) {
@@ -417,28 +609,36 @@ std::filesystem::path ModSource::StageWorkshopMod(
     fs::rename(temporary, target, fs_error);
     if (fs_error) {
         fs::remove_all(temporary, fs_error);
-        error = "cannot publish the staged folder";
-        return {};
+        // INFO: a writer that lost the race may have published the folder.
+        if (!fs::is_directory(target, fs_error)) {
+            error = "cannot publish the staged folder";
+            return {};
+        }
     }
-    WriteStageMeta(candidate, base);
+    if (!WriteStageMeta(candidate, base)) {
+        Logger::Warn("[ModSource] cannot write stage metadata for '",
+                     candidate.id, "'");
+    }
     stages_.fetch_add(1);
     return target;
 }
 
-void ModSource::WriteStageMeta(const ModCandidate& candidate,
+bool ModSource::WriteStageMeta(const ModCandidate& candidate,
                                const std::filesystem::path& base) {
     const fs::path meta = StageMetaPath(base, candidate.local_id,
                                         candidate.version,
                                         candidate.bundle_hash);
     std::error_code error;
     fs::create_directories(meta.parent_path(), error);
-    if (error) return;
+    if (error) return false;
     std::ofstream out(meta, std::ios::binary | std::ios::trunc);
-    if (!out) return;
+    if (!out) return false;
     out << json{{"mod_id", candidate.id},
                 {"version", candidate.version},
                 {"bundle_hash", candidate.bundle_hash}}
                .dump();
+    out.close();
+    return static_cast<bool>(out);
 }
 
 Result<StagedSet> ModSource::Stage(
@@ -447,8 +647,8 @@ Result<StagedSet> ModSource::Stage(
     set.candidates = candidates;
     bool all_persistent = true;
     std::vector<std::pair<std::string, fs::path>> folders;
+    std::vector<std::shared_ptr<void>> folder_tokens;
     std::set<std::string> used_local;
-    std::shared_ptr<EphemeralRoot> ephemeral;
 
     for (const ModCandidate& candidate : candidates) {
         if (!IsValidLocalId(candidate.local_id)) {
@@ -472,20 +672,29 @@ Result<StagedSet> ModSource::Stage(
             }
             folder = candidate.folder;
         } else {
-            if (!candidate.persistent) ephemeral = EnsureEphemeral();
-            if (!candidate.persistent && ephemeral == nullptr) {
-                Logger::Warn("[ModSource] no ephemeral root for '", candidate.id,
-                             "'");
-                continue;
-            }
             std::string error;
-            folder = StageWorkshopMod(
-                candidate, candidate.persistent ? nullptr : ephemeral.get(),
-                error);
+            folder = StageWorkshopMod(candidate, error);
             if (folder.empty()) {
                 Logger::Warn("[ModSource] cannot stage '", candidate.id,
                              "': ", error);
                 continue;
+            }
+            if (!candidate.persistent) {
+                // INFO: a private folder lives exactly as long as some set
+                //       links it; another set never keeps it alive. The token
+                //       exists only while the folder does, so a set that lost
+                //       the race re-stages once.
+                std::shared_ptr<void> token = FolderTokenFor(folder);
+                if (!token) {
+                    folder = StageWorkshopMod(candidate, error);
+                    if (!folder.empty()) token = FolderTokenFor(folder);
+                }
+                if (!token) {
+                    Logger::Warn("[ModSource] private folder vanished for '",
+                                 candidate.id, "'");
+                    continue;
+                }
+                folder_tokens.push_back(std::move(token));
             }
         }
         folders.emplace_back(candidate.local_id, folder);
@@ -511,7 +720,8 @@ Result<StagedSet> ModSource::Stage(
     }
 
     set.root = scan_root;
-    set.stage_root = ephemeral != nullptr ? ephemeral->path : config_.stage_dir;
+    set.stage_root =
+        folder_tokens.empty() ? config_.stage_dir : StagedRoot();
     set.persistent = all_persistent;
     set.loaded = ScanModsDirectory(scan_root.string());
     scans_.fetch_add(1);
@@ -523,7 +733,7 @@ Result<StagedSet> ModSource::Stage(
     set.index = AssetIndex::Build(set.loaded);
     auto cleanup = std::make_shared<RootCleanup>();
     cleanup->scan_root = scan_root;
-    cleanup->ephemeral = ephemeral;
+    cleanup->folders = std::move(folder_tokens);
     set.lifetime = cleanup;
     return set;
 }
@@ -540,18 +750,60 @@ void ModSource::SweepScratch() {
     std::error_code error;
     if (!fs::is_directory(config_.scratch_dir, error)) return;
     const std::int64_t self = static_cast<std::int64_t>(::getpid());
+    const auto now = fs::file_time_type::clock::now();
+
+    auto remove_root = [](const fs::path& path, const std::string& why) {
+        Logger::Info("[ModSource] removing stale scratch root ",
+                     path.filename().string(), " (", why, ")");
+        std::error_code ignored;
+        fs::remove_all(path, ignored);
+    };
+    auto parse_pid = [](std::string_view text) -> std::int64_t {
+        if (text.empty()) return 0;
+        std::size_t used = 0;
+        std::int64_t value = 0;
+        try {
+            value = std::stoll(std::string(text), &used);
+        } catch (...) {
+            return 0;
+        }
+        if (used != text.size() || value <= 0) return 0;
+        return value;
+    };
+
     for (fs::directory_iterator it(config_.scratch_dir, error), end; it != end;
          it.increment(error)) {
         if (error) break;
         if (!it->is_directory(error)) continue;
         const std::string name = it->path().filename().string();
         if (!name.starts_with(kScratchPrefix)) continue;
-        const std::int64_t pid = std::strtol(
-            name.c_str() + kScratchPrefix.size(), nullptr, 10);
-        if (pid <= 0 || pid == self) continue;
+        const std::string_view suffix(name.data() + kScratchPrefix.size(),
+                                      name.size() - kScratchPrefix.size());
+        const std::size_t dash = suffix.find('-');
+        const std::string_view boot =
+            dash == std::string_view::npos ? std::string_view()
+                                           : suffix.substr(0, dash);
+        const std::string_view pid_text =
+            dash == std::string_view::npos ? suffix : suffix.substr(dash + 1);
+        const std::int64_t pid = parse_pid(pid_text);
+        if (pid == 0) {
+            // INFO: a name this build cannot parse is only old residue; age
+            //       is the only signal left.
+            const auto written = fs::last_write_time(it->path(), error);
+            if (!error && now - written > std::chrono::hours(24 * 7)) {
+                remove_root(it->path(), "unparseable and old");
+            }
+            continue;
+        }
+        if (!boot.empty() && boot != boot_id_) {
+            // INFO: a different boot id means the pid cannot be the same
+            //       process, however the pid table looks now.
+            remove_root(it->path(), "previous boot");
+            continue;
+        }
+        if (pid == self) continue;
         if (ProcessAlive(pid)) continue;
-        Logger::Info("[ModSource] removing stale scratch root ", name);
-        fs::remove_all(it->path(), error);
+        remove_root(it->path(), "dead process");
     }
 }
 
@@ -562,7 +814,6 @@ void ModSource::SweepPersistent() {
 
     struct StagedCopy {
         fs::path path;
-        fs::file_time_type written;
         std::uintmax_t bytes = 0;
     };
     std::vector<StagedCopy> kept;
@@ -591,13 +842,16 @@ void ModSource::SweepPersistent() {
                     && registry_->HasCurrentBundle(meta->mod_id, meta->version,
                                                    meta->bundle_hash);
                 if (!current) {
-                    fs::remove_all(hash_it->path(), error);
+                    std::error_code removed;
+                    fs::remove_all(hash_it->path(), removed);
+                    if (removed) {
+                        Logger::Warn("[ModSource] cannot remove orphan ",
+                                     hash_it->path().string());
+                    }
                     continue;
                 }
                 StagedCopy copy;
                 copy.path = hash_it->path();
-                copy.written = fs::last_write_time(copy.path, error);
-                if (error) copy.written = fs::file_time_type::min();
                 copy.bytes = DirectoryBytes(copy.path);
                 kept.push_back(std::move(copy));
             }
@@ -608,22 +862,13 @@ void ModSource::SweepPersistent() {
         fs::remove(local_it->path(), ignored);
     }
 
+    // INFO: a current copy is what a lobby would stage next; the cap never
+    //       evicts it, because deleting it only forces an immediate re-decrypt.
     std::uintmax_t total = 0;
     for (const StagedCopy& copy : kept) total += copy.bytes;
-    if (total <= config_.stage_cap_bytes) return;
-    std::sort(kept.begin(), kept.end(),
-              [](const StagedCopy& a, const StagedCopy& b) {
-                  return a.written < b.written;
-              });
-    for (const StagedCopy& copy : kept) {
-        if (total <= config_.stage_cap_bytes) break;
-        Logger::Info("[ModSource] stage cap: dropping ", copy.path.string());
-        std::error_code dropped;
-        fs::remove_all(copy.path, dropped);
-        // INFO: remove the now-empty <local>/<version> parents as well.
-        fs::remove(copy.path.parent_path(), dropped);
-        fs::remove(copy.path.parent_path().parent_path(), dropped);
-        total -= copy.bytes;
+    if (total > config_.stage_cap_bytes) {
+        Logger::Warn("[ModSource] persistent stage holds ", total,
+                     " bytes over the cap; every copy is current");
     }
 }
 
@@ -647,13 +892,8 @@ std::shared_ptr<ModCache::Gate> ModCache::GateFor(const std::string& key) {
     return gate;
 }
 
-Result<StagingLease> ModCache::Acquire(
-    const workshop::WorkshopViewer& viewer,
-    const std::vector<std::string>& required_ids) {
-    std::vector<std::string> ids = required_ids;
-    std::sort(ids.begin(), ids.end());
-    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
-    const std::vector<ModCandidate> chosen = source_->Select(viewer, ids);
+Result<StagingLease> ModCache::AcquireSelected(
+    const std::vector<ModCandidate>& chosen) {
     const std::string key = StageKey(chosen);
 
     // INFO: the gate is the single flight; the cache is only read under it, so
@@ -680,11 +920,36 @@ Result<StagingLease> ModCache::Acquire(
     return lease;
 }
 
+Result<StagingLease> ModCache::Acquire(
+    const workshop::WorkshopViewer& viewer,
+    const std::vector<std::string>& required_ids) {
+    return AcquireUnion({viewer}, viewer.username, required_ids);
+}
+
 Result<StagingLease> ModCache::AcquireForUsername(
     const std::string& username, const std::vector<std::string>& required_ids) {
     workshop::WorkshopViewer viewer;
     if (const auto resolved = source_->ViewerFor(username)) viewer = *resolved;
-    return Acquire(viewer, required_ids);
+    return AcquireUnion({viewer}, username, required_ids);
+}
+
+Result<StagingLease> ModCache::AcquireUnion(
+    const std::vector<workshop::WorkshopViewer>& viewers,
+    const std::string& host_username,
+    const std::vector<std::string>& required_ids) {
+    ModSelection selection =
+        source_->SelectUnion(viewers, host_username, required_ids);
+    if (!selection.missing.empty()) {
+        // INFO: an id no member may use is a caller error, not an empty set:
+        //       the empty set would hide the rejection from the lobby.
+        std::string message = "mod not available: ";
+        for (std::size_t i = 0; i < selection.missing.size(); ++i) {
+            if (i != 0) message += ", ";
+            message += selection.missing[i];
+        }
+        return std::unexpected(Error::InvalidInput(message));
+    }
+    return AcquireSelected(selection.candidates);
 }
 
 }  // namespace match::modload

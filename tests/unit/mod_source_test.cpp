@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -283,10 +284,13 @@ TEST_CASE("mod source: a private mod of another owner is not staged") {
     ModCache cache(source);
     const workshop::WorkshopViewer other{EnsureUser("source_priv_other"),
                                          "source_priv_other"};
+    // INFO: an id the viewer may not use is a precise error, not an empty set.
     auto lease = cache.Acquire(other, {"secret"});
-    REQUIRE(lease.has_value());
-    CHECK_FALSE(fs::exists((*lease)->root / "secret"));
-    CHECK((*lease)->loaded.mods.empty());
+    REQUIRE_FALSE(lease.has_value());
+    CHECK(lease.error().code == Error::Code::kInvalidInput);
+    CHECK(lease.error().message.find("secret") != std::string::npos);
+    CHECK(source->SnapshotStats().stages == 0);
+    CHECK(source->SnapshotStats().decrypts == 0);
 }
 
 TEST_CASE("mod source: a broken bundle drops only that mod") {
@@ -349,35 +353,77 @@ TEST_CASE("mod source: a generation bump rebuilds the registry view") {
     CHECK(HasCandidate(source->List(viewer), "gen:two"));
 }
 
-TEST_CASE("mod source: a non-public root dies with its last lease") {
+TEST_CASE("mod source: a private folder dies with its own set") {
     AssetRegistry::Instance().Reset();
     TempDir official{"official"};
     TempDir stage{"stage"};
     TempDir scratch{"scratch"};
     Workshop workshop;
     const int owner = EnsureUser("source_lease_owner");
-    workshop.Publish("lease:secret", owner, "private", "draft");
+    workshop.Publish("lease:alpha", owner, "private", "draft");
+    workshop.Publish("lease:beta", owner, "private", "draft");
 
     auto source = std::make_shared<ModSource>(
         SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
         &workshop.objects);
     ModCache cache(source);
     const workshop::WorkshopViewer viewer{owner, "source_lease_owner"};
-    fs::path staged_root;
-    {
-        auto lease = cache.Acquire(viewer, {"secret"});
-        REQUIRE(lease.has_value());
-        CHECK_FALSE((*lease)->persistent);
-        staged_root = (*lease)->stage_root;
-        CHECK(fs::is_directory(staged_root));
-        CHECK(fs::exists((*lease)->root / "secret" / "mod.json"));
-    }
-    CHECK_FALSE(fs::exists(staged_root));
+    auto alpha_result = cache.Acquire(viewer, {"alpha"});
+    auto beta_result = cache.Acquire(viewer, {"beta"});
+    REQUIRE(alpha_result.has_value());
+    REQUIRE(beta_result.has_value());
+    auto alpha = std::move(*alpha_result);
+    auto beta = std::move(*beta_result);
+    CHECK_FALSE(alpha->persistent);
+    const fs::path alpha_folder = fs::read_symlink(alpha->root / "alpha");
+    const fs::path beta_folder = fs::read_symlink(beta->root / "beta");
+    CHECK(fs::is_directory(alpha_folder));
+    CHECK(fs::is_directory(beta_folder));
 
-    // A second lobby stages it again: the ephemeral copy is gone.
-    auto again = cache.Acquire(viewer, {"secret"});
+    // INFO: the two sets share a process root; each folder dies with its own
+    //       last lease.
+    alpha.reset();
+    CHECK_FALSE(fs::exists(alpha_folder));
+    CHECK(fs::is_directory(beta_folder));
+
+    beta.reset();
+    CHECK_FALSE(fs::exists(beta_folder));
+
+    // A second lobby stages it again: the plaintext copy is gone.
+    auto again = cache.Acquire(viewer, {"alpha"});
     REQUIRE(again.has_value());
-    CHECK(source->SnapshotStats().decrypts == 2);
+    CHECK(source->SnapshotStats().decrypts == 3);
+}
+
+TEST_CASE("mod source: a dot version is never staged") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_dot_owner");
+    workshop::WorkshopMod dot;
+    dot.mod_id = "dot:dots";
+    dot.owner_user_id = owner;
+    dot.origin = "workshop";
+    dot.visibility = "private";
+    dot.status = "draft";
+    dot.version = ".";
+    dot.bundle_hash = std::string(64, 'a');
+    dot.bundle_bytes = 1;
+    dot.storage_key = "workshop/dot:dots/0/./" + dot.bundle_hash;
+    REQUIRE(workshop.store.Upsert(dot).has_value());
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    ModCache cache(source);
+    const workshop::WorkshopViewer viewer{owner, "source_dot_owner"};
+    auto lease = cache.Acquire(viewer, {"dots"});
+    REQUIRE(lease.has_value());
+    CHECK_FALSE(fs::exists((*lease)->root / "dots"));
+    CHECK((*lease)->loaded.mods.empty());
+    CHECK(source->SnapshotStats().decrypts == 0);
 }
 
 TEST_CASE("mod source: the sweeper removes a dead process root") {
@@ -387,6 +433,23 @@ TEST_CASE("mod source: the sweeper removes a dead process root") {
     TempDir scratch{"scratch"};
     const fs::path stale = scratch.path
         / ("uni-workshop-" + std::to_string(kDeadPid));
+    fs::create_directories(stale / "staged");
+    std::ofstream(stale / "staged" / "left.txt") << "x";
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), nullptr, nullptr);
+    CHECK_FALSE(fs::exists(stale));
+}
+
+TEST_CASE("mod source: the sweeper removes a previous-boot root") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    // INFO: the pid is alive (ours), but the boot id cannot be: a recycled
+    //       pid must not keep another boot's plaintext.
+    const fs::path stale = scratch.path
+        / ("uni-workshop-deadbeef-" + std::to_string(::getpid()));
     fs::create_directories(stale / "staged");
     std::ofstream(stale / "staged" / "left.txt") << "x";
 
@@ -411,7 +474,7 @@ TEST_CASE("mod source: the sweeper drops a staged copy no row points to") {
     CHECK_FALSE(fs::exists(orphan));
 }
 
-TEST_CASE("mod source: the stage cap drops the least recent copy") {
+TEST_CASE("mod source: the stage cap never evicts a current copy") {
     AssetRegistry::Instance().Reset();
     TempDir official{"official"};
     TempDir stage{"stage"};
@@ -436,10 +499,12 @@ TEST_CASE("mod source: the stage cap drops the least recent copy") {
     REQUIRE(fs::is_directory(stage.path / "two"));
     ModSourceConfig config =
         SourceConfig(official.path, stage.path, scratch.path);
-    config.stage_cap_bytes = 1;  // forces the cap pass
+    config.stage_cap_bytes = 1;  // far below what is staged
     ModSource tight(std::move(config), &workshop.store, &workshop.objects);
-    CHECK_FALSE(fs::exists(stage.path / "one"));
-    CHECK_FALSE(fs::exists(stage.path / "two"));
+    // INFO: deleting a current version only forces an immediate re-decrypt,
+    //       so the cap keeps it and logs instead.
+    CHECK(fs::is_directory(stage.path / "one"));
+    CHECK(fs::is_directory(stage.path / "two"));
 }
 
 TEST_CASE("asset registry: resolves only while the set is alive") {
@@ -477,4 +542,205 @@ TEST_CASE("asset registry: resolves only while the set is alive") {
                                                   "high", hash)
                     .has_value());
     CHECK(AssetRegistry::Instance().Size() == 0);
+}
+
+TEST_CASE("asset registry: two live sets keep the earlier entry resolvable") {
+    AssetRegistry::Instance().Reset();
+    TempDir root{"assets_shared"};
+    fs::create_directories(root.path / "artmod" / "kinds");
+    fs::create_directories(root.path / "artmod" / "assets" / "bomb");
+    std::ofstream(root.path / "artmod" / "mod.json")
+        << ManifestJson("artmod");
+    std::ofstream(root.path / "artmod" / "kinds" / "bomb.json")
+        << R"({"format_version":"1.0.0","kind":{"identifier":"artmod:bomb",)"
+           R"("face":{"kind":"image","art":"bomb"}}})";
+    std::ofstream(root.path / "artmod" / "assets" / "bomb" / "index.json")
+        << R"({"id":"bomb","card":"bomb","slots":{"art":[)"
+           R"({"tier":"high","file":"art.png"}]}})";
+    std::ofstream(root.path / "artmod" / "assets" / "bomb" / "art.png")
+        << "PNGDATA";
+
+    const match::modload::LoadResult loaded =
+        match::modload::ScanModsDirectory(root.path.string());
+    REQUIRE(loaded.ok());
+    const AssetIndex index = AssetIndex::Build(loaded);
+    auto first = std::make_shared<const match::modload::StagedSet>(
+        match::modload::StagedSet{{}, {}, {}, index, true});
+    auto second = std::make_shared<const match::modload::StagedSet>(
+        match::modload::StagedSet{{}, {}, {}, index, true});
+    AssetRegistry::Instance().Add(first);
+    AssetRegistry::Instance().Add(second);
+    REQUIRE(AssetRegistry::Instance().Size() == 1);
+
+    const std::string hash = match::modload::ShortContentHash("PNGDATA");
+    second.reset();
+    // INFO: the later registration must not shadow the entry whose set lives.
+    CHECK(AssetRegistry::Instance().Resolve("artmod", "bomb", "art", "high",
+                                            hash)
+              .has_value());
+    first.reset();
+    CHECK_FALSE(AssetRegistry::Instance().Resolve("artmod", "bomb", "art",
+                                                  "high", hash)
+                    .has_value());
+}
+
+TEST_CASE("mod source: one mod staged under two keys is extracted once") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_race_key_owner");
+    workshop.Publish("keys:one", owner, "public", "published");
+    workshop.Publish("keys:two", owner, "public", "published");
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    const workshop::WorkshopViewer viewer{owner, "source_race_key_owner"};
+    const auto single = source->SelectUnion({viewer}, "", {"one"}).candidates;
+    const auto pair = source->SelectUnion({viewer}, "", {"one", "two"}).candidates;
+    REQUIRE(single.size() == 1);
+    REQUIRE(pair.size() == 2);
+
+    std::optional<match::modload::StagedSet> first;
+    std::optional<match::modload::StagedSet> second;
+    std::thread a([&] {
+        auto staged = source->Stage(single);
+        if (staged) first = std::move(*staged);
+    });
+    std::thread b([&] {
+        auto staged = source->Stage(pair);
+        if (staged) second = std::move(*staged);
+    });
+    a.join();
+    b.join();
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    CHECK(fs::exists(first->root / "one" / "mod.json"));
+    CHECK(fs::exists(second->root / "one" / "mod.json"));
+    CHECK(fs::exists(second->root / "two" / "mod.json"));
+    // INFO: one decrypt for the shared mod, one for the extra mod, no
+    //       duplicate extract of the shared folder.
+    CHECK(source->SnapshotStats().decrypts == 2);
+    CHECK(source->SnapshotStats().stages == 2);
+}
+
+TEST_CASE("mod source: the host's version wins a local-id conflict") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int first_owner = EnsureUser("source_conflict_a");
+    const int second_owner = EnsureUser("source_conflict_b");
+    workshop.Publish("alpha:cards", first_owner, "public", "published");
+    workshop.Publish("beta:cards", second_owner, "public", "published");
+    REQUIRE(Database::Get()
+                .Exec("UPDATE workshop_mods SET updated_s = 100 "
+                      "WHERE mod_id = 'alpha:cards';")
+                .has_value());
+    REQUIRE(Database::Get()
+                .Exec("UPDATE workshop_mods SET updated_s = 200 "
+                      "WHERE mod_id = 'beta:cards';")
+                .has_value());
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    const workshop::WorkshopViewer first{first_owner, "source_conflict_a"};
+    const workshop::WorkshopViewer second{second_owner, "source_conflict_b"};
+    const std::vector<workshop::WorkshopViewer> both{first, second};
+
+    auto host_first = source->SelectUnion(both, "source_conflict_a", {"cards"});
+    REQUIRE(host_first.candidates.size() == 1);
+    CHECK(host_first.candidates[0].id == "alpha:cards");
+
+    auto host_second = source->SelectUnion(both, "source_conflict_b", {"cards"});
+    REQUIRE(host_second.candidates.size() == 1);
+    CHECK(host_second.candidates[0].id == "beta:cards");
+
+    // INFO: with no host in the union, the newest row wins.
+    auto neutral = source->SelectUnion(both, "", {"cards"});
+    REQUIRE(neutral.candidates.size() == 1);
+    CHECK(neutral.candidates[0].id == "beta:cards");
+}
+
+TEST_CASE("mod source: a staging hit rewrites its metadata") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_meta_owner");
+    workshop.Publish("meta:one", owner, "public", "published");
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    ModCache cache(source);
+    const workshop::WorkshopViewer viewer{owner, "source_meta_owner"};
+    std::filesystem::path meta;
+    {
+        auto lease = cache.Acquire(viewer, {"one"});
+        REQUIRE(lease.has_value());
+        REQUIRE((*lease)->candidates.size() == 1);
+        const ModCandidate& candidate = (*lease)->candidates.front();
+        meta = stage.path / ".stage-meta" / "one" / candidate.version
+            / (candidate.bundle_hash + ".json");
+        REQUIRE(fs::exists(meta));
+    }
+    // INFO: a boot sweep keeps a current folder only when its metadata says
+    //       which row it belongs to, so a cache hit must restore it.
+    fs::remove(meta);
+    auto again = cache.Acquire(viewer, {"one"});
+    REQUIRE(again.has_value());
+    CHECK(fs::exists(meta));
+    CHECK(source->SnapshotStats().decrypts == 1);
+}
+
+TEST_CASE("mod source: the registry view is keyed by username") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_friend_owner");
+    const int viewer = EnsureUser("source_friend_viewer");
+    workshop.Publish("friend:cards", owner, "friends", "published");
+    REQUIRE(Database::Get()
+                .Exec("INSERT OR REPLACE INTO friends (user_a, user_b, status) "
+                      "VALUES (?, ?, 'accepted');",
+                      {"source_friend_owner", "source_friend_viewer"})
+                .has_value());
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    // INFO: friends resolve by username, so two viewers with one id must not
+    //       share a cached registry view.
+    CHECK(HasCandidate(source->List({viewer, "source_friend_viewer"}),
+                       "friend:cards"));
+    CHECK_FALSE(HasCandidate(source->List({viewer, "someone_else"}),
+                             "friend:cards"));
+}
+
+TEST_CASE("mod source: an unavailable id is reported, not dropped") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_missing_owner");
+    workshop.Publish("ok:cards", owner, "public", "published");
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    ModCache cache(source);
+    const workshop::WorkshopViewer viewer{owner, "source_missing_owner"};
+    auto lease = cache.Acquire(viewer, {"cards", "nothere"});
+    REQUIRE_FALSE(lease.has_value());
+    CHECK(lease.error().code == Error::Code::kInvalidInput);
+    CHECK(lease.error().message.find("nothere") != std::string::npos);
 }

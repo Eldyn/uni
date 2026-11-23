@@ -53,6 +53,7 @@ struct ModCandidate {
     std::string folder_hash;   /**< Official boot-time folder hash. */
     std::filesystem::path folder;  /**< Official source folder. */
     int owner_user_id = 0;     /**< Workshop owner, for the object path. */
+    int updated_s = 0;         /**< Registry update time, for the ruling. */
     bool persistent = false;   /**< Official or public+published. */
 
     /** @brief The identity the stage key uses for this mod. */
@@ -63,6 +64,15 @@ struct ModCandidate {
 
 /** @brief Sorted `id@source_hash` list of one loadable set. */
 std::string StageKey(const std::vector<ModCandidate>& candidates);
+
+/**
+ * @struct ModSelection
+ * @brief The candidate chosen for each required id, plus the ids with none.
+ */
+struct ModSelection {
+    std::vector<ModCandidate> candidates;
+    std::vector<std::string> missing;
+};
 
 /**
  * @struct StagedSet
@@ -99,6 +109,7 @@ struct RegistryAsset {
  * The asset route has no lobby id, so it cannot reach a lobby's index. Entries
  * hold a weak pointer to their set: an entry resolves only while the set is
  * alive, and a dead entry answers "not found". Nothing unregisters on release.
+ * A tuple may be registered by several live sets; the first live owner wins.
  */
 class AssetRegistry {
 public:
@@ -114,6 +125,7 @@ public:
                                          const std::string& tier,
                                          const std::string& hash) const;
 
+    /** @brief Number of tuples with at least one live owner. */
     std::size_t Size() const;
     /** @brief Drop every entry. Tests and shutdown only. */
     void Reset();
@@ -125,7 +137,7 @@ private:
     };
 
     mutable std::mutex mutex_;
-    mutable std::unordered_map<std::string, Entry> entries_;
+    mutable std::unordered_map<std::string, std::vector<Entry>> entries_;
 };
 
 /** @brief Counters a cache hit must not move. */
@@ -166,6 +178,10 @@ public:
     /** @brief Official plus Workshop candidates `viewer` may use. */
     std::vector<ModCandidate> List(const workshop::WorkshopViewer& viewer);
 
+    /** @brief Distinct candidates any of `viewers` may use. */
+    std::vector<ModCandidate> UnionCandidates(
+        const std::vector<workshop::WorkshopViewer>& viewers);
+
     /** @brief Every official candidate, scanned once per process. */
     std::vector<ModCandidate> OfficialCandidates();
 
@@ -175,9 +191,18 @@ public:
     /** @brief Resolve a username to a viewer, or nullopt when unknown. */
     std::optional<workshop::WorkshopViewer> ViewerFor(const std::string& username);
 
-    /** @brief Candidates for the viewer that `required_ids` names. */
-    std::vector<ModCandidate> Select(const workshop::WorkshopViewer& viewer,
-                                     const std::vector<std::string>& required_ids);
+    /**
+     * @brief Choose one candidate per required id from the viewers' union.
+     *
+     * An empty `required_ids` means every local id the union exposes. When two
+     * candidates claim one local id, the host's candidate wins, then the
+     * newest `updated_s`, then the lowest owner id. An id with no candidate is
+     * reported in `missing`, never silently dropped.
+     */
+    ModSelection SelectUnion(
+        const std::vector<workshop::WorkshopViewer>& viewers,
+        const std::string& host_username,
+        const std::vector<std::string>& required_ids);
 
     /**
      * @brief Stage, scan and index `candidates`.
@@ -194,17 +219,19 @@ public:
     ModSourceStats SnapshotStats() const;
 
 private:
-    struct EphemeralRoot;
+    struct FolderToken;
+    struct FileGate;
     struct RootCleanup;
 
     std::filesystem::path ScratchRoot();
-    std::shared_ptr<EphemeralRoot> EnsureEphemeral();
+    std::filesystem::path StagedRoot();
+    std::shared_ptr<void> FolderTokenFor(const std::filesystem::path& folder);
+    std::shared_ptr<FileGate> ModGateFor(const std::string& key);
     std::vector<workshop::WorkshopMod> RegistryView(
         const workshop::WorkshopViewer& viewer);
     std::filesystem::path StageWorkshopMod(const ModCandidate& candidate,
-                                           EphemeralRoot* ephemeral,
                                            std::string& error);
-    void WriteStageMeta(const ModCandidate& candidate,
+    bool WriteStageMeta(const ModCandidate& candidate,
                         const std::filesystem::path& base);
     void SweepScratch();
     void SweepPersistent();
@@ -223,12 +250,17 @@ private:
         std::vector<workshop::WorkshopMod> mods;
     };
     std::mutex view_mutex_;
-    std::unordered_map<int, CachedView> views_;
+    std::unordered_map<std::string, CachedView> views_;
 
-    std::mutex ephemeral_mutex_;
-    std::weak_ptr<EphemeralRoot> ephemeral_;
+    std::mutex staged_root_mutex_;
+    std::filesystem::path staged_root_;
+    std::mutex folder_mutex_;
+    std::unordered_map<std::string, std::weak_ptr<FolderToken>> folders_;
+    std::mutex mod_gate_mutex_;
+    std::unordered_map<std::string, std::weak_ptr<FileGate>> mod_gates_;
 
     std::filesystem::path scratch_root_;
+    std::string boot_id_;
 
     std::atomic<std::uint64_t> stages_{0};
     std::atomic<std::uint64_t> scans_{0};
@@ -254,6 +286,29 @@ public:
     Result<StagingLease> AcquireForUsername(
         const std::string& username, const std::vector<std::string>& required_ids);
 
+    /**
+     * @brief Acquire the union set of several lobby members.
+     *
+     * `required_ids` is resolved against every member's visible candidates; an
+     * empty list stages everything the union exposes. Ids nobody may use are
+     * an invalid-input error naming them, not an empty set.
+     */
+    Result<StagingLease> AcquireUnion(
+        const std::vector<workshop::WorkshopViewer>& viewers,
+        const std::string& host_username,
+        const std::vector<std::string>& required_ids);
+
+    /** @brief Distinct candidates any of `viewers` may use. */
+    std::vector<ModCandidate> UnionCandidates(
+        const std::vector<workshop::WorkshopViewer>& viewers) {
+        return source_->UnionCandidates(viewers);
+    }
+
+    std::optional<workshop::WorkshopViewer> ViewerFor(
+        const std::string& username) {
+        return source_->ViewerFor(username);
+    }
+
     std::uint64_t Generation() const { return source_->Generation(); }
     void BumpGeneration() { source_->BumpGeneration(); }
 
@@ -266,6 +321,8 @@ private:
     };
 
     std::shared_ptr<Gate> GateFor(const std::string& key);
+    Result<StagingLease> AcquireSelected(
+        const std::vector<ModCandidate>& chosen);
 
     std::shared_ptr<ModSource> source_;
     mutable std::mutex mutex_;
