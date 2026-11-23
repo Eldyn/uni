@@ -8,10 +8,12 @@
 	import { serverNow } from "$lib/content/serverClock";
 	import AvatarFit from "$components/common/AvatarFit.svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
+	import CardSkinFace from "$components/shop/CardSkinFace.svelte";
 	import RarityFrame from "$components/shop/RarityFrame.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import { activeSale, isNew } from "$lib/avatar/catalogue";
 	import { cosmeticArtUrl } from "$lib/avatar/cosmeticArt";
+	import { cardFaceThumb, cardFaceTileScale } from "$lib/collection/cardFaceThumb";
 	import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
 	import { SHOP_TYPE_META, shopTypeOf } from "$lib/shop/itemTypes";
 	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
@@ -55,8 +57,12 @@
 		shopItemText("shop_wishlist_remove", "Remove from wishlist", locale)
 	);
 	const preview = $derived(itemPreviewLoadout(item, loadout, owned));
+	/** A card face shows composed, so its border layer is part of the art. */
+	const faceThumb = $derived(cardFaceThumb(item));
 	/** A table cosmetic shows its own art; an avatar item shows on the avatar. */
 	const artUrl = $derived(cosmeticArtUrl(item));
+	let artWidth = $state(0);
+	const faceScale = $derived(cardFaceTileScale(artWidth));
 	const shopType = $derived(shopTypeOf(item));
 	const typeMeta = $derived(SHOP_TYPE_META[shopType]);
 	const typeLabel = $derived(shopItemText(typeMeta.labelKey, typeMeta.fallback, locale));
@@ -98,9 +104,18 @@
 		onkeydown={activate}
 	>
 		<RarityFrame rarity={item.rarity}>
-			<span class="marketplace-art-tile">
+			<span class="marketplace-art-tile" bind:clientWidth={artWidth}>
 				<span class="marketplace-art" aria-hidden="true">
-					{#if artUrl}
+					{#if faceThumb}
+						<span class="marketplace-face">
+							<CardSkinFace
+								asset={faceThumb.asset}
+								face={faceThumb.face}
+								colour={faceThumb.colour}
+								scale={faceScale}
+							/>
+						</span>
+					{:else if artUrl}
 						<img class="marketplace-art-image" src={artUrl} alt="" draggable="false" />
 					{:else}
 						<AvatarFit loadout={preview} />
@@ -238,6 +253,14 @@
 
 	.marketplace-art {
 		display: block;
+		width: 100%;
+		height: 100%;
+	}
+
+	/* INFO: a composed face keeps its own 43x60 shape inside the square. */
+	.marketplace-face {
+		display: grid;
+		place-items: center;
 		width: 100%;
 		height: 100%;
 	}
