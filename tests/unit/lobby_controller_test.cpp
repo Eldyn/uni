@@ -16,6 +16,7 @@
 #include <match/engine/match_instance.hpp>
 #include <match/modload/asset_index.hpp>
 #include <match/modload/mod_loader.hpp>
+#include <match/modload/mod_source.hpp>
 #include <match/ops/op_helpers.hpp>
 #include <match/server/match_session.hpp>
 #include <match/server/stats_gate.hpp>
@@ -568,6 +569,41 @@ TEST_CASE("start: succeeds once every human member is ready") {
     Lobby* lp = f.lobby.GetLobbyByCode(code);
     REQUIRE(lp);
     CHECK(lp->session != nullptr);
+}
+
+TEST_CASE("start: the match leases the staged set and reuses it") {
+    namespace fs = std::filesystem;
+    LobbyFixture f{ProjectModsRoot()};
+    match::modload::ModSourceConfig config;
+    config.official_root = ProjectModsRoot();
+    config.stage_dir = fs::temp_directory_path() / "uni_lobby_stage_copies";
+    config.scratch_dir = fs::temp_directory_path() / "uni_lobby_stage_scratch";
+    auto source = std::make_shared<match::modload::ModSource>(
+        std::move(config), nullptr, nullptr);
+    auto cache = std::make_shared<match::modload::ModCache>(source);
+    f.lobby.SetModCache(cache);
+
+    const std::string code = f.alice_creates();
+    f.bob_joins(code);
+    f.router.Dispatch(f.actx(), toggle_ready_msg());
+    f.router.Dispatch(f.bctx(), toggle_ready_msg());
+    f.bus.Clear();
+    f.router.Dispatch(f.actx(), start_msg());
+
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    REQUIRE(lp->session != nullptr);
+    REQUIRE(lp->staging != nullptr);
+    CHECK(fs::is_symlink(lp->staging->root / "uni"));
+
+    const match::modload::ModSourceStats before = source->SnapshotStats();
+    auto again = cache->AcquireForUsername("alice", {"uni"});
+    REQUIRE(again.has_value());
+    // INFO: a second match with the same content shares the lobby's set.
+    CHECK(again->get() == lp->staging.get());
+    CHECK(source->SnapshotStats().stages == before.stages);
+    CHECK(source->SnapshotStats().scans == before.scans);
+    CHECK(source->SnapshotStats().decrypts == before.decrypts);
 }
 
 TEST_CASE("start: an unsatisfied requires fails closed") {

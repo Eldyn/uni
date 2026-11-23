@@ -85,13 +85,33 @@ std::optional<WorkshopMod> WorkshopStore::Get(std::string_view mod_id) {
 }
 
 std::vector<WorkshopMod> WorkshopStore::ListFor(const WorkshopViewer& viewer) {
-    auto rows = db_.Query("SELECT * FROM workshop_mods ORDER BY updated_s DESC;", {});
+    // INFO: one query with EXISTS replaces a CanUse call per row, so listing
+    //       does not grow a query per mod.
+    auto rows = db_.Query(
+        "SELECT * FROM workshop_mods AS m "
+        "WHERE m.status != 'blocked' AND ("
+        "  m.owner_user_id = ? "
+        "  OR (m.visibility = 'public' AND m.status = 'published') "
+        "  OR (m.visibility = 'whitelist' AND EXISTS ("
+        "      SELECT 1 FROM workshop_access AS a "
+        "      WHERE a.mod_id = m.mod_id AND a.user_id = ?)) "
+        "  OR (m.visibility = 'friends' AND EXISTS ("
+        "      SELECT 1 FROM friends AS f "
+        "      JOIN users AS u ON u.id = m.owner_user_id "
+        "      WHERE f.status = 'accepted' "
+        "        AND ((f.user_a = ? AND f.user_b = u.username) "
+        "          OR (f.user_b = ? AND f.user_a = u.username)))) "
+        ") AND ("
+        "  m.owner_user_id = ? OR m.entitlement_required = 0 OR EXISTS ("
+        "    SELECT 1 FROM workshop_entitlements AS e "
+        "    WHERE e.user_id = ? AND e.mod_id = m.mod_id)) "
+        "ORDER BY m.updated_s DESC;",
+        {viewer.user_id, viewer.user_id, viewer.username, viewer.username,
+         viewer.user_id, viewer.user_id});
     std::vector<WorkshopMod> result;
     if (!rows) return result;
-    for (const DbRow& row : *rows) {
-        const WorkshopMod mod = RowToMod(row);
-        if (CanUse(viewer, mod.mod_id)) result.push_back(mod);
-    }
+    result.reserve(rows->size());
+    for (const DbRow& row : *rows) result.push_back(RowToMod(row));
     return result;
 }
 

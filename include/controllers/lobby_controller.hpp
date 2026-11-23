@@ -2,6 +2,7 @@
 #include <controllers/ilobby_store.hpp>
 #include <match/modload/artifacts.hpp>
 #include <match/modload/asset_index.hpp>
+#include <match/modload/mod_source.hpp>
 #include <common/lobby.hpp>
 #include <common/ws.hpp>
 #include <http_router.hpp>
@@ -283,16 +284,32 @@ public:
         economy_ = economy;
     }
 
+    /**
+     * @brief Injects the staged-mod cache that replaces the TTL rescan.
+     *
+     * Left null while the Workshop is off: the controller then keeps the 5 s
+     * snapshot and the synchronous scan at match start.
+     * @param cache Process-wide stage cache, or null for the fallback path.
+     */
+    void SetModCache(std::shared_ptr<match::modload::ModCache> cache);
+
 private:
     /** Mods scan plus asset index shared by the public HTTP routes. */
     struct ModsSnapshot {
+        match::modload::StagingLease lease;
         match::modload::LoadResult loaded;
         match::modload::AssetIndex index;
         std::chrono::steady_clock::time_point built_at;
+
+        const match::modload::LoadResult& Mods() const;
+        const match::modload::AssetIndex& Assets() const;
     };
 
     /** @brief Returns the cached snapshot, rescanning once it is older than the TTL. */
     std::shared_ptr<const ModsSnapshot> HttpModsSnapshot() const;
+
+    /** @brief The official-only lease the HTTP routes serve from. */
+    match::modload::StagingLease DefaultLease() const;
 
     /**
      * @brief The mods `lobby` may enable.
@@ -556,6 +573,9 @@ private:
     uni::economy::EconomyService* economy_ = nullptr;
     /**< Mods folder scanned to resolve deck snapshots (env: UNI_MODS_DIR). */
     std::string mods_root_;
+    /**< Staged-mod cache; null keeps the TTL scan path. */
+    std::shared_ptr<match::modload::ModCache> mod_cache_;
+    mutable match::modload::StagingLease default_lease_;
     mutable std::mutex mods_snapshot_mutex_;
     mutable std::shared_ptr<const ModsSnapshot> mods_snapshot_;
     /** Mod sets alive in running matches, keyed by their content hashes. */

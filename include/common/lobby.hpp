@@ -3,9 +3,14 @@
 #include <App.h>
 #include <action_router.hpp>
 #include <functional>
+#include <memory>
 #include <random>
 #include <websocket_context.hpp>
 #include <webserver.hpp>
+
+namespace match::modload {
+struct StagedSet;
+}  // namespace match::modload
 
 /**
  * @file lobby.hpp
@@ -240,6 +245,15 @@ struct Lobby {
     /**< Textual name of the lobby (for display in the list). */
     std::string              name;
     LobbySettings            settings;      /**< Current settings of the match in this lobby. */
+
+    /**
+     * @brief Staged mod set this lobby enables, held for its whole life.
+     *
+     * Declared before `session` so the session (and any asset request during
+     * the match) cannot outlive the staged folders. A path is valid only
+     * while a lease is held.
+     */
+    std::shared_ptr<const match::modload::StagedSet> staging;
 
     /**
      * @brief The new-engine match session.

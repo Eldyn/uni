@@ -166,6 +166,29 @@ void AppendActiveMods(match::modload::DeckDef& def,
 }
 
 /**
+ * @brief The mod ids a match start has to stage, before any deck expansion.
+ *
+ * A freestyle deck expands from the base mod only, and a frozen deck carries
+ * its own mod list, so `active_mods` plus the snapshot list is a superset of
+ * every id the resolved deck can name.
+ */
+std::vector<std::string> RequiredModIds(const LobbySettings& settings) {
+    std::vector<std::string> ids;
+    ids.emplace_back(match::modload::kBaseModId);
+    ids.insert(ids.end(), settings.active_mods.begin(),
+               settings.active_mods.end());
+    const auto deck_mods = settings.deck.find("mods");
+    if (deck_mods != settings.deck.end() && deck_mods->is_array()) {
+        for (const auto& value : *deck_mods) {
+            if (value.is_string()) ids.push_back(value.get<std::string>());
+        }
+    }
+    std::ranges::sort(ids);
+    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+    return ids;
+}
+
+/**
  * @brief Resolves the deck definition a lobby's settings describe.
  *
  * Mirrors `HandleStartGame`'s selection (deck snapshot when present, else the
@@ -441,21 +464,29 @@ void LobbyController::RecordMatchResult(Lobby& lobby,
     if (!db.IsOpen()) return;
 
     // INFO: Gate only the player_stats aggregate; match rows and
-    //       ledger placements are recorded for every match. The cached scan
-    //       is the only mod list available on this path; an unreadable mods
-    //       root leaves the freestyle expansion empty, so the gate fails
-    //       closed without dropping the rows.
-    const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
-    if (snapshot->loaded.fatal()) {
-        Logger::Warn("[Lobby] Match end: mods root unreadable for '",
-                     mods_root_, "'");
+    //       ledger placements are recorded for every match. A lobby that
+    //       staged its mods reads that set back; otherwise the cached scan is
+    //       the only mod list available on this path, and an unreadable root
+    //       leaves the freestyle expansion empty, so the gate fails closed
+    //       without dropping the rows.
+    std::shared_ptr<const ModsSnapshot> snapshot;
+    const match::modload::LoadResult* match_mods = nullptr;
+    if (lobby.staging) {
+        match_mods = &lobby.staging->loaded;
+    } else {
+        snapshot = HttpModsSnapshot();
+        if (snapshot->Mods().fatal()) {
+            Logger::Warn("[Lobby] Match end: mods root unreadable for '",
+                         mods_root_, "'");
+        }
+        match_mods = &snapshot->Mods();
     }
     const match::modload::DeckDef deck =
-        ResolveMatchDeck(snapshot->loaded.mods, lobby.settings);
+        ResolveMatchDeck(match_mods->mods, lobby.settings);
     const bool stats_allowed =
         !lobby.settings.creative &&
         match::server::StatsGateAllows(deck.mods, deck.cards,
-                                       snapshot->loaded.mods);
+                                       match_mods->mods);
 
     const json state = lobby.session->Engine().ExportState();
     const std::vector<std::string> placements =
@@ -1232,7 +1263,7 @@ void LobbyController::HandleGetMetadata(WsContext ctx, const json& message) {
     json available_rules = json::array();
     json mod_texts = json::array();
     const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
-    const match::modload::LoadResult& loaded = snapshot->loaded;
+    const match::modload::LoadResult& loaded = snapshot->Mods();
 
     const std::string username =
         ctx.socket_data != nullptr ? ctx.socket_data->username : std::string {};
@@ -1360,7 +1391,6 @@ json LobbyController::ModsReportJson(
         }
         mods.push_back({
             {"id",          report.mod_id},
-            {"folder",      report.folder},
             {"ok",          report.ok},
             {"errors",      std::move(errors)},
             {"warnings",    std::move(warnings)},
@@ -1481,6 +1511,23 @@ match::modload::LoadResult LobbyController::ScanAndValidateMods() const {
 
 std::shared_ptr<const LobbyController::ModsSnapshot>
 LobbyController::HttpModsSnapshot() const {
+    if (mod_cache_ != nullptr) {
+        // INFO: the staged cache replaces the TTL rescan. The default lease is
+        //       the official set, built once per process; a registry write
+        //       never changes official content.
+        const match::modload::StagingLease lease = DefaultLease();
+        if (lease) {
+            std::lock_guard<std::mutex> guard(mods_snapshot_mutex_);
+            if (!mods_snapshot_ || mods_snapshot_->lease != lease) {
+                ModsSnapshot built;
+                built.lease = lease;
+                built.built_at = std::chrono::steady_clock::now();
+                mods_snapshot_ =
+                    std::make_shared<const ModsSnapshot>(std::move(built));
+            }
+            return mods_snapshot_;
+        }
+    }
     constexpr auto kTtl = std::chrono::seconds(5);
     const auto now = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> guard(mods_snapshot_mutex_);
@@ -1492,8 +1539,40 @@ LobbyController::HttpModsSnapshot() const {
     match::modload::LoadResult loaded = ScanAndValidateMods();
     auto index = match::modload::AssetIndex::Build(loaded);
     mods_snapshot_ = std::make_shared<const ModsSnapshot>(
-        ModsSnapshot{std::move(loaded), std::move(index), now});
+        ModsSnapshot{{}, std::move(loaded), std::move(index), now});
     return mods_snapshot_;
+}
+
+void LobbyController::SetModCache(
+    std::shared_ptr<match::modload::ModCache> cache) {
+    std::lock_guard<std::mutex> guard(mods_snapshot_mutex_);
+    mod_cache_ = std::move(cache);
+    mods_snapshot_.reset();
+    default_lease_.reset();
+}
+
+match::modload::StagingLease LobbyController::DefaultLease() const {
+    std::lock_guard<std::mutex> guard(mods_snapshot_mutex_);
+    if (default_lease_) return default_lease_;
+    if (mod_cache_ == nullptr) return {};
+    auto acquired =
+        mod_cache_->Acquire({}, mod_cache_->Source().OfficialIds());
+    if (!acquired) {
+        Logger::Error("[Lobby] cannot stage the official mod set: ",
+                      acquired.error().message);
+        return {};
+    }
+    default_lease_ = std::move(*acquired);
+    return default_lease_;
+}
+
+const match::modload::LoadResult& LobbyController::ModsSnapshot::Mods() const {
+    return lease ? lease->loaded : loaded;
+}
+
+const match::modload::AssetIndex& LobbyController::ModsSnapshot::Assets()
+    const {
+    return lease ? lease->index : index;
 }
 
 std::vector<std::string> LobbyController::AvailableModsFor(
@@ -1501,13 +1580,16 @@ std::vector<std::string> LobbyController::AvailableModsFor(
     const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
 
     std::vector<std::string> loaded;
-    loaded.reserve(snapshot->loaded.mods.size());
-    for (const auto& mod : snapshot->loaded.mods) {
+    loaded.reserve(snapshot->Mods().mods.size());
+    for (const auto& mod : snapshot->Mods().mods) {
         loaded.push_back(mod.manifest.id);
     }
 
     // INFO: the host is the only provider in Phase 1. It names rule-set item
     //       ids, never raw mod ids, so ownership must come from the catalogue.
+    // TODO(sp5): make this the union over lobby members (official, owned,
+    //       entitled, published Workshop). The staged set and the Workshop
+    //       picker land with the client UI, so the host gate stays for now.
     std::vector<uni::lobby::ModProvider> providers;
     if (economy_ != nullptr) {
         uni::lobby::ModProvider host;
@@ -1551,17 +1633,17 @@ bool LobbyController::UserInOtherLobby(const std::string& username, uint32_t exc
 
 void LobbyController::ApplyFirstDeck(LobbySettings& settings) {
     const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
-    if (snapshot->loaded.fatal()) return;
-    for (const auto& mod : snapshot->loaded.mods) {
+    if (snapshot->Mods().fatal()) return;
+    for (const auto& mod : snapshot->Mods().mods) {
         if (mod.decks.empty()) continue;
-        ApplyDeckSnapshot(settings, snapshot->loaded.mods, mod.decks.front().deck_id);
+        ApplyDeckSnapshot(settings, snapshot->Mods().mods, mod.decks.front().deck_id);
         return;
     }
 }
 
 void LobbyController::HandleListDecks(AppResponse* res) {
     const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
-    const match::modload::LoadResult& loaded = snapshot->loaded;
+    const match::modload::LoadResult& loaded = snapshot->Mods();
     if (loaded.fatal()) {
         Logger::Error("[Deck] Mods root unreadable for '", mods_root_, "'");
         res->writeStatus("500 Internal Server Error")
@@ -1576,7 +1658,7 @@ void LobbyController::HandleListDecks(AppResponse* res) {
 
 void LobbyController::HandleListMods(AppResponse* res) {
     const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
-    const match::modload::LoadResult& loaded = snapshot->loaded;
+    const match::modload::LoadResult& loaded = snapshot->Mods();
     if (loaded.fatal()) {
         Logger::Error("[Mods] Mods root unreadable for '", mods_root_, "'");
         res->writeStatus("500 Internal Server Error")
@@ -1596,26 +1678,46 @@ void LobbyController::HandleAsset(AppResponse* res, AppRequest* req) {
     const std::string tier(req->getParameter(3));
     const std::string hash(req->getParameter(4));
 
-    const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
-    const match::modload::LoadResult& loaded = snapshot->loaded;
-    if (loaded.fatal()) {
-        res->writeStatus("500 Internal Server Error")
-           ->writeHeader("Content-Type", "application/json")
-           ->end(json{{"error", "mods scan failed"}}.dump());
-        return;
-    }
-
     // INFO: only indexed id+hash tuples can ever resolve, so no path is
-    //       reachable from the URL.
-    const match::modload::AssetIndex& index = snapshot->index;
-    const match::modload::AssetEntry* entry =
-        index.Resolve(mod_id, bundle_id, slot, tier, hash);
-    if (entry == nullptr || entry->content_type.empty()) {
+    //       reachable from the URL. With the staged cache on, the route goes
+    //       through the process-wide registry: an entry answers only while its
+    //       staged set is alive, and a dead entry is a 404.
+    std::string path;
+    std::string content_type;
+    if (mod_cache_ != nullptr) {
+        const auto asset = match::modload::AssetRegistry::Instance().Resolve(
+            mod_id, bundle_id, slot, tier, hash);
+        if (!asset) {
+            res->writeStatus("404 Not Found")->end();
+            return;
+        }
+        path = asset->path;
+        content_type = asset->content_type;
+    } else {
+        const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
+        const match::modload::LoadResult& loaded = snapshot->Mods();
+        if (loaded.fatal()) {
+            res->writeStatus("500 Internal Server Error")
+               ->writeHeader("Content-Type", "application/json")
+               ->end(json{{"error", "mods scan failed"}}.dump());
+            return;
+        }
+        const match::modload::AssetIndex& index = snapshot->Assets();
+        const match::modload::AssetEntry* entry =
+            index.Resolve(mod_id, bundle_id, slot, tier, hash);
+        if (entry == nullptr) {
+            res->writeStatus("404 Not Found")->end();
+            return;
+        }
+        path = entry->path;
+        content_type = entry->content_type;
+    }
+    if (content_type.empty()) {
         res->writeStatus("404 Not Found")->end();
         return;
     }
 
-    std::ifstream in(entry->path, std::ios::binary);
+    std::ifstream in(path, std::ios::binary);
     if (!in.is_open()) {
         res->writeStatus("404 Not Found")->end();
         return;
@@ -1624,16 +1726,16 @@ void LobbyController::HandleAsset(AppResponse* res, AppRequest* req) {
                             std::istreambuf_iterator<char>());
     // INFO: recompute and verify; a changed asset is a new URL, so a mismatch
     //       means the id/hash pair is stale or forged.
-    if (match::modload::ShortContentHash(bytes) != entry->hash) {
+    if (match::modload::ShortContentHash(bytes) != hash) {
         res->writeStatus("404 Not Found")->end();
         return;
     }
 
     res->writeStatus("200 OK")
-       ->writeHeader("Content-Type", entry->content_type)
+       ->writeHeader("Content-Type", content_type)
        ->writeHeader("X-Content-Type-Options", "nosniff")
        ->writeHeader("Cache-Control", "public, max-age=31536000, immutable")
-       ->writeHeader("ETag", "\"" + entry->hash + "\"")
+       ->writeHeader("ETag", "\"" + hash + "\"")
        ->end(bytes);
 }
 
@@ -1837,13 +1939,13 @@ void LobbyController::HandleUpdateSettings(WsContext ctx, const json& message) {
             new_settings.deck = json::object();
         } else {
             const std::shared_ptr<const ModsSnapshot> snapshot = HttpModsSnapshot();
-            if (snapshot->loaded.fatal()) {
+            if (snapshot->Mods().fatal()) {
                 broadcaster_.SendError(
                     ctx.socket, ctx.op_code,
                     contract::ErrorCode::kInternalError, request_id);
                 return;
             }
-            if (!ApplyDeckSnapshot(new_settings, snapshot->loaded.mods, deck_id)) {
+            if (!ApplyDeckSnapshot(new_settings, snapshot->Mods().mods, deck_id)) {
                 broadcaster_.SendError(
                     ctx.socket, ctx.op_code,
                     contract::ErrorCode::kInvalidPayload, request_id,
@@ -1902,7 +2004,7 @@ void LobbyController::HandleUpdateSettings(WsContext ctx, const json& message) {
         for (auto entry = requested.begin(); entry != requested.end(); ++entry) {
             const match::modload::SettingDecl* decl = nullptr;
             if (deck_mods != new_settings.deck.end() && deck_mods->is_array()) {
-                for (const auto& declaring : snapshot->loaded.mods) {
+                for (const auto& declaring : snapshot->Mods().mods) {
                     if (std::ranges::find(*deck_mods, json(declaring.manifest.id))
                         == deck_mods->end()) {
                         continue;
@@ -2064,37 +2166,11 @@ void LobbyController::HandleStartGame(WsContext context, const nlohmann::json& m
     //       match owner. A scan or assembly failure aborts the start (there is
     //       no legacy fallback) and is reported as an internal error.
     lobby.session.reset();
-
-    match::modload::LoadResult loaded = ScanAndValidateMods();
-    if (loaded.fatal()) {
-        Logger::Error("[Lobby] Start failed: mods root unreadable for '",
-                      mods_root_, "'");
-        broadcaster_.SendError(context.socket, context.op_code,
-                               contract::ErrorCode::kInternalError, request_id);
-        return;
-    }
-
-    match::modload::DeckDef deck_def;
-    if (DeckSnapshotHasCards(lobby.settings.deck)) {
-        deck_def = DeckDefFromSnapshot(lobby.settings.deck);
-    } else {
-        std::string deck_error;
-        deck_def =
-            ExpandFreestyleDeck(loaded.mods, lobby.settings, deck_error);
-        if (!deck_error.empty()) {
-            Logger::Error("[Lobby] Start failed: ", deck_error);
-            broadcaster_.SendError(context.socket, context.op_code,
-                                   contract::ErrorCode::kInvalidPayload,
-                                   request_id, deck_error);
-            return;
-        }
-    }
-    if (deck_def.mods.empty()) deck_def.mods.push_back("uni");
-    AppendActiveMods(deck_def, lobby.settings);
+    lobby.staging.reset();
 
     // INFO: fail-closed rule gate: a lobby may hold a stale setting from before
     //       an ownership change, so recheck the live settings and the selected
-    //       deck before any content is assembled.
+    //       deck before any content is staged for this match.
     const std::vector<std::string> available = AvailableModsFor(lobby);
     auto reject_unowned = [&](const std::string& mod) {
         Logger::Error("[Lobby] Start failed: rule set not owned for mod '",
@@ -2121,11 +2197,59 @@ void LobbyController::HandleStartGame(WsContext context, const nlohmann::json& m
         }
     }
 
+    match::modload::LoadResult off_path_loaded;
+    const match::modload::LoadResult* loaded = nullptr;
+    if (mod_cache_ != nullptr) {
+        // INFO: stage only the mods this match enables. The cache key is the
+        //       sorted `id@source_hash` list, so a second match with the same
+        //       content does no scan and no decrypt.
+        auto acquired = mod_cache_->AcquireForUsername(
+            lobby.host, RequiredModIds(lobby.settings));
+        if (!acquired) {
+            Logger::Error("[Lobby] Start failed: cannot stage the mod set (",
+                          acquired.error().message, ")");
+            broadcaster_.SendError(context.socket, context.op_code,
+                                   contract::ErrorCode::kInternalError,
+                                   request_id);
+            return;
+        }
+        lobby.staging = std::move(*acquired);
+        loaded = &lobby.staging->loaded;
+    } else {
+        off_path_loaded = ScanAndValidateMods();
+        loaded = &off_path_loaded;
+    }
+    if (loaded->fatal()) {
+        Logger::Error("[Lobby] Start failed: mods root unreadable for '",
+                      mods_root_, "'");
+        broadcaster_.SendError(context.socket, context.op_code,
+                               contract::ErrorCode::kInternalError, request_id);
+        return;
+    }
+
+    match::modload::DeckDef deck_def;
+    if (DeckSnapshotHasCards(lobby.settings.deck)) {
+        deck_def = DeckDefFromSnapshot(lobby.settings.deck);
+    } else {
+        std::string deck_error;
+        deck_def =
+            ExpandFreestyleDeck(loaded->mods, lobby.settings, deck_error);
+        if (!deck_error.empty()) {
+            Logger::Error("[Lobby] Start failed: ", deck_error);
+            broadcaster_.SendError(context.socket, context.op_code,
+                                   contract::ErrorCode::kInvalidPayload,
+                                   request_id, deck_error);
+            return;
+        }
+    }
+    if (deck_def.mods.empty()) deck_def.mods.push_back("uni");
+    AppendActiveMods(deck_def, lobby.settings);
+
     // INFO: fail closed at the match boundary: every mod the deck
     //       requires must be present and valid, otherwise a mod that failed
     //       validation would be silently dropped from the match.
     for (const auto& required : deck_def.mods) {
-        if (!HasLoadedMod(loaded.mods, required)) {
+        if (!HasLoadedMod(loaded->mods, required)) {
             Logger::Error("[Lobby] Start failed: deck requires unavailable mod '",
                           required, "'");
             broadcaster_.SendError(context.socket, context.op_code,
@@ -2136,7 +2260,7 @@ void LobbyController::HandleStartGame(WsContext context, const nlohmann::json& m
         }
     }
 
-    const auto active_mods = ActiveModSet(loaded.mods, deck_def.mods);
+    const auto active_mods = ActiveModSet(loaded->mods, deck_def.mods);
 
     // INFO: cross-mod checks for the actual selected set. A mod whose
     //       `requires` names an inactive mod must stop the start; a mutation

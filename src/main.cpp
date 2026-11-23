@@ -22,6 +22,7 @@
 #include <common/crypto.hpp>
 #include <database.hpp>
 #include <match/modload/mod_loader.hpp>
+#include <match/modload/mod_source.hpp>
 #include <workshop/object_store.hpp>
 #include <workshop/workshop_store.hpp>
 #include <economy/economy_service.hpp>
@@ -33,6 +34,7 @@
 
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -112,6 +114,47 @@ int main(int argc, char** argv) {
                                server.GetTimerService(), presence,
                                &server.GetHTTPRouter());
         lobby.SetEconomyService(&economy);
+        // INFO: the Workshop stays inert until both env vars are set. The
+        //       stores and the controller must outlive the server run, so they
+        //       live in main scope.
+        std::optional<workshop::WorkshopStore> workshop_store;
+        std::optional<workshop::WorkshopObjectStore> workshop_objects;
+        std::optional<WorkshopController> workshop_controller;
+        std::shared_ptr<match::modload::ModCache> mod_cache;
+        if (!Env::Get("UNI_WORKSHOP_DIR", "").empty() &&
+            !Env::Get("WORKSHOP_BUNDLE_KEY", "").empty()) {
+            std::set<std::string> official_ids;
+            const auto official_scan = match::modload::ScanModsDirectory(
+                Env::Get("UNI_MODS_DIR", "mods"));
+            for (const auto& mod : official_scan.mods) {
+                official_ids.insert(mod.manifest.id);
+            }
+            const std::string workshop_dir =
+                Env::Get("UNI_WORKSHOP_DIR", "workshop");
+            workshop_objects.emplace(
+                std::filesystem::path(workshop_dir),
+                Crypto::LoadKeyFromEnv("WORKSHOP_BUNDLE_KEY"));
+            workshop_store.emplace(Database::Get(), std::move(official_ids));
+            workshop_controller.emplace(server.GetHTTPRouter(), Database::Get(),
+                                        *workshop_store, *workshop_objects);
+            match::modload::ModSourceConfig source_config;
+            source_config.official_root = Env::Get("UNI_MODS_DIR", "mods");
+            source_config.stage_dir = Env::Get(
+                "UNI_WORKSHOP_STAGE_DIR", workshop_dir + "/staging");
+            source_config.stage_cap_bytes =
+                static_cast<std::size_t>(
+                    Env::GetInt("UNI_WORKSHOP_STAGE_MB", 512))
+                * 1024 * 1024;
+            mod_cache = std::make_shared<match::modload::ModCache>(
+                std::make_shared<match::modload::ModSource>(
+                    std::move(source_config), &*workshop_store,
+                    &*workshop_objects));
+            workshop_controller->on_write = [cache = mod_cache] {
+                cache->BumpGeneration();
+            };
+            lobby.SetModCache(mod_cache);
+            Logger::Info("[Workshop] routes enabled");
+        }
         ChatController   chat(server.GetActionRouter(), server.GetBroadcaster(), presence, -1,
                               ChatController::kUnsetHistoryLimit, &lobby);
 
@@ -141,28 +184,6 @@ int main(int argc, char** argv) {
         uni::content::ContentStore content_store{
             std::filesystem::path(Env::Get("UNI_CONTENT_DIR", "content"))};
         ContentController content_controller(server.GetHTTPRouter(), content_store);
-        // INFO: the Workshop stays inert until both env vars are set. The
-        //       stores and the controller must outlive the server run, so they
-        //       live in main scope.
-        std::optional<workshop::WorkshopStore> workshop_store;
-        std::optional<workshop::WorkshopObjectStore> workshop_objects;
-        std::optional<WorkshopController> workshop_controller;
-        if (!Env::Get("UNI_WORKSHOP_DIR", "").empty() &&
-            !Env::Get("WORKSHOP_BUNDLE_KEY", "").empty()) {
-            std::set<std::string> official_ids;
-            const auto official_scan = match::modload::ScanModsDirectory(
-                Env::Get("UNI_MODS_DIR", "mods"));
-            for (const auto& mod : official_scan.mods) {
-                official_ids.insert(mod.manifest.id);
-            }
-            workshop_objects.emplace(
-                std::filesystem::path(Env::Get("UNI_WORKSHOP_DIR", "workshop")),
-                Crypto::LoadKeyFromEnv("WORKSHOP_BUNDLE_KEY"));
-            workshop_store.emplace(Database::Get(), std::move(official_ids));
-            workshop_controller.emplace(server.GetHTTPRouter(), Database::Get(),
-                                        *workshop_store, *workshop_objects);
-            Logger::Info("[Workshop] routes enabled");
-        }
         const uni::economy::BlanksRegistry blanks =
             uni::economy::BlanksRegistry::FromEnv();
         EconomyController economy_controller(
