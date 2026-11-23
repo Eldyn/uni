@@ -7,6 +7,7 @@
 <script lang="ts">
 	import { shopItemText } from "$components/shop/ItemCard.svelte";
 	import CardSkinFace from "$components/shop/CardSkinFace.svelte";
+	import FullscreenPreview from "$components/shop/FullscreenPreview.svelte";
 	import type { ItemAsset } from "$lib/avatar/types";
 	import type { CardValueFace } from "$lib/cards/skinFaces";
 	import {
@@ -20,7 +21,16 @@
 	} from "$lib/shop/skinGallery";
 	import { storeI18n } from "$stores/i18n.svelte";
 
-	let { asset, itemName }: { asset: ItemAsset; itemName: string } = $props();
+	let {
+		asset,
+		itemName,
+		controls = true
+	}: {
+		asset: ItemAsset;
+		itemName: string;
+		/** The fullscreen control; off inside a tile that owns the click. */
+		controls?: boolean;
+	} = $props();
 
 	const FACE_STEP: Record<string, number> = {
 		ArrowRight: 1,
@@ -35,6 +45,7 @@
 	let chosenFace = $state<CardValueFace | null>(null);
 	let faceButtons = $state<HTMLButtonElement[]>([]);
 	let faceRow = $state<HTMLDivElement | null>(null);
+	let fullscreen = $state(false);
 
 	const locale = $derived(storeI18n.locale);
 	const faces = $derived(galleryFaces(asset));
@@ -80,7 +91,7 @@
 	}
 </script>
 
-<div class="skin-gallery" bind:clientHeight={galleryHeight}>
+<div class="skin-gallery" class:is-fullscreen={fullscreen} bind:clientHeight={galleryHeight}>
 	<div
 		class="gallery-main"
 		role="img"
@@ -124,6 +135,10 @@
 			{/each}
 		</div>
 	{/if}
+
+	{#if controls}
+		<FullscreenPreview bind:open={fullscreen} label="{itemName}, {selectedLabel}" />
+	{/if}
 </div>
 
 <style>
@@ -135,6 +150,17 @@
 		gap: 0.25rem;
 		padding: 0.25rem 0;
 		box-sizing: border-box;
+	}
+
+	/* INFO: the same element expands, so the gallery keeps its one set of
+	   card faces and its scroll position; no second preview is mounted. */
+	.skin-gallery.is-fullscreen {
+		position: fixed;
+		inset: 0;
+		z-index: 200;
+		padding: 2rem 1rem;
+		background: var(--bg);
+		overflow: hidden;
 	}
 
 	.gallery-main {

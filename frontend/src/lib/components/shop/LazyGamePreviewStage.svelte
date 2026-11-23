@@ -22,20 +22,23 @@
 	let {
 		override,
 		posterUrl,
-		label
+		label,
+		controls = true
 	}: {
 		override: Partial<TableLook>;
 		posterUrl: string | null;
 		label: string;
+		/** The fullscreen control; off only inside a tile. */
+		controls?: boolean;
 	} = $props();
 
 	const loading = loadStage();
 </script>
 
 {#await loading}
-	<PreviewPoster {posterUrl} {label} {override} />
+	<PreviewPoster {posterUrl} {label} {override} {controls} />
 {:then { default: GamePreviewStage }}
-	<GamePreviewStage {override} {posterUrl} {label} />
+	<GamePreviewStage {override} {posterUrl} {label} {controls} />
 {:catch}
-	<PreviewPoster {posterUrl} {label} {override} />
+	<PreviewPoster {posterUrl} {label} {override} {controls} />
 {/await}

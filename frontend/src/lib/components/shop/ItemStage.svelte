@@ -11,6 +11,7 @@
 	import { BOB_LOOP_MS, bobDelayMs } from "$components/common/AvatarSprite.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import CardSkinGallery from "$components/shop/CardSkinGallery.svelte";
+	import FullscreenPreview from "$components/shop/FullscreenPreview.svelte";
 	import LazyGamePreviewStage from "$components/shop/LazyGamePreviewStage.svelte";
 	import type { ArtBounds } from "$lib/avatar/artBounds";
 	import { loadItemArtBounds } from "$lib/avatar/artBoundsLoader";
@@ -87,10 +88,22 @@
 	/** The art mode of a card face skin draws its gallery, which names itself. */
 	const skinGallery = $derived(posterUrl !== null && item.slot === "card_face" && !decorative);
 	const unnamedStage = $derived(decorative || mode === "game" || skinGallery);
+	/** A tile has no fullscreen control; a real preview stage always has one. */
+	const showControls = $derived(!decorative);
 	/** The gallery draws its own watermark, so only the plain art gets this one. */
 	const artTitle = $derived(skinGallery ? null : backdropTitle);
 	/** Large, but scaled down by the stage so it never reaches the controls. */
 	const titleSize = $derived(Math.round(Math.min(140, Math.max(22, stageWidth * 0.17))));
+
+	let fullscreen = $state(false);
+	let shownMode = $state<PreviewMode | null>(null);
+
+	$effect(() => {
+		if (shownMode === mode) return;
+		const firstRun = shownMode === null;
+		shownMode = mode;
+		if (!firstRun) fullscreen = false;
+	});
 
 	const isolated = $derived(mode === "isolated" ? isolatedLoadout(item, getCatalogue()) : null);
 	const bakeLoadout = $derived.by((): Loadout | null => {
@@ -150,6 +163,7 @@
 
 <div
 	class="item-stage"
+	class:is-fullscreen={fullscreen}
 	data-mode={mode}
 	data-wide={wide || mode === "game" ? "true" : undefined}
 	data-decorative={decorative ? "true" : undefined}
@@ -157,7 +171,12 @@
 	bind:clientWidth={stageWidth}
 >
 	{#if mode === "game" && !decorative}
-		<LazyGamePreviewStage override={gameOverride} posterUrl={cosmeticArt} label={gameLabel} />
+		<LazyGamePreviewStage
+			override={gameOverride}
+			posterUrl={cosmeticArt}
+			label={gameLabel}
+			controls={showControls}
+		/>
 	{:else if skinGallery}
 		<CardSkinGallery asset={item.asset} {itemName} />
 	{:else}
@@ -200,6 +219,9 @@
 				<div class="stage-skeleton" aria-hidden="true"></div>
 			{/if}
 		</div>
+		{#if showControls}
+			<FullscreenPreview bind:open={fullscreen} label={stageLabel} />
+		{/if}
 	{/if}
 </div>
 
@@ -234,7 +256,8 @@
 
 	/* INFO: the art sits above the name; the name is part of the stage
 	   backdrop, only a step brighter than the panel, never a foreground
-	   label. */
+	   label. The fullscreen control is outside this layer, so it stays on
+	   top of both. */
 	.stage-art {
 		position: absolute;
 		inset: 0;
@@ -258,6 +281,29 @@
 		color: color-mix(in srgb, var(--backdrop-text) 32%, transparent);
 		pointer-events: none;
 		user-select: none;
+	}
+
+	/* INFO: a full-viewport preview is the same element, so a live game
+	   stage keeps one canvas and one lease; the ring of page colour covers
+	   the shop behind it. */
+	.item-stage.is-fullscreen {
+		position: fixed;
+		inset: 0;
+		z-index: 200;
+		margin: auto;
+		width: min(100vw, 100vh);
+		height: min(100vw, 100vh);
+		width: min(100vw, 100dvh);
+		height: min(100vw, 100dvh);
+		border: none;
+		box-shadow: 0 0 0 100vmax var(--bg);
+	}
+
+	.item-stage.is-fullscreen[data-wide="true"] {
+		width: min(100vw, calc(100vh * 4 / 3));
+		height: min(75vw, 100vh);
+		width: min(100vw, calc(100dvh * 4 / 3));
+		height: min(75vw, 100dvh);
 	}
 
 	.stage-sprite {

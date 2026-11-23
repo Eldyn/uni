@@ -169,4 +169,31 @@ describe("CardSkinGallery", () => {
 		);
 		expect(gallerySource).toMatch(/\.gallery-title\s*\{[^}]*font-family:\s*var\(--font-heading\)/);
 	});
+
+	it("expands the gallery in place and closes on Escape with focus back on the control", async () => {
+		const { container } = renderGallery(skin("cards/skins/midnight"));
+		const gallery = container.querySelector<HTMLElement>(".skin-gallery")!;
+		const control = screen.getByRole("button", { name: /^Fullscreen/ });
+
+		await fireEvent.click(control);
+
+		expect(gallery.classList.contains("is-fullscreen")).toBe(true);
+		expect(control.getAttribute("aria-expanded")).toBe("true");
+		expect(document.activeElement).toBe(control);
+		expect(container.querySelectorAll(".skin-gallery")).toHaveLength(1);
+
+		await fireEvent.keyDown(window, { key: "Escape" });
+
+		expect(gallery.classList.contains("is-fullscreen")).toBe(false);
+		expect(control.getAttribute("aria-expanded")).toBe("false");
+		expect(document.activeElement).toBe(control);
+	});
+
+	it("leaves the control out when the gallery is decorative", () => {
+		render(CardSkinGallery, {
+			props: { asset: skin("cards/skins/midnight").asset, itemName: "Test", controls: false }
+		});
+
+		expect(screen.queryByRole("button", { name: /Fullscreen/ })).toBeNull();
+	});
 });

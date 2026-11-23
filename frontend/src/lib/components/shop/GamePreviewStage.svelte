@@ -35,7 +35,8 @@
 	let {
 		override,
 		posterUrl,
-		label
+		label,
+		controls = true
 	}: {
 		/** The table slots to show in place of the equipped items. */
 		override: Partial<TableLook>;
@@ -43,6 +44,8 @@
 		posterUrl: string | null;
 		/** The accessible name of the stage. */
 		label: string;
+		/** The fullscreen control; off only inside a tile. */
+		controls?: boolean;
 	} = $props();
 
 	const VISIBLE_RATIO = 0.25;
@@ -210,6 +213,7 @@
 	{posterUrl}
 	{label}
 	{override}
+	{controls}
 	bind:element={stageElement}
 	live={stageState === "live" ? liveBoard : undefined}
 />

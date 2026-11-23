@@ -13,6 +13,7 @@
 	import type { Snippet } from "svelte";
 	import type { HTMLAttributes } from "svelte/elements";
 	import CardSkinFace from "$components/shop/CardSkinFace.svelte";
+	import FullscreenPreview from "$components/shop/FullscreenPreview.svelte";
 	import { getItem } from "$lib/avatar/catalogue";
 	import { cardBackUrl } from "$lib/cards/skinPaths";
 	import type { CardValueFace } from "$lib/cards/skinFaces";
@@ -25,6 +26,7 @@
 		posterUrl,
 		label,
 		override = {},
+		controls = true,
 		element = $bindable(null),
 		class: className = "",
 		live,
@@ -36,6 +38,8 @@
 		label: string;
 		/** The table slots the preview stands in for. */
 		override?: Partial<TableLook>;
+		/** The fullscreen control; off only where the frame is decorative. */
+		controls?: boolean;
 		element?: HTMLElement | null;
 		class?: string;
 		/** The live layer drawn in place of the still. */
@@ -48,6 +52,8 @@
 	/** Card backs on each bot fan and on the draw pile. */
 	const BOT_FAN = [0, 1, 2];
 	const DRAW_STACK = [0, 1, 2];
+
+	let fullscreen = $state(false);
 
 	/** The table item the preview stands in for, if it is one. */
 	const tableItem = $derived("playmat" in override || "background" in override);
@@ -63,7 +69,12 @@
 	const backSrc = $derived(cardBackUrl(override.card_back ?? null));
 </script>
 
-<div {...rest} class="preview-frame {className}" bind:this={element}>
+<div
+	{...rest}
+	class="preview-frame {className}"
+	class:is-fullscreen={fullscreen}
+	bind:this={element}
+>
 	<div class="preview-visual" role="img" aria-label={label}>
 		{#if live}
 			{@render live()}
@@ -104,6 +115,10 @@
 			</div>
 		{/if}
 	</div>
+
+	{#if controls}
+		<FullscreenPreview bind:open={fullscreen} {label} />
+	{/if}
 </div>
 
 <style>
@@ -116,6 +131,19 @@
 		background: var(--table);
 		contain: layout paint;
 		container-type: inline-size;
+	}
+
+	/* INFO: the same frame expands, so a live preview keeps its one canvas
+	   and its one lease; the page colour fills the viewport around it. */
+	.preview-frame.is-fullscreen {
+		position: fixed;
+		inset: 0;
+		z-index: 200;
+		width: 100%;
+		height: 100%;
+		aspect-ratio: auto;
+		border: none;
+		background: var(--bg);
 	}
 
 	.preview-visual {

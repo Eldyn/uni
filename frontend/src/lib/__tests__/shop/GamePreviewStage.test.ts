@@ -63,7 +63,7 @@ vi.mock("$lib/cosmetics/fxHooks", async (importOriginal) => {
 	return { ...original, fireCosmeticFx: vi.fn(() => false) };
 });
 
-import { cleanup, render } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { flushSync } from "svelte";
 import GamePreviewStage from "$components/shop/GamePreviewStage.svelte";
 import { acquirePreview } from "$lib/gamePreview/previewSession";
@@ -234,6 +234,7 @@ describe("GamePreviewStage", () => {
 		expect(visual?.getAttribute("aria-label")).toBe("Dusk, in game");
 		const board = stage().querySelector('[data-testid="preview-board"]');
 		expect(board?.closest('[aria-hidden="true"]')).not.toBeNull();
+		expect(stage().querySelector(".preview-expand")?.getAttribute("aria-expanded")).toBe("false");
 	});
 
 	it("draws a table with a hand, not a lone card, when the board cannot run", () => {
@@ -246,6 +247,29 @@ describe("GamePreviewStage", () => {
 		expect(stage().querySelectorAll(".still-bot img")).toHaveLength(6);
 		expect(stage().querySelector(".still-table")?.getAttribute("src")).toBe("/assets/playmat.png");
 		expect(stage().querySelector(".preview-poster")).toBeNull();
+	});
+
+	it("expands the one live stage in place, without a second canvas or lease", async () => {
+		const { observer, stage } = renderStage();
+		observer.show(1);
+		const control = screen.getByRole("button", { name: /^Fullscreen/ });
+
+		await fireEvent.click(control);
+
+		expect(stage().classList.contains("is-fullscreen")).toBe(true);
+		expect(control.getAttribute("aria-expanded")).toBe("true");
+		expect(screen.getByRole("button", { name: /^Close fullscreen/ })).toBe(control);
+		expect(acquirePreview).toHaveBeenCalledTimes(1);
+		expect(boardProbe.mounts).toBe(1);
+		expect(currentLeaseCount()).toBe(1);
+
+		await fireEvent.keyDown(window, { key: "Escape" });
+
+		expect(stage().classList.contains("is-fullscreen")).toBe(false);
+		expect(document.activeElement).toBe(control);
+		expect(acquirePreview).toHaveBeenCalledTimes(1);
+		expect(boardProbe.mounts).toBe(1);
+		expect(currentLeaseCount()).toBe(1);
 	});
 
 	it("waits until a quarter of the stage is visible before it mounts", () => {

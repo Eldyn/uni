@@ -297,6 +297,37 @@ describe("ItemStage", () => {
 		expect(container.querySelector(".stage-title")).toBeNull();
 	});
 
+	it("expands the art preview in place and closes on Escape", async () => {
+		const { container } = renderStage(catalogueItem("uni:set_suit"), "poster");
+		const stage = container.querySelector<HTMLElement>(".item-stage")!;
+		const control = screen.getByRole("button", { name: /^Fullscreen/ });
+
+		await fireEvent.click(control);
+
+		expect(stage.classList.contains("is-fullscreen")).toBe(true);
+		expect(control.getAttribute("aria-expanded")).toBe("true");
+		expect(document.activeElement).toBe(control);
+
+		await fireEvent.keyDown(window, { key: "Escape" });
+
+		expect(stage.classList.contains("is-fullscreen")).toBe(false);
+		expect(document.activeElement).toBe(control);
+	});
+
+	it("shows no fullscreen control on a decorative tile stage", () => {
+		render(ItemStage, {
+			props: {
+				item: catalogueItem("uni:set_suit"),
+				viewer: fullLoadout(),
+				owned: false,
+				mode: "poster",
+				decorative: true
+			}
+		});
+
+		expect(screen.queryByRole("button", { name: /Fullscreen/ })).toBeNull();
+	});
+
 	describe("game mode", () => {
 		function playmatItem(): CatalogueItem {
 			return {
