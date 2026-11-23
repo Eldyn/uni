@@ -173,13 +173,17 @@ void AvatarController::HandlePutMe(AppResponse* res, AppRequest* req) {
             return;
         }
 
-        if (!repository_.Save(username, loadout)) {
+        // INFO: only the schema keys are stored and rebroadcast; an unknown
+        //       field must not ride along into every lobby and match.
+        const json cleaned = uni::avatar::NormaliseLoadout(loadout);
+
+        if (!repository_.Save(username, cleaned)) {
             WriteError(res, "500 Internal Server Error", "internal",
                        "could not save the loadout");
             return;
         }
 
-        if (on_saved) on_saved(username, loadout);
-        WriteLoadout(res, loadout);
+        if (on_saved) on_saved(username, cleaned);
+        WriteLoadout(res, cleaned);
     });
 }

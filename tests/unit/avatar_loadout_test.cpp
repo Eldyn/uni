@@ -532,3 +532,26 @@ TEST_CASE("avatar loadout repository: Save overwrites the previous loadout") {
 
     CHECK(repo.Get(kRepoUser) == second);
 }
+
+TEST_CASE("NormaliseLoadout keeps only the schema keys") {
+    nlohmann::json loadout = {
+        {"shape", "uni:classic"},
+        {"skin", "basic:red"},
+        {"username", "admin"},
+        {"slots",
+         {{"eyes",
+           {{"item", "uni:eyes_dot"},
+            {"colours", nlohmann::json::array()},
+            {"asset", {{"path", "/etc/passwd"}}}}}}}};
+
+    const nlohmann::json clean = uni::avatar::NormaliseLoadout(loadout);
+
+    CHECK(clean.size() == 3);
+    CHECK(clean["shape"] == "uni:classic");
+    CHECK(clean["skin"] == "basic:red");
+    CHECK_FALSE(clean.contains("username"));
+    REQUIRE(clean["slots"].contains("eyes"));
+    CHECK(clean["slots"]["eyes"]["item"] == "uni:eyes_dot");
+    CHECK(clean["slots"]["eyes"].size() == 2);
+    CHECK_FALSE(clean["slots"]["eyes"].contains("asset"));
+}

@@ -160,6 +160,33 @@ std::optional<LoadoutError> ValidateLoadout(const json& loadout,
     return std::nullopt;
 }
 
+json NormaliseLoadout(const json& loadout) {
+    json out = json::object();
+    out["shape"] = loadout.value("shape", std::string());
+    out["skin"] = loadout.value("skin", std::string());
+
+    json slots = json::object();
+    const auto slots_node = loadout.find("slots");
+    if (slots_node != loadout.end() && slots_node->is_object()) {
+        for (const auto& [slot, choice] : slots_node->items()) {
+            if (!choice.is_object()) continue;
+            json entry = json::object();
+            entry["item"] = choice.value("item", std::string());
+            json colours = json::array();
+            if (const auto colours_node = choice.find("colours");
+                colours_node != choice.end() && colours_node->is_array()) {
+                for (const auto& colour : *colours_node) {
+                    if (colour.is_string()) colours.push_back(colour);
+                }
+            }
+            entry["colours"] = std::move(colours);
+            slots[slot] = std::move(entry);
+        }
+    }
+    out["slots"] = std::move(slots);
+    return out;
+}
+
 json GuestLoadout(const Catalogue& catalogue, uint32_t seed) {
     json loadout = json::object();
 
