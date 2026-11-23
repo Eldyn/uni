@@ -41,7 +41,7 @@ export function cardFaceThumb(item: CatalogueItem): CardFaceThumb | null {
 	return { asset: item.asset, face, colour: galleryColour(face) };
 }
 
-/** The whole pixel scale that fits a card face in a square tile of this width. */
+/** The whole pixel scale that fits a card face in a square tile. */
 export function cardFaceTileScale(tilePx: number): number {
 	return cardFaceScale(tilePx, tilePx);
 }
