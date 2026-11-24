@@ -4,11 +4,11 @@
  * timestamps, share codes and share links. None of these decide access.
  */
 
-import type { DeckRow, DeckVisibility } from "$stores/decksStore.svelte";
+import type { DeckRow, DeckScope, DeckVisibility } from "$stores/decksStore.svelte";
 
-/** The three browse tabs. They are disjoint: own decks never repeat in the
- * friends or public lists. */
-export type DeckScope = "own" | "friends" | "public";
+// INFO: the three browse tabs are disjoint: own decks never repeat in the
+//       friends or public lists.
+export type { DeckScope };
 
 /** The browse toolbar's filter state. */
 export interface DeckFilter {

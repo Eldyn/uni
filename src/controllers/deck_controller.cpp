@@ -17,7 +17,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -120,15 +119,15 @@ bool IsShareCodeShape(std::string_view code) {
     });
 }
 
-/** @brief One decimal query parameter, or `fallback` when absent/invalid. */
-int QueryInt(AppRequest* req, std::string_view key, int fallback) {
+/** @brief One decimal query parameter: `fallback` when absent, nullopt when malformed. */
+std::optional<int> QueryInt(AppRequest* req, std::string_view key, int fallback) {
     const std::string_view raw = req->getQuery(key);
     if (raw.empty()) return fallback;
 
     int value = 0;
     const auto [ptr, ec] =
         std::from_chars(raw.data(), raw.data() + raw.size(), value);
-    if (ec != std::errc() || ptr != raw.data() + raw.size()) return fallback;
+    if (ec != std::errc() || ptr != raw.data() + raw.size()) return std::nullopt;
     return value;
 }
 
@@ -553,27 +552,42 @@ void DeckController::HandleList(AppResponse* res, AppRequest* req) {
             filter.owner = *owner_id;
         }
     }
-    filter.limit  = QueryInt(req, "limit", filter.limit);
-    filter.offset = QueryInt(req, "offset", 0);
+    const std::string scope(req->getQuery("scope"));
+    if (!scope.empty()) filter.scope = scope;
+
+    const auto limit  = QueryInt(req, "limit", filter.limit);
+    const auto offset = QueryInt(req, "offset", 0);
+    if (!limit || !offset) {
+        WriteError(res, "400 Bad Request", "invalid_input",
+                   "limit and offset must be whole numbers");
+        return;
+    }
+    filter.limit  = *limit;
+    filter.offset = *offset;
 
     auto rows = store_.ListFor(viewer->user_id, filter);
     if (!rows) {
         WriteStoreError(res, rows.error());
         return;
     }
+    auto total = store_.CountFor(viewer->user_id, filter);
+    if (!total) {
+        WriteStoreError(res, total.error());
+        return;
+    }
 
     const std::vector<std::string> available =
         available_mods_ ? available_mods_(viewer->username)
                         : std::vector<std::string>{};
-    std::unordered_map<int, std::string> owners;
     json decks = json::array();
     for (const uni::decks::DeckRow& row : *rows) {
-        auto [entry, inserted] = owners.try_emplace(row.owner_user_id);
-        if (inserted) entry->second = UsernameFor(row.owner_user_id);
-        decks.push_back(DeckJson(row, *viewer, entry->second,
+        decks.push_back(DeckJson(row, *viewer, row.owner_username,
                                  uni::decks::Availability(row, available)));
     }
-    WriteJson(res, "200 OK", json{{"decks", decks}});
+    WriteJson(res, "200 OK", json{{"decks", decks},
+                                  {"total", *total},
+                                  {"limit", filter.limit},
+                                  {"offset", filter.offset}});
 }
 
 void DeckController::HandleGet(AppResponse* res, AppRequest* req) {

@@ -1,10 +1,10 @@
-// The Decks browse screen: the three disjoint tabs, search, visibility
-// filter, slot counter, unlock price, code entry and every state panel.
+// The Decks browse screen: the three tabs, server-side search and visibility
+// filter, the pager, slot counter, unlock price, code entry and every state panel.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import DecksBrowse from "$components/decks/DecksBrowse.svelte";
-import type { DeckRow, DeckSlots } from "$stores/decksStore.svelte";
+import type { DeckListQuery, DeckRow, DeckSlots } from "$stores/decksStore.svelte";
 
 function deck(overrides: Partial<DeckRow> = {}): DeckRow {
 	return {
@@ -57,6 +57,10 @@ const noop = () => {};
 function props(overrides: Record<string, unknown> = {}) {
 	return {
 		decks: [] as DeckRow[],
+		total: 0,
+		offset: 0,
+		pageSize: 50,
+		onquery: (_query: DeckListQuery) => {},
 		status: "ready" as const,
 		failure: null,
 		slots: SLOTS as DeckSlots | null,
@@ -76,25 +80,29 @@ describe("DecksBrowse", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("shows the three scopes with their counts", () => {
-		render(DecksBrowse, props({ decks: [OWN, FRIEND, PUBLIC] }));
+	it("shows the three scopes and the total of the open one", () => {
+		render(DecksBrowse, props({ decks: [OWN], total: 7 }));
 
-		expect(screen.getByRole("tab", { name: /Own/ })).toHaveTextContent("1");
-		expect(screen.getByRole("tab", { name: /Friends/ })).toHaveTextContent("1");
-		expect(screen.getByRole("tab", { name: /Public/ })).toHaveTextContent("1");
+		expect(screen.getByRole("tab", { name: /Own/ })).toHaveTextContent("7");
 		expect(screen.getByRole("tab", { name: /Own/ })).toHaveAttribute("aria-selected", "true");
+		expect(screen.getByRole("tab", { name: /Friends/ })).toHaveAttribute("aria-selected", "false");
+		expect(screen.getByRole("tab", { name: /Public/ })).toHaveAttribute("aria-selected", "false");
 	});
 
-	it("switches tabs without repeating a deck", async () => {
-		render(DecksBrowse, props({ decks: [OWN, FRIEND, PUBLIC] }));
-
-		expect(screen.getByText("Own deck")).toBeInTheDocument();
-		expect(screen.queryByText("Public deck")).not.toBeInTheDocument();
+	it("asks for the first page of a tab when it is chosen", async () => {
+		const onquery = vi.fn();
+		render(DecksBrowse, props({ decks: [OWN], total: 1, offset: 100, onquery }));
 
 		await fireEvent.click(screen.getByRole("tab", { name: /Public/ }));
 
-		expect(screen.getByText("Public deck")).toBeInTheDocument();
-		expect(screen.queryByText("Own deck")).not.toBeInTheDocument();
+		expect(onquery).toHaveBeenLastCalledWith({
+			scope: "public",
+			query: "",
+			visibility: undefined,
+			limit: 50,
+			offset: 0
+		});
+		expect(screen.getByRole("tab", { name: /Public/ })).toHaveAttribute("aria-selected", "true");
 	});
 
 	it("renders every requested row field", () => {
@@ -111,11 +119,9 @@ describe("DecksBrowse", () => {
 	});
 
 	it("marks a shared deck and shows its missing mods count", async () => {
-		render(DecksBrowse, props({ decks: [deck({ shared: true }), PUBLIC] }));
+		render(DecksBrowse, props({ decks: [deck({ shared: true }), PUBLIC], total: 2 }));
 
 		expect(screen.getByText("Shared")).toBeInTheDocument();
-
-		await fireEvent.click(screen.getByRole("tab", { name: /Public/ }));
 		expect(screen.getByText("Missing 2")).toBeInTheDocument();
 	});
 
@@ -128,23 +134,56 @@ describe("DecksBrowse", () => {
 		expect(onopen).toHaveBeenCalledWith(1);
 	});
 
-	it("filters by the search field and the visibility filter", async () => {
-		render(DecksBrowse, props({ decks: [OWN, deck({ deck_id: 4, name: "Second" })] }));
+	it("sends the search after a pause and the visibility at once, keeping the tab", async () => {
+		vi.useFakeTimers();
+		try {
+			const onquery = vi.fn();
+			render(DecksBrowse, props({ decks: [OWN], total: 1, onquery }));
 
-		await fireEvent.input(screen.getByPlaceholderText("Search decks"), {
-			target: { value: "second" }
-		});
-		expect(screen.queryByText("Own deck")).not.toBeInTheDocument();
-		expect(screen.getByText("Second")).toBeInTheDocument();
+			await fireEvent.click(screen.getByRole("tab", { name: /Friends/ }));
+			await fireEvent.input(screen.getByPlaceholderText("Search decks"), {
+				target: { value: "second" }
+			});
+			expect(onquery).toHaveBeenCalledTimes(1);
+			vi.advanceTimersByTime(400);
+			expect(onquery).toHaveBeenLastCalledWith({
+				scope: "friends",
+				query: "second",
+				visibility: undefined,
+				limit: 50,
+				offset: 0
+			});
 
-		await fireEvent.change(screen.getByLabelText("Visibility"), {
-			target: { value: "public" }
-		});
-		expect(screen.queryByText("Second")).not.toBeInTheDocument();
+			await fireEvent.change(screen.getByLabelText("Visibility"), {
+				target: { value: "public" }
+			});
+			expect(onquery).toHaveBeenLastCalledWith({
+				scope: "friends",
+				query: "second",
+				visibility: "public",
+				limit: 50,
+				offset: 0
+			});
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("clears the filters from the no-match panel", async () => {
+		const onquery = vi.fn();
+		render(DecksBrowse, props({ decks: [], total: 0, onquery }));
+
+		await fireEvent.change(screen.getByLabelText("Visibility"), { target: { value: "public" } });
 		expect(screen.getByText("No decks match these filters.")).toBeInTheDocument();
 
 		await fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-		expect(screen.getByText("Own deck")).toBeInTheDocument();
+		expect(onquery).toHaveBeenLastCalledWith({
+			scope: "own",
+			query: "",
+			visibility: undefined,
+			limit: 50,
+			offset: 0
+		});
 	});
 
 	it("shows the empty state of the open tab", async () => {
@@ -158,6 +197,46 @@ describe("DecksBrowse", () => {
 
 		await fireEvent.click(screen.getByRole("tab", { name: /Public/ }));
 		expect(screen.getByText("No public decks")).toBeInTheDocument();
+	});
+
+	it("hides the pager when one page holds every deck", () => {
+		render(DecksBrowse, props({ decks: [OWN], total: 50 }));
+
+		expect(screen.queryByRole("navigation", { name: "Deck pages" })).not.toBeInTheDocument();
+	});
+
+	it("pages forward and back with the filters kept", async () => {
+		const onquery = vi.fn();
+		const { rerender } = render(
+			DecksBrowse,
+			props({ decks: [OWN], total: 120, offset: 0, onquery })
+		);
+		const pager = within(screen.getByRole("navigation", { name: "Deck pages" }));
+
+		expect(pager.getByText("Page 1 of 3")).toBeInTheDocument();
+		expect(pager.getByRole("button", { name: "Previous" })).toBeDisabled();
+
+		await fireEvent.click(screen.getByRole("tab", { name: /Public/ }));
+		await fireEvent.click(pager.getByRole("button", { name: "Next" }));
+		expect(onquery).toHaveBeenLastCalledWith({
+			scope: "public",
+			query: "",
+			visibility: undefined,
+			limit: 50,
+			offset: 50
+		});
+
+		await rerender(props({ decks: [OWN], total: 120, offset: 100, onquery }));
+		expect(pager.getByText("Page 3 of 3")).toBeInTheDocument();
+		expect(pager.getByRole("button", { name: "Next" })).toBeDisabled();
+		await fireEvent.click(pager.getByRole("button", { name: "Previous" }));
+		expect(onquery).toHaveBeenLastCalledWith({
+			scope: "public",
+			query: "",
+			visibility: undefined,
+			limit: 50,
+			offset: 50
+		});
 	});
 
 	it("shows the loading, unavailable and error states", async () => {

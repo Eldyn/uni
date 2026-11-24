@@ -18,7 +18,7 @@ namespace {
 constexpr char kShareAlphabet[] = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 constexpr std::size_t kShareCodeLength = 8;
 constexpr int kShareMintAttempts = 8;
-constexpr int kMaxListLimit = 200;
+constexpr int kMaxListLimit = 100;
 
 bool IsControl(unsigned char c) { return c < 0x20 || c == 0x7F; }
 
@@ -98,6 +98,7 @@ DeckRow DeckRowFromDb(const DbRow& row) {
     if (!code.empty()) deck.share_code = code;
     deck.created_s = row.GetOr<int>("created_s", 0);
     deck.updated_s = row.GetOr<int>("updated_s", 0);
+    deck.owner_username = row.GetOr<std::string>("owner_username", "");
     return deck;
 }
 
@@ -197,9 +198,76 @@ VoidResult NormalizeDeck(const DeckRow& input, DeckRow& out) {
     return {};
 }
 
+constexpr const char* kQualifiedDeckColumns =
+    "d.deck_id, d.owner_user_id, d.name, d.description, d.visibility, d.base_deck, d.mods, "
+    "d.overrides, d.copy_of, d.share_code, d.created_s, d.updated_s";
+
 constexpr const char* kSelectDeck =
     "SELECT deck_id, owner_user_id, name, description, visibility, base_deck, mods, "
     "overrides, copy_of, share_code, created_s, updated_s FROM user_decks";
+
+/** @brief The shared FROM and WHERE of a page and its count. */
+struct ListQuery {
+    std::string          from_where;
+    std::vector<DbValue> params;
+};
+
+VoidResult ValidateFilter(const DeckFilter& filter) {
+    if (filter.visibility.has_value() && !IsValidDeckVisibility(*filter.visibility)) {
+        return std::unexpected(Error::InvalidInput("invalid deck visibility filter"));
+    }
+    if (filter.scope.has_value() && *filter.scope != "own" && *filter.scope != "friends" &&
+        *filter.scope != "public") {
+        return std::unexpected(Error::InvalidInput("deck scope must be own, friends or public"));
+    }
+    if (filter.limit < 1 || filter.limit > kMaxListLimit) {
+        return std::unexpected(Error::InvalidInput("limit must be between 1 and 100"));
+    }
+    if (filter.offset < 0) {
+        return std::unexpected(Error::InvalidInput("offset must not be negative"));
+    }
+    return {};
+}
+
+ListQuery BuildListQuery(int viewer_user_id, const DeckFilter& filter) {
+    ListQuery query;
+    query.from_where =
+        " FROM user_decks d LEFT JOIN users o ON o.id = d.owner_user_id "
+        "LEFT JOIN users v ON v.id = ? WHERE ("
+        "d.owner_user_id = ? OR d.visibility = 'public' OR ("
+        "d.visibility = 'friends' AND o.username IS NOT NULL "
+        "AND v.username IS NOT NULL AND EXISTS ("
+        "SELECT 1 FROM friends f WHERE f.status = 'accepted' AND ("
+        "(f.user_a = v.username AND f.user_b = o.username) OR "
+        "(f.user_b = v.username AND f.user_a = o.username)))))";
+    query.params = {viewer_user_id, viewer_user_id};
+
+    if (filter.scope.has_value()) {
+        if (*filter.scope == "own") {
+            query.from_where += " AND d.owner_user_id = ?";
+        } else {
+            query.from_where += " AND d.owner_user_id <> ? AND d.visibility = ?";
+        }
+        query.params.push_back(viewer_user_id);
+        if (*filter.scope != "own") query.params.push_back(*filter.scope);
+    }
+    if (filter.visibility.has_value()) {
+        query.from_where += " AND d.visibility = ?";
+        query.params.push_back(*filter.visibility);
+    }
+    if (filter.owner.has_value()) {
+        query.from_where += " AND d.owner_user_id = ?";
+        query.params.push_back(*filter.owner);
+    }
+    if (!filter.query.empty()) {
+        query.from_where +=
+            " AND (instr(lower(d.name), lower(?)) > 0"
+            " OR instr(lower(d.description), lower(?)) > 0"
+            " OR instr(lower(COALESCE(o.username, '')), lower(?)) > 0)";
+        for (int match = 0; match < 3; ++match) query.params.push_back(filter.query);
+    }
+    return query;
+}
 
 }  // namespace
 
@@ -322,49 +390,37 @@ std::optional<DeckRow> DeckStore::Find(int deck_id) const {
 
 Result<std::vector<DeckRow>> DeckStore::ListFor(int viewer_user_id,
                                                 const DeckFilter& filter) const {
-    if (filter.visibility.has_value() && !IsValidDeckVisibility(*filter.visibility)) {
-        return std::unexpected(Error::InvalidInput("invalid deck visibility filter"));
+    if (VoidResult checked = ValidateFilter(filter); !checked) {
+        return std::unexpected(checked.error());
     }
 
-    std::string sql = std::string(kSelectDeck) +
-                      " d LEFT JOIN users o ON o.id = d.owner_user_id "
-                      "LEFT JOIN users v ON v.id = ? WHERE ("
-                      "d.owner_user_id = ? OR d.visibility = 'public' OR ("
-                      "d.visibility = 'friends' AND o.username IS NOT NULL "
-                      "AND v.username IS NOT NULL AND EXISTS ("
-                      "SELECT 1 FROM friends f WHERE f.status = 'accepted' AND ("
-                      "(f.user_a = v.username AND f.user_b = o.username) OR "
-                      "(f.user_b = v.username AND f.user_a = o.username)))))";
-    std::vector<DbValue> params = {viewer_user_id, viewer_user_id};
+    ListQuery query = BuildListQuery(viewer_user_id, filter);
+    const std::string sql =
+        std::string("SELECT ") + kQualifiedDeckColumns + ", o.username AS owner_username" +
+        query.from_where + " ORDER BY d.updated_s DESC, d.deck_id DESC LIMIT ? OFFSET ?;";
+    query.params.push_back(filter.limit);
+    query.params.push_back(filter.offset);
 
-    if (filter.visibility.has_value()) {
-        sql += " AND d.visibility = ?";
-        params.push_back(*filter.visibility);
-    }
-    if (filter.owner.has_value()) {
-        sql += " AND d.owner_user_id = ?";
-        params.push_back(*filter.owner);
-    }
-    if (!filter.query.empty()) {
-        sql += " AND (instr(lower(d.name), lower(?)) > 0"
-               " OR instr(lower(d.description), lower(?)) > 0)";
-        params.push_back(filter.query);
-        params.push_back(filter.query);
-    }
-
-    const int limit  = std::clamp(filter.limit, 1, kMaxListLimit);
-    const int offset = std::max(filter.offset, 0);
-    sql += " ORDER BY d.updated_s DESC, d.deck_id DESC LIMIT ? OFFSET ?";
-    params.push_back(limit);
-    params.push_back(offset);
-
-    auto rows = db_.Query(sql.c_str(), params);
+    auto rows = db_.Query(sql.c_str(), query.params);
     if (!rows) return std::unexpected(rows.error());
 
     std::vector<DeckRow> decks;
     decks.reserve(rows->size());
     for (const DbRow& row : *rows) decks.push_back(DeckRowFromDb(row));
     return decks;
+}
+
+Result<int> DeckStore::CountFor(int viewer_user_id, const DeckFilter& filter) const {
+    if (VoidResult checked = ValidateFilter(filter); !checked) {
+        return std::unexpected(checked.error());
+    }
+
+    const ListQuery query = BuildListQuery(viewer_user_id, filter);
+    const std::string sql = "SELECT COUNT(*) AS total" + query.from_where + ";";
+    auto row = db_.QueryOne(sql.c_str(), query.params);
+    if (!row) return std::unexpected(row.error());
+    if (!row->has_value()) return 0;
+    return (*row)->GetOr<int>("total", 0);
 }
 
 VoidResult DeckStore::SetVisibility(int owner_user_id, int deck_id,

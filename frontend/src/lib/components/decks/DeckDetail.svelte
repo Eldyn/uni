@@ -136,10 +136,10 @@
 		storeNavigation.gotoAuth("login");
 	}
 
-	/** A share change moves the browse row's SHARED badge too. */
+	// INFO: the browse list reloads its own page when the screen returns to it,
+	//       so a share change only has to reload this deck.
 	function shareChanged(): void {
 		void load();
-		void storeDecks.listDecks();
 	}
 </script>
 

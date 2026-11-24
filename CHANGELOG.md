@@ -12,6 +12,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 ### Added
 
 - **Missing mod chips** — the deck detail, the deck editor and the lobby save dialog name each missing mod id on its own chip with a "needs this mod" line.
+- **Deck pages** — the deck browse list loads one page of 50 at a time with Previous and Next buttons, so a long list no longer stops at 200 decks; the tab, search and visibility filter stay while paging.
 - **Beta host sign-up** — a server started with UNI_BETA=1 lets players register and log in with a username only.
 - **Deck card limit** — the deck detail warns when a deck is over the `/decks/slots.card_limit` total, and the card count repeats that warning in its title. The server's 400 `invalid_input` answer stays the authority.
 - **Animated sprite sheets** — a `visual.sprite` can carry a `sheet` grid (`columns`, `rows`, `count`, `fps`, `loop`, named clips). The client draws one frame per entity with its own UV clock, so the shared image cache stays immutable. An invalid sheet falls back to the whole image.

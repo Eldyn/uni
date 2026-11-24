@@ -13,7 +13,9 @@
 	import DeckUnlockDialog from "$components/decks/DeckUnlockDialog.svelte";
 	import DecksBrowse from "$components/decks/DecksBrowse.svelte";
 	import { sharedCodeFromSearch } from "$lib/decks/decksFormat";
-	import { storeDecks } from "$stores/decksStore.svelte";
+	import { storeDecks, type DeckListQuery } from "$stores/decksStore.svelte";
+
+	const BROWSE_PAGE_SIZE = 50;
 
 	type DecksView =
 		| { kind: "browse" }
@@ -26,9 +28,23 @@
 
 	let view = $state<DecksView>({ kind: "browse" });
 	let unlockOpen = $state(false);
+	// INFO: the filters and page outlive the browse view, so a return from a
+	//       deck lands on the same page.
+	let browseQuery = $state<DeckListQuery>({ scope: "own", limit: BROWSE_PAGE_SIZE, offset: 0 });
+
+	async function loadPage(query: DeckListQuery): Promise<void> {
+		browseQuery = query;
+		const result = await storeDecks.listDecks(query);
+		const offset = query.offset ?? 0;
+		// INFO: deleting the last deck of a page leaves it empty; step back.
+		if (result.ok && result.data.length === 0 && offset > 0 && storeDecks.total > 0) {
+			const lastOffset = Math.floor((storeDecks.total - 1) / (query.limit ?? BROWSE_PAGE_SIZE));
+			await loadPage({ ...query, offset: lastOffset * (query.limit ?? BROWSE_PAGE_SIZE) });
+		}
+	}
 
 	function refresh(): void {
-		void storeDecks.listDecks();
+		void loadPage(browseQuery);
 		if (storeAuth.isLoggedIn) void storeDecks.loadSlots();
 	}
 

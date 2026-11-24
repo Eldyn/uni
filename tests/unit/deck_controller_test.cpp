@@ -1071,6 +1071,53 @@ TEST_CASE("deck controller: list filters by owner and visibility") {
     CHECK_EQ(guest_list.body["decks"][0]["deck_id"], public_deck["deck_id"]);
 }
 
+TEST_CASE("deck controller: list pages report total, limit and offset") {
+    DeckTestServer server;
+    const TestUser owner    = RegisterUser("page_owner");
+    const TestUser stranger = RegisterUser("page_stranger");
+
+    for (const char* name : {"zz_page_a", "zz_page_b", "zz_page_c"}) {
+        (void)NewDeck(owner, DeckPayload(name, "public"));
+    }
+
+    const auto first = Curl(
+        "GET", "/decks?q=zz_page_&limit=2&offset=0", stranger.cookies, "");
+    REQUIRE(first.status == 200);
+    CHECK_EQ(first.body["decks"].size(), 2);
+    CHECK_EQ(first.body["total"], 3);
+    CHECK_EQ(first.body["limit"], 2);
+    CHECK_EQ(first.body["offset"], 0);
+    CHECK_EQ(first.body["decks"][0]["owner"], owner.username);
+
+    const auto second = Curl(
+        "GET", "/decks?q=zz_page_&limit=2&offset=2", stranger.cookies, "");
+    REQUIRE(second.status == 200);
+    CHECK_EQ(second.body["decks"].size(), 1);
+    CHECK_EQ(second.body["total"], 3);
+
+    const auto own_scope = Curl(
+        "GET", "/decks?q=zz_page_&scope=own", stranger.cookies, "");
+    REQUIRE(own_scope.status == 200);
+    CHECK_EQ(own_scope.body["total"], 0);
+    const auto public_scope = Curl(
+        "GET", "/decks?q=zz_page_&scope=public", stranger.cookies, "");
+    REQUIRE(public_scope.status == 200);
+    CHECK_EQ(public_scope.body["total"], 3);
+}
+
+TEST_CASE("deck controller: list refuses bad paging parameters") {
+    DeckTestServer server;
+    const TestUser viewer = RegisterUser("page_bad");
+
+    for (const char* query : {"limit=0", "limit=101", "limit=abc", "offset=-1",
+                              "offset=1.5", "scope=everyone"}) {
+        const auto refused =
+            Curl("GET", std::string("/decks?") + query, viewer.cookies, "");
+        CHECK_EQ(refused.status, 400);
+        CHECK_EQ(refused.body["error"], "invalid_input");
+    }
+}
+
 TEST_CASE("deck controller: update keeps the stored visibility and share code") {
     DeckTestServer server;
     const TestUser owner = RegisterUser("update_owner");

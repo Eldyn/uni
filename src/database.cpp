@@ -432,6 +432,7 @@ sqlite3_stmt* Database::Prepare(const char* sql, const std::vector<DbValue>& par
     // those run on the single DbWorker thread, so no locking is needed here
     // beyond db_mutex_, which callers already hold.
     if (!sql) return nullptr;
+    statements_run_.fetch_add(1, std::memory_order_relaxed);
     auto it = stmt_cache_.find(sql);
     if (it != stmt_cache_.end()) {
         sqlite3_reset(it->second);
@@ -469,6 +470,10 @@ sqlite3_stmt* Database::ReprepareAfterSchemaChange(const char* sql,
 void Database::ClearStmtCache() {
     for (auto& [sql, stmt] : stmt_cache_) sqlite3_finalize(stmt);
     stmt_cache_.clear();
+}
+
+std::uint64_t Database::StatementsRunForTests() const {
+    return statements_run_.load(std::memory_order_relaxed);
 }
 
 std::uint64_t Database::StmtCacheHitsForTests() const {
