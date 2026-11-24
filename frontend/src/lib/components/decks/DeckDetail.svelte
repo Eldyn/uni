@@ -290,6 +290,12 @@
 			</div>
 		</dl>
 
+		{#if overLimit && cardLimit !== null}
+			<p class="deck-detail-error" role="alert">
+				{m.decks_cards_over_limit({ limit: cardLimit }, { locale })}
+			</p>
+		{/if}
+
 		<section class="deck-section">
 			<h3>{m.decks_field_mods({}, { locale })}</h3>
 			{#if deck.mods.length === 0}

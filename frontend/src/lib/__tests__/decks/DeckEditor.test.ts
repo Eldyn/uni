@@ -282,6 +282,30 @@ describe("DeckEditor", () => {
 		).toBeInTheDocument();
 	});
 
+	it("saves an over-limit deck and shows the server's 400 card-limit answer", async () => {
+		store.loadSlots.mockReturnValue(
+			ok({ used: 2, available: 1, slots: 3, max_slots: 5, next_price: 100, card_limit: 30 })
+		);
+		store.createDeck.mockReturnValue(
+			fail("invalid_input", "deck has 40 cards; the limit is 30", 400)
+		);
+		await createReady();
+		await fireEvent.input(screen.getByLabelText("Deck name"), {
+			target: { value: "Huge" }
+		});
+
+		const save = screen.getByRole("button", { name: "Save deck" });
+		expect(save).toBeEnabled();
+		await fireEvent.click(save);
+
+		await waitFor(() => expect(store.createDeck).toHaveBeenCalledTimes(1));
+		expect(screen.getByText("The server refused these deck values.")).toBeInTheDocument();
+		expect(screen.getByText(/deck has 40 cards; the limit is 30/)).toBeInTheDocument();
+		expect(
+			screen.getByText("The deck is over the card limit. Lower some counts and save again.")
+		).toBeInTheDocument();
+	});
+
 	it("marks the settings panel when the server names a setting", async () => {
 		store.createDeck.mockReturnValue(
 			fail("invalid_input", "setting 'uni:starting_cards' is not declared by the base deck", 422)
