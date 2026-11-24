@@ -60,6 +60,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 - **Contextual Shop navigation** — Shop and My Collection share one space with its own navigation: a secondary sidebar on wide and landscape screens, and a contextual bottom bar with More and Back on phones. The top bar title swaps between Shop and My Collection. Customisation is renamed My Collection at `/collection`; old `/customisation` and `/wardrobe` links redirect there. Back returns to the home screen when there is no in-app history.
 - **Shop preview** — the storefront keeps the display body and wears the player's own decorations plus the viewed item, and it no longer changes after a purchase.
 - **Whole palettes only** — the Shop no longer sells single colours; you buy a whole palette, which unlocks all of its colours.
+- **Workshop stage budget** — a publish or new version that would push the current staged copies over `UNI_WORKSHOP_STAGE_MB` is now refused with 413 `quota`; before, the server only logged a warning at boot. Copies a lobby already staged are kept, so only publishing is gated, and a reviewer rollback is not gated. A publish never deletes anything: orphan copies are removed at restart and do not count toward the budget.
 
 ### Fixed
 

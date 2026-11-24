@@ -110,29 +110,57 @@ struct StageMeta {
     std::string bundle_hash;
 };
 
+// INFO: a hand-edited meta file reaches the publish path on the uWS loop
+//       thread, so a wrong-typed field is a missing field, never a throw.
+std::optional<std::string> MetaText(const json& document, const char* key) {
+    const auto field = document.find(key);
+    if (field == document.end() || !field->is_string()) return std::nullopt;
+    return field->get<std::string>();
+}
+
 std::optional<StageMeta> ReadStageMeta(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return std::nullopt;
     const json document = json::parse(in, nullptr, false);
     if (document.is_discarded() || !document.is_object()) return std::nullopt;
-    StageMeta meta;
-    meta.mod_id = document.value("mod_id", std::string());
-    meta.version = document.value("version", std::string());
-    meta.bundle_hash = document.value("bundle_hash", std::string());
-    if (meta.mod_id.empty() || meta.version.empty() || meta.bundle_hash.empty()) {
+    const auto mod_id = MetaText(document, "mod_id");
+    const auto version = MetaText(document, "version");
+    const auto bundle_hash = MetaText(document, "bundle_hash");
+    if (!mod_id || !version || !bundle_hash) return std::nullopt;
+    if (mod_id->empty() || version->empty() || bundle_hash->empty()) {
         return std::nullopt;
     }
-    return meta;
+    return StageMeta{*mod_id, *version, *bundle_hash};
 }
 
 std::uintmax_t DirectoryBytes(const fs::path& root) {
     std::error_code error;
     std::uintmax_t total = 0;
+    std::string failure;
     for (fs::recursive_directory_iterator it(root, error), end; it != end;
          it.increment(error)) {
-        if (error) break;
-        if (!it->is_regular_file(error)) continue;
-        total += it->file_size(error);
+        if (error) {
+            failure = error.message();
+            break;
+        }
+        // INFO: a broken entry is skipped whole; a size of `uintmax_t(-1)` or
+        //       a partial walk would distort the cap check.
+        if (!it->is_regular_file(error)) {
+            if (error && failure.empty()) failure = error.message();
+            error.clear();
+            continue;
+        }
+        const std::uintmax_t bytes = it->file_size(error);
+        if (error) {
+            if (failure.empty()) failure = error.message();
+            error.clear();
+            continue;
+        }
+        total += bytes;
+    }
+    if (!failure.empty()) {
+        Logger::Warn("[ModSource] cannot measure ", root.string(), ": ",
+                     failure);
     }
     return total;
 }
@@ -437,14 +465,13 @@ std::vector<ModCandidate> ModSource::List(
     std::vector<ModCandidate> workshop_mods;
     for (const workshop::WorkshopMod& mod : RegistryView(viewer)) {
         if (mod.origin != "workshop") continue;
-        const std::size_t colon = mod.mod_id.find(':');
-        if (colon == std::string::npos || colon + 1 >= mod.mod_id.size()) {
-            continue;
-        }
+        if (mod.mod_id.find(':') == std::string::npos) continue;
+        const std::string local_id = LocalIdOf(mod.mod_id);
+        if (local_id.empty()) continue;
         if (!IsSha256Hex(mod.bundle_hash)) continue;
         ModCandidate candidate;
         candidate.id = mod.mod_id;
-        candidate.local_id = mod.mod_id.substr(colon + 1);
+        candidate.local_id = local_id;
         candidate.version = mod.version;
         candidate.origin = "workshop";
         candidate.bundle_hash = mod.bundle_hash;
@@ -705,6 +732,8 @@ Result<ModSource::StagedFolder> ModSource::StageWorkshopMod(
            + std::to_string(::getpid()) + "."
            + std::to_string(temp_counter.fetch_add(1)));
     fs::remove_all(temporary, fs_error);
+    // INFO: the slow extract runs outside any lock. The dot-named temp folder
+    //       keeps `parent` non-empty and the sweep skips it.
     auto extracted = workshop::ExtractBundle(*bundle, temporary);
     if (!extracted) {
         fs::remove_all(temporary, fs_error);
@@ -903,9 +932,21 @@ void ModSource::SweepScratch() {
 }
 
 void ModSource::SweepPersistent() {
+    const std::uintmax_t total = WalkPersistent(true);
+    // INFO: a current copy is what a lobby would stage next; the cap is a
+    //       soft limit and never evicts it, because deleting it only forces an
+    //       immediate re-decrypt. A cap of 0 means no budget, so nothing is
+    //       over it. Only one process may own this stage dir.
+    if (config_.stage_cap_bytes > 0 && total > config_.stage_cap_bytes) {
+        Logger::Warn("[ModSource] persistent stage holds ", total,
+                     " bytes over the soft cap; every copy is current");
+    }
+}
+
+std::uintmax_t ModSource::WalkPersistent(bool remove_orphans) {
     std::error_code error;
-    if (config_.stage_dir.empty() || registry_ == nullptr) return;
-    if (!fs::is_directory(config_.stage_dir, error)) return;
+    if (config_.stage_dir.empty() || registry_ == nullptr) return 0;
+    if (!fs::is_directory(config_.stage_dir, error)) return 0;
 
     struct StagedCopy {
         fs::path path;
@@ -931,12 +972,16 @@ void ModSource::SweepPersistent() {
                 if (error) break;
                 if (!hash_it->is_directory(error)) continue;
                 const std::string hash = hash_it->path().filename().string();
+                // INFO: a dot-named folder belongs to a staging writer that
+                //       has not renamed it yet; it is not a copy to judge.
+                if (hash.starts_with('.')) continue;
                 const auto meta = ReadStageMeta(
                     StageMetaPath(config_.stage_dir, local_id, version, hash));
                 const bool current = meta.has_value()
                     && registry_->HasCurrentBundle(meta->mod_id, meta->version,
                                                    meta->bundle_hash);
                 if (!current) {
+                    if (!remove_orphans) continue;
                     std::error_code removed;
                     fs::remove_all(hash_it->path(), removed);
                     if (removed) {
@@ -950,22 +995,48 @@ void ModSource::SweepPersistent() {
                 copy.bytes = DirectoryBytes(copy.path);
                 kept.push_back(std::move(copy));
             }
-            std::error_code ignored;
-            fs::remove(version_it->path(), ignored);
+            if (remove_orphans) {
+                std::error_code ignored;
+                fs::remove(version_it->path(), ignored);
+            }
         }
-        std::error_code ignored;
-        fs::remove(local_it->path(), ignored);
+        if (remove_orphans) {
+            std::error_code ignored;
+            fs::remove(local_it->path(), ignored);
+        }
     }
 
-    // INFO: a current copy is what a lobby would stage next; the cap is a
-    //       soft limit and never evicts it, because deleting it only forces an
-    //       immediate re-decrypt. Only one process may own this stage dir.
     std::uintmax_t total = 0;
     for (const StagedCopy& copy : kept) total += copy.bytes;
-    if (total > config_.stage_cap_bytes) {
-        Logger::Warn("[ModSource] persistent stage holds ", total,
-                     " bytes over the soft cap; every copy is current");
+    return total;
+}
+
+std::uintmax_t ModSource::MeasureCurrentBytes() {
+    // INFO: a soft ceiling: an extract still running and a copy renamed in
+    //       before its metadata is written both miss the walk.
+    return WalkPersistent(false);
+}
+
+std::string ModSource::LocalIdOf(std::string_view mod_id) {
+    const std::size_t colon = mod_id.find(':');
+    if (colon == std::string_view::npos) return std::string(mod_id);
+    return std::string(mod_id.substr(colon + 1));
+}
+
+std::uintmax_t ModSource::StagedCopyBytes(std::string_view local_id,
+                                          std::string_view version,
+                                          std::string_view hash) {
+    const std::string local(local_id);
+    const std::string named(version);
+    const std::string content(hash);
+    if (!IsValidLocalId(local) || !IsSafeVersion(named)
+        || !IsSha256Hex(content)) {
+        return 0;
     }
+    std::error_code error;
+    const fs::path copy = config_.stage_dir / local / named / content;
+    if (!fs::is_directory(copy, error)) return 0;
+    return DirectoryBytes(copy);
 }
 
 void ModSource::Sweep() {
