@@ -7,6 +7,19 @@ TEST_CASE("UnwrapIpv4MappedIpv6 strips the ::ffff: prefix") {
     CHECK(http::UnwrapIpv4MappedIpv6("::ffff:203.0.113.42") == "203.0.113.42");
 }
 
+TEST_CASE("method helpers accept the lowercase form uWS stores") {
+    // INFO: uWS lowercases the request method, so "GET" alone is not enough.
+    CHECK(http::IsGetMethod("get"));
+    CHECK(http::IsGetMethod("GET"));
+    CHECK_FALSE(http::IsGetMethod("post"));
+    CHECK_FALSE(http::IsGetMethod(""));
+    CHECK(http::IsReadMethod("get"));
+    CHECK(http::IsReadMethod("head"));
+    CHECK(http::IsReadMethod("options"));
+    CHECK_FALSE(http::IsReadMethod("post"));
+    CHECK_FALSE(http::IsReadMethod("delete"));
+}
+
 TEST_CASE("UnwrapIpv4MappedIpv6 leaves genuine IPv6 addresses untouched") {
     CHECK(http::UnwrapIpv4MappedIpv6("::1") == "::1");
     CHECK(http::UnwrapIpv4MappedIpv6("2001:db8::1") == "2001:db8::1");

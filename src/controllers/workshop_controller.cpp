@@ -50,6 +50,17 @@ void WriteError(AppResponse* res, const char* status, const std::string& code,
     WriteJson(res, status, json{{"error", code}, {"detail", detail}});
 }
 
+// INFO: A GET without a session is a page load; send the browser to the root
+//       like any unknown SPA route. A write keeps its 401 so a fetch cannot
+//       follow the redirect and read the HTML as a success.
+bool RedirectAnonymousGet(AppResponse* res, AppRequest* req) {
+    if (!http::IsGetMethod(req->getMethod())) return false;
+    res->writeStatus("302 Found")
+       ->writeHeader("Location", "/")
+       ->end();
+    return true;
+}
+
 /** @brief Constant-time check of `header` against `Bearer <token>`. */
 bool BearerMatches(std::string_view header, const std::string& token) {
     if (!header.starts_with(kBearerPrefix)) return false;
@@ -166,11 +177,13 @@ std::optional<WorkshopController::Viewer> WorkshopController::RequireViewer(
     AppResponse* res, AppRequest* req) {
     const std::optional<std::string> token = SessionToken(req);
     if (!token) {
+        if (RedirectAnonymousGet(res, req)) return std::nullopt;
         res->writeStatus("401 Unauthorized")->end();
         return std::nullopt;
     }
     const auto payload = AuthService::VerifyToken(*token);
     if (!payload) {
+        if (RedirectAnonymousGet(res, req)) return std::nullopt;
         res->writeStatus("401 Unauthorized")->end();
         return std::nullopt;
     }

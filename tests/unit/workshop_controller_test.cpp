@@ -256,6 +256,23 @@ TEST_CASE("workshop: a guest cannot upload") {
     CHECK(reply.status == 403);
 }
 
+TEST_CASE("workshop: an anonymous GET redirects to the root") {
+    WorkshopTestServer server("anon");
+    const HttpReply list = Curl("GET", "/workshop/mods");
+    CHECK(list.status == 302);
+    const auto location = list.headers.find("location");
+    REQUIRE(location != list.headers.end());
+    CHECK(location->second == "/");
+
+    const HttpReply detail = Curl("GET", "/workshop/mods/author:mod");
+    CHECK(detail.status == 302);
+
+    // A write keeps the JSON 401; a followed redirect would look like success.
+    const HttpReply write = Curl(
+        "POST", "/workshop/mods", "-H 'X-Request-Id: anon-1' -d '{}'");
+    CHECK(write.status == 401);
+}
+
 TEST_CASE("workshop: upload, replay and private detail") {
     WorkshopTestServer server("upload");
     const TestUser owner = RegisterUser("owner");

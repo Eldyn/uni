@@ -38,6 +38,18 @@ namespace {
 /** @brief The documented body limit for a deck payload. */
 constexpr std::size_t kMaxDeckBodyBytes = 32 * 1024;
 
+// INFO: A page load without a session is a browser navigation, not an API
+//       call. Answer it like any unknown SPA route: send the browser to the
+//       root. A write keeps the JSON 401 so a fetch cannot follow the redirect
+//       and mistake the HTML it gets back for a successful save.
+bool RedirectAnonymousGet(AppResponse* res, AppRequest* req) {
+    if (!http::IsGetMethod(req->getMethod())) return false;
+    res->writeStatus("302 Found")
+       ->writeHeader("Location", "/")
+       ->end();
+    return true;
+}
+
 // INFO: Transport cap above kMaxDeckBodyBytes so the handler owns the 32 KiB
 //       rule and answers 400; ReadBody's own cap only stops runaway uploads
 //       (413).
@@ -211,6 +223,7 @@ std::optional<DeckController::Viewer> DeckController::RequireViewer(
     AppResponse* res, AppRequest* req, bool write) {
     const std::optional<std::string> token = SessionToken(req);
     if (!token) {
+        if (RedirectAnonymousGet(res, req)) return std::nullopt;
         WriteError(res, "401 Unauthorized", "unauthorised",
                    "a session is required");
         return std::nullopt;
@@ -218,6 +231,7 @@ std::optional<DeckController::Viewer> DeckController::RequireViewer(
 
     auto payload = AuthService::VerifyToken(*token);
     if (!payload) {
+        if (RedirectAnonymousGet(res, req)) return std::nullopt;
         WriteError(res, "401 Unauthorized", "unauthorised",
                    "a session is required");
         return std::nullopt;

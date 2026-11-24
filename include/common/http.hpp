@@ -86,6 +86,22 @@ constexpr std::string_view TrimWhitespace(std::string_view str) {
 }
 
 /**
+ * @brief True for `GET`, in either case.
+ *
+ * INFO: uWebSockets stores the request method in lowercase, so a comparison
+ *       with the literal `"GET"` is always false. Use this instead.
+ */
+constexpr bool IsGetMethod(std::string_view method) {
+    return method == "get" || method == "GET";
+}
+
+/** @brief True for the read-only methods that skip the CSRF origin gate. */
+constexpr bool IsReadMethod(std::string_view method) {
+    return IsGetMethod(method) || method == "head" || method == "HEAD" ||
+           method == "options" || method == "OPTIONS";
+}
+
+/**
  * @brief Safely extracts the value of a single cookie from the raw header string.
  * * Iteratively scans the `Cookie` header string (e.g. `session=123; user=abc`),
  * splitting the pairs at the semicolon and looking for the exact key match,
