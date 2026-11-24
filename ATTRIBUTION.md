@@ -43,10 +43,8 @@ and ¿ drawn for this project (`scripts/fonts_add_latin1.py`).
 
 ### Backgrounds
 
-- Background images were created by the project, using Google Gemini
-  ("Nano Banana") output as an initial base that was substantially redrawn and
-  edited. The resulting works are original project assets covered by the project
-  license above.
+- Background images were drawn by the project. They are original project assets
+  covered by the project license above.
 
 ---
 
