@@ -9,8 +9,7 @@ distribute, and use them, including commercially, with no permission required.
 
 This dedication covers **only** the project's own work. The third-party assets
 listed below are **not** part of the CC0 dedication and remain under their
-respective licenses. AI-generated assets are provided as-is and may not be
-eligible for copyright protection.
+respective licenses.
 
 ---
 
