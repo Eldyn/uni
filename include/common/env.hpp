@@ -71,6 +71,15 @@ inline int GetInt(const std::string& key, int fallback) {
 }
 
 /**
+ * @brief Reads a boolean switch: true only when the variable is exactly "1".
+ * * @param key The name of the environment variable to read.
+ * @return bool True when the variable equals "1", false when unset or any other value.
+ */
+inline bool Flag(const std::string& key) {
+    return Get(key) == "1";
+}
+
+/**
  * @brief Internal helper function to set an environment variable in a cross-platform way.
  * * POSIX: Uses `setenv(key, value, 1)` where '1' forces overwriting if it already exists.
  * Windows: Uses `_putenv_s` which overwrites by default behaviour.

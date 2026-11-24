@@ -1,6 +1,23 @@
 #include <doctest/doctest.h>
 #include <common/boot_config.hpp>
+#include <common/env.hpp>
 #include <cstdlib>
+
+TEST_SUITE("Env") {
+TEST_CASE("Flag returns true only for \"1\"") {
+    setenv("UNI_TEST_FLAG", "1", 1);
+    CHECK(Env::Flag("UNI_TEST_FLAG"));
+    setenv("UNI_TEST_FLAG", "true", 1);
+    CHECK_FALSE(Env::Flag("UNI_TEST_FLAG"));
+    setenv("UNI_TEST_FLAG", "0", 1);
+    CHECK_FALSE(Env::Flag("UNI_TEST_FLAG"));
+    unsetenv("UNI_TEST_FLAG");
+}
+TEST_CASE("Flag returns false when unset") {
+    unsetenv("UNI_TEST_FLAG");
+    CHECK_FALSE(Env::Flag("UNI_TEST_FLAG"));
+}
+}  // TEST_SUITE
 
 TEST_SUITE("BootConfig") {
 TEST_CASE("rejects a short JWT secret") {
