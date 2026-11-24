@@ -223,6 +223,8 @@ describe("StoreDecks", () => {
 		expect(unlockCall[0]).toBe("/decks/slots/unlock");
 		expect(unlockCall[1]?.method).toBe("POST");
 		expect(unlockCall[1]?.body).toBe(JSON.stringify({ request_id: "req-42" }));
+		// INFO: the route reads the retry key from the header, not the body.
+		expect((unlockCall[1]?.headers as Record<string, string>)["X-Request-Id"]).toBe("req-42");
 	});
 
 	it("leaves the card limit null when an older server omits it", async () => {

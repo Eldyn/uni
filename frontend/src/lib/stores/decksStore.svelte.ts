@@ -446,9 +446,14 @@ export class StoreDecks implements SessionStore {
 
 	/** @brief Spends Blanks for the next slot, then reloads the slot counter. */
 	async unlockSlot(requestId: string): Promise<DeckResult<DeckSlots | null>> {
-		const result = await this.#request(`${DECKS_URL}/slots/unlock`, UnlockSchema, "POST", {
-			request_id: requestId
-		});
+		const result = await this.#request(
+			`${DECKS_URL}/slots/unlock`,
+			UnlockSchema,
+			"POST",
+			{ request_id: requestId },
+			true,
+			{ "X-Request-Id": requestId }
+		);
 		if (!result.ok) return result;
 
 		const slots = await this.loadSlots();
@@ -477,13 +482,14 @@ export class StoreDecks implements SessionStore {
 		schema: z.ZodType<T>,
 		method: "GET" | "POST" | "PUT" | "DELETE",
 		body?: unknown,
-		trackAvailability = true
+		trackAvailability = true,
+		extraHeaders: Record<string, string> = {}
 	): Promise<DeckResult<T>> {
 		try {
 			const res = await fetch(url, {
 				method,
 				credentials: "include",
-				headers: { "Content-Type": "application/json" },
+				headers: { "Content-Type": "application/json", ...extraHeaders },
 				...(body === undefined ? {} : { body: JSON.stringify(body) })
 			});
 			const text = await res.text().catch(() => "");
