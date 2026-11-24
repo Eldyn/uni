@@ -23,6 +23,11 @@ AuthController::AuthController(HttpRouter& router, EmailQueue& email_queue)
         HandleLogin(res, req);
     });
 
+    router.Get("/auth/options", [](AppResponse* res, AppRequest* /*req*/) {
+        res->writeHeader("Content-Type", "application/json")
+           ->end(json({{"open_signup", Env::Flag("UNI_BETA")}}).dump());
+    });
+
     // Per-IP auth_limiter_ already covers routes starting with /auth/, so no
     // additional wiring is needed there
     router.Post("/auth/verify/request-code", [this](AppResponse* res, AppRequest* req) {
@@ -147,11 +152,15 @@ void AuthController::HandleRegister(AppResponse* res, AppRequest* req) {
             return;
         }
 
-        auto session = auth_service_.Login(email, password, ip);
+        const std::string identifier = Env::Flag("UNI_BETA") ? username : email;
+        auto session = auth_service_.Login(identifier, password, ip);
         if (!session) {
             WriteError(res, session.error());
             return;
         }
+
+        auto status = auth_service_.GetAccountStatus(session->username);
+        const bool email_verified = status ? status->email_verified : false;
 
         res->writeHeader("Set-Cookie",
                          "auth_token=" + session->token +
@@ -162,7 +171,7 @@ void AuthController::HandleRegister(AppResponse* res, AppRequest* req) {
            ->writeHeader("Content-Type", "application/json")
            ->end(json({{"status", "ok"},
                        {"username", session->username},
-                       {"email_verified", false}}).dump());
+                       {"email_verified", email_verified}}).dump());
     });
 }
 
@@ -220,6 +229,9 @@ void AuthController::HandleLogin(AppResponse* response, AppRequest* req) {
 
         std::string email    = data.value("email",    "");
         std::string password = data.value("password", "");
+        if (Env::Flag("UNI_BETA") && email.empty()) {
+            email = data.value("username", "");
+        }
 
         if (email.empty() || password.empty()) {
             WriteError(response, Error::InvalidInput("email and password are required"));
