@@ -183,96 +183,100 @@
 
 <div class="relative flex h-full w-full flex-col overflow-x-hidden">
 	<ShopBackdrop dim={0.3} />
-	<BrowseToolbar
-		bind:nameQuery
-		bind:quickOpenOnly
-		bind:quickHideInGame
-		bind:sortBy
-		{advCount}
-		showSearchInline={isPortraitPhone}
-		oncreate={() => (createOpen = true)}
-		onadvanced={() => (advancedOpen = true)}
-	/>
+	<!-- INFO: the backdrop is fixed at z-index 0; without this lift it paints
+	     over every non-positioned child (toolbar, titles, CTA labels). -->
+	<div data-testid="browse-content" class="relative z-1 flex min-h-0 flex-1 flex-col">
+		<BrowseToolbar
+			bind:nameQuery
+			bind:quickOpenOnly
+			bind:quickHideInGame
+			bind:sortBy
+			{advCount}
+			showSearchInline={isPortraitPhone}
+			oncreate={() => (createOpen = true)}
+			onadvanced={() => (advancedOpen = true)}
+		/>
 
-	<!-- Lobby cards: centred max-width column gives desktop gutters ---------- -->
-	<div class="flex-1 overflow-y-auto overflow-x-hidden">
-		<div class="mx-auto w-full max-w-330 px-4 py-4 sm:px-6">
-			<div class="mb-3 flex items-center gap-2">
-				<TextEffects
-					text={visible.length === 1
-						? m.browse_lobby_count_one({ count: visible.length }, { locale: storeI18n.locale })
-						: m.browse_lobby_count_other({ count: visible.length }, { locale: storeI18n.locale })}
-					effect="undulate"
-					class="font-tiny text-sm text-text"
-					amplitude={6}
-					speed={2}
-					frequency={0.15}
-				/>
-				<button
-					class="text-link-inline flex items-center gap-1 font-tiny text-sm text-text/50 transition-colors hover:text-accent"
-					onclick={() => storeLobby.fetchList()}
+		<!-- Lobby cards: centred max-width column gives desktop gutters ---------- -->
+		<div class="flex-1 overflow-y-auto overflow-x-hidden">
+			<div class="mx-auto w-full max-w-330 px-4 py-4 sm:px-6">
+				<div class="mb-3 flex items-center gap-2">
+					<TextEffects
+						text={visible.length === 1
+							? m.browse_lobby_count_one({ count: visible.length }, { locale: storeI18n.locale })
+							: m.browse_lobby_count_other({ count: visible.length }, { locale: storeI18n.locale })}
+						effect="undulate"
+						class="font-tiny text-sm text-text"
+						amplitude={6}
+						speed={2}
+						frequency={0.15}
+					/>
+					<button
+						class="text-link-inline flex items-center gap-1 font-tiny text-sm text-text/50 transition-colors hover:text-accent"
+						onclick={() => storeLobby.fetchList()}
+					>
+						<i class="pia pixelart-icons-font-refresh text-sm" aria-hidden="true"></i>
+						{m.common_refresh({}, { locale: storeI18n.locale })}
+					</button>
+				</div>
+
+				<div
+					bind:clientWidth={gridW}
+					data-testid="lobby-list"
+					class="lobby-grid grid gap-3"
+					class:pb-40={isPortraitPhone}
 				>
-					<i class="pia pixelart-icons-font-refresh text-sm" aria-hidden="true"></i>
-					{m.common_refresh({}, { locale: storeI18n.locale })}
-				</button>
-			</div>
+					{#each visible as lobby (lobby.invite_code)}
+						<LobbyCard {lobby} {cardW} onjoin={(code) => storeLobby.join(code)} />
+					{/each}
 
-			<div
-				bind:clientWidth={gridW}
-				data-testid="lobby-list"
-				class="lobby-grid grid gap-3"
-				class:pb-40={isPortraitPhone}
-			>
-				{#each visible as lobby (lobby.invite_code)}
-					<LobbyCard {lobby} {cardW} onjoin={(code) => storeLobby.join(code)} />
-				{/each}
-
-				{#if storeLobby.isLoadingList && lobbies.length === 0}
-					<div class="flex items-center justify-center p-12 text-center md:col-span-2">
-						<LoadingSpinner size="large" />
-					</div>
-				{:else if storeLobby.listError && lobbies.length === 0}
-					<div class="p-12 text-center md:col-span-2">
-						<p class="mb-4 font-pixel text-xl uppercase text-text-h">
-							{m.browse_error_title({}, { locale: storeI18n.locale })}
-						</p>
-						<p class="mb-4 font-tiny text-sm text-text">
-							{m.browse_error_desc({}, { locale: storeI18n.locale })}
-						</p>
-						{#if errorIllustration}
-							<img src={errorIllustration} alt="" class="mx-auto mb-4 h-24 w-24" />
-						{/if}
-						{@render createOrRefreshCta()}
-					</div>
-				{:else if lobbies.length === 0}
-					<div class="p-12 text-center md:col-span-2">
-						<p class="mb-4 font-pixel text-xl uppercase text-text-h">
-							{m.browse_empty_title({}, { locale: storeI18n.locale })}
-						</p>
-						<p class="mb-4 font-tiny text-sm text-text">
-							{m.browse_empty_desc({}, { locale: storeI18n.locale })}
-						</p>
-						{#if errorIllustration}
-							<img src={errorIllustration} alt="" class="mx-auto mb-4 h-24 w-24" />
-						{/if}
-						{@render createOrRefreshCta()}
-					</div>
-				{:else if visible.length === 0}
-					<div class="p-12 text-center md:col-span-2">
-						<p class="mb-4 font-pixel text-xl uppercase text-text-h">
-							{m.browse_no_match_title({}, { locale: storeI18n.locale })}
-						</p>
-						<button
-							class="pixel-bordered px-5 py-3 font-pixel text-sm uppercase text-white transition hover:brightness-110 [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
-							onclick={() => {
-								nameQuery = "";
-								quickOpenOnly = false;
-								quickHideInGame = false;
-								clearFilters();
-							}}>{m.browse_clear_all_filters({}, { locale: storeI18n.locale })}</button
-						>
-					</div>
-				{/if}
+					{#if storeLobby.isLoadingList && lobbies.length === 0}
+						<div class="flex items-center justify-center p-12 text-center md:col-span-2">
+							<LoadingSpinner size="large" />
+						</div>
+					{:else if storeLobby.listError && lobbies.length === 0}
+						<div class="p-12 text-center md:col-span-2">
+							<p class="mb-4 font-pixel text-xl uppercase text-text-h">
+								{m.browse_error_title({}, { locale: storeI18n.locale })}
+							</p>
+							<p class="mb-4 font-tiny text-sm text-text">
+								{m.browse_error_desc({}, { locale: storeI18n.locale })}
+							</p>
+							{#if errorIllustration}
+								<img src={errorIllustration} alt="" class="mx-auto mb-4 h-24 w-24" />
+							{/if}
+							{@render createOrRefreshCta()}
+						</div>
+					{:else if lobbies.length === 0}
+						<div class="p-12 text-center md:col-span-2">
+							<p class="mb-4 font-pixel text-xl uppercase text-text-h">
+								{m.browse_empty_title({}, { locale: storeI18n.locale })}
+							</p>
+							<p class="mb-4 font-tiny text-sm text-text">
+								{m.browse_empty_desc({}, { locale: storeI18n.locale })}
+							</p>
+							{#if errorIllustration}
+								<img src={errorIllustration} alt="" class="mx-auto mb-4 h-24 w-24" />
+							{/if}
+							{@render createOrRefreshCta()}
+						</div>
+					{:else if visible.length === 0}
+						<div class="p-12 text-center md:col-span-2">
+							<p class="mb-4 font-pixel text-xl uppercase text-text-h">
+								{m.browse_no_match_title({}, { locale: storeI18n.locale })}
+							</p>
+							<button
+								class="pixel-bordered px-5 py-3 font-pixel text-sm uppercase text-white transition hover:brightness-110 [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
+								onclick={() => {
+									nameQuery = "";
+									quickOpenOnly = false;
+									quickHideInGame = false;
+									clearFilters();
+								}}>{m.browse_clear_all_filters({}, { locale: storeI18n.locale })}</button
+							>
+						</div>
+					{/if}
+				</div>
 			</div>
 		</div>
 	</div>
