@@ -42,19 +42,89 @@ describe("StoreDecks", () => {
 		store = new StoreDecks();
 	});
 
-	it("lists every visible deck with the list limit", async () => {
-		vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ decks: [DECK] }));
+	it("drops a slow old list answer that arrives after a newer one", async () => {
+		const older = DECK;
+		const newer = { ...DECK, deck_id: 8, name: "Newer" };
+		let resolveOlder: (res: Response) => void = () => {};
+		vi.mocked(fetch)
+			.mockReturnValueOnce(new Promise<Response>((resolve) => (resolveOlder = resolve)))
+			.mockResolvedValueOnce(jsonResponse({ decks: [newer], total: 1 }));
+
+		const first = store.listDecks({ scope: "own", offset: 0 });
+		await store.listDecks({ scope: "public", offset: 0 });
+		resolveOlder(jsonResponse({ decks: [older], total: 40 }));
+		await first;
+
+		expect(store.decks).toEqual([newer]);
+		expect(store.total).toBe(1);
+		expect(store.offset).toBe(0);
+	});
+
+	it("loads every page for the lobby without touching the browse state", async () => {
+		const rows = (from: number, count: number) =>
+			Array.from({ length: count }, (_, i) => ({ ...DECK, deck_id: from + i }));
+		vi.mocked(fetch)
+			.mockResolvedValueOnce(jsonResponse({ decks: rows(1, 100), total: 150 }))
+			.mockResolvedValueOnce(jsonResponse({ decks: rows(101, 50), total: 150 }));
+
+		const result = await store.loadAllDecks();
+
+		expect(result.ok && result.data.length).toBe(150);
+		expect(vi.mocked(fetch).mock.calls.map((call) => String(call[0]))).toEqual([
+			"/decks?limit=100&offset=0",
+			"/decks?limit=100&offset=100"
+		]);
+		expect(store.decks).toEqual([]);
+		expect(store.total).toBe(0);
+		expect(store.status).toBe("idle");
+	});
+
+	it("lists the visible decks with the largest page", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ decks: [DECK], total: 1 }));
 
 		const result = await store.listDecks();
 
 		const [url, init] = lastCall();
-		expect(url).toBe("/decks?limit=200");
+		expect(url).toBe("/decks?limit=100&offset=0");
 		expect(init?.method).toBe("GET");
 		expect(init?.credentials).toBe("include");
 		expect(result).toEqual({ ok: true, data: [DECK] });
 		expect(store.decks).toEqual([DECK]);
+		expect(store.total).toBe(1);
 		expect(store.status).toBe("ready");
 		expect(store.available).toBe(true);
+	});
+
+	it("sends the scope, search, visibility and page and keeps the total", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ decks: [DECK], total: 120 }));
+
+		await store.listDecks({
+			scope: "public",
+			query: "chaos & co",
+			visibility: "public",
+			limit: 20,
+			offset: 40
+		});
+
+		const [url] = lastCall();
+		const params = new URL(url, "http://uni.test").searchParams;
+		expect(params.get("scope")).toBe("public");
+		expect(params.get("q")).toBe("chaos & co");
+		expect(params.get("visibility")).toBe("public");
+		expect(params.get("limit")).toBe("20");
+		expect(params.get("offset")).toBe("40");
+		expect(store.total).toBe(120);
+		expect(store.pageSize).toBe(20);
+		expect(store.offset).toBe(40);
+	});
+
+	it("omits an empty search and falls back to the row count without a total", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ decks: [DECK] }));
+
+		await store.listDecks({ query: "   " });
+
+		expect(new URL(lastCall()[0], "http://uni.test").searchParams.has("q")).toBe(false);
+		expect(store.total).toBe(1);
 	});
 
 	it("reports an expired session as unauthorized", async () => {

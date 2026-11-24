@@ -17,9 +17,8 @@ const lobby = vi.hoisted(() => ({
 
 const decks = vi.hoisted(() => ({
 	decks: [] as DeckRow[],
-	status: "ready",
-	failure: null as unknown,
 	listDecks: vi.fn(),
+	loadAllDecks: vi.fn(),
 	loadBaseDecks: vi.fn(),
 	loadModCatalog: vi.fn(),
 	loadSlots: vi.fn()
@@ -140,9 +139,8 @@ describe("LobbyDeckPanel", () => {
 		lobby.clearDeck.mockResolvedValue({ ok: true });
 		lobby.applyDeck.mockResolvedValue({ ok: true });
 		lobby.saveDeck.mockResolvedValue({ ok: true });
-		decks.decks = [OWN, FRIEND, PUBLIC];
-		decks.status = "ready";
-		decks.failure = null;
+		decks.decks = [];
+		decks.loadAllDecks.mockReturnValue(ok([OWN, FRIEND, PUBLIC]));
 		decks.loadBaseDecks.mockReturnValue(ok([BASE]));
 		decks.loadModCatalog.mockReturnValue(
 			ok([
@@ -162,6 +160,15 @@ describe("LobbyDeckPanel", () => {
 		expect(screen.getByText("by eldyn · Base: uni:classic")).toBeInTheDocument();
 		expect(screen.getByText("Playable")).toBeInTheDocument();
 		expect(screen.getByText("Saved deck: Classic")).toBeInTheDocument();
+	});
+
+	it("loads its own list and leaves the Browse page state alone", async () => {
+		render(LobbyDeckPanel);
+
+		await waitFor(() => expect(screen.getByText("Own deck")).toBeInTheDocument());
+		expect(decks.loadAllDecks).toHaveBeenCalledTimes(1);
+		expect(decks.listDecks).not.toHaveBeenCalled();
+		expect(decks.decks).toEqual([]);
 	});
 
 	it("switches to the friends and public scopes", async () => {

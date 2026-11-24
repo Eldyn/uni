@@ -1,6 +1,7 @@
 <!-- The Decks browse screen: Own, Friends and Public tabs, a name search, a
-     visibility filter, the caller's slot counter and the code entry. Every
-     row shows the deck's owner, base deck, mods and availability. -->
+     visibility filter, a pager, the caller's slot counter and the code entry.
+     The server filters and pages; every row shows the deck's owner, base deck,
+     mods and availability. -->
 <script lang="ts">
 	import { storeI18n } from "$stores/i18n.svelte";
 	import { storeNavigation } from "$stores/navigation.svelte";
@@ -8,16 +9,16 @@
 	import DeckPanel from "$components/decks/DeckPanel.svelte";
 	import DeckRowTile from "$components/decks/DeckRowTile.svelte";
 	import {
-		deckInScope,
 		emptyDeckFilter,
-		filterDecks,
 		isShareCodeShape,
 		normalizeDeckCode,
 		type DeckFilter,
 		type DeckScope
 	} from "$lib/decks/decksFormat";
+	import { onDestroy } from "svelte";
 	import type {
 		DeckFailure,
+		DeckListQuery,
 		DeckListStatus,
 		DeckRow,
 		DeckSlots,
@@ -27,6 +28,11 @@
 
 	let {
 		decks,
+		total,
+		offset,
+		pageSize,
+		onquery,
+		query = {},
 		status,
 		failure,
 		slots,
@@ -38,7 +44,17 @@
 		onopencode,
 		oncreate
 	}: {
+		/** The rows of the current page, already filtered by the server. */
 		decks: DeckRow[];
+		/** Decks matching the filters across every page. */
+		total: number;
+		/** Offset and size of the current page. */
+		offset: number;
+		pageSize: number;
+		/** Asks the parent to load a page; the filters ride along. */
+		onquery: (query: DeckListQuery) => void;
+		/** The filters to start from, so a return from a deck keeps them. */
+		query?: DeckListQuery;
 		status: DeckListStatus;
 		failure: DeckFailure | null;
 		slots: DeckSlots | null;
@@ -55,22 +71,59 @@
 	const SCOPES: DeckScope[] = ["own", "friends", "public"];
 	const VISIBILITIES: DeckVisibility[] = ["private", "friends", "public"];
 
-	let filter = $state<DeckFilter>(emptyDeckFilter());
+	// svelte-ignore state_referenced_locally
+	let filter = $state<DeckFilter>({
+		...emptyDeckFilter(query.scope),
+		query: query.query ?? "",
+		visibility: query.visibility ?? "all"
+	});
 	let codeInput = $state("");
 	let codeError = $state(false);
 
-	const scoped = $derived(decks.filter((deck) => deckInScope(deck, filter.scope)));
-	const visible = $derived(filterDecks(decks, filter));
+	const SEARCH_PAUSE_MS = 300;
+	let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
 	const filtered = $derived(filter.query.trim() !== "" || filter.visibility !== "all");
+	const pages = $derived(Math.max(1, Math.ceil(total / pageSize)));
+	const page = $derived(Math.floor(offset / pageSize) + 1);
+
+	onDestroy(() => clearTimeout(searchTimer));
+
+	function load(nextOffset: number): void {
+		clearTimeout(searchTimer);
+		onquery({
+			scope: filter.scope,
+			query: filter.query.trim(),
+			visibility: filter.visibility === "all" ? undefined : filter.visibility,
+			limit: pageSize,
+			offset: nextOffset
+		});
+	}
+
+	function chooseScope(scope: DeckScope): void {
+		filter.scope = scope;
+		load(0);
+	}
+
+	function changeVisibility(): void {
+		load(0);
+	}
+
+	function typeSearch(): void {
+		clearTimeout(searchTimer);
+		searchTimer = setTimeout(() => load(0), SEARCH_PAUSE_MS);
+	}
+
+	function clearFilters(): void {
+		filter.query = "";
+		filter.visibility = "all";
+		load(0);
+	}
 
 	function scopeLabel(scope: DeckScope): string {
 		if (scope === "friends") return m.decks_scope_friends({}, { locale });
 		if (scope === "public") return m.decks_scope_public({}, { locale });
 		return m.decks_scope_own({}, { locale });
-	}
-
-	function scopeCount(scope: DeckScope): number {
-		return decks.filter((deck) => deckInScope(deck, scope)).length;
 	}
 
 	function visibilityLabel(value: DeckVisibility): string {
@@ -120,10 +173,12 @@
 					role="tab"
 					class="deck-tab pixel-bordered"
 					aria-selected={filter.scope === scope}
-					onclick={() => (filter.scope = scope)}
+					onclick={() => chooseScope(scope)}
 				>
 					{scopeLabel(scope)}
-					<span class="deck-tab-count">{scopeCount(scope)}</span>
+					{#if filter.scope === scope}
+						<span class="deck-tab-count">{total}</span>
+					{/if}
 				</button>
 			{/each}
 		</div>
@@ -141,13 +196,18 @@
 				class="deck-control font-tiny"
 				type="search"
 				bind:value={filter.query}
+				oninput={typeSearch}
 				placeholder={m.decks_browse_search({}, { locale })}
 			/>
 		</label>
 
 		<label class="deck-field" data-area="visibility">
 			<span class="deck-field-label font-tiny">{m.decks_visibility({}, { locale })}</span>
-			<select class="deck-control font-tiny" bind:value={filter.visibility}>
+			<select
+				class="deck-control font-tiny"
+				bind:value={filter.visibility}
+				onchange={changeVisibility}
+			>
 				<option value="all">{m.decks_filter_all({}, { locale })}</option>
 				{#each VISIBILITIES as value (value)}
 					<option {value}>{visibilityLabel(value)}</option>
@@ -248,36 +308,53 @@
 				</button>
 			{/snippet}
 		</DeckPanel>
-	{:else if scoped.length === 0}
+	{:else if decks.length === 0 && !filtered}
 		<DeckPanel title={emptyTitle()} body={emptyBody()} />
-	{:else if visible.length === 0}
+	{:else if decks.length === 0}
 		<DeckPanel title={m.decks_no_results({}, { locale })}>
 			{#snippet action()}
-				<button
-					type="button"
-					class="btn-secondary"
-					onclick={() => {
-						filter.query = "";
-						filter.visibility = "all";
-					}}
-				>
+				<button type="button" class="btn-secondary" onclick={clearFilters}>
 					{m.decks_clear_filters({}, { locale })}
 				</button>
 			{/snippet}
 		</DeckPanel>
 	{:else}
 		<ul class="deck-list" aria-label={m.decks_list_label({}, { locale })}>
-			{#each visible as deck (deck.deck_id)}
+			{#each decks as deck (deck.deck_id)}
 				<li>
 					<DeckRowTile {deck} {onopen} />
 				</li>
 			{/each}
 		</ul>
 
-		{#if filtered && visible.length > 0}
+		{#if filtered}
 			<p class="deck-count font-tiny" aria-live="polite">
-				{m.decks_result_count({ count: visible.length }, { locale })}
+				{m.decks_result_count({ count: total }, { locale })}
 			</p>
+		{/if}
+
+		{#if total > pageSize}
+			<nav class="deck-pager" aria-label={m.decks_pager_label({}, { locale })}>
+				<button
+					type="button"
+					class="btn-secondary"
+					disabled={page <= 1}
+					onclick={() => load(Math.max(0, offset - pageSize))}
+				>
+					{m.decks_pager_previous({}, { locale })}
+				</button>
+				<span class="deck-pager-page font-tiny" aria-live="polite">
+					{m.decks_pager_page({ page, pages }, { locale })}
+				</span>
+				<button
+					type="button"
+					class="btn-secondary"
+					disabled={page >= pages}
+					onclick={() => load(offset + pageSize)}
+				>
+					{m.decks_pager_next({}, { locale })}
+				</button>
+			</nav>
 		{/if}
 	{/if}
 </div>
@@ -454,6 +531,19 @@
 		margin: 0;
 		padding: 0;
 		list-style: none;
+	}
+
+	.deck-pager {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 12px;
+		margin-top: 12px;
+	}
+
+	.deck-pager-page {
+		min-width: 9ch;
+		text-align: center;
 	}
 
 	.deck-count {

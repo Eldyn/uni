@@ -11,6 +11,18 @@ import type { SessionStore } from "$stores/sessionStore";
 /** Per-deck visibility the server accepts. */
 export type DeckVisibility = "private" | "friends" | "public";
 
+/** The browse tab a deck page belongs to. */
+export type DeckScope = "own" | "friends" | "public";
+
+/** Filters and page of one `GET /decks` request; every field is optional. */
+export interface DeckListQuery {
+	scope?: DeckScope;
+	query?: string;
+	visibility?: DeckVisibility;
+	limit?: number;
+	offset?: number;
+}
+
 /** Lifecycle of the browse list. */
 export type DeckListStatus =
 	"idle" | "loading" | "ready" | "error" | "unavailable" | "unauthorized" | "guest";
@@ -170,7 +182,11 @@ const DeckSchema = z.looseObject({
 	updated_s: z.number().int().nonnegative()
 });
 
-const DeckListSchema = z.looseObject({ decks: z.array(DeckSchema) });
+// INFO: an older server sends no total; the page itself is then the whole list.
+const DeckListSchema = z.looseObject({
+	decks: z.array(DeckSchema),
+	total: z.number().int().nonnegative().optional()
+});
 const DeckEnvelopeSchema = z.looseObject({ deck: DeckSchema });
 
 /** Wire shape of one declared base-deck setting. */
@@ -241,7 +257,7 @@ const UnlockSchema = z.looseObject({});
 const DECKS_URL = "/decks";
 const BASE_DECKS_URL = "/api/decks";
 const MOD_CATALOG_URL = "/api/mods";
-const LIST_LIMIT = 200;
+const LIST_LIMIT = 100;
 const MAX_REQUEST_ID_BYTES = 128;
 
 /** The error codes the server sends, mapped to their client meaning. */
@@ -297,6 +313,21 @@ function readRetryAfter(res: Response): number | undefined {
 	return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
 }
 
+/** Pages the lobby picker reads at most: a bound on a runaway total. */
+const LOBBY_MAX_PAGES = 10;
+
+/** The `GET /decks` URL of one query. */
+function listUrl(query: DeckListQuery): string {
+	const params = new URLSearchParams();
+	if (query.scope !== undefined) params.set("scope", query.scope);
+	const search = query.query?.trim() ?? "";
+	if (search !== "") params.set("q", search);
+	if (query.visibility !== undefined) params.set("visibility", query.visibility);
+	params.set("limit", String(query.limit ?? LIST_LIMIT));
+	params.set("offset", String(query.offset ?? 0));
+	return `${DECKS_URL}?${params}`;
+}
+
 /**
  * @class StoreDecks
  * @brief Holds the browse list, the caller's slots and sends every deck request.
@@ -304,6 +335,13 @@ function readRetryAfter(res: Response): number | undefined {
 export class StoreDecks implements SessionStore {
 	/** The visible decks of the last successful list. */
 	decks = $state<DeckRow[]>([]);
+
+	/** Decks matching the last list's filters, across every page. */
+	total = $state(0);
+
+	/** Page size and offset the last list asked for. */
+	pageSize = $state(LIST_LIMIT);
+	offset = $state(0);
 
 	/** Lifecycle of the browse list. */
 	status = $state<DeckListStatus>("idle");
@@ -324,9 +362,16 @@ export class StoreDecks implements SessionStore {
 	 */
 	#available: boolean | null = null;
 
+	/** Counts list requests so only the newest one may write the page state. */
+	#listTicket = 0;
+
 	/** @brief Clears the previous account's decks and slots. */
 	reset(): void {
+		this.#listTicket++;
 		this.decks = [];
+		this.total = 0;
+		this.pageSize = LIST_LIMIT;
+		this.offset = 0;
 		this.status = "idle";
 		this.failure = null;
 		this.slots = null;
@@ -339,16 +384,28 @@ export class StoreDecks implements SessionStore {
 		return this.#available === true;
 	}
 
-	/** @brief Reads every deck this account may see: own, friends' and public. */
-	async listDecks(): Promise<DeckResult<DeckRow[]>> {
+	/**
+	 * @brief Reads one page of the decks this account may see: own, friends' and
+	 * public. Without a query it reads the first page of the largest size.
+	 */
+	async listDecks(query: DeckListQuery = {}): Promise<DeckResult<DeckRow[]>> {
 		// INFO: a refresh keeps the rows on screen; only the first load shows
 		// the loading panel.
 		if (this.decks.length === 0) this.status = "loading";
 		this.failure = null;
 
-		const result = await this.#request(`${DECKS_URL}?limit=${LIST_LIMIT}`, DeckListSchema, "GET");
+		const ticket = ++this.#listTicket;
+		const limit = query.limit ?? LIST_LIMIT;
+		const offset = query.offset ?? 0;
+		const result = await this.#request(listUrl(query), DeckListSchema, "GET");
+		// INFO: a slower, older request must not replace a newer page.
+		if (ticket !== this.#listTicket)
+			return result.ok ? { ok: true, data: result.data.decks } : result;
 		if (result.ok) {
 			this.decks = result.data.decks;
+			this.total = result.data.total ?? result.data.decks.length;
+			this.pageSize = limit;
+			this.offset = offset;
 			this.status = "ready";
 			return { ok: true, data: result.data.decks };
 		}
@@ -363,6 +420,26 @@ export class StoreDecks implements SessionStore {
 						? "guest"
 						: "error";
 		return result;
+	}
+
+	/**
+	 * @brief Reads every visible deck page by page for the lobby picker. It keeps
+	 * its own rows and never touches the browse list's decks, total or offset.
+	 */
+	async loadAllDecks(): Promise<DeckResult<DeckRow[]>> {
+		const rows: DeckRow[] = [];
+		for (let page = 0; page < LOBBY_MAX_PAGES; page++) {
+			const result = await this.#request(
+				listUrl({ limit: LIST_LIMIT, offset: rows.length }),
+				DeckListSchema,
+				"GET"
+			);
+			if (!result.ok) return result;
+			rows.push(...result.data.decks);
+			const total = result.data.total ?? rows.length;
+			if (result.data.decks.length === 0 || rows.length >= total) break;
+		}
+		return { ok: true, data: rows };
 	}
 
 	/** @brief Reads one deck with its availability for this account. */
@@ -410,7 +487,10 @@ export class StoreDecks implements SessionStore {
 	/** @brief Deletes an owned deck and frees its slot. */
 	async deleteDeck(deckId: number): Promise<DeckResult<{ deck_id: number; deleted: true }>> {
 		const result = await this.#request(`${DECKS_URL}/${deckId}`, DeletedSchema, "DELETE");
-		if (result.ok) this.decks = this.decks.filter((deck) => deck.deck_id !== deckId);
+		if (result.ok) {
+			this.decks = this.decks.filter((deck) => deck.deck_id !== deckId);
+			this.total = Math.max(0, this.total - 1);
+		}
 		return result;
 	}
 

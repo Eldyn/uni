@@ -8,7 +8,12 @@
 	import { storeI18n } from "$stores/i18n.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 	import { storeLobby, type SettingsUpdateResult } from "$stores/lobby.svelte";
-	import { storeDecks, type DeckRow } from "$stores/decksStore.svelte";
+	import {
+		storeDecks,
+		type DeckFailure,
+		type DeckRow,
+		type DeckListStatus
+	} from "$stores/decksStore.svelte";
 	import DeckAvailabilityBadge from "$components/decks/DeckAvailabilityBadge.svelte";
 	import DeckEditor from "$components/decks/DeckEditor.svelte";
 	import DeckVisibilityBadge from "$components/decks/DeckVisibilityBadge.svelte";
@@ -32,10 +37,35 @@
 	let saveOpen = $state(false);
 	let savedName = $state<string | null>(null);
 
-	const visible = $derived(storeDecks.decks.filter((row) => deckInScope(row, scope)));
+	// INFO: the picker keeps its own rows so it never replaces the Browse page.
+	let lobbyDecks = $state<DeckRow[]>([]);
+	let listStatus = $state<DeckListStatus>("idle");
+	let listFailure = $state<DeckFailure | null>(null);
+
+	const visible = $derived(lobbyDecks.filter((row) => deckInScope(row, scope)));
+
+	async function loadDecks(): Promise<void> {
+		listStatus = "loading";
+		listFailure = null;
+		const result = await storeDecks.loadAllDecks();
+		if (result.ok) {
+			lobbyDecks = result.data;
+			listStatus = "ready";
+			return;
+		}
+		listFailure = result;
+		listStatus =
+			result.code === "unavailable"
+				? "unavailable"
+				: result.code === "unauthorised"
+					? "unauthorized"
+					: result.code === "guest"
+						? "guest"
+						: "error";
+	}
 
 	onMount(() => {
-		if (storeAuth.isLoggedIn) void storeDecks.listDecks();
+		if (storeAuth.isLoggedIn) void loadDecks();
 	});
 
 	function scopeLabel(value: DeckScope): string {
@@ -45,7 +75,7 @@
 	}
 
 	function scopeCount(value: DeckScope): number {
-		return storeDecks.decks.filter((row) => deckInScope(row, value)).length;
+		return lobbyDecks.filter((row) => deckInScope(row, value)).length;
 	}
 
 	function stateText(): string {
@@ -95,7 +125,7 @@
 	}
 
 	function retryList(): void {
-		void storeDecks.listDecks();
+		void loadDecks();
 	}
 </script>
 
@@ -143,15 +173,15 @@
 		{/each}
 	</div>
 
-	{#if storeDecks.status === "loading" || storeDecks.status === "idle"}
+	{#if listStatus === "loading" || listStatus === "idle"}
 		<p class="lobby-deck-note font-tiny">{m.decks_loading({}, { locale })}</p>
-	{:else if storeDecks.status === "unavailable"}
+	{:else if listStatus === "unavailable"}
 		<p class="lobby-deck-note font-tiny">{m.decks_unavailable_body({}, { locale })}</p>
-	{:else if storeDecks.status === "error"}
+	{:else if listStatus === "error"}
 		<div class="lobby-deck-error pixel-bordered" role="alert">
 			<p class="lobby-deck-error-title">{m.decks_error({}, { locale })}</p>
-			{#if storeDecks.failure?.detail}
-				<p class="lobby-deck-error-detail font-tiny">{storeDecks.failure.detail}</p>
+			{#if listFailure?.detail}
+				<p class="lobby-deck-error-detail font-tiny">{listFailure.detail}</p>
 			{/if}
 			<button type="button" class="btn-secondary" onclick={retryList}>
 				{m.decks_retry({}, { locale })}
