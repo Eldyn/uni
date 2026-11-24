@@ -96,4 +96,21 @@ describe("auth store", () => {
 		expect(storeAuth.emailVerified).toBe(false);
 		expect(storeAuth.isLoggedIn).toBe(false);
 	});
+
+	it("loadOptions keeps sign-up closed when the request fails, then opens it", async () => {
+		vi.mocked(fetch).mockRejectedValueOnce(new Error("offline"));
+		await storeAuth.loadOptions();
+		expect(storeAuth.openSignup).toBe(false);
+
+		vi.mocked(fetch).mockResolvedValueOnce(
+			new Response(JSON.stringify({ open_signup: true }), { status: 200 })
+		);
+		await storeAuth.loadOptions();
+		expect(storeAuth.openSignup).toBe(true);
+		expect(fetch).toHaveBeenLastCalledWith("/auth/options");
+
+		await storeAuth.loadOptions();
+		expect(fetch).toHaveBeenCalledTimes(2);
+		storeAuth.openSignup = false;
+	});
 });

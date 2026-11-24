@@ -4,6 +4,7 @@
 	import RegisterForm from "./RegisterForm.svelte";
 	import ResetRequestForm from "./ResetRequestForm.svelte";
 	import { storeNavigation } from "$stores/navigation.svelte";
+	import { storeAuth } from "$stores/auth.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 
@@ -13,6 +14,8 @@
 	}: { onAuthSuccess: () => void; initialTab?: "login" | "register" } = $props();
 
 	let activeTab = $state<"login" | "register" | "reset">(initialTab);
+
+	storeAuth.loadOptions();
 </script>
 
 <Modal

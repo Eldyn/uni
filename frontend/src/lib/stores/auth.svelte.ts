@@ -47,8 +47,28 @@ class StoreAuth {
 	isLoading = $state(false);
 	/** True when the account has verified its email address. */
 	emailVerified = $state(false);
+	/** True when the server lets players register and log in with a username only. */
+	openSignup = $state(false);
+	#optionsLoaded = false;
 	#beforeLogoutHandlers = new Set<() => void | Promise<void>>();
 	#loggedOutHandlers = new Set<() => void>();
+
+	/**
+	 * @brief Asks the server whether sign-up is open (username only) and stores the answer.
+	 * Runs once; a failed call leaves sign-up closed and may be retried.
+	 */
+	async loadOptions(): Promise<void> {
+		if (this.#optionsLoaded) return;
+		try {
+			const res = await fetch("/auth/options");
+			if (!res.ok) return;
+			const data = (await res.json()) as { open_signup?: boolean };
+			this.openSignup = data.open_signup === true;
+			this.#optionsLoaded = true;
+		} catch {
+			// INFO: the closed form is the safe default when the server is unreachable
+		}
+	}
 
 	/**
 	 * @brief Called on app startup to restore a pre-existing session.
