@@ -91,6 +91,13 @@ int main(int argc, char** argv) {
 #endif
     try {
         Env::Load(".env");
+        {
+            std::error_code exe_error;
+            const auto exe_path = std::filesystem::read_symlink("/proc/self/exe", exe_error);
+            if (!exe_error) {
+                Env::WarnOnDivergentEnvCopy(".env", exe_path.parent_path() / ".env");
+            }
+        }
         ValidateBootConfigOrThrow();
 
         // INFO: the avatar catalogue is repo data; a missing or invalid file is

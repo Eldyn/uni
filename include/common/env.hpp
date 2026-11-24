@@ -1,7 +1,9 @@
 #pragma once
 #include <string>
 #include <string_view>
+#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <cstdlib>
 #include <stdexcept>
 #include <logger.hpp>
@@ -153,6 +155,30 @@ inline int Load(std::string_view path = ".env") {
     Logger::Info("[Env] Loaded " + std::to_string(count) +
                  " variable(s) from '" + std::string(path) + "'");
     return count;
+}
+
+/**
+ * @brief Warns when a second `.env` copy next to the executable differs from the loaded one.
+ * * The build copies `.env` next to `uni_server`; editing only one copy leaves the other
+ * stale. Returns true when both files exist and their bytes differ.
+ * * @param loaded The `.env` the process loaded.
+ * @param other The `.env` beside the executable.
+ */
+inline bool WarnOnDivergentEnvCopy(const std::filesystem::path& loaded,
+                                   const std::filesystem::path& other) {
+    std::error_code error;
+    if (!std::filesystem::exists(loaded, error) || !std::filesystem::exists(other, error) ||
+        std::filesystem::equivalent(loaded, other, error)) {
+        return false;
+    }
+    auto read_all = [](const std::filesystem::path& path) {
+        std::ifstream file(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+    if (read_all(loaded) == read_all(other)) return false;
+    Logger::Warn("[Env] '" + loaded.string() + "' differs from '" + other.string() +
+                 "'; only the first one is loaded");
+    return true;
 }
 
 }
