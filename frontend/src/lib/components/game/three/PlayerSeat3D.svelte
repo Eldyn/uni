@@ -20,7 +20,7 @@
      fixed constant, so it's always just big enough to clear the icon,
      whatever avatarPx Scene3D is currently asking for. -->
 <script lang="ts">
-	import { onDestroy } from "svelte";
+	import { onDestroy, untrack } from "svelte";
 	import { T, useTask } from "@threlte/core";
 	import { CanvasTexture, Color, NearestFilter, SRGBColorSpace, type Texture } from "three";
 	import { storeGame, type GamePlayer } from "$stores/game.svelte";
@@ -429,8 +429,15 @@
 				pose.flipDeg = 0;
 			}
 
-			const dx = Math.hypot(pose.x - worldX, pose.z - worldZ);
-			const dSpin = Math.abs(pose.spinDeg - spinDeg);
+			// INFO: measured untracked. This effect writes pose.x/z through its
+			//       own displacement tween, so reading them reactively made every
+			//       tween frame re-run the layout, kill the tween and start it
+			//       over — a resizing window crawled the ring card instead of
+			//       easing it. Every legitimate foreign move also changes a
+			//       reactive input (rig, seat, ring poses), so the untrack hides
+			//       only the write this effect itself caused.
+			const dx = untrack(() => Math.hypot(pose.x - worldX, pose.z - worldZ));
+			const dSpin = untrack(() => Math.abs(pose.spinDeg - spinDeg));
 			const isFlightTransit = cardRegistry.isInTransit(key) && !displacementTweens.has(key);
 
 			if (!isFlightTransit) {

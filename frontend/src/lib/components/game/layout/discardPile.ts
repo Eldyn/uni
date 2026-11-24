@@ -177,12 +177,25 @@ export function appendDiscard(
 }
 
 /**
+ * The entries the pile actually stacks. A card id the viewer's hand is holding
+ * belongs to the hand, not the pile — an id can sit in both when a preview loop
+ * returns the card it just played, or a reshuffle recycles it. Both the pile's
+ * render and every flight anchor that aims at it read this same list, so a play
+ * lands at the depth the stack it hands off to then renders.
+ */
+export function visiblePile(history: DiscardEntry[], heldIds: ReadonlySet<string>): DiscardEntry[] {
+	if (heldIds.size === 0) return history;
+	return history.filter((entry) => !heldIds.has(String(entry.card.id)));
+}
+
+/**
  * Previews exactly what `appendDiscard` will produce for `card` — same entry
  * (deterministic from id+seq), plus the array index it will land at — without
  * mutating or actually appending. baseBeats.ts uses this to fly the card
  * straight to the precise spot (jitter offset AND stack height) it's about to
  * statically render at, so the handoff from flight to pile is a no-op instead
- * of a visible pop to a different position.
+ * of a visible pop to a different position. Pass `visiblePile`'s output, not
+ * the raw history, or the two disagree by one step per held entry.
  */
 export function previewDiscardLanding(
 	history: DiscardEntry[],

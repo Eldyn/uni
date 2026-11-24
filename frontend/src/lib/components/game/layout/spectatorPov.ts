@@ -82,6 +82,15 @@ export function resolvePovPlayer(
 }
 
 /**
+ * Card ids the POV player's hand is showing. Only this hand claims a real
+ * card's registry entry (LocalHand3D draws it), so it is the one hand the
+ * discard pile has to yield an id to.
+ */
+export function heldCardIds(player: GamePlayer | null | undefined): Set<string> {
+	return new Set((player?.hand ?? []).map((card) => String(card.id)));
+}
+
+/**
  * Number of facedown cards that stand in for a player's hidden hand: the
  * server omits `hand` (or sends it empty) for spectator-private players,
  * leaving only `card_count`. A present, non-empty hand means the faces are

@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { gsap } from "gsap";
+import { tick } from "svelte";
 import MockThrelte from "./MockThrelte.svelte";
 
 vi.mock("@threlte/core", () => ({
@@ -45,13 +47,16 @@ import {
 	computeHandRingSlots,
 	opponentRingRadiusWorld,
 	ringSlotWorldPose,
-	RING_RADIUS_EM
+	ringRadialScale,
+	RING_RADIUS_EM,
+	RING_STACK_STEP
 } from "$components/game/layout/handRing";
 import { storeAnimation } from "$stores/animation.svelte";
 
 describe("PlayerSeat3D CardRegistry integration", () => {
 	afterEach(() => {
 		cleanup();
+		gsap.globalTimeline.clear();
 	});
 
 	it("registers opponent ring slots with correct world-space pose, spin, and scale", () => {
@@ -370,6 +375,54 @@ describe("PlayerSeat3D CardRegistry integration", () => {
 
 		rerender({ player, seat, color: "#ffffff", ringCardsHidden: false });
 		expect(registry.activeFlights).toHaveLength(3);
+	});
+
+	it("keeps its displacement tween while the tween moves a ring card", async () => {
+		const registry = new CardRegistry();
+		const seat = { x: 0, z: 0, rotationY: 0.5 };
+		const player = { username: "gina", card_count: 1, is_bot: false };
+		const cardScale = 0.55;
+		const slots = computeHandRingSlots(1);
+
+		const { rerender } = render(PlayerSeat3D, {
+			props: { player, seat, color: "#00ff00", cardScale, avatarWorld: 0.78 },
+			context: new Map([[CARD_REGISTRY_KEY, registry]])
+		});
+		await tick();
+		await tick();
+
+		rerender({ player, seat, color: "#00ff00", cardScale, avatarWorld: 0.95 });
+		await tick();
+		await tick();
+
+		const pose = registry.getPose("ring:gina:0")!;
+		const moving = gsap.getTweensOf(pose)[0];
+		expect(moving).toBeDefined();
+		const wider = ringSlotWorldPose(
+			seat,
+			slots[0],
+			0,
+			ringRadialScale(0.95, cardScale),
+			RING_STACK_STEP
+		);
+		expect(moving.vars.x).toBeCloseTo(wider[0]);
+		expect(moving.vars.z).toBeCloseTo(wider[2]);
+
+		// A tween writes straight to the pose every frame; the layout must not
+		// read that as a layout change and restart the ride.
+		pose.z = pose.z - 0.05;
+		await tick();
+		expect(gsap.getTweensOf(pose)[0]).toBe(moving);
+
+		// A second reactive change still re-corrects from wherever the ride is.
+		rerender({ player, seat, color: "#00ff00", cardScale, avatarWorld: 1.1 });
+		await tick();
+		await tick();
+		const next = gsap.getTweensOf(pose)[0];
+		expect(next).not.toBe(moving);
+		expect(next.vars.z).toBeCloseTo(
+			ringSlotWorldPose(seat, slots[0], 0, ringRadialScale(1.1, cardScale), RING_STACK_STEP)[2]
+		);
 	});
 
 	it("disposes the previous texture when the loadout changes", async () => {

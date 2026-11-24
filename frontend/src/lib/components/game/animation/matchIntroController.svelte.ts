@@ -24,9 +24,14 @@ import { storeMatchIntro } from "$stores/matchIntro.svelte";
 import type { CardBus } from "../card-bus.svelte";
 import { cardMetaFrom, type CardRegistry } from "./cardRegistry.svelte";
 import type { BoardPlacement } from "../layout/boardPlacement";
-import { hiddenBackCountFor, resolvePovPlayer } from "../layout/spectatorPov";
+import { hiddenBackCountFor, heldCardIds, resolvePovPlayer } from "../layout/spectatorPov";
 import { drawPileTopPose } from "../layout/drawPile";
-import { DISCARD_CAP, discardCardOffset, previewDiscardLanding } from "../layout/discardPile";
+import {
+	DISCARD_CAP,
+	discardCardOffset,
+	previewDiscardLanding,
+	visiblePile
+} from "../layout/discardPile";
 import { localHandSlotAnchor } from "./baseBeats.svelte";
 import { buildDealBeat, dealOrder, startingHandCount } from "./dealPlan";
 import { FLIP_DURATION_S } from "./stepRenderers/flip";
@@ -310,7 +315,21 @@ export function createMatchIntroController(deps: MatchIntroControllerDeps): {
 			opacity: 1
 		});
 
-		const { entry } = previewDiscardLanding(deps.bus.discardHistory, topCard, DISCARD_CAP, 0);
+		const povHeld = heldCardIds(
+			resolvePovPlayer(
+				storeGame.localPlayer,
+				storeGame.isSpectator,
+				state.players,
+				storeSpectator.viewedUsername,
+				state.current_turn
+			)
+		);
+		const { entry } = previewDiscardLanding(
+			visiblePile(deps.bus.discardHistory, povHeld),
+			topCard,
+			DISCARD_CAP,
+			0
+		);
 		const discardBeat: AnimationBeat = [
 			{ op: "flip", target: cardId, payload: { turned: false, axis: "x" }, atS: 0 },
 			{
@@ -331,7 +350,7 @@ export function createMatchIntroController(deps: MatchIntroControllerDeps): {
 				throw new Error(`matchIntroController: no discard anchor for "${name}"`);
 			}
 			const { entry: landing, z } = previewDiscardLanding(
-				deps.bus.discardHistory,
+				visiblePile(deps.bus.discardHistory, povHeld),
 				topCard,
 				DISCARD_CAP,
 				0

@@ -1,19 +1,22 @@
-<!-- Real accumulating discard pile: renders the entire client-side
-     discardHistory (card-bus.svelte.ts) as a scattered stack at the playmat
+<!-- Real accumulating discard pile: renders the client-side discardHistory
+     (card-bus.svelte.ts) as a scattered stack at the playmat
      center, each card keeping its fixed seeded rotation/jitter (see
-     layout/discardPile.ts), newest on top. Every card also drops a soft black
-     drop shadow — without it, same-colored cards visually merge into one blob
-     as they stack. No decorative base card — an empty history means an
-     honestly empty pile, matching the "render ALL cards, none faked" rule the
-     rest of the board follows. -->
+     layout/discardPile.ts), newest on top. A card id the POV hand is holding is
+     left out (visiblePile) — that id belongs to the hand. Every card also drops
+     a soft black drop shadow — without it, same-colored cards visually merge
+     into one blob as they stack. No decorative base card — an empty history
+     means an honestly empty pile, matching the "render ALL cards, none faked"
+     rule the rest of the board follows. -->
 <script lang="ts">
 	import { T } from "@threlte/core";
 	import {
 		discardStackZ,
 		discardCardOffset,
 		discardStepFor,
+		visiblePile,
 		type DiscardEntry
 	} from "../layout/discardPile";
+	import { heldCardIds, resolvePovPlayer } from "../layout/spectatorPov";
 	import { useCardRegistry, cardMetaFrom } from "../animation/cardRegistry.svelte";
 	import { useCardBus } from "../card-bus.svelte";
 	import { loadTexture } from "./textures";
@@ -22,6 +25,7 @@
 	import { storeCardDetail } from "$stores/cardDetail.svelte";
 	import { storeMatchIntro } from "$stores/matchIntro.svelte";
 	import { storeGame } from "$stores/game.svelte";
+	import { storeSpectator } from "$stores/spectator.svelte";
 
 	let {
 		history,
@@ -40,6 +44,26 @@
 	// lands at exactly the height it's about to statically render at here.
 	let scale = $derived(placement.centerScale);
 
+	// INFO: card ids recycle (see discardPile.ts) and the history outlives a
+	//       state reset, so an id in the pile can also be held in a hand — the
+	//       shop preview's loop reset does exactly that with the card it played.
+	//       One registry entry is shared per id, and LocalHand3D claims a real id
+	//       only for the POV player's hand, so that is the hand this pile yields
+	//       to. The flight anchors read the same filter, so a landing depth and
+	//       the rendered stack cannot differ.
+	const heldIds = $derived(
+		heldCardIds(
+			resolvePovPlayer(
+				storeGame.localPlayer,
+				storeGame.isSpectator,
+				storeGame.state?.players ?? [],
+				storeSpectator.viewedUsername,
+				storeGame.state?.current_turn
+			)
+		)
+	);
+	let pileHistory = $derived(visiblePile(history, heldIds));
+
 	// The shadow reuses the card background texture as a silhouette (rounded
 	// corners included) tinted black, the same recipe the hand uses. It sits
 	// just below its own card but above the card beneath: half the pile's step
@@ -57,7 +81,7 @@
 	// Half the pile's CURRENT (compressed) step, not the comfortable baseline:
 	// once a tall pile compresses its step below the baseline, a baseline-sized
 	// drop would sink the shadow under the card beneath it.
-	let shadowDropY = $derived(discardStepFor(history.length) / 2);
+	let shadowDropY = $derived(discardStepFor(pileHistory.length) / 2);
 
 	// The halo hugs the top card so the pile reads as "tap this one", and the tap
 	// target is a plain plane over it — big enough to hit with a thumb, and above
@@ -65,7 +89,7 @@
 	// pile still has to be tappable (the opening play lands on nothing).
 	const CONFIRM_TARGET_Y = 1;
 	const CONFIRM_TARGET_SCALE = 1.6;
-	let topIndex = $derived(history.length - 1);
+	let topIndex = $derived(pileHistory.length - 1);
 
 	const cardRegistry = useCardRegistry();
 	const bus = useCardBus();
@@ -91,22 +115,27 @@
 	// jitter/rotation/stack pose whenever it isn't mid-flight — mirrors
 	// LocalHand3D's own registration effect (Task A10) for the exact same
 	// "no separate flight identity" reason.
-	const registeredKeys = new Set<string>();
+	// INFO: rebuilt on every run, never accumulated. The intro-hidden branch
+	//       below deletes what this list names, and the hand may have taken an
+	//       id back since the pile owned it — a stale list would delete the
+	//       hand's entry.
+	let registeredIds = new Set<string>();
 	$effect(() => {
 		if (storeMatchIntro.discardHidden) {
-			for (const key of registeredKeys) cardRegistry.removeEntry(key);
-			registeredKeys.clear();
+			for (const id of registeredIds) cardRegistry.removeEntry(id);
+			registeredIds = new Set();
 			return;
 		}
-		for (const [i, entry] of history.entries()) {
+		const currentIds = new Set<string>();
+		for (const [i, entry] of pileHistory.entries()) {
 			const idString = String(entry.card.id);
-			registeredKeys.add(idString);
+			currentIds.add(idString);
 			const offset = discardCardOffset(placement.discardX, placement.discardZ, entry, scale);
 			const pose = cardRegistry.ensureEntry(
 				idString,
 				{
 					x: offset.x,
-					y: discardStackZ(i, history.length),
+					y: discardStackZ(i, pileHistory.length),
 					z: offset.z,
 					spinDeg: entry.rotationDeg,
 					flipDeg: 0,
@@ -118,7 +147,7 @@
 			);
 			cardRegistry.setPoseProvider(idString, () => {
 				const p = discardCardOffset(placement.discardX, placement.discardZ, entry, scale);
-				return [p.x, discardStackZ(i, history.length), p.z];
+				return [p.x, discardStackZ(i, pileHistory.length), p.z];
 			});
 			// ensureEntry is idempotent, so a pile card created before a resize
 			// keeps its draw-time scale forever unless this re-syncs it — the bug
@@ -143,6 +172,7 @@
 				highlight: dropArmed && i === topIndex ? { pulse: true } : undefined
 			});
 		}
+		registeredIds = currentIds;
 	});
 </script>
 

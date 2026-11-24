@@ -19,7 +19,7 @@
      Order isn't rules-significant, so the drag target is a local-only $state
      array reconciled against the server's hand. -->
 <script lang="ts">
-	import { onDestroy } from "svelte";
+	import { onDestroy, untrack } from "svelte";
 	import { T, useTask } from "@threlte/core";
 	import { HTML } from "@threlte/extras";
 	import { gsap } from "gsap";
@@ -513,7 +513,11 @@
 						// started no tween and let applyIdlePoseIfNotInTransit write
 						// the new Z in one frame — the card teleported. Measure the
 						// full horizontal displacement, exactly as PlayerSeat3D does.
-						const moved = Math.hypot(pose.x - slotX, pose.z - slotZ);
+						// INFO: measured untracked. This effect writes pose.x/y/z
+						//       through its own tweens and applyIdlePose, so reading
+						//       them reactively made every tween frame re-run the
+						//       layout, kill the tween and start it over.
+						const moved = untrack(() => Math.hypot(pose.x - slotX, pose.z - slotZ));
 						const isFlightTransit =
 							cardRegistry.isInTransit(idString) && !displacementTweens.has(idString);
 
