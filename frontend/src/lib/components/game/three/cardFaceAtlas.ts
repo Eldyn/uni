@@ -341,6 +341,16 @@ export function getAtlasPage(page: number): Texture {
 	return ensurePage(page).texture;
 }
 
+/**
+ * Paints `img` in a card colour, flat or multiplied.
+ *
+ * `flat` replaces the art's colours, which is how the white base deck takes one
+ * flat card colour. `multiply` matches `TintedSprite` in the DOM, which every
+ * other place that draws a face uses; a flat replace would erase a card skin's
+ * own colours, so every skin would draw exactly like the default deck. The
+ * second draw restores the art's own alpha, which the blend would otherwise
+ * fill with the colour.
+ */
 function drawTinted(
 	destCtx: CanvasRenderingContext2D,
 	img: CanvasImageSource,
@@ -348,7 +358,8 @@ function drawTinted(
 	dx: number,
 	dy: number,
 	w: number,
-	h: number
+	h: number,
+	mode: "flat" | "multiply"
 ) {
 	const sctx = getScratchContext(w, h);
 	if (!sctx) {
@@ -358,12 +369,25 @@ function drawTinted(
 	sctx.clearRect(0, 0, w, h);
 	sctx.globalCompositeOperation = "source-over";
 	sctx.drawImage(img, 0, 0, w, h);
-	sctx.globalCompositeOperation = "source-in";
-	sctx.fillStyle = color;
-	sctx.fillRect(0, 0, w, h);
+	if (mode === "flat") {
+		sctx.globalCompositeOperation = "source-in";
+		sctx.fillStyle = color;
+		sctx.fillRect(0, 0, w, h);
+	} else {
+		sctx.globalCompositeOperation = "multiply";
+		sctx.fillStyle = color;
+		sctx.fillRect(0, 0, w, h);
+		sctx.globalCompositeOperation = "destination-in";
+		sctx.drawImage(img, 0, 0, w, h);
+	}
 	sctx.globalCompositeOperation = "source-over";
 
 	destCtx.drawImage(sctx.canvas, dx, dy, w, h);
+}
+
+/** The tint blend a face takes: a skin keeps its own art colours. */
+function faceTintMode(key: CardFaceKey): "flat" | "multiply" {
+	return key.skinId ? "multiply" : "flat";
 }
 
 /** The `loadedArt` key for one standard name under a face key's equipped skins. */
@@ -408,22 +432,23 @@ function bakeSlot(slot: AllocatedSlot): boolean {
 		// Layer 2: Value (tinted unless unpainted jolly)
 		const tintType = key.wildColor ?? key.type;
 		const tintColorHex = CARD_COLOR_MAP[tintType] ?? "#ffffff";
+		const tintMode = faceTintMode(key);
 		const paintedJolly = key.value === "jolly" && key.wildColor !== undefined;
 		const shouldTint = key.value !== "jolly" || paintedJolly;
 
 		const valImg = loadedArt.get(artKeyFor(key, key.value));
 		if (valImg) {
 			if (shouldTint) {
-				drawTinted(ctx, valImg, tintColorHex, drawX, drawY, w, h);
+				drawTinted(ctx, valImg, tintColorHex, drawX, drawY, w, h, tintMode);
 			} else {
 				ctx.drawImage(valImg, drawX, drawY, w, h);
 			}
 		}
 
-		// Layer 3: Border tinted
+		// Layer 3: Border, in the same blend as the value
 		const borderImg = loadedArt.get(artKeyFor(key, "border"));
 		if (borderImg) {
-			drawTinted(ctx, borderImg, tintColorHex, drawX, drawY, w, h);
+			drawTinted(ctx, borderImg, tintColorHex, drawX, drawY, w, h, tintMode);
 		}
 	}
 
@@ -633,14 +658,16 @@ function bakeLayerSlot(slot: AllocatedSlot, layer: FaceLayer): boolean {
 		const valImg = loadedArt.get(artKeyFor(key, key.value));
 		if (valImg) {
 			if (shouldTint) {
-				drawTinted(ctx, valImg, tintColorHex, drawX, drawY, w, h);
+				drawTinted(ctx, valImg, tintColorHex, drawX, drawY, w, h, faceTintMode(key));
 			} else {
 				ctx.drawImage(valImg, drawX, drawY, w, h);
 			}
 		}
 	} else {
 		const borderImg = loadedArt.get(artKeyFor(key, "border"));
-		if (borderImg) drawTinted(ctx, borderImg, tintColorHex, drawX, drawY, w, h);
+		if (borderImg) {
+			drawTinted(ctx, borderImg, tintColorHex, drawX, drawY, w, h, faceTintMode(key));
+		}
 	}
 
 	page.texture.needsUpdate = true;
