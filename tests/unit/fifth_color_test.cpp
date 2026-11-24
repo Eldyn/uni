@@ -236,6 +236,8 @@ TEST_CASE("deck_unchanged_when_mod_inactive") {
     CHECK(CountOf(deck, "uni:magenta_0") == 0);
 }
 
+// INFO: after an intended change under mods/uni, run
+// scripts/regen_mod_hashes.sh and review the manifest diff.
 TEST_CASE("uni_files_untouched") {
     const fs::path manifest_path = UniManifest();
     std::ifstream manifest(manifest_path);
