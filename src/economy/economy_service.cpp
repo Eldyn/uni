@@ -324,18 +324,19 @@ bool EconomyService::GrantItem(const std::string& username,
                                const std::string& item_id,
                                const std::string& /*reason_key*/,
                                std::int64_t now) {
-    TransactionGuard tx(db_);
-    if (!tx.Ok()) return false;
+    // INFO: RunInTxn runs BEGIN..COMMIT wholly on the single DB worker, so no
+    //       other transaction can begin between the account lookup and the insert.
+    auto outcome = db_.RunInTxn([&](Database& db) -> VoidResult {
+        const std::optional<UserRow> user = FindUser(db, username);
+        if (!user.has_value()) return std::unexpected(Error::NotFound("no account"));
 
-    const std::optional<UserRow> user = FindUser(db_, username);
-    if (!user.has_value()) return false;
-
-    auto insert = db_.Exec(
-        "INSERT INTO item_ownership (user_id, item_id, source, acquired_at) "
-        "VALUES (?, ?, 'grant', ?);",
-        {user->id, item_id, static_cast<int>(now)});
-    if (!insert.has_value()) return false;  // already owned
-    return tx.Commit().has_value();
+        // An existing ownership row fails the unique key and rolls back.
+        return db.Exec(
+            "INSERT INTO item_ownership (user_id, item_id, source, acquired_at) "
+            "VALUES (?, ?, 'grant', ?);",
+            {user->id, item_id, static_cast<int>(now)});
+    }).get();
+    return outcome.has_value();
 }
 
 std::vector<std::string> EconomyService::Wishlist(
@@ -353,19 +354,20 @@ std::vector<std::string> EconomyService::Wishlist(
 
 bool EconomyService::AddWishlist(const std::string& username,
                                  const std::string& item_id) {
-    TransactionGuard tx(db_);
-    if (!tx.Ok()) return false;
+    // INFO: RunInTxn runs BEGIN..COMMIT wholly on the single DB worker.
+    auto outcome = db_.RunInTxn([&](Database& db) -> VoidResult {
+        const std::optional<UserRow> user = FindUser(db, username);
+        if (!user.has_value()) return std::unexpected(Error::NotFound("no account"));
+        if (catalogue_.FindItem(item_id) == nullptr) {
+            return std::unexpected(Error::NotFound("unknown item"));
+        }
 
-    const std::optional<UserRow> user = FindUser(db_, username);
-    if (!user.has_value()) return false;
-    if (catalogue_.FindItem(item_id) == nullptr) return false;
-
-    auto insert = db_.Exec(
-        "INSERT OR IGNORE INTO wishlist (user_id, item_id, created_at) "
-        "VALUES (?, ?, ?);",
-        {user->id, item_id, static_cast<int>(std::time(nullptr))});
-    if (!insert.has_value()) return false;
-    return tx.Commit().has_value();
+        return db.Exec(
+            "INSERT OR IGNORE INTO wishlist (user_id, item_id, created_at) "
+            "VALUES (?, ?, ?);",
+            {user->id, item_id, static_cast<int>(std::time(nullptr))});
+    }).get();
+    return outcome.has_value();
 }
 
 bool EconomyService::RemoveWishlist(const std::string& username,
@@ -421,24 +423,28 @@ bool EconomyService::SetCosmetic(const std::string& username,
                                  const std::string& item_id) {
     if (!IsEquippableCosmeticSlot(slot)) return false;
 
-    TransactionGuard tx(db_);
-    if (!tx.Ok()) return false;
+    // INFO: RunInTxn runs BEGIN..COMMIT wholly on the single DB worker; the
+    //       OwnsItem read runs inline there, inside the same transaction.
+    auto outcome = db_.RunInTxn([&](Database& db) -> VoidResult {
+        const std::optional<UserRow> user = FindUser(db, username);
+        if (!user.has_value()) return std::unexpected(Error::NotFound("no account"));
 
-    const std::optional<UserRow> user = FindUser(db_, username);
-    if (!user.has_value()) return false;
+        const Item* item = catalogue_.FindItem(item_id);
+        if (item == nullptr || item->slot != slot) {
+            return std::unexpected(Error::NotFound("no such cosmetic"));
+        }
+        if (!OwnsItem(username, item_id)) {
+            return std::unexpected(Error::NotFound("not owned"));
+        }
 
-    const Item* item = catalogue_.FindItem(item_id);
-    if (item == nullptr || item->slot != slot) return false;
-    if (!OwnsItem(username, item_id)) return false;
-
-    auto upsert = db_.Exec(
-        "INSERT INTO user_cosmetics (user_id, slot, item_id, updated_at) "
-        "VALUES (?, ?, ?, ?) "
-        "ON CONFLICT(user_id, slot) DO UPDATE SET "
-        "item_id = excluded.item_id, updated_at = excluded.updated_at;",
-        {user->id, slot, item_id, static_cast<int>(std::time(nullptr))});
-    if (!upsert.has_value()) return false;
-    return tx.Commit().has_value();
+        return db.Exec(
+            "INSERT INTO user_cosmetics (user_id, slot, item_id, updated_at) "
+            "VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(user_id, slot) DO UPDATE SET "
+            "item_id = excluded.item_id, updated_at = excluded.updated_at;",
+            {user->id, slot, item_id, static_cast<int>(std::time(nullptr))});
+    }).get();
+    return outcome.has_value();
 }
 
 bool EconomyService::ClearCosmetic(const std::string& username,
