@@ -15,6 +15,7 @@
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -62,6 +63,21 @@ struct TempDir {
 
     TempDir(const TempDir&) = delete;
     TempDir& operator=(const TempDir&) = delete;
+};
+
+/** @brief Capture `std::cout` for the lifetime of the object (WARN checks). */
+class CaptureLog {
+   public:
+    CaptureLog() : previous_(std::cout.rdbuf(buffer_.rdbuf())) {}
+    ~CaptureLog() { std::cout.rdbuf(previous_); }
+    CaptureLog(const CaptureLog&) = delete;
+    CaptureLog& operator=(const CaptureLog&) = delete;
+
+    std::string Text() const { return buffer_.str(); }
+
+   private:
+    std::stringstream buffer_;
+    std::streambuf* previous_;
 };
 
 std::string ManifestJson(const std::string& local) {
@@ -189,6 +205,14 @@ TEST_CASE("mod source: the stage key uses the pre-scan source hash") {
     // Order of the input does not matter; duplicates collapse.
     CHECK(StageKey({workshop, official}) == key);
     CHECK(StageKey({official, official, workshop}) == key);
+}
+
+TEST_CASE("mod source: a registry id names its staged folder") {
+    CHECK(ModSource::LocalIdOf("author:cards") == "cards");
+    CHECK(ModSource::LocalIdOf("cards") == "cards");
+    CHECK(ModSource::LocalIdOf("a:b:cards") == "b:cards");
+    CHECK(ModSource::LocalIdOf("").empty());
+    CHECK(ModSource::LocalIdOf("author:").empty());
 }
 
 TEST_CASE("mod source: an official set is staged through symlinks") {
@@ -505,6 +529,120 @@ TEST_CASE("mod source: the stage cap never evicts a current copy") {
     //       so the cap keeps it and logs instead.
     CHECK(fs::is_directory(stage.path / "one"));
     CHECK(fs::is_directory(stage.path / "two"));
+
+    // INFO: 0 turns the budget off, so the boot sweep stays quiet about a
+    //       stage it is not capping.
+    ModSourceConfig off =
+        SourceConfig(official.path, stage.path, scratch.path);
+    off.stage_cap_bytes = 0;
+    std::string log;
+    {
+        CaptureLog capture;
+        ModSource quiet(std::move(off), &workshop.store, &workshop.objects);
+        log = capture.Text();
+    }
+    CHECK(log.find("over the soft cap") == std::string::npos);
+}
+
+TEST_CASE("mod source: measuring counts current copies and deletes nothing") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_sweep_owner");
+    const workshop::WorkshopMod published =
+        workshop.Publish("cap:one", owner, "public", "published");
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    ModCache cache(source);
+    const workshop::WorkshopViewer viewer{owner, "source_sweep_owner"};
+    auto lease = cache.Acquire(viewer, {"one"});
+    REQUIRE(lease.has_value());
+
+    const fs::path copy =
+        stage.path / "one" / "1.0.0" / published.bundle_hash;
+    REQUIRE(fs::is_directory(copy));
+    const std::uintmax_t current_bytes =
+        source->StagedCopyBytes("one", "1.0.0", published.bundle_hash);
+    CHECK(current_bytes > 0);
+    CHECK(source->MeasureCurrentBytes() == current_bytes);
+    CHECK(source->StagedCopyBytes("one", "1.0.0", std::string(64, 'f')) == 0);
+
+    // INFO: a live staging writes a dot-named temp folder beside the target,
+    //       and a lobby may still read an old-version folder no row names.
+    //       Measuring neither deletes nor counts them.
+    const fs::path temporary = copy.parent_path() / ".abc.tmp.1.1";
+    fs::create_directories(temporary);
+    std::ofstream(temporary / "x") << "0123456789";
+    const fs::path orphan = stage.path / "one" / "9.9.9" / std::string(64, 'b');
+    fs::create_directories(orphan);
+    std::ofstream(orphan / "x") << "0123456789";
+    // INFO: the common orphan is a copy whose row moved on, so its meta is
+    //       present and its row is simply not current. It is no different.
+    const fs::path meta_orphan =
+        stage.path / "one" / "9.9.9" / std::string(64, 'c');
+    fs::create_directories(meta_orphan);
+    std::ofstream(meta_orphan / "x") << "0123456789";
+    const fs::path meta_dir = stage.path / ".stage-meta" / "one" / "9.9.9";
+    fs::create_directories(meta_dir);
+    std::ofstream(meta_dir / (std::string(64, 'c') + ".json"))
+        << nlohmann::json{{"mod_id", "cap:one"},
+                          {"version", "9.9.9"},
+                          {"bundle_hash", std::string(64, 'c')}}
+               .dump();
+
+    CHECK(source->MeasureCurrentBytes() == current_bytes);
+    CHECK(fs::is_directory(temporary));
+    CHECK(fs::is_directory(orphan));
+    CHECK(fs::is_directory(meta_orphan));
+
+    // INFO: the boot sweep is what removes the orphans; its scratch dir is
+    //       its own, so its teardown cannot unlink the live root.
+    TempDir restart_scratch{"scratch_restart"};
+    ModSource restarted(
+        SourceConfig(official.path, stage.path, restart_scratch.path),
+        &workshop.store, &workshop.objects);
+    CHECK_FALSE(fs::exists(orphan));
+    CHECK_FALSE(fs::exists(meta_orphan));
+    CHECK(fs::is_directory(temporary));
+    CHECK(fs::is_directory(copy));
+}
+
+TEST_CASE("mod source: a hand-edited stage meta is not current") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_badmeta_owner");
+    const workshop::WorkshopMod published =
+        workshop.Publish("cap:meta", owner, "public", "published");
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    ModCache cache(source);
+    const workshop::WorkshopViewer viewer{owner, "source_badmeta_owner"};
+    auto lease = cache.Acquire(viewer, {"meta"});
+    REQUIRE(lease.has_value());
+    REQUIRE(source->MeasureCurrentBytes() > 0);
+
+    // INFO: the walk runs on the loop thread through the publish path, so a
+    //       wrong type is a missing field, never a throw.
+    const fs::path meta = stage.path / ".stage-meta" / "meta" / "1.0.0"
+        / (published.bundle_hash + ".json");
+    REQUIRE(fs::is_regular_file(meta));
+    std::ofstream(meta, std::ios::trunc)
+        << R"({"mod_id": 7, "version": [], "bundle_hash": {}})";
+    CHECK_NOTHROW(source->MeasureCurrentBytes());
+    CHECK(source->MeasureCurrentBytes() == 0);
+
+    std::ofstream(meta, std::ios::trunc) << R"({"mod_id": "cap:meta"})";
+    CHECK_NOTHROW(source->MeasureCurrentBytes());
+    CHECK(source->MeasureCurrentBytes() == 0);
 }
 
 TEST_CASE("asset registry: resolves only while the set is alive") {

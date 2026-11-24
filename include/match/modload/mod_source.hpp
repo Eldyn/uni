@@ -253,6 +253,29 @@ public:
 
     ModSourceStats SnapshotStats() const;
 
+    /**
+     * @brief Bytes held by the current persistent copies; deletes nothing.
+     *
+     * A copy no row names is an orphan and a lobby may still read it, so only
+     * the boot sweep removes one. Orphans, dot-named temp folders, an extract
+     * still running and a copy renamed in before its metadata is written are
+     * not counted, so the figure is a soft ceiling.
+     */
+    std::uintmax_t MeasureCurrentBytes();
+
+    /**
+     * @brief The folder name of a registry id: `author:cards` becomes `cards`.
+     *
+     * An id without a namespace is its own folder name. The registry stores
+     * namespaced ids, so the broker and the stager name the same folder.
+     */
+    static std::string LocalIdOf(std::string_view mod_id);
+
+    /** @brief Bytes of one staged copy, or zero when no such copy exists. */
+    std::uintmax_t StagedCopyBytes(std::string_view local_id,
+                                   std::string_view version,
+                                   std::string_view hash);
+
 private:
     struct FolderToken;
     struct FileGate;
@@ -271,6 +294,7 @@ private:
                         const std::filesystem::path& base);
     void SweepScratch();
     void SweepPersistent();
+    std::uintmax_t WalkPersistent(bool remove_orphans);
 
     ModSourceConfig config_;
     workshop::WorkshopStore* registry_ = nullptr;
