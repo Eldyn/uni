@@ -23,7 +23,7 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr int kResetTestPort = 49154;
+constexpr int kResetTestPort = 0;
 
 struct TestHttpResponse {
     int status{0};
@@ -170,6 +170,11 @@ struct ScopedResetServer {
             app.listen(port, [this, &bound](auto* token) {
                 if (token) {
                     listen_socket = token;
+                    // INFO: port 0 asks the OS for a free port, so two suites
+                    //       (or a previous server still closing) cannot race
+                    //       for one hardcoded number.
+                    port = us_socket_local_port(
+                        kAppSSL, reinterpret_cast<us_socket_t*>(token));
                 }
                 bound.set_value();
             });
@@ -177,6 +182,9 @@ struct ScopedResetServer {
         });
 
         bound.get_future().wait();
+        if (listen_socket == nullptr || port <= 0) {
+            throw std::runtime_error("reset test server failed to bind a port");
+        }
     }
 
     ~ScopedResetServer() {
