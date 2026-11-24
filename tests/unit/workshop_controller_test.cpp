@@ -20,6 +20,7 @@
 #include <future>
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <unistd.h>
@@ -37,7 +38,8 @@ using nlohmann::json;
 
 namespace {
 
-constexpr int kWorkshopTestPort = 49172;
+// INFO: the port the running WorkshopTestServer bound; Curl reads it.
+int g_bound_port = 0;
 
 struct HttpReply {
     int status = 0;
@@ -61,7 +63,7 @@ HttpReply Curl(const std::string& method, const std::string& path,
                const std::string& extra = "") {
     const std::string command =
         "curl -s -i -k " + extra + " -X " + method +
-        " 'https://127.0.0.1:" + std::to_string(kWorkshopTestPort) + path + "'";
+        " 'https://127.0.0.1:" + std::to_string(g_bound_port) + path + "'";
     const std::string output = Exec(command);
 
     HttpReply reply;
@@ -191,13 +193,23 @@ struct WorkshopTestServer {
 
             AppHttp app(options);
             router.Attach(app);
-            app.listen(kWorkshopTestPort, [this, &bound](auto* token) {
-                if (token) listen_socket = token;
+            app.listen(0, [this, &bound](auto* token) {
+                if (token) {
+                    listen_socket = token;
+                    // INFO: port 0 asks the OS for a free port, so a busy
+                    //       number cannot leave the tests talking to nothing.
+                    g_bound_port = us_socket_local_port(
+                        kAppSSL, reinterpret_cast<us_socket_t*>(token));
+                }
                 bound.set_value();
             });
             app.run();
         });
         bound.get_future().wait();
+        if (listen_socket == nullptr || g_bound_port <= 0) {
+            if (server_thread.joinable()) server_thread.join();
+            throw std::runtime_error("workshop test server failed to bind a port");
+        }
     }
 
     ~WorkshopTestServer() {
