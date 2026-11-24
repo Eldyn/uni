@@ -22,7 +22,10 @@ describe("SCREEN_EFFECT_KINDS", () => {
 describe("parseScreenEffect", () => {
 	it("applies the per-kind defaults when optional numbers are missing", () => {
 		for (const kind of SCREEN_EFFECT_KINDS) {
-			expect(parseScreenEffect({ effect: kind })).toEqual({ kind, ...SCREEN_EFFECT_DEFAULTS[kind] });
+			expect(parseScreenEffect({ effect: kind })).toEqual({
+				kind,
+				...SCREEN_EFFECT_DEFAULTS[kind]
+			});
 		}
 	});
 
@@ -48,7 +51,9 @@ describe("parseScreenEffect", () => {
 	});
 
 	it("falls back to the kind default for non-finite numbers", () => {
-		expect(parseScreenEffect({ effect: "chromatic", intensity: Number.NaN, duration: Infinity })).toEqual({
+		expect(
+			parseScreenEffect({ effect: "chromatic", intensity: Number.NaN, duration: Infinity })
+		).toEqual({
 			kind: "chromatic",
 			...SCREEN_EFFECT_DEFAULTS.chromatic
 		});

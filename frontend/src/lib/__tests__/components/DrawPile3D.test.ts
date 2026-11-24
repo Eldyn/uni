@@ -448,9 +448,7 @@ describe("DrawPile3D", () => {
 		};
 
 		const hitboxOf = () =>
-			meshInstances.find(
-				(m) => typeof m.onclick === "function" && Array.isArray(m.position)
-			)!;
+			meshInstances.find((m) => typeof m.onclick === "function" && Array.isArray(m.position))!;
 
 		afterEach(() => {
 			storeGame.activeWindow = null;
@@ -459,7 +457,12 @@ describe("DrawPile3D", () => {
 
 		it("pulses the top card and a tap accepts the debt", async () => {
 			storeGame.state!.players = [
-				{ username: "alice", card_count: 5, is_bot: false, statuses: [{ status_kind: "uni:draw_debt", magnitude: 2 }] },
+				{
+					username: "alice",
+					card_count: 5,
+					is_bot: false,
+					statuses: [{ status_kind: "uni:draw_debt", magnitude: 2 }]
+				},
 				{ username: "bob", card_count: 5, is_bot: false }
 			];
 			storeGame.state!.current_turn = "bob";
@@ -505,7 +508,12 @@ describe("DrawPile3D", () => {
 
 		it("keeps the offer off until a held window's hold elapses", async () => {
 			storeGame.state!.players = [
-				{ username: "alice", card_count: 5, is_bot: false, statuses: [{ status_kind: "uni:draw_debt", magnitude: 2 }] },
+				{
+					username: "alice",
+					card_count: 5,
+					is_bot: false,
+					statuses: [{ status_kind: "uni:draw_debt", magnitude: 2 }]
+				},
 				{ username: "bob", card_count: 5, is_bot: false }
 			];
 			openWindow({ holdMs: 800, deadlineAt: Date.now() + 4500 });

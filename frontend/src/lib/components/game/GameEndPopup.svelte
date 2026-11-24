@@ -57,7 +57,6 @@
 		const place = storeGame.placements.indexOf(name) + 1;
 		return raceTarget > 0 && place > raceTarget;
 	}
-
 </script>
 
 {#snippet avatarSprite(name: string, size: 48 | 96)}

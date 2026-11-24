@@ -181,4 +181,3 @@ describe("DrawStackIndicator", () => {
 		expect(pill?.classList.contains("urgent")).toBe(true);
 	});
 });
-
