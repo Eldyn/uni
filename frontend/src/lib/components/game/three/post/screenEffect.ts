@@ -47,7 +47,11 @@ function clamp(value: number, [min, max]: readonly [number, number]): number {
 	return Math.min(max, Math.max(min, value));
 }
 
-function clampedOrFallback(value: unknown, fallback: number, range: readonly [number, number]): number {
+function clampedOrFallback(
+	value: unknown,
+	fallback: number,
+	range: readonly [number, number]
+): number {
 	const numeric = Number.isFinite(value) ? (value as number) : fallback;
 	return clamp(numeric, range);
 }
@@ -64,7 +68,11 @@ export function parseScreenEffect(raw: unknown): ScreenEffect | null {
 	const defaults = SCREEN_EFFECT_DEFAULTS[kind];
 	return {
 		kind,
-		intensity: clampedOrFallback(record.intensity, defaults.intensity, SCREEN_EFFECT_LIMITS.intensity),
+		intensity: clampedOrFallback(
+			record.intensity,
+			defaults.intensity,
+			SCREEN_EFFECT_LIMITS.intensity
+		),
 		duration: clampedOrFallback(record.duration, defaults.duration, SCREEN_EFFECT_LIMITS.duration)
 	};
 }
@@ -91,7 +99,9 @@ export function intensityAt(elapsed: number, duration: number, peak: number): nu
 	return clamp(clampedPeak * envelope, [0, 1]);
 }
 
-const passParamBuilders: { [K in ScreenEffectKind]: (intensity: number) => EffectPassParamsByKind[K] } = {
+const passParamBuilders: {
+	[K in ScreenEffectKind]: (intensity: number) => EffectPassParamsByKind[K];
+} = {
 	vignette: (intensity) => ({ darkness: intensity }),
 	chromatic: (intensity) => ({
 		offsetX: intensity * CHROMATIC_OFFSET_PER_INTENSITY,
@@ -101,6 +111,9 @@ const passParamBuilders: { [K in ScreenEffectKind]: (intensity: number) => Effec
 	blur: (intensity) => ({ kernelSize: 1 + 2 * Math.round(intensity * BLUR_MAX_KERNEL_STEPS) })
 };
 
-export function effectPassParams<K extends ScreenEffectKind>(kind: K, intensity: number): EffectPassParamsByKind[K] {
+export function effectPassParams<K extends ScreenEffectKind>(
+	kind: K,
+	intensity: number
+): EffectPassParamsByKind[K] {
 	return passParamBuilders[kind](intensity);
 }

@@ -265,10 +265,7 @@ describe("storeCardDefs kind table", () => {
 										shader: "glow",
 										shader_url: "/assets/uni/glow/shader/high/abc123",
 										shader_hash: "abc123",
-										parameters: [
-											[1, 2],
-											[3]
-										],
+										parameters: [[1, 2], [3]],
 										band: "base"
 									}
 								}
@@ -324,10 +321,7 @@ describe("storeCardDefs kind table", () => {
 			shader_url: "/assets/uni/glow/shader/high/abc123",
 			shader_hash: "abc123",
 			when: undefined,
-			parameters: [
-				[1, 2],
-				[3]
-			],
+			parameters: [[1, 2], [3]],
 			surfaces: {},
 			band: "base",
 			explicitOverride: false
