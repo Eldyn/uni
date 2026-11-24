@@ -19,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -45,7 +46,8 @@ using uni::economy::RewardRule;
 
 namespace {
 
-constexpr int kTestPort = 49162;
+// INFO: the port the running EconomyTestServer bound; Curl reads it.
+int g_bound_port = 0;
 constexpr const char* kMePath = "/economy/me";
 constexpr const char* kBuyPath = "/shop/buy";
 constexpr const char* kWishlistPath = "/shop/wishlist";
@@ -268,7 +270,7 @@ TestHttpResponse Curl(const std::string& method, const std::string& path,
                       " -H 'Content-Type: application/json' ";
     if (!cookies.empty()) cmd += "-H 'Cookie: " + cookies + "' ";
     if (!body.empty()) cmd += "-d '" + body + "' ";
-    cmd += "'https://127.0.0.1:" + std::to_string(kTestPort) + path + "'";
+    cmd += "'https://127.0.0.1:" + std::to_string(g_bound_port) + path + "'";
 
     const std::string output = Exec(cmd.c_str());
     TestHttpResponse res;
@@ -377,14 +379,24 @@ struct EconomyTestServer {
             AppHttp app(options);
             router.Attach(app);
 
-            app.listen(kTestPort, [this, &bound](auto* token) {
-                if (token) listen_socket = token;
+            // INFO: port 0 asks the OS for a free port, so a busy number
+            //       cannot leave the tests talking to nothing.
+            app.listen(0, [this, &bound](auto* token) {
+                if (token) {
+                    listen_socket = token;
+                    g_bound_port = us_socket_local_port(
+                        kAppSSL, reinterpret_cast<us_socket_t*>(token));
+                }
                 bound.set_value();
             });
             app.run();
         });
 
         bound.get_future().wait();
+        if (listen_socket == nullptr || g_bound_port <= 0) {
+            if (server_thread.joinable()) server_thread.join();
+            throw std::runtime_error("economy test server failed to bind a port");
+        }
     }
 
     ~EconomyTestServer() {
