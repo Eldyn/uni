@@ -289,7 +289,7 @@ See [`ATTRIBUTION.md`](ATTRIBUTION.md) for the full list of third-party assets. 
 - **Lobby music**, "Lo-Fi 16-bit Funky Fresh Beats To Chill and Jazz Out To
   [Sega Megadrive/Genesis Oscilloscope]" by birdrun
   ([source](https://www.youtube.com/watch?v=a2xtQqsuDRI)).
-- **Backgrounds**, AI-generated with Google Gemini ("Nano Banana").
+- **Backgrounds**, drawn by the project.
 
 ---
 
