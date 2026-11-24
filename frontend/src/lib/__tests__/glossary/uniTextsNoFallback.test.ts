@@ -136,7 +136,10 @@ describe("every covered mod holds the key set of en in every locale", () => {
 			const english = Object.keys(textsOf(mod, ENGLISH));
 			for (const locale of NON_ENGLISH) {
 				const own = Object.keys(textsOf(mod, locale));
-				expect(own.filter((key) => !english.includes(key)), `${mod} ${locale} extra`).toEqual([]);
+				expect(
+					own.filter((key) => !english.includes(key)),
+					`${mod} ${locale} extra`
+				).toEqual([]);
 				expect(
 					english.filter((key) => !own.includes(key)),
 					`${mod} ${locale} missing`

@@ -878,6 +878,7 @@
 	"decks_copy_of_value": "デッキ #{id}",
 	"decks_missing_mods_title": "不足しているMOD",
 	"decks_missing_mods_body": "このアカウントにはこれらのMODがないため、デッキを使用・コピーできません。",
+	"decks_missing_mods_needs": "このMODが必要です",
 	"decks_mods_available": "必要なMODはすべて利用できます。",
 	"decks_copy": "デッキをコピー",
 	"decks_copying": "コピー中…",

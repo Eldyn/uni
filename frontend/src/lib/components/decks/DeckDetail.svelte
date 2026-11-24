@@ -226,12 +226,19 @@
 		{/if}
 
 		{#if copyFailure}
-			<p class="deck-detail-error" role="alert">
-				{copyFailureText()}
+			<div class="deck-detail-error" role="alert">
+				<p class="deck-detail-error-line">{copyFailureText()}</p>
 				{#if copyFailure.missing_mods && copyFailure.missing_mods.length > 0}
-					<span> {copyFailure.missing_mods.join(", ")}</span>
+					<ul class="deck-missing-list">
+						{#each copyFailure.missing_mods as modId (modId)}
+							<li class="deck-missing pixel-bordered">
+								<span class="deck-missing-id">{modId}</span>
+								<span class="deck-missing-needs">{m.decks_missing_mods_needs({}, { locale })}</span>
+							</li>
+						{/each}
+					</ul>
 				{/if}
-			</p>
+			</div>
 		{/if}
 
 		<p class="deck-detail-description">
@@ -317,7 +324,10 @@
 				<p class="deck-missing-body font-tiny">{m.decks_missing_mods_body({}, { locale })}</p>
 				<ul class="deck-missing-list">
 					{#each deck.availability.missing_mods as modId (modId)}
-						<li class="deck-missing pixel-bordered">{modId}</li>
+						<li class="deck-missing pixel-bordered">
+							<span class="deck-missing-id">{modId}</span>
+							<span class="deck-missing-needs">{m.decks_missing_mods_needs({}, { locale })}</span>
+						</li>
 					{/each}
 				</ul>
 			{/if}
@@ -421,10 +431,17 @@
 	}
 
 	.deck-detail-error {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
 		margin: 0;
 		font-family: var(--tiny);
 		font-size: var(--text-small);
 		color: var(--danger);
+	}
+
+	.deck-detail-error-line {
+		margin: 0;
 	}
 
 	.deck-detail-description {
@@ -510,7 +527,20 @@
 	}
 
 	.deck-missing {
+		display: inline-flex;
+		flex-direction: column;
+		gap: 0.1rem;
 		--pc-border: var(--danger);
 		color: var(--danger);
+	}
+
+	.deck-missing-id {
+		font-weight: 700;
+	}
+
+	.deck-missing-needs {
+		font-size: 0.68rem;
+		letter-spacing: 0;
+		color: var(--text);
 	}
 </style>

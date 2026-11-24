@@ -346,6 +346,7 @@ describe("DeckEditor", () => {
 			).toBeInTheDocument()
 		);
 		expect(screen.getByText("draw_stacking")).toBeInTheDocument();
+		expect(screen.getAllByText("needs this mod")).toHaveLength(2);
 	});
 
 	it("shows a pending save until the server answers", async () => {
