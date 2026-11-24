@@ -130,24 +130,27 @@ std::vector<LedgerRow> EconomyService::Recent(const std::string& username,
 bool EconomyService::Credit(const std::string& username, std::int64_t amount,
                             const std::string& source, const std::string& ref,
                             std::int64_t now) {
-    TransactionGuard tx(db_);
-    if (!tx.Ok()) return false;
+    // INFO: RunInTxn runs BEGIN..COMMIT wholly on the single DB worker, so no
+    //       other statement lands between the ledger insert and the balance.
+    auto outcome = db_.RunInTxn([&](Database& db) -> VoidResult {
+        const std::optional<UserRow> user = FindUser(db, username);
+        if (!user.has_value()) {
+            return std::unexpected(Error::NotFound("no account"));
+        }
 
-    const std::optional<UserRow> user = FindUser(db_, username);
-    if (!user.has_value()) return false;
+        // A repeated ref fails the unique key and rolls the transaction back.
+        auto insert = db.Exec(
+            "INSERT INTO cash_ledger (user_id, amount, source, ref, created_at) "
+            "VALUES (?, ?, ?, ?, ?);",
+            {user->id, static_cast<int>(amount), source, ref,
+             static_cast<int>(now)});
+        if (!insert.has_value()) return insert;
 
-    auto insert = db_.Exec(
-        "INSERT INTO cash_ledger (user_id, amount, source, ref, created_at) "
-        "VALUES (?, ?, ?, ?, ?);",
-        {user->id, static_cast<int>(amount), source, ref,
-         static_cast<int>(now)});
-    if (!insert.has_value()) return false;  // the ref is already recorded
-
-    auto update = db_.Exec(
-        "UPDATE users SET cash_balance = cash_balance + ? WHERE id = ?;",
-        {static_cast<int>(amount), user->id});
-    if (!update.has_value()) return false;
-    return tx.Commit().has_value();
+        return db.Exec(
+            "UPDATE users SET cash_balance = cash_balance + ? WHERE id = ?;",
+            {static_cast<int>(amount), user->id});
+    }).get();
+    return outcome.has_value();
 }
 
 GrantResult EconomyService::GrantReward(const std::string& username,
@@ -210,101 +213,111 @@ BuyResult EconomyService::Buy(const std::string& username,
                               const std::string& item_id,
                               const std::string& request_id, std::int64_t now,
                               std::optional<int> expected_price) {
-    TransactionGuard tx(db_);
-    if (!tx.Ok()) return BuyResult{BuyStatus::kNoAccount, 0};
+    // INFO: RunInTxn runs BEGIN..COMMIT wholly on the single DB worker, so no
+    //       other statement lands between the checks and the three writes. A
+    //       falsy return rolls back; `rolled_back` carries the status to report.
+    std::optional<BuyResult> rolled_back;
+    const auto RollBack = [&rolled_back](const BuyResult& result) {
+        rolled_back = result;
+        return Result<BuyResult>(
+            std::unexpected(Error::Internal("purchase rolled back")));
+    };
+    auto outcome = db_.RunInTxn([&](Database& db) -> Result<BuyResult> {
+        const std::optional<UserRow> user = FindUser(db, username);
+        if (!user.has_value()) return RollBack(BuyResult{BuyStatus::kNoAccount, 0});
 
-    const std::optional<UserRow> user = FindUser(db_, username);
-    if (!user.has_value()) return BuyResult{BuyStatus::kNoAccount, 0};
-
-    /* A replay of a completed request is not a second purchase: return the
-     * stored balance before ownership would report `kAlreadyOwned`. */
-    if (HasLedgerRow(db_, user->id, "purchase", request_id)) {
-        return BuyResult{BuyStatus::kOk, user->balance};
-    }
-
-    const uni::avatar::RuleCatalogue& rules =
-        uni::avatar::RuleCatalogue::Instance();
-    const Item* item = catalogue_.FindItem(item_id);
-    const uni::avatar::RuleSet* rule = nullptr;
-    const uni::avatar::Palette* palette = catalogue_.FindPalette(item_id);
-    if (item == nullptr && palette == nullptr
-        && !catalogue_.HasSwatch(item_id)) {
-        rule = rules.Find(item_id);
-        if (rule == nullptr) {
-            return BuyResult{BuyStatus::kUnknownItem, user->balance};
+        /* A replay of a completed request is not a second purchase: return the
+         * stored balance before ownership would report `kAlreadyOwned`. */
+        if (HasLedgerRow(db, user->id, "purchase", request_id)) {
+            return RollBack(BuyResult{BuyStatus::kOk, user->balance});
         }
-    }
 
-    const bool starter = (item != nullptr && item->starter)
-                         || (rule != nullptr && rule->starter)
-                         || (item == nullptr && rule == nullptr
-                             && (palette != nullptr
-                                     ? palette->starter
-                                     : catalogue_.IsStarterSwatch(item_id)));
-    if (starter || HasOwnershipRow(db_, user->id, item_id)) {
-        return BuyResult{BuyStatus::kAlreadyOwned, user->balance};
-    }
-    if (item == nullptr && palette == nullptr && rule == nullptr) {
-        const uni::avatar::Palette* parent =
-            catalogue_.PaletteOfSwatch(item_id);
-        if (parent != nullptr && HasOwnershipRow(db_, user->id, parent->id)) {
-            return BuyResult{BuyStatus::kAlreadyOwned, user->balance};
+        const uni::avatar::RuleCatalogue& rules =
+            uni::avatar::RuleCatalogue::Instance();
+        const Item* item = catalogue_.FindItem(item_id);
+        const uni::avatar::RuleSet* rule = nullptr;
+        const uni::avatar::Palette* palette = catalogue_.FindPalette(item_id);
+        if (item == nullptr && palette == nullptr
+            && !catalogue_.HasSwatch(item_id)) {
+            rule = rules.Find(item_id);
+            if (rule == nullptr) {
+                return RollBack(BuyResult{BuyStatus::kUnknownItem, user->balance});
+            }
         }
-    }
-    // INFO: an fx item is listed in the catalogue but cannot be used in v1,
-    //       so it is never sold.
-    const bool fx_item = item != nullptr && IsFxSlot(item->slot);
-    const bool buyable = !fx_item && (rule != nullptr
-                                          ? rules.IsBuyable(item_id, now)
-                                          : catalogue_.IsBuyable(item_id, now));
-    if (!buyable) {
-        return BuyResult{BuyStatus::kNotAvailable, user->balance};
-    }
 
-    const std::optional<int> price = rule != nullptr
-                                         ? rules.PriceOf(item_id)
-                                         : catalogue_.PriceAt(item_id, now);
-    if (!price.has_value()) {
-        return BuyResult{BuyStatus::kNotAvailable, user->balance};
-    }
-    if (expected_price.has_value() && *expected_price != *price) {
-        return BuyResult{BuyStatus::kPriceChanged, user->balance, *price};
-    }
-    if (user->balance < *price) {
-        return BuyResult{BuyStatus::kInsufficient, user->balance};
-    }
+        const bool starter = (item != nullptr && item->starter)
+                             || (rule != nullptr && rule->starter)
+                             || (item == nullptr && rule == nullptr
+                                 && (palette != nullptr
+                                         ? palette->starter
+                                         : catalogue_.IsStarterSwatch(item_id)));
+        if (starter || HasOwnershipRow(db, user->id, item_id)) {
+            return RollBack(BuyResult{BuyStatus::kAlreadyOwned, user->balance});
+        }
+        if (item == nullptr && palette == nullptr && rule == nullptr) {
+            const uni::avatar::Palette* parent =
+                catalogue_.PaletteOfSwatch(item_id);
+            if (parent != nullptr && HasOwnershipRow(db, user->id, parent->id)) {
+                return RollBack(BuyResult{BuyStatus::kAlreadyOwned, user->balance});
+            }
+        }
+        // INFO: an fx item is listed in the catalogue but cannot be used in v1,
+        //       so it is never sold.
+        const bool fx_item = item != nullptr && IsFxSlot(item->slot);
+        const bool buyable = !fx_item && (rule != nullptr
+                                              ? rules.IsBuyable(item_id, now)
+                                              : catalogue_.IsBuyable(item_id, now));
+        if (!buyable) {
+            return RollBack(BuyResult{BuyStatus::kNotAvailable, user->balance});
+        }
 
-    auto ledger = db_.Exec(
-        "INSERT INTO cash_ledger (user_id, amount, source, ref, created_at) "
-        "VALUES (?, ?, 'purchase', ?, ?);",
-        {user->id, static_cast<int>(-*price), request_id,
-         static_cast<int>(now)});
-    if (!ledger.has_value()) {
-        /* A concurrent replay won the race; the stored balance stands. */
-        const std::optional<UserRow> fresh = FindUser(db_, username);
-        return BuyResult{BuyStatus::kOk,
-                         fresh.has_value() ? fresh->balance : user->balance};
-    }
+        const std::optional<int> price = rule != nullptr
+                                             ? rules.PriceOf(item_id)
+                                             : catalogue_.PriceAt(item_id, now);
+        if (!price.has_value()) {
+            return RollBack(BuyResult{BuyStatus::kNotAvailable, user->balance});
+        }
+        if (expected_price.has_value() && *expected_price != *price) {
+            return RollBack(BuyResult{BuyStatus::kPriceChanged, user->balance, *price});
+        }
+        if (user->balance < *price) {
+            return RollBack(BuyResult{BuyStatus::kInsufficient, user->balance});
+        }
 
-    auto owned = db_.Exec(
-        "INSERT INTO item_ownership (user_id, item_id, source, acquired_at) "
-        "VALUES (?, ?, 'purchase', ?);",
-        {user->id, item_id, static_cast<int>(now)});
-    if (!owned.has_value()) {
-        return BuyResult{BuyStatus::kAlreadyOwned, user->balance};
-    }
+        auto ledger = db.Exec(
+            "INSERT INTO cash_ledger (user_id, amount, source, ref, created_at) "
+            "VALUES (?, ?, 'purchase', ?, ?);",
+            {user->id, static_cast<int>(-*price), request_id,
+             static_cast<int>(now)});
+        if (!ledger.has_value()) {
+            /* A concurrent replay won the race; the stored balance stands. */
+            const std::optional<UserRow> fresh = FindUser(db, username);
+            return RollBack(BuyResult{
+                BuyStatus::kOk,
+                fresh.has_value() ? fresh->balance : user->balance});
+        }
 
-    auto update = db_.Exec(
-        "UPDATE users SET cash_balance = cash_balance - ? WHERE id = ?;",
-        {static_cast<int>(*price), user->id});
-    if (!update.has_value()) {
-        return BuyResult{BuyStatus::kNoAccount, user->balance};
-    }
+        auto owned = db.Exec(
+            "INSERT INTO item_ownership (user_id, item_id, source, acquired_at) "
+            "VALUES (?, ?, 'purchase', ?);",
+            {user->id, item_id, static_cast<int>(now)});
+        if (!owned.has_value()) {
+            return RollBack(BuyResult{BuyStatus::kAlreadyOwned, user->balance});
+        }
 
-    if (!tx.Commit().has_value()) {
-        return BuyResult{BuyStatus::kNoAccount, user->balance};
-    }
-    return BuyResult{BuyStatus::kOk, user->balance - *price};
+        auto update = db.Exec(
+            "UPDATE users SET cash_balance = cash_balance - ? WHERE id = ?;",
+            {static_cast<int>(*price), user->id});
+        if (!update.has_value()) {
+            return RollBack(BuyResult{BuyStatus::kNoAccount, user->balance});
+        }
+
+        return BuyResult{BuyStatus::kOk, user->balance - *price};
+    }).get();
+
+    if (outcome.has_value()) return *outcome;
+    if (rolled_back.has_value()) return *rolled_back;
+    return BuyResult{BuyStatus::kNoAccount, 0};
 }
 
 bool EconomyService::GrantItem(const std::string& username,

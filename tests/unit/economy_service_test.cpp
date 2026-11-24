@@ -9,6 +9,8 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <ctime>
 #include <filesystem>
@@ -17,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 /**
@@ -1590,4 +1593,81 @@ TEST_CASE("economy: one list names the equippable cosmetic slots") {
     CHECK(IsEquippableCosmeticSlot("background"));
     CHECK_FALSE(IsEquippableCosmeticSlot("fx_draw"));
     CHECK_FALSE(IsEquippableCosmeticSlot("hat"));
+}
+
+namespace {
+
+constexpr int kContendedCalls = 400;
+
+/**
+ * @brief Run `rolled_back_call` repeatedly while a second thread adds 1 to the
+ *        bystander's balance in single autocommit statements.
+ *
+ * A call that rolls back also discards every statement that landed inside its
+ * transaction, so a bystander write only survives when no statement can land
+ * between the call's BEGIN and its ROLLBACK.
+ */
+template <typename Call>
+void ExpectNoBystanderWriteLost(const std::string& bystander, Call rolled_back_call) {
+    std::atomic<bool> finished{false};
+    std::atomic<int> committed_writes{0};
+    std::thread bystander_writer([&] {
+        while (!finished.load()) {
+            auto write = Database::Get().Exec(
+                "UPDATE users SET cash_balance = cash_balance + 1 WHERE username = ?;",
+                {bystander});
+            if (write.has_value()) committed_writes.fetch_add(1);
+        }
+    });
+    // INFO: a loaded machine can starve the writer, so wait for one commit
+    //       before the calls start; the floor below then cannot race them.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (committed_writes.load() == 0 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    const int writes_before_calls = committed_writes.load();
+    for (int call = 0; call < kContendedCalls; ++call) rolled_back_call();
+    finished.store(true);
+    bystander_writer.join();
+
+    REQUIRE_MESSAGE(writes_before_calls > 0,
+                    "bystander writer committed no write within 30 s");
+    CHECK(committed_writes.load() > 0);
+    const auto balance = Database::Get().QueryOne(
+        "SELECT cash_balance AS balance FROM users WHERE username = ?;", {bystander});
+    REQUIRE(balance.has_value());
+    REQUIRE(balance->has_value());
+    CHECK(balance.value()->Get<int>("balance") == committed_writes.load());
+}
+
+}  // namespace
+
+TEST_CASE("economy: no statement lands inside a rolled back Credit") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("txn_credit");
+    const std::string bystander = Name("txn_credit_bystander");
+    MakeUser(user);
+    MakeUser(bystander);
+    REQUIRE(economy.Credit(user, 20, "match_base", "match-1", 1000));
+
+    ExpectNoBystanderWriteLost(bystander, [&] {
+        CHECK_FALSE(economy.Credit(user, 20, "match_base", "match-1", 1000));
+    });
+}
+
+TEST_CASE("economy: no statement lands inside a rolled back Buy") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("txn_buy");
+    const std::string bystander = Name("txn_buy_bystander");
+    MakeUser(user);
+    MakeUser(bystander);
+
+    ExpectNoBystanderWriteLost(bystander, [&] {
+        CHECK(economy.Buy(user, "uni:hat_cap", "req-short", 1000).status
+              == BuyStatus::kInsufficient);
+    });
 }
