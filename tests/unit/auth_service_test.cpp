@@ -65,6 +65,7 @@ TEST_CASE("VerifyPassword: malformed stored string (no colon) returns false") {
 }
 
 TEST_CASE("IssueToken/VerifyToken: round-trip carries the username") {
+    AuthFixture f;
     auto token = AuthService::IssueToken("alice");
     REQUIRE(token.has_value());
     auto payload = AuthService::VerifyToken(*token);
@@ -78,6 +79,7 @@ TEST_CASE("VerifyToken: syntactically invalid token yields an Error") {
 }
 
 TEST_CASE("VerifyToken: token signed with a different secret is rejected") {
+    AuthFixture f;
     auto token = AuthService::IssueToken("bob");
     REQUIRE(token.has_value());
 
