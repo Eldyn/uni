@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <sstream>
+#include <stdexcept>
 #include <memory>
 #include <array>
 #include <map>
@@ -20,7 +21,8 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr int kAuthTestPort = 49153;
+// INFO: the port the running ScopedTestServer bound; the curl helpers read it.
+int g_bound_port = 0;
 
 struct TestHttpResponse {
     int status{0};
@@ -171,7 +173,6 @@ struct ScopedTestServer {
     std::thread server_thread;
     uWS::Loop* loop{nullptr};
     us_listen_socket_t* listen_socket{nullptr};
-    int port{kAuthTestPort};
 
     ScopedTestServer() {
         setenv("JWT_SECRET", "test-jwt-secret", 1);
@@ -195,9 +196,13 @@ struct ScopedTestServer {
             AppHttp app(options);
             router.Attach(app);
 
-            app.listen(port, [this, &bound](auto* token) {
+            app.listen(0, [this, &bound](auto* token) {
                 if (token) {
                     listen_socket = token;
+                    // INFO: port 0 asks the OS for a free port, so a busy
+                    //       number cannot leave the tests talking to nothing.
+                    g_bound_port = us_socket_local_port(
+                        kAppSSL, reinterpret_cast<us_socket_t*>(token));
                 }
                 bound.set_value();
             });
@@ -205,6 +210,10 @@ struct ScopedTestServer {
         });
 
         bound.get_future().wait();
+        if (listen_socket == nullptr || g_bound_port <= 0) {
+            if (server_thread.joinable()) server_thread.join();
+            throw std::runtime_error("auth test server failed to bind a port");
+        }
     }
 
     ~ScopedTestServer() {
@@ -228,7 +237,7 @@ TestHttpResponse SimulatePost(const std::string& path, const std::string& body, 
     if (!cookies.empty()) {
         cmd += "-H 'Cookie: " + cookies + "' ";
     }
-    cmd += "-d '" + body + "' https://127.0.0.1:" + std::to_string(kAuthTestPort) + path;
+    cmd += "-d '" + body + "' https://127.0.0.1:" + std::to_string(g_bound_port) + path;
     
     std::string output = exec(cmd.c_str());
     TestHttpResponse res;
@@ -267,7 +276,7 @@ TestHttpResponse SimulatePost(const std::string& path, const std::string& body, 
 }
 
 TestSession SimulateLoginSession(const std::string& username, const std::string& email, const std::string& password) {
-    auto res = SimulateRegister(kAuthTestPort, username, email, password);
+    auto res = SimulateRegister(g_bound_port, username, email, password);
     std::string cookies;
     auto range = res.headers.equal_range("Set-Cookie");
     for (auto it = range.first; it != range.second; ++it) {
@@ -287,7 +296,7 @@ TestSession SimulateVerifiedSession(const std::string& username) {
 }
 
 json SimulateGetJson(const std::string& path) {
-    std::string cmd = "curl -s -k https://127.0.0.1:" + std::to_string(kAuthTestPort) + path;
+    std::string cmd = "curl -s -k https://127.0.0.1:" + std::to_string(g_bound_port) + path;
     return json::parse(exec(cmd.c_str()), nullptr, false);
 }
 
@@ -301,7 +310,7 @@ struct BetaHostFlag {
 TEST_CASE("Register response includes session cookies") {
     ScopedTestServer server;
 
-    auto response = SimulateRegister(server.port, "newuser2", "new2@example.com", "password123");
+    auto response = SimulateRegister(g_bound_port, "newuser2", "new2@example.com", "password123");
     CHECK(response.status == 200);
     CHECK(response.headers.count("Set-Cookie") > 0);
     CHECK(response.body.contains("username"));
@@ -328,7 +337,7 @@ TEST_CASE("Register on the beta host needs no email and returns a verified sessi
     ScopedTestServer server;
     BetaHostFlag beta;
 
-    auto response = SimulateRegister(server.port, "betauser1", "", "password123");
+    auto response = SimulateRegister(g_bound_port, "betauser1", "", "password123");
     CHECK(response.status == 200);
     CHECK(response.headers.count("Set-Cookie") > 0);
     CHECK(response.body["username"] == "betauser1");
@@ -338,7 +347,7 @@ TEST_CASE("Register on the beta host needs no email and returns a verified sessi
 TEST_CASE("/auth/me returns email_verified") {
     ScopedTestServer server;
 
-    auto reg_res = SimulateRegister(server.port, "meuser", "me@example.com", "password123");
+    auto reg_res = SimulateRegister(g_bound_port, "meuser", "me@example.com", "password123");
     REQUIRE(reg_res.status == 200);
     
     // Extract token
@@ -352,7 +361,7 @@ TEST_CASE("/auth/me returns email_verified") {
     }
     REQUIRE_FALSE(token.empty());
 
-    auto me_res = SimulateMe(server.port, token);
+    auto me_res = SimulateMe(g_bound_port, token);
     CHECK(me_res.status == 200);
     CHECK(me_res.body["username"] == "meuser");
     CHECK(me_res.body["email"] == "me@example.com");
@@ -363,7 +372,7 @@ TEST_CASE("/auth/me returns email_verified") {
 TEST_CASE("/auth/me returns the saved privacy mode") {
     ScopedTestServer server;
 
-    auto reg_res = SimulateRegister(server.port, "privuser",
+    auto reg_res = SimulateRegister(g_bound_port, "privuser",
                                     "priv@example.com", "password123");
     REQUIRE(reg_res.status == 200);
     std::string token;
@@ -377,7 +386,7 @@ TEST_CASE("/auth/me returns the saved privacy mode") {
     REQUIRE_FALSE(token.empty());
     REQUIRE(AuthService::SetPrivacyMode("privuser", true).has_value());
 
-    auto me_res = SimulateMe(server.port, token);
+    auto me_res = SimulateMe(g_bound_port, token);
     CHECK(me_res.status == 200);
     CHECK(me_res.body["privacy_mode"] == true);
 }
@@ -439,7 +448,7 @@ TEST_CASE("confirm-code with correct code verifies the account") {
     CHECK(response.status == 200);
     std::string token = session.cookies.substr(session.cookies.find("auth_token=") + 11);
     token = token.substr(0, token.find(';'));
-    auto me = SimulateMe(server.port, token);
+    auto me = SimulateMe(g_bound_port, token);
     CHECK(me.body["email_verified"] == true);
 }
 

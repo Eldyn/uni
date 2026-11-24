@@ -37,6 +37,7 @@
 #include <fstream>
 #include <future>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -3625,7 +3626,8 @@ TEST_CASE("loadout_changed reaches no room other than the user's") {
 
 namespace {
 
-constexpr int kAssetRoutePort = 49163;
+// INFO: the port the running AssetRouteServer bound; CurlAsset reads it.
+int g_bound_port = 0;
 
 std::string ProjectSchemaDir() {
     return (std::filesystem::path(ProjectModsRoot()).parent_path()
@@ -3635,7 +3637,7 @@ std::string ProjectSchemaDir() {
 
 std::string CurlAsset(const std::string& path) {
     const std::string cmd = "curl -s -i -k https://127.0.0.1:"
-        + std::to_string(kAssetRoutePort) + path;
+        + std::to_string(g_bound_port) + path;
     std::array<char, 256> buffer{};
     std::string output;
     FILE* pipe = popen(cmd.c_str(), "r");
@@ -3677,13 +3679,23 @@ struct AssetRouteServer {
             options.cert_file_name = "cert.pem";
             AppHttp app(options);
             http_router.Attach(app);
-            app.listen(kAssetRoutePort, [this, &bound](auto* token) {
-                if (token != nullptr) listen_socket = token;
+            app.listen(0, [this, &bound](auto* token) {
+                if (token != nullptr) {
+                    listen_socket = token;
+                    // INFO: port 0 asks the OS for a free port, so a busy
+                    //       number cannot leave the tests talking to nothing.
+                    g_bound_port = us_socket_local_port(
+                        kAppSSL, reinterpret_cast<us_socket_t*>(token));
+                }
                 bound.set_value();
             });
             app.run();
         });
         bound.get_future().wait();
+        if (listen_socket == nullptr || g_bound_port <= 0) {
+            if (thread.joinable()) thread.join();
+            throw std::runtime_error("asset route test server failed to bind a port");
+        }
     }
 
     ~AssetRouteServer() {
