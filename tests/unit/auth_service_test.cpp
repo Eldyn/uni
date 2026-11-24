@@ -22,6 +22,11 @@ void CleanupTestRows() {
     REQUIRE(result.has_value());
 }
 
+struct BetaHostFlag {
+    BetaHostFlag() { setenv("UNI_BETA", "1", 1); }
+    ~BetaHostFlag() { unsetenv("UNI_BETA"); }
+};
+
 struct AuthFixture {
     AuthFixture() {
         REQUIRE(Database::Get().RunMigrations().has_value());
@@ -88,6 +93,49 @@ TEST_CASE("Register: valid username/password succeeds") {
     AuthService svc;
     auto result = svc.Register("auth_test_alice", "auth_test_alice@example.com", "hunter22");
     CHECK(result.has_value());
+}
+
+TEST_CASE("Register on the beta host: a username and password are enough") {
+    AuthFixture f;
+    BetaHostFlag beta;
+    AuthService svc;
+    REQUIRE(svc.Register("auth_test_Beta1", "", "hunter22").has_value());
+    auto row = Database::Get().QueryOne(
+        "SELECT email FROM users WHERE username = 'auth_test_Beta1';");
+    REQUIRE(row.has_value());
+    REQUIRE(row->has_value());
+    CHECK(row->value().Get<std::string>("email") == "auth_test_beta1@beta.invalid");
+    CHECK(AuthService::IsFullMember("auth_test_Beta1"));
+}
+
+TEST_CASE("Register on the beta host: a taken username is a conflict") {
+    AuthFixture f;
+    BetaHostFlag beta;
+    AuthService svc;
+    REQUIRE(svc.Register("auth_test_beta2", "", "hunter22").has_value());
+    auto result = svc.Register("AUTH_TEST_BETA2", "", "hunter22");
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().code == Error::Code::kConflict);
+}
+
+TEST_CASE("Register on the beta host: the username rules still apply") {
+    AuthFixture f;
+    BetaHostFlag beta;
+    AuthService svc;
+    CHECK_FALSE(svc.Register("ab", "", "hunter22").has_value());
+    CHECK_FALSE(svc.Register("auth_test_beta3", "", "short").has_value());
+    CHECK_FALSE(svc.Register("bot_auth_test", "", "hunter22").has_value());
+}
+
+TEST_CASE("Register outside the beta host: a member needs a verified email") {
+    AuthFixture f;
+    AuthService svc;
+    auto result = svc.Register("auth_test_plain", "", "hunter22");
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().message == "Email is required");
+    REQUIRE(svc.Register("auth_test_plain", "auth_test_plain@example.com", "hunter22")
+                .has_value());
+    CHECK_FALSE(AuthService::IsFullMember("auth_test_plain"));
 }
 
 TEST_CASE("Register: rejects empty email") {

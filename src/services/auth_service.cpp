@@ -141,13 +141,22 @@ VoidResult AuthService::Register(const std::string& username, const std::string&
         return std::unexpected(Error::InvalidInput("Password must be at least 8 characters"));
     }
 
-    if (email.empty()) {
-        return std::unexpected(Error::InvalidInput("Email is required"));
-    }
+    std::string lower_username = username;
+    std::transform(lower_username.begin(), lower_username.end(), lower_username.begin(),
+                   [](unsigned char c){ return std::tolower(c); });
 
-    const std::string normalised_email = NormaliseEmail(email);
-    if (!IsEmailShaped(normalised_email)) {
-        return std::unexpected(Error::InvalidInput("Enter a valid email address"));
+    const bool open_signup = Env::Flag("UNI_BETA");
+    std::string normalised_email;
+    if (open_signup) {
+        normalised_email = lower_username + "@beta.invalid";
+    } else {
+        if (email.empty()) {
+            return std::unexpected(Error::InvalidInput("Email is required"));
+        }
+        normalised_email = NormaliseEmail(email);
+        if (!IsEmailShaped(normalised_email)) {
+            return std::unexpected(Error::InvalidInput("Enter a valid email address"));
+        }
     }
 
     auto duplicate = db_.QueryOne(
@@ -158,10 +167,6 @@ VoidResult AuthService::Register(const std::string& username, const std::string&
         Logger::Error("[Auth] DB error during register: " + duplicate.error().message);
         return std::unexpected(Error::DatabaseFail(duplicate.error().message));
     }
-
-    std::string lower_username = username;
-    std::transform(lower_username.begin(), lower_username.end(), lower_username.begin(),
-                   [](unsigned char c){ return std::tolower(c); });
 
     bool is_reserved = lower_username.starts_with("bot_");
 
@@ -199,9 +204,10 @@ VoidResult AuthService::Register(const std::string& username, const std::string&
         std::chrono::system_clock::now().time_since_epoch()).count());
 
     auto result = db_.Exec(
-        "INSERT INTO users (username, pass_hash, salt, email, created_at, locale) "
-        "VALUES (?, ?, ?, ?, ?, ?);",
-        {username, hash_b64, salt_b64, normalised_email, created_at, locale});
+        "INSERT INTO users (username, pass_hash, salt, email, created_at, locale, "
+        "email_verified) VALUES (?, ?, ?, ?, ?, ?, ?);",
+        {username, hash_b64, salt_b64, normalised_email, created_at, locale,
+         open_signup ? 1 : 0});
 
     if (!result) {
         Logger::Error("[Auth] DB insert failed: " + result.error().message);
