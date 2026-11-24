@@ -2,12 +2,14 @@
 #include "common/http.hpp"
 #include "common/ws.hpp"
 #include "common/env.hpp"
+#include "common/runtime_config.hpp"
 #include <fstream>
 #include "services/auth_service.hpp"
 #include "http_router.hpp"
 #include "websocket_context.hpp"
 #include <WebSocketProtocol.h>
 #include <nlohmann/json.hpp>
+#include <openssl/crypto.h>
 #include <sqlite3.h>
 #include <cstdint>
 #include <string>
@@ -22,6 +24,18 @@
 #include "services/verification_service.hpp"
 
 namespace fs = std::filesystem;
+
+namespace {
+
+// INFO: Shared secret gate of the /internal routes. Compares in constant time
+//       and treats an unset token as closed.
+bool IsDeployTokenValid(std::string_view presented) {
+    const std::string expected = Env::Get("DEPLOY_STATUS_TOKEN", "");
+    if (expected.empty() || presented.size() != expected.size()) return false;
+    return CRYPTO_memcmp(presented.data(), expected.data(), expected.size()) == 0;
+}
+
+}  // namespace
 using json = nlohmann::json;
 
 WebServer::WebServer(int port, std::string_view key_file, std::string_view cert_file,
@@ -197,8 +211,7 @@ void WebServer::RegisterRoutes() {
     //       additionally blocks the /internal prefix on the public router.
     app_.get("/internal/active-games", [this](AppResponse *res, AppRequest *req) {
         try {
-            const std::string token = Env::Get("DEPLOY_STATUS_TOKEN", "");
-            if (token.empty() || req->getHeader("x-deploy-token") != token) {
+            if (!IsDeployTokenValid(req->getHeader("x-deploy-token"))) {
                 res->writeStatus("404 Not Found")->end("File not found");
                 return;
             }
@@ -211,13 +224,24 @@ void WebServer::RegisterRoutes() {
         }
     });
 
+    // INFO: Feature flags of this process (no secret values). Same token gate
+    //       and 404 answer as active-games.
+    app_.get("/internal/config", [](AppResponse *res, AppRequest *req) {
+        if (!IsDeployTokenValid(req->getHeader("x-deploy-token"))) {
+            res->writeStatus("404 Not Found")->end("File not found");
+            return;
+        }
+        res->writeHeader("Content-Type", "application/json")
+           ->writeHeader("Cache-Control", "no-store")
+           ->end(BuildRuntimeConfig().dump());
+    });
+
     // INFO: One-time migration email blast endpoint for unverified users.
     //       Re-running re-issues codes and re-sends — intentional (retry mechanism)
     //       but burns Brevo quota, hence token gate and cap.
     app_.post("/internal/verify-blast", [this](AppResponse *res, AppRequest *req) {
         try {
-            const std::string token = Env::Get("DEPLOY_STATUS_TOKEN", "");
-            if (token.empty() || req->getHeader("x-deploy-token") != token) {
+            if (!IsDeployTokenValid(req->getHeader("x-deploy-token"))) {
                 res->writeStatus("404 Not Found")->end("File not found");
                 return;
             }
