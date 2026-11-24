@@ -878,6 +878,7 @@
 	"decks_copy_of_value": "덱 #{id}",
 	"decks_missing_mods_title": "없는 모드",
 	"decks_missing_mods_body": "이 계정에 해당 모드가 없어 덱을 사용하거나 복사할 수 없습니다.",
+	"decks_missing_mods_needs": "이 모드가 필요합니다",
 	"decks_mods_available": "필요한 모드가 모두 있습니다.",
 	"decks_copy": "덱 복사",
 	"decks_copying": "복사 중…",

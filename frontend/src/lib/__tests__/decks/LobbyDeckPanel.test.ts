@@ -270,5 +270,6 @@ describe("LobbyDeckPanel", () => {
 		);
 		expect(screen.getByText("seven_zero")).toBeInTheDocument();
 		expect(screen.getByText("draw_stacking")).toBeInTheDocument();
+		expect(screen.getAllByText("needs this mod")).toHaveLength(2);
 	});
 });

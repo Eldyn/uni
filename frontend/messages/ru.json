@@ -878,6 +878,7 @@
 	"decks_copy_of_value": "Колода #{id}",
 	"decks_missing_mods_title": "Недостающие моды",
 	"decks_missing_mods_body": "У этой учётной записи нет этих модов, поэтому колоду нельзя использовать или скопировать.",
+	"decks_missing_mods_needs": "нужен этот мод",
 	"decks_mods_available": "Все необходимые моды доступны.",
 	"decks_copy": "Копировать колоду",
 	"decks_copying": "Копирование…",
