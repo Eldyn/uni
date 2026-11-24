@@ -41,7 +41,7 @@ import { cardMetaFrom, type CardRegistry } from "./cardRegistry.svelte";
 import { anchorWithBoardRotation } from "./cardBoardPose";
 import { handSlotPose } from "../layout/handSlotPose";
 import type { BoardPlacement } from "../layout/boardPlacement";
-import { resolvePovPlayer } from "../layout/spectatorPov";
+import { heldCardIds, resolvePovPlayer } from "../layout/spectatorPov";
 import { isChoosePlayerTarget } from "../prompts/promptTargets";
 import { drawPileTopPose, MAX_DRAW_PILE_STACK, PILE_BASE_HEIGHT } from "../layout/drawPile";
 import {
@@ -49,6 +49,7 @@ import {
 	discardCardOffset,
 	discardStackZ,
 	previewDiscardLanding,
+	visiblePile,
 	type DiscardEntry
 } from "../layout/discardPile";
 import { storeWebglCapability } from "$stores/webglCapability.svelte";
@@ -206,17 +207,28 @@ export function createMatchEventBeatController(deps: {
 			});
 	}
 
-	/** The POV player's username. "local" means the player whose POV is
+	/** The POV player. "local" means the player whose POV is
 	 *  rendered (the viewed player while spectating), matching Scene3D and the
 	 *  watcher. */
-	function resolveLocalUsername(state: NonNullable<typeof storeGame.state>): string | undefined {
+	function resolveLocalPlayer(state: NonNullable<typeof storeGame.state>) {
 		return resolvePovPlayer(
 			storeGame.localPlayer,
 			storeGame.isSpectator,
 			state.players ?? [],
 			storeSpectator.viewedUsername,
 			state.current_turn
-		)?.username;
+		);
+	}
+
+	/** The POV player's username. */
+	function resolveLocalUsername(state: NonNullable<typeof storeGame.state>): string | undefined {
+		return resolveLocalPlayer(state)?.username;
+	}
+
+	/** The history the pile stacks for this state: an id the POV hand holds
+	 *  belongs to the hand. Every discard anchor reads this same list. */
+	function visibleHistory(state: NonNullable<typeof storeGame.state>): DiscardEntry[] {
+		return visiblePile(deps.bus.discardHistory, heldCardIds(resolveLocalPlayer(state)));
 	}
 
 	/** Cards LocalHand3D is showing for `username` right now — the same
@@ -243,7 +255,7 @@ export function createMatchEventBeatController(deps: {
 		const yaw = storeTableSpin.boardRotationY;
 		if (name === "discard-pile") {
 			const { entry, z } = previewDiscardLanding(
-				deps.bus.discardHistory,
+				visibleHistory(state),
 				state.top_card!,
 				DISCARD_CAP,
 				lastLandingBaseDeg
@@ -303,7 +315,7 @@ export function createMatchEventBeatController(deps: {
 			: (deps.getOpponentSeatRotationDeg?.(beat.player) ?? 0) + 180;
 
 		const { entry: landingEntry } = previewDiscardLanding(
-			deps.bus.discardHistory,
+			visibleHistory(state),
 			top,
 			DISCARD_CAP,
 			landingBaseDeg
@@ -1134,7 +1146,11 @@ export function createMatchEventBeatController(deps: {
 		const preSize = Math.min(prevDrawPileSize, MAX_DRAW_PILE_STACK);
 		deps.bus.reshuffleDrawPileSize = preSize;
 
-		const existingToReshuffle = deps.bus.discardHistory.slice(0, -1);
+		const state = storeGame.state;
+		const held = state ? heldCardIds(resolveLocalPlayer(state)) : new Set<string>();
+		// INFO: the cards this animation lifts are the ones the pile renders, so
+		//       the seeding below indexes the visible history, not the raw one.
+		const existingToReshuffle = visiblePile(deps.bus.discardHistory, held).slice(0, -1);
 		// If client-side discardHistory has fewer cards than amountToReshuffle
 		// (e.g. after a page refresh, where only the top card exists client-side),
 		// synthesize the missing cards so the animation and height progression reflect

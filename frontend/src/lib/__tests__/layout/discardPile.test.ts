@@ -12,6 +12,8 @@ import {
 	MIN_DISCARD_STEP,
 	MAX_ROTATION_DEG,
 	paintTopWild,
+	previewDiscardLanding,
+	visiblePile,
 	type DiscardEntry
 } from "$components/game/layout/discardPile";
 import { EM_TO_WORLD } from "$components/game/three/units";
@@ -124,6 +126,31 @@ describe("paintTopWild", () => {
 		const history = paintTopWild(appendDiscard([], wild(1)), "green");
 		expect(paintTopWild(history, "green")).toBe(history);
 		expect(paintTopWild([], "green")).toEqual([]);
+	});
+});
+
+describe("visiblePile", () => {
+	it("drops the entries a hand is holding", () => {
+		const history = [discardEntryFor(card(1), 0), discardEntryFor(card(2), 1)];
+		expect(visiblePile(history, new Set(["1"])).map((e) => e.card.id)).toEqual([2]);
+	});
+
+	it("keeps the history when no id is held", () => {
+		const history = [discardEntryFor(card(1), 0)];
+		expect(visiblePile(history, new Set())).toBe(history);
+	});
+
+	it("lands a play at the depth the filtered stack renders", () => {
+		// [A, B] with A back in a hand: the pile stacks only [B], so C lands at
+		// index 1 of two. The raw history would promise index 2 of three.
+		const held = new Set(["1"]);
+		const history = [discardEntryFor(card(1), 0), discardEntryFor(card(2), 1)];
+		const rendered = visiblePile(appendDiscard(history, card(3)), held);
+		const { z } = previewDiscardLanding(visiblePile(history, held), card(3));
+
+		expect(rendered.map((e) => e.card.id)).toEqual([2, 3]);
+		expect(z).toBeCloseTo(discardStackZ(rendered.length - 1, rendered.length));
+		expect(z).not.toBeCloseTo(previewDiscardLanding(history, card(3)).z);
 	});
 });
 
