@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Makes a fresh git worktree buildable and testable: conan dependencies, TLS
-# certificates, runtime .env, frontend dependencies, generated contract files
-# and the CMake configure step. Safe to re-run.
+# certificates, runtime .env, frontend dependencies, generated contract files,
+# the git hooks and the CMake configure step. Safe to re-run.
 #
 #   scripts/worktree-setup.sh            # from the worktree root
 set -euo pipefail
@@ -38,6 +38,9 @@ fi
 
 log "frontend dependencies and generated files"
 (cd frontend && npm ci --prefer-offline --no-audit --no-fund && npm run generate:contract)
+
+log "git hooks"
+scripts/install_hooks.sh
 
 log "cmake configure"
 cmake --preset conan-release
