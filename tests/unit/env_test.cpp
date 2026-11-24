@@ -53,6 +53,31 @@ TEST_CASE("rejects production without live email") {
     CHECK_THROWS_AS(ValidateBootConfigOrThrow(), std::runtime_error);
     unsetenv("UNI_ENV");
 }
+TEST_CASE("accepts production with dev email only on the beta host") {
+    setenv("JWT_SECRET", std::string(32, 'a').c_str(), 1);
+    setenv("PASSWORD_PEPPER", "pepper", 1);
+    setenv("EMAIL_MODE", "dev", 1);
+    setenv("UNI_ENV", "production", 1);
+    unsetenv("UNI_BETA");
+    CHECK_THROWS_AS(ValidateBootConfigOrThrow(), std::runtime_error);
+    setenv("UNI_BETA", "1", 1);
+    CHECK_NOTHROW(ValidateBootConfigOrThrow());
+    unsetenv("UNI_BETA");
+    unsetenv("UNI_ENV");
+}
+TEST_CASE("rejects the beta host with live email") {
+    setenv("JWT_SECRET", std::string(32, 'a').c_str(), 1);
+    setenv("PASSWORD_PEPPER", "pepper", 1);
+    setenv("EMAIL_MODE", "live", 1);
+    setenv("EMAIL_KEY", "key", 1);
+    setenv("UNI_BETA", "1", 1);
+    unsetenv("UNI_ENV");
+    CHECK_THROWS_AS(ValidateBootConfigOrThrow(), std::runtime_error);
+    setenv("UNI_ENV", "production", 1);
+    CHECK_THROWS_AS(ValidateBootConfigOrThrow(), std::runtime_error);
+    unsetenv("UNI_BETA");
+    unsetenv("UNI_ENV");
+}
 TEST_CASE("rejects production with a fixed random seed") {
     setenv("JWT_SECRET", std::string(32, 'a').c_str(), 1);
     setenv("PASSWORD_PEPPER", "pepper", 1);
