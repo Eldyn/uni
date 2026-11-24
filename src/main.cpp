@@ -37,12 +37,14 @@
 #include <transport/presence_registry.hpp>
 #include <webserver.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -153,14 +155,32 @@ int main(int argc, char** argv) {
             source_config.official_root = Env::Get("UNI_MODS_DIR", "mods");
             source_config.stage_dir = Env::Get(
                 "UNI_WORKSHOP_STAGE_DIR", workshop_dir + "/staging");
-            source_config.stage_cap_bytes =
-                static_cast<std::size_t>(
-                    Env::GetInt("UNI_WORKSHOP_STAGE_MB", 512))
-                * 1024 * 1024;
-            mod_cache = std::make_shared<match::modload::ModCache>(
-                std::make_shared<match::modload::ModSource>(
-                    std::move(source_config), &*workshop_store,
-                    &*workshop_objects));
+            const std::int64_t cap_mb =
+                std::max<std::int64_t>(0, Env::GetInt("UNI_WORKSHOP_STAGE_MB",
+                                                      512));
+            const std::size_t stage_cap_bytes =
+                static_cast<std::size_t>(cap_mb) * 1024 * 1024;
+            source_config.stage_cap_bytes = stage_cap_bytes;
+            const auto mod_source = std::make_shared<match::modload::ModSource>(
+                std::move(source_config), &*workshop_store, &*workshop_objects);
+            mod_cache = std::make_shared<match::modload::ModCache>(mod_source);
+            if (stage_cap_bytes > 0) {
+                workshop_controller->stage_budget =
+                    WorkshopController::StageBudget{
+                        stage_cap_bytes,
+                        [source = mod_source] {
+                            return source->MeasureCurrentBytes();
+                        },
+                        [source = mod_source](std::string_view mod_id,
+                                              std::string_view version,
+                                              std::string_view hash) {
+                            return source->StagedCopyBytes(
+                                match::modload::ModSource::LocalIdOf(mod_id),
+                                version, hash);
+                        }};
+                Logger::Info("[Workshop] stage budget ",
+                             stage_cap_bytes / (1024 * 1024), " MB");
+            }
             workshop_controller->on_write = [cache = mod_cache] {
                 cache->BumpGeneration();
             };

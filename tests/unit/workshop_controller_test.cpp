@@ -14,6 +14,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -22,6 +23,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -128,6 +130,14 @@ std::string BundleBody(const std::string& mod_id, const std::string& version,
     return document.dump();
 }
 
+/** @brief The decoded byte total the stage budget counts for a bundle. */
+std::uintmax_t DecodedSize(const std::string& mod_id, std::size_t filler_bytes) {
+    const std::string local = mod_id.substr(mod_id.find(':') + 1);
+    const std::string manifest =
+        json{{"mod", {{"identifier", local}}}}.dump();
+    return static_cast<std::uintmax_t>(manifest.size() + filler_bytes);
+}
+
 struct TestUser {
     std::string username;
     std::string cookies;
@@ -155,14 +165,33 @@ std::string CookieHeader(const TestUser& user) {
     return "-H 'Cookie: " + user.cookies + "' ";
 }
 
+/** @brief True when the object store holds a file under `version`. */
+bool HasVersionObject(const fs::path& root, const std::string& version) {
+    std::error_code error;
+    for (fs::recursive_directory_iterator it(root, error), end; it != end;
+         it.increment(error)) {
+        if (error) return false;
+        if (!it->is_regular_file(error)) continue;
+        for (const fs::path& part : it->path()) {
+            if (part == version) return true;
+        }
+    }
+    return false;
+}
+
 /** @brief A live server exposing the WorkshopController routes. */
 struct WorkshopTestServer {
     fs::path root;
     std::thread server_thread;
     uWS::Loop* loop{nullptr};
     us_listen_socket_t* listen_socket{nullptr};
+    // INFO: a fixed figure keeps the budget check testable without staging.
+    std::atomic<std::uintmax_t> fake_used{0};
+    std::atomic<std::uintmax_t> fake_copy{0};
+    std::atomic<int> measures{0};
 
-    explicit WorkshopTestServer(const std::string& name, bool enabled = true)
+    explicit WorkshopTestServer(const std::string& name, bool enabled = true,
+                                std::uint64_t stage_cap = 0)
         : root(fs::temp_directory_path() / ("uni_workshop_" + name)) {
         fs::remove_all(root);
         fs::create_directories(root);
@@ -179,7 +208,7 @@ struct WorkshopTestServer {
         (void)Database::Get().RunMigrations();
 
         std::promise<void> bound;
-        server_thread = std::thread([this, &bound] {
+        server_thread = std::thread([this, &bound, stage_cap] {
             loop = uWS::Loop::get();
             uWS::SocketContextOptions options;
             options.key_file_name = "key.pem";
@@ -190,6 +219,18 @@ struct WorkshopTestServer {
             workshop::WorkshopObjectStore objects(
                 root, Crypto::LoadKeyFromEnv("WORKSHOP_BUNDLE_KEY"));
             WorkshopController controller(router, Database::Get(), store, objects);
+            if (stage_cap > 0) {
+                controller.stage_budget = WorkshopController::StageBudget{
+                    stage_cap,
+                    [this]() {
+                        ++measures;
+                        return fake_used.load();
+                    },
+                    [this](std::string_view, std::string_view,
+                           std::string_view) {
+                        return fake_copy.load();
+                    }};
+            }
 
             AppHttp app(options);
             router.Attach(app);
@@ -432,6 +473,108 @@ TEST_CASE("workshop: quota rejects the second large upload") {
         Upload(owner, BundleBody("author:large2", "1.0.0", 800 * 1024),
                "req-large-2");
     CHECK(second.status == 413);
+}
+
+TEST_CASE("workshop: a version over the stage budget is rejected") {
+    WorkshopTestServer server("stagecap", true, 1024 * 1024);
+    const TestUser owner = RegisterUser("stagecap");
+    REQUIRE(Upload(owner, BundleBody("author:big", "1.0.0"), "req-big-1").status
+            == 201);
+
+    server.fake_used = 1024 * 1024;
+    const std::string second = BundleBody("author:big", "1.1.0", 100 * 1024);
+    const std::string file = TempBodyFile("stagecap", second);
+    const HttpReply reply = Curl(
+        "PUT", "/workshop/mods/author:big",
+        CookieHeader(owner) + "-H 'X-Request-Id: req-big-2' --data-binary @" + file);
+    REQUIRE(reply.status == 413);
+    const json body = json::parse(reply.body);
+    CHECK(body["error"] == "quota");
+    CHECK(body["detail"].get<std::string>().find("stage") != std::string::npos);
+
+    const HttpReply detail = Curl("GET", "/workshop/mods/author:big",
+                                  CookieHeader(owner));
+    REQUIRE(detail.status == 200);
+    CHECK(json::parse(detail.body)["version"] == "1.0.0");
+    CHECK_FALSE(HasVersionObject(server.root, "1.1.0"));
+    CHECK(server.measures >= 1);
+}
+
+TEST_CASE("workshop: a version inside the stage budget is stored") {
+    WorkshopTestServer server("stagepass", true, 1024 * 1024);
+    const TestUser owner = RegisterUser("stagepass");
+    REQUIRE(Upload(owner, BundleBody("author:room", "1.0.0"), "req-room-1").status
+            == 201);
+
+    const std::string second = BundleBody("author:room", "1.1.0", 100 * 1024);
+    const std::string file = TempBodyFile("stagepass", second);
+    const HttpReply reply = Curl(
+        "PUT", "/workshop/mods/author:room",
+        CookieHeader(owner) + "-H 'X-Request-Id: req-room-2' --data-binary @" + file);
+    REQUIRE(reply.status == 200);
+
+    const HttpReply detail = Curl("GET", "/workshop/mods/author:room",
+                                  CookieHeader(owner));
+    REQUIRE(detail.status == 200);
+    CHECK(json::parse(detail.body)["version"] == "1.1.0");
+    CHECK(server.measures >= 1);
+}
+
+TEST_CASE("workshop: a replaced copy frees its stage bytes") {
+    WorkshopTestServer server("stagesub", true, 1024 * 1024);
+    const TestUser owner = RegisterUser("stagesub");
+    const std::uintmax_t replaced = DecodedSize("author:swap", 200 * 1024);
+    REQUIRE(Upload(owner, BundleBody("author:swap", "1.0.0", 200 * 1024),
+                   "req-swap-1").status == 201);
+
+    // INFO: the budget is full and the copy this publish replaces holds most
+    //       of it, so the small new version still fits.
+    server.fake_used = 1024 * 1024;
+    server.fake_copy = replaced;
+    const std::string second = BundleBody("author:swap", "1.1.0");
+    const std::string file = TempBodyFile("stagesub", second);
+    const HttpReply reply = Curl(
+        "PUT", "/workshop/mods/author:swap",
+        CookieHeader(owner) + "-H 'X-Request-Id: req-swap-2' --data-binary @" + file);
+    CHECK(reply.status == 200);
+    CHECK(json::parse(reply.body)["version"] == "1.1.0");
+}
+
+TEST_CASE("workshop: the stage budget boundary is exact") {
+    constexpr std::uintmax_t kCap = 64 * 1024;
+    WorkshopTestServer server("stageedge", true, kCap);
+    const TestUser owner = RegisterUser("stageedge");
+    const std::string id = "author:edge";
+    const std::size_t filler = 1024;
+    const std::uintmax_t incoming = DecodedSize(id, filler);
+    REQUIRE(incoming < kCap);
+
+    // INFO: the first copy fills the budget to its last byte.
+    server.fake_used = kCap - incoming;
+    const HttpReply fits = Upload(owner, BundleBody(id, "1.0.0", filler),
+                                  "req-edge-1");
+    CHECK(fits.status == 201);
+
+    // INFO: used - replaced + incoming == cap fits, so the bytes of the copy
+    //       this publish replaces are credited, not only the new ones.
+    server.fake_copy = incoming;
+    server.fake_used = kCap;
+    const std::string second = BundleBody(id, "1.1.0", filler);
+    const std::string at_file = TempBodyFile("stageedge", second);
+    const HttpReply at_cap = Curl(
+        "PUT", "/workshop/mods/author:edge",
+        CookieHeader(owner) + "-H 'X-Request-Id: req-edge-2' --data-binary @"
+            + at_file);
+    CHECK(at_cap.status == 200);
+
+    server.fake_used = kCap + 1;
+    const std::string third = BundleBody(id, "1.2.0", filler);
+    const std::string over_file = TempBodyFile("stageedge", third);
+    const HttpReply over = Curl(
+        "PUT", "/workshop/mods/author:edge",
+        CookieHeader(owner) + "-H 'X-Request-Id: req-edge-3' --data-binary @"
+            + over_file);
+    CHECK(over.status == 413);
 }
 
 TEST_CASE("workshop: delete withdraws the mod") {

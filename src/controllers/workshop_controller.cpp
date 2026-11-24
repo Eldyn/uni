@@ -50,6 +50,13 @@ void WriteError(AppResponse* res, const char* status, const std::string& code,
     WriteJson(res, status, json{{"error", code}, {"detail", detail}});
 }
 
+/** @brief Decoded size of every file in one bundle. */
+std::uintmax_t DecodedBytes(const ws::Bundle& bundle) {
+    std::uintmax_t total = 0;
+    for (const ws::BundleFile& file : bundle.files) total += file.bytes.size();
+    return total;
+}
+
 // INFO: A GET without a session is a page load; send the browser to the root
 //       like any unknown SPA route. A write keeps its 401 so a fetch cannot
 //       follow the redirect and read the HTML as a success.
@@ -298,6 +305,9 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
         return;
     }
 
+    // INFO: every handler and its body callback run on the uWS loop thread,
+    //       so this check and the write below cannot interleave with another
+    //       publish.
     const std::int64_t quota_mb = EnvInt("UNI_WORKSHOP_QUOTA_MB", 32);
     const std::int64_t limit = quota_mb * 1024 * 1024;
     // INFO: `used` covers every retained version (each is an object on disk).
@@ -313,6 +323,26 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
         WriteError(res, "413 Payload Too Large", "quota",
                    "the workshop quota is full");
         return;
+    }
+
+    if (stage_budget) {
+        const std::uintmax_t incoming = DecodedBytes(*bundle);
+        const std::uintmax_t used_stage = stage_budget->measure_current_bytes();
+        // INFO: the copy this publish replaces stops being current, so it is
+        //       an orphan from now on and must not count against the budget.
+        const std::uintmax_t replaced_stage = existing
+            ? stage_budget->copy_bytes(existing->mod_id, existing->version,
+                                       existing->bundle_hash)
+            : 0;
+        const std::uintmax_t kept_stage =
+            used_stage > replaced_stage ? used_stage - replaced_stage : 0;
+        if (kept_stage + incoming > stage_budget->cap_bytes) {
+            Logger::Warn("[Workshop] refusing ", bundle->mod_id, "@",
+                         bundle->version, ": the stage budget is full");
+            WriteError(res, "413 Payload Too Large", "quota",
+                       "the workshop stage budget is full");
+            return;
+        }
     }
 
     auto stored = objects_.Put(bundle->mod_id, viewer.user_id, bundle->version,
