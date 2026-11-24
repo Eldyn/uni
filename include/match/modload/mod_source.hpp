@@ -57,6 +57,7 @@ struct ModCandidate {
     int owner_user_id = 0;     /**< Workshop owner, for the object path. */
     int updated_s = 0;         /**< Registry update time, for the ruling. */
     bool persistent = false;   /**< Official or public+published. */
+    bool dev_only = false;     /**< Official manifest `development_only`. */
 
     /** @brief The identity the stage key uses for this mod. */
     std::string SourceHash() const {
@@ -88,6 +89,7 @@ struct ModCatalogEntry {
     std::string local_id;
     std::string version;
     std::string origin;  /**< official | workshop */
+    bool dev_only = false;  /**< Loaded only in a development server. */
     std::string name;
     std::string description;
 };

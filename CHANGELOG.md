@@ -59,6 +59,10 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Fixed
 
+- **Deck slot unlock from the Workshop UI** — the unlock request now sends its retry key as `X-Request-Id`; the server reads the header, so the dialog no longer answers "The slot could not be unlocked." while showing a valid balance.
+- **Workshop feature-off state** — a server without the Workshop answers `{"error":"disabled"}`; the Browse, Detail and Edit screens now show the Workshop unavailable panel instead of the generic load failure.
+- **Development-only mods in a dev server** — a mod with `development_only` (such as `test`) is now available to every account on a development server, so the seed deck that names it can be saved and started. A production server still does not load it.
+- **Read-method checks** — uWebSockets stores the request method in lowercase, so the CSRF origin gate and the auth rate bucket treated every `GET` as a write. The checks now accept the lowercase form; a page `GET` without a session on `/decks` and `/workshop/mods` redirects to `/` instead of answering JSON 401, while writes keep the 401.
 - **Card skins in the game preview** — the live GAME tab keeps a card face or card back skin after a failed skin fetch: skinned faces now re-bake from source each session instead of being stored, and a stored base-art bake from an older build is dropped.
 - **Fullscreen preview close control** — an expanded card-skin gallery or game preview in the Shop now paints above the shell top bar, so its close control stays visible and clickable.
 - **Default and full-bleed tile art** — the Default card face tile composes the standard deck face and its border the way a match does, a board tile fills its square with the felt instead of drawing the whole sheet small in the middle, and background art fills its square with no inset.

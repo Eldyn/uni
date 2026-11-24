@@ -1664,9 +1664,15 @@ LobbyController::CatalogFor(
             std::make_shared<std::vector<match::modload::ModCatalogEntry>>();
         entries->reserve(snapshot->Mods().mods.size());
         for (const auto& mod : snapshot->Mods().mods) {
-            entries->push_back({mod.manifest.id, mod.manifest.id,
-                                mod.manifest.version, "official",
-                                mod.manifest.name, mod.manifest.description});
+            match::modload::ModCatalogEntry entry;
+            entry.id = mod.manifest.id;
+            entry.local_id = mod.manifest.id;
+            entry.version = mod.manifest.version;
+            entry.origin = "official";
+            entry.dev_only = mod.manifest.dev_only;
+            entry.name = mod.manifest.name;
+            entry.description = mod.manifest.description;
+            entries->push_back(std::move(entry));
         }
         return entries;
     }
@@ -1778,10 +1784,12 @@ std::vector<std::string> LobbyController::OwnAvailableMods(
 
     std::vector<std::string> official_ids;
     std::vector<std::string> workshop_ids;
+    std::vector<std::string> dev_official_ids;
     official_ids.reserve(catalog->size());
     for (const auto& entry : *catalog) {
         if (entry.origin == "official") {
             official_ids.push_back(entry.local_id);
+            if (entry.dev_only) dev_official_ids.push_back(entry.local_id);
         } else {
             workshop_ids.push_back(entry.local_id);
         }
@@ -1802,6 +1810,13 @@ std::vector<std::string> LobbyController::OwnAvailableMods(
     std::vector<std::string> available =
         uni::lobby::AvailableMods(official_ids, providers);
     available.insert(available.end(), workshop_ids.begin(), workshop_ids.end());
+    // INFO: a development-only mod has no shop rule set, so the ownership gate
+    //       above can never name it. On a development server every dev mod is
+    //       available; a production scan does not load them at all.
+    if (match::modload::IsDevContentAllowed()) {
+        available.insert(available.end(), dev_official_ids.begin(),
+                         dev_official_ids.end());
+    }
 
     // INFO: the base mod is always on and is never sold, so it is never in
     //       `official.json`. The gate below must still accept it.

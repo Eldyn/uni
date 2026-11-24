@@ -432,9 +432,22 @@ private:
 TEST_CASE("deck controller: session is required and writes need a full member") {
     DeckTestServer server;
 
+    // INFO: a GET without a session is a page load; it goes to the root like
+    //       any SPA route. A write keeps its JSON 401.
     const auto anonymous = Curl("GET", kDecksPath, "", "");
-    CHECK_EQ(anonymous.status, 401);
-    CHECK_EQ(anonymous.body["error"], "unauthorised");
+    CHECK_EQ(anonymous.status, 302);
+    std::string location;
+    for (const auto& [name, value] : anonymous.headers) {
+        std::string lower = name;
+        for (char& c : lower) c = static_cast<char>(std::tolower(c));
+        if (lower == "location") location = value;
+    }
+    CHECK_EQ(location, "/");
+    CHECK_EQ(Curl("GET", "/decks/slots", "", "").status, 302);
+
+    const auto anonymous_write = Curl("POST", kDecksPath, "", "{}");
+    CHECK_EQ(anonymous_write.status, 401);
+    CHECK_EQ(anonymous_write.body["error"], "unauthorised");
 
     const TestUser guest = MakeGuest();
     CHECK_EQ(Curl("GET", kDecksPath, guest.cookies, "").status, 200);

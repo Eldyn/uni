@@ -155,7 +155,7 @@ void WebServer::RegisterRoutes() {
         //       send no Origin and cannot be CSRF'd. GET/HEAD stay open so
         //       embeds and link previews keep working.
         const std::string_view method = req->getMethod();
-        if (method != "GET" && method != "HEAD" && method != "OPTIONS") {
+        if (!http::IsReadMethod(method)) {
             const std::string origin = std::string(req->getHeader("origin"));
             const std::string host = std::string(req->getHeader("host"));
             if (!http::IsAllowedWsOrigin(origin, host, Env::Get("WS_ALLOWED_ORIGINS", ""))) {
@@ -170,8 +170,9 @@ void WebServer::RegisterRoutes() {
         const std::string throttle_key = http::IpThrottleKey(ip);
         // INFO: only the write side of /auth is the brute-force/CPU surface;
         //       a GET /auth/me poll must not drain the tiny auth bucket.
-        const bool is_auth = req->getUrl().starts_with("/auth/") &&
-                             req->getMethod() != "GET";
+        const bool is_auth =
+            req->getUrl().starts_with("/auth/") &&
+            !http::IsGetMethod(req->getMethod());
         RateLimiter& limiter = is_auth ? auth_limiter_ : http_limiter_;
 
         if (!limiter.Allow(throttle_key)) {

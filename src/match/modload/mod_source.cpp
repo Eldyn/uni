@@ -407,6 +407,7 @@ std::vector<ModCandidate> ModSource::OfficialCandidates() {
         candidate.name = mod.manifest.name;
         candidate.description = mod.manifest.description;
         candidate.persistent = true;
+        candidate.dev_only = mod.manifest.dev_only;
         official_.push_back(std::move(candidate));
     }
     std::sort(official_.begin(), official_.end(),
@@ -617,6 +618,7 @@ std::vector<ModCatalogEntry> ModSource::Catalog(
         entry.local_id = candidate->local_id;
         entry.version = candidate->version;
         entry.origin = candidate->origin;
+        entry.dev_only = candidate->dev_only;
         entry.name = candidate->name.empty() ? candidate->local_id
                                              : candidate->name;
         entry.description = candidate->description;
