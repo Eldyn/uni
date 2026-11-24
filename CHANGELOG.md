@@ -11,6 +11,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Added
 
+- **Missing mod chips** — the deck detail, the deck editor and the lobby save dialog name each missing mod id on its own chip with a "needs this mod" line.
 - **Beta host sign-up** — a server started with UNI_BETA=1 lets players register and log in with a username only.
 - **Animated sprite sheets** — a `visual.sprite` can carry a `sheet` grid (`columns`, `rows`, `count`, `fps`, `loop`, named clips). The client draws one frame per entity with its own UV clock, so the shared image cache stays immutable. An invalid sheet falls back to the whole image.
 - **Live model and sprite clips** — `visual.model` and an outcome descriptor accept `animation_loop`, `animation_speed` and `animation_fade`, and a new `animate` beat step switches a model or sprite clip on a live entity with a crossfade. `once` holds the last frame; the step never blocks.

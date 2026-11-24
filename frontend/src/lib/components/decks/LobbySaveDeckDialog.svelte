@@ -141,7 +141,12 @@
 					{#if missingIds().length > 0}
 						<ul class="lobby-save-missing">
 							{#each missingIds() as modId (modId)}
-								<li>{modId}</li>
+								<li>
+									<span class="lobby-save-missing-id">{modId}</span>
+									<span class="lobby-save-missing-needs"
+										>{m.decks_missing_mods_needs({}, { locale })}</span
+									>
+								</li>
 							{/each}
 						</ul>
 					{:else if failure.detail}
@@ -255,10 +260,22 @@
 	}
 
 	.lobby-save-missing li {
+		display: inline-flex;
+		flex-direction: column;
+		gap: 0.1rem;
 		padding: 1px 6px;
 		border: 1px solid var(--danger);
 		color: var(--danger);
 		overflow-wrap: anywhere;
+	}
+
+	.lobby-save-missing-id {
+		font-weight: 700;
+	}
+
+	.lobby-save-missing-needs {
+		font-size: 0.68rem;
+		color: var(--text);
 	}
 
 	.lobby-save-actions {

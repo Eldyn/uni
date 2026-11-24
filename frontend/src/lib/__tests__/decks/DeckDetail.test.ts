@@ -78,8 +78,14 @@ function ok(deck: DeckRow) {
 	return Promise.resolve({ ok: true as const, data: deck });
 }
 
-function fail(code: string, detail = "", status = 400) {
-	return Promise.resolve({ ok: false as const, code, detail, status });
+function fail(code: string, detail = "", status = 400, missingMods?: string[]) {
+	return Promise.resolve({
+		ok: false as const,
+		code,
+		detail,
+		status,
+		...(missingMods === undefined ? {} : { missing_mods: missingMods })
+	});
 }
 
 describe("DeckDetail", () => {
@@ -170,7 +176,21 @@ describe("DeckDetail", () => {
 			)
 		).toBeInTheDocument();
 		expect(screen.getByText("draw_stacking")).toBeInTheDocument();
+		expect(screen.getAllByText("needs this mod")).toHaveLength(2);
 		expect(screen.getByRole("button", { name: "Copy deck" })).toBeDisabled();
+	});
+
+	it("chips every missing id of a refused copy", async () => {
+		store.getDeck.mockReturnValue(ok(DECK));
+		store.copyDeck.mockReturnValue(fail("missing_mods", "", 403, ["seven_zero", "draw_stacking"]));
+		render(DeckDetail, props());
+		await waitFor(() => expect(screen.getByText("Chaos Classic")).toBeInTheDocument());
+
+		await fireEvent.click(screen.getByRole("button", { name: "Copy deck" }));
+
+		await waitFor(() => expect(screen.getAllByText("needs this mod")).toHaveLength(2));
+		expect(screen.getAllByText("seven_zero").length).toBeGreaterThan(0);
+		expect(screen.getByText("draw_stacking")).toBeInTheDocument();
 	});
 
 	it("shows the owner actions only on an owned deck", async () => {

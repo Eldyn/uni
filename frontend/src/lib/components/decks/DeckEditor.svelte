@@ -541,7 +541,10 @@
 					</p>
 					<ul class="deck-missing-list">
 						{#each missing as modId (modId)}
-							<li class="deck-missing pixel-bordered">{modId}</li>
+							<li class="deck-missing pixel-bordered">
+								<span class="deck-missing-id">{modId}</span>
+								<span class="deck-missing-needs">{m.decks_missing_mods_needs({}, { locale })}</span>
+							</li>
 						{/each}
 					</ul>
 				</section>
@@ -678,7 +681,12 @@
 					{#if saveFailure.missing_mods && saveFailure.missing_mods.length > 0}
 						<ul class="deck-missing-list">
 							{#each saveFailure.missing_mods as modId (modId)}
-								<li class="deck-missing pixel-bordered">{modId}</li>
+								<li class="deck-missing pixel-bordered">
+									<span class="deck-missing-id">{modId}</span>
+									<span class="deck-missing-needs"
+										>{m.decks_missing_mods_needs({}, { locale })}</span
+									>
+								</li>
 							{/each}
 						</ul>
 					{/if}
@@ -897,6 +905,9 @@
 	}
 
 	.deck-missing {
+		display: inline-flex;
+		flex-direction: column;
+		gap: 0.1rem;
 		padding: 1px calc(var(--space-2) + 2px);
 		font-family: var(--tiny);
 		font-size: var(--text-small);
@@ -904,6 +915,16 @@
 		--pc-border: var(--danger);
 		color: var(--danger);
 		overflow-wrap: anywhere;
+	}
+
+	.deck-missing-id {
+		font-weight: 700;
+	}
+
+	.deck-missing-needs {
+		font-size: 0.68rem;
+		letter-spacing: 0;
+		color: var(--text);
 	}
 
 	.deck-card-list,

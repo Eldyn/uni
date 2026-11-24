@@ -878,6 +878,7 @@
 	"decks_copy_of_value": "卡组 #{id}",
 	"decks_missing_mods_title": "缺少模组",
 	"decks_missing_mods_body": "此账号没有这些模组，因此无法使用或复制该卡组。",
+	"decks_missing_mods_needs": "需要此模组",
 	"decks_mods_available": "所有所需模组均可用。",
 	"decks_copy": "复制卡组",
 	"decks_copying": "正在复制…",

@@ -878,6 +878,7 @@
 	"decks_copy_of_value": "Deck #{id}",
 	"decks_missing_mods_title": "Missing mods",
 	"decks_missing_mods_body": "This account does not have these mods, so this deck cannot be used or copied.",
+	"decks_missing_mods_needs": "needs this mod",
 	"decks_mods_available": "Every required mod is available.",
 	"decks_copy": "Copy deck",
 	"decks_copying": "Copying…",

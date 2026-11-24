@@ -878,6 +878,7 @@
 	"decks_copy_of_value": "Mazzo #{id}",
 	"decks_missing_mods_title": "Mod mancanti",
 	"decks_missing_mods_body": "Questo account non ha questi mod, quindi il mazzo non può essere usato o copiato.",
+	"decks_missing_mods_needs": "richiede questo mod",
 	"decks_mods_available": "Tutti i mod richiesti sono disponibili.",
 	"decks_copy": "Copia mazzo",
 	"decks_copying": "Copia…",

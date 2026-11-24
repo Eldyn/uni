@@ -878,6 +878,7 @@
 	"decks_copy_of_value": "Deck #{id}",
 	"decks_missing_mods_title": "Fehlende Mods",
 	"decks_missing_mods_body": "Diesem Konto fehlen diese Mods, daher kann das Deck weder genutzt noch kopiert werden.",
+	"decks_missing_mods_needs": "braucht diesen Mod",
 	"decks_mods_available": "Alle benötigten Mods sind verfügbar.",
 	"decks_copy": "Deck kopieren",
 	"decks_copying": "Wird kopiert…",
