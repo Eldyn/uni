@@ -378,6 +378,31 @@ describe("StoreDecks", () => {
 		});
 	});
 
+	it("surfaces a 400 card-limit detail as invalid input", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(
+			jsonResponse(
+				{ error: "invalid_input", detail: "deck has 2000 cards; the limit is 1024" },
+				400
+			)
+		);
+
+		const result = await store.createDeck({
+			name: "Huge",
+			description: "",
+			visibility: "private",
+			base_deck: "uni:classic",
+			mods: ["uni"],
+			overrides: { cards: {}, settings: {} }
+		});
+
+		expect(result).toEqual({
+			ok: false,
+			code: "invalid_input",
+			detail: "deck has 2000 cards; the limit is 1024",
+			status: 400
+		});
+	});
+
 	it("keeps the missing mods of a refused create", async () => {
 		vi.mocked(fetch).mockResolvedValueOnce(
 			jsonResponse(

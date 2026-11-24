@@ -135,7 +135,7 @@ describe("DeckDetail", () => {
 		expect(screen.queryByText(/1024/)).not.toBeInTheDocument();
 	});
 
-	it("marks an over-limit total in the danger style", async () => {
+	it("warns when the deck is over the server card limit", async () => {
 		store.getDeck.mockReturnValue(ok(DECK));
 		store.loadSlots.mockReturnValue(
 			Promise.resolve({ ok: true as const, data: { ...SLOTS, card_limit: 20 } })
@@ -144,6 +144,9 @@ describe("DeckDetail", () => {
 
 		const usage = await screen.findByText("24 / 20 cards");
 		expect(usage).toHaveAttribute("data-over-limit", "true");
+		expect(screen.getByRole("alert")).toHaveTextContent(
+			"Over the 20-card limit. The server will refuse this deck."
+		);
 	});
 
 	it("renders a hidden or deleted deck as plain not found", async () => {

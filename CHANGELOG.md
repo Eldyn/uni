@@ -13,6 +13,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 - **Missing mod chips** — the deck detail, the deck editor and the lobby save dialog name each missing mod id on its own chip with a "needs this mod" line.
 - **Beta host sign-up** — a server started with UNI_BETA=1 lets players register and log in with a username only.
+- **Deck card limit** — the deck detail warns when a deck is over the `/decks/slots.card_limit` total, and the card count repeats that warning in its title. The server's 400 `invalid_input` answer stays the authority.
 - **Animated sprite sheets** — a `visual.sprite` can carry a `sheet` grid (`columns`, `rows`, `count`, `fps`, `loop`, named clips). The client draws one frame per entity with its own UV clock, so the shared image cache stays immutable. An invalid sheet falls back to the whole image.
 - **Live model and sprite clips** — `visual.model` and an outcome descriptor accept `animation_loop`, `animation_speed` and `animation_fade`, and a new `animate` beat step switches a model or sprite clip on a live entity with a crossfade. `once` holds the last frame; the step never blocks.
 - **Bomb flight proof** — the test Bomb emits `test:bomb_chosen` when its owner picks a seat. A presentation flies the bomb sprite along an arc to that seat, bursts particles and plays the new `boom` cue; the server then draws two. The IR gains `moveEntity` and `$payload.<field>` substitution inside step payloads.
