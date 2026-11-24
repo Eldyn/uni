@@ -1671,3 +1671,127 @@ TEST_CASE("economy: no statement lands inside a rolled back Buy") {
               == BuyStatus::kInsufficient);
     });
 }
+
+namespace {
+
+/**
+ * @brief Run `call` repeatedly while a second thread credits the bystander with
+ *        one single-statement transaction per iteration.
+ *
+ * A call whose BEGIN..COMMIT spans several worker tasks leaves a window where
+ * the bystander's own BEGIN fails, so every bystander credit must succeed and
+ * the balance must equal the credits that reported success.
+ */
+template <typename Call>
+void ExpectNoBystanderCreditRefused(EconomyService& economy, const std::string& bystander,
+                                    Call call) {
+    std::atomic<bool> finished{false};
+    std::atomic<int> credited{0};
+    std::atomic<int> refused{0};
+    std::thread bystander_writer([&] {
+        int sequence = 0;
+        while (!finished.load()) {
+            const bool ok = economy.Credit(bystander, 1, "match_base",
+                                           "window-" + std::to_string(sequence++), 1000);
+            (ok ? credited : refused).fetch_add(1);
+        }
+    });
+    // INFO: a loaded machine can starve the writer, so wait for one credit
+    //       before the calls start; the floor below then cannot race them.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (credited.load() == 0 && refused.load() == 0
+           && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    for (int index = 0; index < kContendedCalls; ++index) call(index);
+    finished.store(true);
+    bystander_writer.join();
+
+    CHECK(refused.load() == 0);
+    CHECK(credited.load() > 0);
+    const auto balance = economy.Balance(bystander);
+    REQUIRE(balance.has_value());
+    CHECK(*balance == credited.load());
+}
+
+}  // namespace
+
+TEST_CASE("economy: a Credit never lands inside GrantItem") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("window_grant");
+    const std::string bystander = Name("window_grant_bystander");
+    MakeUser(user);
+    MakeUser(bystander);
+
+    ExpectNoBystanderCreditRefused(economy, bystander, [&](int index) {
+        CHECK(economy.GrantItem(user, "uni:window_" + std::to_string(index), "reason", 1000));
+    });
+}
+
+TEST_CASE("economy: a Credit never lands inside AddWishlist") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("window_wish");
+    const std::string bystander = Name("window_wish_bystander");
+    MakeUser(user);
+    MakeUser(bystander);
+
+    ExpectNoBystanderCreditRefused(economy, bystander, [&](int) {
+        CHECK(economy.AddWishlist(user, "uni:hat_cap"));
+    });
+}
+
+TEST_CASE("economy: a Credit never lands inside SetCosmetic") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("window_cosmetic");
+    const std::string bystander = Name("window_cosmetic_bystander");
+    MakeUser(user);
+    MakeUser(bystander);
+    AddOwnership(user, "uni:card_face_midnight", "purchase", 0);
+
+    ExpectNoBystanderCreditRefused(economy, bystander, [&](int) {
+        CHECK(economy.SetCosmetic(user, "card_face", "uni:card_face_midnight"));
+    });
+}
+
+TEST_CASE("economy: a Buy never lands inside GrantItem") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("window_buy");
+    const std::string buyer = Name("window_buy_buyer");
+    MakeUser(user);
+    MakeUser(buyer);
+    REQUIRE(economy.Credit(buyer, kContendedCalls, "match_base", "fund", 1000));
+
+    std::atomic<bool> finished{false};
+    std::atomic<int> bought{0};
+    std::atomic<int> refused{0};
+    std::thread buyer_thread([&] {
+        int sequence = 0;
+        while (!finished.load()) {
+            const auto result = economy.Buy(buyer, "uni:nope", "buy-" + std::to_string(sequence++), 1000);
+            // INFO: an unknown item rolls back with kUnknownItem; kNoAccount is
+            //       what a BEGIN refused inside a foreign transaction maps to.
+            (result.status == BuyStatus::kNoAccount ? refused : bought).fetch_add(1);
+        }
+    });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (bought.load() == 0 && refused.load() == 0
+           && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    for (int index = 0; index < kContendedCalls; ++index) {
+        CHECK(economy.GrantItem(user, "uni:window_buy_" + std::to_string(index), "reason", 1000));
+    }
+    finished.store(true);
+    buyer_thread.join();
+
+    CHECK(refused.load() == 0);
+    CHECK(bought.load() > 0);
+}
