@@ -758,6 +758,51 @@ TEST_CASE("start: succeeds once every human member is ready") {
     CHECK(lp->session != nullptr);
 }
 
+TEST_CASE("availability: a dev-only official mod is usable on a dev server") {
+    namespace fs = std::filesystem;
+    LobbyFixture f{ProjectModsRoot()};
+    match::modload::ModSourceConfig config;
+    config.official_root = ProjectModsRoot();
+    config.stage_dir = fs::temp_directory_path() / "uni_lobby_dev_stage";
+    config.scratch_dir = fs::temp_directory_path() / "uni_lobby_dev_scratch";
+    auto source = std::make_shared<match::modload::ModSource>(
+        std::move(config), nullptr, nullptr);
+    f.lobby.SetModCache(std::make_shared<match::modload::ModCache>(source));
+
+    const std::vector<std::string> mods = f.lobby.OwnAvailableMods("alice");
+    // INFO: `test` has no shop rule set, so only the dev-content exception can
+    //       make it available; without it the seed deck that names it is dead.
+    CHECK(std::ranges::find(mods, "test") != mods.end());
+    CHECK(std::ranges::find(mods, "uni") != mods.end());
+}
+
+TEST_CASE("availability: a production server does not offer a dev-only mod") {
+    namespace fs = std::filesystem;
+    const char* saved = std::getenv("UNI_ENV");
+    const std::string restore = saved ? saved : "";
+    ::setenv("UNI_ENV", "production", 1);
+    struct Restore {
+        const std::string& value;
+        bool had;
+        ~Restore() {
+            if (had) ::setenv("UNI_ENV", value.c_str(), 1);
+            else ::unsetenv("UNI_ENV");
+        }
+    } restore_env{restore, saved != nullptr};
+
+    LobbyFixture f{ProjectModsRoot()};
+    match::modload::ModSourceConfig config;
+    config.official_root = ProjectModsRoot();
+    config.stage_dir = fs::temp_directory_path() / "uni_lobby_prod_stage";
+    config.scratch_dir = fs::temp_directory_path() / "uni_lobby_prod_scratch";
+    auto source = std::make_shared<match::modload::ModSource>(
+        std::move(config), nullptr, nullptr);
+    f.lobby.SetModCache(std::make_shared<match::modload::ModCache>(source));
+
+    const std::vector<std::string> mods = f.lobby.OwnAvailableMods("alice");
+    CHECK(std::ranges::find(mods, "test") == mods.end());
+}
+
 TEST_CASE("start: the match leases the staged set and reuses it") {
     namespace fs = std::filesystem;
     LobbyFixture f{ProjectModsRoot()};
