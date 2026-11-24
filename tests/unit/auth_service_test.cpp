@@ -250,6 +250,61 @@ TEST_CASE("Login: wrong password is rejected and does not leak the DB error path
     CHECK(session.error().code == Error::Code::kUnauthorised);
 }
 
+TEST_CASE("Login on the beta host: a username and password start a session") {
+    AuthFixture f;
+    BetaHostFlag beta;
+    AuthService svc;
+    REQUIRE(svc.Register("auth_test_Beta4", "", "hunter22").has_value());
+    auto session = svc.Login("AUTH_TEST_beta4", "hunter22", "127.0.0.1");
+    REQUIRE(session.has_value());
+    CHECK(session->username == "auth_test_Beta4");
+}
+
+TEST_CASE("Login on the beta host: a wrong password is rejected") {
+    AuthFixture f;
+    BetaHostFlag beta;
+    AuthService svc;
+    REQUIRE(svc.Register("auth_test_beta5", "", "hunter22").has_value());
+    auto session = svc.Login("auth_test_beta5", "wrong-password", "127.0.0.1");
+    REQUIRE_FALSE(session.has_value());
+    CHECK(session.error().code == Error::Code::kUnauthorised);
+    CHECK(session.error().message == "Invalid credentials");
+}
+
+TEST_CASE("Login on the beta host: the placeholder email shares the username throttle") {
+    AuthFixture f;
+    BetaHostFlag beta;
+    setenv("LOGIN_MAX_FAILS", "3", 1);
+    setenv("LOGIN_LOCKOUT_SEC", "300", 1);
+    AuthService svc;
+    REQUIRE(svc.Register("auth_test_beta7", "", "hunter22").has_value());
+    for (int i = 0; i < 2; ++i) {
+        (void)svc.Login("auth_test_beta7", "wrong-password", "10.0.0.7");
+    }
+    (void)svc.Login("auth_test_beta7@beta.invalid", "wrong-password", "10.0.0.7");
+    auto locked = svc.Login("auth_test_beta7", "hunter22", "10.0.0.7");
+    REQUIRE_FALSE(locked.has_value());
+    CHECK(locked.error().code == Error::Code::kTooManyRequests);
+}
+
+TEST_CASE("Login on the beta host: the email still works") {
+    AuthFixture f;
+    BetaHostFlag beta;
+    AuthService svc;
+    REQUIRE(svc.Register("auth_test_beta6", "", "hunter22").has_value());
+    CHECK(svc.Login("auth_test_beta6@beta.invalid", "hunter22", "127.0.0.1").has_value());
+}
+
+TEST_CASE("Login outside the beta host: a username is not an identifier") {
+    AuthFixture f;
+    AuthService svc;
+    REQUIRE(svc.Register("auth_test_plain2", "auth_test_plain2@example.com", "hunter22")
+                .has_value());
+    auto session = svc.Login("auth_test_plain2", "hunter22", "127.0.0.1");
+    REQUIRE_FALSE(session.has_value());
+    CHECK(session.error().code == Error::Code::kUnauthorised);
+}
+
 TEST_CASE("Login: unknown email is rejected the same way as a wrong password") {
     AuthFixture f;
     AuthService svc;

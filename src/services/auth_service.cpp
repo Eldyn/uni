@@ -113,6 +113,17 @@ bool IsEmailShaped(const std::string& email) {
     return domain.back() != '.';
 }
 
+constexpr char kAllowedUsername[] =
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
+
+constexpr std::string_view kPlaceholderEmailSuffix = "@beta.invalid";
+
+bool IsUsernameShaped(const std::string& username) {
+    return username.size() >= contract::kUsernameMin &&
+           username.size() <= contract::kUsernameMax &&
+           username.find_first_not_of(kAllowedUsername) == std::string::npos;
+}
+
 }  // namespace
 
 AuthService::AuthService(Database& db)
@@ -130,8 +141,6 @@ VoidResult AuthService::Register(const std::string& username, const std::string&
     // INFO: Charset allowlist matches the frontend's registration rule. Anything
     //       else (spaces, control chars, ANSI escapes) would be stored and later
     //       written into logs/labels.
-    static constexpr char kAllowedUsername[] =
-        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
     if (username.find_first_not_of(kAllowedUsername) != std::string::npos) {
         return std::unexpected(Error::InvalidInput(
             "Username can only contain letters, numbers, and underscores"));
@@ -148,7 +157,7 @@ VoidResult AuthService::Register(const std::string& username, const std::string&
     const bool open_signup = Env::Flag("UNI_BETA");
     std::string normalised_email;
     if (open_signup) {
-        normalised_email = lower_username + "@beta.invalid";
+        normalised_email = lower_username + std::string(kPlaceholderEmailSuffix);
     } else {
         if (email.empty()) {
             return std::unexpected(Error::InvalidInput("Email is required"));
@@ -230,9 +239,16 @@ Result<AuthSession> AuthService::Login(const std::string& email, const std::stri
     // INFO: Per-(email,ip) lockout, checked before any DB lookup or PBKDF2 so
     //       a locked-out attacker costs nothing. Per-IP keying avoids letting
     //       a third party lock a victim out by spamming their email.
-    const std::string normalised_email = NormaliseEmail(email);
-    if (!IsEmailShaped(normalised_email)) {
-        // INFO: Same answer as a wrong password: a malformed address is not
+    std::string normalised_email = NormaliseEmail(email);
+    const bool open_signup = Env::Flag("UNI_BETA");
+    if (open_signup && normalised_email.ends_with(kPlaceholderEmailSuffix)) {
+        // INFO: The placeholder address is the same account as the username.
+        //       One throttle key keeps the guess budget from doubling.
+        normalised_email.resize(normalised_email.size() - kPlaceholderEmailSuffix.size());
+    }
+    const bool by_username = open_signup && normalised_email.find('@') == std::string::npos;
+    if (by_username ? !IsUsernameShaped(normalised_email) : !IsEmailShaped(normalised_email)) {
+        // INFO: Same answer as a wrong password: a malformed identifier is not
         //       worth a separate code, and it must not reach the DB.
         return std::unexpected(Error::Unauthorised("Invalid credentials"));
     }
@@ -242,9 +258,12 @@ Result<AuthSession> AuthService::Login(const std::string& email, const std::stri
             "Too many failed attempts. Try again later."));
     }
 
-    auto row_result = db_.QueryOne(
-        "SELECT id, username, pass_hash, salt, token_version FROM users WHERE lower(email) = ?;",
-        {normalised_email});
+    const char* lookup_sql = by_username
+        ? "SELECT id, username, pass_hash, salt, token_version FROM users "
+          "WHERE lower(username) = ?;"
+        : "SELECT id, username, pass_hash, salt, token_version FROM users "
+          "WHERE lower(email) = ?;";
+    auto row_result = db_.QueryOne(lookup_sql, {normalised_email});
 
     if (!row_result) {
         Logger::Error("[Auth] DB error during login: " + row_result.error().message);
