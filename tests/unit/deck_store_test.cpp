@@ -430,6 +430,98 @@ TEST_CASE("list: filters by visibility, owner and query") {
     CHECK_FALSE(store.ListFor(kOwner, bad_visibility).has_value());
 }
 
+TEST_CASE("list: a page slices the filtered rows and the count ignores the slice") {
+    DeckFixture fixture;
+    DeckStore store;
+
+    for (int index = 0; index < 500; ++index) {
+        auto inserted = Database::Get().Exec(
+            "INSERT INTO user_decks (owner_user_id, name, description, visibility, "
+            "base_deck, mods, overrides, created_s, updated_s) "
+            "VALUES (?, ?, '', 'public', 'uni:classic', '[]', '{}', ?, ?);",
+            {kOwner, "page deck " + std::to_string(index), 1000 + index, 1000 + index});
+        REQUIRE(inserted.has_value());
+    }
+
+    DeckFilter page;
+    page.limit  = 50;
+    page.offset = 450;
+    const std::uint64_t statements_before = Database::Get().StatementsRunForTests();
+    auto rows = store.ListFor(kStranger, page);
+    auto total = store.CountFor(kStranger, page);
+    CHECK(Database::Get().StatementsRunForTests() - statements_before == 2);
+    REQUIRE(rows.has_value());
+    REQUIRE(rows->size() == 50);
+    CHECK(rows->front().name == "page deck 49");
+    CHECK(rows->back().name == "page deck 0");
+    CHECK(rows->front().owner_username == "deck_test_owner");
+
+    REQUIRE(total.has_value());
+    CHECK(*total == 500);
+
+    page.offset = 500;
+    auto past_end = store.ListFor(kStranger, page);
+    REQUIRE(past_end.has_value());
+    CHECK(past_end->empty());
+}
+
+TEST_CASE("list: scope separates own, friends and public decks") {
+    DeckFixture fixture;
+    DeckStore store;
+
+    DeckRow own_deck = MakeDeck("Scope Own");
+    DeckRow friends_deck = MakeDeck("Scope Friends");
+    friends_deck.visibility = "friends";
+    DeckRow public_deck = MakeDeck("Scope Public");
+    public_deck.visibility = "public";
+    REQUIRE(store.Create(kOwner, own_deck).has_value());
+    REQUIRE(store.Create(kOwner, friends_deck).has_value());
+    REQUIRE(store.Create(kOwner, public_deck).has_value());
+    InsertFriendship("deck_test_friend", "deck_test_owner", "accepted");
+
+    auto names_for = [&](int viewer, const std::string& scope) {
+        DeckFilter filter;
+        filter.scope = scope;
+        auto rows = store.ListFor(viewer, filter);
+        REQUIRE(rows.has_value());
+        auto total = store.CountFor(viewer, filter);
+        REQUIRE(total.has_value());
+        CHECK(*total == static_cast<int>(rows->size()));
+        std::vector<std::string> names;
+        for (const DeckRow& row : *rows) names.push_back(row.name);
+        return names;
+    };
+
+    CHECK(names_for(kOwner, "own").size() == 3);
+    CHECK(names_for(kOwner, "friends").empty());
+    CHECK(names_for(kFriend, "own").empty());
+    CHECK(names_for(kFriend, "friends") == std::vector<std::string>{"Scope Friends"});
+    CHECK(names_for(kFriend, "public") == std::vector<std::string>{"Scope Public"});
+    CHECK(names_for(kStranger, "friends").empty());
+}
+
+TEST_CASE("list: a bad page bound or scope is invalid input, never a clamp") {
+    DeckFixture fixture;
+    DeckStore store;
+
+    DeckFilter zero_limit;
+    zero_limit.limit = 0;
+    CHECK(store.ListFor(kOwner, zero_limit).error().code == Error::Code::kInvalidInput);
+
+    DeckFilter huge_limit;
+    huge_limit.limit = 101;
+    CHECK(store.ListFor(kOwner, huge_limit).error().code == Error::Code::kInvalidInput);
+
+    DeckFilter negative_offset;
+    negative_offset.offset = -1;
+    CHECK(store.ListFor(kOwner, negative_offset).error().code == Error::Code::kInvalidInput);
+    CHECK(store.CountFor(kOwner, negative_offset).error().code == Error::Code::kInvalidInput);
+
+    DeckFilter unknown_scope;
+    unknown_scope.scope = "everyone";
+    CHECK(store.ListFor(kOwner, unknown_scope).error().code == Error::Code::kInvalidInput);
+}
+
 TEST_CASE("get: Find sees a deck that Get hides") {
     DeckFixture fixture;
     DeckStore store;

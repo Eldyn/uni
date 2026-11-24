@@ -193,6 +193,12 @@ public:
     std::uint64_t StmtCacheHitsForTests() const;
 
     /**
+     * @brief Statements executed since process start (test metric).
+     * Counts every Exec, Query and QueryOne, cached or not; read from any thread.
+     */
+    std::uint64_t StatementsRunForTests() const;
+
+    /**
      * @brief Applies all pending schema migrations in version order.
      * @return VoidResult Error if any migration or version update fails.
      */
@@ -236,6 +242,7 @@ private:
     // there; db_mutex_ additionally serializes against Close()).
     std::unordered_map<std::string, sqlite3_stmt*> stmt_cache_;
     std::atomic<std::uint64_t> stmt_cache_hits_{0};
+    std::atomic<std::uint64_t> statements_run_{0};
 };
 
 /**

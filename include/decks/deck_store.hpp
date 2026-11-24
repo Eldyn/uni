@@ -97,16 +97,21 @@ struct DeckRow {
     std::optional<std::string> share_code;  /**< 8 chars, only via MintShareCode. */
     int                        created_s = 0;
     int                        updated_s = 0;
+    /** Filled by `ListFor` only; empty on every other read. */
+    std::string                owner_username;
 };
 
-/** @brief Filters of `DeckStore::ListFor`; every field is optional. */
+/** @brief Filters and page of `DeckStore::ListFor` and `CountFor`. */
 struct DeckFilter {
     /** Case-insensitive substring of the name or the description. */
     std::string                query;
+    /** `own`, `friends` or `public`: the browse tab the page belongs to. */
+    std::optional<std::string> scope;
     /** Only decks of this visibility. */
     std::optional<std::string> visibility;
     /** Only decks owned by this user id. */
     std::optional<int>         owner;
+    /** Page size, 1 to 100. */
     int                        limit  = 50;
     int                        offset = 0;
 };
@@ -156,9 +161,16 @@ public:
      */
     std::optional<DeckRow> Find(int deck_id) const;
 
-    /** @brief Own, friends' and public decks, after every filter. */
+    /**
+     * @brief One page of own, friends' and public decks, after every filter.
+     * @return `kInvalidInput` for a limit outside 1..100, a negative offset or
+     *         an unknown scope or visibility.
+     */
     Result<std::vector<DeckRow>> ListFor(int viewer_user_id,
                                          const DeckFilter& filter = {}) const;
+
+    /** @brief Rows matching every filter, ignoring `limit` and `offset`. */
+    Result<int> CountFor(int viewer_user_id, const DeckFilter& filter = {}) const;
 
     /** @brief Sets the visibility of an owned deck. */
     VoidResult SetVisibility(int owner_user_id, int deck_id,
