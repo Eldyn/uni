@@ -20,7 +20,11 @@ inline void ValidateBootConfigOrThrow() {
     if (mode == "live" && Env::Get("EMAIL_KEY", "").empty()) {
         throw std::runtime_error("[Config] EMAIL_MODE=live requires EMAIL_KEY");
     }
-    if (IsProductionEnvironment() && mode != "live") {
+    const bool beta_host = Env::Flag("UNI_BETA");
+    if (beta_host && mode == "live") {
+        throw std::runtime_error("[Config] UNI_BETA requires EMAIL_MODE=dev");
+    }
+    if (IsProductionEnvironment() && mode != "live" && !beta_host) {
         throw std::runtime_error("[Config] Production requires EMAIL_MODE=live");
     }
     const std::string publish_token = Env::Get("UNI_PUBLISH_TOKEN", "");

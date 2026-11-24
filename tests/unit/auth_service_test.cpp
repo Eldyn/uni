@@ -22,6 +22,11 @@ void CleanupTestRows() {
     REQUIRE(result.has_value());
 }
 
+struct BetaHostFlag {
+    BetaHostFlag() { setenv("UNI_BETA", "1", 1); }
+    ~BetaHostFlag() { unsetenv("UNI_BETA"); }
+};
+
 struct AuthFixture {
     AuthFixture() {
         REQUIRE(Database::Get().RunMigrations().has_value());
@@ -88,6 +93,49 @@ TEST_CASE("Register: valid username/password succeeds") {
     AuthService svc;
     auto result = svc.Register("auth_test_alice", "auth_test_alice@example.com", "hunter22");
     CHECK(result.has_value());
+}
+
+TEST_CASE("Register on the beta host: a username and password are enough") {
+    AuthFixture f;
+    BetaHostFlag beta;
+    AuthService svc;
+    REQUIRE(svc.Register("auth_test_Beta1", "", "hunter22").has_value());
+    auto row = Database::Get().QueryOne(
+        "SELECT email FROM users WHERE username = 'auth_test_Beta1';");
+    REQUIRE(row.has_value());
+    REQUIRE(row->has_value());
+    CHECK(row->value().Get<std::string>("email") == "auth_test_beta1@beta.invalid");
+    CHECK(AuthService::IsFullMember("auth_test_Beta1"));
+}
+
+TEST_CASE("Register on the beta host: a taken username is a conflict") {
+    AuthFixture f;
+    BetaHostFlag beta;
+    AuthService svc;
+    REQUIRE(svc.Register("auth_test_beta2", "", "hunter22").has_value());
+    auto result = svc.Register("AUTH_TEST_BETA2", "", "hunter22");
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().code == Error::Code::kConflict);
+}
+
+TEST_CASE("Register on the beta host: the username rules still apply") {
+    AuthFixture f;
+    BetaHostFlag beta;
+    AuthService svc;
+    CHECK_FALSE(svc.Register("ab", "", "hunter22").has_value());
+    CHECK_FALSE(svc.Register("auth_test_beta3", "", "short").has_value());
+    CHECK_FALSE(svc.Register("bot_auth_test", "", "hunter22").has_value());
+}
+
+TEST_CASE("Register outside the beta host: a member needs a verified email") {
+    AuthFixture f;
+    AuthService svc;
+    auto result = svc.Register("auth_test_plain", "", "hunter22");
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().message == "Email is required");
+    REQUIRE(svc.Register("auth_test_plain", "auth_test_plain@example.com", "hunter22")
+                .has_value());
+    CHECK_FALSE(AuthService::IsFullMember("auth_test_plain"));
 }
 
 TEST_CASE("Register: rejects empty email") {
@@ -198,6 +246,61 @@ TEST_CASE("Login: wrong password is rejected and does not leak the DB error path
     REQUIRE(svc.Register("auth_test_frank", "auth_test_frank@example.com", "hunter22").has_value());
 
     auto session = svc.Login("auth_test_frank@example.com", "wrong-password", "127.0.0.1");
+    REQUIRE_FALSE(session.has_value());
+    CHECK(session.error().code == Error::Code::kUnauthorised);
+}
+
+TEST_CASE("Login on the beta host: a username and password start a session") {
+    AuthFixture f;
+    BetaHostFlag beta;
+    AuthService svc;
+    REQUIRE(svc.Register("auth_test_Beta4", "", "hunter22").has_value());
+    auto session = svc.Login("AUTH_TEST_beta4", "hunter22", "127.0.0.1");
+    REQUIRE(session.has_value());
+    CHECK(session->username == "auth_test_Beta4");
+}
+
+TEST_CASE("Login on the beta host: a wrong password is rejected") {
+    AuthFixture f;
+    BetaHostFlag beta;
+    AuthService svc;
+    REQUIRE(svc.Register("auth_test_beta5", "", "hunter22").has_value());
+    auto session = svc.Login("auth_test_beta5", "wrong-password", "127.0.0.1");
+    REQUIRE_FALSE(session.has_value());
+    CHECK(session.error().code == Error::Code::kUnauthorised);
+    CHECK(session.error().message == "Invalid credentials");
+}
+
+TEST_CASE("Login on the beta host: the placeholder email shares the username throttle") {
+    AuthFixture f;
+    BetaHostFlag beta;
+    setenv("LOGIN_MAX_FAILS", "3", 1);
+    setenv("LOGIN_LOCKOUT_SEC", "300", 1);
+    AuthService svc;
+    REQUIRE(svc.Register("auth_test_beta7", "", "hunter22").has_value());
+    for (int i = 0; i < 2; ++i) {
+        (void)svc.Login("auth_test_beta7", "wrong-password", "10.0.0.7");
+    }
+    (void)svc.Login("auth_test_beta7@beta.invalid", "wrong-password", "10.0.0.7");
+    auto locked = svc.Login("auth_test_beta7", "hunter22", "10.0.0.7");
+    REQUIRE_FALSE(locked.has_value());
+    CHECK(locked.error().code == Error::Code::kTooManyRequests);
+}
+
+TEST_CASE("Login on the beta host: the email still works") {
+    AuthFixture f;
+    BetaHostFlag beta;
+    AuthService svc;
+    REQUIRE(svc.Register("auth_test_beta6", "", "hunter22").has_value());
+    CHECK(svc.Login("auth_test_beta6@beta.invalid", "hunter22", "127.0.0.1").has_value());
+}
+
+TEST_CASE("Login outside the beta host: a username is not an identifier") {
+    AuthFixture f;
+    AuthService svc;
+    REQUIRE(svc.Register("auth_test_plain2", "auth_test_plain2@example.com", "hunter22")
+                .has_value());
+    auto session = svc.Login("auth_test_plain2", "hunter22", "127.0.0.1");
     REQUIRE_FALSE(session.has_value());
     CHECK(session.error().code == Error::Code::kUnauthorised);
 }

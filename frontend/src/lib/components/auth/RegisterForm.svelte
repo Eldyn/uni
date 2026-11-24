@@ -56,6 +56,11 @@
 			return;
 		}
 
+		if (storeAuth.openSignup) {
+			onRegisterSuccess?.();
+			return;
+		}
+
 		registeredEmail = form.email;
 		step = "verify";
 		await storeVerify.requestCode();
@@ -75,17 +80,19 @@
 			autocomplete="username"
 		/>
 
-		<FormInput
-			id="register-email"
-			type="email"
-			label={m.auth_email_label({}, { locale: storeI18n.locale })}
-			bind:value={form.email}
-			error={errors.email}
-			placeholder={m.auth_email_placeholder({}, { locale: storeI18n.locale })}
-			disabled={storeAuth.isLoading}
-			name="email"
-			autocomplete="email"
-		/>
+		{#if !storeAuth.openSignup}
+			<FormInput
+				id="register-email"
+				type="email"
+				label={m.auth_email_label({}, { locale: storeI18n.locale })}
+				bind:value={form.email}
+				error={errors.email}
+				placeholder={m.auth_email_placeholder({}, { locale: storeI18n.locale })}
+				disabled={storeAuth.isLoading}
+				name="email"
+				autocomplete="email"
+			/>
+		{/if}
 
 		<FormInput
 			id="register-password"

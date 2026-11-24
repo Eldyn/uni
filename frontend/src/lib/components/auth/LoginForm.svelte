@@ -34,13 +34,17 @@
 <form onsubmit={handleSubmit} class="auth-form">
 	<FormInput
 		id="login-email"
-		label={m.auth_email_label({}, { locale: storeI18n.locale })}
+		label={storeAuth.openSignup
+			? m.auth_username_label({}, { locale: storeI18n.locale })
+			: m.auth_email_label({}, { locale: storeI18n.locale })}
 		bind:value={email}
 		error={emailError}
-		placeholder={m.auth_email_placeholder({}, { locale: storeI18n.locale })}
+		placeholder={storeAuth.openSignup
+			? m.auth_username_placeholder({}, { locale: storeI18n.locale })
+			: m.auth_email_placeholder({}, { locale: storeI18n.locale })}
 		disabled={storeAuth.isLoading}
-		name="email"
-		autocomplete="email"
+		name={storeAuth.openSignup ? "username" : "email"}
+		autocomplete={storeAuth.openSignup ? "username" : "email"}
 	/>
 
 	<FormInput

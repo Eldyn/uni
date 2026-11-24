@@ -1,6 +1,23 @@
 #include <doctest/doctest.h>
 #include <common/boot_config.hpp>
+#include <common/env.hpp>
 #include <cstdlib>
+
+TEST_SUITE("Env") {
+TEST_CASE("Flag returns true only for \"1\"") {
+    setenv("UNI_TEST_FLAG", "1", 1);
+    CHECK(Env::Flag("UNI_TEST_FLAG"));
+    setenv("UNI_TEST_FLAG", "true", 1);
+    CHECK_FALSE(Env::Flag("UNI_TEST_FLAG"));
+    setenv("UNI_TEST_FLAG", "0", 1);
+    CHECK_FALSE(Env::Flag("UNI_TEST_FLAG"));
+    unsetenv("UNI_TEST_FLAG");
+}
+TEST_CASE("Flag returns false when unset") {
+    unsetenv("UNI_TEST_FLAG");
+    CHECK_FALSE(Env::Flag("UNI_TEST_FLAG"));
+}
+}  // TEST_SUITE
 
 TEST_SUITE("BootConfig") {
 TEST_CASE("rejects a short JWT secret") {
@@ -34,6 +51,31 @@ TEST_CASE("rejects production without live email") {
     setenv("EMAIL_MODE", "dev", 1);
     setenv("UNI_ENV", "production", 1);
     CHECK_THROWS_AS(ValidateBootConfigOrThrow(), std::runtime_error);
+    unsetenv("UNI_ENV");
+}
+TEST_CASE("accepts production with dev email only on the beta host") {
+    setenv("JWT_SECRET", std::string(32, 'a').c_str(), 1);
+    setenv("PASSWORD_PEPPER", "pepper", 1);
+    setenv("EMAIL_MODE", "dev", 1);
+    setenv("UNI_ENV", "production", 1);
+    unsetenv("UNI_BETA");
+    CHECK_THROWS_AS(ValidateBootConfigOrThrow(), std::runtime_error);
+    setenv("UNI_BETA", "1", 1);
+    CHECK_NOTHROW(ValidateBootConfigOrThrow());
+    unsetenv("UNI_BETA");
+    unsetenv("UNI_ENV");
+}
+TEST_CASE("rejects the beta host with live email") {
+    setenv("JWT_SECRET", std::string(32, 'a').c_str(), 1);
+    setenv("PASSWORD_PEPPER", "pepper", 1);
+    setenv("EMAIL_MODE", "live", 1);
+    setenv("EMAIL_KEY", "key", 1);
+    setenv("UNI_BETA", "1", 1);
+    unsetenv("UNI_ENV");
+    CHECK_THROWS_AS(ValidateBootConfigOrThrow(), std::runtime_error);
+    setenv("UNI_ENV", "production", 1);
+    CHECK_THROWS_AS(ValidateBootConfigOrThrow(), std::runtime_error);
+    unsetenv("UNI_BETA");
     unsetenv("UNI_ENV");
 }
 TEST_CASE("rejects production with a fixed random seed") {

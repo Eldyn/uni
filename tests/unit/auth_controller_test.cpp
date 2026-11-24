@@ -286,6 +286,16 @@ TestSession SimulateVerifiedSession(const std::string& username) {
     return session;
 }
 
+json SimulateGetJson(const std::string& path) {
+    std::string cmd = "curl -s -k https://127.0.0.1:" + std::to_string(kAuthTestPort) + path;
+    return json::parse(exec(cmd.c_str()), nullptr, false);
+}
+
+struct BetaHostFlag {
+    BetaHostFlag() { setenv("UNI_BETA", "1", 1); }
+    ~BetaHostFlag() { unsetenv("UNI_BETA"); }
+};
+
 }  // namespace
 
 TEST_CASE("Register response includes session cookies") {
@@ -296,6 +306,33 @@ TEST_CASE("Register response includes session cookies") {
     CHECK(response.headers.count("Set-Cookie") > 0);
     CHECK(response.body.contains("username"));
     CHECK(response.body["email_verified"] == false);
+}
+
+TEST_CASE("/auth/options reports closed sign-up by default") {
+    ScopedTestServer server;
+    unsetenv("UNI_BETA");
+    auto options = SimulateGetJson("/auth/options");
+    REQUIRE(options.contains("open_signup"));
+    CHECK(options["open_signup"] == false);
+}
+
+TEST_CASE("/auth/options reports open sign-up on the beta host") {
+    ScopedTestServer server;
+    BetaHostFlag beta;
+    auto options = SimulateGetJson("/auth/options");
+    REQUIRE(options.contains("open_signup"));
+    CHECK(options["open_signup"] == true);
+}
+
+TEST_CASE("Register on the beta host needs no email and returns a verified session") {
+    ScopedTestServer server;
+    BetaHostFlag beta;
+
+    auto response = SimulateRegister(server.port, "betauser1", "", "password123");
+    CHECK(response.status == 200);
+    CHECK(response.headers.count("Set-Cookie") > 0);
+    CHECK(response.body["username"] == "betauser1");
+    CHECK(response.body["email_verified"] == true);
 }
 
 TEST_CASE("/auth/me returns email_verified") {
