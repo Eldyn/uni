@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Enforces the commit message rules of AGENTS.md section 4: one subject line
+# of the form type(scope): summary, lowercase, no trailing period, no body, no
+# trailers, no spec, plan or task numbers.
+set -euo pipefail
+
+message_file="$1"
+mapfile -t lines < <(sed '/^# -\{10,\} >8/,$d' "$message_file" | grep -v '^#' |
+    grep -v '^(cherry picked from commit' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
+subject="${lines[0]:-}"
+
+fail() {
+    echo "commit-msg: $1" >&2
+    echo "  subject: $subject" >&2
+    exit 1
+}
+
+if [[ "$subject" =~ ^(fixup|squash|amend)!\  ]]; then exit 0; fi
+if [[ "$subject" =~ ^Revert\ \" ]]; then exit 0; fi
+if [[ "$subject" =~ ^Merge\  ]]; then fail "use merge(scope): what the topic delivers"; fi
+
+types='feat|fix|refactor|test|docs|style|chore|perf|release|merge'
+if ! [[ "$subject" =~ ^($types)(\([a-z0-9._/-]+\))?:\ [^[:space:]] ]]; then
+    fail "expected: type(scope): summary, with type one of ${types//|/ }"
+fi
+summary="${subject#*: }"
+if [[ "$summary" =~ ^[A-Z][a-z] ]]; then fail "start the summary in lowercase"; fi
+if [[ "$summary" =~ \.$ ]]; then fail "no trailing period"; fi
+if [ "${#subject}" -gt 72 ]; then fail "subject longer than 72 characters"; fi
+
+for line in "${lines[@]:1}"; do
+    if [ -n "$line" ]; then fail "subject only: no body, no Co-Authored-By, no attribution"; fi
+done
+
+if [[ "$subject" =~ (^|[^A-Za-z])(WP|SP|T)[0-9]+([^0-9]|$) ]] ||
+   [[ "$subject" =~ (^|[^a-z])(spec|plan|task|ticket|amendment)[\ -]?[0-9]+ ]]; then
+    fail "do not name a spec, plan, work package or task number"
+fi

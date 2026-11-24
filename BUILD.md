@@ -70,6 +70,27 @@ restart of the server itself.
 
 ---
 
+## 2a. New git worktree
+
+Run `scripts/worktree-setup.sh` once in a fresh worktree. It runs the Conan
+install, copies `cert.pem`, `key.pem` and `.env` from the main checkout (or
+creates a certificate), installs the frontend dependencies, generates the
+contract files, installs the git hooks (`.githooks/`) and configures CMake.
+
+`core.hooksPath` is shared by every worktree of the clone and points at
+`.githooks/` inside each worktree. A worktree or branch that has no `.githooks/`
+folder runs no hooks and prints no warning.
+
+The build copies `.env` next to `uni_server`. When that copy differs from the
+`.env` in the folder the server starts in, the server logs a warning at boot.
+Edit the `.env` at the repository root and rebuild.
+
+`GET /internal/config` with the header `X-Deploy-Token` returns the feature
+flags of a running server (Workshop on or off, email mode, open sign-up). It
+holds no secret value.
+
+---
+
 ## 3. Backend dependencies (Conan)
 
 ```bash

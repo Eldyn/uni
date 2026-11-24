@@ -1,6 +1,9 @@
 #include <doctest/doctest.h>
 #include <common/boot_config.hpp>
 #include <common/env.hpp>
+#include <common/runtime_config.hpp>
+#include <filesystem>
+#include <fstream>
 #include <cstdlib>
 
 TEST_SUITE("Env") {
@@ -12,6 +15,34 @@ TEST_CASE("Flag returns true only for \"1\"") {
     setenv("UNI_TEST_FLAG", "0", 1);
     CHECK_FALSE(Env::Flag("UNI_TEST_FLAG"));
     unsetenv("UNI_TEST_FLAG");
+}
+TEST_CASE("WarnOnDivergentEnvCopy warns only when two existing copies differ") {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "uni_env_copy_test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    std::ofstream(dir / "a.env") << "PORT=1\n";
+    std::ofstream(dir / "same.env") << "PORT=1\n";
+    std::ofstream(dir / "other.env") << "PORT=2\n";
+    CHECK_FALSE(Env::WarnOnDivergentEnvCopy(dir / "a.env", dir / "same.env"));
+    CHECK(Env::WarnOnDivergentEnvCopy(dir / "a.env", dir / "other.env"));
+    CHECK_FALSE(Env::WarnOnDivergentEnvCopy(dir / "a.env", dir / "missing.env"));
+    CHECK_FALSE(Env::WarnOnDivergentEnvCopy(dir / "a.env", dir / "a.env"));
+    fs::remove_all(dir);
+}
+TEST_CASE("runtime config reports the workshop switch without secret values") {
+    setenv("UNI_WORKSHOP_DIR", "/tmp/uni-workshop", 1);
+    unsetenv("WORKSHOP_BUNDLE_KEY");
+    auto config = BuildRuntimeConfig();
+    CHECK(config["workshop_dir_set"] == true);
+    CHECK(config["workshop_key_set"] == false);
+    CHECK(config["workshop_enabled"] == false);
+    setenv("WORKSHOP_BUNDLE_KEY", "super-secret-key-value", 1);
+    config = BuildRuntimeConfig();
+    CHECK(config["workshop_enabled"] == true);
+    CHECK(config.dump().find("super-secret-key-value") == std::string::npos);
+    unsetenv("UNI_WORKSHOP_DIR");
+    unsetenv("WORKSHOP_BUNDLE_KEY");
 }
 TEST_CASE("Flag returns false when unset") {
     unsetenv("UNI_TEST_FLAG");
