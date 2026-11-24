@@ -108,6 +108,16 @@ describe("StoreWorkshop", () => {
 			expect(store.available).toBe(false);
 		});
 
+		it("reads the named disabled answer as unavailable too", async () => {
+			vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ error: "disabled" }, 404));
+
+			const result = await store.listWorkshopMods();
+
+			expect(result).toMatchObject({ ok: false, code: "unavailable" });
+			expect(store.status).toBe("unavailable");
+			expect(store.available).toBe(false);
+		});
+
 		it("shows a guest 403 as the guest state", async () => {
 			vi.mocked(fetch).mockResolvedValueOnce(
 				jsonResponse({ error: "guest", detail: "a full account is required" }, 403)

@@ -347,7 +347,12 @@ export class StoreWorkshop implements SessionStore {
 		}
 
 		if (res.status === 404) {
-			// INFO: the feature-off answer has no body; a hidden mod has none either.
+			// INFO: a feature-off answer names itself; an older server sends no
+			//       body, and a hidden mod answers like a missing one.
+			if (body?.code === "disabled") {
+				this.#available = false;
+				return { ok: false, code: "unavailable", detail: body.detail, status: 404 };
+			}
 			if (body === null) {
 				if (this.#available === true) {
 					return { ok: false, code: "not_found", detail: "", status: 404 };
