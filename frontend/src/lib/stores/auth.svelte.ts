@@ -147,8 +147,10 @@ class StoreAuth {
 		const usernameResult = validateUsername(username);
 		if (!usernameResult.valid) errors.username = usernameResult.error;
 
-		const emailResult = validateEmail(email);
-		if (!emailResult.valid) errors.email = emailResult.error;
+		if (!this.openSignup) {
+			const emailResult = validateEmail(email);
+			if (!emailResult.valid) errors.email = emailResult.error;
+		}
 
 		const passwordResult = validatePassword(password);
 		if (!passwordResult.valid) errors.password = passwordResult.error;
@@ -164,7 +166,9 @@ class StoreAuth {
 			const res = await fetch("/auth/register", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ username, email, password })
+				body: JSON.stringify(
+					this.openSignup ? { username, password } : { username, email, password }
+				)
 			});
 
 			if (res.ok) {

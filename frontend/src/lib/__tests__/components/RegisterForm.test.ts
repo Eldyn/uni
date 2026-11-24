@@ -12,6 +12,7 @@ vi.mock("$utils/censor.svelte", () => ({
 vi.mock("$stores/auth.svelte", () => ({
 	storeAuth: {
 		isLoading: false,
+		openSignup: false,
 		register: vi.fn()
 	}
 }));
@@ -59,6 +60,7 @@ vi.mock("$lib/paraglide/messages.js", () => ({
 describe("RegisterForm", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		storeAuth.openSignup = false;
 		storeVerify.error = "";
 		storeVerify.isSending = false;
 		storeVerify.isConfirming = false;
@@ -79,6 +81,27 @@ describe("RegisterForm", () => {
 		const submitBtn = screen.getByRole("button", { name: /^register$/i });
 		await fireEvent.click(submitBtn);
 	}
+
+	it("hides the email field and skips verification when sign-up is open", async () => {
+		const onRegisterSuccess = vi.fn();
+		storeAuth.openSignup = true;
+		vi.mocked(storeAuth.register).mockResolvedValueOnce({});
+		render(RegisterForm, { props: { onRegisterSuccess } });
+		expect(screen.queryByLabelText(/email:/i)).not.toBeInTheDocument();
+
+		await fireEvent.input(screen.getByLabelText(/username:/i), { target: { value: "testuser" } });
+		await fireEvent.input(screen.getByLabelText(/^password:/i), {
+			target: { value: "password123" }
+		});
+		await fireEvent.input(screen.getByLabelText(/confirm password:/i), {
+			target: { value: "password123" }
+		});
+		await fireEvent.click(screen.getByRole("button", { name: /^register$/i }));
+
+		expect(screen.queryByTestId("verify-code-form")).not.toBeInTheDocument();
+		expect(storeVerify.requestCode).not.toHaveBeenCalled();
+		expect(onRegisterSuccess).toHaveBeenCalledTimes(1);
+	});
 
 	async function triggerVerifiedCallback() {
 		const boxes = screen.getAllByLabelText(/digit/i);
