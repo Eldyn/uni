@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Blocks staged comments that name a spec, plan, work package, review round or
+# an AI/user, and checks staged frontend files with prettier.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+if [ -f "$(git rev-parse --git-dir)/uni-verify-running" ]; then
+    echo "pre-commit: scripts/verify_merge.sh is running in this worktree; commit after it ends" >&2
+    exit 1
+fi
+if [ -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then exit 0; fi
+
+banned_comment='^\+\s*(//|/\*|\*\s|#\s)\s*.*(\bWP ?[0-9]+|\bT[0-9]+\b|\bamendment\b|superpowers|review round|\bClaude\b|\bAnthropic\b|\bAI (assistant|agent|generated)\b|\bthe user\b|\bwe\b)'
+
+status=0
+while IFS= read -r file; do
+    if git diff --cached -U0 -- "$file" | grep -nP "$banned_comment" >/tmp/uni-hook-hits.$$; then
+        echo "pre-commit: comment names a spec, work package, review round, AI or the user: $file" >&2
+        cat /tmp/uni-hook-hits.$$ >&2
+        status=1
+    fi
+done < <(git diff --cached --name-only --diff-filter=ACM -- \
+    '*.cpp' '*.hpp' '*.h' '*.ts' '*.svelte' '*.js' '*.mjs' '*.py' '*.sh' ':!.githooks')
+rm -f /tmp/uni-hook-hits.$$
+
+mapfile -t frontend_files < <(git diff --cached --name-only --diff-filter=ACM -- \
+    'frontend/src/*.ts' 'frontend/src/*.svelte' 'frontend/src/*.css' 'frontend/messages/*.json')
+if [ "${#frontend_files[@]}" -gt 0 ] && [ ! -x frontend/node_modules/.bin/prettier ]; then
+    echo "pre-commit: frontend/node_modules missing; skipping the prettier check" >&2
+elif [ "${#frontend_files[@]}" -gt 0 ]; then
+    relative=("${frontend_files[@]#frontend/}")
+    if ! (cd frontend && npx prettier --check "${relative[@]}" >/dev/null 2>&1); then
+        echo "pre-commit: prettier fails on staged files; run scripts/format_changed.sh" >&2
+        status=1
+    fi
+fi
+exit "$status"
