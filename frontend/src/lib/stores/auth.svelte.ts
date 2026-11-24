@@ -210,15 +210,21 @@ class StoreAuth {
 
 	/**
 	 * @brief Validates the credentials and attempts to log in to the server.
-	 * @param email Entered email.
+	 * @param email Entered email, or the username when sign-up is open.
 	 * @param password Entered password.
 	 * @returns {Promise<AuthFieldErrors>} Object with any errors (e.g. "Incorrect credentials").
 	 */
 	async login(email: string, password: string): Promise<AuthFieldErrors> {
 		const errors: AuthFieldErrors = {};
 
-		const emailResult = validateEmail(email);
-		if (!emailResult.valid) errors.email = emailResult.error;
+		if (this.openSignup) {
+			if (email.trim().length < 1) {
+				errors.email = m.auth_error_bad_credentials({}, { locale: storeI18n.locale });
+			}
+		} else {
+			const emailResult = validateEmail(email);
+			if (!emailResult.valid) errors.email = emailResult.error;
+		}
 		if (password.length < 1) errors.password = "Password is required.";
 		if (Object.keys(errors).length > 0) return errors;
 
@@ -229,7 +235,7 @@ class StoreAuth {
 				method: "POST",
 				credentials: "include",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ email, password })
+				body: JSON.stringify(this.openSignup ? { username: email, password } : { email, password })
 			});
 
 			if (res.ok) {

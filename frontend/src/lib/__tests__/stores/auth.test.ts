@@ -117,6 +117,25 @@ describe("auth store", () => {
 		storeAuth.openSignup = false;
 	});
 
+	it("logs in by username when sign-up is open", async () => {
+		storeAuth.openSignup = true;
+		vi.mocked(fetch).mockResolvedValueOnce(
+			new Response(JSON.stringify({ status: "ok", username: "betauser", email_verified: true }), {
+				status: 200
+			})
+		);
+
+		const result = await storeAuth.login("betauser", "password123");
+
+		expect(result).toEqual({});
+		const [, init] = vi.mocked(fetch).mock.calls[0];
+		expect(JSON.parse(String(init?.body))).toEqual({
+			username: "betauser",
+			password: "password123"
+		});
+		storeAuth.openSignup = false;
+	});
+
 	it("loadOptions keeps sign-up closed when the request fails, then opens it", async () => {
 		vi.mocked(fetch).mockRejectedValueOnce(new Error("offline"));
 		await storeAuth.loadOptions();
