@@ -3,7 +3,7 @@
     "uni:draw": {
       "id": "uni:draw",
       "title": "Pesca",
-      "description": "Prendi una o piu' carte dal [k=uni:draw_pile]mazzo di pesca[/k] e aggiungile alla tua mano.",
+      "description": "Prendi una o più carte dal [k=uni:draw_pile]mazzo di pesca[/k] e aggiungile alla tua mano.",
       "tags": [
         {
           "label": "Azione",
@@ -39,7 +39,7 @@
     "uni:wild": {
       "id": "uni:wild",
       "title": "Jolly",
-      "description": "Puo' essere giocato su qualsiasi carta. Il giocatore sceglie il [k=uni:color]colore[/k] attivo.",
+      "description": "Può essere giocato su qualsiasi carta. Il giocatore sceglie il [k=uni:color]colore[/k] attivo.",
       "tags": [
         {
           "label": "Azione",
@@ -51,7 +51,7 @@
     "uni:turn": {
       "id": "uni:turn",
       "title": "Turno",
-      "description": "L'opportunita' di un giocatore di [k=uni:play]giocare[/k] una carta valida o [k=uni:draw]pescare[/k].",
+      "description": "L'opportunità di un giocatore di [k=uni:play]giocare[/k] una carta valida o [k=uni:draw]pescare[/k].",
       "tags": [
         {
           "label": "Flusso",
@@ -116,7 +116,7 @@
     "uni:draw_stacking": {
       "id": "uni:draw_stacking",
       "title": "Accumulo di Pesca",
-      "description": "Accumula carte +2 o +4 per trasferire la penalita' di [k=uni:draw]pesca[/k] al giocatore successivo.",
+      "description": "Accumula carte +2 o +4 per trasferire la penalità di [k=uni:draw]pesca[/k] al giocatore successivo.",
       "tags": [
         {
           "label": "Regola",
