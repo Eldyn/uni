@@ -398,7 +398,14 @@ TEST_CASE("emit_event: the shipped test mod validates") {
     for (const auto& mod : loaded.mods) {
         if (mod.manifest.id != "test") continue;
         CHECK(validator.ValidateMod(mod).empty());
-        CHECK(mod.events.size() == 1);
+        bool has_apple = false;
+        bool has_bomb = false;
+        for (const auto& event : mod.events) {
+            has_apple = has_apple || event.event_id == "test:apple_eaten";
+            has_bomb = has_bomb || event.event_id == "test:bomb_chosen";
+        }
+        CHECK(has_apple);
+        CHECK(has_bomb);
     }
 }
 

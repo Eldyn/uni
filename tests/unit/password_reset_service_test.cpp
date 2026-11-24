@@ -154,6 +154,26 @@ TEST_CASE("Consume is single-use") {
     CHECK(second.error().code == Error::Code::kUnauthorised);
 }
 
+TEST_CASE("A reset revokes the tokens issued before it") {
+    ResetFixture f;
+    RegisterResetUser("reset_test_user6");
+    AuthService auth;
+    auto session = auth.Login("reset_test_user6@example.com", "hunter22", "10.0.0.1");
+    REQUIRE(session.has_value());
+    REQUIRE(AuthService::VerifyToken(session->token).has_value());
+
+    PasswordResetService svc;
+    auto issued = svc.IssueTokenForEmail("reset_test_user6@example.com");
+    REQUIRE(issued.has_value());
+    REQUIRE(svc.ConsumeToken(issued->plaintext_token, "newpassword2").has_value());
+
+    CHECK(!AuthService::VerifyToken(session->token).has_value());
+
+    auto fresh = auth.Login("reset_test_user6@example.com", "newpassword2", "10.0.0.1");
+    REQUIRE(fresh.has_value());
+    CHECK(AuthService::VerifyToken(fresh->token).has_value());
+}
+
 TEST_CASE("Consume sets the new password and marks the account verified") {
     ResetFixture f;
     RegisterResetUser("reset_test_user5");

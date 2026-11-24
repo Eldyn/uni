@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -1798,6 +1799,66 @@ TEST_CASE("modloader: a gltf with an external resource is rejected") {
     CHECK(result.mods.empty());
 }
 
+TEST_CASE("modloader: a valid shader asset is accepted") {
+    TempModsRoot tmp;
+    tmp.Write("artmod", "mod.json", kAssetManifest);
+    tmp.Write("artmod", "assets/glow/index.json",
+              R"({ "id": "glow",
+                   "slots": { "shader": [ { "tier": "high", "file": "glow.frag" } ] } })");
+    tmp.Write("artmod", "assets/glow/glow.frag",
+              "vec4 modFragment(vec2 uv, vec4 face) {\n"
+              "    return face;\n"
+              "}\n");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    REQUIRE(result.ok());
+    REQUIRE(result.mods.size() == 1);
+    REQUIRE(result.mods[0].assets.size() == 1);
+    REQUIRE(result.mods[0].assets[0].slots.size() == 1);
+    CHECK(result.mods[0].assets[0].slots[0].name == "shader");
+}
+
+TEST_CASE("modloader: a shader without the contract signature is rejected") {
+    TempModsRoot tmp;
+    tmp.Write("artmod", "mod.json", kAssetManifest);
+    tmp.Write("artmod", "assets/glow/index.json",
+              R"({ "id": "glow",
+                   "slots": { "shader": [ { "tier": "high", "file": "glow.frag" } ] } })");
+    tmp.Write("artmod", "assets/glow/glow.frag",
+              "vec4 notTheContract(vec2 uv, vec4 face) { return face; }");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.shader.syntax"));
+    CHECK(result.mods.empty());
+}
+
+TEST_CASE("modloader: a vertex shader extension is rejected") {
+    TempModsRoot tmp;
+    tmp.Write("artmod", "mod.json", kAssetManifest);
+    tmp.Write("artmod", "assets/glow/index.json",
+              R"({ "id": "glow",
+                   "slots": { "shader": [ { "tier": "high", "file": "glow.vert" } ] } })");
+    tmp.Write("artmod", "assets/glow/glow.vert", "void main() {}");
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.extension"));
+    CHECK(result.mods.empty());
+}
+
+TEST_CASE("modloader: a shader over 64 KiB is rejected") {
+    TempModsRoot tmp;
+    tmp.Write("artmod", "mod.json", kAssetManifest);
+    tmp.Write("artmod", "assets/glow/index.json",
+              R"({ "id": "glow",
+                   "slots": { "shader": [ { "tier": "high", "file": "glow.frag" } ] } })");
+    tmp.Write("artmod", "assets/glow/glow.frag",
+              std::string(64 * 1024 + 1, 'a'));
+
+    LoadResult result = ScanModsDirectory(tmp.root.string());
+    CHECK(HasCheck(result.errors, "asset.shader.size"));
+    CHECK(result.mods.empty());
+}
+
 TEST_CASE("modloader: an asset file over 1 MiB is rejected") {
     TempModsRoot tmp;
     WriteArtMod(tmp, kGoodBundle);
@@ -2206,4 +2267,26 @@ TEST_CASE("modloader: more than two channels is rejected") {
     const LoadResult result = ScanModsDirectory(tmp.root.string());
     CHECK(HasCheck(result.errors, "asset.sound.channels"));
     CHECK(result.mods.empty());
+}
+
+TEST_CASE("ScanOfficialModIds: reads manifests and skips a broken one") {
+    TempModsRoot tmp;
+    tmp.Write("alpha", "mod.json", R"({
+        "format_version": "1.0.0",
+        "mod": {
+            "identifier": "alpha",
+            "name": "Alpha",
+            "version": "1.0.0",
+            "description": "",
+            "author": "test",
+            "requires": []
+        }
+    })");
+    // INFO: a parse failure must not yield an id, or a broken official folder
+    //       would allow a Workshop bundle to claim that id.
+    tmp.Write("beta", "mod.json", "{ not json");
+    tmp.Write("orphan", "readme.txt", "no manifest here");
+
+    const std::set<std::string> ids = ScanOfficialModIds(tmp.root.string());
+    CHECK(ids == std::set<std::string>{"alpha"});
 }

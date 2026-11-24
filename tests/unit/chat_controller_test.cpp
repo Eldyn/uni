@@ -184,6 +184,23 @@ TEST_CASE("chat_send rejects empty and over-512-character messages") {
     }
 }
 
+TEST_CASE("chat_send rejects control and direction characters") {
+    ChatControllerFixture f;
+
+    f.Dispatch({{"action", "chat_send"}, {"channel", "global"}, {"message", "line\nbreak"}});
+    f.Dispatch({{"action", "chat_send"}, {"channel", "global"},
+                {"message", std::string("nul\0byte", 8)}});
+    // U+202E RIGHT-TO-LEFT OVERRIDE, the classic file-name spoof.
+    f.Dispatch({{"action", "chat_send"}, {"channel", "global"},
+                {"message", std::string("evil \xE2\x80\xAE.txt")}});
+
+    auto frames = f.broadcaster.FramesFor(f.sock);
+    REQUIRE(frames.size() == 3);
+    for (const auto& frame : frames) {
+        CHECK(json::parse(frame.payload)["code"] == "invalid_payload");
+    }
+}
+
 TEST_CASE("missing target field yields an invalid_payload error, not a crash") {
     ChatControllerFixture f;
 

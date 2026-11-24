@@ -12,6 +12,7 @@
 	import LobbyCard from "./LobbyCard.svelte";
 	import LobbyCreateForm from "./LobbyCreateForm.svelte";
 	import LobbyJoinForm from "./LobbyJoinForm.svelte";
+	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 
 	import type { SortKey } from "$lib/data/lobbyCatalogs";
 	import { DECKS } from "$lib/data/lobbyCatalogs";
@@ -180,15 +181,8 @@
 
 <svelte:window bind:innerWidth={winW} bind:innerHeight={winH} />
 
-<div
-	class="flex h-full w-full flex-col overflow-x-hidden bg-cover bg-center"
-	style="
-        background-image: url('/assets/bg_full.png');
-        background-position: center 62%;
-	    image-rendering: pixelated;
-	    image-rendering: crisp-edges;
-        "
->
+<div class="relative flex h-full w-full flex-col overflow-x-hidden">
+	<ShopBackdrop dim={0.3} />
 	<BrowseToolbar
 		bind:nameQuery
 		bind:quickOpenOnly

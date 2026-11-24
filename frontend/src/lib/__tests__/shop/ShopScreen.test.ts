@@ -147,6 +147,18 @@ const BACKDROP_MIDNIGHT: CatalogueItem = {
 	price: 300
 };
 
+/** A table cosmetic: the Game and Art modes are its picker. */
+const CARD_FACE: CatalogueItem = {
+	id: "uni:card_face_neon",
+	slot: "card_face",
+	name: "Neon",
+	asset: { kind: "still", path: "cards/skins/neon", bob: [[0, 0]] },
+	regions: 0,
+	tint: "none",
+	rarity: "rare",
+	price: 300
+};
+
 const BACKDROP_DUSK_SKY: CatalogueItem = {
 	...BACKDROP_MIDNIGHT,
 	id: "uni:backdrop_dusk_sky",
@@ -1998,6 +2010,15 @@ describe("ShopScreen nav context", () => {
 		expect(screen.getByRole("heading", { level: 2, name: "Sale" })).toBeInTheDocument();
 	});
 
+	it("lifts the pane above the shell bar while a preview is fullscreen", () => {
+		// INFO: the pane is its own stacking context, so a fullscreen overlay's
+		// higher z-index is still capped under the shell top bar and its close
+		// control cannot be reached. The pane lifts only while one is open.
+		expect(shopSource).toMatch(
+			/\.shop-screen:has\(:global\(\.is-fullscreen\)\)\s+\.shop-main\s*\{[^}]*z-index:\s*300/
+		);
+	});
+
 	it("clears the nav context on unmount", () => {
 		const { unmount } = render(ShopScreen);
 		flushSync();
@@ -2111,6 +2132,70 @@ describe("ShopScreen search", () => {
 		expect(screen.getByRole("heading", { level: 2, name: "Rules" })).toBeInTheDocument();
 		expect(cardIds(container)).toEqual([RULE_ITEM.id]);
 		await vi.waitFor(() => expect(document.activeElement).toBe(cardFor(container, RULE_ITEM.id)));
+	});
+
+	it("opens an avatar item from a filtered grid with its preview-mode picker", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		setFeed("popular");
+
+		await fireEvent.click(cardFor(container, "uni:hat_cap"));
+
+		const group = within(itemView(container)).getByRole("radiogroup", { name: "Preview mode" });
+		expect(group).toBeInTheDocument();
+		expect(
+			within(group)
+				.getAllByRole("radio")
+				.map((radio) => radio.textContent?.trim())
+		).toEqual(["Isolated", "On me"]);
+	});
+
+	it("opens an avatar item from a search result with its preview-mode picker", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await openSearch();
+		await search("cap");
+
+		await fireEvent.click(searchDialog().querySelector('[data-item-id="uni:hat_cap"]')!);
+
+		const group = within(itemView(container)).getByRole("radiogroup", { name: "Preview mode" });
+		expect(group).toBeInTheDocument();
+		expect(within(group).getByRole("radio", { name: "On me" })).toBeInTheDocument();
+	});
+
+	it("keeps the Game and Art picker on a table cosmetic in a filtered grid", async () => {
+		const base = fixture();
+		setCatalogueForTest({ ...base, items: [...base.items, CARD_FACE] });
+		const { container } = render(ShopScreen);
+		flushSync();
+		setFeed("popular");
+
+		await fireEvent.click(cardFor(container, CARD_FACE.id));
+
+		const group = within(itemView(container)).getByRole("radiogroup", { name: "Preview mode" });
+		expect(
+			within(group)
+				.getAllByRole("radio")
+				.map((radio) => radio.textContent?.trim())
+		).toEqual(["Game", "Art"]);
+		// INFO: without a runnable game preview the view still opens on the art.
+		expect(within(group).getByRole("radio", { name: "Art" })).toHaveAttribute(
+			"aria-checked",
+			"true"
+		);
+		expect(itemView(container).querySelector(".item-stage")?.getAttribute("data-mode")).toBe(
+			"poster"
+		);
+	});
+
+	it("keeps one mode, so no picker, for a set in the Avatar grid", async () => {
+		const { container } = render(ShopScreen);
+		flushSync();
+		await fireEvent.click(typeTile(container, "avatar"));
+
+		await fireEvent.click(cardFor(container, "uni:set_suit"));
+
+		expect(within(itemView(container)).queryByRole("radiogroup")).toBeNull();
 	});
 
 	it("closes on Escape and leaves the feed as it was", async () => {

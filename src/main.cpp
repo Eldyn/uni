@@ -3,6 +3,7 @@
 #include <common/boot_config.hpp>
 #include <common/env.hpp>
 #include <common/http.hpp>
+#include <common/mod_access.hpp>
 #include <common/ws.hpp>
 #include <content/content_boot.hpp>
 #include <content/content_store.hpp>
@@ -10,6 +11,7 @@
 #include <common/email_sender.hpp>
 #include <controllers/auth_controller.hpp>
 #include <controllers/avatar_controller.hpp>
+#include <controllers/deck_controller.hpp>
 #include <controllers/economy_controller.hpp>
 #include <controllers/password_reset_controller.hpp>
 #include <controllers/chat_controller.hpp>
@@ -18,9 +20,18 @@
 #include <controllers/lobby_controller.hpp>
 #include <controllers/match_controller.hpp>
 #include <controllers/stats_controller.hpp>
+#include <controllers/workshop_controller.hpp>
+#include <common/crypto.hpp>
 #include <database.hpp>
+#include <decks/deck_store.hpp>
+#include <match/modload/mod_loader.hpp>
+#include <match/modload/mod_source.hpp>
+#include <workshop/object_store.hpp>
+#include <workshop/workshop_store.hpp>
 #include <economy/economy_service.hpp>
 #include <logger.hpp>
+#include <match/modload/base_mod.hpp>
+#include <match/modload/semantic_validator.hpp>
 #include <nlohmann/json.hpp>
 #include <nlohmann/json_fwd.hpp>
 #include <transport/presence_registry.hpp>
@@ -28,7 +39,12 @@
 
 #include <filesystem>
 #include <iostream>
+#include <memory>
+#include <optional>
+#include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 // Mirrors the UNI_HAS_LIBCURL switch in src/common/email_sender.cpp: only
 // uni_server links libcurl (BrevoEmailSender), so curl_global_init/cleanup
@@ -100,10 +116,55 @@ int main(int argc, char** argv) {
         //       database-backed ownership the loadout rules and the shop use.
         uni::economy::EconomyService economy(Database::Get(),
                                              uni::avatar::Catalogue::Instance());
+        // INFO: the deck store lives for the whole server so the deck routes
+        //       and the lobby share one connection and one slot view.
+        uni::decks::DeckStore deck_store;
+        // INFO: the Workshop stays inert until both env vars are set. The
+        //       stores, the source and the cache are declared before the
+        //       lobby so they outlive every lobby lease at shutdown.
+        std::optional<workshop::WorkshopStore> workshop_store;
+        std::optional<workshop::WorkshopObjectStore> workshop_objects;
+        std::optional<WorkshopController> workshop_controller;
+        std::shared_ptr<match::modload::ModCache> mod_cache;
+        if (!Env::Get("UNI_WORKSHOP_DIR", "").empty() &&
+            !Env::Get("WORKSHOP_BUNDLE_KEY", "").empty()) {
+            // INFO: the store only needs the official ids to refuse a
+            //       colliding bundle, so read the manifests and skip the full
+            //       scan (schema parse and asset hash of every mod) at boot.
+            std::set<std::string> official_ids =
+                match::modload::ScanOfficialModIds(
+                    Env::Get("UNI_MODS_DIR", "mods"));
+            const std::string workshop_dir =
+                Env::Get("UNI_WORKSHOP_DIR", "workshop");
+            workshop_objects.emplace(
+                std::filesystem::path(workshop_dir),
+                Crypto::LoadKeyFromEnv("WORKSHOP_BUNDLE_KEY"));
+            workshop_store.emplace(Database::Get(), std::move(official_ids));
+            workshop_controller.emplace(server.GetHTTPRouter(), Database::Get(),
+                                        *workshop_store, *workshop_objects);
+            match::modload::ModSourceConfig source_config;
+            source_config.official_root = Env::Get("UNI_MODS_DIR", "mods");
+            source_config.stage_dir = Env::Get(
+                "UNI_WORKSHOP_STAGE_DIR", workshop_dir + "/staging");
+            source_config.stage_cap_bytes =
+                static_cast<std::size_t>(
+                    Env::GetInt("UNI_WORKSHOP_STAGE_MB", 512))
+                * 1024 * 1024;
+            mod_cache = std::make_shared<match::modload::ModCache>(
+                std::make_shared<match::modload::ModSource>(
+                    std::move(source_config), &*workshop_store,
+                    &*workshop_objects));
+            workshop_controller->on_write = [cache = mod_cache] {
+                cache->BumpGeneration();
+            };
+            Logger::Info("[Workshop] routes enabled");
+        }
         LobbyController  lobby(server.GetActionRouter(), server.GetBroadcaster(),
                                server.GetTimerService(), presence,
                                &server.GetHTTPRouter());
         lobby.SetEconomyService(&economy);
+        lobby.SetModCache(mod_cache);
+        lobby.SetDeckStore(&deck_store);
         ChatController   chat(server.GetActionRouter(), server.GetBroadcaster(), presence, -1,
                               ChatController::kUnsetHistoryLimit, &lobby);
 
@@ -124,6 +185,22 @@ int main(int argc, char** argv) {
         stats.SetOnlineCountProvider([&presence] { return presence.OnlineCount(); });
         AvatarController avatar(server.GetHTTPRouter(),
                                 uni::avatar::Catalogue::Instance(), economy);
+        // INFO: the deck routes resolve availability per caller (official,
+        //       owned, Workshop visible to that user) and stage only what the
+        //       deck names. A lobby save reads the lobby's own configuration.
+        DeckController decks(
+            server.GetHTTPRouter(), deck_store,
+            [&lobby](const std::string& username) {
+                return lobby.OwnAvailableMods(username);
+            },
+            [&lobby](const std::string& username,
+                     const std::vector<std::string>& required) {
+                return lobby.StagedModsFor(username, required);
+            });
+        decks.SetLobbyDeckProvider(
+            [&lobby](int lobby_id, const std::string& username) {
+                return lobby.LobbyDeckFor(lobby_id, username);
+            });
         // INFO: A saved loadout reaches the saver's room as `loadout_changed`;
         //       the controller resolves the room and no-ops when there is none.
         avatar.on_saved = [&lobby](const std::string& username,
@@ -140,6 +217,13 @@ int main(int argc, char** argv) {
         MatchController  game(server.GetActionRouter(), server.GetBroadcaster(),
                               server.GetTimerService(), lobby);
         FriendController friends(server.GetActionRouter(), server.GetBroadcaster(), presence);
+        // INFO: a friendship change flips friends-only Workshop visibility, so
+        //       the cached registry view must be rebuilt.
+        if (mod_cache) {
+            friends.on_write = [cache = mod_cache] {
+                cache->BumpGeneration();
+            };
+        }
 
         // INFO: Logging Middleware (Debug-level: enable with LOG_LEVEL=debug)
         const bool trust_proxy = (Env::Get("TRUST_PROXY", "0") != "0");

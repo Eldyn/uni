@@ -1,15 +1,164 @@
+<!-- The Decks screen: browse, one deck, the shared-by-code view and the create
+     and edit editor. It owns the list and slot loads; the detail and editor
+     own their own deck requests. -->
 <script lang="ts">
-	import { storeNavigation } from "$stores/navigation.svelte";
-	import { storeI18n } from "$stores/i18n.svelte";
-	import * as m from "$lib/paraglide/messages.js";
+	import { onMount } from "svelte";
+	import { storeAuth } from "$stores/auth.svelte";
+	import { storeShop } from "$stores/shop.svelte";
+	import { storeShopSpace } from "$stores/shopSpace.svelte";
+	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
+	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
+	import DeckDetail from "$components/decks/DeckDetail.svelte";
+	import DeckEditor from "$components/decks/DeckEditor.svelte";
+	import DeckUnlockDialog from "$components/decks/DeckUnlockDialog.svelte";
+	import DecksBrowse from "$components/decks/DecksBrowse.svelte";
+	import { sharedCodeFromSearch } from "$lib/decks/decksFormat";
+	import { storeDecks } from "$stores/decksStore.svelte";
+
+	type DecksView =
+		| { kind: "browse" }
+		| { kind: "detail"; deckId: number }
+		| { kind: "shared"; code: string }
+		| { kind: "edit"; deckId: number | null };
+
+	const isGuest = $derived(storeAuth.isGuest);
+	const balance = $derived(storeShop.status === "ready" ? storeShop.balance : null);
+
+	let view = $state<DecksView>({ kind: "browse" });
+	let unlockOpen = $state(false);
+
+	function refresh(): void {
+		void storeDecks.listDecks();
+		if (storeAuth.isLoggedIn) void storeDecks.loadSlots();
+	}
+
+	function openBrowse(): void {
+		view = { kind: "browse" };
+		refresh();
+	}
+
+	function openDetail(deckId: number): void {
+		view = { kind: "detail", deckId };
+	}
+
+	function openShared(code: string): void {
+		view = { kind: "shared", code };
+	}
+
+	function openEdit(deckId: number): void {
+		view = { kind: "edit", deckId };
+	}
+
+	function openCreate(): void {
+		view = { kind: "edit", deckId: null };
+	}
+
+	function saved(deckId: number): void {
+		refresh();
+		openDetail(deckId);
+	}
+
+	function backFromEdit(): void {
+		if (view.kind !== "edit") return;
+		if (view.deckId === null) {
+			openBrowse();
+			return;
+		}
+		openDetail(view.deckId);
+	}
+
+	function copied(deckId: number): void {
+		refresh();
+		openDetail(deckId);
+	}
+
+	function deleted(): void {
+		openBrowse();
+	}
+
+	function unlocked(): void {
+		refresh();
+		void storeShop.fetchMine();
+	}
+
+	onMount(() => {
+		storeShopSpace.remember("decks");
+
+		// INFO: a copied share link lands on /decks?code=CODE.
+		const code = sharedCodeFromSearch(window.location.search);
+		if (code !== null) openShared(code);
+
+		refresh();
+	});
 </script>
 
-<div class="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
-	<h1 class="title-screen">{m.decks_title({}, { locale: storeI18n.locale })}</h1>
-	<p class="max-w-md font-tiny text-sm text-text">
-		{m.decks_coming_soon({}, { locale: storeI18n.locale })}
-	</p>
-	<button class="btn pixel-corners px-5 py-3" onclick={() => storeNavigation.goto("main")}>
-		{m.common_back_to_home({}, { locale: storeI18n.locale })}
-	</button>
+<div class="decks-screen" style:background-color={HOME_BACKGROUND_HINT_CSS}>
+	<ShopBackdrop dim={0.35} />
+
+	<main class="decks-main">
+		{#if view.kind === "browse"}
+			<DecksBrowse
+				decks={storeDecks.decks}
+				status={storeDecks.status}
+				failure={storeDecks.failure}
+				slots={storeDecks.slots}
+				slotsStatus={storeDecks.slotsStatus}
+				{isGuest}
+				onretry={refresh}
+				onunlock={() => (unlockOpen = true)}
+				onopen={openDetail}
+				onopencode={openShared}
+				oncreate={openCreate}
+			/>
+		{:else if view.kind === "detail"}
+			<DeckDetail
+				deckId={view.deckId}
+				onback={openBrowse}
+				onedit={openEdit}
+				ondeleted={deleted}
+				oncopied={copied}
+			/>
+		{:else if view.kind === "shared"}
+			<DeckDetail
+				shareCode={view.code}
+				onback={openBrowse}
+				onedit={openEdit}
+				ondeleted={deleted}
+				oncopied={copied}
+			/>
+		{:else}
+			<DeckEditor deckId={view.deckId} onback={backFromEdit} onsaved={saved} />
+		{/if}
+	</main>
+
+	{#if storeDecks.slots}
+		<DeckUnlockDialog
+			bind:open={unlockOpen}
+			slots={storeDecks.slots}
+			{balance}
+			onunlocked={unlocked}
+		/>
+	{/if}
 </div>
+
+<style>
+	.decks-screen {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		height: 100%;
+		min-height: 0;
+		overflow-y: auto;
+		padding: 1rem;
+	}
+
+	.decks-main {
+		position: relative;
+		z-index: 1;
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+		min-width: 0;
+		min-height: 0;
+	}
+</style>

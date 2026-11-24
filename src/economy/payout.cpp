@@ -1,6 +1,7 @@
 #include "economy/payout.hpp"
 
 #include <economy/economy_service.hpp>
+#include <services/auth_service.hpp>
 
 #include <ctime>
 #include <string>
@@ -37,11 +38,14 @@ PayoutEarnings PayMatch(EconomyService& economy, const PayoutInput& in) {
     if (in.creative) return earned;
 
     /* INFO: a match pays only when at least two registered humans took part.
-     *       A guest has no account, so Balance() is empty for them. */
+     *       A guest has no account, so Balance() is empty for them. An
+     *       unverified account is not a participant either: counting it let
+     *       throwaway registrations farm the daily payout. */
     int registered_humans = 0;
     for (const PayoutParticipant& participant : in.participants) {
         if (participant.is_bot) continue;
-        if (economy.Balance(participant.username).has_value()) {
+        if (AuthService::IsFullMember(participant.username) &&
+            economy.Balance(participant.username).has_value()) {
             ++registered_humans;
         }
     }
@@ -51,6 +55,7 @@ PayoutEarnings PayMatch(EconomyService& economy, const PayoutInput& in) {
 
     for (const PayoutParticipant& participant : in.participants) {
         if (participant.is_bot || participant.quit) continue;
+        if (!AuthService::IsFullMember(participant.username)) continue;
         if (!economy.Balance(participant.username).has_value()) continue;
 
         std::int64_t total = 0;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { Vector4 } from "three";
 import {
 	ENGINE_UNIFORM_NAMES,
 	FRAGMENT_UNIFORM_PRELUDE,
@@ -97,11 +98,26 @@ describe("createUniformBlock", () => {
 		const block = createUniformBlock();
 		expect(block.uTime).toEqual({ value: 0 });
 		expect(block.uVelocity).toEqual({ value: [0, 0, 0] });
-		expect(block.uActiveColor.value).toEqual([0, 0, 0]);
+		expect(block.uActiveColor.value).toEqual([1, 1, 1]);
 		expect(block.uSceneColor.value).toBeNull();
 		expect(block.uParams.value).toHaveLength(MOD_PARAM_SLOTS);
 		for (const row of block.uParams.value) {
-			expect(row).toEqual([0, 0, 0, 0]);
+			expect(row).toBeInstanceOf(Vector4);
+			expect(row.toArray()).toEqual([0, 0, 0, 0]);
+		}
+		expect(block.uCardTint.value).toBeInstanceOf(Vector4);
+		expect(block.uCardTint.value.toArray()).toEqual([1, 1, 1, 1]);
+	});
+
+	it("keeps every uParams row a Vector4 so three can upload the array", () => {
+		const block = createUniformBlock();
+		setParams(block, [
+			[1, 2, 3, 4],
+			[5, 6, 7, 8]
+		]);
+		for (const row of block.uParams.value) {
+			expect(row).toBeInstanceOf(Vector4);
+			expect(typeof row.toArray).toBe("function");
 		}
 	});
 });
@@ -152,9 +168,9 @@ describe("setParams", () => {
 			[5, 6, 7, 8]
 		]);
 		expect(block.uParams.value[0]).toBe(rowRef);
-		expect(block.uParams.value[0]).toEqual([1, 2, 3, 4]);
-		expect(block.uParams.value[1]).toEqual([5, 6, 7, 8]);
-		expect(block.uParams.value[2]).toEqual([0, 0, 0, 0]);
+		expect(block.uParams.value[0].toArray()).toEqual([1, 2, 3, 4]);
+		expect(block.uParams.value[1].toArray()).toEqual([5, 6, 7, 8]);
+		expect(block.uParams.value[2].toArray()).toEqual([0, 0, 0, 0]);
 	});
 
 	it("clamps to 8 vec4 slots", () => {
@@ -164,20 +180,20 @@ describe("setParams", () => {
 			Array.from({ length: 20 }, (_, i) => [i, 0, 0, 0])
 		);
 		expect(block.uParams.value).toHaveLength(MOD_PARAM_SLOTS);
-		expect(block.uParams.value[7]).toEqual([7, 0, 0, 0]);
+		expect(block.uParams.value[7].toArray()).toEqual([7, 0, 0, 0]);
 	});
 
 	it("pads short rows with zeros and drops extra columns", () => {
 		const block = createUniformBlock();
 		setParams(block, [[9, 8, 7, 6, 5, 4], [1]]);
-		expect(block.uParams.value[0]).toEqual([9, 8, 7, 6]);
-		expect(block.uParams.value[1]).toEqual([1, 0, 0, 0]);
+		expect(block.uParams.value[0].toArray()).toEqual([9, 8, 7, 6]);
+		expect(block.uParams.value[1].toArray()).toEqual([1, 0, 0, 0]);
 	});
 
 	it("replaces non-finite components with zero", () => {
 		const block = createUniformBlock();
 		setParams(block, [[NaN, Infinity, -Infinity, 2]]);
-		expect(block.uParams.value[0]).toEqual([0, 0, 0, 2]);
+		expect(block.uParams.value[0].toArray()).toEqual([0, 0, 0, 2]);
 	});
 
 	it("zeroes slots beyond the given rows on a shorter call", () => {
@@ -187,7 +203,7 @@ describe("setParams", () => {
 			[2, 2, 2, 2]
 		]);
 		setParams(block, [[3, 3, 3, 3]]);
-		expect(block.uParams.value[0]).toEqual([3, 3, 3, 3]);
-		expect(block.uParams.value[1]).toEqual([0, 0, 0, 0]);
+		expect(block.uParams.value[0].toArray()).toEqual([3, 3, 3, 3]);
+		expect(block.uParams.value[1].toArray()).toEqual([0, 0, 0, 0]);
 	});
 });

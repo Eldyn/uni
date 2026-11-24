@@ -57,6 +57,20 @@
           "type": "string",
           "description": "Clip name to play at spawn. An `outcome.resolver` descriptor's `animation` overrides it."
         },
+        "animation_loop": {
+          "type": "string",
+          "enum": ["repeat", "once"],
+          "default": "repeat",
+          "description": "`once` plays the clip and holds the last frame."
+        },
+        "animation_speed": { "type": "number", "minimum": 0, "maximum": 4, "default": 1 },
+        "animation_fade": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.15,
+          "description": "Crossfade seconds when the clip changes."
+        },
         "size": {
           "type": "number",
           "minimum": 0,
@@ -78,15 +92,39 @@
       "type": "object",
       "required": ["shader"],
       "additionalProperties": true,
+      "description": "`url` and `hash` are server-owned. The server adds them when `shader` resolves against the owning mod's `shader` asset bundle and drops authored values.",
       "properties": {
-        "shader": { "type": "string" }
+        "shader": { "type": "string" },
+        "size": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Billboard size in world units. A non-positive value falls back to the client default."
+        },
+        "parameters": {
+          "type": "array",
+          "description": "Positional `uParams` rows: at most 8 rows of at most 4 numbers. The client clamps extra rows and columns.",
+          "items": {
+            "type": "array",
+            "items": { "type": "number" }
+          }
+        },
+        "url": {
+          "type": "string",
+          "readOnly": true,
+          "description": "Server-added resolved shader URL. Authored values are dropped."
+        },
+        "hash": {
+          "type": "string",
+          "readOnly": true,
+          "description": "Server-added full content hash of the resolved shader."
+        }
       }
     },
     "visual.sprite": {
       "type": "object",
       "required": ["sprite"],
       "additionalProperties": true,
-      "description": "`url` and `hash` are server-owned: the server adds them when `sprite` resolves against the owning mod's asset bundle and drops any authored value, so a mod cannot point the client at an unverified address. `sprite` and `size` stay authored.",
+      "description": "`url` and `hash` are server-owned: the server adds them when `sprite` resolves against the owning mod's asset bundle and drops any authored value, so a mod cannot point the client at an unverified address. `sprite`, `size`, `animation` and `sheet` stay authored.",
       "properties": {
         "sprite": {
           "type": "string",
@@ -102,7 +140,46 @@
           "readOnly": true,
           "description": "Server-added full content hash of the resolved file. Authored values are dropped from the published defs."
         },
-        "size": { "type": "number", "minimum": 0 }
+        "size": { "type": "number", "minimum": 0 },
+        "animation": {
+          "type": "string",
+          "description": "Sheet clip name to play at spawn. Ignored without a valid `sheet`."
+        },
+        "sheet": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["columns", "rows"],
+          "description": "Frame grid over one image. The client clamps every value; the server does not inspect the image.",
+          "properties": {
+            "columns": { "type": "integer", "minimum": 1, "maximum": 64 },
+            "rows": { "type": "integer", "minimum": 1, "maximum": 64 },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 256,
+              "description": "Used frames in reading order. Default `columns * rows`."
+            },
+            "fps": { "type": "number", "minimum": 0, "maximum": 60, "default": 10 },
+            "loop": { "type": "boolean", "default": true },
+            "clips": {
+              "type": "object",
+              "description": "At most 16 named clips. Extra names are ignored.",
+              "additionalProperties": { "$ref": "#/$defs/spriteClip" }
+            }
+          }
+        }
+      }
+    },
+    "spriteClip": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "An inclusive column range inside one sheet row.",
+      "properties": {
+        "row": { "type": "integer", "minimum": 0, "default": 0 },
+        "from": { "type": "integer", "minimum": 0, "default": 0 },
+        "to": { "type": "integer", "minimum": 0 },
+        "fps": { "type": "number", "minimum": 0, "maximum": 60 },
+        "loop": { "type": "boolean" }
       }
     },
     "visual.emoji": {
@@ -260,6 +337,13 @@
       "additionalProperties": true,
       "properties": {
         "animation": { "type": "string" },
+        "animation_loop": {
+          "type": "string",
+          "enum": ["repeat", "once"],
+          "default": "repeat"
+        },
+        "animation_speed": { "type": "number", "minimum": 0, "maximum": 4, "default": 1 },
+        "animation_fade": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.15 },
         "sound": { "type": "string" },
         "motion": { "type": "string" },
         "model": { "type": "string" }

@@ -90,6 +90,15 @@
       {
         "kind": "test:emoji_wild",
         "copies": 2
+      },
+      {
+        "kind": "test:glow_card",
+        "copies": 2,
+        "members": {
+          "glow_tint": {
+            "identifiers": ["test:glow"]
+          }
+        }
       }
     ]
   }

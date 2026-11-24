@@ -169,13 +169,15 @@
 		border-left: 2px solid var(--border);
 	}
 
+	/* INFO: a narrow bar lets a long label wrap under its icon instead of
+	   truncating it; the item's min-height keeps the 44px touch target. */
 	.shell-context-bar-label {
 		max-width: 100%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
 		font-family: var(--tiny);
 		font-size: var(--text-small);
+		line-height: 1.1;
+		text-align: center;
 	}
 
 	/* Same sheet placement as NavBar's .menu-grid-popover: fixed above the bar,

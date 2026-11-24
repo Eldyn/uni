@@ -222,6 +222,8 @@ json EntityManifestEntry(const match::modload::EntityDef& def,
                                "sprite", mod, index);
         ResolveVisualComponent(*components, "visual.model", "model", "model",
                                mod, index);
+        ResolveVisualComponent(*components, "visual.shader", "shader",
+                               "shader", mod, index);
     }
     return ManifestEntry(raw, full_id);
 }
@@ -383,11 +385,25 @@ const char* BandName(match::cardschema::Band band) {
  * maps are left out, and `band` is always stated so the client needs no
  * owner-specific default.
  */
-json ContributionJson(const match::cardschema::Contribution& contribution) {
+json ContributionJson(const match::cardschema::Contribution& contribution,
+                      const match::modload::LoadedMod* mod,
+                      const match::modload::AssetIndex& index) {
     json out = json::object();
     if (contribution.sprite.has_value()) out["sprite"] = *contribution.sprite;
     if (contribution.tint.has_value()) out["tint"] = *contribution.tint;
-    if (contribution.shader.has_value()) out["shader"] = *contribution.shader;
+    if (contribution.shader.has_value()) {
+        out["shader"] = *contribution.shader;
+        if (mod != nullptr) {
+            const match::modload::AssetEntry* resolved =
+                ResolveAssetEntry(*mod, "shader", *contribution.shader, index);
+            if (resolved != nullptr) {
+                out["shader_url"] = match::modload::AssetIndex::Url(
+                    resolved->mod_id, resolved->bundle_id, resolved->slot,
+                    resolved->tier, resolved->hash);
+                out["shader_hash"] = resolved->full_hash;
+            }
+        }
+    }
     if (contribution.when.has_value()) out["when"] = *contribution.when;
     if (!contribution.parameters.empty()) {
         out["parameters"] = contribution.parameters;
@@ -407,11 +423,13 @@ json ContributionJson(const match::cardschema::Contribution& contribution) {
 
 /** @brief A slot-to-contribution map, or null when nothing contributes. */
 json ContributionMapJson(
-    const match::cardschema::ContributionMap& contributions) {
+    const match::cardschema::ContributionMap& contributions,
+    const match::modload::LoadedMod* mod,
+    const match::modload::AssetIndex& index) {
     if (contributions.empty()) return json(nullptr);
     json out = json::object();
     for (const auto& [slot, contribution] : contributions) {
-        out[slot] = ContributionJson(contribution);
+        out[slot] = ContributionJson(contribution, mod, index);
     }
     return out;
 }
@@ -434,14 +452,17 @@ json AttributeJson(const match::cardschema::AttributeDef& attribute) {
 }
 
 /** @brief One top-level `members` entry. */
-json MemberJson(const match::cardschema::MemberDef& member) {
+json MemberJson(const match::cardschema::MemberDef& member,
+                const match::modload::LoadedMod* mod,
+                const match::modload::AssetIndex& index) {
     return json{{"id", member.identifier},
                 {"attribute", member.attribute},
                 {"display_name", member.display_name},
                 {"order", member.order},
                 {"tags", member.tags},
                 {"properties", member.properties},
-                {"contribute", ContributionMapJson(member.contribute)}};
+                {"contribute", ContributionMapJson(member.contribute, mod,
+                                                   index)}};
 }
 
 /** @brief One top-level `properties` entry. */
@@ -568,7 +589,7 @@ nlohmann::json DefsBuilder::Build(
         }
         for (const match::cardschema::MemberDef& member :
              mod.card_schema.members) {
-            members_json.push_back(MemberJson(member));
+            members_json.push_back(MemberJson(member, &mod, asset_index));
         }
         for (const match::cardschema::PropertyDef& property :
              mod.card_schema.properties) {
@@ -606,7 +627,8 @@ nlohmann::json DefsBuilder::Build(
                                  it->second.card->template_id);
                 slots = SchemaSlotsJson(kind);
                 if (kind != nullptr) {
-                    contribute = ContributionMapJson(kind->contribute);
+                    contribute = ContributionMapJson(
+                        kind->contribute, it->second.mod, asset_index);
                     label_key = kind->label_key;
                     description_key = kind->description_key;
                     title_format = kind->title_format;

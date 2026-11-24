@@ -86,9 +86,11 @@ AuthController::AuthController(HttpRouter& router, EmailQueue& email_queue)
 
         Logger::Info("[Auth] Login successful: " + payload->username);
         res->writeHeader("Set-Cookie",
-                         "auth_token=" + *token + "; HttpOnly; Secure; SameSite=Strict; Path=/")
+                         "auth_token=" + *token +
+                             "; HttpOnly; Secure; SameSite=Strict; Max-Age=86400; Path=/")
            ->writeHeader("Set-Cookie",
-                         "ws_token=" + *token + "; HttpOnly; Secure; SameSite=None; Path=/")
+                         "ws_token=" + *token +
+                             "; HttpOnly; Secure; SameSite=None; Max-Age=86400; Path=/")
            ->writeHeader("Content-Type", "application/json")
            ->end(json({
                {"username", payload->username},
@@ -153,10 +155,10 @@ void AuthController::HandleRegister(AppResponse* res, AppRequest* req) {
 
         res->writeHeader("Set-Cookie",
                          "auth_token=" + session->token +
-                             "; HttpOnly; Secure; SameSite=Strict; Path=/")
+                             "; HttpOnly; Secure; SameSite=Strict; Max-Age=86400; Path=/")
            ->writeHeader("Set-Cookie",
                          "ws_token=" + session->token +
-                             "; HttpOnly; Secure; SameSite=None; Path=/")
+                             "; HttpOnly; Secure; SameSite=None; Max-Age=86400; Path=/")
            ->writeHeader("Content-Type", "application/json")
            ->end(json({{"status", "ok"},
                        {"username", session->username},
@@ -174,7 +176,8 @@ void AuthController::HandleGuest(AppResponse* res, AppRequest* /*req*/) {
     // INFO: ws_token only, no auth_token, so /auth/me keeps returning 401
     //       and the client never mistakes a guest for a full account.
     res->writeHeader("Set-Cookie",
-                     "ws_token=" + session->token + "; HttpOnly; Secure; SameSite=None; Path=/")
+                     "ws_token=" + session->token +
+                     "; HttpOnly; Secure; SameSite=None; Max-Age=86400; Path=/")
        ->writeHeader("Content-Type", "application/json")
        ->end("{\"username\": \"" + session->username + "\"}");
 }
@@ -234,10 +237,10 @@ void AuthController::HandleLogin(AppResponse* response, AppRequest* req) {
 
         response->writeHeader("Set-Cookie",
                               "auth_token=" + session->token +
-                                  "; HttpOnly; Secure; SameSite=Strict; Path=/")
+                                  "; HttpOnly; Secure; SameSite=Strict; Max-Age=86400; Path=/")
                 ->writeHeader("Set-Cookie",
                               "ws_token=" + session->token +
-                                  "; HttpOnly; Secure; SameSite=None; Path=/")
+                                  "; HttpOnly; Secure; SameSite=None; Max-Age=86400; Path=/")
                 ->writeHeader("Content-Type", "application/json")
                 ->end(json({
                     {"status", "ok"},

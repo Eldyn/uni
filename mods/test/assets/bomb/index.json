@@ -8,6 +8,7 @@
       { "tier": "high", "file": "art@2x.png" },
       { "tier": "low", "file": "art.png" }
     ],
+    "sprite": [{ "tier": "high", "file": "bomb_sprite.png" }],
     "emoji": [{ "tier": "low", "value": "💣" }]
   }
 }

@@ -19,7 +19,27 @@ describe("PromptRenderer", () => {
 		storeGame.activePrompt = null;
 	});
 
-	it("renders four swatches for choose_color and responds with the colour name", async () => {
+	it("builds choose_color swatches from the response_schema enum", async () => {
+		storeGame.activePrompt = {
+			prompt_id: "p1",
+			kind: "choose_color",
+			payload: {},
+			response_schema: { type: "string", enum: ["green", "red", "magenta"] },
+			deadline_ms: 5000
+		};
+
+		const { container } = render(PromptRenderer);
+
+		const buttons = container.querySelectorAll<HTMLButtonElement>(".color-button");
+		expect(buttons.length).toBe(3);
+		expect(buttons[0].textContent?.trim()).toBe("G");
+		expect(buttons[0].getAttribute("title")).toBe("green");
+
+		await fireEvent.click(buttons[2]);
+		expect(respondSpy).toHaveBeenCalledWith("p1", "magenta");
+	});
+
+	it("keeps the classic four swatches when the schema has no enum", async () => {
 		storeGame.activePrompt = {
 			prompt_id: "p1",
 			kind: "choose_color",

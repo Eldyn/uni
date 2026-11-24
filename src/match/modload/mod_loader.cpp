@@ -8,6 +8,7 @@
 #include "match/modload/asset_tokens.hpp"
 #include "match/modload/audio_probe.hpp"
 #include "match/modload/model_probe.hpp"
+#include "match/modload/shader_probe.hpp"
 #include "match/modload/sound_definition_keys.hpp"
 #include "match/modload/derived_definition_keys.hpp"
 #include "match/modload/event_definition_keys.hpp"
@@ -3045,7 +3046,7 @@ bool IsAllowedAssetExtension(const fs::path& path) {
     const std::string ext = LowercaseExtension(path);
     return ext == "png" || ext == "webp" || ext == "jpg" || ext == "gif"
         || ext == "json" || ext == "m4a" || ext == "ogg" || ext == "glb"
-        || ext == "gltf";
+        || ext == "gltf" || ext == "frag";
 }
 
 /* INFO: resolve a slot variant's relative path under its bundle folder,
@@ -3273,6 +3274,41 @@ bool ValidateModContent(LoadedMod& mod,
         }
     }
 
+    // Contribution shader tokens reference shader bundles too, so a shader
+    // used only by a kind or member contribution is not warned as unused.
+    const auto mark_contribution_shaders =
+        [&](const match::cardschema::ContributionMap& contributions) {
+            for (const auto& [slot, contribution] : contributions) {
+                if (!contribution.shader.has_value()) continue;
+                const std::string& value = *contribution.shader;
+                for (const AssetBundleDef& bundle : mod.assets) {
+                    bool matches = false;
+                    for (const AssetSlot& bundle_slot : bundle.slots) {
+                        if (bundle_slot.name != "shader") continue;
+                        for (const AssetVariant& variant :
+                             bundle_slot.variants) {
+                            if (variant.value.has_value()
+                                && *variant.value == value) {
+                                matches = true;
+                            }
+                            if (variant.file.has_value()
+                                && AssetFileMatchesToken(*variant.file, value)) {
+                                matches = true;
+                            }
+                        }
+                    }
+                    if (matches) referenced_bundles.insert(bundle.id);
+                }
+            }
+        };
+    for (const match::cardschema::KindTemplate& kind : mod.card_schema.kinds) {
+        mark_contribution_shaders(kind.contribute);
+    }
+    for (const match::cardschema::MemberDef& member :
+         mod.card_schema.members) {
+        mark_contribution_shaders(member.contribute);
+    }
+
     // Per-bundle slots and files.
     for (AssetBundleDef& bundle : mod.assets) {
         const fs::path bundle_dir(bundle.folder);
@@ -3484,6 +3520,27 @@ bool ValidateModContent(LoadedMod& mod,
                                      "asset file '" + *variant.file
                                          + "' is not a valid " + extension
                                          + " model");
+                            ok = false;
+                        }
+                    } else if (extension == "frag") {
+                        std::ifstream input(resolved, std::ios::binary);
+                        if (!input.is_open()) {
+                            AddError(errors, "asset.missing", "assets",
+                                     resolved.string(),
+                                     "asset file '" + *variant.file
+                                         + "' could not be opened");
+                            ok = false;
+                            continue;
+                        }
+                        const std::string raw(
+                            (std::istreambuf_iterator<char>(input)),
+                            std::istreambuf_iterator<char>());
+                        const ShaderProbeResult probe = ProbeShader(raw);
+                        if (!probe.ok) {
+                            AddError(errors, std::string(probe.error), "assets",
+                                     resolved.string(),
+                                     "asset file '" + *variant.file
+                                         + "' is not a valid shader");
                             ok = false;
                         }
                     }
@@ -4174,6 +4231,12 @@ LoadResult ScanModsDirectory(const std::string& root,
                 entry.ok = false;
                 break;
             }
+            if (!expanded.deal.declared) {
+                AddWarning(entry.warnings, "deck.no_deal", "deck",
+                           deck.file + "#/deck",
+                           "deck '" + expanded.deck_id
+                               + "' declares no \"deal\" block; it deals no cards");
+            }
             entry.mod.decks.push_back(
                 BuildDeckDef(expanded, active_mods, settings));
         }
@@ -4250,6 +4313,32 @@ LoadResult LoadModsFromEnv() {
                      + " report(s)");
     }
     return result;
+}
+
+std::set<std::string> ScanOfficialModIds(const std::string& root) {
+    std::set<std::string> ids;
+    std::error_code ec;
+    if (!fs::is_directory(root, ec)) return ids;
+
+    std::vector<fs::path> folders;
+    for (const auto& entry : fs::directory_iterator(root, ec)) {
+        std::error_code status_error;
+        const fs::file_status status = entry.status(status_error);
+        if (status_error || !fs::is_directory(status)) continue;
+        if (!fs::is_regular_file(entry.path() / "mod.json", status_error)) {
+            continue;
+        }
+        folders.push_back(entry.path());
+    }
+    std::sort(folders.begin(), folders.end());
+
+    for (const auto& folder : folders) {
+        ModManifest manifest;
+        std::vector<LoadError> ignored;
+        if (!ParseManifest(folder / "mod.json", manifest, ignored)) continue;
+        ids.insert(manifest.id);
+    }
+    return ids;
 }
 
 }  // namespace match::modload

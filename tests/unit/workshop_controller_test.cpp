@@ -1,0 +1,417 @@
+#include <doctest/doctest.h>
+
+#include <App.h>
+#include <common/base64.hpp>
+#include <common/crypto.hpp>
+#include <common/crypto_hash.hpp>
+#include <controllers/workshop_controller.hpp>
+#include <database.hpp>
+#include <http_router.hpp>
+#include <services/auth_service.hpp>
+#include <websocket_context.hpp>
+#include <workshop/object_store.hpp>
+#include <workshop/workshop_store.hpp>
+
+#include <array>
+#include <atomic>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <future>
+#include <map>
+#include <memory>
+#include <string>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+/**
+ * @file workshop_controller_test.cpp
+ * @brief The Workshop routes, driven over a real TLS uWS server with curl.
+ */
+
+namespace fs = std::filesystem;
+using nlohmann::json;
+
+namespace {
+
+constexpr int kWorkshopTestPort = 49172;
+
+struct HttpReply {
+    int status = 0;
+    std::multimap<std::string, std::string> headers;
+    std::string body;
+};
+
+std::string Exec(const std::string& command) {
+    std::array<char, 4096> buffer;
+    std::string result;
+    std::unique_ptr<FILE, int (*)(FILE*)> pipe(popen(command.c_str(), "r"), pclose);
+    if (!pipe) throw std::runtime_error("popen() failed");
+    size_t read = 0;
+    while ((read = fread(buffer.data(), 1, buffer.size(), pipe.get())) > 0) {
+        result.append(buffer.data(), read);
+    }
+    return result;
+}
+
+HttpReply Curl(const std::string& method, const std::string& path,
+               const std::string& extra = "") {
+    const std::string command =
+        "curl -s -i -k " + extra + " -X " + method +
+        " 'https://127.0.0.1:" + std::to_string(kWorkshopTestPort) + path + "'";
+    const std::string output = Exec(command);
+
+    HttpReply reply;
+    std::size_t cursor = 0;
+    bool in_headers = true;
+    while (in_headers && cursor < output.size()) {
+        const std::size_t end = output.find("\r\n", cursor);
+        if (end == std::string::npos) break;
+        const std::string line = output.substr(cursor, end - cursor);
+        cursor = end + 2;
+        if (line.empty()) {
+            if (reply.status == 100) {
+                reply.status = 0;
+                continue;
+            }
+            in_headers = false;
+        } else if (line.starts_with("HTTP/")) {
+            reply.status = std::stoi(line.substr(line.find(' ') + 1, 3));
+        } else if (const auto colon = line.find(": "); colon != std::string::npos) {
+            std::string name = line.substr(0, colon);
+            for (char& c : name) c = static_cast<char>(std::tolower(c));
+            reply.headers.insert({name, line.substr(colon + 2)});
+        }
+    }
+    reply.body = output.substr(cursor);
+    return reply;
+}
+
+std::string TempBodyFile(const std::string& name, const std::string& bytes) {
+    const fs::path path =
+        fs::temp_directory_path() / ("uni_workshop_body_" + name);
+    std::ofstream(path, std::ios::binary | std::ios::trunc) << bytes;
+    return path.string();
+}
+
+std::string KeyB64() {
+    std::vector<std::uint8_t> key(32, 0x42);
+    return Base64::Encode(key);
+}
+
+std::string B64(const std::string& text) {
+    return Base64::Encode(std::vector<std::uint8_t>(text.begin(), text.end()));
+}
+
+/** @brief A minimal valid bundle for `mod_id`. */
+std::string BundleBody(const std::string& mod_id, const std::string& version,
+                       std::size_t filler_bytes = 0) {
+    // The manifest keeps the bare local id; the bundle adds the namespace.
+    const std::string local = mod_id.substr(mod_id.find(':') + 1);
+    const std::string manifest =
+        json{{"mod", {{"identifier", local}}}}.dump();
+    json files;
+    files["mod.json"] = B64(manifest);
+    if (filler_bytes > 0) {
+        files["notes.txt"] = B64(std::string(filler_bytes, 'x'));
+    }
+    json document;
+    document["format_version"] = "1.0.0";
+    document["mod_id"] = mod_id;
+    document["version"] = version;
+    document["files"] = files;
+    return document.dump();
+}
+
+struct TestUser {
+    std::string username;
+    std::string cookies;
+};
+
+std::string UniqueName(const std::string& base) {
+    static std::atomic<int> counter{0};
+    return base + "_" + std::to_string(getpid()) + "_" +
+           std::to_string(counter++);
+}
+
+TestUser RegisterUser(const std::string& base) {
+    const std::string name = UniqueName(base);
+    AuthService auth;
+    REQUIRE(auth.Register(name, name + "@example.com", "password123").has_value());
+    auto verified = Database::Get().Exec(
+        "UPDATE users SET email_verified = 1 WHERE username = ?;", {name});
+    REQUIRE(verified.has_value());
+    auto token = AuthService::IssueToken(name);
+    REQUIRE(token.has_value());
+    return {name, "auth_token=" + *token + "; ws_token=" + *token};
+}
+
+std::string CookieHeader(const TestUser& user) {
+    return "-H 'Cookie: " + user.cookies + "' ";
+}
+
+/** @brief A live server exposing the WorkshopController routes. */
+struct WorkshopTestServer {
+    fs::path root;
+    std::thread server_thread;
+    uWS::Loop* loop{nullptr};
+    us_listen_socket_t* listen_socket{nullptr};
+
+    explicit WorkshopTestServer(const std::string& name, bool enabled = true)
+        : root(fs::temp_directory_path() / ("uni_workshop_" + name)) {
+        fs::remove_all(root);
+        fs::create_directories(root);
+        setenv("JWT_SECRET", "test-jwt-secret", 1);
+        setenv("PASSWORD_PEPPER", "test-password-pepper", 1);
+        setenv("WORKSHOP_BUNDLE_KEY", KeyB64().c_str(), 1);
+        setenv("UNI_WORKSHOP_QUOTA_MB", "2", 1);
+        setenv("UNI_MOD_REVIEW_TOKEN", "review-token", 1);
+        if (enabled) {
+            setenv("UNI_WORKSHOP_DIR", root.c_str(), 1);
+        } else {
+            unsetenv("UNI_WORKSHOP_DIR");
+        }
+        (void)Database::Get().RunMigrations();
+
+        std::promise<void> bound;
+        server_thread = std::thread([this, &bound] {
+            loop = uWS::Loop::get();
+            uWS::SocketContextOptions options;
+            options.key_file_name = "key.pem";
+            options.cert_file_name = "cert.pem";
+
+            HttpRouter router;
+            workshop::WorkshopStore store(Database::Get(), {"uni"});
+            workshop::WorkshopObjectStore objects(
+                root, Crypto::LoadKeyFromEnv("WORKSHOP_BUNDLE_KEY"));
+            WorkshopController controller(router, Database::Get(), store, objects);
+
+            AppHttp app(options);
+            router.Attach(app);
+            app.listen(kWorkshopTestPort, [this, &bound](auto* token) {
+                if (token) listen_socket = token;
+                bound.set_value();
+            });
+            app.run();
+        });
+        bound.get_future().wait();
+    }
+
+    ~WorkshopTestServer() {
+        if (listen_socket && loop) {
+            loop->defer([this]() { us_listen_socket_close(kAppSSL, listen_socket); });
+        }
+        if (server_thread.joinable()) server_thread.join();
+        std::error_code error;
+        fs::remove_all(root, error);
+    }
+
+    WorkshopTestServer(const WorkshopTestServer&) = delete;
+    WorkshopTestServer& operator=(const WorkshopTestServer&) = delete;
+};
+
+HttpReply Upload(const TestUser& user, const std::string& body,
+                 const std::string& request_id, const std::string& path = "") {
+    const std::string file = TempBodyFile(request_id, body);
+    return Curl("POST", "/workshop/mods" + path,
+                CookieHeader(user) + "-H 'X-Request-Id: " + request_id +
+                    "' --data-binary @" + file);
+}
+
+HttpReply SmallPost(const TestUser& user, const std::string& path,
+                    const std::string& body, const std::string& extra = "") {
+    const std::string file = TempBodyFile("small", body);
+    return Curl("POST", path,
+                CookieHeader(user) + extra + " --data-binary @" + file);
+}
+
+HttpReply BarePost(const std::string& path, const std::string& body,
+                   const std::string& extra) {
+    const std::string file = TempBodyFile("bare", body);
+    return Curl("POST", path, extra + " --data-binary @" + file);
+}
+
+}  // namespace
+
+TEST_CASE("workshop: disabled answers 404") {
+    WorkshopTestServer server("disabled", false);
+    const HttpReply reply = Curl("GET", "/workshop/mods");
+    CHECK(reply.status == 404);
+    CHECK(json::parse(reply.body)["error"] == "disabled");
+}
+
+TEST_CASE("workshop: a guest cannot upload") {
+    WorkshopTestServer server("guest");
+    AuthService auth;
+    auto guest = auth.CreateGuestSession();
+    REQUIRE(guest.has_value());
+    const std::string file = TempBodyFile("guest", BundleBody("guest:mod", "1.0.0"));
+    const HttpReply reply = Curl(
+        "POST", "/workshop/mods",
+        "-H 'Cookie: ws_token=" + guest->token +
+            "' -H 'X-Request-Id: guest-1' --data-binary @" + file);
+    CHECK(reply.status == 403);
+}
+
+TEST_CASE("workshop: upload, replay and private detail") {
+    WorkshopTestServer server("upload");
+    const TestUser owner = RegisterUser("owner");
+    const TestUser other = RegisterUser("other");
+    const std::string body = BundleBody("author:mod", "1.0.0");
+
+    const HttpReply created = Upload(owner, body, "req-1");
+    REQUIRE(created.status == 201);
+    const json created_body = json::parse(created.body);
+    CHECK(created_body["mod_id"] == "author:mod");
+    CHECK(created_body["version"] == "1.0.0");
+    CHECK(created_body["visibility"] == "private");
+    CHECK(created_body["status"] == "draft");
+    CHECK(created_body["owned"] == true);
+
+    const HttpReply replay = Upload(owner, body, "req-1");
+    CHECK(replay.status == 200);
+    CHECK(json::parse(replay.body)["replayed"] == true);
+
+    const HttpReply own = Curl("GET", "/workshop/mods/author:mod",
+                               CookieHeader(owner));
+    REQUIRE(own.status == 200);
+    const json own_body = json::parse(own.body);
+    CHECK(own_body["versions"].size() == 1);
+    CHECK(own_body["owner"] == owner.username);
+    CHECK(own_body["user_ids"].is_array());
+
+    const HttpReply stranger = Curl("GET", "/workshop/mods/author:mod",
+                                    CookieHeader(other));
+    CHECK(stranger.status == 404);
+}
+
+TEST_CASE("workshop: an official id is rejected") {
+    WorkshopTestServer server("official");
+    const TestUser owner = RegisterUser("official");
+    // INFO: official ids are bare; a bundle id carries the publisher, so the
+    //       guard must compare the local half or `author:uni` would shadow the
+    //       shipped `uni` mod.
+    const HttpReply reply =
+        Upload(owner, BundleBody("author:uni", "1.0.0"), "req-official");
+    CHECK(reply.status == 409);
+    CHECK(reply.body.find("official_id") != std::string::npos);
+
+    // A different local id under the same publisher is accepted.
+    const HttpReply allowed =
+        Upload(owner, BundleBody("author:classic", "1.0.0"), "req-not-official");
+    CHECK(allowed.status == 201);
+}
+
+TEST_CASE("workshop: public needs review, then other users can read") {
+    WorkshopTestServer server("public");
+    const TestUser owner = RegisterUser("pubowner");
+    const TestUser other = RegisterUser("pubother");
+    REQUIRE(Upload(owner, BundleBody("author:public", "1.0.0"), "req-pub").status == 201);
+
+    const HttpReply visibility = SmallPost(
+        owner, "/workshop/mods/author:public/visibility",
+        json{{"visibility", "public"}}.dump());
+    REQUIRE(visibility.status == 200);
+
+    const HttpReply draft = Curl("GET", "/workshop/mods/author:public",
+                                 CookieHeader(other));
+    CHECK(draft.status == 404);
+
+    const HttpReply review = BarePost(
+        "/internal/mods/author:public/review",
+        json{{"status", "published"}}.dump(),
+        "-H 'Authorization: Bearer review-token' "
+        "-H 'Content-Type: application/json'");
+    REQUIRE(review.status == 200);
+
+    const HttpReply published = Curl("GET", "/workshop/mods/author:public",
+                                     CookieHeader(other));
+    REQUIRE(published.status == 200);
+    CHECK(json::parse(published.body)["status"] == "published");
+
+    const HttpReply blocked = BarePost(
+        "/internal/mods/author:public/review",
+        json{{"status", "blocked"}}.dump(),
+        "-H 'Authorization: Bearer review-token' "
+        "-H 'Content-Type: application/json'");
+    REQUIRE(blocked.status == 200);
+    const HttpReply hidden = Curl("GET", "/workshop/mods/author:public",
+                                  CookieHeader(other));
+    CHECK(hidden.status == 404);
+}
+
+TEST_CASE("workshop: whitelist admits only the listed users") {
+    WorkshopTestServer server("whitelist");
+    const TestUser owner = RegisterUser("wlowner");
+    const TestUser allowed = RegisterUser("wlallowed");
+    const TestUser denied = RegisterUser("wldenied");
+    REQUIRE(Upload(owner, BundleBody("author:whitelist", "1.0.0"), "req-wl").status == 201);
+    REQUIRE(SmallPost(owner, "/workshop/mods/author:whitelist/visibility",
+                      json{{"visibility", "whitelist"}}.dump()).status == 200);
+    const auto id_row = Database::Get().QueryOne(
+        "SELECT id FROM users WHERE username = ?;", {allowed.username});
+    REQUIRE(id_row.has_value());
+    REQUIRE(id_row->has_value());
+    const int allowed_id = id_row->value().Get<int>("id");
+    REQUIRE(SmallPost(owner, "/workshop/mods/author:whitelist/access",
+                      json{{"user_ids", json::array({allowed_id})}}.dump())
+                .status == 200);
+
+    CHECK(Curl("GET", "/workshop/mods/author:whitelist",
+               CookieHeader(allowed)).status == 200);
+    CHECK(Curl("GET", "/workshop/mods/author:whitelist",
+               CookieHeader(denied)).status == 404);
+
+    const HttpReply own = Curl("GET", "/workshop/mods/author:whitelist",
+                               CookieHeader(owner));
+    REQUIRE(own.status == 200);
+    const json own_body = json::parse(own.body);
+    REQUIRE(own_body["user_ids"].is_array());
+    CHECK(own_body["user_ids"].size() == 1);
+    CHECK(own_body["user_ids"][0] == allowed_id);
+}
+
+TEST_CASE("workshop: a non-owner cannot update or delete") {
+    WorkshopTestServer server("owner");
+    const TestUser owner = RegisterUser("own");
+    const TestUser other = RegisterUser("notown");
+    REQUIRE(Upload(owner, BundleBody("author:owned", "1.0.0"), "req-own").status == 201);
+
+    const std::string second = BundleBody("author:owned", "1.1.0");
+    const std::string file = TempBodyFile("second", second);
+    const HttpReply update = Curl(
+        "PUT", "/workshop/mods/author:owned",
+        CookieHeader(other) + "-H 'X-Request-Id: req-second' --data-binary @" + file);
+    CHECK(update.status == 404);
+
+    const HttpReply removed =
+        Curl("DELETE", "/workshop/mods/author:owned", CookieHeader(other));
+    CHECK(removed.status == 404);
+}
+
+TEST_CASE("workshop: quota rejects the second large upload") {
+    WorkshopTestServer server("quota");
+    const TestUser owner = RegisterUser("quota");
+    const std::string large = BundleBody("author:large", "1.0.0", 800 * 1024);
+    CHECK(large.size() > 1024 * 1024);
+    const HttpReply first = Upload(owner, large, "req-large-1");
+    REQUIRE(first.status == 201);
+    const HttpReply second =
+        Upload(owner, BundleBody("author:large2", "1.0.0", 800 * 1024),
+               "req-large-2");
+    CHECK(second.status == 413);
+}
+
+TEST_CASE("workshop: delete withdraws the mod") {
+    WorkshopTestServer server("delete");
+    const TestUser owner = RegisterUser("delowner");
+    REQUIRE(Upload(owner, BundleBody("author:delete", "1.0.0"), "req-del").status == 201);
+    const HttpReply removed =
+        Curl("DELETE", "/workshop/mods/author:delete", CookieHeader(owner));
+    REQUIRE(removed.status == 200);
+    CHECK(Curl("GET", "/workshop/mods/author:delete",
+               CookieHeader(owner)).status == 404);
+}

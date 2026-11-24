@@ -8,11 +8,15 @@
 	import { serverNow } from "$lib/content/serverClock";
 	import AvatarFit from "$components/common/AvatarFit.svelte";
 	import BlankIcon from "$components/common/BlankIcon.svelte";
+	import CardSkinFace from "$components/shop/CardSkinFace.svelte";
 	import RarityFrame from "$components/shop/RarityFrame.svelte";
 	import { itemLabelKey, shopItemText } from "$components/shop/ItemCard.svelte";
 	import { activeSale, isNew } from "$lib/avatar/catalogue";
 	import { cosmeticArtUrl } from "$lib/avatar/cosmeticArt";
+	import { cardBackUrl, tableArtUrl } from "$lib/cards/skinPaths";
+	import { cardFaceThumb, cardFaceTileBox } from "$lib/collection/cardFaceThumb";
 	import { itemPreviewLoadout } from "$lib/avatar/previewLoadout";
+	import { cardFaceFitScale } from "$lib/shop/skinGallery";
 	import { SHOP_TYPE_META, shopTypeOf } from "$lib/shop/itemTypes";
 	import type { CatalogueItem, Loadout } from "$lib/avatar/types";
 	import { storeI18n } from "$stores/i18n.svelte";
@@ -55,8 +59,24 @@
 		shopItemText("shop_wishlist_remove", "Remove from wishlist", locale)
 	);
 	const preview = $derived(itemPreviewLoadout(item, loadout, owned));
+	/** A card face shows composed, so its border layer is part of the art. */
+	const faceThumb = $derived(cardFaceThumb(item));
 	/** A table cosmetic shows its own art; an avatar item shows on the avatar. */
 	const artUrl = $derived(cosmeticArtUrl(item));
+	/** A backdrop or playmat is the whole square, not a picture inside it. */
+	const fullBleedArt = $derived(item.slot === "background" || item.slot === "playmat");
+	/** A face or back is one 43:60 card, so it fits above the footer. */
+	const isCardArt = $derived(item.slot === "card_face" || item.slot === "card_back");
+	/** The back's own PNG, else the base back: either way one 43:60 card. */
+	const cardBackSrc = $derived(item.slot === "card_back" ? backArtUrl(item) : null);
+	const cardSrc = $derived(cardBackSrc ?? artUrl);
+	let artWidth = $state(0);
+	let artHeight = $state(0);
+	let footerHeight = $state(0);
+	// INFO: fit the card into the art above the footer, on both axes, so its
+	// bottom edge never hides under the strip.
+	const cardScale = $derived(cardFaceFitScale(artWidth, Math.max(0, artHeight - footerHeight)));
+	const cardBox = $derived(cardFaceTileBox(cardScale));
 	const shopType = $derived(shopTypeOf(item));
 	const typeMeta = $derived(SHOP_TYPE_META[shopType]);
 	const typeLabel = $derived(shopItemText(typeMeta.labelKey, typeMeta.fallback, locale));
@@ -71,6 +91,11 @@
 	const openLabel = $derived(
 		[name, typeLabel, flaggedNew ? newLabel : "", priceSummary].filter(Boolean).join(", ")
 	);
+
+	/** A card back's art URL: the item's own PNG, else the base back. */
+	function backArtUrl(cardBack: CatalogueItem): string {
+		return cardBack.asset.path === "" ? cardBackUrl(null) : tableArtUrl(cardBack.asset.path);
+	}
 
 	function activate(event: KeyboardEvent): void {
 		if (event.key !== "Enter") return;
@@ -98,10 +123,35 @@
 		onkeydown={activate}
 	>
 		<RarityFrame rarity={item.rarity}>
-			<span class="marketplace-art-tile pixel-bordered">
+			<span class="marketplace-art-tile" bind:clientWidth={artWidth} bind:clientHeight={artHeight}>
 				<span class="marketplace-art" aria-hidden="true">
-					{#if artUrl}
-						<img class="marketplace-art-image" src={artUrl} alt="" draggable="false" />
+					{#if isCardArt}
+						<span class="marketplace-card-art" style="--card-footer: {footerHeight}px">
+							{#if faceThumb}
+								<CardSkinFace
+									asset={faceThumb.asset}
+									face={faceThumb.face}
+									colour={faceThumb.colour}
+									scale={cardScale}
+								/>
+							{:else if cardSrc}
+								<img
+									class="marketplace-card-art-image"
+									src={cardSrc}
+									style="width: {cardBox.width}px; height: {cardBox.height}px"
+									alt=""
+									draggable="false"
+								/>
+							{/if}
+						</span>
+					{:else if artUrl}
+						<img
+							class="marketplace-art-image"
+							class:full-bleed-art={fullBleedArt}
+							src={artUrl}
+							alt=""
+							draggable="false"
+						/>
 					{:else}
 						<AvatarFit loadout={preview} />
 					{/if}
@@ -112,7 +162,7 @@
 					>{newLabel}</span
 				>
 			{/if}
-			<span class="marketplace-footer">
+			<span class="marketplace-footer" bind:clientHeight={footerHeight}>
 				<span class="marketplace-name">{name}</span>
 				<span class="marketplace-meta">
 					{#if owned}
@@ -144,8 +194,8 @@
 						style="--type-colour: {typeMeta.color}"
 						aria-hidden="true"
 					>
-						<span class="pixelart-icons-font-{typeMeta.glyph}"></span>
-						{typeLabel}
+						<span class="type-glyph pixelart-icons-font-{typeMeta.glyph}"></span>
+						<span class="type-plate-label">{typeLabel}</span>
 					</span>
 				{/if}
 			</span>
@@ -173,6 +223,8 @@
 <style>
 	.marketplace-card {
 		position: relative;
+		container-type: inline-size;
+		container-name: marketplace-card;
 		display: flex;
 		min-width: 0;
 	}
@@ -231,13 +283,29 @@
 		aspect-ratio: 1;
 		overflow: hidden;
 		border-radius: 0;
-		--pc-fill: var(--surface);
+		background: var(--surface);
 	}
 
 	.marketplace-art {
+		position: relative;
 		display: block;
 		width: 100%;
 		height: 100%;
+	}
+
+	/* INFO: a card is 43:60, so it centres in the area the footer leaves free
+	   and its bottom edge never hides under the strip. */
+	.marketplace-card-art {
+		position: absolute;
+		inset: 0 0 var(--card-footer, 0px) 0;
+		display: grid;
+		place-items: center;
+	}
+
+	.marketplace-card-art-image {
+		display: block;
+		object-fit: contain;
+		image-rendering: pixelated;
 	}
 
 	.marketplace-art-image {
@@ -248,6 +316,13 @@
 		box-sizing: border-box;
 		object-fit: contain;
 		image-rendering: pixelated;
+	}
+
+	/* INFO: a backdrop or mat art is the tile itself, so it bleeds edge to
+	   edge and keeps no inner frame. */
+	.marketplace-art-image.full-bleed-art {
+		padding: 0;
+		object-fit: cover;
 	}
 
 	.marketplace-footer {
@@ -373,6 +448,14 @@
 	.type-plate[data-type="cards"],
 	.type-plate[data-type="rules"] {
 		color: var(--whiteCard);
+	}
+
+	/* INFO: the compact feed column is 140px wide; below 10rem only the type
+	   icon fits without the label spilling over the art. */
+	@container marketplace-card (max-width: 10rem) {
+		.type-plate-label {
+			display: none;
+		}
 	}
 
 	/* INFO: a 44px hit area around the small visible bookmark box. */

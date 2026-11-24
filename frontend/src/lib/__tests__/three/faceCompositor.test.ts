@@ -112,6 +112,51 @@ describe("faceCompositor: fallback", () => {
 	});
 });
 
+describe("faceCompositor: shader layers", () => {
+	it("carries the resolved shader address and raw parameters", () => {
+		const composed = compose({
+			lookups: harness({
+				"uni:red": {
+					id: "uni:red",
+					attribute: "uni:color",
+					contribute: {
+						color: contribution({
+							shader: "glow",
+							shader_url: "/assets/uni/glow/shader/high/abc123",
+							shader_hash: "abc123",
+							parameters: [[1, 2], [3]],
+							band: "attribute"
+						})
+					}
+				}
+			})
+		});
+
+		expect(composed.layers).toHaveLength(1);
+		const layer = composed.layers[0];
+		expect(layer.shader).toBe("glow");
+		expect(layer.shaderUrl).toBe("/assets/uni/glow/shader/high/abc123");
+		expect(layer.shaderHash).toBe("abc123");
+		expect(layer.parameters).toEqual([[1, 2], [3]]);
+	});
+
+	it("keeps an unresolved token without a server address", () => {
+		const composed = compose({
+			lookups: harness({
+				"uni:red": {
+					id: "uni:red",
+					attribute: "uni:color",
+					contribute: { color: contribution({ shader: "ghost", band: "attribute" }) }
+				}
+			})
+		});
+
+		expect(composed.layers[0].shader).toBe("ghost");
+		expect(composed.layers[0].shaderUrl).toBeUndefined();
+		expect(composed.layers[0].shaderHash).toBeUndefined();
+	});
+});
+
 describe("faceCompositor: contributions", () => {
 	it("turns a member contribution into a layer", () => {
 		const composed = compose({

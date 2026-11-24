@@ -1,0 +1,8 @@
+{
+  "format_version": "1.0.0",
+  "attribute": {
+    "identifier": "test:glow_tint",
+    "extensible": false,
+    "visibility": "public"
+  }
+}

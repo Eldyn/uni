@@ -8,6 +8,7 @@ import { EntityRuntime } from "$components/game/entity/entityRuntime.svelte";
 import { storeAnimation } from "$stores/animation.svelte";
 import { storeFxBudget } from "$stores/fxBudget.svelte";
 import { moveRenderer } from "./stepRenderers/move";
+import { moveEntityRenderer } from "./stepRenderers/moveEntity";
 import { flipRenderer } from "./stepRenderers/flip";
 import { shakeRenderer } from "./stepRenderers/shake";
 import { screenEffectRenderer } from "./stepRenderers/screenEffect";
@@ -16,6 +17,7 @@ import { impactRenderer } from "./stepRenderers/impact";
 import { spawnEntityRenderer } from "./stepRenderers/spawnEntity";
 import { despawnEntityRenderer } from "./stepRenderers/despawnEntity";
 import { setEntityStateRenderer } from "./stepRenderers/setEntityState";
+import { animateRenderer } from "./stepRenderers/animate";
 import { attachToRenderer } from "./stepRenderers/attachTo";
 import { emitParticlesRenderer } from "./stepRenderers/emitParticles";
 import { emitSoundRenderer } from "./stepRenderers/emitSound";
@@ -122,6 +124,7 @@ interface PendingBatch {
 export class CardRegistry {
 	#registry: Record<string, StepRenderer> = {
 		move: moveRenderer,
+		moveEntity: moveEntityRenderer,
 		flip: flipRenderer,
 		shake: shakeRenderer,
 		screenEffect: screenEffectRenderer,
@@ -130,6 +133,7 @@ export class CardRegistry {
 		spawnEntity: spawnEntityRenderer,
 		despawnEntity: despawnEntityRenderer,
 		setEntityState: setEntityStateRenderer,
+		animate: animateRenderer,
 		attachTo: attachToRenderer,
 		emitParticles: emitParticlesRenderer,
 		emitSound: emitSoundRenderer

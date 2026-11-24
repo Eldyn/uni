@@ -40,5 +40,22 @@
     "behavior_sha256": "",
     "has_window": false,
     "has_auto_trigger": false
+  },
+  {
+    "kind_id": "test:glow_card_glow",
+    "title": "Glow",
+    "face": {
+      "kind": "text",
+      "color": "white",
+      "label": "glow",
+      "art_version": 1
+    },
+    "tags": [
+      "test",
+      "test:glow"
+    ],
+    "behavior_sha256": "",
+    "has_window": false,
+    "has_auto_trigger": false
   }
 ]

@@ -67,14 +67,50 @@ const std::string& CachedEnvRequire(const char* key) {
 }
 
 struct TokenVersionCache {
+    struct Entry {
+        int version = 0;
+        int user_id = 0;
+    };
     std::mutex mu;
-    std::unordered_map<std::string, int> versions;
+    std::unordered_map<std::string, Entry> versions;
     std::uint64_t hits = 0;
 };
 
 TokenVersionCache& GetTokenVersionCache() {
     static TokenVersionCache cache;
     return cache;
+}
+
+/** Trims surrounding whitespace and lowercases an email for storage/lookup. */
+std::string NormaliseEmail(std::string email) {
+    const auto first = email.find_first_not_of(" \t\r\n");
+    const auto last = email.find_last_not_of(" \t\r\n");
+    if (first == std::string::npos) return "";
+    email = email.substr(first, last - first + 1);
+    std::transform(email.begin(), email.end(), email.begin(),
+                   [](unsigned char c) { return std::tolower(c); });
+    return email;
+}
+
+/**
+ * True when `email` has a plausible shape: one `@`, a non-empty local part, a
+ * domain with a dot, and no whitespace or control characters. Control
+ * characters matter beyond hygiene: SQLite binds with a length, but the
+ * throttle keys on the raw string, so a NUL let one address dodge a lockout
+ * while still matching the stored account.
+ */
+bool IsEmailShaped(const std::string& email) {
+    if (email.size() < 3 || email.size() > 254) return false;
+    for (const unsigned char c : email) {
+        if (c <= 0x20 || c == 0x7f) return false;
+    }
+    const auto at = email.find('@');
+    if (at == std::string::npos || at == 0 || at + 1 >= email.size()) return false;
+    if (email.find('@', at + 1) != std::string::npos) return false;
+    const std::string domain = email.substr(at + 1);
+    const auto dot = domain.find('.');
+    if (dot == std::string::npos || dot == 0 || dot + 1 >= domain.size()) return false;
+    return domain.back() != '.';
 }
 
 }  // namespace
@@ -109,9 +145,14 @@ VoidResult AuthService::Register(const std::string& username, const std::string&
         return std::unexpected(Error::InvalidInput("Email is required"));
     }
 
+    const std::string normalised_email = NormaliseEmail(email);
+    if (!IsEmailShaped(normalised_email)) {
+        return std::unexpected(Error::InvalidInput("Enter a valid email address"));
+    }
+
     auto duplicate = db_.QueryOne(
-        "SELECT id FROM users WHERE username = ? OR email = ?;",
-        {username, email});
+        "SELECT id FROM users WHERE lower(username) = lower(?) OR lower(email) = ?;",
+        {username, normalised_email});
 
     if (!duplicate) {
         Logger::Error("[Auth] DB error during register: " + duplicate.error().message);
@@ -160,7 +201,7 @@ VoidResult AuthService::Register(const std::string& username, const std::string&
     auto result = db_.Exec(
         "INSERT INTO users (username, pass_hash, salt, email, created_at, locale) "
         "VALUES (?, ?, ?, ?, ?, ?);",
-        {username, hash_b64, salt_b64, email, created_at, locale});
+        {username, hash_b64, salt_b64, normalised_email, created_at, locale});
 
     if (!result) {
         Logger::Error("[Auth] DB insert failed: " + result.error().message);
@@ -183,15 +224,21 @@ Result<AuthSession> AuthService::Login(const std::string& email, const std::stri
     // INFO: Per-(email,ip) lockout, checked before any DB lookup or PBKDF2 so
     //       a locked-out attacker costs nothing. Per-IP keying avoids letting
     //       a third party lock a victim out by spamming their email.
-    const std::string throttle_key = email + "|" + client_ip;
+    const std::string normalised_email = NormaliseEmail(email);
+    if (!IsEmailShaped(normalised_email)) {
+        // INFO: Same answer as a wrong password: a malformed address is not
+        //       worth a separate code, and it must not reach the DB.
+        return std::unexpected(Error::Unauthorised("Invalid credentials"));
+    }
+    const std::string throttle_key = normalised_email + "|" + client_ip;
     if (login_throttle_.IsLocked(throttle_key)) {
         return std::unexpected(Error::TooManyRequests(
             "Too many failed attempts. Try again later."));
     }
 
     auto row_result = db_.QueryOne(
-        "SELECT username, pass_hash, salt, token_version FROM users WHERE email = ?;",
-        {email});
+        "SELECT id, username, pass_hash, salt, token_version FROM users WHERE lower(email) = ?;",
+        {normalised_email});
 
     if (!row_result) {
         Logger::Error("[Auth] DB error during login: " + row_result.error().message);
@@ -215,6 +262,7 @@ Result<AuthSession> AuthService::Login(const std::string& email, const std::stri
     std::string  hash_b64  = row.Get<std::string>("pass_hash");
     std::string  salt_b64  = row.Get<std::string>("salt");
     const int    token_version = row.GetOr<int>("token_version", 0);
+    const int    user_id       = row.GetOr<int>("id", 0);
 
     // INFO: Reconstruct the "<salt>:<hash>" format that VerifyPassword expects.
     std::string stored = salt_b64 + ":" + hash_b64;
@@ -226,9 +274,9 @@ Result<AuthSession> AuthService::Login(const std::string& email, const std::stri
 
     login_throttle_.Reset(throttle_key);
 
-    // INFO: token_version rode along in the initial SELECT, so sign directly
+    // INFO: token_version and id rode along in the initial SELECT, so sign
     // (saves IssueToken's second DB hop on every login).
-    auto token = IssueTokenWithVersion(username, token_version);
+    auto token = IssueTokenWithVersion(username, token_version, user_id, false);
     if (!token) return std::unexpected(token.error());
 
     Logger::Info("[Auth] Login successful: " + username);
@@ -328,18 +376,24 @@ bool AuthService::VerifyPassword(const std::string& password, const std::string&
 //       and upgrade, not per-message; the cache still avoids the per-call
 //       getenv + heap allocation on the steady state.
 Result<std::string> AuthService::IssueToken(const std::string& username) {
-    // INFO: Guests have no row; their tokens carry ver=0 and are never revoked.
-    // Runs on the DB worker thread; the loop thread blocks on the future.
+    // INFO: Guests have no row; their tokens carry ver=0, uid=0 and the guest
+    //       flag, and are never revoked. Runs on the DB worker thread; the
+    //       loop thread blocks on the future.
     int version = 0;
+    int user_id = 0;
     auto row = Database::Get().QueryOneAsync(
-        "SELECT token_version FROM users WHERE username = ?;", {username}).get();
+        "SELECT id, token_version FROM users WHERE username = ?;", {username}).get();
     if (!row) return std::unexpected(row.error());
-    if (row->has_value()) version = row->value().Get<int>("token_version");
-    return IssueTokenWithVersion(username, version);
+    if (row->has_value()) {
+        version = row->value().Get<int>("token_version");
+        user_id = row->value().Get<int>("id");
+    }
+    return IssueTokenWithVersion(username, version, user_id, !row->has_value());
 }
 
 Result<std::string> AuthService::IssueTokenWithVersion(const std::string& username,
-                                                        int version) {
+                                                        int version, int user_id,
+                                                        bool guest) {
     using namespace std::chrono;
 
     std::string secret;
@@ -361,6 +415,8 @@ Result<std::string> AuthService::IssueTokenWithVersion(const std::string& userna
         .set_issued_at(now)
         .set_expires_at(expiry)
         .set_payload_claim("ver", jwt::claim(std::to_string(version)))
+        .set_payload_claim("uid", jwt::claim(std::to_string(user_id)))
+        .set_payload_claim("guest", jwt::claim(guest))
         .sign(jwt::algorithm::hs256{secret});
 }
 
@@ -389,6 +445,12 @@ Result<JwtPayload> AuthService::VerifyToken(const std::string& token) {
         // INFO: This throws if signature is invalid, token is expired, etc.
         verifier.verify(decoded);
 
+        // INFO: jwt-cpp validates `exp` only when the token carries one, so a
+        //       correctly signed token with no expiry would never expire.
+        if (!decoded.has_payload_claim("exp")) {
+            return std::unexpected(Error::Unauthorised("Session expired"));
+        }
+
         // INFO: Revocation check. A missing "ver" (legacy token) is treated as
         //       version 0; a user who has since reset their password is at a
         //       higher version and the token is rejected.
@@ -401,14 +463,40 @@ Result<JwtPayload> AuthService::VerifyToken(const std::string& token) {
             }
         }
 
+        // INFO: A guest token carries no account, so it needs no row and no
+        //       version. It still has to prove its guest flag, which stops a
+        //       member token from ever being downgraded into a rowless one.
+        const bool claim_guest = decoded.has_payload_claim("guest") &&
+                                 decoded.get_payload_claim("guest").as_boolean();
+        if (claim_guest) {
+            JwtPayload payload;
+            payload.username = decoded.get_subject();
+            return payload;
+        }
+
+        // INFO: Every member token must name the immutable account id. A name
+        //       alone survives deletion and re-registration, which would hand
+        //       the old session to whoever registers the name next.
+        if (!decoded.has_payload_claim("uid")) {
+            return std::unexpected(Error::Unauthorised("Session revoked"));
+        }
+        int claim_uid = -1;
+        try {
+            claim_uid = std::stoi(decoded.get_payload_claim("uid").as_string());
+        } catch (...) {
+            return std::unexpected(Error::Unauthorised("Session revoked"));
+        }
+
         int stored_version = -1;
+        int stored_uid = -1;
         bool cache_hit = false;
         {
             auto& c = GetTokenVersionCache();
             std::lock_guard<std::mutex> lock(c.mu);
             auto it = c.versions.find(decoded.get_subject());
             if (it != c.versions.end()) {
-                stored_version = it->second;
+                stored_version = it->second.version;
+                stored_uid = it->second.user_id;
                 cache_hit = true;
                 c.hits++;
             }
@@ -417,17 +505,24 @@ Result<JwtPayload> AuthService::VerifyToken(const std::string& token) {
         if (!cache_hit) {
             // Runs on the DB worker thread; the loop thread blocks on the future.
             auto row = Database::Get().QueryOneAsync(
-                "SELECT token_version FROM users WHERE username = ?;", {decoded.get_subject()}).get();
+                "SELECT id, token_version FROM users WHERE username = ?;",
+                {decoded.get_subject()}).get();
             if (!row) return std::unexpected(row.error());
-            if (row->has_value()) {
-                stored_version = row->value().Get<int>("token_version");
-                auto& c = GetTokenVersionCache();
-                std::lock_guard<std::mutex> lock(c.mu);
-                c.versions[decoded.get_subject()] = stored_version;
+            if (!row->has_value()) {
+                // INFO: The account is gone. Its token dies with it.
+                return std::unexpected(Error::Unauthorised("Session revoked"));
             }
+            stored_version = row->value().Get<int>("token_version");
+            stored_uid = row->value().Get<int>("id");
+            auto& c = GetTokenVersionCache();
+            std::lock_guard<std::mutex> lock(c.mu);
+            c.versions[decoded.get_subject()] = {stored_version, stored_uid};
         }
 
-        if (stored_version != -1 && stored_version != claim_version) {
+        if (claim_uid != stored_uid) {
+            return std::unexpected(Error::Unauthorised("Session revoked"));
+        }
+        if (stored_version != claim_version) {
             return std::unexpected(Error::Unauthorised("Session revoked"));
         }
 
@@ -447,17 +542,27 @@ VoidResult AuthService::RevokeAllSessions(const std::string& username) {
     auto res = Database::Get().Exec(
         "UPDATE users SET token_version = token_version + 1 WHERE username = ?;", {username});
     if (!res) return std::unexpected(res.error());
-    auto& c = GetTokenVersionCache();
-    std::lock_guard<std::mutex> lock(c.mu);
-    c.versions.erase(username);
+    InvalidateTokenVersion(username);
     return {};
 }
 
+void AuthService::InvalidateTokenVersion(const std::string& username) {
+    auto& c = GetTokenVersionCache();
+    std::lock_guard<std::mutex> lock(c.mu);
+    c.versions.erase(username);
+}
+
 void AuthService::ClearTokenVersionCacheForTests() {
+    ClearTokenVersionCache();
+    auto& c = GetTokenVersionCache();
+    std::lock_guard<std::mutex> lock(c.mu);
+    c.hits = 0;
+}
+
+void AuthService::ClearTokenVersionCache() {
     auto& c = GetTokenVersionCache();
     std::lock_guard<std::mutex> lock(c.mu);
     c.versions.clear();
-    c.hits = 0;
 }
 
 std::uint64_t AuthService::TokenVersionCacheHitsForTests() {

@@ -9,11 +9,12 @@ name: deploy
 # Tagging policy: main pushes produce :edge (+ :sha-*) for testing; only a v*
 # tag moves :latest (+ the semver tag). The OCI deploy-watcher polls :latest,
 # so production updates only on tagged releases, main can accumulate
-# not-yet-released work without shipping it.
+# not-yet-released work without shipping it. A push to release/v0.7 produces
+# :beta only, for the beta host; it never moves :latest.
 
 on:
   push:
-    branches: [main]
+    branches: [main, release/v0.7]
     tags: ["v*"]
 
 env:
@@ -116,6 +117,7 @@ jobs:
             type=edge,branch=main
             type=semver,pattern={{version}}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=beta,enable=${{ github.ref == 'refs/heads/release/v0.7' }}
             type=sha
 
       - name: Create and push manifest list

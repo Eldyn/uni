@@ -1,13 +1,14 @@
 <!-- The My Collection Avatar section, the wardrobe. The landing lists the
      eight slots with the worn item and the owned count; a slot opens its
-     Featured, Owned and All tiles under a strip of slot icons. The stage shows
-     the worn look plus any try-ons. An owned tile is worn and saved at once;
-     an unowned tile is only tried on, and the action bar offers Buy. A save
-     only ever sends the worn look, and leaving the section drops every
-     try-on, so nothing the account does not own is saved. A locked swatch is
-     a colour try-on too: it shows on the stage, the action bar offers its
-     palette, and only a bought palette lets the colour into a save.
-     An owned colour pick is a draft: the stage shows it, and a Save and
+     Featured, Owned and All tiles under a strip of slot icons. A tile-icon
+     toggle above the grids picks the item alone (Item) or worn by the viewer
+     (Avatar). The stage shows the worn look plus any try-ons. An owned tile is
+     worn and saved at once; an unowned tile is only tried on, and the action
+     bar offers Buy. A save only ever sends the worn look, and leaving the
+     section drops every try-on, so nothing the account does not own is saved.
+     A locked swatch is a colour try-on too: it shows on the stage, the action
+     bar offers its palette, and only a bought palette lets the colour into a
+     save. An owned colour pick is a draft: the stage shows it, and a Save and
      Revert bar stays under the stage until it is saved or reverted. Slots
      keep the draft; leaving the wardrobe asks first (a match start does not
      wait and drops it). -->
@@ -40,7 +41,6 @@
 		unequip
 	} from "$lib/avatar/draftLoadout";
 	import { storefrontBase } from "$lib/avatar/previewLoadout";
-	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
 	import type {
 		AvatarSlot,
 		CatalogueItem,
@@ -67,6 +67,7 @@
 		resetSlotColours,
 		type ColourDraft
 	} from "$lib/collection/colourDraft";
+	import { storeTileMode } from "$lib/collection/tileMode.svelte";
 	import {
 		AVATAR_SLOT_DEFS,
 		OPTIONAL_SLOTS,
@@ -78,7 +79,7 @@
 		publicItemId,
 		slotCount
 	} from "$lib/collection/collectionRows";
-	import { stillPreviewMode } from "$lib/shop/itemView";
+	import { stillPreviewMode, type TileIconMode } from "$lib/shop/itemView";
 	import { paletteRarity, rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
 	import { rovingFocus } from "$lib/shop/rovingFocus";
 	import type { BuyFailure } from "$lib/shop/shopBackend";
@@ -96,6 +97,13 @@
 	/** The selection id of the None tile, which no catalogue item uses. */
 	const NONE_ID = "";
 	const SLOT_DEFS = AVATAR_SLOT_DEFS;
+	const TILE_ICON_MODES: readonly TileIconMode[] = ["item", "avatar"];
+	const TILE_ICON_STEP: Record<string, number> = {
+		ArrowRight: 1,
+		ArrowDown: 1,
+		ArrowLeft: -1,
+		ArrowUp: -1
+	};
 
 	let {
 		activeSlot = null,
@@ -206,6 +214,7 @@
 	let equipFailed = $state(false);
 	let saveToken = 0;
 	let confirmedToken = 0;
+	let tileModeButtons = $state<HTMLButtonElement[]>([]);
 	/** Set on unmount, so a purchase that settles late changes nothing. */
 	let unmounted = false;
 
@@ -376,6 +385,9 @@
 	);
 	const discardLabel = $derived(shopItemText("wardrobe_leave_discard", "Discard", locale));
 	const stayLabel = $derived(shopItemText("wardrobe_leave_stay", "Keep editing", locale));
+	const tileModesLabel = $derived(shopItemText("collection_tile_mode", "Tile icons", locale));
+	const tileItemLabel = $derived(shopItemText("collection_tile_mode_item", "Item", locale));
+	const tileAvatarLabel = $derived(shopItemText("collection_tile_mode_avatar", "Avatar", locale));
 
 	function countText(count: { owned: number; total: number }): string {
 		return shopItemText("collection_slot_count", `${count.owned}/${count.total}`, locale, count);
@@ -681,6 +693,20 @@
 		return index === Math.min(activeIndex[block], length - 1);
 	}
 
+	/** The tile-icon radios: one tab stop, the arrows wrap and pick at once. */
+	function moveTileMode(event: KeyboardEvent, index: number): void {
+		let next: number;
+		if (event.key === "Home") next = 0;
+		else if (event.key === "End") next = TILE_ICON_MODES.length - 1;
+		else if (event.key in TILE_ICON_STEP) {
+			next = (index + TILE_ICON_STEP[event.key] + TILE_ICON_MODES.length) % TILE_ICON_MODES.length;
+		} else return;
+
+		event.preventDefault();
+		storeTileMode.mode = TILE_ICON_MODES[next];
+		tileModeButtons[next]?.focus();
+	}
+
 	onMount(() => {
 		// INFO: a match start never waits for a dialog; its move goes through.
 		storeNavigation.setLeaveGuard((to) =>
@@ -717,6 +743,7 @@
 		tabStop={isTabStop(block, index, length)}
 		disabled={slotBlocked}
 		isDefault={item.id === standardId}
+		iconMode={storeTileMode.mode}
 		onselect={() => tapItem(item)}
 	/>
 {/snippet}
@@ -762,12 +789,7 @@
 {#if guest}
 	<p class="avatar-guest">{guestLabel}</p>
 {:else}
-	<div
-		class="avatar-section"
-		data-slot={slot ?? "list"}
-		style:--stage-band={HOME_BACKGROUND_HINT_CSS}
-		bind:this={sectionEl}
-	>
+	<div class="avatar-section" data-slot={slot ?? "list"} bind:this={sectionEl}>
 		<div class="avatar-layout">
 			<div class="avatar-side">
 				<div class="avatar-stage-band">
@@ -1012,6 +1034,23 @@
 							<h2 class="slot-title">{slotLabel(openDef)}</h2>
 						{/if}
 
+						<div class="tile-mode pixel-bordered" role="radiogroup" aria-label={tileModesLabel}>
+							{#each TILE_ICON_MODES as entry, index (entry)}
+								<button
+									type="button"
+									class="tile-mode-option"
+									role="radio"
+									aria-checked={storeTileMode.mode === entry}
+									tabindex={storeTileMode.mode === entry ? 0 : -1}
+									bind:this={tileModeButtons[index]}
+									onclick={() => (storeTileMode.mode = entry)}
+									onkeydown={(event) => moveTileMode(event, index)}
+								>
+									{entry === "item" ? tileItemLabel : tileAvatarLabel}
+								</button>
+							{/each}
+						</div>
+
 						{#if equipFailed}
 							<p class="slot-error" role="alert">{equipFailedText}</p>
 						{/if}
@@ -1088,8 +1127,14 @@
 {/if}
 
 <style>
+	/* INFO: the section fills its pane so the wide layout can centre the stage
+	   in the space it has, and reads as a size container for that height. The
+	   tile lists draw past it, and the screen scrolls them. */
 	.avatar-section {
-		container: avatar-section / inline-size;
+		container: avatar-section / size;
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
 		min-width: 0;
 	}
 
@@ -1105,6 +1150,7 @@
 	   sticks to the top and the action bar to the bottom of the section. */
 	.avatar-layout {
 		display: flex;
+		flex: 1 1 auto;
 		flex-direction: column;
 		gap: 1rem;
 		min-width: 0;
@@ -1114,10 +1160,9 @@
 		display: contents;
 	}
 
-	/* INFO: in portrait the stage sticks to the top on a full-width band of
-	   the screen colour that fades out at its foot, so the tiles scroll under
-	   the band and never through the frameless avatar. The band also covers
-	   the screen's 1rem top padding, where the tiles would show above it. */
+	/* INFO: in portrait the stage sticks to the top of the scrolling tiles.
+	   The band is a spacer only: the stage stays transparent, so the screen's
+	   own backdrop shows behind the avatar. */
 	.avatar-stage-band {
 		position: sticky;
 		top: -1rem;
@@ -1126,7 +1171,6 @@
 		margin-top: -1rem;
 		padding-top: 1rem;
 		padding-bottom: 1.25rem;
-		background: linear-gradient(to bottom, var(--stage-band) calc(100% - 1.25rem), transparent);
 	}
 
 	.avatar-stage-box {
@@ -1151,6 +1195,7 @@
 	   the tile grids, so a pick never needs a scroll past every tile. */
 	.slot-colours {
 		order: 1;
+		flex: 0 0 auto;
 		min-width: 0;
 	}
 
@@ -1269,6 +1314,7 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.75rem;
+		min-width: 0;
 		padding: 0.75rem;
 		border: 2px solid var(--border);
 		/* INFO: not fully opaque on purpose: Chrome culls the backdrop canvas
@@ -1283,6 +1329,10 @@
 			align-items: start;
 		}
 
+		/* INFO: the side takes the pane's height and centres the stage in it,
+		   instead of letting the stage sit at the top of the column with empty
+		   room below. A tall tile list keeps it shorter than the row, so it
+		   still sticks while the list scrolls. */
 		.avatar-side {
 			position: sticky;
 			top: 0;
@@ -1290,7 +1340,10 @@
 			grid-row: 1;
 			display: flex;
 			flex-direction: column;
+			justify-content: center;
+			justify-content: safe center;
 			gap: 0.75rem;
+			height: 100cqh;
 		}
 
 		.avatar-main {
@@ -1302,7 +1355,6 @@
 			position: static;
 			margin-top: 0;
 			padding: 0;
-			background: none;
 		}
 
 		.avatar-stage-box {
@@ -1313,10 +1365,28 @@
 		.slot-action {
 			position: static;
 		}
+
+		/* INFO: a phone on its side has little height, so the side column
+		   scrolls inside the pane instead of pushing the page down; the stage
+		   and the Buy bar stay one scroll away. */
+		@media (orientation: landscape) and (max-height: 520px) {
+			.avatar-side {
+				justify-content: flex-start;
+				overflow-y: auto;
+				overscroll-behavior: contain;
+				padding-right: 0.25rem;
+				scrollbar-width: thin;
+			}
+
+			.avatar-stage-box {
+				height: min(38vh, 12rem);
+			}
+		}
 	}
 
 	.action-info {
 		display: flex;
+		flex: 1 1 9rem;
 		flex-direction: column;
 		align-items: flex-start;
 		gap: 0.3rem;
@@ -1335,13 +1405,19 @@
 	}
 
 	.action-rarity {
-		padding: 2px calc(0.3rem + 2px);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		padding: calc(0.2rem + var(--pc-width, 2px)) calc(0.35rem + var(--pc-width, 2px));
 		font-family: var(--pypx);
 		font-weight: 800;
 		font-size: 0.7rem;
-		line-height: 1.2;
+		/* INFO: Pypx ink is taller than its 1em line box, so the vertical
+		   padding starts inside the pixel-bordered fill inset (--pc-width). */
+		line-height: 1;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
+		white-space: nowrap;
 		color: var(--blackCard);
 		--pc-border: var(--pixel-shadow);
 	}
@@ -1545,6 +1621,50 @@
 		font-size: 1.05rem;
 	}
 
+	.tile-mode {
+		--pc-fill: var(--surface-deep);
+		--pc-border: var(--border);
+
+		display: flex;
+		align-self: flex-start;
+		gap: 0.25rem;
+		padding: calc(0.25rem + 2px);
+	}
+
+	.tile-mode-option {
+		min-width: 44px;
+		min-height: 44px;
+		padding: 0.5rem 1rem;
+		border: none;
+		background: transparent;
+		color: var(--text);
+		font-family: var(--pypx);
+		font-weight: 800;
+		font-size: 0.8rem;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		white-space: nowrap;
+		cursor: pointer;
+		transition: background-color 0.12s ease;
+	}
+
+	.tile-mode-option[aria-checked="true"] {
+		background: var(--accent);
+		color: var(--bg);
+	}
+
+	/* INFO: the accent fill of the checked option hides the global inset ring,
+	   so two rings in text and page colour stay visible on both options. */
+	.tile-mode-option:focus-visible {
+		box-shadow:
+			inset 0 0 0 2px var(--text-h),
+			inset 0 0 0 4px var(--bg);
+	}
+
+	.tile-mode-option:hover:not([aria-checked="true"]) {
+		color: var(--accent);
+	}
+
 	.slot-error,
 	.slot-blocked {
 		margin: 0;
@@ -1649,6 +1769,10 @@
 	@media (prefers-reduced-motion: reduce) {
 		.collection-row {
 			scroll-behavior: auto;
+		}
+
+		.tile-mode-option {
+			transition: none;
 		}
 	}
 </style>

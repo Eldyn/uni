@@ -1,0 +1,79 @@
+{
+  "format_version": "1.0.0",
+  "binding": {
+    "description": {
+      "identifier": "test:glow_played"
+    },
+    "event": "card_played",
+    "cases": [
+      {
+        "tests": [
+          {
+            "test": "has_tag",
+            "tag": "test:glow"
+          }
+        ],
+        "present": {
+          "beats": [
+            [
+              {
+                "op": "spawnEntity",
+                "target": "screen",
+                "payload": {
+                  "entity": "test:sprite_probe",
+                  "as": "spark",
+                  "persistent": true
+                }
+              },
+              {
+                "op": "animate",
+                "target": "entity:spark",
+                "payload": {
+                  "clip": "hit",
+                  "loop": "once",
+                  "speed": 1,
+                  "fade": 0
+                }
+              },
+              {
+                "op": "setEntityState",
+                "target": "entity:spark",
+                "payload": {
+                  "state": {
+                    "offset": [
+                      0,
+                      1.2,
+                      0
+                    ]
+                  }
+                }
+              },
+              {
+                "op": "spawnEntity",
+                "target": "screen",
+                "payload": {
+                  "entity": "test:glow",
+                  "as": "glow",
+                  "persistent": true
+                }
+              },
+              {
+                "op": "setEntityState",
+                "target": "entity:glow",
+                "payload": {
+                  "state": {
+                    "offset": [
+                      0.6,
+                      1.2,
+                      0
+                    ]
+                  }
+                }
+              }
+            ]
+          ]
+        }
+      }
+    ]
+  }
+}

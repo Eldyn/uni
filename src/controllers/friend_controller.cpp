@@ -27,6 +27,11 @@ contract::ErrorCode ToErrorCode(Error::Code code) {
 FriendController::FriendController(IActionRouter& router, IBroadcaster& broadcast,
                                    IPresenceStore& presence)
     : action_router_(router), broadcaster_(broadcast), presence_(presence) {
+    // INFO: the service owns every write path, so a future call that bypasses
+    //       this controller still invalidates the mod cache.
+    friend_service_.on_write = [this] {
+        if (on_write) on_write();
+    };
     action_router_.On(ws::ClientAction::kFriendRequest, [this](WsContext ctx, const json& msg) {
         HandleFriendRequest(ctx, msg);
         return true;

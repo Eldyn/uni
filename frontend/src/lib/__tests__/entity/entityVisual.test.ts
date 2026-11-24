@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	DEFAULT_EMOJI_SIZE,
 	DEFAULT_MODEL_SIZE,
+	DEFAULT_SHADER_SIZE,
 	DEFAULT_SPRITE_SIZE,
 	entityPose,
 	entityVisual
@@ -61,6 +62,35 @@ describe("entityVisual", () => {
 			hash: SPRITE_HASH,
 			size: 2
 		});
+	});
+
+	it("carries a parsed sheet and clip name on a resolved sprite", () => {
+		const visual = entityVisual(
+			entity({
+				"visual.sprite": {
+					sprite: "spark",
+					url: SPRITE_URL,
+					size: 0.5,
+					animation: "spin",
+					sheet: { columns: 2, rows: 1, fps: 8 }
+				}
+			})
+		);
+		expect(visual).toMatchObject({ kind: "sprite", animation: "spin", size: 0.5 });
+		if (visual?.kind !== "sprite") throw new Error("expected a sprite");
+		expect(visual.sheet?.columns).toBe(2);
+		expect(visual.sheet?.clips[0].name).toBe("default");
+	});
+
+	it("drops an invalid sheet and keeps the static sprite", () => {
+		const visual = entityVisual(
+			entity({
+				"visual.sprite": { sprite: "spark", url: SPRITE_URL, sheet: { columns: 0, rows: 0 } }
+			})
+		);
+		expect(visual?.kind).toBe("sprite");
+		if (visual?.kind !== "sprite") throw new Error("expected a sprite");
+		expect(visual.sheet).toBeUndefined();
 	});
 
 	it("falls back to the authored URL when the resolved URL is unusable", () => {
@@ -137,7 +167,8 @@ describe("entityVisual", () => {
 			url: MODEL_URL,
 			hash: MODEL_HASH,
 			size: 0.4,
-			animation: "tumble"
+			animation: "tumble",
+			playback: { loop: "repeat", speed: 1, fade: 0.15 }
 		});
 	});
 
@@ -145,8 +176,32 @@ describe("entityVisual", () => {
 		expect(entityVisual(entity({ "visual.model": { model: "dice", url: MODEL_URL } }))).toEqual({
 			kind: "model",
 			url: MODEL_URL,
-			size: DEFAULT_MODEL_SIZE
+			size: DEFAULT_MODEL_SIZE,
+			playback: { loop: "repeat", speed: 1, fade: 0.15 }
 		});
+	});
+
+	it("uses visual playback defaults and lets the outcome override them", () => {
+		const visual = entityVisual(
+			entity(
+				{
+					"visual.model": {
+						model: "dice",
+						url: MODEL_URL,
+						animation: "tumble",
+						animation_loop: "once",
+						animation_speed: 2,
+						animation_fade: 0.3
+					}
+				},
+				{
+					outcome: { animation: "land_6", animation_loop: "repeat", animation_speed: 0.5 }
+				}
+			)
+		);
+		if (visual?.kind !== "model") throw new Error("expected a model");
+		expect(visual.animation).toBe("land_6");
+		expect(visual.playback).toEqual({ loop: "repeat", speed: 0.5, fade: 0.3 });
 	});
 
 	it("lets the bound outcome animation override the authored clip", () => {
@@ -177,6 +232,53 @@ describe("entityVisual", () => {
 		expect(
 			entityVisual(entity({ "visual.model": { model: "dice", url: MODEL_URL, size: 0 } }))
 		).toMatchObject({ size: DEFAULT_MODEL_SIZE });
+	});
+
+	const SHADER_URL = "/assets/test/glow/shader/high/0123456789abcdef";
+
+	it("reads a resolved shader URL, hash, size and rows", () => {
+		expect(
+			entityVisual(
+				entity({
+					"visual.shader": {
+						shader: "glow",
+						url: SHADER_URL,
+						hash: SPRITE_HASH,
+						size: 0.5,
+						parameters: [[1, 2], [3]]
+					}
+				})
+			)
+		).toEqual({
+			kind: "shader",
+			url: SHADER_URL,
+			hash: SPRITE_HASH,
+			size: 0.5,
+			params: [[1, 2], [3]]
+		});
+	});
+
+	it("defaults the shader size and zeroes malformed rows", () => {
+		expect(
+			entityVisual(
+				entity({ "visual.shader": { shader: "glow", url: SHADER_URL, parameters: "bad" } })
+			)
+		).toEqual({ kind: "shader", url: SHADER_URL, size: DEFAULT_SHADER_SIZE, params: [] });
+		expect(entityVisual(entity({ "visual.shader": { url: SHADER_URL, size: 0 } }))).toMatchObject({
+			size: DEFAULT_SHADER_SIZE
+		});
+	});
+
+	it("omits a non-verifiable shader hash", () => {
+		const visual = entityVisual(entity({ "visual.shader": { url: SHADER_URL, hash: "deadbeef" } }));
+		expect(visual).toMatchObject({ kind: "shader", url: SHADER_URL });
+		expect(visual).not.toHaveProperty("hash");
+	});
+
+	it("rejects a shader with no server-resolved URL", () => {
+		expect(entityVisual(entity({ "visual.shader": { shader: "glow" } }))).toBeNull();
+		expect(entityVisual(entity({ "visual.shader": { url: 7 } }))).toBeNull();
+		expect(entityVisual(entity({ "visual.shader": {} }))).toBeNull();
 	});
 
 	it("returns null for a malformed entity", () => {

@@ -9,7 +9,10 @@
  */
 
 import { contentHashFromUrl, isVerifiableHash } from "../assetHash";
+import { parseShaderParams } from "$components/game/fx/modShader";
+import { parseModelPlayback, type ModelPlayback } from "$components/game/three/modelPlayback";
 import type { Entity, Vec3 } from "./registry";
+import { parseSpriteSheet, type SpriteSheet } from "./spriteSheet";
 import { readNumber, readVec3 } from "./systems/util";
 
 /** @brief What the entity layer should draw for one entity. */
@@ -30,6 +33,10 @@ export type EntityVisual =
 			 */
 			hash?: string;
 			size: number;
+			/** Optional frame grid; absent means one static image. */
+			sheet?: SpriteSheet;
+			/** Authored clip name for the sheet. */
+			animation?: string;
 	  }
 	| {
 			kind: "model";
@@ -41,12 +48,26 @@ export type EntityVisual =
 			size: number;
 			/** Named clip, already overridden by the bound outcome descriptor. */
 			animation?: string;
+			/** Loop, speed and crossfade for the selected clip. */
+			playback: ModelPlayback;
+	  }
+	| {
+			kind: "shader";
+			/** Server-resolved shader URL. A bare authored token is never stored. */
+			url: string;
+			/** Server-declared content hash; absent when the URL suffix pins it. */
+			hash?: string;
+			/** Billboard side length in world units. */
+			size: number;
+			/** Authored `uParams` rows, already clamped. */
+			params: number[][];
 	  }
 	| null;
 
 export const DEFAULT_EMOJI_SIZE = 0.4;
 export const DEFAULT_SPRITE_SIZE = 1;
 export const DEFAULT_MODEL_SIZE = 1;
+export const DEFAULT_SHADER_SIZE = 1;
 
 function nonEmptyString(value: unknown): string | undefined {
 	return typeof value === "string" && value.length > 0 ? value : undefined;
@@ -87,24 +108,72 @@ export function entityVisual(entity: Entity): EntityVisual {
 		const hash =
 			declaredHash !== undefined && isVerifiableHash(declaredHash) ? declaredHash : undefined;
 		const size = positive(sprite?.size, DEFAULT_SPRITE_SIZE);
-		return hash === undefined ? { kind: "sprite", url, size } : { kind: "sprite", url, hash, size };
+		const sheet = parseSpriteSheet(sprite?.sheet);
+		const animation = nonEmptyString(sprite?.animation);
+		return {
+			kind: "sprite",
+			url,
+			size,
+			...(hash === undefined ? {} : { hash }),
+			...(sheet === null ? {} : { sheet }),
+			...(animation === undefined ? {} : { animation })
+		};
+	}
+
+	const shader = entity.components["visual.shader"] as
+		| { shader?: unknown; url?: unknown; hash?: unknown; size?: unknown; parameters?: unknown }
+		| undefined;
+	const shaderUrl = nonEmptyString(shader?.url);
+	if (shaderUrl !== undefined) {
+		const declaredHash = nonEmptyString(shader?.hash);
+		const hash =
+			declaredHash !== undefined && isVerifiableHash(declaredHash) ? declaredHash : undefined;
+		return {
+			kind: "shader",
+			url: shaderUrl,
+			size: positive(shader?.size, DEFAULT_SHADER_SIZE),
+			params: parseShaderParams(shader?.parameters),
+			...(hash === undefined ? {} : { hash })
+		};
 	}
 
 	const model = entity.components["visual.model"] as
-		| { model?: unknown; animation?: unknown; size?: unknown; url?: unknown; hash?: unknown }
+		| {
+				model?: unknown;
+				animation?: unknown;
+				animation_loop?: unknown;
+				animation_speed?: unknown;
+				animation_fade?: unknown;
+				size?: unknown;
+				url?: unknown;
+				hash?: unknown;
+		  }
 		| undefined;
 	const modelUrl = nonEmptyString(model?.url);
 	if (modelUrl !== undefined) {
 		const declaredHash = nonEmptyString(model?.hash);
 		const hash =
 			declaredHash !== undefined && isVerifiableHash(declaredHash) ? declaredHash : undefined;
-		const outcome = entity.state.outcome as { animation?: unknown } | undefined;
+		const outcome = entity.state.outcome as
+			| {
+					animation?: unknown;
+					animation_loop?: unknown;
+					animation_speed?: unknown;
+					animation_fade?: unknown;
+			  }
+			| undefined;
 		const animation = nonEmptyString(outcome?.animation) ?? nonEmptyString(model?.animation);
+		const playback = parseModelPlayback(
+			outcome?.animation_loop ?? model?.animation_loop,
+			outcome?.animation_speed ?? model?.animation_speed,
+			outcome?.animation_fade ?? model?.animation_fade
+		);
 		const size = positive(model?.size, DEFAULT_MODEL_SIZE);
 		return {
 			kind: "model",
 			url: modelUrl,
 			size,
+			playback,
 			...(hash === undefined ? {} : { hash }),
 			...(animation === undefined ? {} : { animation })
 		};

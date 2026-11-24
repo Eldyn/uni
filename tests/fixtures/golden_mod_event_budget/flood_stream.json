@@ -55,8 +55,12 @@
           "sequence": 11
         },
         {
-          "id": "turn_advance",
+          "id": "drawn_card_kept",
           "sequence": 12
+        },
+        {
+          "id": "turn_advance",
+          "sequence": 13
         }
       ],
       "player1": [
@@ -109,8 +113,12 @@
           "sequence": 11
         },
         {
-          "id": "turn_advance",
+          "id": "drawn_card_kept",
           "sequence": 12
+        },
+        {
+          "id": "turn_advance",
+          "sequence": 13
         }
       ],
       "player2": [
@@ -163,8 +171,12 @@
           "sequence": 11
         },
         {
-          "id": "turn_advance",
+          "id": "drawn_card_kept",
           "sequence": 12
+        },
+        {
+          "id": "turn_advance",
+          "sequence": 13
         }
       ],
       "public_spectator": [
@@ -217,8 +229,12 @@
           "sequence": 11
         },
         {
-          "id": "turn_advance",
+          "id": "drawn_card_kept",
           "sequence": 12
+        },
+        {
+          "id": "turn_advance",
+          "sequence": 13
         }
       ]
     }
@@ -287,8 +303,12 @@
           "sequence": 13
         },
         {
-          "id": "turn_advance",
+          "id": "drawn_card_kept",
           "sequence": 14
+        },
+        {
+          "id": "turn_advance",
+          "sequence": 15
         }
       ],
       "player1": [
@@ -349,8 +369,12 @@
           "sequence": 13
         },
         {
-          "id": "turn_advance",
+          "id": "drawn_card_kept",
           "sequence": 14
+        },
+        {
+          "id": "turn_advance",
+          "sequence": 15
         }
       ],
       "player2": [
@@ -411,8 +435,12 @@
           "sequence": 13
         },
         {
-          "id": "turn_advance",
+          "id": "drawn_card_kept",
           "sequence": 14
+        },
+        {
+          "id": "turn_advance",
+          "sequence": 15
         }
       ],
       "public_spectator": [
@@ -473,8 +501,12 @@
           "sequence": 13
         },
         {
-          "id": "turn_advance",
+          "id": "drawn_card_kept",
           "sequence": 14
+        },
+        {
+          "id": "turn_advance",
+          "sequence": 15
         }
       ]
     }
@@ -527,11 +559,11 @@
           "sequence": 9
         },
         {
-          "id": "turn_advance",
+          "id": "drawn_card_kept",
           "sequence": 10
         },
         {
-          "id": "test:apple_eaten",
+          "id": "turn_advance",
           "sequence": 11
         },
         {
@@ -539,24 +571,32 @@
           "sequence": 12
         },
         {
-          "id": "cards_drawn",
+          "id": "test:apple_eaten",
           "sequence": 13
         },
         {
-          "id": "drawn_card_kept",
+          "id": "cards_drawn",
           "sequence": 14
         },
         {
-          "id": "turn_advance",
+          "id": "drawn_card_kept",
           "sequence": 15
         },
         {
-          "id": "cards_drawn",
+          "id": "turn_advance",
           "sequence": 16
         },
         {
-          "id": "turn_advance",
+          "id": "cards_drawn",
           "sequence": 17
+        },
+        {
+          "id": "drawn_card_kept",
+          "sequence": 18
+        },
+        {
+          "id": "turn_advance",
+          "sequence": 19
         }
       ],
       "player1": [
@@ -601,11 +641,11 @@
           "sequence": 9
         },
         {
-          "id": "turn_advance",
+          "id": "drawn_card_kept",
           "sequence": 10
         },
         {
-          "id": "test:apple_eaten",
+          "id": "turn_advance",
           "sequence": 11
         },
         {
@@ -613,24 +653,32 @@
           "sequence": 12
         },
         {
-          "id": "cards_drawn",
+          "id": "test:apple_eaten",
           "sequence": 13
         },
         {
-          "id": "drawn_card_kept",
+          "id": "cards_drawn",
           "sequence": 14
         },
         {
-          "id": "turn_advance",
+          "id": "drawn_card_kept",
           "sequence": 15
         },
         {
-          "id": "cards_drawn",
+          "id": "turn_advance",
           "sequence": 16
         },
         {
-          "id": "turn_advance",
+          "id": "cards_drawn",
           "sequence": 17
+        },
+        {
+          "id": "drawn_card_kept",
+          "sequence": 18
+        },
+        {
+          "id": "turn_advance",
+          "sequence": 19
         }
       ],
       "player2": [
@@ -675,11 +723,11 @@
           "sequence": 9
         },
         {
-          "id": "turn_advance",
+          "id": "drawn_card_kept",
           "sequence": 10
         },
         {
-          "id": "test:apple_eaten",
+          "id": "turn_advance",
           "sequence": 11
         },
         {
@@ -687,24 +735,32 @@
           "sequence": 12
         },
         {
-          "id": "cards_drawn",
+          "id": "test:apple_eaten",
           "sequence": 13
         },
         {
-          "id": "drawn_card_kept",
+          "id": "cards_drawn",
           "sequence": 14
         },
         {
-          "id": "turn_advance",
+          "id": "drawn_card_kept",
           "sequence": 15
         },
         {
-          "id": "cards_drawn",
+          "id": "turn_advance",
           "sequence": 16
         },
         {
-          "id": "turn_advance",
+          "id": "cards_drawn",
           "sequence": 17
+        },
+        {
+          "id": "drawn_card_kept",
+          "sequence": 18
+        },
+        {
+          "id": "turn_advance",
+          "sequence": 19
         }
       ],
       "public_spectator": [
@@ -749,11 +805,11 @@
           "sequence": 9
         },
         {
-          "id": "turn_advance",
+          "id": "drawn_card_kept",
           "sequence": 10
         },
         {
-          "id": "test:apple_eaten",
+          "id": "turn_advance",
           "sequence": 11
         },
         {
@@ -761,24 +817,32 @@
           "sequence": 12
         },
         {
-          "id": "cards_drawn",
+          "id": "test:apple_eaten",
           "sequence": 13
         },
         {
-          "id": "drawn_card_kept",
+          "id": "cards_drawn",
           "sequence": 14
         },
         {
-          "id": "turn_advance",
+          "id": "drawn_card_kept",
           "sequence": 15
         },
         {
-          "id": "cards_drawn",
+          "id": "turn_advance",
           "sequence": 16
         },
         {
-          "id": "turn_advance",
+          "id": "cards_drawn",
           "sequence": 17
+        },
+        {
+          "id": "drawn_card_kept",
+          "sequence": 18
+        },
+        {
+          "id": "turn_advance",
+          "sequence": 19
         }
       ]
     }

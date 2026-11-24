@@ -1,22 +1,48 @@
-<!-- The Shop and My Collection backdrop: one WebGL2 canvas that paints a
-     drifting lattice of card outlines in the two home colors, with the home
-     ordered dither on the home pixel grid (the dim prop is the share of dark
-     cells in the field), with alpha 1.0. The canvas has one pixel per dither
-     cell and CSS scales it up, so the cost does not grow with DPR. It sits
-     behind the screen, ignores pointer events, draws at most 20 frames per
+<!-- The Shop and My Collection backdrop: one WebGL2 canvas that paints solid
+     two-tone cards sweeping large arcs around drifting magnetic poles, in the
+     palette of bg_full.png (base, mid, hint) and alpha 1.0. Thin wavy
+     dithered field lines follow the orbits; a focal card at a fixed anchor
+     carries a broad diffuse dither glow. Motion smear is off for now behind
+     BACKDROP_TRAIL_ENABLED in backdropCards.ts. The dim prop fades the field
+     lines and glow, never the cards or the void. Cards sample the whole
+     86x120 face cell, so the frame, pips and artwork are present, and flip
+     to the normal back sprite; they leave the pane fully before they
+     reappear. The backing store renders at 0.6x CSS resolution with the DPR
+     capped at 1, then CSS-upscales with image-rendering: pixelated. It sits
+     behind the screen, ignores pointer events, draws at most 30 frames per
      second, stops while the tab is hidden, and draws one still frame under
-     reduced motion or on a slow-update display. Without WebGL2 the flat hint
-     color of the host is the whole backdrop. -->
+     reduced motion or on a slow-update display. It is fixed over the pane's
+     measured rect, so it covers the whole pane at every scroll offset and
+     never paints over the shell chrome. Without WebGL2 the flat base colour
+     of the host is the whole backdrop. -->
 <script lang="ts">
 	import { onDestroy, onMount } from "svelte";
-	import { BACKDROP_FRAGMENT_SOURCE } from "$lib/shop/backdrop.glsl";
-	import { backdropGridSize, backdropUniforms } from "$lib/shop/backdropParams";
+	import { BACKDROP_FIELD_LINE_SHARE, BACKDROP_FRAGMENT_SOURCE } from "$lib/shop/backdrop.glsl";
+	import {
+		BACKDROP_TRAIL_ENABLED,
+		backdropCardPoses,
+		backdropOrbitUniforms,
+		backdropTrailPoses
+	} from "$lib/shop/backdropCards";
+	import { backdropRenderSize, backdropUniforms } from "$lib/shop/backdropParams";
 	import {
 		BACKDROP_STILL_TIME_S,
 		prefersStillBackdrop,
 		shouldDrawFrame
 	} from "$lib/shop/backdropTiming";
-	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
+	import {
+		BACKDROP_CARD_BACK_URL,
+		loadCardBackTexture,
+		type CardBackTexture
+	} from "$lib/shop/cardBackTexture";
+	import {
+		BACKDROP_FACE_DEFAULT_COUNT,
+		BACKDROP_FACE_FULL_UV,
+		loadCardFaceAtlas,
+		type CardFaceAtlas
+	} from "$lib/shop/cardFaceAtlas";
+	import { BACKDROP_HOLE_URL, backdropHoleState } from "$lib/shop/backdropHole";
+	import { HOME_BACKGROUND_BASE_CSS } from "$lib/shaders/homePalette";
 
 	// A full-screen triangle: the vertex shader writes clip space directly, so
 	// the fragment shader can derive uv from gl_FragCoord alone.
@@ -35,18 +61,42 @@ void main() {
 	let gl: WebGL2RenderingContext | null = null;
 	let canvas: HTMLCanvasElement | null = null;
 	let program: WebGLProgram | null = null;
+	let cardBack: CardBackTexture | null = null;
+	let faceAtlas: CardFaceAtlas | null = null;
+	let holeTexture: CardBackTexture | null = null;
 	let uniforms: {
-		time: WebGLUniformLocation | null;
-		resolution: WebGLUniformLocation | null;
 		base: WebGLUniformLocation | null;
+		mid: WebGLUniformLocation | null;
 		hint: WebGLUniformLocation | null;
 		shade: WebGLUniformLocation | null;
+		cardBack: WebGLUniformLocation | null;
+		hasCardBack: WebGLUniformLocation | null;
+		cardFaces: WebGLUniformLocation | null;
+		faceCount: WebGLUniformLocation | null;
+		faceMask: WebGLUniformLocation | null;
+		faceUvRect: WebGLUniformLocation | null;
+		hole: WebGLUniformLocation | null;
+		hasHole: WebGLUniformLocation | null;
+		holeCenter: WebGLUniformLocation | null;
+		holeHalfSize: WebGLUniformLocation | null;
+		holeRotation: WebGLUniformLocation | null;
+		holeGlowRadius: WebGLUniformLocation | null;
+		holeGlowStrength: WebGLUniformLocation | null;
+		orbits: WebGLUniformLocation | null;
+		fieldLineShare: WebGLUniformLocation | null;
+		fieldPhase: WebGLUniformLocation | null;
+		cards: WebGLUniformLocation | null;
+		motion: WebGLUniformLocation | null;
+		size: WebGLUniformLocation | null;
+		trail: WebGLUniformLocation | null;
+		trailLimit: WebGLUniformLocation | null;
 	} | null = null;
 
 	let rafId: number | null = null;
 	let stillFrame = false;
 	let resizeObserver: ResizeObserver | null = null;
 	let windowResizeHandler: (() => void) | null = null;
+	let lastDrawSeconds: number | null = null;
 
 	function compileShader(context: WebGL2RenderingContext, type: number, source: string) {
 		const shader = context.createShader(type);
@@ -94,7 +144,8 @@ void main() {
 
 	function resize(context: WebGL2RenderingContext, target: HTMLCanvasElement): void {
 		const box = host?.getBoundingClientRect();
-		const { columns: width, rows: height } = backdropGridSize(box?.width ?? 0, box?.height ?? 0);
+		const ratio = typeof window === "undefined" ? 1 : window.devicePixelRatio;
+		const { width, height } = backdropRenderSize(box?.width ?? 0, box?.height ?? 0, ratio);
 		if (target.width !== width) target.width = width;
 		if (target.height !== height) target.height = height;
 		context.viewport(0, 0, width, height);
@@ -104,17 +155,63 @@ void main() {
 		if (lastDrawSeconds !== null) draw(lastDrawSeconds);
 	}
 
-	let lastDrawSeconds: number | null = null;
+	/**
+	 * Copies the screen pane's box onto the fixed host. A fixed box is placed
+	 * against the viewport, so the pane rect keeps it over the pane; the pane
+	 * scrolls its content without moving, so the host stays put at any scroll
+	 * offset and never paints over the shell's chrome.
+	 */
+	function place(): void {
+		const pane = host?.parentElement;
+		if (!pane || !host) return;
+		const box = pane.getBoundingClientRect();
+		host.style.top = `${box.top}px`;
+		host.style.left = `${box.left}px`;
+		host.style.width = `${box.width}px`;
+		host.style.height = `${box.height}px`;
+	}
+
+	function refresh(): void {
+		place();
+		if (gl && canvas) resize(gl, canvas);
+	}
 
 	function draw(timeSeconds: number): void {
 		if (!gl || !program || !uniforms || !canvas) return;
 		const palette = backdropUniforms(dim);
+		const faceCount = faceAtlas?.count || BACKDROP_FACE_DEFAULT_COUNT;
+		const faceUv = faceAtlas?.uvRect ?? BACKDROP_FACE_FULL_UV;
+		const poses = backdropCardPoses(timeSeconds, canvas.width, canvas.height, faceCount);
+		const orbits = backdropOrbitUniforms(timeSeconds, canvas.width, canvas.height);
+		const trail = BACKDROP_TRAIL_ENABLED
+			? backdropTrailPoses(timeSeconds, canvas.width, canvas.height)
+			: null;
+		const hole = backdropHoleState(timeSeconds, canvas.width, canvas.height);
 		gl.useProgram(program);
-		gl.uniform1f(uniforms.time, timeSeconds);
-		gl.uniform2f(uniforms.resolution, canvas.width, canvas.height);
 		gl.uniform3f(uniforms.base, ...palette.base);
+		gl.uniform3f(uniforms.mid, ...palette.mid);
 		gl.uniform3f(uniforms.hint, ...palette.hint);
 		gl.uniform1f(uniforms.shade, palette.shade);
+		gl.uniform1f(uniforms.hasCardBack, cardBack?.ready ? 1 : 0);
+		gl.uniform1i(uniforms.faceMask, faceAtlas?.mask ?? 0);
+		gl.uniform1i(uniforms.faceCount, Math.max(1, faceCount));
+		gl.uniform4f(uniforms.faceUvRect, ...faceUv);
+		gl.uniform1f(uniforms.hasHole, holeTexture?.ready ? 1 : 0);
+		gl.uniform2f(uniforms.holeCenter, hole.x, hole.y);
+		gl.uniform2f(uniforms.holeHalfSize, hole.halfWidth, hole.halfHeight);
+		gl.uniform2f(uniforms.holeRotation, hole.cos, hole.sin);
+		gl.uniform1f(uniforms.holeGlowRadius, hole.glowRadius);
+		gl.uniform1f(uniforms.holeGlowStrength, hole.glowStrength);
+		gl.uniform4fv(uniforms.orbits, orbits);
+		gl.uniform1f(uniforms.fieldLineShare, BACKDROP_FIELD_LINE_SHARE);
+		gl.uniform1f(uniforms.fieldPhase, timeSeconds * 0.2);
+		gl.uniform4fv(uniforms.cards, poses.cards);
+		gl.uniform4fv(uniforms.motion, poses.motion);
+		gl.uniform4fv(uniforms.size, poses.size);
+		if (trail) {
+			gl.uniform4fv(uniforms.trail, trail);
+			gl.uniform1f(uniforms.trailLimit, Math.min(canvas.width, canvas.height) * 0.3);
+		}
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 		lastDrawSeconds = timeSeconds;
 	}
@@ -149,6 +246,19 @@ void main() {
 		else start();
 	}
 
+	function onCardBackReady(): void {
+		// INFO: the texture can arrive after the one still frame; repaint it.
+		if (stillFrame && lastDrawSeconds !== null) draw(lastDrawSeconds);
+	}
+
+	function onFaceAtlasReady(): void {
+		if (stillFrame && lastDrawSeconds !== null) draw(lastDrawSeconds);
+	}
+
+	function onHoleReady(): void {
+		if (stillFrame && lastDrawSeconds !== null) draw(lastDrawSeconds);
+	}
+
 	function dispose(): void {
 		stop();
 		resizeObserver?.disconnect();
@@ -157,6 +267,12 @@ void main() {
 			window.removeEventListener("resize", windowResizeHandler);
 			windowResizeHandler = null;
 		}
+		cardBack?.dispose();
+		cardBack = null;
+		faceAtlas?.dispose();
+		faceAtlas = null;
+		holeTexture?.dispose();
+		holeTexture = null;
 		if (gl) {
 			gl.getExtension("WEBGL_lose_context")?.loseContext();
 		}
@@ -171,6 +287,22 @@ void main() {
 		if (typeof window === "undefined") return;
 		stillFrame = prefersStillBackdrop();
 
+		// INFO: place first, so the base colour already fills the pane on the
+		// no-WebGL2 fallback and before the first frame is drawn.
+		refresh();
+
+		// INFO: the fixed host is sized from the pane, so observe the pane: the
+		// host itself no longer changes size when the shell layout moves.
+		const pane = host?.parentElement;
+		if (typeof ResizeObserver !== "undefined" && pane) {
+			resizeObserver = new ResizeObserver(refresh);
+			resizeObserver.observe(pane);
+		}
+
+		// INFO: the ResizeObserver misses zoom changes; repaint on those too.
+		windowResizeHandler = refresh;
+		window.addEventListener("resize", windowResizeHandler);
+
 		const target = document.createElement("canvas");
 		const context = target.getContext("webgl2") as WebGL2RenderingContext | null;
 		if (!context) return;
@@ -183,28 +315,55 @@ void main() {
 			canvas = target;
 			program = linked;
 			uniforms = {
-				time: context.getUniformLocation(linked, "uTime"),
-				resolution: context.getUniformLocation(linked, "uResolution"),
 				base: context.getUniformLocation(linked, "uBase"),
+				mid: context.getUniformLocation(linked, "uMid"),
 				hint: context.getUniformLocation(linked, "uHint"),
-				shade: context.getUniformLocation(linked, "uShade")
+				shade: context.getUniformLocation(linked, "uShade"),
+				cardBack: context.getUniformLocation(linked, "uCardBack"),
+				hasCardBack: context.getUniformLocation(linked, "uHasCardBack"),
+				cardFaces: context.getUniformLocation(linked, "uCardFaces"),
+				faceCount: context.getUniformLocation(linked, "uFaceCount"),
+				faceMask: context.getUniformLocation(linked, "uFaceMask"),
+				faceUvRect: context.getUniformLocation(linked, "uFaceUvRect"),
+				hole: context.getUniformLocation(linked, "uHole"),
+				hasHole: context.getUniformLocation(linked, "uHasHole"),
+				holeCenter: context.getUniformLocation(linked, "uHoleCenter"),
+				holeHalfSize: context.getUniformLocation(linked, "uHoleHalfSize"),
+				holeRotation: context.getUniformLocation(linked, "uHoleRotation"),
+				holeGlowRadius: context.getUniformLocation(linked, "uHoleGlowRadius"),
+				holeGlowStrength: context.getUniformLocation(linked, "uHoleGlowStrength"),
+				orbits: context.getUniformLocation(linked, "uOrbits[0]"),
+				fieldLineShare: context.getUniformLocation(linked, "uFieldLineShare"),
+				fieldPhase: context.getUniformLocation(linked, "uFieldPhase"),
+				cards: context.getUniformLocation(linked, "uCards[0]"),
+				motion: context.getUniformLocation(linked, "uCardMotion[0]"),
+				size: context.getUniformLocation(linked, "uCardSize[0]"),
+				trail: context.getUniformLocation(linked, "uTrail[0]"),
+				trailLimit: context.getUniformLocation(linked, "uTrailLimit")
 			};
 			resize(context, target);
 			host?.appendChild(target);
+
+			context.activeTexture(context.TEXTURE0);
+			context.uniform1i(uniforms.cardBack, 0);
+			cardBack = loadCardBackTexture(context, onCardBackReady, BACKDROP_CARD_BACK_URL, 0);
+			context.bindTexture(context.TEXTURE_2D, cardBack.texture);
+
+			context.activeTexture(context.TEXTURE1);
+			context.uniform1i(uniforms.cardFaces, 1);
+			faceAtlas = loadCardFaceAtlas(context, onFaceAtlasReady, { unit: 1 });
+			context.bindTexture(context.TEXTURE_2D, faceAtlas.texture);
+
+			context.activeTexture(context.TEXTURE2);
+			context.uniform1i(uniforms.hole, 2);
+			holeTexture = loadCardBackTexture(context, onHoleReady, BACKDROP_HOLE_URL, 2);
+			context.bindTexture(context.TEXTURE_2D, holeTexture.texture);
+
 			ready = true;
 		} catch {
 			context.getExtension("WEBGL_lose_context")?.loseContext();
 			return;
 		}
-
-		if (typeof ResizeObserver !== "undefined" && host) {
-			resizeObserver = new ResizeObserver(() => resize(context, target));
-			resizeObserver.observe(host);
-		}
-
-		// INFO: the ResizeObserver misses zoom changes; repaint on those too.
-		windowResizeHandler = () => resize(context, target);
-		window.addEventListener("resize", windowResizeHandler);
 
 		document.addEventListener("visibilitychange", onVisibilityChange);
 		start();
@@ -217,14 +376,18 @@ void main() {
 	class="shop-backdrop"
 	data-webgl={ready}
 	bind:this={host}
-	style:background-color={HOME_BACKGROUND_HINT_CSS}
+	style:background-color={HOME_BACKGROUND_BASE_CSS}
 	aria-hidden="true"
 ></div>
 
 <style>
+	/* INFO: fixed, so the canvas stays over the pane at every scroll offset.
+	   `place()` copies the pane's rect onto it; the base color is the fallback
+	   under the canvas and the whole backdrop without WebGL2. */
 	.shop-backdrop {
-		position: absolute;
-		inset: 0;
+		position: fixed;
+		top: 0;
+		left: 0;
 		z-index: 0;
 		overflow: hidden;
 		pointer-events: none;

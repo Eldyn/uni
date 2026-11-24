@@ -1,18 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/svelte";
 
-const { updateSettings, decks } = vi.hoisted(() => ({
-	updateSettings: vi.fn(),
-	decks: [] as Array<{ id: string; name: string; namespace: string; mods: string[] }>
+const { updateSettings } = vi.hoisted(() => ({
+	updateSettings: vi.fn()
 }));
 
 const auth = vi.hoisted(() => ({ username: "eldyn" }));
 
 vi.mock("$stores/auth.svelte", () => ({ storeAuth: auth }));
 vi.mock("$stores/catalog.svelte", () => ({ storeCatalog: { ensureLoaded: vi.fn(), rules: [] } }));
-vi.mock("$stores/deckCatalog.svelte", () => ({
-	storeDeckCatalog: { fetchDecks: vi.fn(), decks }
-}));
 vi.mock("$stores/lobby.svelte", () => ({
 	storeLobby: {
 		current: {
@@ -42,7 +38,6 @@ describe("LobbySettings replacement bindings", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		auth.username = "eldyn";
-		decks.length = 0;
 	});
 
 	it("binds 'Allow Players to Replace Bots' to allow_bot_takeover", async () => {
@@ -77,55 +72,6 @@ describe("LobbySettings replacement bindings", () => {
 
 		await fireEvent.click(rankedToggle);
 		expect(updateSettings).toHaveBeenCalledWith({ ranked: false });
-	});
-});
-
-describe("LobbySettings deck picker", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-		auth.username = "eldyn";
-		decks.length = 0;
-	});
-
-	it("lists every catalogue deck plus a freestyle option", async () => {
-		decks.push(
-			{ id: "uni:classic", name: "Classic", namespace: "uni", mods: [] },
-			{ id: "chaos:wild", name: "Wild", namespace: "chaos", mods: ["chaos"] }
-		);
-		render(LobbySettings);
-
-		await fireEvent.click(screen.getByRole("button", { name: /Deck/ }));
-		const options = screen.getAllByRole("option");
-		expect(
-			options.map((option) => option.querySelector(".enum-option__label")?.textContent?.trim())
-		).toEqual(["Freestyle", "Classic", "Wild"]);
-	});
-
-	it("commits the selected catalogue deck id", async () => {
-		decks.push({ id: "uni:classic", name: "Classic", namespace: "uni", mods: [] });
-		render(LobbySettings);
-
-		await fireEvent.click(screen.getByRole("button", { name: /Deck/ }));
-		await fireEvent.click(screen.getByRole("option", { name: /Classic/ }));
-
-		expect(updateSettings).toHaveBeenCalledWith({ deck_id: "uni:classic" });
-	});
-
-	it("commits an empty deck_id when freestyle is selected", async () => {
-		decks.push({ id: "uni:classic", name: "Classic", namespace: "uni", mods: [] });
-		render(LobbySettings);
-
-		await fireEvent.click(screen.getByRole("button", { name: /Deck/ }));
-		await fireEvent.click(screen.getByRole("option", { name: /Freestyle/ }));
-
-		expect(updateSettings).toHaveBeenCalledWith({ deck_id: "" });
-	});
-
-	it("disables the deck selector for non-hosts", () => {
-		auth.username = "intruder";
-		render(LobbySettings);
-
-		expect(screen.getByRole("button", { name: /Deck/ })).toBeDisabled();
 	});
 });
 

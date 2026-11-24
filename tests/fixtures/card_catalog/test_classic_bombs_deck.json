@@ -54,5 +54,6 @@
   "uni:wild": 4,
   "uni:wild_draw4": 4,
   "test:bomb": 10,
-  "test:emoji_wild": 2
+  "test:emoji_wild": 2,
+  "test:glow_card_glow": 2
 }

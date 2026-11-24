@@ -18,6 +18,7 @@ import { ClientAction, ServerAction, ws } from "./ws.svelte";
 import { storeI18n } from "./i18n.svelte";
 import { parseLoadout } from "$lib/avatar/loadoutSchema";
 import type { Loadout } from "$lib/avatar/types";
+import type { DeckInlinePayload } from "$lib/decks/deckEditor";
 import * as m from "$lib/paraglide/messages.js";
 
 /**
@@ -63,6 +64,8 @@ export interface LobbySettings {
 	scene?: string;
 	/** Share of the seats that must finish to end a race, in percent. */
 	race_percent?: number;
+	/** The saved deck this configuration came from, or null for a custom one. */
+	saved_deck_uid?: number | null;
 
 	/**
 	 * Selected deck snapshot from the server, or absent/empty for
@@ -78,8 +81,8 @@ export interface LobbySettings {
 		namespace?: string;
 		/** Ids of the mods this deck depends on and activates. */
 		mods?: string[];
-		/** Card multiset the deck defines. */
-		cards?: unknown;
+		/** Card multiset the deck defines, already resolved by the server. */
+		cards?: Record<string, number>;
 		/** Deck-level settings bag applied on selection, keyed `<mod>:<setting>`. */
 		settings?: Record<string, number>;
 	};
@@ -495,6 +498,53 @@ class StoreLobby implements SessionStore {
 		} catch (error) {
 			storeToast.error(failureText(error));
 			return { ok: false };
+		}
+	}
+
+	/**
+	 * @brief Applies one saved deck to the lobby. The server broadcasts the
+	 * authoritative new settings; nothing is applied locally.
+	 */
+	selectDeck(deckId: number): Promise<SettingsUpdateResult> {
+		return this.#deckAction("lobby_select_deck", { deck_id: deckId });
+	}
+
+	/** @brief Returns the lobby to a custom configuration (host only). */
+	clearDeck(): Promise<SettingsUpdateResult> {
+		return this.#deckAction("lobby_clear_deck", {});
+	}
+
+	/** @brief Applies an inline deck without saving it (host only). */
+	applyDeck(payload: DeckInlinePayload): Promise<SettingsUpdateResult> {
+		return this.#deckAction("lobby_apply_deck", { ...payload });
+	}
+
+	/** @brief Saves the lobby configuration into the caller's own deck slots. */
+	saveDeck(name: string, description: string): Promise<SettingsUpdateResult> {
+		return this.#deckAction("lobby_save_deck", { name, description });
+	}
+
+	/**
+	 * Sends a deck action. The action names are not in this branch's generated
+	 * contract types, so they are sent as literal strings; an unknown action
+	 * has no outgoing schema and reaches the server untouched. No state is
+	 * written here: `lobby_updated` is the only source of the new settings.
+	 */
+	async #deckAction(
+		action: string,
+		payload: Record<string, unknown>
+	): Promise<SettingsUpdateResult> {
+		try {
+			await ws.connect();
+			const response = await ws.emitAndWait(action as never, payload as never);
+			if (!response.ok) {
+				const detail =
+					typeof response.get === "function" ? response.get<string>("detail") : undefined;
+				return { ok: false, code: response.code, detail: detail ?? undefined };
+			}
+			return { ok: true };
+		} catch (error) {
+			return { ok: false, detail: failureText(error) };
 		}
 	}
 

@@ -8,6 +8,8 @@
 #include <common/ws.hpp>
 #include <common/payloads.hpp>
 #include <common/env.hpp>
+#include <services/auth_service.hpp>
+#include <cstdint>
 #include <optional>
 
 using json = nlohmann::json;
@@ -22,6 +24,52 @@ size_t CountUtf8CodePoints(const std::string& text) {
         if ((byte & 0xC0) != 0x80) ++count;
     }
     return count;
+}
+
+/**
+ * @brief True when a chat line carries a character that can break the client.
+ *
+ * Control bytes (NUL, CR/LF, escapes) and the bidi/format code points that
+ * reorder or hide the rest of a line are refused. The client escapes HTML, so
+ * this is about spoofing and log hygiene, not XSS.
+ */
+bool HasDisallowedChatChars(const std::string& text) {
+    for (std::size_t i = 0; i < text.size();) {
+        const auto byte = static_cast<unsigned char>(text[i]);
+        if (byte < 0x20 || byte == 0x7F) return true;
+        if (byte < 0x80) {
+            ++i;
+            continue;
+        }
+        std::uint32_t code = 0;
+        std::size_t length = 0;
+        if ((byte & 0xE0) == 0xC0) {
+            code = byte & 0x1F;
+            length = 2;
+        } else if ((byte & 0xF0) == 0xE0) {
+            code = byte & 0x0F;
+            length = 3;
+        } else if ((byte & 0xF8) == 0xF0) {
+            code = byte & 0x07;
+            length = 4;
+        } else {
+            return true;  // stray continuation byte
+        }
+        if (i + length > text.size()) return true;
+        for (std::size_t k = 1; k < length; ++k) {
+            const auto next = static_cast<unsigned char>(text[i + k]);
+            if ((next & 0xC0) != 0x80) return true;
+            code = (code << 6) | (next & 0x3F);
+        }
+        const bool format_char =
+            (code >= 0x200B && code <= 0x200F) ||  // zero-width, bidi marks
+            (code >= 0x202A && code <= 0x202E) ||  // bidi overrides
+            (code >= 0x2066 && code <= 0x2069) ||  // bidi isolates
+            code == 0xFEFF;                        // BOM
+        if (format_char) return true;
+        i += length;
+    }
+    return false;
 }
 
 /** Builds a `chat_history` frame from one shard, oldest message first. */
@@ -98,8 +146,22 @@ void ChatController::HandleChatSend(WsContext ctx, const json& message) {
                                request_id, "message must be 1-512 characters");
         return;
     }
+    if (HasDisallowedChatChars(payload_res->message)) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code, contract::ErrorCode::kInvalidPayload,
+                               request_id,
+                               "message contains control or direction characters");
+        return;
+    }
 
     if (!chat_service_.AllowSend(username)) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code, contract::ErrorCode::kRateLimited,
+                               request_id);
+        return;
+    }
+    // INFO: a guest gets a fresh name on every session, so the per-username
+    //       bucket is free to reset. Guests share an IP bucket on top of it.
+    if (username.starts_with("Guest#") &&
+        !chat_service_.AllowSend("ip:" + ctx.socket_data->ip)) {
         broadcaster_.SendError(ctx.socket, ctx.op_code, contract::ErrorCode::kRateLimited,
                                request_id);
         return;
@@ -134,6 +196,13 @@ void ChatController::HandleChatSend(WsContext ctx, const json& message) {
     }
 
     if (payload_res->channel == "dm") {
+        // INFO: Guests rotate identity per session, so a DM from a guest is
+        //       unsolicited mail from an unaccountable name.
+        if (username.starts_with("Guest#")) {
+            broadcaster_.SendError(ctx.socket, ctx.op_code, contract::ErrorCode::kInvalidPayload,
+                                   request_id, "Verify your email to send direct messages");
+            return;
+        }
         if (!payload_res->target.has_value()) {
             broadcaster_.SendError(ctx.socket, ctx.op_code, contract::ErrorCode::kInvalidPayload,
                                    request_id, "Missing DM target");

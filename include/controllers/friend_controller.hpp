@@ -6,6 +6,8 @@
 #include <transport/ipresence_store.hpp>
 #include <nlohmann/json.hpp>
 
+#include <functional>
+
 /**
  * @file friend_controller.hpp
  * @brief Controller for handling friend requests and the friends list.
@@ -27,6 +29,14 @@ public:
      * @param presence Interface to look up online users and their sockets.
      */
     FriendController(IActionRouter& router, IBroadcaster& broadcast, IPresenceStore& presence);
+
+    /**
+     * @brief Called after a friendship write, to invalidate the mod cache.
+     *
+     * A friends-only Workshop mod's visibility changes when a friendship is
+     * accepted or removed, so the cached registry view must be rebuilt.
+     */
+    std::function<void()> on_write;
 
 private:
     IActionRouter&  action_router_;

@@ -148,7 +148,10 @@ describe("ShopHome", () => {
 		expect(onhero).toHaveBeenCalledWith({ kind: "item", item: makeItem("hero") });
 
 		const popular = container.querySelector<HTMLElement>('[data-row-id="popular"]')!;
-		await fireEvent.click(popular.querySelector(".shelf-see-all")!);
+		const seeAll = popular.querySelector<HTMLElement>(".shelf-see-all")!;
+		expect(seeAll).toHaveClass("pixel-bordered");
+		expect(seeAll).not.toHaveClass("pixel-corners");
+		await fireEvent.click(seeAll);
 		expect(onseeall).toHaveBeenCalledWith(expect.objectContaining({ id: "popular" }));
 	});
 

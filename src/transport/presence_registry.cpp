@@ -1,14 +1,22 @@
 #include <transport/presence_registry.hpp>
 
+#include <algorithm>
+
 void PresenceRegistry::OnOpen(AppWebSocket* ws, PerSocketData* sd) {
-    sockets_[sd->username] = ws;
+    // INFO: one account may hold several sockets (two tabs, desktop + web).
+    //       Keeping only the newest made the others invisible: closing one
+    //       marked the user offline and routed their DMs to a dead socket.
+    auto& sockets = sockets_[sd->username];
+    sockets.erase(std::remove(sockets.begin(), sockets.end(), ws), sockets.end());
+    sockets.push_back(ws);
 }
 
 void PresenceRegistry::OnClose(AppWebSocket* ws, PerSocketData* sd) {
     auto it = sockets_.find(sd->username);
-    if (it != sockets_.end() && it->second == ws) {
-        sockets_.erase(it);
-    }
+    if (it == sockets_.end()) return;
+    auto& sockets = it->second;
+    sockets.erase(std::remove(sockets.begin(), sockets.end(), ws), sockets.end());
+    if (sockets.empty()) sockets_.erase(it);
 }
 
 bool PresenceRegistry::IsOnline(const std::string& username) const {
@@ -17,13 +25,14 @@ bool PresenceRegistry::IsOnline(const std::string& username) const {
 
 AppWebSocket* PresenceRegistry::GetSocket(const std::string& username) const {
     auto it = sockets_.find(username);
-    return it != sockets_.end() ? it->second : nullptr;
+    if (it == sockets_.end() || it->second.empty()) return nullptr;
+    return it->second.back();
 }
 
 std::vector<std::string> PresenceRegistry::OnlineUsernames() const {
     std::vector<std::string> usernames;
     usernames.reserve(sockets_.size());
-    for (const auto& [username, socket] : sockets_) {
+    for (const auto& [username, sockets] : sockets_) {
         usernames.push_back(username);
     }
     return usernames;

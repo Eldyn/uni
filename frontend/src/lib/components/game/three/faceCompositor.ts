@@ -55,9 +55,13 @@ export interface CompositorContribution {
 	sprite?: string;
 	tint?: string;
 	shader?: string;
+	/** Server-resolved shader address and hash for `shader`. */
+	shader_url?: string;
+	shader_hash?: string;
 	/** Expression checked against the card; false skips the contribution. */
 	when?: string;
-	parameters?: Readonly<Record<string, unknown>>;
+	/** Raw authored parameter rows; the shader parser clamps them. */
+	parameters?: unknown;
 	surfaces?: Readonly<Record<string, CompositorSurface>>;
 	band?: ContributionBand;
 	/** Store-normalized spelling. */
@@ -155,8 +159,12 @@ export interface ComposedFaceLayer {
 	sprite?: string;
 	tint?: string;
 	shader?: string;
+	/** Server-resolved address of `shader`; absent when the token did not resolve. */
+	shaderUrl?: string;
+	shaderHash?: string;
 	when?: string;
-	parameters: Readonly<Record<string, unknown>>;
+	/** Raw authored parameter rows, carried untouched. */
+	parameters: unknown;
 	surfaces: Readonly<Record<string, CompositorSurface>>;
 	/** Surface the kind's slot binding asks this layer to paint. */
 	surface?: string;
@@ -641,7 +649,7 @@ function layerFor(candidate: Candidate, surface: string | undefined): ComposedFa
 	for (const [name, entry] of Object.entries(contribution.surfaces ?? {})) {
 		surfaces[name] = { mask: entry.mask, channel: entry.channel };
 	}
-	return {
+	const layer: ComposedFaceLayer = {
 		slot: candidate.slot,
 		band: bandOf(contribution),
 		source: candidate.source,
@@ -649,10 +657,13 @@ function layerFor(candidate: Candidate, surface: string | undefined): ComposedFa
 		tint: contribution.tint,
 		shader: contribution.shader,
 		when: contribution.when,
-		parameters: { ...(contribution.parameters ?? {}) },
+		parameters: contribution.parameters ?? [],
 		surfaces,
 		surface
 	};
+	if (contribution.shader_url !== undefined) layer.shaderUrl = contribution.shader_url;
+	if (contribution.shader_hash !== undefined) layer.shaderHash = contribution.shader_hash;
+	return layer;
 }
 
 /**

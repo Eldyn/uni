@@ -1052,9 +1052,12 @@ const match::modload::LoadedMod& TestMod(const LoadResult& loaded) {
 TEST_CASE("test mod: it binds a presentation to its own apple event") {
     const LoadResult loaded = LoadRealMods();
     const auto& mod = TestMod(loaded);
-    REQUIRE(mod.bindings.size() == 1);
-    const auto& binding = mod.bindings[0];
-    CHECK(binding.binding_id == "test:apple_eaten_shown");
+    const auto found = std::find_if(
+        mod.bindings.begin(), mod.bindings.end(), [](const auto& binding) {
+            return binding.binding_id == "test:apple_eaten_shown";
+        });
+    REQUIRE(found != mod.bindings.end());
+    const auto& binding = *found;
     CHECK(binding.event == "test:apple_eaten");
     REQUIRE(binding.cases.size() == 2);
     CHECK(binding.cases[0].tests[0].relation == "self");

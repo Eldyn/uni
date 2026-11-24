@@ -193,10 +193,10 @@ void PasswordResetController::HandleConfirm(AppResponse* res, AppRequest* req) {
         //       (direct use), ws_token is SameSite=None (cross-origin embeds).
         res->writeHeader("Set-Cookie",
                          "auth_token=" + *session +
-                             "; HttpOnly; Secure; SameSite=Strict; Path=/")
+                             "; HttpOnly; Secure; SameSite=Strict; Max-Age=86400; Path=/")
            ->writeHeader("Set-Cookie",
                          "ws_token=" + *session +
-                             "; HttpOnly; Secure; SameSite=None; Path=/")
+                             "; HttpOnly; Secure; SameSite=None; Max-Age=86400; Path=/")
            ->writeHeader("Content-Type", "application/json")
            ->end(json({{"status", "ok"}}).dump());
     });

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/svelte";
 import ContextBottomBar from "$components/shell/ContextBottomBar.svelte";
+import barSource from "../../../components/shell/ContextBottomBar.svelte?raw";
 import type { NavContext, NavContextItem } from "$stores/navContext.svelte";
 
 const ITEMS: NavContextItem[] = [
@@ -149,5 +150,35 @@ describe("ContextBottomBar", () => {
 		expect(barButtonLabels()[0]).toBe("Search");
 		await fireEvent.click(screen.getByRole("button", { name: "Search" }));
 		expect(onOpen).toHaveBeenCalledOnce();
+	});
+
+	it("wraps a long label under its icon instead of ellipsizing it", () => {
+		const css = barSource.slice(barSource.indexOf("<style>"));
+		const label = css.match(/\.shell-context-bar-label\s*\{([^}]*)\}/)![1];
+		expect(label).not.toMatch(/text-overflow/);
+		expect(label).not.toMatch(/white-space:\s*nowrap/);
+		expect(label).not.toMatch(/overflow:\s*hidden/);
+		expect(label).toMatch(/overflow-wrap:\s*anywhere/);
+		expect(label).toMatch(/text-align:\s*center/);
+		expect(label).toMatch(/line-height:\s*1(?:\.\d+)?;/);
+
+		const item = css.match(/\.shell-context-bar-item\s*\{([^}]*)\}/)![1];
+		expect(item).toMatch(/flex-direction:\s*column/);
+		expect(item).toMatch(/min-height:\s*44px/);
+	});
+
+	it("keeps exactly one tab stop per bar item", () => {
+		renderBar(makeContext());
+		const nav = screen.getByRole("navigation", { name: "Section navigation" });
+		const items = [...nav.querySelectorAll<HTMLElement>(".shell-context-bar-item")];
+
+		expect(items.length).toBeGreaterThan(0);
+		for (const item of items) {
+			expect(item.tagName).toBe("BUTTON");
+			expect(item.tabIndex).toBe(0);
+			const label = item.querySelector<HTMLElement>(".shell-context-bar-label");
+			expect(label?.tagName).toBe("SPAN");
+			expect(label?.tabIndex).toBe(-1);
+		}
 	});
 });

@@ -9,6 +9,7 @@ type CardFaceKey = AtlasModule["CardFaceKey"];
 
 const CARD_W = 43;
 const CARD_H = 60;
+const SKIN = "uni:card_face_midnight";
 
 interface PaintCall {
 	data: Uint8ClampedArray;
@@ -177,6 +178,38 @@ describe("cardFaceAtlas persistence", () => {
 		const before = extractCount;
 		atlas.getFaceTexture(key);
 		expect(extractCount).toBe(before);
+	});
+
+	it("keeps a skinned face out of the store, so a fallback bake cannot stick", async () => {
+		const store = freshStore();
+		const key: CardFaceKey = { type: "red", value: "6", turned: false, skinId: SKIN };
+
+		await atlas.preloadCardArt(SKIN);
+		atlas.getFaceTexture(key);
+
+		const hashes = (await store.entries()).map((row) => row.hash);
+		expect(hashes).not.toContain(atlas.faceKeyHash(key));
+	});
+
+	it("drops a persisted skin face instead of serving it as the skin", async () => {
+		const store = freshStore();
+		const key: CardFaceKey = { type: "green", value: "5", turned: false, skinId: SKIN };
+		const hash = atlas.faceKeyHash(key);
+		await store.put({
+			hash,
+			width: CARD_W,
+			height: CARD_H,
+			data: new Uint8Array(CARD_W * CARD_H * 4).fill(9),
+			meta: { key }
+		});
+
+		await atlas.preloadCardArt(SKIN);
+
+		// The stored pixels are a base-art fallback from an older build: they
+		// must not be painted into the atlas, and the row is removed.
+		expect(putImageDataCalls.some((call) => call.data[0] === 9)).toBe(false);
+		const hashes = (await store.entries()).map((row) => row.hash);
+		expect(hashes).not.toContain(hash);
 	});
 
 	it("prunes stale hashes and keeps a live hash's layer variants", async () => {

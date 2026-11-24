@@ -325,9 +325,25 @@ void ParseContribution(const json& value, Band default_band, const std::string& 
 
     const auto parameters = value.find("parameters");
     if (parameters != value.end()) {
-        if (!parameters->is_object()) {
+        bool valid = parameters->is_array() && parameters->size() <= 8;
+        if (valid) {
+            for (const auto& row : *parameters) {
+                if (!row.is_array() || row.size() > 4) {
+                    valid = false;
+                    break;
+                }
+                for (const auto& component : row) {
+                    if (!component.is_number()) {
+                        valid = false;
+                        break;
+                    }
+                }
+                if (!valid) break;
+            }
+        }
+        if (!valid) {
             AddError(diagnostics, file, match::expr::AppendPointerToken(pointer, "parameters"),
-                     "key \"parameters\" must be an object");
+                     "key \"parameters\" must be an array of at most 8 rows of at most 4 numbers");
         } else {
             contribution.parameters = *parameters;
         }

@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import type { CatalogueItem } from "$lib/avatar/types";
 import { setCatalogueForTest } from "$lib/avatar/catalogue";
 import { avatarFixture, fullLoadout } from "$lib/__tests__/avatar/avatarFixture";
+import type { TileIconMode } from "$lib/shop/itemView";
 
 const baked = vi.hoisted(() => ({
 	url: null as string | null,
@@ -58,11 +59,18 @@ function cardFaceItem(overrides: Partial<CatalogueItem> = {}): CatalogueItem {
 	} as CatalogueItem;
 }
 
+function setItem(): CatalogueItem {
+	const item = avatarFixture().items.find((entry) => entry.id === "uni:set_suit");
+	if (!item) throw new Error("missing fixture item uni:set_suit");
+	return item;
+}
+
 type TileProps = {
 	owned?: boolean;
 	equipped?: boolean;
 	selected?: boolean;
 	isNew?: boolean;
+	iconMode?: TileIconMode;
 	onselect?: () => void;
 };
 
@@ -75,6 +83,7 @@ function renderTile(item: CatalogueItem, props: TileProps = {}) {
 			equipped: props.equipped ?? false,
 			selected: props.selected ?? false,
 			isNew: props.isNew ?? false,
+			iconMode: props.iconMode ?? "item",
 			nowMs: NOW,
 			onselect: props.onselect ?? vi.fn()
 		}
@@ -137,6 +146,16 @@ describe("CollectionTile", () => {
 		expect(tile.getAttribute("data-equipped")).toBe("true");
 		expect(container.querySelector(".tile-equipped")).toHaveTextContent("✓");
 		expect(tile.getAttribute("aria-label")).toContain("Equipped");
+	});
+
+	it("draws the equipped check as a centred pixel square", () => {
+		const { container } = renderTile(eyesItem(), { equipped: true });
+		const badge = container.querySelector(".tile-equipped");
+
+		expect(badge).toHaveClass("pixel-bordered");
+		expect(tileSource).toMatch(
+			/\.tile-equipped\s*\{[^}]*place-items:\s*center;[^}]*width:\s*1\.5rem;[^}]*height:\s*1\.5rem;/s
+		);
 	});
 
 	it("leaves the check off an item that is not equipped", () => {
@@ -228,11 +247,58 @@ describe("CollectionTile", () => {
 		expect(screen.queryByRole("img", { name: /Wide eyes/ })).toBeNull();
 	});
 
-	it("draws a card face as a poster image", () => {
+	it("wears the part on the viewer in Avatar mode", () => {
+		const { container } = renderTile(eyesItem(), { iconMode: "avatar" });
+
+		const stage = container.querySelector(".item-stage");
+		expect(stage?.getAttribute("data-mode")).toBe("onme");
+		expect(stage?.getAttribute("aria-hidden")).toBe("true");
+	});
+
+	it("keeps a set on its poster in Avatar mode", () => {
+		const { container } = renderTile(setItem(), { iconMode: "avatar" });
+
+		expect(container.querySelector(".item-stage")?.getAttribute("data-mode")).toBe("poster");
+	});
+
+	it("composes the face and its border in a card face thumbnail", () => {
 		const { container } = renderTile(cardFaceItem());
 
+		const face = container.querySelector(".tile-face .skin-face");
+		expect(face?.getAttribute("data-face")).toBe("7");
+		expect(face?.innerHTML).toContain("/assets/cards/faces/uni_face_neon/7.png");
+		expect(face?.innerHTML).toContain("/assets/cards/faces/uni_face_neon/border.png");
+		expect(container.querySelector("img.stage-poster")).toBeNull();
+	});
+
+	it("draws the composed card face on a locked tile too", () => {
+		const { container } = renderTile(cardFaceItem(), { owned: false });
+
+		expect(tileButton(container).getAttribute("data-state")).toBe("locked");
+		expect(container.querySelector(".tile-face .skin-face")).toBeTruthy();
+		expect(container.querySelector(".skin-face")?.innerHTML).toContain("/border.png");
+	});
+
+	it("falls back to the poster when the skin defines no face art", () => {
+		const item = cardFaceItem({
+			asset: {
+				kind: "still",
+				path: "cards",
+				bob: [
+					[0, 0],
+					[0, 0],
+					[0, 0],
+					[0, 0],
+					[0, 0]
+				],
+				faces: {}
+			}
+		});
+		const { container } = renderTile(item);
+
+		expect(container.querySelector(".skin-face")).toBeNull();
 		const image = container.querySelector<HTMLImageElement>("img.stage-poster");
-		expect(image?.getAttribute("src")).toContain("/assets/cards/faces/uni_face_neon");
+		expect(image?.getAttribute("src")).toContain("/assets/cards/7.png");
 	});
 
 	it("names the tile with the item and its state", () => {
