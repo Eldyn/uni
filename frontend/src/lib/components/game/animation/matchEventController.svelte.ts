@@ -231,6 +231,11 @@ export function createMatchEventBeatController(deps: {
 		return visiblePile(deps.bus.discardHistory, heldCardIds(resolveLocalPlayer(state)));
 	}
 
+	/** The raw history's top: `appendDiscard` numbers and de-duplicates off it. */
+	function rawLastDiscard(): DiscardEntry | undefined {
+		return deps.bus.discardHistory[deps.bus.discardHistory.length - 1];
+	}
+
 	/** Cards LocalHand3D is showing for `username` right now — the same
 	 *  pending-draw/play filter its row applies. */
 	function shownLocalCardCount(username: string): number {
@@ -257,6 +262,7 @@ export function createMatchEventBeatController(deps: {
 			const { entry, z } = previewDiscardLanding(
 				visibleHistory(state),
 				state.top_card!,
+				rawLastDiscard(),
 				DISCARD_CAP,
 				lastLandingBaseDeg
 			);
@@ -317,6 +323,7 @@ export function createMatchEventBeatController(deps: {
 		const { entry: landingEntry } = previewDiscardLanding(
 			visibleHistory(state),
 			top,
+			rawLastDiscard(),
 			DISCARD_CAP,
 			landingBaseDeg
 		);
@@ -1212,7 +1219,7 @@ export function createMatchEventBeatController(deps: {
 			deps.cardRegistry
 				.enqueue(beats, resolveCardTarget)
 				.then(() => {
-					deps.bus.retainTopDiscard(slicedExisting.length);
+					deps.bus.retainTopDiscard(new Set(slicedExisting.map((entry) => String(entry.card.id))));
 					for (const entry of toReshuffle) {
 						deps.cardRegistry.removeEntry(String(entry.card.id));
 					}

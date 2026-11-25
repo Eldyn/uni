@@ -192,15 +192,17 @@ export class CardBus {
 		this.pendingLocalDragPlay = seed;
 	}
 
-	/** Drops exactly the `reshuffledCount` oldest entries that were swept into
-	 *  the draw pile — never a blind slice(-1) — so a card played while the
-	 *  reshuffle flight is still in the air (appended to discardHistory after
-	 *  the flight's own snapshot was taken) survives instead of being dropped
-	 *  along with the reshuffled cards. */
-	retainTopDiscard(reshuffledCount: number): void {
-		if (reshuffledCount > 0) {
-			this.discardHistory = this.discardHistory.slice(reshuffledCount);
-		}
+	/** Drops exactly the entries whose ids were swept into the draw pile —
+	 *  never a blind slice(-1), and never a count, since a held id can sit among
+	 *  the oldest raw entries — so a card played while the reshuffle flight is
+	 *  still in the air (appended to discardHistory after the flight's own
+	 *  snapshot was taken) survives instead of being dropped along with the
+	 *  reshuffled cards. */
+	retainTopDiscard(sweptIds: ReadonlySet<string>): void {
+		if (sweptIds.size === 0) return;
+		this.discardHistory = this.discardHistory.filter(
+			(entry) => !sweptIds.has(String(entry.card.id))
+		);
 	}
 
 	/** During reshuffle animation, tracks current visual draw pile size as cards land.

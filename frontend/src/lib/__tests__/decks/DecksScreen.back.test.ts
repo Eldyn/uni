@@ -141,6 +141,24 @@ describe("DecksScreen back", () => {
 		expect(storeNavigation.current).toBe("decks");
 	});
 
+	it("shows the deck again when Back returns from another screen onto its entry", async () => {
+		const first = render(DecksScreen);
+		await openDeck();
+
+		storeNavigation.goto("shop");
+		first.unmount();
+		window.history.back();
+		await waitFor(() => expect(storeNavigation.current).toBe("decks"));
+
+		render(DecksScreen);
+		await screen.findByRole("button", { name: /Edit deck/ });
+
+		window.history.back();
+
+		await waitFor(() => expect(browseShown()).toBe(true));
+		expect(storeNavigation.current).toBe("decks");
+	});
+
 	it("closes the deck on the back gesture while its share dialog is open", async () => {
 		render(DecksScreen);
 		await openDeck();

@@ -324,9 +324,11 @@ export function createMatchIntroController(deps: MatchIntroControllerDeps): {
 				state.current_turn
 			)
 		);
+		const rawLastDiscard = deps.bus.discardHistory[deps.bus.discardHistory.length - 1];
 		const { entry } = previewDiscardLanding(
 			visiblePile(deps.bus.discardHistory, povHeld),
 			topCard,
+			rawLastDiscard,
 			DISCARD_CAP,
 			0
 		);
@@ -352,6 +354,7 @@ export function createMatchIntroController(deps: MatchIntroControllerDeps): {
 			const { entry: landing, z } = previewDiscardLanding(
 				visiblePile(deps.bus.discardHistory, povHeld),
 				topCard,
+				deps.bus.discardHistory[deps.bus.discardHistory.length - 1],
 				DISCARD_CAP,
 				0
 			);

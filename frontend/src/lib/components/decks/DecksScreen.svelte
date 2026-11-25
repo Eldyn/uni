@@ -27,7 +27,7 @@
 	const isGuest = $derived(storeAuth.isGuest);
 	const balance = $derived(storeShop.status === "ready" ? storeShop.balance : null);
 
-	let view = $state<DecksView>({ kind: "browse" });
+	let view = $state<DecksView>(viewFromKey(storeNavigation.currentView));
 	/** The view the editor opened over, so a save can return to it. */
 	let editorBase = $state<DecksView | null>(null);
 	let unlockOpen = $state(false);
@@ -164,7 +164,7 @@
 
 		// INFO: a copied share link lands on /decks?code=CODE.
 		const code = sharedCodeFromSearch(window.location.search);
-		if (code !== null) openShared(code);
+		if (code !== null && viewKey(view) !== `shared:${code}`) openShared(code);
 
 		refresh();
 		return () => storeNavigation.setViewRestore(null);

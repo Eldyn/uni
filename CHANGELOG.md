@@ -65,6 +65,8 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Fixed
 
+- **Reshuffle and landing with a held card** — a reshuffle no longer leaves a swept card in the discard pile when your hand holds an old discard id, and a played card flies to the same pose the pile then shows when the top discard is held.
+- **Back onto an open deck** — pressing Back from another screen (for example the Shop) onto a deck entry now shows that deck, and the next Back closes it in one press. A reload on a deck entry reopens that deck.
 - **Back from an open deck** — the system back gesture now closes the deck detail and returns to the browse list with its filters and page, instead of leaving the Decks screen. The detail's own Back button consumes the same history entry, and the editor and the shared-link view step back the same way.
 - **A card fighting between the discard pile and a hand** — a card id held in the hand the board shows is the hand's alone: the pile neither draws it nor keeps writing its stack pose, and a card played onto the pile lands at the depth the stack then renders. A played card that returns to a hand (a shop preview loop reset, or an id recycled by a reshuffle) stays in the row instead of jumping between the stack and the row. The hand's layout also stops re-starting a card's move tween every frame the tween moves it, and an opponent's ring card no longer crawls when the window resizes mid-move.
 - **Browse text over the card backdrop** — the lobby browse toolbar, empty-state titles and CTA labels draw above the card backdrop again.

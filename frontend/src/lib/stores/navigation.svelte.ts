@@ -334,7 +334,13 @@ export class StoreNavigation {
 		// past the app (closing the tab/going to the real previous page).
 		if (typeof window !== "undefined") {
 			// A reload keeps the entries below it, so keep counting from them.
-			this.#historyDepth = (window.history.state as HistoryState | null)?.depth ?? 0;
+			const seeded = window.history.state as HistoryState | null;
+			this.#historyDepth = seeded?.depth ?? 0;
+			// A reload on a view entry reopens that view.
+			if (seeded && redirectScreen(seeded.screen) === this.current) {
+				this.#view = seeded.view ?? null;
+				this.#views = seeded.views ?? 0;
+			}
 			window.history.replaceState(
 				this.#historyState,
 				"",
@@ -449,19 +455,24 @@ export class StoreNavigation {
 		}
 	};
 
+	/** The open in-screen sub-view key, or null on the screen's own entry. */
+	get currentView(): string | null {
+		return this.#view;
+	}
+
 	/**
 	 * Applies the sub-view the gesture landed on, after the screen itself was
-	 * accepted. A move between screens drops it: the incoming screen opens on
-	 * its own base view.
+	 * accepted. A move between screens adopts the entry's view and depth
+	 * without a callback, since the incoming screen is not mounted yet.
 	 */
 	#restoreView(from: AppScreen, to: AppScreen, state: HistoryState): void {
-		if (to !== from) {
-			this.#view = null;
-			this.#views = 0;
-			return;
-		}
 		this.#views = state.views ?? 0;
 		const view = state.view ?? null;
+		if (to !== from) {
+			// INFO: the incoming screen mounts after this and reads `currentView`.
+			this.#view = view;
+			return;
+		}
 		if (view === this.#view) return;
 		this.#view = view;
 		this.#viewRestore?.(view);
