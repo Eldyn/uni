@@ -65,6 +65,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Fixed
 
+- **Deck detail race** — opening another deck while one is still loading no longer shows the older deck when its answer arrives last.
 - **Deck list paging race** — the deck list no longer asks for the same empty page again and again when a delete lands between the count and the page, and a slow answer for an old tab no longer pulls the list back to that tab.
 - **Reshuffle and landing with a held card** — a reshuffle no longer leaves a swept card in the discard pile when your hand holds an old discard id, and a played card flies to the same pose the pile then shows when the top discard is held.
 - **Back onto an open deck** — pressing Back from another screen (for example the Shop) onto a deck entry now shows that deck, and the next Back closes it in one press. A reload on a deck entry reopens that deck.
