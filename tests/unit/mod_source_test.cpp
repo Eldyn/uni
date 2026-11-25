@@ -607,8 +607,40 @@ TEST_CASE("mod source: measuring counts current copies and deletes nothing") {
         &workshop.store, &workshop.objects);
     CHECK_FALSE(fs::exists(orphan));
     CHECK_FALSE(fs::exists(meta_orphan));
-    CHECK(fs::is_directory(temporary));
+    CHECK_FALSE(fs::exists(temporary));
     CHECK(fs::is_directory(copy));
+}
+
+TEST_CASE("mod source: the boot sweep removes a crashed extract's temp") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    // INFO: a kill during ExtractBundle leaves this folder; no writer survives
+    //       the boot sweep, so it is a leftover like any orphan.
+    const fs::path leftover =
+        stage.path / "cards" / "1.0.0" / ".deadbeef.tmp.1.0";
+    fs::create_directories(leftover);
+    std::ofstream(leftover / "file") << "0123456789";
+
+    CHECK(source->MeasureCurrentBytes() == 0);
+    CHECK(fs::is_directory(leftover));
+
+    TempDir restart_scratch{"scratch_restart"};
+    ModSource restarted(
+        SourceConfig(official.path, stage.path, restart_scratch.path),
+        &workshop.store, &workshop.objects);
+    CHECK_FALSE(fs::exists(leftover));
+
+    fs::create_directories(leftover);
+    std::ofstream(leftover / "file") << "0123456789";
+    CHECK(restarted.MeasureCurrentBytes() == 0);
+    CHECK(fs::is_directory(leftover));
 }
 
 TEST_CASE("mod source: a hand-edited stage meta is not current") {
