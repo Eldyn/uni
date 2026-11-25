@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as THREE from "three";
 	import { getContext, setContext } from "svelte";
-	import { PARENT_KEY, realName } from "./realThree";
+	import { PARENT_KEY, realName, rememberGeometryCreation } from "./realThree";
 
 	let {
 		children,
@@ -57,6 +57,9 @@
 		else parent.add(object);
 	}
 	oncreate?.(object);
+	if ((object as unknown as THREE.BufferGeometry).isBufferGeometry) {
+		rememberGeometryCreation(object as unknown as THREE.BufferGeometry);
+	}
 
 	$effect(() => () => {
 		parent?.remove(object);

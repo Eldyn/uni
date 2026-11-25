@@ -3,38 +3,18 @@
      The composite mesh in CardMesh3D bakes all three into one slot,
      which cannot express an inset art layer.
 
-     Material flags mirror CardMesh3D's composite face mesh: an opaque cutout
-     (`alphaTest`, `transparent` only while dragging) so the layer sorts with
-     neighbouring cards by depth and keeps the card's rounded-corner silhouette.
-     A `transparent` layer would join the transparent pass and draw over opaque
-     neighbour cards regardless of depth (see renderOrder.ts). -->
-<script module lang="ts">
-	import type { Vector4, WebGLProgramParametersWithUniforms } from "three";
-	import atlasLayerUniforms from "$lib/shaders/atlasLayer/uniforms.frag.glsl?raw";
-	import atlasLayerMapFragment from "$lib/shaders/atlasLayer/mapFragment.frag.glsl?raw";
-
-	export const ATLAS_LAYER_SHADER_PROGRAM_KEY = "CardMesh3D_AtlasLayerPlane";
-
-	export function patchAtlasLayerShader(
-		shader: WebGLProgramParametersWithUniforms,
-		uniforms: { uUvRect: Vector4 }
-	) {
-		shader.uniforms.uUvRect = { value: uniforms.uUvRect };
-		shader.fragmentShader =
-			atlasLayerUniforms +
-			shader.fragmentShader.replace("#include <map_fragment>", atlasLayerMapFragment);
-	}
-</script>
-
+     The plane is a stock `MeshBasicMaterial`: its atlas rect is baked into the
+     plane uv and its tint into the vertex colour, so every layer of one render
+     state shares one material. Pass flags mirror CardMesh3D's composite face
+     mesh: an opaque cutout (`alphaTest`, `transparent` only while dragging) so
+     the layer sorts with neighbouring cards by depth and keeps the card's
+     rounded-corner silhouette. A `transparent` layer would join the transparent
+     pass and draw over opaque neighbour cards regardless of depth (see
+     renderOrder.ts). -->
 <script lang="ts">
 	import { T } from "@threlte/core";
-	import {
-		Color,
-		DoubleSide,
-		Vector4,
-		type MeshBasicMaterial,
-		type WebGLProgramParametersWithUniforms
-	} from "three";
+	import { onDestroy } from "svelte";
+	import { Color, Vector4, type BufferGeometry, type MeshBasicMaterial } from "three";
 	import { CARD_WIDTH, CARD_HEIGHT } from "./units";
 	import {
 		getAtlasPage,
@@ -42,11 +22,14 @@
 		entryWithOverride,
 		type AtlasEntry
 	} from "./cardFaceAtlas";
+	import { CardMaterialHold, cardMaterialParts } from "./cardMaterialStore.svelte";
+	import { ensureCardAttributes, writeLayerRect, writeVertexColor } from "./cardPlaneAttributes";
 	import type { FaceOverride } from "$components/game/affliction/overrideChannel";
 
 	let {
 		entry,
 		override,
+		slot,
 		positionZ = 0,
 		renderOrder = 0,
 		color = "#ffffff",
@@ -61,6 +44,8 @@
 		/** An active `face.override` for the owning card, if any. Its
 		 *  `uvRect` re-targets this layer's atlas slot; `undefined` is a no-op. */
 		override?: FaceOverride;
+		/** The layer this plane draws; part of the shared material's key. */
+		slot: string;
 		positionZ?: number;
 		renderOrder?: number;
 		color?: string | Color;
@@ -73,42 +58,46 @@
 	} = $props();
 
 	const rect = new Vector4();
-	const resolved = $derived(entryWithOverride(entry, override));
+	const tint = new Color();
+	const hold = new CardMaterialHold();
+	let geometry = $state<BufferGeometry>();
+	let material = $state.raw<MeshBasicMaterial>();
 
-	$effect(() => {
-		rect.set(resolved.u0, resolved.v0, resolved.u1 - resolved.u0, resolved.v1 - resolved.v0);
-	});
+	const resolved = $derived(entryWithOverride(entry, override));
 
 	let texture = $derived.by(() => {
 		void ATLAS_PAGE_VERSION.value;
 		return getAtlasPage(resolved.page);
 	});
 
-	function patch(shader: WebGLProgramParametersWithUniforms) {
-		patchAtlasLayerShader(shader, { uUvRect: rect });
-	}
+	$effect(() => {
+		const page = texture;
+		const passesDepth = depthTest;
+		material = hold.acquire(
+			"layer",
+			cardMaterialParts.layer(slot, page, transparent, alphaTest, depthWrite, passesDepth),
+			{ map: page, alphaTest, transparent, depthTest: passesDepth, depthWrite }
+		);
+	});
 
-	function onCreate(material: MeshBasicMaterial) {
-		material.onBeforeCompile = patch;
-		material.customProgramCacheKey = () => ATLAS_LAYER_SHADER_PROGRAM_KEY;
-		material.needsUpdate = true;
-	}
+	$effect(() => {
+		const target = geometry;
+		const layer = resolved;
+		const alpha = opacity;
+		const colour = color;
+		if (!target) return;
+		rect.set(layer.u0, layer.v0, layer.u1 - layer.u0, layer.v1 - layer.v0);
+		ensureCardAttributes(target);
+		writeLayerRect(target, rect);
+		tint.set(colour);
+		writeVertexColor(target, tint, alpha);
+	});
+
+	onDestroy(() => hold.release());
 </script>
 
 {#if visible}
-	<T.Mesh position.z={positionZ} {renderOrder}>
-		<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} />
-		<T.MeshBasicMaterial
-			map={texture}
-			{color}
-			{transparent}
-			{opacity}
-			{alphaTest}
-			{depthWrite}
-			{depthTest}
-			toneMapped={false}
-			side={DoubleSide}
-			oncreate={onCreate}
-		/>
+	<T.Mesh position.z={positionZ} {renderOrder} {material}>
+		<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} bind:ref={geometry} />
 	</T.Mesh>
 {/if}

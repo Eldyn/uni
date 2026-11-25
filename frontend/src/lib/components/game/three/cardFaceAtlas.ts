@@ -170,8 +170,9 @@ export function faceKeyForOverride(
  * @brief The atlas entry a renderer draws after an active `face.override`.
  *
  * An override `uvRect` is a `[u0, v0, w, h]` rect in normalized atlas space
- * (the same convention as the shader's `uUvRectFront`), applied onto the base
- * entry's page. Without a `uvRect` the base entry is returned unchanged.
+ * (the same convention as the `aUvRectFront` geometry attribute), applied onto
+ * the base entry's page. Without a `uvRect` the base entry is returned
+ * unchanged.
  */
 export function entryWithOverride(
 	base: AtlasEntry,

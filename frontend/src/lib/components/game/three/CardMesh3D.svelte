@@ -4,7 +4,7 @@
      card back or front based on gl_FrontFacing. Highlight rim overlay mesh
      remains as a separate layer above the card. -->
 <script module lang="ts">
-	import { Vector4, type WebGLProgramParametersWithUniforms } from "three";
+	import type { WebGLProgramParametersWithUniforms } from "three";
 	import cardMeshUniforms from "$lib/shaders/cardMesh/uniforms.frag.glsl?raw";
 	import cardMeshMapFragment from "$lib/shaders/cardMesh/mapFragment.frag.glsl?raw";
 	import cardMeshGlint from "$lib/shaders/cardMesh/glint.frag.glsl?raw";
@@ -14,21 +14,32 @@
 	export const CARD_SHADER_PROGRAM_KEY = "CardMesh3D_AtlasShader";
 	export const CARD_ALPHA_TEST = 0.5;
 
-	export function patchCardShader(
-		shader: WebGLProgramParametersWithUniforms,
-		uniforms: {
-			uUvRectFront: Vector4;
-			uUvRectBack: Vector4;
-			uGlintStrength: { value: number };
-			uGlintPhase: { value: number };
-		}
-	) {
-		shader.uniforms.uUvRectFront = { value: uniforms.uUvRectFront };
-		shader.uniforms.uUvRectBack = { value: uniforms.uUvRectBack };
-		shader.uniforms.uGlintStrength = uniforms.uGlintStrength;
-		shader.uniforms.uGlintPhase = uniforms.uGlintPhase;
+	// The atlas rects and the glint sweep live in the geometry, so two cards of
+	// one render state compile and bind one program instead of one each.
+	const CARD_FACE_ATTRIBUTES = `
+attribute vec4 aUvRectFront;
+attribute vec4 aUvRectBack;
+attribute vec2 aGlint;
+
+varying vec4 vUvRectFront;
+varying vec4 vUvRectBack;
+varying vec2 vGlint;
+`;
+
+	const CARD_FACE_VARYING_FEED = `#include <uv_vertex>
+	vUvRectFront = aUvRectFront;
+	vUvRectBack = aUvRectBack;
+	vGlint = aGlint;`;
+
+	export function patchCardShader(shader: WebGLProgramParametersWithUniforms) {
 		shader.uniforms.uGlintAspect = { value: CARD_WIDTH / CARD_HEIGHT };
 		shader.uniforms.uGlintPixels = { value: [CARD_ART_PX.width, CARD_ART_PX.height] };
+
+		shader.vertexShader = CARD_FACE_ATTRIBUTES + shader.vertexShader;
+		shader.vertexShader = shader.vertexShader.replace(
+			"#include <uv_vertex>",
+			CARD_FACE_VARYING_FEED
+		);
 
 		shader.fragmentShader = cardMeshUniforms + shader.fragmentShader;
 
@@ -49,11 +60,19 @@
 	import { onDestroy, untrack } from "svelte";
 	import {
 		Color,
-		DoubleSide,
+		Vector4,
+		type BufferGeometry,
 		type MeshBasicMaterial,
 		type Object3D,
 		type ShaderMaterial
 	} from "three";
+	import {
+		ensureCardAttributes,
+		writeFaceRects,
+		writeGlint,
+		writeVertexColor
+	} from "./cardPlaneAttributes";
+	import { CardMaterialHold, cardMaterialParts } from "./cardMaterialStore.svelte";
 	import { freezeMatrix } from "./staticMatrix";
 	import type { Card, CardType } from "$stores/game.svelte";
 	import { loadSilhouette } from "./textures";
@@ -81,6 +100,7 @@
 	import { shaderFailed } from "$components/game/fx/modShader";
 	import { storeMaterialEffect } from "$stores/materialEffect.svelte";
 	import AtlasLayerMesh from "./AtlasLayerMesh.svelte";
+	import CardSpritePlane from "./CardSpritePlane.svelte";
 	import { CARD_COLOR_MAP } from "$lib/palette";
 	import { storePresentation } from "$stores/presentation.svelte";
 	import { storeAffliction } from "$stores/affliction.svelte";
@@ -630,76 +650,211 @@
 
 	// The line crosses the card for the first 60% of the cycle, then rests off
 	// the far corner. A small per-card phase offset keeps a row of playable
-	// cards from sweeping in perfect lockstep.
+	// cards from sweeping in perfect lockstep. Both values ride in `aGlint`.
 	const GLINT_SWEEP_SECONDS = 2.6;
 	const GLINT_SEED_PHASE_STEP = 0.37;
-	const glintUniforms = {
-		uGlintStrength: { value: 0 },
-		uGlintPhase: { value: untrack(() => ((card.id * GLINT_SEED_PHASE_STEP) % 1) * 0.25) }
-	};
+	let glintStrength = $state(0);
+	let glintPhase = $state(untrack(() => ((card.id * GLINT_SEED_PHASE_STEP) % 1) * 0.25));
 	useTask((delta) => {
 		const active = glint && storeAnimation.enabled && !dragging && !turned;
-		glintUniforms.uGlintStrength.value = active ? 1 : 0;
+		glintStrength = active ? 1 : 0;
 		if (!active) return;
-		const cycle = glintUniforms.uGlintPhase.value + delta / GLINT_SWEEP_SECONDS;
-		glintUniforms.uGlintPhase.value = cycle - Math.floor(cycle);
+		const cycle = glintPhase + delta / GLINT_SWEEP_SECONDS;
+		glintPhase = cycle - Math.floor(cycle);
 	});
 
-	const uUvRectFront = new Vector4();
-	const uUvRectBack = new Vector4();
+	let faceGeometry = $state<BufferGeometry>();
+	const frontRect = new Vector4();
+	const backRect = new Vector4();
 
+	function atlasRect(
+		entry: { u0: number; v0: number; u1: number; v1: number },
+		target: Vector4
+	): Vector4 {
+		return target.set(entry.u0, entry.v0, entry.u1 - entry.u0, entry.v1 - entry.v0);
+	}
+
+	// One face material per render state: the atlas page, the pass and the
+	// depth test pick the variant, and this card's rects, tint and glint ride in
+	// its own geometry. A mod shader draws the face instead, so the card holds
+	// no face lease while one is mounted.
+	const faceHold = new CardMaterialHold();
+	let faceMaterial = $state.raw<MeshBasicMaterial>();
 	$effect(() => {
-		uUvRectFront.set(
-			activeFront.u0,
-			activeFront.v0,
-			activeFront.u1 - activeFront.u0,
-			activeFront.v1 - activeFront.v0
-		);
-		uUvRectBack.set(
-			activeBack.u0,
-			activeBack.v0,
-			activeBack.u1 - activeBack.u0,
-			activeBack.v1 - activeBack.v0
-		);
-	});
-
-	let cardMaterial = $state<MeshBasicMaterial>();
-
-	function handleBeforeCompile(shader: WebGLProgramParametersWithUniforms) {
-		uUvRectFront.set(
-			activeFront.u0,
-			activeFront.v0,
-			activeFront.u1 - activeFront.u0,
-			activeFront.v1 - activeFront.v0
-		);
-		uUvRectBack.set(
-			activeBack.u0,
-			activeBack.v0,
-			activeBack.u1 - activeBack.u0,
-			activeBack.v1 - activeBack.v0
-		);
-		patchCardShader(shader, { uUvRectFront, uUvRectBack, ...glintUniforms });
-		if (cardMaterial) {
-			cardMaterial.userData.uUvRectFront = uUvRectFront;
-			cardMaterial.userData.uUvRectBack = uUvRectBack;
-			cardMaterial.userData.shader = shader;
+		if (shaderMaterial !== undefined) {
+			faceHold.release();
+			faceMaterial = undefined;
+			return;
 		}
-	}
-
-	function handleCustomProgramCacheKey() {
-		return CARD_SHADER_PROGRAM_KEY;
-	}
-
-	$effect(() => {
-		if (cardMaterial) {
-			if (cardMaterial.onBeforeCompile !== handleBeforeCompile) {
-				cardMaterial.onBeforeCompile = handleBeforeCompile;
-				cardMaterial.customProgramCacheKey = handleCustomProgramCacheKey;
-				cardMaterial.needsUpdate = true;
+		const texture = atlasTexture;
+		const transparent = dragging || holdLifted;
+		const depthTest = passesDepth;
+		faceMaterial = faceHold.acquire(
+			"face",
+			cardMaterialParts.face(texture, transparent, depthTest),
+			{
+				map: texture,
+				alphaTest: CARD_ALPHA_TEST,
+				transparent,
+				depthTest,
+				depthWrite: true,
+				patch: patchCardShader,
+				programKey: CARD_SHADER_PROGRAM_KEY
 			}
-			cardMaterial.userData.uUvRectFront = uUvRectFront;
-			cardMaterial.userData.uUvRectBack = uUvRectBack;
+		);
+	});
+	onDestroy(() => faceHold.release());
+
+	$effect(() => {
+		const geometry = faceGeometry;
+		const front = atlasRect(activeFront, frontRect);
+		const back = atlasRect(activeBack, backRect);
+		const color = meshColor;
+		if (!geometry) return;
+		ensureCardAttributes(geometry, { faceRect: true, glint: true });
+		writeFaceRects(geometry, front, back);
+		writeVertexColor(geometry, color, 1);
+	});
+
+	$effect(() => {
+		const geometry = faceGeometry;
+		const strength = glintStrength;
+		const phase = glintPhase;
+		if (!geometry) return;
+		ensureCardAttributes(geometry, { glint: true });
+		writeGlint(geometry, phase, strength);
+	});
+
+	// Shadow and rim draw the same silhouette through the same flags for every
+	// card, so each takes one shared variant and carries its own fade in `color`.
+	const BLACK = new Color(0, 0, 0);
+	const rimColor = new Color();
+	const shadowHold = new CardMaterialHold();
+	const rimHold = new CardMaterialHold();
+	let shadowMaterial = $state.raw<MeshBasicMaterial>();
+	let rimMaterial = $state.raw<MeshBasicMaterial>();
+	let shadowGeometry = $state<BufferGeometry>();
+	let rimGeometry = $state<BufferGeometry>();
+
+	$effect(() => {
+		const texture = shadow?.texture;
+		const depthTest = passesDepth;
+		if (!texture) {
+			shadowHold.release();
+			shadowMaterial = undefined;
+			return;
 		}
+		shadowMaterial = shadowHold.acquire("shadow", cardMaterialParts.shadow(depthTest, texture), {
+			map: texture,
+			transparent: true,
+			depthTest,
+			depthWrite: false
+		});
+	});
+
+	$effect(() => {
+		const geometry = shadowGeometry;
+		const shadowSpec = shadow;
+		const alpha = shadowSpec ? shadowSpec.opacity * (1 + 0.2 * dragT) * opacity : 1;
+		if (!geometry || !shadowSpec) return;
+		ensureCardAttributes(geometry);
+		writeVertexColor(geometry, BLACK, alpha);
+	});
+
+	$effect(() => {
+		const texture = highlightTexture;
+		const highlightSpec = highlight;
+		if (!texture || !highlightSpec) {
+			rimHold.release();
+			rimMaterial = undefined;
+			return;
+		}
+		rimMaterial = rimHold.acquire("rim", cardMaterialParts.rim(texture), {
+			map: texture,
+			transparent: true,
+			depthTest: true,
+			depthWrite: false
+		});
+	});
+
+	$effect(() => {
+		const geometry = rimGeometry;
+		const highlightSpec = highlight;
+		const alpha = highlightOpacity;
+		if (!geometry || !highlightSpec) return;
+		rimColor.set(highlightSpec.color ?? "#ffe27a");
+		ensureCardAttributes(geometry);
+		writeVertexColor(geometry, rimColor, alpha);
+	});
+
+	onDestroy(() => {
+		shadowHold.release();
+		rimHold.release();
+	});
+
+	// Both art planes draw the same texture through the same flags: one shared
+	// variant each, with no per-card colour (art is drawn untinted).
+	const overlayArtHold = new CardMaterialHold();
+	const insetArtHold = new CardMaterialHold();
+	let overlayArtMaterial = $state.raw<MeshBasicMaterial>();
+	let insetArtMaterial = $state.raw<MeshBasicMaterial>();
+	let overlayArtGeometry = $state<BufferGeometry>();
+	let insetArtGeometry = $state<BufferGeometry>();
+
+	function acquireArt(
+		hold: CardMaterialHold,
+		texture: import("three").Texture,
+		transparent: boolean,
+		depthTest: boolean
+	): MeshBasicMaterial {
+		return hold.acquire("art", cardMaterialParts.art(texture, transparent, depthTest), {
+			map: texture,
+			alphaTest: CARD_ALPHA_TEST,
+			transparent,
+			depthTest,
+			depthWrite: true
+		});
+	}
+
+	$effect(() => {
+		const texture = artTexture;
+		const transparent = dragging || holdLifted;
+		const depthTest = passesDepth;
+		if (!texture) {
+			overlayArtHold.release();
+			overlayArtMaterial = undefined;
+			return;
+		}
+		overlayArtMaterial = acquireArt(overlayArtHold, texture, transparent, depthTest);
+	});
+
+	$effect(() => {
+		const texture = artTexture;
+		const transparent = dragging || holdLifted;
+		const depthTest = passesDepth;
+		if (!texture) {
+			insetArtHold.release();
+			insetArtMaterial = undefined;
+			return;
+		}
+		insetArtMaterial = acquireArt(insetArtHold, texture, transparent, depthTest);
+	});
+
+	$effect(() => {
+		const geometry = overlayArtGeometry;
+		if (!geometry) return;
+		ensureCardAttributes(geometry);
+	});
+
+	$effect(() => {
+		const geometry = insetArtGeometry;
+		if (!geometry) return;
+		ensureCardAttributes(geometry);
+	});
+
+	onDestroy(() => {
+		overlayArtHold.release();
+		insetArtHold.release();
 	});
 </script>
 
@@ -724,17 +879,9 @@
 				rotation.z={spinRad}
 				scale={shadowScale}
 				renderOrder={renderOrder - 1}
+				material={shadowMaterial}
 			>
-				<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} />
-				<T.MeshBasicMaterial
-					map={shadow.texture}
-					color="#000000"
-					transparent
-					opacity={shadow.opacity * (1 + 0.2 * dragT) * opacity}
-					depthTest={passesDepth}
-					depthWrite={false}
-					toneMapped={false}
-				/>
+				<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} bind:ref={shadowGeometry} />
 			</T.Mesh>
 		{/if}
 		<T.Group
@@ -747,51 +894,36 @@
 					position.z={HIGHLIGHT_DROP_Z}
 					scale={1 + HIGHLIGHT_RIM_GROWTH}
 					renderOrder={renderOrder + 1}
+					material={rimMaterial}
 				>
-					<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} />
-					<T.MeshBasicMaterial
-						map={highlightTexture}
-						color={highlight.color ?? "#ffe27a"}
-						transparent
-						opacity={highlightOpacity}
-						depthWrite={false}
-						toneMapped={false}
-					/>
+					<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} bind:ref={rimGeometry} />
 				</T.Mesh>
 			{/if}
 			<T.Group rotation.z={valueFlipRad}>
 				{#if facePlan.art && !turned}
 					{#if facePlan.art_mode === "overlay"}
-						<T.Mesh {renderOrder}>
-							<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} />
-							<T.MeshBasicMaterial
-								map={atlasTexture}
-								color={meshColor}
-								alphaTest={0.5}
-								transparent={dragging || holdLifted}
-								depthTest={passesDepth}
-								depthWrite
-								toneMapped={false}
-								side={DoubleSide}
+						<T.Mesh {renderOrder} material={faceMaterial}>
+							<T.PlaneGeometry
+								args={[CARD_WIDTH, CARD_HEIGHT]}
+								bind:ref={faceGeometry}
+								oncreate={(geometry) =>
+									ensureCardAttributes(geometry, { faceRect: true, glint: true })}
 							/>
 						</T.Mesh>
-						<T.Mesh position.z={ART_Z} scale={[artScale[0], artScale[1], 1]} {renderOrder}>
-							<T.PlaneGeometry args={[artTarget.w, artTarget.h]} />
-							<T.MeshBasicMaterial
-								map={artTexture}
-								alphaTest={0.5}
-								transparent={dragging || holdLifted}
-								depthTest={passesDepth}
-								depthWrite
-								toneMapped={false}
-								side={DoubleSide}
-							/>
+						<T.Mesh
+							position.z={ART_Z}
+							scale={[artScale[0], artScale[1], 1]}
+							{renderOrder}
+							material={overlayArtMaterial}
+						>
+							<T.PlaneGeometry args={[artTarget.w, artTarget.h]} bind:ref={overlayArtGeometry} />
 						</T.Mesh>
 					{:else}
 						<!-- Background comes from the atlas (rounded-corner alpha +
 						     gradient), tinted to the card colour. A flat colour quad
 						     would paint a solid rectangle over the neighbouring card. -->
 						<AtlasLayerMesh
+							slot="background"
 							entry={backgroundLayerEntry}
 							override={cardOverride}
 							positionZ={BG_Z}
@@ -803,20 +935,17 @@
 							depthWrite
 							depthTest={passesDepth}
 						/>
-						<T.Mesh position.z={ART_Z} scale={[artScale[0], artScale[1], 1]} {renderOrder}>
-							<T.PlaneGeometry args={[artTarget.w, artTarget.h]} />
-							<T.MeshBasicMaterial
-								map={artTexture}
-								alphaTest={0.5}
-								transparent={dragging || holdLifted}
-								depthTest={passesDepth}
-								depthWrite
-								toneMapped={false}
-								side={DoubleSide}
-							/>
+						<T.Mesh
+							position.z={ART_Z}
+							scale={[artScale[0], artScale[1], 1]}
+							{renderOrder}
+							material={insetArtMaterial}
+						>
+							<T.PlaneGeometry args={[artTarget.w, artTarget.h]} bind:ref={insetArtGeometry} />
 						</T.Mesh>
 						{#if facePlan.keep.includes("value")}
 							<AtlasLayerMesh
+								slot="value"
 								entry={valueLayerEntry}
 								override={cardOverride}
 								positionZ={VALUE_Z}
@@ -830,6 +959,7 @@
 						{/if}
 						{#if facePlan.keep.includes("border")}
 							<AtlasLayerMesh
+								slot="border"
 								entry={borderLayerEntry}
 								override={cardOverride}
 								positionZ={BORDER_Z}
@@ -847,23 +977,12 @@
 						<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} />
 					</T.Mesh>
 				{:else}
-					<T.Mesh {renderOrder}>
-						<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} />
-						<T.MeshBasicMaterial
-							bind:ref={cardMaterial}
-							oncreate={(mat) => {
-								mat.onBeforeCompile = handleBeforeCompile;
-								mat.customProgramCacheKey = handleCustomProgramCacheKey;
-								mat.needsUpdate = true;
-							}}
-							map={atlasTexture}
-							color={meshColor}
-							alphaTest={0.5}
-							transparent={dragging || holdLifted}
-							depthTest={passesDepth}
-							depthWrite
-							toneMapped={false}
-							side={DoubleSide}
+					<T.Mesh {renderOrder} material={faceMaterial}>
+						<T.PlaneGeometry
+							args={[CARD_WIDTH, CARD_HEIGHT]}
+							bind:ref={faceGeometry}
+							oncreate={(geometry) =>
+								ensureCardAttributes(geometry, { faceRect: true, glint: true })}
 						/>
 					</T.Mesh>
 				{/if}
@@ -871,20 +990,15 @@
 					{#each spritePlanes as plane (plane.slot)}
 						{@const texture = spriteTexture(plane.sprite)}
 						{#if texture}
-							<T.Mesh position.z={plane.z} {renderOrder}>
-								<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} />
-								<T.MeshBasicMaterial
-									map={texture}
-									color={plane.tint ?? "#ffffff"}
-									alphaTest={0.5}
-									transparent={dragging || holdLifted}
-									depthTest={passesDepth}
-									depthWrite={false}
-									{opacity}
-									toneMapped={false}
-									side={DoubleSide}
-								/>
-							</T.Mesh>
+							<CardSpritePlane
+								{texture}
+								tint={plane.tint ?? "#ffffff"}
+								{opacity}
+								positionZ={plane.z}
+								{renderOrder}
+								transparent={dragging || holdLifted}
+								depthTest={passesDepth}
+							/>
 						{/if}
 					{/each}
 				{/if}
