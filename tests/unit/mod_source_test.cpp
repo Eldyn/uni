@@ -720,6 +720,36 @@ TEST_CASE("mod source: a staged copy reports the size its staging recorded") {
           > measured);
 }
 
+TEST_CASE("mod source: the boot sweep fills the cached total") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_boot_owner");
+    const workshop::WorkshopMod published =
+        workshop.Publish("boot:one", owner, "public", "published");
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    ModCache cache(source);
+    const workshop::WorkshopViewer viewer{owner, "source_boot_owner"};
+    auto lease = cache.Acquire(viewer, {"one"});
+    REQUIRE(lease.has_value());
+    const std::uintmax_t bytes = source->StagedCopyBytes(
+        "one", "1.0.0", published.bundle_hash);
+    REQUIRE(bytes > 0);
+
+    // INFO: a restart cleans first, sums what it kept and resets the running
+    //       total, so the first publish after a boot needs no walk.
+    TempDir restart_scratch{"scratch_restart"};
+    ModSource restarted(
+        SourceConfig(official.path, stage.path, restart_scratch.path),
+        &workshop.store, &workshop.objects);
+    CHECK(restarted.CurrentBytes() == bytes);
+}
+
 TEST_CASE("mod source: a copy whose meta predates the size is walked") {
     AssetRegistry::Instance().Reset();
     TempDir official{"official"};

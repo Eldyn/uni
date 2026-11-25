@@ -967,6 +967,10 @@ void ModSource::SweepScratch() {
 
 void ModSource::SweepPersistent() {
     const std::uintmax_t total = WalkPersistent(true);
+    // INFO: the boot sweep is the one full walk. It cleans the folder first,
+    //       sums the copies it kept and resets the running total, so every
+    //       later measure and publish reads a figure instead of the files.
+    Reset(total);
     // INFO: a current copy is what a lobby would stage next; the cap is a
     //       soft limit and never evicts it, because deleting it only forces an
     //       immediate re-decrypt. A cap of 0 means no budget, so nothing is
