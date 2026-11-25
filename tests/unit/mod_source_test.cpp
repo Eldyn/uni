@@ -611,6 +611,88 @@ TEST_CASE("mod source: measuring counts current copies and deletes nothing") {
     CHECK(fs::is_directory(copy));
 }
 
+TEST_CASE("mod source: a staged copy reports the size its staging recorded") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_size_owner");
+    workshop.Publish("cap:size", owner, "public", "published");
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    ModCache cache(source);
+    const workshop::WorkshopViewer viewer{owner, "source_size_owner"};
+    auto lease = cache.Acquire(viewer, {"size"});
+    REQUIRE(lease.has_value());
+
+    const std::uintmax_t measured = source->MeasureCurrentBytes();
+    REQUIRE(measured > 0);
+    // INFO: one current check per copy and no per-file query: the walk reads
+    //       the size the staging recorded instead of the copy's files.
+    const std::uint64_t before = Database::Get().StatementsRunForTests();
+    CHECK(source->MeasureCurrentBytes() == measured);
+    CHECK(Database::Get().StatementsRunForTests() - before == 1);
+
+    // INFO: a file added after the rename is not part of the copy, so the
+    //       budget keeps the recorded figure; the write-once folder makes the
+    //       record exact.
+    const fs::path copy = stage.path / "size" / "1.0.0";
+    fs::path only;
+    for (const auto& entry : fs::directory_iterator(copy)) {
+        if (entry.is_directory()) only = entry.path();
+    }
+    REQUIRE_FALSE(only.empty());
+    std::ofstream(only / "stray.bin") << "0123456789";
+    CHECK(source->MeasureCurrentBytes() == measured);
+    CHECK(source->StagedCopyBytes("size", "1.0.0", only.filename().string())
+          > measured);
+}
+
+TEST_CASE("mod source: a copy whose meta predates the size is walked") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_oldsize_owner");
+    const workshop::WorkshopMod published =
+        workshop.Publish("cap:old", owner, "public", "published");
+
+    const fs::path copy =
+        stage.path / "old" / "1.0.0" / published.bundle_hash;
+    REQUIRE(fs::create_directories(copy));
+    std::ofstream(copy / "x") << "0123456789";
+    const fs::path meta = stage.path / ".stage-meta" / "old" / "1.0.0"
+        / (published.bundle_hash + ".json");
+    REQUIRE(fs::create_directories(meta.parent_path()));
+    const nlohmann::json aged{{"mod_id", "cap:old"},
+                              {"version", "1.0.0"},
+                              {"bundle_hash", published.bundle_hash}};
+    std::ofstream(meta) << aged.dump();
+
+    ModSource source(SourceConfig(official.path, stage.path, scratch.path),
+                     &workshop.store, &workshop.objects);
+    // INFO: a copy staged before the meta carried a size still counts, so an
+    //       upgraded process does not under-report and accept an over-budget
+    //       publish.
+    CHECK(source.MeasureCurrentBytes() == 10);
+    std::ofstream(copy / "y") << "0123456789";
+    CHECK(source.MeasureCurrentBytes() == 20);
+
+    // INFO: a wrong-typed size is a missing size, never a throw and never a
+    //       zero.
+    const nlohmann::json wrong_type{{"mod_id", "cap:old"},
+                                    {"version", "1.0.0"},
+                                    {"bundle_hash", published.bundle_hash},
+                                    {"bytes", "lots"}};
+    std::ofstream(meta, std::ios::trunc) << wrong_type.dump();
+    CHECK_NOTHROW(source.MeasureCurrentBytes());
+    CHECK(source.MeasureCurrentBytes() == 20);
+}
+
 TEST_CASE("mod source: the boot sweep removes a crashed extract's temp") {
     AssetRegistry::Instance().Reset();
     TempDir official{"official"};

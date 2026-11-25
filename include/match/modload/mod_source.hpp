@@ -259,7 +259,8 @@ public:
      * A copy no row names is an orphan and a lobby may still read it, so only
      * the boot sweep removes one. Orphans, dot-named temp folders, an extract
      * still running and a copy renamed in before its metadata is written are
-     * not counted, so the figure is a soft ceiling.
+     * not counted, so the figure is a soft ceiling. Each copy reports the size
+     * its staging recorded, so a publish does not walk the files of every copy.
      */
     std::uintmax_t MeasureCurrentBytes();
 
@@ -291,7 +292,8 @@ private:
         const workshop::WorkshopViewer& viewer);
     Result<StagedFolder> StageWorkshopMod(const ModCandidate& candidate);
     bool WriteStageMeta(const ModCandidate& candidate,
-                        const std::filesystem::path& base);
+                        const std::filesystem::path& base,
+                        std::uintmax_t bytes);
     void SweepScratch();
     void SweepPersistent();
     std::uintmax_t WalkPersistent(bool remove_orphans);
