@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	boardRotationFor,
 	rotateBoardPoint,
-	rotateBoardPose,
-	rotateBoardSpinDeg
+	rotateBoardPose
 } from "$components/game/layout/boardRotation";
 
 describe("rotateBoardPoint", () => {
@@ -31,12 +30,6 @@ describe("rotateBoardPose", () => {
 		expect(rotated[0]).toBeCloseTo(0, 6);
 		expect(rotated[1]).toBe(0.6);
 		expect(rotated[2]).toBeCloseTo(-5, 6);
-	});
-});
-
-describe("rotateBoardSpinDeg", () => {
-	it("folds the yaw into a card's own in-plane spin", () => {
-		expect(rotateBoardSpinDeg(15, Math.PI / 2)).toBeCloseTo(15 + 90, 6);
 	});
 });
 

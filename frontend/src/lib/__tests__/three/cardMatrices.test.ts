@@ -9,7 +9,8 @@ import {
 	clearTasks,
 	runTasks,
 	measureMatrixWork,
-	staleMatrixCount
+	staleMatrixCount,
+	freezeTree
 } from "./realThree";
 
 vi.mock("@threlte/core", () => {
@@ -44,6 +45,7 @@ import { render, cleanup } from "@testing-library/svelte";
 import { flushSync, tick } from "svelte";
 import { CardRegistry, CARD_REGISTRY_KEY } from "$components/game/animation/cardRegistry.svelte";
 import { createDefaultFlightPose, type FlightPose } from "$components/game/animation/renderContext";
+import { storeTableSpin } from "$stores/tableSpin.svelte";
 
 const HAND_CARDS = 10;
 const DISCARD_CARDS = 30;
@@ -61,16 +63,16 @@ async function settle(): Promise<void> {
 
 function seedBoard(registry: CardRegistry): FlightPose[] {
 	const poses: FlightPose[] = [];
-	const add = (x: number, y: number, z: number, tableBound: boolean, spinDeg = 0) => {
+	const add = (x: number, y: number, z: number, spinDeg = 0) => {
 		const id = String(poses.length + 1);
 		const meta = { type: "blue", value: "4", members: {}, properties: {} };
 		poses.push(registry.ensureEntry(id, createDefaultFlightPose({ x, y, z, spinDeg }), meta));
-		registry.setDecoration(id, { tableBound });
+		registry.setDecoration(id, { opacity: 1 });
 	};
-	for (let i = 0; i < HAND_CARDS; i++) add(-3 + i * 0.7, 0.2 + i * 0.01, 4, false);
-	for (let i = 0; i < DISCARD_CARDS; i++) add(0.02 * i, 0.02 * i, 0.01 * i, true, i * 11);
+	for (let i = 0; i < HAND_CARDS; i++) add(-3 + i * 0.7, 0.2 + i * 0.01, 4);
+	for (let i = 0; i < DISCARD_CARDS; i++) add(0.02 * i, 0.02 * i, 0.01 * i, i * 11);
 	for (let seat = 0; seat < SEATS; seat++)
-		for (let i = 0; i < CARDS_PER_SEAT; i++) add(-4 + seat * 4 + i * 0.2, 0.1, -3, true, 180);
+		for (let i = 0; i < CARDS_PER_SEAT; i++) add(-4 + seat * 4 + i * 0.2, 0.1, -3, 180);
 	return poses;
 }
 
@@ -107,7 +109,12 @@ describe("card matrices", () => {
 		await settle();
 		runTasks();
 		const work = measureMatrixWork(scene, 1);
-		return { work, stale: staleMatrixCount(scene) };
+		const stale = staleMatrixCount(scene);
+		// `staleMatrixCount` unfreezes the tree to compare it; a real renderer
+		// leaves every card mesh frozen after its own change, so restore that
+		// before another frame is measured.
+		freezeTree(scene);
+		return { work, stale };
 	}
 
 	function cardRoot(scene: Scene, index: number): Object3D {
@@ -125,6 +132,23 @@ describe("card matrices", () => {
 	it("builds one root object per card", async () => {
 		const { scene } = await mountBoard();
 		expect(scene.children).toHaveLength(BOARD_CARDS);
+		expect(new Set(scene.children).size).toBe(BOARD_CARDS);
+	});
+
+	it("leaves every card upright when the board yaw source moves", async () => {
+		const { scene } = await mountBoard();
+		const before = subtreeMatrices(cardRoot(scene, 0), scene);
+
+		// The spin is gone and the yaw is always 0; a card pose is board-local,
+		// so nothing can turn behind the anchor resolvers' back.
+		storeTableSpin.boardRotationY = 0.5;
+		const { work, stale } = await frame(scene);
+
+		expect(work.composes).toBe(0);
+		expect(stale).toBe(0);
+		expect(subtreeMatrices(cardRoot(scene, 0), scene)).toEqual(before);
+		storeTableSpin.boardRotationY = 0;
+		await frame(scene);
 	});
 
 	it("does no matrix work for a board that is not moving", async () => {
@@ -150,7 +174,7 @@ describe("card matrices", () => {
 		expect(stale).toBe(0);
 	});
 
-	function subtreeMatrices(root: Object3D): number[][] {
+	function subtreeMatrices(root: Object3D, _scene?: Scene): number[][] {
 		const matrices: number[][] = [];
 		root.traverse((object) => matrices.push([...object.matrixWorld.elements]));
 		return matrices;

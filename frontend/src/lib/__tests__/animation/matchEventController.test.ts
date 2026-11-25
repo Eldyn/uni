@@ -10,6 +10,7 @@ import { storeTurnCue } from "$stores/turnCue.svelte";
 import { storeDirectionRing } from "$stores/directionRing.svelte";
 import { storeTurnSkip } from "$stores/turnSkip.svelte";
 import { storeMatchIntro } from "$stores/matchIntro.svelte";
+import { storeTableSpin } from "$stores/tableSpin.svelte";
 import { storeMatRipple } from "$components/game/three/ripple/matRipple.svelte";
 import type { BoardPlacement } from "$components/game/layout/boardPlacement";
 import { drawPileTopPose } from "$components/game/layout/drawPile";
@@ -443,6 +444,22 @@ describe("createMatchEventBeatController", () => {
 			startRipple.mockRestore();
 			playSfx.mockRestore();
 		});
+	});
+
+	it("resolves an anchor in the board's local frame, whatever the yaw source says", () => {
+		storeAuth.username = "me";
+		storeGame.state = baseState();
+		const h = harness();
+
+		h.fire({ seq: 1, kind: "play", player: "me", cardId: 2, auto: false });
+		const [, resolveAnchor] = (h.cardRegistry.enqueue as ReturnType<typeof vi.fn>).mock
+			.calls[0] as [AnimationBeat[], (name: string) => [number, number, number]];
+
+		storeTableSpin.boardRotationY = 0.5;
+		const withYaw = resolveAnchor("discard-pile");
+		storeTableSpin.boardRotationY = 0;
+		const upright = resolveAnchor("discard-pile");
+		expect(withYaw).toEqual(upright);
 	});
 
 	it("enqueues a single move beat for the local player's own play", () => {
