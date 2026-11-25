@@ -313,8 +313,11 @@ function readRetryAfter(res: Response): number | undefined {
 	return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
 }
 
-/** Pages the lobby picker reads at most: a bound on a runaway total. */
+/** Pages the lobby picker reads per scope: a bound on a runaway total. */
 const LOBBY_MAX_PAGES = 10;
+
+/** Scopes the lobby picker reads, each on its own so none can starve another. */
+const LOBBY_SCOPES: DeckScope[] = ["own", "friends", "public"];
 
 /** The `GET /decks` URL of one query. */
 function listUrl(query: DeckListQuery): string {
@@ -425,26 +428,52 @@ export class StoreDecks implements SessionStore {
 	}
 
 	/**
-	 * @brief Reads every visible deck page by page for the lobby picker. It keeps
-	 * its own rows and never touches the browse list's decks, total or offset.
+	 * @brief Reads every visible deck page by page for the lobby picker, one
+	 * scope at a time so a large catalogue cannot push the caller's own decks
+	 * out. It keeps its own rows and never touches the browse list's decks,
+	 * total or offset.
 	 */
 	async loadAllDecks(): Promise<DeckResult<DeckRow[]>> {
 		const rows: DeckRow[] = [];
+		const seen = new Set<number>();
+		for (const scope of LOBBY_SCOPES) {
+			const result = await this.#loadLobbyScope(scope, seen, rows);
+			if (!result.ok) return result;
+		}
+		return { ok: true, data: rows };
+	}
+
+	/**
+	 * Appends every page of one scope. A deck edited between two pages moves
+	 * across the `updated_s DESC` order, so a page can repeat a row: the offset
+	 * still advances by the rows the server sent, and a repeated id is kept once.
+	 */
+	async #loadLobbyScope(
+		scope: DeckScope,
+		seen: Set<number>,
+		rows: DeckRow[]
+	): Promise<DeckResult<null>> {
 		// INFO: only the first page reports a total; the loop keeps it.
 		let total: number | undefined;
+		let fetched = 0;
 		for (let page = 0; page < LOBBY_MAX_PAGES; page++) {
 			const result = await this.#request(
-				listUrl({ limit: LIST_LIMIT, offset: rows.length }),
+				listUrl({ scope, limit: LIST_LIMIT, offset: fetched }),
 				DeckListSchema,
 				"GET"
 			);
 			if (!result.ok) return result;
-			rows.push(...result.data.decks);
+			fetched += result.data.decks.length;
+			for (const row of result.data.decks) {
+				if (seen.has(row.deck_id)) continue;
+				seen.add(row.deck_id);
+				rows.push(row);
+			}
 			total ??= result.data.total;
-			const bound = total ?? rows.length;
-			if (result.data.decks.length === 0 || rows.length >= bound) break;
+			const bound = total ?? fetched;
+			if (result.data.decks.length === 0 || fetched >= bound) break;
 		}
-		return { ok: true, data: rows };
+		return { ok: true, data: null };
 	}
 
 	/** @brief Reads one deck with its availability for this account. */

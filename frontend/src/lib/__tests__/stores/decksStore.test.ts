@@ -66,18 +66,45 @@ describe("StoreDecks", () => {
 		vi.mocked(fetch)
 			.mockResolvedValueOnce(jsonResponse({ decks: rows(1, 100), total: 150 }))
 			// INFO: the server reports the total on the first page only.
-			.mockResolvedValueOnce(jsonResponse({ decks: rows(101, 50) }));
+			.mockResolvedValueOnce(jsonResponse({ decks: rows(101, 50) }))
+			.mockResolvedValueOnce(jsonResponse({ decks: [], total: 0 }))
+			.mockResolvedValueOnce(jsonResponse({ decks: [], total: 0 }));
 
 		const result = await store.loadAllDecks();
 
 		expect(result.ok && result.data.length).toBe(150);
 		expect(vi.mocked(fetch).mock.calls.map((call) => String(call[0]))).toEqual([
-			"/decks?limit=100&offset=0",
-			"/decks?limit=100&offset=100"
+			"/decks?scope=own&limit=100&offset=0",
+			"/decks?scope=own&limit=100&offset=100",
+			"/decks?scope=friends&limit=100&offset=0",
+			"/decks?scope=public&limit=100&offset=0"
 		]);
 		expect(store.decks).toEqual([]);
 		expect(store.total).toBe(0);
 		expect(store.status).toBe("idle");
+	});
+
+	it("drops a row a moving page repeats and advances past it", async () => {
+		const rows = (from: number, count: number) =>
+			Array.from({ length: count }, (_, i) => ({ ...DECK, deck_id: from + i }));
+		vi.mocked(fetch)
+			// INFO: the second own page repeats deck 100, the last row of page 1.
+			.mockResolvedValueOnce(jsonResponse({ decks: rows(1, 100), total: 101 }))
+			.mockResolvedValueOnce(jsonResponse({ decks: rows(100, 2) }))
+			.mockResolvedValueOnce(jsonResponse({ decks: rows(500, 1), total: 1 }))
+			.mockResolvedValueOnce(jsonResponse({ decks: [], total: 0 }));
+
+		const result = await store.loadAllDecks();
+
+		const ids = result.ok ? result.data.map((row) => row.deck_id) : [];
+		expect(ids).toEqual([...rows(1, 100).map((row) => row.deck_id), 101, 500]);
+		expect(new Set(ids).size).toBe(ids.length);
+		expect(vi.mocked(fetch).mock.calls.map((call) => String(call[0]))).toEqual([
+			"/decks?scope=own&limit=100&offset=0",
+			"/decks?scope=own&limit=100&offset=100",
+			"/decks?scope=friends&limit=100&offset=0",
+			"/decks?scope=public&limit=100&offset=0"
+		]);
 	});
 
 	it("lists the visible decks with the largest page", async () => {
