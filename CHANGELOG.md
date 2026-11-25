@@ -66,6 +66,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Fixed
 
+- **Stuck game preview** — one failed load of the Shop game preview chunk left the still poster until a page refresh. The load now retries twice, then the poster says "Could not load the preview" with a "Tap to retry" button.
 - **Deck page size** — after a failed first load the deck list keeps paging by 50 instead of switching to 100 on the next filter change.
 - **Deck detail race** — opening another deck while one is still loading no longer shows the older deck when its answer arrives last.
 - **Deck list paging race** — the deck list no longer asks for the same empty page again and again when a delete lands between the count and the page, and a slow answer for an old tab no longer pulls the list back to that tab.
