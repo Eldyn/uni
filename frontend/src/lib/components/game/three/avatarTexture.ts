@@ -31,6 +31,28 @@ export function createAvatarTexture(img: PixelImage): CanvasTexture {
 }
 
 /**
+ * What a seat's strip depends on, as a string. INFO: every game snapshot hands
+ * a seat a brand-new player object, so an effect that read `player.loadout`
+ * re-ran each turn and reloaded the strip; a string key only changes when the
+ * rendered look does.
+ */
+export function avatarTextureKey(loadout: Loadout | null | undefined, isBot: boolean): string {
+	return isBot ? "bot" : JSON.stringify(loadout ?? null);
+}
+
+/** The decoded robot sheet is one static asset; fetch and read it back once. */
+let botStrip: Promise<PixelImage> | null = null;
+
+function loadBotStrip(): Promise<PixelImage> {
+	botStrip ??= decodePng(BOT_STRIP_PATH).catch((error: unknown) => {
+		// WARN: a failed fetch must not be cached, or every bot stays blank.
+		botStrip = null;
+		throw error;
+	});
+	return botStrip;
+}
+
+/**
  * The strip texture for one seat. Bots load the shared robot sheet; every
  * other loadout is baked, and a failed bake falls back to the default look
  * so a seat never renders blank.
@@ -39,7 +61,7 @@ export async function loadAvatarTexture(
 	loadout: Loadout | null | undefined,
 	isBot: boolean
 ): Promise<CanvasTexture> {
-	if (isBot) return createAvatarTexture(await decodePng(BOT_STRIP_PATH));
+	if (isBot) return createAvatarTexture(await loadBotStrip());
 
 	const cache = getBakeCache();
 	try {

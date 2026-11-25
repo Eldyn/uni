@@ -11,7 +11,7 @@
 	import { onDestroy, untrack } from "svelte";
 	import { gsap } from "gsap";
 	import { FRAME_COUNT, FRAME_MS } from "$lib/avatar/types";
-	import { loadAvatarTexture } from "./avatarTexture";
+	import { avatarTextureKey, loadAvatarTexture } from "./avatarTexture";
 	import { localAvatarTint } from "./avatarTint";
 	import { turnRimTexture } from "./turnRimTexture";
 	import { storeAnimation } from "$stores/animation.svelte";
@@ -68,12 +68,19 @@
 	// A spectator's POV can be a bot, which has its own full-colour sheet.
 	let isBot = $derived(player.is_bot || player.username?.toLowerCase().includes("bot"));
 
+	// Only re-load the strip when the look changes, not on every new snapshot.
+	let avatarKey = $derived(avatarTextureKey(player.loadout, isBot));
+
 	$effect(() => {
 		let cancelled = false;
-		const bot = isBot;
+		void avatarKey;
+		const bot = untrack(() => isBot);
 		// A spectator's POV can be a bot, which has its own full-colour sheet;
 		// every human strip is baked from the loadout.
-		loadAvatarTexture(player.loadout, bot)
+		loadAvatarTexture(
+			untrack(() => player.loadout),
+			bot
+		)
 			.then((texture) => {
 				if (cancelled) {
 					texture.dispose();
