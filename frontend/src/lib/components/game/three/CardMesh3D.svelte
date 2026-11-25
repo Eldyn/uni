@@ -923,6 +923,7 @@ varying vec2 vGlint;
 						     gradient), tinted to the card colour. A flat colour quad
 						     would paint a solid rectangle over the neighbouring card. -->
 						<AtlasLayerMesh
+							slot="background"
 							entry={backgroundLayerEntry}
 							override={cardOverride}
 							positionZ={BG_Z}
@@ -944,6 +945,7 @@ varying vec2 vGlint;
 						</T.Mesh>
 						{#if facePlan.keep.includes("value")}
 							<AtlasLayerMesh
+								slot="value"
 								entry={valueLayerEntry}
 								override={cardOverride}
 								positionZ={VALUE_Z}
@@ -957,6 +959,7 @@ varying vec2 vGlint;
 						{/if}
 						{#if facePlan.keep.includes("border")}
 							<AtlasLayerMesh
+								slot="border"
 								entry={borderLayerEntry}
 								override={cardOverride}
 								positionZ={BORDER_Z}
