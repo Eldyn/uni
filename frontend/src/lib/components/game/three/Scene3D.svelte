@@ -43,6 +43,16 @@
 	const { raycaster } = useInteractivity();
 	const { scene, camera, renderer } = useThrelte();
 
+	// INFO: the scene root never moves. While its matrix auto-updates, three
+	//       flags its world matrix stale every frame and that flag forces a world
+	//       recompute for every descendant, frozen or not.
+	$effect(() => {
+		scene.matrixAutoUpdate = false;
+		return () => {
+			scene.matrixAutoUpdate = true;
+		};
+	});
+
 	// Whether the local player's own avatar/hand also dim outside their turn,
 	// the same way every opponent seat now does — kept as a single flip so the
 	// two variants can be screenshot and compared before picking one for real.

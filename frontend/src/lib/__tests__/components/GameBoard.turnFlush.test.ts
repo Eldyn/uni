@@ -31,6 +31,7 @@ vi.mock("@threlte/core", () => {
 		),
 		useTask: vi.fn(),
 		useThrelte: () => ({
+			scene: {},
 			camera: { current: {} },
 			invalidate: vi.fn(),
 			renderer: { forceContextLoss: vi.fn() }
