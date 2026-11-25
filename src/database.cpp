@@ -629,6 +629,11 @@ Result<std::optional<DbRow>> Database::QueryOneDirect(const char* sql,
     }
 
     sqlite3_reset(stmt);
+    // INFO: a step error is a failed read, never "no such row": the stage
+    //       budget treats an absent row as an orphan it may delete.
+    if (rc != SQLITE_DONE) {
+        return std::unexpected(Error::DatabaseFail(sqlite3_errmsg(db_)));
+    }
     return std::nullopt;
 }
 

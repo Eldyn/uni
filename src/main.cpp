@@ -168,12 +168,26 @@ int main(int argc, char** argv) {
                     WorkshopController::StageBudget{
                         stage_cap_bytes,
                         [source = mod_source] {
-                            return source->MeasureCurrentBytes();
+                            return source->CurrentBytes();
                         },
                         [source = mod_source](std::string_view mod_id,
                                               std::string_view version,
                                               std::string_view hash) {
                             return source->StagedCopyBytes(
+                                match::modload::ModSource::LocalIdOf(mod_id),
+                                version, hash);
+                        },
+                        [source = mod_source](std::string_view mod_id,
+                                              std::string_view version,
+                                              std::string_view hash) {
+                            source->Retire(
+                                match::modload::ModSource::LocalIdOf(mod_id),
+                                version, hash);
+                        },
+                        [source = mod_source](std::string_view mod_id,
+                                              std::string_view version,
+                                              std::string_view hash) {
+                            source->Reclaim(
                                 match::modload::ModSource::LocalIdOf(mod_id),
                                 version, hash);
                         }};

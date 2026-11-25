@@ -50,6 +50,13 @@ struct WorkshopVersion {
     int created_s = 0;
 };
 
+/** @brief What the registry says about one staged copy. */
+enum class BundleState {
+    kAbsent,   /**< No current row names it as public and published. */
+    kPresent,  /**< A current public, published row names it. */
+    kUnknown,  /**< The read failed; the caller must not treat it as absent. */
+};
+
 class WorkshopStore {
 public:
     WorkshopStore(Database& db, std::set<std::string> official_ids);
@@ -61,9 +68,16 @@ public:
     std::vector<WorkshopMod> ListFor(const WorkshopViewer& viewer);
     /** @brief The viewer row for `username`, or nullopt when it is unknown. */
     std::optional<WorkshopViewer> ViewerFor(std::string_view username);
-    /** @brief True when a current row carries this version and bundle. */
-    bool HasCurrentBundle(std::string_view mod_id, std::string_view version,
-                          std::string_view bundle_hash);
+    /**
+     * @brief Whether the current row keeps a staged copy.
+     *
+     * The state that keeps one is public and published with this version and
+     * bundle. A failed read answers `kUnknown`, so a transient database error
+     * never reads as "no such copy".
+     */
+    BundleState PersistentBundle(std::string_view mod_id,
+                                 std::string_view version,
+                                 std::string_view bundle_hash);
 
     /** @brief Owner-only visibility change. */
     VoidResult SetVisibility(std::string_view mod_id, int owner_user_id,
