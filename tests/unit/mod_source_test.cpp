@@ -38,6 +38,8 @@ using match::modload::ModCache;
 using match::modload::ModCandidate;
 using match::modload::ModSource;
 using match::modload::ModSourceConfig;
+using match::modload::ResetStageBudgetWorkForTests;
+using match::modload::StageBudgetWorkForTests;
 using match::modload::StageKey;
 
 namespace {
@@ -757,11 +759,15 @@ TEST_CASE("mod source: a staged copy reports the size its staging recorded") {
 
     const std::uintmax_t measured = source->MeasureCurrentBytes();
     REQUIRE(measured > 0);
-    // INFO: one current check per copy and no per-file query: the walk reads
-    //       the size the staging recorded instead of the copy's files.
+    // INFO: a live measure reads the running total: no meta open, no row
+    //       query and no walk of the copy's files.
+    ResetStageBudgetWorkForTests();
     const std::uint64_t before = Database::Get().StatementsRunForTests();
     CHECK(source->MeasureCurrentBytes() == measured);
-    CHECK(Database::Get().StatementsRunForTests() - before == 1);
+    CHECK(source->CurrentBytes() == measured);
+    CHECK(Database::Get().StatementsRunForTests() - before == 0);
+    CHECK(StageBudgetWorkForTests().meta_reads == 0);
+    CHECK(StageBudgetWorkForTests().directory_walks == 0);
 
     // INFO: a file added after the rename is not part of the copy, so the
     //       budget keeps the recorded figure; the write-once folder makes the
@@ -774,8 +780,13 @@ TEST_CASE("mod source: a staged copy reports the size its staging recorded") {
     REQUIRE_FALSE(only.empty());
     std::ofstream(only / "stray.bin") << "0123456789";
     CHECK(source->MeasureCurrentBytes() == measured);
+    // INFO: the publish path asks for the copy it replaces; the total answers
+    //       it, so no meta file is opened and no folder is walked.
+    ResetStageBudgetWorkForTests();
     CHECK(source->StagedCopyBytes("size", "1.0.0", only.filename().string())
-          > measured);
+          == measured);
+    CHECK(StageBudgetWorkForTests().meta_reads == 0);
+    CHECK(StageBudgetWorkForTests().directory_walks == 0);
 }
 
 TEST_CASE("mod source: the boot sweep fills the cached total") {
@@ -886,10 +897,15 @@ TEST_CASE("mod source: a copy whose meta predates the size is walked") {
                      &workshop.store, &workshop.objects);
     // INFO: a copy staged before the meta carried a size still counts, so an
     //       upgraded process does not under-report and accept an over-budget
-    //       publish.
+    //       publish. The boot sweep is the one walk that reads it.
     CHECK(source.MeasureCurrentBytes() == 10);
     std::ofstream(copy / "y") << "0123456789";
-    CHECK(source.MeasureCurrentBytes() == 20);
+    CHECK(source.MeasureCurrentBytes() == 10);
+    TempDir restart_scratch{"scratch_restart"};
+    ModSource restarted(
+        SourceConfig(official.path, stage.path, restart_scratch.path),
+        &workshop.store, &workshop.objects);
+    CHECK(restarted.MeasureCurrentBytes() == 20);
 
     // INFO: a wrong-typed size is a missing size, never a throw and never a
     //       zero.
@@ -898,8 +914,39 @@ TEST_CASE("mod source: a copy whose meta predates the size is walked") {
                                     {"bundle_hash", published.bundle_hash},
                                     {"bytes", "lots"}};
     std::ofstream(meta, std::ios::trunc) << wrong_type.dump();
-    CHECK_NOTHROW(source.MeasureCurrentBytes());
-    CHECK(source.MeasureCurrentBytes() == 20);
+    CHECK_NOTHROW(restarted.MeasureCurrentBytes());
+    CHECK(restarted.MeasureCurrentBytes() == 20);
+}
+
+TEST_CASE("mod source: the boot sweep checks one row per copy") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_bootrows_owner");
+    workshop.Publish("bootrows:one", owner, "public", "published");
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    ModCache cache(source);
+    const workshop::WorkshopViewer viewer{owner, "source_bootrows_owner"};
+    {
+        auto lease = cache.Acquire(viewer, {"one"});
+        REQUIRE(lease.has_value());
+    }
+
+    TempDir restart_scratch{"scratch_restart"};
+    ResetStageBudgetWorkForTests();
+    const std::uint64_t before = Database::Get().StatementsRunForTests();
+    ModSource restarted(
+        SourceConfig(official.path, stage.path, restart_scratch.path),
+        &workshop.store, &workshop.objects);
+    CHECK(Database::Get().StatementsRunForTests() - before == 1);
+    CHECK(StageBudgetWorkForTests().meta_reads == 1);
+    CHECK(StageBudgetWorkForTests().directory_walks == 0);
+    CHECK(restarted.CurrentBytes() > 0);
 }
 
 TEST_CASE("mod source: the boot sweep removes a crashed extract's temp") {
@@ -951,21 +998,37 @@ TEST_CASE("mod source: a hand-edited stage meta is not current") {
     const workshop::WorkshopViewer viewer{owner, "source_badmeta_owner"};
     auto lease = cache.Acquire(viewer, {"meta"});
     REQUIRE(lease.has_value());
-    REQUIRE(source->MeasureCurrentBytes() > 0);
+    const std::uintmax_t counted = source->MeasureCurrentBytes();
+    REQUIRE(counted > 0);
 
-    // INFO: the walk runs on the loop thread through the publish path, so a
-    //       wrong type is a missing field, never a throw.
+    // INFO: a hand-edited meta is never opened on the loop path, so a wrong
+    //       type cannot throw there; the boot sweep reads it and drops the
+    //       copy as not current.
     const fs::path meta = stage.path / ".stage-meta" / "meta" / "1.0.0"
         / (published.bundle_hash + ".json");
     REQUIRE(fs::is_regular_file(meta));
     std::ofstream(meta, std::ios::trunc)
         << R"({"mod_id": 7, "version": [], "bundle_hash": {}})";
     CHECK_NOTHROW(source->MeasureCurrentBytes());
-    CHECK(source->MeasureCurrentBytes() == 0);
+    CHECK(source->MeasureCurrentBytes() == counted);
+    {
+        TempDir restart_scratch{"scratch_restart"};
+        ModSource restarted(
+            SourceConfig(official.path, stage.path, restart_scratch.path),
+            &workshop.store, &workshop.objects);
+        CHECK(restarted.MeasureCurrentBytes() == 0);
+    }
 
+    // INFO: a meta missing its keys is the same non-current copy.
+    auto again = cache.Acquire(viewer, {"meta"});
+    REQUIRE(again.has_value());
+    REQUIRE(fs::is_regular_file(meta));
     std::ofstream(meta, std::ios::trunc) << R"({"mod_id": "cap:meta"})";
-    CHECK_NOTHROW(source->MeasureCurrentBytes());
-    CHECK(source->MeasureCurrentBytes() == 0);
+    TempDir second_scratch{"scratch_restart2"};
+    ModSource second(
+        SourceConfig(official.path, stage.path, second_scratch.path),
+        &workshop.store, &workshop.objects);
+    CHECK(second.MeasureCurrentBytes() == 0);
 }
 
 TEST_CASE("asset registry: resolves only while the set is alive") {

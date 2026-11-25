@@ -38,6 +38,9 @@ using json = nlohmann::json;
 constexpr std::string_view kScratchPrefix = "uni-workshop-";
 constexpr std::string_view kStageMetaDir = ".stage-meta";
 
+std::atomic<std::uint64_t> g_meta_reads{0};
+std::atomic<std::uint64_t> g_directory_walks{0};
+
 bool IsSha256Hex(std::string_view value) {
     if (value.size() != 64) return false;
     for (char c : value) {
@@ -130,6 +133,7 @@ std::optional<std::uintmax_t> MetaBytes(const json& document) {
 }
 
 std::optional<StageMeta> ReadStageMeta(const fs::path& path) {
+    g_meta_reads.fetch_add(1);
     std::ifstream in(path, std::ios::binary);
     if (!in) return std::nullopt;
     const json document = json::parse(in, nullptr, false);
@@ -145,6 +149,7 @@ std::optional<StageMeta> ReadStageMeta(const fs::path& path) {
 }
 
 std::uintmax_t DirectoryBytes(const fs::path& root) {
+    g_directory_walks.fetch_add(1);
     std::error_code error;
     std::uintmax_t total = 0;
     std::string failure;
@@ -190,6 +195,15 @@ std::size_t StageCapBytesFromMb(std::int64_t megabytes) {
         megabytes = kMaxStageCapMb;
     }
     return static_cast<std::size_t>(megabytes) * 1024 * 1024;
+}
+
+StageBudgetWork StageBudgetWorkForTests() {
+    return StageBudgetWork{g_meta_reads.load(), g_directory_walks.load()};
+}
+
+void ResetStageBudgetWorkForTests() {
+    g_meta_reads.store(0);
+    g_directory_walks.store(0);
 }
 
 /** @brief Serializes staging and teardown of one content folder. */
@@ -738,6 +752,7 @@ Result<ModSource::StagedFolder> ModSource::StageWorkshopMod(
             // INFO: the boot sweep counted an unrecorded size by walking the
             //       same immutable folder, so only a recorded size is a delta.
             Replace(recorded > 0 ? recorded : bytes, bytes);
+            RecordCopy(target, bytes);
         }
         StagedFolder staged{target, take_token()};
         if (!candidate.persistent && !staged.token) {
@@ -797,6 +812,7 @@ Result<ModSource::StagedFolder> ModSource::StageWorkshopMod(
         // INFO: only the writer whose rename created the folder owns the
         //       delta; the loser of a race leaves the total to its winner.
         Add(bytes);
+        RecordCopy(target, bytes);
     }
     stages_.fetch_add(1);
     StagedFolder staged{target, take_token()};
@@ -980,11 +996,14 @@ void ModSource::SweepScratch() {
 }
 
 void ModSource::SweepPersistent() {
-    const std::uintmax_t total = WalkPersistent(true);
+    std::vector<StagedCopy> kept = WalkPersistent();
+    std::uintmax_t total = 0;
+    for (const StagedCopy& copy : kept) total += copy.bytes;
     // INFO: the boot sweep is the one full walk. It cleans the folder first,
     //       sums the copies it kept and resets the running total, so every
     //       later measure and publish reads a figure instead of the files.
     Reset(total);
+    for (const StagedCopy& copy : kept) RecordCopy(copy.path, copy.bytes);
     // INFO: a current copy is what a lobby would stage next; the cap is a
     //       soft limit and never evicts it, because deleting it only forces an
     //       immediate re-decrypt. A cap of 0 means no budget, so nothing is
@@ -995,16 +1014,12 @@ void ModSource::SweepPersistent() {
     }
 }
 
-std::uintmax_t ModSource::WalkPersistent(bool remove_orphans) {
-    std::error_code error;
-    if (config_.stage_dir.empty() || registry_ == nullptr) return 0;
-    if (!fs::is_directory(config_.stage_dir, error)) return 0;
-
-    struct StagedCopy {
-        fs::path path;
-        std::uintmax_t bytes = 0;
-    };
+std::vector<ModSource::StagedCopy> ModSource::WalkPersistent() {
     std::vector<StagedCopy> kept;
+    std::error_code error;
+    if (config_.stage_dir.empty() || registry_ == nullptr) return kept;
+    if (!fs::is_directory(config_.stage_dir, error)) return kept;
+
     for (fs::directory_iterator local_it(config_.stage_dir, error), local_end;
          local_it != local_end; local_it.increment(error)) {
         if (error) break;
@@ -1026,9 +1041,8 @@ std::uintmax_t ModSource::WalkPersistent(bool remove_orphans) {
                 const std::string hash = hash_it->path().filename().string();
                 // INFO: a dot-named folder is a staging writer's temp. The
                 //       boot sweep runs before serving, so no writer holds it
-                //       and a leftover is removed; a live measure leaves it.
+                //       and a leftover is removed.
                 if (hash.starts_with('.')) {
-                    if (!remove_orphans) continue;
                     std::error_code removed;
                     fs::remove_all(hash_it->path(), removed);
                     if (removed) {
@@ -1043,10 +1057,10 @@ std::uintmax_t ModSource::WalkPersistent(bool remove_orphans) {
                     && registry_->HasCurrentBundle(meta->mod_id, meta->version,
                                                    meta->bundle_hash);
                 if (!current) {
-                    if (!remove_orphans) continue;
                     // INFO: an orphan can still be in the running total when a
                     //       sweep runs after boot; the delete takes it off.
                     if (meta && meta->bytes) Remove(*meta->bytes);
+                    ForgetCopy(hash_it->path());
                     std::error_code removed;
                     fs::remove_all(hash_it->path(), removed);
                     if (removed) {
@@ -1061,26 +1075,20 @@ std::uintmax_t ModSource::WalkPersistent(bool remove_orphans) {
                     meta->bytes ? *meta->bytes : DirectoryBytes(copy.path);
                 kept.push_back(std::move(copy));
             }
-            if (remove_orphans) {
-                std::error_code ignored;
-                fs::remove(version_it->path(), ignored);
-            }
-        }
-        if (remove_orphans) {
             std::error_code ignored;
-            fs::remove(local_it->path(), ignored);
+            fs::remove(version_it->path(), ignored);
         }
+        std::error_code ignored;
+        fs::remove(local_it->path(), ignored);
     }
-
-    std::uintmax_t total = 0;
-    for (const StagedCopy& copy : kept) total += copy.bytes;
-    return total;
+    return kept;
 }
 
 std::uintmax_t ModSource::MeasureCurrentBytes() {
     // INFO: a soft ceiling: an extract still running and a copy renamed in
-    //       before its metadata is written both miss the walk.
-    return WalkPersistent(false);
+    //       before its metadata is written both miss the running total. The
+    //       publish path reads it and never opens the folder.
+    return CurrentBytes();
 }
 
 std::uintmax_t ModSource::CurrentBytes() const {
@@ -1091,6 +1099,18 @@ std::uintmax_t ModSource::CurrentBytes() const {
 void ModSource::Reset(std::uintmax_t bytes) {
     std::lock_guard<std::mutex> guard(bytes_mutex_);
     persistent_bytes_ = bytes;
+    copy_bytes_.clear();
+}
+
+void ModSource::RecordCopy(const std::filesystem::path& copy,
+                           std::uintmax_t bytes) {
+    std::lock_guard<std::mutex> guard(bytes_mutex_);
+    copy_bytes_[copy.string()] = bytes;
+}
+
+void ModSource::ForgetCopy(const std::filesystem::path& copy) {
+    std::lock_guard<std::mutex> guard(bytes_mutex_);
+    copy_bytes_.erase(copy.string());
 }
 
 void ModSource::Add(std::uintmax_t bytes) {
@@ -1128,10 +1148,13 @@ std::uintmax_t ModSource::StagedCopyBytes(std::string_view local_id,
         || !IsSha256Hex(content)) {
         return 0;
     }
-    std::error_code error;
     const fs::path copy = config_.stage_dir / local / named / content;
-    if (!fs::is_directory(copy, error)) return 0;
-    return DirectoryBytes(copy);
+    {
+        std::lock_guard<std::mutex> guard(bytes_mutex_);
+        const auto found = copy_bytes_.find(copy.string());
+        if (found != copy_bytes_.end()) return found->second;
+    }
+    return 0;
 }
 
 void ModSource::Sweep() {

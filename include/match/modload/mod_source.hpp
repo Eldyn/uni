@@ -187,6 +187,18 @@ inline constexpr std::int64_t kMaxStageCapMb = 1024 * 1024;
  */
 std::size_t StageCapBytesFromMb(std::int64_t megabytes);
 
+/** @brief Folder and meta work the stage budget path did; tests only. */
+struct StageBudgetWork {
+    std::uint64_t meta_reads = 0;       /**< Meta files opened. */
+    std::uint64_t directory_walks = 0;  /**< Folders walked for a size. */
+};
+
+/** @brief The counters since the last reset. */
+StageBudgetWork StageBudgetWorkForTests();
+
+/** @brief Zero the counters. */
+void ResetStageBudgetWorkForTests();
+
 /**
  * @class ModSource
  * @brief Lists candidates, stages a set and keeps the registry view cached.
@@ -301,7 +313,13 @@ public:
      */
     static std::string LocalIdOf(std::string_view mod_id);
 
-    /** @brief Bytes of one staged copy, or zero when no such copy exists. */
+    /**
+     * @brief Bytes the running total credits one staged copy with.
+     *
+     * Zero when the copy is absent or the total does not count it, which is
+     * the same rule the publish path's own budget check uses. The answer comes
+     * from the running total, so no file is opened and no folder is walked.
+     */
     std::uintmax_t StagedCopyBytes(std::string_view local_id,
                                    std::string_view version,
                                    std::string_view hash);
@@ -311,6 +329,11 @@ private:
     struct FileGate;
     struct RootCleanup;
     struct StagedFolder;
+    /** @brief One current copy the boot sweep kept, with its recorded size. */
+    struct StagedCopy {
+        std::filesystem::path path;
+        std::uintmax_t bytes = 0;
+    };
 
     std::filesystem::path ScratchRoot();
     std::filesystem::path StagedRoot();
@@ -325,7 +348,12 @@ private:
                         std::uintmax_t bytes);
     void SweepScratch();
     void SweepPersistent();
-    std::uintmax_t WalkPersistent(bool remove_orphans);
+    /** @brief Every current copy the boot sweep kept; it deletes the rest. */
+    std::vector<StagedCopy> WalkPersistent();
+    /** @brief Put `copy` in the total and remember its own recorded size. */
+    void RecordCopy(const std::filesystem::path& copy, std::uintmax_t bytes);
+    /** @brief Take `copy` out of the total and forget its size. */
+    void ForgetCopy(const std::filesystem::path& copy);
 
     ModSourceConfig config_;
     workshop::WorkshopStore* registry_ = nullptr;
@@ -355,6 +383,7 @@ private:
 
     mutable std::mutex bytes_mutex_;
     std::uintmax_t persistent_bytes_ = 0;
+    std::unordered_map<std::string, std::uintmax_t> copy_bytes_;
 
     std::atomic<std::uint64_t> stages_{0};
     std::atomic<std::uint64_t> scans_{0};
