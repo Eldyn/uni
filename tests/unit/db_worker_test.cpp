@@ -1,6 +1,14 @@
 #include <doctest/doctest.h>
 #include <database.hpp>
+#include <common/db_worker.hpp>
+#include <common/env.hpp>
+#include <chrono>
+#include <cstdlib>
 #include <future>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <thread>
 #include <vector>
 
 TEST_CASE("db worker serializes 100 concurrent writes") {
@@ -42,6 +50,102 @@ TEST_CASE("db worker RunInTxn commits and reads back inside one txn") {
 
     auto cleanup = Database::Get().Exec("DROP TABLE IF EXISTS test_db_worker_scratch;");
     CHECK(cleanup.has_value());
+}
+
+namespace {
+
+/** @brief Sets an environment variable for the scope and restores it after. */
+class ScopedEnv {
+public:
+    ScopedEnv(const char* key, const char* value) : key_(key) {
+        if (const char* previous = std::getenv(key)) {
+            had_previous_ = true;
+            previous_ = previous;
+        }
+        Env::SetEnv(key_, value);
+    }
+    ~ScopedEnv() { Env::SetEnv(key_, had_previous_ ? previous_ : ""); }
+
+    ScopedEnv(const ScopedEnv&)            = delete;
+    ScopedEnv& operator=(const ScopedEnv&) = delete;
+
+private:
+    std::string key_;
+    std::string previous_;
+    bool had_previous_ = false;
+};
+
+size_t CountOccurrences(const std::string& text, const std::string& needle) {
+    size_t count = 0;
+    for (size_t at = text.find(needle); at != std::string::npos;
+         at = text.find(needle, at + needle.size())) {
+        ++count;
+    }
+    return count;
+}
+
+constexpr const char* kStillRunning = "still running after ";
+
+}  // namespace
+
+TEST_CASE("db worker warns once for a task past the stall threshold") {
+    ScopedEnv stall("UNI_DB_WORKER_STALL_MS", "100");
+    std::ostringstream captured;
+    std::streambuf* saved = std::cout.rdbuf(captured.rdbuf());
+    {
+        DbWorker worker;
+        // INFO: The scope ends before the buffer is read: destroying the
+        //       worker joins the watcher, so its warning is already written.
+        auto ran = worker.Enqueue([] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(400));
+            return 7;
+        }, "slow_task").get();
+        CHECK(ran == 7);
+    }
+    std::cout.rdbuf(saved);
+
+    const std::string log = captured.str();
+    CHECK(log.find("WARN") != std::string::npos);
+    CHECK(CountOccurrences(log, "slow_task") == 1);
+    const size_t at = log.find(kStillRunning);
+    REQUIRE(at != std::string::npos);
+    const long long reported = std::stoll(log.substr(at + std::string(kStillRunning).size()));
+    CHECK(reported >= 100);
+}
+
+TEST_CASE("db worker stays quiet for a task under the stall threshold") {
+    ScopedEnv stall("UNI_DB_WORKER_STALL_MS", "5000");
+    std::ostringstream captured;
+    std::streambuf* saved = std::cout.rdbuf(captured.rdbuf());
+    {
+        DbWorker worker;
+        CHECK(worker.Enqueue([] { return 1; }, "quick_task").get() == 1);
+    }
+    std::cout.rdbuf(saved);
+
+    CHECK(captured.str().find("[DbWorker]") == std::string::npos);
+}
+
+TEST_CASE("db worker warns while a task waits on a task only it can run") {
+    ScopedEnv stall("UNI_DB_WORKER_STALL_MS", "100");
+    std::ostringstream captured;
+    std::streambuf* saved = std::cout.rdbuf(captured.rdbuf());
+    {
+        DbWorker worker;
+        // INFO: The nested task sits on the same queue, so this is the wedge
+        //       shape; the bounded wait only lets the test clean up.
+        auto outer = worker.Enqueue([&worker] {
+            auto inner = worker.Enqueue([] { return 1; });
+            inner.wait_for(std::chrono::milliseconds(400));
+            return 2;
+        }, "outer_wait");
+        CHECK(outer.get() == 2);
+    }
+    std::cout.rdbuf(saved);
+
+    const std::string log = captured.str();
+    CHECK(CountOccurrences(log, "outer_wait") == 1);
+    CHECK(CountOccurrences(log, kStillRunning) == 1);
 }
 
 TEST_CASE("db worker RunInTxn rolls back when the closure fails") {

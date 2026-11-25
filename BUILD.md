@@ -174,6 +174,7 @@ The backend reads all paths from the environment, with local-friendly defaults:
 | `UNI_CONTENT_DIR` | `content`              | live shop content store (published versions and art). Must be a persistent mount. The server boots from its `active` version, then `last_good`, then the repo `avatar/catalogue` tree |
 | `UNI_PUBLISH_TOKEN` | unset                | bearer secret for the `/content/admin/*` publish routes (at least 32 characters). While unset those routes answer 404 |
 | `UNI_WORKSHOP_STAGE_MB` | `512`             | ceiling on the current staged copies. A publish or new version that would push them over it answers 413 `quota`; copies a lobby already staged stay, and copies no row names (orphans) are removed at restart and do not count. `0` turns the budget off; unset keeps the `512` default |
+| `UNI_DB_WORKER_STALL_MS` | `10000`          | a single DB worker task running longer than this logs one `WARN` naming the task and the elapsed time. It watches only: nothing is cancelled or retried, so a wedged worker still hangs and one log line says which task did it. `0` turns the watchdog off |
 
 A published version goes live after the next restart. To dry-run a bundle
 before staging it: `./build/Release/uni_server --validate-content bundle.json`

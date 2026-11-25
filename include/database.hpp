@@ -368,5 +368,5 @@ auto Database::RunInTxn(Fn&& fn) -> std::future<std::invoke_result_t<Fn, Databas
         p.set_value(run());
         return p.get_future();
     }
-    return worker_.Enqueue(std::move(run));
+    return worker_.Enqueue(std::move(run), "run_in_txn");
 }
