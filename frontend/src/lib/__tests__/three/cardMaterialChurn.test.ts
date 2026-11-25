@@ -49,6 +49,7 @@ import { render, cleanup } from "@testing-library/svelte";
 import { flushSync, tick } from "svelte";
 import { CardRegistry, CARD_REGISTRY_KEY } from "$components/game/animation/cardRegistry.svelte";
 import { createDefaultFlightPose, type FlightPose } from "$components/game/animation/renderContext";
+import { assetTextures } from "$components/game/three/assetTextures";
 
 const IDENTICAL_CARDS = 40;
 const FRAMES = 5;
@@ -65,13 +66,21 @@ async function mountIdenticalCards() {
 	return scene;
 }
 
-async function mountBoard() {
+const EMOJI_FACE = { kind: "emoji", label: "★" } as const;
+
+async function mountBoard(count = IDENTICAL_CARDS, cardFace?: { kind: string; label: string }) {
 	const scene = new Scene();
 	scene.matrixAutoUpdate = false;
 	const registry = new CardRegistry();
 	const poses: FlightPose[] = [];
-	for (let i = 0; i < IDENTICAL_CARDS; i++) {
-		const meta = { type: "blue", value: "4", members: {}, properties: {} };
+	for (let i = 0; i < count; i++) {
+		const meta = {
+			type: "blue",
+			value: "4",
+			members: {},
+			properties: {},
+			...(cardFace ? { face: cardFace } : {})
+		};
 		poses.push(registry.ensureEntry(String(i + 1), createDefaultFlightPose({ x: 0.02 * i }), meta));
 		registry.setDecoration(String(i + 1), {
 			opacity: 1,
@@ -163,6 +172,14 @@ describe("card material churn", () => {
 			`MATERIALS cards=${IDENTICAL_CARDS} meshes=${drawn(scene).length} count=${materials.size}`
 		);
 		expect(materials.size).toBe(3);
+	});
+
+	it("shares one art material between two cards with the same art", async () => {
+		const glyph = assetTextures.getGlyph(EMOJI_FACE.label);
+		const scene = await mountBoard(2, EMOJI_FACE);
+		const artMeshes = drawn(scene.scene).filter((mesh) => mesh.material.map === glyph);
+		expect(artMeshes.length).toBe(2);
+		expect(new Set(artMeshes.map((mesh) => mesh.material)).size).toBe(1);
 	});
 
 	it("writes no uniforms while drawing a card that did not change", async () => {

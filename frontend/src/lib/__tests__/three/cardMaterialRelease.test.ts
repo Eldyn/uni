@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import type { Component } from "svelte";
 import { Texture } from "three";
 import RealThree from "./RealThree.svelte";
-import { setRealName, clearTasks, registerTask } from "./realThree";
+import { setRealName, clearTasks } from "./realThree";
 
 vi.mock("@threlte/core", () => {
 	const cache = new Map<string | symbol, Component>();
@@ -41,8 +41,14 @@ vi.mock("$components/game/three/textures", () => ({
 }));
 
 import { cleanup } from "@testing-library/svelte";
-import { cardMaterialLeaseCount } from "$components/game/three/cardMaterialStore.svelte";
-import { mountCardsWithFaces, settle } from "./cardsScene";
+import { registerTask } from "./realThree";
+import {
+	cardMaterialLeaseCount,
+	cardMaterialParts,
+	cardMaterialRefCount
+} from "$components/game/three/cardMaterialStore.svelte";
+import { assetTextures } from "$components/game/three/assetTextures";
+import { EMOJI_FACE, meshesWithMap, mountCardsWithFaces, settle } from "./cardsScene";
 
 afterEach(async () => {
 	cleanup();
@@ -62,5 +68,25 @@ describe("a card releases the lease of a site it no longer draws", () => {
 		await settle();
 
 		expect(cardMaterialLeaseCount()).toBe(withRims - 1);
+	});
+
+	it("releases the art lease when the face no longer has art", async () => {
+		const { scene, registry, poses } = await mountCardsWithFaces(2, EMOJI_FACE);
+		const glyph = assetTextures.getGlyph(EMOJI_FACE.label);
+		const artMeshes = meshesWithMap(scene, glyph);
+		expect(artMeshes.length).toBe(2);
+		const artTexture = (artMeshes[0].material as { map: Texture }).map;
+		const artParts = cardMaterialParts.art(artTexture, false, true);
+		expect(cardMaterialRefCount("art", artParts)).toBe(4);
+
+		registry.ensureEntry("1", poses[0], {
+			type: "blue",
+			value: "4",
+			members: {},
+			properties: {}
+		});
+		await settle();
+
+		expect(cardMaterialRefCount("art", artParts)).toBe(2);
 	});
 });

@@ -60,7 +60,6 @@ varying vec2 vGlint;
 	import { onDestroy, untrack } from "svelte";
 	import {
 		Color,
-		DoubleSide,
 		Vector4,
 		type BufferGeometry,
 		type MeshBasicMaterial,
@@ -101,6 +100,7 @@ varying vec2 vGlint;
 	import { shaderFailed } from "$components/game/fx/modShader";
 	import { storeMaterialEffect } from "$stores/materialEffect.svelte";
 	import AtlasLayerMesh from "./AtlasLayerMesh.svelte";
+	import CardSpritePlane from "./CardSpritePlane.svelte";
 	import { CARD_COLOR_MAP } from "$lib/palette";
 	import { storePresentation } from "$stores/presentation.svelte";
 	import { storeAffliction } from "$stores/affliction.svelte";
@@ -791,6 +791,71 @@ varying vec2 vGlint;
 		shadowHold.release();
 		rimHold.release();
 	});
+
+	// Both art planes draw the same texture through the same flags: one shared
+	// variant each, with no per-card colour (art is drawn untinted).
+	const overlayArtHold = new CardMaterialHold();
+	const insetArtHold = new CardMaterialHold();
+	let overlayArtMaterial = $state.raw<MeshBasicMaterial>();
+	let insetArtMaterial = $state.raw<MeshBasicMaterial>();
+	let overlayArtGeometry = $state<BufferGeometry>();
+	let insetArtGeometry = $state<BufferGeometry>();
+
+	function acquireArt(
+		hold: CardMaterialHold,
+		texture: import("three").Texture,
+		transparent: boolean,
+		depthTest: boolean
+	): MeshBasicMaterial {
+		return hold.acquire("art", cardMaterialParts.art(texture, transparent, depthTest), {
+			map: texture,
+			alphaTest: CARD_ALPHA_TEST,
+			transparent,
+			depthTest,
+			depthWrite: true
+		});
+	}
+
+	$effect(() => {
+		const texture = artTexture;
+		const transparent = dragging || holdLifted;
+		const depthTest = passesDepth;
+		if (!texture) {
+			overlayArtHold.release();
+			overlayArtMaterial = undefined;
+			return;
+		}
+		overlayArtMaterial = acquireArt(overlayArtHold, texture, transparent, depthTest);
+	});
+
+	$effect(() => {
+		const texture = artTexture;
+		const transparent = dragging || holdLifted;
+		const depthTest = passesDepth;
+		if (!texture) {
+			insetArtHold.release();
+			insetArtMaterial = undefined;
+			return;
+		}
+		insetArtMaterial = acquireArt(insetArtHold, texture, transparent, depthTest);
+	});
+
+	$effect(() => {
+		const geometry = overlayArtGeometry;
+		if (!geometry) return;
+		ensureCardAttributes(geometry);
+	});
+
+	$effect(() => {
+		const geometry = insetArtGeometry;
+		if (!geometry) return;
+		ensureCardAttributes(geometry);
+	});
+
+	onDestroy(() => {
+		overlayArtHold.release();
+		insetArtHold.release();
+	});
 </script>
 
 <T.Group
@@ -845,17 +910,13 @@ varying vec2 vGlint;
 									ensureCardAttributes(geometry, { faceRect: true, glint: true })}
 							/>
 						</T.Mesh>
-						<T.Mesh position.z={ART_Z} scale={[artScale[0], artScale[1], 1]} {renderOrder}>
-							<T.PlaneGeometry args={[artTarget.w, artTarget.h]} />
-							<T.MeshBasicMaterial
-								map={artTexture}
-								alphaTest={0.5}
-								transparent={dragging || holdLifted}
-								depthTest={passesDepth}
-								depthWrite
-								toneMapped={false}
-								side={DoubleSide}
-							/>
+						<T.Mesh
+							position.z={ART_Z}
+							scale={[artScale[0], artScale[1], 1]}
+							{renderOrder}
+							material={overlayArtMaterial}
+						>
+							<T.PlaneGeometry args={[artTarget.w, artTarget.h]} bind:ref={overlayArtGeometry} />
 						</T.Mesh>
 					{:else}
 						<!-- Background comes from the atlas (rounded-corner alpha +
@@ -873,17 +934,13 @@ varying vec2 vGlint;
 							depthWrite
 							depthTest={passesDepth}
 						/>
-						<T.Mesh position.z={ART_Z} scale={[artScale[0], artScale[1], 1]} {renderOrder}>
-							<T.PlaneGeometry args={[artTarget.w, artTarget.h]} />
-							<T.MeshBasicMaterial
-								map={artTexture}
-								alphaTest={0.5}
-								transparent={dragging || holdLifted}
-								depthTest={passesDepth}
-								depthWrite
-								toneMapped={false}
-								side={DoubleSide}
-							/>
+						<T.Mesh
+							position.z={ART_Z}
+							scale={[artScale[0], artScale[1], 1]}
+							{renderOrder}
+							material={insetArtMaterial}
+						>
+							<T.PlaneGeometry args={[artTarget.w, artTarget.h]} bind:ref={insetArtGeometry} />
 						</T.Mesh>
 						{#if facePlan.keep.includes("value")}
 							<AtlasLayerMesh
@@ -930,20 +987,15 @@ varying vec2 vGlint;
 					{#each spritePlanes as plane (plane.slot)}
 						{@const texture = spriteTexture(plane.sprite)}
 						{#if texture}
-							<T.Mesh position.z={plane.z} {renderOrder}>
-								<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} />
-								<T.MeshBasicMaterial
-									map={texture}
-									color={plane.tint ?? "#ffffff"}
-									alphaTest={0.5}
-									transparent={dragging || holdLifted}
-									depthTest={passesDepth}
-									depthWrite={false}
-									{opacity}
-									toneMapped={false}
-									side={DoubleSide}
-								/>
-							</T.Mesh>
+							<CardSpritePlane
+								{texture}
+								tint={plane.tint ?? "#ffffff"}
+								{opacity}
+								positionZ={plane.z}
+								{renderOrder}
+								transparent={dragging || holdLifted}
+								depthTest={passesDepth}
+							/>
 						{/if}
 					{/each}
 				{/if}
