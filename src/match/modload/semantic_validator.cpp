@@ -1724,18 +1724,18 @@ class Checker {
         auto sides = roll.find("sides");
         auto count = roll.find("count");
         if (sides == roll.end() || !sides->is_number_integer()
-            || sides->get<long long>() < 1
-            || sides->get<long long>() > 1000000
+            || sides->get<int64_t>() < 1
+            || sides->get<int64_t>() > 1000000
             || count == roll.end() || !count->is_number_integer()
-            || count->get<long long>() < 1
-            || count->get<long long>() > 1000) {
+            || count->get<int64_t>() < 1
+            || count->get<int64_t>() > 1000) {
             bad();
             return;
         }
         auto keep = roll.find("keep");
         if (keep != roll.end()
-            && (!keep->is_number_integer() || keep->get<long long>() < 1
-                || keep->get<long long>() > count->get<long long>())) {
+            && (!keep->is_number_integer() || keep->get<int64_t>() < 1
+                || keep->get<int64_t>() > count->get<int64_t>())) {
             bad();
         }
     }

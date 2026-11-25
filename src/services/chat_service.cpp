@@ -204,8 +204,9 @@ Result<ChatHistoryPage> ChatService::GetDirectHistoryPage(const std::string& use
     // cell, no per-cell DbRow map). Decryption stays on the calling (loop)
     // thread after the worker returns — one alloc for the whole page.
     std::string sql =
-        "SELECT COALESCE(json_group_array(json_object('id',id,'sender',sender,'recipient',recipient,"
-        "'nonce',nonce,'ciphertext',ciphertext,'aad_version',aad_version)), '[]') AS j "
+        "SELECT COALESCE(json_group_array(json_object('id',id,'sender',sender,"
+        "'recipient',recipient,'nonce',nonce,'ciphertext',ciphertext,"
+        "'aad_version',aad_version)), '[]') AS j "
         "FROM (SELECT id,sender,recipient,nonce,ciphertext,aad_version FROM chat_dms WHERE "
         "((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?))";
     std::vector<DbValue> params = {user_a, user_b, user_b, user_a};

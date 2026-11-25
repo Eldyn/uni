@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdint>
 #include <cstdlib>
 #include <string>
 
@@ -14,7 +15,7 @@ std::size_t EventTail::LimitFromEnv() {
     if (raw == nullptr || *raw == '\0') return kDefaultLimit;
     char* end = nullptr;
     errno = 0;
-    const long long parsed = std::strtoll(raw, &end, 10);
+    const int64_t parsed = std::strtoll(raw, &end, 10);
     if (end == raw || *end != '\0') {
         Logger::Warn("[EventTail] invalid UNI_EVENT_TAIL_MAX '" +
                      std::string(raw) + "', using " +
@@ -22,7 +23,7 @@ std::size_t EventTail::LimitFromEnv() {
         return kDefaultLimit;
     }
     if (parsed < 0) return kDefaultLimit;
-    if (errno == ERANGE || parsed > static_cast<long long>(kMaxLimit)) {
+    if (errno == ERANGE || parsed > static_cast<int64_t>(kMaxLimit)) {
         return kMaxLimit;
     }
     return static_cast<std::size_t>(parsed);

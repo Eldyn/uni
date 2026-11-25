@@ -3,20 +3,21 @@
 #include <logger.hpp>
 
 #include <atomic>
+#include <cstdint>
 #include <string>
 
 namespace {
 
 // Dropped-frame counter (see Send): logged on first drop and every 256th
 // after, so a sustained burst stays visible without logging every frame.
-std::atomic<unsigned long long> g_send_drops{0};
+std::atomic<uint64_t> g_send_drops{0};
 
 }  // namespace
 
 unsigned UwsBroadcaster::SendSkipBytesFromEnv() {
     const std::string raw = Env::Get("WS_SEND_SKIP_BYTES", "524288");
     try {
-        const unsigned long parsed = std::stoul(raw);
+        const uint64_t parsed = std::stoul(raw);
         return parsed > 0 ? static_cast<unsigned>(parsed) : 524288u;
     } catch (...) {
         return 524288u;
@@ -42,7 +43,7 @@ bool UwsBroadcaster::Send(AppWebSocket* socket, const std::string& msg,
     //       burst visible so the threshold can be tuned, not silent.
     if (droppable && send_skip_bytes_ > 0 &&
         socket->getBufferedAmount() > send_skip_bytes_) {
-        const unsigned long long drops = ++g_send_drops;
+        const uint64_t drops = ++g_send_drops;
         if (drops == 1 || drops % 256 == 0) {
             Logger::Warn("[WS] send skipped: backpressure guard dropped " +
                          std::to_string(drops) + " frame(s)");

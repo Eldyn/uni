@@ -44,7 +44,8 @@ Result<UserStats> StatsService::GetUserStats(const std::string& username) {
         UserStats stats;
         stats.username = username;
         std::lock_guard<std::mutex> lock(us_mu_);
-        us_cache_[username] = UserStatsCacheEntry{stats, std::chrono::steady_clock::now() + kUserStatsTtl};
+        us_cache_[username] = UserStatsCacheEntry{
+            stats, std::chrono::steady_clock::now() + kUserStatsTtl};
         return stats;
     }
 
@@ -76,7 +77,8 @@ Result<UserStats> StatsService::GetUserStats(const std::string& username) {
     stats.cards_played_jolly   = row.GetOr<int>("cards_played_jolly", 0);
 
     std::lock_guard<std::mutex> lock(us_mu_);
-    us_cache_[username] = UserStatsCacheEntry{stats, std::chrono::steady_clock::now() + kUserStatsTtl};
+    us_cache_[username] = UserStatsCacheEntry{
+        stats, std::chrono::steady_clock::now() + kUserStatsTtl};
 
     return stats;
 }

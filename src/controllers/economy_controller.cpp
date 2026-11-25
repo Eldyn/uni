@@ -208,7 +208,7 @@ int QueryInt(AppRequest* req, std::string_view key, int fallback) {
     int value = 0;
     const auto [ptr, ec] =
         std::from_chars(raw.data(), raw.data() + raw.size(), value);
-    if (ec != std::errc{} || ptr != raw.data() + raw.size()) return fallback;
+    if (ec != std::errc() || ptr != raw.data() + raw.size()) return fallback;
     return value;
 }
 
