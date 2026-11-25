@@ -21,6 +21,7 @@
      whatever avatarPx Scene3D is currently asking for. -->
 <script lang="ts">
 	import { onDestroy, untrack } from "svelte";
+	import { SvelteSet } from "svelte/reactivity";
 	import { T, useTask } from "@threlte/core";
 	import { CanvasTexture, Color, NearestFilter, SRGBColorSpace, type Texture } from "three";
 	import { storeGame, type GamePlayer } from "$stores/game.svelte";
@@ -36,7 +37,8 @@
 	} from "../layout/handRing";
 	import { computeOpponentRingPoses, computeSeatMarkerOffset } from "../layout/seatRingPerspective";
 	import { useCardBus } from "../card-bus.svelte";
-	import { useCardRegistry, cardMetaFrom } from "../animation/cardRegistry.svelte";
+	import { useCardRegistry } from "../animation/cardRegistry.svelte";
+	import { bumpFlush } from "../animation/flushProbe";
 	import { storeAnimation } from "$stores/animation.svelte";
 	import { storeTurnSkip } from "$stores/turnSkip.svelte";
 	import type { HandMorph } from "$stores/tableSpin.svelte";
@@ -306,15 +308,22 @@
 	}
 
 	const displacementTweens = new Map<string, gsap.core.Tween>();
-	let registeredKeys = new Set<string>();
+	// Reactive so the interaction effect below re-runs when a slot appears or
+	// leaves, instead of only when a hover/target flag moves.
+	let registeredKeys = new SvelteSet<string>();
 	// Which player's morph (if any) the previous effect run saw. Used to detect
 	// the morph ending (or switching player) and release the transit flags.
 	let prevMorphUsername: string | null = null;
 
+	// The probe counts a real ring solve, not the run that built it nor a
+	// re-run whose inputs are identical.
+	let layoutArmed = false;
+	let lastLayoutKey = "";
+	let lastSeat: SeatPosition3D | null = null;
+	let lastRingPoses: ReturnType<typeof computeOpponentRingPoses> | null = null;
 	$effect(() => {
 		if (!cardRegistry) return;
 
-		const currentKeys = new Set<string>();
 		const username = player.username;
 		const rotY = seat.rotationY;
 		const baseSpinDeg = (rotY * 180) / Math.PI + 180;
@@ -326,6 +335,36 @@
 		// ringMorph is only ever non-null for the matching seat.
 		const morph = ringMorph !== null && ringMorph.username === player.username ? ringMorph : null;
 		const morphProgress = morph ? inheritProgress : 1;
+		const slots = ringCardsHidden ? [] : ringSlots;
+
+		// INFO: a transit flip is the only signal for a foreign pose write, so it
+		//       is part of the key: the ring re-solves once when a card enters or
+		//       leaves a flight, and never merely because a snapshot arrived.
+		const transitKey = slots
+			.map((_, i) => (cardRegistry.isInTransit(`ring:${username}:${i}`) ? "1" : "0"))
+			.join("");
+		const layoutKey = [
+			username,
+			rotY,
+			ringCardsHidden,
+			cardCount,
+			visibleFaceCount,
+			cardScale,
+			avatarWorld,
+			morph?.username ?? "-",
+			morphProgress,
+			slots.length,
+			transitKey
+		].join("|");
+		const seatChanged = lastSeat !== seat;
+		const ringPosesChanged = lastRingPoses !== ringPoses;
+		// INFO: a still seat solves nothing — the ring poses, the faces and the
+		//       slot count all arrive again, unchanged, in a repeated snapshot.
+		if (layoutKey === lastLayoutKey && !seatChanged && !ringPosesChanged) return;
+		lastLayoutKey = layoutKey;
+		lastSeat = seat;
+		lastRingPoses = ringPoses;
+		if (layoutArmed) bumpFlush("layoutRuns");
 
 		// Deterministic morph-end release. The controller sets inheritProgress
 		// to 1 and clears `transition` (whence ringMorph is derived) in the same
@@ -347,11 +386,7 @@
 		}
 		prevMorphUsername = morphUsername;
 
-		// A hidden ring still keeps the seat's group (avatar/label) but
-		// registers nothing; the removal pass below retires any keys it
-		// previously owned when this flips on.
-		const slots = ringCardsHidden ? [] : ringSlots;
-
+		const currentKeys = new Set<string>();
 		for (const [i, slot] of slots.entries()) {
 			const key = `ring:${username}:${i}`;
 			currentKeys.add(key);
@@ -365,11 +400,13 @@
 			const spinDeg = solved ? solved.spinDeg : baseSpinDeg + slot.rotateDeg;
 			const slotScale = solved ? solved.scale : cardScale;
 			const morphSource: [number, number, number] | null = morph ? (morph.poses[i] ?? null) : null;
-			// A visible face for this slot, or null for a withheld hand. Kept in
-			// lockstep with `turned` below: a face is only ever registered when
-			// its real meta is, so a hidden back can never be inspected as a card.
-			const faceCard = i < visibleFaceCount ? handCards[i] : null;
-			const faceMeta = faceCard ? cardMetaFrom(storeGame.withCardState(faceCard)) : null;
+			// A face-up slot only ever renders a card when its real meta is
+			// registered too, so a withheld hand can never be inspected.
+			const candidate = i < visibleFaceCount ? (handCards[i] ?? null) : null;
+			const faceCard = i < visibleFaceCount ? (handCards[i] ?? null) : null;
+			const faceMeta = faceCard
+				? cardRegistry.cardMetaFor(key, storeGame.withCardState(faceCard))
+				: null;
 
 			const pose = cardRegistry.ensureEntry(
 				key,
@@ -408,29 +445,32 @@
 				displacementTweens.delete(key);
 
 				const [sx, sy, sz] = morphSource ?? [worldX, worldY, worldZ];
-				pose.x = sx + (worldX - sx) * morphProgress;
-				pose.y = sy + (worldY - sy) * morphProgress;
-				pose.z = sz + (worldZ - sz) * morphProgress;
 				// Outgoing hand row → ring: in-plane spin eases from the row's
 				// 0 to the ring slot's own orientation, and the card turns from
 				// face (flipDeg 0) to back (180) across the same blend, rather
 				// than snapping texture at a threshold. `turned: false` keeps
 				// the face as the front texture so that flip is a real turn.
-				pose.spinDeg = spinDeg * morphProgress;
-				pose.flipDeg = 180 * morphProgress;
-				pose.turned = false;
-				pose.scale = slotScale;
+				cardRegistry.setPose(key, {
+					x: sx + (worldX - sx) * morphProgress,
+					y: sy + (worldY - sy) * morphProgress,
+					z: sz + (worldZ - sz) * morphProgress,
+					spinDeg: spinDeg * morphProgress,
+					flipDeg: 180 * morphProgress,
+					turned: false,
+					scale: slotScale
+				});
 				cardRegistry.markInTransit(key, morphProgress < 1);
-				cardRegistry.setDecoration(key, { tableBound: true, dimmed });
 				continue;
 			}
 
-			if (!cardRegistry.isInTransit(key)) {
-				pose.scale = slotScale;
-				pose.turned = faceCard === null;
-				// Clear any flip left by a morph that has since ended; the ring
-				// rests flat whichever way it faces up.
-				pose.flipDeg = 0;
+			if (!untrack(() => cardRegistry.isInTransit(key))) {
+				cardRegistry.setPose(key, {
+					scale: slotScale,
+					turned: faceCard === null,
+					// Clear any flip left by a morph that has since ended; the
+					// ring rests flat whichever way it faces up.
+					flipDeg: 0
+				});
 			}
 
 			// INFO: measured untracked. This effect writes pose.x/z through its
@@ -442,7 +482,8 @@
 			//       only the write this effect itself caused.
 			const dx = untrack(() => Math.hypot(pose.x - worldX, pose.z - worldZ));
 			const dSpin = untrack(() => Math.abs(pose.spinDeg - spinDeg));
-			const isFlightTransit = cardRegistry.isInTransit(key) && !displacementTweens.has(key);
+			const isFlightTransit =
+				untrack(() => cardRegistry.isInTransit(key)) && !displacementTweens.has(key);
 
 			if (!isFlightTransit) {
 				if (dx > 0.01 || dSpin > 0.5) {
@@ -451,10 +492,7 @@
 						? 0.22 / Math.max(0.1, storeAnimation.speedMultiplier)
 						: 0;
 					if (duration === 0) {
-						pose.x = worldX;
-						pose.y = worldY;
-						pose.z = worldZ;
-						pose.spinDeg = spinDeg;
+						cardRegistry.setPose(key, { x: worldX, y: worldY, z: worldZ, spinDeg });
 						cardRegistry.markInTransit(key, false);
 						displacementTweens.delete(key);
 					} else {
@@ -466,6 +504,7 @@
 							spinDeg,
 							duration,
 							ease: "power2.out",
+							onUpdate: () => cardRegistry.bumpPose(key),
 							onComplete: () => {
 								displacementTweens.delete(key);
 								cardRegistry.markInTransit(key, false);
@@ -474,25 +513,41 @@
 						});
 						displacementTweens.set(key, tween);
 					}
-				} else if (!cardRegistry.isInTransit(key)) {
+				} else if (!untrack(() => cardRegistry.isInTransit(key))) {
 					cardRegistry.applyIdlePoseIfNotInTransit(key);
 				}
 			}
-
-			cardRegistry.setDecoration(key, {
-				tableBound: true,
-				dimmed
-			});
 		}
 
-		for (const prevKey of registeredKeys) {
+		for (const prevKey of [...registeredKeys]) {
 			if (!currentKeys.has(prevKey)) {
 				displacementTweens.get(prevKey)?.kill();
 				displacementTweens.delete(prevKey);
+				registeredKeys.delete(prevKey);
 				cardRegistry.removeEntry(prevKey);
 			}
 		}
-		registeredKeys = currentKeys;
+		for (const key of currentKeys) registeredKeys.add(key);
+	});
+
+	// Face identity rides its own effect, so a snapshot that rebuilds every card
+	// object updates the meta without re-solving a single ring pose.
+	$effect(() => {
+		if (!cardRegistry) return;
+		const slots = ringCardsHidden ? [] : ringSlots;
+		for (let i = 0; i < Math.min(visibleFaceCount, slots.length); i++) {
+			const card = handCards[i];
+			if (!card) continue;
+			const key = `ring:${player.username}:${i}`;
+			cardRegistry.registerCardMeta(
+				key,
+				cardRegistry.cardMetaFor(key, storeGame.withCardState(card))
+			);
+		}
+	});
+
+	$effect(() => {
+		layoutArmed = true;
 	});
 
 	onDestroy(() => {
@@ -507,17 +562,27 @@
 		}
 		registeredKeys.clear();
 	});
-	// The ring cards pulse the same white rim as the avatar, so the whole seat
-	// reads as the one about to be picked.
+
+	// Hover, dim and target state are the only decorations a ring slot carries.
+	// They move far more often than the ring, so they are published only when
+	// their own signature changes — a repeated snapshot writes nothing.
+	const decorationSignatures = new Map<string, string>();
 	$effect(() => {
+		if (!cardRegistry) return;
 		const highlight = targetHighlightActive
 			? { color: "#ffffff", pulse: true }
 			: isDebtTarget
 				? { color: "#ff4a3a", pulse: true }
 				: undefined;
 		const onSelect = isValidTarget || isViewable ? handleSelect : undefined;
+		const signature = `${dimmed ? 1 : 0}|${highlight?.color ?? "-"}|${onSelect ? 1 : 0}`;
 		for (const key of registeredKeys) {
-			cardRegistry?.setDecoration(key, { highlight, onSelect });
+			if (decorationSignatures.get(key) === signature) continue;
+			decorationSignatures.set(key, signature);
+			cardRegistry.setDecoration(key, { dimmed, highlight, onSelect });
+		}
+		for (const key of decorationSignatures.keys()) {
+			if (!registeredKeys.has(key)) decorationSignatures.delete(key);
 		}
 	});
 </script>
