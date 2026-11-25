@@ -394,7 +394,12 @@ private:
      *
      * A stage can carry a candidate from a registry view that a publish has
      * since replaced; the row is the authority, so the check and the delta
-     * share one lock and a stale stage cannot re-add a retired copy.
+     * share one lock and a stale stage cannot re-add a retired copy. A failed
+     * read counts the copy, because an undercount is the safe direction.
+     *
+     * Lock order: `ModCache::Gate`, `FileGate`, `bytes_mutex_`, then the
+     * database worker. Nothing on the worker takes `bytes_mutex_`, so the
+     * query held under it cannot wait on a holder of that mutex.
      *
      * @return True when the copy entered the total.
      */

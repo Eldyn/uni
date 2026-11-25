@@ -1034,6 +1034,85 @@ TEST_CASE("mod source: a stale stage cannot re-add a retired copy") {
     CHECK(second.version == "2.0.0");
 }
 
+/** @brief Renames the registry table away; the destructor restores it. */
+struct BrokenRegistry {
+    BrokenRegistry() {
+        REQUIRE(Database::Get()
+                    .Exec("ALTER TABLE workshop_mods RENAME TO workshop_mods_off;")
+                    .has_value());
+    }
+    ~BrokenRegistry() {
+        auto restored = Database::Get().Exec(
+            "ALTER TABLE workshop_mods_off RENAME TO workshop_mods;");
+        if (!restored) {
+            Logger::Error("[test] cannot restore the registry table: ",
+                          restored.error().message);
+        }
+    }
+};
+
+TEST_CASE("mod source: a failed registry read keeps the copy") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_err_owner");
+    const workshop::WorkshopMod first =
+        workshop.Publish("err:one", owner, "public", "published");
+    const workshop::WorkshopMod second =
+        workshop.Publish("err:two", owner, "public", "published");
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    ModCache cache(source);
+    const workshop::WorkshopViewer viewer{owner, "source_err_owner"};
+    {
+        auto lease = cache.Acquire(viewer, {"one", "two"});
+        REQUIRE(lease.has_value());
+    }
+    const std::uintmax_t first_bytes = source->StagedCopyBytes(
+        "one", first.version, first.bundle_hash);
+    const std::uintmax_t second_bytes = source->StagedCopyBytes(
+        "two", second.version, second.bundle_hash);
+    REQUIRE(first_bytes > 0);
+    REQUIRE(second_bytes > 0);
+    REQUIRE(source->CurrentBytes() == first_bytes + second_bytes);
+
+    // INFO: a read that fails counts the copy; an undercount is the unsafe
+    //       direction, because the next boot would delete it. The folder is
+    //       already extracted, so only the registry check runs.
+    source->Retire("two", second.version, second.bundle_hash);
+    REQUIRE(source->CurrentBytes() == first_bytes);
+    {
+        BrokenRegistry broken;
+        CHECK(workshop.store.PersistentBundle("err:two", second.version,
+                                              second.bundle_hash)
+              == workshop::BundleState::kUnknown);
+        ModCache staging(source);
+        auto lease = staging.Acquire(viewer, {"two"});
+        REQUIRE(lease.has_value());
+        CHECK(source->CurrentBytes() == first_bytes + second_bytes);
+    }
+    CHECK(source->StagedCopyBytes("two", second.version, second.bundle_hash)
+          == second_bytes);
+
+    // INFO: the boot walk keeps a copy it cannot check, and deletes nothing.
+    const fs::path copy =
+        stage.path / "two" / second.version / second.bundle_hash;
+    REQUIRE(fs::is_directory(copy));
+    {
+        BrokenRegistry broken;
+        TempDir restart_scratch{"scratch_restart"};
+        ModSource restarted(
+            SourceConfig(official.path, stage.path, restart_scratch.path),
+            &workshop.store, &workshop.objects);
+        CHECK(fs::is_directory(copy));
+        CHECK(restarted.CurrentBytes() == first_bytes + second_bytes);
+    }
+}
+
 TEST_CASE("mod source: the boot sweep fills the cached total") {
     AssetRegistry::Instance().Reset();
     TempDir official{"official"};

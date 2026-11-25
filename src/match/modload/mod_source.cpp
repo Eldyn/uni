@@ -1054,9 +1054,13 @@ std::vector<ModSource::StagedCopy> ModSource::WalkPersistent() {
                 }
                 const auto meta = ReadStageMeta(
                     StageMetaPath(config_.stage_dir, local_id, version, hash));
+                // INFO: only a row that says "absent" makes the copy an
+                //       orphan; a failed read keeps it, so a transient
+                //       database error cannot delete a live copy.
                 const bool current = meta.has_value()
-                    && registry_->HasPersistentBundle(
-                        meta->mod_id, meta->version, meta->bundle_hash);
+                    && registry_->PersistentBundle(
+                           meta->mod_id, meta->version, meta->bundle_hash)
+                        != workshop::BundleState::kAbsent;
                 if (!current) {
                     std::error_code removed;
                     fs::remove_all(hash_it->path(), removed);
@@ -1124,9 +1128,11 @@ bool ModSource::CommitStaged(const std::filesystem::path& copy,
     std::lock_guard<std::mutex> guard(bytes_mutex_);
     // INFO: a stale view can offer a copy the row no longer names; the check
     //       shares Retire's lock, so a stage that lost the race leaves no
-    //       ghost behind.
+    //       ghost behind. A failed read counts the copy: an undercount is the
+    //       safe direction, and the next boot reconciles from the filesystem.
     if (registry_ != nullptr
-        && !registry_->HasPersistentBundle(mod_id, version, bundle_hash)) {
+        && registry_->PersistentBundle(mod_id, version, bundle_hash)
+            == workshop::BundleState::kAbsent) {
         return false;
     }
     ApplyLocked(copy, bytes);

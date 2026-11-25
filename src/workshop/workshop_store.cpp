@@ -1,5 +1,7 @@
 #include "workshop/workshop_store.hpp"
 
+#include <logger.hpp>
+
 #include <ctime>
 #include <utility>
 
@@ -123,15 +125,23 @@ std::optional<WorkshopViewer> WorkshopStore::ViewerFor(
                           found.Get<std::string>("username")};
 }
 
-bool WorkshopStore::HasPersistentBundle(std::string_view mod_id,
-                                        std::string_view version,
-                                        std::string_view bundle_hash) {
+BundleState WorkshopStore::PersistentBundle(std::string_view mod_id,
+                                            std::string_view version,
+                                            std::string_view bundle_hash) {
     auto row = db_.QueryOne(
         "SELECT 1 FROM workshop_mods WHERE mod_id = ? AND version = ? "
         "AND bundle_hash = ? AND visibility = 'public' AND "
         "status = 'published';",
         {std::string(mod_id), std::string(version), std::string(bundle_hash)});
-    return row && row.value().has_value();
+    if (!row) {
+        // INFO: a failed read must not read as "no such copy": that would drop
+        //       a live copy from the total and delete it at the next boot.
+        Logger::Warn("[Workshop] cannot read the current bundle of ", mod_id,
+                     "@", version, ": ", row.error().message);
+        return BundleState::kUnknown;
+    }
+    return row.value().has_value() ? BundleState::kPresent
+                                   : BundleState::kAbsent;
 }
 
 VoidResult WorkshopStore::SetVisibility(std::string_view mod_id,
