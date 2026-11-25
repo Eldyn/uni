@@ -1635,7 +1635,10 @@ void MatchInstance::RunGroupRoutes(bool settle_play, ecs::Entity actor) {
                 reopen_context.in_window = true;
 
                 for (ecs::Entity holder : store.EntitiesWith<ecs::PlayerInfo>()) {
-                    if (status::Find(store, holder, ops::DrawDebtStatusId(&assembly_->registries)) != nullptr) {
+                    if (status::Find(
+                            store, holder,
+                            ops::DrawDebtStatusId(&assembly_->registries)) !=
+                        nullptr) {
                         reopen_context.target = holder;
                         break;
                     }

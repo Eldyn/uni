@@ -181,9 +181,9 @@ struct MatchRegistries {
 class SharedGraph {
 public:
     SharedGraph() : graph_(std::make_shared<modload::BehaviorGraph>()) {}
-    SharedGraph(const modload::BehaviorGraph& graph)
+    explicit SharedGraph(const modload::BehaviorGraph& graph)
         : graph_(std::make_shared<modload::BehaviorGraph>(graph)) {}
-    SharedGraph(modload::BehaviorGraph&& graph)
+    explicit SharedGraph(modload::BehaviorGraph&& graph)
         : graph_(std::make_shared<modload::BehaviorGraph>(std::move(graph))) {}
 
     SharedGraph& operator=(const modload::BehaviorGraph& graph) {

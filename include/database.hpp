@@ -215,7 +215,8 @@ private:
     // sqlite3_* call. Never call these from the loop thread.
     VoidResult                   ExecDirect(const char* sql, const std::vector<DbValue>& params);
     Result<std::vector<DbRow>>   QueryDirect(const char* sql, const std::vector<DbValue>& params);
-    Result<std::optional<DbRow>> QueryOneDirect(const char* sql, const std::vector<DbValue>& params);
+    Result<std::optional<DbRow>> QueryOneDirect(const char* sql,
+                                                const std::vector<DbValue>& params);
     VoidResult                   ApplySchemaDirect(const char* sql);
 
     sqlite3* db_ = nullptr;
@@ -332,7 +333,9 @@ auto Database::RunInTxn(Fn&& fn) -> std::future<std::invoke_result_t<Fn, Databas
         if (!tx.Ok()) return Out{std::unexpected(tx.GetError())};
         Out r = fn(*this);
         if (!r) return r;
-        if (auto c = tx.Commit(); !c) return Out{std::unexpected(c.error())};
+        if (auto c = tx.Commit(); !c) {
+            return Out{std::unexpected(c.error())};
+        }
         return r;
     };
     if (OnWorkerThread()) {

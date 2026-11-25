@@ -57,7 +57,8 @@ int AccountReaper::SweepAt(std::int64_t now_unix) {
                 "WHERE email_verified = 0 AND created_at > 0 AND created_at < ?);",
                 {static_cast<int>(grace_threshold)});
             if (!res_resets) {
-                Logger::Error("[Reaper] Failed to delete reset tokens: " + res_resets.error().message);
+                Logger::Error("[Reaper] Failed to delete reset tokens: " +
+                              res_resets.error().message);
                 return std::unexpected(res_resets.error());
             }
 

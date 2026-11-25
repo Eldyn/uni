@@ -67,7 +67,8 @@ bool ActionRouter::Dispatch(WsContext ctx, const json& msg, uint32_t action_hash
     try {
         (*handler)(ctx, msg);
     } catch (const std::exception& e) {
-        Logger::Warn("[ActionRouter] Exception handling action '", std::string(action), "': ", e.what());
+        Logger::Warn("[ActionRouter] Exception handling action '",
+                     std::string(action), "': ", e.what());
         if (ctx.socket) {
             const std::string request_id = ws::GetOr<std::string>(msg, "request_id", "");
             // INFO: the exception text is logged above, never echoed: it can

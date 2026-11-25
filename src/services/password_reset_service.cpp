@@ -143,7 +143,8 @@ Result<std::string> PasswordResetService::ConsumeToken(const std::string& token,
     auto fut = db_.RunInTxn(
         [token_hash, now, salt_b64, hash_b64](Database& db) -> Result<std::string> {
             auto row_result = db.QueryOne(
-                "SELECT user_id FROM password_reset_tokens WHERE token_hash = ? AND expires_at > ?;",
+                "SELECT user_id FROM password_reset_tokens WHERE token_hash = ? "
+                "AND expires_at > ?;",
                 {token_hash, now});
             if (!row_result) return std::unexpected(row_result.error());
             if (!row_result->has_value()) {

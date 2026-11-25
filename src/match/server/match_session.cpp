@@ -835,8 +835,10 @@ void MatchSession::SendSnapshot(IBroadcaster& broadcaster, AppWebSocket* socket,
             EnsureDefs(broadcaster, socket, it->second);
             broadcaster.SendJson(
                 socket, builder_.BuildSnapshot(
-                            (IsDirector(username) ? match::view::Viewer::PlayerDirector(username) : match::view::Viewer::Player(username)), it->second,
-                            warm_up));
+                            (IsDirector(username)
+                                 ? match::view::Viewer::PlayerDirector(username)
+                                 : match::view::Viewer::Player(username)),
+                            it->second, warm_up));
             SendBarrierPacket(
                 broadcaster, socket, it->second,
                 ready_barrier_.IsOpen() ? "match_begin" : "players_ready",
@@ -885,7 +887,9 @@ bool MatchSession::HandleSnapshotRequest(
     match::view::EventSink& sink =
         is_seat ? sinks_.at(username) : viewer_sinks_.at(username);
     const match::view::Viewer viewer =
-        is_seat ? (IsDirector(username) ? match::view::Viewer::PlayerDirector(username) : match::view::Viewer::Player(username))
+        is_seat ? (IsDirector(username)
+                       ? match::view::Viewer::PlayerDirector(username)
+                       : match::view::Viewer::Player(username))
                 : SpectatorViewer();
     match::view::SnapshotOptions warm_up = SnapshotOptionsWithSkins(options);
     warm_up.tail = &tail_;
@@ -1054,7 +1058,10 @@ void MatchSession::EmitEvents(IBroadcaster& broadcaster) {
         for (const auto& [username, socket] : sockets_) {
             if (socket == nullptr) continue;
             std::optional<json> packet = builder_.Wrap(
-                events[cursor_], (IsDirector(username) ? match::view::Viewer::PlayerDirector(username) : match::view::Viewer::Player(username)),
+                events[cursor_],
+                (IsDirector(username)
+                     ? match::view::Viewer::PlayerDirector(username)
+                     : match::view::Viewer::Player(username)),
                 sinks_.at(username));
             if (!packet.has_value()) continue;
             (*packet)["action"] = "match_event";
@@ -1106,7 +1113,10 @@ void MatchSession::EmitPendingPrompt(IBroadcaster& broadcaster) {
         //       the play and the answer cannot re-send the same prompt_opened.
         if (last == signature) continue;
         std::optional<json> packet = builder_.BuildPendingPrompt(
-            (IsDirector(username) ? match::view::Viewer::PlayerDirector(username) : match::view::Viewer::Player(username)), sinks_.at(username));
+            (IsDirector(username)
+                 ? match::view::Viewer::PlayerDirector(username)
+                 : match::view::Viewer::Player(username)),
+            sinks_.at(username));
         if (!packet.has_value()) continue;
         // INFO: The engine op leaves `response_schema` to the session layer;
         //       attach the resolved kind schema so `prompt_opened` satisfies

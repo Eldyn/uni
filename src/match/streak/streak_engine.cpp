@@ -5,6 +5,7 @@
 #include <logger.hpp>
 
 #include <cerrno>
+#include <cstdint>
 #include <cstdlib>
 
 namespace match::streak {
@@ -18,14 +19,14 @@ uint32_t ReadLimit(const char* name, uint32_t fallback, uint32_t maximum) {
     if (raw == nullptr || *raw == '\0') return fallback;
     char* end = nullptr;
     errno = 0;
-    const long long parsed = std::strtoll(raw, &end, 10);
+    const int64_t parsed = std::strtoll(raw, &end, 10);
     if (end == raw || *end != '\0') {
         Logger::Warn("[Streak] invalid ", name, " '", raw, "', using ",
                      fallback);
         return fallback;
     }
     if (parsed < 0) return fallback;
-    if (errno == ERANGE || parsed > static_cast<long long>(maximum)) {
+    if (errno == ERANGE || parsed > static_cast<int64_t>(maximum)) {
         return maximum;
     }
     return static_cast<uint32_t>(parsed);
