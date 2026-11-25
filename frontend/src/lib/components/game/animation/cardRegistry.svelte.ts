@@ -68,6 +68,28 @@ export interface CardDecoration {
 	onSelect?: (event: unknown) => void;
 }
 
+/**
+ * @brief Structural equality for the plain data a flight handle carries.
+ * Class instances (textures, functions) compare by identity; a key holding
+ * undefined equals a missing key.
+ */
+function sameValue(a: unknown, b: unknown): boolean {
+	if (a === b) return true;
+	if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+	if (Array.isArray(a) || Array.isArray(b)) {
+		if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+		return a.every((item, index) => sameValue(item, b[index]));
+	}
+	const prototype = Object.getPrototypeOf(a);
+	if (prototype !== Object.prototype && prototype !== null) return false;
+	if (Object.getPrototypeOf(b) !== prototype) return false;
+	const left = a as Record<string, unknown>;
+	const right = b as Record<string, unknown>;
+	const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+	for (const key of keys) if (!sameValue(left[key], right[key])) return false;
+	return true;
+}
+
 export interface CardMeta {
 	type: string;
 	value: string;
@@ -357,7 +379,7 @@ export class CardRegistry {
 				handle = newHandle;
 				this.#flightHandles.set(cardId, newHandle);
 				this.activeFlights.push(newHandle);
-			} else if (card) {
+			} else if (card && !sameValue(handle.card, card)) {
 				handle.card = card;
 			}
 			return pose;
@@ -370,7 +392,9 @@ export class CardRegistry {
 	 *  layout + these decorations, never mount it themselves. */
 	setDecoration(cardId: string, decoration: CardDecoration | undefined): void {
 		untrack(() => {
-			const merged = decoration ? { ...this.#decorations.get(cardId), ...decoration } : undefined;
+			const previous = this.#decorations.get(cardId);
+			const merged = decoration ? { ...previous, ...decoration } : undefined;
+			if (sameValue(previous, merged)) return;
 			this.#decorations.set(cardId, merged);
 			const handle = this.#flightHandles.get(cardId);
 			if (handle) {
