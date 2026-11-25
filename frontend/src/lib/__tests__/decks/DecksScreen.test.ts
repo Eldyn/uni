@@ -68,6 +68,32 @@ describe("DecksScreen", () => {
 		await waitFor(() => expect(screen.getByText("Page 2 of 2")).toBeInTheDocument());
 	});
 
+	it("empties the previous tab's rows while the new tab is pending", async () => {
+		const friendsPage = deferred<Response>();
+		const friendsDeck: DeckRow = { ...DECK, deck_id: 2, name: "Friend Deck" };
+		vi.mocked(fetch).mockImplementation((input) => {
+			if (String(input).includes("scope=friends")) return friendsPage.promise;
+			return Promise.resolve(jsonResponse({ decks: [DECK], total: 60 }));
+		});
+		render(DecksScreen);
+		await screen.findByText("Chaos Classic");
+		await waitFor(() => expect(screen.getByRole("tab", { name: /Own/ })).toHaveTextContent("60"));
+
+		await fireEvent.click(screen.getByRole("tab", { name: /Friends/ }));
+
+		await waitFor(() => expect(screen.queryByText("Chaos Classic")).not.toBeInTheDocument());
+		expect(screen.getByText("Loading decks…")).toBeInTheDocument();
+		expect(screen.getByRole("tab", { name: /Friends/ })).not.toHaveTextContent("60");
+
+		friendsPage.resolve(jsonResponse({ decks: [friendsDeck], total: 1 }));
+
+		await screen.findByText("Friend Deck");
+		expect(screen.queryByText("Chaos Classic")).not.toBeInTheDocument();
+		await waitFor(() =>
+			expect(screen.getByRole("tab", { name: /Friends/ })).toHaveTextContent("1")
+		);
+	});
+
 	it("stops stepping back when the count and the page disagree", async () => {
 		let pageTwoCalls = 0;
 		vi.mocked(fetch).mockImplementation((input) => {

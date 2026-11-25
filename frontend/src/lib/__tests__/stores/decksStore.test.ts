@@ -28,6 +28,14 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
 	return new Response(JSON.stringify(body), { status, headers });
 }
 
+function deferred<T>() {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((done) => {
+		resolve = done;
+	});
+	return { promise, resolve };
+}
+
 function lastCall(): [string, RequestInit | undefined] {
 	const call = vi.mocked(fetch).mock.calls.at(-1);
 	if (!call) throw new Error("fetch was not called");
@@ -166,6 +174,33 @@ describe("StoreDecks", () => {
 
 		expect(store.total).toBe(150);
 		expect(store.offset).toBe(100);
+	});
+
+	it("empties the page on a scope change and keeps it on the next page", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ decks: [DECK], total: 60 }));
+		await store.listDecks({ scope: "own", offset: 0 });
+
+		const sameScope = deferred<Response>();
+		vi.mocked(fetch).mockReturnValueOnce(sameScope.promise);
+		const page = store.listDecks({ scope: "own", offset: 50 });
+
+		expect(store.decks).toEqual([DECK]);
+		expect(store.status).toBe("ready");
+		sameScope.resolve(jsonResponse({ decks: [] }));
+		await page;
+
+		const otherScope = deferred<Response>();
+		vi.mocked(fetch).mockReturnValueOnce(otherScope.promise);
+		const switched = store.listDecks({ scope: "friends", offset: 0 });
+
+		expect(store.decks).toEqual([]);
+		expect(store.total).toBe(0);
+		expect(store.status).toBe("loading");
+
+		otherScope.resolve(jsonResponse({ decks: [{ ...DECK, deck_id: 9 }], total: 1 }));
+		await switched;
+		expect(store.decks.map((row) => row.deck_id)).toEqual([9]);
+		expect(store.total).toBe(1);
 	});
 
 	it("reports an expired session as unauthorized", async () => {
