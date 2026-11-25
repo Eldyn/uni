@@ -81,13 +81,27 @@ export function resolvePovPlayer(
 	return resolveViewedPlayer(players, viewedUsername, currentTurn);
 }
 
+// INFO: every snapshot rebuilds the hand array and its card objects with the
+//       same ids, so a caller-derived Set would be new on every update and
+//       invalidate every derived downstream of it — the discard pile then
+//       re-registers its whole stack per state frame. Keep the last Set while
+//       the ids match, so a derived that reads it only re-runs on a real
+//       change of hand. Callers treat the Set as read-only.
+let heldIdsKey = "";
+let heldIdsCache = new Set<string>();
+
 /**
  * Card ids the POV player's hand is showing. Only this hand claims a real
  * card's registry entry (LocalHand3D draws it), so it is the one hand the
  * discard pile has to yield an id to.
  */
 export function heldCardIds(player: GamePlayer | null | undefined): Set<string> {
-	return new Set((player?.hand ?? []).map((card) => String(card.id)));
+	const ids = (player?.hand ?? []).map((card) => String(card.id));
+	const key = ids.join("\u0000");
+	if (key === heldIdsKey) return heldIdsCache;
+	heldIdsKey = key;
+	heldIdsCache = new Set(ids);
+	return heldIdsCache;
 }
 
 /**
