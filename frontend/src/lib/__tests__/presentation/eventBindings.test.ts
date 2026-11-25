@@ -1054,6 +1054,11 @@ describe("param default", () => {
 	it("leaves the param out with no default", () => {
 		expect(paramsOf({ field: "missing" }, event())).not.toHaveProperty("p");
 	});
+
+	it("keeps an empty actor string as the value, not the default", () => {
+		const param = { actor: true, default: "someone" };
+		expect(paramsOf(param, event({ actor: "" }))?.p).toBe("");
+	});
 });
 
 describe("card part params", () => {

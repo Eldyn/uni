@@ -531,6 +531,8 @@ TEST_CASE("binding validation: a log parameter has exactly one source") {
     CHECK(HasCheck(Validate(loaded), "binding.log.param"));
     params["count"] = match::modload::BindingParamDef{};
     CHECK(HasCheck(Validate(loaded), "binding.log.param"));
+    params["count"].default_value = "none";
+    CHECK(HasCheck(Validate(loaded), "binding.log.param"));
 }
 
 TEST_CASE("binding validation: a step target may read a payload field") {
@@ -1895,9 +1897,12 @@ TEST_CASE("binding fixtures: the parity fixtures pass the file schema") {
         match::modload::SemanticValidator validator(SchemaDir());
         const std::vector<LoadError> findings =
             validator.ValidateMod(loaded.mods.at(0));
-        CHECK_FALSE(HasCheck(findings, "schema.invalid"));
         for (const LoadError& finding : findings) {
             INFO(entry.path().filename().string() << ": " << finding.check);
+            // INFO: no schema check may pass unnoticed; a skipped or stale
+            //       schema would surface as one of the other `schema.*`
+            //       names.
+            CHECK(finding.check.rfind("schema.", 0) != 0);
             CHECK(finding.check.rfind("binding.", 0) != 0);
         }
         ++checked;
