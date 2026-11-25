@@ -1071,6 +1071,27 @@ TEST_CASE("deck controller: list filters by owner and visibility") {
     CHECK_EQ(guest_list.body["decks"][0]["deck_id"], public_deck["deck_id"]);
 }
 
+TEST_CASE("deck controller: list search decodes the query term") {
+    DeckTestServer server;
+    const TestUser owner = RegisterUser("search_decode");
+
+    const json spaced =
+        NewDeck(owner, DeckPayload("zz search 100% pure", "public"));
+    const json plain = NewDeck(owner, DeckPayload("zz search plain", "public"));
+
+    const auto by_space =
+        Curl("GET", "/decks?q=zz%20search%20plain", owner.cookies, "");
+    REQUIRE(by_space.status == 200);
+    REQUIRE(by_space.body["total"] == 1);
+    CHECK_EQ(by_space.body["decks"][0]["deck_id"], plain["deck_id"]);
+
+    const auto by_percent =
+        Curl("GET", "/decks?q=zz%20search%20100%25", owner.cookies, "");
+    REQUIRE(by_percent.status == 200);
+    REQUIRE(by_percent.body["total"] == 1);
+    CHECK_EQ(by_percent.body["decks"][0]["deck_id"], spaced["deck_id"]);
+}
+
 TEST_CASE("deck controller: list pages report total, limit and offset") {
     DeckTestServer server;
     const TestUser owner    = RegisterUser("page_owner");

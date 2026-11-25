@@ -156,10 +156,9 @@ int main(int argc, char** argv) {
             source_config.stage_dir = Env::Get(
                 "UNI_WORKSHOP_STAGE_DIR", workshop_dir + "/staging");
             const std::int64_t cap_mb =
-                std::max<std::int64_t>(0, Env::GetInt("UNI_WORKSHOP_STAGE_MB",
-                                                      512));
+                Env::GetInt64("UNI_WORKSHOP_STAGE_MB", 512);
             const std::size_t stage_cap_bytes =
-                static_cast<std::size_t>(cap_mb) * 1024 * 1024;
+                match::modload::StageCapBytesFromMb(cap_mb);
             source_config.stage_cap_bytes = stage_cap_bytes;
             const auto mod_source = std::make_shared<match::modload::ModSource>(
                 std::move(source_config), &*workshop_store, &*workshop_objects);

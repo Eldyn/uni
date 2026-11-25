@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include <common/base64.hpp>
+#include <common/env.hpp>
 #include <database.hpp>
 #include <match/modload/asset_index.hpp>
 #include <match/modload/mod_loader.hpp>
@@ -13,6 +14,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -41,6 +43,17 @@ using match::modload::StageKey;
 namespace {
 
 constexpr long kDeadPid = 4194304;  // beyond the default pid_max: never alive
+
+/** @brief Redirects `std::cout` for the guard's lifetime and keeps the text. */
+struct LogCapture {
+    LogCapture() : previous(std::cout.rdbuf(buffer.rdbuf())) {}
+    ~LogCapture() { std::cout.rdbuf(previous); }
+
+    std::string Text() const { return buffer.str(); }
+
+    std::ostringstream buffer;
+    std::streambuf*    previous;
+};
 
 /** @brief A scratch directory removed by the destructor. */
 struct TempDir {
@@ -205,6 +218,34 @@ TEST_CASE("mod source: the stage key uses the pre-scan source hash") {
     // Order of the input does not matter; duplicates collapse.
     CHECK(StageKey({workshop, official}) == key);
     CHECK(StageKey({official, official, workshop}) == key);
+}
+
+TEST_CASE("mod source: the stage budget clamps and warns when it is off") {
+    LogCapture log;
+
+    Env::SetEnv("UNI_WORKSHOP_STAGE_MB", "-1");
+    CHECK_EQ(match::modload::StageCapBytesFromMb(
+                 Env::GetInt64("UNI_WORKSHOP_STAGE_MB", 512)), 0u);
+    CHECK(log.Text().find("UNI_WORKSHOP_STAGE_MB=-1") != std::string::npos);
+    CHECK(log.Text().find("stage budget off") != std::string::npos);
+
+    Env::SetEnv("UNI_WORKSHOP_STAGE_MB", "0");
+    CHECK_EQ(match::modload::StageCapBytesFromMb(
+                 Env::GetInt64("UNI_WORKSHOP_STAGE_MB", 512)), 0u);
+
+    Env::SetEnv("UNI_WORKSHOP_STAGE_MB", "2147483648");
+    CHECK_EQ(match::modload::StageCapBytesFromMb(
+                 Env::GetInt64("UNI_WORKSHOP_STAGE_MB", 512)),
+             static_cast<std::size_t>(match::modload::kMaxStageCapMb) * 1024 *
+                 1024);
+    CHECK(log.Text().find("ceiling") != std::string::npos);
+
+    Env::SetEnv("UNI_WORKSHOP_STAGE_MB", "512");
+    CHECK_EQ(match::modload::StageCapBytesFromMb(
+                 Env::GetInt64("UNI_WORKSHOP_STAGE_MB", 512)),
+             512u * 1024u * 1024u);
+
+    Env::SetEnv("UNI_WORKSHOP_STAGE_MB", "");
 }
 
 TEST_CASE("mod source: a registry id names its staged folder") {
