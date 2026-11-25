@@ -1,5 +1,15 @@
 #include <common/db_worker.hpp>
 
+namespace {
+// INFO: The identity is thread-local, not a member. The constructing thread
+//       completes its own member initialisation after the worker thread has
+//       already started, so a stored id can be overwritten before the first
+//       task runs; the worker then stops recognising itself and every nested
+//       Exec waits on its own queue. Only the worker thread reads or writes
+//       this marker.
+thread_local const DbWorker* t_worker = nullptr;
+}  // namespace
+
 DbWorker::DbWorker() : th_(&DbWorker::Run, this) {}
 
 DbWorker::~DbWorker() {
@@ -12,15 +22,11 @@ DbWorker::~DbWorker() {
 }
 
 bool DbWorker::IsWorkerThread() const {
-    std::lock_guard<std::mutex> lock(m_);
-    return worker_id_ != std::thread::id{} && std::this_thread::get_id() == worker_id_;
+    return t_worker == this;
 }
 
 void DbWorker::Run() {
-    {
-        std::lock_guard<std::mutex> lock(m_);
-        worker_id_ = std::this_thread::get_id();
-    }
+    t_worker = this;
     while (true) {
         std::function<void()> task;
         {
