@@ -49,6 +49,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Changed
 
+- **Card back backdrop art** — the Shop and home backdrop floating cards use the painted card-back sprite again, so the card art reads as a card instead of a flat blue rectangle with circles.
 - **Deck slot storage** — the player's deck slot row keeps the owner and the slot count only. The two columns that once held the price and request id of a slot unlock are dropped by a migration, because the cash ledger row records that charge; existing slot counts survive the upgrade.
 - **Deck deal warning** — `uni_mods verify` warns when a deck declares no `deal` block, because that deck deals no opening cards. The warning does not block the mod.
 - **Hand cards stay opaque** — a hand card keeps full opacity wherever its slot sits or however far the row is panned; a hand too wide for the screen is cut off at the screen edge instead of dissolving toward it.
