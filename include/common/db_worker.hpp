@@ -57,5 +57,4 @@ private:
     std::deque<std::function<void()>> q_;
     bool stop_ = false;
     std::thread th_;
-    std::thread::id worker_id_;
 };
