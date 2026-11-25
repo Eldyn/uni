@@ -49,7 +49,7 @@
 		isOverDiscard,
 		edgeScrollDirection
 	} from "../layout/handGesture";
-	import { MAX_JITTER_EM } from "../layout/discardPile";
+	import { MAX_JITTER_EM, visiblePile } from "../layout/discardPile";
 	import { devFixturePreset } from "../../../dev/devFixturePreset.svelte";
 	import { ValueMap } from "$lib/generated/schemas";
 	import { hiddenBackCountFor, hiddenBackCard } from "../layout/spectatorPov";
@@ -237,9 +237,15 @@
 	// and never reached the discard (a played card is in transit first, then in
 	// history). Synthetic backs are covered by the effect above.
 	let prevRealIds: string[] = [];
+	// INFO: the pile also keeps an id the raw history remembers while this hand
+	//       holds it (ids recycle, and the shop preview loops a played card back
+	//       into the hand). Only the pile's visible list decides ownership.
+	function reachedDiscardIds(heldIds: ReadonlySet<string>): Set<string> {
+		return new Set(visiblePile(bus.discardHistory, heldIds).map((entry) => String(entry.card.id)));
+	}
 	$effect(() => {
 		const liveIds = new Set(hiddenBackCount > 0 ? [] : cards.map((c) => String(c.id)));
-		const discardIds = new Set(bus.discardHistory.map((entry) => String(entry.card.id)));
+		const discardIds = reachedDiscardIds(liveIds);
 		for (const id of prevRealIds) {
 			if (liveIds.has(id)) continue;
 			// INFO: a held play/keep draw and an in-flight draw leave this row on
@@ -267,7 +273,7 @@
 	// deleted out from under that owner. Mirrors PlayerSeat3D's onDestroy.
 	onDestroy(() => {
 		bus.setDraggingOverDiscard(false);
-		const discardIds = new Set(bus.discardHistory.map((entry) => String(entry.card.id)));
+		const discardIds = reachedDiscardIds(new Set(prevRealIds));
 		for (const key of [...prevRealIds, ...prevHiddenIds.map(String)]) {
 			if (cardRegistry.isInTransit(key)) continue;
 			if (discardIds.has(key)) continue;
