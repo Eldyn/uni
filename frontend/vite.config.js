@@ -97,16 +97,19 @@ function buildPublicAssetManifest() {
 // at runtime go through assetUrl() (src/lib/utils/assetUrl.ts) instead.
 function hashPublicAssetsPlugin(manifest) {
 	const literalPath = /(?<=["'`(])\/assets\/[^"'`)\s$]+(?=["'`)])/g;
+	let outDir = path.resolve(OUT_DIR);
 	return {
 		name: "hash-public-assets",
 		enforce: "pre",
+		configResolved(config) {
+			outDir = config.build.outDir;
+		},
 		transform(code, id) {
 			if (id.includes("node_modules") || !code.includes("/assets/")) return null;
 			const rewritten = code.replace(literalPath, (match) => manifest[match] ?? match);
 			return rewritten === code ? null : { code: rewritten, map: null };
 		},
 		closeBundle() {
-			const outDir = path.resolve(OUT_DIR);
 			for (const [original, hashed] of Object.entries(manifest)) {
 				const source = path.join(outDir, original);
 				if (fs.existsSync(source)) fs.renameSync(source, path.join(outDir, hashed));
@@ -120,19 +123,26 @@ function hashPublicAssetsPlugin(manifest) {
 // nothing ever requests them. Dropped from the output only; sources stay put.
 const SOURCE_ART_EXTENSION = ".ase";
 
-const pruneSourceArtPlugin = {
-	name: "prune-source-art",
-	closeBundle() {
-		const pruneDirectory = (directory) => {
-			if (!fs.existsSync(directory)) return;
-			for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-				const fullPath = path.join(directory, entry.name);
-				if (entry.isDirectory()) pruneDirectory(fullPath);
-				else if (entry.name.endsWith(SOURCE_ART_EXTENSION)) fs.unlinkSync(fullPath);
-			}
-		};
-		pruneDirectory(path.resolve(OUT_DIR));
-	}
+// INFO: output dirs come from the resolved config, so `--outDir` is honoured.
+const createPruneSourceArtPlugin = () => {
+	let outDir = path.resolve(OUT_DIR);
+	return {
+		name: "prune-source-art",
+		configResolved(config) {
+			outDir = config.build.outDir;
+		},
+		closeBundle() {
+			const pruneDirectory = (directory) => {
+				if (!fs.existsSync(directory)) return;
+				for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+					const fullPath = path.join(directory, entry.name);
+					if (entry.isDirectory()) pruneDirectory(fullPath);
+					else if (entry.name.endsWith(SOURCE_ART_EXTENSION)) fs.unlinkSync(fullPath);
+				}
+			};
+			pruneDirectory(outDir);
+		}
+	};
 };
 
 // three's DRACOLoader and KTX2Loader reference their ~1 MB wasm decoders with
@@ -182,12 +192,18 @@ const woff2OnlyIconFontPlugin = {
 // three.js/Threlte bundle goes over the wire compressed without costing any
 // per-request CPU. Runs in closeBundle, after pruneStaleChunksPlugin has
 // removed the chunks whose sidecars would otherwise be left orphaned.
-const gzipAssetsPlugin = {
-	name: "gzip-assets",
-	async closeBundle() {
-		const { gzipAssets, formatGzipSummary } = await import("./scripts/gzip-assets.js");
-		this.info(formatGzipSummary(gzipAssets(path.resolve(OUT_DIR))));
-	}
+const createGzipAssetsPlugin = () => {
+	let outDir = path.resolve(OUT_DIR);
+	return {
+		name: "gzip-assets",
+		configResolved(config) {
+			outDir = config.build.outDir;
+		},
+		async closeBundle() {
+			const { gzipAssets, formatGzipSummary } = await import("./scripts/gzip-assets.js");
+			this.info(formatGzipSummary(gzipAssets(outDir)));
+		}
+	};
 };
 
 const AVATAR_CATALOGUE_ID = "virtual:avatar-catalogue";
@@ -329,8 +345,8 @@ export default defineConfig(({ mode, command }) => {
 			isDev && pruneStaleChunksPlugin,
 			woff2OnlyIconFontPlugin,
 			skipThreeDecodersPlugin,
-			pruneSourceArtPlugin,
-			gzipAssetsPlugin
+			createPruneSourceArtPlugin(),
+			createGzipAssetsPlugin()
 		].filter(Boolean),
 		resolve: {
 			alias: {
