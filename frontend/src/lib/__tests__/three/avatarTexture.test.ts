@@ -18,6 +18,7 @@ import { decodePng } from "$lib/avatar/browser";
 import { defaultLoadout } from "$lib/avatar/defaultLoadout";
 import {
 	BOT_STRIP_PATH,
+	SHARED_STRIP_LIMIT,
 	avatarTextureKey,
 	createAvatarTexture,
 	loadAvatarTexture,
@@ -182,6 +183,31 @@ describe("loadAvatarTexture", () => {
 			await loadAvatarTexture({ ...humanLoadout, skin: "basic:blue" }, false);
 			await loadAvatarTexture(humanLoadout, false);
 			expect(toCanvas).toHaveBeenCalledTimes(3);
+		});
+	});
+
+	describe("eviction", () => {
+		it("keeps an evicted strip alive for its holder and disposes it afterwards", async () => {
+			const get = vi.fn().mockResolvedValue({ hash: "h", image: stripe });
+			vi.mocked(getBakeCache).mockReturnValue({ get } as never);
+			const disposeSpy = vi.spyOn(CanvasTexture.prototype, "dispose");
+
+			const holder = await loadAvatarTexture(humanLoadout, false);
+			const sharedSource = holder.source;
+
+			// Fill the cache past its limit; the look of `holder` goes first.
+			for (let step = 0; step <= SHARED_STRIP_LIMIT; step++)
+				await loadAvatarTexture({ ...humanLoadout, skin: `basic:${step}` }, false);
+
+			const sharedDisposed = () =>
+				(disposeSpy.mock.contexts as CanvasTexture[]).some(
+					(texture) => texture !== holder && texture.source === sharedSource
+				);
+			expect(sharedDisposed()).toBe(false);
+
+			holder.dispose();
+
+			expect(sharedDisposed()).toBe(true);
 		});
 	});
 });

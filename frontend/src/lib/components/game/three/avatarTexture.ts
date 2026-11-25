@@ -53,42 +53,84 @@ function loadBotStrip(): Promise<PixelImage> {
 }
 
 /** Most looks held at once; a table seats four, the rest is churn from edits. */
-const SHARED_STRIP_LIMIT = 16;
+export const SHARED_STRIP_LIMIT = 16;
 
 /**
  * One uploaded strip per look. INFO: a clone shares the `Source`, so the GPU
  * upload and the canvas are made once while each seat keeps its own offset.
+ * Every clone holds a lease; an evicted strip is disposed once its last lease
+ * is released, so a seat that still renders one keeps its pixels.
  */
-const sharedStrips = new Map<string, Promise<CanvasTexture>>();
+interface SharedStrip {
+	promise: Promise<CanvasTexture>;
+	shared: CanvasTexture | null;
+	leases: number;
+	evicted: boolean;
+	released: boolean;
+}
+
+const sharedStrips = new Map<string, SharedStrip>();
 
 /** Drop every shared strip. Tests only. */
 export function resetAvatarTextureCache(): void {
+	for (const entry of sharedStrips.values()) {
+		entry.evicted = true;
+		releaseEvictedStrip(entry);
+	}
 	sharedStrips.clear();
 }
 
-function seatTexture(shared: CanvasTexture): CanvasTexture {
+function releaseEvictedStrip(entry: SharedStrip): void {
+	if (entry.released || !entry.evicted || entry.leases > 0) return;
+	entry.released = true;
+	entry.shared?.dispose();
+}
+
+function seatTexture(entry: SharedStrip, shared: CanvasTexture): CanvasTexture {
 	const texture = shared.clone();
 	// INFO: the shared source is flagged for upload already; a bare clone
 	// has version 0 and would never be drawn.
 	texture.version = shared.version;
+	let leased = true;
+	texture.addEventListener("dispose", () => {
+		if (!leased) return;
+		leased = false;
+		entry.leases -= 1;
+		releaseEvictedStrip(entry);
+	});
 	return texture;
 }
 
-function shareStrip(key: string, build: () => Promise<CanvasTexture>): Promise<CanvasTexture> {
-	let shared = sharedStrips.get(key);
-	if (!shared) {
-		shared = build().catch((error: unknown) => {
-			// WARN: a failed build must not be cached, or the look stays blank.
-			sharedStrips.delete(key);
-			throw error;
-		});
-		sharedStrips.set(key, shared);
-		if (sharedStrips.size > SHARED_STRIP_LIMIT) {
-			const oldest = sharedStrips.keys().next().value;
-			if (oldest !== undefined) sharedStrips.delete(oldest);
+function acquireStrip(key: string, build: () => Promise<CanvasTexture>): SharedStrip {
+	const cached = sharedStrips.get(key);
+	if (cached) {
+		cached.leases += 1;
+		return cached;
+	}
+	const entry: SharedStrip = {
+		promise: build(),
+		shared: null,
+		leases: 1,
+		evicted: false,
+		released: false
+	};
+	entry.promise.catch(() => {
+		// WARN: a failed build must not be cached, or the look stays blank.
+		if (sharedStrips.get(key) === entry) sharedStrips.delete(key);
+	});
+	sharedStrips.set(key, entry);
+	if (sharedStrips.size > SHARED_STRIP_LIMIT) {
+		const oldestKey = sharedStrips.keys().next().value;
+		if (oldestKey !== undefined) {
+			const oldest = sharedStrips.get(oldestKey);
+			sharedStrips.delete(oldestKey);
+			if (oldest) {
+				oldest.evicted = true;
+				releaseEvictedStrip(oldest);
+			}
 		}
 	}
-	return shared;
+	return entry;
 }
 
 async function bakeStrip(loadout: Loadout | null | undefined): Promise<CanvasTexture> {
@@ -107,15 +149,24 @@ async function bakeStrip(loadout: Loadout | null | undefined): Promise<CanvasTex
  * The strip texture for one seat. Bots load the shared robot sheet; every
  * other loadout is baked, and a failed bake falls back to the default look
  * so a seat never renders blank. Seats with the same look share one canvas
- * and one GPU upload; each gets its own texture so frames step apart.
+ * and one GPU upload; each gets its own texture so frames step apart. The
+ * seat disposes that texture, which releases its lease on the shared strip.
  */
 export async function loadAvatarTexture(
 	loadout: Loadout | null | undefined,
 	isBot: boolean
 ): Promise<CanvasTexture> {
 	const key = avatarTextureKey(loadout, isBot);
-	const shared = await shareStrip(key, async () =>
+	const entry = acquireStrip(key, async () =>
 		isBot ? createAvatarTexture(await loadBotStrip()) : bakeStrip(loadout)
 	);
-	return seatTexture(shared);
+	try {
+		const shared = await entry.promise;
+		entry.shared = shared;
+		return seatTexture(entry, shared);
+	} catch (error) {
+		entry.leases -= 1;
+		releaseEvictedStrip(entry);
+		throw error;
+	}
 }
