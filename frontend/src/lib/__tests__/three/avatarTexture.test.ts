@@ -13,13 +13,15 @@ vi.mock("$lib/avatar/browser", async (importOriginal) => {
 vi.mock("$lib/avatar/bakeCache", () => ({ getBakeCache: vi.fn() }));
 
 import { getBakeCache } from "$lib/avatar/bakeCache";
+import * as browser from "$lib/avatar/browser";
 import { decodePng } from "$lib/avatar/browser";
 import { defaultLoadout } from "$lib/avatar/defaultLoadout";
 import {
 	BOT_STRIP_PATH,
 	avatarTextureKey,
 	createAvatarTexture,
-	loadAvatarTexture
+	loadAvatarTexture,
+	resetAvatarTextureCache
 } from "$components/game/three/avatarTexture";
 
 const stripe: PixelImage = createImage(STRIP_WIDTH, FRAME_SIZE);
@@ -57,6 +59,7 @@ afterAll(() => {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	resetAvatarTextureCache();
 });
 
 describe("createAvatarTexture", () => {
@@ -133,5 +136,52 @@ describe("loadAvatarTexture", () => {
 		expect(get).toHaveBeenCalledTimes(2);
 		expect(get.mock.calls[1][0]).toEqual(defaultLoadout());
 		expect(texture).toBeInstanceOf(CanvasTexture);
+	});
+
+	describe("sharing", () => {
+		it("builds one canvas for N frame advances on one look", async () => {
+			const get = vi.fn().mockResolvedValue({ hash: "h", image: stripe });
+			vi.mocked(getBakeCache).mockReturnValue({ get } as never);
+			const toCanvas = vi.spyOn(browser, "toCanvas");
+
+			const texture = await loadAvatarTexture(humanLoadout, false);
+			for (let frame = 1; frame <= 20; frame++)
+				texture.offset.x = (frame % FRAME_COUNT) / FRAME_COUNT;
+
+			expect(toCanvas).toHaveBeenCalledTimes(1);
+		});
+
+		it("shares the pixels between seats with the same look but not the frame", async () => {
+			const get = vi.fn().mockResolvedValue({ hash: "h", image: stripe });
+			vi.mocked(getBakeCache).mockReturnValue({ get } as never);
+			const toCanvas = vi.spyOn(browser, "toCanvas");
+
+			const [first, second] = await Promise.all([
+				loadAvatarTexture(humanLoadout, false),
+				loadAvatarTexture(structuredClone(humanLoadout), false)
+			]);
+			first.offset.x = 2 / FRAME_COUNT;
+
+			expect(toCanvas).toHaveBeenCalledTimes(1);
+			expect(second).not.toBe(first);
+			expect(second.source).toBe(first.source);
+			expect(second.offset.x).toBe(0);
+			expect(second.repeat.x).toBeCloseTo(1 / FRAME_COUNT);
+		});
+
+		it("shares one bot strip across bot seats and keeps looks apart", async () => {
+			const get = vi.fn().mockResolvedValue({ hash: "h", image: stripe });
+			vi.mocked(getBakeCache).mockReturnValue({ get } as never);
+			vi.mocked(decodePng).mockResolvedValue(stripe);
+			const toCanvas = vi.spyOn(browser, "toCanvas");
+
+			const bots = await Promise.all([1, 2, 3].map(() => loadAvatarTexture(null, true)));
+			expect(toCanvas).toHaveBeenCalledTimes(1);
+			expect(bots[1].source).toBe(bots[0].source);
+
+			await loadAvatarTexture({ ...humanLoadout, skin: "basic:blue" }, false);
+			await loadAvatarTexture(humanLoadout, false);
+			expect(toCanvas).toHaveBeenCalledTimes(3);
+		});
 	});
 });

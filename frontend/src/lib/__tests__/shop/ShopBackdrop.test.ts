@@ -10,6 +10,7 @@ import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 import backdropSource from "../../components/shop/ShopBackdrop.svelte?raw";
 import { backdropCardPoses } from "$lib/shop/backdropCards";
 import { BACKDROP_STILL_TIME_S } from "$lib/shop/backdropTiming";
+import { storeGame } from "$stores/game.svelte";
 
 /** The body of a top-level function in the component source. */
 function functionBody(source: string, name: string): string {
@@ -263,6 +264,99 @@ describe("ShopBackdrop", () => {
 		document.dispatchEvent(new Event("visibilitychange"));
 
 		expect(cancelAnimationFrame).toHaveBeenCalled();
+	});
+
+	describe("loop gate", () => {
+		let observerCallback: IntersectionObserverCallback | null = null;
+		const disconnect = vi.fn();
+
+		function setOnScreen(isIntersecting: boolean): void {
+			observerCallback?.(
+				[{ isIntersecting } as IntersectionObserverEntry],
+				{} as IntersectionObserver
+			);
+		}
+
+		/** Frames the loop asks for while the callback keeps being fed. */
+		function requestedFramesAfter(action: () => void): number {
+			const raf = vi.mocked(requestAnimationFrame);
+			raf.mockClear();
+			action();
+			frameCallback?.(5000);
+			return raf.mock.calls.length;
+		}
+
+		beforeEach(() => {
+			observerCallback = null;
+			disconnect.mockClear();
+			vi.stubGlobal(
+				"IntersectionObserver",
+				class {
+					constructor(callback: IntersectionObserverCallback) {
+						observerCallback = callback;
+					}
+					observe = vi.fn();
+					disconnect = disconnect;
+				}
+			);
+		});
+
+		afterEach(() => {
+			storeGame.state = null;
+		});
+
+		it("stops the loop when the backdrop leaves the screen and resumes on return", () => {
+			mockContext(fakeWebgl2().gl);
+			render(ShopBackdrop, { props: {} });
+			flushSync();
+			expect(requestedFramesAfter(() => {})).toBe(1);
+
+			const stopped = requestedFramesAfter(() => setOnScreen(false));
+			expect(stopped).toBe(0);
+			expect(cancelAnimationFrame).toHaveBeenCalled();
+
+			expect(requestedFramesAfter(() => setOnScreen(true))).toBe(2);
+		});
+
+		it("stops the loop while a match runs and resumes when it ends", () => {
+			mockContext(fakeWebgl2().gl);
+			render(ShopBackdrop, { props: {} });
+			flushSync();
+
+			const stopped = requestedFramesAfter(() => {
+				storeGame.state = { is_over: false } as never;
+				flushSync();
+			});
+			expect(stopped).toBe(0);
+
+			const resumed = requestedFramesAfter(() => {
+				storeGame.state = null;
+				flushSync();
+			});
+			expect(resumed).toBe(2);
+		});
+
+		it("stays stopped on visible while off screen", () => {
+			mockContext(fakeWebgl2().gl);
+			render(ShopBackdrop, { props: {} });
+			flushSync();
+			setOnScreen(false);
+
+			const raf = vi.mocked(requestAnimationFrame);
+			raf.mockClear();
+			document.dispatchEvent(new Event("visibilitychange"));
+
+			expect(raf).not.toHaveBeenCalled();
+		});
+
+		it("disconnects the observer on destroy", () => {
+			mockContext(fakeWebgl2().gl);
+			const { unmount } = render(ShopBackdrop, { props: {} });
+			flushSync();
+			unmount();
+
+			expect(disconnect).toHaveBeenCalled();
+		});
 	});
 
 	it("draws one still frame at the fixed still time under reduced motion", () => {
