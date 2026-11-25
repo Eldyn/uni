@@ -876,6 +876,28 @@ TEST_CASE("economy: Buy for a user without a row returns kNoAccount") {
     CHECK(result.status == BuyStatus::kNoAccount);
 }
 
+TEST_CASE("economy: a failed buy commit keeps the balance and writes nothing") {
+    EconomyFixture fixture;
+    const Catalogue catalogue = Catalogue::Parse(ValidDoc());
+    EconomyService economy(Database::Get(), catalogue);
+    const std::string user = Name("commit_fail");
+    MakeUser(user);
+    REQUIRE(economy.Credit(user, 500, "grant", "seed", 1000));
+
+    Database::Get().FailNextCommitForTests();
+    const auto result = economy.Buy(user, "uni:hat_cap", "req-commit", 1000);
+    CHECK(result.status == BuyStatus::kInternal);
+    CHECK(result.balance == 500);
+    CHECK(economy.Balance(user) == 500);
+    CHECK(LedgerCount(user) == 1);
+    CHECK(OwnedCount(user) == 0);
+
+    // The failed commit closed its transaction: a later buy still works.
+    const auto retry = economy.Buy(user, "uni:hat_cap", "req-commit-2", 1000);
+    CHECK(retry.status == BuyStatus::kOk);
+    CHECK(retry.balance == 400);
+}
+
 TEST_CASE("economy: GrantItem owns once with no ledger row") {
     EconomyFixture fixture;
     const Catalogue catalogue = Catalogue::Parse(ValidDoc());

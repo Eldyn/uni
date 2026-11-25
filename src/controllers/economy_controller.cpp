@@ -248,6 +248,9 @@ BuyError BuyErrorFor(uni::economy::BuyStatus status) {
         case BuyStatus::kPriceChanged:
             return {"409 Conflict", "price_changed",
                     "the price changed since it was shown"};
+        case BuyStatus::kInternal:
+            return {"500 Internal Server Error", "internal",
+                    "the purchase could not be completed, nothing was charged"};
         case BuyStatus::kOk:
             break;
     }
