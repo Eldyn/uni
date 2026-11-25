@@ -212,6 +212,58 @@ describe("cardFaceAtlas persistence", () => {
 		expect(hashes).not.toContain(hash);
 	});
 
+	it("drops a layer row baked under the earlier tint rule", async () => {
+		const store = freshStore();
+		const key: CardFaceKey = { type: "green", value: "3", turned: false, artVersion: "old" };
+		const hash = `${atlas.faceKeyHash(key)}:border`;
+		await store.put({
+			hash,
+			width: CARD_W,
+			height: CARD_H,
+			data: new Uint8Array(CARD_W * CARD_H * 4).fill(4),
+			meta: { key, layer: "border" }
+		});
+
+		await atlas.preloadCardArt();
+
+		// A layer row from before the untinted bake carries the doubled colour,
+		// so it must not be painted and the row is removed.
+		expect(putImageDataCalls.some((call) => call.data[0] === 4)).toBe(false);
+		const hashes = (await store.entries()).map((row) => row.hash);
+		expect(hashes).not.toContain(hash);
+	});
+
+	it("writes the layer tint rule beside a fresh layer bake", async () => {
+		const store = freshStore();
+		const key: CardFaceKey = { type: "blue", value: "7", turned: false, artVersion: "rule" };
+		await atlas.preloadCardArt();
+
+		atlas.getLayerTexture("border", key);
+
+		const hash = `${atlas.faceKeyHash(key)}:border`;
+		await vi.waitFor(async () => {
+			const row = (await store.entries()).find((candidate) => candidate.hash === hash);
+			expect((row?.meta as { tintRule?: number } | undefined)?.tintRule).toBe(2);
+		});
+	});
+
+	it("keeps a layer row baked under the current tint rule", async () => {
+		const store = freshStore();
+		const key: CardFaceKey = { type: "green", value: "4", turned: false, artVersion: "new" };
+		const hash = `${atlas.faceKeyHash(key)}:border`;
+		await store.put({
+			hash,
+			width: CARD_W,
+			height: CARD_H,
+			data: new Uint8Array(CARD_W * CARD_H * 4).fill(5),
+			meta: { key, layer: "border", tintRule: 2 }
+		});
+
+		await atlas.preloadCardArt();
+
+		expect(putImageDataCalls.some((call) => call.data[0] === 5)).toBe(true);
+	});
+
 	it("prunes stale hashes and keeps a live hash's layer variants", async () => {
 		const store = freshStore();
 		const liveBase = "front:red:5:";

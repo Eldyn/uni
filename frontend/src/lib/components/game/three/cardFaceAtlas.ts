@@ -255,7 +255,15 @@ const FACE_LAYERS: FaceLayer[] = ["background", "value", "border"];
 export interface PersistedFaceMeta {
 	key: CardFaceKey;
 	layer?: FaceLayer;
+	/** The layer tint rule the pixels were baked under. */
+	tintRule?: number;
 }
+
+/**
+ * INFO: layer slots bake untinted from rule 2 on, so the row a rule 1 bake wrote
+ * carries the doubled card colour. Such a row is dropped instead of painted.
+ */
+const LAYER_TINT_RULE = 2;
 
 let faceStore: PersistentFaceStore | null = null;
 let hydrationPromise: Promise<void> | null = null;
@@ -567,7 +575,9 @@ function persistSlot(slot: AllocatedSlot): void {
 		// WARN: unreadable canvas — this face stays memory-only.
 		return;
 	}
-	const meta: PersistedFaceMeta = { key: slot.key, layer: slot.layer };
+	const meta: PersistedFaceMeta = slot.layer
+		? { key: slot.key, layer: slot.layer, tintRule: LAYER_TINT_RULE }
+		: { key: slot.key, layer: slot.layer };
 	getFaceStore()
 		.put({ hash: slot.hash, width: CARD_PX_WIDTH, height: CARD_PX_HEIGHT, data, meta })
 		.catch(() => {
@@ -592,6 +602,14 @@ export function hydrateAtlasFaces(): Promise<void> {
 			// INFO: older builds could bake base art under a skin hash when the
 			//  skin file failed. Drop those rows so the skin re-bakes here.
 			if (isSkinnedKey(meta.key)) {
+				void getFaceStore()
+					.remove(row.hash)
+					.catch(() => {
+						// WARN: a failed delete only wastes space; the row is ignored.
+					});
+				continue;
+			}
+			if (meta.layer && (meta.tintRule ?? 1) < LAYER_TINT_RULE) {
 				void getFaceStore()
 					.remove(row.hash)
 					.catch(() => {
@@ -646,28 +664,18 @@ function bakeLayerSlot(slot: AllocatedSlot, layer: FaceLayer): boolean {
 
 	ctx.clearRect(drawX - TILE_PAD, drawY - TILE_PAD, SLOT_WIDTH, SLOT_HEIGHT);
 
-	const tintType = key.wildColor ?? key.type;
-	const tintColorHex = CARD_COLOR_MAP[tintType] ?? "#ffffff";
-
+	// INFO: a layer slot bakes raw art. Its plane multiplies the card colour in
+	//       `AtlasLayerMesh`, which is the DOM's single multiply, so tinting
+	//       here would draw art x colour x colour.
 	if (layer === "background") {
 		const bgImg = loadedArt.get(artKeyFor(key, "background"));
 		if (bgImg) ctx.drawImage(bgImg, drawX, drawY, w, h);
 	} else if (layer === "value") {
-		const paintedJolly = key.value === "jolly" && key.wildColor !== undefined;
-		const shouldTint = key.value !== "jolly" || paintedJolly;
 		const valImg = loadedArt.get(artKeyFor(key, key.value));
-		if (valImg) {
-			if (shouldTint) {
-				drawTinted(ctx, valImg, tintColorHex, drawX, drawY, w, h, faceTintMode(key));
-			} else {
-				ctx.drawImage(valImg, drawX, drawY, w, h);
-			}
-		}
+		if (valImg) ctx.drawImage(valImg, drawX, drawY, w, h);
 	} else {
 		const borderImg = loadedArt.get(artKeyFor(key, "border"));
-		if (borderImg) {
-			drawTinted(ctx, borderImg, tintColorHex, drawX, drawY, w, h, faceTintMode(key));
-		}
+		if (borderImg) ctx.drawImage(borderImg, drawX, drawY, w, h);
 	}
 
 	page.texture.needsUpdate = true;
