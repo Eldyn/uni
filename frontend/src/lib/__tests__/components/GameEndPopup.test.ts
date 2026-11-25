@@ -203,7 +203,7 @@ describe("GameEndPopup avatars", () => {
 
 		render(GameEndPopup);
 
-		const bot = document.body.querySelector(".avatar-sprite") as HTMLElement;
+		const bot = document.body.querySelector(".avatar-sprite-strip") as HTMLElement;
 		expect(bot.style.getPropertyValue("background-image")).toContain(BOT_STRIP);
 	});
 

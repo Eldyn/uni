@@ -761,13 +761,10 @@
 		height: 100% !important;
 	}
 
-	/* The seat avatar ships fixed integer steps while the cutout scales with
-	   the card. INFO: render it as a square as wide as the cutout and centre
-	   it — the same box the contained crown gif occupies, so the two stay
-	   aligned. background-size 500% makes the strip five frames wide and
-	   steps(5, jump-none) walks the five frames across the 0 -> 100% sweep.
-	   Only the name and timing are overridden, so AvatarSprite's shared
-	   negative delay (cross-avatar sync) and duration are kept. */
+	/* The seat avatar box scales with the cutout. INFO: render it as a square
+	   as wide as the cutout and centre it — the same box the contained crown
+	   gif occupies, so the two stay aligned. The strip inside AvatarSprite
+	   scales with the box and keeps its own walk, delay and duration. */
 	.seat-card :global(.avatar-sprite),
 	.seat-card :global(.avatar-placeholder) {
 		position: absolute;
@@ -777,24 +774,6 @@
 		height: auto !important;
 		aspect-ratio: 1 / 1;
 		transform: translateY(-50%);
-		background-size: 500% 100% !important;
-		animation-name: seat-avatar-bob !important;
-		animation-timing-function: steps(5, jump-none) !important;
-	}
-
-	@keyframes seat-avatar-bob {
-		from {
-			background-position-x: 0;
-		}
-		to {
-			background-position-x: 100%;
-		}
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.seat-card :global(.avatar-sprite) {
-			animation: none !important;
-		}
 	}
 
 	/* Lobby name, rendered into the primary TopBar on desktop and the secondary
