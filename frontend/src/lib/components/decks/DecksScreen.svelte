@@ -4,6 +4,7 @@
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { storeAuth } from "$stores/auth.svelte";
+	import { storeNavigation } from "$stores/navigation.svelte";
 	import { storeShop } from "$stores/shop.svelte";
 	import { storeShopSpace } from "$stores/shopSpace.svelte";
 	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
@@ -27,6 +28,8 @@
 	const balance = $derived(storeShop.status === "ready" ? storeShop.balance : null);
 
 	let view = $state<DecksView>({ kind: "browse" });
+	/** The view the editor opened over, so a save can return to it. */
+	let editorBase = $state<DecksView | null>(null);
 	let unlockOpen = $state(false);
 	// INFO: the filters and page outlive the browse view, so a return from a
 	//       deck lands on the same page.
@@ -48,30 +51,87 @@
 		if (storeAuth.isLoggedIn) void storeDecks.loadSlots();
 	}
 
+	/** The key a view carries on its history entry. */
+	function viewKey(next: DecksView): string {
+		switch (next.kind) {
+			case "browse":
+				return "browse";
+			case "detail":
+				return `detail:${next.deckId}`;
+			case "shared":
+				return `shared:${next.code}`;
+			case "edit":
+				return next.deckId === null ? "create" : `edit:${next.deckId}`;
+		}
+	}
+
+	function viewFromKey(key: string | null): DecksView {
+		if (key !== null && key.startsWith("detail:")) {
+			return { kind: "detail", deckId: Number(key.slice("detail:".length)) };
+		}
+		if (key !== null && key.startsWith("shared:")) {
+			return { kind: "shared", code: key.slice("shared:".length) };
+		}
+		if (key !== null && key.startsWith("edit:")) {
+			return { kind: "edit", deckId: Number(key.slice("edit:".length)) };
+		}
+		if (key === "create") return { kind: "edit", deckId: null };
+		return { kind: "browse" };
+	}
+
+	/** Opens a view on its own history entry, so Back returns to this one. */
+	function showView(next: DecksView): void {
+		view = next;
+		storeNavigation.pushView(viewKey(next));
+	}
+
+	/** Applies the view a back or forward gesture landed on. */
+	function applyView(key: string | null): void {
+		const next = viewFromKey(key);
+		if (viewKey(next) === viewKey(view)) return;
+		view = next;
+		if (next.kind === "browse") refresh();
+	}
+
 	function openBrowse(): void {
 		view = { kind: "browse" };
 		refresh();
+		storeNavigation.closeViews();
 	}
 
 	function openDetail(deckId: number): void {
-		view = { kind: "detail", deckId };
+		showView({ kind: "detail", deckId });
 	}
 
 	function openShared(code: string): void {
-		view = { kind: "shared", code };
+		showView({ kind: "shared", code });
 	}
 
 	function openEdit(deckId: number): void {
-		view = { kind: "edit", deckId };
+		editorBase = view;
+		showView({ kind: "edit", deckId });
 	}
 
 	function openCreate(): void {
-		view = { kind: "edit", deckId: null };
+		editorBase = view;
+		showView({ kind: "edit", deckId: null });
 	}
 
+	/**
+	 * Shows the saved deck. The editor's entry is consumed when the same deck
+	 * sits under it, so Back still returns to the browse list; otherwise the
+	 * entry becomes the deck, so the deck is not left above a stale editor.
+	 */
 	function saved(deckId: number): void {
 		refresh();
-		openDetail(deckId);
+		const beneath = editorBase;
+		editorBase = null;
+		view = { kind: "detail", deckId };
+		if (beneath?.kind !== "detail" || beneath.deckId !== deckId) {
+			storeNavigation.replaceView(viewKey(view));
+			return;
+		}
+		storeNavigation.closeView();
 	}
 
 	function backFromEdit(): void {
@@ -80,7 +140,8 @@
 			openBrowse();
 			return;
 		}
-		openDetail(view.deckId);
+		view = { kind: "detail", deckId: view.deckId };
+		storeNavigation.closeView();
 	}
 
 	function copied(deckId: number): void {
@@ -99,12 +160,14 @@
 
 	onMount(() => {
 		storeShopSpace.remember("decks");
+		storeNavigation.setViewRestore(applyView);
 
 		// INFO: a copied share link lands on /decks?code=CODE.
 		const code = sharedCodeFromSearch(window.location.search);
 		if (code !== null) openShared(code);
 
 		refresh();
+		return () => storeNavigation.setViewRestore(null);
 	});
 </script>
 
