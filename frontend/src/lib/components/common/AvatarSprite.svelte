@@ -15,7 +15,6 @@
 
 	let { url, size, label }: { url: string; size: AvatarSpriteSize; label?: string } = $props();
 
-	const stripWidth = $derived(FRAME_COUNT * size);
 	const delayMs = bobDelayMs(Date.now());
 </script>
 
@@ -25,34 +24,49 @@
 	aria-label={label}
 	aria-hidden={label ? undefined : "true"}
 	style="
-		--avatar-strip-width: {stripWidth}px;
+		--avatar-frames: {FRAME_COUNT};
 		width: {size}px;
 		height: {size}px;
-		background-image: url('{url}');
-		background-size: {stripWidth}px {size}px;
-		animation: avatar-bob {BOB_LOOP_MS}ms steps({FRAME_COUNT}) infinite;
-		animation-delay: {delayMs}ms;
 	"
-></div>
+>
+	<div
+		class="avatar-sprite-strip"
+		style="
+			background-image: url('{url}');
+			animation: avatar-bob {BOB_LOOP_MS}ms steps({FRAME_COUNT}) infinite;
+			animation-delay: {delayMs}ms;
+		"
+	></div>
+</div>
 
 <style>
+	/* INFO: The box shows one frame; the sheet inside is the full strip and
+	   only its own translate moves, so a step re-composites without a repaint. */
 	.avatar-sprite {
+		overflow: hidden;
+		contain: paint;
+	}
+
+	.avatar-sprite-strip {
+		width: calc(var(--avatar-frames) * 100%);
+		height: 100%;
 		background-repeat: no-repeat;
-		background-position-x: 0;
+		background-size: 100% 100%;
 		image-rendering: pixelated;
+		will-change: transform;
 	}
 
 	@keyframes -global-avatar-bob {
 		from {
-			background-position-x: 0;
+			translate: 0 0;
 		}
 		to {
-			background-position-x: calc(-1 * var(--avatar-strip-width));
+			translate: -100% 0;
 		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.avatar-sprite {
+		.avatar-sprite-strip {
 			animation: none !important;
 		}
 	}

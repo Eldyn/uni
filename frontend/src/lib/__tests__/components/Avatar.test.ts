@@ -38,18 +38,18 @@ describe("Avatar", () => {
 
 	it("bot renders the bot strip and never bakes", () => {
 		const { container } = render(Avatar, { props: { bot: true, size: 32 } });
-		const sprite = container.querySelector(".avatar-sprite") as HTMLElement;
+		const strip = container.querySelector(".avatar-sprite-strip") as HTMLElement;
 
-		expect(sprite.style.getPropertyValue("background-image")).toContain(BOT_STRIP);
+		expect(strip.style.getPropertyValue("background-image")).toContain(BOT_STRIP);
 		expect(baked.set).not.toHaveBeenCalled();
 	});
 
 	it("a null loadout renders the default avatar", () => {
 		const { container } = render(Avatar, { props: { loadout: null, size: 32 } });
-		const sprite = container.querySelector(".avatar-sprite") as HTMLElement;
+		const strip = container.querySelector(".avatar-sprite-strip") as HTMLElement;
 
-		expect(sprite).toBeTruthy();
-		expect(sprite.style.getPropertyValue("background-image")).toContain(STRIP_URL);
+		expect(strip).toBeTruthy();
+		expect(strip.style.getPropertyValue("background-image")).toContain(STRIP_URL);
 		expect(baked.set).toHaveBeenCalledWith(null);
 	});
 
@@ -59,8 +59,8 @@ describe("Avatar", () => {
 		});
 
 		expect(container.innerHTML).not.toContain("base_player.gif");
-		const sprite = container.querySelector(".avatar-sprite") as HTMLElement;
-		expect(sprite.style.getPropertyValue("background-image")).toContain(STRIP_URL);
+		const strip = container.querySelector(".avatar-sprite-strip") as HTMLElement;
+		expect(strip.style.getPropertyValue("background-image")).toContain(STRIP_URL);
 		expect(baked.set).toHaveBeenCalled();
 	});
 

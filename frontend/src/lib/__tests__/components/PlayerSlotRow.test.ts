@@ -10,7 +10,7 @@ vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
 
 import PlayerSlotRow from "$components/lobby/PlayerSlotRow.svelte";
 
-const AVATAR_SELECTOR = ".avatar-sprite, .avatar-placeholder";
+const AVATAR_SELECTOR = ".avatar-sprite-strip, .avatar-placeholder";
 const AVATAR_GIF = /base_player\.gif|bot_animated\.gif/;
 const HUMAN_STRIP = "/assets/base_player_strip.png";
 const BOT_STRIP = "/assets/bot_animated_strip.png";

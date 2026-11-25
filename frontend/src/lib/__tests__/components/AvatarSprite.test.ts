@@ -6,28 +6,36 @@ import { FRAME_COUNT, FRAME_MS } from "$lib/avatar/types";
 const LOOP_MS = FRAME_COUNT * FRAME_MS;
 const STRIP_URL = "blob:http://localhost/avatar-strip";
 
-describe("AvatarSprite", () => {
-	it("renders the strip as the background at 5x width", () => {
-		const { container } = render(AvatarSprite, { props: { url: STRIP_URL, size: 96 } });
-		const sprite = container.querySelector(".avatar-sprite") as HTMLElement;
+function spriteParts(container: HTMLElement): { box: HTMLElement; strip: HTMLElement } {
+	return {
+		box: container.querySelector(".avatar-sprite") as HTMLElement,
+		strip: container.querySelector(".avatar-sprite-strip") as HTMLElement
+	};
+}
 
-		expect(sprite.style.getPropertyValue("background-image")).toContain(STRIP_URL);
-		expect(sprite.style.getPropertyValue("background-size")).toBe("480px 96px");
-		expect(sprite.style.width).toBe("96px");
-		expect(sprite.style.height).toBe("96px");
+describe("AvatarSprite", () => {
+	it("keeps a one-frame box and sizes the sheet inside it", () => {
+		const { container } = render(AvatarSprite, { props: { url: STRIP_URL, size: 96 } });
+		const { box, strip } = spriteParts(container);
+
+		expect(box.style.width).toBe("96px");
+		expect(box.style.height).toBe("96px");
+		expect(box.style.getPropertyValue("--avatar-frames")).toBe(String(FRAME_COUNT));
+		expect(strip.style.getPropertyValue("background-image")).toContain(STRIP_URL);
 	});
 
-	it("size 32 gives a 160px wide background", () => {
+	it("size 32 keeps the frame box at 32px", () => {
 		const { container } = render(AvatarSprite, { props: { url: STRIP_URL, size: 32 } });
-		const sprite = container.querySelector(".avatar-sprite") as HTMLElement;
+		const { box } = spriteParts(container);
 
-		expect(sprite.style.getPropertyValue("background-size")).toBe("160px 32px");
+		expect(box.style.width).toBe("32px");
+		expect(box.style.height).toBe("32px");
 	});
 
 	it("the animation uses steps(5) and a 600ms duration", () => {
 		const { container } = render(AvatarSprite, { props: { url: STRIP_URL, size: 32 } });
-		const sprite = container.querySelector(".avatar-sprite") as HTMLElement;
-		const animation = sprite.style.getPropertyValue("animation");
+		const { strip } = spriteParts(container);
+		const animation = strip.style.getPropertyValue("animation");
 
 		expect(animation).toContain("steps(5)");
 		expect(animation).toContain("600ms");
@@ -51,9 +59,9 @@ describe("AvatarSprite", () => {
 		unmount();
 
 		const { container } = render(AvatarSprite, { props: { url: STRIP_URL, size: 32 } });
-		const sprite = container.querySelector(".avatar-sprite") as HTMLElement;
+		const { box } = spriteParts(container);
 
-		expect(sprite.getAttribute("aria-hidden")).toBe("true");
+		expect(box.getAttribute("aria-hidden")).toBe("true");
 		expect(screen.queryByRole("img")).toBeNull();
 	});
 });
