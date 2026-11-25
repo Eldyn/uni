@@ -44,7 +44,8 @@ export function moveRenderer(step: AnimationStep, ctx: RenderContext): gsap.core
 			x: dx,
 			z: dz,
 			duration,
-			ease
+			ease,
+			onUpdate: () => ctx.bumpPose?.(step.target)
 		},
 		0
 	);
@@ -93,7 +94,8 @@ export function moveRenderer(step: AnimationStep, ctx: RenderContext): gsap.core
 		{
 			y: dy,
 			duration: duration / 2,
-			ease: "power1.in"
+			ease: "power1.in",
+			onUpdate: () => ctx.bumpPose?.(step.target)
 		},
 		duration / 2
 	);

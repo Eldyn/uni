@@ -28,6 +28,7 @@ export function shakeRenderer(step: AnimationStep, ctx: RenderContext): gsap.cor
 			z: [originZ, originZ, originZ]
 		},
 		duration: SHAKE_DURATION_S,
-		ease: "power1.out"
+		ease: "power1.out",
+		onUpdate: () => ctx.bumpPose?.(step.target)
 	});
 }

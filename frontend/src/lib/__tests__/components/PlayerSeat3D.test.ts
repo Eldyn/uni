@@ -378,6 +378,28 @@ describe("PlayerSeat3D CardRegistry integration", () => {
 		expect(registry.activeFlights).toHaveLength(3);
 	});
 
+	it("retires the ring key the played card left behind", () => {
+		const registry = new CardRegistry();
+		const seat = { x: 0, z: 0, rotationY: 0 };
+		const hand = [{ id: 41, type: "blue", value: "4" }] as never;
+		const player = { username: "hank", card_count: 1, is_bot: false, hand };
+
+		const { rerender } = render(PlayerSeat3D, {
+			props: { player: { ...player }, seat, color: "#ffffff" },
+			context: new Map([[CARD_REGISTRY_KEY, registry]])
+		});
+		expect(registry.activeFlights.map((h) => h.id)).toContain("ring:hank:0");
+
+		// The real card has reached the discard pile, so the seat's count drops
+		// and its hand no longer names it: the synthetic slot leaves with it.
+		rerender({
+			player: { username: "hank", card_count: 0, is_bot: false, hand: [] },
+			seat,
+			color: "#ffffff"
+		});
+		expect(registry.activeFlights.map((h) => h.id)).not.toContain("ring:hank:0");
+	});
+
 	it("keeps its displacement tween while the tween moves a ring card", async () => {
 		const registry = new CardRegistry();
 		const seat = { x: 0, z: 0, rotationY: 0.5 };

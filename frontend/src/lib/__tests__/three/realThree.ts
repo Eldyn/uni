@@ -80,3 +80,13 @@ export function staleMatrixCount(root: Object3D): number {
 	}
 	return stale;
 }
+
+/** Freezes every object under `root` again, the way a card mesh does after its
+ *  own change: one compose from the current position, rotation and scale, then
+ *  no work until something writes it. */
+export function freezeTree(root: Object3D): void {
+	root.traverse((object) => {
+		object.matrixAutoUpdate = false;
+		object.updateMatrix();
+	});
+}

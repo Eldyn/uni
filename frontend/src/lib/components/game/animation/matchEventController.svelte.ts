@@ -18,7 +18,6 @@ import { CARD_COLOR_MAP } from "$lib/palette";
 import { storeSpectator } from "$stores/spectator.svelte";
 import { storeAnimation } from "$stores/animation.svelte";
 import { storeRenderSettings } from "$stores/renderSettings.svelte";
-import { storeTableSpin } from "$stores/tableSpin.svelte";
 import { storeTurnCue } from "$stores/turnCue.svelte";
 import { storeDirectionRing } from "$stores/directionRing.svelte";
 import { storeCameraImpulse } from "$stores/cameraImpulse.svelte";
@@ -38,7 +37,6 @@ import { bindingRegistry, type BindingRegistry } from "$lib/presentation/eventBi
 import { clientEventOfBeat } from "$stores/matchEventMap";
 import type { CardBus } from "../card-bus.svelte";
 import { cardMetaFrom, type CardRegistry } from "./cardRegistry.svelte";
-import { anchorWithBoardRotation } from "./cardBoardPose";
 import { handSlotPose } from "../layout/handSlotPose";
 import type { BoardPlacement } from "../layout/boardPlacement";
 import { heldCardIds, resolvePovPlayer } from "../layout/spectatorPov";
@@ -252,12 +250,8 @@ export function createMatchEventBeatController(deps: {
 		const state = storeGame.state;
 		if (!state) throw new Error(`matchEventController: state cleared for anchor "${name}"`);
 		const placement = deps.getPlacement();
-		// INFO: table-bound anchors (piles, seats) are measured in the board's
-		//       canonical, unrotated frame. A spectator spin turns the rendered
-		//       board, so a flight landing on one of these must be folded through
-		//       the same yaw. Hand-row anchors are the viewer's own UI and stay
-		//       unrotated.
-		const yaw = storeTableSpin.boardRotationY;
+		// INFO: every anchor is a board-local point, exactly like the card layer
+		//       it lands in; the table yaw is applied to the table group alone.
 		if (name === "discard-pile") {
 			const { entry, z } = previewDiscardLanding(
 				visibleHistory(state),
@@ -272,32 +266,29 @@ export function createMatchEventBeatController(deps: {
 				entry,
 				placement.centerScale
 			);
-			return anchorWithBoardRotation([offset.x, z, offset.z], yaw);
+			return [offset.x, z, offset.z];
 		}
 		if (name === "draw-pile") {
-			return anchorWithBoardRotation(
-				[placement.drawPileX, PILE_BASE_HEIGHT, placement.drawPileZ],
-				yaw
-			);
+			return [placement.drawPileX, PILE_BASE_HEIGHT, placement.drawPileZ];
 		}
 		if (name.startsWith("seat:")) {
-			return anchorWithBoardRotation(deps.getOpponentSeatAnchor(name.slice("seat:".length)), yaw);
+			return deps.getOpponentSeatAnchor(name.slice("seat:".length));
 		}
 		if (name.startsWith("opponent-front:")) {
 			const username = name.slice("opponent-front:".length);
 			const front = deps.getOpponentFrontPose
 				? deps.getOpponentFrontPose(username).position
 				: deps.getOpponentSeatAnchor(username);
-			return anchorWithBoardRotation(front, yaw);
+			return front;
 		}
 		if (name.startsWith("hand-transfer:")) {
 			const anchor = pendingTransferAnchors.get(name);
 			if (!anchor) return [0, 0, 0];
 			const position = anchor.resolve();
-			return anchor.tableBound ? anchorWithBoardRotation(position, yaw) : position;
+			return position;
 		}
 		if (name.startsWith("opponent-slot:")) {
-			return anchorWithBoardRotation(pendingOpponentSlots.get(name) ?? [0, 0, 0], yaw);
+			return pendingOpponentSlots.get(name) ?? [0, 0, 0];
 		}
 		throw new Error(`matchEventController: no resolver for anchor "${name}"`);
 	}
@@ -724,10 +715,7 @@ export function createMatchEventBeatController(deps: {
 
 	// Anchor key -> where a transferred card lands, resolved when its move starts
 	// so a hand that is still settling is read at the last moment.
-	const pendingTransferAnchors = new Map<
-		string,
-		{ resolve: () => [number, number, number]; tableBound: boolean }
-	>();
+	const pendingTransferAnchors = new Map<string, { resolve: () => [number, number, number] }>();
 	let transferAnchorCounter = 0;
 	type LocalHandCard = NonNullable<
 		NonNullable<NonNullable<typeof storeGame.state>["players"]>[number]["hand"]
@@ -828,16 +816,14 @@ export function createMatchEventBeatController(deps: {
 				if (toLocal) {
 					pendingTransferAnchors.set(anchorKey, {
 						resolve: () =>
-							localHandSlotAnchor(count, slot, deps.getPlacement(), deps.bus.localHandSnapshot),
-						tableBound: false
+							localHandSlotAnchor(count, slot, deps.getPlacement(), deps.bus.localHandSnapshot)
 					});
 				} else {
 					const endPose = deps.getOpponentCardPose?.(to, count, slot);
 					const endPosition = endPose?.position ?? deps.getOpponentSeatAnchor(to);
 					endSpinDeg = endPose?.spinDeg ?? deps.getOpponentSeatRotationDeg?.(to) ?? 0;
 					pendingTransferAnchors.set(anchorKey, {
-						resolve: () => endPosition,
-						tableBound: true
+						resolve: () => endPosition
 					});
 				}
 

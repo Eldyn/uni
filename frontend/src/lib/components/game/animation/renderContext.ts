@@ -54,6 +54,9 @@ export interface RenderContext {
 	 *  [x, y, z] world position. Populated per-beat by baseBeats.ts
 	 *  from the existing pure layout functions — never a DOM measurement. */
 	resolveAnchor(name: string): [number, number, number];
+	/** Marks pose fields a renderer wrote straight onto the live pose object
+	 *  (a GSAP tween, a timeline `set`) so the card counts as a run. */
+	bumpPose?: (cardId: string) => void;
 	/** True while the queue is skipping or flushing: screen-level extras
 	 *  (hit-stop, camera punch) must not play at all. */
 	fastForwarding?: boolean;

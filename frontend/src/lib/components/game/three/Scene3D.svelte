@@ -303,9 +303,9 @@
 
 <!-- The whole table: mat, direction loop, both center piles, every seat (the
      outgoing POV player included, drawn at the bottom pivot) and the local
-     avatar. One yaw drives all of it — see boardRotation.ts. The local HAND
-     row is deliberately outside this group: it is the viewer's own UI, not
-     table furniture, and always stays upright at the bottom of the screen. -->
+     avatar. One yaw drives all of it — see boardRotation.ts. The hand row and
+     the card layer sit outside this group: a hand card is the viewer's own UI
+     and stays upright, and a card pose is board-local. -->
 <T.Group rotation.y={storeTableSpin.boardRotationY}>
 	<Playmat3D mat={placement.mat} showFelt={true} {viewport} />
 
@@ -397,12 +397,10 @@
 {/if}
 
 {#if artLoaded}
+	<!-- Cards are drawn board-local, outside the table group: a hand card is the
+	     viewer's own UI and must stay upright, and a flight anchor already folds
+	     the board yaw itself. The particle field shares that frame. -->
 	<AllCards3D />
-	<!-- Bursts are authored in world space: `emitParticles` resolves its target
-	     through RenderContext, which already folds the board's yaw, so the field
-	     must sit outside the rotating group — same frame as AllCards3D. Moving
-	     it under the group would apply that yaw a second time. The budget is
-	     snapshotted at mount, so this gate also decides when it re-mounts. -->
 	{#if storeRenderSettings.particlesActive && storeFxBudget.maxParticles > 0}
 		<ParticleField />
 	{/if}

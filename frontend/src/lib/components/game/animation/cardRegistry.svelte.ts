@@ -7,6 +7,8 @@ import { normalizeStepResult, type EffectHandle, type StepResult } from "./effec
 import { EntityRuntime } from "$components/game/entity/entityRuntime.svelte";
 import { storeAnimation } from "$stores/animation.svelte";
 import { storeFxBudget } from "$stores/fxBudget.svelte";
+import { createCardActions, type CardActions } from "./cardActions";
+import { bumpFlush, flushProbeEnabled } from "./flushProbe";
 import { moveRenderer } from "./stepRenderers/move";
 import { moveEntityRenderer } from "./stepRenderers/moveEntity";
 import { flipRenderer } from "./stepRenderers/flip";
@@ -55,11 +57,6 @@ export interface CardDecoration {
 	/** Ambient brightness multiplier (0-1) — inter-card ambient occlusion, e.g.
 	 *  darker cards deeper in a stack. Defaults to 1 when unset. */
 	brightness?: number;
-	/** True when this card belongs to the rotating TABLE (a ring, discard or
-	 *  draw-pile card) rather than to the viewer's own hand row. AllCards3D
-	 *  folds the spectator-spin board yaw into the pose only for table-bound
-	 *  cards — see animation/cardBoardPose.ts. */
-	tableBound?: boolean;
 	shadow?: { texture: import("three").Texture; offsetX: number; dropZ: number; opacity: number };
 	highlight?: { color?: string; pulse?: boolean };
 	/** Sweeping shine on a hand card the local player can play right now. */
@@ -117,6 +114,7 @@ export function cardMetaFrom(card: {
 	kind?: string;
 	face?: import("$stores/cardDefs.svelte").KindFace;
 }): CardMeta {
+	bumpFlush("metaBuilds");
 	const meta: CardMeta = { type: card.type, value: card.value };
 	if (card.members !== undefined && Object.keys(card.members).length > 0) {
 		meta.members = { ...card.members };
@@ -129,11 +127,53 @@ export function cardMetaFrom(card: {
 	return meta;
 }
 
+/** True when a cached meta already carries everything `cardMetaFrom` would copy
+ *  from `card`, compared without building the copy (see cardMetaFor). */
+function matchesCardMeta(
+	meta: CardMeta,
+	card: {
+		type: string;
+		value: string;
+		members?: Record<string, string>;
+		properties?: Record<string, unknown>;
+		kind?: string;
+		face?: import("$stores/cardDefs.svelte").KindFace;
+	}
+): boolean {
+	const members = card.members !== undefined && Object.keys(card.members).length > 0;
+	if (!sameValue(meta.members, members ? card.members : undefined)) return false;
+	const properties = card.properties !== undefined && Object.keys(card.properties).length > 0;
+	if (!sameValue(meta.properties, properties ? card.properties : undefined)) return false;
+	return (
+		meta.type === card.type &&
+		meta.value === card.value &&
+		meta.kind === card.kind &&
+		meta.face === card.face
+	);
+}
+
+/** Per-card change counters. A writer bumps only the category it changed, so a
+ *  render handle recomputes only the snapshot whose input moved. */
+export interface CardRevisions {
+	/** Position, orientation and size. */
+	pose: number;
+	/** Card identity and the face inputs. */
+	card: number;
+	/** Hover, shadow, highlight and the other visual extras. */
+	decoration: number;
+	/** Lift, push, drag and hover-spin values driven per frame. */
+	interaction: number;
+}
+
+export type CardRevisionCategory = keyof CardRevisions;
+
 export interface FlightHandle {
 	id: string;
 	pose: FlightPose;
 	card: CardMeta;
 	decoration?: CardDecoration;
+	revisions: CardRevisions;
+	actions: CardActions;
 }
 
 interface PendingBatch {
@@ -183,7 +223,10 @@ export class CardRegistry {
 	}
 
 	#cardMeta = new Map<string, CardMeta>();
+	#cardMetaCache = new Map<string, CardMeta>();
+	#actions = new Map<string, CardActions>();
 	#poses = new Map<string, FlightPose>();
+	#revisions = new Map<string, CardRevisions>();
 	#poseProviders = new Map<string, () => [number, number, number]>();
 	#inTransitIds = new SvelteSet<string>();
 	#flightHandles = new Map<string, FlightHandle>();
@@ -197,6 +240,9 @@ export class CardRegistry {
 	/** The normalized handles for the beat currently playing, so skipCurrent
 	 *  can call each step's skip() before advancing. */
 	#currentStepHandles: EffectHandle[] = [];
+	/** Every target the playing beat writes, so a fast-forward can bump each
+	 *  one: GSAP's suppressEvents drops every onUpdate the tweens carry. */
+	#currentStepTargets: string[] = [];
 	/** The per-beat watchdog timer for the currently-playing blocking beat, or
 	 *  null when nothing is armed. Cleared in finishBeat and on a setup throw. */
 	#watchdogTimer: ReturnType<typeof setTimeout> | null = null;
@@ -219,12 +265,115 @@ export class CardRegistry {
 	 *  within its enqueue() batch as it completes (naturally or via skip). */
 	onBeatComplete: ((index: number) => void) | null = null;
 
-	registerCardMeta(cardId: string, card: CardMeta): void {
+	/** The live handle for a card id, for an owner or a test that needs its
+	 *  revision counters and cached decoration. */
+	handleFor(cardId: string): FlightHandle | undefined {
+		return this.#flightHandles.get(cardId);
+	}
+
+	/**
+	 * @brief Narrows a store card to flight metadata, reusing the object this
+	 * registry already holds for that id while the values are unchanged.
+	 *
+	 * Owners rebuild their metadata from a fresh snapshot on every layout run;
+	 * handing back the same object keeps the card's render handle — and the
+	 * face inputs downstream of it — from seeing a change that is not one.
+	 */
+	cardMetaFor(
+		cardId: string,
+		card: {
+			type: string;
+			value: string;
+			members?: Record<string, string>;
+			properties?: Record<string, unknown>;
+			kind?: string;
+			face?: import("$stores/cardDefs.svelte").KindFace;
+		}
+	): CardMeta {
+		const previous = this.#cardMetaCache.get(cardId);
+		if (previous !== undefined && matchesCardMeta(previous, card)) return previous;
+		const next = cardMetaFrom(card);
+		this.#cardMetaCache.set(cardId, next);
+		return next;
+	}
+
+	/** The one gesture bundle for a card id. Built on first use, so the card
+	 *  mesh receives the same function identities for as long as it exists. */
+	#actionsFor(cardId: string): CardActions {
+		let actions = this.#actions.get(cardId);
+		if (!actions) {
+			actions = createCardActions(this, cardId);
+			this.#actions.set(cardId, actions);
+		}
+		return actions;
+	}
+
+	/** Creates the per-card revision record on first use. Reactive, so a render
+	 *  handle can key its snapshots on it. */
+	#revisionsFor(cardId: string): CardRevisions {
+		let revisions = this.#revisions.get(cardId);
+		if (!revisions) {
+			const created = $state<CardRevisions>({ pose: 0, card: 0, decoration: 0, interaction: 0 });
+			revisions = created;
+			this.#revisions.set(cardId, created);
+		}
+		return revisions;
+	}
+
+	/** Counts one change in `category` for `cardId`. A render handle keys its
+	 *  snapshot for that category on the counter. */
+	#bump(cardId: string, category: CardRevisionCategory): void {
+		// INFO: `card` has a production reader (a card's identity derive); the
+		//       other three exist only for the flush probe, so they are not
+		//       written while it is off.
+		if (category !== "card" && !flushProbeEnabled()) return;
+		// INFO: the increment reads and writes $state; called from a tracked
+		//       effect it would subscribe that effect to its own counter.
+		untrack(() => {
+			const revisions = this.#revisions.get(cardId);
+			if (revisions) revisions[category] += 1;
+		});
+	}
+
+	/** Builds the one render handle for a card id and appends it to the draw
+	 *  order. Callers hold #poses and #cardMeta already. */
+	#createHandle(cardId: string, pose: FlightPose): FlightHandle {
+		const meta = this.#cardMeta.get(cardId) ?? {
+			type: "wild",
+			value: "0",
+			members: {},
+			properties: {}
+		};
+		const handle: FlightHandle = $state({
+			id: cardId,
+			pose,
+			card: meta,
+			decoration: this.#decorations.get(cardId),
+			revisions: this.#revisionsFor(cardId),
+			actions: this.#actionsFor(cardId)
+		});
+		this.#flightHandles.set(cardId, handle);
+		this.activeFlights.push(handle);
+		return handle;
+	}
+
+	/**
+	 * @brief Writes the card metadata only when it really changed.
+	 *
+	 * `ensureEntry` runs on every owner layout, and the meta is rebuilt from a
+	 * fresh snapshot each time; an unconditional write replaced the handle's
+	 * card object and made every card on the board re-render.
+	 */
+	#setCardMeta(cardId: string, card: CardMeta): void {
+		if (sameValue(this.#cardMeta.get(cardId), card)) return;
 		this.#cardMeta.set(cardId, card);
 		const handle = this.#flightHandles.get(cardId);
-		if (handle) {
-			handle.card = card;
-		}
+		if (handle) handle.card = card;
+		this.#bump(cardId, "card");
+	}
+
+	registerCardMeta(cardId: string, card: CardMeta): void {
+		this.#setCardMeta(cardId, card);
 	}
 
 	/**
@@ -245,11 +394,7 @@ export class CardRegistry {
 			members: { ...members },
 			properties: { ...properties }
 		};
-		this.#cardMeta.set(cardId, updated);
-		const handle = this.#flightHandles.get(cardId);
-		if (handle) {
-			handle.card = updated;
-		}
+		this.#setCardMeta(cardId, updated);
 	}
 
 	/** Pre-seeds a card's flight pose before it is first requested via
@@ -273,14 +418,55 @@ export class CardRegistry {
 		return untrack(() => {
 			const existing = this.#poses.get(cardId);
 			if (existing) {
-				Object.assign(existing, pose);
+				this.setPose(cardId, pose as Partial<FlightPose>);
 				return existing;
 			}
 			const fullPose = createDefaultFlightPose(pose);
 			const reactivePose = $state(fullPose);
 			this.#poses.set(cardId, reactivePose);
+			this.#revisionsFor(cardId);
 			return reactivePose;
 		});
+	}
+
+	/**
+	 * @brief Writes pose fields that really changed, then bumps the revision of
+	 * the category they belong to.
+	 *
+	 * Owners and their tweens publish through here so an unchanged layout
+	 * leaves every revision alone. Lift, push, drag and hover-spin are
+	 * interaction values rather than position: a hover must not re-solve a
+	 * card's pose.
+	 */
+	setPose(cardId: string, patch: Partial<FlightPose>): void {
+		const pose = this.#poses.get(cardId);
+		if (!pose) return;
+		let poseChanged = false;
+		let interactionChanged = false;
+		untrack(() => {
+			for (const [key, value] of Object.entries(patch) as [
+				keyof FlightPose,
+				FlightPose[keyof FlightPose]
+			][]) {
+				if ((pose as unknown as Record<string, unknown>)[key] === value) continue;
+				(pose as unknown as Record<string, unknown>)[key] = value;
+				if (key === "liftT" || key === "pushX" || key === "dragT" || key === "hoverSpinDeg") {
+					interactionChanged = true;
+				} else {
+					poseChanged = true;
+				}
+			}
+		});
+		if (poseChanged) this.#bump(cardId, "pose");
+		if (interactionChanged) this.#bump(cardId, "interaction");
+	}
+
+	/** Marks a value the caller wrote straight onto the live pose object (a
+	 *  GSAP tween, a renderer's `set`) so the card counts as a run. Position
+	 *  and orientation default to `pose`; the interaction values (lift, push,
+	 *  drag, hover spin) name their own category. */
+	bumpPose(cardId: string, category: CardRevisionCategory = "pose"): void {
+		this.#bump(cardId, category);
 	}
 
 	/** Registers (or clears, passing null) the pure function an owner
@@ -347,10 +533,7 @@ export class CardRegistry {
 			const pose = this.#poses.get(cardId);
 			if (!provider || !pose) return;
 			const [x, y, z] = provider();
-			pose.x = x;
-			pose.y = y;
-			pose.z = z;
-			pose.dragT = 0;
+			this.setPose(cardId, { x, y, z, dragT: 0 });
 		});
 	}
 
@@ -364,24 +547,10 @@ export class CardRegistry {
 				const reactivePose = $state({ ...initialPose });
 				pose = reactivePose;
 				this.#poses.set(cardId, pose);
+				this.#revisionsFor(cardId);
 			}
-			if (card) this.#cardMeta.set(cardId, card);
-			let handle = this.#flightHandles.get(cardId);
-			if (!handle) {
-				const meta = this.#cardMeta.get(cardId) ?? {
-					type: "wild",
-					value: "0",
-					members: {},
-					properties: {}
-				};
-				const dec = this.#decorations.get(cardId);
-				const newHandle: FlightHandle = $state({ id: cardId, pose, card: meta, decoration: dec });
-				handle = newHandle;
-				this.#flightHandles.set(cardId, newHandle);
-				this.activeFlights.push(newHandle);
-			} else if (card && !sameValue(handle.card, card)) {
-				handle.card = card;
-			}
+			if (card) this.#setCardMeta(cardId, card);
+			if (!this.#flightHandles.get(cardId)) this.#createHandle(cardId, pose);
 			return pose;
 		});
 	}
@@ -395,11 +564,13 @@ export class CardRegistry {
 			const previous = this.#decorations.get(cardId);
 			const merged = decoration ? { ...previous, ...decoration } : undefined;
 			if (sameValue(previous, merged)) return;
+			bumpFlush("decorationWrites");
 			this.#decorations.set(cardId, merged);
 			const handle = this.#flightHandles.get(cardId);
 			if (handle) {
 				handle.decoration = merged;
 			}
+			this.#bump(cardId, "decoration");
 		});
 	}
 
@@ -407,11 +578,13 @@ export class CardRegistry {
 	 *  decorations from merging into flights. */
 	clearDecoration(cardId: string): void {
 		untrack(() => {
+			if (this.#decorations.get(cardId) === undefined) return;
 			this.#decorations.delete(cardId);
 			const handle = this.#flightHandles.get(cardId);
 			if (handle) {
 				handle.decoration = undefined;
 			}
+			this.#bump(cardId, "decoration");
 		});
 	}
 
@@ -434,9 +607,21 @@ export class CardRegistry {
 				const isHovered = Boolean(decoration?.hovered);
 				const wasHovered = Boolean(this.#prevHoveredMap.get(cardId));
 
-				if (pose.liftT === undefined) pose.liftT = 0;
-				if (pose.pushX === undefined) pose.pushX = 0;
-				if (pose.hoverSpinDeg === undefined) pose.hoverSpinDeg = 0;
+				// INFO: compared inline, not through setPose — this runs for every
+				//       card every frame and a patch object per card per frame is
+				//       the cost the flush is trying to remove. Only the one-time
+				//       default write is reported, because it changes a value.
+				if (
+					pose.liftT === undefined ||
+					pose.pushX === undefined ||
+					pose.hoverSpinDeg === undefined
+				) {
+					this.setPose(cardId, {
+						liftT: pose.liftT ?? 0,
+						pushX: pose.pushX ?? 0,
+						hoverSpinDeg: pose.hoverSpinDeg ?? 0
+					});
+				}
 
 				if (isHovered !== wasHovered) {
 					this.#prevHoveredMap.set(cardId, isHovered);
@@ -444,13 +629,14 @@ export class CardRegistry {
 						if (decoration?.instant) {
 							this.#liftTweens.get(cardId)?.kill();
 							this.#liftTweens.delete(cardId);
-							pose.liftT = 1;
+							this.setPose(cardId, { liftT: 1 });
 						} else {
 							this.#liftTweens.get(cardId)?.kill();
 							const tween = gsap.to(pose, {
 								liftT: 1,
 								duration: 0.15,
 								ease: "back.out",
+								onUpdate: () => this.#bump(cardId, "interaction"),
 								onComplete: () => {
 									if (this.#liftTweens.get(cardId) === tween) {
 										this.#liftTweens.delete(cardId);
@@ -464,16 +650,16 @@ export class CardRegistry {
 						if (decoration?.instant) {
 							this.#liftTweens.get(cardId)?.kill();
 							this.#liftTweens.delete(cardId);
-							pose.liftT = 0;
+							this.setPose(cardId, { liftT: 0, hoverSpinDeg: 0 });
 							this.#punchTimelines.get(cardId)?.kill();
 							this.#punchTimelines.delete(cardId);
-							pose.hoverSpinDeg = 0;
 						} else {
 							this.#liftTweens.get(cardId)?.kill();
 							const tween = gsap.to(pose, {
 								liftT: 0,
 								duration: 0.15,
 								ease: "power2.out",
+								onUpdate: () => this.#bump(cardId, "interaction"),
 								onComplete: () => {
 									if (this.#liftTweens.get(cardId) === tween) {
 										this.#liftTweens.delete(cardId);
@@ -486,17 +672,19 @@ export class CardRegistry {
 				} else if (decoration?.instant) {
 					this.#liftTweens.get(cardId)?.kill();
 					this.#liftTweens.delete(cardId);
-					pose.liftT = isHovered ? 1 : 0;
+					this.setPose(cardId, { liftT: isHovered ? 1 : 0 });
 				}
 
 				const targetPushX = decoration?.pushX ?? 0;
 				const currentPushX = pose.pushX ?? 0;
 				if (decoration?.instant) {
-					pose.pushX = targetPushX;
+					this.setPose(cardId, { pushX: targetPushX });
 				} else if (currentPushX !== targetPushX) {
 					const t = Math.min(1, deltaS <= 0 ? 0 : deltaS / 0.1);
 					const nextPushX = currentPushX + (targetPushX - currentPushX) * t;
-					pose.pushX = Math.abs(targetPushX - nextPushX) < 1e-4 ? targetPushX : nextPushX;
+					this.setPose(cardId, {
+						pushX: Math.abs(targetPushX - nextPushX) < 1e-4 ? targetPushX : nextPushX
+					});
 				}
 			}
 		});
@@ -507,18 +695,20 @@ export class CardRegistry {
 		untrack(() => {
 			const pose = this.#poses.get(cardId);
 			if (!pose) return;
-			if (pose.hoverSpinDeg === undefined) pose.hoverSpinDeg = 0;
+			this.setPose(cardId, { hoverSpinDeg: pose.hoverSpinDeg ?? 0 });
 			this.#punchTimelines.get(cardId)?.kill();
 			const tl = gsap.timeline();
 			tl.to(pose, {
 				hoverSpinDeg: angleDeg,
 				duration: 0.075,
-				ease: "power2.out"
+				ease: "power2.out",
+				onUpdate: () => this.#bump(cardId, "interaction")
 			});
 			tl.to(pose, {
 				hoverSpinDeg: 0,
 				duration: 0.075,
-				ease: "elastic.out"
+				ease: "elastic.out",
+				onUpdate: () => this.#bump(cardId, "interaction")
 			});
 			tl.eventCallback("onComplete", () => {
 				if (this.#punchTimelines.get(cardId) === tl) {
@@ -644,6 +834,9 @@ export class CardRegistry {
 					err
 				);
 			}
+			// INFO: the fast-forward applied every write above with callbacks
+			//       suppressed, so the beat's targets are reported here instead.
+			for (const target of this.#currentStepTargets) this.bumpPose(target);
 			finish?.();
 		} finally {
 			this.#fastForwardDepth--;
@@ -781,23 +974,13 @@ export class CardRegistry {
 						const reactivePose = $state({ ...startPose });
 						pose = reactivePose;
 						this.#poses.set(cardId, pose);
+						this.#revisionsFor(cardId);
 					}
-					let handle = this.#flightHandles.get(cardId);
-					if (!handle) {
-						const meta = this.#cardMeta.get(cardId) ?? { type: "wild", value: "0" };
-						const dec = this.#decorations.get(cardId);
-						const newHandle: FlightHandle = $state({
-							id: cardId,
-							pose,
-							card: meta,
-							decoration: dec
-						});
-						this.#flightHandles.set(cardId, newHandle);
-						this.activeFlights.push(newHandle);
-					}
+					if (!this.#flightHandles.get(cardId)) this.#createHandle(cardId, pose);
 					return pose;
 				},
 				resolveAnchor: batch.resolveAnchor,
+				bumpPose: (cardId) => this.bumpPose(cardId),
 				fastForwarding: this.#fastForwardDepth > 0,
 				hitStop: (durationMs, timeScale) => this.#beginHitStop(timeline, durationMs, timeScale),
 				entityRuntime: this.#entityRuntime
@@ -835,6 +1018,7 @@ export class CardRegistry {
 			if (hasBlocking) {
 				this.#currentTimeline = timeline;
 				this.#currentStepHandles = stepHandles;
+				this.#currentStepTargets = beat.map((step) => step.target);
 			}
 
 			// GSAP's suppressEvents (passed by skipCurrent's progress(1, true)) suppresses
@@ -906,6 +1090,7 @@ export class CardRegistry {
 				this.#currentTimeline = null;
 				this.#finishCurrentBeat = null;
 				this.#currentStepHandles = [];
+				this.#currentStepTargets = [];
 				this.#playBatch(batch, beatIndex + 1);
 			};
 
@@ -953,6 +1138,7 @@ export class CardRegistry {
 			this.#currentTimeline = null;
 			this.#finishCurrentBeat = null;
 			this.#currentStepHandles = [];
+			this.#currentStepTargets = [];
 			this.#playBatch(batch, beatIndex + 1);
 		}
 	}
@@ -960,6 +1146,10 @@ export class CardRegistry {
 	#retireFlight(cardId: string): void {
 		this.#poses.delete(cardId);
 		this.#cardMeta.delete(cardId);
+		this.#cardMetaCache.delete(cardId);
+		this.#actions.get(cardId)?.dispose();
+		this.#actions.delete(cardId);
+		this.#revisions.delete(cardId);
 		this.#flightHandles.delete(cardId);
 		this.#prevHoveredMap.delete(cardId);
 		this.#liftTweens.get(cardId)?.kill();

@@ -9,9 +9,9 @@
  * cut, covered by storeSpectator's full-screen darken/fade, so the board simply
  * changes shape under the black. The spin state below (`phase`,
  * `boardRotationY`, `inheritProgress`, `transition`) is retained as a frozen
- * identity so the render layer (Scene3D's table group, AllCards3D's table-bound
- * pose fold, baseBeats' anchors) keeps a single, always-zero source of board
- * rotation instead of each re-deriving "no rotation" independently.
+ * identity so the render layer (Scene3D's table group, baseBeats' anchors)
+ * keeps a single, always-zero source of board rotation instead of each
+ * re-deriving "no rotation" independently.
  */
 
 /** @deprecated The spin is gone; kept so existing consumers/tests still type. */
@@ -47,8 +47,8 @@ class StoreTableSpin {
 	targetPov = $state<string | null>(null);
 	/** Always "idle" — no spin phases exist any more. */
 	phase = $state<SpinPhase>("idle");
-	/** Always 0 — the board is never rotated. Read by the pose fold/anchor
-	 *  resolvers so a canonical, unrotated frame is still published. */
+	/** Always 0 — the board is never rotated. Read by the table group and the
+	 *  anchor resolvers so a canonical, unrotated frame is still published. */
 	boardRotationY = $state(0);
 	/** Always 1 — no morph to blend. */
 	inheritProgress = $state(1);

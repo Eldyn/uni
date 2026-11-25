@@ -61,7 +61,7 @@ async function mountBoard() {
 	for (let i = 0; i < IDENTICAL_CARDS; i++) {
 		const meta = { type: "blue", value: "4", members: {}, properties: {} };
 		poses.push(registry.ensureEntry(String(i + 1), createDefaultFlightPose({ x: 0.02 * i }), meta));
-		registry.setDecoration(String(i + 1), { tableBound: true });
+		registry.setDecoration(String(i + 1), { opacity: 1 });
 	}
 	render(CardsSceneRoot, {
 		context: new Map<unknown, unknown>([[CARD_REGISTRY_KEY, registry]]),

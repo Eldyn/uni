@@ -316,6 +316,8 @@
 	// it carries art, stack the layer planes around the art instead of the
 	// single baked composite. A composition with no winning contribution
 	// keeps the existing resolution path byte-for-byte.
+	// The plan is a pure function of the composed face and the resolved face, so
+	// it is keyed on the `card` object and reused for every pose-only frame.
 	let facePlan = $derived.by(() => {
 		if (composedFace && composedFace.layers.length > 0) return composedFace.face;
 		return resolveFace(resolvedFace as ResolvedFace | undefined, storePresentation.tier);

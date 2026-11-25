@@ -51,16 +51,6 @@ export function rotateBoardPose(
 }
 
 /**
- * Rotates a card's own in-plane spin by the board yaw. A card rendered on the
- * rotating table must turn WITH it, or every card would stay facing the same
- * screen direction while its position orbits — the "cards slide around a static
- * picture" artifact this whole module exists to avoid.
- */
-export function rotateBoardSpinDeg(spinDeg: number, yaw: number): number {
-	return spinDeg + (yaw * 180) / Math.PI;
-}
-
-/**
  * The starting yaw for a spin that brings `from` around to the bottom pivot.
  * `spinAngleBetween`'s replacement after the orbital model was removed: the
  * whole table turns by the incoming seat's bearing so that seat's own world

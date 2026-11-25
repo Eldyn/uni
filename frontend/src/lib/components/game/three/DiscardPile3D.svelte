@@ -17,7 +17,8 @@
 		type DiscardEntry
 	} from "../layout/discardPile";
 	import { heldCardIds, resolvePovPlayer } from "../layout/spectatorPov";
-	import { useCardRegistry, cardMetaFrom } from "../animation/cardRegistry.svelte";
+	import { useCardRegistry } from "../animation/cardRegistry.svelte";
+	import { bumpFlush } from "../animation/flushProbe";
 	import { useCardBus } from "../card-bus.svelte";
 	import { loadTexture } from "./textures";
 	import { CARD_WIDTH, CARD_HEIGHT } from "./units";
@@ -120,17 +121,50 @@
 	//       id back since the pile owned it — a stale list would delete the
 	//       hand's entry.
 	let registeredIds = new Set<string>();
+	// The probe counts a real pile solve, never the run that built it.
+	let layoutArmed = false;
+	// INFO: a pile card's decoration moves only with the silhouette, the stack
+	//       step and the armed halo, so it is published per signature.
+	const decorationSignatures = new Map<string, string>();
+	// INFO: the loop re-derives every card's metadata and provider. A reconnect
+	//       rebuilds the history and the placement objects with the same values,
+	//       so the loop is gated on what it actually reads; a repeated history
+	//       then does nothing at all.
+	let lastPileKey = "";
+	let lastPilePlacement: BoardPlacement | null = null;
+	let lastPileShadow: import("three").Texture | null = null;
 	$effect(() => {
 		if (storeMatchIntro.discardHidden) {
 			for (const id of registeredIds) cardRegistry.removeEntry(id);
 			registeredIds = new Set();
+			decorationSignatures.clear();
+			// INFO: the gate below compares against the last shown history, so a
+			//       show with the same history would look like "nothing to do".
+			lastPileKey = "";
+			lastPilePlacement = null;
+			lastPileShadow = null;
 			return;
 		}
+		const pileKey =
+			pileHistory
+				.map(
+					(entry) =>
+						`${entry.card.id}:${entry.seq}:${entry.rotationDeg}:${entry.jitter[0]}:${entry.jitter[1]}:${entry.wildColor ?? ""}`
+				)
+				.join(",") + `|${scale}|${dropArmed ? 1 : 0}|${topIndex}`;
+		const shadowChanged = lastPileShadow !== shadowTexture;
+		if (pileKey === lastPileKey && lastPilePlacement === placement && !shadowChanged) return;
+		lastPileKey = pileKey;
+		lastPilePlacement = placement;
+		lastPileShadow = shadowTexture;
+		if (layoutArmed) bumpFlush("layoutRuns");
 		const currentIds = new Set<string>();
 		for (const [i, entry] of pileHistory.entries()) {
 			const idString = String(entry.card.id);
 			currentIds.add(idString);
 			const offset = discardCardOffset(placement.discardX, placement.discardZ, entry, scale);
+			const base = cardRegistry.cardMetaFor(idString, storeGame.withCardState(entry.card));
+			const meta = entry.wildColor === undefined ? base : { ...base, wildColor: entry.wildColor };
 			const pose = cardRegistry.ensureEntry(
 				idString,
 				{
@@ -143,7 +177,7 @@
 					turned: false,
 					opacity: 1
 				},
-				{ ...cardMetaFrom(storeGame.withCardState(entry.card)), wildColor: entry.wildColor }
+				meta
 			);
 			cardRegistry.setPoseProvider(idString, () => {
 				const p = discardCardOffset(placement.discardX, placement.discardZ, entry, scale);
@@ -155,11 +189,17 @@
 			// Mirrors LocalHand3D/PlayerSeat3D; skipped mid-flight so a flight's
 			// own tween owns the scale.
 			if (!cardRegistry.isInTransit(idString)) {
-				pose.scale = scale;
+				cardRegistry.setPose(idString, { scale });
 			}
 			cardRegistry.applyIdlePoseIfNotInTransit(idString);
+			const signature = [
+				shadowTexture ? 1 : 0,
+				shadowDropY,
+				dropArmed && i === topIndex ? 1 : 0
+			].join("|");
+			if (decorationSignatures.get(idString) === signature) continue;
+			decorationSignatures.set(idString, signature);
 			cardRegistry.setDecoration(idString, {
-				tableBound: true,
 				shadow: shadowTexture
 					? {
 							texture: shadowTexture,
@@ -173,6 +213,13 @@
 			});
 		}
 		registeredIds = currentIds;
+		for (const id of decorationSignatures.keys()) {
+			if (!currentIds.has(id)) decorationSignatures.delete(id);
+		}
+	});
+
+	$effect(() => {
+		layoutArmed = true;
 	});
 </script>
 
