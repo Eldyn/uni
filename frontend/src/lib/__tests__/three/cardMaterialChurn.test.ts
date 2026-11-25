@@ -1,8 +1,19 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import type { Component } from "svelte";
-import { Material, Mesh, Scene, Texture, Vector4 } from "three";
+import {
+	BufferAttribute,
+	Material,
+	Mesh,
+	MeshBasicMaterial,
+	PerspectiveCamera,
+	PlaneGeometry,
+	Scene,
+	Texture,
+	Vector3
+} from "three";
 import RealThree from "./RealThree.svelte";
 import CardsSceneRoot from "./CardsSceneRoot.svelte";
+import SpriteSceneRoot from "./SpriteSceneRoot.svelte";
 import { setRealName, registerTask, clearTasks, runTasks } from "./realThree";
 
 vi.mock("@threlte/core", () => {
@@ -50,6 +61,7 @@ import { flushSync, tick } from "svelte";
 import { CardRegistry, CARD_REGISTRY_KEY } from "$components/game/animation/cardRegistry.svelte";
 import { createDefaultFlightPose, type FlightPose } from "$components/game/animation/renderContext";
 import { assetTextures } from "$components/game/three/assetTextures";
+import { storeAnimation } from "$stores/animation.svelte";
 import { cardMaterialLeaseCount } from "$components/game/three/cardMaterialStore.svelte";
 
 const IDENTICAL_CARDS = 40;
@@ -82,7 +94,13 @@ async function mountBoard(count = IDENTICAL_CARDS, cardFace?: { kind: string; la
 			properties: {},
 			...(cardFace ? { face: cardFace } : {})
 		};
-		poses.push(registry.ensureEntry(String(i + 1), createDefaultFlightPose({ x: 0.02 * i }), meta));
+		poses.push(
+			registry.ensureEntry(
+				String(i + 1),
+				createDefaultFlightPose({ x: 0.02 * i, z: 0.02 * i }),
+				meta
+			)
+		);
 		registry.setDecoration(String(i + 1), {
 			opacity: 1,
 			highlight: { color: "#ffe27a" }
@@ -94,7 +112,7 @@ async function mountBoard(count = IDENTICAL_CARDS, cardFace?: { kind: string; la
 	});
 	await settle();
 	runTasks();
-	return { scene, poses };
+	return { scene, poses, registry };
 }
 
 function drawn(scene: Scene): Mesh[] {
@@ -115,19 +133,70 @@ function rectOf(geometry: Mesh["geometry"], name: string): number[] {
 	return [attribute.getX(0), attribute.getY(0), attribute.getZ(0), attribute.getW(0)];
 }
 
-/** The renderer calls the material's `onBeforeRender` once per draw, before `setProgram`. */
-function uniformWritesPerFrame(scene: Scene): number {
-	const meshes = drawn(scene);
-	const write = vi.spyOn(Vector4.prototype, "set");
-	for (let frame = 0; frame < FRAMES; frame++) {
-		for (const mesh of meshes) {
-			const material = mesh.material as Material;
-			material.onBeforeRender({} as never, scene, {} as never, mesh.geometry, mesh, {} as never);
-		}
+interface DrawItem {
+	mesh: Mesh;
+	material: Material;
+	/** The render group's order, which the renderer stamps on the list item. A
+	 *  scene without render groups has one group at 0. */
+	groupOrder: number;
+	/** View-space depth: what three's two comparators sort on. */
+	z: number;
+}
+
+/** A camera off the card plane's normal, so the fixture's z spread reaches the
+ *  projected depth the transparent list sorts by. */
+function boardCamera(): PerspectiveCamera {
+	const camera = new PerspectiveCamera(50, 1, 0.1, 100);
+	camera.position.set(0.6, 1.4, 0.9);
+	camera.lookAt(0, 0, 0);
+	return camera;
+}
+
+/** three's own two lists: opaque sorted by groupOrder, renderOrder, material
+ *  id, view z and object id, then transparent by groupOrder, renderOrder, z
+ *  descending and object id. */
+function drawOrder(scene: Scene, camera: PerspectiveCamera): DrawItem[] {
+	scene.updateMatrixWorld(true);
+	camera.updateMatrixWorld();
+	camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+	const viewPoint = new Vector3();
+	const items: DrawItem[] = drawn(scene).map((mesh) => {
+		viewPoint.setFromMatrixPosition(mesh.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+		return {
+			mesh,
+			material: mesh.material as Material,
+			groupOrder: 0,
+			z: viewPoint.z
+		};
+	});
+	const opaque = items.filter((item) => !item.material.transparent);
+	const transparent = items.filter((item) => item.material.transparent);
+	opaque.sort(
+		(a, b) =>
+			a.groupOrder - b.groupOrder ||
+			a.mesh.renderOrder - b.mesh.renderOrder ||
+			a.material.id - b.material.id ||
+			a.z - b.z ||
+			a.mesh.id - b.mesh.id
+	);
+	transparent.sort(
+		(a, b) =>
+			a.groupOrder - b.groupOrder ||
+			a.mesh.renderOrder - b.mesh.renderOrder ||
+			b.z - a.z ||
+			a.mesh.id - b.mesh.id
+	);
+	return [...opaque, ...transparent];
+}
+
+/** How many times the bound material changes across one frame's draw list. */
+function idTransitionsPerFrame(scene: Scene): number {
+	const order = drawOrder(scene, boardCamera());
+	let transitions = 0;
+	for (let index = 1; index < order.length; index += 1) {
+		if (order[index].material.id !== order[index - 1].material.id) transitions += 1;
 	}
-	const writes = write.mock.calls.length / FRAMES;
-	write.mockRestore();
-	return writes;
+	return transitions;
 }
 
 describe("card material churn", () => {
@@ -136,15 +205,83 @@ describe("card material churn", () => {
 		clearTasks();
 	});
 
-	it("reports the material count and the per-frame uniform writes", async () => {
+	it("draws the fixture with at most four materials and six id transitions per frame", async () => {
 		const scene = await mountIdenticalCards();
-		const meshes = drawn(scene);
-		const materials = new Set(meshes.map((mesh) => mesh.material));
-		const writes = uniformWritesPerFrame(scene);
+		const materials = new Set(drawn(scene).map((mesh) => mesh.material));
+		const transitions = idTransitionsPerFrame(scene);
 		console.info(
-			`CHURN cards=${IDENTICAL_CARDS} meshes=${meshes.length} materials=${materials.size} writesPerFrame=${writes}`
+			`CHURN cards=${IDENTICAL_CARDS} meshes=${drawn(scene).length} materials=${materials.size} idTransitionsPerFrame=${transitions}`
 		);
-		expect(materials.size).toBeGreaterThan(0);
+		expect(materials.size).toBeLessThanOrEqual(4);
+		expect(transitions).toBeLessThanOrEqual(6);
+	});
+
+	it("orders the transparent list by the projected depth, not the world z", async () => {
+		const camera = boardCamera();
+		const scene = new Scene();
+		const material = new MeshBasicMaterial({ transparent: true });
+		const far = new Mesh(new PlaneGeometry(), material);
+		far.position.x = -0.6;
+		const near = new Mesh(new PlaneGeometry(), material);
+		near.position.x = 0.6;
+		scene.add(far, near);
+
+		const order = drawOrder(scene, camera).filter((item) => item.material.transparent);
+		expect(order.map((item) => item.mesh)).toEqual([near, far]);
+	});
+
+	it("gives the fixture cards a depth spread the transparent list sorts on", async () => {
+		const scene = await mountIdenticalCards();
+		const transparent = drawOrder(scene, boardCamera()).filter((item) => item.material.transparent);
+		const depths = transparent.map((item) => item.z);
+		expect(new Set(depths).size).toBeGreaterThan(1);
+		for (let index = 1; index < transparent.length; index += 1) {
+			const previous = transparent[index - 1];
+			const current = transparent[index];
+			if (previous.mesh.renderOrder !== current.mesh.renderOrder) continue;
+			expect(previous.z).toBeGreaterThanOrEqual(current.z - 1e-9);
+		}
+	});
+
+	it("counts one id transition per material change in the draw order", async () => {
+		const shared = new MeshBasicMaterial();
+		const sharedScene = new Scene();
+		for (let i = 0; i < 4; i += 1) {
+			const mesh = new Mesh(new PlaneGeometry(), shared);
+			mesh.position.x = i;
+			sharedScene.add(mesh);
+		}
+		expect(idTransitionsPerFrame(sharedScene)).toBe(0);
+
+		const ownMaterials = new Scene();
+		for (let i = 0; i < 4; i += 1) {
+			const mesh = new Mesh(new PlaneGeometry(), new MeshBasicMaterial());
+			mesh.position.x = i;
+			ownMaterials.add(mesh);
+		}
+		expect(idTransitionsPerFrame(ownMaterials)).toBe(3);
+	});
+
+	it("keeps per-card rect, colour and glint buffers while the material stays shared", async () => {
+		const { scene, registry } = await mountBoard(2);
+		const faces = faceMeshes(scene);
+		expect(faces.length).toBe(2);
+		storeAnimation.enabled = true;
+		registry.setDecoration("1", { tableBound: true, dimmed: true, glint: true });
+		await settle();
+		runTasks(0.5);
+		await settle();
+
+		const [dimmed, plain] = faces;
+		expect(dimmed.material).toBe(plain.material);
+		const colour = (mesh: Mesh) => mesh.geometry.getAttribute("color");
+		expect(colour(dimmed)).not.toBe(colour(plain));
+		expect(colour(dimmed).getX(0)).toBeLessThan(colour(plain).getX(0));
+		expect(dimmed.geometry.getAttribute("aGlint").getX(0)).toBe(1);
+		expect(plain.geometry.getAttribute("aGlint").getX(0)).toBe(0);
+		const rect = (mesh: Mesh) => mesh.geometry.getAttribute("aUvRectFront");
+		expect(rect(dimmed)).not.toBe(rect(plain));
+		expect(rectOf(dimmed.geometry, "aUvRectFront")).toEqual(rectOf(plain.geometry, "aUvRectFront"));
 	});
 
 	it("keeps the face rect attributes current when the card turns", async () => {
@@ -183,9 +320,50 @@ describe("card material churn", () => {
 		expect(new Set(artMeshes.map((mesh) => mesh.material)).size).toBe(1);
 	});
 
-	it("writes no uniforms while drawing a card that did not change", async () => {
-		const scene = await mountIdenticalCards();
-		expect(uniformWritesPerFrame(scene)).toBe(0);
+	it("shares one layer material per slot across two cards and another material per slot", async () => {
+		const { scene } = await mountBoard(2, EMOJI_FACE);
+		const layers = drawn(scene).filter((mesh) => mesh.geometry.userData.cardBaseUv !== undefined);
+		expect(layers.length).toBe(6);
+
+		const materials = layers.map((mesh) => mesh.material);
+		for (let slot = 0; slot < 3; slot += 1) {
+			expect(materials[slot + 3]).toBe(materials[slot]);
+		}
+		expect(new Set(materials).size).toBe(3);
+		expect(new Set(layers.map((mesh) => mesh.position.z)).size).toBe(3);
+	});
+
+	it("shares one sprite material per texture and keeps each plane's tint in its own buffer", async () => {
+		const scene = new Scene();
+		const texture = new Texture();
+		render(SpriteSceneRoot, { props: { scene, texture } });
+		await settle();
+
+		const planes = drawn(scene);
+		expect(planes.length).toBe(2);
+		expect(planes[0].material).toBe(planes[1].material);
+
+		const colour = (mesh: Mesh) => mesh.geometry.getAttribute("color");
+		expect(colour(planes[0])).not.toBe(colour(planes[1]));
+		expect(colour(planes[0]).getW(0)).toBeCloseTo(0.5);
+		expect(colour(planes[1]).getW(0)).toBeCloseTo(0.25);
+		expect(colour(planes[0]).getX(0)).not.toBeCloseTo(colour(planes[1]).getX(0));
+	});
+
+	it("writes no geometry attribute while an unchanged card draws", async () => {
+		const write = vi.spyOn(BufferAttribute.prototype, "needsUpdate", "set");
+		try {
+			await mountIdenticalCards();
+			expect(write.mock.calls.length).toBeGreaterThan(0);
+			write.mockClear();
+			for (let frame = 0; frame < FRAMES; frame++) {
+				runTasks();
+				await settle();
+			}
+			expect(write.mock.calls.length).toBe(0);
+		} finally {
+			write.mockRestore();
+		}
 	});
 
 	it("leaves no live lease behind when the cards unmount", async () => {
