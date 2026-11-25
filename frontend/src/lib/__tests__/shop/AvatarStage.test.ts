@@ -26,7 +26,10 @@ vi.mock("@threlte/core", () => ({
 	useThrelte: () => ({ invalidate })
 }));
 
-vi.mock("$components/game/three/avatarTexture", () => ({ loadAvatarTexture }));
+vi.mock("$components/game/three/avatarTexture", async (importOriginal) => ({
+	...(await importOriginal<typeof import("$components/game/three/avatarTexture")>()),
+	loadAvatarTexture
+}));
 
 // The fallback Avatar must not start a real bake in jsdom.
 vi.mock("$lib/avatar/useBakedAvatar.svelte", () => ({
