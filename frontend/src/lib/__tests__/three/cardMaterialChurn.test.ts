@@ -28,10 +28,22 @@ vi.mock("@threlte/core", () => {
 	};
 });
 
-vi.mock("$components/game/three/textures", () => ({
-	loadTexture: vi.fn(() => Promise.resolve(new Texture())),
-	loadSilhouette: vi.fn(() => Promise.resolve(new Texture()))
-}));
+vi.mock("$components/game/three/textures", () => {
+	// `loadSilhouette` caches by URL, so every card shares one silhouette
+	// texture. Two calls must not hand back two textures.
+	const silhouettes = new Map<string, Texture>();
+	return {
+		loadTexture: vi.fn(() => Promise.resolve(new Texture())),
+		loadSilhouette: vi.fn((url: string) => {
+			let texture = silhouettes.get(url);
+			if (texture === undefined) {
+				texture = new Texture();
+				silhouettes.set(url, texture);
+			}
+			return Promise.resolve(texture);
+		})
+	};
+});
 
 import { render, cleanup } from "@testing-library/svelte";
 import { flushSync, tick } from "svelte";
@@ -61,7 +73,10 @@ async function mountBoard() {
 	for (let i = 0; i < IDENTICAL_CARDS; i++) {
 		const meta = { type: "blue", value: "4", members: {}, properties: {} };
 		poses.push(registry.ensureEntry(String(i + 1), createDefaultFlightPose({ x: 0.02 * i }), meta));
-		registry.setDecoration(String(i + 1), { opacity: 1 });
+		registry.setDecoration(String(i + 1), {
+			opacity: 1,
+			highlight: { color: "#ffe27a" }
+		});
 	}
 	render(CardsSceneRoot, {
 		context: new Map<unknown, unknown>([[CARD_REGISTRY_KEY, registry]]),
@@ -139,6 +154,15 @@ describe("card material churn", () => {
 		const faces = faceMeshes(scene);
 		expect(faces.length).toBe(IDENTICAL_CARDS);
 		expect(new Set(faces.map((mesh) => mesh.material)).size).toBe(1);
+	});
+
+	it("shares one shadow material and one rim material across identical cards", async () => {
+		const scene = await mountIdenticalCards();
+		const materials = new Set(drawn(scene).map((mesh) => mesh.material));
+		console.info(
+			`MATERIALS cards=${IDENTICAL_CARDS} meshes=${drawn(scene).length} count=${materials.size}`
+		);
+		expect(materials.size).toBe(3);
 	});
 
 	it("writes no uniforms while drawing a card that did not change", async () => {

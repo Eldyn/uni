@@ -724,6 +724,73 @@ varying vec2 vGlint;
 		ensureCardAttributes(geometry, { glint: true });
 		writeGlint(geometry, phase, strength);
 	});
+
+	// Shadow and rim draw the same silhouette through the same flags for every
+	// card, so each takes one shared variant and carries its own fade in `color`.
+	const BLACK = new Color(0, 0, 0);
+	const rimColor = new Color();
+	const shadowHold = new CardMaterialHold();
+	const rimHold = new CardMaterialHold();
+	let shadowMaterial = $state.raw<MeshBasicMaterial>();
+	let rimMaterial = $state.raw<MeshBasicMaterial>();
+	let shadowGeometry = $state<BufferGeometry>();
+	let rimGeometry = $state<BufferGeometry>();
+
+	$effect(() => {
+		const texture = shadow?.texture;
+		const depthTest = passesDepth;
+		if (!texture) {
+			shadowHold.release();
+			shadowMaterial = undefined;
+			return;
+		}
+		shadowMaterial = shadowHold.acquire("shadow", cardMaterialParts.shadow(depthTest, texture), {
+			map: texture,
+			transparent: true,
+			depthTest,
+			depthWrite: false
+		});
+	});
+
+	$effect(() => {
+		const geometry = shadowGeometry;
+		const shadowSpec = shadow;
+		const alpha = shadowSpec ? shadowSpec.opacity * (1 + 0.2 * dragT) * opacity : 1;
+		if (!geometry || !shadowSpec) return;
+		ensureCardAttributes(geometry);
+		writeVertexColor(geometry, BLACK, alpha);
+	});
+
+	$effect(() => {
+		const texture = highlightTexture;
+		const highlightSpec = highlight;
+		if (!texture || !highlightSpec) {
+			rimHold.release();
+			rimMaterial = undefined;
+			return;
+		}
+		rimMaterial = rimHold.acquire("rim", cardMaterialParts.rim(texture), {
+			map: texture,
+			transparent: true,
+			depthTest: true,
+			depthWrite: false
+		});
+	});
+
+	$effect(() => {
+		const geometry = rimGeometry;
+		const highlightSpec = highlight;
+		const alpha = highlightOpacity;
+		if (!geometry || !highlightSpec) return;
+		rimColor.set(highlightSpec.color ?? "#ffe27a");
+		ensureCardAttributes(geometry);
+		writeVertexColor(geometry, rimColor, alpha);
+	});
+
+	onDestroy(() => {
+		shadowHold.release();
+		rimHold.release();
+	});
 </script>
 
 <T.Group
@@ -747,17 +814,9 @@ varying vec2 vGlint;
 				rotation.z={spinRad}
 				scale={shadowScale}
 				renderOrder={renderOrder - 1}
+				material={shadowMaterial}
 			>
-				<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} />
-				<T.MeshBasicMaterial
-					map={shadow.texture}
-					color="#000000"
-					transparent
-					opacity={shadow.opacity * (1 + 0.2 * dragT) * opacity}
-					depthTest={passesDepth}
-					depthWrite={false}
-					toneMapped={false}
-				/>
+				<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} bind:ref={shadowGeometry} />
 			</T.Mesh>
 		{/if}
 		<T.Group
@@ -770,16 +829,9 @@ varying vec2 vGlint;
 					position.z={HIGHLIGHT_DROP_Z}
 					scale={1 + HIGHLIGHT_RIM_GROWTH}
 					renderOrder={renderOrder + 1}
+					material={rimMaterial}
 				>
-					<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} />
-					<T.MeshBasicMaterial
-						map={highlightTexture}
-						color={highlight.color ?? "#ffe27a"}
-						transparent
-						opacity={highlightOpacity}
-						depthWrite={false}
-						toneMapped={false}
-					/>
+					<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} bind:ref={rimGeometry} />
 				</T.Mesh>
 			{/if}
 			<T.Group rotation.z={valueFlipRad}>
