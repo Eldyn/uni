@@ -26,7 +26,8 @@ function makeFakeTexture() {
 	};
 }
 
-vi.mock("$components/game/three/avatarTexture", () => ({
+vi.mock("$components/game/three/avatarTexture", async (importOriginal) => ({
+	...(await importOriginal<typeof import("$components/game/three/avatarTexture")>()),
 	loadAvatarTexture: vi.fn(() => Promise.resolve(makeFakeTexture()))
 }));
 
