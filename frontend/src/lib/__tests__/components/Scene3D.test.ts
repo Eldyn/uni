@@ -40,6 +40,7 @@ vi.mock("./rendererWarmup", () => ({
 resetPreload();
 
 const rendererMock = vi.hoisted(() => ({ forceContextLoss: vi.fn() }));
+const sceneMock = vi.hoisted(() => ({ matrixAutoUpdate: true }));
 
 vi.mock("@threlte/core", () => ({
 	T: new Proxy(
@@ -49,7 +50,12 @@ vi.mock("@threlte/core", () => ({
 		}
 	),
 	useTask: vi.fn(),
-	useThrelte: () => ({ camera: { current: {} }, invalidate: vi.fn(), renderer: rendererMock })
+	useThrelte: () => ({
+		scene: sceneMock,
+		camera: { current: {} },
+		invalidate: vi.fn(),
+		renderer: rendererMock
+	})
 }));
 
 vi.mock("@threlte/extras", () => ({
@@ -172,6 +178,31 @@ describe("Scene3D card art preloading", () => {
 
 		await settleWarmup();
 		expect(readySpy).toHaveBeenCalledTimes(1);
+	});
+
+	it("stops three recomposing the scene root every frame, and gives it back on unmount", async () => {
+		const viewport = { width: 1200, height: 800, aspect: 1.5, orientation: "landscape" as const };
+
+		const { unmount } = render(Scene3D, {
+			props: {
+				mappedOpponents: [],
+				viewport,
+				geometry: computeSceneGeometry(viewport, 0),
+				colorFor: () => "#ff0000",
+				selectedId: null,
+				onSelectionChange: vi.fn(),
+				onPlay: vi.fn()
+			},
+			context: new Map<any, any>([
+				[CARD_BUS_KEY, new CardBus()],
+				[CARD_REGISTRY_KEY, new CardRegistry()]
+			])
+		});
+		await tick();
+		expect(sceneMock.matrixAutoUpdate).toBe(false);
+
+		unmount();
+		expect(sceneMock.matrixAutoUpdate).toBe(true);
 	});
 
 	it("does not emit match_client_ready when unmounted before preload resolves", async () => {

@@ -66,7 +66,7 @@ vi.mock("@threlte/core", () => ({
 	Canvas: MockThrelte,
 	T: new Proxy({}, { get: () => MockThrelte }),
 	useTask: vi.fn(),
-	useThrelte: () => ({ camera: { current: {} }, invalidate: vi.fn() })
+	useThrelte: () => ({ scene: {}, camera: { current: {} }, invalidate: vi.fn() })
 }));
 
 vi.mock("$components/game/three/Scene3D.svelte", async () => {

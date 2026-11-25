@@ -47,7 +47,14 @@
 <script lang="ts">
 	import { T, useTask } from "@threlte/core";
 	import { onDestroy, untrack } from "svelte";
-	import { Color, DoubleSide, type MeshBasicMaterial, type ShaderMaterial } from "three";
+	import {
+		Color,
+		DoubleSide,
+		type MeshBasicMaterial,
+		type Object3D,
+		type ShaderMaterial
+	} from "three";
+	import { freezeMatrix } from "./staticMatrix";
 	import type { Card, CardType } from "$stores/game.svelte";
 	import { loadSilhouette } from "./textures";
 	import { CARD_HOVER_LIFT, CARD_HOVER_SCALE, computeValueFlipRad } from "./units";
@@ -574,6 +581,41 @@
 
 	let highlightTexture = $state<import("three").Texture | null>(null);
 
+	// INFO: every object of this card has `matrixAutoUpdate` off, so three skips
+	//       the per-frame compose and world multiply for a card that is not
+	//       moving. Each value that feeds a position, rotation or scale below —
+	//       or adds or drops an object — must be read in this effect, else that
+	//       object keeps a stale matrix.
+	let cardRoot = $state<Object3D>();
+	let matricesStale = true;
+	$effect(() => {
+		void [
+			cardRoot,
+			animatedPosition,
+			animatedScale,
+			spinRad,
+			flipRad,
+			flipAxis,
+			valueFlipRad,
+			shadow,
+			shadowPosition,
+			shadowScale,
+			highlight,
+			highlightTexture,
+			facePlan,
+			artScale,
+			turned,
+			shaderMaterial,
+			spritePlanes
+		];
+		matricesStale = true;
+	});
+	useTask(() => {
+		if (!matricesStale || !cardRoot) return;
+		matricesStale = false;
+		cardRoot.traverse(freezeMatrix);
+	});
+
 	$effect(() => {
 		let cancelled = false;
 		loadSilhouette("/assets/cards/background.png").then((t) => {
@@ -674,6 +716,7 @@
 </script>
 
 <T.Group
+	bind:ref={cardRoot}
 	position={animatedPosition}
 	scale={animatedScale}
 	{renderOrder}
