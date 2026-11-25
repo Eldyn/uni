@@ -134,6 +134,13 @@ describe("card material churn", () => {
 		expect(rectOf(geometry, "aUvRectBack")).toEqual(frontBefore);
 	});
 
+	it("shares one face material across identical cards", async () => {
+		const scene = await mountIdenticalCards();
+		const faces = faceMeshes(scene);
+		expect(faces.length).toBe(IDENTICAL_CARDS);
+		expect(new Set(faces.map((mesh) => mesh.material)).size).toBe(1);
+	});
+
 	it("writes no uniforms while drawing a card that did not change", async () => {
 		const scene = await mountIdenticalCards();
 		expect(uniformWritesPerFrame(scene)).toBe(0);

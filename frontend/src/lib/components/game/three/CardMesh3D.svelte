@@ -67,7 +67,13 @@ varying vec2 vGlint;
 		type Object3D,
 		type ShaderMaterial
 	} from "three";
-	import { ensureCardAttributes, writeFaceRects, writeGlint } from "./cardPlaneAttributes";
+	import {
+		ensureCardAttributes,
+		writeFaceRects,
+		writeGlint,
+		writeVertexColor
+	} from "./cardPlaneAttributes";
+	import { CardMaterialHold, cardMaterialParts } from "./cardMaterialStore.svelte";
 	import { freezeMatrix } from "./staticMatrix";
 	import type { Card, CardType } from "$stores/game.svelte";
 	import { loadSilhouette } from "./textures";
@@ -668,27 +674,56 @@ varying vec2 vGlint;
 		return target.set(entry.u0, entry.v0, entry.u1 - entry.u0, entry.v1 - entry.v0);
 	}
 
+	// One face material per render state: the atlas page, the pass and the
+	// depth test pick the variant, and this card's rects, tint and glint ride in
+	// its own geometry. A mod shader draws the face instead, so the card holds
+	// no face lease while one is mounted.
+	const faceHold = new CardMaterialHold();
+	let faceMaterial = $state.raw<MeshBasicMaterial>();
+	$effect(() => {
+		if (shaderMaterial !== undefined) {
+			faceHold.release();
+			faceMaterial = undefined;
+			return;
+		}
+		const texture = atlasTexture;
+		const transparent = dragging || holdLifted;
+		const depthTest = passesDepth;
+		faceMaterial = faceHold.acquire(
+			"face",
+			cardMaterialParts.face(texture, transparent, depthTest),
+			{
+				map: texture,
+				alphaTest: CARD_ALPHA_TEST,
+				transparent,
+				depthTest,
+				depthWrite: true,
+				patch: patchCardShader,
+				programKey: CARD_SHADER_PROGRAM_KEY
+			}
+		);
+	});
+	onDestroy(() => faceHold.release());
+
 	$effect(() => {
 		const geometry = faceGeometry;
 		const front = atlasRect(activeFront, frontRect);
 		const back = atlasRect(activeBack, backRect);
+		const color = meshColor;
 		if (!geometry) return;
 		ensureCardAttributes(geometry, { faceRect: true, glint: true });
 		writeFaceRects(geometry, front, back);
+		writeVertexColor(geometry, color, 1);
 	});
 
 	$effect(() => {
 		const geometry = faceGeometry;
+		const strength = glintStrength;
+		const phase = glintPhase;
 		if (!geometry) return;
 		ensureCardAttributes(geometry, { glint: true });
-		writeGlint(geometry, glintPhase, glintStrength);
+		writeGlint(geometry, phase, strength);
 	});
-
-	function onCreateFaceMaterial(material: MeshBasicMaterial) {
-		material.onBeforeCompile = patchCardShader;
-		material.customProgramCacheKey = () => CARD_SHADER_PROGRAM_KEY;
-		material.needsUpdate = true;
-	}
 </script>
 
 <T.Group
@@ -750,23 +785,12 @@ varying vec2 vGlint;
 			<T.Group rotation.z={valueFlipRad}>
 				{#if facePlan.art && !turned}
 					{#if facePlan.art_mode === "overlay"}
-						<T.Mesh {renderOrder}>
+						<T.Mesh {renderOrder} material={faceMaterial}>
 							<T.PlaneGeometry
 								args={[CARD_WIDTH, CARD_HEIGHT]}
 								bind:ref={faceGeometry}
 								oncreate={(geometry) =>
 									ensureCardAttributes(geometry, { faceRect: true, glint: true })}
-							/>
-							<T.MeshBasicMaterial
-								map={atlasTexture}
-								color={meshColor}
-								alphaTest={0.5}
-								transparent={dragging || holdLifted}
-								depthTest={passesDepth}
-								depthWrite
-								toneMapped={false}
-								side={DoubleSide}
-								oncreate={onCreateFaceMaterial}
 							/>
 						</T.Mesh>
 						<T.Mesh position.z={ART_Z} scale={[artScale[0], artScale[1], 1]} {renderOrder}>
@@ -841,23 +865,12 @@ varying vec2 vGlint;
 						<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} />
 					</T.Mesh>
 				{:else}
-					<T.Mesh {renderOrder}>
+					<T.Mesh {renderOrder} material={faceMaterial}>
 						<T.PlaneGeometry
 							args={[CARD_WIDTH, CARD_HEIGHT]}
 							bind:ref={faceGeometry}
 							oncreate={(geometry) =>
 								ensureCardAttributes(geometry, { faceRect: true, glint: true })}
-						/>
-						<T.MeshBasicMaterial
-							oncreate={onCreateFaceMaterial}
-							map={atlasTexture}
-							color={meshColor}
-							alphaTest={0.5}
-							transparent={dragging || holdLifted}
-							depthTest={passesDepth}
-							depthWrite
-							toneMapped={false}
-							side={DoubleSide}
 						/>
 					</T.Mesh>
 				{/if}
