@@ -402,7 +402,7 @@ VoidResult Database::ApplySchema(const char* sql) {
     std::string owned = sql ? sql : "";
     return worker_.Enqueue([this, owned]() -> VoidResult {
         return ApplySchemaDirect(owned.c_str());
-    }).get();
+    }, "apply_schema").get();
 }
 
 namespace {
@@ -545,7 +545,7 @@ VoidResult Database::Exec(const char* sql, std::vector<DbValue> params) {
     std::string owned = sql ? sql : "";
     return worker_.Enqueue([this, owned, params = std::move(params)]() mutable -> VoidResult {
         return ExecDirect(owned.c_str(), params);
-    }).get();
+    }, "exec").get();
 }
 
 std::future<VoidResult> Database::ExecAsync(std::string sql, std::vector<DbValue> params) {
@@ -560,7 +560,7 @@ std::future<VoidResult> Database::ExecAsync(std::string sql, std::vector<DbValue
     return worker_.Enqueue([this, sql = std::move(sql),
                             params = std::move(params)]() mutable -> VoidResult {
         return ExecDirect(sql.c_str(), params);
-    });
+    }, "exec");
 }
 
 Result<std::vector<DbRow>> Database::QueryDirect(const char* sql,
@@ -592,7 +592,7 @@ Result<std::vector<DbRow>> Database::Query(const char* sql, std::vector<DbValue>
     return worker_.Enqueue([this, owned, params = std::move(params)]() mutable
                            -> Result<std::vector<DbRow>> {
         return QueryDirect(owned.c_str(), params);
-    }).get();
+    }, "query").get();
 }
 
 std::future<Result<std::vector<DbRow>>> Database::QueryAsync(std::string sql,
@@ -606,7 +606,7 @@ std::future<Result<std::vector<DbRow>>> Database::QueryAsync(std::string sql,
                             params = std::move(params)]() mutable
                            -> Result<std::vector<DbRow>> {
         return QueryDirect(sql.c_str(), params);
-    });
+    }, "query");
 }
 
 Result<std::optional<DbRow>> Database::QueryOneDirect(const char* sql,
@@ -638,7 +638,7 @@ Result<std::optional<DbRow>> Database::QueryOne(const char* sql, std::vector<DbV
     return worker_.Enqueue([this, owned, params = std::move(params)]() mutable
                            -> Result<std::optional<DbRow>> {
         return QueryOneDirect(owned.c_str(), params);
-    }).get();
+    }, "query_one").get();
 }
 
 std::future<Result<std::optional<DbRow>>> Database::QueryOneAsync(std::string sql,
@@ -652,7 +652,7 @@ std::future<Result<std::optional<DbRow>>> Database::QueryOneAsync(std::string sq
                             params = std::move(params)]() mutable
                            -> Result<std::optional<DbRow>> {
         return QueryOneDirect(sql.c_str(), params);
-    });
+    }, "query_one");
 }
 
 int Database::GetSchemaVersion() {
