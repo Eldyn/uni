@@ -1404,11 +1404,15 @@ TEST_CASE("binding validation: a bad caused_by value gives only its error") {
     }
 }
 
-TEST_CASE("binding validation: a foreign cause event defers the field") {
+TEST_CASE("binding validation: a foreign cause event is refused") {
     LoadResult loaded = LoadCauseCase();
     REQUIRE(loaded.ok());
     loaded.mods[0].bindings[0].cases[0].tests[0].value = "other_mod:thing";
-    CHECK_MESSAGE(Validate(loaded).empty(), Describe(Validate(loaded)));
+    const auto errors = Validate(loaded);
+    CHECK(HasCheck(errors, "binding.cause.foreign"));
+    /* INFO: the id stays deferred, so the `uni:cause` field check does not
+     *       report a field of an event it cannot see. */
+    CHECK_FALSE(HasCheck(errors, "binding.field.unknown"));
 }
 
 TEST_CASE("binding validation: the first caused_by test names the field") {
@@ -1541,14 +1545,18 @@ TEST_CASE("binding validation: caused_by needs a known event id value") {
     CHECK(HasCheck(Validate(loaded), "binding.test.shape"));
 }
 
-TEST_CASE("binding validation: caused_by may name an own or foreign event") {
+TEST_CASE("binding validation: caused_by refuses an unloaded mod event") {
     LoadResult loaded = LoadApple(
         R"([ { "test": "caused_by",
                "value": "my_mod:apple_eaten" } ])");
     REQUIRE(loaded.ok());
     CHECK(Validate(loaded).empty());
     auto& test = loaded.mods[0].bindings[0].cases[0].tests[0];
+    /* INFO: a base mod event stays deferred like the event check allows. */
+    test.value = "uni:card_played";
+    CHECK(Validate(loaded).empty());
     test.value = "other_mod:thing";
+    CHECK(HasCheck(Validate(loaded), "binding.cause.foreign"));
     CHECK_FALSE(HasCheck(Validate(loaded), "binding.test.shape"));
 }
 
