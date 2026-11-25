@@ -59,6 +59,22 @@ class WorkshopController {
         std::function<std::uintmax_t(std::string_view mod_id,
                                      std::string_view version,
                                      std::string_view hash)> copy_bytes;
+        /**
+         * @brief Drop a copy the old row named, after the database commit.
+         *
+         * A replaced version, a withdrawn mod and an unpublished one all stop
+         * being current, so the total must stop counting them at once.
+         */
+        std::function<void(std::string_view mod_id, std::string_view version,
+                           std::string_view hash)> retire_copy;
+        /**
+         * @brief Count a copy a revive made current again.
+         *
+         * A rollback, a review back to published or a visibility back to
+         * public names a folder that already sits on disk.
+         */
+        std::function<void(std::string_view mod_id, std::string_view version,
+                           std::string_view hash)> reclaim_copy;
     };
 
     /// @brief Bound on the staged copies; a publish over it answers 413.
@@ -82,6 +98,17 @@ class WorkshopController {
     void HandleDelete(AppResponse* res, AppRequest* req);
     void HandleReview(AppResponse* res, AppRequest* req);
     void HandleRollback(AppResponse* res, AppRequest* req);
+
+    /** @brief Retire a staged copy through the wired budget, when present. */
+    void RetireCopy(std::string_view mod_id, std::string_view version,
+                    std::string_view hash) const;
+
+    /** @brief Count a copy through the wired budget, when present. */
+    void ReclaimCopy(std::string_view mod_id, std::string_view version,
+                     std::string_view hash) const;
+
+    /** @brief Retire or reclaim the current copy to match its row. */
+    void SyncCopyState(std::string_view mod_id) const;
 
     void Upload(AppResponse* res, const Viewer& viewer,
                 const std::string& request_id,

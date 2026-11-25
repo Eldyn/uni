@@ -226,6 +226,33 @@ bool WorkshopController::AuthoriseReviewer(AppResponse* res, AppRequest* req) {
     return true;
 }
 
+void WorkshopController::RetireCopy(std::string_view mod_id,
+                                    std::string_view version,
+                                    std::string_view hash) const {
+    if (!stage_budget || !stage_budget->retire_copy) return;
+    if (mod_id.empty() || version.empty() || hash.empty()) return;
+    stage_budget->retire_copy(mod_id, version, hash);
+}
+
+void WorkshopController::ReclaimCopy(std::string_view mod_id,
+                                     std::string_view version,
+                                     std::string_view hash) const {
+    if (!stage_budget || !stage_budget->reclaim_copy) return;
+    if (mod_id.empty() || version.empty() || hash.empty()) return;
+    stage_budget->reclaim_copy(mod_id, version, hash);
+}
+
+void WorkshopController::SyncCopyState(std::string_view mod_id) const {
+    if (!stage_budget) return;
+    const auto row = store_.Get(mod_id);
+    if (!row) return;
+    if (row->visibility == "public" && row->status == "published") {
+        ReclaimCopy(row->mod_id, row->version, row->bundle_hash);
+    } else {
+        RetireCopy(row->mod_id, row->version, row->bundle_hash);
+    }
+}
+
 void WorkshopController::HandleUpload(AppResponse* res, AppRequest* req,
                                       bool update) {
     if (!Enabled(res)) return;
@@ -376,6 +403,16 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
                    upserted.error().message);
         return;
     }
+    // INFO: the row is visible now. Bump the cache and retire first, so a
+    //       stage holding the old view cannot re-add the copy as a ghost,
+    //       and a failed request record cannot leave it counted either.
+    if (on_write) on_write();
+    if (existing && (existing->version != row.version
+                     || existing->bundle_hash != row.bundle_hash)) {
+        RetireCopy(existing->mod_id, existing->version,
+                   existing->bundle_hash);
+    }
+    SyncCopyState(row.mod_id);
     if (auto recorded =
             store_.RecordUpload(viewer.user_id, request_id, row.mod_id,
                                 row.version, row.bundle_hash);
@@ -390,7 +427,6 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
         (void)objects_.RemoveStaleForVersion(row.mod_id, viewer.user_id,
                                             row.version, row.bundle_hash);
     }
-    if (on_write) on_write();
     Logger::Info("[Workshop] stored ", row.mod_id, "@", row.version);
     WriteJson(res, existing ? "200 OK" : "201 Created", ModJson(row, true));
 }
@@ -416,7 +452,9 @@ void WorkshopController::HandleVisibility(AppResponse* res, AppRequest* req) {
                        result.error().message);
             return;
         }
+        // INFO: the registry state is visible first; the copy follows it.
         if (on_write) on_write();
+        SyncCopyState(mod_id);
         WriteJson(res, "200 OK", json{{"mod_id", mod_id},
                                       {"visibility", visibility}});
     });
@@ -523,6 +561,7 @@ void WorkshopController::HandleDelete(AppResponse* res, AppRequest* req) {
     const std::optional<Viewer> viewer = RequireViewer(res, req);
     if (!viewer) return;
     const std::string mod_id(req->getParameter(0));
+    const auto doomed = store_.Get(mod_id);
     auto result = store_.Delete(mod_id, viewer->user_id);
     if (!result) {
         NotFound(res);
@@ -532,6 +571,7 @@ void WorkshopController::HandleDelete(AppResponse* res, AppRequest* req) {
     //       rows are deleted with the mod.
     (void)objects_.RemoveModObjects(mod_id, viewer->user_id);
     if (on_write) on_write();
+    if (doomed) RetireCopy(doomed->mod_id, doomed->version, doomed->bundle_hash);
     WriteJson(res, "200 OK", json{{"mod_id", mod_id}, {"deleted", true}});
 }
 
@@ -552,7 +592,9 @@ void WorkshopController::HandleReview(AppResponse* res, AppRequest* req) {
             WriteError(res, code.c_str(), "status", result.error().message);
             return;
         }
+        // INFO: a review either drops the copy or names it again.
         if (on_write) on_write();
+        SyncCopyState(mod_id);
         Logger::Info("[Workshop] reviewed ", mod_id, " as ", status);
         WriteJson(res, "200 OK", json{{"mod_id", mod_id}, {"status", status}});
     });
@@ -569,6 +611,7 @@ void WorkshopController::HandleRollback(AppResponse* res, AppRequest* req) {
             return;
         }
         const std::string version = request["version"].get<std::string>();
+        const auto before = store_.Get(mod_id);
         auto result = store_.RollbackTo(mod_id, version);
         if (!result) {
             const std::string code = result.error().HttpStatus();
@@ -576,6 +619,18 @@ void WorkshopController::HandleRollback(AppResponse* res, AppRequest* req) {
             return;
         }
         if (on_write) on_write();
+        // INFO: the old current copy is no longer named, and the version the
+        //       rollback points at may already sit on disk.
+        if (before) {
+            const auto after = store_.Get(mod_id);
+            const bool moved = !after || after->version != before->version
+                || after->bundle_hash != before->bundle_hash;
+            if (moved) {
+                RetireCopy(before->mod_id, before->version,
+                           before->bundle_hash);
+            }
+        }
+        SyncCopyState(mod_id);
         Logger::Info("[Workshop] rolled ", mod_id, " back to ", version);
         WriteJson(res, "200 OK", json{{"mod_id", mod_id}, {"version", version}});
     });

@@ -194,6 +194,15 @@ std::string RegisteredHash(const std::string& mod_id) {
     return row.value()->Get<std::string>("bundle_hash");
 }
 
+/** @brief Flip the current row to the state a persistent copy needs. */
+void MarkPersistent(const std::string& mod_id) {
+    auto updated = Database::Get().Exec(
+        "UPDATE workshop_mods SET visibility = 'public', status = 'published' "
+        "WHERE mod_id = ?;",
+        {mod_id});
+    REQUIRE(updated.has_value());
+}
+
 /** @brief True when the object store holds a file under `version`. */
 bool HasVersionObject(const fs::path& root, const std::string& version) {
     std::error_code error;
@@ -262,7 +271,7 @@ struct WorkshopTestServer {
                     stage_cap,
                     [this, wired]() {
                         ++measures;
-                        return wired->MeasureCurrentBytes();
+                        return wired->CurrentBytes();
                     },
                     [wired](std::string_view mod_id, std::string_view version,
                             std::string_view hash) {
@@ -639,13 +648,15 @@ TEST_CASE("workshop: the budget reads the cached stage total") {
 
     REQUIRE(Upload(owner, BundleBody("author:pad", "1.0.0", filler),
                    "req-cached-1").status == 201);
+    // INFO: only a public, published row keeps a staged copy.
+    MarkPersistent("author:pad");
     const std::string hash = RegisteredHash("author:pad");
     const fs::path stage = server.root / "staging";
 
     // INFO: the boot sweep fills the cached total from what is on disk, and
     //       that figure is what the publish path reads.
     SeedStageCopy(stage, "author:pad", "pad", "1.0.0", hash, kCap - incoming);
-    server.source->Sweep();
+    server.source->RescanStageForTests();
     CHECK(server.source->CurrentBytes() == kCap - incoming);
 
     // INFO: exactly the ceiling fits, and the request opened no meta file and
@@ -659,7 +670,7 @@ TEST_CASE("workshop: the budget reads the cached stage total") {
 
     // INFO: one byte over the ceiling rejects with the unchanged 413 shape.
     SeedStageCopy(stage, "author:pad", "pad2", "1.0.0", hash, 1);
-    server.source->Sweep();
+    server.source->RescanStageForTests();
     CHECK(server.source->CurrentBytes() == kCap - incoming + 1);
     ResetStageBudgetWorkForTests();
     const HttpReply over =

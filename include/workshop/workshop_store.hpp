@@ -61,9 +61,12 @@ public:
     std::vector<WorkshopMod> ListFor(const WorkshopViewer& viewer);
     /** @brief The viewer row for `username`, or nullopt when it is unknown. */
     std::optional<WorkshopViewer> ViewerFor(std::string_view username);
-    /** @brief True when a current row carries this version and bundle. */
-    bool HasCurrentBundle(std::string_view mod_id, std::string_view version,
-                          std::string_view bundle_hash);
+    /**
+     * @brief True when the current row is public and published with this
+     *        version and bundle, the state that keeps a staged copy.
+     */
+    bool HasPersistentBundle(std::string_view mod_id, std::string_view version,
+                             std::string_view bundle_hash);
 
     /** @brief Owner-only visibility change. */
     VoidResult SetVisibility(std::string_view mod_id, int owner_user_id,

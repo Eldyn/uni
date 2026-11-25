@@ -199,6 +199,11 @@ StageBudgetWork StageBudgetWorkForTests();
 /** @brief Zero the counters. */
 void ResetStageBudgetWorkForTests();
 
+namespace test {
+/** @brief Reaches the stage total's private deltas from the unit tests. */
+struct StageTotalPeer;
+}  // namespace test
+
 /**
  * @class ModSource
  * @brief Lists candidates, stages a set and keeps the registry view cached.
@@ -219,8 +224,14 @@ public:
     ModSource(const ModSource&) = delete;
     ModSource& operator=(const ModSource&) = delete;
 
-    /** @brief Boot sweeper: dead every-process roots, orphans, stage cap. */
-    void Sweep();
+    /**
+     * @brief Re-run the boot sweep; tests and diagnostics only.
+     *
+     * A boot sweep resets the running total from the filesystem, so a live
+     * server runs it once, in the constructor, before any publish can read the
+     * figure. This entry exists so a fixture can seed a folder and reconcile.
+     */
+    void RescanStageForTests();
 
     /** @brief Official plus Workshop candidates `viewer` may use. */
     std::vector<ModCandidate> List(const workshop::WorkshopViewer& viewer);
@@ -282,28 +293,13 @@ public:
      * A copy no row names is an orphan and a lobby may still read it, so only
      * the boot sweep removes one. Orphans, dot-named temp folders, an extract
      * still running and a copy renamed in before its metadata is written are
-     * not counted, so the figure is a soft ceiling. Each copy reports the size
-     * its staging recorded, so a publish does not walk the files of every copy.
+     * not counted, so the figure is a soft ceiling.
      *
      * The answer is the running total: the boot sweep fills it and each stage
-     * moves it, so a publish never opens a meta file or walks a folder.
+     * or retire moves it, so a publish never opens a meta file or walks a
+     * folder.
      */
-    std::uintmax_t MeasureCurrentBytes();
-
-    /** @brief The running total of the current persistent copies. */
     std::uintmax_t CurrentBytes() const;
-
-    /** @brief Replace the running total; the boot sweep calls this once. */
-    void Reset(std::uintmax_t bytes);
-
-    /** @brief Account a persistent copy that became current. */
-    void Add(std::uintmax_t bytes);
-
-    /** @brief Account a persistent copy that took the place of `old_bytes`. */
-    void Replace(std::uintmax_t old_bytes, std::uintmax_t new_bytes);
-
-    /** @brief Account a persistent copy that stopped being current. */
-    void Remove(std::uintmax_t bytes);
 
     /**
      * @brief The folder name of a registry id: `author:cards` becomes `cards`.
@@ -324,7 +320,33 @@ public:
                                    std::string_view version,
                                    std::string_view hash);
 
+    /**
+     * @brief Drop a copy from the running total once no row names it.
+     *
+     * The publish, delete and unpublish paths call this after their database
+     * commit and after the registry generation has moved, so a copy that
+     * stopped being current leaves the total at once instead of waiting for
+     * the next boot. A copy the total never counted, a temp folder or an
+     * unknown path is ignored, and the folder stays on disk for any lobby
+     * still reading it.
+     */
+    void Retire(std::string_view local_id, std::string_view version,
+                std::string_view hash);
+
+    /**
+     * @brief Count a copy the registry names again after a revive.
+     *
+     * A rollback, a review back to published and a visibility back to public
+     * all make a copy that was retired current again. Its folder survived on
+     * disk, so the size its meta recorded is the figure to count. The call
+     * costs one meta read, on a review path rather than a publish.
+     */
+    void Reclaim(std::string_view local_id, std::string_view version,
+                 std::string_view hash);
+
 private:
+    friend struct test::StageTotalPeer;
+
     struct FolderToken;
     struct FileGate;
     struct RootCleanup;
@@ -346,14 +368,39 @@ private:
     bool WriteStageMeta(const ModCandidate& candidate,
                         const std::filesystem::path& base,
                         std::uintmax_t bytes);
+    /** @brief Boot sweeper: dead every-process roots, orphans, stage cap. */
+    void Sweep();
     void SweepScratch();
     void SweepPersistent();
+    /** @brief Replace the running total; the boot sweep calls this once. */
+    void Reset(std::uintmax_t bytes);
     /** @brief Every current copy the boot sweep kept; it deletes the rest. */
     std::vector<StagedCopy> WalkPersistent();
-    /** @brief Put `copy` in the total and remember its own recorded size. */
-    void RecordCopy(const std::filesystem::path& copy, std::uintmax_t bytes);
-    /** @brief Take `copy` out of the total and forget its size. */
-    void ForgetCopy(const std::filesystem::path& copy);
+    /**
+     * @brief Add or move `copy`; the caller holds `bytes_mutex_`.
+     *
+     * One hold covers the total and the per-copy figure, so a reader never
+     * sees the copy counted without its own size. A copy already in the map
+     * moves by the difference its restage measured.
+     */
+    void ApplyLocked(const std::filesystem::path& copy, std::uintmax_t bytes);
+
+    /** @brief Record a copy the boot walk already proved persistent. */
+    void CommitBootCopy(const std::filesystem::path& copy,
+                        std::uintmax_t bytes);
+
+    /**
+     * @brief Record a staged copy, but only while a persistent row names it.
+     *
+     * A stage can carry a candidate from a registry view that a publish has
+     * since replaced; the row is the authority, so the check and the delta
+     * share one lock and a stale stage cannot re-add a retired copy.
+     *
+     * @return True when the copy entered the total.
+     */
+    bool CommitStaged(const std::filesystem::path& copy,
+                      const std::string& mod_id, const std::string& version,
+                      const std::string& bundle_hash, std::uintmax_t bytes);
 
     ModSourceConfig config_;
     workshop::WorkshopStore* registry_ = nullptr;

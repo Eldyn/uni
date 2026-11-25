@@ -123,12 +123,13 @@ std::optional<WorkshopViewer> WorkshopStore::ViewerFor(
                           found.Get<std::string>("username")};
 }
 
-bool WorkshopStore::HasCurrentBundle(std::string_view mod_id,
-                                     std::string_view version,
-                                     std::string_view bundle_hash) {
+bool WorkshopStore::HasPersistentBundle(std::string_view mod_id,
+                                        std::string_view version,
+                                        std::string_view bundle_hash) {
     auto row = db_.QueryOne(
         "SELECT 1 FROM workshop_mods WHERE mod_id = ? AND version = ? "
-        "AND bundle_hash = ?;",
+        "AND bundle_hash = ? AND visibility = 'public' AND "
+        "status = 'published';",
         {std::string(mod_id), std::string(version), std::string(bundle_hash)});
     return row && row.value().has_value();
 }
