@@ -96,6 +96,14 @@
  *   validator ignores it and reports the warning `binding.test.shape`.
  * - `glossary`: a keyword key for `[k=...]`.
  *
+ * WARN: the cause source reads only what the viewer received. A choice that
+ * only a private event carries posts no line for the other seats: emit a
+ * public event if the log must name the choice. A private cause with a public
+ * follow-up is absent for the seats that never got the cause, so their
+ * follow-up line has no event for a `caused_by` test to match. A `cause: true`
+ * param reads payload fields only: a line that needs the envelope actor or
+ * the turn of the cause cannot express it (`actor` is not a payload field).
+ *
  * WARN: the matcher and the parameters run on the CLIENT, on the event as the
  * server PROJECTED it for that viewer. A field with the audience `none` never
  * reaches a client, so a binding cannot read it (error). A field with the
