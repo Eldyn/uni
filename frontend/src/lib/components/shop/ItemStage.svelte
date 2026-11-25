@@ -211,17 +211,22 @@
 					data-scale={pixel}
 					aria-hidden="true"
 					style="
-						--strip-width: {FRAME_COUNT * spriteSize}px;
+						--strip-frames: {FRAME_COUNT};
 						width: {spriteSize}px;
 						height: {spriteSize}px;
 						transform: translate({offsetX}px, {offsetY}px);
-						background-image: url('{baked.url}');
-						background-size: {FRAME_COUNT * spriteSize}px {spriteSize}px;
-						animation-duration: {BOB_LOOP_MS}ms;
-						animation-timing-function: steps({FRAME_COUNT});
-						animation-delay: {delayMs}ms;
 					"
-				></div>
+				>
+					<div
+						class="stage-sprite-strip"
+						style="
+							background-image: url('{baked.url}');
+							animation-duration: {BOB_LOOP_MS}ms;
+							animation-timing-function: steps({FRAME_COUNT});
+							animation-delay: {delayMs}ms;
+						"
+					></div>
+				</div>
 			{:else}
 				<div class="stage-skeleton" aria-hidden="true"></div>
 			{/if}
@@ -313,24 +318,34 @@
 		height: min(75vw, 100dvh);
 	}
 
+	/* INFO: The box shows one frame; the sheet inside is the full strip and
+	   only its own translate moves, so a step re-composites without a repaint. */
 	.stage-sprite {
 		position: absolute;
 		top: 0;
 		left: 0;
 		z-index: 1;
+		overflow: hidden;
+		contain: paint;
+	}
+
+	.stage-sprite-strip {
+		width: calc(var(--strip-frames) * 100%);
+		height: 100%;
 		background-repeat: no-repeat;
-		background-position-x: 0;
+		background-size: 100% 100%;
 		image-rendering: pixelated;
+		will-change: transform;
 		animation-name: stage-bob;
 		animation-iteration-count: infinite;
 	}
 
 	@keyframes stage-bob {
 		from {
-			background-position-x: 0;
+			translate: 0 0;
 		}
 		to {
-			background-position-x: calc(-1 * var(--strip-width));
+			translate: -100% 0;
 		}
 	}
 
@@ -373,7 +388,7 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.stage-sprite {
+		.stage-sprite-strip {
 			animation: none !important;
 		}
 	}
