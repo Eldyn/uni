@@ -115,6 +115,11 @@
 		{#if view.kind === "browse"}
 			<DecksBrowse
 				decks={storeDecks.decks}
+				total={storeDecks.total}
+				offset={storeDecks.offset}
+				pageSize={storeDecks.pageSize}
+				query={browseQuery}
+				onquery={(next) => void loadPage(next)}
 				status={storeDecks.status}
 				failure={storeDecks.failure}
 				slots={storeDecks.slots}

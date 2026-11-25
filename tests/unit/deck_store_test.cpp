@@ -500,6 +500,32 @@ TEST_CASE("list: scope separates own, friends and public decks") {
     CHECK(names_for(kStranger, "friends").empty());
 }
 
+TEST_CASE("list: a scope filter costs one statement for the page and one for the count") {
+    DeckFixture fixture;
+    DeckStore store;
+
+    DeckRow friends_deck = MakeDeck("Scope Friends");
+    friends_deck.visibility = "friends";
+    REQUIRE(store.Create(kOwner, friends_deck).has_value());
+    InsertFriendship("deck_test_friend", "deck_test_owner", "accepted");
+
+    DeckFilter friends_only;
+    friends_only.scope = "friends";
+
+    const std::uint64_t before_page = Database::Get().StatementsRunForTests();
+    auto rows = store.ListFor(kFriend, friends_only);
+    CHECK(Database::Get().StatementsRunForTests() - before_page == 1);
+    REQUIRE(rows.has_value());
+    REQUIRE(rows->size() == 1);
+    CHECK(rows->front().name == "Scope Friends");
+
+    const std::uint64_t before_count = Database::Get().StatementsRunForTests();
+    auto total = store.CountFor(kFriend, friends_only);
+    CHECK(Database::Get().StatementsRunForTests() - before_count == 1);
+    REQUIRE(total.has_value());
+    CHECK(*total == 1);
+}
+
 TEST_CASE("list: a bad page bound or scope is invalid input, never a clamp") {
     DeckFixture fixture;
     DeckStore store;
