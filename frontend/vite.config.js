@@ -311,7 +311,11 @@ export async function loadLocale(locale) {
 const appVersion = fs.readFileSync(path.resolve("../VERSION"), "utf8").trim();
 
 export default defineConfig(({ mode, command }) => {
-	const isDev = mode === "development";
+	// `profile` is the profiling build (`npm run perf:build`): unminified and
+	// source-mapped, so a CPU profile resolves real function names. The shipped
+	// build stays minified and map-free.
+	const isProfiling = mode === "profile";
+	const isDev = mode === "development" || isProfiling;
 	// Only real builds rename files; tests and the dev server keep plain paths.
 	const publicAssetManifest =
 		command === "build" && mode !== "test" ? buildPublicAssetManifest() : {};
@@ -400,7 +404,8 @@ export default defineConfig(({ mode, command }) => {
 			outDir: OUT_DIR,
 			emptyOutDir: true,
 			minify: isDev ? false : "esbuild",
-			sourcemap: isDev,
+			// Profiling only: a shipped or dev-reel bundle carries no maps.
+			sourcemap: isProfiling,
 			...watch
 		},
 		test: {
