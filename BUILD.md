@@ -145,12 +145,17 @@ and give full diagnostics on the files under `tests/unit/`.
 
 ```bash
 ctest --test-dir build/Release            # run the unit tests
-cmake --preset conan-release -DUNI_BUILD_TESTS=OFF   # lighter build, no tests
+cmake --build --preset release --target uni_server -j4   # server only, keep tests
+cmake --preset conan-release -DUNI_BUILD_TESTS=OFF   # lighter configure, no tests
 ```
 
-Turn it **OFF** for a leaner build: it skips the doctest dependency and the
-`uni_tests` target entirely. The trade-off is that editors lose IntelliSense on
-the test sources, since those files no longer appear in the compile database.
+Building only the `uni_server` target skips compiling and linking `uni_tests`
+for that invocation, with no reconfigure, so the tests stay available: use it
+for a quick play-test build. Turn `UNI_BUILD_TESTS` **OFF** for a leaner
+configure that drops the doctest dependency and the `uni_tests` target
+altogether: use it for an image build or a build you will never test. The
+trade-off is that editors lose IntelliSense on the test sources, since those
+files no longer appear in the compile database.
 
 ---
 

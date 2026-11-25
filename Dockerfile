@@ -53,6 +53,7 @@ ARG UNI_ENABLE_SSL=OFF
 COPY . .
 RUN cmake --preset conan-release -DUNI_ENABLE_SSL=${UNI_ENABLE_SSL} \
     -DUNI_PROD_BUILD=ON \
+    -DUNI_BUILD_TESTS=OFF \
     && cmake --build --preset release
 # → /app/build/Release/uni_server
 
