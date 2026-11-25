@@ -115,6 +115,10 @@ interface HistoryState {
 	resetModalOpen?: boolean;
 	/** In-app entries below this one; 0 is the entry the app loaded on. */
 	depth?: number;
+	/** The screen's own sub-view, e.g. a deck detail; absent on its base view. */
+	view?: string;
+	/** How many sub-view entries sit above the screen's own entry. */
+	views?: number;
 }
 
 /**
@@ -269,6 +273,15 @@ export class StoreNavigation {
 
 	#leaveGuard: LeaveGuard | null = null;
 
+	/** The open in-screen sub-view, or null on the screen's own entry. */
+	#view: string | null = null;
+
+	/** The pushed sub-view entries above the screen's own entry. */
+	#views = 0;
+
+	/** Restores a screen's sub-view when a back or forward gesture lands on it. */
+	#viewRestore: ((view: string | null) => void) | null = null;
+
 	/** Coarse, non-identifying account bucket for analytics segmentation. */
 	get #accountType(): "registered" | "guest" | "anonymous" {
 		if (storeAuth.isLoggedIn) return "registered";
@@ -370,7 +383,9 @@ export class StoreNavigation {
 			settingsOpen: this.isSettingsOpen,
 			verifyModalOpen: this.isVerifyModalOpen,
 			resetModalOpen: this.isResetModalOpen,
-			depth: this.#historyDepth
+			depth: this.#historyDepth,
+			view: this.#view ?? undefined,
+			views: this.#views
 		};
 	}
 
@@ -428,14 +443,81 @@ export class StoreNavigation {
 		this.isSettingsOpen = state.settingsOpen;
 		this.isVerifyModalOpen = state.verifyModalOpen ?? false;
 		this.isResetModalOpen = state.resetModalOpen ?? false;
+		this.#restoreView(from, to, state);
 		if (PERSISTED_SCREENS.has(to)) {
 			localStorage.setItem("currentScreen", to);
 		}
 	};
 
+	/**
+	 * Applies the sub-view the gesture landed on, after the screen itself was
+	 * accepted. A move between screens drops it: the incoming screen opens on
+	 * its own base view.
+	 */
+	#restoreView(from: AppScreen, to: AppScreen, state: HistoryState): void {
+		if (to !== from) {
+			this.#view = null;
+			this.#views = 0;
+			return;
+		}
+		this.#views = state.views ?? 0;
+		const view = state.view ?? null;
+		if (view === this.#view) return;
+		this.#view = view;
+		this.#viewRestore?.(view);
+	}
+
 	/** Set or clear the guard the current screen puts on leaving it. */
 	setLeaveGuard(guard: LeaveGuard | null): void {
 		this.#leaveGuard = guard;
+	}
+
+	/**
+	 * @brief Registers how the current screen restores the sub-view its history
+	 * entries carry, or clears the handler on unmount.
+	 */
+	setViewRestore(restore: ((view: string | null) => void) | null): void {
+		this.#viewRestore = restore;
+	}
+
+	/**
+	 * @brief Opens a view inside the current screen (a deck detail): pushes a
+	 * history entry, so the back gesture closes the view instead of leaving the
+	 * screen.
+	 * @param view Key the screen uses to reopen this view on a back/forward move.
+	 */
+	pushView(view: string): void {
+		if (typeof window === "undefined") return;
+		this.#view = view;
+		this.#views++;
+		this.#historyDepth++;
+		window.history.pushState(this.#historyState, "", pathForScreen(this.current));
+	}
+
+	/**
+	 * @brief Swaps the open view without adding an entry, for a move Back must
+	 * not revisit (saving opens the saved deck in place of the editor).
+	 */
+	replaceView(view: string): void {
+		if (typeof window === "undefined") return;
+		if (this.#views === 0) {
+			this.pushView(view);
+			return;
+		}
+		this.#view = view;
+		window.history.replaceState(this.#historyState, "", pathForScreen(this.current));
+	}
+
+	/** @brief Consumes the open view's entry, as its own Back control does. */
+	closeView(): void {
+		if (typeof window === "undefined" || this.#views === 0) return;
+		window.history.back();
+	}
+
+	/** @brief Consumes every view entry, back to the screen's own entry. */
+	closeViews(): void {
+		if (typeof window === "undefined" || this.#views === 0) return;
+		window.history.go(-this.#views);
 	}
 
 	/**
@@ -468,6 +550,9 @@ export class StoreNavigation {
 			this.closeVerifyModal();
 		}
 
+		// INFO: a new screen always opens on its own base view.
+		this.#view = null;
+		this.#views = 0;
 		this.current = screen;
 		if (PERSISTED_SCREENS.has(screen)) {
 			localStorage.setItem("currentScreen", screen);
