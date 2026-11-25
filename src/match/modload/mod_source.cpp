@@ -108,6 +108,7 @@ struct StageMeta {
     std::string mod_id;
     std::string version;
     std::string bundle_hash;
+    std::optional<std::uintmax_t> bytes;
 };
 
 // INFO: a hand-edited meta file reaches the publish path on the uWS loop
@@ -116,6 +117,16 @@ std::optional<std::string> MetaText(const json& document, const char* key) {
     const auto field = document.find(key);
     if (field == document.end() || !field->is_string()) return std::nullopt;
     return field->get<std::string>();
+}
+
+// INFO: the size is recorded when the copy is staged, so the publish path
+//       reads it instead of walking every file of every copy.
+std::optional<std::uintmax_t> MetaBytes(const json& document) {
+    const auto field = document.find("bytes");
+    if (field == document.end() || !field->is_number_unsigned()) {
+        return std::nullopt;
+    }
+    return field->get<std::uintmax_t>();
 }
 
 std::optional<StageMeta> ReadStageMeta(const fs::path& path) {
@@ -130,7 +141,7 @@ std::optional<StageMeta> ReadStageMeta(const fs::path& path) {
     if (mod_id->empty() || version->empty() || bundle_hash->empty()) {
         return std::nullopt;
     }
-    return StageMeta{*mod_id, *version, *bundle_hash};
+    return StageMeta{*mod_id, *version, *bundle_hash, MetaBytes(document)};
 }
 
 std::uintmax_t DirectoryBytes(const fs::path& root) {
@@ -695,7 +706,14 @@ Result<ModSource::StagedFolder> ModSource::StageWorkshopMod(
 
     std::error_code fs_error;
     if (fs::is_directory(target, fs_error)) {
-        if (!WriteStageMeta(candidate, base)) {
+        // INFO: a copy already on disk keeps the size its meta recorded; only
+        //       a copy staged before the meta carried one is walked here.
+        const auto known = ReadStageMeta(
+            StageMetaPath(base, candidate.local_id, candidate.version,
+                          candidate.bundle_hash));
+        const std::uintmax_t bytes =
+            known && known->bytes ? *known->bytes : DirectoryBytes(target);
+        if (!WriteStageMeta(candidate, base, bytes)) {
             Logger::Warn("[ModSource] cannot write stage metadata for '",
                          candidate.id, "'");
         }
@@ -748,7 +766,7 @@ Result<ModSource::StagedFolder> ModSource::StageWorkshopMod(
                 Error::Internal("cannot publish the staged folder"));
         }
     }
-    if (!WriteStageMeta(candidate, base)) {
+    if (!WriteStageMeta(candidate, base, DirectoryBytes(target))) {
         Logger::Warn("[ModSource] cannot write stage metadata for '",
                      candidate.id, "'");
     }
@@ -762,7 +780,8 @@ Result<ModSource::StagedFolder> ModSource::StageWorkshopMod(
 }
 
 bool ModSource::WriteStageMeta(const ModCandidate& candidate,
-                               const std::filesystem::path& base) {
+                               const std::filesystem::path& base,
+                               std::uintmax_t bytes) {
     const fs::path meta = StageMetaPath(base, candidate.local_id,
                                         candidate.version,
                                         candidate.bundle_hash);
@@ -773,7 +792,8 @@ bool ModSource::WriteStageMeta(const ModCandidate& candidate,
     if (!out) return false;
     out << json{{"mod_id", candidate.id},
                 {"version", candidate.version},
-                {"bundle_hash", candidate.bundle_hash}}
+                {"bundle_hash", candidate.bundle_hash},
+                {"bytes", bytes}}
                .dump();
     out.close();
     return static_cast<bool>(out);
@@ -1002,7 +1022,8 @@ std::uintmax_t ModSource::WalkPersistent(bool remove_orphans) {
                 }
                 StagedCopy copy;
                 copy.path = hash_it->path();
-                copy.bytes = DirectoryBytes(copy.path);
+                copy.bytes =
+                    meta->bytes ? *meta->bytes : DirectoryBytes(copy.path);
                 kept.push_back(std::move(copy));
             }
             if (remove_orphans) {
