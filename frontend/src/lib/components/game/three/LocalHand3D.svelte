@@ -15,7 +15,7 @@
                on both touch and mouse, so off-screen cards stay reachable.
 
      A hand too wide for the screen stops compressing and becomes a scrollable
-     strip: cards fade out at the ends rather than being cut off mid-card.
+     strip: cards are cut off at the screen edge.
      Order isn't rules-significant, so the drag target is a local-only $state
      array reconciled against the server's hand. -->
 <script lang="ts">
@@ -123,15 +123,6 @@
 	// The pick planes float above every card (including a lifted/dragged one, at
 	// DRAG_LIFT) so they always win the raycast.
 	const HIT_PLANE_Y = 1;
-	// The fade reads off the actual screen, not the layout's own span cap: the
-	// draw pile pins maxHalfSpanEm well inside the true frustum edge (see
-	// maxHalfSpanEm below), so keying the fade off THAT used to fade a normal
-	// 7-card hand's end cards before they were anywhere near the edge of the
-	// screen. The middle third of the screen's width is always fully opaque;
-	// the outer two thirds fade linearly, reaching zero exactly where the
-	// card's own outer edge would touch the true screen edge (where it'd be
-	// clipped by the camera frustum anyway).
-	const EDGE_FADE_INNER_FRACTION = 1 / 3;
 	// Below this, a pointer gesture is a tap; above it, a drag. Without it every
 	// tap on a touch screen registers a few pixels of travel and scrolls the row.
 	const DRAG_THRESHOLD_PX = 6;
@@ -560,7 +551,6 @@
 			const lifted =
 				isSelected ||
 				((focusedId !== null ? focusedId === card.id : hoveredId === card.id) && !isDragging);
-			const fade = edgeFade(slot.x);
 			const isJumpInCandidate =
 				jumpInEnabled && !readOnly && isIdenticalToTop(card, storeGame.state?.top_card);
 			const handCardDimmed = isHandCardDimmed({
@@ -577,7 +567,7 @@
 				hoverPush: [0, HOVER_PUSH_EM * handEmToWorld],
 				pushX: neighborPush * handEmToWorld,
 				hoverSpinDeg: isDragging ? dragTiltDeg : lifted ? tiltTowardPileDeg(slot.x) : 0,
-				opacity: isSelected ? 1 : fade,
+				opacity: 1,
 				dimmed: handCardDimmed,
 				glint: (card.can_play === true || isJumpInCandidate) && !handCardDimmed && !isDragging,
 				shadow: shadowTexture
@@ -653,23 +643,6 @@
 			scrollEm = Math.max(-line.maxScrollEm, Math.min(line.maxScrollEm, target));
 		}
 	});
-
-	// Cards dissolve as they pan toward the screen's true edges instead of
-	// being sliced off there — which also makes it visible that the row
-	// scrolls. Measured in the same em units the row's own slots use, against
-	// the frustum's real half-width converted through the current hand scale
-	// (screenHalfSpanEm), not against maxHalfSpanEm — that cap exists to keep
-	// the row clear of the draw pile, which is a much tighter box than the
-	// screen itself.
-	let screenHalfSpanEm = $derived(rig.halfWidth / handEmToWorld);
-	function edgeFade(x: number): number {
-		const innerEm = screenHalfSpanEm * EDGE_FADE_INNER_FRACTION;
-		const cardOuterEdgeEm = Math.abs(x) + CARD_HALF_WIDTH_EM;
-		if (cardOuterEdgeEm <= innerEm) return 1;
-		const fadeSpanEm = screenHalfSpanEm - innerEm;
-		const t = fadeSpanEm <= 0 ? 1 : Math.min(1, (cardOuterEdgeEm - innerEm) / fadeSpanEm);
-		return 1 - t;
-	}
 
 	// The row can only ever be panned when it's actually wider than its
 	// visible span — that's exactly what maxScrollEm measures.
