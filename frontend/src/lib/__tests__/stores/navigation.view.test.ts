@@ -82,6 +82,26 @@ describe("in-screen views", () => {
 		expect(restore).toHaveBeenLastCalledWith(null);
 	});
 
+	it("keeps the view stack when Back returns from another screen onto a view entry", async () => {
+		const nav = new StoreNavigation("/decks");
+		nav.pushView("detail:5");
+		nav.goto("shop");
+
+		window.history.back();
+		await settle();
+
+		expect(nav.current).toBe("decks");
+		expect(nav.currentView).toBe("detail:5");
+
+		const restore = vi.fn();
+		nav.setViewRestore(restore);
+		window.history.back();
+		await settle();
+
+		expect(nav.current).toBe("decks");
+		expect(restore).toHaveBeenLastCalledWith(null);
+	});
+
 	it("drops the view when the back gesture lands on another screen", async () => {
 		const nav = new StoreNavigation("/decks");
 		nav.goto("shop");
