@@ -1178,9 +1178,12 @@ void ModSource::Reclaim(std::string_view local_id, std::string_view version,
     if (!fs::is_directory(copy, error)) return;
     const auto meta =
         ReadStageMeta(StageMetaPath(config_.stage_dir, local, named, content));
-    if (!meta || !meta->bytes) return;
-    CommitStaged(copy, meta->mod_id, meta->version, meta->bundle_hash,
-                 *meta->bytes);
+    if (!meta) return;
+    // INFO: a copy staged before the meta carried a size is walked, exactly as
+    //       the boot sweep measures it, so a revive rejoins at the same figure.
+    const std::uintmax_t bytes =
+        meta->bytes ? *meta->bytes : DirectoryBytes(copy);
+    CommitStaged(copy, meta->mod_id, meta->version, meta->bundle_hash, bytes);
 }
 
 void ModSource::Retire(std::string_view local_id, std::string_view version,

@@ -1034,6 +1034,50 @@ TEST_CASE("mod source: a stale stage cannot re-add a retired copy") {
     CHECK(second.version == "2.0.0");
 }
 
+TEST_CASE("mod source: a reclaimed copy without a recorded size is walked") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_legacy_owner");
+    const workshop::WorkshopMod published =
+        workshop.Publish("legacy:one", owner, "public", "published");
+
+    // INFO: a copy staged before the meta carried a size, as an upgraded
+    //       process finds it.
+    const fs::path copy =
+        stage.path / "one" / "1.0.0" / published.bundle_hash;
+    REQUIRE(fs::create_directories(copy));
+    std::ofstream(copy / "x") << "0123456789";
+    const fs::path meta = stage.path / ".stage-meta" / "one" / "1.0.0"
+        / (published.bundle_hash + ".json");
+    REQUIRE(fs::create_directories(meta.parent_path()));
+    std::ofstream(meta) << nlohmann::json{{"mod_id", "legacy:one"},
+                                         {"version", "1.0.0"},
+                                         {"bundle_hash", published.bundle_hash}}
+                               .dump();
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    REQUIRE(source->CurrentBytes() == 10);
+    source->Retire("one", "1.0.0", published.bundle_hash);
+    REQUIRE(source->CurrentBytes() == 0);
+
+    // INFO: a revive names the copy again; with no recorded size it is walked,
+    //       the same way the boot sweep measures it.
+    source->Reclaim("one", "1.0.0", published.bundle_hash);
+    CHECK(source->CurrentBytes() == 10);
+    CHECK(source->StagedCopyBytes("one", "1.0.0", published.bundle_hash) == 10);
+
+    TempDir restart_scratch{"scratch_restart"};
+    ModSource restarted(
+        SourceConfig(official.path, stage.path, restart_scratch.path),
+        &workshop.store, &workshop.objects);
+    CHECK(restarted.CurrentBytes() == 10);
+}
+
 /** @brief Renames the registry table away; the destructor restores it. */
 struct BrokenRegistry {
     BrokenRegistry() {
