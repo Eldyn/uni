@@ -48,14 +48,14 @@ class WorkshopController {
      * @struct StageBudget
      * @brief Ceiling on the staged copies, plus how to measure them.
      *
-     * `measure_current_bytes` answers the bytes the current copies hold and
-     * deletes nothing; orphans go at restart and do not count. `copy_bytes`
+     * `current_bytes` answers the bytes the current copies hold and deletes
+     * nothing; orphans go at restart and do not count. `copy_bytes`
      * answers one staged copy, or zero when it is absent. The controller never
      * touches the stage folder.
      */
     struct StageBudget {
         std::uintmax_t cap_bytes = 0;
-        std::function<std::uintmax_t()> measure_current_bytes;
+        std::function<std::uintmax_t()> current_bytes;
         std::function<std::uintmax_t(std::string_view mod_id,
                                      std::string_view version,
                                      std::string_view hash)> copy_bytes;

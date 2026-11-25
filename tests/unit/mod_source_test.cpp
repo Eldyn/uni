@@ -46,9 +46,8 @@ using match::modload::StageKey;
 namespace match::modload::test {
 /** @brief Reaches the stage total's private deltas from the unit tests. */
 struct StageTotalPeer {
-    static void Reset(ModSource& source, std::uintmax_t bytes) {
-        source.Reset(bytes);
-    }
+    static void Reset(ModSource& source) { source.Reset(); }
+    static void Rescan(ModSource& source) { source.Sweep(); }
     static void Commit(ModSource& source, const std::filesystem::path& copy,
                        std::uintmax_t bytes) {
         source.CommitBootCopy(copy, bytes);
@@ -298,11 +297,11 @@ TEST_CASE("mod source: the cached stage total follows its deltas") {
     source.Retire("one", "1.0.0", first);
     CHECK(source.CurrentBytes() == 0);
 
-    // INFO: the boot sweep resets the total and leaves an empty copy map.
-    Peer::Reset(source, 1000);
-    CHECK(source.CurrentBytes() == 1000);
+    // INFO: the boot sweep starts an empty total and an empty copy map.
+    Peer::Reset(source);
+    CHECK(source.CurrentBytes() == 0);
     Peer::Commit(source, second_copy, 500);
-    CHECK(source.CurrentBytes() == 1500);
+    CHECK(source.CurrentBytes() == 500);
 }
 
 TEST_CASE("mod source: a registry id names its staged folder") {
@@ -517,7 +516,7 @@ TEST_CASE("mod source: a private folder dies with its own set") {
     CHECK(source->SnapshotStats().decrypts == 3);
 }
 
-TEST_CASE("mod source: a delete never moves the cached total") {
+TEST_CASE("mod source: only a current copy moves the total") {
     AssetRegistry::Instance().Reset();
     TempDir official{"official"};
     TempDir stage{"stage"};
@@ -558,7 +557,7 @@ TEST_CASE("mod source: a delete never moves the cached total") {
     const fs::path leftover = copy.parent_path() / ".dead.tmp.1.0";
     fs::create_directories(leftover);
     std::ofstream(leftover / "x") << "0123456789";
-    source->RescanStageForTests();
+    match::modload::test::StageTotalPeer::Rescan(*source);
     CHECK_FALSE(fs::exists(leftover));
     CHECK(source->CurrentBytes() == bytes);
 

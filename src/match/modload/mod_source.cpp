@@ -1003,7 +1003,7 @@ void ModSource::SweepPersistent() {
     // INFO: the boot sweep is the one full walk. It cleans the folder first,
     //       then fills the running total, so every later measure and publish
     //       reads a figure instead of the files.
-    Reset(0);
+    Reset();
     for (const StagedCopy& copy : kept) CommitBootCopy(copy.path, copy.bytes);
     // INFO: a current copy is what a lobby would stage next; the cap is a
     //       soft limit and never evicts it, because deleting it only forces an
@@ -1090,9 +1090,9 @@ std::uintmax_t ModSource::CurrentBytes() const {
     return persistent_bytes_;
 }
 
-void ModSource::Reset(std::uintmax_t bytes) {
+void ModSource::Reset() {
     std::lock_guard<std::mutex> guard(bytes_mutex_);
-    persistent_bytes_ = bytes;
+    persistent_bytes_ = 0;
     copy_bytes_.clear();
 }
 
@@ -1210,8 +1210,6 @@ void ModSource::Sweep() {
     SweepScratch();
     SweepPersistent();
 }
-
-void ModSource::RescanStageForTests() { Sweep(); }
 
 ModCache::ModCache(std::shared_ptr<ModSource> source)
     : source_(std::move(source)) {}

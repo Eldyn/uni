@@ -354,7 +354,7 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
 
     if (stage_budget) {
         const std::uintmax_t incoming = DecodedBytes(*bundle);
-        const std::uintmax_t used_stage = stage_budget->measure_current_bytes();
+        const std::uintmax_t used_stage = stage_budget->current_bytes();
         // INFO: the copy this publish replaces stops being current, so it is
         //       an orphan from now on and must not count against the budget.
         const std::uintmax_t replaced_stage = existing

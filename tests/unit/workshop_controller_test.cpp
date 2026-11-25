@@ -168,23 +168,6 @@ std::string CookieHeader(const TestUser& user) {
     return "-H 'Cookie: " + user.cookies + "' ";
 }
 
-/** @brief A current staged copy whose meta records `bytes`, for the sweep. */
-void SeedStageCopy(const fs::path& stage, const std::string& mod_id,
-                   const std::string& local, const std::string& version,
-                   const std::string& hash, std::uintmax_t bytes) {
-    const fs::path copy = stage / local / version / hash;
-    fs::create_directories(copy);
-    std::ofstream(copy / "mod.json") << "{}";
-    const fs::path meta =
-        stage / ".stage-meta" / local / version / (hash + ".json");
-    fs::create_directories(meta.parent_path());
-    std::ofstream(meta) << json{{"mod_id", mod_id},
-                                {"version", version},
-                                {"bundle_hash", hash},
-                                {"bytes", bytes}}
-                               .dump();
-}
-
 /** @brief The bundle hash the registry holds for `mod_id`. */
 std::string RegisteredHash(const std::string& mod_id) {
     auto row = Database::Get().QueryOne(
@@ -701,46 +684,41 @@ TEST_CASE("workshop: the stage budget boundary is exact") {
 }
 
 TEST_CASE("workshop: the budget reads the cached stage total") {
-    constexpr std::uintmax_t kCap = 64 * 1024;
+    constexpr std::uintmax_t kCap = 256 * 1024;
     WorkshopTestServer server("stagecached", true, kCap, true);
     REQUIRE(server.source != nullptr);
     const TestUser owner = RegisterUser("stagecached");
     const std::size_t filler = 1024;
-    const std::uintmax_t incoming = DecodedSize("author:fit", filler);
-    REQUIRE(incoming < kCap);
+    // INFO: two ids of the same length, so the second bundle is one byte more.
+    const std::uintmax_t incoming = DecodedSize("author:fa", filler);
+    const std::uintmax_t over = DecodedSize("author:fb", filler + 1);
+    REQUIRE(over == incoming + 1);
+    const std::size_t pad_filler = static_cast<std::size_t>(
+        kCap - incoming - DecodedSize("author:pad", 0));
 
-    REQUIRE(Upload(owner, BundleBody("author:pad", "1.0.0", filler),
+    REQUIRE(Upload(owner, BundleBody("author:pad", "1.0.0", pad_filler),
                    "req-cached-1").status == 201);
     // INFO: only a public, published row keeps a staged copy.
     MarkPersistent("author:pad");
-    const std::string hash = RegisteredHash("author:pad");
-    const fs::path stage = server.root / "staging";
-
-    // INFO: the boot sweep fills the cached total from what is on disk, and
-    //       that figure is what the publish path reads.
-    SeedStageCopy(stage, "author:pad", "pad", "1.0.0", hash, kCap - incoming);
-    server.source->RescanStageForTests();
-    CHECK(server.source->CurrentBytes() == kCap - incoming);
+    const std::uintmax_t staged = StageMods(server, owner.username, {"pad"});
+    REQUIRE(staged == kCap - incoming);
 
     // INFO: exactly the ceiling fits, and the request opened no meta file and
     //       walked no folder.
     ResetStageBudgetWorkForTests();
-    const HttpReply fits = Upload(owner, BundleBody("author:fit", "1.0.0", filler),
+    const HttpReply fits = Upload(owner, BundleBody("author:fa", "1.0.0", filler),
                                   "req-cached-2");
     CHECK(fits.status == 201);
     CHECK(StageBudgetWorkForTests().meta_reads == 0);
     CHECK(StageBudgetWorkForTests().directory_walks == 0);
 
     // INFO: one byte over the ceiling rejects with the unchanged 413 shape.
-    SeedStageCopy(stage, "author:pad", "pad2", "1.0.0", hash, 1);
-    server.source->RescanStageForTests();
-    CHECK(server.source->CurrentBytes() == kCap - incoming + 1);
     ResetStageBudgetWorkForTests();
-    const HttpReply over =
-        Upload(owner, BundleBody("author:over", "1.0.0", filler), "req-cached-3");
-    REQUIRE(over.status == 413);
-    CHECK(json::parse(over.body)["error"] == "quota");
-    CHECK(json::parse(over.body)["detail"].get<std::string>().find("stage")
+    const HttpReply refused = Upload(
+        owner, BundleBody("author:fb", "1.0.0", filler + 1), "req-cached-3");
+    REQUIRE(refused.status == 413);
+    CHECK(json::parse(refused.body)["error"] == "quota");
+    CHECK(json::parse(refused.body)["detail"].get<std::string>().find("stage")
           != std::string::npos);
     CHECK(StageBudgetWorkForTests().meta_reads == 0);
     CHECK(StageBudgetWorkForTests().directory_walks == 0);

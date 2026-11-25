@@ -224,15 +224,6 @@ public:
     ModSource(const ModSource&) = delete;
     ModSource& operator=(const ModSource&) = delete;
 
-    /**
-     * @brief Re-run the boot sweep; tests and diagnostics only.
-     *
-     * A boot sweep resets the running total from the filesystem, so a live
-     * server runs it once, in the constructor, before any publish can read the
-     * figure. This entry exists so a fixture can seed a folder and reconcile.
-     */
-    void RescanStageForTests();
-
     /** @brief Official plus Workshop candidates `viewer` may use. */
     std::vector<ModCandidate> List(const workshop::WorkshopViewer& viewer);
 
@@ -297,7 +288,8 @@ public:
      *
      * The answer is the running total: the boot sweep fills it and each stage
      * or retire moves it, so a publish never opens a meta file or walks a
-     * folder.
+     * folder. A retired folder stays on disk, outside this figure, until a
+     * revive counts it again or the next boot reconciles it.
      */
     std::uintmax_t CurrentBytes() const;
 
@@ -372,8 +364,8 @@ private:
     void Sweep();
     void SweepScratch();
     void SweepPersistent();
-    /** @brief Replace the running total; the boot sweep calls this once. */
-    void Reset(std::uintmax_t bytes);
+    /** @brief Start an empty running total; the boot sweep calls this once. */
+    void Reset();
     /** @brief Every current copy the boot sweep kept; it deletes the rest. */
     std::vector<StagedCopy> WalkPersistent();
     /**
