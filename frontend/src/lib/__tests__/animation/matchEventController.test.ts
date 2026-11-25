@@ -1480,13 +1480,43 @@ describe("createMatchEventBeatController", () => {
 		);
 
 		await vi.waitFor(() => {
-			expect(h.bus.retainTopDiscard).toHaveBeenCalledWith(2);
+			expect(h.bus.retainTopDiscard).toHaveBeenCalledWith(new Set(["1", "2"]));
 		});
 		await vi.waitFor(() => {
 			expect((h.bus as { reshuffleDrawPileSize: number | null }).reshuffleDrawPileSize).toBeNull();
 		});
 		expect(h.cardRegistry.removeEntry).toHaveBeenCalledWith("1");
 		expect(h.cardRegistry.removeEntry).toHaveBeenCalledWith("2");
+	});
+
+	it("sweeps the reshuffled cards from the raw history when a held id sits among the oldest", async () => {
+		const { CardBus } = await import("$components/game/card-bus.svelte");
+		storeAuth.username = "me";
+		const base = baseState() as unknown as { players: { hand: unknown[] }[] };
+		storeGame.state = {
+			...base,
+			players: [{ ...base.players[0], hand: [{ id: 1, type: "red", value: "1" }] }, base.players[1]]
+		} as never;
+		const h = harness();
+		const bus = h.bus as unknown as { discardHistory: ReturnType<typeof discardHistory> };
+		bus.discardHistory = discardHistory([1, 2, 3, 4]);
+		(h.bus as { retainTopDiscard: unknown }).retainTopDiscard = (swept: ReadonlySet<string>) =>
+			CardBus.prototype.retainTopDiscard.call(h.bus, swept);
+
+		h.controller.syncState();
+		h.fire({ seq: 35, kind: "reshuffle", drawSize: 12, discardSize: 4 });
+
+		const [beats] = (h.cardRegistry.enqueue as ReturnType<typeof vi.fn>).mock.calls[0] as [
+			AnimationBeat[]
+		];
+		const swept = beats[0]!.filter((s) => s.op === "move").map((s) => s.target);
+		expect(swept).toEqual(["2", "3"]);
+
+		await vi.waitFor(() => {
+			expect(h.cardRegistry.removeEntry).toHaveBeenCalledWith("3");
+		});
+		const remaining = bus.discardHistory.map((entry) => String(entry.card.id));
+		for (const id of swept) expect(remaining).not.toContain(id);
 	});
 
 	it("is a no-op when the draw pile does not grow", () => {
@@ -1544,7 +1574,7 @@ describe("createMatchEventBeatController", () => {
 		).toMatchObject({ index: 0, total: 2 });
 
 		await vi.waitFor(() => {
-			expect(h.bus.retainTopDiscard).toHaveBeenCalledWith(0);
+			expect(h.bus.retainTopDiscard).toHaveBeenCalledWith(new Set());
 			expect((h.bus as { onReshuffleCardLanding: unknown }).onReshuffleCardLanding).toBeNull();
 		});
 	});

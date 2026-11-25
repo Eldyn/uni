@@ -194,21 +194,22 @@ export function visiblePile(history: DiscardEntry[], heldIds: ReadonlySet<string
  * mutating or actually appending. baseBeats.ts uses this to fly the card
  * straight to the precise spot (jitter offset AND stack height) it's about to
  * statically render at, so the handoff from flight to pile is a no-op instead
- * of a visible pop to a different position. Pass `visiblePile`'s output, not
- * the raw history, or the two disagree by one step per held entry.
+ * of a visible pop to a different position. Pass `visiblePile`'s output as
+ * `history` (index and height) and the raw history's last entry as `rawLast`
+ * (seq and the same-id no-op), as `appendDiscard` reads them from the raw one.
  */
 export function previewDiscardLanding(
 	history: DiscardEntry[],
 	card: Card,
+	rawLast: DiscardEntry | undefined = history[history.length - 1],
 	cap: number = DISCARD_CAP,
 	baseRotationDeg: number = 0
 ): { entry: DiscardEntry; index: number; z: number } {
-	const last = history[history.length - 1];
-	if (last && last.card.id === card.id) {
-		const index = history.length - 1;
-		return { entry: last, index, z: discardStackZ(index, history.length) };
+	if (rawLast && rawLast.card.id === card.id) {
+		const index = Math.max(history.length - 1, 0);
+		return { entry: rawLast, index, z: discardStackZ(index, history.length) };
 	}
-	const entry = discardEntryFor(card, (last?.seq ?? 0) + 1, baseRotationDeg);
+	const entry = discardEntryFor(card, (rawLast?.seq ?? 0) + 1, baseRotationDeg);
 	const currentTopZ = history.length > 0 ? discardStackZ(history.length - 1, history.length) : 0;
 	const nextLength = Math.min(history.length + 1, cap);
 	const index = nextLength - 1;

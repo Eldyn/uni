@@ -152,6 +152,30 @@ describe("visiblePile", () => {
 		expect(z).toBeCloseTo(discardStackZ(rendered.length - 1, rendered.length));
 		expect(z).not.toBeCloseTo(previewDiscardLanding(history, card(3)).z);
 	});
+
+	it("takes the landing seq from the raw top when that top is held", () => {
+		// Raw [A seq 5, B seq 9] with B held: the pile shows [A], but the next
+		// append numbers off B, so the preview must too.
+		const held = new Set(["2"]);
+		const history = [discardEntryFor(card(1), 5), discardEntryFor(card(2), 9)];
+		const rawLast = history[history.length - 1];
+		const appended = appendDiscard(history, card(3));
+
+		const { entry } = previewDiscardLanding(visiblePile(history, held), card(3), rawLast);
+
+		expect(entry).toEqual(appended[appended.length - 1]);
+	});
+
+	it("previews no new entry when the played id is the held raw top", () => {
+		const held = new Set(["2"]);
+		const history = [discardEntryFor(card(1), 5), discardEntryFor(card(2), 9)];
+		const rawLast = history[history.length - 1];
+
+		const { entry } = previewDiscardLanding(visiblePile(history, held), card(2), rawLast);
+
+		expect(appendDiscard(history, card(2))).toBe(history);
+		expect(entry).toBe(rawLast);
+	});
 });
 
 describe("discardStepFor", () => {

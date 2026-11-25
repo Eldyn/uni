@@ -117,7 +117,7 @@ describe("CardBus.retainTopDiscard", () => {
 			{ card: { id: 2, type: "blue", value: "2" }, seq: 2, jitter: [0, 0], rotationDeg: 0 },
 			{ card: { id: 3, type: "green", value: "3" }, seq: 3, jitter: [0, 0], rotationDeg: 0 }
 		];
-		bus.retainTopDiscard(2);
+		bus.retainTopDiscard(new Set(["1", "2"]));
 		expect(bus.discardHistory).toHaveLength(1);
 		expect(bus.discardHistory[0].card.id).toBe(3);
 	});
@@ -130,13 +130,13 @@ describe("CardBus.retainTopDiscard", () => {
 			{ card: { id: 2, type: "blue", value: "2" }, seq: 2, jitter: [0, 0], rotationDeg: 0 },
 			{ card: { id: 3, type: "green", value: "3" }, seq: 3, jitter: [0, 0], rotationDeg: 0 }
 		];
-		const reshuffledCount = bus.discardHistory.length - 1;
+		const swept = new Set(bus.discardHistory.slice(0, -1).map((e) => String(e.card.id)));
 		// A play lands mid-flight, appending a new top card before retainTopDiscard runs.
 		bus.discardHistory = [
 			...bus.discardHistory,
 			{ card: { id: 4, type: "green", value: "4" }, seq: 4, jitter: [0, 0], rotationDeg: 0 }
 		];
-		bus.retainTopDiscard(reshuffledCount);
+		bus.retainTopDiscard(swept);
 		expect(bus.discardHistory.map((e) => e.card.id)).toEqual([3, 4]);
 	});
 });
