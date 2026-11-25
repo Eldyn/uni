@@ -394,6 +394,11 @@ export default defineConfig(({ mode, command }) => {
 			// no component styles ever reach jsdom's getComputedStyle.
 			css: true,
 			globals: true,
+			// A file's first `await import()` loads that file's whole module graph
+			// from the single Vite server, which costs 1-3s alone and several
+			// times that while a full run saturates it. The 5s default failed the
+			// slowest files only in full runs, never on their own.
+			testTimeout: 30_000,
 			setupFiles: ["./src/lib/__tests__/setup.ts"],
 			include: ["src/**/*.{test,spec}.{ts,svelte.ts}"]
 		}
