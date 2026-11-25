@@ -20,7 +20,8 @@
  *   node scripts/perf-harness.mjs --out perf.json --json
  *
  * The probe only exists in a development-mode build (`__DEV_HARNESS__`), so this
- * script builds with `vite build --mode development` by default.
+ * script builds with `vite build --mode profile` by default: unminified and
+ * source-mapped, so a profile of the same bundle names real functions.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -275,10 +276,10 @@ function build() {
 	// The build writes to ../public, which is what a running uni server serves.
 	// This replaces that output with an unminified, harness-included dev bundle.
 	process.stderr.write(
-		"building dev bundle (vite build --mode development) -> ../public " +
+		"building profiling bundle (vite build --mode profile) -> ../public " +
 			"(overwrites the served production bundle; re-run `npm run build` to restore)\n"
 	);
-	const res = spawnSync(VITE_BIN, ["build", "--mode", "development"], {
+	const res = spawnSync(VITE_BIN, ["build", "--mode", "profile"], {
 		cwd: FRONTEND_DIR,
 		stdio: "inherit",
 		env: { ...process.env, UNI_OUT_DIR: PERF_OUT_DIR }

@@ -10,7 +10,7 @@
 		"watch": "vite build --watch --mode development",
 		"preview": "vite preview",
 		"perf": "node scripts/perf-harness.mjs",
-		"perf:build": "vite build --mode development",
+		"perf:build": "vite build --mode profile",
 		"test": "vitest run",
 		"test:ui": "vitest --ui",
 		"validate:models": "node scripts/validate-models.mjs",

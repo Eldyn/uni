@@ -232,9 +232,10 @@ cd frontend && UNI_OUT_DIR=../build/perf-public npm run perf:build
 cd .. && FRONTEND_PATH=build/perf-public ./build/Release/uni_server
 ```
 
-`npm run perf:build` is `vite build --mode development`: no minify, source
-maps on, so a profile shows real function names. `vite preview` is not an
-option here: it has no backend, so no login and no match.
+`npm run perf:build` is `vite build --mode profile`: no minify, source maps
+on, so a profile shows real function names. The normal `npm run build` stays
+minified and emits no maps. `vite preview` is not an option here: it has no
+backend, so no login and no match.
 
 ---
 
