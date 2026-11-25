@@ -11,7 +11,7 @@ TEST_CASE("migrations: user_version advances to latest") {
     auto ver = Database::Get().QueryOne("PRAGMA user_version;", {});
     REQUIRE(ver.has_value());
     REQUIRE(ver->has_value());
-    CHECK(ver.value()->Get<int>("user_version") == 18);
+    CHECK(ver.value()->Get<int>("user_version") == 19);
 }
 
 TEST_CASE("migrations: v13 adds users.avatar_loadout as a nullable text column") {
@@ -203,7 +203,7 @@ TEST_CASE("database: migration 14 adds the economy tables") {
     auto ver = Database::Get().QueryOne("PRAGMA user_version;", {});
     REQUIRE(ver.has_value());
     REQUIRE(ver->has_value());
-    CHECK(ver.value()->Get<int>("user_version") == 18);
+    CHECK(ver.value()->Get<int>("user_version") == 19);
 
     auto cols = Database::Get().Query("PRAGMA table_info(users);", {});
     REQUIRE(cols.has_value());
@@ -257,7 +257,7 @@ TEST_CASE("database: migration 15 adds the shop tables and ownership index") {
     auto ver = Database::Get().QueryOne("PRAGMA user_version;", {});
     REQUIRE(ver.has_value());
     REQUIRE(ver->has_value());
-    CHECK(ver.value()->Get<int>("user_version") == 18);
+    CHECK(ver.value()->Get<int>("user_version") == 19);
 
     for (const char* table : {"wishlist", "user_cosmetics"}) {
         auto rows = Database::Get().Query(
@@ -291,6 +291,65 @@ TEST_CASE("database: migration 17 adds the workshop upload idempotency table") {
         if (row.Get<std::string>("name") == "request_id") has_request_id = true;
     }
     CHECK(has_request_id);
+}
+
+TEST_CASE("database: migration 19 drops the user_deck_slots receipt columns") {
+    Database& db = Database::Get();
+
+    // INFO: rebuild the v18 table shape so the upgrade runs against live rows
+    REQUIRE(db.Exec("DROP TABLE IF EXISTS user_deck_slots;").has_value());
+    REQUIRE(db.Exec("CREATE TABLE user_deck_slots ("
+                    "user_id INTEGER PRIMARY KEY, "
+                    "slots INTEGER NOT NULL DEFAULT 3, "
+                    "last_price INTEGER NOT NULL DEFAULT 0, "
+                    "last_request_id TEXT);")
+                    .has_value());
+    REQUIRE(db.Exec("INSERT INTO user_deck_slots "
+                    "(user_id, slots, last_price, last_request_id) "
+                    "VALUES (?, ?, ?, ?);",
+                    {910001, 5, 120, std::string("req-a")})
+                    .has_value());
+    REQUIRE(db.Exec("INSERT INTO user_deck_slots (user_id, slots) VALUES (?, ?);",
+                    {910002, 3})
+                    .has_value());
+    REQUIRE(db.Exec("PRAGMA user_version = 18;").has_value());
+
+    auto applied = db.RunMigrations();
+    REQUIRE(applied.has_value());
+
+    auto ver = db.QueryOne("PRAGMA user_version;", {});
+    REQUIRE(ver.has_value());
+    REQUIRE(ver->has_value());
+    CHECK(ver.value()->Get<int>("user_version") == 19);
+
+    auto cols = db.Query("PRAGMA table_info(user_deck_slots);", {});
+    REQUIRE(cols.has_value());
+    std::vector<std::string> names;
+    for (const auto& row : *cols) names.push_back(row.Get<std::string>("name"));
+    CHECK(std::find(names.begin(), names.end(), "user_id") != names.end());
+    CHECK(std::find(names.begin(), names.end(), "slots") != names.end());
+    CHECK(std::find(names.begin(), names.end(), "last_price") == names.end());
+    CHECK(std::find(names.begin(), names.end(), "last_request_id") == names.end());
+
+    auto five = db.QueryOne("SELECT slots FROM user_deck_slots WHERE user_id = ?;",
+                            {910001});
+    REQUIRE(five.has_value());
+    REQUIRE(five->has_value());
+    CHECK(five.value()->Get<int>("slots") == 5);
+
+    auto three = db.QueryOne("SELECT slots FROM user_deck_slots WHERE user_id = ?;",
+                             {910002});
+    REQUIRE(three.has_value());
+    REQUIRE(three->has_value());
+    CHECK(three.value()->Get<int>("slots") == 3);
+
+    auto inserted = db.Exec("INSERT INTO user_deck_slots (user_id, slots) VALUES (?, ?);",
+                            {910003, 3});
+    CHECK(inserted.has_value());
+
+    auto cleanup = db.Exec("DELETE FROM user_deck_slots WHERE user_id IN (?, ?, ?);",
+                           {910001, 910002, 910003});
+    CHECK(cleanup.has_value());
 }
 
 TEST_CASE("DbRow: Get/GetOr/Has round-trip through a real query") {

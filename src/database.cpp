@@ -317,6 +317,12 @@ static constexpr Migration MIGRATIONS[] = {
             last_request_id TEXT
         );
     )sql" },
+    // Migration v19: `user_deck_slots` keeps the owner and the slot count. The
+    // unlock receipt columns never gained a reader or a writer; the ledger row
+    // (`source = 'deck_slot'`, `ref = request_id`) records the charge and the
+    // retry, so the two columns are dead weight.
+    { 19, "ALTER TABLE user_deck_slots DROP COLUMN last_price;"
+          "ALTER TABLE user_deck_slots DROP COLUMN last_request_id;" },
 };
 
 }  // namespace
