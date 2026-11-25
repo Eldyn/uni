@@ -3,6 +3,8 @@
 #include <services/auth_service.hpp>
 #include <database.hpp>
 
+#include "txn_window_support.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <ctime>
@@ -107,6 +109,27 @@ TEST_CASE("Expired code is rejected") {
     REQUIRE(expire.has_value());
     auto result = svc.ConfirmCode(issued->user_id, issued->plaintext_code);
     CHECK(!result.has_value());
+}
+
+TEST_CASE("ConfirmCode: a guard never nests inside the check") {
+    VerifyFixture f;
+    const std::string username = "verify_test_window";
+    const std::string bystander = "verify_test_window_bystander";
+    RegisterTestUser(username);
+    RegisterTestUser(bystander);
+    VerificationService svc;
+    auto issued = svc.IssueCode(username);
+    REQUIRE(issued.has_value());
+    const int user_id = issued->user_id;
+    std::string wrong = issued->plaintext_code;
+    wrong.back() = wrong.back() == '0' ? '1' : '0';
+
+    txn_window::ExpectNoRefusedGuard(bystander, [&](int index) {
+        // INFO: every reissue clears the attempt count, so each iteration
+        //       reaches the compare-and-increment branch of the check.
+        if (index % 8 == 0) REQUIRE(svc.IssueCode(username).has_value());
+        CHECK_FALSE(svc.ConfirmCode(user_id, wrong).has_value());
+    });
 }
 
 }  // TEST_SUITE

@@ -4,6 +4,8 @@
 
 #include <database.hpp>
 
+#include "txn_window_support.hpp"
+
 #include <string>
 #include <vector>
 
@@ -189,4 +191,64 @@ TEST_CASE("workshop store: delete removes the retained versions") {
     REQUIRE(rows->has_value());
     CHECK(rows->value().Get<int>("c") == 0);
     CHECK(store.OwnerBytes(owner) == 0);
+}
+
+TEST_CASE("workshop store: a guard never nests inside Upsert") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_txn_upsert");
+    InsertUser("bystander_txn_upsert");
+
+    workshop::WorkshopMod mod = Mod("txn:upsert", owner, "private", "draft");
+    txn_window::ExpectNoRefusedGuard("bystander_txn_upsert", [&](int index) {
+        mod.version = "1.0." + std::to_string(index);
+        CHECK(store.Upsert(mod).has_value());
+    });
+}
+
+TEST_CASE("workshop store: a guard never nests inside SetAccess") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_txn_access");
+    const int invited = InsertUser("invited_txn_access");
+    InsertUser("bystander_txn_access");
+    REQUIRE(store.Upsert(Mod("txn:access", owner, "whitelist", "published"))
+                .has_value());
+
+    txn_window::ExpectNoRefusedGuard("bystander_txn_access", [&](int) {
+        CHECK(store.SetAccess("txn:access", owner, {owner, invited})
+                  .has_value());
+    });
+}
+
+TEST_CASE("workshop store: a guard never nests inside Delete") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_txn_delete");
+    InsertUser("bystander_txn_delete");
+
+    txn_window::ExpectNoRefusedGuard("bystander_txn_delete", [&](int index) {
+        const std::string mod_id = "txn:delete:" + std::to_string(index);
+        REQUIRE(store.Upsert(Mod(mod_id, owner, "private", "draft"))
+                    .has_value());
+        CHECK(store.Delete(mod_id, owner).has_value());
+    });
+}
+
+TEST_CASE("workshop store: a guard never nests inside RollbackTo") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_txn_rollback");
+    InsertUser("bystander_txn_rollback");
+
+    workshop::WorkshopMod first = Mod("txn:rollback", owner, "private", "draft");
+    workshop::WorkshopMod second = first;
+    second.version = "1.0.1";
+    second.bundle_hash = std::string(64, 'b');
+
+    txn_window::ExpectNoRefusedGuard("bystander_txn_rollback", [&](int) {
+        REQUIRE(store.Upsert(first).has_value());
+        REQUIRE(store.Upsert(second).has_value());
+        CHECK(store.RollbackTo("txn:rollback", "1.0.0").has_value());
+    });
 }
