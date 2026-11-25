@@ -15,6 +15,14 @@
                 "when": "playable($card)",
                 "then": [
                   {
+                    "emit_event": {
+                      "event": "force_play:forced_play",
+                      "payload": {
+                        "target": "@self"
+                      }
+                    }
+                  },
+                  {
                     "play_card": {
                       "card": "$card",
                       "player": "@self"

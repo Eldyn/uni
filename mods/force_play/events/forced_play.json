@@ -1,0 +1,16 @@
+{
+  "format_version": "1.0.0",
+  "event": {
+    "uni:description": {
+      "uni:identifier": "force_play:forced_play"
+    },
+    "uni:payload": {
+      "uni:fields": {
+        "target": {
+          "uni:type": "seat",
+          "uni:audience": "all"
+        }
+      }
+    }
+  }
+}
