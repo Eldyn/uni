@@ -488,6 +488,64 @@ TEST_CASE("mod source: a private folder dies with its own set") {
     CHECK(source->SnapshotStats().decrypts == 3);
 }
 
+TEST_CASE("mod source: a delete never moves the cached total") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_del_owner");
+    const workshop::WorkshopMod kept =
+        workshop.Publish("del:one", owner, "public", "published");
+    workshop.Publish("del:priv", owner, "private", "draft");
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    ModCache cache(source);
+    const workshop::WorkshopViewer viewer{owner, "source_del_owner"};
+    std::uintmax_t bytes = 0;
+    {
+        auto lease = cache.Acquire(viewer, {"one"});
+        REQUIRE(lease.has_value());
+        bytes = source->StagedCopyBytes("one", "1.0.0", kept.bundle_hash);
+    }
+    REQUIRE(bytes > 0);
+    REQUIRE(source->CurrentBytes() == bytes);
+
+    // INFO: a private copy lives in the process scratch root and dies with
+    //       its lease; it never was part of the total.
+    {
+        auto lease = cache.Acquire(viewer, {"priv"});
+        REQUIRE(lease.has_value());
+        CHECK_FALSE(fs::is_directory(stage.path / "priv"));
+        CHECK(source->CurrentBytes() == bytes);
+    }
+    CHECK(source->CurrentBytes() == bytes);
+
+    // INFO: a crash leaves a dot-named temp beside the copy; a sweep removes
+    //       it and never takes its bytes off the total.
+    const fs::path copy = stage.path / "one" / "1.0.0" / kept.bundle_hash;
+    const fs::path leftover = copy.parent_path() / ".dead.tmp.1.0";
+    fs::create_directories(leftover);
+    std::ofstream(leftover / "x") << "0123456789";
+    source->Sweep();
+    CHECK_FALSE(fs::exists(leftover));
+    CHECK(source->CurrentBytes() == bytes);
+
+    // INFO: the row a copy belonged to is gone, so the copy is an orphan; the
+    //       boot sweep deletes it and starts the total from what is left.
+    (void)Database::Get().Exec("DELETE FROM workshop_mods;");
+    (void)Database::Get().Exec("DELETE FROM workshop_versions;");
+    TempDir restart_scratch{"scratch_restart"};
+    ModSource restarted(
+        SourceConfig(official.path, stage.path, restart_scratch.path),
+        &workshop.store, &workshop.objects);
+    CHECK_FALSE(fs::exists(copy));
+    CHECK(restarted.CurrentBytes() == 0);
+    CHECK(restarted.MeasureCurrentBytes() == 0);
+}
+
 TEST_CASE("mod source: a dot version is never staged") {
     AssetRegistry::Instance().Reset();
     TempDir official{"official"};

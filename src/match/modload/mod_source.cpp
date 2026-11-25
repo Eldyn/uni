@@ -222,6 +222,8 @@ struct ModSource::FolderToken {
                 owner->folders_.erase(found);
             }
         }
+        // INFO: a token only ever wraps a non-persistent copy, which never
+        //       entered the running total, so its delete takes nothing off.
         std::error_code error;
         fs::remove_all(path, error);
     }
@@ -1042,6 +1044,9 @@ std::uintmax_t ModSource::WalkPersistent(bool remove_orphans) {
                                                    meta->bundle_hash);
                 if (!current) {
                     if (!remove_orphans) continue;
+                    // INFO: an orphan can still be in the running total when a
+                    //       sweep runs after boot; the delete takes it off.
+                    if (meta && meta->bytes) Remove(*meta->bytes);
                     std::error_code removed;
                     fs::remove_all(hash_it->path(), removed);
                     if (removed) {
