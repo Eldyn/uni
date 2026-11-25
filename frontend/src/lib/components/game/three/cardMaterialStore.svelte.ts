@@ -169,9 +169,19 @@ export function cardMaterialRefCount(site: CardMaterialSite, parts: KeyParts): n
 	return variants.get(cardMaterialKey(site, parts))?.refs ?? 0;
 }
 
+/** Total live leases across the store, for tests and diagnostics. */
+export function cardMaterialLeaseCount(): number {
+	let total = 0;
+	for (const variant of variants.values()) total += variant.refs;
+	return total;
+}
+
 /** Disposes every variant and empties the store. A canvas unmount calls this
- *  before it drops its WebGL context. */
+ *  before it drops its WebGL context. The store is global, so another canvas
+ *  may still draw through a live lease: keep every variant warm until the last
+ *  lease is gone, then let that canvas's reset free it. */
 export function resetCardMaterialStore(): void {
+	if (cardMaterialLeaseCount() > 0) return;
 	for (const variant of variants.values()) variant.material.dispose();
 	variants.clear();
 }

@@ -1,14 +1,34 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { Texture } from "three";
 import {
+	cardMaterialLeaseCount,
 	cardMaterialParts,
 	cardMaterialRefCount,
-	getCardMaterial,
+	getCardMaterial as acquireMaterial,
 	releaseCardMaterial,
-	resetCardMaterialStore
+	resetCardMaterialStore,
+	type CardMaterialSite
 } from "$components/game/three/cardMaterialStore.svelte";
 
-afterEach(() => resetCardMaterialStore());
+// The store is global and a reset keeps a variant warm while a lease is live,
+// so every acquire here is tracked and drained before the next test.
+const leases: Array<{ site: CardMaterialSite; parts: readonly unknown[] }> = [];
+
+function getCardMaterial(
+	site: CardMaterialSite,
+	parts: readonly unknown[],
+	spec: Parameters<typeof acquireMaterial>[2]
+) {
+	leases.push({ site, parts });
+	return acquireMaterial(site, parts, spec);
+}
+
+afterEach(() => {
+	for (const { site, parts } of leases.splice(0)) {
+		while (cardMaterialRefCount(site, parts) > 0) releaseCardMaterial(site, parts);
+	}
+	resetCardMaterialStore();
+});
 
 describe("cardMaterialStore: one variant per render state", () => {
 	it("returns the same material for the same key", () => {
@@ -69,13 +89,13 @@ describe("cardMaterialStore: one variant per render state", () => {
 
 	it("disposes every variant once and empties the store on reset", () => {
 		const silhouette = new Texture();
-		const rim = getCardMaterial("rim", cardMaterialParts.rim(silhouette), {
-			map: silhouette,
-			transparent: true,
-			depthWrite: false
-		});
-		const sprite = getCardMaterial("sprite", cardMaterialParts.sprite(new Texture(), true, true), {
-			map: new Texture(),
+		const rimParts = cardMaterialParts.rim(silhouette);
+		const rimSpec = { map: silhouette, transparent: true, depthWrite: false };
+		const rim = getCardMaterial("rim", rimParts, rimSpec);
+		const spriteTexture = new Texture();
+		const spriteParts = cardMaterialParts.sprite(spriteTexture, true, true);
+		const sprite = getCardMaterial("sprite", spriteParts, {
+			map: spriteTexture,
 			transparent: true
 		});
 		let rimDisposals = 0;
@@ -83,18 +103,14 @@ describe("cardMaterialStore: one variant per render state", () => {
 		rim.addEventListener("dispose", () => (rimDisposals += 1));
 		sprite.addEventListener("dispose", () => (spriteDisposals += 1));
 
+		releaseCardMaterial("rim", rimParts);
+		releaseCardMaterial("sprite", spriteParts);
 		resetCardMaterialStore();
 
 		expect(rimDisposals).toBe(1);
 		expect(spriteDisposals).toBe(1);
-		expect(cardMaterialRefCount("rim", cardMaterialParts.rim(silhouette))).toBe(0);
-		expect(
-			getCardMaterial("rim", cardMaterialParts.rim(silhouette), {
-				map: silhouette,
-				transparent: true,
-				depthWrite: false
-			})
-		).not.toBe(rim);
+		expect(cardMaterialRefCount("rim", rimParts)).toBe(0);
+		expect(getCardMaterial("rim", rimParts, rimSpec)).not.toBe(rim);
 	});
 
 	it("keys the shadow and rim variants by their silhouette texture", () => {
@@ -151,5 +167,40 @@ describe("cardMaterialStore: one variant per render state", () => {
 		expect(material.color.getHex()).toBe(0xffffff);
 		expect(material.opacity).toBe(1);
 		expect(material.alphaTest).toBe(0.5);
+	});
+
+	it("keeps every variant warm while a lease is live", () => {
+		const texture = new Texture();
+		const parts = cardMaterialParts.sprite(texture, false, true);
+		const first = getCardMaterial("sprite", parts, { map: texture });
+		let disposals = 0;
+		first.addEventListener("dispose", () => (disposals += 1));
+
+		resetCardMaterialStore();
+
+		expect(getCardMaterial("sprite", parts, { map: texture })).toBe(first);
+		expect(disposals).toBe(0);
+
+		releaseCardMaterial("sprite", parts);
+		releaseCardMaterial("sprite", parts);
+		expect(cardMaterialRefCount("sprite", parts)).toBe(0);
+
+		resetCardMaterialStore();
+
+		expect(disposals).toBe(1);
+		expect(getCardMaterial("sprite", parts, { map: texture })).not.toBe(first);
+	});
+
+	it("reports the live lease count", () => {
+		const texture = new Texture();
+		const parts = cardMaterialParts.sprite(texture, false, true);
+		expect(cardMaterialLeaseCount()).toBe(0);
+		getCardMaterial("sprite", parts, { map: texture });
+		expect(cardMaterialLeaseCount()).toBe(1);
+		getCardMaterial("sprite", parts, { map: texture });
+		expect(cardMaterialLeaseCount()).toBe(2);
+		releaseCardMaterial("sprite", parts);
+		releaseCardMaterial("sprite", parts);
+		expect(cardMaterialLeaseCount()).toBe(0);
 	});
 });

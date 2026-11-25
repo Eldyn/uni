@@ -50,6 +50,7 @@ import { flushSync, tick } from "svelte";
 import { CardRegistry, CARD_REGISTRY_KEY } from "$components/game/animation/cardRegistry.svelte";
 import { createDefaultFlightPose, type FlightPose } from "$components/game/animation/renderContext";
 import { assetTextures } from "$components/game/three/assetTextures";
+import { cardMaterialLeaseCount } from "$components/game/three/cardMaterialStore.svelte";
 
 const IDENTICAL_CARDS = 40;
 const FRAMES = 5;
@@ -185,5 +186,13 @@ describe("card material churn", () => {
 	it("writes no uniforms while drawing a card that did not change", async () => {
 		const scene = await mountIdenticalCards();
 		expect(uniformWritesPerFrame(scene)).toBe(0);
+	});
+
+	it("leaves no live lease behind when the cards unmount", async () => {
+		await mountBoard(4, EMOJI_FACE);
+		expect(cardMaterialLeaseCount()).toBeGreaterThan(0);
+		cleanup();
+		await settle();
+		expect(cardMaterialLeaseCount()).toBe(0);
 	});
 });

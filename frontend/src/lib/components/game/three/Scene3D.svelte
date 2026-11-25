@@ -37,6 +37,7 @@
 	import EntityLayer from "./EntityLayer.svelte";
 	import type { EntityRuntime } from "../entity/entityRuntime.svelte";
 	import { preloadCardArt } from "./cardFaceAtlas";
+	import { resetCardMaterialStore } from "./cardMaterialStore.svelte";
 	import { warmRenderer } from "./rendererWarmup";
 
 	interactivity();
@@ -106,7 +107,11 @@
 		releaseContext?: boolean;
 	} = $props();
 
-	if (untrack(() => releaseContext)) onDestroy(() => renderer.forceContextLoss());
+	if (untrack(() => releaseContext))
+		onDestroy(() => {
+			resetCardMaterialStore();
+			renderer.forceContextLoss();
+		});
 
 	const bus = useCardBus();
 	const cosmeticView = useCosmeticView();
