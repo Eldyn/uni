@@ -213,6 +213,23 @@ printf 'JWT_SECRET=%s\nPASSWORD_PEPPER=%s\n' \
 
 Open <https://localhost:9999> and accept the self-signed certificate warning.
 
+### Profiling build (source maps, no minify)
+
+The server serves the frontend from `FRONTEND_PATH` (default `public`), so a
+profiling build can go to its own directory and leave the normal build alone.
+Use `UNI_OUT_DIR` rather than `--outDir`: the asset hooks read the resolved
+output directory, but `UNI_OUT_DIR` is the supported route and keeps hashing,
+pruning and gzip on the same directory as Vite.
+
+```bash
+cd frontend && UNI_OUT_DIR=../build/perf-public npm run perf:build
+cd .. && FRONTEND_PATH=build/perf-public ./build/Release/uni_server
+```
+
+`npm run perf:build` is `vite build --mode development`: no minify, source
+maps on, so a profile shows real function names. `vite preview` is not an
+option here: it has no backend, so no login and no match.
+
 ---
 
 ## Linting (backend)
