@@ -227,6 +227,10 @@ struct WorkshopTestServer {
     std::atomic<std::uintmax_t> fake_used{0};
     std::atomic<std::uintmax_t> fake_copy{0};
     std::atomic<int> measures{0};
+    // INFO: a retire that still sees its copy named as persistent means it ran
+    //       before the registry change was visible.
+    std::atomic<int> stale_retire{0};
+    std::atomic<std::uint64_t> retire_generation{0};
     // INFO: set only by the cached-total mode, which wires a real ModSource.
     std::shared_ptr<match::modload::ModSource> source;
 
@@ -249,7 +253,8 @@ struct WorkshopTestServer {
         (void)Database::Get().RunMigrations();
 
         std::promise<void> bound;
-        server_thread = std::thread([this, &bound, stage_cap, cached_measure] {
+        server_thread = std::thread([this, &bound, stage_cap,
+                                     cached_measure] {
             loop = uWS::Loop::get();
             uWS::SocketContextOptions options;
             options.key_file_name = "key.pem";
@@ -278,7 +283,29 @@ struct WorkshopTestServer {
                         return wired->StagedCopyBytes(
                             match::modload::ModSource::LocalIdOf(mod_id),
                             version, hash);
+                    },
+                    [this, wired, &store](std::string_view mod_id,
+                                          std::string_view version,
+                                          std::string_view hash) {
+                        const auto row = store.Get(mod_id);
+                        const bool named = row && row->version == version
+                            && row->bundle_hash == hash;
+                        const bool persistent = row
+                            && row->visibility == "public"
+                            && row->status == "published";
+                        if (named && persistent) ++stale_retire;
+                        retire_generation.store(wired->Generation());
+                        wired->Retire(
+                            match::modload::ModSource::LocalIdOf(mod_id),
+                            version, hash);
+                    },
+                    [wired](std::string_view mod_id, std::string_view version,
+                            std::string_view hash) {
+                        wired->Reclaim(
+                            match::modload::ModSource::LocalIdOf(mod_id),
+                            version, hash);
                     }};
+                controller.on_write = [wired] { wired->BumpGeneration(); };
             } else if (stage_cap > 0) {
                 controller.stage_budget = WorkshopController::StageBudget{
                     stage_cap,
@@ -345,6 +372,42 @@ HttpReply BarePost(const std::string& path, const std::string& body,
                    const std::string& extra) {
     const std::string file = TempBodyFile("bare", body);
     return Curl("POST", path, extra + " --data-binary @" + file);
+}
+
+/** @brief Stage `local_ids` from `server` and answer the cached total. */
+std::uintmax_t StageMods(WorkshopTestServer& server,
+                         const std::string& username,
+                         const std::vector<std::string>& local_ids) {
+    REQUIRE(server.source != nullptr);
+    match::modload::ModCache cache(server.source);
+    auto lease = cache.AcquireForUsername(username, local_ids);
+    REQUIRE(lease.has_value());
+    return server.source->CurrentBytes();
+}
+
+/**
+ * @brief A fresh process's total over the same stage folder.
+ *
+ * The walk mirrors the folder first, because a boot sweep deletes the orphans
+ * it finds and the fixture must not change under the test.
+ */
+std::uintmax_t FreshWalk(const fs::path& stage, const fs::path& scratch) {
+    std::error_code error;
+    fs::remove_all(scratch, error);
+    fs::create_directories(scratch, error);
+    const fs::path mirror = scratch / "stage";
+    if (fs::is_directory(stage, error)) {
+        fs::copy(stage, mirror,
+                 fs::copy_options::recursive | fs::copy_options::copy_symlinks,
+                 error);
+        REQUIRE_FALSE(error);
+    }
+    workshop::WorkshopStore store(Database::Get(), {"uni"});
+    match::modload::ModSourceConfig config;
+    config.stage_dir = mirror;
+    config.scratch_dir = scratch / "run";
+    match::modload::ModSource fresh(config, &store, nullptr);
+    return fresh.CurrentBytes();
 }
 
 }  // namespace
@@ -681,6 +744,145 @@ TEST_CASE("workshop: the budget reads the cached stage total") {
           != std::string::npos);
     CHECK(StageBudgetWorkForTests().meta_reads == 0);
     CHECK(StageBudgetWorkForTests().directory_walks == 0);
+}
+
+TEST_CASE("workshop: a replaced copy stops counting at the stage total") {
+    WorkshopTestServer server("stagedrift", true, 1024 * 1024, true);
+    const TestUser owner = RegisterUser("stagedrift");
+    REQUIRE(Upload(owner, BundleBody("author:drift", "1.0.0"), "req-drift-1")
+                .status == 201);
+    MarkPersistent("author:drift");
+    const std::uintmax_t staged = StageMods(server, owner.username, {"drift"});
+    REQUIRE(staged > 0);
+    CHECK(FreshWalk(server.root / "staging", server.root / "fresh") == staged);
+
+    const std::string file = TempBodyFile("drift", BundleBody("author:drift", "1.1.0"));
+    const HttpReply second = Curl(
+        "PUT", "/workshop/mods/author:drift",
+        CookieHeader(owner) + "-H 'X-Request-Id: req-drift-2' --data-binary @"
+            + file);
+    REQUIRE(second.status == 200);
+    // INFO: v1 stopped being current at the commit, so the total drops it at
+    //       once instead of carrying it until the next boot.
+    CHECK(server.source->CurrentBytes() == 0);
+    CHECK(FreshWalk(server.root / "staging", server.root / "fresh") == 0);
+}
+
+TEST_CASE("workshop: a deleted mod stops counting at the stage total") {
+    WorkshopTestServer server("stagedelete", true, 1024 * 1024, true);
+    const TestUser owner = RegisterUser("stagedelete");
+    REQUIRE(Upload(owner, BundleBody("author:gone", "1.0.0"), "req-gone-1")
+                .status == 201);
+    MarkPersistent("author:gone");
+    REQUIRE(StageMods(server, owner.username, {"gone"}) > 0);
+
+    const HttpReply removed =
+        Curl("DELETE", "/workshop/mods/author:gone", CookieHeader(owner));
+    REQUIRE(removed.status == 200);
+    CHECK(server.source->CurrentBytes() == 0);
+    CHECK(FreshWalk(server.root / "staging", server.root / "fresh") == 0);
+}
+
+TEST_CASE("workshop: an unpublished copy stops counting at the stage total") {
+    WorkshopTestServer server("stagehide", true, 1024 * 1024, true);
+    const TestUser owner = RegisterUser("stagehide");
+    REQUIRE(Upload(owner, BundleBody("author:hide", "1.0.0"), "req-hide-1")
+                .status == 201);
+    MarkPersistent("author:hide");
+    REQUIRE(StageMods(server, owner.username, {"hide"}) > 0);
+
+    const HttpReply hidden = SmallPost(
+        owner, "/workshop/mods/author:hide/visibility", R"({"visibility":"private"})");
+    REQUIRE(hidden.status == 200);
+    CHECK(server.source->CurrentBytes() == 0);
+    CHECK(FreshWalk(server.root / "staging", server.root / "fresh") == 0);
+}
+
+TEST_CASE("workshop: a review decides whether the copy counts") {
+    WorkshopTestServer server("stagereview", true, 1024 * 1024, true);
+    const TestUser owner = RegisterUser("stagereview");
+    REQUIRE(Upload(owner, BundleBody("author:rev", "1.0.0"), "req-rev-1").status
+            == 201);
+    MarkPersistent("author:rev");
+    const std::uintmax_t staged = StageMods(server, owner.username, {"rev"});
+    REQUIRE(staged > 0);
+    CHECK(FreshWalk(server.root / "staging", server.root / "fresh") == staged);
+
+    const std::uint64_t before = server.source->Generation();
+    const HttpReply blocked = SmallPost(
+        owner, "/internal/mods/author:rev/review", R"({"status":"blocked"})",
+        " -H 'Authorization: Bearer review-token'");
+    REQUIRE(blocked.status == 200);
+    // INFO: the copy is retired only after the registry change is visible.
+    CHECK(server.stale_retire == 0);
+    CHECK(server.retire_generation > before);
+    CHECK(server.source->CurrentBytes() == 0);
+    CHECK(FreshWalk(server.root / "staging", server.root / "fresh") == 0);
+
+    // INFO: publishing it again names the copy that is still on disk.
+    const HttpReply restored = SmallPost(
+        owner, "/internal/mods/author:rev/review", R"({"status":"published"})",
+        " -H 'Authorization: Bearer review-token'");
+    REQUIRE(restored.status == 200);
+    CHECK(server.source->CurrentBytes() == staged);
+    CHECK(FreshWalk(server.root / "staging", server.root / "fresh") == staged);
+}
+
+TEST_CASE("workshop: a rollback counts the version it points at") {
+    WorkshopTestServer server("stagerollback", true, 1024 * 1024, true);
+    const TestUser owner = RegisterUser("stagerollback");
+    const std::string id = "author:roll";
+    REQUIRE(Upload(owner, BundleBody(id, "1.0.0"), "req-roll-1").status == 201);
+    MarkPersistent(id);
+    const std::uintmax_t first = StageMods(server, owner.username, {"roll"});
+    REQUIRE(first > 0);
+
+    const std::string file = TempBodyFile("roll", BundleBody(id, "1.1.0"));
+    const HttpReply second = Curl(
+        "PUT", "/workshop/mods/author:roll",
+        CookieHeader(owner) + "-H 'X-Request-Id: req-roll-2' --data-binary @"
+            + file);
+    REQUIRE(second.status == 200);
+    CHECK(server.source->CurrentBytes() == 0);
+    MarkPersistent(id);
+    const std::uintmax_t moved = StageMods(server, owner.username, {"roll"});
+    REQUIRE(moved > 0);
+    const std::string second_hash = RegisteredHash(id);
+
+    const std::uint64_t before = server.source->Generation();
+    const HttpReply rolled = SmallPost(
+        owner, "/internal/mods/author:roll/rollback", R"({"version":"1.0.0"})",
+        " -H 'Authorization: Bearer review-token'");
+    REQUIRE(rolled.status == 200);
+    CHECK(server.stale_retire == 0);
+    CHECK(server.retire_generation > before);
+    CHECK(server.source->StagedCopyBytes("roll", "1.1.0", second_hash) == 0);
+    // INFO: v1 still sits on disk, so the rollback counts it again.
+    CHECK(server.source->CurrentBytes() == first);
+    CHECK(FreshWalk(server.root / "staging", server.root / "fresh") == first);
+}
+
+TEST_CASE("workshop: an identical re-upload drops its copy") {
+    WorkshopTestServer server("stagesame", true, 1024 * 1024, true);
+    const TestUser owner = RegisterUser("stagesame");
+    REQUIRE(Upload(owner, BundleBody("author:same", "1.0.0"), "req-same-1")
+                .status == 201);
+    MarkPersistent("author:same");
+    REQUIRE(StageMods(server, owner.username, {"same"}) > 0);
+
+    const std::string file =
+        TempBodyFile("same", BundleBody("author:same", "1.0.0"));
+    const std::uint64_t before = server.source->Generation();
+    const HttpReply again = Curl(
+        "PUT", "/workshop/mods/author:same",
+        CookieHeader(owner) + "-H 'X-Request-Id: req-same-2' --data-binary @"
+            + file);
+    REQUIRE(again.status == 200);
+    // INFO: the row goes back to draft even though the bytes did not change.
+    CHECK(server.stale_retire == 0);
+    CHECK(server.retire_generation > before);
+    CHECK(server.source->CurrentBytes() == 0);
+    CHECK(FreshWalk(server.root / "staging", server.root / "fresh") == 0);
 }
 
 TEST_CASE("workshop: delete withdraws the mod") {
