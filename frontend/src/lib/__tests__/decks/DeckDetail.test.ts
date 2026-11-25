@@ -88,6 +88,14 @@ function fail(code: string, detail = "", status = 400, missingMods?: string[]) {
 	});
 }
 
+function deferred<T>() {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((done) => {
+		resolve = done;
+	});
+	return { promise, resolve };
+}
+
 describe("DeckDetail", () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
@@ -277,5 +285,23 @@ describe("DeckDetail", () => {
 		expect(screen.getByRole("heading", { name: "Share deck" })).toBeInTheDocument();
 		expect(screen.getByText(/view and copy this deck/)).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Create share code" })).toBeInTheDocument();
+	});
+
+	it("shows the deck of the newest id when an older load answers last", async () => {
+		const first = deferred<Awaited<ReturnType<typeof ok>>>();
+		const second = deferred<Awaited<ReturnType<typeof ok>>>();
+		store.getDeck.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+		const view = render(DeckDetail, props({ deckId: 1 }));
+		await waitFor(() => expect(store.getDeck).toHaveBeenCalledWith(1));
+
+		await view.rerender(props({ deckId: 2 }));
+		await waitFor(() => expect(store.getDeck).toHaveBeenCalledWith(2));
+		second.resolve({ ok: true, data: { ...DECK, deck_id: 2, name: "Second Deck" } });
+		await waitFor(() => expect(screen.getByText("Second Deck")).toBeInTheDocument());
+		first.resolve({ ok: true, data: { ...DECK, deck_id: 1, name: "First Deck" } });
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(screen.getByText("Second Deck")).toBeInTheDocument();
+		expect(screen.queryByText("First Deck")).not.toBeInTheDocument();
 	});
 });

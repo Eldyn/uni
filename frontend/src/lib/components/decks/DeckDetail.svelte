@@ -56,9 +56,13 @@
 		return "error";
 	}
 
+	/** Counts loads so only the newest one may write the deck state. */
+	let loadTicket = 0;
+
 	async function load(): Promise<void> {
 		// INFO: read no state that `load` writes here. The effect tracks every
 		//       synchronous read, so reading `deck` would reload forever.
+		const ticket = ++loadTicket;
 		status = "loading";
 		cardTotal = null;
 		cardLimit = null;
@@ -68,11 +72,13 @@
 				: deckId !== null
 					? await storeDecks.getDeck(deckId)
 					: { ok: false as const, code: "not_found" as const, detail: "" };
+		if (ticket !== loadTicket) return;
 		if (result.ok) {
 			const [bases, slots] = await Promise.all([
 				storeDecks.loadBaseDecks(),
 				storeDecks.loadSlots()
 			]);
+			if (ticket !== loadTicket) return;
 			const base = bases.ok ? findBaseDeck(bases.data, result.data.base_deck) : null;
 			cardTotal = resolvedCardTotal(base, result.data.overrides.cards);
 			cardLimit = slots.ok ? slots.data.card_limit : null;

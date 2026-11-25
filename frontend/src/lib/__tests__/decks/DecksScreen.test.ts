@@ -29,6 +29,14 @@ function jsonResponse(body: unknown): Response {
 	return new Response(JSON.stringify(body), { status: 200 });
 }
 
+function deferred<T>() {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((done) => {
+		resolve = done;
+	});
+	return { promise, resolve };
+}
+
 function lastUrl(): string {
 	const call = vi.mocked(fetch).mock.calls.at(-1);
 	if (!call) throw new Error("fetch was not called");
@@ -58,5 +66,59 @@ describe("DecksScreen", () => {
 		await fireEvent.click(screen.getByRole("button", { name: "Next" }));
 		await waitFor(() => expect(lastUrl()).toBe("/decks?scope=friends&limit=50&offset=50"));
 		await waitFor(() => expect(screen.getByText("Page 2 of 2")).toBeInTheDocument());
+	});
+
+	it("stops stepping back when the count and the page disagree", async () => {
+		let pageTwoCalls = 0;
+		vi.mocked(fetch).mockImplementation((input) => {
+			if (!String(input).includes("offset=50")) {
+				return Promise.resolve(jsonResponse({ decks: [DECK], total: 120 }));
+			}
+			pageTwoCalls++;
+			// WARN: the cap keeps a regression from looping the test forever.
+			const rows = pageTwoCalls > 20 ? [DECK] : [];
+			return Promise.resolve(jsonResponse({ decks: rows, total: 51 }));
+		});
+		render(DecksScreen);
+		await waitFor(() => expect(screen.getByRole("button", { name: "Next" })).toBeEnabled());
+
+		await fireEvent.click(screen.getByRole("button", { name: "Next" }));
+		await waitFor(() => expect(pageTwoCalls).toBeGreaterThan(0));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(pageTwoCalls).toBeLessThanOrEqual(2);
+	});
+
+	it("keeps the newer tab when an older page answers empty afterwards", async () => {
+		const olderPage = deferred<Response>();
+		vi.mocked(fetch).mockImplementation((input) => {
+			const url = String(input);
+			if (url.includes("scope=own") && url.includes("offset=50")) return olderPage.promise;
+			return Promise.resolve(jsonResponse({ decks: [DECK], total: 120 }));
+		});
+		render(DecksScreen);
+		await waitFor(() => expect(screen.getByRole("button", { name: "Next" })).toBeEnabled());
+		await fireEvent.click(screen.getByRole("button", { name: "Next" }));
+		await fireEvent.click(screen.getByRole("tab", { name: /Friends/ }));
+		await waitFor(() => expect(lastUrl()).toBe("/decks?scope=friends&limit=50&offset=0"));
+		const callsBefore = vi.mocked(fetch).mock.calls.length;
+
+		olderPage.resolve(jsonResponse({ decks: [], total: 120 }));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(vi.mocked(fetch).mock.calls.length).toBe(callsBefore);
+		expect(lastUrl()).toBe("/decks?scope=friends&limit=50&offset=0");
+	});
+
+	it("pages by the screen's size when the store still holds its default", async () => {
+		vi.mocked(fetch).mockImplementationOnce(() =>
+			Promise.resolve(new Response("{}", { status: 500 }))
+		);
+		render(DecksScreen);
+		await waitFor(() => expect(storeDecks.status).toBe("error"));
+
+		await fireEvent.click(screen.getByRole("tab", { name: /Friends/ }));
+
+		await waitFor(() => expect(lastUrl()).toBe("/decks?scope=friends&limit=50&offset=0"));
 	});
 });
