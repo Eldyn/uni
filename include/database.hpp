@@ -199,6 +199,15 @@ public:
     std::uint64_t StatementsRunForTests() const;
 
     /**
+     * @brief Arms one injected COMMIT failure (test metric).
+     *
+     * The next `TransactionGuard::Commit` fails without running COMMIT, so the
+     * guard rolls the transaction back exactly as on a disk error. Lets a test
+     * reach the commit-failure arm without a failing disk.
+     */
+    void FailNextCommitForTests();
+
+    /**
      * @brief Applies all pending schema migrations in version order.
      * @return VoidResult Error if any migration or version update fails.
      */
@@ -244,6 +253,10 @@ private:
     std::unordered_map<std::string, sqlite3_stmt*> stmt_cache_;
     std::atomic<std::uint64_t> stmt_cache_hits_{0};
     std::atomic<std::uint64_t> statements_run_{0};
+    std::atomic<std::uint64_t> commit_failures_armed_{0};
+
+    friend class TransactionGuard;
+    bool TakeCommitFailureForTests();
 };
 
 /**
@@ -265,14 +278,18 @@ public:
         auto res = db_.Exec("BEGIN TRANSACTION;");
         if (!res) {
             error_ = res.error();
+        } else {
+            began_ = true;
         }
     }
 
     /**
-     * @brief Destructor: Executes "ROLLBACK" if a started transaction was not committed.
+     * @brief Destructor: Executes "ROLLBACK" while a started transaction is
+     *        uncommitted, including after a failed `Commit()`, which leaves the
+     *        transaction open.
      */
     ~TransactionGuard() {
-        if (Ok() && !committed_) {
+        if (began_ && !committed_) {
             auto _ = db_.Exec("ROLLBACK;");
             Logger::Error("[DB] Transaction failed, rolling back...");
         }
@@ -301,6 +318,10 @@ public:
             return std::unexpected(*error_);
         }
         if (!committed_) {
+            if (db_.TakeCommitFailureForTests()) {
+                error_ = Error::DatabaseFail("commit failed");
+                return std::unexpected(*error_);
+            }
             auto res = db_.Exec("COMMIT;");
             if (!res) {
                 error_ = res.error();
@@ -317,6 +338,7 @@ public:
 private:
     Database& db_;
     bool committed_;
+    bool began_ = false;
     std::optional<Error> error_;
 };
 

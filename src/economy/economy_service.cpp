@@ -217,6 +217,9 @@ BuyResult EconomyService::Buy(const std::string& username,
     //       other statement lands between the checks and the three writes. A
     //       falsy return rolls back; `rolled_back` carries the status to report.
     std::optional<BuyResult> rolled_back;
+    // INFO: Commit and BEGIN failures never enter the closure, so the balance
+    //       a failed transaction reports is the one its first read saw.
+    std::int64_t balance_before = 0;
     const auto RollBack = [&rolled_back](const BuyResult& result) {
         rolled_back = result;
         return Result<BuyResult>(
@@ -225,6 +228,7 @@ BuyResult EconomyService::Buy(const std::string& username,
     auto outcome = db_.RunInTxn([&](Database& db) -> Result<BuyResult> {
         const std::optional<UserRow> user = FindUser(db, username);
         if (!user.has_value()) return RollBack(BuyResult{BuyStatus::kNoAccount, 0});
+        balance_before = user->balance;
 
         /* A replay of a completed request is not a second purchase: return the
          * stored balance before ownership would report `kAlreadyOwned`. */
@@ -309,7 +313,7 @@ BuyResult EconomyService::Buy(const std::string& username,
             "UPDATE users SET cash_balance = cash_balance - ? WHERE id = ?;",
             {static_cast<int>(*price), user->id});
         if (!update.has_value()) {
-            return RollBack(BuyResult{BuyStatus::kNoAccount, user->balance});
+            return RollBack(BuyResult{BuyStatus::kInternal, user->balance});
         }
 
         return BuyResult{BuyStatus::kOk, user->balance - *price};
@@ -317,7 +321,7 @@ BuyResult EconomyService::Buy(const std::string& username,
 
     if (outcome.has_value()) return *outcome;
     if (rolled_back.has_value()) return *rolled_back;
-    return BuyResult{BuyStatus::kNoAccount, 0};
+    return BuyResult{BuyStatus::kInternal, balance_before};
 }
 
 bool EconomyService::GrantItem(const std::string& username,

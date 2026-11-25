@@ -616,6 +616,18 @@ TEST_CASE("economy controller: buying a hidden item is 410 not_available") {
     CHECK(res.body["error"] == "not_available");
 }
 
+TEST_CASE("economy controller: a failed buy commit is 500 internal") {
+    EconomyTestServer server;
+    const TestUser user = RegisterUser(Name("commit"));
+    REQUIRE(server.economy->Credit(user.username, 500, "grant", "seed", 1000));
+
+    Database::Get().FailNextCommitForTests();
+    const auto res = Curl("POST", kBuyPath, user.cookies,
+                          BuyBody("uni:hat_cap", "req-commit"));
+    REQUIRE(res.status == 500);
+    CHECK(res.body["error"] == "internal");
+}
+
 TEST_CASE("economy controller: buying a secret item is 410 not_available") {
     json doc = ValidDoc();
     for (json& item : doc["items"]) {

@@ -72,6 +72,7 @@ enum class BuyStatus {
     kInsufficient,
     kNoAccount,
     kPriceChanged,
+    kInternal,
 };
 
 /**

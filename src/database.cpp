@@ -482,6 +482,14 @@ std::uint64_t Database::StatementsRunForTests() const {
     return statements_run_.load(std::memory_order_relaxed);
 }
 
+void Database::FailNextCommitForTests() {
+    commit_failures_armed_.store(1, std::memory_order_relaxed);
+}
+
+bool Database::TakeCommitFailureForTests() {
+    return commit_failures_armed_.exchange(0, std::memory_order_relaxed) != 0;
+}
+
 std::uint64_t Database::StmtCacheHitsForTests() const {
     return stmt_cache_hits_.load(std::memory_order_relaxed);
 }
