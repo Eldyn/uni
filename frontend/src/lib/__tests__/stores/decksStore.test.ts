@@ -65,7 +65,8 @@ describe("StoreDecks", () => {
 			Array.from({ length: count }, (_, i) => ({ ...DECK, deck_id: from + i }));
 		vi.mocked(fetch)
 			.mockResolvedValueOnce(jsonResponse({ decks: rows(1, 100), total: 150 }))
-			.mockResolvedValueOnce(jsonResponse({ decks: rows(101, 50), total: 150 }));
+			// INFO: the server reports the total on the first page only.
+			.mockResolvedValueOnce(jsonResponse({ decks: rows(101, 50) }));
 
 		const result = await store.loadAllDecks();
 
@@ -125,6 +126,19 @@ describe("StoreDecks", () => {
 
 		expect(new URL(lastCall()[0], "http://uni.test").searchParams.has("q")).toBe(false);
 		expect(store.total).toBe(1);
+	});
+
+	it("keeps the first page's total when a later page omits it", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ decks: [DECK], total: 150 }));
+
+		await store.listDecks({ scope: "own", offset: 0 });
+
+		vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ decks: [DECK] }));
+
+		await store.listDecks({ scope: "own", offset: 100 });
+
+		expect(store.total).toBe(150);
+		expect(store.offset).toBe(100);
 	});
 
 	it("reports an expired session as unauthorized", async () => {

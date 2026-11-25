@@ -403,7 +403,9 @@ export class StoreDecks implements SessionStore {
 			return result.ok ? { ok: true, data: result.data.decks } : result;
 		if (result.ok) {
 			this.decks = result.data.decks;
-			this.total = result.data.total ?? result.data.decks.length;
+			// INFO: only the first page reports a total; a later page keeps it,
+			//       or at worst grows the lower bound the page implies.
+			this.total = result.data.total ?? Math.max(this.total, offset + result.data.decks.length);
 			this.pageSize = limit;
 			this.offset = offset;
 			this.status = "ready";
@@ -428,6 +430,8 @@ export class StoreDecks implements SessionStore {
 	 */
 	async loadAllDecks(): Promise<DeckResult<DeckRow[]>> {
 		const rows: DeckRow[] = [];
+		// INFO: only the first page reports a total; the loop keeps it.
+		let total: number | undefined;
 		for (let page = 0; page < LOBBY_MAX_PAGES; page++) {
 			const result = await this.#request(
 				listUrl({ limit: LIST_LIMIT, offset: rows.length }),
@@ -436,8 +440,9 @@ export class StoreDecks implements SessionStore {
 			);
 			if (!result.ok) return result;
 			rows.push(...result.data.decks);
-			const total = result.data.total ?? rows.length;
-			if (result.data.decks.length === 0 || rows.length >= total) break;
+			total ??= result.data.total;
+			const bound = total ?? rows.length;
+			if (result.data.decks.length === 0 || rows.length >= bound) break;
 		}
 		return { ok: true, data: rows };
 	}

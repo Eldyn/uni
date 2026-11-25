@@ -1093,7 +1093,7 @@ TEST_CASE("deck controller: list pages report total, limit and offset") {
         "GET", "/decks?q=zz_page_&limit=2&offset=2", stranger.cookies, "");
     REQUIRE(second.status == 200);
     CHECK_EQ(second.body["decks"].size(), 1);
-    CHECK_EQ(second.body["total"], 3);
+    CHECK_FALSE(second.body.contains("total"));
 
     const auto own_scope = Curl(
         "GET", "/decks?q=zz_page_&scope=own", stranger.cookies, "");
@@ -1103,6 +1103,40 @@ TEST_CASE("deck controller: list pages report total, limit and offset") {
         "GET", "/decks?q=zz_page_&scope=public", stranger.cookies, "");
     REQUIRE(public_scope.status == 200);
     CHECK_EQ(public_scope.body["total"], 3);
+}
+
+TEST_CASE("deck controller: only the first page pays for the count") {
+    DeckTestServer server;
+    const TestUser owner  = RegisterUser("count_owner");
+    const TestUser viewer = RegisterUser("count_viewer");
+
+    for (int index = 0; index < 3; ++index) {
+        (void)NewDeck(owner,
+                      DeckPayload("zz_count_" + std::to_string(index), "public"));
+    }
+
+    // INFO: one warm-up pass so the statement cache and the session path do
+    //       not land in the measurement.
+    (void)Curl("GET", "/decks?q=zz_count_&limit=2&offset=0", viewer.cookies, "");
+    (void)Curl("GET", "/decks?q=zz_count_&limit=2&offset=2", viewer.cookies, "");
+
+    const std::uint64_t before_first = Database::Get().StatementsRunForTests();
+    const auto first = Curl(
+        "GET", "/decks?q=zz_count_&limit=2&offset=0", viewer.cookies, "");
+    const std::uint64_t first_cost =
+        Database::Get().StatementsRunForTests() - before_first;
+
+    const std::uint64_t before_second = Database::Get().StatementsRunForTests();
+    const auto second = Curl(
+        "GET", "/decks?q=zz_count_&limit=2&offset=2", viewer.cookies, "");
+    const std::uint64_t second_cost =
+        Database::Get().StatementsRunForTests() - before_second;
+
+    REQUIRE(first.status == 200);
+    REQUIRE(second.status == 200);
+    CHECK_EQ(first.body["total"], 3);
+    CHECK_FALSE(second.body.contains("total"));
+    CHECK_EQ(second_cost, first_cost - 1);
 }
 
 TEST_CASE("deck controller: list refuses bad paging parameters") {
