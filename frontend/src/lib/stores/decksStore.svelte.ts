@@ -368,9 +368,13 @@ export class StoreDecks implements SessionStore {
 	/** Counts list requests so only the newest one may write the page state. */
 	#listTicket = 0;
 
+	/** The scope of the last list request, so a tab switch can empty the page. */
+	#scope: DeckScope | null = null;
+
 	/** @brief Clears the previous account's decks and slots. */
 	reset(): void {
 		this.#listTicket++;
+		this.#scope = null;
 		this.decks = [];
 		this.total = 0;
 		this.pageSize = LIST_LIMIT;
@@ -392,9 +396,17 @@ export class StoreDecks implements SessionStore {
 	 * public. Without a query it reads the first page of the largest size.
 	 */
 	async listDecks(query: DeckListQuery = {}): Promise<DeckResult<DeckRow[]>> {
-		// INFO: a refresh keeps the rows on screen; only the first load shows
-		// the loading panel.
-		if (this.decks.length === 0) this.status = "loading";
+		// INFO: a refresh or a page turn keeps the rows on screen; a tab switch
+		//       must not, or the new tab shows the old tab's rows and count.
+		const scope = query.scope ?? null;
+		if (scope !== this.#scope) {
+			this.#scope = scope;
+			this.decks = [];
+			this.total = 0;
+			this.status = "loading";
+		} else if (this.decks.length === 0) {
+			this.status = "loading";
+		}
 		this.failure = null;
 
 		const ticket = ++this.#listTicket;

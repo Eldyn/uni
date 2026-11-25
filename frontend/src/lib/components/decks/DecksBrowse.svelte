@@ -176,7 +176,7 @@
 					onclick={() => chooseScope(scope)}
 				>
 					{scopeLabel(scope)}
-					{#if filter.scope === scope}
+					{#if filter.scope === scope && status !== "loading"}
 						<span class="deck-tab-count">{total}</span>
 					{/if}
 				</button>
