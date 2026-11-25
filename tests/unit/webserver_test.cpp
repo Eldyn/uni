@@ -326,7 +326,8 @@ TEST_CASE("returns an empty string when the file does not exist") {
 
 namespace {
 
-constexpr int kBlastTestPort = 49155;
+// INFO: 0 asks the OS for a free port; the fixture reads back the bound one.
+constexpr int kBlastTestPort = 0;
 
 struct TestHttpResponse {
     int status{0};
@@ -367,6 +368,7 @@ struct BlastTestServerFixture {
 
     std::thread server_thread;
     std::atomic<WebServer*> server_ptr{nullptr};
+    int bound_port{0};
 
     BlastTestServerFixture() {
         setenv("DEPLOY_STATUS_TOKEN", "test-deploy-token-123", 1);
@@ -382,7 +384,8 @@ struct BlastTestServerFixture {
 
             server_ptr = server.get();
 
-            server->Run([&bound](bool ok) {
+            server->Run([this, &bound](bool ok) {
+                bound_port = ok ? server_ptr.load()->GetBoundPort() : -1;
                 bound.set_value();
             });
 
@@ -413,7 +416,7 @@ TestHttpResponse SimulatePost(const std::string& path, const std::string& body,
         cmd += "-H '" + k + ": " + v + "' ";
     }
     cmd += "-d '" + body + "' " + proto + "://127.0.0.1:" +
-           std::to_string(kBlastTestPort) + path;
+           std::to_string(BlastTestServerFixture::Instance().bound_port) + path;
 
     std::string output = exec(cmd.c_str());
     TestHttpResponse res;
@@ -480,6 +483,12 @@ void ResetTestUsers() {
 } // namespace
 
 TEST_SUITE("WebServer::VerifyBlast") {
+
+TEST_CASE("server reports the OS-chosen port it bound") {
+    auto& fixture = BlastTestServerFixture::Instance();
+    CHECK(fixture.bound_port != kBlastTestPort);
+    CHECK(fixture.bound_port > 0);
+}
 
 TEST_CASE("verify-blast without token returns 404") {
     ResetTestUsers();

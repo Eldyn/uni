@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -69,6 +70,13 @@ public:
      * Thread-safe; schedules socket close onto the uWS loop.
      */
     void Stop();
+
+    /**
+     * Port the listen socket actually bound, filled once the listen callback
+     * fired. Equals the requested port unless that was 0 (OS-chosen); it is
+     * -1 before the bind and after a failed one. Safe to read from any thread.
+     */
+    int GetBoundPort() const { return bound_port_.load(); }
 
     /**
      * @brief Sets the EmailQueue pointer for outbound transactional email.
@@ -253,4 +261,5 @@ private:
     EmailQueue* email_queue_{nullptr};
     us_listen_socket_t* listen_socket_{nullptr};
     uWS::Loop* loop_{nullptr};
+    std::atomic<int> bound_port_{-1};
 };
