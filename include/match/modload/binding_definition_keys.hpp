@@ -78,10 +78,13 @@
  *   an event of another mod: the test only reads that event. The cause of a
  *   CORE event is the root `card_played` of the entry point (the first one
  *   of the chain, not the direct parent): a `cards_drawn` after a +4 is
- *   `caused_by card_played`, never `caused_by active_type_changed`. The
- *   cause of a MOD event is the previous mod event that the same entry
- *   point admitted. The first mod event of an entry point has the root
- *   `card_played` as its cause, like a core event.
+ *   `caused_by card_played`, never `caused_by active_type_changed`, and an
+ *   entry point with no `card_played` (for example a timeout draw) gives no
+ *   cause. The cause of a MOD event is the previous mod event that the same
+ *   causal scope admitted; a nested forced play starts its own scope and its
+ *   own chain. The first mod event of a scope has the event that opened the
+ *   entry point as its cause: the root `card_played` of a play, and nothing
+ *   when the entry point has none.
  * - A `caused_by` test can set `ancestor: true`. It then walks the chain
  *   of causes instead of reading the direct cause: the direct cause is hop 1,
  *   and the test holds for the first remembered event of the chain whose id
