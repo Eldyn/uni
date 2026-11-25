@@ -31,7 +31,8 @@
 	import { isHandCardDimmed, isIdenticalToTop } from "../layout/handCardDimming";
 	import { handSlotPose, HAND_STACK_STEP, DRAG_LIFT } from "../layout/handSlotPose";
 	import { useCardBus } from "../card-bus.svelte";
-	import { useCardRegistry, cardMetaFrom } from "../animation/cardRegistry.svelte";
+	import { useCardRegistry } from "../animation/cardRegistry.svelte";
+	import { bumpFlush } from "../animation/flushProbe";
 	import { neighborPushEm as falloffPushEm } from "../layout/handHoverFalloff";
 	import { CARD_HEIGHT, CARD_WIDTH, EM_TO_WORLD } from "./units";
 	import { loadTexture } from "./textures";
@@ -354,12 +355,15 @@
 	// CardRegistry says the card is currently mid-transition (a GSAP-owned
 	// draw/play flight), in which case the flight owns the pose until it hands
 	// back control on completion (CardRegistry.finishBeat).
+	// The probe counts a real layout solve, never the run that built the row
+	// nor a re-run whose inputs are identical.
+	let layoutArmed = false;
+	let lastLayoutKey = "";
+	let lastPlacement: BoardPlacement | null = null;
+	let lastMorphPoses: readonly [number, number, number][] | null = null;
+	let lastMorphOpen: boolean | null = null;
+	let lastMorphSpins: readonly number[] | null = null;
 	$effect(() => {
-		const snapshot = { orderIds, scrollEm: line.scrollEm, maxHalfSpanEm };
-		const prevOrderIdsChanged =
-			prevOrderIds.length === orderIds.length &&
-			prevOrderIds.some((id, idx) => id !== orderIds[idx]);
-
 		// Spectator POV spin, inherit phase. When this row is the incoming POV
 		// player's hand, its cards seed at handMorph's arc source poses (the old
 		// ring arrangement) and blend to the normal hand-row pose over
@@ -369,6 +373,42 @@
 		const morph = morphing ? handMorph : null;
 		const morphProgress = morph ? inheritProgress : 1;
 		const opening = morph !== null && morph.open;
+
+		// The row solves its slots from these inputs alone. A snapshot that
+		// repeats itself rebuilds `cards` and `placement`, so the key also
+		// compares the placement by identity rather than trusting the object to
+		// be new: only a moved row re-solves, and only a solve is counted.
+		const layoutKey = [
+			orderIds.join(","),
+			line.scrollEm,
+			maxHalfSpanEm,
+			draggingId ?? "-",
+			morph ? morph.username : "-",
+			inheritProgress,
+			hiddenBackCount
+		].join("|");
+		const placementChanged = lastPlacement !== placement;
+		const morphPosesChanged = lastMorphPoses !== (morph?.poses ?? null);
+		const morphShapeChanged =
+			lastMorphOpen !== (morph?.open ?? null) || lastMorphSpins !== (morph?.spinDegs ?? null);
+		if (
+			layoutKey === lastLayoutKey &&
+			!placementChanged &&
+			!morphPosesChanged &&
+			!morphShapeChanged
+		)
+			return;
+		lastLayoutKey = layoutKey;
+		lastPlacement = placement;
+		lastMorphPoses = morph?.poses ?? null;
+		lastMorphOpen = morph?.open ?? null;
+		lastMorphSpins = morph?.spinDegs ?? null;
+		if (layoutArmed) bumpFlush("layoutRuns");
+
+		const snapshot = { orderIds, scrollEm: line.scrollEm, maxHalfSpanEm };
+		const prevOrderIdsChanged =
+			prevOrderIds.length === orderIds.length &&
+			prevOrderIds.some((id, idx) => id !== orderIds[idx]);
 
 		// Deterministic morph-end release, mirroring PlayerSeat3D. The controller
 		// nulls `transition` (whence handMorph is derived) in the same synchronous
@@ -390,7 +430,7 @@
 		}
 		prevMorphUsername = morphUsername;
 
-		const currentCardIdSet = new Set(orderedCards.map((c) => String(c.id)));
+		const currentCardIdSet = new Set(orderIds.map(String));
 		for (const id of [...displacementTweens.keys()]) {
 			if (!currentCardIdSet.has(id)) releaseDisplacement(id);
 		}
@@ -406,14 +446,18 @@
 		}
 		prevProviderIds = currentCardIdSet;
 
-		for (const [i, card] of orderedCards.entries()) {
-			const idString = String(card.id);
-			const isDragging = draggingId === card.id;
-			const isSelected = selectedId === card.id;
-			const slot = slots[i];
-			const neighborPush = isDragging ? 0 : neighborPushEm(i);
+		// INFO: the card objects are read untracked. A new snapshot rebuilds every
+		//       card object, but the layout only depends on the ids and their
+		//       order — reading the objects here re-ran the whole row for a
+		//       snapshot that changed nothing. Card metadata has its own effect.
+		const cardById = untrack(() => new Map(cards.map((c) => [c.id, c])));
+		for (const [i, cardId] of orderIds.entries()) {
+			const card = cardById.get(cardId);
+			if (!card) continue;
+			const idString = String(cardId);
+			const isDragging = draggingId === cardId;
 
-			const [slotX, slotY, slotZ] = handSlotPose(i, orderedCards.length, snapshot, placement, {
+			const [slotX, slotY, slotZ] = handSlotPose(i, orderIds.length, snapshot, placement, {
 				dragging: isDragging
 			});
 			// This card's arc source for the incoming morph. Out-of-range falls
@@ -426,7 +470,7 @@
 			const morphSpinSource = morph ? (morph.spinDegs?.[i] ?? 0) : 0;
 			const entryFlipDeg = morph !== null && opening ? 180 * (1 - morphProgress) : 0;
 
-			const entryPose = cardRegistry.ensureEntry(
+			cardRegistry.ensureEntry(
 				idString,
 				{
 					x: isDragging ? dragWorldX : slotX,
@@ -439,16 +483,14 @@
 					opacity: 1,
 					dragT: isDragging ? 1 : 0
 				},
-				hiddenBackCount > 0 ? null : cardMetaFrom(card)
+				hiddenBackCount > 0 ? null : cardRegistry.cardMetaFor(idString, card)
 			);
 
+			const targetPose: [number, number, number] = isDragging
+				? [dragWorldX, DRAG_LIFT, dragWorldZ]
+				: [slotX, slotY, slotZ];
 			cardRegistry.setPoseProvider(idString, () => {
-				const [x, y, z] = handSlotPose(i, orderedCards.length, snapshot, placement, {
-					dragging: isDragging
-				});
-				const targetX = isDragging ? dragWorldX : x;
-				const targetY = isDragging ? DRAG_LIFT : y;
-				const targetZ = isDragging ? dragWorldZ : z;
+				const [targetX, targetY, targetZ] = targetPose;
 				if (!morphSource) return [targetX, targetY, targetZ];
 				const [sx, sy, sz] = morphSource;
 				return [
@@ -469,16 +511,18 @@
 				displacementTweens.delete(idString);
 
 				const [sx, sy, sz] = morphSource ?? [slotX, slotY, slotZ];
-				entryPose.x = sx + (slotX - sx) * morphProgress;
-				entryPose.y = sy + (slotY - sy) * morphProgress;
-				entryPose.z = sz + (slotZ - sz) * morphProgress;
-				entryPose.scale = placement.handScale;
 				// Continuous across the blend, not a texture swap at 0.5: the
 				// card turns back → face over the whole inherit, and spins from
 				// the ring slot's orientation to the row's 0 at the same time.
-				entryPose.turned = !opening;
-				entryPose.flipDeg = opening ? 180 * (1 - morphProgress) : 0;
-				entryPose.spinDeg = morphSpinSource * (1 - morphProgress);
+				cardRegistry.setPose(idString, {
+					x: sx + (slotX - sx) * morphProgress,
+					y: sy + (slotY - sy) * morphProgress,
+					z: sz + (slotZ - sz) * morphProgress,
+					scale: placement.handScale,
+					turned: !opening,
+					flipDeg: opening ? 180 * (1 - morphProgress) : 0,
+					spinDeg: morphSpinSource * (1 - morphProgress)
+				});
 				cardRegistry.markInTransit(idString, true);
 				morphRegisteredKeys.add(idString);
 			} else {
@@ -488,17 +532,16 @@
 				// `if (!isInTransit) pose.scale = ...`. This is the base scale
 				// only; drag/lift scale lives in dragT/liftT (CardMesh3D), so it
 				// never fights an in-flight gesture.
-				if (!cardRegistry.isInTransit(idString)) {
-					entryPose.scale = placement.handScale;
+				if (!untrack(() => cardRegistry.isInTransit(idString))) {
+					cardRegistry.setPose(idString, { scale: placement.handScale });
 				}
 
 				if (isDragging) {
-					const pose = cardRegistry.getPose(idString);
-					if (pose) {
-						pose.x = dragWorldX;
-						pose.y = DRAG_LIFT;
-						pose.z = dragWorldZ;
-					}
+					cardRegistry.setPose(idString, {
+						x: dragWorldX,
+						y: DRAG_LIFT,
+						z: dragWorldZ
+					});
 				} else {
 					const pose = cardRegistry.getPose(idString);
 					if (pose) {
@@ -516,7 +559,8 @@
 						//       layout, kill the tween and start it over.
 						const moved = untrack(() => Math.hypot(pose.x - slotX, pose.z - slotZ));
 						const isFlightTransit =
-							cardRegistry.isInTransit(idString) && !displacementTweens.has(idString);
+							untrack(() => cardRegistry.isInTransit(idString)) &&
+							!displacementTweens.has(idString);
 
 						if (!isFlightTransit) {
 							if (moved > 0.01) {
@@ -525,9 +569,7 @@
 									? 0.22 / Math.max(0.1, storeAnimation.speedMultiplier)
 									: 0;
 								if (duration === 0) {
-									pose.x = slotX;
-									pose.y = slotY;
-									pose.z = slotZ;
+									cardRegistry.setPose(idString, { x: slotX, y: slotY, z: slotZ });
 									cardRegistry.markInTransit(idString, false);
 									displacementTweens.delete(idString);
 								} else {
@@ -538,6 +580,7 @@
 										z: slotZ,
 										duration,
 										ease: "power2.out",
+										onUpdate: () => cardRegistry.bumpPose(idString),
 										onComplete: () => {
 											displacementTweens.delete(idString);
 											cardRegistry.markInTransit(idString, false);
@@ -546,14 +589,36 @@
 									});
 									displacementTweens.set(idString, tween);
 								}
-							} else if (!cardRegistry.isInTransit(idString)) {
+							} else if (!untrack(() => cardRegistry.isInTransit(idString))) {
 								cardRegistry.applyIdlePoseIfNotInTransit(idString);
 							}
 						}
 					}
 				}
 			}
+		}
 
+		prevOrderIds = [...orderIds];
+	});
+
+	// Hover, dim, glint and shadow are the only decorations the hand publishes.
+	// They change far more often than the layout, so they live in their own
+	// effect and are published only when their own signature moves — a
+	// snapshot that repeats itself must not rebuild a decoration for a card
+	// whose hover, dim and glint are all exactly as they were.
+	let decorationSignatures = new Map<string, string>();
+	let lastShadowTexture: import("three").Texture | null = null;
+	$effect(() => {
+		const shadowChanged = lastShadowTexture !== shadowTexture;
+		const currentIds = new Set<string>();
+		for (const [i, card] of orderedCards.entries()) {
+			const idString = String(card.id);
+			currentIds.add(idString);
+			const isDragging = draggingId === card.id;
+			const isSelected = selectedId === card.id;
+			const slot = slots[i];
+			if (!slot) continue;
+			const neighborPush = isDragging ? 0 : neighborPushEm(i);
 			const lifted =
 				isSelected ||
 				((focusedId !== null ? focusedId === card.id : hoveredId === card.id) && !isDragging);
@@ -566,8 +631,24 @@
 				isJumpInCandidate,
 				pendingPlayDrawn: holdsDrawnCard
 			});
+			const glint = (card.can_play === true || isJumpInCandidate) && !handCardDimmed && !isDragging;
+			// `hoverPush` and `pushX` scale with the row, so a resize that moves
+			// no neighbour still changes the published decoration.
+			const signature = [
+				lifted ? 1 : 0,
+				isSelected ? 1 : 0,
+				neighborPush.toFixed(3),
+				handEmToWorld.toFixed(4),
+				(isDragging ? dragTiltDeg : lifted ? tiltTowardPileDeg(slot.x) : 0).toFixed(2),
+				handCardDimmed ? 1 : 0,
+				glint ? 1 : 0,
+				shadowTexture ? 1 : 0
+			].join("|");
+			// The silhouette arrives after the first layout; its identity is
+			// compared on its own because a texture cannot go into the string.
+			if (!shadowChanged && decorationSignatures.get(idString) === signature) continue;
+			decorationSignatures.set(idString, signature);
 			cardRegistry.setDecoration(idString, {
-				tableBound: false,
 				hovered: lifted,
 				instant: isSelected,
 				hoverPush: [0, HOVER_PUSH_EM * handEmToWorld],
@@ -575,7 +656,7 @@
 				hoverSpinDeg: isDragging ? dragTiltDeg : lifted ? tiltTowardPileDeg(slot.x) : 0,
 				opacity: 1,
 				dimmed: handCardDimmed,
-				glint: (card.can_play === true || isJumpInCandidate) && !handCardDimmed && !isDragging,
+				glint,
 				shadow: shadowTexture
 					? {
 							texture: shadowTexture,
@@ -587,8 +668,26 @@
 				highlight: isSelected ? {} : undefined
 			});
 		}
+		lastShadowTexture = shadowTexture;
+		for (const id of decorationSignatures.keys()) {
+			if (!currentIds.has(id)) decorationSignatures.delete(id);
+		}
+	});
 
-		prevOrderIds = [...orderIds];
+	$effect(() => {
+		layoutArmed = true;
+	});
+
+	// Card identity rides its own effect: a snapshot rebuilds every card object,
+	// and a changed value or property must reach the handle, but the layout does
+	// not depend on it. The registry hands back the same metadata object while
+	// the values hold, so a repeated snapshot writes nothing.
+	$effect(() => {
+		if (hiddenBackCount > 0) return;
+		for (const card of orderedCards) {
+			const idString = String(card.id);
+			cardRegistry.registerCardMeta(idString, cardRegistry.cardMetaFor(idString, card));
+		}
 	});
 
 	// A card that left the hand (played) can't stay selected, or the discard
@@ -844,20 +943,23 @@
 
 		const pose = cardRegistry.getPose(String(gestureCardId));
 		if (pose) {
-			pose.x = dragWorldX;
-			pose.y = DRAG_LIFT;
-			pose.z = dragWorldZ;
+			cardRegistry.setPose(String(gestureCardId), {
+				x: dragWorldX,
+				y: DRAG_LIFT,
+				z: dragWorldZ
+			});
 			if (!dragLiftTween && (pose.dragT === undefined || pose.dragT < 1)) {
 				const dragDuration = storeAnimation.enabled
 					? 0.15 / Math.max(0.1, storeAnimation.speedMultiplier)
 					: 0;
 				if (dragDuration === 0) {
-					pose.dragT = 1;
+					cardRegistry.setPose(String(gestureCardId), { dragT: 1 });
 				} else {
 					dragLiftTween = gsap.to(pose, {
 						dragT: 1,
 						duration: dragDuration,
 						ease: "power2.out",
+						onUpdate: () => cardRegistry.bumpPose(String(gestureCardId), "interaction"),
 						onComplete: () => {
 							dragLiftTween = null;
 						}
@@ -921,8 +1023,7 @@
 
 		if (releasedId !== null && !hadMoved) {
 			const releasedCardIdStr = String(releasedId);
-			const pose = cardRegistry.getPose(releasedCardIdStr);
-			if (pose) pose.dragT = 0;
+			cardRegistry.setPose(releasedCardIdStr, { dragT: 0 });
 			draggingId = null;
 			movementDelta = 0;
 			dragTiltDeg = 0;
@@ -972,9 +1073,14 @@
 						? 0.12 / Math.max(0.1, storeAnimation.speedMultiplier)
 						: 0;
 					if (releaseDuration > 0) {
-						gsap.to(pose, { dragT: 0, duration: releaseDuration, ease: "power2.out" });
+						gsap.to(pose, {
+							dragT: 0,
+							duration: releaseDuration,
+							ease: "power2.out",
+							onUpdate: () => cardRegistry.bumpPose(releasedCardIdStr, "interaction")
+						});
 					} else {
-						pose.dragT = 0;
+						cardRegistry.setPose(releasedCardIdStr, { dragT: 0 });
 					}
 				}
 				draggingId = null;
@@ -995,10 +1101,12 @@
 
 			if (!pose || settleDuration === 0) {
 				if (pose) {
-					pose.x = targetSlotX;
-					pose.y = targetSlotY;
-					pose.z = targetSlotZ;
-					pose.dragT = 0;
+					cardRegistry.setPose(releasedCardIdStr, {
+						x: targetSlotX,
+						y: targetSlotY,
+						z: targetSlotZ,
+						dragT: 0
+					});
 				}
 				draggingId = null;
 				movementDelta = 0;
@@ -1018,6 +1126,11 @@
 					dragT: 0,
 					duration: settleDuration,
 					ease: "back.out(1.2)",
+					onUpdate: () => {
+						// The settle writes both a position and the drag value.
+						cardRegistry.bumpPose(releasedCardIdStr);
+						cardRegistry.bumpPose(releasedCardIdStr, "interaction");
+					},
 					onComplete: () => {
 						settleTween = null;
 						cardRegistry.markInTransit(releasedCardIdStr, false);
