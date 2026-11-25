@@ -750,6 +750,58 @@ TEST_CASE("mod source: the boot sweep fills the cached total") {
     CHECK(restarted.CurrentBytes() == bytes);
 }
 
+TEST_CASE("mod source: staging a copy commits its bytes to the total") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_delta_owner");
+    const workshop::WorkshopMod published =
+        workshop.Publish("delta:one", owner, "public", "published");
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    ModCache cache(source);
+    const workshop::WorkshopViewer viewer{owner, "source_delta_owner"};
+    CHECK(source->CurrentBytes() == 0);
+    {
+        auto lease = cache.Acquire(viewer, {"one"});
+        REQUIRE(lease.has_value());
+    }
+    const std::uintmax_t bytes = source->StagedCopyBytes(
+        "one", "1.0.0", published.bundle_hash);
+    REQUIRE(bytes > 0);
+    CHECK(source->CurrentBytes() == bytes);
+
+    // INFO: a boot sweep counts the copy once and a second staging of the same
+    //       immutable folder must not count it again.
+    TempDir restart_scratch{"scratch_restart"};
+    auto restarted = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, restart_scratch.path),
+        &workshop.store, &workshop.objects);
+    ModCache restaged_cache(restarted);
+    {
+        auto lease = restaged_cache.Acquire(viewer, {"one"});
+        REQUIRE(lease.has_value());
+    }
+    CHECK(restarted->CurrentBytes() == bytes);
+
+    // INFO: a meta write that fails commits no delta; the copy still lands on
+    //       disk and the next boot sweep is what reconciles the total.
+    const fs::path blocked = stage.path / ".stage-meta" / "delta" / "1.0.0";
+    std::error_code error;
+    fs::remove_all(blocked, error);
+    fs::create_directories(blocked.parent_path(), error);
+    std::ofstream(blocked) << "not a directory";
+    {
+        auto lease = restaged_cache.Acquire(viewer, {"one"});
+        REQUIRE(lease.has_value());
+    }
+    CHECK(restarted->CurrentBytes() == bytes);
+}
+
 TEST_CASE("mod source: a copy whose meta predates the size is walked") {
     AssetRegistry::Instance().Reset();
     TempDir official{"official"};

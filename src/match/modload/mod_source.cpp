@@ -725,11 +725,17 @@ Result<ModSource::StagedFolder> ModSource::StageWorkshopMod(
         const auto known = ReadStageMeta(
             StageMetaPath(base, candidate.local_id, candidate.version,
                           candidate.bundle_hash));
+        const std::uintmax_t recorded =
+            known && known->bytes ? *known->bytes : 0;
         const std::uintmax_t bytes =
-            known && known->bytes ? *known->bytes : DirectoryBytes(target);
+            recorded > 0 ? recorded : DirectoryBytes(target);
         if (!WriteStageMeta(candidate, base, bytes)) {
             Logger::Warn("[ModSource] cannot write stage metadata for '",
                          candidate.id, "'");
+        } else if (candidate.persistent) {
+            // INFO: the boot sweep counted an unrecorded size by walking the
+            //       same immutable folder, so only a recorded size is a delta.
+            Replace(recorded > 0 ? recorded : bytes, bytes);
         }
         StagedFolder staged{target, take_token()};
         if (!candidate.persistent && !staged.token) {
@@ -772,6 +778,7 @@ Result<ModSource::StagedFolder> ModSource::StageWorkshopMod(
         return std::unexpected(extracted.error());
     }
     fs::rename(temporary, target, fs_error);
+    const bool published = !fs_error;
     if (fs_error) {
         fs::remove_all(temporary, fs_error);
         // INFO: a writer that lost the race may have published the folder.
@@ -780,9 +787,14 @@ Result<ModSource::StagedFolder> ModSource::StageWorkshopMod(
                 Error::Internal("cannot publish the staged folder"));
         }
     }
-    if (!WriteStageMeta(candidate, base, DirectoryBytes(target))) {
+    const std::uintmax_t bytes = DirectoryBytes(target);
+    if (!WriteStageMeta(candidate, base, bytes)) {
         Logger::Warn("[ModSource] cannot write stage metadata for '",
                      candidate.id, "'");
+    } else if (candidate.persistent && published) {
+        // INFO: only the writer whose rename created the folder owns the
+        //       delta; the loser of a race leaves the total to its winner.
+        Add(bytes);
     }
     stages_.fetch_add(1);
     StagedFolder staged{target, take_token()};
