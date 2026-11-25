@@ -972,9 +972,19 @@ std::uintmax_t ModSource::WalkPersistent(bool remove_orphans) {
                 if (error) break;
                 if (!hash_it->is_directory(error)) continue;
                 const std::string hash = hash_it->path().filename().string();
-                // INFO: a dot-named folder belongs to a staging writer that
-                //       has not renamed it yet; it is not a copy to judge.
-                if (hash.starts_with('.')) continue;
+                // INFO: a dot-named folder is a staging writer's temp. The
+                //       boot sweep runs before serving, so no writer holds it
+                //       and a leftover is removed; a live measure leaves it.
+                if (hash.starts_with('.')) {
+                    if (!remove_orphans) continue;
+                    std::error_code removed;
+                    fs::remove_all(hash_it->path(), removed);
+                    if (removed) {
+                        Logger::Warn("[ModSource] cannot remove temp ",
+                                     hash_it->path().string());
+                    }
+                    continue;
+                }
                 const auto meta = ReadStageMeta(
                     StageMetaPath(config_.stage_dir, local_id, version, hash));
                 const bool current = meta.has_value()
