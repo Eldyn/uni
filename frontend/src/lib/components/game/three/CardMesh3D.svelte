@@ -697,20 +697,6 @@
 			}
 			cardMaterial.userData.uUvRectFront = uUvRectFront;
 			cardMaterial.userData.uUvRectBack = uUvRectBack;
-			cardMaterial.onBeforeRender = () => {
-				uUvRectFront.set(
-					activeFront.u0,
-					activeFront.v0,
-					activeFront.u1 - activeFront.u0,
-					activeFront.v1 - activeFront.v0
-				);
-				uUvRectBack.set(
-					activeBack.u0,
-					activeBack.v0,
-					activeBack.u1 - activeBack.u0,
-					activeBack.v1 - activeBack.v0
-				);
-			};
 		}
 	});
 </script>
