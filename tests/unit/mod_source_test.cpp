@@ -1031,6 +1031,138 @@ TEST_CASE("mod source: a hand-edited stage meta is not current") {
     CHECK(second.MeasureCurrentBytes() == 0);
 }
 
+TEST_CASE("mod source: a copy renamed in without its meta is not counted") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_crash_owner");
+    const workshop::WorkshopMod published =
+        workshop.Publish("crash:one", owner, "public", "published");
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    ModCache cache(source);
+    const workshop::WorkshopViewer viewer{owner, "source_crash_owner"};
+    std::uintmax_t bytes = 0;
+    {
+        auto lease = cache.Acquire(viewer, {"one"});
+        REQUIRE(lease.has_value());
+        bytes = source->StagedCopyBytes("one", "1.0.0", published.bundle_hash);
+    }
+    REQUIRE(bytes > 0);
+    REQUIRE(source->CurrentBytes() == bytes);
+
+    // INFO: a stop after the rename and before the meta write leaves a folder
+    //       with no record; the total never saw it.
+    const fs::path crashed =
+        stage.path / "one" / "1.0.0" / std::string(64, 'd');
+    fs::create_directories(crashed);
+    std::ofstream(crashed / "x") << "0123456789";
+    CHECK(source->CurrentBytes() == bytes);
+    CHECK(source->MeasureCurrentBytes() == bytes);
+
+    // INFO: the next boot sweep reconciles from the filesystem: no meta names
+    //       a current copy, so the folder goes and the total is the walk.
+    TempDir restart_scratch{"scratch_restart"};
+    ModSource restarted(
+        SourceConfig(official.path, stage.path, restart_scratch.path),
+        &workshop.store, &workshop.objects);
+    CHECK_FALSE(fs::exists(crashed));
+    CHECK(restarted.CurrentBytes() == bytes);
+}
+
+TEST_CASE("mod source: a stage after the snapshot overshoots the cap") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_soft_owner");
+    const workshop::WorkshopMod first =
+        workshop.Publish("soft:one", owner, "public", "published");
+    const workshop::WorkshopMod second =
+        workshop.Publish("soft:two", owner, "public", "published");
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    ModCache cache(source);
+    const workshop::WorkshopViewer viewer{owner, "source_soft_owner"};
+
+    // INFO: the snapshot the publish path read, before another stage lands.
+    const std::uintmax_t snapshot = source->CurrentBytes();
+    {
+        auto lease = cache.Acquire(viewer, {"one"});
+        REQUIRE(lease.has_value());
+    }
+    const std::uintmax_t cap = source->CurrentBytes();
+    REQUIRE(cap > snapshot);
+    CHECK(snapshot + cap <= cap);
+
+    // INFO: the check that saw the empty snapshot lets a second stage in, so
+    //       the total ends one acknowledged stage over the cap, never more.
+    {
+        auto lease = cache.Acquire(viewer, {"two"});
+        REQUIRE(lease.has_value());
+    }
+    const std::uintmax_t incoming = source->StagedCopyBytes(
+        "two", "1.0.0", second.bundle_hash);
+    REQUIRE(incoming > 0);
+    CHECK(source->CurrentBytes() == cap + incoming);
+    CHECK(source->CurrentBytes() > cap);
+    CHECK(source->CurrentBytes() - cap == incoming);
+}
+
+TEST_CASE("mod source: concurrent stages add their sizes once") {
+    AssetRegistry::Instance().Reset();
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    Workshop workshop;
+    const int owner = EnsureUser("source_par_owner");
+    const std::vector<std::string> ids{"par:a", "par:b", "par:c", "par:d"};
+    std::vector<workshop::WorkshopMod> rows;
+    for (const std::string& id : ids) {
+        rows.push_back(workshop.Publish(id, owner, "public", "published"));
+    }
+
+    auto source = std::make_shared<ModSource>(
+        SourceConfig(official.path, stage.path, scratch.path), &workshop.store,
+        &workshop.objects);
+    ModCache cache(source);
+    const workshop::WorkshopViewer viewer{owner, "source_par_owner"};
+
+    std::vector<int> staged(ids.size(), 0);
+    std::vector<std::thread> threads;
+    threads.reserve(ids.size());
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        const std::string local = ModSource::LocalIdOf(ids[i]);
+        threads.emplace_back([&cache, &viewer, &staged, local, i] {
+            auto lease = cache.Acquire(viewer, {local});
+            staged[i] = lease.has_value() ? 1 : 0;
+        });
+    }
+    for (std::thread& thread : threads) thread.join();
+    for (int value : staged) REQUIRE(value == 1);
+
+    std::uintmax_t recorded = 0;
+    for (const workshop::WorkshopMod& row : rows) {
+        recorded += source->StagedCopyBytes(ModSource::LocalIdOf(row.mod_id),
+                                            row.version, row.bundle_hash);
+    }
+    REQUIRE(recorded > 0);
+    CHECK(source->CurrentBytes() == recorded);
+
+    TempDir restart_scratch{"scratch_restart"};
+    ModSource restarted(
+        SourceConfig(official.path, stage.path, restart_scratch.path),
+        &workshop.store, &workshop.objects);
+    CHECK(restarted.CurrentBytes() == recorded);
+}
+
 TEST_CASE("asset registry: resolves only while the set is alive") {
     AssetRegistry::Instance().Reset();
     TempDir root{"assets"};
