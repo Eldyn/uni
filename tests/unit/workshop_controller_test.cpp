@@ -7,6 +7,7 @@
 #include <controllers/workshop_controller.hpp>
 #include <database.hpp>
 #include <http_router.hpp>
+#include <match/modload/mod_source.hpp>
 #include <services/auth_service.hpp>
 #include <websocket_context.hpp>
 #include <workshop/object_store.hpp>
@@ -37,6 +38,8 @@
 
 namespace fs = std::filesystem;
 using nlohmann::json;
+using match::modload::ResetStageBudgetWorkForTests;
+using match::modload::StageBudgetWorkForTests;
 
 namespace {
 
@@ -165,6 +168,32 @@ std::string CookieHeader(const TestUser& user) {
     return "-H 'Cookie: " + user.cookies + "' ";
 }
 
+/** @brief A current staged copy whose meta records `bytes`, for the sweep. */
+void SeedStageCopy(const fs::path& stage, const std::string& mod_id,
+                   const std::string& local, const std::string& version,
+                   const std::string& hash, std::uintmax_t bytes) {
+    const fs::path copy = stage / local / version / hash;
+    fs::create_directories(copy);
+    std::ofstream(copy / "mod.json") << "{}";
+    const fs::path meta =
+        stage / ".stage-meta" / local / version / (hash + ".json");
+    fs::create_directories(meta.parent_path());
+    std::ofstream(meta) << json{{"mod_id", mod_id},
+                                {"version", version},
+                                {"bundle_hash", hash},
+                                {"bytes", bytes}}
+                               .dump();
+}
+
+/** @brief The bundle hash the registry holds for `mod_id`. */
+std::string RegisteredHash(const std::string& mod_id) {
+    auto row = Database::Get().QueryOne(
+        "SELECT bundle_hash FROM workshop_mods WHERE mod_id = ?;", {mod_id});
+    REQUIRE(row.has_value());
+    REQUIRE(row.value().has_value());
+    return row.value()->Get<std::string>("bundle_hash");
+}
+
 /** @brief True when the object store holds a file under `version`. */
 bool HasVersionObject(const fs::path& root, const std::string& version) {
     std::error_code error;
@@ -189,9 +218,12 @@ struct WorkshopTestServer {
     std::atomic<std::uintmax_t> fake_used{0};
     std::atomic<std::uintmax_t> fake_copy{0};
     std::atomic<int> measures{0};
+    // INFO: set only by the cached-total mode, which wires a real ModSource.
+    std::shared_ptr<match::modload::ModSource> source;
 
     explicit WorkshopTestServer(const std::string& name, bool enabled = true,
-                                std::uint64_t stage_cap = 0)
+                                std::uint64_t stage_cap = 0,
+                                bool cached_measure = false)
         : root(fs::temp_directory_path() / ("uni_workshop_" + name)) {
         fs::remove_all(root);
         fs::create_directories(root);
@@ -208,7 +240,7 @@ struct WorkshopTestServer {
         (void)Database::Get().RunMigrations();
 
         std::promise<void> bound;
-        server_thread = std::thread([this, &bound, stage_cap] {
+        server_thread = std::thread([this, &bound, stage_cap, cached_measure] {
             loop = uWS::Loop::get();
             uWS::SocketContextOptions options;
             options.key_file_name = "key.pem";
@@ -219,7 +251,26 @@ struct WorkshopTestServer {
             workshop::WorkshopObjectStore objects(
                 root, Crypto::LoadKeyFromEnv("WORKSHOP_BUNDLE_KEY"));
             WorkshopController controller(router, Database::Get(), store, objects);
-            if (stage_cap > 0) {
+            if (stage_cap > 0 && cached_measure) {
+                match::modload::ModSourceConfig config;
+                config.stage_dir = root / "staging";
+                config.scratch_dir = root / "scratch";
+                source = std::make_shared<match::modload::ModSource>(
+                    config, &store, &objects);
+                const std::shared_ptr<match::modload::ModSource> wired = source;
+                controller.stage_budget = WorkshopController::StageBudget{
+                    stage_cap,
+                    [this, wired]() {
+                        ++measures;
+                        return wired->MeasureCurrentBytes();
+                    },
+                    [wired](std::string_view mod_id, std::string_view version,
+                            std::string_view hash) {
+                        return wired->StagedCopyBytes(
+                            match::modload::ModSource::LocalIdOf(mod_id),
+                            version, hash);
+                    }};
+            } else if (stage_cap > 0) {
                 controller.stage_budget = WorkshopController::StageBudget{
                     stage_cap,
                     [this]() {
@@ -575,6 +626,50 @@ TEST_CASE("workshop: the stage budget boundary is exact") {
         CookieHeader(owner) + "-H 'X-Request-Id: req-edge-3' --data-binary @"
             + over_file);
     CHECK(over.status == 413);
+}
+
+TEST_CASE("workshop: the budget reads the cached stage total") {
+    constexpr std::uintmax_t kCap = 64 * 1024;
+    WorkshopTestServer server("stagecached", true, kCap, true);
+    REQUIRE(server.source != nullptr);
+    const TestUser owner = RegisterUser("stagecached");
+    const std::size_t filler = 1024;
+    const std::uintmax_t incoming = DecodedSize("author:fit", filler);
+    REQUIRE(incoming < kCap);
+
+    REQUIRE(Upload(owner, BundleBody("author:pad", "1.0.0", filler),
+                   "req-cached-1").status == 201);
+    const std::string hash = RegisteredHash("author:pad");
+    const fs::path stage = server.root / "staging";
+
+    // INFO: the boot sweep fills the cached total from what is on disk, and
+    //       that figure is what the publish path reads.
+    SeedStageCopy(stage, "author:pad", "pad", "1.0.0", hash, kCap - incoming);
+    server.source->Sweep();
+    CHECK(server.source->CurrentBytes() == kCap - incoming);
+
+    // INFO: exactly the ceiling fits, and the request opened no meta file and
+    //       walked no folder.
+    ResetStageBudgetWorkForTests();
+    const HttpReply fits = Upload(owner, BundleBody("author:fit", "1.0.0", filler),
+                                  "req-cached-2");
+    CHECK(fits.status == 201);
+    CHECK(StageBudgetWorkForTests().meta_reads == 0);
+    CHECK(StageBudgetWorkForTests().directory_walks == 0);
+
+    // INFO: one byte over the ceiling rejects with the unchanged 413 shape.
+    SeedStageCopy(stage, "author:pad", "pad2", "1.0.0", hash, 1);
+    server.source->Sweep();
+    CHECK(server.source->CurrentBytes() == kCap - incoming + 1);
+    ResetStageBudgetWorkForTests();
+    const HttpReply over =
+        Upload(owner, BundleBody("author:over", "1.0.0", filler), "req-cached-3");
+    REQUIRE(over.status == 413);
+    CHECK(json::parse(over.body)["error"] == "quota");
+    CHECK(json::parse(over.body)["detail"].get<std::string>().find("stage")
+          != std::string::npos);
+    CHECK(StageBudgetWorkForTests().meta_reads == 0);
+    CHECK(StageBudgetWorkForTests().directory_walks == 0);
 }
 
 TEST_CASE("workshop: delete withdraws the mod") {
