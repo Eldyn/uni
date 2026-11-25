@@ -178,6 +178,20 @@ std::uintmax_t DirectoryBytes(const fs::path& root) {
 
 }  // namespace
 
+std::size_t StageCapBytesFromMb(std::int64_t megabytes) {
+    if (megabytes <= 0) {
+        Logger::Warn("[ModSource] stage budget off: UNI_WORKSHOP_STAGE_MB=",
+                     megabytes);
+        return 0;
+    }
+    if (megabytes > kMaxStageCapMb) {
+        Logger::Warn("[ModSource] UNI_WORKSHOP_STAGE_MB=", megabytes,
+                     " MB is above the ", kMaxStageCapMb, " MB ceiling");
+        megabytes = kMaxStageCapMb;
+    }
+    return static_cast<std::size_t>(megabytes) * 1024 * 1024;
+}
+
 /** @brief Serializes staging and teardown of one content folder. */
 struct ModSource::FileGate {
     std::mutex mutex;

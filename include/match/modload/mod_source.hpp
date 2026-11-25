@@ -176,6 +176,17 @@ struct ModSourceConfig {
     std::size_t stage_cap_bytes = 512ULL * 1024ULL * 1024ULL;
 };
 
+/** @brief Highest stage budget `UNI_WORKSHOP_STAGE_MB` may ask for: 1 TiB. */
+inline constexpr std::int64_t kMaxStageCapMb = 1024 * 1024;
+
+/**
+ * @brief Stage budget in bytes for a value expressed in MB.
+ *
+ * Zero or less turns the budget off and warns; anything above
+ * `kMaxStageCapMb` is clamped to it and warns as well.
+ */
+std::size_t StageCapBytesFromMb(std::int64_t megabytes);
+
 /**
  * @class ModSource
  * @brief Lists candidates, stages a set and keeps the registry view cached.

@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iterator>
 #include <cstdlib>
+#include <cstdint>
 #include <stdexcept>
 #include <logger.hpp>
 
@@ -67,6 +68,25 @@ inline int GetInt(const std::string& key, int fallback) {
     if (!val) return fallback;
     try {
         return std::stoi(val);
+    } catch (...) {
+        return fallback;
+    }
+}
+
+/**
+ * @brief Retrieves a 64-bit integer environment variable, with a fallback on
+ * absence or parse error.
+ * * For sizes and budgets whose sane range does not fit an `int`; a value past
+ * `INT_MAX` would otherwise fall back silently and lose the operator's intent.
+ * * @param key The name of the environment variable to read.
+ * @param fallback The default returned if the variable is missing or not an integer.
+ * @return std::int64_t The parsed value, or the fallback.
+ */
+inline std::int64_t GetInt64(const std::string& key, std::int64_t fallback) {
+    const char* val = std::getenv(key.c_str());
+    if (!val) return fallback;
+    try {
+        return std::stoll(val);
     } catch (...) {
         return fallback;
     }
