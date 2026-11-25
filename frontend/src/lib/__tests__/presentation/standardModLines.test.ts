@@ -315,3 +315,32 @@ describe("progressive play log line", () => {
 		for (const key of keys) expect(typeof texts[key]).toBe("string");
 	});
 });
+
+describe("force_play play log line", () => {
+	const registry = registryOfMod(
+		"force_play",
+		"presentations/forced_play_log.json",
+		"force_play:forced_log"
+	);
+	const texts = readModJson("force_play", "texts/en.json");
+
+	it("logs the seat that is forced to play its drawn card", () => {
+		const outputs = presentEvent(
+			registry,
+			eventOf("force_play:forced_play", { target: "bob" }, "system"),
+			viewerOf("ann")
+		);
+
+		expect(outputs).toHaveLength(1);
+		const line = outputs[0]!.line!;
+		expect(["force_play:forced_1", "force_play:forced_2"]).toContain(line.key);
+		expect(line.params).toEqual({ name: "bob" });
+	});
+
+	it("names every variant key in the English texts", () => {
+		const keys = bindingVariantKeys("force_play", "presentations/forced_play_log.json");
+
+		expect(keys).toEqual(["force_play:forced_1", "force_play:forced_2"]);
+		for (const key of keys) expect(typeof texts[key]).toBe("string");
+	});
+});

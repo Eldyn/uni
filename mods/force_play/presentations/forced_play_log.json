@@ -1,0 +1,1 @@
+{"format_version":"1.0.0","binding":{"description":{"identifier":"force_play:forced_log"},"event":"force_play:forced_play","select":"first","cases":[{"present":{"log":{"variants":["force_play:forced_1","force_play:forced_2"],"params":{"name":{"field":"target"}}}}}]}}

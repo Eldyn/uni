@@ -332,7 +332,9 @@ TEST_CASE("uni content: migrated rules replace the shipped kind behaviors") {
     CHECK(force_if["when"].get<std::string>().find("until_playable")
           != std::string::npos);
     CHECK(force_if["then"][0]["if"]["when"] == "playable($card)");
-    CHECK(force_if["then"][0]["if"]["then"][0]["play_card"]["card"]
+    CHECK(force_if["then"][0]["if"]["then"][0]["emit_event"]["event"]
+          == "force_play:forced_play");
+    CHECK(force_if["then"][0]["if"]["then"][1]["play_card"]["card"]
           == "$card");
     CHECK(force_if["else"][0]["emit_signal"]["name"]
           == "force_play:effect_draw");
