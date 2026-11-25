@@ -56,12 +56,16 @@
 		return "error";
 	}
 
-	async function load(): Promise<void> {
+	async function load(keepVisible = false): Promise<void> {
 		// INFO: read no state that `load` writes here. The effect tracks every
 		//       synchronous read, so reading `deck` would reload forever.
-		status = "loading";
-		cardTotal = null;
-		cardLimit = null;
+		// BUG: a refresh behind an open dialog must not show "loading". That
+		//      unmounts the dialog, and its remount mints another share code.
+		if (!keepVisible) {
+			status = "loading";
+			cardTotal = null;
+			cardLimit = null;
+		}
 		const result =
 			shareCode !== null
 				? await storeDecks.getDeckByCode(shareCode)
@@ -139,7 +143,7 @@
 	// INFO: the browse list reloads its own page when the screen returns to it,
 	//       so a share change only has to reload this deck.
 	function shareChanged(): void {
-		void load();
+		void load(true);
 	}
 </script>
 
