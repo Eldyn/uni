@@ -213,7 +213,11 @@
 	// draws from this same object (passed down as a prop below), so the pile
 	// anchors below and the actual WebGL scene can never disagree about where
 	// the piles really sit (see layout/sceneGeometry.ts's file doc).
-	let geometry = $derived(computeSceneGeometry(sceneViewport, mappedOpponents.length));
+	// INFO: keyed on the seat count, not the array: every snapshot builds a new
+	//       `mappedOpponents`, and a new geometry object rebuilds every plane and
+	//       moves the camera on each turn.
+	const opponentCount = $derived(mappedOpponents.length);
+	let geometry = $derived(computeSceneGeometry(sceneViewport, opponentCount));
 	$effect(() => {
 		layout.geometry = geometry;
 	});
