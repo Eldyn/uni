@@ -30,15 +30,18 @@ export function flipRenderer(step: AnimationStep, ctx: RenderContext): gsap.core
 		typeof step.payload?.turned === "boolean" ? step.payload.turned : !pose.turned;
 	if (step.payload?.axis === "x" || step.payload?.axis === "y") {
 		pose.flipAxis = step.payload.axis;
+		ctx.bumpPose?.(step.target);
 	} else if (!pose.flipAxis) {
 		pose.flipAxis = "x";
+		ctx.bumpPose?.(step.target);
 	}
 
 	const timeline = gsap.timeline();
 	timeline.to(pose, {
 		flipDeg: FLIP_EDGE_DEG,
 		duration: FLIP_DURATION_S / 2,
-		ease: "power1.in"
+		ease: "power1.in",
+		onUpdate: () => ctx.bumpPose?.(step.target)
 	});
 	// The sign flip at the midpoint (edge-on, so invisible) keeps the revealed
 	// face unmirrored — a straight 0->180 sweep on one signed axis would leave
@@ -46,10 +49,16 @@ export function flipRenderer(step: AnimationStep, ctx: RenderContext): gsap.core
 	// flip and spin are fully independent axes now (see CardMesh3D.svelte's
 	// Rx * Ry(flip) * Rz(spin) composition).
 	timeline.set(pose, { turned: targetTurned, flipDeg: -FLIP_EDGE_DEG });
+	// INFO: a zero-duration set cannot carry onUpdate, and its write lands on a
+	//       frame of its own; a callback right after it reports that frame. A
+	//       skipped beat suppresses callbacks too, which the registry covers by
+	//       bumping every target after its own fast-forward.
+	timeline.call(() => ctx.bumpPose?.(step.target));
 	timeline.to(pose, {
 		flipDeg: 0,
 		duration: FLIP_DURATION_S / 2,
-		ease: "power1.out"
+		ease: "power1.out",
+		onUpdate: () => ctx.bumpPose?.(step.target)
 	});
 
 	return timeline;
