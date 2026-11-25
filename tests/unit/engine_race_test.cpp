@@ -191,6 +191,14 @@ TEST_CASE("race: the target is clamped to seats - 1 at assembly") {
     CHECK(engine->GetRaceTarget() == 3u);
 }
 
+TEST_CASE("race: a target at the seat count clamps to seats - 1") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    std::unique_ptr<MatchInstance> engine = MakeRace(content, 4, 4);
+    CHECK(engine->GetMode() == "race");
+    CHECK(engine->GetRaceTarget() == 3u);
+}
+
 TEST_CASE("race: the client snapshot carries mode, target and placements") {
     Content content;
     REQUIRE(LoadContent(content));
