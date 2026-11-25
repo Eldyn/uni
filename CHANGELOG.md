@@ -65,6 +65,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Fixed
 
+- **Deck list paging race** — the deck list no longer asks for the same empty page again and again when a delete lands between the count and the page, and a slow answer for an old tab no longer pulls the list back to that tab.
 - **Reshuffle and landing with a held card** — a reshuffle no longer leaves a swept card in the discard pile when your hand holds an old discard id, and a played card flies to the same pose the pile then shows when the top discard is held.
 - **Back onto an open deck** — pressing Back from another screen (for example the Shop) onto a deck entry now shows that deck, and the next Back closes it in one press. A reload on a deck entry reopens that deck.
 - **Back from an open deck** — the system back gesture now closes the deck detail and returns to the browse list with its filters and page, instead of leaving the Decks screen. The detail's own Back button consumes the same history entry, and the editor and the shared-link view step back the same way.

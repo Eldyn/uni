@@ -33,16 +33,26 @@
 	let unlockOpen = $state(false);
 	// INFO: the filters and page outlive the browse view, so a return from a
 	//       deck lands on the same page.
-	let browseQuery = $state<DeckListQuery>({ scope: "own", limit: BROWSE_PAGE_SIZE, offset: 0 });
+	let browseQuery = $state.raw<DeckListQuery>({
+		scope: "own",
+		limit: BROWSE_PAGE_SIZE,
+		offset: 0
+	});
 
 	async function loadPage(query: DeckListQuery): Promise<void> {
 		browseQuery = query;
 		const result = await storeDecks.listDecks(query);
+		// INFO: a newer query replaced this one while it was in flight, and the
+		//       store total now belongs to that newer query.
+		if (browseQuery !== query) return;
 		const offset = query.offset ?? 0;
+		const limit = query.limit ?? BROWSE_PAGE_SIZE;
 		// INFO: deleting the last deck of a page leaves it empty; step back.
 		if (result.ok && result.data.length === 0 && offset > 0 && storeDecks.total > 0) {
-			const lastOffset = Math.floor((storeDecks.total - 1) / (query.limit ?? BROWSE_PAGE_SIZE));
-			await loadPage({ ...query, offset: lastOffset * (query.limit ?? BROWSE_PAGE_SIZE) });
+			const lastOffset = Math.floor((storeDecks.total - 1) / limit) * limit;
+			// INFO: the count and the page are separate reads, so they can disagree;
+			//       only a page below this one is a real step back.
+			if (lastOffset < offset) await loadPage({ ...query, offset: lastOffset });
 		}
 	}
 
