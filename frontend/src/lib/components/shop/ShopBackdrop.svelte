@@ -17,6 +17,7 @@
      of the host is the whole backdrop. -->
 <script lang="ts">
 	import { onDestroy, onMount } from "svelte";
+	import { storeGame } from "$stores/game.svelte";
 	import { BACKDROP_FIELD_LINE_SHARE, BACKDROP_FRAGMENT_SOURCE } from "$lib/shop/backdrop.glsl";
 	import {
 		BACKDROP_TRAIL_ENABLED,
@@ -95,6 +96,8 @@ void main() {
 	let rafId: number | null = null;
 	let stillFrame = false;
 	let resizeObserver: ResizeObserver | null = null;
+	let visibilityObserver: IntersectionObserver | null = null;
+	let onScreen = true;
 	let windowResizeHandler: (() => void) | null = null;
 	let lastDrawSeconds: number | null = null;
 
@@ -218,7 +221,23 @@ void main() {
 
 	let lastDrawMs = Number.NEGATIVE_INFINITY;
 
+	/** The loop only earns its frames while the pane can be seen and no match
+	 *  runs; a still frame never loops, so it has nothing to gate. */
+	function shouldLoop(): boolean {
+		return !document.hidden && onScreen && !storeGame.inMatch;
+	}
+
+	function syncLoop(): void {
+		if (stillFrame) return;
+		if (shouldLoop()) start();
+		else stop();
+	}
+
 	function frame(timeMs: number): void {
+		if (!shouldLoop()) {
+			rafId = null;
+			return;
+		}
 		if (shouldDrawFrame(timeMs, lastDrawMs)) {
 			draw(timeMs / 1000);
 			lastDrawMs = timeMs;
@@ -243,7 +262,12 @@ void main() {
 
 	function onVisibilityChange(): void {
 		if (document.hidden) stop();
-		else start();
+		else syncLoop();
+	}
+
+	function onIntersection(entries: IntersectionObserverEntry[]): void {
+		onScreen = entries.at(-1)?.isIntersecting ?? true;
+		syncLoop();
 	}
 
 	function onCardBackReady(): void {
@@ -263,6 +287,9 @@ void main() {
 		stop();
 		resizeObserver?.disconnect();
 		resizeObserver = null;
+		visibilityObserver?.disconnect();
+		visibilityObserver = null;
+		document.removeEventListener("visibilitychange", onVisibilityChange);
 		if (windowResizeHandler) {
 			window.removeEventListener("resize", windowResizeHandler);
 			windowResizeHandler = null;
@@ -366,7 +393,17 @@ void main() {
 		}
 
 		document.addEventListener("visibilitychange", onVisibilityChange);
-		start();
+		if (typeof IntersectionObserver !== "undefined" && host) {
+			visibilityObserver = new IntersectionObserver(onIntersection);
+			visibilityObserver.observe(host);
+		}
+		if (stillFrame) start();
+		else syncLoop();
+	});
+
+	$effect(() => {
+		void storeGame.inMatch;
+		syncLoop();
 	});
 
 	onDestroy(dispose);
