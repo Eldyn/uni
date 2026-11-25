@@ -95,6 +95,9 @@ export class AfflictionStore {
 		});
 	});
 	#unsubscribe: (() => void) | null = null;
+	// INFO: A redial re-sends the same `defs` frame; the digest guards the
+	//       additive registrations (an `always` presentation installs eagerly).
+	#lastDefsDigest: string | null = null;
 
 	get manager(): AfflictionManager {
 		return this.#manager;
@@ -165,10 +168,14 @@ export class AfflictionStore {
 	/**
 	 * @brief Subscribes to the raw `match_event` fan-out: `defs` frames bootstrap
 	 * entities/presentations, every frame advances the trigger evaluator.
+	 * @param seed A `defs` payload that arrived before anyone was subscribed
+	 *   (the frame lands while the lobby is still up, the board mounts later).
+	 *   It is ingested here so entity defs are not lost.
 	 * @returns A disposer (idempotent).
 	 */
-	bind(runtime: EntityRuntime, subscribe: MatchEventSubscriber): () => void {
+	bind(runtime: EntityRuntime, subscribe: MatchEventSubscriber, seed?: unknown): () => void {
 		this.dispose();
+		if (seed !== undefined && seed !== null) this.ingestDefs(seed, runtime);
 		this.#unsubscribe = wirePresentationTriggers(this.#triggers, (cb) =>
 			subscribe((type, payload) => {
 				if (type === "defs") this.ingestDefs(payload, runtime);
@@ -181,6 +188,9 @@ export class AfflictionStore {
 	/** Defines `defs.entities[]` and registers `defs.presentations[]`. */
 	ingestDefs(payload: unknown, runtime?: EntityRuntime): void {
 		if (!isRecord(payload)) return;
+		const digest = typeof payload.defs_digest === "string" ? payload.defs_digest : "";
+		if (digest !== "" && digest === this.#lastDefsDigest) return;
+		if (digest !== "") this.#lastDefsDigest = digest;
 		if (Array.isArray(payload.entities) && runtime) {
 			for (const entity of payload.entities) this.#defineEntity(runtime, entity);
 		}
@@ -203,6 +213,9 @@ export class AfflictionStore {
 		this.#audioLoops.clear();
 		this.#unsubscribe?.();
 		this.#unsubscribe = null;
+		// INFO: cleared so a rebind re-seeds even when the next match carries the
+		//       same mod content (identical digest).
+		this.#lastDefsDigest = null;
 	}
 
 	#resolveSource(source: string): FaceOverride | undefined {

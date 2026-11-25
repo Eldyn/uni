@@ -417,6 +417,9 @@ class StoreGame implements SessionStore {
 	/** Handlers registered via `onMatchEvent` (raw fan-out for presentation triggers). */
 	#matchEventHandlers = new Set<(type: string, payload: unknown) => void>();
 
+	/** The last `defs` payload handled, kept for a board that mounts later. */
+	#lastDefs: unknown = null;
+
 	/** Handlers registered via `onTail` (play log only). */
 	#tailHandlers = new Set<(tail: MatchEventPayload[]) => void>();
 	/** True once this match has replayed its tail. A later snapshot repeats it. */
@@ -760,6 +763,15 @@ class StoreGame implements SessionStore {
 	}
 
 	/**
+	 * @brief The last `defs` payload this match received, or null. The frame
+	 * arrives while the lobby is up, before the board subscribes, so a later
+	 * consumer seeds itself from here instead of losing it.
+	 */
+	get lastDefs(): unknown {
+		return this.#lastDefs;
+	}
+
+	/**
 	 * @brief Registers a callback for a card whose live state changed.
 	 *
 	 * The store is a plain singleton and cannot reach Svelte context, so the
@@ -865,6 +877,7 @@ class StoreGame implements SessionStore {
 		this.#setActivePrompt(null);
 		this.lastSeq = null;
 		this.desynced = false;
+		this.#lastDefs = null;
 		this.#tailReplayed = false;
 		this.#receivedTail = null;
 		this.#lastSnapshotRequestAt = null;
@@ -1238,6 +1251,7 @@ class StoreGame implements SessionStore {
 			case "defs": {
 				// INFO: the full kind table arrives ahead of the first snapshot;
 				// held unconfirmed until match_start proves the digest.
+				this.#lastDefs = env.data.payload;
 				storeCardDefs.ingestDefs(env.data.payload);
 				bindingRegistry.ingestDefs(env.data.payload);
 				storeModTexts.ingestDefs(env.data.payload);
@@ -1704,6 +1718,7 @@ class StoreGame implements SessionStore {
 		this.#cardStates.clear();
 		this.#tailReplayed = false;
 		this.#receivedTail = null;
+		this.#lastDefs = null;
 		this.#lastSnapshotRequestAt = null;
 		this.#pendingBeats = [];
 		this.matchIntroPending = false;

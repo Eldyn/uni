@@ -91,7 +91,7 @@
 	// card renderer consults. Disposed on match teardown via the effect below.
 	const disposeAffliction = isPreview
 		? () => {}
-		: storeAffliction.bind(entityRuntime, (cb) => storeGame.onMatchEvent(cb));
+		: storeAffliction.bind(entityRuntime, (cb) => storeGame.onMatchEvent(cb), storeGame.lastDefs);
 	$effect(() => {
 		storeAffliction.enabled = storeAnimation.enabled;
 	});
