@@ -3,6 +3,7 @@
 #include "hand_size_support.hpp"
 
 #include <match/ecs/components.hpp>
+#include <match/ecs/hooks.hpp>
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
 #include <match/modload/mod_loader.hpp>
@@ -222,6 +223,59 @@ const json* FindEvent(const MatchInstance& engine, const std::string& type) {
     return nullptr;
 }
 
+/** @brief First `signal` event carrying `name`, or nullptr. */
+const json* FindSignal(const MatchInstance& engine, const std::string& name) {
+    for (const json& event : engine.Events()) {
+        if (!event.is_object() || event.value("type", "") != "signal") {
+            continue;
+        }
+        const json payload =
+            event.contains("payload") ? event["payload"] : json::object();
+        if (payload.value("name", "") == name) return &event;
+    }
+    return nullptr;
+}
+
+/**
+ * @brief Attach a synthetic mod system to the live bus (test setup).
+ *
+ * Mirrors what the engine does for a mod system so the engine's schedule
+ * arm/expiry path runs it exactly as it runs shipped content.
+ */
+std::size_t AttachSystem(MatchInstance& engine, ecs::HookId hook,
+                         const std::string& source_id, BehaviorGraph graph) {
+    MatchAssembly& assembly = engine.Assembly();
+    ModSystem system;
+    system.mod_id = "test";
+    system.registration_index = 0;
+    system.hook = hook;
+    system.source_id = source_id;
+    system.graph = std::move(graph);
+    const std::size_t index = assembly.systems.size();
+    assembly.systems.push_back(std::move(system));
+    assembly.bus.Subscribe(
+        "test", 0, assembly.systems[index].hook,
+        [&assembly, index](ecs::HookPayload& payload) {
+            assembly.RunSystem(index, payload);
+        });
+    return index;
+}
+
+/** @brief Graph: `schedule` node `n1`, then `emit_signal` at `next`. */
+BehaviorGraph ScheduleGraph(const json& duration, const std::string& signal) {
+    BehaviorGraph graph;
+    graph.nodes = json::array(
+        {json{{"id", "n1"},
+              {"schedule", true},
+              {"next", "n2"},
+              {"duration", duration}},
+         json{{"id", "n2"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", signal}}}}});
+    graph.raw = json{{"nodes", graph.nodes}};
+    return graph;
+}
+
 }  // namespace
 
 TEST_CASE("engine jump_in: out-of-turn identical PlayCard wins (no window)") {
@@ -341,4 +395,50 @@ TEST_CASE("engine jump_in: a timeout with a winner resolves once") {
     engine->Tick();
     CHECK(CountEvents(*engine, "window_closed") == 1);
     CHECK(engine->GetCurrentPlayerUsername() == "player2");
+}
+
+// ---------------------------------------------------------------------------
+// The winner-ready tick closes the window and drives the elapsed schedules in
+// the winner's causal scope, so their events name the winner.
+// ---------------------------------------------------------------------------
+TEST_CASE("engine jump_in: a winner-ready tick runs schedules as the winner") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine = MakeJumpInEngine(
+        content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+    AttachSystem(*engine, ecs::HookId{"play", ecs::HookPhase::kAfter},
+                 "test:winner-schedule",
+                 ScheduleGraph(json{{"unit", "ms"}, {"value", 800}},
+                               "winner:done"));
+
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const ecs::Entity player2 = *engine->FindPlayer("player2");
+    const std::optional<ecs::Entity> twin = FindDuplicateOfTop(*engine);
+    REQUIRE(twin.has_value());
+    // INFO: player1's play arms the 800 ms schedule, so the deadline falls on
+    //       the tick that also ends the hold.
+    ForceHand(*engine, player1, {*twin});
+    REQUIRE(engine->PlayCard("player1", *twin));
+    REQUIRE(engine->WindowOpen());
+    CHECK(FindSignal(*engine, "winner:done") == nullptr);
+
+    const std::optional<ecs::Entity> jumper_card = FindDuplicateOfTop(*engine);
+    REQUIRE(jumper_card.has_value());
+    ForceHand(*engine, player2, {*jumper_card});
+    REQUIRE(engine->RespondWindow("player2", *jumper_card));
+    REQUIRE(engine->WindowOpen());
+
+    // INFO: player0 has not answered, so only the hold can close the window;
+    //       the winner-ready path runs the elapsed schedule.
+    clock.now = 800;
+    engine->Tick();
+    REQUIRE_FALSE(engine->WindowOpen());
+
+    const json* signal = FindSignal(*engine, "winner:done");
+    REQUIRE(signal != nullptr);
+    const auto frame = (*signal).find("causal_frame");
+    REQUIRE(frame != (*signal).end());
+    CHECK((*frame)["actor"] == "player2");
+    CHECK((*frame)["cause"] == "window_responded");
 }
