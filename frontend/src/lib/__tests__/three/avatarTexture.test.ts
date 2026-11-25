@@ -17,6 +17,7 @@ import { decodePng } from "$lib/avatar/browser";
 import { defaultLoadout } from "$lib/avatar/defaultLoadout";
 import {
 	BOT_STRIP_PATH,
+	avatarTextureKey,
 	createAvatarTexture,
 	loadAvatarTexture
 } from "$components/game/three/avatarTexture";
@@ -72,6 +73,17 @@ describe("createAvatarTexture", () => {
 	});
 });
 
+describe("avatarTextureKey", () => {
+	it("is equal for equal loadouts in different objects and changes with the look", () => {
+		const copy: Loadout = structuredClone(humanLoadout);
+		const recoloured: Loadout = { ...humanLoadout, skin: "basic:blue" };
+
+		expect(avatarTextureKey(copy, false)).toBe(avatarTextureKey(humanLoadout, false));
+		expect(avatarTextureKey(recoloured, false)).not.toBe(avatarTextureKey(humanLoadout, false));
+		expect(avatarTextureKey(humanLoadout, true)).toBe(avatarTextureKey(null, true));
+	});
+});
+
 describe("loadAvatarTexture", () => {
 	it("loads the bot strip and never bakes for a bot", async () => {
 		const get = vi.fn();
@@ -83,6 +95,10 @@ describe("loadAvatarTexture", () => {
 		expect(decodePng).toHaveBeenCalledWith(BOT_STRIP_PATH);
 		expect(get).not.toHaveBeenCalled();
 		expect(texture).toBeInstanceOf(CanvasTexture);
+
+		// Later bot seats reuse the decoded sheet instead of fetching it again.
+		await Promise.all([loadAvatarTexture(null, true), loadAvatarTexture(null, true)]);
+		expect(decodePng).toHaveBeenCalledTimes(1);
 	});
 
 	it("bakes a human loadout through the cache", async () => {

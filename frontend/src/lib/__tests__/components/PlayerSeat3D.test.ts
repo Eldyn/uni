@@ -30,7 +30,8 @@ function makeFakeTexture() {
 	return texture;
 }
 
-vi.mock("$components/game/three/avatarTexture", () => ({
+vi.mock("$components/game/three/avatarTexture", async (importOriginal) => ({
+	...(await importOriginal<typeof import("$components/game/three/avatarTexture")>()),
 	loadAvatarTexture: vi.fn(() => Promise.resolve(makeFakeTexture()))
 }));
 
@@ -450,6 +451,41 @@ describe("PlayerSeat3D CardRegistry integration", () => {
 		await settle();
 
 		expect(first.dispose).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		["bot", { username: "bot_1", card_count: 3, is_bot: true }],
+		[
+			"human",
+			{
+				username: "alice",
+				card_count: 3,
+				is_bot: false,
+				loadout: { shape: "uni:round", skin: "basic:red", slots: {} }
+			}
+		]
+	])("loads the %s strip once across fresh-but-equal snapshots", async (_label, base) => {
+		vi.mocked(loadAvatarTexture).mockClear();
+		const registry = new CardRegistry();
+		const seat = { x: 0, z: 0, rotationY: 0 };
+
+		const { rerender } = render(PlayerSeat3D, {
+			props: { player: structuredClone(base), seat, color: "#00ff00" },
+			context: new Map([[CARD_REGISTRY_KEY, registry]])
+		});
+		await settle();
+
+		// Every game-state snapshot hands the seat a brand-new player object.
+		for (let turn = 0; turn < 8; turn++) {
+			await rerender({
+				player: { ...structuredClone(base), card_count: 3 + turn },
+				seat,
+				color: "#00ff00"
+			});
+			await settle();
+		}
+
+		expect(loadAvatarTexture).toHaveBeenCalledTimes(1);
 	});
 
 	it("renders avatar and name label as scene objects with no DOM overlay", () => {

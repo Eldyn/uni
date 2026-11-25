@@ -42,7 +42,7 @@
 	import type { HandMorph } from "$stores/tableSpin.svelte";
 	import { gsap } from "gsap";
 	import { FRAME_COUNT, FRAME_MS } from "$lib/avatar/types";
-	import { loadAvatarTexture } from "./avatarTexture";
+	import { avatarTextureKey, loadAvatarTexture } from "./avatarTexture";
 	import { opponentAvatarTint } from "./avatarTint";
 	import {
 		computeSeatLabelLayout,
@@ -219,10 +219,14 @@
 	let skipToken = $derived(storeTurnSkip.token);
 	let skipMarkSize = $derived(avatarSpriteSize * 1.2);
 
+	// Only re-load the strip when the look changes, not on every new snapshot.
+	let avatarKey = $derived(avatarTextureKey(player.loadout, isBot));
+
 	$effect(() => {
 		let cancelled = false;
-		const bot = isBot;
-		const loadout = player.loadout;
+		void avatarKey;
+		const bot = untrack(() => isBot);
+		const loadout = untrack(() => player.loadout);
 		// The bot sheet carries the bot's own colours (tinted white below);
 		// every human strip is baked from the loadout.
 		loadAvatarTexture(loadout, bot)
