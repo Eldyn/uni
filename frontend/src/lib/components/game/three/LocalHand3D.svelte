@@ -375,9 +375,9 @@
 		const opening = morph !== null && morph.open;
 
 		// The row solves its slots from these inputs alone. A snapshot that
-		// repeats itself rebuilds `cards` and `placement`, so the key also
-		// compares the placement by identity rather than trusting the object to
-		// be new: only a moved row re-solves, and only a solve is counted.
+		// repeats itself rebuilds `cards` and the placement object, so the key
+		// also compares that object by identity rather than trusting it to be
+		// new: only a moved row re-solves, and only a solve is counted.
 		const layoutKey = [
 			orderIds.join(","),
 			line.scrollEm,
