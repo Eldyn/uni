@@ -30,6 +30,7 @@
 		element = $bindable(null),
 		class: className = "",
 		live,
+		notice,
 		...rest
 	}: HTMLAttributes<HTMLDivElement> & {
 		/** The still art of a playmat or background item; null for a card one. */
@@ -44,6 +45,8 @@
 		class?: string;
 		/** The live layer drawn in place of the still. */
 		live?: Snippet;
+		/** A message laid over the still, such as a failed load. */
+		notice?: Snippet;
 	} = $props();
 
 	const NEUTRAL_POSTER = "/assets/playmat.png";
@@ -115,6 +118,8 @@
 			</div>
 		{/if}
 	</div>
+
+	{@render notice?.()}
 
 	{#if controls}
 		<FullscreenPreview bind:open={fullscreen} {label} />
