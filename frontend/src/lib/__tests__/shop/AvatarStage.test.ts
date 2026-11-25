@@ -8,7 +8,8 @@ import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { flushSync } from "svelte";
 import MockThrelte from "$lib/__tests__/components/MockThrelte.svelte";
 import { defaultLoadout } from "$lib/avatar/defaultLoadout";
-import type { Loadout } from "$lib/avatar/types";
+import { FRAME_COUNT, FRAME_MS, type Loadout } from "$lib/avatar/types";
+import { storeGame } from "$stores/game.svelte";
 
 const { loadAvatarTexture, invalidate } = vi.hoisted(() => ({
 	loadAvatarTexture: vi.fn(),
@@ -226,5 +227,107 @@ describe("AvatarStage", () => {
 		const { container } = render(AvatarStage, { props: { loadout: loadout("basic:red") } });
 		flushSync();
 		expect(container.querySelector(".avatar-stage")?.getAttribute("data-pixel-scale")).toBe("1");
+	});
+});
+
+describe("AvatarStage bob loop gate", () => {
+	let observerCallback: IntersectionObserverCallback | null = null;
+	const disconnect = vi.fn();
+
+	function setOnScreen(isIntersecting: boolean): void {
+		observerCallback?.(
+			[{ isIntersecting } as IntersectionObserverEntry],
+			{} as IntersectionObserver
+		);
+	}
+
+	/** Frames the loop asks for while the callback keeps being fed. */
+	function requestedFramesAfter(action: () => void): number {
+		const raf = vi.mocked(requestAnimationFrame);
+		raf.mockClear();
+		action();
+		flushSync();
+		rafCallbacks.at(-1)?.(5000);
+		return raf.mock.calls.length;
+	}
+
+	async function mountStage(): Promise<HTMLElement> {
+		mockContext(true);
+		const { container } = render(AvatarStage, { props: { loadout: loadout("basic:red") } });
+		flushSync();
+		await settle();
+		return container.querySelector<HTMLElement>(".avatar-stage")!;
+	}
+
+	beforeEach(() => {
+		observerCallback = null;
+		disconnect.mockClear();
+		vi.stubGlobal(
+			"IntersectionObserver",
+			class {
+				constructor(callback: IntersectionObserverCallback) {
+					observerCallback = callback;
+				}
+				observe = vi.fn();
+				disconnect = disconnect;
+			}
+		);
+	});
+
+	afterEach(() => {
+		storeGame.state = null;
+	});
+
+	it("stops the bob when the stage leaves the screen and resumes on return", async () => {
+		const stage = await mountStage();
+		expect(requestedFramesAfter(() => {})).toBe(1);
+
+		expect(requestedFramesAfter(() => setOnScreen(false))).toBe(0);
+		expect(cancelAnimationFrame).toHaveBeenCalled();
+
+		expect(requestedFramesAfter(() => setOnScreen(true))).toBe(2);
+
+		const advanced = Number(stage.getAttribute("data-frame"));
+		runFrame(5000);
+		runFrame(5000 + FRAME_MS);
+		expect(Number(stage.getAttribute("data-frame"))).toBe((advanced + 1) % FRAME_COUNT);
+	});
+
+	it("holds the frame while off screen", async () => {
+		const stage = await mountStage();
+		setOnScreen(false);
+		flushSync();
+
+		const held = stage.getAttribute("data-frame");
+		const scheduled = rafCallbacks.length;
+		document.dispatchEvent(new Event("visibilitychange"));
+
+		expect(rafCallbacks.length).toBe(scheduled);
+		expect(stage.getAttribute("data-frame")).toBe(held);
+	});
+
+	it("stops the bob while a match runs and resumes when it ends", async () => {
+		await mountStage();
+
+		expect(
+			requestedFramesAfter(() => {
+				storeGame.state = { is_over: false } as never;
+			})
+		).toBe(0);
+
+		expect(
+			requestedFramesAfter(() => {
+				storeGame.state = null;
+			})
+		).toBe(2);
+	});
+
+	it("disconnects the observer on unmount", async () => {
+		mockContext(true);
+		const { unmount } = render(AvatarStage, { props: { loadout: loadout("basic:red") } });
+		flushSync();
+		unmount();
+
+		expect(disconnect).toHaveBeenCalled();
 	});
 });

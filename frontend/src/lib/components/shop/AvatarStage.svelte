@@ -12,6 +12,7 @@
 	import { loadAvatarTexture } from "$components/game/three/avatarTexture";
 	import { wholePixelScale } from "$lib/avatar/pixelScale";
 	import { FRAME_COUNT, FRAME_MS, FRAME_SIZE, type Loadout } from "$lib/avatar/types";
+	import { storeGame } from "$stores/game.svelte";
 
 	let { loadout = null, bot = false }: { loadout: Loadout | null; bot?: boolean } = $props();
 
@@ -37,10 +38,13 @@
 	let stageHeight = $state(0);
 	const pixelScale = $derived(wholePixelScale(Math.min(stageWidth, stageHeight)));
 
+	let host: HTMLDivElement | undefined = $state();
 	let rafId: number | null = null;
 	let lastTime: number | null = null;
 	let frameElapsed = 0;
 	let reducedMotion = false;
+	let visibilityObserver: IntersectionObserver | null = null;
+	let onScreen = true;
 
 	$effect(() => {
 		if (!webgl) return;
@@ -78,7 +82,7 @@
 	}
 
 	function tick(now: number): void {
-		if (document.hidden) {
+		if (!shouldLoop()) {
 			rafId = null;
 			return;
 		}
@@ -92,8 +96,19 @@
 		rafId = requestAnimationFrame(tick);
 	}
 
+	/** The bob only earns frames while the stage can be seen and no match
+	 *  runs; the loop stops on unmount. */
+	function shouldLoop(): boolean {
+		return !document.hidden && onScreen && !storeGame.inMatch;
+	}
+
+	function syncLoop(): void {
+		if (shouldLoop()) start();
+		else stop();
+	}
+
 	function start(): void {
-		if (!webgl || rafId !== null || reducedMotion || document.hidden) return;
+		if (!webgl || rafId !== null || reducedMotion || !shouldLoop()) return;
 		lastTime = null;
 		rafId = requestAnimationFrame(tick);
 	}
@@ -106,18 +121,34 @@
 
 	function onVisibilityChange(): void {
 		if (document.hidden) stop();
-		else start();
+		else syncLoop();
+	}
+
+	function onIntersection(entries: IntersectionObserverEntry[]): void {
+		onScreen = entries.at(-1)?.isIntersecting ?? true;
+		syncLoop();
 	}
 
 	onMount(() => {
 		reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 		if (!webgl) return;
 		document.addEventListener("visibilitychange", onVisibilityChange);
-		start();
+		if (typeof IntersectionObserver !== "undefined" && host) {
+			visibilityObserver = new IntersectionObserver(onIntersection);
+			visibilityObserver.observe(host);
+		}
+		syncLoop();
+	});
+
+	$effect(() => {
+		void storeGame.inMatch;
+		syncLoop();
 	});
 
 	onDestroy(() => {
 		stop();
+		visibilityObserver?.disconnect();
+		visibilityObserver = null;
 		document.removeEventListener("visibilitychange", onVisibilityChange);
 		texture?.dispose();
 		texture = null;
@@ -129,6 +160,7 @@
 	data-webgl={webgl}
 	data-frame={frame}
 	data-pixel-scale={pixelScale}
+	bind:this={host}
 	bind:clientWidth={stageWidth}
 	bind:clientHeight={stageHeight}
 >
