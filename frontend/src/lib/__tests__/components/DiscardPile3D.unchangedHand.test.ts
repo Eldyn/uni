@@ -101,23 +101,34 @@ describe("DiscardPile3D across state updates", () => {
 		expect(providers).not.toHaveBeenCalled();
 	});
 
-	it("re-syncs the pile when the hand gains or loses an id", async () => {
+	// INFO: the decoration itself is now only published when it moves, so the
+	//       re-sync is observed through the pose providers, which are
+	//       re-registered for every card the pile owns on each run.
+	it("republishes the card that returns to the pile, and nothing else", async () => {
 		expect(storeGame.beginPreview(state([heldInPile]))).toBe(true);
-		const { decoration } = mount();
+		const { decoration, providers } = mount();
 		await tick();
 		await tick();
 		decoration.mockClear();
+		providers.mockClear();
 
+		// An id the pile does not own joins the hand: the pile itself is
+		// unchanged, so it re-registers nothing.
 		expect(storeGame.setPreviewState(state([heldInPile, handOnly]))).toBe(true);
 		await tick();
 		await tick();
-		expect(decoration).toHaveBeenCalledTimes(drawnByPile);
+		expect(providers).not.toHaveBeenCalled();
+		expect(decoration).not.toHaveBeenCalled();
 
-		decoration.mockClear();
+		// The hand empties, so the id it held returns to the pile: the whole
+		// stack re-registers and the returning card's decoration is published.
 		expect(storeGame.setPreviewState(state([]))).toBe(true);
 		await tick();
 		await tick();
-		expect(decoration).toHaveBeenCalledTimes(pileEntries.length);
+		expect(providers).toHaveBeenCalledTimes(pileEntries.length);
+		const published = decoration.mock.calls.map(([id]) => id);
+		expect(published).toContain(String(heldInPile.id));
+		expect(published).toHaveLength(1);
 	});
 
 	it("reuses the held-id set while the ids stay the same", () => {

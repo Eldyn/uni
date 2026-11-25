@@ -57,9 +57,6 @@ export interface CardDecoration {
 	/** Ambient brightness multiplier (0-1) — inter-card ambient occlusion, e.g.
 	 *  darker cards deeper in a stack. Defaults to 1 when unset. */
 	brightness?: number;
-	/** True for a card that belongs to the rotating table rather than to the
-	 *  viewer's own hand row. */
-	tableBound?: boolean;
 	shadow?: { texture: import("three").Texture; offsetX: number; dropZ: number; opacity: number };
 	highlight?: { color?: string; pulse?: boolean };
 	/** Sweeping shine on a hand card the local player can play right now. */
