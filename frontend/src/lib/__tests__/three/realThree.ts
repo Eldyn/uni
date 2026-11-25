@@ -1,9 +1,23 @@
 // A stand-in for threlte's `T` that builds REAL three objects, so a test can
 // run three's own matrix pass over the tree a component mounts.
-import { Matrix4, Object3D } from "three";
+import { type BufferGeometry, Matrix4, Object3D } from "three";
 import { vi } from "vitest";
 
 export const PARENT_KEY = Symbol("real-three-parent");
+
+const creationAttributes = new WeakMap<BufferGeometry, string[]>();
+
+/** Remembers the attribute names a geometry carried as its component finished
+ *  creating it, before any effect or frame could add the rest. */
+export function rememberGeometryCreation(geometry: BufferGeometry): void {
+	creationAttributes.set(geometry, Object.keys(geometry.attributes));
+}
+
+/** The attributes `geometry` carried at creation, or undefined when it was not
+ *  built through this stand-in. */
+export function attributesAtCreation(geometry: BufferGeometry): string[] | undefined {
+	return creationAttributes.get(geometry);
+}
 
 let mountingName = "Group";
 

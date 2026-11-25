@@ -80,6 +80,16 @@ function drawn(scene: Scene): Mesh[] {
 	return meshes;
 }
 
+/** The meshes that carry the atlas face shader: a card's face plane. */
+function faceMeshes(scene: Scene): Mesh[] {
+	return drawn(scene).filter((mesh) => mesh.geometry.getAttribute("aUvRectFront") !== undefined);
+}
+
+function rectOf(geometry: Mesh["geometry"], name: string): number[] {
+	const attribute = geometry.getAttribute(name);
+	return [attribute.getX(0), attribute.getY(0), attribute.getZ(0), attribute.getW(0)];
+}
+
 /** The renderer calls the material's `onBeforeRender` once per draw, before `setProgram`. */
 function uniformWritesPerFrame(scene: Scene): number {
 	const meshes = drawn(scene);
@@ -112,18 +122,16 @@ describe("card material churn", () => {
 		expect(materials.size).toBeGreaterThan(0);
 	});
 
-	it("keeps the face rect uniforms current when the card turns", async () => {
+	it("keeps the face rect attributes current when the card turns", async () => {
 		const { scene, poses } = await mountBoard();
-		const faceMaterial = (drawn(scene)[0].material as Material).userData;
-		const front = faceMaterial.uUvRectFront as Vector4;
-		const back = faceMaterial.uUvRectBack as Vector4;
-		const frontBefore = front.clone();
-		const backBefore = back.clone();
-		expect(frontBefore.equals(backBefore)).toBe(false);
+		const geometry = faceMeshes(scene)[0].geometry;
+		const frontBefore = rectOf(geometry, "aUvRectFront");
+		const backBefore = rectOf(geometry, "aUvRectBack");
+		expect(frontBefore).not.toEqual(backBefore);
 		poses[0].turned = true;
 		await settle();
-		expect(front.equals(backBefore)).toBe(true);
-		expect(back.equals(frontBefore)).toBe(true);
+		expect(rectOf(geometry, "aUvRectFront")).toEqual(backBefore);
+		expect(rectOf(geometry, "aUvRectBack")).toEqual(frontBefore);
 	});
 
 	it("writes no uniforms while drawing a card that did not change", async () => {

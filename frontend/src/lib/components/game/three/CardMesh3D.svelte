@@ -4,7 +4,7 @@
      card back or front based on gl_FrontFacing. Highlight rim overlay mesh
      remains as a separate layer above the card. -->
 <script module lang="ts">
-	import { Vector4, type WebGLProgramParametersWithUniforms } from "three";
+	import type { WebGLProgramParametersWithUniforms } from "three";
 	import cardMeshUniforms from "$lib/shaders/cardMesh/uniforms.frag.glsl?raw";
 	import cardMeshMapFragment from "$lib/shaders/cardMesh/mapFragment.frag.glsl?raw";
 	import cardMeshGlint from "$lib/shaders/cardMesh/glint.frag.glsl?raw";
@@ -14,21 +14,32 @@
 	export const CARD_SHADER_PROGRAM_KEY = "CardMesh3D_AtlasShader";
 	export const CARD_ALPHA_TEST = 0.5;
 
-	export function patchCardShader(
-		shader: WebGLProgramParametersWithUniforms,
-		uniforms: {
-			uUvRectFront: Vector4;
-			uUvRectBack: Vector4;
-			uGlintStrength: { value: number };
-			uGlintPhase: { value: number };
-		}
-	) {
-		shader.uniforms.uUvRectFront = { value: uniforms.uUvRectFront };
-		shader.uniforms.uUvRectBack = { value: uniforms.uUvRectBack };
-		shader.uniforms.uGlintStrength = uniforms.uGlintStrength;
-		shader.uniforms.uGlintPhase = uniforms.uGlintPhase;
+	// The atlas rects and the glint sweep live in the geometry, so two cards of
+	// one render state compile and bind one program instead of one each.
+	const CARD_FACE_ATTRIBUTES = `
+attribute vec4 aUvRectFront;
+attribute vec4 aUvRectBack;
+attribute vec2 aGlint;
+
+varying vec4 vUvRectFront;
+varying vec4 vUvRectBack;
+varying vec2 vGlint;
+`;
+
+	const CARD_FACE_VARYING_FEED = `#include <uv_vertex>
+	vUvRectFront = aUvRectFront;
+	vUvRectBack = aUvRectBack;
+	vGlint = aGlint;`;
+
+	export function patchCardShader(shader: WebGLProgramParametersWithUniforms) {
 		shader.uniforms.uGlintAspect = { value: CARD_WIDTH / CARD_HEIGHT };
 		shader.uniforms.uGlintPixels = { value: [CARD_ART_PX.width, CARD_ART_PX.height] };
+
+		shader.vertexShader = CARD_FACE_ATTRIBUTES + shader.vertexShader;
+		shader.vertexShader = shader.vertexShader.replace(
+			"#include <uv_vertex>",
+			CARD_FACE_VARYING_FEED
+		);
 
 		shader.fragmentShader = cardMeshUniforms + shader.fragmentShader;
 
@@ -50,10 +61,13 @@
 	import {
 		Color,
 		DoubleSide,
+		Vector4,
+		type BufferGeometry,
 		type MeshBasicMaterial,
 		type Object3D,
 		type ShaderMaterial
 	} from "three";
+	import { ensureCardAttributes, writeFaceRects, writeGlint } from "./cardPlaneAttributes";
 	import { freezeMatrix } from "./staticMatrix";
 	import type { Card, CardType } from "$stores/game.svelte";
 	import { loadSilhouette } from "./textures";
@@ -630,77 +644,51 @@
 
 	// The line crosses the card for the first 60% of the cycle, then rests off
 	// the far corner. A small per-card phase offset keeps a row of playable
-	// cards from sweeping in perfect lockstep.
+	// cards from sweeping in perfect lockstep. Both values ride in `aGlint`.
 	const GLINT_SWEEP_SECONDS = 2.6;
 	const GLINT_SEED_PHASE_STEP = 0.37;
-	const glintUniforms = {
-		uGlintStrength: { value: 0 },
-		uGlintPhase: { value: untrack(() => ((card.id * GLINT_SEED_PHASE_STEP) % 1) * 0.25) }
-	};
+	let glintStrength = $state(0);
+	let glintPhase = $state(untrack(() => ((card.id * GLINT_SEED_PHASE_STEP) % 1) * 0.25));
 	useTask((delta) => {
 		const active = glint && storeAnimation.enabled && !dragging && !turned;
-		glintUniforms.uGlintStrength.value = active ? 1 : 0;
+		glintStrength = active ? 1 : 0;
 		if (!active) return;
-		const cycle = glintUniforms.uGlintPhase.value + delta / GLINT_SWEEP_SECONDS;
-		glintUniforms.uGlintPhase.value = cycle - Math.floor(cycle);
+		const cycle = glintPhase + delta / GLINT_SWEEP_SECONDS;
+		glintPhase = cycle - Math.floor(cycle);
 	});
 
-	const uUvRectFront = new Vector4();
-	const uUvRectBack = new Vector4();
+	let faceGeometry = $state<BufferGeometry>();
+	const frontRect = new Vector4();
+	const backRect = new Vector4();
 
-	$effect(() => {
-		uUvRectFront.set(
-			activeFront.u0,
-			activeFront.v0,
-			activeFront.u1 - activeFront.u0,
-			activeFront.v1 - activeFront.v0
-		);
-		uUvRectBack.set(
-			activeBack.u0,
-			activeBack.v0,
-			activeBack.u1 - activeBack.u0,
-			activeBack.v1 - activeBack.v0
-		);
-	});
-
-	let cardMaterial = $state<MeshBasicMaterial>();
-
-	function handleBeforeCompile(shader: WebGLProgramParametersWithUniforms) {
-		uUvRectFront.set(
-			activeFront.u0,
-			activeFront.v0,
-			activeFront.u1 - activeFront.u0,
-			activeFront.v1 - activeFront.v0
-		);
-		uUvRectBack.set(
-			activeBack.u0,
-			activeBack.v0,
-			activeBack.u1 - activeBack.u0,
-			activeBack.v1 - activeBack.v0
-		);
-		patchCardShader(shader, { uUvRectFront, uUvRectBack, ...glintUniforms });
-		if (cardMaterial) {
-			cardMaterial.userData.uUvRectFront = uUvRectFront;
-			cardMaterial.userData.uUvRectBack = uUvRectBack;
-			cardMaterial.userData.shader = shader;
-		}
-	}
-
-	function handleCustomProgramCacheKey() {
-		return CARD_SHADER_PROGRAM_KEY;
+	function atlasRect(
+		entry: { u0: number; v0: number; u1: number; v1: number },
+		target: Vector4
+	): Vector4 {
+		return target.set(entry.u0, entry.v0, entry.u1 - entry.u0, entry.v1 - entry.v0);
 	}
 
 	$effect(() => {
-		if (cardMaterial) {
-			if (cardMaterial.onBeforeCompile !== handleBeforeCompile) {
-				cardMaterial.onBeforeCompile = handleBeforeCompile;
-				cardMaterial.customProgramCacheKey = handleCustomProgramCacheKey;
-				cardMaterial.needsUpdate = true;
-			}
-			cardMaterial.userData.uUvRectFront = uUvRectFront;
-			cardMaterial.userData.uUvRectBack = uUvRectBack;
-		}
+		const geometry = faceGeometry;
+		const front = atlasRect(activeFront, frontRect);
+		const back = atlasRect(activeBack, backRect);
+		if (!geometry) return;
+		ensureCardAttributes(geometry, { faceRect: true, glint: true });
+		writeFaceRects(geometry, front, back);
 	});
+
+	$effect(() => {
+		const geometry = faceGeometry;
+		if (!geometry) return;
+		ensureCardAttributes(geometry, { glint: true });
+		writeGlint(geometry, glintPhase, glintStrength);
+	});
+
+	function onCreateFaceMaterial(material: MeshBasicMaterial) {
+		material.onBeforeCompile = patchCardShader;
+		material.customProgramCacheKey = () => CARD_SHADER_PROGRAM_KEY;
+		material.needsUpdate = true;
+	}
 </script>
 
 <T.Group
@@ -763,7 +751,12 @@
 				{#if facePlan.art && !turned}
 					{#if facePlan.art_mode === "overlay"}
 						<T.Mesh {renderOrder}>
-							<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} />
+							<T.PlaneGeometry
+								args={[CARD_WIDTH, CARD_HEIGHT]}
+								bind:ref={faceGeometry}
+								oncreate={(geometry) =>
+									ensureCardAttributes(geometry, { faceRect: true, glint: true })}
+							/>
 							<T.MeshBasicMaterial
 								map={atlasTexture}
 								color={meshColor}
@@ -773,6 +766,7 @@
 								depthWrite
 								toneMapped={false}
 								side={DoubleSide}
+								oncreate={onCreateFaceMaterial}
 							/>
 						</T.Mesh>
 						<T.Mesh position.z={ART_Z} scale={[artScale[0], artScale[1], 1]} {renderOrder}>
@@ -848,14 +842,14 @@
 					</T.Mesh>
 				{:else}
 					<T.Mesh {renderOrder}>
-						<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} />
+						<T.PlaneGeometry
+							args={[CARD_WIDTH, CARD_HEIGHT]}
+							bind:ref={faceGeometry}
+							oncreate={(geometry) =>
+								ensureCardAttributes(geometry, { faceRect: true, glint: true })}
+						/>
 						<T.MeshBasicMaterial
-							bind:ref={cardMaterial}
-							oncreate={(mat) => {
-								mat.onBeforeCompile = handleBeforeCompile;
-								mat.customProgramCacheKey = handleCustomProgramCacheKey;
-								mat.needsUpdate = true;
-							}}
+							oncreate={onCreateFaceMaterial}
 							map={atlasTexture}
 							color={meshColor}
 							alphaTest={0.5}

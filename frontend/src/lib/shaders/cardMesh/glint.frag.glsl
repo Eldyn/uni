@@ -19,7 +19,7 @@
 		vec2 pixel = floor(faceUv * uGlintPixels);
 		vec2 pixelUv = (pixel + 0.5) / uGlintPixels;
 
-		float sweep = smoothstep(0.0, 1.0, clamp(uGlintPhase / GLINT_SWEEP_PORTION, 0.0, 1.0));
+		float sweep = smoothstep(0.0, 1.0, clamp(vGlint.y / GLINT_SWEEP_PORTION, 0.0, 1.0));
 		float centre = mix(-0.30, 1.90, sweep);
 		float diagonal = pixelUv.x + pixelUv.y * uGlintAspect;
 		float line = 1.0 - step(GLINT_THICKNESS, abs(diagonal - centre));

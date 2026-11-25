@@ -14,33 +14,33 @@ import {
 } from "$components/game/three/faceCompositor";
 
 describe("CardMesh3DAtlas onBeforeCompile shader", () => {
-	it("injects uniforms and replaces map_fragment chunk in fragmentShader", () => {
-		const uUvRectFront = new Vector4(0.1, 0.2, 0.02, 0.03);
-		const uUvRectBack = new Vector4(0.5, 0.6, 0.02, 0.03);
-
+	it("injects the attribute-read varyings and replaces the map_fragment chunk", () => {
 		const dummyShader = {
 			uniforms: {},
 			vertexShader: ShaderLib.basic.vertexShader,
 			fragmentShader: ShaderLib.basic.fragmentShader
 		} as unknown as WebGLProgramParametersWithUniforms;
 
-		patchCardShader(dummyShader, { uUvRectFront, uUvRectBack });
+		patchCardShader(dummyShader);
 
-		// Verify uniforms injected
-		expect(dummyShader.uniforms.uUvRectFront).toBeDefined();
-		expect(dummyShader.uniforms.uUvRectFront.value).toBe(uUvRectFront);
-		expect(dummyShader.uniforms.uUvRectBack).toBeDefined();
-		expect(dummyShader.uniforms.uUvRectBack.value).toBe(uUvRectBack);
+		// Per-card rects and glint travel in the geometry, not in uniforms.
+		expect(dummyShader.uniforms.uUvRectFront).toBeUndefined();
+		expect(dummyShader.uniforms.uGlintStrength).toBeUndefined();
 
-		// Verify fragment shader uniforms declared
-		expect(dummyShader.fragmentShader).toContain("uniform vec4 uUvRectFront;");
-		expect(dummyShader.fragmentShader).toContain("uniform vec4 uUvRectBack;");
+		// Verify the vertex stage reads the attributes into the varyings
+		expect(dummyShader.vertexShader).toContain("attribute vec4 aUvRectFront;");
+		expect(dummyShader.vertexShader).toContain("attribute vec4 aUvRectBack;");
+		expect(dummyShader.vertexShader).toContain("attribute vec2 aGlint;");
+
+		// Verify fragment shader varyings declared
+		expect(dummyShader.fragmentShader).toContain("varying vec4 vUvRectFront;");
+		expect(dummyShader.fragmentShader).toContain("varying vec4 vUvRectBack;");
 
 		// Verify #include <map_fragment> was replaced
 		expect(dummyShader.fragmentShader).not.toContain("#include <map_fragment>");
 
 		// Verify gl_FrontFacing selection
-		expect(dummyShader.fragmentShader).toContain("gl_FrontFacing ? uUvRectFront : uUvRectBack");
+		expect(dummyShader.fragmentShader).toContain("gl_FrontFacing ? vUvRectFront : vUvRectBack");
 
 		// Verify mirrored back UV and UV remapping formula using vMapUv and atlasUv
 		expect(dummyShader.fragmentShader).toContain(
