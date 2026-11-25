@@ -95,7 +95,7 @@
 			scope: filter.scope,
 			query: filter.query.trim(),
 			visibility: filter.visibility === "all" ? undefined : filter.visibility,
-			limit: pageSize,
+			limit: query.limit ?? pageSize,
 			offset: nextOffset
 		});
 	}

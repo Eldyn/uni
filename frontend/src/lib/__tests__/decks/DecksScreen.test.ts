@@ -109,4 +109,16 @@ describe("DecksScreen", () => {
 		expect(vi.mocked(fetch).mock.calls.length).toBe(callsBefore);
 		expect(lastUrl()).toBe("/decks?scope=friends&limit=50&offset=0");
 	});
+
+	it("pages by the screen's size when the store still holds its default", async () => {
+		vi.mocked(fetch).mockImplementationOnce(() =>
+			Promise.resolve(new Response("{}", { status: 500 }))
+		);
+		render(DecksScreen);
+		await waitFor(() => expect(storeDecks.status).toBe("error"));
+
+		await fireEvent.click(screen.getByRole("tab", { name: /Friends/ }));
+
+		await waitFor(() => expect(lastUrl()).toBe("/decks?scope=friends&limit=50&offset=0"));
+	});
 });
