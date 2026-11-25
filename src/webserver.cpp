@@ -98,6 +98,9 @@ void WebServer::Run(std::function<void(bool)> on_listen) {
     app_.listen(port_, [this, on_listen = std::move(on_listen)](auto *socket) {
         listen_socket_ = socket;
         if (socket) {
+            // INFO: A listen socket starts with its embedded socket, so the
+            //       local port query takes the same address.
+            bound_port_ = us_socket_local_port(kAppSSL, reinterpret_cast<us_socket_t*>(socket));
             Logger::Log("Server listening on ", (kAppSSL ? "https" : "http"),
                        "://localhost:", port_);
         } else {
