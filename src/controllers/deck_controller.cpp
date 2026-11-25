@@ -570,11 +570,6 @@ void DeckController::HandleList(AppResponse* res, AppRequest* req) {
         WriteStoreError(res, rows.error());
         return;
     }
-    auto total = store_.CountFor(viewer->user_id, filter);
-    if (!total) {
-        WriteStoreError(res, total.error());
-        return;
-    }
 
     const std::vector<std::string> available =
         available_mods_ ? available_mods_(viewer->username)
@@ -584,10 +579,20 @@ void DeckController::HandleList(AppResponse* res, AppRequest* req) {
         decks.push_back(DeckJson(row, *viewer, row.owner_username,
                                  uni::decks::Availability(row, available)));
     }
-    WriteJson(res, "200 OK", json{{"decks", decks},
-                                  {"total", *total},
-                                  {"limit", filter.limit},
-                                  {"offset", filter.offset}});
+
+    // INFO: total counts the whole filter, not the page. Only the first page
+    //       pays for it; later pages leave it out and the client keeps its own.
+    json body{{"decks", decks}, {"limit", filter.limit},
+              {"offset", filter.offset}};
+    if (filter.offset == 0) {
+        auto total = store_.CountFor(viewer->user_id, filter);
+        if (!total) {
+            WriteStoreError(res, total.error());
+            return;
+        }
+        body["total"] = *total;
+    }
+    WriteJson(res, "200 OK", body);
 }
 
 void DeckController::HandleGet(AppResponse* res, AppRequest* req) {
