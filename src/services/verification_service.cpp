@@ -111,84 +111,86 @@ Result<IssuedCode> VerificationService::IssueCodeForEmail(const std::string& ema
     return IssueCodeForUser(db_, row_result->value());
 }
 
+namespace {
+// Shared by every rejected ConfirmCode branch: the write that ends the attempt
+// is already committed by the time the caller sees the error, so the error and
+// its log reason travel back as a value and are returned after COMMIT.
+struct ConfirmOutcome {
+    std::optional<Error> error;
+    const char* reason = "";
+};
+}  // namespace
+
 VoidResult VerificationService::ConfirmCode(int user_id, const std::string& submitted) {
     // INFO: The read (attempt_count/expires_at), the cap/expiry branch, and
     //       the resulting write (increment/delete/confirm) all happen inside
-    //       one TransactionGuard so the whole check-then-act sequence is
-    //       atomic. Without this, N concurrent guesses could all read the
-    //       same pre-increment attempt_count before any of their increments
-    //       committed, letting more than kMaxAttempts guesses land before the
-    //       cap trips.
-    TransactionGuard tx(db_);
-    if (!tx.Ok()) return std::unexpected(tx.GetError());
-
-    auto row_result = db_.QueryOne(
-        "SELECT code_hash, expires_at, attempt_count FROM email_verification_codes "
-        "WHERE user_id = ?;",
-        {user_id});
-    if (!row_result) return std::unexpected(row_result.error());
-
-    if (!row_result->has_value()) {
-        Logger::Info("[Verify] confirm failed user_id=" + std::to_string(user_id) +
-                     " reason=wrong");
-        return std::unexpected(Error::Unauthorised("Invalid or expired code"));
-    }
-
-    const DbRow& row = row_result->value();
-    int attempt_count = row.Get<int>("attempt_count");
-
-    if (attempt_count >= kMaxAttempts) {
-        auto del = db_.Exec("DELETE FROM email_verification_codes WHERE user_id = ?;", {user_id});
-        if (!del) return std::unexpected(del.error());
-        auto commit = tx.Commit();
-        if (!commit) return std::unexpected(commit.error());
-        Logger::Info("[Verify] confirm failed user_id=" + std::to_string(user_id) +
-                     " reason=locked");
-        return std::unexpected(Error::TooManyRequests("Too many attempts. Request a new code."));
-    }
-
-    int expires_at = row.Get<int>("expires_at");
-    if (NowSeconds() >= expires_at) {
-        auto del = db_.Exec("DELETE FROM email_verification_codes WHERE user_id = ?;", {user_id});
-        if (!del) return std::unexpected(del.error());
-        auto commit = tx.Commit();
-        if (!commit) return std::unexpected(commit.error());
-        Logger::Info("[Verify] confirm failed user_id=" + std::to_string(user_id) +
-                     " reason=expired");
-        return std::unexpected(Error::Unauthorised("Invalid or expired code"));
-    }
-
-    std::string stored_hash    = row.Get<std::string>("code_hash");
-    std::string submitted_hash = HashCode(submitted);
-
-    bool match = stored_hash.size() == submitted_hash.size() &&
-                 stored_hash.size() == 64 &&
-                 CRYPTO_memcmp(stored_hash.data(), submitted_hash.data(), stored_hash.size()) == 0;
-
-    if (!match) {
-        auto update = db_.Exec(
-            "UPDATE email_verification_codes SET attempt_count = attempt_count + 1 "
+    //       one RunInTxn closure, which runs BEGIN..COMMIT wholly on the single
+    //       DB worker, so the whole check-then-act sequence is atomic. Without
+    //       this, N concurrent guesses could all read the same pre-increment
+    //       attempt_count before any of their increments committed, letting
+    //       more than kMaxAttempts guesses land before the cap trips.
+    auto outcome = db_.RunInTxn([&](Database& db) -> Result<ConfirmOutcome> {
+        auto row_result = db.QueryOne(
+            "SELECT code_hash, expires_at, attempt_count FROM email_verification_codes "
             "WHERE user_id = ?;",
             {user_id});
-        if (!update) return std::unexpected(update.error());
-        auto commit = tx.Commit();
-        if (!commit) return std::unexpected(commit.error());
-        Logger::Info("[Verify] confirm failed user_id=" + std::to_string(user_id) +
-                     " reason=wrong");
-        return std::unexpected(Error::Unauthorised("Invalid or expired code"));
-    }
+        if (!row_result) return std::unexpected(row_result.error());
 
-    auto update_user = db_.Exec("UPDATE users SET email_verified = 1 WHERE id = ?;", {user_id});
-    if (!update_user) return std::unexpected(update_user.error());
+        if (!row_result->has_value()) {
+            return ConfirmOutcome{Error::Unauthorised("Invalid or expired code"), "wrong"};
+        }
 
-    auto delete_code = db_.Exec("DELETE FROM email_verification_codes WHERE user_id = ?;",
-                                {user_id});
-    if (!delete_code) return std::unexpected(delete_code.error());
+        const DbRow& row = row_result->value();
+        int attempt_count = row.Get<int>("attempt_count");
 
-    auto commit = tx.Commit();
-    if (!commit) return std::unexpected(commit.error());
+        if (attempt_count >= kMaxAttempts) {
+            auto del = db.Exec("DELETE FROM email_verification_codes WHERE user_id = ?;",
+                               {user_id});
+            if (!del) return std::unexpected(del.error());
+            return ConfirmOutcome{
+                Error::TooManyRequests("Too many attempts. Request a new code."), "locked"};
+        }
 
-    return {};
+        int expires_at = row.Get<int>("expires_at");
+        if (NowSeconds() >= expires_at) {
+            auto del = db.Exec("DELETE FROM email_verification_codes WHERE user_id = ?;",
+                               {user_id});
+            if (!del) return std::unexpected(del.error());
+            return ConfirmOutcome{Error::Unauthorised("Invalid or expired code"), "expired"};
+        }
+
+        std::string stored_hash    = row.Get<std::string>("code_hash");
+        std::string submitted_hash = HashCode(submitted);
+
+        bool match = stored_hash.size() == submitted_hash.size() &&
+                     stored_hash.size() == 64 &&
+                     CRYPTO_memcmp(stored_hash.data(), submitted_hash.data(),
+                                   stored_hash.size()) == 0;
+
+        if (!match) {
+            auto update = db.Exec(
+                "UPDATE email_verification_codes SET attempt_count = attempt_count + 1 "
+                "WHERE user_id = ?;",
+                {user_id});
+            if (!update) return std::unexpected(update.error());
+            return ConfirmOutcome{Error::Unauthorised("Invalid or expired code"), "wrong"};
+        }
+
+        auto update_user = db.Exec("UPDATE users SET email_verified = 1 WHERE id = ?;", {user_id});
+        if (!update_user) return std::unexpected(update_user.error());
+
+        auto delete_code = db.Exec("DELETE FROM email_verification_codes WHERE user_id = ?;",
+                                   {user_id});
+        if (!delete_code) return std::unexpected(delete_code.error());
+
+        return ConfirmOutcome{};
+    }).get();
+
+    if (!outcome) return std::unexpected(outcome.error());
+    if (!outcome->error.has_value()) return {};
+    Logger::Info("[Verify] confirm failed user_id=" + std::to_string(user_id) +
+                 " reason=" + std::string(outcome->reason));
+    return std::unexpected(*outcome->error);
 }
 
 Result<int> VerificationService::SendsInLast24h(int user_id) {

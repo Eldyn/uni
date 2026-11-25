@@ -41,40 +41,36 @@ WorkshopStore::WorkshopStore(Database& db, std::set<std::string> official_ids)
     : db_(db), official_ids_(std::move(official_ids)) {}
 
 VoidResult WorkshopStore::Upsert(const WorkshopMod& mod) {
-    TransactionGuard tx(db_);
-    if (!tx.Ok()) return std::unexpected(tx.GetError());
-
     const int now = NowSeconds();
-    auto result = db_.Exec(
-        "INSERT INTO workshop_mods (mod_id, owner_user_id, origin, visibility, "
-        "status, version, bundle_hash, bundle_bytes, storage_key, created_s, "
-        "updated_s, published_s, entitlement_required) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-        "ON CONFLICT(mod_id) DO UPDATE SET "
-        "owner_user_id=excluded.owner_user_id, origin=excluded.origin, "
-        "visibility=excluded.visibility, status=excluded.status, "
-        "version=excluded.version, bundle_hash=excluded.bundle_hash, "
-        "bundle_bytes=excluded.bundle_bytes, storage_key=excluded.storage_key, "
-        "updated_s=excluded.updated_s, published_s=excluded.published_s, "
-        "entitlement_required=excluded.entitlement_required;",
-        {mod.mod_id, mod.owner_user_id, mod.origin, mod.visibility, mod.status,
-         mod.version, mod.bundle_hash, mod.bundle_bytes, mod.storage_key,
-         mod.created_s > 0 ? mod.created_s : now, now,
-         mod.published_s, mod.entitlement_required ? 1 : 0});
-    if (!result) return result;
+    // INFO: RunInTxn runs BEGIN..COMMIT wholly on the single DB worker, so the
+    //       mod row and its version row appear together and no statement from
+    //       another request joins the transaction.
+    return db_.RunInTxn([&](Database& db) -> VoidResult {
+        auto result = db.Exec(
+            "INSERT INTO workshop_mods (mod_id, owner_user_id, origin, visibility, "
+            "status, version, bundle_hash, bundle_bytes, storage_key, created_s, "
+            "updated_s, published_s, entitlement_required) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(mod_id) DO UPDATE SET "
+            "owner_user_id=excluded.owner_user_id, origin=excluded.origin, "
+            "visibility=excluded.visibility, status=excluded.status, "
+            "version=excluded.version, bundle_hash=excluded.bundle_hash, "
+            "bundle_bytes=excluded.bundle_bytes, storage_key=excluded.storage_key, "
+            "updated_s=excluded.updated_s, published_s=excluded.published_s, "
+            "entitlement_required=excluded.entitlement_required;",
+            {mod.mod_id, mod.owner_user_id, mod.origin, mod.visibility, mod.status,
+             mod.version, mod.bundle_hash, mod.bundle_bytes, mod.storage_key,
+             mod.created_s > 0 ? mod.created_s : now, now,
+             mod.published_s, mod.entitlement_required ? 1 : 0});
+        if (!result) return result;
 
-    auto version = db_.Exec(
-        "INSERT OR REPLACE INTO workshop_versions "
-        "(mod_id, version, bundle_hash, bundle_bytes, storage_key, created_s) "
-        "VALUES (?, ?, ?, ?, ?, ?);",
-        {mod.mod_id, mod.version, mod.bundle_hash, mod.bundle_bytes,
-         mod.storage_key, now});
-    if (!version) return version;
-
-    if (auto committed = tx.Commit(); !committed) {
-        return committed;
-    }
-    return {};
+        return db.Exec(
+            "INSERT OR REPLACE INTO workshop_versions "
+            "(mod_id, version, bundle_hash, bundle_bytes, storage_key, created_s) "
+            "VALUES (?, ?, ?, ?, ?, ?);",
+            {mod.mod_id, mod.version, mod.bundle_hash, mod.bundle_bytes,
+             mod.storage_key, now});
+    }).get();
 }
 
 std::optional<WorkshopMod> WorkshopStore::Get(std::string_view mod_id) {
@@ -173,23 +169,23 @@ VoidResult WorkshopStore::SetAccess(std::string_view mod_id, int owner_user_id,
     if (!mod || mod->owner_user_id != owner_user_id) {
         return std::unexpected(Error::NotFound("mod not found"));
     }
-    TransactionGuard tx(db_);
-    if (!tx.Ok()) return std::unexpected(tx.GetError());
-    auto cleared = db_.Exec("DELETE FROM workshop_access WHERE mod_id = ?;",
-                            {std::string(mod_id)});
-    if (!cleared) return cleared;
     const int now = NowSeconds();
-    for (int user_id : user_ids) {
-        auto inserted = db_.Exec(
-            "INSERT OR IGNORE INTO workshop_access (mod_id, user_id, granted_s) "
-            "VALUES (?, ?, ?);",
-            {std::string(mod_id), user_id, now});
-        if (!inserted) return inserted;
-    }
-    if (auto committed = tx.Commit(); !committed) {
-        return committed;
-    }
-    return {};
+    const std::string id(mod_id);
+    // INFO: the clear and the re-grant commit together, so a reader never sees
+    //       the whitelist emptied.
+    return db_.RunInTxn([&](Database& db) -> VoidResult {
+        auto cleared = db.Exec("DELETE FROM workshop_access WHERE mod_id = ?;",
+                               {id});
+        if (!cleared) return cleared;
+        for (int user_id : user_ids) {
+            auto inserted = db.Exec(
+                "INSERT OR IGNORE INTO workshop_access (mod_id, user_id, granted_s) "
+                "VALUES (?, ?, ?);",
+                {id, user_id, now});
+            if (!inserted) return inserted;
+        }
+        return {};
+    }).get();
 }
 
 VoidResult WorkshopStore::Delete(std::string_view mod_id, int owner_user_id) {
@@ -197,40 +193,40 @@ VoidResult WorkshopStore::Delete(std::string_view mod_id, int owner_user_id) {
     if (!mod || mod->owner_user_id != owner_user_id) {
         return std::unexpected(Error::NotFound("mod not found"));
     }
-    TransactionGuard tx(db_);
-    if (!tx.Ok()) return std::unexpected(tx.GetError());
-    // INFO: version rows describe objects on disk. Leaving them behind kept the
-    //       objects alive with no row that could ever reclaim them.
-    auto versions = db_.Exec("DELETE FROM workshop_versions WHERE mod_id = ?;",
-                             {std::string(mod_id)});
-    if (!versions) return versions;
-    auto deleted = db_.Exec("DELETE FROM workshop_mods WHERE mod_id = ?;",
-                            {std::string(mod_id)});
-    if (!deleted) return deleted;
-    return tx.Commit();
+    const std::string id(mod_id);
+    return db_.RunInTxn([&](Database& db) -> VoidResult {
+        // INFO: version rows describe objects on disk. Leaving them behind kept
+        //       the objects alive with no row that could ever reclaim them.
+        auto versions = db.Exec("DELETE FROM workshop_versions WHERE mod_id = ?;",
+                                {id});
+        if (!versions) return versions;
+        return db.Exec("DELETE FROM workshop_mods WHERE mod_id = ?;", {id});
+    }).get();
 }
 
 VoidResult WorkshopStore::RollbackTo(std::string_view mod_id,
                                      std::string_view version) {
-    TransactionGuard tx(db_);
-    if (!tx.Ok()) return std::unexpected(tx.GetError());
-    auto row = db_.QueryOne(
-        "SELECT bundle_hash, bundle_bytes, storage_key FROM workshop_versions "
-        "WHERE mod_id = ? AND version = ?;",
-        {std::string(mod_id), std::string(version)});
-    if (!row) return std::unexpected(row.error());
-    if (!row->has_value()) {
-        return std::unexpected(Error::NotFound("version not found"));
-    }
-    const DbRow& found = row->value();
-    auto updated = db_.Exec(
-        "UPDATE workshop_mods SET version = ?, bundle_hash = ?, "
-        "bundle_bytes = ?, storage_key = ?, updated_s = ? WHERE mod_id = ?;",
-        {std::string(version), found.Get<std::string>("bundle_hash"),
-         found.Get<int>("bundle_bytes"), found.Get<std::string>("storage_key"),
-         NowSeconds(), std::string(mod_id)});
-    if (!updated) return updated;
-    return tx.Commit();
+    const std::string id(mod_id);
+    const std::string wanted(version);
+    // INFO: the version lookup and the pointer move commit together, so no
+    //       delete of that version can land between them.
+    return db_.RunInTxn([&](Database& db) -> VoidResult {
+        auto row = db.QueryOne(
+            "SELECT bundle_hash, bundle_bytes, storage_key FROM workshop_versions "
+            "WHERE mod_id = ? AND version = ?;",
+            {id, wanted});
+        if (!row) return std::unexpected(row.error());
+        if (!row->has_value()) {
+            return std::unexpected(Error::NotFound("version not found"));
+        }
+        const DbRow& found = row->value();
+        return db.Exec(
+            "UPDATE workshop_mods SET version = ?, bundle_hash = ?, "
+            "bundle_bytes = ?, storage_key = ?, updated_s = ? WHERE mod_id = ?;",
+            {wanted, found.Get<std::string>("bundle_hash"),
+             found.Get<int>("bundle_bytes"),
+             found.Get<std::string>("storage_key"), NowSeconds(), id});
+    }).get();
 }
 
 std::vector<WorkshopVersion> WorkshopStore::Versions(std::string_view mod_id) {
