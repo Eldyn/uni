@@ -248,6 +248,34 @@ TEST_CASE("mod source: the stage budget clamps and warns when it is off") {
     Env::SetEnv("UNI_WORKSHOP_STAGE_MB", "");
 }
 
+TEST_CASE("mod source: the cached stage total follows its deltas") {
+    TempDir official{"official"};
+    TempDir stage{"stage"};
+    TempDir scratch{"scratch"};
+    ModSource source(SourceConfig(official.path, stage.path, scratch.path),
+                     nullptr, nullptr);
+    CHECK(source.CurrentBytes() == 0);
+
+    source.Reset(1000);
+    CHECK(source.CurrentBytes() == 1000);
+    source.Add(500);
+    CHECK(source.CurrentBytes() == 1500);
+    source.Replace(500, 200);
+    CHECK(source.CurrentBytes() == 1200);
+    source.Remove(200);
+    CHECK(source.CurrentBytes() == 1000);
+
+    // INFO: a delta larger than the total clamps at zero, never wraps.
+    source.Remove(100000);
+    CHECK(source.CurrentBytes() == 0);
+    source.Reset(10);
+    source.Replace(50, 5);
+    CHECK(source.CurrentBytes() == 5);
+    source.Reset(0);
+    source.Add(0);
+    CHECK(source.CurrentBytes() == 0);
+}
+
 TEST_CASE("mod source: a registry id names its staged folder") {
     CHECK(ModSource::LocalIdOf("author:cards") == "cards");
     CHECK(ModSource::LocalIdOf("cards") == "cards");

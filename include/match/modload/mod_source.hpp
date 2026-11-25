@@ -272,8 +272,26 @@ public:
      * still running and a copy renamed in before its metadata is written are
      * not counted, so the figure is a soft ceiling. Each copy reports the size
      * its staging recorded, so a publish does not walk the files of every copy.
+     *
+     * The answer is the running total: the boot sweep fills it and each stage
+     * moves it, so a publish never opens a meta file or walks a folder.
      */
     std::uintmax_t MeasureCurrentBytes();
+
+    /** @brief The running total of the current persistent copies. */
+    std::uintmax_t CurrentBytes() const;
+
+    /** @brief Replace the running total; the boot sweep calls this once. */
+    void Reset(std::uintmax_t bytes);
+
+    /** @brief Account a persistent copy that became current. */
+    void Add(std::uintmax_t bytes);
+
+    /** @brief Account a persistent copy that took the place of `old_bytes`. */
+    void Replace(std::uintmax_t old_bytes, std::uintmax_t new_bytes);
+
+    /** @brief Account a persistent copy that stopped being current. */
+    void Remove(std::uintmax_t bytes);
 
     /**
      * @brief The folder name of a registry id: `author:cards` becomes `cards`.
@@ -334,6 +352,9 @@ private:
 
     std::filesystem::path scratch_root_;
     std::string boot_id_;
+
+    mutable std::mutex bytes_mutex_;
+    std::uintmax_t persistent_bytes_ = 0;
 
     std::atomic<std::uint64_t> stages_{0};
     std::atomic<std::uint64_t> scans_{0};

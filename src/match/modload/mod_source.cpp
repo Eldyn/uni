@@ -1062,6 +1062,35 @@ std::uintmax_t ModSource::MeasureCurrentBytes() {
     return WalkPersistent(false);
 }
 
+std::uintmax_t ModSource::CurrentBytes() const {
+    std::lock_guard<std::mutex> guard(bytes_mutex_);
+    return persistent_bytes_;
+}
+
+void ModSource::Reset(std::uintmax_t bytes) {
+    std::lock_guard<std::mutex> guard(bytes_mutex_);
+    persistent_bytes_ = bytes;
+}
+
+void ModSource::Add(std::uintmax_t bytes) {
+    std::lock_guard<std::mutex> guard(bytes_mutex_);
+    persistent_bytes_ += bytes;
+}
+
+void ModSource::Replace(std::uintmax_t old_bytes, std::uintmax_t new_bytes) {
+    std::lock_guard<std::mutex> guard(bytes_mutex_);
+    // INFO: the total only ever moves by a delta a staging has observed, so a
+    //       stale delta must clamp at zero rather than wrap the counter.
+    persistent_bytes_ = old_bytes > persistent_bytes_
+        ? new_bytes
+        : persistent_bytes_ - old_bytes + new_bytes;
+}
+
+void ModSource::Remove(std::uintmax_t bytes) {
+    std::lock_guard<std::mutex> guard(bytes_mutex_);
+    persistent_bytes_ = bytes > persistent_bytes_ ? 0 : persistent_bytes_ - bytes;
+}
+
 std::string ModSource::LocalIdOf(std::string_view mod_id) {
     const std::size_t colon = mod_id.find(':');
     if (colon == std::string_view::npos) return std::string(mod_id);
