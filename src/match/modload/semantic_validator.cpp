@@ -2335,10 +2335,13 @@ class Checker {
             return;
         }
         if (test.test == bkeys::kCausedBy) {
-            const bool shaped =
-                test.value.is_string() && !test.value.get<std::string>().empty()
-                && LookupBoundField(test.value.get<std::string>(), "")
-                       != BoundField::kNoEvent;
+            const std::string cause_id = test.value.is_string()
+                                             ? test.value.get<std::string>()
+                                             : std::string();
+            const BoundField cause =
+                cause_id.empty() ? BoundField::kNoEvent
+                                 : LookupBoundField(cause_id, "");
+            const bool shaped = cause != BoundField::kNoEvent;
             if (!shaped || reads_streak || !test.field.empty()
                 || !test.state.empty()) {
                 buckets_.presentations.push_back(Err(
@@ -2346,6 +2349,19 @@ class Checker {
                     label + " test 'caused_by' needs the id of a known "
                             "event as its value, and no field, streak, "
                             "key or state"));
+                return;
+            }
+            /* INFO: a cause reads an event of this mod, a core event or a
+             *       base mod event; the id of a mod outside the set names
+             *       nothing this mod may depend on. */
+            const std::string owner = cause_id.substr(0, cause_id.find(':'));
+            if (cause == BoundField::kDeferred && !IsBaseModId(owner)) {
+                buckets_.presentations.push_back(Err(
+                    "binding.cause.foreign", "presentations", path,
+                    label + " test 'caused_by' names '" + cause_id
+                        + "', an event of a mod that is not loaded; a cause "
+                          "names an event of this mod, a core event or an "
+                          "event of a loaded mod"));
             }
             return;
         }
