@@ -49,6 +49,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Changed
 
+- **Card flush** — each card on the 3D board now renders from its own view and re-derives only what changed. A snapshot that repeats itself rebuilds no card, a single moved card updates only itself, and a card's pose is board-local so no per-card board rotation is folded in at render time.
 - **Card back backdrop art** — the Shop and home backdrop floating cards use the painted card-back sprite again, so the card art reads as a card instead of a flat blue rectangle with circles.
 - **Deck slot storage** — the player's deck slot row keeps the owner and the slot count only. The two columns that once held the price and request id of a slot unlock are dropped by a migration, because the cash ledger row records that charge; existing slot counts survive the upgrade.
 - **Deck deal warning** — `uni_mods verify` warns when a deck declares no `deal` block, because that deck deals no opening cards. The warning does not block the mod.

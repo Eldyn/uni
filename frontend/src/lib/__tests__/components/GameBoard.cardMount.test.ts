@@ -4,7 +4,7 @@ import CountingThrelte from "./CountingThrelte.svelte";
 import MockBillboard from "./MockBillboard.svelte";
 import MockEntityModel from "./MockEntityModel.svelte";
 import CountingCardMesh from "./CountingCardMesh.svelte";
-import { setMountingName, resetCounts, snapshotCounts } from "./turnFlushProbe";
+import { setMountingName, resetCounts, snapshotCounts, flushTotal } from "./turnFlushProbe";
 
 vi.mock("@threlte/core", () => {
 	const cache = new Map<string | symbol, Component>();
@@ -56,6 +56,34 @@ vi.mock("$components/game/three/cardFaceAtlas", async (importOriginal) => ({
 }));
 
 vi.mock("$components/game/three/CardMesh3D.svelte", () => ({ default: CountingCardMesh }));
+
+// INFO: GameBoard builds its registry and bus internally; the mocks keep the
+//       instances so a test can assert the exact live card ids.
+const createdRegistries = vi.hoisted(() => ({ all: [] as unknown[] }));
+const createdBuses = vi.hoisted(() => ({ all: [] as unknown[] }));
+vi.mock("$components/game/card-bus.svelte", async (importOriginal) => {
+	const real = await importOriginal<typeof import("$components/game/card-bus.svelte")>();
+	return {
+		...real,
+		createCardBus: () => {
+			const bus = real.createCardBus();
+			createdBuses.all.push(bus);
+			return bus;
+		}
+	};
+});
+vi.mock("$components/game/animation/cardRegistry.svelte", async (importOriginal) => {
+	const real =
+		await importOriginal<typeof import("$components/game/animation/cardRegistry.svelte")>();
+	return {
+		...real,
+		createCardRegistry: (runtime?: never) => {
+			const registry = real.createCardRegistry(runtime);
+			createdRegistries.all.push(registry);
+			return registry;
+		}
+	};
+});
 vi.mock("$components/game/three/EntityModel.svelte", () => ({ default: MockEntityModel }));
 
 const loadCalls = vi.hoisted(() => ({ count: 0 }));
@@ -99,7 +127,11 @@ import { flushSync, tick } from "svelte";
 import GameBoard from "$components/game/GameBoard.svelte";
 import { storeGame, type GameState } from "$lib/stores/game.svelte";
 import { storeAuth } from "$stores/auth.svelte";
+import { storeSpectator } from "$stores/spectator.svelte";
 import { buildPreviewMatch } from "$lib/gamePreview/previewMatch";
+import type { CardRegistry } from "$components/game/animation/cardRegistry.svelte";
+import type { CardBus } from "$components/game/card-bus.svelte";
+import { visiblePile } from "$components/game/layout/discardPile";
 
 const LOCAL = "previewer";
 
@@ -129,6 +161,7 @@ describe("GameBoard card meshes", () => {
 		cleanup();
 		storeGame.state = null;
 		storeAuth.username = "";
+		storeSpectator.viewedUsername = null;
 		resetCounts();
 	});
 
@@ -165,6 +198,8 @@ describe("GameBoard card meshes", () => {
 			g.players.find((p) => p.username === bot)!.card_count += 1;
 		});
 		expect(meshCounts["CardMesh3D.mount"]).toBe(1);
+		// The card list itself re-renders for the new id.
+		expect(flushTotal("allCardsRuns")).toBeGreaterThan(0);
 		expect(meshCounts["CardMesh3D.card"]).toBeUndefined();
 		expect(meshCounts["CardMesh3D.position"]).toBeUndefined();
 	});
@@ -182,6 +217,58 @@ describe("GameBoard card meshes", () => {
 		});
 		expect(meshCounts["CardMesh3D.mount"]).toBeUndefined();
 		expect(meshCounts["CardMesh3D.card"]).toBeUndefined();
+	});
+
+	it("retires the outgoing hand when a spectator switches POV", async () => {
+		const base = buildPreviewMatch(LOCAL);
+		const me = base.players.find((p) => p.username === LOCAL)!;
+		let offset = 100000;
+		for (const player of base.players) {
+			if (player.username === LOCAL) continue;
+			player.hand = me.hand!.map((c) => ({ ...c, id: c.id + offset }));
+			offset += 100000;
+			player.card_count = player.hand.length;
+		}
+		const [first, second] = base.players.filter((p) => p.username !== LOCAL).map((p) => p.username);
+		storeAuth.username = "watcher";
+		storeSpectator.viewedUsername = first;
+		await mountBoard(base);
+
+		const registry = createdRegistries.all.at(-1) as CardRegistry;
+		const bus = createdBuses.all.at(-1) as CardBus;
+		const outgoingHand = new Set(
+			base.players.find((p) => p.username === first)!.hand!.map((c) => String(c.id))
+		);
+		const incoming = base.players.find((p) => p.username === second)!;
+		const incomingHand = new Set(incoming.hand!.map((c) => String(c.id)));
+
+		// Everything the board must show for the incoming POV, built from the
+		// snapshot alone: its hand as the bottom row, one synthetic ring key per
+		// card of every other player, and the cards the pile owns.
+		const expected = new Set<string>(incomingHand);
+		for (const player of base.players) {
+			if (player.username === second) continue;
+			for (let i = 0; i < player.card_count; i++) expected.add(`ring:${player.username}:${i}`);
+		}
+		for (const entry of visiblePile(bus.discardHistory, incomingHand)) {
+			expected.add(String(entry.card.id));
+		}
+
+		resetCounts();
+		storeSpectator.viewedUsername = second;
+		await settle();
+
+		const live = new Set(registry.activeFlights.map((h) => h.id));
+		// No outgoing hand id survives, every incoming hand id is live, and no
+		// ring slot of the old POV survives.
+		expect(live).toEqual(expected);
+		for (const id of outgoingHand) expect(live.has(id)).toBe(false);
+		const counts = Object.fromEntries(
+			Object.entries(snapshotCounts()).filter(([key]) => key.startsWith("CardMesh3D."))
+		);
+		expect(counts["CardMesh3D.mount"]).toBe(counts["CardMesh3D.destroy"]);
+		expect(counts["CardMesh3D.card"]).toBeUndefined();
+		expect(counts["CardMesh3D.position"]).toBeUndefined();
 	});
 
 	it("still pushes a changed card to its mesh", async () => {
