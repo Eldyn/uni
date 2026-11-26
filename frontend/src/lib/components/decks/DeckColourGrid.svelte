@@ -318,6 +318,7 @@
 										onclick={() => stepCard(card.kind, 1)}>+</button
 									>
 								</div>
+								<span class="deck-card-group-bar" aria-hidden="true"></span>
 							</li>
 						{/each}
 					</ul>
@@ -500,14 +501,25 @@
 	}
 
 	.deck-card-tile {
+		position: relative;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 		gap: var(--space-1, 4px);
 		padding: var(--space-2, 8px);
 		background: var(--surface-deep);
-		border-bottom: 2px solid var(--group-colour);
 		clip-path: var(--notch-clip);
+	}
+
+	/* INFO: inset to the notch's bottom ledge so the colour bar is not cut by
+	   the corner clip the way a border-bottom on the tile was. */
+	.deck-card-group-bar {
+		position: absolute;
+		bottom: 0;
+		left: 4px;
+		right: 4px;
+		height: 2px;
+		background: var(--group-colour);
 	}
 
 	.deck-card-blank {

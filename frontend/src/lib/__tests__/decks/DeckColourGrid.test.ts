@@ -79,6 +79,18 @@ describe("DeckColourGrid", () => {
 		expect(fan).not.toHaveClass("deck-card-lifted");
 	});
 
+	it("clears the hover count interval on unmount", async () => {
+		const clear = vi.spyOn(globalThis, "clearInterval");
+		const { unmount } = render(DeckColourGrid, { kinds: KINDS, cards: CARDS, onchange: vi.fn() });
+		const fan = document.querySelector('[data-face="jolly"] .deck-card-hover') as HTMLElement;
+		await fireEvent.pointerEnter(fan);
+		expect(vi.getTimerCount()).toBe(1);
+		await unmount();
+		expect(clear).toHaveBeenCalled();
+		expect(vi.getTimerCount()).toBe(0);
+		clear.mockRestore();
+	});
+
 	it("starts in the granular view when no kind has a known face", () => {
 		render(DeckColourGrid, {
 			kinds: ["bombs:bomb"],

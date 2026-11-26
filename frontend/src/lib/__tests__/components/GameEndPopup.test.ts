@@ -221,6 +221,110 @@ describe("GameEndPopup confetti", () => {
 	});
 });
 
+describe("GameEndPopup confetti GL", () => {
+	afterEach(() => {
+		document.body.innerHTML = "";
+		mockCapability.reducedMotion = false;
+		vi.restoreAllMocks();
+	});
+
+	function fakeGl() {
+		const loseContext = vi.fn();
+		const gl = {
+			VERTEX_SHADER: 1,
+			FRAGMENT_SHADER: 2,
+			COMPILE_STATUS: 3,
+			LINK_STATUS: 4,
+			ARRAY_BUFFER: 5,
+			STATIC_DRAW: 6,
+			FLOAT: 7,
+			TRIANGLE_STRIP: 8,
+			COLOR_BUFFER_BIT: 9,
+			BLEND: 10,
+			ONE: 11,
+			ONE_MINUS_SRC_ALPHA: 12,
+			createShader: vi.fn(() => ({})),
+			shaderSource: vi.fn(),
+			compileShader: vi.fn(),
+			getShaderParameter: vi.fn(() => true),
+			deleteShader: vi.fn(),
+			createProgram: vi.fn(() => ({})),
+			attachShader: vi.fn(),
+			linkProgram: vi.fn(),
+			getProgramParameter: vi.fn(() => true),
+			deleteProgram: vi.fn(),
+			createVertexArray: vi.fn(() => ({})),
+			bindVertexArray: vi.fn(),
+			deleteVertexArray: vi.fn(),
+			createBuffer: vi.fn(() => ({})),
+			bindBuffer: vi.fn(),
+			bufferData: vi.fn(),
+			deleteBuffer: vi.fn(),
+			getAttribLocation: vi.fn(() => 0),
+			enableVertexAttribArray: vi.fn(),
+			vertexAttribPointer: vi.fn(),
+			vertexAttribDivisor: vi.fn(),
+			useProgram: vi.fn(),
+			getUniformLocation: vi.fn(() => ({})),
+			uniform1f: vi.fn(),
+			uniform2f: vi.fn(),
+			uniform3fv: vi.fn(),
+			viewport: vi.fn(),
+			enable: vi.fn(),
+			blendFunc: vi.fn(),
+			clearColor: vi.fn(),
+			clear: vi.fn(),
+			drawArraysInstanced: vi.fn(),
+			getExtension: vi.fn(() => ({ loseContext }))
+		};
+		const getContext = vi
+			.spyOn(HTMLCanvasElement.prototype, "getContext")
+			.mockImplementation(() => gl as unknown as WebGL2RenderingContext);
+		return { gl, getContext, loseContext };
+	}
+
+	function renderWin() {
+		mockAuth.username = "Alice";
+		setEndState({ mode: "standard", placements: ["Alice", "Bob"] });
+		return render(GameEndPopup);
+	}
+
+	it("loses the context and deletes GL objects on unmount", async () => {
+		const { gl, loseContext } = fakeGl();
+		mockCapability.reducedMotion = true;
+		const { unmount } = renderWin();
+		await tick();
+		expect(document.querySelector("canvas.pixel-confetti")).not.toBeNull();
+		await unmount();
+		expect(gl.getExtension).toHaveBeenCalledWith("WEBGL_lose_context");
+		expect(loseContext).toHaveBeenCalledOnce();
+		expect(gl.deleteProgram).toHaveBeenCalledOnce();
+		expect(gl.deleteVertexArray).toHaveBeenCalledOnce();
+		expect(gl.deleteBuffer).toHaveBeenCalledTimes(3);
+		expect(gl.deleteShader).toHaveBeenCalledTimes(2);
+	});
+
+	it("resets the drawing buffer, viewport and resolution uniform on resize", async () => {
+		const { gl } = fakeGl();
+		mockCapability.reducedMotion = true;
+		const { unmount } = renderWin();
+		await tick();
+		const canvas = document.querySelector("canvas.pixel-confetti") as HTMLCanvasElement;
+		expect(canvas.width).toBe(
+			Math.round(window.innerWidth * Math.min(window.devicePixelRatio || 1, 2))
+		);
+		vi.stubGlobal("innerWidth", 641);
+		vi.stubGlobal("innerHeight", 481);
+		window.dispatchEvent(new Event("resize"));
+		expect(canvas.width).toBe(Math.round(641 * Math.min(window.devicePixelRatio || 1, 2)));
+		expect(canvas.height).toBe(Math.round(481 * Math.min(window.devicePixelRatio || 1, 2)));
+		expect(gl.viewport).toHaveBeenCalledWith(0, 0, canvas.width, canvas.height);
+		expect(gl.uniform2f).toHaveBeenCalledWith(expect.anything(), 641, 481);
+		await unmount();
+		vi.unstubAllGlobals();
+	});
+});
+
 const AVATAR_SELECTOR = ".avatar-sprite, .avatar-placeholder";
 const AVATAR_GIF = /base_player\.gif|bot_animated\.gif/;
 const BOT_STRIP = "/assets/bot_animated_strip.png";

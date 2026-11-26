@@ -104,13 +104,13 @@ void main() {
 		if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return detach;
 
 		const tuning = CONFETTI_TUNING[variant];
-		const width = window.innerWidth;
-		const height = window.innerHeight;
+		let viewWidth = window.innerWidth;
+		let viewHeight = window.innerHeight;
 		const ratio = Math.min(window.devicePixelRatio || 1, 2);
-		canvas.width = Math.round(width * ratio);
-		canvas.height = Math.round(height * ratio);
+		canvas.width = Math.round(viewWidth * ratio);
+		canvas.height = Math.round(viewHeight * ratio);
 
-		const particles = createConfetti(variant, width, height, seed);
+		const particles = createConfetti(variant, viewWidth, viewHeight, seed);
 		const launch = new Float32Array(particles.length * 4);
 		const style = new Float32Array(particles.length * 4);
 		particles.forEach((chip, index) => {
@@ -140,7 +140,8 @@ void main() {
 		gl.uniform1f(gl.getUniformLocation(program, "u_smear"), tuning.smear);
 		gl.uniform1f(gl.getUniformLocation(program, "u_smearCap"), SMEAR_CAP);
 		gl.uniform1f(gl.getUniformLocation(program, "u_snap"), PIXEL_SNAP);
-		gl.uniform2f(gl.getUniformLocation(program, "u_resolution"), width, height);
+		const resolutionLocation = gl.getUniformLocation(program, "u_resolution");
+		gl.uniform2f(resolutionLocation, viewWidth, viewHeight);
 		gl.uniform3fv(gl.getUniformLocation(program, "u_palette"), readPalette(tuning.palette));
 		const timeLocation = gl.getUniformLocation(program, "u_time");
 		gl.viewport(0, 0, canvas.width, canvas.height);
@@ -153,6 +154,29 @@ void main() {
 			gl!.uniform1f(timeLocation, time);
 			gl!.drawArraysInstanced(gl!.TRIANGLE_STRIP, 0, 4, particles.length);
 		}
+
+		function resize(): void {
+			viewWidth = window.innerWidth;
+			viewHeight = window.innerHeight;
+			canvas.width = Math.round(viewWidth * ratio);
+			canvas.height = Math.round(viewHeight * ratio);
+			gl.viewport(0, 0, canvas.width, canvas.height);
+			gl.uniform2f(resolutionLocation, viewWidth, viewHeight);
+			if (still) draw(tuning.stillTime);
+		}
+		window.addEventListener("resize", resize);
+
+		// INFO: the modal raises its own z-index on every open, so read the live
+		// top after the effects flush instead of fixing a number a long session
+		// could overtake.
+		const lift = requestAnimationFrame(() => {
+			let top = 10000;
+			document.querySelectorAll<HTMLElement>(".modal-overlay").forEach((overlay) => {
+				const z = Number.parseInt(overlay.style.zIndex, 10);
+				if (Number.isFinite(z)) top = Math.max(top, z);
+			});
+			layer.style.zIndex = String(top + 1);
+		});
 
 		let frameRequest = 0;
 		if (still) {
@@ -177,12 +201,15 @@ void main() {
 		}
 
 		return () => {
+			window.removeEventListener("resize", resize);
+			cancelAnimationFrame(lift);
 			cancelAnimationFrame(frameRequest);
 			buffers.forEach((buffer) => gl.deleteBuffer(buffer));
 			gl.deleteVertexArray(vao);
 			gl.deleteProgram(program);
 			gl.deleteShader(vertex);
 			gl.deleteShader(fragment);
+			gl.getExtension("WEBGL_lose_context")?.loseContext();
 			detach();
 		};
 	});
@@ -197,15 +224,13 @@ void main() {
 ></canvas>
 
 <style>
-	/* INFO: above the end modal, which portals to <body> above z-index 10000
-	   (Modal.svelte); pointer-events stay off, so the popup keeps every
-	   click. Under the modal the backdrop dimmed the chips. */
+	/* INFO: z-index is set from the live modal top at mount; pointer events stay
+	   off, so the popup keeps every click. */
 	.pixel-confetti {
 		position: fixed;
 		inset: 0;
 		width: 100vw;
 		height: 100vh;
-		z-index: 20000;
 		pointer-events: none;
 		image-rendering: pixelated;
 	}
