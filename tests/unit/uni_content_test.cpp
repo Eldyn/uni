@@ -297,10 +297,13 @@ TEST_CASE("uni content: migrated rules replace the shipped kind behaviors") {
     CHECK_FALSE(sw.contains("duration_ms"));
     CHECK(sw["accepts"].get<std::string>().find("stackable")
           != std::string::npos);
-    CHECK(sw["if_nobody_responds"][0]["draw_cards"]["from_debt"] == true);
-    CHECK(sw["if_nobody_responds"][1]["remove_status"]["status"]
+    const auto& stack_default = sw["if_nobody_responds"][0]["if"];
+    CHECK(stack_default["when"].get<std::string>().find("status_magnitude")
+          != std::string::npos);
+    CHECK(stack_default["then"][0]["draw_cards"]["from_debt"] == true);
+    CHECK(stack_default["then"][1]["remove_status"]["status"]
           == "uni:draw_debt");
-    CHECK(sw["if_nobody_responds"][2].contains("skip_turn"));
+    CHECK(stack_default["then"][2].contains("skip_turn"));
     const auto& stack_response = sw["if_someone_responds"][0]["gather_status"];
     CHECK(stack_response["into"] == "next_seat($responder)");
     CHECK(stack_response["add"] == "$response.uni:draw_penalty");
