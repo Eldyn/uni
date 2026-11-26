@@ -140,6 +140,7 @@
 	"lobby_settings_section_bots": "Bots",
 	"lobby_settings_section_custom": "Eigene Regeln",
 	"lobby_settings_section_deck": "Deck",
+	"lobby_settings_deck_settings_hint": "Wähle ein Deck, um seine Einstellungen zu bearbeiten.",
 	"lobby_settings_public_lobby": "Öffentliche Lobby",
 	"lobby_settings_ranked": "Ranglistenspiel",
 	"lobby_settings_ranked_desc": "Trägt Match-Ergebnisse in die Bestenliste ein, wenn die Spieleranforderungen erfüllt sind.",

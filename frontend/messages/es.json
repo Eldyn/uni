@@ -140,6 +140,7 @@
 	"lobby_settings_section_bots": "Bots",
 	"lobby_settings_section_custom": "Reglas personalizadas",
 	"lobby_settings_section_deck": "Baraja",
+	"lobby_settings_deck_settings_hint": "Elige una baraja para editar sus ajustes.",
 	"lobby_settings_public_lobby": "Lobby público",
 	"lobby_settings_ranked": "Partida clasificatoria",
 	"lobby_settings_ranked_desc": "Registra los resultados de la partida en la clasificación cuando se cumplan los requisitos de jugadores.",

@@ -140,6 +140,7 @@
 	"lobby_settings_section_bots": "ボット",
 	"lobby_settings_section_custom": "カスタムルール",
 	"lobby_settings_section_deck": "デッキ",
+	"lobby_settings_deck_settings_hint": "設定を編集するにはデッキを選択してください。",
 	"lobby_settings_public_lobby": "公開ロビー",
 	"lobby_settings_ranked": "ランクマッチ",
 	"lobby_settings_ranked_desc": "プレイヤー要件を満たしている場合、対戦結果をリーダーボードに記録します。",

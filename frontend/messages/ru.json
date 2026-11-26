@@ -140,6 +140,7 @@
 	"lobby_settings_section_bots": "Боты",
 	"lobby_settings_section_custom": "Свои правила",
 	"lobby_settings_section_deck": "Колода",
+	"lobby_settings_deck_settings_hint": "Выберите колоду, чтобы изменить её настройки.",
 	"lobby_settings_public_lobby": "Публичное лобби",
 	"lobby_settings_ranked": "Рейтинговый матч",
 	"lobby_settings_ranked_desc": "Записывать результаты матча в таблицу лидеров при выполнении требований к игрокам.",
