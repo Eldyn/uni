@@ -445,7 +445,8 @@ bool MoveAndAnnounce(ecs::EntityStore& store, ecs::Entity card,
  *
  * Only the draw pile reshuffles: when empty it moves every discard card back
  * onto the draw pile, unless `before:pile_empty` (or `before:shuffle`, should
- * the bus ever make it veto-capable) vetoes. Emits a `reshuffle` descriptor.
+ * the bus ever make it veto-capable) vetoes. Emits a `reshuffle` descriptor;
+ * when no card can be recycled, it logs why the draw is dry.
  */
 bool EnsureDrawSource(ecs::EntityStore& store, ecs::PileKind kind,
                       OpContext& ctx, std::vector<json>& events) {
@@ -464,8 +465,16 @@ bool EnsureDrawSource(ecs::EntityStore& store, ecs::PileKind kind,
     if (!discard.has_value()) return false;
     const std::vector<ecs::Entity> cards = PileOf(store, *discard);
     // INFO: the discard top is the active pile and is never recycled; a
-    //       reshuffle needs at least one buried card to move.
-    if (cards.size() <= 1) return false;
+    //       reshuffle needs at least one buried card to move. Report the
+    //       exhausted draw instead of skipping it silently.
+    if (cards.empty()) {
+        Logger::Warn("[Draw] no card to draw: draw and discard piles are empty");
+        return false;
+    }
+    if (cards.size() == 1) {
+        Logger::Warn("[Draw] no card to draw: discard holds only the active top");
+        return false;
+    }
 
     const std::size_t discard_size = cards.size();
     const json shuffle_data = json{{"draw_size", PileOf(store, *pile).size()},
