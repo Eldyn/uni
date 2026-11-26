@@ -27,20 +27,27 @@
           "reopen": true,
           "if_nobody_responds": [
             {
-              "draw_cards": {
-                "target": "@next",
-                "from_debt": true
-              }
-            },
-            {
-              "remove_status": {
-                "target": "@next",
-                "status": "uni:draw_debt"
-              }
-            },
-            {
-              "skip_turn": {
-                "target": "@next"
+              "if": {
+                "when": "status_magnitude(@next, 'uni:draw_debt') > 0",
+                "then": [
+                  {
+                    "draw_cards": {
+                      "target": "@next",
+                      "from_debt": true
+                    }
+                  },
+                  {
+                    "remove_status": {
+                      "target": "@next",
+                      "status": "uni:draw_debt"
+                    }
+                  },
+                  {
+                    "skip_turn": {
+                      "target": "@next"
+                    }
+                  }
+                ]
               }
             }
           ],
