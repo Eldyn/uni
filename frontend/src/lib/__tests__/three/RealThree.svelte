@@ -45,6 +45,12 @@
 	}
 
 	for (const key of Object.keys(rest)) {
+		if (key === "material" && rest[key] === undefined) {
+			// Threlte writes an undefined material straight through. Mirror it at
+			// creation so a warm-up render can catch a mesh with no material.
+			(object as THREE.Mesh).material = undefined as unknown as THREE.Material;
+			continue;
+		}
 		$effect.pre(() => {
 			applyProp(key, rest[key]);
 		});
