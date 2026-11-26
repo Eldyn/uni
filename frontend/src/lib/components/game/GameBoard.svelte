@@ -20,6 +20,14 @@
 	import { playerColorFor } from "$lib/palette";
 	import { createCardBus } from "./card-bus.svelte";
 	import { createCardRegistry } from "./animation/cardRegistry.svelte";
+	import {
+		disableFlushProbe,
+		enableFlushProbeDev,
+		flushProbeEnabled,
+		flushProbeSnapshot,
+		setQueueInput,
+		setQueueTurn
+	} from "./animation/flushProbe";
 	import { EntityRuntime } from "./entity/entityRuntime.svelte";
 	import { createMatchEventBeatController } from "./animation/matchEventController.svelte";
 	import { createMatchIntroController } from "./animation/matchIntroController.svelte";
@@ -162,6 +170,61 @@
 	$effect(() => {
 		const isLocalTurn = storeGame.state?.current_turn === storeGame.localPlayer?.username;
 		if (!isLocalTurn && !storeGame.isWindowResponder) selectedCardId = null;
+	});
+
+	// INFO: the animation-queue probe reports the backlog against the turn it
+	//       built up under, and whether the player could act while it drained.
+	//       The reads below are behind the probe check, so a normal board pays
+	//       one boolean per run and subscribes to nothing new while it is off.
+	$effect(() => {
+		if (!flushProbeEnabled()) return;
+		const state = storeGame.state;
+		// INFO: a turn is a move, not a player: a skip, a reverse or a
+		//       two-player game gives the same player another turn without the
+		//       username ever changing, so the marker carries the table state
+		//       that moved.
+		setQueueTurn(
+			state?.current_turn ?? null,
+			state
+				? [
+						state.current_turn,
+						state.top_card?.id ?? -1,
+						state.discard_pile_size ?? 0,
+						state.pending_draws,
+						state.play_direction
+					].join("|")
+				: null
+		);
+		setQueueInput(
+			!isPreview &&
+				!storeGame.isSpectator &&
+				!storeGame.isActionPending &&
+				(state?.current_turn === storeGame.localPlayer?.username || storeGame.isWindowResponder)
+		);
+	});
+
+	// INFO: the only way to turn the probe on in the app is deliberate: load
+	//       the board with ?flush=1, or call window.__uniProbe.enable() from the
+	//       console. Unmount stops a probe this board started, so the report
+	//       interval cannot outlive the route.
+	$effect(() => {
+		if (!import.meta.env.DEV) return;
+		let startedHere = false;
+		const hook = {
+			enable: () => {
+				startedHere = true;
+				enableFlushProbeDev();
+			},
+			disable: disableFlushProbe,
+			snapshot: flushProbeSnapshot
+		};
+		const scope = window as unknown as { __uniProbe?: typeof hook };
+		scope.__uniProbe = hook;
+		if (new URLSearchParams(window.location.search).get("flush") === "1") hook.enable();
+		return () => {
+			if (scope.__uniProbe === hook) delete scope.__uniProbe;
+			if (startedHere) disableFlushProbe();
+		};
 	});
 
 	function play(cardId: number) {

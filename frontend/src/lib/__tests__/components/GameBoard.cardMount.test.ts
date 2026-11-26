@@ -5,6 +5,7 @@ import MockBillboard from "./MockBillboard.svelte";
 import MockEntityModel from "./MockEntityModel.svelte";
 import CountingCardMesh from "./CountingCardMesh.svelte";
 import { setMountingName, resetCounts, snapshotCounts, flushTotal } from "./turnFlushProbe";
+import { flushProbeSnapshot } from "$components/game/animation/flushProbe";
 
 vi.mock("@threlte/core", () => {
 	const cache = new Map<string | symbol, Component>();
@@ -217,6 +218,20 @@ describe("GameBoard card meshes", () => {
 		});
 		expect(meshCounts["CardMesh3D.mount"]).toBeUndefined();
 		expect(meshCounts["CardMesh3D.card"]).toBeUndefined();
+	});
+
+	it("publishes the turn and the input flag to the queue probe", async () => {
+		const base = buildPreviewMatch(LOCAL);
+		await mountBoard(base);
+
+		resetCounts();
+		storeGame.state = freshSnapshot(base, base.current_turn);
+		await settle();
+
+		const snapshot = flushProbeSnapshot();
+		expect(snapshot.turn).toBe(base.current_turn);
+		expect(snapshot.inputEnabled).toBe(true);
+		expect(snapshot.turnChanges).toBeGreaterThanOrEqual(1);
 	});
 
 	it("retires the outgoing hand when a spectator switches POV", async () => {
