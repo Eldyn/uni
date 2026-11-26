@@ -14,6 +14,7 @@ import { storeNavigation } from "$stores/navigation.svelte";
 import { pointerMode } from "$components/game/layout/pointerMode.svelte";
 import { devFixturePreset } from "./devFixturePreset.svelte";
 import { perfProbe } from "./perfProbe";
+import { enableFlushProbeDev } from "$components/game/animation/flushProbe";
 import { buildMatchFixture, parseMatchFixtureQuery, FIXTURE_LOCAL_USERNAME } from "./matchFixture";
 
 /**
@@ -32,6 +33,9 @@ export function tryStartDevMatch(search: string): boolean {
 	// mounts) means the auto-bracketed `deal` capture is already live when the
 	// match-start cinematic begins; the harness reads `window.__uniPerf`.
 	if (new URLSearchParams(search).has("perf")) perfProbe.enable();
+
+	// `&flush=1` arms the material-switch counter and its once-a-second line.
+	if (new URLSearchParams(search).has("flush")) enableFlushProbeDev();
 
 	// `localPlayer` is derived from the auth username, so the fixture's local
 	// seat only resolves once the store agrees on who the local player is.
