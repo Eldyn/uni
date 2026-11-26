@@ -126,11 +126,39 @@ describe("DeckEditor", () => {
 		expect(screen.getByLabelText("Base deck")).toHaveValue("uni:classic");
 		expect(screen.getByText("40 / 1024 cards")).toBeInTheDocument();
 		expect(screen.getByLabelText("Count of uni:red")).toHaveValue(20);
-		expect(screen.getByLabelText("Starting cards")).toHaveValue(7);
+		expect(screen.getByLabelText("Starting cards")).toHaveValue("7");
 		expect(screen.getByRole("checkbox", { name: /uni Required/ })).toBeChecked();
 		expect(screen.getByRole("checkbox", { name: /uni Required/ })).toBeDisabled();
 		expect(screen.getByRole("checkbox", { name: /seven_zero/ })).not.toBeChecked();
 		expect(screen.getByRole("checkbox", { name: /broken/ })).toBeDisabled();
+	});
+
+	it("puts the starting hand slider first and sends a per-colour change", async () => {
+		const colourBase: DeckBaseDeck = {
+			...BASE,
+			cards: { "uni:red_1": 2, "uni:blue_1": 2 },
+			settings: { "uni:count_zeros": 1, "uni:starting_cards": 7 },
+			setting_decls: [
+				{ key: "uni:count_zeros", mod: "uni", label: "Zeros", unit: "", step: 1, default: 1 },
+				...BASE.setting_decls
+			]
+		};
+		store.loadBaseDecks.mockReturnValue(ok([colourBase]));
+		await createReady();
+
+		const sliders = screen.getAllByRole("slider");
+		expect(sliders[0]).toHaveAccessibleName("Starting cards");
+		expect(sliders[1]).toHaveAccessibleName("Zeros");
+
+		await fireEvent.click(screen.getByRole("button", { name: "One more 1 per colour" }));
+		expect(screen.getByText("6 / 1024 cards")).toBeInTheDocument();
+		await fireEvent.input(screen.getByLabelText("Deck name"), { target: { value: "Colours" } });
+		await fireEvent.click(screen.getByRole("button", { name: "Save deck" }));
+		await waitFor(() => expect(store.createDeck).toHaveBeenCalled());
+		expect(store.createDeck.mock.calls[0][0].overrides.cards).toEqual({
+			"uni:red_1": 3,
+			"uni:blue_1": 3
+		});
 	});
 
 	it("shows the total without a fake limit on an older server", async () => {
@@ -139,7 +167,7 @@ describe("DeckEditor", () => {
 		);
 		await createReady();
 
-		expect(screen.getByText("40 cards")).toBeInTheDocument();
+		expect(document.querySelector(".deck-editor-total")).toHaveTextContent("40 cards");
 		expect(screen.queryByText(/\/ \d+ cards/)).not.toBeInTheDocument();
 	});
 
@@ -227,7 +255,7 @@ describe("DeckEditor", () => {
 		expect(screen.getByLabelText("Deck name")).toHaveValue("Chaos Classic");
 		expect(screen.getByText("24 / 1024 cards")).toBeInTheDocument();
 		expect(screen.getByLabelText("Count of uni:red")).toHaveValue(4);
-		expect(screen.getByLabelText("Starting cards")).toHaveValue(9);
+		expect(screen.getByLabelText("Starting cards")).toHaveValue("9");
 
 		await fireEvent.input(screen.getByLabelText("Deck name"), {
 			target: { value: "Renamed" }

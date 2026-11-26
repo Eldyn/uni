@@ -4,6 +4,7 @@
 	import Avatar from "$lib/components/common/Avatar.svelte";
 	import GameInterruptedPopup from "./popup/GameInterruptedPopup.svelte";
 	import MatchEarningsLine from "./MatchEarningsLine.svelte";
+	import PixelConfetti from "./popup/PixelConfetti.svelte";
 	import { storeGame } from "$stores/game.svelte";
 	import { storeLobby } from "$stores/lobby.svelte";
 	import { storeAuth } from "$stores/auth.svelte";
@@ -67,6 +68,9 @@
 	{#if isInterrupted}
 		<GameInterruptedPopup />
 	{:else if isVictory}
+		{#key didWin}
+			<PixelConfetti variant={didWin ? "win" : "lose"} />
+		{/key}
 		<Modal
 			open={true}
 			dismissible={false}

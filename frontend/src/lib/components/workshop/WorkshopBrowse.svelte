@@ -14,6 +14,7 @@
 		formatWorkshopTime,
 		statusExplanationKey
 	} from "$lib/workshop/workshopFormat";
+	import { THUMB_SIZE, workshopThumb } from "$lib/workshop/workshopThumb";
 	import type {
 		WorkshopFailure,
 		WorkshopListStatus,
@@ -42,6 +43,8 @@
 	let filter = $state(emptyWorkshopFilter());
 
 	const visible = $derived(filterWorkshopMods(mods, filter));
+	const ownedCount = $derived(mods.filter((mod) => mod.owned).length);
+	const listReady = $derived(status !== "loading" && status !== "error" && mods.length > 0);
 	const filtered = $derived(
 		filter.query.trim() !== "" ||
 			filter.status !== "all" ||
@@ -87,6 +90,25 @@
 </script>
 
 <div class="workshop-browse">
+	<header class="workshop-hero pixel-bordered">
+		<div class="workshop-hero-text">
+			<h2 class="workshop-hero-title">{m.workshop_hero_title({}, { locale })}</h2>
+			<p class="workshop-hero-subtitle font-tiny">{m.workshop_hero_subtitle({}, { locale })}</p>
+			{#if listReady}
+				<p class="workshop-hero-stats font-tiny">
+					<span>{m.workshop_hero_count({ count: mods.length }, { locale })}</span>
+					<span class="workshop-hero-yours"
+						>{m.workshop_card_yours({}, { locale })}: {ownedCount}</span
+					>
+				</p>
+			{/if}
+		</div>
+		<button type="button" class="btn workshop-upload-button" onclick={onupload}>
+			<i class="pia pixelart-icons-font-upload" aria-hidden="true"></i>
+			{m.workshop_upload_button({}, { locale })}
+		</button>
+	</header>
+
 	<div class="workshop-toolbar" role="search">
 		<label class="workshop-field" data-area="search">
 			<span class="workshop-field-label font-tiny">{m.workshop_browse_search({}, { locale })}</span>
@@ -131,11 +153,6 @@
 				<option value={true}>{m.workshop_scope_mine({}, { locale })}</option>
 			</select>
 		</label>
-
-		<button type="button" class="btn workshop-upload-button" onclick={onupload}>
-			<i class="pia pixelart-icons-font-upload" aria-hidden="true"></i>
-			{m.workshop_upload_button({}, { locale })}
-		</button>
 	</div>
 
 	{#if status === "loading"}
@@ -188,34 +205,59 @@
 			{/snippet}
 		</WorkshopPanel>
 	{:else}
-		<ul class="workshop-list" aria-label={m.workshop_list_label({}, { locale })}>
+		<ul class="workshop-grid" aria-label={m.workshop_list_label({}, { locale })}>
 			{#each visible as mod (mod.mod_id)}
+				{@const thumb = workshopThumb(mod.mod_id)}
 				<li>
 					<button
 						type="button"
-						class="workshop-row pixel-bordered"
+						class="workshop-card pixel-bordered"
+						data-owned={mod.owned}
 						onclick={() => onopen(mod.mod_id)}
 					>
-						<span class="workshop-row-head">
+						<span class="workshop-thumb dither-4" style="--thumb-colour: var({thumb.colour})">
+							<span
+								class="workshop-thumb-sprite"
+								style="--thumb-size: {THUMB_SIZE}"
+								aria-hidden="true"
+							>
+								{#each thumb.cells as lit, index (index)}
+									<span class="workshop-thumb-cell" class:lit></span>
+								{/each}
+							</span>
+							<span class="workshop-kind font-tiny">{m.workshop_card_kind_mod({}, { locale })}</span
+							>
+							{#if mod.entitlement_required}
+								<span class="workshop-lock font-tiny">
+									<i class="pia pixelart-icons-font-lock" aria-hidden="true"></i>
+									{m.workshop_card_locked({}, { locale })}
+								</span>
+							{/if}
+						</span>
+						<span class="workshop-card-body">
 							<span class="workshop-row-name">{mod.mod_id}</span>
 							<span class="workshop-row-badges">
 								{#if mod.owned}
 									<span class="workshop-owned pixel-bordered"
 										>{m.workshop_owned({}, { locale })}</span
 									>
+								{:else}
+									<span class="workshop-community font-tiny"
+										>{m.workshop_card_community({}, { locale })}</span
+									>
 								{/if}
 								<WorkshopBadge status={mod.status} visibility={mod.visibility} size="small" />
 							</span>
+							<span class="workshop-row-meta">
+								<span>{m.workshop_version_value({ version: mod.version }, { locale })}</span>
+								<span>{visibilityLabel(mod.visibility)}</span>
+								<span>{formatBundleBytes(mod.bundle_bytes)}</span>
+								<span>{updatedLabel(mod)}</span>
+							</span>
+							{#if explanation(mod)}
+								<span class="workshop-row-why">{explanation(mod)}</span>
+							{/if}
 						</span>
-						<span class="workshop-row-meta">
-							<span>{m.workshop_version_value({ version: mod.version }, { locale })}</span>
-							<span>{visibilityLabel(mod.visibility)}</span>
-							<span>{formatBundleBytes(mod.bundle_bytes)}</span>
-							<span>{updatedLabel(mod)}</span>
-						</span>
-						{#if explanation(mod)}
-							<span class="workshop-row-why">{explanation(mod)}</span>
-						{/if}
 					</button>
 				</li>
 			{/each}
@@ -263,15 +305,15 @@
 		grid-template-areas:
 			"search search"
 			"status visibility"
-			"scope upload";
+			"scope scope";
 		align-items: end;
 		gap: 0.5rem 0.75rem;
 	}
 
 	@media (min-width: 720px) {
 		.workshop-toolbar {
-			grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)) auto;
-			grid-template-areas: "search status visibility scope upload";
+			grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+			grid-template-areas: "search status visibility scope";
 		}
 	}
 
@@ -311,8 +353,51 @@
 		color: var(--text-h);
 	}
 
+	.workshop-hero {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		justify-content: space-between;
+		gap: var(--space-3);
+		padding: var(--space-4) var(--space-4) var(--space-3);
+		--pc-fill: color-mix(in srgb, var(--surface-violet) 70%, transparent);
+		--pc-border: var(--accent-border);
+	}
+
+	.workshop-hero-text {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-1);
+		min-width: 0;
+	}
+
+	.workshop-hero-title {
+		margin: 0;
+		font-family: var(--fatpixel, var(--pypx));
+		font-size: 1.6rem;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--text-h);
+		text-shadow: 2px 2px 0 var(--pixel-shadow);
+	}
+
+	.workshop-hero-subtitle {
+		margin: 0;
+		color: var(--backdrop-text, var(--text));
+	}
+
+	.workshop-hero-stats {
+		display: flex;
+		gap: var(--space-3);
+		margin: 0;
+		color: var(--gold);
+	}
+
+	.workshop-hero-yours {
+		color: var(--accent);
+	}
+
 	.workshop-upload-button {
-		grid-area: upload;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -320,39 +405,94 @@
 		min-height: 44px;
 	}
 
-	.workshop-list {
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
+	.workshop-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+		gap: var(--space-3);
 		margin: 0;
 		padding: 0;
 		list-style: none;
 	}
 
-	.workshop-row {
+	.workshop-card {
 		display: flex;
 		flex-direction: column;
-		gap: 0.35rem;
 		width: 100%;
-		padding: var(--space-3);
+		height: 100%;
+		padding: 0;
 		text-align: left;
 		color: var(--text);
 		cursor: pointer;
 		--pc-fill: var(--surface-deep);
 		--pc-border: var(--border);
+		transition: transform var(--duration-fast, 120ms) var(--ease-step, steps(4, jump-end));
 	}
 
-	.workshop-row:hover,
-	.workshop-row:focus-visible {
+	.workshop-card:hover,
+	.workshop-card:focus-visible {
 		--pc-border: var(--accent);
+		transform: translate(-2px, -2px);
 	}
 
-	.workshop-row-head {
+	.workshop-card[data-owned="true"] {
+		--pc-border: var(--accent-border);
+	}
+
+	.workshop-thumb {
+		position: relative;
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-2);
+		justify-content: center;
+		aspect-ratio: 16 / 9;
+		background-color: color-mix(in srgb, var(--thumb-colour) 22%, var(--table));
+	}
+
+	.workshop-thumb-sprite {
+		display: grid;
+		grid-template-columns: repeat(var(--thumb-size), 10px);
+		grid-auto-rows: 10px;
+		filter: drop-shadow(2px 2px 0 var(--pixel-shadow));
+	}
+
+	.workshop-thumb-cell.lit {
+		background: var(--thumb-colour);
+	}
+
+	.workshop-kind,
+	.workshop-lock {
+		position: absolute;
+		top: var(--space-2);
+		padding: 0 var(--space-2);
+		line-height: 1.6;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		background: var(--surface-deep);
+	}
+
+	.workshop-kind {
+		left: var(--space-2);
+		color: var(--text-h);
+	}
+
+	.workshop-lock {
+		right: var(--space-2);
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-1);
+		color: var(--gold);
+	}
+
+	.workshop-card-body {
+		display: flex;
+		flex-direction: column;
+		gap: 0.35rem;
+		padding: var(--space-3);
+	}
+
+	.workshop-community {
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--text);
 	}
 
 	.workshop-row-name {
@@ -420,6 +560,13 @@
 	@media (prefers-reduced-motion: reduce) {
 		.workshop-loading-bar {
 			animation: none;
+		}
+		.workshop-card {
+			transition: none;
+		}
+		.workshop-card:hover,
+		.workshop-card:focus-visible {
+			transform: none;
 		}
 	}
 </style>

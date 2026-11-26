@@ -150,4 +150,38 @@ describe("WorkshopBrowse", () => {
 		await fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
 		expect(screen.getByText("rival:published")).toBeInTheDocument();
 	});
+
+	it("heads the page with the mod counts and the upload entry", async () => {
+		const onupload = vi.fn();
+		render(WorkshopBrowse, props({ mods: [DRAFT, PUBLISHED, BLOCKED], onupload }));
+
+		const hero = within(screen.getByRole("banner"));
+		expect(hero.getByRole("heading", { name: "Workshop" })).toBeInTheDocument();
+		expect(hero.getByText("3 mods")).toBeInTheDocument();
+		expect(hero.getByText("Yours: 1")).toBeInTheDocument();
+		await fireEvent.click(hero.getByRole("button", { name: "Upload a mod" }));
+		expect(onupload).toHaveBeenCalledTimes(1);
+	});
+
+	it("hides the counts while the list loads", () => {
+		render(WorkshopBrowse, props({ status: "loading" }));
+		expect(screen.getByRole("heading", { name: "Workshop" })).toBeInTheDocument();
+		expect(screen.queryByText(/^\d+ mods$/)).not.toBeInTheDocument();
+	});
+
+	it("draws each mod as a card with a thumbnail, kind and owner", () => {
+		render(WorkshopBrowse, props({ mods: [DRAFT, { ...PUBLISHED, entitlement_required: true }] }));
+
+		const cards = screen.getAllByRole("button", { name: /eldyn:cards|rival:published/ });
+		expect(cards).toHaveLength(2);
+		for (const card of cards) {
+			expect(card.querySelectorAll(".workshop-thumb-cell")).toHaveLength(25);
+			expect(within(card).getByText("Mod")).toBeInTheDocument();
+		}
+		const [mine, theirs] = cards;
+		expect(within(mine).getByText("Mine")).toBeInTheDocument();
+		expect(within(theirs).getByText("Community")).toBeInTheDocument();
+		expect(within(theirs).getByText("Needs purchase")).toBeInTheDocument();
+		expect(within(mine).queryByText("Needs purchase")).not.toBeInTheDocument();
+	});
 });

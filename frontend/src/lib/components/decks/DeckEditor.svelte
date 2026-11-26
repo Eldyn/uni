@@ -7,6 +7,9 @@
 	import * as m from "$lib/paraglide/messages.js";
 	import DeckPanel from "$components/decks/DeckPanel.svelte";
 	import DeckVisibilityPicker from "$components/decks/DeckVisibilityPicker.svelte";
+	import DeckColourGrid from "$components/decks/DeckColourGrid.svelte";
+	import Slider from "$components/lobby/settings/Slider.svelte";
+	import { isStartingHandSetting, orderSettingDecls, settingBounds } from "$lib/decks/deckColours";
 	import {
 		baseDeckCardKinds,
 		baseDeckKey,
@@ -95,7 +98,7 @@
 	const choices = $derived(modChoices(base, mods));
 	const missing = $derived(draft === null ? [] : missingMods(draft, mods));
 	const cardKinds = $derived(baseDeckCardKinds(base));
-	const decls = $derived(baseDeckSettingDecls(base));
+	const decls = $derived(orderSettingDecls(baseDeckSettingDecls(base)));
 	const total = $derived(draft === null ? null : totalCards(draft, base));
 	const overLimit = $derived(total !== null && cardLimit !== null && total > cardLimit);
 	const payload = $derived(
@@ -248,16 +251,9 @@
 			: draft.mods.filter((value) => value !== id);
 	}
 
-	function setCardCount(kind: string, raw: string): void {
+	function setCards(next: Record<string, number>): void {
 		if (draft === null) return;
-		const parsed = Number.parseInt(raw, 10);
-		draft.cards[kind] = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-		cardLimitRejected = false;
-	}
-
-	function stepCard(kind: string, delta: number): void {
-		if (draft === null) return;
-		draft.cards[kind] = Math.max(0, (draft.cards[kind] ?? 0) + delta);
+		draft.cards = next;
 		cardLimitRejected = false;
 	}
 
@@ -578,44 +574,12 @@
 				{#if cardKinds.length === 0}
 					<p class="deck-editor-hint font-tiny">{m.decks_editor_cards_empty({}, { locale })}</p>
 				{:else}
-					<ul class="deck-card-list">
-						{#each cardKinds as kind (kind)}
-							{@const count = draft.cards[kind] ?? 0}
-							<li class="deck-card-row">
-								<span class="deck-card-kind font-tiny">{kind}</span>
-								<div class="deck-stepper">
-									<button
-										type="button"
-										class="deck-step"
-										disabled={count <= 0 || savePending}
-										aria-label={m.decks_editor_card_fewer({ kind }, { locale })}
-										onclick={() => stepCard(kind, -1)}
-									>
-										−
-									</button>
-									<input
-										class="deck-control deck-card-input font-tiny"
-										type="number"
-										min="0"
-										step="1"
-										value={count}
-										disabled={savePending}
-										aria-label={m.decks_editor_card_count({ kind }, { locale })}
-										oninput={(event) => setCardCount(kind, event.currentTarget.value)}
-									/>
-									<button
-										type="button"
-										class="deck-step"
-										disabled={savePending}
-										aria-label={m.decks_editor_card_more({ kind }, { locale })}
-										onclick={() => stepCard(kind, 1)}
-									>
-										+
-									</button>
-								</div>
-							</li>
-						{/each}
-					</ul>
+					<DeckColourGrid
+						kinds={cardKinds}
+						cards={draft.cards}
+						disabled={savePending}
+						onchange={setCards}
+					/>
 				{/if}
 				<p class="deck-editor-hint font-tiny">{m.decks_editor_cards_hint({}, { locale })}</p>
 			</section>
@@ -638,24 +602,23 @@
 				{:else}
 					<ul class="deck-setting-list">
 						{#each decls as decl (decl.key)}
-							<li class="deck-setting-row">
-								<label class="deck-field">
-									<span class="deck-field-label font-tiny">
-										{decl.label || decl.key}
-										{#if decl.unit}<span class="deck-setting-unit">({decl.unit})</span>{/if}
-									</span>
-									<input
-										class="deck-control deck-setting-input font-tiny"
-										type="number"
-										step={decl.step}
-										min={decl.min}
-										max={decl.max}
-										value={draft.settings[decl.key] ?? decl.default}
-										disabled={savePending}
-										aria-label={decl.label || decl.key}
-										oninput={(event) => setSetting(decl.key, event.currentTarget.value)}
-									/>
-								</label>
+							{@const bounds = settingBounds(decl)}
+							<li
+								class="deck-setting-row"
+								class:deck-setting-lead={isStartingHandSetting(decl.key)}
+							>
+								<Slider
+									id={`deck-setting-${decl.key}`}
+									label={decl.label || decl.key}
+									value={draft.settings[decl.key] ?? decl.default}
+									min={bounds.min}
+									max={bounds.max}
+									step={decl.step || 1}
+									live
+									disabled={savePending}
+									format={(value) => (decl.unit ? `${value} ${decl.unit}` : String(value))}
+									oncommit={(value) => setSetting(decl.key, String(value))}
+								/>
 							</li>
 						{/each}
 					</ul>
@@ -927,7 +890,6 @@
 		color: var(--text);
 	}
 
-	.deck-card-list,
 	.deck-setting-list {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
@@ -937,50 +899,12 @@
 		list-style: none;
 	}
 
-	.deck-card-row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-2);
-		min-width: 0;
-	}
-
-	.deck-card-kind {
-		overflow-wrap: anywhere;
-	}
-
-	.deck-stepper {
-		display: flex;
-		align-items: center;
-		gap: 0.25rem;
-	}
-
-	.deck-step {
-		width: 44px;
-		height: 44px;
-		font-family: var(--pypx);
-		font-weight: 800;
-		font-size: 1.1rem;
-		color: var(--text-h);
-		background: var(--surface);
-		border: 1px solid var(--border);
-		cursor: pointer;
-	}
-
-	.deck-step:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-
-	.deck-card-input,
-	.deck-setting-input {
-		width: 5rem;
-		text-align: center;
-	}
-
-	.deck-setting-unit {
-		margin-left: 0.25rem;
-		opacity: 0.8;
+	.deck-setting-lead {
+		grid-column: 1 / -1;
+		padding: var(--space-2);
+		--pc-fill: var(--surface-deep);
+		background: var(--surface-deep);
+		border-left: 2px solid var(--gold);
 	}
 
 	.deck-editor-preview {
