@@ -11,6 +11,7 @@
 		createConfetti,
 		parseHexColour,
 		quantizeTime,
+		SMEAR_CAP,
 		type ConfettiVariant
 	} from "./confetti";
 
@@ -29,6 +30,7 @@ in vec4 a_style;
 uniform float u_time;
 uniform float u_gravity;
 uniform float u_smear;
+uniform float u_smearCap;
 uniform float u_snap;
 uniform vec2 u_resolution;
 uniform vec3 u_palette[8];
@@ -42,7 +44,7 @@ void main() {
 	vec2 centre = a_launch.xy + a_launch.zw * local + vec2(0.0, 0.5 * u_gravity * local * local);
 	float size = a_style.y;
 	float speed = length(velocity);
-	float stretch = size + min(speed * u_smear, size * 6.0);
+	float stretch = size + min(speed * u_smear, size * u_smearCap);
 	vec2 along = speed > 0.001 ? velocity / speed : vec2(0.0, 1.0);
 	vec2 across = vec2(-along.y, along.x);
 	vec2 offset = along * a_corner.x * stretch + across * a_corner.y * size;
@@ -84,17 +86,22 @@ void main() {
 
 	onMount(() => {
 		if (canvas === undefined) return;
+		// INFO: the game UI layer is its own stacking context (z-index 10), so
+		// the layer moves to <body> to stack above the portaled end modal.
+		const layer = canvas;
+		document.body.appendChild(layer);
+		const detach = () => layer.remove();
 		const gl = canvas.getContext("webgl2", { premultipliedAlpha: true, antialias: false });
-		if (gl === null) return;
+		if (gl === null) return detach;
 
 		const vertex = compile(gl, gl.VERTEX_SHADER, VERTEX);
 		const fragment = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT);
-		if (vertex === null || fragment === null) return;
+		if (vertex === null || fragment === null) return detach;
 		const program = gl.createProgram();
 		gl.attachShader(program, vertex);
 		gl.attachShader(program, fragment);
 		gl.linkProgram(program);
-		if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+		if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return detach;
 
 		const tuning = CONFETTI_TUNING[variant];
 		const width = window.innerWidth;
@@ -131,6 +138,7 @@ void main() {
 		gl.useProgram(program);
 		gl.uniform1f(gl.getUniformLocation(program, "u_gravity"), tuning.gravity);
 		gl.uniform1f(gl.getUniformLocation(program, "u_smear"), tuning.smear);
+		gl.uniform1f(gl.getUniformLocation(program, "u_smearCap"), SMEAR_CAP);
 		gl.uniform1f(gl.getUniformLocation(program, "u_snap"), PIXEL_SNAP);
 		gl.uniform2f(gl.getUniformLocation(program, "u_resolution"), width, height);
 		gl.uniform3fv(gl.getUniformLocation(program, "u_palette"), readPalette(tuning.palette));
@@ -175,6 +183,7 @@ void main() {
 			gl.deleteProgram(program);
 			gl.deleteShader(vertex);
 			gl.deleteShader(fragment);
+			detach();
 		};
 	});
 </script>
@@ -188,14 +197,15 @@ void main() {
 ></canvas>
 
 <style>
-	/* INFO: under the end modal, which portals to <body> above z-index 10000
-	   (Modal.svelte), and above the game UI layer. */
+	/* INFO: above the end modal, which portals to <body> above z-index 10000
+	   (Modal.svelte); pointer-events stay off, so the popup keeps every
+	   click. Under the modal the backdrop dimmed the chips. */
 	.pixel-confetti {
 		position: fixed;
 		inset: 0;
 		width: 100vw;
 		height: 100vh;
-		z-index: 9999;
+		z-index: 20000;
 		pointer-events: none;
 		image-rendering: pixelated;
 	}

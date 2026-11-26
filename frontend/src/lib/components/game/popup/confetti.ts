@@ -146,9 +146,12 @@ export function confettiPositionAt(
 	};
 }
 
+/** The longest smear, in chip sizes, past the chip itself. */
+export const SMEAR_CAP = 2.5;
+
 /** The smear length of a chip: its size plus the distance of one frame. */
 export function smearLength(size: number, speed: number, smear: number): number {
-	return size + Math.min(speed * smear, size * 6);
+	return size + Math.min(speed * smear, size * SMEAR_CAP);
 }
 
 /** Reads `#rgb` or `#rrggbb` into 0..1 channels; unknown input is grey. */

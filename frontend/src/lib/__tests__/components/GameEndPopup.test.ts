@@ -193,6 +193,7 @@ describe("GameEndPopup confetti", () => {
 		expect(layer).not.toBeNull();
 		expect(layer).toHaveAttribute("data-variant", "win");
 		expect(layer).toHaveAttribute("aria-hidden", "true");
+		expect(layer?.parentElement).toBe(document.body);
 	});
 
 	it("drifts the calm loss variant on a loss", () => {

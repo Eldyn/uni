@@ -59,8 +59,8 @@ describe("confetti", () => {
 
 	it("stretches fast chips into a capped smear", () => {
 		expect(smearLength(4, 0, 1 / 12)).toBe(4);
-		expect(smearLength(4, 120, 1 / 12)).toBe(14);
-		expect(smearLength(4, 10_000, 1 / 12)).toBe(28);
+		expect(smearLength(4, 60, 1 / 12)).toBe(9);
+		expect(smearLength(4, 10_000, 1 / 12)).toBe(14);
 		expect(smearLength(4, 500, 0)).toBe(4);
 	});
 
