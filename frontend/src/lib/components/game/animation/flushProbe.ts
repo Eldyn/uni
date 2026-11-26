@@ -6,8 +6,8 @@
  * The board must do no per-card work when a snapshot repeats itself, and only
  * the one card that moved when a single card moves. Counting those events
  * where they happen is the only way a test can see them; the counters stay
- * disabled in production, so the cost of an untouched board is one boolean
- * check per event.
+ * disabled in the shipped build, so the cost of an untouched board is one
+ * boolean check per event.
  *
  * The draw counters hook the live renderer: `render` marks one frame, and
  * `renderBufferDirect` sees every draw in that frame's real order. Only draws
@@ -154,9 +154,20 @@ export function enableFlushProbe(): void {
 	resetQueueGauges();
 }
 
-/** Dev-only entry: arms the probe and prints the one summary line per second. */
+/** Whether this build may expose the probe. Profiling is a production build,
+ *  so MODE must be allowed alongside DEV; `production` never is. */
+export function probeBuildAllowed(dev: boolean, mode: string): boolean {
+	return dev || mode === "profile";
+}
+
+/** The gate every probe site uses, so the shipped build stays clean. */
+export function flushProbeBuildAllowed(): boolean {
+	return probeBuildAllowed(import.meta.env.DEV, import.meta.env.MODE);
+}
+
+/** Gated entry: arms the probe and prints the one summary line per second. */
 export function enableFlushProbeDev(): void {
-	if (!import.meta.env.DEV || reportTimer !== null) return;
+	if (!flushProbeBuildAllowed() || reportTimer !== null) return;
 	enabled = true;
 	armed = true;
 	resetQueueGauges();

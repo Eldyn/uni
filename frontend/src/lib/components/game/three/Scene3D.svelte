@@ -41,6 +41,7 @@
 	import { warmRenderer } from "./rendererWarmup";
 	import {
 		attachFlushProbeRenderer,
+		flushProbeBuildAllowed,
 		flushProbeReporting,
 		restoreFlushProbeRenderer,
 		type ProbeRenderer
@@ -268,7 +269,7 @@
 	onMount(() => {
 		let cancelled = false;
 		let probeAttached = false;
-		if (import.meta.env.DEV && flushProbeReporting()) {
+		if (flushProbeBuildAllowed() && flushProbeReporting()) {
 			attachFlushProbeRenderer(renderer as unknown as ProbeRenderer);
 			probeAttached = true;
 		}
