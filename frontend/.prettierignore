@@ -12,3 +12,5 @@ bun.lockb
 src/lib/paraglide/
 src/lib/generated/
 project.inlang/cache/
+project.inlang/.meta.json
+project.inlang/README.md
