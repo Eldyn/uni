@@ -4192,6 +4192,44 @@ TEST_CASE("apply: only the host may apply an inline deck") {
     CHECK_FALSE(lp->settings.saved_deck_uid.has_value());
 }
 
+TEST_CASE("apply: a deck too small for the seats is refused") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    EnsureLobbyUser("alice");
+    const std::string code = f.f.alice_creates();
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    lp->settings.max_players = 16;
+    const json before = lp->settings.deck;
+
+    // INFO: overrides replace counts, so zero every base kind but one to get
+    //       a 17-card deck for 16 seats.
+    json cards = json::object();
+    for (const auto& mod : ShippedMods()) {
+        for (const auto& deck : mod.decks) {
+            if (deck.deck_id != "uni:classic") continue;
+            for (const auto& [kind, count] : deck.cards) {
+                (void)count;
+                cards[kind] = 0;
+            }
+        }
+    }
+    cards["uni:red_0"] = 17;
+    REQUIRE(cards.size() > 1);
+
+    f.f.bus.Clear();
+    f.f.router.Dispatch(
+        f.f.actx(),
+        apply_deck_msg("uni:classic", {"uni"},
+                       {{"cards", std::move(cards)},
+                        {"settings", {{"uni:starting_cards", 2}}}}));
+
+    const json resp = LastFrame(f.f, f.f.alice_sock);
+    CHECK_EQ(resp.value("action", ""), "error");
+    CHECK(resp.value("detail", "").find("leave a draw") != std::string::npos);
+    CHECK(lp->settings.deck == before);
+}
+
 TEST_CASE("apply: a mod only the non-host member owns is enough") {
     CleanupSavedDecks();
     DeckLobbyFixture f{ProjectModsRoot()};

@@ -1,8 +1,11 @@
 <script lang="ts">
+	import { MAX_LOBBY_MEMBERS } from "$lib/generated/schemas";
 	import Slider from "./Slider.svelte";
 	import { storeDeckCatalog } from "$stores/deckCatalog.svelte";
 	import { storeLobby } from "$stores/lobby.svelte";
 	import { storeModTexts } from "$stores/modTexts.svelte";
+
+	const RESERVED_DEAL_CARDS = 2;
 
 	/** Whether the viewer may edit; a guest or joiner sees the values only. */
 	let { disabled = false }: { disabled?: boolean } = $props();
@@ -18,6 +21,33 @@
 		);
 		return entry?.setting_decls ?? [];
 	});
+
+	const handSetting = $derived.by(() => {
+		const ref = storeLobby.current?.settings.deck?.deal?.hand_size;
+		return typeof ref === "string" && ref.startsWith("@settings.")
+			? ref.slice("@settings.".length)
+			: undefined;
+	});
+
+	const cardCount = $derived(
+		Object.values(storeLobby.current?.settings.deck?.cards ?? {}).reduce(
+			(total, count) => total + count,
+			0
+		)
+	);
+
+	const seats = $derived(
+		Math.max(1, storeLobby.current?.settings.max_players ?? MAX_LOBBY_MEMBERS)
+	);
+
+	function maxOf(key: string, declared: number, floor: number): number {
+		if (key !== handSetting || cardCount <= 0) return declared;
+		// INFO: one card opens the discard and one stays in the draw pile. The
+		//       server caps at this lobby's seat count; the contract ceiling is
+		//       a fallback for payloads that do not carry max_players yet.
+		const room = Math.max(0, cardCount - RESERVED_DEAL_CARDS);
+		return Math.min(declared, Math.max(floor, Math.floor(room / seats)));
+	}
 
 	function valueOf(key: string, fallback: number): number {
 		const bag = storeLobby.current?.settings.deck?.settings;
@@ -38,12 +68,13 @@
 </script>
 
 {#each declarations as decl (decl.key)}
+	{@const sliderMax = maxOf(decl.key, decl.max ?? decl.default, decl.min ?? 1)}
 	<Slider
 		id={`deck-setting-${decl.key.replace(":", "-")}`}
 		label={textOf(decl.label, decl.key)}
-		value={valueOf(decl.key, decl.default)}
 		min={decl.min ?? decl.default}
-		max={decl.max ?? decl.default}
+		max={sliderMax}
+		value={Math.min(valueOf(decl.key, decl.default), sliderMax)}
 		step={decl.step}
 		{disabled}
 		format={(v) => textOf(decl.unit, String(v), { count: v })}

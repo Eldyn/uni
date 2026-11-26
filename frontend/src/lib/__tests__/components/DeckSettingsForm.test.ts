@@ -17,10 +17,10 @@ vi.mock("$stores/modTexts.svelte", () => ({
 	}
 }));
 
-function seedLobby(deck: Record<string, unknown> | undefined) {
+function seedLobby(deck: Record<string, unknown> | undefined, maxPlayers?: number) {
 	(storeLobby as unknown as { current: unknown }).current = {
 		host: "alice",
-		settings: { deck }
+		settings: { deck, ...(maxPlayers === undefined ? {} : { max_players: maxPlayers }) }
 	};
 }
 
@@ -64,6 +64,55 @@ describe("DeckSettingsForm", () => {
 		const { container } = render(DeckSettingsForm, { disabled: false });
 		flushSync();
 		expect(container.querySelectorAll("input[type=range]").length).toBe(0);
+	});
+
+	it("caps the hand-size slider below a deal that consumes the whole deck", () => {
+		seedLobby({
+			id: "uni:classic",
+			namespace: "uni",
+			settings: { "uni:starting_cards": 3 },
+			cards: { "uni:red_0": 48 },
+			deal: { hand_size: "@settings.uni:starting_cards" }
+		});
+		render(DeckSettingsForm, { disabled: false });
+		flushSync();
+		const slider = screen.getByRole("slider") as HTMLInputElement;
+		expect(slider.max).toBe("2");
+		expect(screen.getByText("2 cards")).toBeTruthy();
+	});
+
+	it("uses the lobby seat count, not the contract ceiling, for the cap", () => {
+		seedLobby(
+			{
+				id: "uni:classic",
+				namespace: "uni",
+				settings: { "uni:starting_cards": 7 },
+				cards: { "uni:red_0": 108 },
+				deal: { hand_size: "@settings.uni:starting_cards" }
+			},
+			4
+		);
+		render(DeckSettingsForm, { disabled: false });
+		flushSync();
+		const slider = screen.getByRole("slider") as HTMLInputElement;
+		expect(slider.max).toBe("20");
+	});
+
+	it("keeps the slider max at the declared minimum for a small deck", () => {
+		seedLobby(
+			{
+				id: "uni:classic",
+				namespace: "uni",
+				settings: { "uni:starting_cards": 2 },
+				cards: { "uni:red_0": 30 },
+				deal: { hand_size: "@settings.uni:starting_cards" }
+			},
+			16
+		);
+		render(DeckSettingsForm, { disabled: false });
+		flushSync();
+		const slider = screen.getByRole("slider") as HTMLInputElement;
+		expect(slider.max).toBe("2");
 	});
 
 	it("falls back to the manifest default when the bag has no value", () => {

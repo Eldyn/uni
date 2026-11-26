@@ -54,6 +54,9 @@ bool DeckSnapshotHasCards(const json& deck) {
     return it != deck.end() && it->is_object() && !it->empty();
 }
 
+constexpr char kDealRefusal[] =
+    "the deck cannot deal to every seat and leave a draw";
+
 /**
  * @brief Converts a `LobbySettings.deck` snapshot into a `DeckDef`.
  *
@@ -2468,6 +2471,12 @@ void LobbyController::HandleUpdateSettings(WsContext ctx, const json& message) {
         return;
     }
     new_settings.Sanitize(absolute_max_lobby_members_);
+    if (!new_settings.CanDeal()) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id,
+                               kDealRefusal);
+        return;
+    }
 
     // INFO: only the host gates rule use. A joiner never needs to own the
     //       enabled rule sets; the match runs them for everyone.
@@ -2597,7 +2606,13 @@ void LobbyController::HandleSelectDeck(WsContext ctx, const json& message) {
     next.deck          = resolved->snapshot;
     next.active_mods   = resolved->active_mods;
     next.saved_deck_uid = deck->id;
-    lobby.settings     = std::move(next);
+    if (!next.CanDeal()) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id,
+                               kDealRefusal);
+        return;
+    }
+    lobby.settings = std::move(next);
 
     broadcaster_.SendSuccess(ctx.socket, ctx.op_code, request_id);
     BroadcastUpdate(lobby);
@@ -2683,7 +2698,13 @@ void LobbyController::HandleApplyDeck(WsContext ctx, const json& message) {
     next.deck            = resolved->snapshot;
     next.active_mods     = resolved->active_mods;
     next.saved_deck_uid.reset();
-    lobby.settings       = std::move(next);
+    if (!next.CanDeal()) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id,
+                               kDealRefusal);
+        return;
+    }
+    lobby.settings = std::move(next);
 
     broadcaster_.SendSuccess(ctx.socket, ctx.op_code, request_id);
     BroadcastUpdate(lobby);
@@ -2860,6 +2881,13 @@ void LobbyController::HandleStartGame(WsContext context, const nlohmann::json& m
     if (lobby.session != nullptr) {
         broadcaster_.SendError(context.socket, context.op_code,
                                contract::ErrorCode::kMatchAlreadyStarted, request_id);
+        return;
+    }
+
+    if (!lobby.settings.CanDeal()) {
+        broadcaster_.SendError(context.socket, context.op_code,
+                               contract::ErrorCode::kInvalidPayload, request_id,
+                               kDealRefusal);
         return;
     }
 

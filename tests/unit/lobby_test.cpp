@@ -69,7 +69,30 @@ TEST_CASE("lobby: Sanitize clamps the declared hand size down when it would exce
     settings.Sanitize();
 
     CHECK_EQ(settings.deck["settings"]["uni:starting_cards"].get<int>(),
-             settings.DeckSize() / settings.max_players);
+             (settings.DeckSize() - 2) / settings.max_players);
+}
+
+TEST_CASE("lobby: Sanitize leaves a drawable card after an exact-deal hand size") {
+    // INFO: 3 cards x 16 seats consumes the whole snapshot; the opening
+    //       discard would then leave no card to draw.
+    LobbySettings exact;
+    exact.max_players = contract::kMaxLobbyMembers;
+    exact.deck = DealtDeck(contract::kMaxLobbyMembers * 3, 3);
+    REQUIRE_EQ(exact.DeckSize(), contract::kMaxLobbyMembers * 3);
+
+    exact.Sanitize();
+
+    CHECK_EQ(exact.deck["settings"]["uni:starting_cards"].get<int>(), 2);
+
+    // INFO: a single leftover card is not enough either: it opens the discard.
+    LobbySettings one_left;
+    one_left.max_players = contract::kMaxLobbyMembers;
+    one_left.deck = DealtDeck(contract::kMaxLobbyMembers * 3 + 1, 3);
+    REQUIRE_EQ(one_left.DeckSize(), contract::kMaxLobbyMembers * 3 + 1);
+
+    one_left.Sanitize();
+
+    CHECK_EQ(one_left.deck["settings"]["uni:starting_cards"].get<int>(), 2);
 }
 
 TEST_CASE("lobby: Sanitize floors the deck-size clamp at one card") {
