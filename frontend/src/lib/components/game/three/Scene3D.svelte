@@ -39,6 +39,12 @@
 	import { preloadCardArt } from "./cardFaceAtlas";
 	import { resetCardMaterialStore } from "./cardMaterialStore.svelte";
 	import { warmRenderer } from "./rendererWarmup";
+	import {
+		attachFlushProbeRenderer,
+		flushProbeReporting,
+		restoreFlushProbeRenderer,
+		type ProbeRenderer
+	} from "../animation/flushProbe";
 
 	interactivity();
 	const { raycaster } = useInteractivity();
@@ -261,6 +267,11 @@
 
 	onMount(() => {
 		let cancelled = false;
+		let probeAttached = false;
+		if (import.meta.env.DEV && flushProbeReporting()) {
+			attachFlushProbeRenderer(renderer as unknown as ProbeRenderer);
+			probeAttached = true;
+		}
 
 		async function prepare(): Promise<void> {
 			// 1. Decode the card art and bake the atlas (async, network + canvas).
@@ -288,6 +299,7 @@
 		void prepare();
 		return () => {
 			cancelled = true;
+			if (probeAttached) restoreFlushProbeRenderer();
 		};
 	});
 </script>

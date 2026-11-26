@@ -609,6 +609,7 @@ varying vec2 vGlint;
 	//       or adds or drops an object — must be read in this effect, else that
 	//       object keeps a stale matrix.
 	let cardRoot = $state<Object3D>();
+	const cardUserData = $derived({ cardId: String(card.id) });
 	let matricesStale = true;
 	$effect(() => {
 		void [
@@ -860,6 +861,7 @@ varying vec2 vGlint;
 
 <T.Group
 	bind:ref={cardRoot}
+	userData={cardUserData}
 	position={animatedPosition}
 	scale={animatedScale}
 	{renderOrder}
