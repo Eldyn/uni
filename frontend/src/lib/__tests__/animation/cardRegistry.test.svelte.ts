@@ -9,6 +9,7 @@ import {
 	stepPosition
 } from "$components/game/animation/cardRegistry.svelte";
 import { EntityRuntime } from "$components/game/entity/entityRuntime.svelte";
+import { storeFxBudget } from "$stores/fxBudget.svelte";
 import {
 	disableFlushProbe,
 	enableFlushProbe,
@@ -856,7 +857,7 @@ describe("CardRegistry queue abandonment", () => {
 		}
 	});
 
-	it("counts every batch dropped by the queue cap", async () => {
+	it("probe counts every batch dropped by the queue cap", async () => {
 		const queue = createCardRegistry();
 		const previousMax = storeFxBudget.queueMax;
 		storeFxBudget.queueMax = 2;

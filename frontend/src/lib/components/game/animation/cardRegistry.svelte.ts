@@ -761,6 +761,7 @@ export class CardRegistry {
 				const dropIndex = this.#playing ? 1 : 0;
 				if (dropIndex < this.#pending.length) {
 					const [dropped] = this.#pending.splice(dropIndex, 1);
+					bumpFlush("queueDrops");
 					console.warn(
 						`CardRegistry: pending queue is at its ${queueMax}-batch cap — dropping the oldest queued batch.`
 					);
