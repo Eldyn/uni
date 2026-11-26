@@ -132,6 +132,10 @@ struct LobbySettings {
      * Lobby::Create's default arg) that don't need the runtime override.
      */
     void Sanitize(int max_players_ceiling = contract::kMaxLobbyMembers);
+
+    // True when the selected deck can deal every seat and leave a drawable
+    // card. An empty freestyle deck is left to assembly.
+    bool CanDeal() const;
 };
 
 /**

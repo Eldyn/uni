@@ -247,6 +247,15 @@ components:
           lobby:
             type: object
             description: Full lobby state.
+            properties:
+              settings:
+                type: object
+                properties:
+                  deck:
+                    type: object
+                    properties:
+                      deal:
+                        $ref: "#/components/schemas/LobbyDeckDeal"
 
     Metadata:
       name: metadata
@@ -323,6 +332,15 @@ components:
           lobby:
             type: object
             description: Full lobby state.
+            properties:
+              settings:
+                type: object
+                properties:
+                  deck:
+                    type: object
+                    properties:
+                      deal:
+                        $ref: "#/components/schemas/LobbyDeckDeal"
 
     LoadoutChanged:
       name: loadout_changed
@@ -1035,6 +1053,19 @@ components:
       type: string
       maxLength: 500
       x-constants: { maxLength: DeckDescriptionMax }
+
+    LobbyDeckDeal:
+      type: object
+      description: Opening deal carried in the lobby's deck snapshot.
+      properties:
+        hand_size:
+          description: Card count, or a reference to a deck setting.
+          oneOf:
+            - type: integer
+            - type: string
+        order:
+          type: string
+          enum: [sequential, round_robin]
 
     LobbyCode:
       type: string

@@ -15,8 +15,11 @@
 #include <match/server/match_session.hpp>
 #include <openssl/rand.h>
 #include <algorithm>
+#include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -24,6 +27,20 @@ namespace {
 constexpr char kCodeAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 constexpr int  kCodeLen        = 6;
 constexpr int  kAlphabetLen    = 36;
+constexpr int  kReservedDealCards = 2;
+constexpr std::string_view kHandSettingPrefix = "@settings.";
+
+/** @brief The settings key a deck's hand size refers to, when it refers to one. */
+std::optional<std::string> HandSettingKey(const nlohmann::json& deck) {
+    if (!deck.is_object()) return std::nullopt;
+    const auto deal = deck.find("deal");
+    if (deal == deck.end() || !deal->is_object()) return std::nullopt;
+    const auto size = deal->find("hand_size");
+    if (size == deal->end() || !size->is_string()) return std::nullopt;
+    const std::string reference = size->get<std::string>();
+    if (!reference.starts_with(kHandSettingPrefix)) return std::nullopt;
+    return reference.substr(kHandSettingPrefix.size());
+}
 
 /** @brief Guests are the only identities whose name carries a '#'. */
 bool IsGuestUsername(const std::string& username) {
@@ -90,23 +107,15 @@ void LobbySettings::Sanitize(int max_players_ceiling) {
     //       the setting that sets the hand size (`@settings.<mod>:<setting>`),
     //       so the clamp follows the declaration and no key is named here.
     const int deck_size = DeckSize();
-    if (deck_size > 0 && deck.is_object()) {
-        const auto deal = deck.find("deal");
+    const auto key = HandSettingKey(deck);
+    if (deck_size > 0 && key.has_value()) {
         const auto settings = deck.find("settings");
-        if (deal != deck.end() && deal->is_object() && settings != deck.end()
-            && settings->is_object()) {
-            const auto hand_size = deal->find("hand_size");
-            const std::string size = hand_size != deal->end() && hand_size->is_string()
-                                         ? hand_size->get<std::string>()
-                                         : std::string();
-            constexpr std::string_view kSettingPrefix = "@settings.";
-            if (size.rfind(kSettingPrefix, 0) == 0) {
-                const std::string key = size.substr(kSettingPrefix.size());
-                const auto stored = settings->find(key);
-                if (stored != settings->end() && stored->is_number_integer()) {
-                    (*settings)[key] = std::max(
-                        1, std::min(stored->get<int>(), deck_size / std::max(1, max_players)));
-                }
+        if (settings != deck.end() && settings->is_object()) {
+            const auto stored = settings->find(*key);
+            if (stored != settings->end() && stored->is_number_integer()) {
+                const int room = deck_size - kReservedDealCards;
+                (*settings)[*key] = std::max(
+                    1, std::min(stored->get<int>(), room / std::max(1, max_players)));
             }
         }
     }
@@ -130,6 +139,33 @@ void LobbySettings::Sanitize(int max_players_ceiling) {
     } else {
         scene.clear();
     }
+}
+
+bool LobbySettings::CanDeal() const {
+    const int deck_size = DeckSize();
+    if (deck_size <= 0 || !deck.is_object()) return true;
+
+    const auto deal = deck.find("deal");
+    if (deal == deck.end() || !deal->is_object()) return true;
+    const auto size = deal->find("hand_size");
+    if (size == deal->end()) return true;
+
+    int hand = 0;
+    if (size->is_number_integer()) {
+        hand = size->get<int>();
+    } else if (const auto key = HandSettingKey(deck); key.has_value()) {
+        const auto settings = deck.find("settings");
+        if (settings == deck.end() || !settings->is_object()) return true;
+        const auto stored = settings->find(*key);
+        if (stored == settings->end() || !stored->is_number_integer()) return true;
+        hand = stored->get<int>();
+    } else {
+        return true;
+    }
+    if (hand < 1) return true;
+
+    const std::int64_t used = static_cast<std::int64_t>(hand) * std::max(1, max_players);
+    return used + kReservedDealCards <= deck_size;
 }
 
 std::string Lobby::PickBotName(std::mt19937& rng) const {

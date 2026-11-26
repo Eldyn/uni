@@ -85,6 +85,8 @@ export interface LobbySettings {
 		cards?: Record<string, number>;
 		/** Deck-level settings bag applied on selection, keyed `<mod>:<setting>`. */
 		settings?: Record<string, number>;
+		/** Deal declaration; `hand_size` may reference a `settings` bag key. */
+		deal?: { hand_size?: string | number };
 	};
 }
 

@@ -12,7 +12,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <iostream>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -371,6 +373,39 @@ TEST_CASE("card_pile_ops: draw_cards reshuffles discard when draw empties") {
     CHECK(HandOf(h.store, player) == std::vector<Entity>{d1});
     CHECK(PileOf(h.store, discard) == std::vector<Entity>{d2});
     CHECK(PileOf(h.store, draw).empty());
+}
+
+/** @brief Capture stdout for the lifetime of the object (WARN checks). */
+class CaptureLog {
+   public:
+    CaptureLog() : previous_(std::cout.rdbuf(buffer_.rdbuf())) {}
+    ~CaptureLog() { std::cout.rdbuf(previous_); }
+    CaptureLog(const CaptureLog&) = delete;
+    CaptureLog& operator=(const CaptureLog&) = delete;
+
+    std::string Text() const { return buffer_.str(); }
+
+   private:
+    std::stringstream buffer_;
+    std::streambuf* previous_;
+};
+
+TEST_CASE("card_pile_ops: a dry draw with only the discard top says so in the log") {
+    Harness h;
+    Entity player = AddPlayer(h.store, "p", 0);
+    AddPile(h.store, PileKind::kDraw);
+    Entity discard = AddPile(h.store, PileKind::kDiscard);
+    Entity top = MakeCard(h.store, "uni:red_1", "red");
+    PutInPile(h.store, discard, top);
+
+    CaptureLog capture;
+    const OpResult result =
+        h.Invoke("draw_cards", json{{"n", 1}}, {{"target", {player}}});
+
+    CHECK(HandOf(h.store, player).empty());
+    CHECK(PileOf(h.store, discard) == std::vector<Entity>{top});
+    CHECK(FindEvent(result, "reshuffle") == nullptr);
+    CHECK(capture.Text().find("[Draw] no card to draw") != std::string::npos);
 }
 
 TEST_CASE("card_pile_ops: draw_cards honors a vetoed reshuffle") {
