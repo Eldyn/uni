@@ -19,6 +19,8 @@ vi.mock("$stores/game.svelte", () => ({ storeGame: mockGame }));
 vi.mock("$stores/auth.svelte", () => ({ storeAuth: mockAuth }));
 vi.mock("$stores/audio.svelte", () => ({ storeAudio: { playSfx: vi.fn() } }));
 vi.mock("$stores/i18n.svelte", () => ({ storeI18n: { locale: "en" } }));
+const mockCapability = vi.hoisted(() => ({ reducedMotion: false }));
+vi.mock("$stores/webglCapability.svelte", () => ({ storeWebglCapability: mockCapability }));
 
 import GameEndPopup from "$components/game/GameEndPopup.svelte";
 
@@ -175,6 +177,46 @@ describe("GameEndPopup race outcome", () => {
 		const ids = playSfx.mock.calls.map(([id]) => id);
 		expect(ids).not.toContain("sfx.match.victory");
 		expect(ids).not.toContain("sfx.match.defeat");
+	});
+});
+
+describe("GameEndPopup confetti", () => {
+	afterEach(() => {
+		document.body.innerHTML = "";
+	});
+
+	it("throws the win confetti layer over the screen on a win", () => {
+		mockAuth.username = "Alice";
+		setEndState({ mode: "standard", placements: ["Alice", "Bob"] });
+		render(GameEndPopup);
+		const layer = document.querySelector("canvas.pixel-confetti");
+		expect(layer).not.toBeNull();
+		expect(layer).toHaveAttribute("data-variant", "win");
+		expect(layer).toHaveAttribute("aria-hidden", "true");
+	});
+
+	it("drifts the calm loss variant on a loss", () => {
+		mockAuth.username = "Bob";
+		setEndState({ mode: "standard", placements: ["Alice", "Bob"] });
+		render(GameEndPopup);
+		expect(document.querySelector("canvas.pixel-confetti")).toHaveAttribute("data-variant", "lose");
+	});
+
+	it("marks the layer as one still frame under reduced motion", () => {
+		mockCapability.reducedMotion = true;
+		mockAuth.username = "Alice";
+		setEndState({ mode: "standard", placements: ["Alice", "Bob"] });
+		render(GameEndPopup);
+		expect(document.querySelector("canvas.pixel-confetti")).toHaveAttribute("data-still", "true");
+		mockCapability.reducedMotion = false;
+	});
+
+	it("throws no confetti for an interrupted match", () => {
+		mockAuth.username = "Alice";
+		mockGame.state = { is_over: true, winner: null, mode: "standard", placements: [] };
+		mockGame.placements = [];
+		render(GameEndPopup);
+		expect(document.querySelector("canvas.pixel-confetti")).toBeNull();
 	});
 });
 

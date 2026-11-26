@@ -11,6 +11,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Added
 
+- **End-screen confetti** — a win throws two volleys of pixel confetti over the game screen: chips fly arcs at 12 fps, smear while fast and take random card, accent and gold colours, drawn by one WebGL2 shader under the result popup. A loss lets a few muted chips drift down. Reduced motion draws one still frame.
 - **Deck card grid** — the deck editor draws the real card faces. One row per face sets "N per colour" for every colour at once; the "Each card" view groups the cards by colour with one count each. A hovered card lifts like a hand card and counts its copies up at 12 fps. Declared settings are sliders, with the starting hand first.
 - **Missing mod chips** — the deck detail, the deck editor and the lobby save dialog name each missing mod id on its own chip with a "needs this mod" line.
 - **Deck pages** — the deck browse list loads one page of 50 at a time with Previous and Next buttons, so a long list no longer stops at 200 decks; the tab, search and visibility filter stay while paging.
