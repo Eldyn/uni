@@ -338,12 +338,13 @@ export class CardRegistry {
 	/** Builds the one render handle for a card id and appends it to the draw
 	 *  order. Callers hold #poses and #cardMeta already. */
 	#createHandle(cardId: string, pose: FlightPose): FlightHandle {
-		const meta = this.#cardMeta.get(cardId) ?? {
-			type: "wild",
-			value: "0",
-			members: {},
-			properties: {}
-		};
+		let meta = this.#cardMeta.get(cardId);
+		if (!meta) {
+			// INFO: turned card backs still need a handle, but their dummy face
+			//       must never be mistaken for a real wild card.
+			bumpFlush("wildZeroCreated");
+			meta = { type: "wild", value: "0", members: {}, properties: {} };
+		}
 		const handle: FlightHandle = $state({
 			id: cardId,
 			pose,

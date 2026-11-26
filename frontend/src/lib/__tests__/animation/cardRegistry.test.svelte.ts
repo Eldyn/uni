@@ -702,7 +702,7 @@ describe("CardRegistry queue abandonment", () => {
 		expect(queue.activeFlights[0].card.properties).toEqual({ "uni:revealed": true });
 	});
 
-	it("counts every dummy wild/0 creation attempt", () => {
+	it("probe counts every dummy wild/0 creation attempt", () => {
 		const queue = createCardRegistry();
 		const pose = { x: 0, y: 0, z: 0, spinDeg: 0, flipDeg: 0, scale: 1, turned: true, opacity: 1 };
 		enableFlushProbe();
