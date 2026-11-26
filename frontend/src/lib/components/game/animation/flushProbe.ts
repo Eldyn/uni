@@ -1,6 +1,7 @@
 /**
  * @file flushProbe.ts
- * @brief Named work counters for the in-match flush.
+ * @brief Named work counters for the in-match flush, the draw stream and the
+ * animation queue.
  *
  * The board must do no per-card work when a snapshot repeats itself, and only
  * the one card that moved when a single card moves. Counting those events
@@ -12,6 +13,13 @@
  * `renderBufferDirect` sees every draw in that frame's real order. Only draws
  * to the frame's own render target count, so the shadow and transmission
  * passes are excluded. No scene sort, traversal or z estimate is simulated.
+ *
+ * The queue half reports the backlog a slow turn builds: how many play
+ * batches wait, how fast they arrive and drain, how long a beat runs, how
+ * often the watchdog has to cut one short, and the turn and input state that
+ * backlog is measured against.
+ *
+ * Both halves share one enable, one disable and one once-a-second line.
  */
 
 export interface FlushDraw {
@@ -45,6 +53,32 @@ interface DrawObjectLike {
 	parent?: DrawObjectLike | null;
 }
 
+/** Everything the probe has recorded: the animation queue's live gauges, the
+ *  last draw frame, and the per-event counters the batches and draws raise. */
+export interface FlushProbeSnapshot {
+	/** Waiting play batches right now. */
+	depth: number;
+	/** High-water mark of `depth` for the current turn (the turn effect resets
+	 *  it, so a backlog can be attributed to the turn it built up under). */
+	peakDepth: number;
+	enqueued: number;
+	completed: number;
+	/** Beats played, and their duration, for a mean and a worst case. */
+	beats: number;
+	beatTotalMs: number;
+	beatMaxMs: number;
+	watchdogFires: number;
+	queueDrops: number;
+	wildZeroCreated: number;
+	wildZeroDrops: number;
+	turn: string | null;
+	turnChanges: number;
+	inputEnabled: boolean;
+	speed: number;
+	/** Milliseconds since the probe was enabled or reset, for per-second rates. */
+	elapsedMs: number;
+}
+
 const counts = new Map<string, number>();
 let enabled = false;
 let armed = false;
@@ -59,9 +93,49 @@ let ourRender: ProbeRenderer["render"] | null = null;
 let mainTarget: unknown = null;
 let insideRender = false;
 
+// The animation queue's live gauges. Plain numbers on purpose: they are read
+// once per second and by tests, never per frame.
+let depth = 0;
+let peakDepth = 0;
+let enqueued = 0;
+let completed = 0;
+let beats = 0;
+let beatTotalMs = 0;
+let beatMaxMs = 0;
+let watchdogFires = 0;
+let turnChanges = 0;
+let turn: string | null = null;
+let turnMarker: string | null = null;
+let inputEnabled = false;
+let speed = 1;
+let startedAtMs = 0;
+
+const REPORT_INTERVAL_MS = 1000;
+
+function nowMs(): number {
+	return typeof performance !== "undefined" ? performance.now() : Date.now();
+}
+
 function addCount(name: string, amount: number): void {
 	if (amount === 0) return;
 	counts.set(name, (counts.get(name) ?? 0) + amount);
+}
+
+function resetQueueGauges(): void {
+	depth = 0;
+	peakDepth = 0;
+	enqueued = 0;
+	completed = 0;
+	beats = 0;
+	beatTotalMs = 0;
+	beatMaxMs = 0;
+	watchdogFires = 0;
+	turnChanges = 0;
+	turn = null;
+	turnMarker = null;
+	inputEnabled = false;
+	speed = 1;
+	startedAtMs = nowMs();
 }
 
 /** The card id on the drawn object or its nearest ancestor that carries one. */
@@ -77,14 +151,16 @@ export function cardIdOf(object: DrawObjectLike | null | undefined): string | un
 
 export function enableFlushProbe(): void {
 	enabled = true;
+	resetQueueGauges();
 }
 
-/** Dev-only entry: arms the probe and prints one summary line per second. */
+/** Dev-only entry: arms the probe and prints the one summary line per second. */
 export function enableFlushProbeDev(): void {
 	if (!import.meta.env.DEV || reportTimer !== null) return;
 	enabled = true;
 	armed = true;
-	reportTimer = setInterval(() => console.info(flushProbeLine()), 1000);
+	resetQueueGauges();
+	startFlushProbeReporter();
 }
 
 /** Whether the probe counts. A reader gates its own subscriptions on this, so
@@ -96,6 +172,12 @@ export function flushProbeEnabled(): boolean {
 /** Whether the dev reporter is running; the board wraps the renderer only then. */
 export function flushProbeReporting(): boolean {
 	return reportTimer !== null;
+}
+
+/** Starts the one once-a-second line for both halves. Idempotent. */
+export function startFlushProbeReporter(): void {
+	if (reportTimer !== null) return;
+	reportTimer = setInterval(() => console.info(flushProbeLine()), REPORT_INTERVAL_MS);
 }
 
 /**
@@ -179,6 +261,7 @@ export function disableFlushProbe(): void {
 	armed = false;
 	lastFrame = null;
 	counts.clear();
+	resetQueueGauges();
 }
 
 /** Clears the counts and starts counting. Tests call this once the board has
@@ -187,6 +270,7 @@ export function resetFlushProbe(): void {
 	counts.clear();
 	lastFrame = null;
 	pendingDraws = [];
+	resetQueueGauges();
 	armed = true;
 }
 
@@ -195,6 +279,63 @@ export function bumpFlush(name: string, cardId?: string): void {
 	if (!enabled || !armed) return;
 	const key = cardId === undefined ? name : `${name}:${cardId}`;
 	counts.set(key, (counts.get(key) ?? 0) + 1);
+}
+
+/** Publishes the number of waiting play batches, and the high-water mark. */
+export function setQueueDepth(waiting: number): void {
+	if (!enabled) return;
+	depth = waiting;
+	if (waiting > peakDepth) peakDepth = waiting;
+}
+
+export function setQueueEnqueued(): void {
+	if (!enabled) return;
+	enqueued += 1;
+}
+
+export function setQueueCompleted(): void {
+	if (!enabled) return;
+	completed += 1;
+}
+
+/** Records one finished beat's wall-clock duration. */
+export function recordBeatDuration(ms: number): void {
+	if (!enabled || !Number.isFinite(ms)) return;
+	beats += 1;
+	beatTotalMs += ms;
+	if (ms > beatMaxMs) beatMaxMs = ms;
+}
+
+export function bumpWatchdogFire(): void {
+	if (!enabled) return;
+	watchdogFires += 1;
+}
+
+/** Publishes the client's current turn and a marker that changes on every turn
+ *  OR move, and starts the per-turn depth peak over when the marker moves.
+ *
+ *  The marker, not the username, is what starts a new turn: a skip, a reverse
+ *  or a two-player game gives the same player another turn without the name
+ *  ever changing. */
+export function setQueueTurn(next: string | null, marker?: string | number | null): void {
+	if (!enabled) return;
+	const nextMarker = marker === undefined ? null : String(marker);
+	if (nextMarker !== null && nextMarker !== turnMarker) {
+		turnChanges += 1;
+		peakDepth = depth;
+	}
+	turnMarker = nextMarker;
+	turn = next;
+}
+
+export function setQueueInput(next: boolean): void {
+	if (!enabled) return;
+	inputEnabled = next;
+}
+
+export function setQueueSpeed(next: number): void {
+	if (!enabled) return;
+	speed = next;
 }
 
 /**
@@ -236,22 +377,54 @@ export function flushProbeFrame(): FlushFrame | null {
 	return lastFrame;
 }
 
-/** One dev-only summary line from the last completed frame and the totals. */
+/** The one dev-only line: the last draw frame and the animation queue, both
+ *  with the totals behind them. */
 export function flushProbeLine(): string {
 	const frame = lastFrame;
-	if (frame === null) return "[flush] no frame recorded";
+	const snapshot = flushProbeSnapshot();
+	const seconds = Math.max(0.001, snapshot.elapsedMs / 1000);
+	const meanMs = snapshot.beats === 0 ? 0 : snapshot.beatTotalMs / snapshot.beats;
 	let switches = 0;
 	for (const [key, value] of counts) {
 		if (key.startsWith("cardMaterialSwitches:")) switches += value;
 	}
 	return (
-		`[flush] draws=${frame.draws} transitions=${frame.materialIdTransitions} ` +
-		`materials=${frame.distinctMaterials} maps=${frame.distinctMaps} ` +
-		`otherDraws=${frame.otherDraws} totalTransitions=${counts.get("materialIdTransitions") ?? 0} ` +
-		`totalCardSwitches=${switches}`
+		`[flush] draws=${frame?.draws ?? 0} transitions=${frame?.materialIdTransitions ?? 0} ` +
+		`materials=${frame?.distinctMaterials ?? 0} maps=${frame?.distinctMaps ?? 0} ` +
+		`otherDraws=${frame?.otherDraws ?? 0} totalTransitions=${counts.get("materialIdTransitions") ?? 0} ` +
+		`totalCardSwitches=${switches} ` +
+		`depth=${snapshot.depth} peak=${snapshot.peakDepth} ` +
+		`enq/s=${(snapshot.enqueued / seconds).toFixed(1)} ` +
+		`done/s=${(snapshot.completed / seconds).toFixed(1)} ` +
+		`beat mean=${meanMs.toFixed(0)}ms max=${snapshot.beatMaxMs.toFixed(0)}ms ` +
+		`drops=${snapshot.queueDrops} wild0=${snapshot.wildZeroCreated}/${snapshot.wildZeroDrops} ` +
+		`wd=${snapshot.watchdogFires} speed=${snapshot.speed} ` +
+		`turn=${snapshot.turn ?? "-"} changes=${snapshot.turnChanges} ` +
+		`input=${snapshot.inputEnabled ? "on" : "off"}`
 	);
 }
 
 export function flushProbeCounts(): Record<string, number> {
 	return Object.fromEntries([...counts].sort((a, b) => b[1] - a[1]));
+}
+
+export function flushProbeSnapshot(): FlushProbeSnapshot {
+	return {
+		depth,
+		peakDepth,
+		enqueued,
+		completed,
+		beats,
+		beatTotalMs,
+		beatMaxMs,
+		watchdogFires,
+		queueDrops: counts.get("queueDrops") ?? 0,
+		wildZeroCreated: counts.get("wildZeroCreated") ?? 0,
+		wildZeroDrops: counts.get("wildZeroDrops") ?? 0,
+		turn,
+		turnChanges,
+		inputEnabled,
+		speed,
+		elapsedMs: startedAtMs === 0 ? 0 : nowMs() - startedAtMs
+	};
 }

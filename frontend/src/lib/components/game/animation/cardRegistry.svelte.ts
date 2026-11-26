@@ -8,7 +8,16 @@ import { EntityRuntime } from "$components/game/entity/entityRuntime.svelte";
 import { storeAnimation } from "$stores/animation.svelte";
 import { storeFxBudget } from "$stores/fxBudget.svelte";
 import { createCardActions, type CardActions } from "./cardActions";
-import { bumpFlush, flushProbeEnabled } from "./flushProbe";
+import {
+	bumpFlush,
+	bumpWatchdogFire,
+	flushProbeEnabled,
+	recordBeatDuration,
+	setQueueCompleted,
+	setQueueDepth,
+	setQueueEnqueued,
+	setQueueSpeed
+} from "./flushProbe";
 import { moveRenderer } from "./stepRenderers/move";
 import { moveEntityRenderer } from "./stepRenderers/moveEntity";
 import { flipRenderer } from "./stepRenderers/flip";
@@ -751,7 +760,11 @@ export class CardRegistry {
 				for (const step of beat) this.#inTransitIds.add(step.target);
 			}
 			this.#pending.push({ beats, resolveAnchor, beforePlay, resolve });
+			setQueueEnqueued();
 			this.#pump();
+			// INFO: published after the pump, which may have taken the head; a
+			//       batch that is playing is not waiting.
+			setQueueDepth(this.#pending.length - (this.#playing ? 1 : 0));
 
 			// Queue cap: a runaway effect chain must not grow the
 			// backlog without bound. Drop the oldest *waiting* batch — never the
@@ -772,6 +785,7 @@ export class CardRegistry {
 					} catch (err) {
 						console.error("CardRegistry: a dropped batch's resolve threw — continuing.", err);
 					}
+					setQueueDepth(this.#pending.length - (this.#playing ? 1 : 0));
 					this.#notifyQueueAbandoned();
 				}
 			}
@@ -871,6 +885,7 @@ export class CardRegistry {
 			for (const batch of this.#pending) batch.resolve();
 			this.#pending = [];
 			this.#playing = false;
+			setQueueDepth(0);
 			for (const tween of this.#liftTweens.values()) tween.kill();
 			this.#liftTweens.clear();
 			for (const timeline of this.#punchTimelines.values()) timeline.kill();
@@ -946,6 +961,7 @@ export class CardRegistry {
 		const timeoutMs = storeFxBudget.stepTimeoutMs;
 		this.#watchdogTimer = setTimeout(() => {
 			this.#watchdogTimer = null;
+			bumpWatchdogFire();
 			console.warn(
 				`CardRegistry: beat ${beatIndex} exceeded the ${timeoutMs}ms watchdog — forcing it to completion.`
 			);
@@ -964,12 +980,18 @@ export class CardRegistry {
 		if (beatIndex >= batch.beats.length) {
 			this.#pending.shift();
 			this.#playing = false;
+			setQueueCompleted();
 			batch.resolve();
 			this.#pump();
+			setQueueDepth(this.#pending.length - (this.#playing ? 1 : 0));
 			return;
 		}
 
 		const beat = batch.beats[beatIndex];
+		// INFO: the probe's beat clock only runs while it counts.
+		const probeOn = flushProbeEnabled();
+		const beatStartedAt = probeOn ? performance.now() : 0;
+		if (probeOn) setQueueSpeed(storeAnimation.speedMultiplier);
 		for (const step of beat) this.#inTransitIds.add(step.target);
 		try {
 			const timeline = gsap.timeline();
@@ -1053,6 +1075,9 @@ export class CardRegistry {
 			const finishBeat = () => {
 				if (settled) return;
 				settled = true;
+				if (beatStartedAt !== 0 && this.#fastForwardDepth === 0) {
+					recordBeatDuration(performance.now() - beatStartedAt);
+				}
 				this.#clearWatchdog();
 				this.#endHitStop();
 				// The owner already took these back and may be tweening them
