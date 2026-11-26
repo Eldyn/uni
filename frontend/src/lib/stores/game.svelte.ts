@@ -45,6 +45,8 @@ import { parseLoadout } from "$lib/avatar/loadoutSchema";
 import type { Loadout } from "$lib/avatar/types";
 import { parsePayouts } from "$lib/components/game/matchEarnings";
 import { whenIdle } from "$lib/utils/idle";
+import { promptDrawGate } from "$stores/promptDrawGate.svelte";
+import { resolvePovPlayer } from "$components/game/layout/spectatorPov";
 
 export const TYPE_MAP = TypeMap;
 
@@ -453,6 +455,15 @@ class StoreGame implements SessionStore {
 	/** Clock of the open prompt on the client clock, or null when it has none. */
 	#promptClock = $state<ClockSpan | null>(null);
 
+	/** Prompt and clock length held until the draw that caused it lands. */
+	#heldPrompt: { prompt: PromptOpenedPayload; durationMs: number; seq: number } | null = null;
+
+	/** Suppresses the held-prompt callback while a snapshot re-accepts truth. */
+	#snapshotReaccepting = false;
+
+	/** True after a socket drop until the next snapshot reconciles the gate. */
+	#reconnectPending = false;
+
 	/** Clock of a prompt another seat is resolving, from the public snapshot. */
 	#observedPromptClock = $state<ClockSpan | null>(null);
 
@@ -565,6 +576,20 @@ class StoreGame implements SessionStore {
 			(this.state !== null && !this.state.players.some((p) => p.username === storeAuth.username)) ||
 			this.hasFinishedRace
 	);
+
+	/** The one resolver for "this draw belongs to the viewed seat", shared
+	 *  with the animation controller's hold and release paths. */
+	isPovUsername(username: string): boolean {
+		return (
+			resolvePovPlayer(
+				this.localPlayer,
+				this.isSpectator,
+				this.state?.players ?? [],
+				storeSpectator.viewedUsername,
+				this.state?.current_turn
+			)?.username === username
+		);
+	}
 
 	/** True while the local player may answer the open response window, even
 	 *  out of turn (a draw-stacking or jump-in reply). */
@@ -686,7 +711,11 @@ class StoreGame implements SessionStore {
 		// partial test doubles of the ws store may not implement onClose.
 		ws.onClose?.(() => {
 			if (this.inMatch) this.#matchDisconnects += 1;
+			this.#reconnectPending = true;
+			this.#heldPrompt = null;
+			promptDrawGate.releaseAll();
 		});
+		promptDrawGate.onChange(() => this.#maybeReleaseHeldPrompt());
 	}
 
 	/**
@@ -874,7 +903,10 @@ class StoreGame implements SessionStore {
 		this.state = null;
 		this.turnTimeRemaining = 0;
 		this.#clearWindowState();
+		this.#heldPrompt = null;
 		this.#setActivePrompt(null);
+		this.#reconnectPending = false;
+		promptDrawGate.releaseAll();
 		this.lastSeq = null;
 		this.desynced = false;
 		this.#lastDefs = null;
@@ -1137,17 +1169,42 @@ class StoreGame implements SessionStore {
 						}
 					: null;
 
+			// INFO: only the first snapshot after a reconnect drops stale holds.
+			//       A normal snapshot arrives while the previous draw is still
+			//       flying, so that hold must survive it. Buffered draws of this
+			//       snapshot are re-taken by seq before its prompt is accepted.
+			const snapshotSeq =
+				lastEventSequence(context, stateJson.seq_watermark ?? 0) ?? this.lastSeq ?? 0;
+			if (this.#reconnectPending) {
+				this.#reconnectPending = false;
+				this.#snapshotReaccepting = true;
+				promptDrawGate.releaseAll();
+				this.#snapshotReaccepting = false;
+			}
+			for (const beat of this.#pendingBeats) {
+				if (beat.kind === "draw" && this.isPovUsername(beat.player)) {
+					promptDrawGate.hold(beat.seq);
+				}
+			}
+
 			const snapshotPrompts = stateJson.prompts;
 			if (snapshotPrompts && snapshotPrompts.length > 0) {
 				const parsedPrompt = PromptOpenedPayloadSchema.safeParse(snapshotPrompts[0]);
 				// INFO: the snapshot prompt deadline is absolute server-clock epoch ms.
-				this.#setActivePrompt(
-					parsedPrompt.success ? parsedPrompt.data : null,
-					parsedPrompt.success && parsedPrompt.data.deadline_ms > 0
-						? this.#toClientClock(parsedPrompt.data.deadline_ms)
-						: null
-				);
+				if (parsedPrompt.success) {
+					const deadlineAt =
+						parsedPrompt.data.deadline_ms > 0
+							? this.#toClientClock(parsedPrompt.data.deadline_ms)
+							: null;
+					const durationMs =
+						parsedPrompt.data.duration_ms ??
+						(deadlineAt !== null ? Math.max(0, deadlineAt - Date.now()) : 0);
+					this.#acceptPrompt(parsedPrompt.data, durationMs, deadlineAt, snapshotSeq);
+				} else {
+					this.#setActivePrompt(null);
+				}
 			} else {
+				this.#heldPrompt = null;
 				this.#setActivePrompt(null);
 			}
 
@@ -1177,11 +1234,23 @@ class StoreGame implements SessionStore {
 				for (const h of this.#tailHandlers) h(stateJson.tail);
 			}
 
-			// INFO: drain AFTER state is applied.
+			// INFO: drain AFTER state is applied. A buffered draw with nobody to
+			//       animate it must not hold a prompt, and a throwing handler
+			//       must not strand the gate either.
 			const beats = this.#pendingBeats;
 			this.#pendingBeats = [];
+			if (this.#beatHandlers.size === 0) {
+				for (const b of beats) promptDrawGate.release(b.seq);
+			}
 			for (const b of beats) {
-				for (const h of this.#beatHandlers) h(b);
+				for (const h of this.#beatHandlers) {
+					try {
+						h(b);
+					} catch (err) {
+						console.error("storeGame: a beat handler threw — releasing the draw gate.", err);
+						promptDrawGate.release(b.seq);
+					}
+				}
 			}
 
 			// INFO: the snapshot now carries the engine turn deadline; the
@@ -1242,6 +1311,8 @@ class StoreGame implements SessionStore {
 			// INFO: the snapshot reconciles state; drop the pre-gap backlog rather
 			// than animating stale beats on top of it.
 			this.#pendingBeats = [];
+			this.#reconnectPending = false;
+			promptDrawGate.releaseAll();
 			for (const h of this.#desyncHandlers) h();
 		}
 		this.lastSeq = sequence;
@@ -1332,14 +1403,24 @@ class StoreGame implements SessionStore {
 					// INFO: the packet deadline_ms is only the op's declared timeout;
 					// the enforced clock length is duration_ms, armed at emission.
 					const durationMs = parsed.data.duration_ms ?? 0;
-					this.#setActivePrompt(parsed.data, durationMs > 0 ? Date.now() + durationMs : null);
+					this.#acceptPrompt(
+						parsed.data,
+						durationMs,
+						durationMs > 0 ? Date.now() + durationMs : null,
+						env.data.sequence
+					);
 				}
 				break;
 			}
 			case "prompt_answered": {
 				const parsed = PromptAnsweredPayloadSchema.safeParse(env.data.payload);
-				if (parsed.success && this.activePrompt?.prompt_id === parsed.data.prompt_id) {
-					this.#setActivePrompt(null);
+				if (parsed.success) {
+					if (this.#heldPrompt?.prompt.prompt_id === parsed.data.prompt_id) {
+						this.#heldPrompt = null;
+					}
+					if (this.activePrompt?.prompt_id === parsed.data.prompt_id) {
+						this.#setActivePrompt(null);
+					}
 				}
 				break;
 			}
@@ -1372,6 +1453,9 @@ class StoreGame implements SessionStore {
 				if (beat.auto) this.#autoPlays += 1;
 			} else if (beat.kind === "draw") {
 				this.#totalDraws += beat.count;
+				// INFO: the draw beat runs only after the next snapshot, so a
+				//       prompt from the same batch must wait for it by seq.
+				if (this.isPovUsername(beat.player)) promptDrawGate.hold(beat.seq);
 			}
 			this.#pendingBeats.push(beat);
 		}
@@ -1394,6 +1478,33 @@ class StoreGame implements SessionStore {
 			clearInterval(this.#timerInterval);
 			this.#timerInterval = null;
 		}
+	}
+
+	/** Accepts a prompt now, or holds it until the draws before it land. */
+	#acceptPrompt(
+		prompt: PromptOpenedPayload,
+		durationMs: number,
+		deadlineAt: number | null,
+		seq: number
+	): void {
+		// INFO: the wait is not charged to the player. When the draw lands the
+		//       clock starts fresh for the full length instead of keeping the
+		//       deadline the packet carried.
+		if (promptDrawGate.hasBefore(seq)) {
+			this.#heldPrompt = { prompt, durationMs, seq };
+			this.#setActivePrompt(null);
+			return;
+		}
+		this.#heldPrompt = null;
+		this.#setActivePrompt(prompt, deadlineAt);
+	}
+
+	#maybeReleaseHeldPrompt(): void {
+		if (this.#snapshotReaccepting) return;
+		const held = this.#heldPrompt;
+		if (held === null || promptDrawGate.hasBefore(held.seq)) return;
+		this.#heldPrompt = null;
+		this.#setActivePrompt(held.prompt, held.durationMs > 0 ? Date.now() + held.durationMs : null);
 	}
 
 	/**
@@ -1712,7 +1823,10 @@ class StoreGame implements SessionStore {
 		this.isActionPending = false;
 		this.turnTimeRemaining = 15;
 		this.#clearWindowState();
+		this.#heldPrompt = null;
 		this.#setActivePrompt(null);
+		this.#reconnectPending = false;
+		promptDrawGate.releaseAll();
 		this.lastSeq = null;
 		this.desynced = false;
 		this.#cardStates.clear();

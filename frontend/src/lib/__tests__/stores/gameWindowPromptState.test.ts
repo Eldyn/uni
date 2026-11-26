@@ -52,7 +52,11 @@ vi.mock("$lib/stores/ws.svelte", () => ({
 		onOpen() {
 			return () => {};
 		},
-		onClose() {
+		onClose(handler: any) {
+			if (!(globalThis as any).__wsTestHandlers) {
+				(globalThis as any).__wsTestHandlers = {};
+			}
+			(globalThis as any).__wsTestHandlers.onClose = handler;
 			return () => {};
 		},
 		emit() {},
@@ -61,6 +65,8 @@ vi.mock("$lib/stores/ws.svelte", () => ({
 }));
 
 import { storeGame } from "$lib/stores/game.svelte";
+import { storeAuth } from "$lib/stores/auth.svelte";
+import { promptDrawGate } from "$lib/stores/promptDrawGate.svelte";
 
 function handler(action: string): (payload: any) => void {
 	const h = (globalThis as any).__wsTestHandlers?.[action];
@@ -70,6 +76,13 @@ function handler(action: string): (payload: any) => void {
 
 function frame(seq: number, type: string, payload: unknown = {}) {
 	return { action: "match_event", sequence: seq, id: type, payload };
+}
+
+function liveState() {
+	return {
+		current_turn: "alice",
+		players: [{ username: "alice", card_count: 3, hand: [], is_bot: false }]
+	} as never;
 }
 
 function snapshot(matchState: Record<string, unknown> = {}) {
@@ -106,10 +119,12 @@ const PROMPT_OPEN = {
 describe("storeGame turn/window/prompt state", () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
+		promptDrawGate.releaseAll();
 		storeGame.reset();
 	});
 
 	afterEach(() => {
+		promptDrawGate.releaseAll();
 		vi.useRealTimers();
 	});
 
@@ -158,6 +173,168 @@ describe("storeGame turn/window/prompt state", () => {
 
 		onEvent(frame(3, "prompt_answered", { prompt_id: "choose_color", outcome: "answered" }));
 		expect(storeGame.activePrompt).toBeNull();
+	});
+
+	it("waits for the incoming draw to land before arming the prompt clock", () => {
+		const previousUsername = storeAuth.username;
+		storeAuth.username = "alice";
+		storeGame.state = liveState();
+		try {
+			const onEvent = handler("match_event");
+			const openedAt = Date.now();
+			onEvent(
+				frame(1, "cards_drawn", {
+					target: "alice",
+					count: 1,
+					hand_size_after: 3,
+					from_debt: false,
+					source_pile: "draw_pile",
+					cards: [7]
+				})
+			);
+			onEvent(frame(2, "prompt_opened", PROMPT_OPEN));
+
+			expect(storeGame.activePrompt).toBeNull();
+			expect(storeGame.activeTimer).toBeNull();
+
+			vi.advanceTimersByTime(2000);
+			expect(storeGame.activePrompt).toBeNull();
+			expect(storeGame.activeTimer).toBeNull();
+
+			promptDrawGate.release(1);
+			expect(storeGame.activePrompt?.prompt_id).toBe("choose_color");
+			expect(storeGame.activeTimer?.deadlineAt).toBe(Date.now() + PROMPT_OPEN.duration_ms);
+			expect(storeGame.activeTimer?.deadlineAt).toBe(openedAt + 2000 + PROMPT_OPEN.duration_ms);
+		} finally {
+			storeAuth.username = previousUsername;
+		}
+	});
+
+	it("leaves a prompt with no local draw immediate", () => {
+		const now = Date.now();
+		handler("match_event")(frame(1, "prompt_opened", PROMPT_OPEN));
+
+		expect(storeGame.activePrompt?.prompt_id).toBe("choose_color");
+		expect(storeGame.activeTimer?.deadlineAt).toBe(now + PROMPT_OPEN.duration_ms);
+	});
+
+	it("does not gate a prompt whose sequence precedes the draw", () => {
+		const previousUsername = storeAuth.username;
+		storeAuth.username = "alice";
+		storeGame.state = liveState();
+		try {
+			const onEvent = handler("match_event");
+			const now = Date.now();
+			onEvent(frame(2, "prompt_opened", PROMPT_OPEN));
+			onEvent(
+				frame(5, "cards_drawn", {
+					target: "alice",
+					count: 1,
+					hand_size_after: 3,
+					from_debt: false,
+					source_pile: "draw_pile",
+					cards: [7]
+				})
+			);
+
+			expect(promptDrawGate.hasBefore(2)).toBe(false);
+			expect(storeGame.activePrompt?.prompt_id).toBe("choose_color");
+			expect(storeGame.activeTimer?.deadlineAt).toBe(now + PROMPT_OPEN.duration_ms);
+		} finally {
+			storeAuth.username = previousUsername;
+		}
+	});
+
+	it("does not gate on an opponent draw", () => {
+		const now = Date.now();
+		const onEvent = handler("match_event");
+		onEvent(
+			frame(1, "cards_drawn", {
+				target: "bob",
+				count: 2,
+				hand_size_after: 5,
+				from_debt: false,
+				source_pile: "draw_pile",
+				cards: [7, 8]
+			})
+		);
+		onEvent(frame(2, "prompt_opened", PROMPT_OPEN));
+
+		expect(storeGame.activePrompt?.prompt_id).toBe("choose_color");
+		expect(storeGame.activeTimer?.deadlineAt).toBe(now + PROMPT_OPEN.duration_ms);
+	});
+
+	it("releases a held prompt on a sequence-gap desync", () => {
+		const previousUsername = storeAuth.username;
+		storeAuth.username = "alice";
+		storeGame.state = liveState();
+		try {
+			const onEvent = handler("match_event");
+			onEvent(
+				frame(1, "cards_drawn", {
+					target: "alice",
+					count: 1,
+					hand_size_after: 3,
+					from_debt: false,
+					source_pile: "draw_pile",
+					cards: [7]
+				})
+			);
+			onEvent(frame(2, "prompt_opened", PROMPT_OPEN));
+			expect(storeGame.activePrompt).toBeNull();
+
+			onEvent(frame(10, "turn_advance", { from: "a", to: "b", direction: 1 }));
+
+			expect(storeGame.desynced).toBe(true);
+			expect(storeGame.activePrompt?.prompt_id).toBe("choose_color");
+		} finally {
+			storeAuth.username = previousUsername;
+		}
+	});
+
+	it("releases a held prompt when the socket closes", () => {
+		const previousUsername = storeAuth.username;
+		storeAuth.username = "alice";
+		storeGame.state = liveState();
+		try {
+			const onEvent = handler("match_event");
+			onEvent(
+				frame(1, "cards_drawn", {
+					target: "alice",
+					count: 1,
+					hand_size_after: 3,
+					from_debt: false,
+					source_pile: "draw_pile",
+					cards: [7]
+				})
+			);
+			onEvent(frame(2, "prompt_opened", PROMPT_OPEN));
+			expect(storeGame.activePrompt).toBeNull();
+
+			handler("onClose")();
+
+			expect(promptDrawGate.hasBefore(1)).toBe(false);
+			expect(storeGame.activePrompt).toBeNull();
+		} finally {
+			storeAuth.username = previousUsername;
+		}
+	});
+
+	it("keeps an in-flight draw hold across a normal snapshot", () => {
+		promptDrawGate.hold(6);
+
+		handler("match_state_updated")(snapshot({ prompts: [] }));
+
+		expect(promptDrawGate.hasBefore(6)).toBe(true);
+	});
+
+	it("drops stale holds on the first snapshot after a reconnect", () => {
+		promptDrawGate.hold(6);
+		handler("onClose")();
+
+		handler("match_state_updated")(snapshot({ prompts: [] }));
+
+		expect(promptDrawGate.hasBefore(6)).toBe(false);
 	});
 
 	it("hydrates the absolute snapshot window deadline and prompt", () => {

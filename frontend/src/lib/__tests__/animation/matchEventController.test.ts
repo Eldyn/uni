@@ -3,6 +3,7 @@ import { createMatchEventBeatController } from "$components/game/animation/match
 import type { MatchEventBeat } from "$components/game/animation/baseBeats.svelte";
 import type { CardBus } from "$components/game/card-bus.svelte";
 import { storeGame } from "$stores/game.svelte";
+import { promptDrawGate, PROMPT_DRAW_GRACE_PER_CARD_MS } from "$stores/promptDrawGate.svelte";
 import { storeAuth } from "$stores/auth.svelte";
 import { storeAudio } from "$stores/audio.svelte";
 import { storeAnimation } from "$stores/animation.svelte";
@@ -212,6 +213,7 @@ describe("createMatchEventBeatController", () => {
 		storePresentation.quality = originalQuality;
 		storeRenderSettings.cameraImpulses = originalCameraImpulses;
 		storeFxBudget.maxCameraImpulses = originalMaxCameraImpulses;
+		promptDrawGate.releaseAll();
 		vi.restoreAllMocks();
 	});
 
@@ -220,6 +222,97 @@ describe("createMatchEventBeatController", () => {
 		expect(h.isSubscribed()).toBe(true);
 		h.controller.dispose();
 		expect(h.isSubscribed()).toBe(false);
+	});
+
+	it("releases the gate when a local draw queue drains", async () => {
+		storeAuth.username = "me";
+		storeGame.state = localDrawState();
+		promptDrawGate.hold(11);
+		const h = harness();
+
+		h.fire({
+			seq: 11,
+			kind: "draw",
+			player: "me",
+			count: 2,
+			sourcePile: "draw_pile",
+			cardIds: [5, 7],
+			handSizeAfter: 4,
+			fromDebt: false
+		});
+		await Promise.resolve();
+
+		expect(promptDrawGate.hasBefore(11)).toBe(false);
+	});
+
+	it("rearms the gate cap when a local draw beat starts", () => {
+		storeAuth.username = "me";
+		storeGame.state = localDrawState();
+		promptDrawGate.hold(16);
+		const rearm = vi.spyOn(promptDrawGate, "rearm");
+		const h = harness();
+
+		h.fire({
+			seq: 16,
+			kind: "draw",
+			player: "me",
+			count: 3,
+			sourcePile: "draw_pile",
+			cardIds: [5, 7, 9],
+			handSizeAfter: 4,
+			fromDebt: false
+		});
+
+		expect(rearm).toHaveBeenCalledWith(16, 3 * PROMPT_DRAW_GRACE_PER_CARD_MS);
+	});
+
+	it("releases the gate for an opponent draw", () => {
+		storeAuth.username = "me";
+		storeGame.state = opponentDrawState(2);
+		promptDrawGate.hold(12);
+		const h = harness();
+
+		h.fire({
+			seq: 12,
+			kind: "draw",
+			player: "bob",
+			count: 2,
+			sourcePile: "draw_pile",
+			cardIds: [],
+			handSizeAfter: 5,
+			fromDebt: false
+		});
+
+		expect(promptDrawGate.hasBefore(12)).toBe(false);
+	});
+
+	it("releases the gate when the queue is abandoned", () => {
+		let abandon: (() => void) | undefined;
+		const registry = {
+			...fakeRegistry(),
+			onQueueAbandoned: (cb: () => void) => {
+				abandon = cb;
+				return () => {};
+			}
+		} as unknown as ReturnType<typeof fakeRegistry>;
+		promptDrawGate.hold(13);
+		harness({ cardRegistry: registry });
+
+		abandon?.();
+
+		expect(promptDrawGate.hasBefore(13)).toBe(false);
+	});
+
+	it("releases the gate on dispose and on a settled board", () => {
+		const first = harness();
+		promptDrawGate.hold(14);
+		first.controller.dispose();
+		expect(promptDrawGate.hasBefore(14)).toBe(false);
+
+		const second = harness();
+		promptDrawGate.hold(15);
+		second.controller.settleBoardAnimations(1);
+		expect(promptDrawGate.hasBefore(15)).toBe(false);
 	});
 
 	it("syncState mirrors active_type onto the bus", () => {

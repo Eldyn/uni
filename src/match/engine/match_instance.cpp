@@ -74,6 +74,13 @@ std::string PlayerUsername(const ecs::EntityStore& store,
     return info == nullptr ? std::string() : info->username;
 }
 
+/** @brief True when a wire `player` field names this seat. */
+bool IsPlayerEntityJson(const json& value, ecs::Entity player) {
+    return value.is_object()
+           && value.value("index", std::uint32_t{0}) == player.index
+           && value.value("generation", std::uint32_t{0}) == player.generation;
+}
+
 /** @brief An optional entity as `{index, generation}` or JSON null. */
 json EntityOrNull(const std::optional<ecs::Entity>& entity) {
     return entity.has_value() ? EntityJson(*entity) : json(nullptr);
@@ -163,6 +170,26 @@ private:
 };
 
 }  // namespace
+
+int64_t PromptDrawGraceMs(const std::vector<json>& events, ecs::Entity owner,
+                          const std::string& owner_username) {
+    int64_t drawn_cards = 0;
+    for (const json& event : events) {
+        if (event.value("type", std::string()) != "cards_drawn") continue;
+        const auto payload = event.find("payload");
+        if (payload == event.end() || !payload->is_object()) continue;
+        const auto player = payload->find("player");
+        if (player == payload->end()) continue;
+        const bool mine = player->is_string()
+                              ? player->get<std::string>() == owner_username
+                              : IsPlayerEntityJson(*player, owner);
+        if (!mine) continue;
+        const int64_t count = payload->value("count", int64_t{0});
+        if (count > 0) drawn_cards += count;
+    }
+    return std::min(drawn_cards * kPromptDrawGracePerCardMs,
+                    kPromptDrawGraceCapMs);
+}
 
 // --- construction / start --------------------------------------------------
 
@@ -273,8 +300,15 @@ void MatchInstance::SyncClocks(int64_t duration_ms) {
     }
 
     if (!pending_inputs_.empty() && pending_inputs_.front().deadline_ms == 0) {
-        pending_inputs_.front().deadline_ms = clock.Now() + duration_ms;
-        pending_inputs_.front().duration_ms = duration_ms;
+        // INFO: only the prompted seat's queued draws earn grace, capped by
+        //       the client's gate budget. A Director-created prompt arrives
+        //       before events_ has any draw to count, so it gets none.
+        const int64_t grace_ms = pending_inputs_.front().draw_grace_ms;
+        if (grace_ms > 0) {
+            Logger::Info("[MatchInstance] prompt draw grace +", grace_ms, " ms");
+        }
+        pending_inputs_.front().deadline_ms = clock.Now() + duration_ms + grace_ms;
+        pending_inputs_.front().duration_ms = duration_ms + grace_ms;
     }
 }
 
@@ -2081,6 +2115,9 @@ void MatchInstance::CollectRuns() {
             pending.system_index = run.system_index;
             pending.mod_id = run.mod_id;
             pending.cause_event = causal_frame_.cause_event;
+            pending.draw_grace_ms = PromptDrawGraceMs(
+                events_, pending.target,
+                PlayerUsername(assembly_->store, pending.target));
             pending_inputs_.push_back(std::move(pending));
         } else if (run.status == resolver::ResolveStatus::kWindow
                    && run.window.has_value()) {
@@ -2315,6 +2352,9 @@ bool MatchInstance::AutoPlayCard(ecs::Entity card, const char* trigger) {
         pending.frame = frame;
         pending.system_index = assembly_->systems.size();
         pending.cause_event = causal_frame_.cause_event;
+        pending.draw_grace_ms = PromptDrawGraceMs(
+            events_, pending.target,
+            PlayerUsername(assembly_->store, pending.target));
         pending_inputs_.push_back(std::move(pending));
     }
 
@@ -2353,6 +2393,8 @@ void MatchInstance::AppendResult(const resolver::ResolveResult& result,
         next.settle_play = settle_play;
         next.actor = actor;
         next.cause_event = frame.causal.cause_event;
+        next.draw_grace_ms = PromptDrawGraceMs(
+            events_, next.target, PlayerUsername(assembly_->store, next.target));
         pending_inputs_.push_back(std::move(next));
         return;
     }
