@@ -33,6 +33,8 @@
 namespace match::engine {
 namespace {
 
+constexpr std::size_t kReservedDealCards = 2;
+
 /**
  * @brief The opening hand size of `deck`, from its `deal` block over its
  *        settings bag; 0 when the deck declares no deal.
@@ -1161,7 +1163,30 @@ AssemblyResult MatchAssembler::Assemble(
             ShufflePile(store, reg.draw_pile, rng);
         }
     }
-    DealHands(store, reg.draw_pile, reg.players, *hand_size, deal_order);
+    // INFO: an exact deal leaves no starter for the discard and no card to
+    //       draw after it. The deal is reduced uniformly for every seat; when
+    //       even one card per seat cannot fit, assembly fails. Older decks and
+    //       direct callers bypass the lobby clamp, so this guard stays here.
+    int effective_hand = *hand_size;
+    if (effective_hand > 0) {
+        const ecs::PileContents* draw =
+            store.Get<ecs::PileContents>(reg.draw_pile);
+        const std::size_t available = draw == nullptr ? 0 : draw->cards.size();
+        const std::size_t seats = std::max<std::size_t>(1, reg.players.size());
+        const std::size_t room =
+            available > kReservedDealCards ? available - kReservedDealCards : 0;
+        if (static_cast<std::size_t>(effective_hand) > room / seats) {
+            const int reduced = static_cast<int>(room / seats);
+            Logger::Warn("[Assembler] reducing hand from ", effective_hand,
+                         " to ", reduced, " for ", seats, " seats");
+            effective_hand = reduced;
+        }
+        if (effective_hand < 1) {
+            return fail("assembly.deal",
+                        "the deck cannot deal to every seat and leave a draw");
+        }
+    }
+    DealHands(store, reg.draw_pile, reg.players, effective_hand, deal_order);
     const std::string starter =
         OpenDiscard(store, reg.draw_pile, reg.discard_pile,
                     assembly->registries);

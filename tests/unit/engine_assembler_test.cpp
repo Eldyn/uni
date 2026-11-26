@@ -11,7 +11,9 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <iostream>
 #include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -36,6 +38,21 @@ std::string AssemblyMessage(const AssemblyResult& result) {
     return result.error.has_value() ? result.error->message
                                     : std::string("assembly failed");
 }
+
+/** @brief Capture stdout for the lifetime of the object (WARN checks). */
+class CaptureLog {
+   public:
+    CaptureLog() : previous_(std::cout.rdbuf(buffer_.rdbuf())) {}
+    ~CaptureLog() { std::cout.rdbuf(previous_); }
+    CaptureLog(const CaptureLog&) = delete;
+    CaptureLog& operator=(const CaptureLog&) = delete;
+
+    std::string Text() const { return buffer_.str(); }
+
+   private:
+    std::stringstream buffer_;
+    std::streambuf* previous_;
+};
 
 /* INFO: locate the project root from this file, mirroring
  *       uni_content_test.cpp, so the test is cwd-independent. */
@@ -408,6 +425,38 @@ TEST_CASE("engine assembler: the deal order decides who holds which dealt card")
     REQUIRE(s1.size() == 2);
     CHECK(DealtHand(second, 0) == std::vector<uint32_t>{s0[0], s1[0]});
     CHECK(DealtHand(second, 1) == std::vector<uint32_t>{s0[1], s1[1]});
+}
+
+TEST_CASE("engine assembler: an exact deal keeps a card in the draw pile") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    // INFO: 9 cards x 12 seats consumes all 108 classic cards.
+    DeckDef deck = match::testing::WithHandSize(content.classic, 9);
+
+    AssemblyResult result =
+        MatchAssembler::Assemble(content.mods, deck, Players(12, 42));
+    REQUIRE_MESSAGE(result.ok(), AssemblyMessage(result));
+    MatchAssembly& assembly = *result.assembly;
+
+    REQUIRE_EQ(assembly.registries.players.size(), 12u);
+    for (ecs::Entity player : assembly.registries.players) {
+        CHECK(HandKinds(assembly, player).size() == 8);
+    }
+    CHECK(PileSize(assembly, ecs::PileKind::kDraw) >= 1);
+    CHECK_EQ(PileSize(assembly, ecs::PileKind::kDiscard), 1u);
+}
+
+TEST_CASE("engine assembler: a reduced deal warns") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    DeckDef deck = match::testing::WithHandSize(content.classic, 9);
+
+    CaptureLog capture;
+    AssemblyResult result =
+        MatchAssembler::Assemble(content.mods, deck, Players(12, 42));
+    REQUIRE_MESSAGE(result.ok(), AssemblyMessage(result));
+
+    CHECK(capture.Text().find("[Assembler] reducing hand") != std::string::npos);
 }
 
 TEST_CASE("engine assembler: a deck without a deal block deals no cards") {
