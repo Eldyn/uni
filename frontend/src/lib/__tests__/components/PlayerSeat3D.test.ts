@@ -53,6 +53,12 @@ import {
 	RING_STACK_STEP
 } from "$components/game/layout/handRing";
 import { storeAnimation } from "$stores/animation.svelte";
+import {
+	disableFlushProbe,
+	enableFlushProbe,
+	flushProbeCounts,
+	resetFlushProbe
+} from "$components/game/animation/flushProbe";
 
 describe("PlayerSeat3D CardRegistry integration", () => {
 	afterEach(() => {
@@ -244,6 +250,213 @@ describe("PlayerSeat3D CardRegistry integration", () => {
 		});
 
 		expect(registry.activeFlights).toHaveLength(2);
+	});
+
+	it("holds the last stable face count when in-flight draws exceed the hand", async () => {
+		const registry = new CardRegistry();
+		const bus = new CardBus();
+		const hand = [
+			{ id: 11, type: "red", value: "5" },
+			{ id: 12, type: "blue", value: "7" },
+			{ id: 13, type: "green", value: "1" }
+		];
+		enableFlushProbe();
+		resetFlushProbe();
+		try {
+			render(PlayerSeat3D, {
+				props: {
+					player: { username: "grace", card_count: 3, is_bot: false, hand },
+					seat: { x: 0, z: 0, rotationY: 0 },
+					color: "#ffff00"
+				},
+				context: new Map<any, any>([
+					[CARD_REGISTRY_KEY, registry],
+					[CARD_BUS_KEY, bus]
+				])
+			});
+
+			expect(registry.activeFlights).toHaveLength(3);
+			expect(registry.activeFlights.every((flight) => !flight.pose.turned)).toBe(true);
+			expect(flushProbeCounts()["ringClamps"]).toBeUndefined();
+
+			bus.addInFlightDraw("grace", 5);
+			await tick();
+
+			expect(registry.activeFlights).toHaveLength(3);
+			expect(registry.activeFlights.every((flight) => !flight.pose.turned)).toBe(true);
+			expect(flushProbeCounts()["ringClamps"]).toBeGreaterThan(0);
+		} finally {
+			disableFlushProbe();
+		}
+	});
+
+	it("releases the ring hold when the hand changes and shows a real decrease", async () => {
+		const registry = new CardRegistry();
+		const bus = new CardBus();
+		const hand = [
+			{ id: 11, type: "red", value: "5" },
+			{ id: 12, type: "blue", value: "7" },
+			{ id: 13, type: "green", value: "1" },
+			{ id: 14, type: "yellow", value: "3" }
+		];
+		const seat = { x: 0, z: 0, rotationY: 0 };
+		const props = {
+			player: { username: "heidi", card_count: 4, is_bot: false, hand },
+			seat,
+			color: "#ffff00"
+		};
+
+		const { rerender } = render(PlayerSeat3D, {
+			props,
+			context: new Map<any, any>([
+				[CARD_REGISTRY_KEY, registry],
+				[CARD_BUS_KEY, bus]
+			])
+		});
+		expect(registry.activeFlights).toHaveLength(4);
+
+		bus.addInFlightDraw("heidi", 6);
+		await tick();
+		expect(registry.activeFlights).toHaveLength(4);
+
+		rerender({
+			player: { username: "heidi", card_count: 3, is_bot: false, hand: hand.slice(0, 3) },
+			seat,
+			color: "#ffff00"
+		});
+		await tick();
+
+		expect(registry.activeFlights).toHaveLength(3);
+		expect(registry.activeFlights.every((flight) => !flight.pose.turned)).toBe(true);
+	});
+
+	it("releases the hold when the draw count falls", async () => {
+		const registry = new CardRegistry();
+		const bus = new CardBus();
+		const hand = [
+			{ id: 11, type: "red", value: "5" },
+			{ id: 12, type: "blue", value: "7" },
+			{ id: 13, type: "green", value: "1" },
+			{ id: 14, type: "yellow", value: "3" }
+		];
+		const seat = { x: 0, z: 0, rotationY: 0 };
+
+		const { rerender } = render(PlayerSeat3D, {
+			props: {
+				player: { username: "ivan", card_count: 4, is_bot: false, hand },
+				seat,
+				color: "#ffff00"
+			},
+			context: new Map<any, any>([
+				[CARD_REGISTRY_KEY, registry],
+				[CARD_BUS_KEY, bus]
+			])
+		});
+		await tick();
+		expect(registry.activeFlights).toHaveLength(4);
+
+		bus.addInFlightDraw("ivan", 6);
+		await tick();
+		expect(registry.activeFlights).toHaveLength(4);
+		bus.removeInFlightDraw("ivan", 1);
+		await tick();
+		// Same hand array; only the draw count moved, which must release the hold.
+		hand.pop();
+		rerender({
+			player: { username: "ivan", card_count: 3, is_bot: false, hand },
+			seat,
+			color: "#ffff00"
+		});
+		await tick();
+
+		expect(registry.activeFlights).toHaveLength(3);
+	});
+
+	it("releases the ring hold after a short timeout", async () => {
+		vi.useFakeTimers();
+		const registry = new CardRegistry();
+		const bus = new CardBus();
+		const hand = [
+			{ id: 11, type: "red", value: "5" },
+			{ id: 12, type: "blue", value: "7" },
+			{ id: 13, type: "green", value: "1" },
+			{ id: 14, type: "yellow", value: "3" }
+		];
+		const seat = { x: 0, z: 0, rotationY: 0 };
+		try {
+			const { rerender } = render(PlayerSeat3D, {
+				props: {
+					player: { username: "judy", card_count: 4, is_bot: false, hand },
+					seat,
+					color: "#ffff00"
+				},
+				context: new Map<any, any>([
+					[CARD_REGISTRY_KEY, registry],
+					[CARD_BUS_KEY, bus]
+				])
+			});
+			await tick();
+			expect(registry.activeFlights).toHaveLength(4);
+
+			bus.addInFlightDraw("judy", 6);
+			await tick();
+			expect(registry.activeFlights).toHaveLength(4);
+
+			// Same hand reference: only the timeout can release the stale count.
+			hand.pop();
+			rerender({
+				player: { username: "judy", card_count: 3, is_bot: false, hand },
+				seat,
+				color: "#ffff00"
+			});
+			await tick();
+			expect(registry.activeFlights).toHaveLength(4);
+
+			await vi.advanceTimersByTimeAsync(2000);
+			await tick();
+			expect(registry.activeFlights).toHaveLength(0);
+
+			// No new hold: a second wait must not put faces back.
+			await vi.advanceTimersByTimeAsync(2000);
+			await tick();
+			expect(registry.activeFlights).toHaveLength(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("skips the hold for a hidden hand and keys it to the player", async () => {
+		const registry = new CardRegistry();
+		const bus = new CardBus();
+		const hand = [
+			{ id: 11, type: "red", value: "5" },
+			{ id: 12, type: "blue", value: "7" },
+			{ id: 13, type: "green", value: "1" },
+			{ id: 14, type: "yellow", value: "3" }
+		];
+		const seat = { x: 0, z: 0, rotationY: 0 };
+
+		const { rerender } = render(PlayerSeat3D, {
+			props: { player: { username: "ken", card_count: 2, is_bot: false }, seat, color: "#ffff00" },
+			context: new Map<any, any>([
+				[CARD_REGISTRY_KEY, registry],
+				[CARD_BUS_KEY, bus]
+			])
+		});
+		await tick();
+		expect(registry.activeFlights).toHaveLength(2);
+
+		bus.addInFlightDraw("ken", 6);
+		await tick();
+		expect(registry.activeFlights).toHaveLength(0);
+
+		rerender({
+			player: { username: "liam", card_count: 2, is_bot: true, hand },
+			seat,
+			color: "#ffff00"
+		});
+		await tick();
+		expect(registry.activeFlights).toHaveLength(4);
 	});
 
 	it("cleans up all registered entries when component is unmounted", () => {

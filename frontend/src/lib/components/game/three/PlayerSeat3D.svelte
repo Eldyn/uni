@@ -39,6 +39,7 @@
 	import { useCardBus } from "../card-bus.svelte";
 	import { useCardRegistry } from "../animation/cardRegistry.svelte";
 	import { bumpFlush } from "../animation/flushProbe";
+	import { MOVE_DURATION_S } from "../animation/stepRenderers/move";
 	import { storeAnimation } from "$stores/animation.svelte";
 	import { storeTurnSkip } from "$stores/turnSkip.svelte";
 	import type { HandMorph } from "$stores/tableSpin.svelte";
@@ -138,12 +139,80 @@
 	const cardRegistry = useCardRegistry();
 	let inFlightDrawCount = $derived(bus?.getInFlightDrawCount(player.username) ?? 0);
 	let inFlightPlayCount = $derived(bus?.getInFlightPlayCount(player.username) ?? 0);
-	let cardCount = $derived(
-		Math.max(
-			0,
-			(player.card_count ?? 0) - (hasHoldingCard ? 1 : 0) - inFlightDrawCount + inFlightPlayCount
-		)
-	);
+	// INFO: an in-flight draw can briefly outrun the server's snapshot. Hold
+	//       the last count while that draw is live; release it when the draw
+	//       count falls, the hand changes, or one draw flight's duration has
+	//       passed, so a real decrease is never hidden behind a stale count.
+	const RING_HOLD_MS = MOVE_DURATION_S * 1000;
+	let lastStable: { username: string; count: number } | null = null;
+	let ringHold: {
+		username: string;
+		count: number;
+		drawCount: number;
+		hand: GamePlayer["hand"];
+		released: boolean;
+		release: () => void;
+	} | null = null;
+	let holdId = $state(0);
+	let cardCount = $state(0);
+	$effect(() => {
+		const username = player.username;
+		const hand = player.hand;
+		const drawn = inFlightDrawCount;
+		const played = inFlightPlayCount;
+		const held = hasHoldingCard;
+		const total = player.card_count ?? 0;
+		untrack(() => {
+			const computed = total - (held ? 1 : 0) - drawn + played;
+			const faces = hand?.length ?? 0;
+			if (faces === 0 || computed >= faces) {
+				ringHold = null;
+				lastStable = { username, count: Math.max(0, computed) };
+				cardCount = lastStable.count;
+				return;
+			}
+			const active = ringHold?.username === username ? ringHold : null;
+			if (active?.released) {
+				cardCount = Math.max(0, computed);
+				return;
+			}
+			if (active && (drawn < active.drawCount || hand !== active.hand)) {
+				ringHold = null;
+				lastStable = null;
+				cardCount = Math.max(0, computed, faces);
+				return;
+			}
+			bumpFlush("ringClamps");
+			if (active) {
+				cardCount = Math.max(0, active.count, faces);
+				return;
+			}
+			const count = Math.max(0, lastStable?.username === username ? lastStable.count : 0, faces);
+			ringHold = {
+				username,
+				count,
+				drawCount: drawn,
+				hand,
+				released: false,
+				release: () => {
+					cardCount = Math.max(0, computed);
+				}
+			};
+			holdId += 1;
+			cardCount = count;
+		});
+	});
+	$effect(() => {
+		const id = holdId;
+		const active = ringHold;
+		if (!id || !active || active.released) return;
+		const timer = setTimeout(() => {
+			if (ringHold !== active) return;
+			active.released = true;
+			active.release();
+		}, RING_HOLD_MS);
+		return () => clearTimeout(timer);
+	});
 	let ringSlots = $derived(computeHandRingSlots(cardCount));
 	// Faces the server actually sent for this player. A spectator receives the
 	// hand of every non-private player (bots by default, humans without
