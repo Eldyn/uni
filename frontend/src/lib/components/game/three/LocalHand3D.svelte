@@ -32,6 +32,7 @@
 	import { handSlotPose, HAND_STACK_STEP, DRAG_LIFT } from "../layout/handSlotPose";
 	import { useCardBus } from "../card-bus.svelte";
 	import { useCardRegistry } from "../animation/cardRegistry.svelte";
+	import { HAND_SCALE_TARGET } from "../animation/scaleTarget";
 	import { bumpFlush } from "../animation/flushProbe";
 	import { neighborPushEm as falloffPushEm } from "../layout/handHoverFalloff";
 	import { CARD_HEIGHT, CARD_WIDTH, EM_TO_WORLD } from "./units";
@@ -319,6 +320,26 @@
 		displacementTweens.delete(cardId);
 		if (!cardRegistry.isBeatTarget(cardId)) cardRegistry.markInTransit(cardId, false);
 	}
+
+	// A flight's move step captured the hand scale when its beat was built. On
+	// a real scale change, retarget only its hand-bound scale leg: the card
+	// still lands in the same slot with the same spin. invalidate() re-reads
+	// the start from the live mid-flight scale, so the ramp is kept; writing
+	// the new scale first would make the leg start at its own target. A
+	// discard-bound leg carries no marker and stays untouched.
+	function retargetFlightScale(cardId: string, scale: number): boolean {
+		const pose = cardRegistry.getPose(cardId);
+		if (!pose) return false;
+		let retargeted = false;
+		for (const tween of gsap.getTweensOf(pose)) {
+			if (tween.vars.data !== HAND_SCALE_TARGET) continue;
+			if (typeof tween.vars.scale !== "number") continue;
+			tween.vars.scale = scale;
+			tween.invalidate();
+			retargeted = true;
+		}
+		return retargeted;
+	}
 	let prevOrderIds: number[] = [];
 	let dragLiftTween: gsap.core.Tween | null = null;
 	// Which player's incoming morph the previous effect run saw, and the card
@@ -360,6 +381,7 @@
 	let layoutArmed = false;
 	let lastLayoutKey = "";
 	let lastPlacement: BoardPlacement | null = null;
+	let lastHandScale: number | null = null;
 	let lastMorphPoses: readonly [number, number, number][] | null = null;
 	let lastMorphOpen: boolean | null = null;
 	let lastMorphSpins: readonly number[] | null = null;
@@ -400,6 +422,12 @@
 			return;
 		lastLayoutKey = layoutKey;
 		lastPlacement = placement;
+		// INFO: placement is rebuilt on ordinary snapshots too, so identity is
+		//       not a scale change. Only a real hand-scale change may reach a
+		//       flight's pose — every other layout pass leaves the draw's own
+		//       pile-to-hand scale tween alone.
+		const handScaleChanged = lastHandScale !== null && lastHandScale !== placement.handScale;
+		lastHandScale = placement.handScale;
 		lastMorphPoses = morph?.poses ?? null;
 		lastMorphOpen = morph?.open ?? null;
 		lastMorphSpins = morph?.spinDegs ?? null;
@@ -509,6 +537,9 @@
 				// has actually arrived.
 				displacementTweens.get(idString)?.kill();
 				displacementTweens.delete(idString);
+				// INFO: the blend writes scale on every progress run and owns the
+				//       pose, so a hand-scale change is re-applied here. No move
+				//       flight scale leg can coexist with an active inherit.
 
 				const [sx, sy, sz] = morphSource ?? [slotX, slotY, slotZ];
 				// Continuous across the blend, not a texture swap at 0.5: the
@@ -528,12 +559,22 @@
 			} else {
 				// ensureEntry is idempotent, so a card created before a resize
 				// keeps its draw-time scale forever unless the apply path
-				// re-syncs it — mirror PlayerSeat3D's own
-				// `if (!isInTransit) pose.scale = ...`. This is the base scale
-				// only; drag/lift scale lives in dragT/liftT (CardMesh3D), so it
-				// never fights an in-flight gesture.
-				if (!untrack(() => cardRegistry.isInTransit(idString))) {
+				// re-syncs it. Idle cards take the new scale directly. A flight
+				// keeps its live mid-flight scale; only its hand-bound scale leg
+				// is retargeted, so position and spin stay the flight's own.
+				// Drag/lift scale lives in dragT/liftT (CardMesh3D), so this base
+				// scale never fights an in-flight gesture.
+				const inTransit = untrack(() => cardRegistry.isInTransit(idString));
+				if (!inTransit) {
 					cardRegistry.setPose(idString, { scale: placement.handScale });
+				} else if (handScaleChanged) {
+					const retargeted = retargetFlightScale(idString, placement.handScale);
+					// A foreign leg (a play to discard) keeps its own target.
+					// This row's displacement tween owns only x/y/z, so its
+					// card can take the new scale directly.
+					if (!retargeted && displacementTweens.has(idString)) {
+						cardRegistry.setPose(idString, { scale: placement.handScale });
+					}
 				}
 
 				if (isDragging) {

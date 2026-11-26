@@ -1,6 +1,7 @@
 import { gsap } from "gsap";
 import type { AnimationStep } from "../types";
 import type { RenderContext } from "../renderContext";
+import { HAND_SCALE_TARGET } from "../scaleTarget";
 
 // An accelerating "fling" with no ease-out: the card is thrown, not eased to
 // a gentle stop, so it reads as landing with real weight — the stop itself is
@@ -58,7 +59,10 @@ export function moveRenderer(step: AnimationStep, ctx: RenderContext): gsap.core
 			{
 				scale: toScale,
 				duration,
-				ease
+				ease,
+				// Only a hand-bound leg may be retargeted when the hand's
+				// scale changes; a play's discard-bound leg keeps its own.
+				data: step.payload?.scaleTarget === HAND_SCALE_TARGET ? HAND_SCALE_TARGET : undefined
 			},
 			0
 		);
