@@ -1181,6 +1181,29 @@ TEST_CASE("SetTurnTimer: human turn uses the full turn-time-limit as the AFK tim
     CHECK(f.timers.last_timeout_ms["turn_1"] == settings.turn_time_limit_ms);
 }
 
+TEST_CASE("SetTurnTimer: an AFK timer after a draw keeps the prompt grace") {
+    MatchFixture f;
+    LobbySettings settings = settings_with_mode(
+        BotTakeoverMode::kWaitUntilTurnEnd, 10'000);
+    settings.active_mods = {"force_play", "progressive"};
+    f.SetupMatch(human_vs_bot(), settings);
+    f.OpenBarrierNow();
+
+    REQUIRE(f.store.lobby.session->StackDrawPile({"uni:wild"}));
+    REQUIRE(f.router.Dispatch(f.ContextFor("Alice"),
+                              json{{"action", ws::ClientAction::kMatchDrawCard}}));
+    const std::optional<json> pending = f.Engine().PendingInput();
+    REQUIRE(pending.has_value());
+    const int64_t grace = pending->value("duration_ms", int64_t{0})
+                          - settings.turn_time_limit_ms;
+    REQUIRE(grace == match::engine::kPromptDrawGracePerCardMs);
+
+    // INFO: the clamp must be the prompt's own duration, not the lobby limit.
+    CHECK(f.timers.last_timeout_ms["turn_1"]
+          == settings.turn_time_limit_ms + grace);
+    CHECK(f.timers.last_timeout_ms["turn_1"] > settings.turn_time_limit_ms);
+}
+
 TEST_CASE("SetTurnTimer: firing the human AFK timer under kWaitUntilTurnEnd hands the turn to "
           "the bot and re-arms without infinite recursion") {
     MatchFixture f;

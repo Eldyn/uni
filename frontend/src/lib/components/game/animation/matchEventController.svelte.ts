@@ -15,6 +15,7 @@ import type { AnimationStep } from "./types";
 import { FLIP_DURATION_S } from "./stepRenderers/flip";
 import { HAND_SCALE_TARGET } from "./scaleTarget";
 import { storeGame, type CardType } from "$stores/game.svelte";
+import { promptDrawGate, PROMPT_DRAW_GRACE_PER_CARD_MS } from "$stores/promptDrawGate.svelte";
 import { CARD_COLOR_MAP } from "$lib/palette";
 import { storeSpectator } from "$stores/spectator.svelte";
 import { storeAnimation } from "$stores/animation.svelte";
@@ -559,17 +560,24 @@ export function createMatchEventBeatController(deps: {
 	}
 
 	function handleDraw(beat: Extract<MatchEventBeat, { kind: "draw" }>): void {
+		// INFO: the cap starts here, when the beat actually begins, and matches
+		//       the server's per-card draw grace rather than a fixed second.
+		promptDrawGate.rearm(beat.seq, beat.count * PROMPT_DRAW_GRACE_PER_CARD_MS);
 		const state = storeGame.state;
-		if (!state || beat.count <= 0) return;
+		if (!state || beat.count <= 0) {
+			promptDrawGate.release(beat.seq);
+			return;
+		}
 
 		// INFO: the draw fx is gated like its board sound, so a hidden tab or a
 		//       fast-forward does not pile the effects up.
 		const skipsFx = document.hidden || deps.cardRegistry.isFastForwarding;
 		if (!skipsFx && beat.player === storeGame.localPlayer?.username) deps.onLocalDraw?.(beat);
 
-		const isLocalDraw = beat.player === resolveLocalUsername(state);
+		const isLocalDraw = storeGame.isPovUsername(beat.player);
 		if (!isLocalDraw) {
 			handleOpponentDraw(beat, state);
+			promptDrawGate.release(beat.seq);
 			return;
 		}
 
@@ -587,7 +595,10 @@ export function createMatchEventBeatController(deps: {
 		// INFO: only the animation seeding needs the drawn identities the
 		//       server withholds from a spectator.
 		const newIds = beat.cardIds;
-		if (newIds.length === 0) return;
+		if (newIds.length === 0) {
+			promptDrawGate.release(beat.seq);
+			return;
+		}
 
 		// INFO: a voluntary playable draw is held for a play/keep decision —
 		//       park it face up on the draw pile instead of flying it into the
@@ -601,6 +612,7 @@ export function createMatchEventBeatController(deps: {
 			parkHeldDrawCard(state, heldId)
 		) {
 			heldPlayDrawnId = heldId;
+			promptDrawGate.release(beat.seq);
 			return;
 		}
 
@@ -689,6 +701,7 @@ export function createMatchEventBeatController(deps: {
 					localDrawFlightIds.delete(String(id));
 				}
 				remainingLocalDraws.clear();
+				promptDrawGate.release(beat.seq);
 			});
 	}
 
@@ -1307,6 +1320,7 @@ export function createMatchEventBeatController(deps: {
 		turnMotionGeneration += 1;
 		lastLanding = Promise.resolve();
 		deps.cardRegistry.flushImmediately();
+		promptDrawGate.releaseAll();
 		storeDirectionRing.settle(playDirection);
 		storeTurnCue.settle();
 		// The camera impulse is board motion too: a settled board must not keep
@@ -1600,6 +1614,9 @@ export function createMatchEventBeatController(deps: {
 	}
 
 	const unsubscribeBeats = deps.subscribeBeats(handle);
+	const unsubscribeAbandoned = deps.cardRegistry.onQueueAbandoned?.(() =>
+		promptDrawGate.releaseAll()
+	);
 	const unsubscribeDesync = deps.subscribeDesync?.(resetPlayLog);
 	const unsubscribeTail = deps.subscribeTail?.((tail) =>
 		// INFO: the tail runs the same bindings as a live event, so a replayed
@@ -1616,8 +1633,10 @@ export function createMatchEventBeatController(deps: {
 	);
 	const dispose = () => {
 		unsubscribeBeats();
+		unsubscribeAbandoned?.();
 		unsubscribeDesync?.();
 		unsubscribeTail?.();
+		promptDrawGate.releaseAll();
 	};
 	return {
 		dispose,

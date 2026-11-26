@@ -86,6 +86,17 @@
 
 namespace match::engine {
 
+// INFO: one client card flight (flip plus move) is about 0.5 s. The prompt
+//       clock grants this much per card drawn in the same action so the draw
+//       animation does not eat into the player's answer time.
+inline constexpr int64_t kPromptDrawGracePerCardMs = 600;
+inline constexpr int64_t kPromptDrawGraceCapMs = 3'000;
+
+/** @brief Grace from the draws of `owner` in one un-drained event batch. */
+int64_t PromptDrawGraceMs(const std::vector<nlohmann::json>& events,
+                          ecs::Entity owner,
+                          const std::string& owner_username);
+
 /**
  * @struct PendingPlayDrawn
  * @brief A playable voluntary draw's play/keep choice.
@@ -496,6 +507,7 @@ private:
         ecs::Entity actor{};                /**< play actor to settle. */
         int64_t deadline_ms = 0;            /**< absolute epoch ms; 0 = unarmed. */
         int64_t duration_ms = 0;            /**< armed clock length. */
+        int64_t draw_grace_ms = 0;          /**< grace captured when parked. */
         /** The play event that started the chain, kept across the answer. */
         std::optional<int64_t> cause_event;
     };

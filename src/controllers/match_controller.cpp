@@ -101,14 +101,20 @@ bool IsAutoActor(const Lobby& lobby, const std::string& username) {
 int64_t ActorTimeLeftMs(const MatchSession& session, int64_t time_limit_ms) {
     const match::engine::MatchInstance& engine = session.Engine();
     int64_t deadline_ms = 0;
+    int64_t ceiling_ms = time_limit_ms;
     if (const std::optional<json> pending = engine.PendingInput()) {
         deadline_ms = pending->value("deadline_ms", int64_t{0});
+        // INFO: a prompt's own duration already carries the draw grace.
+        //       Clamping to the lobby limit would cut the AFK timer back to
+        //       the original deadline and fire during the draw wait.
+        ceiling_ms = std::max<int64_t>(
+            time_limit_ms, pending->value("duration_ms", int64_t{0}));
     } else if (!engine.WindowOpen()) {
         deadline_ms = engine.CurrentTurnDeadlineMs();
     }
     if (deadline_ms == 0) return time_limit_ms;
     const int64_t now_ms = engine.Timers().Turn().Now();
-    return std::clamp<int64_t>(deadline_ms - now_ms, 0, time_limit_ms);
+    return std::clamp<int64_t>(deadline_ms - now_ms, 0, ceiling_ms);
 }
 
 /**
@@ -331,6 +337,9 @@ void MatchController::HandlePlayCard(WsContext context, const json& message) {
  * @brief Handles a host-only Creative control command after authorization.
  */
 void MatchController::HandleDirectorCommand(WsContext context, const json& message) {
+    // INFO: the Director flushes its events before OnTurnStarted. A prompt it
+    //       creates therefore sees an empty draw batch and gets no grace;
+    //       creative-mode scripts do not draw through a human prompt.
     Lobby* active_lobby = lobby_store_.GetLobbyById(context.socket_data->lobby_id);
     if (!active_lobby) {
         return;
