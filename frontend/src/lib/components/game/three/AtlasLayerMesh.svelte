@@ -22,7 +22,11 @@
 		entryWithOverride,
 		type AtlasEntry
 	} from "./cardFaceAtlas";
-	import { CardMaterialHold, cardMaterialParts } from "./cardMaterialStore.svelte";
+	import {
+		CardMaterialHold,
+		cardMaterialParts,
+		fallbackCardMaterial
+	} from "./cardMaterialStore.svelte";
 	import { ensureCardAttributes, writeLayerRect, writeVertexColor } from "./cardPlaneAttributes";
 	import type { FaceOverride } from "$components/game/affliction/overrideChannel";
 
@@ -61,7 +65,7 @@
 	const tint = new Color();
 	const hold = new CardMaterialHold();
 	let geometry = $state<BufferGeometry>();
-	let material = $state.raw<MeshBasicMaterial>();
+	let material = $state.raw<MeshBasicMaterial>(fallbackCardMaterial);
 
 	const resolved = $derived(entryWithOverride(entry, override));
 

@@ -72,7 +72,11 @@ varying vec2 vGlint;
 		writeGlint,
 		writeVertexColor
 	} from "./cardPlaneAttributes";
-	import { CardMaterialHold, cardMaterialParts } from "./cardMaterialStore.svelte";
+	import {
+		CardMaterialHold,
+		cardMaterialParts,
+		fallbackCardMaterial
+	} from "./cardMaterialStore.svelte";
 	import { freezeMatrix } from "./staticMatrix";
 	import type { Card, CardType } from "$stores/game.svelte";
 	import { loadSilhouette } from "./textures";
@@ -680,11 +684,11 @@ varying vec2 vGlint;
 	// its own geometry. A mod shader draws the face instead, so the card holds
 	// no face lease while one is mounted.
 	const faceHold = new CardMaterialHold();
-	let faceMaterial = $state.raw<MeshBasicMaterial>();
+	let faceMaterial = $state.raw<MeshBasicMaterial>(fallbackCardMaterial);
 	$effect(() => {
 		if (shaderMaterial !== undefined) {
 			faceHold.release();
-			faceMaterial = undefined;
+			faceMaterial = fallbackCardMaterial;
 			return;
 		}
 		const texture = atlasTexture;
@@ -732,8 +736,8 @@ varying vec2 vGlint;
 	const rimColor = new Color();
 	const shadowHold = new CardMaterialHold();
 	const rimHold = new CardMaterialHold();
-	let shadowMaterial = $state.raw<MeshBasicMaterial>();
-	let rimMaterial = $state.raw<MeshBasicMaterial>();
+	let shadowMaterial = $state.raw<MeshBasicMaterial>(fallbackCardMaterial);
+	let rimMaterial = $state.raw<MeshBasicMaterial>(fallbackCardMaterial);
 	let shadowGeometry = $state<BufferGeometry>();
 	let rimGeometry = $state<BufferGeometry>();
 
@@ -742,7 +746,7 @@ varying vec2 vGlint;
 		const depthTest = passesDepth;
 		if (!texture) {
 			shadowHold.release();
-			shadowMaterial = undefined;
+			shadowMaterial = fallbackCardMaterial;
 			return;
 		}
 		shadowMaterial = shadowHold.acquire("shadow", cardMaterialParts.shadow(depthTest, texture), {
@@ -767,7 +771,7 @@ varying vec2 vGlint;
 		const highlightSpec = highlight;
 		if (!texture || !highlightSpec) {
 			rimHold.release();
-			rimMaterial = undefined;
+			rimMaterial = fallbackCardMaterial;
 			return;
 		}
 		rimMaterial = rimHold.acquire("rim", cardMaterialParts.rim(texture), {
@@ -797,8 +801,8 @@ varying vec2 vGlint;
 	// variant each, with no per-card colour (art is drawn untinted).
 	const overlayArtHold = new CardMaterialHold();
 	const insetArtHold = new CardMaterialHold();
-	let overlayArtMaterial = $state.raw<MeshBasicMaterial>();
-	let insetArtMaterial = $state.raw<MeshBasicMaterial>();
+	let overlayArtMaterial = $state.raw<MeshBasicMaterial>(fallbackCardMaterial);
+	let insetArtMaterial = $state.raw<MeshBasicMaterial>(fallbackCardMaterial);
 	let overlayArtGeometry = $state<BufferGeometry>();
 	let insetArtGeometry = $state<BufferGeometry>();
 
@@ -823,7 +827,7 @@ varying vec2 vGlint;
 		const depthTest = passesDepth;
 		if (!texture) {
 			overlayArtHold.release();
-			overlayArtMaterial = undefined;
+			overlayArtMaterial = fallbackCardMaterial;
 			return;
 		}
 		overlayArtMaterial = acquireArt(overlayArtHold, texture, transparent, depthTest);
@@ -835,7 +839,7 @@ varying vec2 vGlint;
 		const depthTest = passesDepth;
 		if (!texture) {
 			insetArtHold.release();
-			insetArtMaterial = undefined;
+			insetArtMaterial = fallbackCardMaterial;
 			return;
 		}
 		insetArtMaterial = acquireArt(insetArtHold, texture, transparent, depthTest);

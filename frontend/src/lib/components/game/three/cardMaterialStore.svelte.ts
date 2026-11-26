@@ -84,6 +84,12 @@ const variants = new Map<string, Variant>();
 const identityIds = new WeakMap<object, number>();
 let nextIdentityId = 1;
 
+/** Every mesh holds this until its acquire effect leases a variant, and again
+ *  when the site releases its lease. Three reads `material.visible` in the
+ *  warm-up render that precedes Svelte's effect flush, so a mesh must never
+ *  hold `undefined`. One shared object, never disposed, no map to leak. */
+export const fallbackCardMaterial = new MeshBasicMaterial({ visible: false });
+
 function serialisePart(part: unknown): string {
 	if (part === null || part === undefined) return "-";
 	if (typeof part === "object" || typeof part === "function") {
