@@ -39,7 +39,7 @@
 
 {#each declarations as decl (decl.key)}
 	<Slider
-		id={`deck-setting-${decl.key.replace(":", "-")}`}
+		id={`deck-setting-${decl.key.replace(/[:_]/g, "-")}`}
 		label={textOf(decl.label, decl.key)}
 		value={valueOf(decl.key, decl.default)}
 		min={decl.min ?? decl.default}
