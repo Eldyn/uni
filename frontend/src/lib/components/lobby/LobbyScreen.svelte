@@ -16,6 +16,7 @@
 	import Avatar from "$components/common/Avatar.svelte";
 	import TintedSprite from "$components/common/TintedSprite.svelte";
 	import TextEffects from "$components/common/TextEffects.svelte";
+	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 
 	let isHost = $derived(storeAuth.username === storeLobby.current?.host);
 
@@ -239,378 +240,383 @@
 {/snippet}
 
 <div
-	class="flex h-full w-full flex-col overflow-hidden bg-cover bg-center"
+	class="lobby-screen relative flex h-full w-full flex-col overflow-hidden bg-cover bg-center"
 	style="background-image: url('/assets/bg_full.png'); image-rendering: pixelated;"
 >
-	<!-- Lobby bar: name pinned left, invite code pinned right. Only the phone
+	<ShopBackdrop dim={0.3} />
+	<div data-testid="lobby-content" class="relative z-1 flex h-full w-full flex-col">
+		<!-- Lobby bar: name pinned left, invite code pinned right. Only the phone
 	     (bottom-nav) layout moves the settings/exit controls up into the
 	     TopBar's left cluster instead. -->
-	<header class="lobby-bar shell-topbar-secondary flex-nowrap">
-		<div class="flex min-w-0 flex-1 items-center gap-2">
-			{@render lobbyNameSlot()}
-		</div>
-
-		<div class="ml-auto flex shrink-0 items-center gap-2">
-			<div
-				class="pixel-bordered flex items-center gap-3 px-4 py-2 text-text-h shadow-[var(--elevation-1)] [--pc-fill:var(--bg)] [--pc-border:var(--border)]"
-			>
-				<span
-					class="invite-code font-monogram inline-flex min-w-[7ch] select-all items-center justify-center text-center text-2xl font-bold leading-none text-text-h sm:text-3xl"
-				>
-					<!-- One fixed-width cell per character so the hidden bullets and
-					     the revealed code occupy the exact same chips width — the
-					     glyphs themselves are not the same width in every font. -->
-					{#each Array(6) as _, i}
-						<span class="invite-code-cell">
-							{showInviteCode ? (storeLobby.current?.invite_code?.[i] ?? "") : "•"}
-						</span>
-					{/each}
-				</span>
-				<div class="flex items-center gap-1 border-l border-white/10 pl-2">
-					<button
-						type="button"
-						class="flex items-center leading-none text-text transition-colors hover:text-white"
-						onclick={() => (showInviteCode = !showInviteCode)}
-						title={showInviteCode
-							? m.lobby_hide_code({}, { locale: storeI18n.locale })
-							: m.lobby_show_code({}, { locale: storeI18n.locale })}
-						aria-label={showInviteCode
-							? m.lobby_hide_code({}, { locale: storeI18n.locale })
-							: m.lobby_show_code({}, { locale: storeI18n.locale })}
-					>
-						<i
-							class="pia {showInviteCode
-								? 'pixelart-icons-font-eye'
-								: 'pixelart-icons-font-eye-off'} text-lg"
-						></i>
-					</button>
-					<button
-						type="button"
-						class="flex items-center leading-none text-text transition-colors hover:text-white"
-						onclick={copyInviteLink}
-						title={m.lobby_share_link_tooltip({}, { locale: storeI18n.locale })}
-						aria-label={m.lobby_share_link_tooltip({}, { locale: storeI18n.locale })}
-					>
-						<i class="pia pixelart-icons-font-share text-lg"></i>
-					</button>
-				</div>
+		<header class="lobby-bar shell-topbar-secondary flex-nowrap">
+			<div class="flex min-w-0 flex-1 items-center gap-2">
+				{@render lobbyNameSlot()}
 			</div>
 
-			<div class="lobby-secondary-actions">
-				<button
-					class="btn pixel-corners flex h-11 w-11 items-center justify-center p-0"
-					onclick={() => (settingsOpen = true)}
-					title={m.lobby_settings_tooltip({}, { locale: storeI18n.locale })}
-					aria-label={m.lobby_settings_tooltip({}, { locale: storeI18n.locale })}
+			<div class="ml-auto flex shrink-0 items-center gap-2">
+				<div
+					class="pixel-bordered flex items-center gap-3 px-4 py-2 text-text-h shadow-[var(--elevation-1)] [--pc-fill:var(--bg)] [--pc-border:var(--border)]"
 				>
-					<i class="pia pixelart-icons-font-settings-2 text-lg"></i>
-				</button>
+					<span
+						class="invite-code font-monogram inline-flex min-w-[7ch] select-all items-center justify-center text-center text-2xl font-bold leading-none text-text-h sm:text-3xl"
+					>
+						<!-- One fixed-width cell per character so the hidden bullets and
+					     the revealed code occupy the exact same chips width — the
+					     glyphs themselves are not the same width in every font. -->
+						{#each Array(6) as _, i}
+							<span class="invite-code-cell">
+								{showInviteCode ? (storeLobby.current?.invite_code?.[i] ?? "") : "•"}
+							</span>
+						{/each}
+					</span>
+					<div class="flex items-center gap-1 border-l border-white/10 pl-2">
+						<button
+							type="button"
+							class="flex items-center leading-none text-text transition-colors hover:text-white"
+							onclick={() => (showInviteCode = !showInviteCode)}
+							title={showInviteCode
+								? m.lobby_hide_code({}, { locale: storeI18n.locale })
+								: m.lobby_show_code({}, { locale: storeI18n.locale })}
+							aria-label={showInviteCode
+								? m.lobby_hide_code({}, { locale: storeI18n.locale })
+								: m.lobby_show_code({}, { locale: storeI18n.locale })}
+						>
+							<i
+								class="pia {showInviteCode
+									? 'pixelart-icons-font-eye'
+									: 'pixelart-icons-font-eye-off'} text-lg"
+							></i>
+						</button>
+						<button
+							type="button"
+							class="flex items-center leading-none text-text transition-colors hover:text-white"
+							onclick={copyInviteLink}
+							title={m.lobby_share_link_tooltip({}, { locale: storeI18n.locale })}
+							aria-label={m.lobby_share_link_tooltip({}, { locale: storeI18n.locale })}
+						>
+							<i class="pia pixelart-icons-font-share text-lg"></i>
+						</button>
+					</div>
+				</div>
 
-				<!-- Leaving is a normal lobby action, not a destructive one worth a
+				<div class="lobby-secondary-actions">
+					<button
+						class="btn pixel-corners flex h-11 w-11 items-center justify-center p-0"
+						onclick={() => (settingsOpen = true)}
+						title={m.lobby_settings_tooltip({}, { locale: storeI18n.locale })}
+						aria-label={m.lobby_settings_tooltip({}, { locale: storeI18n.locale })}
+					>
+						<i class="pia pixelart-icons-font-settings-2 text-lg"></i>
+					</button>
+
+					<!-- Leaving is a normal lobby action, not a destructive one worth a
 				     "danger zone" — it's a plain button right here rather than
 				     buried in Settings' danger section (see SettingsSections). Still
 				     styled as a danger action (red, logout icon) since it does end
 				     the member's presence in the lobby immediately. -->
-				<button
-					class="btn-danger pixel-corners flex h-11 w-11 items-center justify-center p-0"
-					onclick={() => storeLobby.leave()}
-					title={m.lobby_exit_tooltip({}, { locale: storeI18n.locale })}
-					aria-label={m.lobby_exit_tooltip({}, { locale: storeI18n.locale })}
-				>
-					<i class="pia pixelart-icons-font-logout text-lg"></i>
-				</button>
+					<button
+						class="btn-danger pixel-corners flex h-11 w-11 items-center justify-center p-0"
+						onclick={() => storeLobby.leave()}
+						title={m.lobby_exit_tooltip({}, { locale: storeI18n.locale })}
+						aria-label={m.lobby_exit_tooltip({}, { locale: storeI18n.locale })}
+					>
+						<i class="pia pixelart-icons-font-logout text-lg"></i>
+					</button>
+				</div>
 			</div>
-		</div>
-	</header>
+		</header>
 
-	<!-- Table: dealt seats, sized to fit the remaining box ------------------- -->
-	<div
-		class="scrollbar-accent flex min-h-0 flex-1 justify-center overflow-y-auto"
-		bind:clientWidth={seatBoxWidth}
-		bind:clientHeight={seatBoxHeight}
-	>
-		<div class="flex min-h-full w-full items-center justify-center px-3 py-4 sm:px-6">
-			<ul
-				class="hand grid list-none justify-center p-0"
-				class:fan={tableSeats <= 4}
-				style="grid-template-columns: repeat({seatLayout.cols}, {seatLayout.cardWidth}px); gap: {SEAT_GAP}px; --card-w: {seatLayout.cardWidth}px;"
-			>
-				{#each storeLobby.current?.members ?? [] as member, i (member.username)}
-					{@const color = member.is_bot ? "var(--blackCard)" : SEAT_COLORS[i % SEAT_COLORS.length]}
-					{@const isSelf = member.username === storeAuth.username && !member.is_bot}
-					{@const interactive = isSelf || (isHost && !member.is_host && !member.is_bot)}
-					<!-- svelte-ignore a11y_no_noninteractive_tabindex -- seat stays an <li> for
+		<!-- Table: dealt seats, sized to fit the remaining box ------------------- -->
+		<div
+			class="scrollbar-accent flex min-h-0 flex-1 justify-center overflow-y-auto"
+			bind:clientWidth={seatBoxWidth}
+			bind:clientHeight={seatBoxHeight}
+		>
+			<div class="flex min-h-full w-full items-center justify-center px-3 py-4 sm:px-6">
+				<ul
+					class="hand grid list-none justify-center p-0"
+					class:fan={tableSeats <= 4}
+					style="grid-template-columns: repeat({seatLayout.cols}, {seatLayout.cardWidth}px); gap: {SEAT_GAP}px; --card-w: {seatLayout.cardWidth}px;"
+				>
+					{#each storeLobby.current?.members ?? [] as member, i (member.username)}
+						{@const color = member.is_bot
+							? "var(--blackCard)"
+							: SEAT_COLORS[i % SEAT_COLORS.length]}
+						{@const isSelf = member.username === storeAuth.username && !member.is_bot}
+						{@const interactive = isSelf || (isHost && !member.is_host && !member.is_bot)}
+						<!-- svelte-ignore a11y_no_noninteractive_tabindex -- seat stays an <li> for
 						list semantics but is host-interactive (kick/promote) when tabindex is set,
 						and self-interactive (ready toggle) for the local player's own seat -->
-					<li
-						class="seat-item group relative flex flex-col items-center"
-						animate:flip={{ duration: storeAnimation.enabled ? 200 : 0 }}
-						class:cursor-context-menu={isHost && !member.is_host && !member.is_bot}
-						class:cursor-pointer={isSelf}
-						role={interactive ? "button" : undefined}
-						tabindex={interactive ? 0 : undefined}
-						aria-pressed={isSelf ? member.is_ready : undefined}
-						onpointerdown={(e) => (pointerKind = e.pointerType)}
-						oncontextmenu={(e) => handleSeatMenu(member, e)}
-						onclick={(e) => {
-							if (pointerKind === "touch") handleSeatMenu(member, e);
-							if (isSelf) storeLobby.toggleReady();
-						}}
-						onkeydown={(e) => {
-							if (e.key === "Enter" || e.key === " ") {
-								handleSeatMenu(member, e);
+						<li
+							class="seat-item group relative flex flex-col items-center"
+							animate:flip={{ duration: storeAnimation.enabled ? 200 : 0 }}
+							class:cursor-context-menu={isHost && !member.is_host && !member.is_bot}
+							class:cursor-pointer={isSelf}
+							role={interactive ? "button" : undefined}
+							tabindex={interactive ? 0 : undefined}
+							aria-pressed={isSelf ? member.is_ready : undefined}
+							onpointerdown={(e) => (pointerKind = e.pointerType)}
+							oncontextmenu={(e) => handleSeatMenu(member, e)}
+							onclick={(e) => {
+								if (pointerKind === "touch") handleSeatMenu(member, e);
 								if (isSelf) storeLobby.toggleReady();
-							}
-						}}
-					>
-						<div
-							class="seat-card relative w-full overflow-hidden rounded-[0.8em] shadow-[var(--elevation-1)]"
-							style="aspect-ratio: 1 / 1.5357; --card-color: {color};"
+							}}
+							onkeydown={(e) => {
+								if (e.key === "Enter" || e.key === " ") {
+									handleSeatMenu(member, e);
+									if (isSelf) storeLobby.toggleReady();
+								}
+							}}
 						>
-							<img
-								src="/assets/cards/background.png"
-								alt=""
-								class="absolute inset-0 h-full w-full object-fill"
-							/>
+							<div
+								class="seat-card relative w-full overflow-hidden rounded-[0.8em] shadow-[var(--elevation-1)]"
+								style="aspect-ratio: 1 / 1.5357; --card-color: {color};"
+							>
+								<img
+									src="/assets/cards/background.png"
+									alt=""
+									class="absolute inset-0 h-full w-full object-fill"
+								/>
 
-							<div class="absolute inset-[14%]">
-								<Avatar loadout={member.loadout} bot={member.is_bot} size={96} />
+								<div class="absolute inset-[14%]">
+									<Avatar loadout={member.loadout} bot={member.is_bot} size={96} />
 
-								<!-- Deco layer: sits on the seat's face art, sized to match it
+									<!-- Deco layer: sits on the seat's face art, sized to match it
 								     exactly. Host's crown lives here so future cosmetics can
 								     stack the same way. -->
-								{#if member.is_host}
-									<img
-										src="/assets/crown_host.gif"
-										alt={m.lobby_host_badge_alt({}, { locale: storeI18n.locale })}
-										class="pointer-events-none absolute inset-0 h-full w-full object-contain"
-									/>
-								{/if}
-							</div>
-							<div class="pointer-events-none absolute inset-0">
-								<TintedSprite src="/assets/cards/border.png" {color} fit="100% 100%" />
-							</div>
+									{#if member.is_host}
+										<img
+											src="/assets/crown_host.gif"
+											alt={m.lobby_host_badge_alt({}, { locale: storeI18n.locale })}
+											class="pointer-events-none absolute inset-0 h-full w-full object-contain"
+										/>
+									{/if}
+								</div>
+								<div class="pointer-events-none absolute inset-0">
+									<TintedSprite src="/assets/cards/border.png" {color} fit="100% 100%" />
+								</div>
 
-							{#if member.is_bot}
-								{#if isHost}
-									<button
-										class="seat-badge text-danger transition-transform hover:scale-110"
-										style="font-size: {botBadgeFontSize}"
-										title={m.lobby_kick({}, { locale: storeI18n.locale })}
-										aria-label={m.lobby_kick({}, { locale: storeI18n.locale })}
-										onclick={(e) => {
-											e.stopPropagation();
-											handleRemoveBot(member.username);
-										}}
-									>
-										<i class="pia pixelart-icons-font-close leading-none"></i>
-									</button>
-								{:else}
-									<span class="seat-badge text-text" style="font-size: {botBadgeFontSize}">
-										<i class="pia pixelart-icons-font-robot leading-none"></i>
-									</span>
-								{/if}
-							{:else if isSelf}
-								<button
-									class="seat-badge {member.is_ready ? 'text-success' : 'text-gold'}"
-									style="font-size: {badgeFontSize}"
-									aria-pressed={member.is_ready}
-									title={member.is_ready
-										? m.lobby_ready_confirmed({}, { locale: storeI18n.locale })
-										: m.lobby_ready_prompt({}, { locale: storeI18n.locale })}
-									aria-label={member.is_ready
-										? m.lobby_ready_confirmed({}, { locale: storeI18n.locale })
-										: m.lobby_ready_prompt({}, { locale: storeI18n.locale })}
-									onclick={(e) => {
-										e.stopPropagation();
-										storeLobby.toggleReady();
-									}}
-								>
-									<i
-										class="pia {member.is_ready
-											? 'pixelart-icons-font-check'
-											: 'pixelart-icons-font-clock'} leading-none"
-									></i>
-								</button>
-							{:else}
-								<span
-									class="seat-badge {member.is_ready ? 'text-success' : 'text-gold'}"
-									style="font-size: {badgeFontSize}"
-									title={member.is_ready
-										? m.lobby_ready_status({}, { locale: storeI18n.locale })
-										: m.lobby_waiting({}, { locale: storeI18n.locale })}
-									aria-label={member.is_ready
-										? m.lobby_ready_status({}, { locale: storeI18n.locale })
-										: m.lobby_waiting({}, { locale: storeI18n.locale })}
-								>
-									<i
-										class="pia {member.is_ready
-											? 'pixelart-icons-font-check'
-											: 'pixelart-icons-font-clock'} leading-none"
-									></i>
-								</span>
-							{/if}
-
-							{#if activeMenu === member.username}
-								<div class="seat-menu">
-									<button
-										class="seat-menu__item seat-menu__item--promote"
-										onclick={() => {
-											storeLobby.promote(member.username);
-											activeMenu = null;
-										}}
-									>
-										<i class="pia pixelart-icons-font-crown" aria-hidden="true"></i>
-										<span>{m.lobby_promote({}, { locale: storeI18n.locale })}</span>
-									</button>
-									<button
-										class="seat-menu__item seat-menu__item--kick"
-										onclick={() => {
-											storeLobby.kick(member.username);
-											activeMenu = null;
-										}}
-									>
-										<i class="pia pixelart-icons-font-close" aria-hidden="true"></i>
-										<span>{m.lobby_kick({}, { locale: storeI18n.locale })}</span>
-									</button>
-									{#if isFriend(member.username)}
+								{#if member.is_bot}
+									{#if isHost}
 										<button
-											class="seat-menu__item seat-menu__item--message"
-											onclick={() => openMessage(member.username)}
+											class="seat-badge text-danger transition-transform hover:scale-110"
+											style="font-size: {botBadgeFontSize}"
+											title={m.lobby_kick({}, { locale: storeI18n.locale })}
+											aria-label={m.lobby_kick({}, { locale: storeI18n.locale })}
+											onclick={(e) => {
+												e.stopPropagation();
+												handleRemoveBot(member.username);
+											}}
 										>
-											<i class="pia pixelart-icons-font-message" aria-hidden="true"></i>
-											<span>{m.lobby_message({}, { locale: storeI18n.locale })}</span>
+											<i class="pia pixelart-icons-font-close leading-none"></i>
 										</button>
 									{:else}
+										<span class="seat-badge text-text" style="font-size: {botBadgeFontSize}">
+											<i class="pia pixelart-icons-font-robot leading-none"></i>
+										</span>
+									{/if}
+								{:else if isSelf}
+									<button
+										class="seat-badge {member.is_ready ? 'text-success' : 'text-gold'}"
+										style="font-size: {badgeFontSize}"
+										aria-pressed={member.is_ready}
+										title={member.is_ready
+											? m.lobby_ready_confirmed({}, { locale: storeI18n.locale })
+											: m.lobby_ready_prompt({}, { locale: storeI18n.locale })}
+										aria-label={member.is_ready
+											? m.lobby_ready_confirmed({}, { locale: storeI18n.locale })
+											: m.lobby_ready_prompt({}, { locale: storeI18n.locale })}
+										onclick={(e) => {
+											e.stopPropagation();
+											storeLobby.toggleReady();
+										}}
+									>
+										<i
+											class="pia {member.is_ready
+												? 'pixelart-icons-font-check'
+												: 'pixelart-icons-font-clock'} leading-none"
+										></i>
+									</button>
+								{:else}
+									<span
+										class="seat-badge {member.is_ready ? 'text-success' : 'text-gold'}"
+										style="font-size: {badgeFontSize}"
+										title={member.is_ready
+											? m.lobby_ready_status({}, { locale: storeI18n.locale })
+											: m.lobby_waiting({}, { locale: storeI18n.locale })}
+										aria-label={member.is_ready
+											? m.lobby_ready_status({}, { locale: storeI18n.locale })
+											: m.lobby_waiting({}, { locale: storeI18n.locale })}
+									>
+										<i
+											class="pia {member.is_ready
+												? 'pixelart-icons-font-check'
+												: 'pixelart-icons-font-clock'} leading-none"
+										></i>
+									</span>
+								{/if}
+
+								{#if activeMenu === member.username}
+									<div class="seat-menu">
 										<button
-											class="seat-menu__item seat-menu__item--add-friend"
+											class="seat-menu__item seat-menu__item--promote"
 											onclick={() => {
-												void chatStore.requestFriend(member.username);
+												storeLobby.promote(member.username);
 												activeMenu = null;
 											}}
 										>
-											<i class="pia pixelart-icons-font-user-plus" aria-hidden="true"></i>
-											<span>{m.lobby_add_friend({}, { locale: storeI18n.locale })}</span>
+											<i class="pia pixelart-icons-font-crown" aria-hidden="true"></i>
+											<span>{m.lobby_promote({}, { locale: storeI18n.locale })}</span>
 										</button>
-									{/if}
-								</div>
-							{/if}
-						</div>
-
-						<p
-							class="mt-4 w-full truncate text-center font-tiny text-[10px] uppercase text-white sm:text-xs"
-						>
-							<span class="truncate">{member.username}</span>
-						</p>
-					</li>
-				{/each}
-
-				{#each Array(emptySeats) as _, idx}
-					{@const seatIndex = (storeLobby.current?.members.length ?? 0) + idx}
-					{@const color = SEAT_COLORS[seatIndex % SEAT_COLORS.length]}
-					<li class="seat-item relative flex flex-col items-center">
-						<div
-							class="seat-card relative w-full"
-							style="aspect-ratio: 1 / 1.5357; --card-color: {color};"
-						>
-							{#if isHost}
-								<button
-									type="button"
-									class="seat-empty group/empty absolute inset-0 h-full w-full cursor-pointer overflow-hidden rounded-[0.8em] border-none p-0 shadow-[var(--elevation-1)] disabled:cursor-not-allowed"
-									style="filter: grayscale(0.55) brightness(0.85);"
-									disabled={isBotPending ||
-										(storeLobby.current?.members.length ?? 0) >=
-											(storeLobby.current?.settings.max_players ?? 4)}
-									onclick={handleAddBot}
-									title={m.lobby_add_bot({}, { locale: storeI18n.locale })}
-									aria-label={m.lobby_add_bot({}, { locale: storeI18n.locale })}
-									use:syncPulse
-								>
-									<img
-										src="/assets/cards/background.png"
-										alt=""
-										class="absolute inset-0 h-full w-full object-fill"
-									/>
-									<div class="pointer-events-none absolute inset-0">
-										<TintedSprite src="/assets/cards/border.png" {color} fit="100% 100%" />
-									</div>
-									<span class="absolute inset-0 z-10 flex items-center justify-center">
-										<span
-											class="seat-plus transition-transform group-hover/empty:scale-110"
-											style="font-size: {plusFontSize}"
-											aria-hidden="true">+</span
+										<button
+											class="seat-menu__item seat-menu__item--kick"
+											onclick={() => {
+												storeLobby.kick(member.username);
+												activeMenu = null;
+											}}
 										>
-									</span>
-								</button>
-							{:else}
-								<div
-									class="seat-empty absolute inset-0 overflow-hidden rounded-[0.8em] shadow-[var(--elevation-1)]"
-									style="filter: grayscale(0.55) brightness(0.85);"
-									use:syncPulse
-								>
-									<img
-										src="/assets/cards/background.png"
-										alt=""
-										class="absolute inset-0 h-full w-full object-fill"
-									/>
-									<div class="pointer-events-none absolute inset-0">
-										<TintedSprite src="/assets/cards/border.png" {color} fit="100% 100%" />
+											<i class="pia pixelart-icons-font-close" aria-hidden="true"></i>
+											<span>{m.lobby_kick({}, { locale: storeI18n.locale })}</span>
+										</button>
+										{#if isFriend(member.username)}
+											<button
+												class="seat-menu__item seat-menu__item--message"
+												onclick={() => openMessage(member.username)}
+											>
+												<i class="pia pixelart-icons-font-message" aria-hidden="true"></i>
+												<span>{m.lobby_message({}, { locale: storeI18n.locale })}</span>
+											</button>
+										{:else}
+											<button
+												class="seat-menu__item seat-menu__item--add-friend"
+												onclick={() => {
+													void chatStore.requestFriend(member.username);
+													activeMenu = null;
+												}}
+											>
+												<i class="pia pixelart-icons-font-user-plus" aria-hidden="true"></i>
+												<span>{m.lobby_add_friend({}, { locale: storeI18n.locale })}</span>
+											</button>
+										{/if}
 									</div>
-								</div>
-							{/if}
-						</div>
-						<p
-							class="mt-4 w-full truncate text-center font-tiny text-[10px] uppercase text-white/70 sm:text-xs"
-						>
-							{m.lobby_waiting({}, { locale: storeI18n.locale })}
-						</p>
-					</li>
-				{/each}
-			</ul>
-		</div>
-	</div>
+								{/if}
+							</div>
 
-	<!-- Pinned action bar: never scrolls, so START is always reachable. No bar
+							<p
+								class="mt-4 w-full truncate text-center font-tiny text-[10px] uppercase text-white sm:text-xs"
+							>
+								<span class="truncate">{member.username}</span>
+							</p>
+						</li>
+					{/each}
+
+					{#each Array(emptySeats) as _, idx}
+						{@const seatIndex = (storeLobby.current?.members.length ?? 0) + idx}
+						{@const color = SEAT_COLORS[seatIndex % SEAT_COLORS.length]}
+						<li class="seat-item relative flex flex-col items-center">
+							<div
+								class="seat-card relative w-full"
+								style="aspect-ratio: 1 / 1.5357; --card-color: {color};"
+							>
+								{#if isHost}
+									<button
+										type="button"
+										class="seat-empty group/empty absolute inset-0 h-full w-full cursor-pointer overflow-hidden rounded-[0.8em] border-none p-0 shadow-[var(--elevation-1)] disabled:cursor-not-allowed"
+										style="filter: grayscale(0.55) brightness(0.85);"
+										disabled={isBotPending ||
+											(storeLobby.current?.members.length ?? 0) >=
+												(storeLobby.current?.settings.max_players ?? 4)}
+										onclick={handleAddBot}
+										title={m.lobby_add_bot({}, { locale: storeI18n.locale })}
+										aria-label={m.lobby_add_bot({}, { locale: storeI18n.locale })}
+										use:syncPulse
+									>
+										<img
+											src="/assets/cards/background.png"
+											alt=""
+											class="absolute inset-0 h-full w-full object-fill"
+										/>
+										<div class="pointer-events-none absolute inset-0">
+											<TintedSprite src="/assets/cards/border.png" {color} fit="100% 100%" />
+										</div>
+										<span class="absolute inset-0 z-10 flex items-center justify-center">
+											<span
+												class="seat-plus transition-transform group-hover/empty:scale-110"
+												style="font-size: {plusFontSize}"
+												aria-hidden="true">+</span
+											>
+										</span>
+									</button>
+								{:else}
+									<div
+										class="seat-empty absolute inset-0 overflow-hidden rounded-[0.8em] shadow-[var(--elevation-1)]"
+										style="filter: grayscale(0.55) brightness(0.85);"
+										use:syncPulse
+									>
+										<img
+											src="/assets/cards/background.png"
+											alt=""
+											class="absolute inset-0 h-full w-full object-fill"
+										/>
+										<div class="pointer-events-none absolute inset-0">
+											<TintedSprite src="/assets/cards/border.png" {color} fit="100% 100%" />
+										</div>
+									</div>
+								{/if}
+							</div>
+							<p
+								class="mt-4 w-full truncate text-center font-tiny text-[10px] uppercase text-white/70 sm:text-xs"
+							>
+								{m.lobby_waiting({}, { locale: storeI18n.locale })}
+							</p>
+						</li>
+					{/each}
+				</ul>
+			</div>
+		</div>
+
+		<!-- Pinned action bar: never scrolls, so START is always reachable. No bar
 	     chrome so it reads as breathing over the felt. A 1fr/auto/1fr grid keeps
 	     START dead centre while the ready readout gets its own cell, so the two
 	     can never overlap on narrow screens (the readout truncates instead). -->
-	<footer class="lobby-actionbar grid shrink-0 grid-cols-[1fr_auto_1fr] items-center px-4 py-3">
-		<div class="flex min-w-0 items-center gap-2 font-tiny text-xs text-white/85 sm:text-sm">
-			<i class="pia pixelart-icons-font-check shrink-0 opacity-70" aria-hidden="true"></i>
-			<span class="truncate"
-				>{m.lobby_ready_status({}, { locale: storeI18n.locale })}
-				{readyCount}/{memberCount}</span
-			>
-		</div>
+		<footer class="lobby-actionbar grid shrink-0 grid-cols-[1fr_auto_1fr] items-center px-4 py-3">
+			<div class="flex min-w-0 items-center gap-2 font-tiny text-xs text-white/85 sm:text-sm">
+				<i class="pia pixelart-icons-font-check shrink-0 opacity-70" aria-hidden="true"></i>
+				<span class="truncate"
+					>{m.lobby_ready_status({}, { locale: storeI18n.locale })}
+					{readyCount}/{memberCount}</span
+				>
+			</div>
 
-		<div class="flex flex-col items-center">
-			<button
-				class="start-button flex items-center justify-center border-none bg-transparent p-0"
-				onclick={() => storeLobby.startMatch()}
-				disabled={!isHost || !storeLobby.startEligibility.canStart || storeLobby.isLoadingStart}
-				aria-describedby="start-eligibility-reason"
-			>
-				<span class="start-label flex items-center justify-center">
-					<TextEffects
-						text={m.lobby_start_button({}, { locale: storeI18n.locale })}
-						effect="undulate"
-						class="start-letters"
-						font="var(--heading)"
-						amplitude={14}
-						speed={1.8}
-						frequency={0.15}
-					/>
-				</span>
-			</button>
-			{#if storeLobby.startEligibility.reason}
-				<p id="start-eligibility-reason" class="sr-only">
-					{storeLobby.startEligibility.reason}
-				</p>
-			{/if}
-		</div>
+			<div class="flex flex-col items-center">
+				<button
+					class="start-button flex items-center justify-center border-none bg-transparent p-0"
+					onclick={() => storeLobby.startMatch()}
+					disabled={!isHost || !storeLobby.startEligibility.canStart || storeLobby.isLoadingStart}
+					aria-describedby="start-eligibility-reason"
+				>
+					<span class="start-label flex items-center justify-center">
+						<TextEffects
+							text={m.lobby_start_button({}, { locale: storeI18n.locale })}
+							effect="undulate"
+							class="start-letters"
+							font="var(--heading)"
+							amplitude={14}
+							speed={1.8}
+							frequency={0.15}
+						/>
+					</span>
+				</button>
+				{#if storeLobby.startEligibility.reason}
+					<p id="start-eligibility-reason" class="sr-only">
+						{storeLobby.startEligibility.reason}
+					</p>
+				{/if}
+			</div>
 
-		<div aria-hidden="true"></div>
-	</footer>
+			<div aria-hidden="true"></div>
+		</footer>
+	</div>
 </div>
 
 {#if settingsOpen}
@@ -630,6 +636,12 @@
 {/if}
 
 <style>
+	/* Without WebGL2 the backdrop paints the flat palette over the host; hide
+	   it there so the static image stays the lobby's fallback. */
+	.lobby-screen :global(.shop-backdrop[data-webgl="false"]) {
+		display: none;
+	}
+
 	.start-button:disabled {
 		cursor: not-allowed;
 	}
