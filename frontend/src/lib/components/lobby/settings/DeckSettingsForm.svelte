@@ -1,8 +1,10 @@
 <script lang="ts">
 	import Slider from "./Slider.svelte";
 	import { storeDeckCatalog } from "$stores/deckCatalog.svelte";
+	import { storeI18n } from "$stores/i18n.svelte";
 	import { storeLobby } from "$stores/lobby.svelte";
 	import { storeModTexts } from "$stores/modTexts.svelte";
+	import * as m from "$lib/paraglide/messages.js";
 
 	/** Whether the viewer may edit; a guest or joiner sees the values only. */
 	let { disabled = false }: { disabled?: boolean } = $props();
@@ -37,6 +39,11 @@
 	}
 </script>
 
+{#if !storeLobby.current?.settings.deck?.id}
+	<p class="deck-settings-hint">
+		{m.lobby_settings_deck_settings_hint({}, { locale: storeI18n.locale })}
+	</p>
+{/if}
 {#each declarations as decl (decl.key)}
 	<Slider
 		id={`deck-setting-${decl.key.replace(/[:_]/g, "-")}`}
@@ -50,3 +57,11 @@
 		oncommit={(v) => commit(decl.key, v)}
 	/>
 {/each}
+
+<style>
+	.deck-settings-hint {
+		margin: 0;
+		font-size: 13px;
+		color: var(--text);
+	}
+</style>

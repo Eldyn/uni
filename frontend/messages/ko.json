@@ -140,6 +140,7 @@
 	"lobby_settings_section_bots": "봇",
 	"lobby_settings_section_custom": "사용자 지정 규칙",
 	"lobby_settings_section_deck": "덱",
+	"lobby_settings_deck_settings_hint": "설정을 편집하려면 덱을 선택하세요.",
 	"lobby_settings_public_lobby": "공개 로비",
 	"lobby_settings_ranked": "랭크 매치",
 	"lobby_settings_ranked_desc": "플레이어 요건이 충족되면 경기 결과를 순위표에 기록합니다.",

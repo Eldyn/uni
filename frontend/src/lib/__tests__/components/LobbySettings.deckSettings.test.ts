@@ -1,25 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render } from "@testing-library/svelte";
+import { render, screen } from "@testing-library/svelte";
+import { flushSync } from "svelte";
 
-const { updateSettings, rules, decks, auth, lobby } = vi.hoisted(() => ({
+const { updateSettings, rules, auth, lobby } = vi.hoisted(() => ({
 	updateSettings: vi.fn().mockResolvedValue({ ok: true }),
 	rules: [] as Array<{ id: string; label: string; description: string }>,
-	decks: [] as Array<{
-		id: string;
-		name: string;
-		namespace: string;
-		mods: string[];
-		setting_decls: Array<{
-			key: string;
-			mod: string;
-			label: string;
-			unit: string;
-			step: number;
-			default: number;
-			min: number;
-			max: number;
-		}>;
-	}>,
 	auth: { username: "eldyn" },
 	lobby: {
 		host: "eldyn",
@@ -45,14 +30,13 @@ const { updateSettings, rules, decks, auth, lobby } = vi.hoisted(() => ({
 				mods: ["uni"],
 				cards: { "uni:wild": 4 },
 				settings: { "uni:starting_cards": 9 }
-			}
+			} as unknown
 		}
 	}
 }));
 
 vi.mock("$stores/auth.svelte", () => ({ storeAuth: auth }));
 vi.mock("$stores/catalog.svelte", () => ({ storeCatalog: { ensureLoaded: vi.fn(), rules } }));
-vi.mock("$stores/deckCatalog.svelte", () => ({ storeDeckCatalog: { fetchDecks: vi.fn(), decks } }));
 vi.mock("$stores/lobby.svelte", () => ({
 	BotTakeoverMode: { PlayInstantly: 0, WaitUntilTurnEnd: 1 },
 	storeLobby: { current: lobby, updateSettings }
@@ -65,6 +49,7 @@ vi.mock("$stores/modTexts.svelte", () => ({
 	}
 }));
 
+import { storeDeckCatalog } from "$stores/deckCatalog.svelte";
 import LobbySettings from "$components/lobby/LobbySettings.svelte";
 
 const DECL = {
@@ -78,28 +63,34 @@ const DECL = {
 	max: 20
 };
 
+const CLASSIC = {
+	id: "classic",
+	name: "Classic",
+	namespace: "uni",
+	mods: ["uni"],
+	setting_decls: [{ ...DECL }]
+};
+
+function selectedDeck(id: string, namespace: string, settings: Record<string, number> = {}) {
+	return {
+		id,
+		name: id,
+		namespace,
+		mods: [namespace],
+		cards: { [`${namespace}:wild`]: 4 },
+		settings
+	};
+}
+
 describe("LobbySettings deck settings", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		vi.spyOn(storeDeckCatalog, "fetchDecks").mockResolvedValue(undefined);
+		storeDeckCatalog.decks = [{ ...CLASSIC, setting_decls: [{ ...DECL }] }];
 		auth.username = "eldyn";
 		rules.length = 0;
-		decks.length = 0;
-		decks.push({
-			id: "classic",
-			name: "Classic",
-			namespace: "uni",
-			mods: ["uni"],
-			setting_decls: [{ ...DECL }]
-		});
 		lobby.host = "eldyn";
-		lobby.settings.deck = {
-			id: "classic",
-			name: "Classic",
-			namespace: "uni",
-			mods: ["uni"],
-			cards: { "uni:wild": 4 },
-			settings: { "uni:starting_cards": 9 }
-		};
+		lobby.settings.deck = selectedDeck("classic", "uni", { "uni:starting_cards": 9 });
 	});
 
 	it("shows the mod-declared starting-hand slider to a host with a uni deck", () => {
@@ -118,8 +109,35 @@ describe("LobbySettings deck settings", () => {
 	});
 
 	it("hides the slider when no catalogue declaration is available", () => {
-		decks[0].setting_decls = [];
+		storeDeckCatalog.decks = [{ ...CLASSIC, setting_decls: [] }];
 		const { container } = render(LobbySettings);
 		expect(container.querySelector("#deck-setting-uni-starting-cards")).toBeNull();
+	});
+
+	it("asks for a deck instead of offering unused settings", () => {
+		lobby.settings.deck = {};
+		const { container } = render(LobbySettings);
+		expect(container.querySelector("#deck-setting-uni-starting-cards")).toBeNull();
+		expect(screen.getByText("Pick a deck to edit its settings.")).toBeTruthy();
+		expect(updateSettings).not.toHaveBeenCalled();
+	});
+
+	it("does not show the starting-hand slider for a selected non-uni deck", () => {
+		storeDeckCatalog.decks = [
+			{ ...CLASSIC, setting_decls: [{ ...DECL }] },
+			{ id: "party", name: "Party", namespace: "party", mods: ["party"], setting_decls: [] }
+		];
+		lobby.settings.deck = selectedDeck("party", "party");
+		const { container } = render(LobbySettings);
+		expect(container.querySelector("#deck-setting-uni-starting-cards")).toBeNull();
+	});
+
+	it("recovers the slider when the catalogue loads after the deck selection", () => {
+		storeDeckCatalog.decks = [];
+		const { container } = render(LobbySettings);
+		expect(container.querySelector("#deck-setting-uni-starting-cards")).toBeNull();
+		storeDeckCatalog.decks = [{ ...CLASSIC, setting_decls: [{ ...DECL }] }];
+		flushSync();
+		expect(container.querySelector("#deck-setting-uni-starting-cards")).not.toBeNull();
 	});
 });
