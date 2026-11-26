@@ -23,6 +23,7 @@
 	import {
 		disableFlushProbe,
 		enableFlushProbeDev,
+		flushProbeBuildAllowed,
 		flushProbeEnabled,
 		flushProbeSnapshot,
 		setQueueInput,
@@ -208,7 +209,7 @@
 	//       console. Unmount stops a probe this board started, so the report
 	//       interval cannot outlive the route.
 	$effect(() => {
-		if (!import.meta.env.DEV) return;
+		if (!flushProbeBuildAllowed()) return;
 		let startedHere = false;
 		const hook = {
 			enable: () => {

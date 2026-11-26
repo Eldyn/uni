@@ -164,6 +164,7 @@ describe("GameBoard card meshes", () => {
 		storeAuth.username = "";
 		storeSpectator.viewedUsername = null;
 		resetCounts();
+		vi.unstubAllEnvs();
 	});
 
 	async function applyAndCount(base: GameState, mutate: (g: GameState) => void) {
@@ -295,5 +296,36 @@ describe("GameBoard card meshes", () => {
 		});
 		expect(meshCounts["CardMesh3D.card"]).toBe(1);
 		expect(meshCounts["CardMesh3D.mount"]).toBeUndefined();
+	});
+});
+
+describe("GameBoard probe gate", () => {
+	afterEach(() => {
+		cleanup();
+		storeGame.state = null;
+		storeAuth.username = "";
+		storeSpectator.viewedUsername = null;
+		vi.unstubAllEnvs();
+	});
+
+	async function mountWithGate(dev: boolean, mode: string): Promise<void> {
+		vi.stubEnv("DEV", dev);
+		vi.stubEnv("MODE", mode);
+		storeGame.state = buildPreviewMatch(LOCAL);
+		render(GameBoard, { context: new Map<unknown, unknown>(), props: {} });
+		await settle();
+	}
+
+	it("installs the hook in the profile mode even though DEV is false", async () => {
+		await mountWithGate(false, "profile");
+		const hook = (window as unknown as { __uniProbe?: Record<string, unknown> }).__uniProbe;
+		expect(typeof hook?.enable).toBe("function");
+		expect(typeof hook?.disable).toBe("function");
+		expect(typeof hook?.snapshot).toBe("function");
+	});
+
+	it("installs no hook in the shipped production build", async () => {
+		await mountWithGate(false, "production");
+		expect((window as unknown as { __uniProbe?: unknown }).__uniProbe).toBeUndefined();
 	});
 });
