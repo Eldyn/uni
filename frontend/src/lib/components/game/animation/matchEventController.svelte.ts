@@ -13,6 +13,7 @@
 
 import type { AnimationStep } from "./types";
 import { FLIP_DURATION_S } from "./stepRenderers/flip";
+import { HAND_SCALE_TARGET } from "./scaleTarget";
 import { storeGame, type CardType } from "$stores/game.svelte";
 import { CARD_COLOR_MAP } from "$lib/palette";
 import { storeSpectator } from "$stores/spectator.svelte";
@@ -850,6 +851,7 @@ export function createMatchEventBeatController(deps: {
 					payload: {
 						to: anchorKey,
 						toScale: toLocal ? placement.handScale : opponentScale,
+						scaleTarget: toLocal ? HAND_SCALE_TARGET : undefined,
 						toSpinDeg: endSpinDeg,
 						duration: HAND_TRANSFER_MOVE_S,
 						ease: "power2.inOut",

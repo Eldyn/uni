@@ -13,6 +13,7 @@ import { handSlotPose } from "../layout/handSlotPose";
 import type { BoardPlacement } from "../layout/boardPlacement";
 import type { DiscardEntry } from "../layout/discardPile";
 import { FLIP_DURATION_S } from "./stepRenderers/flip";
+import { HAND_SCALE_TARGET } from "./scaleTarget";
 import { storeMatRipple } from "../three/ripple/matRipple.svelte";
 import type { MatUv, RippleStrength } from "../three/ripple/matRipple.svelte";
 import type { AnimationBeat, AnimationStep } from "./types";
@@ -312,6 +313,7 @@ export function buildDrawBeats(args: {
 					to: toAnchor,
 					toScale: args.placement.handScale,
 					toSpinDeg: 0,
+					scaleTarget: HAND_SCALE_TARGET,
 					ease: "power2.out",
 					onComplete: args.onCardComplete ? () => args.onCardComplete!(i) : undefined
 				},

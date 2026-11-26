@@ -33,6 +33,8 @@ vi.mock("$components/game/three/textures", () => ({
 
 import { render, cleanup } from "@testing-library/svelte";
 import LocalHand3D from "$components/game/three/LocalHand3D.svelte";
+import { moveRenderer } from "$components/game/animation/stepRenderers/move";
+import { HAND_SCALE_TARGET } from "$components/game/animation/scaleTarget";
 import { computeSceneGeometry } from "$components/game/layout/sceneGeometry";
 import { CardBus, CARD_BUS_KEY } from "$components/game/card-bus.svelte";
 import { CardRegistry, CARD_REGISTRY_KEY } from "$components/game/animation/cardRegistry.svelte";
@@ -148,5 +150,118 @@ describe("LocalHand3D abrupt resolution change", () => {
 		// ensureEntry is idempotent, so without an explicit re-sync the pose
 		// would still carry the draw-time scale here.
 		expect(pose!.scale).toBeCloseTo(short.handScale);
+	});
+
+	it("retargets a live draw flight to the new hand scale on resize", async () => {
+		const bus = new CardBus();
+		const registry = new CardRegistry();
+		const context = new Map<any, any>([
+			[CARD_BUS_KEY, bus],
+			[CARD_REGISTRY_KEY, registry]
+		]);
+
+		const wide = computeSceneGeometry(wideLandscape, 0).placement;
+		const short = computeSceneGeometry(shortLandscape, 0).placement;
+		expect(short.handScale).not.toBeCloseTo(wide.handScale, 3);
+		const startScale = wide.handScale * 0.5;
+
+		const { rerender } = render(LocalHand3D, {
+			props: propsFor(wideLandscape),
+			context
+		});
+
+		await tick();
+		await tick();
+
+		// Real draw-flight shape: starts small at the pile, grows into the
+		// hand. Halfway through, the card is neither of the two endpoints.
+		const pose = registry.getPose("1")!;
+		registry.setPose("1", { scale: startScale });
+		const flight = moveRenderer(
+			{
+				op: "move",
+				target: "1",
+				payload: {
+					to: "hand-slot",
+					toScale: wide.handScale,
+					toSpinDeg: 45,
+					ease: "none",
+					scaleTarget: HAND_SCALE_TARGET
+				}
+			},
+			{
+				getPose: () => pose,
+				resolveAnchor: () => [3, 0, 4],
+				bumpPose: () => {}
+			}
+		);
+		flight.pause();
+		flight.progress(0.5);
+		const midScale = pose.scale;
+		expect(midScale).toBeGreaterThan(startScale);
+		expect(midScale).toBeLessThan(wide.handScale);
+		registry.markInTransit("1", true);
+
+		rerender(propsFor(shortLandscape));
+		await tick();
+		await tick();
+
+		// Retarget first, then let the leg re-read its start: no snap to the
+		// new target. Every other hand card does re-sync immediately.
+		expect(pose.scale).toBeCloseTo(midScale);
+		for (const card of sevenCards.hand.slice(1)) {
+			expect(registry.getPose(String(card.id))?.scale).toBeCloseTo(short.handScale);
+		}
+
+		flight.progress(1);
+		expect(pose.scale).toBeCloseTo(short.handScale);
+		expect(pose.x).toBeCloseTo(3);
+		expect(pose.spinDeg).toBeCloseTo(45);
+	});
+
+	it("leaves a discard-bound scale leg alone on resize", async () => {
+		const bus = new CardBus();
+		const registry = new CardRegistry();
+		const context = new Map<any, any>([
+			[CARD_BUS_KEY, bus],
+			[CARD_REGISTRY_KEY, registry]
+		]);
+
+		const wide = computeSceneGeometry(wideLandscape, 0).placement;
+		const short = computeSceneGeometry(shortLandscape, 0).placement;
+		expect(wide.centerScale).not.toBeCloseTo(short.handScale, 2);
+
+		const { rerender } = render(LocalHand3D, {
+			props: propsFor(wideLandscape),
+			context
+		});
+
+		await tick();
+		await tick();
+
+		const pose = registry.getPose("2")!;
+		const flight = moveRenderer(
+			{
+				op: "move",
+				target: "2",
+				payload: { to: "discard-pile", toScale: wide.centerScale, ease: "none" }
+			},
+			{
+				getPose: () => pose,
+				resolveAnchor: () => [1, 0, 2],
+				bumpPose: () => {}
+			}
+		);
+		flight.pause();
+		flight.progress(0.5);
+		registry.markInTransit("2", true);
+
+		rerender(propsFor(shortLandscape));
+		await tick();
+		await tick();
+		flight.progress(1);
+
+		expect(pose.scale).toBeCloseTo(wide.centerScale);
+		expect(pose.scale).not.toBeCloseTo(short.handScale);
 	});
 });

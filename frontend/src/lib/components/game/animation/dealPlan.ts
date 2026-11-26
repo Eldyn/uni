@@ -11,6 +11,7 @@
 import type { Card, GamePlayer } from "$stores/game.svelte";
 import { rotatedOpponentsFor } from "../layout/spectatorPov";
 import type { AnimationBeat, AnimationStep } from "./types";
+import { HAND_SCALE_TARGET } from "./scaleTarget";
 
 // INFO: mirrors stepRenderers/flip.ts' FLIP_DURATION_S, kept local so this
 // pure module never depends on a gsap-importing renderer.
@@ -109,6 +110,7 @@ export function buildDealBeat(args: BuildDealBeatArgs): {
 						to: key,
 						toScale: args.handScale,
 						toSpinDeg: 0,
+						scaleTarget: HAND_SCALE_TARGET,
 						ease: "power2.out",
 						onComplete: () => args.onLocalLanded(r)
 					},
