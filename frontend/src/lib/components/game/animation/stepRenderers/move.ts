@@ -6,7 +6,7 @@ import { HAND_SCALE_TARGET } from "../scaleTarget";
 // An accelerating "fling" with no ease-out: the card is thrown, not eased to
 // a gentle stop, so it reads as landing with real weight — the stop itself is
 // covered by the shake beat baseBeats.ts queues right after this one.
-const MOVE_DURATION_S = 0.25;
+export const MOVE_DURATION_S = 0.25;
 const MOVE_EASE = "power2.in";
 // Height of the mid-flight arc lift, in world units — same idea as the old
 // FlyingCardsOverlay's CSS keyframe midpoint lift, done as a real 3D arc here.

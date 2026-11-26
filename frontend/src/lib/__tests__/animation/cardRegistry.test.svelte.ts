@@ -9,6 +9,13 @@ import {
 	stepPosition
 } from "$components/game/animation/cardRegistry.svelte";
 import { EntityRuntime } from "$components/game/entity/entityRuntime.svelte";
+import { storeFxBudget } from "$stores/fxBudget.svelte";
+import {
+	disableFlushProbe,
+	enableFlushProbe,
+	flushProbeCounts,
+	resetFlushProbe
+} from "$components/game/animation/flushProbe";
 import type { AnimationBeat, AnimationStep } from "$components/game/animation/types";
 
 /** Test helper: mirrors the transitional wrapper baseBeats.svelte.ts uses
@@ -693,5 +700,185 @@ describe("CardRegistry queue abandonment", () => {
 		expect(queue.activeFlights[0].card.wildColor).toBe("red");
 		expect(queue.activeFlights[0].card.members).toEqual({ color: "uni:blue" });
 		expect(queue.activeFlights[0].card.properties).toEqual({ "uni:revealed": true });
+	});
+
+	it("probe counts every dummy wild/0 creation attempt", () => {
+		const queue = createCardRegistry();
+		const pose = { x: 0, y: 0, z: 0, spinDeg: 0, flipDeg: 0, scale: 1, turned: true, opacity: 1 };
+		enableFlushProbe();
+		resetFlushProbe();
+		try {
+			queue.ensureEntry("back-0", pose, null);
+			queue.ensureEntry("back-1", pose, null);
+			queue.ensureEntry("back-0", pose, null);
+
+			expect(flushProbeCounts()["wildZeroCreated"]).toBe(2);
+		} finally {
+			disableFlushProbe();
+		}
+	});
+
+	it("drops one visual per beat and still lands the step callback", async () => {
+		const queue = createCardRegistry();
+		const onLand = vi.fn();
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		enableFlushProbe();
+		resetFlushProbe();
+		try {
+			const done = queue.enqueue(
+				[
+					[
+						{
+							op: "move",
+							target: "missing-card",
+							payload: { to: "discard-pile", duration: 0.01, onComplete: onLand }
+						},
+						{ op: "flip", target: "missing-card", payload: {} }
+					]
+				],
+				resolverFor({ "discard-pile": [1, 0, 1] })
+			);
+
+			expect(queue.handleFor("missing-card")).toBeUndefined();
+			expect(queue.activeFlights).toHaveLength(0);
+			expect(flushProbeCounts()["wildZeroDrops"]).toBe(1);
+
+			await vi.advanceTimersByTimeAsync(2000);
+			await done;
+			expect(onLand).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.useRealTimers();
+			disableFlushProbe();
+		}
+	});
+
+	it("mounts a turned start pose with no meta as a back, not a drop", async () => {
+		const queue = createCardRegistry();
+		queue.register("backStep", (step, ctx) => {
+			const pose = ctx.getPose(step.target, {
+				x: 0,
+				y: 0,
+				z: 0,
+				spinDeg: 0,
+				flipDeg: 0,
+				scale: 1,
+				turned: true,
+				opacity: 1
+			});
+			return gsap.timeline().to(pose, { x: 1, duration: 0.01 });
+		});
+		enableFlushProbe();
+		resetFlushProbe();
+		try {
+			const done = queue.enqueue(
+				[[{ op: "backStep", target: "back-card", payload: {} }]],
+				resolverFor({})
+			);
+
+			expect(queue.handleFor("back-card")?.pose.turned).toBe(true);
+			expect(queue.handleFor("back-card")?.card).toMatchObject({ type: "wild", value: "0" });
+			expect(flushProbeCounts()["wildZeroCreated"]).toBe(1);
+			expect(flushProbeCounts()["wildZeroDrops"]).toBeUndefined();
+
+			queue.flushImmediately();
+			await done;
+		} finally {
+			disableFlushProbe();
+		}
+	});
+
+	it("drops a face-up seeded pose with no meta instead of creating a handle", async () => {
+		const queue = createCardRegistry();
+		queue.seedPose("seeded-card", {
+			x: 1,
+			y: 0,
+			z: 2,
+			spinDeg: 0,
+			flipDeg: 0,
+			scale: 1,
+			turned: false,
+			opacity: 1
+		});
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		enableFlushProbe();
+		resetFlushProbe();
+		try {
+			const onLand = vi.fn();
+			const done = queue.enqueue(
+				[
+					[
+						{
+							op: "move",
+							target: "seeded-card",
+							payload: { to: "discard-pile", duration: 0.01, onComplete: onLand }
+						}
+					]
+				],
+				resolverFor({ "discard-pile": [1, 0, 1] })
+			);
+
+			expect(queue.handleFor("seeded-card")).toBeUndefined();
+			expect(queue.activeFlights).toHaveLength(0);
+			expect(flushProbeCounts()["wildZeroDrops"]).toBe(1);
+
+			await vi.advanceTimersByTimeAsync(2000);
+			await done;
+			expect(onLand).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.useRealTimers();
+			disableFlushProbe();
+		}
+	});
+
+	it("skips a face-up handle from ensureEntry(..., null), keeps a turned one", () => {
+		const queue = createCardRegistry();
+		const faceUp = {
+			x: 0,
+			y: 0,
+			z: 0,
+			spinDeg: 0,
+			flipDeg: 0,
+			scale: 1,
+			turned: false,
+			opacity: 1
+		};
+		const turned = { ...faceUp, turned: true };
+		enableFlushProbe();
+		resetFlushProbe();
+		try {
+			queue.ensureEntry("bare-card", faceUp, null);
+			expect(queue.handleFor("bare-card")).toBeUndefined();
+
+			queue.ensureEntry("ring-back", turned, null);
+			expect(queue.handleFor("ring-back")?.card).toMatchObject({ type: "wild", value: "0" });
+			expect(flushProbeCounts()["wildZeroCreated"]).toBe(1);
+		} finally {
+			disableFlushProbe();
+		}
+	});
+
+	it("probe counts every batch dropped by the queue cap", async () => {
+		const queue = createCardRegistry();
+		const previousMax = storeFxBudget.queueMax;
+		storeFxBudget.queueMax = 2;
+		enableFlushProbe();
+		resetFlushProbe();
+		try {
+			for (let i = 1; i <= 3; i++) {
+				const id = `cap-card-${i}`;
+				queue.registerCardMeta(id, { type: "red", value: String(i) });
+				queue.enqueue(
+					[[{ op: "move", target: id, payload: { to: "discard-pile" } }]],
+					resolverFor({ "discard-pile": [1, 0, 1] })
+				);
+			}
+
+			expect(flushProbeCounts()["queueDrops"]).toBe(1);
+
+			queue.flushImmediately();
+		} finally {
+			storeFxBudget.queueMax = previousMax;
+			disableFlushProbe();
+		}
 	});
 });

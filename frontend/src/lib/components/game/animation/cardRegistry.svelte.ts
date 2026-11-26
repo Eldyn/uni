@@ -338,12 +338,13 @@ export class CardRegistry {
 	/** Builds the one render handle for a card id and appends it to the draw
 	 *  order. Callers hold #poses and #cardMeta already. */
 	#createHandle(cardId: string, pose: FlightPose): FlightHandle {
-		const meta = this.#cardMeta.get(cardId) ?? {
-			type: "wild",
-			value: "0",
-			members: {},
-			properties: {}
-		};
+		let meta = this.#cardMeta.get(cardId);
+		if (!meta) {
+			// INFO: turned card backs still need a handle, but their dummy face
+			//       must never be mistaken for a real wild card.
+			bumpFlush("wildZeroCreated");
+			meta = { type: "wild", value: "0", members: {}, properties: {} };
+		}
 		const handle: FlightHandle = $state({
 			id: cardId,
 			pose,
@@ -550,7 +551,11 @@ export class CardRegistry {
 				this.#revisionsFor(cardId);
 			}
 			if (card) this.#setCardMeta(cardId, card);
-			if (!this.#flightHandles.get(cardId)) this.#createHandle(cardId, pose);
+			// INFO: a face-up card with no meta has no face to mount; only a
+			//       turned card back may use the dummy meta in #createHandle.
+			if (!this.#flightHandles.get(cardId) && (card !== null || pose.turned)) {
+				this.#createHandle(cardId, pose);
+			}
 			return pose;
 		});
 	}
@@ -737,11 +742,11 @@ export class CardRegistry {
 			// one can wait many frames, and during that window an owner's
 			// cleanup effect (LocalHand3D/DiscardPile3D seeing the card leave
 			// its row, not yet "in transit", not yet in the discard) would
-			// removeEntry it — deleting the pose AND meta the flight was seeded
-			// with. The flight then recreated the card at the world origin with
-			// CardRegistry's dummy {wild,"0"} meta: the "white zero in the
-			// middle of the screen" the spectator saw. Marking them in-transit
-			// here makes owners leave the seeded pose alone until its beat runs.
+			// INFO: without this a beat can lose its pose AND meta; a face-up
+			//       card then drops its visual, while a turned one mounts with
+			//       the dummy {wild,"0"} face. The old white zero came from a
+			//       face-up card taking that dummy. Marking targets here keeps
+			//       owners from clearing them before the beat runs.
 			for (const beat of beats) {
 				for (const step of beat) this.#inTransitIds.add(step.target);
 			}
@@ -757,6 +762,7 @@ export class CardRegistry {
 				const dropIndex = this.#playing ? 1 : 0;
 				if (dropIndex < this.#pending.length) {
 					const [dropped] = this.#pending.splice(dropIndex, 1);
+					bumpFlush("queueDrops");
 					console.warn(
 						`CardRegistry: pending queue is at its ${queueMax}-batch cap — dropping the oldest queued batch.`
 					);
@@ -967,9 +973,26 @@ export class CardRegistry {
 		for (const step of beat) this.#inTransitIds.add(step.target);
 		try {
 			const timeline = gsap.timeline();
+			// INFO: one detached pose per unresolved target keeps the beat's
+			//       steps on the same object and the drop count per beat.
+			const droppedPoses = new Map<string, FlightPose>();
 			const ctx: RenderContext = {
 				getPose: (cardId, startPose) => {
 					let pose = this.#poses.get(cardId);
+					const metaKnown = this.#cardMeta.has(cardId);
+					if (!metaKnown && !startPose.turned && (!pose || !pose.turned)) {
+						// INFO: no face is available for a face-up card. Tween a
+						//       detached copy so the timeline still resolves and
+						//       its landing callback still fires, but mount no
+						//       handle and draw no wild/0 stand-in.
+						let detached = droppedPoses.get(cardId);
+						if (!detached) {
+							bumpFlush("wildZeroDrops");
+							detached = { ...startPose };
+							droppedPoses.set(cardId, detached);
+						}
+						return detached;
+					}
 					if (!pose) {
 						const reactivePose = $state({ ...startPose });
 						pose = reactivePose;
@@ -1040,12 +1063,9 @@ export class CardRegistry {
 				// A later beat in this SAME batch (e.g. the landing shake queued
 				// right after a play's move+flip beat) can target the very same
 				// card id. Retiring unconditionally here deletes both its pose AND
-				// its registered meta the instant this beat ends — the next beat's
-				// getPose then free-falls to the all-zero/dummy-meta fallback
-				// (world origin, {type:"wild",value:"0"}), which is exactly the
-				// stray "0" card that flashed center-screen between a play landing
-				// and its shake. Only retire targets no later beat in this batch
-				// still needs.
+				// its meta the instant this beat ends — the next beat's getPose
+				// then drops the visual, or mounts a turned back with the dummy
+				// {wild,"0"} face. Only retire targets no later beat still needs.
 				for (const step of beat) {
 					if (typeof step.payload?._onCompleteSafe === "function") {
 						try {

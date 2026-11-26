@@ -70,6 +70,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Fixed
 
+- **16P card fallbacks** — a beat whose card cannot be resolved no longer mounts a white `wild/0` stand-in, and a seat ring no longer empties while an in-flight draw outruns the snapshot. The ring holds its last count only while that draw is live; the remaining fallbacks and queue-cap drops are counted for diagnosis.
 - **A cause names an event the mod loads with** — a binding `caused_by` test that named an event of a mod outside the set loaded clean and matched nothing at run time; the validator now rejects it with `binding.cause.foreign`. A cause still names this mod's events, core events, base mod events and events of mods in the set. Validator only, no wire change.
 - **Stuck game preview** — one failed load of the Shop game preview chunk left the still poster until a page refresh. The load now retries twice, then the poster says "Could not load the preview" with a "Tap to retry" button.
 - **Lobby deck picker completeness** — the picker reads the caller's own, friends' and public decks as separate lists, so a large public catalogue no longer pushes the owner's own decks out, and a deck edited while the pages load no longer appears twice.
