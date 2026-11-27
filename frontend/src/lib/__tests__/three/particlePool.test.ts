@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import {
 	ParticlePool,
 	GOLDEN_ANGLE_RADIANS,
+	particleHash01,
 	colorToRgb,
 	createSeededRandom,
 	type Particle
@@ -312,5 +313,113 @@ describe("colorToRgb", () => {
 	it("falls back to white for a malformed tint", () => {
 		expect(colorToRgb("red")).toEqual([1, 1, 1]);
 		expect(colorToRgb("#fff")).toEqual([1, 1, 1]);
+	});
+});
+
+describe("ParticlePool look fields", () => {
+	it("keeps speed and size uniform without jitter", () => {
+		const pool = new ParticlePool(16);
+		pool.spawn(emitter({ count: 8, speed: 3, size: 0.2, spreadDeg: 0 }), ORIGIN, () => 0);
+		for (const particle of liveSlots(pool)) {
+			expect(Math.hypot(particle.vx, particle.vy, particle.vz)).toBeCloseTo(3, 9);
+			expect(particle.size).toBe(0.2);
+		}
+	});
+
+	it("varies speed and size by a stable hash, not extra generator draws", () => {
+		const draws = { count: 0 };
+		const rng = (): number => {
+			draws.count++;
+			return 0.5;
+		};
+		const pool = new ParticlePool(16);
+		pool.spawn(
+			emitter({ count: 8, speed: 4, size: 0.2, speedJitter: 0.5, sizeJitter: 0.5 }),
+			ORIGIN,
+			rng
+		);
+		expect(draws.count).toBe(8);
+		const slots = liveSlots(pool);
+		slots.forEach((particle, index) => {
+			const speed = Math.hypot(particle.vx, particle.vy, particle.vz);
+			expect(speed).toBeCloseTo(4 * (1 - 0.5 * particleHash01(index, 1)), 9);
+			expect(particle.size).toBeCloseTo(0.2 * (1 - 0.5 * particleHash01(index, 2)), 9);
+		});
+		expect(new Set(slots.map((particle) => particle.size)).size).toBeGreaterThan(1);
+
+		const again = new ParticlePool(16);
+		again.spawn(
+			emitter({ count: 8, speed: 4, size: 0.2, speedJitter: 0.5, sizeJitter: 0.5 }),
+			ORIGIN,
+			() => 0.5
+		);
+		expect(liveSlots(again).map((particle) => particle.vx)).toEqual(
+			slots.map((particle) => particle.vx)
+		);
+	});
+
+	it("decays velocity by exp(-drag * dt) after gravity", () => {
+		const pool = new ParticlePool(1);
+		pool.spawn(
+			emitter({ count: 1, speed: 2, spreadDeg: 0, gravity: -1, drag: 3, lifetime: 5 }),
+			[0, 0, 0],
+			() => 0
+		);
+		pool.tick(0.1);
+		const [particle] = liveSlots(pool);
+		const decay = Math.exp(-0.3);
+		expect(particle.vy).toBeCloseTo((2 - 0.1) * decay, 9);
+		expect(particle.y).toBeCloseTo((2 - 0.1) * decay * 0.1, 9);
+	});
+
+	it("stores end colour, shape, additive and grow on the slot", () => {
+		const pool = new ParticlePool(1);
+		pool.spawn(
+			emitter({
+				count: 1,
+				color: "#ffffff",
+				colorEnd: "#000000",
+				shape: "ring",
+				additive: true,
+				grow: 6
+			}),
+			ORIGIN
+		);
+		const [particle] = liveSlots(pool);
+		expect([particle.r1, particle.g1, particle.b1]).toEqual([0, 0, 0]);
+		expect(particle.shape).toBe(3);
+		expect(particle.additive).toBe(1);
+		expect(particle.grow).toBe(6);
+	});
+
+	it("clamps a hand-built grow and drag to the emitter limits", () => {
+		const pool = new ParticlePool(1);
+		pool.spawn(emitter({ count: 1, grow: 500, drag: 500 }), ORIGIN);
+		const [particle] = liveSlots(pool);
+		expect(particle.grow).toBe(20);
+		expect(particle.drag).toBe(20);
+	});
+
+	it("defaults a hand-built burst to the plain dot look", () => {
+		const pool = new ParticlePool(1);
+		pool.spawn({ ...emitter({ color: "#00ff00" }), colorEnd: undefined }, ORIGIN);
+		const [particle] = liveSlots(pool);
+		expect([particle.r1, particle.g1, particle.b1]).toEqual([0, 1, 0]);
+		expect(particle.shape).toBe(0);
+		expect(particle.additive).toBe(0);
+		expect(particle.drag).toBe(0);
+		expect(particle.grow).toBe(1);
+	});
+});
+
+describe("particleHash01", () => {
+	it("is stable, in [0, 1) and differs by salt", () => {
+		expect(particleHash01(3, 1)).toBe(particleHash01(3, 1));
+		expect(particleHash01(3, 1)).not.toBe(particleHash01(3, 2));
+		for (let index = 0; index < 64; index++) {
+			const value = particleHash01(index, 1);
+			expect(value).toBeGreaterThanOrEqual(0);
+			expect(value).toBeLessThan(1);
+		}
 	});
 });

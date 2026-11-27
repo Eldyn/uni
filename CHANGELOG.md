@@ -11,6 +11,11 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Added
 
+- **Hand jolt and screen flash steps** — two new beat ops. `handJolt` on a `seat:<user>` target knocks that seat's hand cards (`tremble` in place or `scatter` outward with a lift and spin) and springs them back to their pose; it covers the POV hand and opponent rings. `screenFlash` plays a tinted full-screen flash (`color`, `intensity`, `duration`, `punch`) on the damage overlay. Both stay still while the queue fast-forwards or animations are off.
+- **Particle looks** — the particle vocabulary (`emitter.particles` and `emitParticles`) gains `colorEnd` (tint over life), `additive`, `drag`, `shape` (`dot`, `glow`, `spark` streaked along its velocity, `ring` shockwave), `speedJitter`, `sizeJitter` and `grow`. Per-particle variance comes from a stable hash, so bursts stay deterministic; the field blends premultiplied, so covering and additive particles share one draw.
+- **Entity flight controls** — `moveEntity` accepts `offset` (a landing lift, or alone a relative move), `arc: true` for one parabola over the eased progress, `spinDeg` with `spinAxis`, and `scaleFrom`/`scaleTo`. Each tick writes the entity `velocity`, and the landing writes zero, so a shader can roll with the motion.
+- **Shader entity faces** — `visual.shader` takes an optional `face` token from the mod's `sprite` bundle; the server resolves it to `face_url` + `face_hash` and the client samples it as `face`, so a mod shader can wrap real art. The uniform ABI gains `uTravel` (distance moved, integrated from velocity) and entities gain a uniform `scale` in their pose.
+
 - **Workshop cards** — the Workshop browse page opens on a hero with the mod count, your own count and the upload entry, and shows mods as a card grid: a pixel thumbnail hashed from the mod id, a kind tag, a purchase lock, the owner line, status, visibility, size and update time.
 - **End-screen confetti** — a win throws two volleys of pixel confetti over the game screen: chips fly arcs at 12 fps, smear while fast and take random card, accent and gold colours, drawn by one WebGL2 shader under the result popup. A loss lets a few muted chips drift down. Reduced motion draws one still frame.
 - **Deck card grid** — the deck editor draws the real card faces. One row per face sets "N per colour" for every colour at once; the "Each card" view groups the cards by colour with one count each. A hovered card lifts like a hand card and counts its copies up at 12 fps. Declared settings are sliders, with the starting hand first.
@@ -53,6 +58,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Changed
 
+- **Bomb explosion** — the test Bomb is now a lit 2.5D sphere: `bomb.frag` wraps the bomb sprite on a fake sphere with a barrel lens, rolls it by distance moved and squashes it with speed. It pops in over the thrower, winds up, spins along a real parabola to the target seat and lands lifted on the mat. The impact plays a red screen flash, a hit-stop with a camera punch, a hot glow, a ring shockwave, a spark burst that cools to ember, and throws the target hand outward before it trembles back; the two drawn cards land after.
 - **Card flush** — each card on the 3D board now renders from its own view and re-derives only what changed. A snapshot that repeats itself rebuilds no card, a single moved card updates only itself, and a card's pose is board-local so no per-card board rotation is folded in at render time.
 - **Card back backdrop art** — the Shop and home backdrop floating cards use the painted card-back sprite again, so the card art reads as a card instead of a flat blue rectangle with circles.
 - **Card draw cost** — cards share one material per render state; per-card tint, opacity and atlas rects travel in geometry attributes.
@@ -73,6 +79,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Fixed
 
+- **Bomb on a skipped flight** — a skipped or animations-off `moveEntity` now writes the landing position, spin, scale and a zero velocity, so the test bomb reaches its seat instead of staying at the spawn point. A jolted hand card also keeps its hold until the jolt ends, even when an idle sync releases the card mid-jolt.
 - **Backdrop across screens** — the shop, collection, lobby, decks and workshop share one shader backdrop in the shell, so moving between them no longer rebuilds the WebGL2 context, shaders and textures.
 - **Bomb aimed at me** — a bomb or any entity targeted at the local username now lands on the local hand row instead of the discard pile. Every seat resolver treats the local player as a destination; only a genuinely unknown name falls back to the discard and warns.
 - **Pile card borders** — a card in a tall discard pile now scales its own layer depths to the pile's compressed step, so its white border no longer draws over the face of the card above it. Cards in a hand or in flight keep their full layer depths.

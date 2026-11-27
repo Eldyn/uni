@@ -185,11 +185,13 @@ void ResolveVisualComponent(json& components, const std::string& component_name,
                             const std::string& slot_name,
                             const char* token_key,
                             const match::modload::LoadedMod* mod,
-                            const match::modload::AssetIndex& index) {
+                            const match::modload::AssetIndex& index,
+                            const char* url_key = "url",
+                            const char* hash_key = "hash") {
     auto component = components.find(component_name);
     if (component == components.end() || !component->is_object()) return;
-    component->erase("url");
-    component->erase("hash");
+    component->erase(url_key);
+    component->erase(hash_key);
     auto token = component->find(token_key);
     if (mod == nullptr || token == component->end() || !token->is_string()) {
         return;
@@ -197,10 +199,10 @@ void ResolveVisualComponent(json& components, const std::string& component_name,
     const match::modload::AssetEntry* resolved = ResolveAssetEntry(
         *mod, slot_name, token->get<std::string>(), index);
     if (resolved == nullptr) return;
-    (*component)["url"] = match::modload::AssetIndex::Url(
+    (*component)[url_key] = match::modload::AssetIndex::Url(
         resolved->mod_id, resolved->bundle_id, resolved->slot, resolved->tier,
         resolved->hash);
-    (*component)["hash"] = resolved->full_hash;
+    (*component)[hash_key] = resolved->full_hash;
 }
 
 /**
@@ -224,6 +226,9 @@ json EntityManifestEntry(const match::modload::EntityDef& def,
                                mod, index);
         ResolveVisualComponent(*components, "visual.shader", "shader",
                                "shader", mod, index);
+        // INFO: the optional sprite a shader samples as `uFace`.
+        ResolveVisualComponent(*components, "visual.shader", "sprite", "face",
+                               mod, index, "face_url", "face_hash");
     }
     return ManifestEntry(raw, full_id);
 }

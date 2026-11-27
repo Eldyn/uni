@@ -98,6 +98,10 @@ describe("ParticleField", () => {
 		expect(fieldMaterial().transparent).toBe(true);
 		expect(fieldMaterial().depthWrite).toBe(false);
 		expect(fieldMaterial().toneMapped).toBe(false);
+		// Premultiplied: one draw mixes covering and additive particles.
+		expect(fieldMaterial().blending).toBe(THREE.CustomBlending);
+		expect(fieldMaterial().blendSrc).toBe(THREE.OneFactor);
+		expect(fieldMaterial().blendDst).toBe(THREE.OneMinusSrcAlphaFactor);
 	});
 
 	it("uploads a spawned burst and respects the pool capacity", async () => {
@@ -119,6 +123,45 @@ describe("ParticleField", () => {
 		expect(colors[1]).toBeCloseTo(1, 6);
 		expect(colors[2]).toBeCloseTo(0, 6);
 		expect(invalidateSpy).toHaveBeenCalled();
+	});
+
+	it("blends colour and size over life and uploads the style", async () => {
+		storeFxBudget.maxParticles = 1;
+		render(ParticleField);
+		await flush();
+
+		storeParticles.spawn(
+			emitter({
+				count: 1,
+				speed: 0,
+				gravity: 0,
+				lifetime: 1,
+				color: "#ffffff",
+				colorEnd: "#000000",
+				size: 0.2,
+				grow: 3,
+				shape: "ring",
+				additive: true
+			}),
+			[0, 0, 0]
+		);
+		latestTask()(0.05);
+		latestTask()(0.05);
+		latestTask()(0.05);
+		latestTask()(0.05);
+		latestTask()(0.05);
+		latestTask()(0.05);
+		latestTask()(0.05);
+		latestTask()(0.05);
+		latestTask()(0.05);
+		latestTask()(0.05);
+
+		const progress = instanceArray("aProgress")[0];
+		expect(progress).toBeCloseTo(0.5, 5);
+		expect(instanceArray("aColor")[0]).toBeCloseTo(0.5, 5);
+		expect(instanceArray("aSize")[0]).toBeCloseTo(0.2 * 2, 5);
+		const style = instanceArray("aStyle");
+		expect([style[0], style[1]]).toEqual([3, 1]);
 	});
 
 	it("invalidates the frame that retires the last particle, then idles", async () => {
@@ -200,11 +243,18 @@ describe("particle shader sources", () => {
 		expect(vertex).toContain("attribute vec3 aColor;");
 		expect(vertex).toContain("attribute float aSize;");
 		expect(vertex).toContain("attribute float aProgress;");
+		expect(vertex).toContain("attribute vec3 aVelocity;");
+		expect(vertex).toContain("attribute vec2 aStyle;");
 		expect(vertex).toContain("cameraRight");
 		expect(vertex).toContain("cameraUp");
 		// World-space placement must survive the field being mounted under a
 		// transform: the instance position goes through modelMatrix.
 		expect(vertex).toContain("modelMatrix * vec4(aPosition, 1.0)");
+	});
+
+	it("writes premultiplied colour with zero alpha for additive particles", () => {
+		const fragment = buildParticleFragmentShader();
+		expect(fragment).toContain("gl_FragColor = vec4(color * alpha, alpha * (1.0 - additive));");
 	});
 
 	it("resolves every build-time token and avoids bare-int float consts", () => {

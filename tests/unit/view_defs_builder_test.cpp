@@ -783,8 +783,24 @@ TEST_CASE("view defs: resolves contribution and entity shader tokens") {
     entity.raw = nlohmann::json{{"id", "glow"},
                                 {"components",
                                  {{"visual.shader", entity_visual}}}};
+    EntityDef face_gap;
+    face_gap.id = "glow_face";
+    face_gap.namespace_id = "uni";
+    face_gap.entity_id = "uni:glow_face";
+    const nlohmann::json face_gap_visual{
+        {"shader", "glow"},
+        {"face", "no_such_sprite"},
+        {"face_url", "https://evil/face.png"},
+        {"face_hash", "deadbeef"},
+    };
+    face_gap.components.push_back(
+        ComponentDef{"visual.shader", face_gap_visual});
+    face_gap.raw =
+        nlohmann::json{{"id", "glow_face"},
+                       {"components", {{"visual.shader", face_gap_visual}}}};
     AssemblyContent mutable_content = *assembly->registries.content;
     mutable_content.entities["uni:glow"] = entity;
+    mutable_content.entities["uni:glow_face"] = face_gap;
     MatchRegistries registries;
     registries.content =
         std::make_shared<AssemblyContent>(std::move(mutable_content));
@@ -820,6 +836,19 @@ TEST_CASE("view defs: resolves contribution and entity shader tokens") {
                                + ShortContentHash(shader_bytes));
     CHECK(visual["url"] != "/assets/evil/glow.frag");
     CHECK(visual["hash"] != "deadbeef");
+
+    const nlohmann::json* gap = nullptr;
+    for (const nlohmann::json& entry : defs["entities"]) {
+        if (entry["id"] == "uni:glow_face") gap = &entry;
+    }
+    REQUIRE(gap != nullptr);
+    const nlohmann::json& gap_visual =
+        (*gap)["components"]["visual.shader"];
+    CHECK(gap_visual["shader"] == "glow");
+    CHECK(gap_visual["face"] == "no_such_sprite");
+    CHECK(gap_visual.contains("url"));
+    CHECK_FALSE(gap_visual.contains("face_url"));
+    CHECK_FALSE(gap_visual.contains("face_hash"));
 
     fs::remove_all(shader_root);
 }
@@ -859,4 +888,46 @@ TEST_CASE("view defs: the shipped dice model resolves") {
     CHECK(model["url"] == "/assets/test/dice/model/high/f39a81e9848efd9c");
     CHECK(model["hash"]
           == "f39a81e9848efd9c9aa655bd66e6b7f54baccd2afd29f5d7740a95edaa204d27");
+}
+
+TEST_CASE("view defs: the shipped bomb shader resolves its face sprite") {
+    const fs::path root = ProjectRoot();
+    REQUIRE_FALSE(root.empty());
+    LoadResult loaded = ScanModsDirectory((root / "mods").string());
+    REQUIRE(loaded.ok());
+
+    const LoadedMod* test_mod = nullptr;
+    for (const LoadedMod& mod : loaded.mods) {
+        if (mod.manifest.id == "test") test_mod = &mod;
+    }
+    REQUIRE(test_mod != nullptr);
+
+    AssemblyContent content;
+    content.mods.push_back(
+        match::ecs::ModRef{test_mod->manifest.id, test_mod->manifest.version});
+    for (const EntityDef& entity : test_mod->entities) {
+        content.entities[entity.entity_id] = entity;
+    }
+    MatchRegistries registries;
+    registries.content = std::make_shared<AssemblyContent>(content);
+
+    const nlohmann::json defs =
+        match::view::DefsBuilder::Build(registries, {*test_mod});
+    const nlohmann::json* bomb = nullptr;
+    for (const nlohmann::json& entry : defs["entities"]) {
+        if (entry["id"] == "test:bomb_visual") bomb = &entry;
+    }
+    REQUIRE(bomb != nullptr);
+    const nlohmann::json& shader = (*bomb)["components"]["visual.shader"];
+    CHECK(shader["shader"] == "bomb");
+    CHECK(shader["face"] == "bomb_sprite");
+    REQUIRE(shader.contains("url"));
+    REQUIRE(shader.contains("face_url"));
+    CHECK(shader["url"].get<std::string>().rfind(
+              "/assets/test/bomb/shader/", 0)
+          == 0);
+    CHECK(shader["face_url"].get<std::string>().rfind(
+              "/assets/test/bomb/sprite/", 0)
+          == 0);
+    CHECK(shader["face_hash"].get<std::string>().size() == 64);
 }

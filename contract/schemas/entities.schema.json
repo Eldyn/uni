@@ -117,6 +117,20 @@
           "type": "string",
           "readOnly": true,
           "description": "Server-added full content hash of the resolved shader."
+        },
+        "face": {
+          "type": "string",
+          "description": "Optional token in the mod's `sprite` bundle. The shader samples it as `face`; absent means a 1x1 white face."
+        },
+        "face_url": {
+          "type": "string",
+          "readOnly": true,
+          "description": "Server-added resolved face sprite URL. Authored values are dropped."
+        },
+        "face_hash": {
+          "type": "string",
+          "readOnly": true,
+          "description": "Server-added full content hash of the resolved face sprite."
         }
       }
     },
@@ -320,6 +334,50 @@
           "pattern": "^#[0-9a-fA-F]{6}$",
           "default": "#ffcc00",
           "description": "Particle tint as `#rrggbb`."
+        },
+        "colorEnd": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Tint at the end of life as `#rrggbb`. Defaults to `color`."
+        },
+        "additive": {
+          "type": "boolean",
+          "default": false,
+          "description": "Adds light instead of covering what is behind."
+        },
+        "drag": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 20,
+          "default": 0,
+          "description": "Velocity decay per second; 0 keeps the velocity."
+        },
+        "shape": {
+          "type": "string",
+          "enum": ["dot", "glow", "spark", "ring"],
+          "default": "dot",
+          "description": "Quad look: soft dot, glow halo, streak along the velocity, or an expanding ring."
+        },
+        "speedJitter": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "Fraction of random speed loss per particle."
+        },
+        "sizeJitter": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "Fraction of random size loss per particle."
+        },
+        "grow": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 20,
+          "default": 1,
+          "description": "Size multiplier reached at the end of life; 1 keeps the size."
         }
       }
     },

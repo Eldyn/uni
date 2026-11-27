@@ -17,10 +17,153 @@
                 "op": "moveEntity",
                 "target": "entity:bomb",
                 "payload": {
-                  "to": "seat:$payload.target",
-                  "height": 2.0,
-                  "duration": 0.7
+                  "from": "seat:$payload.actor",
+                  "offset": [0, 0.9, 0],
+                  "height": 0,
+                  "duration": 0.32,
+                  "ease": "back.out(2)",
+                  "scaleFrom": 0.15,
+                  "scaleTo": 1.1,
+                  "spinDeg": -25,
+                  "spinAxis": "z"
                 }
+              },
+              {
+                "op": "emitParticles",
+                "target": "seat:$payload.actor",
+                "payload": {
+                  "particles": {
+                    "count": 10,
+                    "shape": "spark",
+                    "additive": true,
+                    "color": "#fff2b0",
+                    "colorEnd": "#ff7a1a",
+                    "speed": 2.5,
+                    "speedJitter": 0.5,
+                    "size": 0.05,
+                    "sizeJitter": 0.4,
+                    "spreadDeg": 70,
+                    "gravity": -4,
+                    "drag": 2,
+                    "lifetime": 0.3
+                  }
+                }
+              }
+            ],
+            [
+              {
+                "op": "moveEntity",
+                "target": "entity:bomb",
+                "payload": {
+                  "offset": [0, -0.18, 0],
+                  "height": 0,
+                  "duration": 0.2,
+                  "ease": "power2.in",
+                  "scaleTo": 0.92,
+                  "spinDeg": -40
+                }
+              }
+            ],
+            [
+              {
+                "op": "moveEntity",
+                "target": "entity:bomb",
+                "payload": {
+                  "to": "seat:$payload.target",
+                  "offset": [0, 0.35, 0],
+                  "arc": true,
+                  "height": 2.2,
+                  "duration": 0.78,
+                  "ease": "power1.in",
+                  "scaleFrom": 0.92,
+                  "scaleTo": 1.05,
+                  "spinDeg": 620
+                }
+              }
+            ],
+            [
+              {
+                "op": "screenFlash",
+                "target": "screen",
+                "payload": { "color": "#ff2a1a", "intensity": 0.75, "duration": 0.6 }
+              },
+              {
+                "op": "impact",
+                "target": "screen",
+                "payload": { "profile": { "hitStopMs": 70, "cameraPunch": 0.22 } }
+              },
+              {
+                "op": "emitSound",
+                "target": "screen",
+                "payload": { "sound": "boom", "volume": 0.9 }
+              },
+              {
+                "op": "emitParticles",
+                "target": "seat:$payload.target",
+                "payload": {
+                  "particles": {
+                    "count": 1,
+                    "shape": "glow",
+                    "additive": true,
+                    "color": "#fff6c0",
+                    "colorEnd": "#ffb02e",
+                    "speed": 0,
+                    "gravity": 0,
+                    "size": 2.4,
+                    "grow": 1.4,
+                    "lifetime": 0.22
+                  }
+                }
+              },
+              {
+                "op": "emitParticles",
+                "target": "seat:$payload.target",
+                "payload": {
+                  "particles": {
+                    "count": 1,
+                    "shape": "ring",
+                    "additive": true,
+                    "color": "#ffe08a",
+                    "colorEnd": "#ff4d1a",
+                    "speed": 0,
+                    "gravity": 0,
+                    "size": 0.5,
+                    "grow": 8,
+                    "lifetime": 0.45
+                  }
+                }
+              },
+              {
+                "op": "emitParticles",
+                "target": "seat:$payload.target",
+                "payload": {
+                  "particles": {
+                    "count": 72,
+                    "shape": "spark",
+                    "additive": true,
+                    "color": "#fff2b0",
+                    "colorEnd": "#ff5a00",
+                    "speed": 8,
+                    "speedJitter": 0.65,
+                    "size": 0.1,
+                    "sizeJitter": 0.6,
+                    "spreadDeg": 300,
+                    "gravity": -9,
+                    "drag": 2.4,
+                    "lifetime": 0.7
+                  }
+                }
+              },
+              {
+                "op": "handJolt",
+                "target": "seat:$payload.target",
+                "payload": { "mode": "scatter", "amplitude": 0.5, "duration": 0.6 },
+                "atS": 0.05
+              },
+              {
+                "op": "despawnEntity",
+                "target": "entity:bomb",
+                "atS": 0.05
               }
             ],
             [
@@ -29,22 +172,26 @@
                 "target": "seat:$payload.target",
                 "payload": {
                   "particles": {
-                    "count": 36,
-                    "color": "#ffb02e",
-                    "speed": 5,
-                    "lifetime": 0.6,
-                    "spreadDeg": 180
+                    "count": 20,
+                    "shape": "glow",
+                    "color": "#ff8a3d",
+                    "colorEnd": "#3b1a0c",
+                    "speed": 1.6,
+                    "speedJitter": 0.7,
+                    "size": 0.14,
+                    "sizeJitter": 0.5,
+                    "spreadDeg": 360,
+                    "gravity": -2,
+                    "drag": 1.5,
+                    "grow": 0.4,
+                    "lifetime": 0.6
                   }
                 }
               },
               {
-                "op": "emitSound",
-                "target": "screen",
-                "payload": { "sound": "boom", "volume": 0.9 }
-              },
-              {
-                "op": "despawnEntity",
-                "target": "entity:bomb"
+                "op": "handJolt",
+                "target": "seat:$payload.target",
+                "payload": { "mode": "tremble", "amplitude": 0.05, "duration": 0.35 }
               }
             ]
           ]

@@ -13,12 +13,21 @@ const FULL: ParticleEmitter = {
 	spreadDeg: 45,
 	gravity: -12,
 	size: 0.2,
-	color: "#12ab9f"
+	color: "#12ab9f",
+	colorEnd: "#c2410c",
+	additive: true,
+	drag: 2.5,
+	shape: "spark",
+	speedJitter: 0.4,
+	sizeJitter: 0.3,
+	grow: 1.5
 };
+
+const PARSED_DEFAULTS = { ...PARTICLE_EMITTER_DEFAULTS, colorEnd: PARTICLE_EMITTER_DEFAULTS.color };
 
 describe("parseParticleEmitter", () => {
 	it("fills every field with the defaults for an empty object", () => {
-		expect(parseParticleEmitter({})).toEqual(PARTICLE_EMITTER_DEFAULTS);
+		expect(parseParticleEmitter({})).toEqual(PARSED_DEFAULTS);
 	});
 
 	it("returns the accepted shape unchanged", () => {
@@ -27,6 +36,37 @@ describe("parseParticleEmitter", () => {
 
 	it("ignores unknown keys", () => {
 		expect(parseParticleEmitter({ ...FULL, wobble: true })).toEqual(FULL);
+	});
+
+	it("lets colorEnd follow color and lowercases it", () => {
+		expect(parseParticleEmitter({ color: "#ABCDEF" })?.colorEnd).toBe("#abcdef");
+		expect(parseParticleEmitter({ color: "#000000", colorEnd: "#FF0000" })?.colorEnd).toBe(
+			"#ff0000"
+		);
+		expect(parseParticleEmitter({ color: "#000000", colorEnd: "red" })?.colorEnd).toBe("#000000");
+	});
+
+	it("accepts only known shapes and a strict boolean additive", () => {
+		for (const shape of ["dot", "glow", "spark", "ring"]) {
+			expect(parseParticleEmitter({ shape })?.shape).toBe(shape);
+		}
+		expect(parseParticleEmitter({ shape: "smoke" })?.shape).toBe("dot");
+		expect(parseParticleEmitter({ additive: "yes" })?.additive).toBe(false);
+		expect(parseParticleEmitter({ additive: true })?.additive).toBe(true);
+	});
+
+	it("clamps drag, jitter and grow", () => {
+		const parsed = parseParticleEmitter({
+			drag: 99,
+			speedJitter: 4,
+			sizeJitter: -1,
+			grow: 50
+		});
+		expect(parsed?.drag).toBe(PARTICLE_EMITTER_LIMITS.dragMax);
+		expect(parsed?.speedJitter).toBe(1);
+		expect(parsed?.sizeJitter).toBe(0);
+		expect(parsed?.grow).toBe(PARTICLE_EMITTER_LIMITS.growMax);
+		expect(parseParticleEmitter({ drag: -3, grow: -1 })).toMatchObject({ drag: 0, grow: 0 });
 	});
 
 	it("rounds a fractional count", () => {
@@ -53,7 +93,7 @@ describe("parseParticleEmitter", () => {
 			gravity: Number.NaN,
 			size: Number.NaN
 		});
-		expect(parsed).toEqual(PARTICLE_EMITTER_DEFAULTS);
+		expect(parsed).toEqual(PARSED_DEFAULTS);
 	});
 
 	it("keeps the default for a non-numeric field", () => {

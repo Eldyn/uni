@@ -1396,9 +1396,16 @@ components:
           description: >
             Renderer key. `animate` switches a model or sprite clip on an
             entity and never blocks the beat. `moveEntity` moves an entity to
-            a named anchor (`payload.to`, optional `from`, `height`, `duration`,
-            `ease`) and blocks for the flight. Unknown ops (client older than
-            schema version) must no-op, not fail the sequence.
+            a named anchor (`payload.to`, optional `from`, `offset` [x,y,z]
+            added to the end or alone a relative move, `height`, `duration`,
+            `ease`, `arc: true` for one parabola, `spinDeg` with `spinAxis`,
+            `scaleFrom`/`scaleTo`) and blocks for the flight. `handJolt`
+            knocks the cards of the `seat:<user>` target (`mode`
+            tremble|scatter, `amplitude`, `duration`) and blocks until they
+            settle. `screenFlash` plays a full-screen tinted flash (`color`,
+            `intensity`, `duration`, `punch`) and never blocks. Unknown ops
+            (client older than schema version) must no-op, not fail the
+            sequence.
         target:
           type: string
           description: >
@@ -1473,6 +1480,47 @@ components:
                   pattern: "^#[0-9a-fA-F]{6}$"
                   default: "#ffcc00"
                   description: Particle tint as `#rrggbb`.
+                colorEnd:
+                  type: string
+                  pattern: "^#[0-9a-fA-F]{6}$"
+                  description: Tint at the end of life as `#rrggbb`. Defaults to `color`.
+                additive:
+                  type: boolean
+                  default: false
+                  description: Adds light instead of covering what is behind.
+                drag:
+                  type: number
+                  minimum: 0
+                  maximum: 20
+                  default: 0
+                  description: Velocity decay per second; 0 keeps the velocity.
+                shape:
+                  type: string
+                  enum: [dot, glow, spark, ring]
+                  default: dot
+                  description: >
+                    Quad look: soft dot, glow halo, streak along the velocity,
+                    or an expanding ring.
+                speedJitter:
+                  type: number
+                  minimum: 0
+                  maximum: 1
+                  default: 0
+                  description: Fraction of random speed loss per particle.
+                sizeJitter:
+                  type: number
+                  minimum: 0
+                  maximum: 1
+                  default: 0
+                  description: Fraction of random size loss per particle.
+                grow:
+                  type: number
+                  minimum: 0
+                  maximum: 20
+                  default: 1
+                  description: >
+                    Size multiplier reached at the end of life; 1 keeps the
+                    size.
             emitter:
               type: string
               description: >

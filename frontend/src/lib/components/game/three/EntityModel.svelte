@@ -94,6 +94,7 @@
 		if (!root || !pivot) return;
 		const pose = entityPose(entity);
 		root.position.set(pose.position[0], pose.position[1], pose.position[2]);
+		root.scale.setScalar(pose.scale);
 		pivot.rotation.set(pose.rotation[0], pose.rotation[1], pose.rotation[2]);
 		const request = entity.state.animation as Partial<AnimationRequest> | undefined;
 		if (controller !== null && typeof request?.token === "number" && request.token !== lastToken) {

@@ -99,6 +99,7 @@ function fakeRegistry() {
 		removeEntry: vi.fn(),
 		flushImmediately: vi.fn(),
 		releaseLanded: vi.fn(),
+		setHandCardLister: vi.fn(),
 		getPose: vi.fn(() => undefined),
 		enqueue: vi.fn().mockResolvedValue(undefined)
 	} as unknown as import("$components/game/animation/cardRegistry.svelte").CardRegistry;
@@ -222,6 +223,33 @@ describe("createMatchEventBeatController", () => {
 		expect(h.isSubscribed()).toBe(true);
 		h.controller.dispose();
 		expect(h.isSubscribed()).toBe(false);
+	});
+
+	it("maps a seat to POV ids or opponent ring ids and clears its lister", () => {
+		storeAuth.username = "me";
+		const base = baseState() as unknown as { players: unknown[] };
+		storeGame.state = {
+			...base,
+			players: [
+				{
+					username: "me",
+					card_count: 2,
+					is_bot: false,
+					hand: [
+						{ id: 11, type: "red", value: "3" },
+						{ id: 12, type: "blue", value: "4" }
+					]
+				},
+				{ username: "bob", card_count: 2, is_bot: false, hand: [] }
+			]
+		} as never;
+		const h = harness();
+		const lister = vi.mocked(h.cardRegistry.setHandCardLister).mock.calls[0][0];
+		expect(lister?.("me")).toEqual(["11", "12"]);
+		expect(lister?.("bob")).toEqual(["ring:bob:0", "ring:bob:1"]);
+		expect(lister?.("ghost")).toEqual([]);
+		h.controller.dispose();
+		expect(h.cardRegistry.setHandCardLister).toHaveBeenLastCalledWith(null);
 	});
 
 	it("releases the gate when a local draw queue drains", async () => {

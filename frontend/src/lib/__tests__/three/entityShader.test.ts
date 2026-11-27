@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { entityShaderFrame } from "$components/game/three/entityShader";
+import { entityShaderFrame, integrateTravel } from "$components/game/three/entityShader";
 import type { Entity } from "$components/game/entity/registry";
 
 function entity(components: Record<string, unknown>, state: Record<string, unknown> = {}): Entity {
@@ -71,5 +71,31 @@ describe("entityShaderFrame", () => {
 		expect(frame.uOutcomeValue).toBe(0);
 		expect(frame.uProgress).toBe(0);
 		expect(frame.uOriginPosition).toEqual([0, 0, 0]);
+	});
+});
+
+describe("integrateTravel", () => {
+	it("adds velocity times delta in place", () => {
+		const travel: [number, number, number] = [1, 0, 0];
+		const out = integrateTravel(travel, [2, -1, 4], 0.05);
+		expect(out).toBe(travel);
+		expect(travel[0]).toBeCloseTo(1.1);
+		expect(travel[1]).toBeCloseTo(-0.05);
+		expect(travel[2]).toBeCloseTo(0.2);
+	});
+
+	it("keeps the phase when the entity stops", () => {
+		const travel: [number, number, number] = [0.5, 0, 0];
+		integrateTravel(travel, [0, 0, 0], 0.016);
+		expect(travel).toEqual([0.5, 0, 0]);
+	});
+
+	it("clamps a long stall and ignores non-finite input", () => {
+		const travel: [number, number, number] = [0, 0, 0];
+		integrateTravel(travel, [10, Number.NaN, 0], 5);
+		expect(travel[0]).toBeCloseTo(1);
+		expect(travel[1]).toBe(0);
+		integrateTravel(travel, [10, 0, 0], Number.NaN);
+		expect(travel[0]).toBeCloseTo(1);
 	});
 });

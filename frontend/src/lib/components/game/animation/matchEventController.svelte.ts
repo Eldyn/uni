@@ -227,6 +227,20 @@ export function createMatchEventBeatController(deps: {
 		return resolveLocalPlayer(state)?.username;
 	}
 
+	// INFO: `handJolt` asks the registry for a seat's cards; only the state
+	//       knows which ids are the POV hand and how many ring slots exist.
+	deps.cardRegistry.setHandCardLister?.((username) => {
+		const state = storeGame.state;
+		if (!state) return [];
+		const player = state.players?.find((p) => p.username === username);
+		if (!player) return [];
+		if (username === resolveLocalUsername(state)) {
+			return (player.hand ?? []).map((card) => String(card.id));
+		}
+		const count = Math.max(0, Math.floor(player.card_count ?? 0));
+		return Array.from({ length: count }, (_, index) => `ring:${username}:${index}`);
+	});
+
 	/** The history the pile stacks for this state: an id the POV hand holds
 	 *  belongs to the hand. Every discard anchor reads this same list. */
 	function visibleHistory(state: NonNullable<typeof storeGame.state>): DiscardEntry[] {
@@ -1649,6 +1663,7 @@ export function createMatchEventBeatController(deps: {
 		unsubscribeAbandoned?.();
 		unsubscribeDesync?.();
 		unsubscribeTail?.();
+		deps.cardRegistry.setHandCardLister?.(null);
 		promptDrawGate.releaseAll();
 	};
 	return {

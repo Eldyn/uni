@@ -20,6 +20,24 @@ export interface EntityShaderClock {
 	delta: number;
 }
 
+/** Upper bound on one integration step, so a stalled tab cannot jump. */
+const MAX_TRAVEL_DELTA_SECONDS = 0.1;
+
+/**
+ * @brief Adds `velocity * delta` to `travel` in place and returns it.
+ *
+ * The sum feeds `uTravel`, so a shader can roll its face by distance moved
+ * and keep the phase when the entity stops.
+ */
+export function integrateTravel(travel: Vec3, velocity: Vec3, delta: number): Vec3 {
+	const step = Number.isFinite(delta) ? Math.min(Math.max(delta, 0), MAX_TRAVEL_DELTA_SECONDS) : 0;
+	for (let axis = 0; axis < 3; axis++) {
+		const v = velocity[axis];
+		if (Number.isFinite(v)) travel[axis] += v * step;
+	}
+	return travel;
+}
+
 export function entityShaderFrame(entity: Entity, clock: EntityShaderClock): UniformFrame {
 	const state = entity.state;
 	const ttl = entity.components["lifetime.ttl"] as { seconds?: unknown } | undefined;

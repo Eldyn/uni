@@ -17,7 +17,8 @@ export const ENGINE_UNIFORM_NAMES = Object.freeze([
 	"uOutcomeIndex",
 	"uActiveColor",
 	"uTargetPosition",
-	"uOriginPosition"
+	"uOriginPosition",
+	"uTravel"
 ] as const);
 
 export const POST_UNIFORM_NAMES = Object.freeze([
@@ -44,6 +45,7 @@ export const FRAGMENT_UNIFORM_PRELUDE = [
 	"uniform vec3 uActiveColor;",
 	"uniform vec3 uTargetPosition;",
 	"uniform vec3 uOriginPosition;",
+	"uniform vec3 uTravel;",
 	MOD_PARAM_DECL
 ].join("\n");
 
@@ -76,6 +78,8 @@ export interface UniformBlock {
 	uActiveColor: UniformValue<Vec3Tuple>;
 	uTargetPosition: UniformValue<Vec3Tuple>;
 	uOriginPosition: UniformValue<Vec3Tuple>;
+	/** Displacement integrated from `uVelocity` since the material mounted. */
+	uTravel: UniformValue<Vec3Tuple>;
 	uResolution: UniformValue<Vec2Tuple>;
 	uSceneColor: UniformValue<unknown>;
 	uIntensity: UniformValue<number>;
@@ -98,6 +102,7 @@ export interface UniformFrame {
 	uActiveColor?: Vec3Tuple;
 	uTargetPosition?: Vec3Tuple;
 	uOriginPosition?: Vec3Tuple;
+	uTravel?: Vec3Tuple;
 }
 
 const ENGINE_FLOAT_NAMES = [
@@ -115,7 +120,8 @@ const ENGINE_VEC3_NAMES = [
 	"uVelocity",
 	"uActiveColor",
 	"uTargetPosition",
-	"uOriginPosition"
+	"uOriginPosition",
+	"uTravel"
 ] as const;
 
 export function createUniformBlock(): UniformBlock {
@@ -136,6 +142,7 @@ export function createUniformBlock(): UniformBlock {
 		uActiveColor: { value: [1, 1, 1] },
 		uTargetPosition: { value: [0, 0, 0] },
 		uOriginPosition: { value: [0, 0, 0] },
+		uTravel: { value: [0, 0, 0] },
 		uResolution: { value: [0, 0] },
 		uSceneColor: { value: null },
 		uIntensity: { value: 0 },

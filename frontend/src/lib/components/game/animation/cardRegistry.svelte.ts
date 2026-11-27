@@ -32,6 +32,8 @@ import { animateRenderer } from "./stepRenderers/animate";
 import { attachToRenderer } from "./stepRenderers/attachTo";
 import { emitParticlesRenderer } from "./stepRenderers/emitParticles";
 import { emitSoundRenderer } from "./stepRenderers/emitSound";
+import { handJoltRenderer } from "./stepRenderers/handJolt";
+import { screenFlashRenderer } from "./stepRenderers/screenFlash";
 
 export type StepRenderer = (step: AnimationStep, ctx: RenderContext) => StepResult;
 
@@ -210,13 +212,50 @@ export class CardRegistry {
 		animate: animateRenderer,
 		attachTo: attachToRenderer,
 		emitParticles: emitParticlesRenderer,
-		emitSound: emitSoundRenderer
+		emitSound: emitSoundRenderer,
+		handJolt: handJoltRenderer,
+		screenFlash: screenFlashRenderer
 	};
 
 	#entityRuntime: EntityRuntime;
+	#handCardLister: ((username: string) => string[]) | null = null;
 
 	constructor(entityRuntime: EntityRuntime = new EntityRuntime()) {
 		this.#entityRuntime = entityRuntime;
+	}
+
+	/** Wires the source of a seat's hand card ids for `handJolt`; the match
+	 *  controller owns the game state, so it supplies the list. */
+	setHandCardLister(lister: ((username: string) => string[]) | null): void {
+		this.#handCardLister = lister;
+	}
+
+	/** A seat's hand card ids that already have a pose and no running
+	 *  animation, so a jolt never mounts a card or fights another tween. */
+	handCardIds(username: string): string[] {
+		const listed = this.#handCardLister?.(username) ?? [];
+		return listed.filter((id) => this.#poses.has(id) && !this.#inTransitIds.has(id));
+	}
+
+	/** Reserves a card a renderer tweens outside its beat targets; releasing
+	 *  hands the card back to its owner's idle pose. Counted, so two effects
+	 *  cannot release each other's hold. */
+	holdPose(cardId: string, held: boolean): void {
+		if (held) {
+			this.#holdCounts.set(cardId, (this.#holdCounts.get(cardId) ?? 0) + 1);
+			this.#heldIds.add(cardId);
+			this.markInTransit(cardId, true);
+			return;
+		}
+		const count = (this.#holdCounts.get(cardId) ?? 0) - 1;
+		if (count > 0) {
+			this.#holdCounts.set(cardId, count);
+			return;
+		}
+		this.#holdCounts.delete(cardId);
+		this.#heldIds.delete(cardId);
+		this.markInTransit(cardId, false);
+		this.applyIdlePoseIfNotInTransit(cardId);
 	}
 
 	/** The cosmetic entity runtime the entity step renderers act on. Exposed
@@ -241,6 +280,17 @@ export class CardRegistry {
 	#revisions = new Map<string, CardRevisions>();
 	#poseProviders = new Map<string, () => [number, number, number]>();
 	#inTransitIds = new SvelteSet<string>();
+	/** Ids a renderer holds outside a beat reservation, and their hold count. */
+	#heldIds = new Set<string>();
+	#holdCounts = new Map<string, number>();
+
+	/** Drops every count on one held card and hands it back to its owner. */
+	#releaseHold(cardId: string): void {
+		this.#holdCounts.delete(cardId);
+		this.#heldIds.delete(cardId);
+		this.#inTransitIds.delete(cardId);
+		this.applyIdlePoseIfNotInTransit(cardId);
+	}
 	#flightHandles = new Map<string, FlightHandle>();
 	#decorations = new Map<string, CardDecoration | undefined>();
 	#prevHoveredMap = new Map<string, boolean>();
@@ -541,7 +591,7 @@ export class CardRegistry {
 	 *  the card is idle; a GSAP-owned in-transit pose is left alone. */
 	applyIdlePoseIfNotInTransit(cardId: string): void {
 		untrack(() => {
-			if (this.#inTransitIds.has(cardId)) return;
+			if (this.#inTransitIds.has(cardId) || this.#heldIds.has(cardId)) return;
 			const provider = this.#poseProviders.get(cardId);
 			const pose = this.#poses.get(cardId);
 			if (!provider || !pose) return;
@@ -1031,7 +1081,9 @@ export class CardRegistry {
 				bumpPose: (cardId) => this.bumpPose(cardId),
 				fastForwarding: this.#fastForwardDepth > 0,
 				hitStop: (durationMs, timeScale) => this.#beginHitStop(timeline, durationMs, timeScale),
-				entityRuntime: this.#entityRuntime
+				entityRuntime: this.#entityRuntime,
+				handCardIds: (username) => this.handCardIds(username),
+				holdPose: (cardId, held) => this.holdPose(cardId, held)
 			};
 
 			const stepHandles: EffectHandle[] = [];
@@ -1044,6 +1096,7 @@ export class CardRegistry {
 					);
 					continue;
 				}
+				const heldBefore = new Set(this.#heldIds);
 				try {
 					const handle = normalizeStepResult(renderer(step, ctx));
 					stepHandles.push(handle);
@@ -1056,6 +1109,11 @@ export class CardRegistry {
 						`CardRegistry: renderer for op "${step.op}" target "${step.target}" threw — skipping step.`,
 						err
 					);
+					// INFO: a renderer that held cards before throwing must not
+					//       leave them frozen.
+					for (const id of [...this.#heldIds]) {
+						if (!heldBefore.has(id)) this.#releaseHold(id);
+					}
 				}
 			}
 			// Read once per beat, not per tick — changing speed mid-flight only
@@ -1171,6 +1229,9 @@ export class CardRegistry {
 				`CardRegistry: beat ${beatIndex} failed unexpectedly — advancing past it.`,
 				err
 			);
+			// INFO: a renderer that held cards before throwing must not leave
+			//       them frozen; only the playing beat can hold a pose here.
+			for (const id of [...this.#heldIds]) this.#releaseHold(id);
 			// Release the reservation enqueue() made for this beat's targets, or
 			// a card whose renderer threw stays permanently in-transit and its
 			// owner can never re-sync it. Targets a later beat still needs stay

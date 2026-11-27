@@ -3,7 +3,7 @@
  * @brief Resolve an animation target's username to the seat it should land on.
  *
  * GameBoard's target resolvers used to search `mappedOpponents` only. That list
- * omits the local player, so a bomb or any other entity aimed at the local
+ * omits the local player, so an aimed entity whose target is the local
  * username missed every seat and fell back to the discard pile. The local
  * player is a destination too: they occupy the bottom seat, whose world anchor
  * is already in the board placement (`localSeatZ` / `localAvatarZ`, x = 0). Keeping the

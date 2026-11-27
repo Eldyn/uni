@@ -1,7 +1,17 @@
 {
   "id": "bomb_visual",
   "components": {
-    "visual.sprite": { "sprite": "bomb_sprite", "size": 0.7 },
-    "lifetime.ttl": { "seconds": 3.0 }
+    "visual.shader": {
+      "shader": "bomb",
+      "face": "bomb_sprite",
+      "size": 0.8,
+      "parameters": [
+        [0.35, 2.2, 0.06, 0.86],
+        [0.16, 0.16, 0.2, 0],
+        [1.0, 0.55, 0.2, 2.5],
+        [1.0, 0.7, 0.25, 0.9]
+      ]
+    },
+    "lifetime.ttl": { "seconds": 4.0 }
   }
 }
