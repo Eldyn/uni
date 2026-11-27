@@ -1,6 +1,7 @@
-<!-- One live entity drawn by a mod fragment shader. The quad is camera-facing
-     and samples a 1x1 white texture, so `face` is vec4(1.0) and `uv` is the
-     quad UV. A failed fetch or unverified source draws nothing. -->
+<!-- One live entity drawn by a mod fragment shader. The quad is camera-facing.
+     `face` samples the server-resolved `visual.shader.face` sprite, or a 1x1
+     white texture while it loads or when none is declared; `uv` is the quad
+     UV. A failed fetch or unverified source draws nothing. -->
 <script lang="ts">
 	import { T, useTask, useThrelte } from "@threlte/core";
 	import { Billboard } from "@threlte/extras";
@@ -26,9 +27,10 @@
 		type UniformBlock
 	} from "$components/game/fx/uniformAbi";
 	import { assetShaders, type ShaderLease } from "./assetShaders";
-	import { entityShaderFrame } from "./entityShader";
+	import { assetTextures, contentHashFromUrl } from "./assetTextures";
+	import { entityShaderFrame, integrateTravel } from "./entityShader";
 	import { entityPose, type EntityVisual } from "../entity/entityVisual";
-	import type { Entity } from "../entity/registry";
+	import type { Entity, Vec3 } from "../entity/registry";
 
 	let {
 		entity,
@@ -42,6 +44,23 @@
 
 	const white = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, RGBAFormat);
 	white.needsUpdate = true;
+
+	function faceTexture(): Texture | null {
+		const face = visual.face;
+		if (face === undefined) return null;
+		try {
+			return assetTextures.getImage(
+				face.hash ?? contentHashFromUrl(face.url) ?? face.url,
+				face.url
+			);
+		} catch {
+			return null;
+		}
+	}
+
+	// INFO: the cache owns the shared texture; this component never disposes it.
+	const face = faceTexture();
+	const travel: Vec3 = [0, 0, 0];
 
 	let material: ShaderMaterial | undefined = $state();
 	let root = $state<Group>();
@@ -94,19 +113,27 @@
 		if (root !== undefined && inner !== undefined) {
 			const pose = entityPose(entity);
 			root.position.set(pose.position[0], pose.position[1], pose.position[2]);
+			root.scale.setScalar(pose.scale);
 			inner.rotation.set(pose.rotation[0], pose.rotation[1], pose.rotation[2]);
 		}
 		const active = material;
 		if (active === undefined) return;
 		shaderTime += delta;
 		shaderAge += delta;
-		updateUniformBlock(active.uniforms as unknown as UniformBlock, {
-			...entityShaderFrame(entity, {
-				time: shaderTime,
-				age: shaderAge,
-				delta
-			})
+		const frame = entityShaderFrame(entity, {
+			time: shaderTime,
+			age: shaderAge,
+			delta
 		});
+		integrateTravel(travel, frame.uVelocity ?? [0, 0, 0], delta);
+		updateUniformBlock(active.uniforms as unknown as UniformBlock, {
+			...frame,
+			uTravel: travel
+		});
+		const faceUniform = active.uniforms.uFace;
+		if (face !== null && face.image != null && faceUniform.value !== face) {
+			faceUniform.value = face;
+		}
 		invalidate();
 	});
 </script>

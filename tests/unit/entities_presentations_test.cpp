@@ -638,6 +638,24 @@ TEST_CASE("entities_presentations: an unresolved sound clip is an error") {
     CHECK(HasCheck(errors, "asset.dep.missing"));
 }
 
+TEST_CASE("entities_presentations: an unresolved shader face is an error") {
+    TempModsRoot root;
+    WriteMod(root, "test_mod", kManifest);
+    WriteFile(root.root / "test_mod/assets/fx/index.json", R"({
+      "id": "fx", "license": "CC0-1.0", "author": "t",
+      "slots": { "shader": [{ "tier": "high", "file": "ball.frag" }] }
+    })");
+    WriteFile(root.root / "test_mod/assets/fx/ball.frag",
+              "vec4 modFragment(vec2 uv, vec4 face) { return face; }\n");
+    WriteFile(root.root / "test_mod/entities/ball.json", R"({
+      "id": "ball",
+      "components": { "visual.shader": { "shader": "ball", "face": "nope" } }
+    })");
+
+    auto errors = ValidateModFrom(root);
+    CHECK(HasCheck(errors, "asset.dep.missing"));
+}
+
 TEST_CASE("entities_presentations: a cue id resolves an entity sound clip") {
     TempModsRoot root;
     WriteMod(root, "test_mod", kManifest);

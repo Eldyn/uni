@@ -11,6 +11,8 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Added
 
+- **Shader entity faces** — `visual.shader` takes an optional `face` token from the mod's `sprite` bundle; the server resolves it to `face_url` + `face_hash` and the client samples it as `face`, so a mod shader can wrap real art. The uniform ABI gains `uTravel` (distance moved, integrated from velocity) and entities gain a uniform `scale` in their pose.
+
 - **Workshop cards** — the Workshop browse page opens on a hero with the mod count, your own count and the upload entry, and shows mods as a card grid: a pixel thumbnail hashed from the mod id, a kind tag, a purchase lock, the owner line, status, visibility, size and update time.
 - **End-screen confetti** — a win throws two volleys of pixel confetti over the game screen: chips fly arcs at 12 fps, smear while fast and take random card, accent and gold colours, drawn by one WebGL2 shader under the result popup. A loss lets a few muted chips drift down. Reduced motion draws one still frame.
 - **Deck card grid** — the deck editor draws the real card faces. One row per face sets "N per colour" for every colour at once; the "Each card" view groups the cards by colour with one count each. A hovered card lifts like a hand card and counts its copies up at 12 fps. Declared settings are sliders, with the starting hand first.

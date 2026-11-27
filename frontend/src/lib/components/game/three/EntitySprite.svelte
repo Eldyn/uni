@@ -82,6 +82,7 @@
 		if (group !== undefined && inner !== undefined) {
 			const pose = entityPose(entity);
 			group.position.set(pose.position[0], pose.position[1], pose.position[2]);
+			group.scale.setScalar(pose.scale);
 			inner.rotation.set(pose.rotation[0], pose.rotation[1], pose.rotation[2]);
 		}
 		const request = entity.state.animation as Partial<AnimationRequest> | undefined;

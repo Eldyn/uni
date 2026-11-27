@@ -61,6 +61,9 @@ export type EntityVisual =
 			size: number;
 			/** Authored `uParams` rows, already clamped. */
 			params: number[][];
+			/** Server-resolved sprite the shader samples as `face`; absent
+			 *  means a 1x1 white face. */
+			face?: { url: string; hash?: string };
 	  }
 	| null;
 
@@ -121,19 +124,36 @@ export function entityVisual(entity: Entity): EntityVisual {
 	}
 
 	const shader = entity.components["visual.shader"] as
-		| { shader?: unknown; url?: unknown; hash?: unknown; size?: unknown; parameters?: unknown }
+		| {
+				shader?: unknown;
+				url?: unknown;
+				hash?: unknown;
+				size?: unknown;
+				parameters?: unknown;
+				face_url?: unknown;
+				face_hash?: unknown;
+		  }
 		| undefined;
 	const shaderUrl = nonEmptyString(shader?.url);
 	if (shaderUrl !== undefined) {
 		const declaredHash = nonEmptyString(shader?.hash);
 		const hash =
 			declaredHash !== undefined && isVerifiableHash(declaredHash) ? declaredHash : undefined;
+		const faceUrl = nonEmptyString(shader?.face_url);
+		const declaredFaceHash = nonEmptyString(shader?.face_hash);
+		const faceHash =
+			declaredFaceHash !== undefined && isVerifiableHash(declaredFaceHash)
+				? declaredFaceHash
+				: undefined;
 		return {
 			kind: "shader",
 			url: shaderUrl,
 			size: positive(shader?.size, DEFAULT_SHADER_SIZE),
 			params: parseShaderParams(shader?.parameters),
-			...(hash === undefined ? {} : { hash })
+			...(hash === undefined ? {} : { hash }),
+			...(faceUrl === undefined
+				? {}
+				: { face: { url: faceUrl, ...(faceHash === undefined ? {} : { hash: faceHash }) } })
 		};
 	}
 
@@ -189,13 +209,20 @@ export interface EntityPose {
 	position: Vec3;
 	/** Euler radians; only the system's spin axis is set. */
 	rotation: Vec3;
+	/** Uniform scale; 1 when the state carries none. */
+	scale: number;
 }
+
+/** Scale clamp, so a bad state cannot blow the quad up or invert it. */
+const MIN_POSE_SCALE = 0;
+const MAX_POSE_SCALE = 8;
 
 /**
  * @brief Read one entity's pose from its state.
  *
  * `offset` is the jitter/oscillate channel and is added to `position`; `angle`
- * is radians around `spinAxis` (`y` when absent). The result stays in the
+ * is radians around `spinAxis` (`y` when absent); `scale` is uniform, 1 when
+ * absent, clamped to 0..8. The result stays in the
  * board's unrotated frame — the rotating board group above `EntityLayer`
  * supplies the spectator yaw.
  */
@@ -207,8 +234,13 @@ export function entityPose(entity: Entity): EntityPose {
 	const axis =
 		entity.state.spinAxis === "x" || entity.state.spinAxis === "z" ? entity.state.spinAxis : "y";
 	rotation[axis === "x" ? 0 : axis === "z" ? 2 : 1] = angle;
+	const scale = Math.min(
+		Math.max(readNumber(entity.state.scale, 1), MIN_POSE_SCALE),
+		MAX_POSE_SCALE
+	);
 	return {
 		position: [position[0] + offset[0], position[1] + offset[1], position[2] + offset[2]],
-		rotation
+		rotation,
+		scale
 	};
 }

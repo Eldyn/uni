@@ -30,7 +30,8 @@ describe("uniform ABI names", () => {
 			"uOutcomeIndex",
 			"uActiveColor",
 			"uTargetPosition",
-			"uOriginPosition"
+			"uOriginPosition",
+			"uTravel"
 		]);
 	});
 
@@ -60,7 +61,8 @@ describe("GLSL preludes", () => {
 			uOutcomeIndex: "float",
 			uActiveColor: "vec3",
 			uTargetPosition: "vec3",
-			uOriginPosition: "vec3"
+			uOriginPosition: "vec3",
+			uTravel: "vec3"
 		};
 		for (const name of ENGINE_UNIFORM_NAMES) {
 			const pattern = new RegExp(`uniform\\s+${types[name]}\\s+${name}\\b(?!\\w)`, "g");

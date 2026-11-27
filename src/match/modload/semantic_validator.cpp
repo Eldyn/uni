@@ -854,14 +854,16 @@ struct AssetRef {
     const char* param;
 };
 
-const AssetRef* AssetRefForComponent(const std::string& name) {
-    static const std::map<std::string, AssetRef> k{
-        {"audio.sound", {"sound", "clip"}},
-        {"visual.shader", {"shader", "shader"}},
-        {"visual.sprite", {"sprite", "sprite"}},
-        {"visual.model", {"model", "model"}}};
+/* INFO: `visual.shader` may also name a `face` sprite the shader samples. */
+const std::vector<AssetRef>& AssetRefsForComponent(const std::string& name) {
+    static const std::map<std::string, std::vector<AssetRef>> k{
+        {"audio.sound", {{"sound", "clip"}}},
+        {"visual.shader", {{"shader", "shader"}, {"sprite", "face"}}},
+        {"visual.sprite", {{"sprite", "sprite"}}},
+        {"visual.model", {{"model", "model"}}}};
+    static const std::vector<AssetRef> kNone;
     auto it = k.find(name);
-    return it == k.end() ? nullptr : &it->second;
+    return it == k.end() ? kNone : it->second;
 }
 
 struct Buckets {
@@ -3230,26 +3232,26 @@ class Checker {
                 const std::string path =
                     mod->path + "/entities/" + entity.id + ".json";
                 for (const auto& component : entity.components) {
-                    const AssetRef* ref =
-                        AssetRefForComponent(component.name);
-                    if (ref == nullptr || !component.params.is_object()) {
-                        continue;
-                    }
-                    auto value = component.params.find(ref->param);
-                    if (value == component.params.end()
-                        || !value->is_string()) {
-                        continue;
-                    }
-                    const std::string token = value->get<std::string>();
-                    auto slot = slots.find(ref->slot);
-                    if (slot == slots.end()
-                        || slot->second.count(token) == 0) {
-                        buckets_.asset.push_back(Err(
-                            "asset.dep.missing", "entities", path,
-                            "entity '" + entity.entity_id + "' component '"
-                                + component.name + "' references "
-                                + ref->slot + " '" + token
-                                + "' which no asset bundle declares"));
+                    if (!component.params.is_object()) continue;
+                    for (const AssetRef& ref :
+                         AssetRefsForComponent(component.name)) {
+                        auto value = component.params.find(ref.param);
+                        if (value == component.params.end()
+                            || !value->is_string()) {
+                            continue;
+                        }
+                        const std::string token = value->get<std::string>();
+                        auto slot = slots.find(ref.slot);
+                        if (slot == slots.end()
+                            || slot->second.count(token) == 0) {
+                            buckets_.asset.push_back(Err(
+                                "asset.dep.missing", "entities", path,
+                                "entity '" + entity.entity_id
+                                    + "' component '" + component.name
+                                    + "' references " + ref.slot + " '"
+                                    + token
+                                    + "' which no asset bundle declares"));
+                        }
                     }
                 }
             }

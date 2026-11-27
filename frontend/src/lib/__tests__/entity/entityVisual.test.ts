@@ -269,6 +269,34 @@ describe("entityVisual", () => {
 		});
 	});
 
+	it("carries a server-resolved face sprite on a shader", () => {
+		const visual = entityVisual(
+			entity({
+				"visual.shader": {
+					shader: "bomb",
+					url: SHADER_URL,
+					face: "bomb_sprite",
+					face_url: SPRITE_URL,
+					face_hash: SPRITE_HASH
+				}
+			})
+		);
+		expect(visual).toMatchObject({ kind: "shader", face: { url: SPRITE_URL, hash: SPRITE_HASH } });
+	});
+
+	it("drops a bare face token and a non-verifiable face hash", () => {
+		const bare = entityVisual(
+			entity({ "visual.shader": { shader: "bomb", url: SHADER_URL, face: "bomb_sprite" } })
+		);
+		expect(bare).not.toHaveProperty("face");
+		const weak = entityVisual(
+			entity({ "visual.shader": { url: SHADER_URL, face_url: SPRITE_URL, face_hash: "bad" } })
+		);
+		expect(weak).toMatchObject({ face: { url: SPRITE_URL } });
+		if (weak?.kind !== "shader") throw new Error("expected a shader");
+		expect(weak.face).not.toHaveProperty("hash");
+	});
+
 	it("omits a non-verifiable shader hash", () => {
 		const visual = entityVisual(entity({ "visual.shader": { url: SHADER_URL, hash: "deadbeef" } }));
 		expect(visual).toMatchObject({ kind: "shader", url: SHADER_URL });
@@ -307,6 +335,13 @@ describe("entityPose", () => {
 		expect(pose.position).toEqual([1.5, 1, 5]);
 	});
 
+	it("reads a uniform scale, clamped to 0..8", () => {
+		expect(entityPose(entity({}, {})).scale).toBe(1);
+		expect(entityPose(entity({}, { scale: 0.25 })).scale).toBe(0.25);
+		expect(entityPose(entity({}, { scale: -3 })).scale).toBe(0);
+		expect(entityPose(entity({}, { scale: 100 })).scale).toBe(8);
+	});
+
 	it("rotates around the spin axis, defaulting to y", () => {
 		expect(entityPose(entity({}, { angle: Math.PI })).rotation).toEqual([0, Math.PI, 0]);
 		expect(entityPose(entity({}, { angle: 1, spinAxis: "x" })).rotation).toEqual([1, 0, 0]);
@@ -314,9 +349,10 @@ describe("entityPose", () => {
 	});
 
 	it("degrades a malformed state to the origin", () => {
-		expect(entityPose(entity({}, { position: "nowhere", angle: "fast" }))).toEqual({
+		expect(entityPose(entity({}, { position: "nowhere", angle: "fast", scale: "big" }))).toEqual({
 			position: [0, 0, 0],
-			rotation: [0, 0, 0]
+			rotation: [0, 0, 0],
+			scale: 1
 		});
 	});
 
