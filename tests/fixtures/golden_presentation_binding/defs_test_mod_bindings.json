@@ -213,6 +213,7 @@
                         0.35,
                         0
                       ],
+                      "scaleFrom": 0.92,
                       "scaleTo": 1.05,
                       "spinDeg": 620,
                       "to": "seat:$payload.target"
@@ -247,10 +248,6 @@
                       "volume": 0.9
                     },
                     "target": "screen"
-                  },
-                  {
-                    "op": "despawnEntity",
-                    "target": "entity:bomb"
                   },
                   {
                     "op": "emitParticles",
@@ -318,6 +315,11 @@
                       "mode": "scatter"
                     },
                     "target": "seat:$payload.target"
+                  },
+                  {
+                    "atS": 0.05,
+                    "op": "despawnEntity",
+                    "target": "entity:bomb"
                   }
                 ],
                 [
@@ -361,7 +363,7 @@
         },
         "event": "test:bomb_chosen"
       },
-      "def_hash": "42498e334c0a8e21",
+      "def_hash": "e5bb38afb02527fd",
       "format_version": "1.0.0",
       "id": "test:bomb_chosen_flight"
     },

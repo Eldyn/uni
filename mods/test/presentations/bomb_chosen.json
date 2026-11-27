@@ -75,6 +75,7 @@
                   "height": 2.2,
                   "duration": 0.78,
                   "ease": "power1.in",
+                  "scaleFrom": 0.92,
                   "scaleTo": 1.05,
                   "spinDeg": 620
                 }
@@ -95,10 +96,6 @@
                 "op": "emitSound",
                 "target": "screen",
                 "payload": { "sound": "boom", "volume": 0.9 }
-              },
-              {
-                "op": "despawnEntity",
-                "target": "entity:bomb"
               },
               {
                 "op": "emitParticles",
@@ -161,6 +158,11 @@
                 "op": "handJolt",
                 "target": "seat:$payload.target",
                 "payload": { "mode": "scatter", "amplitude": 0.5, "duration": 0.6 },
+                "atS": 0.05
+              },
+              {
+                "op": "despawnEntity",
+                "target": "entity:bomb",
                 "atS": 0.05
               }
             ],
