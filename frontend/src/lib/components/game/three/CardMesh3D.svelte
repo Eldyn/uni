@@ -98,6 +98,13 @@ varying vec2 vGlint;
 	import { renderedFaceFromComposed } from "./renderedFace";
 	import { assetTextures, contentHashFromUrl } from "./assetTextures";
 	import { contributionSpritePlanes } from "./contributionSprites";
+	import {
+		CARD_BG_Z,
+		CARD_ART_Z,
+		CARD_VALUE_Z,
+		CARD_BORDER_Z,
+		CARD_HIGHLIGHT_Z
+	} from "./cardLayerDepth";
 	import { assetOrigin, isAllowedAssetUrl } from "./assetTrust";
 	import { assetShaders, type ShaderLease } from "./assetShaders";
 	import { createCardShaderMaterial, updateCardShaderFrame } from "./cardShaderMaterial";
@@ -137,7 +144,8 @@ varying vec2 vGlint;
 		shadow,
 		highlight,
 		glint = false,
-		holdLifted = false
+		holdLifted = false,
+		layerDepthFactor = 1
 	}: {
 		card: Card;
 		turned?: boolean;
@@ -235,6 +243,10 @@ varying vec2 vGlint;
 		};
 		/** Sweeping shine marking a card the local player can play right now. */
 		glint?: boolean;
+		/** Scales the card's internal layer offsets. DiscardPile3D passes a factor
+		 *  derived from the compressed pile step so this card's deepest layer
+		 *  stays below the next card's base; every other owner leaves it at 1. */
+		layerDepthFactor?: number;
 	} = $props();
 
 	const WHITE = new Color("#ffffff");
@@ -262,9 +274,6 @@ varying vec2 vGlint;
 	const HIGHLIGHT_BASE_OPACITY = 0.95;
 	const HIGHLIGHT_PULSE_DEPTH = 0.35;
 	const HIGHLIGHT_PULSE_SPEED = 3.4;
-	// Sits just behind the card's own bg layer (z=0) so only the rim past its
-	// edges shows.
-	const HIGHLIGHT_DROP_Z = -0.006;
 
 	// Resolve `kind -> face` through the defs table when the card was parsed
 	// before the table arrived (defs can lag a reconnect snapshot). `digest` is
@@ -444,14 +453,19 @@ varying vec2 vGlint;
 	let backgroundLayerColor = $derived(new Color(bgColor).multiply(meshColor));
 
 	const ART_INNER_MARGIN = 0.12;
-	const BG_Z = 0;
-	const ART_Z = 0.003;
-	const VALUE_Z = 0.005;
-	const BORDER_Z = 0.007;
+
+	// Every layer rides on the card's own factor: a pile card compresses its
+	// stack step below the fixed offsets, so all of them (sprites and the inset
+	// and overlay planes included) must shrink together.
+	let bgZ = $derived(CARD_BG_Z * layerDepthFactor);
+	let artZ = $derived(CARD_ART_Z * layerDepthFactor);
+	let valueZ = $derived(CARD_VALUE_Z * layerDepthFactor);
+	let borderZ = $derived(CARD_BORDER_Z * layerDepthFactor);
+	let highlightDropZ = $derived(CARD_HIGHLIGHT_Z * layerDepthFactor);
 
 	// One plane per winning contribution sprite, stacked between the art and
 	// the value layer. Until the sprite contract publishes URLs this is empty.
-	let spritePlanes = $derived(contributionSpritePlanes(composedFace, ART_Z, VALUE_Z));
+	let spritePlanes = $derived(contributionSpritePlanes(composedFace, artZ, valueZ));
 
 	function spriteTexture(url: string) {
 		if (!isAllowedAssetUrl(url, assetOrigin())) return null;
@@ -633,7 +647,8 @@ varying vec2 vGlint;
 			artScale,
 			turned,
 			shaderMaterial,
-			spritePlanes
+			spritePlanes,
+			layerDepthFactor
 		];
 		matricesStale = true;
 	});
@@ -897,7 +912,7 @@ varying vec2 vGlint;
 		>
 			{#if highlight && highlightTexture}
 				<T.Mesh
-					position.z={HIGHLIGHT_DROP_Z}
+					position.z={highlightDropZ}
 					scale={1 + HIGHLIGHT_RIM_GROWTH}
 					renderOrder={renderOrder + 1}
 					material={rimMaterial}
@@ -917,7 +932,7 @@ varying vec2 vGlint;
 							/>
 						</T.Mesh>
 						<T.Mesh
-							position.z={ART_Z}
+							position.z={artZ}
 							scale={[artScale[0], artScale[1], 1]}
 							{renderOrder}
 							material={overlayArtMaterial}
@@ -932,7 +947,7 @@ varying vec2 vGlint;
 							slot="background"
 							entry={backgroundLayerEntry}
 							override={cardOverride}
-							positionZ={BG_Z}
+							positionZ={bgZ}
 							{renderOrder}
 							color={backgroundLayerColor}
 							{opacity}
@@ -942,7 +957,7 @@ varying vec2 vGlint;
 							depthTest={passesDepth}
 						/>
 						<T.Mesh
-							position.z={ART_Z}
+							position.z={artZ}
 							scale={[artScale[0], artScale[1], 1]}
 							{renderOrder}
 							material={insetArtMaterial}
@@ -954,7 +969,7 @@ varying vec2 vGlint;
 								slot="value"
 								entry={valueLayerEntry}
 								override={cardOverride}
-								positionZ={VALUE_Z}
+								positionZ={valueZ}
 								{renderOrder}
 								color={layerColor}
 								{opacity}
@@ -968,7 +983,7 @@ varying vec2 vGlint;
 								slot="border"
 								entry={borderLayerEntry}
 								override={cardOverride}
-								positionZ={BORDER_Z}
+								positionZ={borderZ}
 								{renderOrder}
 								color={layerColor}
 								{opacity}

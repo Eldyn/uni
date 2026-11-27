@@ -13,6 +13,7 @@
 		discardStackZ,
 		discardCardOffset,
 		discardStepFor,
+		cardLayerDepthFactor,
 		visiblePile,
 		type DiscardEntry
 	} from "../layout/discardPile";
@@ -82,7 +83,13 @@
 	// Half the pile's CURRENT (compressed) step, not the comfortable baseline:
 	// once a tall pile compresses its step below the baseline, a baseline-sized
 	// drop would sink the shadow under the card beneath it.
-	let shadowDropY = $derived(discardStepFor(pileHistory.length) / 2);
+	const pileStep = $derived(discardStepFor(pileHistory.length));
+	let shadowDropY = $derived(pileStep / 2);
+
+	// A pile card's own layers must fit inside the step below the next card, or
+	// its 0.007 border draws through that card's face. Hand and flight cards
+	// have no such neighbour and keep their full layer offsets.
+	let layerDepthFactor = $derived(cardLayerDepthFactor(pileStep));
 
 	// The halo hugs the top card so the pile reads as "tap this one", and the tap
 	// target is a plain plane over it — big enough to hit with a thumb, and above
@@ -195,6 +202,7 @@
 			const signature = [
 				shadowTexture ? 1 : 0,
 				shadowDropY,
+				layerDepthFactor,
 				dropArmed && i === topIndex ? 1 : 0
 			].join("|");
 			if (decorationSignatures.get(idString) === signature) continue;
@@ -209,7 +217,8 @@
 							scale: SHADOW_SCALE
 						}
 					: undefined,
-				highlight: dropArmed && i === topIndex ? { pulse: true } : undefined
+				highlight: dropArmed && i === topIndex ? { pulse: true } : undefined,
+				layerDepthFactor
 			});
 		}
 		registeredIds = currentIds;

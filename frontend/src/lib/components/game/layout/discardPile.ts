@@ -86,9 +86,9 @@ export const DISCARD_STACK_STEP = 0.025;
  *  again; that is deliberately preferred over dropping or collapsing cards,
  *  and every card still keeps a distinct depth. */
 export const MAX_DISCARD_HEIGHT = 0.6;
-/** Precision floor. CardMesh3D's own planes span up to 0.004 world units and
- *  the depth buffer resolves far finer than that, so a step of 0.004 still
- *  keeps neighbouring cards distinct. */
+/** Precision floor. A pile card scales its layer offsets down with the step
+ *  (see cardLayerDepthFactor), so neighbouring cards stay distinct even at the
+ *  smallest step. */
 export const MIN_DISCARD_STEP = 0.004;
 
 /**
@@ -100,6 +100,17 @@ export const MIN_DISCARD_STEP = 0.004;
 export function discardStepFor(count: number): number {
 	const n = Math.max(1, count);
 	return Math.min(DISCARD_STACK_STEP, Math.max(MIN_DISCARD_STEP, MAX_DISCARD_HEIGHT / n));
+}
+
+/**
+ * Scales a pile card's internal layer offsets so its deepest layer stays below
+ * the next card's base. `step` is the pile's current compressed step; an absent
+ * step means the card is not in a pile, so its offsets stay at full size.
+ * The 0.2 floor keeps the 0.007 border below even the 0.004 precision step.
+ */
+export function cardLayerDepthFactor(step?: number): number {
+	if (step === undefined) return 1;
+	return Math.min(1, Math.max(0.2, step / DISCARD_STACK_STEP));
 }
 
 /**
