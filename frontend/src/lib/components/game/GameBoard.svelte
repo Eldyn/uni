@@ -75,6 +75,12 @@
 		opponentFrontWorldPose
 	} from "./layout/handRing";
 	import { computeOpponentRingPoses } from "./layout/seatRingPerspective";
+	import {
+		resolveTargetSeat,
+		targetSeatAnchor,
+		targetSeatRotationDeg,
+		type TargetResolution
+	} from "./layout/targetAnchor";
 	import { storeAuth } from "$stores/auth.svelte";
 	import { useCosmeticView } from "$lib/cosmetics/cosmeticView.svelte";
 	import { createWinFxLatch, didLocalPlayerWin, fireCosmeticFx } from "$lib/cosmetics/fxHooks";
@@ -464,43 +470,60 @@
 	// played card and a dealt card can never disagree about where a seat is.
 	const getPlacement = () => geometry.placement;
 	const getOpponentCardScale = () => geometry.opponentCardScale;
-	const getOpponentSeatRotationDeg = (username: string) => {
-		const idx = mappedOpponents.findIndex((o) => o.player.username === username);
-		const seat = idx === -1 ? undefined : geometry.seats3D[idx];
-		return seat ? (seat.rotationY * 180) / Math.PI : 0;
-	};
+	// One resolver for every seat-targeting helper. Only the seat anchor warns,
+	// as before; the other helpers fall back silently for a genuinely unknown
+	// name so one bad beat does not emit four copies of the same warning.
+	const resolveTarget = (username: string, warn = false): TargetResolution =>
+		resolveTargetSeat(
+			username,
+			mappedOpponents,
+			geometry.seats3D,
+			geometry.placement,
+			storeGame.localPlayer?.username,
+			warn
+				? (name) =>
+						console.warn(
+							`GameBoard: no seat found for opponent "${name}" — falling back to discard pile.`
+						)
+				: undefined
+		);
+	const getOpponentSeatRotationDeg = (username: string) =>
+		targetSeatRotationDeg(resolveTarget(username));
 	const getOpponentCardPose = (username: string, cardCount: number, slotIndex: number) => {
-		const idx = mappedOpponents.findIndex((o) => o.player.username === username);
-		if (idx === -1) {
+		const target = resolveTarget(username);
+		if (target.kind === "local") {
+			// A self-target belongs on the local hand row. Cards in that row
+			// lie flat, so the slot's pose is the landing pose (spin 0).
+			const snapshot = bus.localHandSnapshot ?? {
+				orderIds: [],
+				scrollEm: 0,
+				maxHalfSpanEm: Infinity
+			};
 			return {
-				position: [geometry.placement.discardX, 0, geometry.placement.discardZ] as [
-					number,
-					number,
-					number
-				],
+				position: handSlotPose(slotIndex, cardCount, snapshot, geometry.placement),
 				spinDeg: 0
 			};
 		}
-		const seat = geometry.seats3D[idx];
-		if (!seat) {
-			return { position: [0, 0, 0] as [number, number, number], spinDeg: 0 };
+		if (target.kind === "opponent") {
+			const seat = target.seat;
+			// Must match PlayerSeat3D's own ring placement exactly, or a card
+			// flying to an opponent's hand lands beside it: same perspective-
+			// solved screen-space ring (seatRingPerspective.ts).
+			const poses = computeOpponentRingPoses(
+				geometry.rig,
+				sceneViewport,
+				seat,
+				geometry.opponentAvatarWorld,
+				geometry.opponentCardScale,
+				cardCount
+			);
+			const pose = poses[Math.min(poses.length - 1, Math.max(0, slotIndex))];
+			if (!pose) {
+				return { position: [0, 0, 0] as [number, number, number], spinDeg: 0 };
+			}
+			return { position: pose.position, spinDeg: pose.spinDeg };
 		}
-		// Must match PlayerSeat3D's own ring placement exactly, or a card
-		// flying to an opponent's hand lands beside it: same perspective-
-		// solved screen-space ring (seatRingPerspective.ts).
-		const poses = computeOpponentRingPoses(
-			geometry.rig,
-			sceneViewport,
-			seat,
-			geometry.opponentAvatarWorld,
-			geometry.opponentCardScale,
-			cardCount
-		);
-		const pose = poses[Math.min(poses.length - 1, Math.max(0, slotIndex))];
-		if (!pose) {
-			return { position: [0, 0, 0] as [number, number, number], spinDeg: 0 };
-		}
-		return { position: pose.position, spinDeg: pose.spinDeg };
+		return { position: targetSeatAnchor(target), spinDeg: 0 };
 	};
 
 	const controller = createMatchEventBeatController({
@@ -510,36 +533,27 @@
 		subscribeDesync: isPreview ? undefined : (cb) => storeGame.onDesync(cb),
 		subscribeTail: isPreview ? undefined : (cb) => storeGame.onTail(cb),
 		getOpponentCardScale,
-		getOpponentSeatAnchor: (username) => {
-			const idx = mappedOpponents.findIndex((o) => o.player.username === username);
-			if (idx === -1) {
-				console.warn(
-					`GameBoard: no seat found for opponent "${username}" — falling back to discard pile.`
-				);
-				return [geometry.placement.discardX, 0, geometry.placement.discardZ];
-			}
-			const seat = geometry.seats3D[idx];
-			return seat ? [seat.x, 0, seat.z] : [0, 0, 0];
-		},
+		getOpponentSeatAnchor: (username) => targetSeatAnchor(resolveTarget(username, true)),
 		getOpponentSeatRotationDeg,
 		getOpponentCardPose,
 		getOpponentFrontPose: (username) => {
-			const idx = mappedOpponents.findIndex((o) => o.player.username === username);
-			if (idx === -1) {
+			const target = resolveTarget(username);
+			if (target.kind === "opponent") {
+				return opponentFrontWorldPose(
+					target.seat,
+					geometry.opponentAvatarWorld,
+					geometry.opponentCardScale
+				);
+			}
+			if (target.kind === "local") {
+				// The local front pose sits at the avatar marker, facing the mat
+				// like an opponent's front pose (their seat rotation is 0).
 				return {
-					position: [geometry.placement.discardX, 0, geometry.placement.discardZ] as [
-						number,
-						number,
-						number
-					],
-					spinDeg: 0
+					position: [0, 0.05, geometry.placement.localAvatarZ] as [number, number, number],
+					spinDeg: 180
 				};
 			}
-			const seat = geometry.seats3D[idx];
-			if (!seat) {
-				return { position: [0, 0, 0] as [number, number, number], spinDeg: 0 };
-			}
-			return opponentFrontWorldPose(seat, geometry.opponentAvatarWorld, geometry.opponentCardScale);
+			return { position: targetSeatAnchor(target), spinDeg: 0 };
 		},
 		subscribeBeats: previewSource
 			? previewSource.subscribeBeats
