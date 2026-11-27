@@ -783,8 +783,24 @@ TEST_CASE("view defs: resolves contribution and entity shader tokens") {
     entity.raw = nlohmann::json{{"id", "glow"},
                                 {"components",
                                  {{"visual.shader", entity_visual}}}};
+    EntityDef face_gap;
+    face_gap.id = "glow_face";
+    face_gap.namespace_id = "uni";
+    face_gap.entity_id = "uni:glow_face";
+    const nlohmann::json face_gap_visual{
+        {"shader", "glow"},
+        {"face", "no_such_sprite"},
+        {"face_url", "https://evil/face.png"},
+        {"face_hash", "deadbeef"},
+    };
+    face_gap.components.push_back(
+        ComponentDef{"visual.shader", face_gap_visual});
+    face_gap.raw =
+        nlohmann::json{{"id", "glow_face"},
+                       {"components", {{"visual.shader", face_gap_visual}}}};
     AssemblyContent mutable_content = *assembly->registries.content;
     mutable_content.entities["uni:glow"] = entity;
+    mutable_content.entities["uni:glow_face"] = face_gap;
     MatchRegistries registries;
     registries.content =
         std::make_shared<AssemblyContent>(std::move(mutable_content));
@@ -820,6 +836,19 @@ TEST_CASE("view defs: resolves contribution and entity shader tokens") {
                                + ShortContentHash(shader_bytes));
     CHECK(visual["url"] != "/assets/evil/glow.frag");
     CHECK(visual["hash"] != "deadbeef");
+
+    const nlohmann::json* gap = nullptr;
+    for (const nlohmann::json& entry : defs["entities"]) {
+        if (entry["id"] == "uni:glow_face") gap = &entry;
+    }
+    REQUIRE(gap != nullptr);
+    const nlohmann::json& gap_visual =
+        (*gap)["components"]["visual.shader"];
+    CHECK(gap_visual["shader"] == "glow");
+    CHECK(gap_visual["face"] == "no_such_sprite");
+    CHECK(gap_visual.contains("url"));
+    CHECK_FALSE(gap_visual.contains("face_url"));
+    CHECK_FALSE(gap_visual.contains("face_hash"));
 
     fs::remove_all(shader_root);
 }

@@ -20,7 +20,7 @@ vec3 rotateY(vec3 v, float a) {
     return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
 }
 
-vec4 modFragment(vec2 uv, vec4 face) {
+vec4 modFragment(vec2 uv, vec4 unusedFace) {
     float lens = uParams[0].x;
     float roll = uParams[0].y;
     float stretchPerSpeed = uParams[0].z;
