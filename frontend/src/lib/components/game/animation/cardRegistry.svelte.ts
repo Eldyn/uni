@@ -70,6 +70,9 @@ export interface CardDecoration {
 	highlight?: { color?: string; pulse?: boolean };
 	/** Sweeping shine on a hand card the local player can play right now. */
 	glint?: boolean;
+	/** Scales a pile card's internal layer offsets so its deepest layer stays
+	 *  below the next card's base. Absent outside the pile, where offsets are 1. */
+	layerDepthFactor?: number;
 	/** Click on a ring card picks its seat (a prompt target or a spectator POV). */
 	onSelect?: (event: unknown) => void;
 }

@@ -116,6 +116,7 @@
 	shadow={handle.decoration?.shadow ?? flightShadow}
 	highlight={handle.decoration?.highlight}
 	glint={handle.decoration?.glint}
+	layerDepthFactor={handle.decoration?.layerDepthFactor}
 	onclick={handle.decoration?.onSelect}
 	oncontextmenu={handle.actions.inspect}
 	onpointerdown={handle.actions.press}

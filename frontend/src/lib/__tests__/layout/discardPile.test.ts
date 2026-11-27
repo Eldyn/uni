@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 
 import {
 	appendDiscard,
+	cardLayerDepthFactor,
 	discardCardOffset,
 	discardEntryFor,
 	discardStackZ,
@@ -16,6 +17,7 @@ import {
 	visiblePile,
 	type DiscardEntry
 } from "$components/game/layout/discardPile";
+import { MAX_CARD_LAYER_OFFSET } from "$components/game/three/cardLayerDepth";
 import { EM_TO_WORLD } from "$components/game/three/units";
 import type { Card } from "$stores/game.svelte";
 
@@ -197,6 +199,32 @@ describe("discardStepFor", () => {
 		for (const total of [1, 24, 25, 60, 150, 1000, 100000]) {
 			expect(discardStepFor(total)).toBeGreaterThanOrEqual(MIN_DISCARD_STEP);
 		}
+	});
+});
+
+describe("pile card layer depth", () => {
+	it("keeps a card's deepest layer below the next card's base, with margin", () => {
+		// The white border is the highest layer. At a fixed 0.007 it passed
+		// through the face of the card above once the compressed step fell below
+		// it; the factor must keep it inside half a step at every pile size.
+		for (let size = 1; size <= 160; size++) {
+			const step = discardStepFor(size);
+			expect(MAX_CARD_LAYER_OFFSET * cardLayerDepthFactor(step)).toBeLessThan(step / 2);
+		}
+	});
+
+	it("uses full layer offsets outside the pile", () => {
+		expect(cardLayerDepthFactor()).toBe(1);
+		expect(MAX_CARD_LAYER_OFFSET * cardLayerDepthFactor()).toBeCloseTo(0.007);
+	});
+
+	it("tracks the compression and floors with the pile step", () => {
+		expect(cardLayerDepthFactor(discardStepFor(1))).toBeCloseTo(1);
+		expect(cardLayerDepthFactor(discardStepFor(24))).toBeCloseTo(1);
+		expect(cardLayerDepthFactor(discardStepFor(25))).toBeCloseTo(0.96);
+		expect(cardLayerDepthFactor(discardStepFor(60))).toBeCloseTo(0.4);
+		expect(cardLayerDepthFactor(discardStepFor(150))).toBeCloseTo(0.2);
+		expect(cardLayerDepthFactor(MIN_DISCARD_STEP)).toBeCloseTo(0.2);
 	});
 });
 
