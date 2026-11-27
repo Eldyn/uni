@@ -58,7 +58,9 @@
 		}
 	}
 
-	// INFO: the cache owns the shared texture; this component never disposes it.
+	// INFO: the cache owns the shared texture; this component never disposes
+	//       it. Read once: a changed `visual` is ignored, and a failed load
+	//       keeps the white face for the entity's life.
 	const face = faceTexture();
 	const travel: Vec3 = [0, 0, 0];
 
@@ -126,10 +128,9 @@
 			delta
 		});
 		integrateTravel(travel, frame.uVelocity ?? [0, 0, 0], delta);
-		updateUniformBlock(active.uniforms as unknown as UniformBlock, {
-			...frame,
-			uTravel: travel
-		});
+		const block = active.uniforms as unknown as UniformBlock;
+		updateUniformBlock(block, frame);
+		block.uTravel.value = travel;
 		const faceUniform = active.uniforms.uFace;
 		if (face !== null && face.image != null && faceUniform.value !== face) {
 			faceUniform.value = face;

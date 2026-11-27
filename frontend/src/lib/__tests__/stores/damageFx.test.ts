@@ -1,5 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { DEFAULT_FLASH_RGB, flashRgb, storeDamageFx } from "$stores/damageFx.svelte";
+import {
+	DEFAULT_FLASH_EDGE_RGB,
+	DEFAULT_FLASH_INNER_RGB,
+	DEFAULT_FLASH_RGB,
+	flashEdgeRgb,
+	flashInnerRgb,
+	flashRgb,
+	storeDamageFx
+} from "$stores/damageFx.svelte";
 import { storeCameraImpulse } from "$stores/cameraImpulse.svelte";
 import { storeAnimation } from "$stores/animation.svelte";
 import { storeRenderSettings } from "$stores/renderSettings.svelte";
@@ -56,12 +64,24 @@ describe("storeDamageFx", () => {
 		storeDamageFx.flash({ color: "#0000ff", intensity: 0.5, duration: 0.4, punch: 0 });
 		storeDamageFx.triggerDamage(2);
 		expect(storeDamageFx.flashColor).toBe(DEFAULT_FLASH_RGB);
+		expect(storeDamageFx.flashInnerColor).toBe(DEFAULT_FLASH_INNER_RGB);
+		expect(storeDamageFx.flashEdgeColor).toBe(DEFAULT_FLASH_EDGE_RGB);
 	});
 
 	it("parses a flash tint and falls back to red", () => {
 		expect(flashRgb("#102030")).toBe("16, 32, 48");
 		expect(flashRgb("red")).toBe(DEFAULT_FLASH_RGB);
 		expect(flashRgb(undefined)).toBe(DEFAULT_FLASH_RGB);
+	});
+
+	it("darkens the edge stop for a custom tint and keeps the old draw edge", () => {
+		expect(flashEdgeRgb("#00ff80")).toBe("0, 179, 90");
+		expect(flashEdgeRgb(undefined)).toBe(DEFAULT_FLASH_EDGE_RGB);
+		expect(flashInnerRgb("#00ff80")).toBe("0, 255, 128");
+		expect(flashInnerRgb(undefined)).toBe(DEFAULT_FLASH_INNER_RGB);
+		storeDamageFx.flash({ color: "#00ff80", intensity: 0.5, duration: 0.4, punch: 0 });
+		expect(storeDamageFx.flashEdgeColor).toBe("0, 179, 90");
+		expect(storeDamageFx.flashInnerColor).toBe("0, 255, 128");
 	});
 
 	it("triggers the damage flash and a knockback punch", () => {

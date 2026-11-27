@@ -916,4 +916,54 @@ describe("CardRegistry hand card lister", () => {
 		registry.holdPose("ring:bob:0", false);
 		expect(registry.isInTransit("ring:bob:0")).toBe(false);
 	});
+
+	it("counts a hold so another owner's transit release cannot clear it", () => {
+		const registry = new CardRegistry();
+		registry.seedPose("ring:bob:0", {
+			x: 0,
+			y: 0,
+			z: 0,
+			spinDeg: 0,
+			flipDeg: 0,
+			scale: 1,
+			turned: true,
+			opacity: 1
+		});
+		registry.setPoseProvider("ring:bob:0", () => [7, 0, 0]);
+		registry.holdPose("ring:bob:0", true);
+		registry.holdPose("ring:bob:0", true);
+		registry.markInTransit("ring:bob:0", false);
+		registry.applyIdlePoseIfNotInTransit("ring:bob:0");
+		expect(registry.getPose("ring:bob:0")?.x).toBe(0);
+		registry.holdPose("ring:bob:0", false);
+		registry.applyIdlePoseIfNotInTransit("ring:bob:0");
+		expect(registry.getPose("ring:bob:0")?.x).toBe(0);
+		registry.holdPose("ring:bob:0", false);
+		expect(registry.isInTransit("ring:bob:0")).toBe(false);
+		expect(registry.getPose("ring:bob:0")?.x).toBe(7);
+	});
+
+	it("releases a hold left behind by a renderer that throws", async () => {
+		const registry = createCardRegistry();
+		registry.seedPose("ring:bob:0", {
+			x: 0,
+			y: 0,
+			z: 0,
+			spinDeg: 0,
+			flipDeg: 0,
+			scale: 1,
+			turned: true,
+			opacity: 1
+		});
+		registry.setPoseProvider("ring:bob:0", () => [9, 0, 0]);
+		registry.register("probeThrow", () => {
+			registry.holdPose("ring:bob:0", true);
+			throw new Error("probe failure");
+		});
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		await registry.enqueue([[{ op: "probeThrow", target: "screen" }]], resolverFor({}));
+		expect(registry.isInTransit("ring:bob:0")).toBe(false);
+		expect(registry.getPose("ring:bob:0")?.x).toBe(9);
+		error.mockRestore();
+	});
 });

@@ -161,6 +161,22 @@ describe("handJoltRenderer", () => {
 		expect(holdPose).not.toHaveBeenCalled();
 	});
 
+	it("releases the holds when the jolt completes naturally", () => {
+		const poses = handOf(2);
+		const holdPose = vi.fn();
+		const ids = ["ring:bob:0", "ring:bob:1"];
+		const handle = handJoltRenderer(
+			{ op: "handJolt", target: "seat:bob" },
+			contextWith(poses, () => ids, { holdPose })
+		);
+		holdPose.mockClear();
+		(handle.blocking as gsap.core.Timeline).progress(1, false);
+		expect(holdPose.mock.calls).toEqual([
+			["ring:bob:0", false],
+			["ring:bob:1", false]
+		]);
+	});
+
 	it("caps the number of jolted cards", () => {
 		const count = MAX_JOLTED_CARDS + 10;
 		const poses = handOf(count);

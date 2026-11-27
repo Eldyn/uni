@@ -12,7 +12,7 @@
  * per-spawn seed). `Math.random` is never touched.
  */
 
-import { PARTICLE_SHAPES, type ParticleEmitter } from "./particleEmitter";
+import { PARTICLE_EMITTER_LIMITS, PARTICLE_SHAPES, type ParticleEmitter } from "./particleEmitter";
 
 /** World-space spawn point: `[x, y, z]`. */
 export type ParticleOrigin = readonly [number, number, number];
@@ -207,8 +207,8 @@ export class ParticlePool {
 		const [redEnd, greenEnd, blueEnd] = colorToRgb(def.colorEnd ?? def.color);
 		const speedJitter = Math.min(1, Math.max(0, finiteOr(def.speedJitter ?? 0, 0)));
 		const sizeJitter = Math.min(1, Math.max(0, finiteOr(def.sizeJitter ?? 0, 0)));
-		const drag = Math.max(0, finiteOr(def.drag ?? 0, 0));
-		const grow = Math.max(0, finiteOr(def.grow ?? 1, 1));
+		const drag = Math.min(Math.max(0, finiteOr(def.drag ?? 0, 0)), PARTICLE_EMITTER_LIMITS.dragMax);
+		const grow = Math.min(Math.max(0, finiteOr(def.grow ?? 1, 1)), PARTICLE_EMITTER_LIMITS.growMax);
 		const shape = Math.max(0, PARTICLE_SHAPES.indexOf(def.shape ?? "dot"));
 		const additive = def.additive === true ? 1 : 0;
 		const originX = finiteOr(origin[0], 0);

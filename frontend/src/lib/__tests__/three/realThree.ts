@@ -7,6 +7,13 @@ export const PARENT_KEY = Symbol("real-three-parent");
 
 const creationAttributes = new WeakMap<BufferGeometry, string[]>();
 
+/** Every three object the stand-in built, in mount order. */
+export const createdObjects: Object3D[] = [];
+
+export function clearCreatedObjects(): void {
+	createdObjects.length = 0;
+}
+
 /** Remembers the attribute names a geometry carried as its component finished
  *  creating it, before any effect or frame could add the rest. */
 export function rememberGeometryCreation(geometry: BufferGeometry): void {

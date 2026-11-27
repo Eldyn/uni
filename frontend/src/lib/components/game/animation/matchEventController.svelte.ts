@@ -1663,6 +1663,7 @@ export function createMatchEventBeatController(deps: {
 		unsubscribeAbandoned?.();
 		unsubscribeDesync?.();
 		unsubscribeTail?.();
+		deps.cardRegistry.setHandCardLister?.(null);
 		promptDrawGate.releaseAll();
 	};
 	return {

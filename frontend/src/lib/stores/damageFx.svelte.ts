@@ -10,6 +10,9 @@ import { storeAnimation } from "$stores/animation.svelte";
 
 /** The overlay tint as a CSS `r, g, b` triple when nothing else is set. */
 export const DEFAULT_FLASH_RGB = "255, 20, 20";
+/** The centre and edge stops of the draw-damage vignette. */
+export const DEFAULT_FLASH_INNER_RGB = "255, 0, 0";
+export const DEFAULT_FLASH_EDGE_RGB = "180, 0, 0";
 
 /** One authored flash: tint, peak, fade and an optional camera punch. */
 export interface ScreenFlashOptions {
@@ -25,12 +28,30 @@ export interface ScreenFlashOptions {
 
 const HEX_COLOR = /^#([0-9a-fA-F]{6})$/;
 
+function channelsOf(color: string | undefined): [number, number, number] | null {
+	const match = color === undefined ? null : HEX_COLOR.exec(color);
+	if (match === null) return null;
+	const value = Number.parseInt(match[1], 16);
+	return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff];
+}
+
 /** `#rrggbb` to the CSS `r, g, b` triple the overlay gradient reads. */
 export function flashRgb(color: string | undefined): string {
-	const match = color === undefined ? null : HEX_COLOR.exec(color);
-	if (match === null) return DEFAULT_FLASH_RGB;
-	const value = Number.parseInt(match[1], 16);
-	return `${(value >> 16) & 0xff}, ${(value >> 8) & 0xff}, ${value & 0xff}`;
+	const channels = channelsOf(color);
+	if (channels === null) return DEFAULT_FLASH_RGB;
+	return `${channels[0]}, ${channels[1]}, ${channels[2]}`;
+}
+
+/** The inner stop: the authored colour, or the old draw-damage red. */
+export function flashInnerRgb(color: string | undefined): string {
+	return channelsOf(color) === null ? DEFAULT_FLASH_INNER_RGB : flashRgb(color);
+}
+
+/** The edge stop: darker than the authored colour, or the old draw red. */
+export function flashEdgeRgb(color: string | undefined): string {
+	const channels = channelsOf(color);
+	if (channels === null) return DEFAULT_FLASH_EDGE_RGB;
+	return channels.map((channel) => Math.round(channel * 0.7)).join(", ");
 }
 
 class StoreDamageFx {
@@ -38,6 +59,9 @@ class StoreDamageFx {
 	flashOpacity = $state(0);
 	/** The overlay tint as a CSS `r, g, b` triple. */
 	flashColor = $state(DEFAULT_FLASH_RGB);
+	/** The gradient's centre and edge stops. */
+	flashInnerColor = $state(DEFAULT_FLASH_INNER_RGB);
+	flashEdgeColor = $state(DEFAULT_FLASH_EDGE_RGB);
 
 	#flashTween: gsap.core.Tween | null = null;
 
@@ -51,6 +75,8 @@ class StoreDamageFx {
 		// Flash vignette
 		this.#flashTween?.kill();
 		this.flashColor = DEFAULT_FLASH_RGB;
+		this.flashInnerColor = DEFAULT_FLASH_INNER_RGB;
+		this.flashEdgeColor = DEFAULT_FLASH_EDGE_RGB;
 		this.flashOpacity = intensity;
 		this.#flashTween = gsap.to(this, {
 			flashOpacity: 0,
@@ -88,6 +114,8 @@ class StoreDamageFx {
 
 		this.#flashTween?.kill();
 		this.flashColor = flashRgb(options.color);
+		this.flashInnerColor = flashInnerRgb(options.color);
+		this.flashEdgeColor = flashEdgeRgb(options.color);
 		this.flashOpacity = intensity;
 		this.#flashTween = gsap.to(this, {
 			flashOpacity: 0,
@@ -113,6 +141,9 @@ class StoreDamageFx {
 		this.#flashTween?.kill();
 		this.#flashTween = null;
 		this.flashOpacity = 0;
+		this.flashColor = DEFAULT_FLASH_RGB;
+		this.flashInnerColor = DEFAULT_FLASH_INNER_RGB;
+		this.flashEdgeColor = DEFAULT_FLASH_EDGE_RGB;
 		storeCameraImpulse.clear();
 	}
 }

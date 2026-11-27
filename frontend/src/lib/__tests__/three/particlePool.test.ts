@@ -392,6 +392,14 @@ describe("ParticlePool look fields", () => {
 		expect(particle.grow).toBe(6);
 	});
 
+	it("clamps a hand-built grow and drag to the emitter limits", () => {
+		const pool = new ParticlePool(1);
+		pool.spawn(emitter({ count: 1, grow: 500, drag: 500 }), ORIGIN);
+		const [particle] = liveSlots(pool);
+		expect(particle.grow).toBe(20);
+		expect(particle.drag).toBe(20);
+	});
+
 	it("defaults a hand-built burst to the plain dot look", () => {
 		const pool = new ParticlePool(1);
 		pool.spawn({ ...emitter({ color: "#00ff00" }), colorEnd: undefined }, ORIGIN);

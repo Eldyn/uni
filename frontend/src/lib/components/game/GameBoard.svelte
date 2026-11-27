@@ -748,6 +748,8 @@
 				class="damage-overlay"
 				style:opacity={storeDamageFx.flashOpacity}
 				style:--flash-rgb={storeDamageFx.flashColor}
+				style:--flash-inner-rgb={storeDamageFx.flashInnerColor}
+				style:--flash-edge-rgb={storeDamageFx.flashEdgeColor}
 				aria-hidden="true"
 			></div>
 		{/if}
@@ -835,9 +837,9 @@
 		pointer-events: none;
 		background: radial-gradient(
 			ellipse at center,
-			rgba(var(--flash-rgb, 255, 20, 20), 0.1) 25%,
+			rgba(var(--flash-inner-rgb, 255, 0, 0), 0.1) 25%,
 			rgba(var(--flash-rgb, 255, 20, 20), 0.55) 70%,
-			rgba(var(--flash-rgb, 255, 20, 20), 0.9) 100%
+			rgba(var(--flash-edge-rgb, 180, 0, 0), 0.9) 100%
 		);
 		z-index: 3;
 	}

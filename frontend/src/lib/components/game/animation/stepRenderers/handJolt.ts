@@ -40,8 +40,8 @@ function signedNoise(index: number, salt: number): number {
  * `tremble` shakes each card in place with a decaying wobble; `scatter`
  * throws each card outward from the seat anchor with a lift and a spin, then
  * springs it back. Every card ends on its captured pose and is held against
- * its owner's idle sync until then. Blocking for `duration`; a no-op while the queue fast-forwards or animations are off
- * (reduced motion included).
+ * its owner's idle sync until then. Blocking for `duration`; a no-op while
+ * the queue fast-forwards or animations are off (reduced motion included).
  */
 export function handJoltRenderer(step: AnimationStep, ctx: RenderContext): EffectHandle {
 	if (ctx.fastForwarding === true || !storeAnimation.enabled) return noopEffectHandle();
@@ -59,83 +59,89 @@ export function handJoltRenderer(step: AnimationStep, ctx: RenderContext): Effec
 		held = false;
 		for (const id of ids) ctx.holdPose?.(id, false);
 	};
-	for (const id of ids) ctx.holdPose?.(id, true);
-	const timeline = gsap.timeline({ onComplete: release });
 
-	const payload = step.payload ?? {};
-	const mode: HandJoltMode = payload.mode === "scatter" ? "scatter" : "tremble";
-	const amplitude = numberIn(payload.amplitude, DEFAULT_AMPLITUDE[mode], 0, MAX_AMPLITUDE);
-	const duration = numberIn(payload.duration, DEFAULT_DURATION_S, MIN_DURATION_S, MAX_DURATION_S);
-	let center: [number, number, number] = [0, 0, 0];
-	if (mode === "scatter") {
-		try {
-			center = ctx.resolveAnchor(step.target);
-		} catch {
-			center = [0, 0, 0];
+	try {
+		for (const id of ids) ctx.holdPose?.(id, true);
+		const timeline = gsap.timeline({ onComplete: release });
+
+		const payload = step.payload ?? {};
+		const mode: HandJoltMode = payload.mode === "scatter" ? "scatter" : "tremble";
+		const amplitude = numberIn(payload.amplitude, DEFAULT_AMPLITUDE[mode], 0, MAX_AMPLITUDE);
+		const duration = numberIn(payload.duration, DEFAULT_DURATION_S, MIN_DURATION_S, MAX_DURATION_S);
+		let center: [number, number, number] = [0, 0, 0];
+		if (mode === "scatter") {
+			try {
+				center = ctx.resolveAnchor(step.target);
+			} catch {
+				center = [0, 0, 0];
+			}
 		}
-	}
 
-	ids.forEach((id, index) => {
-		const pose = ctx.getPose(id, createDefaultFlightPose());
-		const origin = { x: pose.x, y: pose.y, z: pose.z, spinDeg: pose.spinDeg };
-		const bump = (): void => ctx.bumpPose?.(id);
-		const spin = amplitude * SPIN_PER_AMPLITUDE * signedNoise(index, 3);
-		if (mode === "tremble") {
-			const kick = (salt: number): number => amplitude * signedNoise(index, salt);
+		ids.forEach((id, index) => {
+			const pose = ctx.getPose(id, createDefaultFlightPose());
+			const origin = { x: pose.x, y: pose.y, z: pose.z, spinDeg: pose.spinDeg };
+			const bump = (): void => ctx.bumpPose?.(id);
+			const spin = amplitude * SPIN_PER_AMPLITUDE * signedNoise(index, 3);
+			if (mode === "tremble") {
+				const kick = (salt: number): number => amplitude * signedNoise(index, salt);
+				timeline.to(
+					pose,
+					{
+						keyframes: {
+							x: [origin.x + kick(1), origin.x - kick(1) * 0.7, origin.x + kick(1) * 0.4, origin.x],
+							z: [origin.z + kick(2), origin.z - kick(2) * 0.6, origin.z + kick(2) * 0.3, origin.z],
+							spinDeg: [
+								origin.spinDeg + spin,
+								origin.spinDeg - spin * 0.6,
+								origin.spinDeg + spin * 0.3,
+								origin.spinDeg
+							]
+						},
+						duration,
+						ease: "power1.out",
+						onUpdate: bump
+					},
+					0
+				);
+				return;
+			}
+			const dx = origin.x - center[0];
+			const dz = origin.z - center[2];
+			const length = Math.hypot(dx, dz);
+			const fallbackAngle = signedNoise(index, 5) * Math.PI;
+			const dirX = length > 1e-4 ? dx / length : Math.cos(fallbackAngle);
+			const dirZ = length > 1e-4 ? dz / length : Math.sin(fallbackAngle);
+			const push = amplitude * (0.75 + 0.25 * signedNoise(index, 4));
+			const out = duration * 0.3;
 			timeline.to(
 				pose,
 				{
-					keyframes: {
-						x: [origin.x + kick(1), origin.x - kick(1) * 0.7, origin.x + kick(1) * 0.4, origin.x],
-						z: [origin.z + kick(2), origin.z - kick(2) * 0.6, origin.z + kick(2) * 0.3, origin.z],
-						spinDeg: [
-							origin.spinDeg + spin,
-							origin.spinDeg - spin * 0.6,
-							origin.spinDeg + spin * 0.3,
-							origin.spinDeg
-						]
-					},
-					duration,
-					ease: "power1.out",
+					x: origin.x + dirX * push,
+					z: origin.z + dirZ * push,
+					y: origin.y + amplitude * LIFT_PER_AMPLITUDE,
+					spinDeg: origin.spinDeg + spin,
+					duration: out,
+					ease: "power3.out",
 					onUpdate: bump
 				},
 				0
 			);
-			return;
-		}
-		const dx = origin.x - center[0];
-		const dz = origin.z - center[2];
-		const length = Math.hypot(dx, dz);
-		const fallbackAngle = signedNoise(index, 5) * Math.PI;
-		const dirX = length > 1e-4 ? dx / length : Math.cos(fallbackAngle);
-		const dirZ = length > 1e-4 ? dz / length : Math.sin(fallbackAngle);
-		const push = amplitude * (0.75 + 0.25 * signedNoise(index, 4));
-		const out = duration * 0.3;
-		timeline.to(
-			pose,
-			{
-				x: origin.x + dirX * push,
-				z: origin.z + dirZ * push,
-				y: origin.y + amplitude * LIFT_PER_AMPLITUDE,
-				spinDeg: origin.spinDeg + spin,
-				duration: out,
-				ease: "power3.out",
-				onUpdate: bump
-			},
-			0
-		);
-		timeline.to(
-			pose,
-			{ ...origin, duration: duration - out, ease: "back.out(1.6)", onUpdate: bump },
-			out
-		);
-	});
-	return {
-		blocking: timeline,
-		persistent: false,
-		skip(): void {
-			timeline.progress(1, false);
-			release();
-		}
-	};
+			timeline.to(
+				pose,
+				{ ...origin, duration: duration - out, ease: "back.out(1.6)", onUpdate: bump },
+				out
+			);
+		});
+		return {
+			blocking: timeline,
+			persistent: false,
+			skip(): void {
+				timeline.progress(1, false);
+				release();
+			}
+		};
+	} catch (err) {
+		release();
+		throw err;
+	}
 }

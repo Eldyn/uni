@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as THREE from "three";
 	import { getContext, setContext } from "svelte";
-	import { PARENT_KEY, realName, rememberGeometryCreation } from "./realThree";
+	import { PARENT_KEY, createdObjects, realName, rememberGeometryCreation } from "./realThree";
 
 	let {
 		children,
@@ -22,6 +22,7 @@
 	const Constructor = (THREE as unknown as Record<string, new (...a: unknown[]) => unknown>)[name];
 	const object = new Constructor(...args) as THREE.Object3D & Record<string, unknown>;
 	ref = object;
+	createdObjects.push(object);
 	setContext(PARENT_KEY, object);
 
 	function applyProp(key: string, value: unknown): void {

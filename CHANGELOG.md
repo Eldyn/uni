@@ -79,6 +79,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Fixed
 
+- **Bomb on a skipped flight** — a skipped or animations-off `moveEntity` now writes the landing position, spin, scale and a zero velocity, so the test bomb reaches its seat instead of staying at the spawn point. A jolted hand card also keeps its hold until the jolt ends, even when an idle sync releases the card mid-jolt.
 - **Backdrop across screens** — the shop, collection, lobby, decks and workshop share one shader backdrop in the shell, so moving between them no longer rebuilds the WebGL2 context, shaders and textures.
 - **Bomb aimed at me** — a bomb or any entity targeted at the local username now lands on the local hand row instead of the discard pile. Every seat resolver treats the local player as a destination; only a genuinely unknown name falls back to the discard and warns.
 - **Pile card borders** — a card in a tall discard pile now scales its own layer depths to the pile's compressed step, so its white border no longer draws over the face of the card above it. Cards in a hand or in flight keep their full layer depths.

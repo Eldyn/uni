@@ -1,4 +1,5 @@
 import { gsap } from "gsap";
+import type { EffectHandle } from "../effectHandle";
 import type { RenderContext } from "../renderContext";
 import type { AnimationStep } from "../types";
 
@@ -9,7 +10,6 @@ const MAX_SPIN_DEG = 3600;
 const MAX_SCALE = 8;
 const MAX_OFFSET = 10;
 const SPIN_AXES = new Set(["x", "y", "z"]);
-const ZERO_VELOCITY: [number, number, number] = [0, 0, 0];
 
 function numberIn(value: unknown, fallback: number, min: number, max: number): number {
 	return typeof value === "number" && Number.isFinite(value)
@@ -63,31 +63,36 @@ function anchorOf(
  * `arc: true` for one parabola over an eased progress, `spinDeg` turned
  * around `spinAxis` (x|y|z) across the flight, and `scaleFrom`/`scaleTo`.
  * Each tick writes `velocity`, so a shader can roll with the motion; the last
- * tick writes a zero velocity.
+ * tick and a skip write a zero velocity.
  */
-export function moveEntityRenderer(step: AnimationStep, ctx: RenderContext): gsap.core.Timeline {
+export function moveEntityRenderer(step: AnimationStep, ctx: RenderContext): EffectHandle {
 	const runtime = ctx.entityRuntime;
 	const entity = runtime?.resolve(step.target);
 	if (!runtime || !entity) {
 		console.warn(
 			`moveEntity step: target "${step.target}" did not resolve to an entity — skipped.`
 		);
-		return gsap.timeline();
+		return { blocking: gsap.timeline(), persistent: false, skip: () => {} };
 	}
 	const payload = step.payload ?? {};
 	const to = payload.to;
 	const offset = offsetOf(payload.offset);
+	if (payload.offset !== undefined && offset === null) {
+		console.warn(`moveEntity step: payload.offset for "${step.target}" is not [x,y,z] — ignored.`);
+	}
 	const hasTo = typeof to === "string" && to.length > 0;
 	if (!hasTo && offset === null) {
 		console.warn(`moveEntity step: no payload.to for target "${step.target}" — skipped.`);
-		return gsap.timeline();
+		return { blocking: gsap.timeline(), persistent: false, skip: () => {} };
 	}
 	const from = typeof payload.from === "string" ? anchorOf(ctx, payload.from, step.target) : null;
-	if (payload.from !== undefined && from === null) return gsap.timeline();
+	if (payload.from !== undefined && from === null) {
+		return { blocking: gsap.timeline(), persistent: false, skip: () => {} };
+	}
 	const start = from ?? positionOf(entity.state.position);
 	const anchor = hasTo ? anchorOf(ctx, to, step.target) : start;
-	if (anchor === null) return gsap.timeline();
-	const shift = offset ?? ZERO_VELOCITY;
+	if (anchor === null) return { blocking: gsap.timeline(), persistent: false, skip: () => {} };
+	const shift = offset ?? [0, 0, 0];
 	const end: [number, number, number] = [
 		anchor[0] + shift[0],
 		anchor[1] + shift[1],
@@ -103,8 +108,14 @@ export function moveEntityRenderer(step: AnimationStep, ctx: RenderContext): gsa
 			? payload.spinAxis
 			: undefined;
 	const scaleTo = optionalNumber(payload.scaleTo, 0, MAX_SCALE);
+	const authoredScaleFrom = optionalNumber(payload.scaleFrom, 0, MAX_SCALE);
+	if (authoredScaleFrom !== undefined && scaleTo === undefined) {
+		console.warn(
+			`moveEntity step: payload.scaleFrom for "${step.target}" has no scaleTo — ignored.`
+		);
+	}
 	const scaleFrom =
-		optionalNumber(payload.scaleFrom, 0, MAX_SCALE) ??
+		(authoredScaleFrom !== undefined && scaleTo !== undefined ? authoredScaleFrom : undefined) ??
 		(scaleTo === undefined ? undefined : numberIn(entity.state.scale, 1, 0, MAX_SCALE));
 	const startAngle = numberIn(entity.state.angle, 0, -1e6, 1e6);
 
@@ -146,7 +157,9 @@ export function moveEntityRenderer(step: AnimationStep, ctx: RenderContext): gsa
 		const dt = time - lastTime;
 		const patch: Record<string, unknown> = { position: now };
 		if (clock >= 1) {
-			patch.velocity = ZERO_VELOCITY;
+			patch.velocity = [0, 0, 0];
+			last = now;
+			lastTime = time;
 		} else if (dt > 1e-4) {
 			patch.velocity = [(now[0] - last[0]) / dt, (now[1] - last[1]) / dt, (now[2] - last[2]) / dt];
 			last = now;
@@ -161,8 +174,19 @@ export function moveEntityRenderer(step: AnimationStep, ctx: RenderContext): gsa
 	if (axis !== undefined) runtime.setState(entity.instanceId, { spinAxis: axis });
 	write();
 
+	timeline.eventCallback("onInterrupt", () => {
+		runtime.setState(entity.instanceId, { velocity: [0, 0, 0] });
+	});
+
 	// INFO: one linear clock drives position, spin and scale, so every write
 	//       in a tick sees the same pose.
 	timeline.to(motion, { progress: 1, duration, ease: "none", onUpdate: write }, 0);
-	return timeline;
+	return {
+		blocking: timeline,
+		persistent: false,
+		skip(): void {
+			motion.progress = 1;
+			write();
+		}
+	};
 }
