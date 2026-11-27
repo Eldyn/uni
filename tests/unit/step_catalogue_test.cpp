@@ -58,7 +58,8 @@ std::vector<ExpectedStep> ExpectedCatalogue() {
           {"count", modload::ArgType::kInt, false, "n", true, {}},
           {"from", modload::ArgType::kPileRef, false, "from", false, {}},
           {"filter", modload::ArgType::kCondition, false, "filter", false, {}},
-          {"from_debt", modload::ArgType::kBool, false, "n_from_debt", false, {}}}},
+          {"from_debt", modload::ArgType::kBool, false, "n_from_debt", false, {}},
+           {"ends_turn", modload::ArgType::kBool, false, "ends_turn", false, {}}}},
         {"draw_until_playable",
          modload::StepKind::kOp,
          "draw_until_playable",
@@ -90,6 +91,8 @@ std::vector<ExpectedStep> ExpectedCatalogue() {
          {{"a", modload::ArgType::kSelector, true, "a", true, {}},
           {"b", modload::ArgType::kSelector, true, "b", true, {}}}},
         {"reverse_direction", modload::StepKind::kOp, "reverse_direction", {}},
+        {"queue_reverse_direction", modload::StepKind::kOp,
+         "queue_reverse_direction", {}},
         {"advance_turn", modload::StepKind::kOp, "advance_turn", {}},
         {"prompt",
          modload::StepKind::kOp,
@@ -158,7 +161,7 @@ TEST_CASE("step catalogue: draw_cards uses count and keeps runtime n") {
     REQUIRE(step != nullptr);
     CHECK(step->kind == modload::StepKind::kOp);
     CHECK(step->runtime_op == "draw_cards");
-    REQUIRE(step->args.size() == 5);
+    REQUIRE(step->args.size() == 6);
     CHECK(step->args[0].name == "target");
     CHECK(step->args[1].name == "count");
     CHECK(step->args[1].runtime_name == "n");
@@ -168,6 +171,7 @@ TEST_CASE("step catalogue: draw_cards uses count and keeps runtime n") {
     CHECK(step->args[4].name == "from_debt");
     CHECK(step->args[4].runtime_name == "n_from_debt");
     CHECK(step->args[4].type == modload::ArgType::kBool);
+    CHECK(step->args[5].name == "ends_turn");
 }
 
 TEST_CASE("step catalogue: canonical renames are declared") {
@@ -269,8 +273,8 @@ TEST_CASE("step catalogue: every row and argument matches the table") {
     const std::vector<modload::StepSignature>& actual = modload::StepCatalogue();
     const std::vector<ExpectedStep> expected = ExpectedCatalogue();
 
-    REQUIRE(actual.size() == 26);
-    REQUIRE(expected.size() == 26);
+    REQUIRE(actual.size() == 27);
+    REQUIRE(expected.size() == 27);
     REQUIRE(actual.size() == expected.size());
 
     std::set<std::string> actual_verbs;

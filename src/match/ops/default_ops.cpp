@@ -50,6 +50,7 @@ void RegisterDefaultOps(OpRuntime& runtime) {
         {"advance_turn", &detail::OpAdvanceTurn},
         {"skip_turn", &detail::OpSkipTurn},
         {"reverse_direction", &detail::OpReverseDirection},
+        {"queue_reverse_direction", &detail::OpQueueReverseDirection},
         {"extra_turn", &detail::OpExtraTurn},
         {"redirect_turn", &detail::OpRedirectTurn},
         {"set_turn_timer", &detail::OpSetTurnTimer},

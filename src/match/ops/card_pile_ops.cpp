@@ -686,6 +686,10 @@ OpResult OpDrawCards(ecs::EntityStore& store, const OpArgs& args,
         return OpResult::Resolved();
     }
 
+    // INFO: paying a debt consumes the holder's turn. A mod can opt out with
+    //       `ends_turn: false` when the draw is not a penalty.
+    const bool ends_turn = from_debt && args.BoolOr("ends_turn", true);
+
     int64_t n = 0;
     if (!from_debt && !BoundedInt(args, "n", 0, 1000, n)) {
         return OpResult::Resolved();
@@ -710,6 +714,7 @@ OpResult OpDrawCards(ecs::EntityStore& store, const OpArgs& args,
 
     std::vector<json> events;
     int64_t total_drawn = 0;
+    std::optional<ecs::Entity> debt_holder;
     for (ecs::Entity target : targets) {
         if (!store.IsAlive(target) || !store.Has<ecs::Hand>(target)) continue;
 
@@ -744,6 +749,17 @@ OpResult OpDrawCards(ecs::EntityStore& store, const OpArgs& args,
                  {"from_debt", from_debt},
                  {"cards", std::move(drawn_cards)}}));
         total_drawn += drawn;
+        if (ends_turn && drawn > 0) debt_holder = target;
+    }
+
+    if (debt_holder.has_value()) {
+        const std::optional<ecs::Entity> match = FindMatch(store);
+        if (match.has_value()) {
+            if (ecs::MatchMeta* meta = store.Get<ecs::MatchMeta>(*match);
+                meta != nullptr) {
+                meta->debt_turn_end = *debt_holder;
+            }
+        }
     }
 
     OpResult result = OpResult::Resolved(json{{"drawn", total_drawn}});

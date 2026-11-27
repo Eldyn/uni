@@ -41,6 +41,7 @@ OpResult OpPeekPile(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpAdvanceTurn(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpSkipTurn(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpReverseDirection(ecs::EntityStore&, const OpArgs&, OpContext&);
+OpResult OpQueueReverseDirection(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpExtraTurn(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpRedirectTurn(ecs::EntityStore&, const OpArgs&, OpContext&);
 OpResult OpSetTurnTimer(ecs::EntityStore&, const OpArgs&, OpContext&);

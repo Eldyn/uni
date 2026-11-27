@@ -27,7 +27,7 @@
  * Tests the reverse_deflection mod:
  * 1. An answering player with draw debt can play a matching-color Reverse.
  * 2. The Reverse card deflects the accumulated debt back to the attacker.
- * 3. The match direction is NOT permanently reversed (Method 2 ping-pong).
+ * 3. The response queues one reversal; the attacker pays before it applies.
  * 4. The window re-opens for the attacker.
  * 5. Playing a mismatching-color Reverse is rejected.
  * 6. Ping-pong: Attacker can play another matching Reverse to deflect it back.
@@ -242,12 +242,21 @@ TEST_CASE("engine reverse_deflection: matching reverse deflects debt back to att
     REQUIRE(window["responders"].size() == 1);
     CHECK(window["responders"][0] == "player0");
 
-    // Direction must NOT be permanently reversed (Method 2: direction remains Forward)
-    CHECK(engine->Store().Get<ecs::MatchMeta>(engine->Registries().match)->direction == ecs::Direction::kForward);
+    // INFO: the answer queues one reversal; it applies after the debt is paid.
+    const ecs::MatchMeta* meta =
+        engine->Store().Get<ecs::MatchMeta>(engine->Registries().match);
+    REQUIRE(meta != nullptr);
+    CHECK(meta->queued_reversals == 1);
+    CHECK(meta->direction == ecs::Direction::kForward);
 
-    // Player 0 passes/fails to respond -> draws 2 cards, skipped
+    // INFO: player 0 pays the debt; the draw ends that turn.
     REQUIRE(engine->PassWindow("player0"));
     CHECK_FALSE(engine->WindowOpen());
+    meta = engine->Store().Get<ecs::MatchMeta>(engine->Registries().match);
+    REQUIRE(meta != nullptr);
+    CHECK(meta->direction == ecs::Direction::kReverse);
+    CHECK(meta->queued_reversals == 0);
+    CHECK(engine->Store().Get<ecs::TurnState>(player2)->is_current);
     CHECK(DebtOf(*engine, player0) == 0);
     // Player 0 had 1 card left, draws 2 from debt -> 3 cards
     CHECK(HandSize(*engine, player0) == p0_initial_hand - 1 + 2);

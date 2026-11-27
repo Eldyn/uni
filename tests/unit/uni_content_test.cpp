@@ -303,7 +303,12 @@ TEST_CASE("uni content: migrated rules replace the shipped kind behaviors") {
     CHECK(stack_default["then"][0]["draw_cards"]["from_debt"] == true);
     CHECK(stack_default["then"][1]["remove_status"]["status"]
           == "uni:draw_debt");
-    CHECK(stack_default["then"][2].contains("skip_turn"));
+    // INFO: paying the debt ends the turn in the engine; the mod carries no
+    //       separate skip that could serve it twice.
+    REQUIRE(stack_default["then"].size() == 2);
+    for (const auto& step : stack_default["then"]) {
+        CHECK_FALSE(step.contains("skip_turn"));
+    }
     const auto& stack_response = sw["if_someone_responds"][0]["gather_status"];
     CHECK(stack_response["into"] == "next_seat($responder)");
     CHECK(stack_response["add"] == "$response.uni:draw_penalty");

@@ -231,7 +231,10 @@ inline const std::vector<OpSignature>& OpCatalog() {
                       IntArg("n", 0, 1000, false),
                       Arg("from", ArgType::kPileRef, false),
                       Arg("filter", ArgType::kCondition, false),
-                      Arg("n_from_debt", ArgType::kBool, false)};
+                      Arg("n_from_debt", ArgType::kBool, false),
+                       // INFO: false lets a mod draw debt without ending the
+                       //       holder's turn (a bomb, for example).
+                       Arg("ends_turn", ArgType::kBool, false)};
             s.either_of = {{"n", "n_from_debt"}};
             add(std::move(s));
         }
@@ -363,6 +366,13 @@ inline const std::vector<OpSignature>& OpCatalog() {
         {
             OpSignature s;
             s.name = "reverse_direction";
+            add(std::move(s));
+        }
+        {
+            // INFO: the flip waits in match meta until the card-effect stage
+            //       has paid the debt and the turn is about to advance.
+            OpSignature s;
+            s.name = "queue_reverse_direction";
             add(std::move(s));
         }
         {

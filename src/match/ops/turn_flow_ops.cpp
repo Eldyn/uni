@@ -33,49 +33,14 @@ namespace {
 
 using nlohmann::json;
 
-// --- pending-skip and extra-turn bookkeeping -------------------------------
+// --- extra-turn bookkeeping --------------------------------------------------
 //
-// INFO: The frozen the store `TurnState` has no skip slot, so the op layer
-//       reserves the high bit of `extra_turns_pending` as the "skip on next
-//       advance" flag and keeps the low 31 bits as the extra-turn count
-//       (driver's "(e.g. via TurnState)" hint). The named helpers below are the
-//       ONLY place the encoding is read; the timer layer or a later component
-//       addition can migrate it to a real field without hunting call sites.
-//       `advance_turn` consumes a skip when it steps onto the marked player, so
-//       the mark is one-shot.
-
-/** @brief Reserved high bit: target is skipped on the next advance. */
-inline constexpr uint32_t kSkipFlag = 1u << 31;
-
-/** @brief Low-bit mask holding the pending extra-turn count. */
-inline constexpr uint32_t kExtraMask = kSkipFlag - 1u;
+// INFO: the skip-flag encoding and its named helpers live in `ops.hpp`; the
+//       `skip_turn` op and `advance_turn` share them.
 
 /** @brief Pending extra turns (skip flag masked out). */
 uint32_t ExtraTurns(const ecs::TurnState& turn) {
     return turn.extra_turns_pending & kExtraMask;
-}
-
-/** @brief True when a one-shot skip is pending for the player. */
-bool SkipPending(const ecs::TurnState& turn) {
-    return (turn.extra_turns_pending & kSkipFlag) != 0u;
-}
-
-/**
- * @brief Arm a one-shot skip, preserving any extra-turn count.
- *
- * The flag remembers `actor`. A second skip on the same seat keeps the flag
- * one-shot and replaces the actor with the latest one.
- */
-void SetSkipPending(ecs::TurnState& turn,
-                    const std::optional<ecs::Entity>& actor) {
-    turn.extra_turns_pending |= kSkipFlag;
-    turn.skip_actor = actor;
-}
-
-/** @brief Consume a pending skip, preserving any extra-turn count. */
-void ConsumeSkip(ecs::TurnState& turn) {
-    turn.extra_turns_pending &= kExtraMask;
-    turn.skip_actor.reset();
 }
 
 /** @brief Add one extra turn, saturating at the 31-bit ceiling. */
@@ -398,6 +363,20 @@ OpResult OpReverseDirection(ecs::EntityStore& store, const OpArgs& args,
     OpResult result = OpResult::Resolved(payload);
     result.events.push_back(MakeEvent("direction_changed", payload));
     return result;
+}
+
+OpResult OpQueueReverseDirection(ecs::EntityStore& store, const OpArgs& args,
+                                 OpContext& ctx) {
+    (void)args;
+    (void)ctx;
+    const std::optional<ecs::Entity> match = FindMatch(store);
+    if (!match.has_value()) return OpResult::Resolved();
+    ecs::MatchMeta* meta = store.Get<ecs::MatchMeta>(*match);
+    if (meta == nullptr) return OpResult::Resolved();
+    // INFO: bounded so a malformed graph cannot arm an unbounded chain.
+    if (meta->queued_reversals >= 8u) return OpResult::Resolved();
+    ++meta->queued_reversals;
+    return OpResult::Resolved(json{{"queued_reversals", meta->queued_reversals}});
 }
 
 OpResult OpExtraTurn(ecs::EntityStore& store, const OpArgs& args,

@@ -63,7 +63,8 @@ const std::vector<StepSignature>& StepCatalogue() {
             // INFO: the draw-debt bridge: `from_debt` draws each target's
             //       accumulated uni:draw_debt and keeps the `from_debt` wire
             //       flag the legacy op emitted (Phase 4 removes the bridge).
-            StepArg("from_debt", ArgType::kBool, false, "n_from_debt")}),
+            StepArg("from_debt", ArgType::kBool, false, "n_from_debt"),
+             StepArg("ends_turn", ArgType::kBool, false)}),
         OpStep("draw_until_playable", "draw_until_playable",
            {StepArg("target", ArgType::kSelector, true, {}, true),
             StepArg("from", ArgType::kPileRef, false)}),
@@ -82,6 +83,7 @@ const std::vector<StepSignature>& StepCatalogue() {
            {StepArg("a", ArgType::kSelector, true, {}, true),
             StepArg("b", ArgType::kSelector, true, {}, true)}),
         OpStep("reverse_direction", "reverse_direction", {}),
+        OpStep("queue_reverse_direction", "queue_reverse_direction", {}),
         OpStep("advance_turn", "advance_turn", {}),
         OpStep("prompt", "prompt",
            {StepArg("kind", ArgType::kString),

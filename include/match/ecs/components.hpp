@@ -454,6 +454,10 @@ struct MatchMeta {
     BudgetLedger budgets;
     /**< Finishers that end a race match; 0 = standard (first one ends it). */
     uint32_t race_target = 0;
+    /** Reversals queued by a response, applied before the turn advances. */
+    uint32_t queued_reversals = 0;
+    /** Seat whose debt draw consumed its turn; empty when none drew. */
+    std::optional<Entity> debt_turn_end;
 };
 
 // --- placements ------------------------------------------------------------
