@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import shopSource from "../../components/shop/ShopScreen.svelte?raw";
 import collectionSource from "../../components/customisation/CustomisationScreen.svelte?raw";
 import backdropSource from "../../components/shop/ShopBackdrop.svelte?raw";
+import shellSource from "../../components/shell/ShellFrame.svelte?raw";
 
 describe("backdrop screens", () => {
 	it("fill the scroll area with the flat base color", () => {
@@ -13,9 +14,12 @@ describe("backdrop screens", () => {
 		);
 	});
 
-	it("keep the dim API at the shop and collection shares", () => {
-		expect(shopSource).toContain("<ShopBackdrop dim={0.15} />");
-		expect(collectionSource).toContain("<ShopBackdrop dim={0.45} />");
+	it("keep the dim API in the shell that owns the shared backdrop", () => {
+		expect(shellSource).toContain("<ShopBackdrop dim={backdropDim} />");
+		expect(shellSource).toContain("shop: 0.15");
+		expect(shellSource).toContain("collection: 0.45");
+		expect(shopSource).not.toContain("<ShopBackdrop");
+		expect(collectionSource).not.toContain("<ShopBackdrop");
 	});
 
 	it("add no gradient or pseudo-element overlay", () => {

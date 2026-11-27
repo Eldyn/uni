@@ -8,7 +8,6 @@
 	import { storeShop } from "$stores/shop.svelte";
 	import { storeShopSpace } from "$stores/shopSpace.svelte";
 	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
-	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 	import DeckDetail from "$components/decks/DeckDetail.svelte";
 	import DeckEditor from "$components/decks/DeckEditor.svelte";
 	import DeckUnlockDialog from "$components/decks/DeckUnlockDialog.svelte";
@@ -182,8 +181,6 @@
 </script>
 
 <div class="decks-screen" style:background-color={HOME_BACKGROUND_HINT_CSS}>
-	<ShopBackdrop dim={0.35} />
-
 	<main class="decks-main">
 		{#if view.kind === "browse"}
 			<DecksBrowse

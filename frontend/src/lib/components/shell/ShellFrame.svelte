@@ -3,14 +3,27 @@
 	import NavBar from "./NavBar.svelte";
 	import ContextSidebar from "./ContextSidebar.svelte";
 	import ContextBottomBar from "./ContextBottomBar.svelte";
+	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 	import type { Snippet } from "svelte";
 	import { onMount } from "svelte";
 	import { initKeyboardAccelerators } from "$lib/actions/keyboardAccelerators";
 	import { storeNavContext } from "$stores/navContext.svelte";
 	import { storeMenu } from "$stores/menu.svelte";
-	import { storeNavigation } from "$stores/navigation.svelte";
+	import { storeNavigation, type AppScreen } from "$stores/navigation.svelte";
 
 	let { children }: { children: Snippet } = $props();
+
+	// INFO: one owner, so moving between these screens keeps the same WebGL2
+	// context instead of rebuilding the canvas, shaders and textures.
+	const BACKDROP_DIM: Partial<Record<AppScreen, number>> = {
+		shop: 0.15,
+		collection: 0.45,
+		lobby: 0.3,
+		lobbies: 0.3,
+		decks: 0.35,
+		workshop: 0.35
+	};
+	const backdropDim = $derived(BACKDROP_DIM[storeNavigation.current]);
 
 	const hasContext = $derived(storeNavContext.current !== undefined);
 	let contextMoreOpen = $state(false);
@@ -55,6 +68,9 @@
 			</div>
 		{/if}
 		<main class="shell-content">
+			{#if backdropDim !== undefined}
+				<ShopBackdrop dim={backdropDim} />
+			{/if}
 			{@render children()}
 		</main>
 	</div>

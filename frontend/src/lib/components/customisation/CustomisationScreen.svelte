@@ -18,7 +18,6 @@
 	import CardSkinGallery from "$components/shop/CardSkinGallery.svelte";
 	import LazyGamePreviewStage from "$components/shop/LazyGamePreviewStage.svelte";
 	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
-	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 	import { activeSale, getCatalogue } from "$lib/avatar/catalogue";
 	import { cosmeticArtUrl } from "$lib/avatar/cosmeticArt";
 	import { defaultLoadout } from "$lib/avatar/defaultLoadout";
@@ -452,8 +451,6 @@
 {/snippet}
 
 <div class="customisation-screen" style:background-color={HOME_BACKGROUND_BASE_CSS}>
-	<ShopBackdrop dim={0.45} />
-
 	<div class="collection-body" data-section={section}>
 		{#if section === "avatar"}
 			<AvatarSection
