@@ -11,6 +11,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Added
 
+- **Entity flight controls** — `moveEntity` accepts `offset` (a landing lift, or alone a relative move), `arc: true` for one parabola over the eased progress, `spinDeg` with `spinAxis`, and `scaleFrom`/`scaleTo`. Each tick writes the entity `velocity`, and the landing writes zero, so a shader can roll with the motion.
 - **Shader entity faces** — `visual.shader` takes an optional `face` token from the mod's `sprite` bundle; the server resolves it to `face_url` + `face_hash` and the client samples it as `face`, so a mod shader can wrap real art. The uniform ABI gains `uTravel` (distance moved, integrated from velocity) and entities gain a uniform `scale` in their pose.
 
 - **Workshop cards** — the Workshop browse page opens on a hero with the mod count, your own count and the upload entry, and shows mods as a card grid: a pixel thumbnail hashed from the mod id, a kind tag, a purchase lock, the owner line, status, visibility, size and update time.
