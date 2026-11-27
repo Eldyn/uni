@@ -73,6 +73,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Fixed
 
+- **Forced wild colour** — a jolly that is force-played stays on its neutral face while the colour prompt is open instead of wearing the previous table colour. The chosen colour paints the played card and its discard entry when the choice arrives.
 - **Card mesh without a material** — card faces, shadows, rims, art, atlas layers and sprites now start with a shared invisible fallback material, so entering a match no longer crashes when the post stack renders before the card's material lease is acquired.
 - **Debt after a reaction** — when a +2 or +4 is answered with a Reverse or a stack, the re-opened window no longer runs a second default route. Only the seat that holds the debt draws it, clears it and takes the skip; the other seat keeps its hand and owes nothing.
 - **16P card fallbacks** — a beat whose card cannot be resolved no longer mounts a white `wild/0` stand-in, and a seat ring no longer empties while an in-flight draw outruns the snapshot. The ring holds its last count only while that draw is live; the remaining fallbacks and queue-cap drops are counted for diagnosis.
