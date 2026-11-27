@@ -1,5 +1,6 @@
 import { gsap } from "gsap";
 import { storeAnimation } from "$stores/animation.svelte";
+import { noopEffectHandle, type EffectHandle } from "../effectHandle";
 import { createDefaultFlightPose, type RenderContext } from "../renderContext";
 import type { AnimationStep } from "../types";
 
@@ -38,20 +39,28 @@ function signedNoise(index: number, salt: number): number {
  *
  * `tremble` shakes each card in place with a decaying wobble; `scatter`
  * throws each card outward from the seat anchor with a lift and a spin, then
- * springs it back. Every card ends on its captured pose. Blocking for
- * `duration`; a no-op while the queue fast-forwards or animations are off
+ * springs it back. Every card ends on its captured pose and is held against
+ * its owner's idle sync until then. Blocking for `duration`; a no-op while the queue fast-forwards or animations are off
  * (reduced motion included).
  */
-export function handJoltRenderer(step: AnimationStep, ctx: RenderContext): gsap.core.Timeline {
-	const timeline = gsap.timeline();
-	if (ctx.fastForwarding === true || !storeAnimation.enabled) return timeline;
+export function handJoltRenderer(step: AnimationStep, ctx: RenderContext): EffectHandle {
+	if (ctx.fastForwarding === true || !storeAnimation.enabled) return noopEffectHandle();
 	if (!step.target.startsWith(SEAT_PREFIX)) {
 		console.warn(`handJolt step: target "${step.target}" is not a seat — skipped.`);
-		return timeline;
+		return noopEffectHandle();
 	}
 	const username = step.target.slice(SEAT_PREFIX.length);
 	const ids = (ctx.handCardIds?.(username) ?? []).slice(0, MAX_JOLTED_CARDS);
-	if (ids.length === 0) return timeline;
+	if (ids.length === 0) return noopEffectHandle();
+
+	let held = true;
+	const release = (): void => {
+		if (!held) return;
+		held = false;
+		for (const id of ids) ctx.holdPose?.(id, false);
+	};
+	for (const id of ids) ctx.holdPose?.(id, true);
+	const timeline = gsap.timeline({ onComplete: release });
 
 	const payload = step.payload ?? {};
 	const mode: HandJoltMode = payload.mode === "scatter" ? "scatter" : "tremble";
@@ -121,5 +130,12 @@ export function handJoltRenderer(step: AnimationStep, ctx: RenderContext): gsap.
 			out
 		);
 	});
-	return timeline;
+	return {
+		blocking: timeline,
+		persistent: false,
+		skip(): void {
+			timeline.progress(1, false);
+			release();
+		}
+	};
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { gsap } from "gsap";
 import {
 	handJoltRenderer,
 	MAX_JOLTED_CARDS
@@ -47,10 +48,11 @@ describe("handJoltRenderer", () => {
 		const ctx = contextWith(poses, (user) =>
 			user === "bob" ? ["ring:bob:0", "ring:bob:1", "ring:bob:2"] : []
 		);
-		const timeline = handJoltRenderer(
+		const handle = handJoltRenderer(
 			{ op: "handJolt", target: "seat:bob", payload: { amplitude: 0.2, duration: 0.5 } },
 			ctx
 		);
+		const timeline = handle.blocking as gsap.core.Timeline;
 		expect(timeline.duration()).toBeCloseTo(0.5, 5);
 		timeline.progress(0.2, false);
 		const moved = [...poses.values()].some((pose, index) => pose.x !== index - 1);
@@ -76,7 +78,7 @@ describe("handJoltRenderer", () => {
 				payload: { mode: "scatter", amplitude: 1, duration: 1 }
 			},
 			ctx
-		);
+		).blocking as gsap.core.Timeline;
 		timeline.progress(0.3, false);
 		const left = poses.get("ring:bob:0") as FlightPose;
 		const right = poses.get("ring:bob:2") as FlightPose;
@@ -97,29 +99,27 @@ describe("handJoltRenderer", () => {
 			handJoltRenderer(
 				{ op: "handJolt", target: "seat:bob" },
 				contextWith(poses, listed, { fastForwarding: true })
-			).duration()
-		).toBe(0);
+			).blocking
+		).toBeNull();
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		expect(
-			handJoltRenderer(
-				{ op: "handJolt", target: "discard-pile" },
-				contextWith(poses, listed)
-			).duration()
-		).toBe(0);
+			handJoltRenderer({ op: "handJolt", target: "discard-pile" }, contextWith(poses, listed))
+				.blocking
+		).toBeNull();
 		expect(warn).toHaveBeenCalled();
 		warn.mockRestore();
 		expect(
 			handJoltRenderer(
 				{ op: "handJolt", target: "seat:bob" },
 				contextWith(poses, () => [])
-			).duration()
-		).toBe(0);
+			).blocking
+		).toBeNull();
 		expect(
 			handJoltRenderer(
 				{ op: "handJolt", target: "seat:bob" },
 				{ ...contextWith(poses, listed), handCardIds: undefined }
-			).duration()
-		).toBe(0);
+			).blocking
+		).toBeNull();
 	});
 
 	it("stays still while animations are off", () => {
@@ -127,14 +127,38 @@ describe("handJoltRenderer", () => {
 		storeAnimation.enabled = false;
 		try {
 			const poses = handOf(1);
-			const timeline = handJoltRenderer(
+			const handle = handJoltRenderer(
 				{ op: "handJolt", target: "seat:bob" },
 				contextWith(poses, () => ["ring:bob:0"])
 			);
-			expect(timeline.duration()).toBe(0);
+			expect(handle.blocking).toBeNull();
 		} finally {
 			storeAnimation.enabled = previous;
 		}
+	});
+
+	it("holds each card until the jolt ends or is skipped", () => {
+		const poses = handOf(2);
+		const holdPose = vi.fn();
+		const ids = ["ring:bob:0", "ring:bob:1"];
+		const handle = handJoltRenderer(
+			{ op: "handJolt", target: "seat:bob" },
+			contextWith(poses, () => ids, { holdPose })
+		);
+		expect(holdPose.mock.calls).toEqual([
+			["ring:bob:0", true],
+			["ring:bob:1", true]
+		]);
+		holdPose.mockClear();
+		handle.skip();
+		expect(holdPose.mock.calls).toEqual([
+			["ring:bob:0", false],
+			["ring:bob:1", false]
+		]);
+		expect(poses.get("ring:bob:0")?.x).toBeCloseTo(-1, 9);
+		holdPose.mockClear();
+		handle.skip();
+		expect(holdPose).not.toHaveBeenCalled();
 	});
 
 	it("caps the number of jolted cards", () => {

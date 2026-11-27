@@ -902,7 +902,18 @@ describe("CardRegistry hand card lister", () => {
 		);
 		expect(registry.handCardIds("bob")).toEqual(["ring:bob:0"]);
 		expect(registry.handCardIds("alice")).toEqual([]);
+		registry.markInTransit("ring:bob:0", true);
+		expect(registry.handCardIds("bob")).toEqual([]);
+		registry.markInTransit("ring:bob:0", false);
 		registry.setHandCardLister(null);
 		expect(registry.handCardIds("bob")).toEqual([]);
+	});
+
+	it("holds a pose in transit and releases it", () => {
+		const registry = new CardRegistry();
+		registry.holdPose("ring:bob:0", true);
+		expect(registry.isInTransit("ring:bob:0")).toBe(true);
+		registry.holdPose("ring:bob:0", false);
+		expect(registry.isInTransit("ring:bob:0")).toBe(false);
 	});
 });

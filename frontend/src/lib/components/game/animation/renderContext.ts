@@ -73,4 +73,7 @@ export interface RenderContext {
 	 *  ids for the POV hand, `ring:<user>:<i>` for an opponent. Empty when no
 	 *  lister is wired or the seat is unknown. */
 	handCardIds?(username: string): string[];
+	/** Holds a card's pose against its owner's idle sync while a renderer
+	 *  tweens it outside a beat reservation; releasing hands it back. */
+	holdPose?(cardId: string, held: boolean): void;
 }

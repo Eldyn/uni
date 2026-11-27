@@ -230,11 +230,18 @@ export class CardRegistry {
 		this.#handCardLister = lister;
 	}
 
-	/** A seat's hand card ids that already have a pose, so a jolt never
-	 *  mounts a new card. */
+	/** A seat's hand card ids that already have a pose and no running
+	 *  animation, so a jolt never mounts a card or fights another tween. */
 	handCardIds(username: string): string[] {
 		const listed = this.#handCardLister?.(username) ?? [];
-		return listed.filter((id) => this.#poses.has(id));
+		return listed.filter((id) => this.#poses.has(id) && !this.#inTransitIds.has(id));
+	}
+
+	/** Reserves a card a renderer tweens outside its beat targets; releasing
+	 *  hands the card back to its owner's idle pose. */
+	holdPose(cardId: string, held: boolean): void {
+		this.markInTransit(cardId, held);
+		if (!held) this.applyIdlePoseIfNotInTransit(cardId);
 	}
 
 	/** The cosmetic entity runtime the entity step renderers act on. Exposed
@@ -1050,7 +1057,8 @@ export class CardRegistry {
 				fastForwarding: this.#fastForwardDepth > 0,
 				hitStop: (durationMs, timeScale) => this.#beginHitStop(timeline, durationMs, timeScale),
 				entityRuntime: this.#entityRuntime,
-				handCardIds: (username) => this.handCardIds(username)
+				handCardIds: (username) => this.handCardIds(username),
+				holdPose: (cardId, held) => this.holdPose(cardId, held)
 			};
 
 			const stepHandles: EffectHandle[] = [];
