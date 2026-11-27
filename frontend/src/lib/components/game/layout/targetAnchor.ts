@@ -6,7 +6,7 @@
  * omits the local player, so a bomb or any other entity aimed at the local
  * username missed every seat and fell back to the discard pile. The local
  * player is a destination too: they occupy the bottom seat, whose world anchor
- * is already in `placement` (`localSeatZ` / `localAvatarZ`, x = 0). Keeping the
+ * is already in the board placement (`localSeatZ` / `localAvatarZ`, x = 0). Keeping the
  * decision in one pure helper means the seat anchor, card pose, front pose and
  * rotation helpers can no longer disagree about whether a name is a seat.
  */
@@ -27,7 +27,7 @@ export type TargetResolution =
 /**
  * Resolve `username` against the same inputs GameBoard uses for its seat
  * animation: the mapped opponents, their solved `seats3D`, and the board
- * `placement`. The local player wins first — in spectator POV they can also be
+ * board placement. The local player wins first — in spectator POV they can also be
  * present in `mappedOpponents`, but a target naming them must land on the local
  * seat regardless. `reportUnknown` is injected so the caller owns the warning
  * text and the helper stays pure.
