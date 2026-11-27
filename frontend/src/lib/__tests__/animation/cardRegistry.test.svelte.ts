@@ -882,3 +882,27 @@ describe("CardRegistry queue abandonment", () => {
 		}
 	});
 });
+
+describe("CardRegistry hand card lister", () => {
+	it("lists only the seat's cards that already have a pose", () => {
+		const registry = new CardRegistry();
+		expect(registry.handCardIds("bob")).toEqual([]);
+		registry.seedPose("ring:bob:0", {
+			x: 0,
+			y: 0,
+			z: 0,
+			spinDeg: 0,
+			flipDeg: 0,
+			scale: 1,
+			turned: true,
+			opacity: 1
+		});
+		registry.setHandCardLister((username) =>
+			username === "bob" ? ["ring:bob:0", "ring:bob:1"] : []
+		);
+		expect(registry.handCardIds("bob")).toEqual(["ring:bob:0"]);
+		expect(registry.handCardIds("alice")).toEqual([]);
+		registry.setHandCardLister(null);
+		expect(registry.handCardIds("bob")).toEqual([]);
+	});
+});

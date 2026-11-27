@@ -1396,9 +1396,16 @@ components:
           description: >
             Renderer key. `animate` switches a model or sprite clip on an
             entity and never blocks the beat. `moveEntity` moves an entity to
-            a named anchor (`payload.to`, optional `from`, `height`, `duration`,
-            `ease`) and blocks for the flight. Unknown ops (client older than
-            schema version) must no-op, not fail the sequence.
+            a named anchor (`payload.to`, optional `from`, `offset` [x,y,z]
+            added to the end or alone a relative move, `height`, `duration`,
+            `ease`, `arc: true` for one parabola, `spinDeg` with `spinAxis`,
+            `scaleFrom`/`scaleTo`) and blocks for the flight. `handJolt`
+            knocks the cards of the `seat:<user>` target (`mode`
+            tremble|scatter, `amplitude`, `duration`) and blocks until they
+            settle. `screenFlash` plays a full-screen tinted flash (`color`,
+            `intensity`, `duration`, `punch`) and never blocks. Unknown ops
+            (client older than schema version) must no-op, not fail the
+            sequence.
         target:
           type: string
           description: >

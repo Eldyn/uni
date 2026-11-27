@@ -32,6 +32,8 @@ import { animateRenderer } from "./stepRenderers/animate";
 import { attachToRenderer } from "./stepRenderers/attachTo";
 import { emitParticlesRenderer } from "./stepRenderers/emitParticles";
 import { emitSoundRenderer } from "./stepRenderers/emitSound";
+import { handJoltRenderer } from "./stepRenderers/handJolt";
+import { screenFlashRenderer } from "./stepRenderers/screenFlash";
 
 export type StepRenderer = (step: AnimationStep, ctx: RenderContext) => StepResult;
 
@@ -210,13 +212,29 @@ export class CardRegistry {
 		animate: animateRenderer,
 		attachTo: attachToRenderer,
 		emitParticles: emitParticlesRenderer,
-		emitSound: emitSoundRenderer
+		emitSound: emitSoundRenderer,
+		handJolt: handJoltRenderer,
+		screenFlash: screenFlashRenderer
 	};
 
 	#entityRuntime: EntityRuntime;
+	#handCardLister: ((username: string) => string[]) | null = null;
 
 	constructor(entityRuntime: EntityRuntime = new EntityRuntime()) {
 		this.#entityRuntime = entityRuntime;
+	}
+
+	/** Wires the source of a seat's hand card ids for `handJolt`; the match
+	 *  controller owns the game state, so it supplies the list. */
+	setHandCardLister(lister: ((username: string) => string[]) | null): void {
+		this.#handCardLister = lister;
+	}
+
+	/** A seat's hand card ids that already have a pose, so a jolt never
+	 *  mounts a new card. */
+	handCardIds(username: string): string[] {
+		const listed = this.#handCardLister?.(username) ?? [];
+		return listed.filter((id) => this.#poses.has(id));
 	}
 
 	/** The cosmetic entity runtime the entity step renderers act on. Exposed
@@ -1031,7 +1049,8 @@ export class CardRegistry {
 				bumpPose: (cardId) => this.bumpPose(cardId),
 				fastForwarding: this.#fastForwardDepth > 0,
 				hitStop: (durationMs, timeScale) => this.#beginHitStop(timeline, durationMs, timeScale),
-				entityRuntime: this.#entityRuntime
+				entityRuntime: this.#entityRuntime,
+				handCardIds: (username) => this.handCardIds(username)
 			};
 
 			const stepHandles: EffectHandle[] = [];

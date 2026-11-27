@@ -69,4 +69,8 @@ export interface RenderContext {
 	 *  degrade with a warning when it is absent. CardRegistry always wires the
 	 *  real runtime. */
 	entityRuntime?: import("$components/game/entity/entityRuntime.svelte").EntityRuntime;
+	/** The registry ids of one seat's hand cards that have a live pose: real
+	 *  ids for the POV hand, `ring:<user>:<i>` for an opponent. Empty when no
+	 *  lister is wired or the seat is unknown. */
+	handCardIds?(username: string): string[];
 }
