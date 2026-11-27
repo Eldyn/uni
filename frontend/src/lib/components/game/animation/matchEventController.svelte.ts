@@ -48,6 +48,8 @@ import {
 	DISCARD_CAP,
 	discardCardOffset,
 	discardStackZ,
+	isWildCard,
+	paintTopWild,
 	previewDiscardLanding,
 	visiblePile,
 	type DiscardEntry
@@ -321,12 +323,17 @@ export function createMatchEventBeatController(deps: {
 			landingBaseDeg
 		);
 
-		deps.cardRegistry.registerCardMeta(String(top.id), {
-			...cardMetaFrom(top),
-			wildColor: (state.active_type && state.active_type !== "white"
-				? state.active_type
-				: undefined) as CardType | undefined
-		});
+		// INFO: the table's previous colour is not the played card's colour. A
+		//       forced jolly waits for its own choice; handleActiveColor paints
+		//       it once the choice lands.
+		const ownWildColor = (top as { wildColor?: CardType }).wildColor;
+		const registerPlayMeta = (): void => {
+			deps.cardRegistry.registerCardMeta(String(top.id), {
+				...cardMetaFrom(top),
+				...(ownWildColor ? { wildColor: ownWildColor } : {})
+			});
+		};
+		registerPlayMeta();
 
 		// INFO: a card played right after the draw that brought it (a forced
 		//       play) starts its flight only when the draw flight has landed, so
@@ -338,12 +345,7 @@ export function createMatchEventBeatController(deps: {
 			: [...opponentDrawFlightOwners.values()].includes(beat.player);
 		const seedPlayStart = (deferred: boolean): void => {
 			if (deferred) {
-				deps.cardRegistry.registerCardMeta(String(top.id), {
-					...cardMetaFrom(top),
-					wildColor: (state.active_type && state.active_type !== "white"
-						? state.active_type
-						: undefined) as CardType | undefined
-				});
+				registerPlayMeta();
 				if (playedByMe && deps.cardRegistry.getPose(String(top.id)) !== undefined) {
 					// INFO: the draw flight left the card in its hand slot: fly on from there.
 					deps.cardRegistry.clearDecoration(String(top.id));
@@ -1301,6 +1303,17 @@ export function createMatchEventBeatController(deps: {
 	/** Starts the wild ripple from the `active_type_changed` event. */
 	function handleActiveColor(beat: Extract<MatchEventBeat, { kind: "active_color" }>): void {
 		if (!beat.color || beat.color === "white") return;
+		// INFO: the choice belongs to the top discard, not to the table colour
+		//       the snapshot still carries when the pick lands. Keep the flight
+		//       card's face in step with the pile entry that now paints it.
+		deps.bus.discardHistory = paintTopWild(deps.bus.discardHistory, beat.color as CardType);
+		const top = storeGame.state?.top_card;
+		if (top && isWildCard(top)) {
+			deps.cardRegistry.registerCardMeta(String(top.id), {
+				...cardMetaFrom(top),
+				wildColor: beat.color as CardType
+			});
+		}
 		if (!pendingWildRipple) return;
 		const { originUv, maxRadius } = pendingWildRipple;
 		pendingWildRipple = null;

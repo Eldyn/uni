@@ -881,6 +881,90 @@ describe("createMatchEventBeatController", () => {
 		});
 	});
 
+	describe("a force-played jolly's colour", () => {
+		function forcedWildState(ownWildColor?: string) {
+			return {
+				...baseState(),
+				current_turn: "bob",
+				draw_pile_size: 8,
+				top_card: {
+					id: 7,
+					type: "white",
+					value: "jolly",
+					...(ownWildColor ? { wildColor: ownWildColor } : {})
+				},
+				players: [
+					{
+						username: "me",
+						card_count: 1,
+						is_bot: false,
+						hand: [{ id: 5, type: "blue", value: "1" }]
+					},
+					{ username: "bob", card_count: 3, is_bot: false, hand: [] }
+				]
+			} as never;
+		}
+
+		function wildDiscardHistory() {
+			return [
+				{
+					card: { id: 7, type: "white", value: "jolly" },
+					seq: 1,
+					rotationDeg: 0,
+					jitter: [0, 0] as [number, number]
+				}
+			] as never[];
+		}
+
+		function forcePlayWild(h: ReturnType<typeof harness>) {
+			h.fire({
+				seq: 40,
+				kind: "draw",
+				player: "me",
+				count: 1,
+				sourcePile: "draw",
+				handSizeAfter: 2,
+				fromDebt: false,
+				cardIds: [7]
+			});
+			h.fire({ seq: 41, kind: "play", player: "me", cardId: 7, auto: false });
+			const deferred = (h.cardRegistry.enqueue as ReturnType<typeof vi.fn>).mock
+				.calls[1]![2] as () => void;
+			deferred();
+		}
+
+		function lastMeta(h: ReturnType<typeof harness>): { wildColor?: string } {
+			return (h.cardRegistry.registerCardMeta as ReturnType<typeof vi.fn>).mock.calls.at(-1)![1];
+		}
+
+		it("stays neutral until active_color, then paints the card and the pile", () => {
+			storeAuth.username = "me";
+			storeGame.state = forcedWildState();
+			const h = harness();
+			(h.bus as { discardHistory: unknown[] }).discardHistory = wildDiscardHistory();
+
+			forcePlayWild(h);
+
+			expect(lastMeta(h).wildColor).toBeUndefined();
+			expect((h.bus.discardHistory[0] as { wildColor?: string }).wildColor).toBeUndefined();
+
+			h.fire({ seq: 42, kind: "active_color", color: "green", previousColor: "red" });
+
+			expect(lastMeta(h).wildColor).toBe("green");
+			expect((h.bus.discardHistory[0] as { wildColor?: string }).wildColor).toBe("green");
+		});
+
+		it("keeps the colour a painted jolly already carries", () => {
+			storeAuth.username = "me";
+			storeGame.state = forcedWildState("green");
+			const h = harness();
+
+			forcePlayWild(h);
+
+			expect(lastMeta(h).wildColor).toBe("green");
+		});
+	});
+
 	it("places an opponent's draw by the hand size the event reports", () => {
 		storeAuth.username = "me";
 		// The snapshot is the end of a longer batch: bob holds 8 now, but this draw
