@@ -3,7 +3,9 @@
      The CPU pool (particlePool.ts) owns the simulation: `useTask` advances it
      by the frame delta and copies its slots into the instanced attributes;
      the vertex shader only billboards the shared quad and fades each instance
-     over its normalized life. Geometry and material are built once and the
+     over its normalized life. Colour and size over life are blended here on
+     the CPU; the material blends premultiplied, so one draw mixes covering
+     and additive particles. Geometry and material are built once and the
      attributes mutated in place, so the compiled GPU program never changes.
 
      Mounted by Scene3D as a sibling of AllCards3D, outside the rotating board
@@ -43,6 +45,8 @@
 	const colorValues = new Float32Array(capacity * 3);
 	const sizeValues = new Float32Array(capacity);
 	const progressValues = new Float32Array(capacity);
+	const velocityValues = new Float32Array(capacity * 3);
+	const styleValues = new Float32Array(capacity * 2);
 
 	// One dynamic instanced attribute per per-instance input the shader reads.
 	// Dead slots are written as size 0 / progress 1, which collapses them to a
@@ -51,7 +55,16 @@
 	const colorAttribute = new THREE.InstancedBufferAttribute(colorValues, 3);
 	const sizeAttribute = new THREE.InstancedBufferAttribute(sizeValues, 1);
 	const progressAttribute = new THREE.InstancedBufferAttribute(progressValues, 1);
-	const instancedAttributes = [positionAttribute, colorAttribute, sizeAttribute, progressAttribute];
+	const velocityAttribute = new THREE.InstancedBufferAttribute(velocityValues, 3);
+	const styleAttribute = new THREE.InstancedBufferAttribute(styleValues, 2);
+	const instancedAttributes = [
+		positionAttribute,
+		colorAttribute,
+		sizeAttribute,
+		progressAttribute,
+		velocityAttribute,
+		styleAttribute
+	];
 	for (const attribute of instancedAttributes) attribute.setUsage(THREE.DynamicDrawUsage);
 
 	const geometry = new THREE.BufferGeometry();
@@ -61,13 +74,21 @@
 	geometry.setAttribute("aColor", colorAttribute);
 	geometry.setAttribute("aSize", sizeAttribute);
 	geometry.setAttribute("aProgress", progressAttribute);
+	geometry.setAttribute("aVelocity", velocityAttribute);
+	geometry.setAttribute("aStyle", styleAttribute);
 
 	const material = new THREE.ShaderMaterial({
 		vertexShader: buildParticleVertexShader(),
 		fragmentShader: buildParticleFragmentShader(),
 		transparent: true,
 		depthWrite: false,
-		toneMapped: false
+		toneMapped: false,
+		blending: THREE.CustomBlending,
+		blendEquation: THREE.AddEquation,
+		blendSrc: THREE.OneFactor,
+		blendDst: THREE.OneMinusSrcAlphaFactor,
+		blendSrcAlpha: THREE.OneFactor,
+		blendDstAlpha: THREE.OneMinusSrcAlphaFactor
 	});
 
 	const { invalidate } = useThrelte();
@@ -83,14 +104,20 @@
 				continue;
 			}
 
+			const progress = particle.life > 0 ? particle.age / particle.life : 1;
 			positionValues[offset] = particle.x;
 			positionValues[offset + 1] = particle.y;
 			positionValues[offset + 2] = particle.z;
-			colorValues[offset] = particle.r;
-			colorValues[offset + 1] = particle.g;
-			colorValues[offset + 2] = particle.b;
-			sizeValues[index] = particle.size;
-			progressValues[index] = particle.life > 0 ? particle.age / particle.life : 1;
+			colorValues[offset] = particle.r + (particle.r1 - particle.r) * progress;
+			colorValues[offset + 1] = particle.g + (particle.g1 - particle.g) * progress;
+			colorValues[offset + 2] = particle.b + (particle.b1 - particle.b) * progress;
+			sizeValues[index] = particle.size * (1 + (particle.grow - 1) * progress);
+			progressValues[index] = progress;
+			velocityValues[offset] = particle.vx;
+			velocityValues[offset + 1] = particle.vy;
+			velocityValues[offset + 2] = particle.vz;
+			styleValues[index * 2] = particle.shape;
+			styleValues[index * 2 + 1] = particle.additive;
 		}
 
 		for (const attribute of instancedAttributes) attribute.needsUpdate = true;

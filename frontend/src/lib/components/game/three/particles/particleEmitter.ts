@@ -10,7 +10,10 @@
  * wedging the animation queue.
  */
 
-/** A fully-resolved particle burst. Every field is present and in range. */
+/**
+ * A particle burst. The parser fills every field; the look fields are
+ * optional so a hand-built burst keeps the plain dot defaults.
+ */
 export interface ParticleEmitter {
 	/** Particles per burst. */
 	count: number;
@@ -26,18 +29,45 @@ export interface ParticleEmitter {
 	size: number;
 	/** Tint as `#rrggbb`, lowercased. */
 	color: string;
+	/** Tint at the end of life as `#rrggbb`; equals `color` when omitted. */
+	colorEnd?: string;
+	/** Adds light instead of covering what is behind. */
+	additive?: boolean;
+	/** Velocity decay per second; 0 keeps the velocity. */
+	drag?: number;
+	/** Quad look: soft dot, glow halo, velocity streak or expanding ring. */
+	shape?: ParticleShape;
+	/** Fraction 0..1 of random speed loss per particle. */
+	speedJitter?: number;
+	/** Fraction 0..1 of random size loss per particle. */
+	sizeJitter?: number;
+	/** Size multiplier reached at the end of life; 1 keeps the size. */
+	grow?: number;
 }
 
-/** The value every omitted or unusable field falls back to. */
-export const PARTICLE_EMITTER_DEFAULTS: Readonly<ParticleEmitter> = Object.freeze({
-	count: 24,
-	lifetime: 0.6,
-	speed: 4,
-	spreadDeg: 90,
-	gravity: -8,
-	size: 0.08,
-	color: "#ffcc00"
-});
+export const PARTICLE_SHAPES = ["dot", "glow", "spark", "ring"] as const;
+export type ParticleShape = (typeof PARTICLE_SHAPES)[number];
+
+/**
+ * The value every omitted or unusable field falls back to. `colorEnd` has no
+ * default of its own: it follows `color`.
+ */
+export const PARTICLE_EMITTER_DEFAULTS: Readonly<Omit<Required<ParticleEmitter>, "colorEnd">> =
+	Object.freeze({
+		count: 24,
+		lifetime: 0.6,
+		speed: 4,
+		spreadDeg: 90,
+		gravity: -8,
+		size: 0.08,
+		color: "#ffcc00",
+		additive: false,
+		drag: 0,
+		shape: "dot",
+		speedJitter: 0,
+		sizeJitter: 0,
+		grow: 1
+	});
 
 /** Accepted ranges. Positively-bounded fields clamp to the minimum, not zero. */
 export const PARTICLE_EMITTER_LIMITS = Object.freeze({
@@ -47,7 +77,10 @@ export const PARTICLE_EMITTER_LIMITS = Object.freeze({
 	speedMin: 0,
 	spreadDegMin: 0,
 	spreadDegMax: 360,
-	sizeMin: 0.001
+	sizeMin: 0.001,
+	dragMax: 20,
+	jitterMax: 1,
+	growMax: 20
 });
 
 const COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
@@ -74,7 +107,7 @@ function clamp(value: number, min: number, max: number): number {
  * defaults". A present but malformed field keeps the default; out-of-range
  * numbers clamp; `color` must be exactly `#rrggbb` or it falls back.
  */
-export function parseParticleEmitter(raw: unknown): ParticleEmitter | null {
+export function parseParticleEmitter(raw: unknown): Required<ParticleEmitter> | null {
 	if (!isRecord(raw)) return null;
 
 	const { countMin, countMax, lifetimeMin, speedMin, spreadDegMin, spreadDegMax, sizeMin } =
@@ -90,6 +123,13 @@ export function parseParticleEmitter(raw: unknown): ParticleEmitter | null {
 		typeof raw.color === "string" && COLOR_PATTERN.test(raw.color)
 			? raw.color.toLowerCase()
 			: PARTICLE_EMITTER_DEFAULTS.color;
+	const colorEnd =
+		typeof raw.colorEnd === "string" && COLOR_PATTERN.test(raw.colorEnd)
+			? raw.colorEnd.toLowerCase()
+			: color;
+	const shape =
+		PARTICLE_SHAPES.find((name) => name === raw.shape) ?? PARTICLE_EMITTER_DEFAULTS.shape;
+	const { dragMax, jitterMax, growMax } = PARTICLE_EMITTER_LIMITS;
 
 	return {
 		count: clamp(count, countMin, countMax),
@@ -98,6 +138,13 @@ export function parseParticleEmitter(raw: unknown): ParticleEmitter | null {
 		spreadDeg: clamp(spreadDeg, spreadDegMin, spreadDegMax),
 		gravity,
 		size: Math.max(sizeMin, size),
-		color
+		color,
+		colorEnd,
+		additive: raw.additive === true,
+		drag: clamp(finiteOr(raw.drag, PARTICLE_EMITTER_DEFAULTS.drag), 0, dragMax),
+		shape,
+		speedJitter: clamp(finiteOr(raw.speedJitter, 0), 0, jitterMax),
+		sizeJitter: clamp(finiteOr(raw.sizeJitter, 0), 0, jitterMax),
+		grow: clamp(finiteOr(raw.grow, PARTICLE_EMITTER_DEFAULTS.grow), 0, growMax)
 	};
 }

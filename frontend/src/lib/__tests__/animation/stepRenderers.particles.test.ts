@@ -129,7 +129,10 @@ describe("emitParticles renderer", () => {
 
 		playToEnd(emitParticlesRenderer(burstStep("screen", {}), ctxWith()));
 
-		expect(spawn).toHaveBeenCalledWith(PARTICLE_EMITTER_DEFAULTS, PARTICLE_FALLBACK_ORIGIN);
+		expect(spawn).toHaveBeenCalledWith(
+			{ ...PARTICLE_EMITTER_DEFAULTS, colorEnd: PARTICLE_EMITTER_DEFAULTS.color },
+			PARTICLE_FALLBACK_ORIGIN
+		);
 		expect(warn).not.toHaveBeenCalled();
 	});
 

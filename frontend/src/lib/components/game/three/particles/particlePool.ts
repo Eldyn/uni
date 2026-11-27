@@ -12,7 +12,7 @@
  * per-spawn seed). `Math.random` is never touched.
  */
 
-import type { ParticleEmitter } from "./particleEmitter";
+import { PARTICLE_SHAPES, type ParticleEmitter } from "./particleEmitter";
 
 /** World-space spawn point: `[x, y, z]`. */
 export type ParticleOrigin = readonly [number, number, number];
@@ -36,10 +36,22 @@ export interface Particle {
 	size: number;
 	/** Downward acceleration in world units / s², fixed at spawn. */
 	gravity: number;
-	/** Tint as linear 0..1 components. */
+	/** Tint at spawn as 0..1 components. */
 	r: number;
 	g: number;
 	b: number;
+	/** Tint at the end of life as 0..1 components. */
+	r1: number;
+	g1: number;
+	b1: number;
+	/** Velocity decay per second. */
+	drag: number;
+	/** Index into `PARTICLE_SHAPES`. */
+	shape: number;
+	/** 1 adds light, 0 covers. */
+	additive: number;
+	/** Size multiplier reached at the end of life. */
+	grow: number;
 	/** Monotonic spawn order, used to find the oldest slot when full. */
 	serial: number;
 	active: boolean;
@@ -93,6 +105,13 @@ function createSlot(): Particle {
 		r: 1,
 		g: 1,
 		b: 1,
+		r1: 1,
+		g1: 1,
+		b1: 1,
+		drag: 0,
+		shape: 0,
+		additive: 0,
+		grow: 1,
 		serial: 0,
 		active: false
 	};
@@ -101,6 +120,23 @@ function createSlot(): Particle {
 function finiteOr(value: number, fallback: number): number {
 	return Number.isFinite(value) ? value : fallback;
 }
+
+/**
+ * @brief A stable 0..1 value for particle `index` and channel `salt`.
+ *
+ * Variance comes from this hash, not from the burst generator, so the one
+ * generator draw per particle and the replay stay unchanged.
+ */
+export function particleHash01(index: number, salt: number): number {
+	let value = Math.imul((index + 1) ^ Math.imul(salt + 1, 0x9e3779b1), 0x85ebca6b);
+	value ^= value >>> 13;
+	value = Math.imul(value, 0xc2b2ae35);
+	value ^= value >>> 16;
+	return (value >>> 0) / 4294967296;
+}
+
+const SPEED_SALT = 1;
+const SIZE_SALT = 2;
 
 /**
  * @brief A preallocated pool of particle slots with a hard capacity.
@@ -168,6 +204,13 @@ export class ParticlePool {
 		const size = Math.max(0, finiteOr(def.size, 0));
 		const gravity = finiteOr(def.gravity, 0);
 		const [red, green, blue] = colorToRgb(def.color);
+		const [redEnd, greenEnd, blueEnd] = colorToRgb(def.colorEnd ?? def.color);
+		const speedJitter = Math.min(1, Math.max(0, finiteOr(def.speedJitter ?? 0, 0)));
+		const sizeJitter = Math.min(1, Math.max(0, finiteOr(def.sizeJitter ?? 0, 0)));
+		const drag = Math.max(0, finiteOr(def.drag ?? 0, 0));
+		const grow = Math.max(0, finiteOr(def.grow ?? 1, 1));
+		const shape = Math.max(0, PARTICLE_SHAPES.indexOf(def.shape ?? "dot"));
+		const additive = def.additive === true ? 1 : 0;
 		const originX = finiteOr(origin[0], 0);
 		const originY = finiteOr(origin[1], 0);
 		const originZ = finiteOr(origin[2], 0);
@@ -188,20 +231,30 @@ export class ParticlePool {
 			const jitter = finiteOr(rng(), 0);
 			const azimuth = spawned * GOLDEN_ANGLE_RADIANS + Math.min(1, Math.max(0, jitter)) * TAU;
 			const sinPolar = Math.sin(polar);
+			const particleSpeed =
+				speedJitter > 0 ? speed * (1 - speedJitter * particleHash01(spawned, SPEED_SALT)) : speed;
 
 			slot.x = originX;
 			slot.y = originY;
 			slot.z = originZ;
-			slot.vx = Math.cos(azimuth) * sinPolar * speed;
-			slot.vy = Math.cos(polar) * speed;
-			slot.vz = Math.sin(azimuth) * sinPolar * speed;
+			slot.vx = Math.cos(azimuth) * sinPolar * particleSpeed;
+			slot.vy = Math.cos(polar) * particleSpeed;
+			slot.vz = Math.sin(azimuth) * sinPolar * particleSpeed;
 			slot.age = 0;
 			slot.life = lifetime;
-			slot.size = size;
+			slot.size =
+				sizeJitter > 0 ? size * (1 - sizeJitter * particleHash01(spawned, SIZE_SALT)) : size;
 			slot.gravity = gravity;
 			slot.r = red;
 			slot.g = green;
 			slot.b = blue;
+			slot.r1 = redEnd;
+			slot.g1 = greenEnd;
+			slot.b1 = blueEnd;
+			slot.drag = drag;
+			slot.shape = shape;
+			slot.additive = additive;
+			slot.grow = grow;
 			slot.serial = this.#serial++;
 			slot.active = true;
 			this.#live++;
@@ -214,9 +267,10 @@ export class ParticlePool {
 	/**
 	 * @brief Advances every live particle by `dt` seconds.
 	 *
-	 * Semi-implicit Euler: gravity updates velocity first, then velocity moves
-	 * the position. A particle whose age reaches its lifetime retires this
-	 * frame instead of moving a last time.
+	 * Semi-implicit Euler: gravity updates velocity first, drag then decays it
+	 * by `exp(-drag * dt)`, then velocity moves the position. A particle whose
+	 * age reaches its lifetime retires this frame instead of moving a last
+	 * time.
 	 */
 	tick(dt: number): void {
 		if (!Number.isFinite(dt) || dt <= 0 || this.#live === 0) return;
@@ -232,6 +286,12 @@ export class ParticlePool {
 			}
 
 			particle.vy += particle.gravity * dt;
+			if (particle.drag > 0) {
+				const decay = Math.exp(-particle.drag * dt);
+				particle.vx *= decay;
+				particle.vy *= decay;
+				particle.vz *= decay;
+			}
 			particle.x += particle.vx * dt;
 			particle.y += particle.vy * dt;
 			particle.z += particle.vz * dt;
