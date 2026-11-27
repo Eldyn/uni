@@ -318,14 +318,14 @@ describe("ShopScreen", () => {
 		expect(container.querySelector("[data-balance]")).toBeNull();
 	});
 
-	it("keeps the exact pinned root and a single backdrop", () => {
+	it("keeps the exact pinned root and leaves the backdrop to the shell", () => {
 		const { container } = render(ShopScreen);
 		flushSync();
 
 		const root = container.querySelector(".shop-screen");
 		expect(root).toBeTruthy();
 		expect(root?.getAttribute("style") ?? "").toContain("background-color");
-		expect(container.querySelectorAll(".shop-backdrop")).toHaveLength(1);
+		expect(container.querySelectorAll(".shop-backdrop")).toHaveLength(0);
 	});
 
 	it("renders no old sidebar, section chips or category tiles", () => {

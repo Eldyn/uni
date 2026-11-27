@@ -15,6 +15,11 @@ vi.mock("$lib/stores/auth.svelte", () => ({ storeAuth: { username: "eldyn", avat
 vi.mock("$lib/stores/lobby.svelte", () => ({
 	storeLobby: { isInLobby: false, current: null }
 }));
+vi.mock("$components/shop/ShopBackdrop.svelte", async () => {
+	const { default: mock } =
+		await import("$lib/__tests__/components/shell/__fixtures__/MockShopBackdrop.svelte");
+	return { default: mock };
+});
 
 import ShellFrame from "$components/shell/ShellFrame.svelte";
 import TestChild from "./__fixtures__/TestChild.svelte";
@@ -23,6 +28,7 @@ import type { NavContext, NavContextItem } from "$stores/navContext.svelte";
 import { storeMenu } from "$stores/menu.svelte";
 import { storeNavigation } from "$stores/navigation.svelte";
 import { resetReactiveNavigation } from "$lib/__tests__/helpers/reactiveNavigation.svelte";
+import { backdropProbe } from "./__fixtures__/backdropProbe";
 
 const SECTION_NAV_LABEL = "Section navigation";
 const MENU_OPEN_ATTRIBUTE = "data-menu-open";
@@ -68,6 +74,7 @@ beforeEach(() => {
 	storeNavContext.current = undefined;
 	storeMenu.close();
 	document.body.removeAttribute(MENU_OPEN_ATTRIBUTE);
+	backdropProbe.reset();
 });
 
 describe("ShellFrame", () => {
@@ -104,6 +111,41 @@ describe("ShellFrame", () => {
 		expect(screen.queryByRole("navigation", { name: SECTION_NAV_LABEL })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
 		expect(primaryNav()).not.toHaveClass("shell-navbar-has-context");
+	});
+});
+
+describe("ShellFrame backdrop", () => {
+	it("keeps one backdrop with the right dim across shop, decks and lobby", async () => {
+		storeNavigation.current = "shop";
+		renderShell();
+		await tick();
+		expect(backdropProbe.live).toHaveLength(1);
+		const first = backdropProbe.live[0];
+		expect(first.dim).toBe(0.15);
+
+		storeNavigation.current = "decks";
+		await tick();
+		expect(backdropProbe.live).toHaveLength(1);
+		expect(backdropProbe.live[0]).toBe(first);
+		expect(backdropProbe.live[0].dim).toBe(0.35);
+
+		storeNavigation.current = "lobby";
+		await tick();
+		expect(backdropProbe.live).toHaveLength(1);
+		expect(backdropProbe.live[0]).toBe(first);
+		expect(backdropProbe.live[0].dim).toBe(0.3);
+
+		expect(backdropProbe.mounts).toBe(1);
+		expect(backdropProbe.unmounts).toBe(0);
+	});
+
+	it("renders no backdrop on main", async () => {
+		storeNavigation.current = "main";
+		renderShell();
+		await tick();
+
+		expect(backdropProbe.live).toHaveLength(0);
+		expect(backdropProbe.mounts).toBe(0);
 	});
 });
 

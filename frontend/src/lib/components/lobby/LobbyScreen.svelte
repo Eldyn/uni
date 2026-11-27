@@ -16,7 +16,6 @@
 	import Avatar from "$components/common/Avatar.svelte";
 	import TintedSprite from "$components/common/TintedSprite.svelte";
 	import TextEffects from "$components/common/TextEffects.svelte";
-	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 
 	let isHost = $derived(storeAuth.username === storeLobby.current?.host);
 
@@ -243,7 +242,6 @@
 	class="lobby-screen relative flex h-full w-full flex-col overflow-hidden bg-cover bg-center"
 	style="background-image: url('/assets/bg_full.png'); image-rendering: pixelated;"
 >
-	<ShopBackdrop dim={0.3} />
 	<div data-testid="lobby-content" class="relative z-1 flex h-full w-full flex-col">
 		<!-- Lobby bar: name pinned left, invite code pinned right. Only the phone
 	     (bottom-nav) layout moves the settings/exit controls up into the

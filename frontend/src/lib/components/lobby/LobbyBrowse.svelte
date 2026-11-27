@@ -12,7 +12,6 @@
 	import LobbyCard from "./LobbyCard.svelte";
 	import LobbyCreateForm from "./LobbyCreateForm.svelte";
 	import LobbyJoinForm from "./LobbyJoinForm.svelte";
-	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 
 	import type { SortKey } from "$lib/data/lobbyCatalogs";
 	import { DECKS } from "$lib/data/lobbyCatalogs";
@@ -182,7 +181,6 @@
 <svelte:window bind:innerWidth={winW} bind:innerHeight={winH} />
 
 <div class="relative flex h-full w-full flex-col overflow-x-hidden">
-	<ShopBackdrop dim={0.3} />
 	<!-- INFO: the backdrop is fixed at z-index 0; without this lift it paints
 	     over every non-positioned child (toolbar, titles, CTA labels). -->
 	<div data-testid="browse-content" class="relative z-1 flex min-h-0 flex-1 flex-col">
