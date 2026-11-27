@@ -279,6 +279,28 @@ TEST_CASE("card_pile_ops: draw_cards n_from_debt draws the debt magnitude") {
     CHECK(result.events[0]["payload"]["count"] == 3);
 }
 
+TEST_CASE("card_pile_ops: a debt draw ends the holder's turn unless opted out") {
+    Harness h;
+    h.registries.match = AddMatch(h.store, 1);
+    Entity player = AddPlayer(h.store, "p", 0);
+    Entity draw = AddPile(h.store, PileKind::kDraw);
+    PutInPile(h.store, draw, MakeCard(h.store, "uni:red_1", "red"));
+    PutInPile(h.store, draw, MakeCard(h.store, "uni:red_2", "red"));
+    ApplyDebt(h, player, 1);
+
+    h.Invoke("draw_cards", json{{"n_from_debt", true}},
+             {{"target", {player}}});
+    CHECK(h.store.Get<MatchMeta>(h.registries.match)->debt_turn_end == player);
+
+    h.store.Get<MatchMeta>(h.registries.match)->debt_turn_end.reset();
+    ApplyDebt(h, player, 1);
+    h.Invoke("draw_cards", json{{"n_from_debt", true}, {"ends_turn", false}},
+             {{"target", {player}}});
+    CHECK_FALSE(
+        h.store.Get<MatchMeta>(h.registries.match)->debt_turn_end.has_value());
+    CHECK(HandOf(h.store, player).size() == 2);
+}
+
 TEST_CASE("card_pile_ops: draw_cards n_from_debt without a debt role draws nothing") {
     Harness h;
     h.registries.content = std::make_shared<match::engine::AssemblyContent>();

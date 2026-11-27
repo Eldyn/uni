@@ -632,6 +632,17 @@ private:
     void AdvanceTurn();
 
     /**
+     * @brief Apply response-queued reversals just before the turn advances.
+     *
+     * The card-effect stage pays the debt first; the flip is applied here so
+     * the next seat is chosen in the new direction.
+     */
+    void ApplyQueuedDirection();
+
+    /** @brief Move the current marker without emitting a `turn_advance`. */
+    void SetCurrentPlayerSilently(ecs::Entity player);
+
+    /**
      * @brief Emit `drawn_card_kept` for a play/keep choice that ends in a keep.
      *
      * Called by `KeepDrawn` and by the turn clock that drops the choice.

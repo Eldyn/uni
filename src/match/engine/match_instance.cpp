@@ -795,6 +795,18 @@ void MatchInstance::Tick() {
 void MatchInstance::AdvanceTurn() {
     if (EndMatchIfPlaced()) return;
 
+    // INFO: the debt payer's turn is spent: apply any reversal queued by the
+    //       response first, then step from the payer so the turn lands on the
+    //       next seat in the new direction.
+    ApplyQueuedDirection();
+    ecs::MatchMeta* meta =
+        assembly_->store.Get<ecs::MatchMeta>(assembly_->registries.match);
+    if (meta != nullptr && meta->debt_turn_end.has_value()) {
+        const ecs::Entity holder = *meta->debt_turn_end;
+        meta->debt_turn_end.reset();
+        SetCurrentPlayerSilently(holder);
+    }
+
     const std::optional<ecs::Entity> before = CurrentPlayer();
 
     // INFO: A `before:turn_end` veto grants an extra turn, so the
@@ -941,6 +953,40 @@ void MatchInstance::MarkSettleOnPause(ecs::Entity actor) {
     if (pending_window_.has_value()) {
         pending_window_->settle_play = true;
         pending_window_->actor = actor;
+    }
+}
+
+void MatchInstance::ApplyQueuedDirection() {
+    ecs::EntityStore& store = assembly_->store;
+    ecs::MatchMeta* meta =
+        store.Get<ecs::MatchMeta>(assembly_->registries.match);
+    if (meta == nullptr) return;
+    while (meta->queued_reversals > 0u) {
+        --meta->queued_reversals;
+        ops::ResolutionFrame frame;
+        frame.causal = causal_frame_;
+        ops::OpContext context(assembly_->bus, assembly_->budget, frame);
+        context.registries = &assembly_->registries;
+        ops::OpArgs args("reverse_direction");
+        ops::OpResult result = assembly_->runtime.Invoke(
+            "reverse_direction", store, args, context);
+        for (json& event : result.events) PushEvent(std::move(event));
+    }
+}
+
+void MatchInstance::SetCurrentPlayerSilently(ecs::Entity player) {
+    ecs::EntityStore& store = assembly_->store;
+    if (!store.IsAlive(player)) return;
+    const std::optional<ecs::Entity> current = CurrentPlayer();
+    if (current.has_value() && *current != player) {
+        if (ecs::TurnState* outgoing =
+                store.Get<ecs::TurnState>(*current)) {
+            outgoing->is_current = false;
+        }
+    }
+    if (ecs::TurnState* incoming = store.Get<ecs::TurnState>(player)) {
+        incoming->is_current = true;
+        incoming->turn_deadline_ms = 0;
     }
 }
 

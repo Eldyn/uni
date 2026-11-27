@@ -54,6 +54,30 @@ struct MatchRegistries;
 
 namespace match::ops {
 
+namespace detail {
+
+/** @brief Reserved high bit: target is skipped on the next advance. */
+inline constexpr uint32_t kSkipFlag = 1u << 31;
+/** @brief Low-bit mask holding the pending extra-turn count. */
+inline constexpr uint32_t kExtraMask = kSkipFlag - 1u;
+
+inline bool SkipPending(const ecs::TurnState& turn) {
+    return (turn.extra_turns_pending & kSkipFlag) != 0u;
+}
+
+inline void SetSkipPending(ecs::TurnState& turn,
+                           const std::optional<ecs::Entity>& actor) {
+    turn.extra_turns_pending |= kSkipFlag;
+    turn.skip_actor = actor;
+}
+
+inline void ConsumeSkip(ecs::TurnState& turn) {
+    turn.extra_turns_pending &= kExtraMask;
+    turn.skip_actor.reset();
+}
+
+}  // namespace detail
+
 /**
  * @enum OpStatus
  * @brief Outcome class of one op invocation.

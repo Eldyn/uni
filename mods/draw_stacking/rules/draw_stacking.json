@@ -3,7 +3,7 @@
   "rule": {
     "identifier": "draw_stacking:stack_penalty",
     "title": "Draw Stacking",
-    "description": "Stack +2 and +4 draw cards to pass the penalty to the next player. A stackable draw-penalty play records its uni:draw_penalty as uni:draw_debt on the next seat and opens a response window for that victim only. The victim may answer with any stackable draw card in any combination and colour: the rule gathers the accumulated debt, adds the response's own penalty and puts the total on the seat after the responder, hands the responder the turn and re-opens the window. When the victim does not stack, the default route has them draw the whole debt, clears it and skips their turn.",
+    "description": "Stack +2 and +4 draw cards to pass the penalty to the next player. A stackable draw-penalty play records its uni:draw_penalty as uni:draw_debt on the next seat and opens a response window for that victim only. The victim may answer with any stackable draw card in any combination and colour: the rule gathers the accumulated debt, adds the response's own penalty and puts the total on the seat after the responder, hands the responder the turn and re-opens the window. When the victim does not stack, the default route has them draw the whole debt and clear it; paying the debt ends their turn.",
     "event": "after:play",
     "when": "has_tag(@match.top, 'draw_penalty')",
     "steps": [
@@ -40,11 +40,6 @@
                     "remove_status": {
                       "target": "@next",
                       "status": "uni:draw_debt"
-                    }
-                  },
-                  {
-                    "skip_turn": {
-                      "target": "@next"
                     }
                   }
                 ]
