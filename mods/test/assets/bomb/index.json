@@ -9,6 +9,7 @@
       { "tier": "low", "file": "art.png" }
     ],
     "sprite": [{ "tier": "high", "file": "bomb_sprite.png" }],
+    "shader": [{ "tier": "high", "file": "bomb.frag" }],
     "emoji": [{ "tier": "low", "value": "💣" }]
   }
 }

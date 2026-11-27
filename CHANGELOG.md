@@ -58,6 +58,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Changed
 
+- **Bomb explosion** — the test Bomb is now a lit 2.5D sphere: `bomb.frag` wraps the bomb sprite on a fake sphere with a barrel lens, rolls it by distance moved and squashes it with speed. It pops in over the thrower, winds up, spins along a real parabola to the target seat and lands lifted on the mat. The impact plays a red screen flash, a hit-stop with a camera punch, a hot glow, a ring shockwave, a spark burst that cools to ember, and throws the target hand outward before it trembles back; the two drawn cards land after.
 - **Card flush** — each card on the 3D board now renders from its own view and re-derives only what changed. A snapshot that repeats itself rebuilds no card, a single moved card updates only itself, and a card's pose is board-local so no per-card board rotation is folded in at render time.
 - **Card back backdrop art** — the Shop and home backdrop floating cards use the painted card-back sprite again, so the card art reads as a card instead of a flat blue rectangle with circles.
 - **Card draw cost** — cards share one material per render state; per-card tint, opacity and atlas rects travel in geometry attributes.
