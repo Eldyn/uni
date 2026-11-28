@@ -411,11 +411,15 @@ add_dependencies(uni_bench gen_ws_messages gen_contract_hpp gen_ws_actions_hpp g
 file(GLOB_RECURSE SOAK_MATCH_SOURCES CONFIGURE_DEPENDS "src/match/*.cpp")
 list(FILTER SOAK_MATCH_SOURCES EXCLUDE REGEX "src/match/(expr|cardschema)/")
 add_executable(uni_soak EXCLUDE_FROM_ALL tests/perf/soak_main.cpp ${SOAK_MATCH_SOURCES}
-  src/common/crypto_hash.cpp)
+  src/common/crypto_hash.cpp
+  src/workshop/bundle.cpp src/workshop/object_store.cpp
+  src/workshop/workshop_store.cpp
+  src/database.cpp src/common/db_worker.cpp)
 target_include_directories(uni_soak PRIVATE include src "${CMAKE_BINARY_DIR}/generated" tests/perf)
 target_link_libraries(uni_soak PRIVATE
     uni_expr
     uni_cardschema
+    SQLite::SQLite3
     nlohmann_json::nlohmann_json
     glaze::glaze
     uwebsockets::uwebsockets
