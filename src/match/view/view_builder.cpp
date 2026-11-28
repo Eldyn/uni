@@ -380,6 +380,27 @@ uint32_t GrantMask(const match::engine::MatchInstance& match,
 }
 
 /**
+ * @brief True when any entity carries a grant for this viewer.
+ *
+ * A snapshot that finds no grant can skip the per-card and per-pile grant
+ * lookups: `GrantMask` can only return 0 when nothing grants the viewer.
+ */
+bool ViewerHoldsGrant(const match::engine::MatchInstance& match,
+                      std::optional<ecs::Entity> viewer_entity) {
+    if (!viewer_entity.has_value()) return false;
+    for (ecs::Entity target :
+         match.Store().EntitiesWith<ecs::VisibilityGrant>()) {
+        const ecs::VisibilityGrant* grant =
+            match.Store().Get<ecs::VisibilityGrant>(target);
+        if (grant == nullptr) continue;
+        for (const ecs::VisibilityGrant::Entry& entry : grant->entries) {
+            if (entry.viewer == *viewer_entity) return true;
+        }
+    }
+    return false;
+}
+
+/**
  * @brief One card entry carrying exactly the aspects `mask` exposes.
  *
  * `identity` adds the compact wire id and the frozen kind id; `color` /
@@ -454,7 +475,8 @@ std::optional<json> BuildHand(const match::engine::MatchInstance& match,
                               const Viewer& viewer,
                               const SnapshotOptions& options,
                               ecs::Entity player,
-                              std::optional<ecs::Entity> viewer_entity) {
+                              std::optional<ecs::Entity> viewer_entity,
+                              bool viewer_holds_grant) {
     const ecs::Hand* hand = match.Store().Get<ecs::Hand>(player);
     if (hand == nullptr) return std::nullopt;
 
@@ -466,12 +488,13 @@ std::optional<json> BuildHand(const match::engine::MatchInstance& match,
     } else if (viewer.is_spectator) {
         const ecs::PlayerInfo* info =
             match.Store().Get<ecs::PlayerInfo>(player);
-        const std::string owner =
-            info == nullptr ? std::string() : info->username;
-        hand_mask = viewer.SeesCardBacksOf(owner) ? 0u : kAllAspects;
+        hand_mask = viewer.SeesCardBacksOf(
+                        info == nullptr ? std::string() : info->username)
+                        ? 0u
+                        : kAllAspects;
     } else if (own) {
         hand_mask = kAllAspects;
-    } else if (viewer_entity.has_value()) {
+    } else if (viewer_holds_grant) {
         hand_mask = GrantMask(match, player, *viewer_entity);
     }
 
@@ -487,7 +510,8 @@ std::optional<json> BuildHand(const match::engine::MatchInstance& match,
     json out = json::array();
     for (ecs::Entity card : hand->cards) {
         uint32_t mask = hand_mask;
-        if (!viewer.director && !viewer.is_spectator && viewer_entity.has_value() && !own) {
+        if (!viewer.director && !viewer.is_spectator && viewer_holds_grant
+            && !own) {
             mask |= GrantMask(match, card, *viewer_entity);
         }
         if (!HasAspect(mask, kCardAspects)) continue;
@@ -543,12 +567,15 @@ json BuildPlayer(const ViewBuilder& builder,
                  const match::engine::PlayEvaluator& evaluator,
                  const Viewer& viewer, const SnapshotOptions& options,
                  ecs::Entity player,
-                 std::optional<ecs::Entity> viewer_entity) {
+                 std::optional<ecs::Entity> viewer_entity,
+                 bool viewer_holds_grant) {
     const ecs::PlayerInfo* info = match.Store().Get<ecs::PlayerInfo>(player);
     const ecs::Hand* hand = match.Store().Get<ecs::Hand>(player);
     const ecs::TurnState* turn = match.Store().Get<ecs::TurnState>(player);
 
-    const std::string username = info == nullptr ? std::string() : info->username;
+    static const std::string kNoUsername;
+    const std::string& username =
+        info == nullptr ? kNoUsername : info->username;
     json entry = json::object();
     entry["username"] = username;
     entry["seat"] = info == nullptr ? 0u : info->seat;
@@ -566,8 +593,9 @@ json BuildPlayer(const ViewBuilder& builder,
     //       (SnapshotOptions); absent means nobody is watching this seat.
     const auto watchers = options.spectator_counts.find(username);
     entry["spectator_count"] = watchers == options.spectator_counts.end() ? 0 : watchers->second;
-    const std::optional<json> hand_json =
-        BuildHand(match, evaluator, viewer, options, player, viewer_entity);
+    const std::optional<json> hand_json = BuildHand(
+        match, evaluator, viewer, options, player, viewer_entity,
+        viewer_holds_grant);
     if (hand_json.has_value()) entry["hand"] = *hand_json;
     entry["statuses"] =
         BuildStatuses(builder, match, viewer, options, player, viewer_entity);
@@ -584,7 +612,7 @@ json BuildPlayer(const ViewBuilder& builder,
  */
 json BuildPile(const match::engine::MatchInstance& match, const Viewer& viewer,
                ecs::Entity pile, std::optional<ecs::Entity> viewer_entity,
-               bool is_discard) {
+               bool is_discard, bool viewer_holds_grant) {
     // INFO: the draw pile has no owner, so a spectator never gets its order.
     const ecs::PileContents* contents =
         match.Store().Get<ecs::PileContents>(pile);
@@ -602,7 +630,7 @@ json BuildPile(const match::engine::MatchInstance& match, const Viewer& viewer,
     uint32_t mask = 0u;
     if (viewer.is_spectator) {
         mask = is_discard ? kAllAspects : 0u;
-    } else if (viewer_entity.has_value()) {
+    } else if (viewer_holds_grant) {
         mask = GrantMask(match, pile, *viewer_entity);
     }
     if (HasAspect(mask, kCardAspects) && contents != nullptr) {
@@ -991,16 +1019,19 @@ nlohmann::json ViewBuilder::BuildSnapshot(
     // replacing the deleted view-local copy.
     const match::engine::PlayEvaluator evaluator = match.MakePlayEvaluator();
 
+    const bool viewer_holds_grant = ViewerHoldsGrant(match, viewer_entity);
     json players = json::array();
     for (ecs::Entity player : registries.players) {
         players.push_back(BuildPlayer(*this, match, evaluator, viewer, options,
-                                      player, viewer_entity));
+                                      player, viewer_entity,
+                                      viewer_holds_grant));
     }
     state["players"] = std::move(players);
-    state["draw_pile"] =
-        BuildPile(match, viewer, registries.draw_pile, viewer_entity, false);
-    state["discard_pile"] =
-        BuildPile(match, viewer, registries.discard_pile, viewer_entity, true);
+    state["draw_pile"] = BuildPile(match, viewer, registries.draw_pile,
+                                   viewer_entity, false, viewer_holds_grant);
+    state["discard_pile"] = BuildPile(match, viewer, registries.discard_pile,
+                                      viewer_entity, true,
+                                      viewer_holds_grant);
     state["window"] = BuildWindow(match, viewer);
     state["context"] = BuildContext(match, state, visible_draw_debt,
                                        std::move(hold), sink);
@@ -1012,7 +1043,12 @@ nlohmann::json ViewBuilder::BuildSnapshot(
     //       when no entry survives, so the tail golden and every default
     //       snapshot stay byte-equal.
     json card_state = json::array();
+    // INFO: a card state is rare; with none present the per-card lookups are
+    //       skipped, and the array order still follows `registries.cards`.
+    const bool any_card_state =
+        !store.EntitiesWith<ecs::CardState>().empty();
     for (ecs::Entity card : registries.cards) {
+        if (!any_card_state) break;
         const ecs::CardState* component = store.Get<ecs::CardState>(card);
         if (component == nullptr) continue;
         const ecs::InZone* in_zone = store.Get<ecs::InZone>(card);
