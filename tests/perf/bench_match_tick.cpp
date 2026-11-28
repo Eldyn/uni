@@ -2,11 +2,13 @@
 // Real per-tick emit path for a 16-seat match: one seat-independent
 // `ViewBuilder::BuildSnapshotBase` per tick, then per seat one
 // `BuildSnapshot` from that base plus one `dump()` (as MatchSession::
-// BroadcastSnapshot does), and per engine event one `Wrap` plus one `dump()`
-// per seat into a reused scratch frame (as MatchSession::EmitEvents does).
+// BroadcastSnapshot does), and per engine event one `PrepareEvent` plus one
+// `BuildEventBody` per seat, the body serialized once per distinct body and
+// the envelope written per recipient (as MatchSession::EmitEvents does).
 // The fixture is assembled once outside the timer.
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <memory>
@@ -190,7 +192,7 @@ Sample BenchTickSnapshotDump() {
     return MakeSample("tick_snapshot_dump_16", ns, 0);
 }
 
-/** @brief One tick: every engine event wrapped and dumped per seat. */
+/** @brief One tick: every engine event prepared once, one body per seat. */
 Sample BenchTickEvents() {
     TickFixture* fixture = Fixture();
     if (fixture == nullptr) return {"tick_events_16", -1.0, -1.0, -1};
@@ -199,20 +201,39 @@ Sample BenchTickEvents() {
     ns.reserve(kEventIters);
     std::string scratch;
     scratch.reserve(65536);
+    std::string body_frame;
+    body_frame.reserve(4096);
     std::size_t bytes = 0;
     std::size_t packets = 0;
+    std::size_t bodies = 0;
+    std::size_t dumps = 0;
     for (int iteration = 0; iteration < kEventIters; ++iteration) {
         bytes = 0;
         packets = 0;
+        bodies = 0;
+        dumps = 0;
         auto t0 = std::chrono::steady_clock::now();
         for (const json& event : fixture->events) {
+            const auto prepared = fixture->builder->PrepareEvent(event);
+            const view::EventPacketFrame& frame =
+                fixture->builder->EventFrame(*prepared);
+            std::optional<json> last_body;
             for (int seat = 0; seat < kSeats; ++seat) {
-                std::optional<json> packet = fixture->builder->Wrap(
-                    event, fixture->viewers.at(seat),
-                    fixture->sinks.at(seat));
-                if (!packet.has_value()) continue;
-                (*packet)["action"] = "match_event";
-                scratch = packet->dump();
+                std::optional<json> body = fixture->builder->BuildEventBody(
+                    *prepared, fixture->viewers.at(seat));
+                if (!body.has_value()) continue;
+                ++bodies;
+                if (!last_body.has_value() || *last_body != *body) {
+                    body_frame = body->dump();
+                    last_body = std::move(body);
+                    ++dumps;
+                }
+                view::EventSink& sink = fixture->sinks.at(seat);
+                const uint32_t sequence = sink.NextSeq();
+                const std::optional<uint32_t> cause = sink.CauseSequence(event);
+                view::WriteEventPacket(frame, body_frame, sequence, cause,
+                                       scratch);
+                sink.TakeSequence(event);
                 bytes += scratch.size();
                 ++packets;
             }
@@ -224,9 +245,101 @@ Sample BenchTickEvents() {
     if (json::parse(scratch, nullptr, false).is_discarded()) {
         return {"tick_events_16", -1.0, -1.0, -1};
     }
-    std::fprintf(stderr, "tick_events_16: events=%zu packets=%zu bytes=%zu\n",
-                 fixture->events.size(), packets, bytes);
+    std::fprintf(stderr,
+                 "tick_events_16: events=%zu packets=%zu bytes=%zu bodies=%zu "
+                 "dumps=%zu\n",
+                 fixture->events.size(), packets, bytes, bodies, dumps);
     return MakeSample("tick_events_16", ns, 0);
+}
+
+/** @brief Split probe: prepare + per-seat body, no envelope, no dump. */
+Sample BenchTickEventsBuild() {
+    TickFixture* fixture = Fixture();
+    if (fixture == nullptr) return {"tick_events_build_16", -1.0, -1.0, -1};
+    if (fixture->events.empty()) {
+        return {"tick_events_build_16", -1.0, -1.0, -1};
+    }
+    std::vector<double> ns;
+    ns.reserve(kEventIters);
+    std::size_t bodies = 0;
+    for (int iteration = 0; iteration < kEventIters; ++iteration) {
+        bodies = 0;
+        auto t0 = std::chrono::steady_clock::now();
+        for (const json& event : fixture->events) {
+            const auto prepared = fixture->builder->PrepareEvent(event);
+            for (int seat = 0; seat < kSeats; ++seat) {
+                if (fixture->builder
+                        ->BuildEventBody(*prepared, fixture->viewers.at(seat))
+                        .has_value()) {
+                    ++bodies;
+                }
+            }
+        }
+        auto t1 = std::chrono::steady_clock::now();
+        ns.push_back(std::chrono::duration<double, std::nano>(t1 - t0).count());
+    }
+    if (bodies == 0) return {"tick_events_build_16", -1.0, -1.0, -1};
+    return MakeSample("tick_events_build_16", ns, 0);
+}
+
+/**
+ * @brief Split probe: the envelope half only, over prebuilt per-seat bodies.
+ *
+ * One prepared event and one serialized body per seat are built outside the
+ * timer, so the samples measure the per-recipient envelope write alone.
+ */
+Sample BenchTickEventsDump() {
+    TickFixture* fixture = Fixture();
+    if (fixture == nullptr) return {"tick_events_dump_16", -1.0, -1.0, -1};
+    if (fixture->events.empty()) {
+        return {"tick_events_dump_16", -1.0, -1.0, -1};
+    }
+    struct BuiltEvent {
+        std::shared_ptr<const view::ViewBuilder::PreparedEvent> prepared;
+        std::vector<std::string> bodies;
+    };
+    static std::vector<BuiltEvent> built;
+    if (built.empty()) {
+        for (const json& event : fixture->events) {
+            BuiltEvent entry;
+            entry.prepared = fixture->builder->PrepareEvent(event);
+            for (int seat = 0; seat < kSeats; ++seat) {
+                std::optional<json> body = fixture->builder->BuildEventBody(
+                    *entry.prepared, fixture->viewers.at(seat));
+                entry.bodies.push_back(
+                    body.has_value() ? body->dump() : std::string());
+            }
+            built.push_back(std::move(entry));
+        }
+    }
+    std::vector<double> ns;
+    ns.reserve(kEventIters);
+    std::string scratch;
+    scratch.reserve(65536);
+    std::size_t bytes = 0;
+    for (int iteration = 0; iteration < kEventIters; ++iteration) {
+        bytes = 0;
+        uint32_t sequence = 0;
+        auto t0 = std::chrono::steady_clock::now();
+        for (const BuiltEvent& entry : built) {
+            const view::EventPacketFrame& frame =
+                fixture->builder->EventFrame(*entry.prepared);
+            for (const std::string& body : entry.bodies) {
+                if (body.empty()) continue;
+                view::WriteEventPacket(frame, body, sequence, std::nullopt,
+                                       scratch);
+                bytes += scratch.size();
+            }
+            ++sequence;
+        }
+        auto t1 = std::chrono::steady_clock::now();
+        ns.push_back(std::chrono::duration<double, std::nano>(t1 - t0).count());
+    }
+    if (bytes == 0) return {"tick_events_dump_16", -1.0, -1.0, -1};
+    if (json::parse(scratch, nullptr, false).is_discarded()) {
+        return {"tick_events_dump_16", -1.0, -1.0, -1};
+    }
+    return MakeSample("tick_events_dump_16", ns, 0);
 }
 
 struct Reg {
@@ -235,6 +348,8 @@ struct Reg {
         RegisterBench(BenchTickSnapshotBuild);
         RegisterBench(BenchTickSnapshotDump);
         RegisterBench(BenchTickEvents);
+        RegisterBench(BenchTickEventsBuild);
+        RegisterBench(BenchTickEventsDump);
     }
 };
 Reg kReg;

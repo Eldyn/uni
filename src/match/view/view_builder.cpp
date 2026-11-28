@@ -941,7 +941,136 @@ json BuildCardState(const match::engine::MatchInstance& match,
     return card_state;
 }
 
+/** @brief The causal-frame actor of an engine descriptor, or empty. */
+std::string FrameActor(const json& engine_event) {
+    const json frame = engine_event.value("causal_frame", json::object());
+    return frame.contains("actor") && frame["actor"].is_string()
+               ? frame["actor"].get<std::string>()
+               : std::string();
+}
+
 }  // namespace
+
+/**
+ * @brief One engine descriptor with every recipient-shared part resolved.
+ *
+ * `type`, `payload`, `roles`, `public_body` and `frame` are the same for every
+ * recipient; `BuildEventBody` adds only the audience-dependent half.
+ */
+class ViewBuilder::PreparedEvent {
+public:
+    /** False when no recipient can see the descriptor at all. */
+    bool valid = false;
+    /** True for a mod event, whose wire `id` is the mod event id. */
+    bool mod_event = false;
+    /** True for a per-recipient projection (`IsFilteredType` or a mod event). */
+    bool filtered = false;
+    /** True when the body carries a per-stream value (`roll_ordinal`). */
+    bool per_stream = false;
+    /** Engine type token. */
+    std::string type;
+    /** Wire `id` of a mod event. */
+    std::string mod_id;
+    /** Causal-frame actor; empty for the table. */
+    std::string actor;
+    /** Descriptor body, before projection. */
+    nlohmann::json payload;
+    /** The seats this event fills. */
+    SeatRoles roles;
+    /** The `all`-visibility projection; absent for a filtered event. */
+    std::optional<nlohmann::json> public_body;
+    /** Envelope fields every recipient shares. */
+    EventPacketFrame frame;
+};
+
+std::shared_ptr<const ViewBuilder::PreparedEvent> ViewBuilder::PrepareEvent(
+    const nlohmann::json& engine_event) const {
+    auto prepared = std::make_shared<PreparedEvent>();
+    std::string type;
+    json payload;
+    if (!DescriptorBody(engine_event, type, payload)) return prepared;
+    prepared->valid = true;
+    prepared->type = type;
+    prepared->payload = std::move(payload);
+    prepared->actor = FrameActor(engine_event);
+    // INFO: the per-stream roll ordinal lives in the body, not the envelope.
+    prepared->per_stream = type == "outcome_rolled";
+
+    EventPacketFrame& frame = prepared->frame;
+    if (type == "mod_event") {
+        prepared->mod_event = true;
+        prepared->filtered = true;
+        prepared->mod_id = prepared->payload.value("id", std::string());
+        frame.id_json = json(prepared->mod_id).dump();
+    } else {
+        frame.id_json = json(type).dump();
+    }
+
+    const json causal = engine_event.value("causal_frame", json::object());
+    if (causal.contains("actor") && causal["actor"].is_string()) {
+        frame.has_actor = true;
+        frame.actor_json = causal["actor"].dump();
+    }
+    if (engine_event.contains("context")
+        && engine_event["context"].is_object()) {
+        frame.has_context = true;
+        frame.context_json = engine_event["context"].dump();
+    }
+    if (causal.contains("turn")) {
+        frame.has_turn = true;
+        frame.turn_json = causal["turn"].dump();
+    }
+    if (causal.contains("round")) {
+        frame.has_round = true;
+        frame.round_json = causal["round"].dump();
+    }
+
+    if (!prepared->mod_event) {
+        prepared->roles = ResolveSeatRoles(match_, type, prepared->payload,
+                                           prepared->actor);
+        if (IsFilteredType(type)) {
+            prepared->filtered = true;
+        } else {
+            prepared->public_body =
+                ProjectPublicEvent(type, prepared->payload, match_);
+            prepared->valid = prepared->public_body.has_value();
+        }
+    }
+    return prepared;
+}
+
+std::optional<nlohmann::json> ViewBuilder::BuildEventBody(
+    const PreparedEvent& prepared, const Viewer& viewer) const {
+    if (!prepared.valid) return std::nullopt;
+    if (prepared.mod_event) {
+        return ProjectModEventForViewer(match_, prepared.payload,
+                                        prepared.actor, viewer);
+    }
+    if (prepared.filtered) {
+        const std::optional<json> projected =
+            ProjectFiltered(*this, prepared.type, prepared.payload, viewer);
+        if (!projected.has_value()) return std::nullopt;
+        json body = ProjectForViewer(match_, prepared.type, *projected,
+                                     prepared.roles, viewer);
+        if (body.empty()) return std::nullopt;
+        return body;
+    }
+    // INFO: an empty projection means no field may reach this viewer; drop
+    //       the event and do not let it consume a sequence.
+    json body = ProjectForViewer(match_, prepared.type, *prepared.public_body,
+                                 prepared.roles, viewer);
+    if (body.empty()) return std::nullopt;
+    return body;
+}
+
+const EventPacketFrame& ViewBuilder::EventFrame(
+    const PreparedEvent& prepared) const {
+    return prepared.frame;
+}
+
+bool ViewBuilder::EventBodyIsPerStream(const PreparedEvent& prepared) const {
+    return prepared.per_stream;
+}
 
 ViewBuilder::ViewBuilder(
     const match::engine::MatchInstance& match,
@@ -979,44 +1108,14 @@ std::vector<nlohmann::json> ViewBuilder::BuildPackets(
 std::optional<nlohmann::json> ViewBuilder::Wrap(
     const nlohmann::json& engine_event, const Viewer& viewer,
     EventSink& sink) const {
-    std::string type;
-    json payload;
-    if (!DescriptorBody(engine_event, type, payload)) return std::nullopt;
-    if (type == "mod_event") {
-        return WrapModEvent(engine_event, payload, viewer, sink);
-    }
-    const std::optional<json> projected =
-        IsFilteredType(type) ? ProjectFiltered(*this, type, payload, viewer)
-                             : ProjectPublicEvent(type, payload, match_);
-    if (!projected.has_value()) return std::nullopt;
-
-    const json frame = engine_event.value("causal_frame", json::object());
-    const std::string actor =
-        frame.contains("actor") && frame["actor"].is_string()
-            ? frame["actor"].get<std::string>()
-            : std::string();
-    const SeatRoles roles = ResolveSeatRoles(match_, type, payload, actor);
-    const json projected_payload =
-        ProjectForViewer(match_, type, *projected, roles, viewer);
-    // INFO: an empty projection means no field may reach this viewer; drop
-    //       the event and do not let it consume a sequence.
-    if (projected_payload.empty()) return std::nullopt;
-    return sink.WrapEngineEvent(type, projected_payload, engine_event);
-}
-
-std::optional<nlohmann::json> ViewBuilder::WrapModEvent(
-    const nlohmann::json& engine_event, const nlohmann::json& body,
-    const Viewer& viewer, EventSink& sink) const {
-    const json frame = engine_event.value("causal_frame", json::object());
-    const std::string actor =
-        frame.contains("actor") && frame["actor"].is_string()
-            ? frame["actor"].get<std::string>()
-            : std::string();
-    json envelope = sink.WrapEngineEvent(
-        "mod_event", ProjectModEventForViewer(match_, body, actor, viewer),
-        engine_event);
-    // INFO: the `id` names the mod event, not the engine type.
-    envelope["id"] = body.value("id", std::string());
+    const std::shared_ptr<const PreparedEvent> prepared =
+        PrepareEvent(engine_event);
+    std::optional<json> body = BuildEventBody(*prepared, viewer);
+    if (!body.has_value()) return std::nullopt;
+    json envelope =
+        sink.WrapEngineEvent(prepared->type, std::move(*body), engine_event);
+    // INFO: the `id` of a mod event names the mod event, not the engine type.
+    if (prepared->mod_event) envelope["id"] = prepared->mod_id;
     return envelope;
 }
 

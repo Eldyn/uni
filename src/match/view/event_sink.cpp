@@ -450,6 +450,29 @@ nlohmann::json EventSink::WrapEngineEvent(const std::string& type,
     return envelope;
 }
 
+std::optional<uint32_t> EventSink::CauseSequence(
+    const nlohmann::json& engine_event) const {
+    const nlohmann::json frame =
+        engine_event.value("causal_frame", nlohmann::json::object());
+    if (!frame.contains("cause_event") || !frame["cause_event"].is_number()) {
+        return std::nullopt;
+    }
+    const auto cause =
+        sequence_by_event_id_.find(frame["cause_event"].get<int64_t>());
+    if (cause == sequence_by_event_id_.end()) return std::nullopt;
+    return cause->second;
+}
+
+uint32_t EventSink::TakeSequence(const nlohmann::json& engine_event) {
+    const uint32_t sequence = next_seq_;
+    ++next_seq_;
+    if (engine_event.contains("event_id")
+        && engine_event["event_id"].is_number()) {
+        RememberSequence(engine_event["event_id"].get<int64_t>(), sequence);
+    }
+    return sequence;
+}
+
 void EventSink::RememberSequence(int64_t event_id, uint32_t sequence) {
     sequence_by_event_id_[event_id] = sequence;
     remembered_event_ids_.push_back(event_id);
