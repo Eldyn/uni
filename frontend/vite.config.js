@@ -406,6 +406,22 @@ export default defineConfig(({ mode, command }) => {
 			minify: isDev ? false : "esbuild",
 			// Profiling only: a shipped or dev-reel bundle carries no maps.
 			sourcemap: isProfiling,
+			// INFO: the 3D stack changes far less often than the app, so each
+			// vendor gets its own lazily-fetched chunk and survives an app deploy
+			// in the HTTP cache. None of these is reachable from the entry graph.
+			rolldownOptions: {
+				output: {
+					codeSplitting: {
+						includeDependenciesRecursively: false,
+						groups: [
+							{ name: "vendor-three", test: /node_modules[\\/]three[\\/]/ },
+							{ name: "vendor-threlte", test: /node_modules[\\/]@threlte[\\/]/ },
+							{ name: "vendor-postprocessing", test: /node_modules[\\/]postprocessing[\\/]/ },
+							{ name: "vendor-gsap", test: /node_modules[\\/]gsap[\\/]/ }
+						]
+					}
+				}
+			},
 			...watch
 		},
 		test: {
