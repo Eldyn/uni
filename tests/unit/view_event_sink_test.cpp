@@ -242,6 +242,17 @@ TEST_CASE("view event sink: seq is monotonic and never reused") {
     CHECK(sink.NextSeq() == 2u);
 }
 
+TEST_CASE("view event sink: a serialized frame matches the DOM envelope") {
+    const json payload = json{{"defs_digest", "abc"},
+                              {"kinds", json::array({json{{"id", "uni:red"}}})}};
+    match::view::EventSink dom_sink;
+    match::view::EventSink frame_sink;
+    json packet = dom_sink.Wrap("defs", payload);
+    packet["action"] = "match_event";
+    CHECK(frame_sink.WrapMatchEvent("defs", payload.dump()) == packet.dump());
+    CHECK(frame_sink.NextSeq() == dom_sink.NextSeq());
+}
+
 TEST_CASE("view event sink: the cause memory keeps the newest 128 events") {
     match::view::EventSink sink;
     const json anchor = sink.WrapEngineEvent(

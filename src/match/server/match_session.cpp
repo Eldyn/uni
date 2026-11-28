@@ -913,22 +913,18 @@ void MatchSession::EmitMatchStart(IBroadcaster& broadcaster) {
     const json start = match::view::DefsBuilder::BuildMatchStart(
         defs, deck.deck_id, deck.name, deck.settings);
 
-    // INFO: `defs` is content-derived and identical for every recipient; the
-    //       digest doubles as the `match_start` correlation id. The payloads
-    //       below are shared, but each envelope still serializes per recipient
-    //       (it carries that sink's `seq`), into one reused frame buffer.
+    // INFO: the two payloads are serialized once for the whole match; each
+    //       recipient only gets its own `sequence` stamped in front of them.
+    const std::string defs_json = defs.dump();
+    const std::string start_json = start.dump();
     std::string scratch;
-    scratch.reserve(8192);
+    scratch.reserve(defs_json.size() + 96);
     for (const auto& [username, socket] : sockets_) {
         if (socket == nullptr) continue;
         match::view::EventSink& sink = sinks_.at(username);
-        json defs_packet = sink.Wrap("defs", defs);
-        defs_packet["action"] = "match_event";
-        scratch = defs_packet.dump();
+        scratch = sink.WrapMatchEvent("defs", defs_json);
         broadcaster.Send(socket, scratch, uWS::OpCode::TEXT);
-        json start_packet = sink.Wrap("match_start", start);
-        start_packet["action"] = "match_event";
-        scratch = start_packet.dump();
+        scratch = sink.WrapMatchEvent("match_start", start_json);
         broadcaster.Send(socket, scratch, uWS::OpCode::TEXT);
     }
     match_start_sent_ = true;

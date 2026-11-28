@@ -62,11 +62,34 @@ public:
     /**
      * @brief Stamp `type` + `payload` with the next `sequence` and advance.
      *
+     * The payload is read, never taken: a caller keeps ownership of its DOM.
+     * The envelope owns its own copy.
+     *
      * @param type    Wire packet type (one of the `x-packet-types`).
      * @param payload Projected payload object.
      * @return The `{sequence, id, payload}` envelope.
      */
-    nlohmann::json Wrap(const std::string& type, nlohmann::json payload);
+    nlohmann::json Wrap(const std::string& type, const nlohmann::json& payload);
+
+    /** @brief `Wrap` for a temporary payload, moved into the envelope. */
+    nlohmann::json Wrap(const std::string& type, nlohmann::json&& payload);
+
+    /**
+     * @brief `{action, id, payload, sequence}` as text around a serialized
+     *        payload body.
+     *
+     * For a payload that is identical for every recipient (the shared `defs`
+     * DOM), this stamps the next `sequence` without presenting the payload to
+     * the sink as a DOM: no per-recipient deep copy. The members are built by
+     * JSON, so their order and escaping match `dump()` of a `Wrap` packet with
+     * `action` added.
+     *
+     * @param type         Wire packet type.
+     * @param payload_json The payload body, already serialized.
+     * @return The `match_event` frame, byte-identical to `Wrap` + `dump`.
+     */
+    std::string WrapMatchEvent(const std::string& type,
+                               std::string_view payload_json);
 
     /**
      * @brief Wrap a projected engine event with its causal frame.
@@ -156,6 +179,7 @@ private:
 
     void RememberSequence(int64_t event_id, uint32_t sequence);
     std::optional<uint32_t> RememberedSequence(int64_t event_id) const;
+    nlohmann::json Stamp(const std::string& type, nlohmann::json payload);
 
     uint32_t next_seq_ = 0;
     uint32_t roll_ordinal_ = 0;

@@ -402,13 +402,40 @@ std::string StableDigest(std::string_view data) {
 }
 
 nlohmann::json EventSink::Wrap(const std::string& type,
-                               nlohmann::json payload) {
+                               const nlohmann::json& payload) {
+    return Stamp(type, payload);
+}
+
+nlohmann::json EventSink::Wrap(const std::string& type,
+                               nlohmann::json&& payload) {
+    return Stamp(type, std::move(payload));
+}
+
+nlohmann::json EventSink::Stamp(const std::string& type,
+                                nlohmann::json payload) {
     nlohmann::json envelope = nlohmann::json::object();
     envelope["sequence"] = next_seq_;
     envelope["id"] = type;
     envelope["payload"] = std::move(payload);
     ++next_seq_;
     return envelope;
+}
+
+std::string EventSink::WrapMatchEvent(const std::string& type,
+                                      std::string_view payload_json) {
+    // INFO: the members go through JSON so their order and escaping are the
+    //       ones `dump` gives; the payload body is spliced in place of a
+    //       sentinel that no serialized JSON can carry.
+    constexpr std::string_view kSentinel = "\"__uni_payload__\"";
+    const json skeleton = json{{"action", "match_event"},
+                               {"id", type},
+                               {"payload", "__uni_payload__"},
+                               {"sequence", next_seq_}};
+    std::string frame = skeleton.dump();
+    const std::size_t at = frame.find(kSentinel);
+    frame.replace(at, kSentinel.size(), payload_json);
+    ++next_seq_;
+    return frame;
 }
 
 nlohmann::json EventSink::WrapEngineEvent(const std::string& type,
