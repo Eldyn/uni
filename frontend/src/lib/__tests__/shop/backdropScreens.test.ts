@@ -22,6 +22,11 @@ describe("backdrop screens", () => {
 		expect(collectionSource).not.toContain("<ShopBackdrop");
 	});
 
+	it("keep the backdrop out of the module the shell loads at boot", () => {
+		expect(shellSource).not.toMatch(/^import ShopBackdrop from/m);
+		expect(shellSource).toContain("loadShopBackdrop()");
+	});
+
 	it("add no gradient or pseudo-element overlay", () => {
 		for (const source of [shopSource, collectionSource, backdropSource]) {
 			expect(source).not.toMatch(/linear-gradient|radial-gradient|::before|::after/);
