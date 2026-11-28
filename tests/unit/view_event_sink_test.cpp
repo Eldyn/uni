@@ -253,7 +253,7 @@ TEST_CASE("view event sink: a serialized frame matches the DOM envelope") {
     CHECK(frame_sink.NextSeq() == dom_sink.NextSeq());
 }
 
-TEST_CASE("view event sink: the cause memory keeps the newest 128 events") {
+TEST_CASE("view event sink: the cause memory keeps the newest 512 events") {
     match::view::EventSink sink;
     const json anchor = sink.WrapEngineEvent(
         "anchor", json::object(), json{{"event_id", 0}});
@@ -262,14 +262,14 @@ TEST_CASE("view event sink: the cause memory keeps the newest 128 events") {
     // INFO: every probe names the anchor as its cause, so the cause is
     //       remembered for the whole window and omitted after the anchor
     //       leaves the ring.
-    for (uint32_t index = 1; index <= 300; ++index) {
+    for (uint32_t index = 1; index <= 600; ++index) {
         const json event = json{{"event_id", index},
                                 {"causal_frame",
                                  json{{"cause_event", 0}}}};
         const std::optional<uint32_t> cause = sink.CauseSequence(event);
         const json envelope =
             sink.WrapEngineEvent("probe", json::object(), event);
-        const bool remembered = index <= 128;
+        const bool remembered = index <= 512;
         CAPTURE(index);
         CHECK(cause.has_value() == remembered);
         CHECK(envelope.contains("cause") == remembered);

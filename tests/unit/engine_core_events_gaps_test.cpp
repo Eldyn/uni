@@ -423,11 +423,13 @@ TEST_CASE("window_responded: a real losing response hides the card") {
 
 // --- the cause memory after many doubled events -----------------------------
 
-TEST_CASE("cause: the memory still maps a cause after many doubled events") {
+TEST_CASE("cause: the memory still maps a cause across 512 events") {
     Content content = LoadContent();
     std::unique_ptr<MatchInstance> engine = MakeEngine(content, 2);
     EventSink sink;
-    constexpr int kPairs = 400;
+    // INFO: 300 pairs are 600 events after the anchor, so one cause sits on
+    //       each side of the 512 boundary when the checks run.
+    constexpr int kPairs = 300;
     int64_t event_id = 0;
     const auto wrap = [&](const std::string& type, int64_t cause_event) {
         json event = json{{"type", type},
@@ -443,39 +445,55 @@ TEST_CASE("cause: the memory still maps a cause after many doubled events") {
     int64_t recent_id = 0;
     uint32_t recent_sequence = 0;
     int64_t inside_id = 0;
-    uint32_t inside_sequence = 0;
-    int64_t old_id = 0;
+    int64_t past_bound_id = 0;
+    int64_t on_bound_id = 0;
     for (int pair = 0; pair < kPairs; ++pair) {
         const std::optional<json> old_name = wrap("window_opened", 0);
         recent_id = event_id;
         recent_sequence = (*old_name)["sequence"].get<uint32_t>();
-        if (pair == kPairs - 60) {
-            inside_id = recent_id;
-            inside_sequence = recent_sequence;
-        }
-        if (pair == kPairs / 2) old_id = recent_id;
-        wrap("window_opened", 0);
+        if (pair == 44) past_bound_id = recent_id;
+        const std::optional<json> reopened = wrap("window_opened", 0);
+        REQUIRE(reopened.has_value());
+        if (pair == 44) on_bound_id = event_id;
+        if (pair == 100) inside_id = event_id;
     }
-    const std::optional<json> later = wrap("round_advance", recent_id);
-    REQUIRE(later.has_value());
-    REQUIRE(later->contains("cause"));
-    CHECK((*later)["cause"].get<uint32_t>() == recent_sequence);
+    REQUIRE(past_bound_id != 0);
+    REQUIRE(on_bound_id != 0);
+    REQUIRE(inside_id != 0);
 
-    // INFO: an event about 120 ids back is still inside the memory.
-    const std::optional<json> inside = wrap("round_advance", inside_id);
-    REQUIRE(inside.has_value());
-    REQUIRE(inside->contains("cause"));
-    CHECK((*inside)["cause"].get<uint32_t>() == inside_sequence);
-
-    // INFO: an event about 400 ids back has left the memory.
-    const std::optional<json> old = wrap("round_advance", old_id);
-    REQUIRE(old.has_value());
-    CHECK_FALSE(old->contains("cause"));
-
-    // INFO: the first event is older than the memory; it maps to no cause.
+    // INFO: the anchor is 600 events back and has left the memory.
     const std::optional<json> stale = wrap("round_advance", 1);
     REQUIRE(stale.has_value());
+    CHECK(stale->at("sequence") == 601u);
     CHECK_FALSE(stale->contains("cause"));
+
+    // INFO: 512 events back is the newest cause the memory still holds.
+    const std::optional<json> on_bound = wrap("round_advance", on_bound_id);
+    REQUIRE(on_bound.has_value());
+    CHECK(on_bound->at("sequence") == 602u);
+    REQUIRE(on_bound->contains("cause"));
+    CHECK((*on_bound)["cause"] == 90u);
+
+    // INFO: one event further back has left the memory.
+    const std::optional<json> past_bound = wrap("round_advance", past_bound_id);
+    REQUIRE(past_bound.has_value());
+    CHECK(past_bound->at("sequence") == 603u);
+    CHECK_FALSE(past_bound->contains("cause"));
+
+    // INFO: 402 events back is well inside the memory.
+    const std::optional<json> inside = wrap("round_advance", inside_id);
+    REQUIRE(inside.has_value());
+    CHECK(inside->at("sequence") == 604u);
+    REQUIRE(inside->contains("cause"));
+    CHECK((*inside)["cause"] == 202u);
+
+    // INFO: the newest episode is remembered too, so a cause one event back
+    //       always resolves.
+    const std::optional<json> recent = wrap("round_advance", recent_id);
+    REQUIRE(recent.has_value());
+    CHECK(recent->at("sequence") == 605u);
+    REQUIRE(recent->contains("cause"));
+    CHECK((*recent)["cause"].get<uint32_t>() == recent_sequence);
 }
 
 // --- public status and the match end digest ---------------------------------

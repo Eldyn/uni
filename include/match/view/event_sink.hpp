@@ -169,7 +169,7 @@ public:
 
 private:
     /** Number of engine event ids that one stream remembers for `cause`. */
-    static constexpr std::size_t kCauseMemoryLimit = 128;
+    static constexpr std::size_t kCauseMemoryLimit = 512;
 
     /** One `(event_id, sequence)` pair of the cause memory ring. */
     struct RememberedCause {
