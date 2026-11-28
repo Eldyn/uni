@@ -160,8 +160,23 @@ bool ContainsAnyCard(const json& node, const std::vector<uint32_t>& bits) {
 std::vector<json> BuildAll(const Fixture& fixture) {
     std::vector<json> snapshots;
     const SnapshotOptions options;
+    // INFO: one seat-independent base for the whole tick, as the session
+    //       broadcasts it.
+    const auto base = fixture.builder->BuildSnapshotBase(options);
     for (int seat = 0; seat < kSeats; ++seat) {
-        snapshots.push_back(fixture.builder->BuildSnapshot(
+        const json& snapshot = fixture.builder->BuildSnapshot(
+            *base, fixture.viewers.at(seat), fixture.sinks.at(seat), options);
+        snapshots.push_back(snapshot);
+    }
+    return snapshots;
+}
+
+/** @brief The single-viewer reference bytes, per seat. */
+std::vector<json> BuildAllUnshared(const Fixture& fixture) {
+    std::vector<json> snapshots;
+    const SnapshotOptions options;
+    for (int seat = 0; seat < kSeats; ++seat) {
+        snapshots.push_back(fixture.builder->BuildSnapshotUnshared(
             fixture.viewers.at(seat), fixture.sinks.at(seat), options));
     }
     return snapshots;
@@ -183,6 +198,15 @@ TEST_CASE("seat snapshot hides every other hand and keeps the golden bytes") {
 
     const std::vector<json> snapshots = BuildAll(*fixture);
     REQUIRE(snapshots.size() == kSeats);
+
+    // INFO: the shared build is byte-identical to the single-viewer build for
+    //       every seat, which is what lets the tick path share one base.
+    const std::vector<json> reference = BuildAllUnshared(*fixture);
+    REQUIRE(reference.size() == kSeats);
+    for (int seat = 0; seat < kSeats; ++seat) {
+        CHECK_MESSAGE(snapshots.at(seat).dump() == reference.at(seat).dump(),
+                      "seat ", seat, " shared bytes differ");
+    }
 
     for (int viewer = 0; viewer < kSeats; ++viewer) {
         const std::string viewer_name = "seat" + std::to_string(viewer);
