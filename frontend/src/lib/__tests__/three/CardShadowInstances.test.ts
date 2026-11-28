@@ -8,7 +8,17 @@
 
 import { describe, it, expect, vi, afterEach } from "vitest";
 import type { Component } from "svelte";
-import { InstancedMesh, Matrix4, Object3D, Quaternion, Scene, Texture, Vector3 } from "three";
+import {
+	Group,
+	InstancedMesh,
+	Matrix4,
+	Mesh,
+	Object3D,
+	Quaternion,
+	Scene,
+	Texture,
+	Vector3
+} from "three";
 import RealThree from "./RealThree.svelte";
 import { PARENT_KEY, clearTasks, registerTask, runTasks, setRealName } from "./realThree";
 
@@ -169,6 +179,22 @@ function expectMatrix(actual: Matrix4, expected: Matrix4): void {
 	for (let i = 0; i < 16; i++) expect(actual.elements[i]).toBeCloseTo(expected.elements[i], 5);
 }
 
+/** Three resets `groupOrder` at every Group to that Group's `renderOrder`, and
+ *  an object sorts by the last one over it. */
+function groupOrderOf(object: Object3D): number {
+	let groupOrder = 0;
+	for (let node = object.parent; node !== null; node = node.parent) {
+		if ((node as Group).isGroup) groupOrder = node.renderOrder;
+	}
+	return groupOrder;
+}
+
+function sortedByRenderOrder(objects: Object3D[]): Object3D[] {
+	return [...objects].sort(
+		(a, b) => groupOrderOf(a) - groupOrderOf(b) || a.renderOrder - b.renderOrder || a.id - b.id
+	);
+}
+
 function decomposedScale(matrix: Matrix4): Vector3 {
 	const scale = new Vector3();
 	matrix.decompose(new Vector3(), new Quaternion(), scale);
@@ -243,11 +269,38 @@ describe("CardShadowInstances", () => {
 
 		expect(meshes).toHaveLength(2);
 		expect(meshes.map((mesh) => mesh.count)).toEqual([1, 1]);
-		expect(meshes[0].parent?.renderOrder).toBe(RENDER_ORDER.idle);
-		expect(meshes[1].parent?.renderOrder).toBe(RENDER_ORDER.lifted);
+		expect(meshes[0].parent?.renderOrder).toBe(0);
+		expect(meshes[1].parent?.renderOrder).toBe(0);
+		expect(meshes[0].renderOrder).toBe(RENDER_ORDER.idle - 1);
+		expect(meshes[1].renderOrder).toBe(RENDER_ORDER.lifted - 1);
 
 		expectMatrix(instanceMatrix(meshes[0], 0), oldShadowMatrix(restingPose, makeShadow(texture)));
 		expectMatrix(instanceMatrix(meshes[1], 0), oldShadowMatrix(liftedPose, makeShadow(texture)));
+	});
+
+	it("sorts a dragged card's shadow before the transparent face", async () => {
+		const texture = new Texture();
+		const registry = new CardRegistry();
+		addCard(
+			registry,
+			"dragged",
+			{ x: 0, y: 0.2, z: 0, dragT: 1 },
+			{ opacity: 1, shadow: makeShadow(texture) }
+		);
+
+		const scene = await mountShadowInstances(registry);
+		const shadow = shadowMeshes(scene)[0];
+		expect(shadow.renderOrder).toBe(RENDER_ORDER.dragged - 1);
+		expect(groupOrderOf(shadow)).toBe(0);
+
+		// A face under a group with renderOrder 0, as CardMesh3D's rotation
+		// group leaves it.
+		const faceGroup = new Group();
+		const face = new Mesh();
+		face.renderOrder = RENDER_ORDER.dragged;
+		faceGroup.add(face);
+
+		expect(sortedByRenderOrder([face, shadow])[0]).toBe(shadow);
 	});
 
 	it("leaves a card without shadow decoration out of every batch", async () => {
