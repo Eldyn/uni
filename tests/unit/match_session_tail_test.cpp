@@ -356,6 +356,16 @@ TEST_CASE("tail: a late seat has the log tail of a continuous seat") {
     REQUIRE(expected.size() >= 15);
     REQUIRE(expected.size() < late->session->Tail().Limit());
     CHECK(actual == expected);
+
+    // INFO: the replay reads the stored descriptors and numbers them from
+    //       zero, so it arrives in the order and with the sequence a viewer
+    //       that saw only these events would have.
+    const json& tail = snapshot["match_state"]["tail"];
+    REQUIRE_FALSE(tail.empty());
+    for (std::size_t index = 0; index < tail.size(); ++index) {
+        CHECK(tail[index]["replayed"] == true);
+        CHECK(tail[index]["sequence"] == index);
+    }
 }
 
 TEST_CASE("tail: the tail of a late seat matches the golden file") {
@@ -645,7 +655,7 @@ TEST_CASE("tail: a jump-in ends the turn of the retained events") {
         if (entry.retention == Retention::kUntilTurnEnd) {
             CHECK(entry.turn == meta->turn);
         }
-        if (entry.engine_event["type"] == "card_played") ++played_cards;
+        if (entry.Event()["type"] == "card_played") ++played_cards;
     }
     CHECK(played_cards == 2);
 

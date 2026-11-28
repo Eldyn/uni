@@ -37,7 +37,7 @@ json EngineEvent(const std::string& type, uint32_t turn, uint32_t round = 1,
 std::vector<std::string> StoredTypes(const EventTail& tail) {
     std::vector<std::string> types;
     for (const match::view::TailEntry& entry : tail.Entries()) {
-        types.push_back(entry.engine_event["type"].get<std::string>());
+        types.push_back(entry.Event()["type"].get<std::string>());
     }
     return types;
 }
@@ -116,6 +116,28 @@ TEST_CASE("event tail: a transient event is never stored") {
     CHECK(tail.Entries().empty());
 }
 
+TEST_CASE("event tail: an invalid UTF-8 payload is stored, not thrown") {
+    EventTail tail(10);
+    json engine_event = EngineEvent("card_played", 1);
+    // INFO: a lead byte with no tail is not valid UTF-8, so the strict
+    //       `dump` refuses it. `Record` must still take the entry, or the
+    //       session drain stops at this event on every pass.
+    std::string invalid = "bot";
+    invalid.push_back(static_cast<char>(0xC3));
+    engine_event["payload"]["player"] = invalid;
+    REQUIRE_THROWS(engine_event.dump());
+
+    CHECK_NOTHROW(tail.Record(engine_event));
+    tail.Record(EngineEvent("card_moved", 1));
+    REQUIRE(tail.Entries().size() == 2);
+
+    const json stored = tail.Entries().front().Event();
+    REQUIRE(stored.is_object());
+    CHECK(stored["type"] == "card_played");
+    CHECK(stored["payload"]["player"].get<std::string>().rfind("bot", 0) == 0);
+    CHECK(tail.Entries().back().Event()["type"] == "card_moved");
+}
+
 TEST_CASE("event tail: a match end is stored one time") {
     EventTail tail(10);
     tail.Record(EngineEvent("match_ended", 3));
@@ -185,8 +207,8 @@ TEST_CASE("event tail: the log keeps the newest events up to the limit") {
                                 json{{"order", turn}}));
     }
     REQUIRE(tail.Entries().size() == 3);
-    CHECK(tail.Entries()[0].engine_event["payload"]["order"] == 3);
-    CHECK(tail.Entries()[2].engine_event["payload"]["order"] == 5);
+    CHECK(tail.Entries()[0].Event()["payload"]["order"] == 3);
+    CHECK(tail.Entries()[2].Event()["payload"]["order"] == 5);
 }
 
 TEST_CASE("event tail: the log limit does not evict a turn event") {

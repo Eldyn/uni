@@ -242,6 +242,44 @@ TEST_CASE("view event sink: seq is monotonic and never reused") {
     CHECK(sink.NextSeq() == 2u);
 }
 
+TEST_CASE("view event sink: a serialized frame matches the DOM envelope") {
+    const json payload = json{{"defs_digest", "abc"},
+                              {"kinds", json::array({json{{"id", "uni:red"}}})}};
+    match::view::EventSink dom_sink;
+    match::view::EventSink frame_sink;
+    json packet = dom_sink.Wrap("defs", payload);
+    packet["action"] = "match_event";
+    CHECK(frame_sink.WrapMatchEvent("defs", payload.dump()) == packet.dump());
+    CHECK(frame_sink.NextSeq() == dom_sink.NextSeq());
+}
+
+TEST_CASE("view event sink: the cause memory keeps the newest 512 events") {
+    match::view::EventSink sink;
+    const json anchor = sink.WrapEngineEvent(
+        "anchor", json::object(), json{{"event_id", 0}});
+    REQUIRE_FALSE(anchor.contains("cause"));
+
+    // INFO: every probe names the anchor as its cause, so the cause is
+    //       remembered for the whole window and omitted after the anchor
+    //       leaves the ring.
+    for (uint32_t index = 1; index <= 600; ++index) {
+        const json event = json{{"event_id", index},
+                                {"causal_frame",
+                                 json{{"cause_event", 0}}}};
+        const std::optional<uint32_t> cause = sink.CauseSequence(event);
+        const json envelope =
+            sink.WrapEngineEvent("probe", json::object(), event);
+        const bool remembered = index <= 512;
+        CAPTURE(index);
+        CHECK(cause.has_value() == remembered);
+        CHECK(envelope.contains("cause") == remembered);
+        CHECK(envelope["sequence"] == index);
+        if (!remembered) continue;
+        CHECK(cause.value() == 0u);
+        CHECK(envelope["cause"] == 0u);
+    }
+}
+
 TEST_CASE("view event sink: public projections match the 14.2 shapes") {
     Content content;
     REQUIRE(LoadContent(content));
