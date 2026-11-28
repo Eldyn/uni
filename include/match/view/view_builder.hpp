@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -277,6 +278,57 @@ public:
                                  const SnapshotOptions& options) const;
 
     /**
+     * @brief The seat-independent half of one tick's snapshots.
+     *
+     * Built once per broadcast: the match state every seat sees, the player
+     * rows without hands, the piles, the window, the context and the
+     * restriction pipeline. A per-seat build copies it and fills only the
+     * viewer-dependent fields. Opaque by design; the implementation owns it.
+     */
+    class SnapshotBase;
+
+    /**
+     * @brief Build the seat-independent snapshot half for `options`.
+     *
+     * One base serves every recipient of a tick; pass the same `options` to
+     * `BuildSnapshot(base, viewer, sink, options)`.
+     *
+     * @param options Lobby-owned snapshot options (counts, skins).
+     * @return The shared base for this tick.
+     */
+    std::shared_ptr<SnapshotBase> BuildSnapshotBase(
+        const SnapshotOptions& options) const;
+
+    /**
+     * @brief Fill `base` with `viewer`'s fields and return it.
+     *
+     * The base is filled in place, so the reference stays valid only until
+     * the next call with the same base: dump it before building the next
+     * seat. Everything shared is already in `base`; only the viewer's hand,
+     * statuses and hidden fields are written.
+     *
+     * @param base    A base from `BuildSnapshotBase` for this tick.
+     * @param viewer  Recipient to build for.
+     * @param sink    The viewer's stream, read for the seq watermark.
+     * @param options The options `base` was built with.
+     * @return `base`'s document, ready to dump.
+     */
+    const nlohmann::json& BuildSnapshot(SnapshotBase& base,
+                                        const Viewer& viewer,
+                                        const EventSink& sink,
+                                        const SnapshotOptions& options) const;
+
+    /**
+     * @brief The single-viewer reference build, without a shared base.
+     *
+     * Kept independent of the shared path so a test can compare the two on
+     * the same state; every byte the shared path emits must match this.
+     */
+    nlohmann::json BuildSnapshotUnshared(const Viewer& viewer,
+                                         const EventSink& sink,
+                                         const SnapshotOptions& options) const;
+
+    /**
      * @brief The loaded status definition for `status_id`, or nullptr.
      *
      * The UI reads the v1 definition (visibility and display) rather than a
@@ -317,6 +369,11 @@ public:
     const match::engine::MatchInstance& Match() const { return match_; }
 
 private:
+    /** @brief Write one viewer's fields into `document`. */
+    void FillSeat(nlohmann::json& document, const SnapshotBase& base,
+                  const Viewer& viewer, const EventSink& sink,
+                  const SnapshotOptions& options) const;
+
     /** @brief Wrap a mod event: `type` is `mod_event`, `id` the event id. */
     std::optional<nlohmann::json> WrapModEvent(
         const nlohmann::json& engine_event, const nlohmann::json& body,

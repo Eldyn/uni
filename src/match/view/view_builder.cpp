@@ -561,14 +561,9 @@ json BuildStatuses(const ViewBuilder& builder,
     return out;
 }
 
-/** @brief One player row: identity, public counters, hand + statuses. */
-json BuildPlayer(const ViewBuilder& builder,
-                 const match::engine::MatchInstance& match,
-                 const match::engine::PlayEvaluator& evaluator,
-                 const Viewer& viewer, const SnapshotOptions& options,
-                 ecs::Entity player,
-                 std::optional<ecs::Entity> viewer_entity,
-                 bool viewer_holds_grant) {
+/** @brief The viewer-independent head of one player row. */
+json BuildPlayerHeader(const match::engine::MatchInstance& match,
+                       const SnapshotOptions& options, ecs::Entity player) {
     const ecs::PlayerInfo* info = match.Store().Get<ecs::PlayerInfo>(player);
     const ecs::Hand* hand = match.Store().Get<ecs::Hand>(player);
     const ecs::TurnState* turn = match.Store().Get<ecs::TurnState>(player);
@@ -593,6 +588,18 @@ json BuildPlayer(const ViewBuilder& builder,
     //       (SnapshotOptions); absent means nobody is watching this seat.
     const auto watchers = options.spectator_counts.find(username);
     entry["spectator_count"] = watchers == options.spectator_counts.end() ? 0 : watchers->second;
+    return entry;
+}
+
+/** @brief One player row: identity, public counters, hand + statuses. */
+json BuildPlayer(const ViewBuilder& builder,
+                 const match::engine::MatchInstance& match,
+                 const match::engine::PlayEvaluator& evaluator,
+                 const Viewer& viewer, const SnapshotOptions& options,
+                 ecs::Entity player,
+                 std::optional<ecs::Entity> viewer_entity,
+                 bool viewer_holds_grant) {
+    json entry = BuildPlayerHeader(match, options, player);
     const std::optional<json> hand_json = BuildHand(
         match, evaluator, viewer, options, player, viewer_entity,
         viewer_holds_grant);
@@ -643,9 +650,12 @@ json BuildPile(const match::engine::MatchInstance& match, const Viewer& viewer,
     return out;
 }
 
-/** @brief The open response window in its uniform wire shape, or null. */
-json BuildWindow(const match::engine::MatchInstance& match,
-                 const Viewer& viewer) {
+/**
+ * @brief The open response window in its uniform wire shape, or null.
+ *
+ * Every offer keeps the card of a losing response: redaction is per viewer.
+ */
+json BuildWindowShell(const match::engine::MatchInstance& match) {
     if (!match.WindowOpen()) return json(nullptr);
     const json window = match.ExportWindow();
     if (!window.is_object()) return json(nullptr);
@@ -662,11 +672,7 @@ json BuildWindow(const match::engine::MatchInstance& match,
             } else if (response.contains("card")) {
                 // INFO: a losing offer stays in its owner's hand, so only the
                 //       owner may see which card it was.
-                const bool lost = response.value("outcome", std::string())
-                                  == "lost";
-                if (!lost || ViewerIs(viewer, entry["player"])) {
-                    entry["card"] = CardBitsFor(match, response["card"]);
-                }
+                entry["card"] = CardBitsFor(match, response["card"]);
             }
             entry["outcome"] = response.value("outcome", std::string());
             responses.push_back(std::move(entry));
@@ -686,6 +692,29 @@ json BuildWindow(const match::engine::MatchInstance& match,
         out["hold_ms"] = window["hold_ms"];
     }
     return out;
+}
+
+/** @brief Drop a losing offer's card unless `viewer` made that offer. */
+void RedactLostOfferCards(json& window, const Viewer& viewer) {
+    if (!window.is_object() || !window.contains("responses")
+        || !window["responses"].is_array()) {
+        return;
+    }
+    for (json& entry : window["responses"]) {
+        if (!entry.contains("card")) continue;
+        if (entry.value("outcome", std::string()) != "lost") continue;
+        if (!ViewerIs(viewer, entry.value("player", std::string()))) {
+            entry.erase("card");
+        }
+    }
+}
+
+/** @brief The open response window as `viewer` may see it, or null. */
+json BuildWindow(const match::engine::MatchInstance& match,
+                 const Viewer& viewer) {
+    json window = BuildWindowShell(match);
+    RedactLostOfferCards(window, viewer);
+    return window;
 }
 
 /**
@@ -805,6 +834,111 @@ json BuildPromptWait(const match::engine::MatchInstance& match) {
     if (!pending.has_value() || !pending->is_object()) return json();
     return json{{"deadline_ms", pending->value("deadline_ms", int64_t{0})},
                 {"duration_ms", pending->value("duration_ms", int64_t{0})}};
+}
+
+/**
+ * @brief The non-default card overrides `viewer` may see, in registry order.
+ *
+ * Each entry is `{card, members, properties}` redacted per viewer. The array
+ * is empty when no entry survives, which is the caller's signal to omit the
+ * `card_state` key.
+ */
+json BuildCardState(const match::engine::MatchInstance& match,
+                    const Viewer& viewer) {
+    const match::engine::MatchRegistries& registries = match.Registries();
+    const ecs::EntityStore& store = match.Store();
+    json card_state = json::array();
+    // INFO: a card state is rare; with none present the per-card lookups are
+    //       skipped, and the array order still follows `registries.cards`.
+    const bool any_card_state =
+        !store.EntitiesWith<ecs::CardState>().empty();
+    for (ecs::Entity card : registries.cards) {
+        if (!any_card_state) break;
+        const ecs::CardState* component = store.Get<ecs::CardState>(card);
+        if (component == nullptr) continue;
+        const ecs::InZone* in_zone = store.Get<ecs::InZone>(card);
+        // INFO: a limbo card has no public snapshot identity. A draw-pile
+        //       card may carry one only through a per-viewer identity grant;
+        //       `IsCardHiddenFrom` below enforces that.
+        if (in_zone == nullptr
+            || !CardStateIdentityAllowed(in_zone->zone.kind)) {
+            continue;
+        }
+        // INFO: a seated director sees another player's hand through x-ray,
+        //       so show the public state for that hand as well. Owner and
+        //       strict_owner values still follow the holder rule below.
+        const bool director_hand =
+            viewer.director && in_zone->zone.kind == ecs::ZoneKind::kHand;
+        if (IsCardHiddenFrom(match, card, viewer) && !director_hand) continue;
+        const std::optional<ecs::CompactCardV2> identity =
+            registries.CardId(card);
+        if (!identity.has_value()) continue;
+
+        std::string holder;
+        if (in_zone->zone.kind == ecs::ZoneKind::kHand) {
+            const ecs::PlayerInfo* info =
+                store.Get<ecs::PlayerInfo>(in_zone->zone.owner);
+            if (info != nullptr) holder = info->username;
+        }
+        // INFO: `owner` reaches the holder and a privacy-off spectator (the
+        //       Task 8 semantics); `strict_owner` reaches the holder seat
+        //       only and never a spectator; a missing visibility is `hidden`.
+        const auto visible_to = [&](const std::string& visibility) {
+            if (visibility == "public") return true;
+            if (visibility == "owner") {
+                SeatRoles roles;
+                roles.owner = holder;
+                return AudienceAllows(Audience::kOwner, roles, viewer);
+            }
+            if (visibility == "strict_owner") {
+                return ViewerIs(viewer, holder);
+            }
+            return false;
+        };
+
+        std::string kind_id;
+        if (const ecs::CardIdentity* card_identity =
+                store.Get<ecs::CardIdentity>(card)) {
+            kind_id = card_identity->kind_id;
+        }
+        json members = json::object();
+        for (const auto& [slot, member] : component->member_overrides) {
+            const auto dealt_kind =
+                registries.content->kind_slot_members.find(kind_id);
+            if (dealt_kind != registries.content->kind_slot_members.end()) {
+                const auto dealt = dealt_kind->second.find(slot);
+                if (dealt != dealt_kind->second.end()
+                    && dealt->second == member) {
+                    continue;
+                }
+            }
+            const auto attribute = registries.content->member_attribute.find(member);
+            if (attribute == registries.content->member_attribute.end()) continue;
+            const auto visibility =
+                registries.content->attribute_visibility.find(attribute->second);
+            if (visibility == registries.content->attribute_visibility.end()) continue;
+            if (!visible_to(visibility->second)) continue;
+            members[slot] = member;
+        }
+
+        json properties = json::object();
+        for (const auto& [property_id, value] : component->properties) {
+            const auto property = registries.content->card_properties.find(property_id);
+            if (property == registries.content->card_properties.end()) continue;
+            if (value == property->second.default_value) continue;
+            // INFO: a non-synced property never reaches the wire, even when
+            //       its visibility is public.
+            if (!property->second.sync_to_clients) continue;
+            if (!visible_to(property->second.visibility)) continue;
+            properties[property_id] = value;
+        }
+
+        if (members.empty() && properties.empty()) continue;
+        card_state.push_back(json{{"card", identity->bits},
+                                  {"members", std::move(members)},
+                                  {"properties", std::move(properties)}});
+    }
+    return card_state;
 }
 
 }  // namespace
@@ -930,7 +1064,199 @@ nlohmann::json ViewBuilder::BuildSnapshot(const Viewer& viewer,
     return BuildSnapshot(viewer, sink, SnapshotOptions{});
 }
 
+namespace {
+
+/** @brief Drop a hold/choice `card` unless `viewer` made that choice. */
+void RedactOwnedChoice(json& choice, const Viewer& viewer) {
+    if (!choice.is_object() || !choice.contains("card")) return;
+    if (ViewerIs(viewer, choice.value("player", std::string()))) return;
+    choice.erase("card");
+}
+
+}  // namespace
+
+class ViewBuilder::SnapshotBase {
+public:
+    explicit SnapshotBase(const match::engine::MatchInstance& match)
+        : evaluator(match) {}
+
+    /** The shared envelope; `FillSeat` writes one viewer's fields into it. */
+    nlohmann::json document;
+    /** The tick's legality authority, shared by every seat. */
+    match::engine::PlayEvaluator evaluator;
+    /** The open window with every offer's card; redacted per seat. */
+    nlohmann::json window;
+    /** The parked play/keep choice with its card; redacted per seat. */
+    nlohmann::json hold;
+    /** The unredacted `pending_play_drawn` row. */
+    nlohmann::json pending_play_drawn;
+};
+
 nlohmann::json ViewBuilder::BuildSnapshot(
+    const Viewer& viewer, const EventSink& sink,
+    const SnapshotOptions& options) const {
+    const std::shared_ptr<SnapshotBase> base = BuildSnapshotBase(options);
+    FillSeat(base->document, *base, viewer, sink, options);
+    return std::move(base->document);
+}
+
+const nlohmann::json& ViewBuilder::BuildSnapshot(
+    SnapshotBase& base, const Viewer& viewer, const EventSink& sink,
+    const SnapshotOptions& options) const {
+    FillSeat(base.document, base, viewer, sink, options);
+    return base.document;
+}
+
+std::shared_ptr<ViewBuilder::SnapshotBase> ViewBuilder::BuildSnapshotBase(
+    const SnapshotOptions& options) const {
+    const match::engine::MatchInstance& match = match_;
+    const match::engine::MatchRegistries& registries = match.Registries();
+    const ecs::EntityStore& store = match.Store();
+
+    json state = json::object();
+    state["status"] = match.IsMatchOver() ? "finished" : "playing";
+    if (const ecs::MatchMeta* meta =
+            store.Get<ecs::MatchMeta>(registries.match)) {
+        state["round"] = meta->round;
+        state["direction"] = static_cast<int>(meta->direction);
+    } else {
+        state["round"] = 0u;
+        state["direction"] = 1;
+    }
+    if (const ecs::ActiveTypeReq* active =
+            store.Get<ecs::ActiveTypeReq>(registries.match);
+        active != nullptr && active->type.has_value()) {
+        state["active_type"] = *active->type;
+    } else {
+        state["active_type"] = nullptr;
+    }
+    state["current_player"] = match.GetCurrentPlayerUsername();
+    state["winner"] = match.GetWinner();
+    state["placements"] = match.GetPlacements();
+    state["mode"] = match.GetMode();
+    state["race_target"] = match.GetRaceTarget();
+
+    int64_t turn_deadline_ms = 0;
+    if (const std::optional<ecs::Entity> current = match.GetCurrentPlayer();
+        current.has_value()) {
+        if (const ecs::TurnState* turn = store.Get<ecs::TurnState>(*current)) {
+            turn_deadline_ms = turn->turn_deadline_ms;
+        }
+    }
+    state["turn_deadline_ms"] = turn_deadline_ms;
+    state["server_now_ms"] = match.Timers().Turn().Now();
+
+    const std::string debt_id = match::ops::DrawDebtStatusId(&registries);
+    int64_t pending_draws = 0;
+    for (ecs::Entity player : registries.players) {
+        if (const ecs::Status* debt =
+                match::status::Find(store, player, debt_id)) {
+            pending_draws += debt->magnitude;
+        }
+    }
+    state["pending_draws"] = pending_draws;
+
+    // INFO: a playable voluntary draw parks a play/keep choice. The base
+    //       carries the card; a per-seat build drops it for every other seat.
+    json hold = nullptr;
+    json pending_play = nullptr;
+    if (const std::optional<match::engine::PendingPlayDrawn>& pending =
+            match.PendingPlayDrawnState();
+        pending.has_value()) {
+        json choice = json::object();
+        const ecs::PlayerInfo* info =
+            store.Get<ecs::PlayerInfo>(pending->player);
+        choice["player"] = info == nullptr ? std::string() : info->username;
+        if (const std::optional<ecs::CompactCardV2> id =
+                registries.CardId(pending->card);
+            id.has_value()) {
+            choice["card"] = id->bits;
+        }
+        hold = choice;
+        hold["held"] = true;
+        pending_play = std::move(choice);
+    }
+    state["pending_play_drawn"] = pending_play;
+
+    json players = json::array();
+    for (ecs::Entity player : registries.players) {
+        players.push_back(BuildPlayerHeader(match, options, player));
+    }
+    state["players"] = std::move(players);
+    const json window = BuildWindowShell(match);
+    state["window"] = window;
+    // INFO: the sequence of the last client event is per recipient; the base
+    //       writes the empty-stream value and every seat overwrites it.
+    EventSink watermark;
+    state["context"] = BuildContext(match, state, 0, hold, watermark);
+    if (json prompt_wait = BuildPromptWait(match); !prompt_wait.is_null()) {
+        state["prompt_wait"] = std::move(prompt_wait);
+    }
+    state["spectator_count"] = options.spectator_count;
+
+    auto base = std::make_shared<SnapshotBase>(match);
+    base->window = window;
+    base->hold = std::move(hold);
+    base->pending_play_drawn = std::move(pending_play);
+    base->document = json{{"action", "match_state_updated"},
+                          {"match_state", std::move(state)}};
+    return base;
+}
+
+void ViewBuilder::FillSeat(nlohmann::json& document, const SnapshotBase& base,
+                           const Viewer& viewer, const EventSink& sink,
+                           const SnapshotOptions& options) const {
+    const match::engine::MatchInstance& match = match_;
+    const match::engine::MatchRegistries& registries = match.Registries();
+    const std::optional<ecs::Entity> viewer_entity = ViewerPlayer(match, viewer);
+    const bool viewer_holds_grant = ViewerHoldsGrant(match, viewer_entity);
+
+    json& state = document["match_state"];
+    json& players = state["players"];
+    const std::vector<ecs::Entity>& seats = registries.players;
+    for (std::size_t index = 0; index < seats.size(); ++index) {
+        json& row = players.at(index);
+        std::optional<json> hand =
+            BuildHand(match, base.evaluator, viewer, options, seats.at(index),
+                      viewer_entity, viewer_holds_grant);
+        if (hand.has_value()) {
+            row["hand"] = std::move(*hand);
+        } else {
+            row.erase("hand");
+        }
+        row["statuses"] = BuildStatuses(*this, match, viewer, options,
+                                        seats.at(index), viewer_entity);
+    }
+
+    state["draw_pile"] = BuildPile(match, viewer, registries.draw_pile,
+                                   viewer_entity, false, viewer_holds_grant);
+    state["discard_pile"] = BuildPile(match, viewer, registries.discard_pile,
+                                      viewer_entity, true, viewer_holds_grant);
+    state["window"] = base.window;
+    RedactLostOfferCards(state["window"], viewer);
+
+    json& context = state["context"];
+    context["draw_debt"] = VisibleDrawDebt(*this, match, viewer_entity);
+    context["hold"] = base.hold;
+    RedactOwnedChoice(context["hold"], viewer);
+    state["pending_play_drawn"] = base.pending_play_drawn;
+    RedactOwnedChoice(state["pending_play_drawn"], viewer);
+    context["last_event_sequence"] =
+        sink.NextSeq() == 0 ? json(nullptr) : json(sink.NextSeq() - 1);
+    state["prompts"] = BuildPrompts(match, viewer);
+    json card_state = BuildCardState(match, viewer);
+    if (card_state.empty()) {
+        state.erase("card_state");
+    } else {
+        state["card_state"] = std::move(card_state);
+    }
+    state["seq_watermark"] = sink.NextSeq();
+    if (options.tail != nullptr) {
+        state["tail"] = BuildTail(viewer, *options.tail);
+    }
+}
+
+nlohmann::json ViewBuilder::BuildSnapshotUnshared(
     const Viewer& viewer, const EventSink& sink,
     const SnapshotOptions& options) const {
     const match::engine::MatchInstance& match = match_;
@@ -1042,97 +1368,7 @@ nlohmann::json ViewBuilder::BuildSnapshot(
     // INFO: non-default card state, redacted per viewer. The key is absent
     //       when no entry survives, so the tail golden and every default
     //       snapshot stay byte-equal.
-    json card_state = json::array();
-    // INFO: a card state is rare; with none present the per-card lookups are
-    //       skipped, and the array order still follows `registries.cards`.
-    const bool any_card_state =
-        !store.EntitiesWith<ecs::CardState>().empty();
-    for (ecs::Entity card : registries.cards) {
-        if (!any_card_state) break;
-        const ecs::CardState* component = store.Get<ecs::CardState>(card);
-        if (component == nullptr) continue;
-        const ecs::InZone* in_zone = store.Get<ecs::InZone>(card);
-        // INFO: a limbo card has no public snapshot identity. A draw-pile
-        //       card may carry one only through a per-viewer identity grant;
-        //       `IsCardHiddenFrom` below enforces that.
-        if (in_zone == nullptr
-            || !CardStateIdentityAllowed(in_zone->zone.kind)) {
-            continue;
-        }
-        // INFO: a seated director sees another player's hand through x-ray,
-        //       so show the public state for that hand as well. Owner and
-        //       strict_owner values still follow the holder rule below.
-        const bool director_hand =
-            viewer.director && in_zone->zone.kind == ecs::ZoneKind::kHand;
-        if (IsCardHiddenFrom(match, card, viewer) && !director_hand) continue;
-        const std::optional<ecs::CompactCardV2> identity =
-            registries.CardId(card);
-        if (!identity.has_value()) continue;
-
-        std::string holder;
-        if (in_zone->zone.kind == ecs::ZoneKind::kHand) {
-            const ecs::PlayerInfo* info =
-                store.Get<ecs::PlayerInfo>(in_zone->zone.owner);
-            if (info != nullptr) holder = info->username;
-        }
-        // INFO: `owner` reaches the holder and a privacy-off spectator (the
-        //       Task 8 semantics); `strict_owner` reaches the holder seat
-        //       only and never a spectator; a missing visibility is `hidden`.
-        const auto visible_to = [&](const std::string& visibility) {
-            if (visibility == "public") return true;
-            if (visibility == "owner") {
-                SeatRoles roles;
-                roles.owner = holder;
-                return AudienceAllows(Audience::kOwner, roles, viewer);
-            }
-            if (visibility == "strict_owner") {
-                return ViewerIs(viewer, holder);
-            }
-            return false;
-        };
-
-        std::string kind_id;
-        if (const ecs::CardIdentity* card_identity =
-                store.Get<ecs::CardIdentity>(card)) {
-            kind_id = card_identity->kind_id;
-        }
-        json members = json::object();
-        for (const auto& [slot, member] : component->member_overrides) {
-            const auto dealt_kind =
-                registries.content->kind_slot_members.find(kind_id);
-            if (dealt_kind != registries.content->kind_slot_members.end()) {
-                const auto dealt = dealt_kind->second.find(slot);
-                if (dealt != dealt_kind->second.end()
-                    && dealt->second == member) {
-                    continue;
-                }
-            }
-            const auto attribute = registries.content->member_attribute.find(member);
-            if (attribute == registries.content->member_attribute.end()) continue;
-            const auto visibility =
-                registries.content->attribute_visibility.find(attribute->second);
-            if (visibility == registries.content->attribute_visibility.end()) continue;
-            if (!visible_to(visibility->second)) continue;
-            members[slot] = member;
-        }
-
-        json properties = json::object();
-        for (const auto& [property_id, value] : component->properties) {
-            const auto property = registries.content->card_properties.find(property_id);
-            if (property == registries.content->card_properties.end()) continue;
-            if (value == property->second.default_value) continue;
-            // INFO: a non-synced property never reaches the wire, even when
-            //       its visibility is public.
-            if (!property->second.sync_to_clients) continue;
-            if (!visible_to(property->second.visibility)) continue;
-            properties[property_id] = value;
-        }
-
-        if (members.empty() && properties.empty()) continue;
-        card_state.push_back(json{{"card", identity->bits},
-                                  {"members", std::move(members)},
-                                  {"properties", std::move(properties)}});
-    }
+    json card_state = BuildCardState(match, viewer);
     if (!card_state.empty()) state["card_state"] = std::move(card_state);
 
     // INFO: lobby-owned total; the client HUD reads the per-player counts off

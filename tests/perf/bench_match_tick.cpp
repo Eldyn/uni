@@ -1,6 +1,7 @@
 // tests/perf/bench_match_tick.cpp
-// Real per-tick emit path for a 16-seat match: for every seat one
-// `ViewBuilder::BuildSnapshot` plus one `dump()` (as MatchSession::
+// Real per-tick emit path for a 16-seat match: one seat-independent
+// `ViewBuilder::BuildSnapshotBase` per tick, then per seat one
+// `BuildSnapshot` from that base plus one `dump()` (as MatchSession::
 // BroadcastSnapshot does), and per engine event one `Wrap` plus one `dump()`
 // per seat into a reused scratch frame (as MatchSession::EmitEvents does).
 // The fixture is assembled once outside the timer.
@@ -112,9 +113,11 @@ Sample BenchTickSnapshot() {
     for (int iteration = 0; iteration < kSnapshotIters; ++iteration) {
         bytes = 0;
         auto t0 = std::chrono::steady_clock::now();
+        const auto base = fixture->builder->BuildSnapshotBase(options);
         for (int seat = 0; seat < kSeats; ++seat) {
-            const json snapshot = fixture->builder->BuildSnapshot(
-                fixture->viewers.at(seat), fixture->sinks.at(seat), options);
+            const json& snapshot = fixture->builder->BuildSnapshot(
+                *base, fixture->viewers.at(seat), fixture->sinks.at(seat),
+                options);
             scratch = snapshot.dump();
             bytes += scratch.size();
         }
@@ -128,7 +131,7 @@ Sample BenchTickSnapshot() {
     return MakeSample("tick_snapshot_16", ns, 0);
 }
 
-/** @brief Split probe: the build half only (16 BuildSnapshot, no dump). */
+/** @brief Split probe: the build half only (one base + 16 seats, no dump). */
 Sample BenchTickSnapshotBuild() {
     TickFixture* fixture = Fixture();
     if (fixture == nullptr) return {"tick_snapshot_build_16", -1.0, -1.0, -1};
@@ -138,9 +141,11 @@ Sample BenchTickSnapshotBuild() {
     std::size_t nodes = 0;
     for (int iteration = 0; iteration < kSnapshotIters / 2; ++iteration) {
         auto t0 = std::chrono::steady_clock::now();
+        const auto base = fixture->builder->BuildSnapshotBase(options);
         for (int seat = 0; seat < kSeats; ++seat) {
-            const json snapshot = fixture->builder->BuildSnapshot(
-                fixture->viewers.at(seat), fixture->sinks.at(seat), options);
+            const json& snapshot = fixture->builder->BuildSnapshot(
+                *base, fixture->viewers.at(seat), fixture->sinks.at(seat),
+                options);
             nodes += snapshot.size();
         }
         auto t1 = std::chrono::steady_clock::now();
@@ -157,9 +162,11 @@ Sample BenchTickSnapshotDump() {
     static std::vector<json> built;
     if (built.empty()) {
         const view::SnapshotOptions options;
+        const auto base = fixture->builder->BuildSnapshotBase(options);
         for (int seat = 0; seat < kSeats; ++seat) {
             built.push_back(fixture->builder->BuildSnapshot(
-                fixture->viewers.at(seat), fixture->sinks.at(seat), options));
+                *base, fixture->viewers.at(seat), fixture->sinks.at(seat),
+                options));
         }
     }
     std::vector<double> ns;
