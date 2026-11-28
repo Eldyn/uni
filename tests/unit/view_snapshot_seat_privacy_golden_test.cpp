@@ -5,6 +5,7 @@
 #include <match/engine/match_assembler.hpp>
 #include <match/engine/match_instance.hpp>
 #include <match/modload/mod_loader.hpp>
+#include <match/ops/op_helpers.hpp>
 #include <match/timers.hpp>
 #include <match/view/event_sink.hpp>
 #include <match/view/view_builder.hpp>
@@ -16,6 +17,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 /**
@@ -70,7 +72,7 @@ struct Fixture {
     std::vector<EventSink> sinks;
 };
 
-std::optional<Fixture> MakeFixture() {
+std::optional<Fixture> MakeFixture(std::vector<std::string> extra_mods = {}) {
     const fs::path root = ProjectRoot();
     if (root.empty()) return std::nullopt;
     auto load = match::modload::ScanModsDirectory((root / "mods").string());
@@ -84,6 +86,7 @@ std::optional<Fixture> MakeFixture() {
         }
     }
     if (deck.deck_id.empty()) return std::nullopt;
+    if (!extra_mods.empty()) deck.mods = std::move(extra_mods);
     MatchAssemblyOptions options;
     options.seed = kSeed;
     for (int seat = 0; seat < kSeats; ++seat) {
@@ -190,6 +193,85 @@ const json* RowOf(const json& snapshot, const std::string& username) {
     return nullptr;
 }
 
+/** @brief The seat index `seat<N>` names. */
+int SeatIndex(const std::string& username) {
+    return std::stoi(username.substr(std::string("seat").size()));
+}
+
+std::optional<ecs::Entity> FindCard(const Fixture& fixture,
+                                    std::string_view color,
+                                    std::string_view label,
+                                    std::optional<ecs::Entity> excluded = {}) {
+    for (ecs::Entity card : fixture.match->Registries().cards) {
+        if (excluded.has_value() && card == *excluded) continue;
+        const ecs::FaceSpec* face = fixture.match->Store().Get<ecs::FaceSpec>(card);
+        if (face != nullptr && face->color == color && face->label == label) {
+            return card;
+        }
+    }
+    return std::nullopt;
+}
+
+/** @brief Move `player`'s hand to exactly `cards`. */
+void ForceHand(const Fixture& fixture, ecs::Entity player,
+               const std::vector<ecs::Entity>& cards) {
+    ecs::Hand* hand = fixture.match->Store().Get<ecs::Hand>(player);
+    REQUIRE(hand != nullptr);
+    const std::vector<ecs::Entity> existing = hand->cards;
+    for (ecs::Entity card : existing) {
+        match::ops::MoveCardToZone(
+            fixture.match->Store(), card,
+            ecs::ZoneRef{ecs::ZoneKind::kDrawPile, ecs::Entity{}});
+    }
+    for (ecs::Entity card : cards) {
+        match::ops::MoveCardToZone(
+            fixture.match->Store(), card,
+            ecs::ZoneRef{ecs::ZoneKind::kHand, player});
+    }
+}
+
+/** @brief Top the draw pile with a colored card and make it the active color. */
+std::optional<ecs::Entity> ArmPlayableDraw(const Fixture& fixture) {
+    for (ecs::Entity pile : fixture.match->Store().EntitiesWith<ecs::PileContents>()) {
+        ecs::PileContents* draw = fixture.match->Store().Get<ecs::PileContents>(pile);
+        if (draw == nullptr || draw->kind != ecs::PileKind::kDraw) continue;
+        for (std::size_t index = 0; index < draw->cards.size(); ++index) {
+            const ecs::FaceSpec* face =
+                fixture.match->Store().Get<ecs::FaceSpec>(draw->cards[index]);
+            if (face == nullptr || face->color == "white") continue;
+            std::swap(draw->cards[index], draw->cards.back());
+            for (std::size_t slot = 0; slot < draw->cards.size(); ++slot) {
+                ecs::InZone* zone =
+                    fixture.match->Store().Get<ecs::InZone>(draw->cards[slot]);
+                if (zone != nullptr) zone->ordinal = static_cast<uint32_t>(slot);
+            }
+            fixture.match->Store()
+                .Get<ecs::ActiveTypeReq>(fixture.match->Registries().match)
+                ->type = face->color;
+            return draw->cards.back();
+        }
+    }
+    return std::nullopt;
+}
+
+/** @brief The wire identity of one card: suit and value in one number. */
+std::optional<uint32_t> CardBits(const Fixture& fixture, ecs::Entity card) {
+    const std::optional<ecs::CompactCardV2> id =
+        fixture.match->Registries().CardId(card);
+    if (!id.has_value()) return std::nullopt;
+    return id->bits;
+}
+
+/** @brief The window response `player` made in `snapshot`, if any. */
+const json* ResponseOf(const json& snapshot, const std::string& player) {
+    const json& window = snapshot.at("match_state").at("window");
+    if (!window.is_object() || !window.contains("responses")) return nullptr;
+    for (const json& entry : window.at("responses")) {
+        if (entry.value("player", std::string()) == player) return &entry;
+    }
+    return nullptr;
+}
+
 }  // namespace
 
 TEST_CASE("seat snapshot hides every other hand and keeps the golden bytes") {
@@ -235,4 +317,115 @@ TEST_CASE("seat snapshot hides every other hand and keeps the golden bytes") {
     for (const json& snapshot : snapshots) golden += snapshot.dump();
     // Pins the exact bytes of the 16-seat snapshot set for seed 4242.
     CHECK(StableDigest(golden) == "fffa7db6cdbc00e9");
+}
+
+TEST_CASE("seat snapshot hides another seat's pending drawn card") {
+    std::optional<Fixture> fixture = MakeFixture();
+    REQUIRE_MESSAGE(fixture.has_value(), "16-seat uni:classic fixture");
+    MatchInstance& match = *fixture->match;
+    const std::string holder = match.GetCurrentPlayerUsername();
+    REQUIRE_FALSE(holder.empty());
+    REQUIRE(ArmPlayableDraw(*fixture).has_value());
+    REQUIRE(match.DrawCard(holder));
+    const std::optional<match::engine::PendingPlayDrawn>& pending =
+        match.PendingPlayDrawnState();
+    REQUIRE(pending.has_value());
+    const std::optional<uint32_t> bits = CardBits(*fixture, pending->card);
+    REQUIRE(bits.has_value());
+
+    const std::vector<json> snapshots = BuildAll(*fixture);
+    REQUIRE(snapshots.size() == kSeats);
+
+    // INFO: the owner keeps the card in both nodes that carry the parked
+    //       choice; every other seat must see neither node's `card`.
+    const json& own = snapshots.at(SeatIndex(holder)).at("match_state");
+    CHECK(own.at("context").at("hold").at("card").get<uint32_t>() == *bits);
+    CHECK(own.at("pending_play_drawn").at("card").get<uint32_t>() == *bits);
+    CHECK(ContainsAnyCard(snapshots.at(SeatIndex(holder)), {*bits}));
+
+    for (int seat = 0; seat < kSeats; ++seat) {
+        const std::string name = "seat" + std::to_string(seat);
+        if (name == holder) continue;
+        const json& snapshot = snapshots.at(seat);
+        const json& hold = snapshot.at("match_state").at("context").at("hold");
+        const json& drawn = snapshot.at("match_state").at("pending_play_drawn");
+        REQUIRE(hold.is_object());
+        REQUIRE(drawn.is_object());
+        CHECK_MESSAGE(!hold.contains("card"), name, " sees the pending drawn card");
+        CHECK_MESSAGE(!drawn.contains("card"), name,
+                      " sees the pending drawn card");
+        CHECK_MESSAGE(!ContainsAnyCard(snapshot, {*bits}), name,
+                      " holds the identity of ", holder, "'s drawn card");
+    }
+}
+
+TEST_CASE("seat snapshot hides another seat's losing response card") {
+    std::optional<Fixture> fixture =
+        MakeFixture({"uni", "draw_stacking", "jump_in"});
+    REQUIRE_MESSAGE(fixture.has_value(), "16-seat draw_stacking fixture");
+    MatchInstance& match = *fixture->match;
+    const std::string actor = match.GetCurrentPlayerUsername();
+    REQUIRE_FALSE(actor.empty());
+    std::vector<std::string> others;
+    for (int seat = 0; seat < kSeats; ++seat) {
+        const std::string name = "seat" + std::to_string(seat);
+        if (name != actor) others.push_back(name);
+    }
+    REQUIRE(others.size() == kSeats - 1);
+
+    // INFO: the played draw card opens the stack window, which admits a second
+    //       stackable card of another colour as a losing offer. The winner's
+    //       offer is public, so the two cards carry different wire bits.
+    const std::optional<ecs::Entity> opening = FindCard(*fixture, "red", "+2");
+    REQUIRE(opening.has_value());
+    const std::optional<ecs::Entity> winning =
+        FindCard(*fixture, "red", "+2", opening);
+    const std::optional<ecs::Entity> losing = FindCard(*fixture, "blue", "+2");
+    REQUIRE(opening.has_value());
+    REQUIRE(winning.has_value());
+    REQUIRE(losing.has_value());
+    // INFO: the stack window answers only for the debt victim, which is the
+    //       seat after the actor; the jump-in member answers for every other
+    //       seat, so the winner is a seat in between and the loser is the
+    //       victim whose offer arrives second.
+    const std::string loser = others.at(0);
+    const std::string winner = others.at(1);
+    ForceHand(*fixture, *match.FindPlayer(actor), {*opening});
+    ForceHand(*fixture, *match.FindPlayer(winner), {*winning});
+    ForceHand(*fixture, *match.FindPlayer(loser), {*losing});
+    match.Store()
+        .Get<ecs::ActiveTypeReq>(match.Registries().match)
+        ->type = "red";
+    REQUIRE(match.PlayCard(actor, *opening));
+    REQUIRE(match.WindowOpen());
+    REQUIRE(match.RespondWindow(winner, *winning));
+    REQUIRE(match.RespondWindow(loser, *losing));
+    REQUIRE(match.WindowOpen());
+
+    const std::optional<uint32_t> bits = CardBits(*fixture, *losing);
+    REQUIRE(bits.has_value());
+    REQUIRE(CardBits(*fixture, *winning) != bits);
+
+    const std::vector<json> snapshots = BuildAll(*fixture);
+    REQUIRE(snapshots.size() == kSeats);
+
+    // INFO: a lost offer stays in its owner's hand, so only that seat may see
+    //       which card it was.
+    const json* own = ResponseOf(snapshots.at(SeatIndex(loser)), loser);
+    REQUIRE(own != nullptr);
+    CHECK(own->value("outcome", std::string()) == "lost");
+    CHECK(own->at("card").get<uint32_t>() == *bits);
+    CHECK(ContainsAnyCard(snapshots.at(SeatIndex(loser)), {*bits}));
+
+    for (int seat = 0; seat < kSeats; ++seat) {
+        const std::string name = "seat" + std::to_string(seat);
+        if (name == loser) continue;
+        const json& snapshot = snapshots.at(seat);
+        const json* entry = ResponseOf(snapshot, loser);
+        REQUIRE(entry != nullptr);
+        CHECK_MESSAGE(!entry->contains("card"), name,
+                      " sees the losing response of ", loser);
+        CHECK_MESSAGE(!ContainsAnyCard(snapshot, {*bits}), name,
+                      " holds the identity of ", loser, "'s losing card");
+    }
 }
