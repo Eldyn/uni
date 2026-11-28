@@ -148,14 +148,10 @@
 	const tierGroups = new Map<number, Group>();
 	const runCounters = new Map<string, number>();
 
-	/** The tier group is what gives a batch the same `groupOrder` the card's own
-	 *  group had, so a shadow still sorts against other transparent objects
-	 *  exactly where it did before. */
 	function tierGroup(tier: number): Group {
 		let group = tierGroups.get(tier);
 		if (group === undefined) {
 			group = new Group();
-			group.renderOrder = tier;
 			group.matrixAutoUpdate = false;
 			group.updateMatrix();
 			root?.add(group);
