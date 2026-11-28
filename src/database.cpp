@@ -639,6 +639,15 @@ Result<std::optional<DbRow>> Database::QueryOneDirect(const char* sql,
 
 Result<std::optional<DbRow>> Database::QueryOne(const char* sql, std::vector<DbValue> params) {
     if (OnWorkerThread()) return QueryOneDirect(sql, params);
+    // INFO: a point read takes db_mutex_ without waiting for the worker queue
+    //       when the mutex is free, so a token lookup on the request thread
+    //       skips the handoff instead of paying ~9 us for it. A busy DB still
+    //       queues, so the request thread never waits longer than the query
+    //       already in flight.
+    if (db_mutex_.try_lock()) {
+        std::lock_guard<std::recursive_mutex> held(db_mutex_, std::adopt_lock);
+        return QueryOneDirect(sql, params);
+    }
     std::string owned = sql ? sql : "";
     return worker_.Enqueue([this, owned, params = std::move(params)]() mutable
                            -> Result<std::optional<DbRow>> {

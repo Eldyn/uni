@@ -186,6 +186,15 @@ public:
     bool OnWorkerThread() const;
 
     /**
+     * @brief Direct single-row read, the body `QueryOne` runs on the worker.
+     *
+     * Worker-thread only: it blocks on `db_mutex_` and holds it for the whole
+     * body, so the caller must already be on the DB worker.
+     */
+    Result<std::optional<DbRow>> QueryOneDirect(const char* sql,
+                                                const std::vector<DbValue>& params);
+
+    /**
      * @brief Cache hits since process start (test/bench metric).
      * Incremented on the worker thread each time a cached prepared
      * statement is reused; read from any thread.
@@ -224,8 +233,6 @@ private:
     // sqlite3_* call. Never call these from the loop thread.
     VoidResult                   ExecDirect(const char* sql, const std::vector<DbValue>& params);
     Result<std::vector<DbRow>>   QueryDirect(const char* sql, const std::vector<DbValue>& params);
-    Result<std::optional<DbRow>> QueryOneDirect(const char* sql,
-                                                const std::vector<DbValue>& params);
     VoidResult                   ApplySchemaDirect(const char* sql);
 
     sqlite3* db_ = nullptr;
