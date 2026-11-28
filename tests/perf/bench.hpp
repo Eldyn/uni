@@ -11,9 +11,11 @@ struct Sample {
     double p95_ns;
     long allocs;
     long rss_kb = 0;
+    bool report = true;
 };
 
 void RegisterBench(Sample (*)());
+void RegisterBenchNamed(const char* name, Sample (*)());
 
 inline Sample MakeSample(const char* name, std::vector<double>& ns, long allocs = 0) {
     std::sort(ns.begin(), ns.end());

@@ -382,12 +382,12 @@ endif()
 
 # --- Perf benches (uni_bench) ---
 # Perf-checker-first: establishes M1 baselines in tests/perf/baselines/ before
-# any hot-path change. The DB and ws_parse benches are self-contained mirrors;
-# bench_match_tick links the real view layer so the per-tick emit path is
-# measured against the actual BuildSnapshot / Wrap code.
+# any hot-path change. bench_match_tick links the real view layer so the
+# per-tick emit path is measured against the actual BuildSnapshot / Wrap code;
+# bench_payload drives a real 16-seat match for the wire bytes.
 file(GLOB_RECURSE BENCH_MATCH_SOURCES CONFIGURE_DEPENDS "src/match/*.cpp")
 list(FILTER BENCH_MATCH_SOURCES EXCLUDE REGEX "src/match/(expr|cardschema)/")
-add_executable(uni_bench tests/perf/bench_main.cpp tests/perf/bench_db.cpp tests/perf/bench_ws_parse.cpp tests/perf/bench_snapshot.cpp tests/perf/bench_match_tick.cpp
+add_executable(uni_bench tests/perf/bench_main.cpp tests/perf/bench_db.cpp tests/perf/bench_ws_parse.cpp tests/perf/bench_snapshot.cpp tests/perf/bench_match_tick.cpp tests/perf/bench_payload.cpp
   ${BENCH_MATCH_SOURCES} src/common/crypto_hash.cpp
   src/workshop/bundle.cpp src/workshop/object_store.cpp
   src/workshop/workshop_store.cpp
