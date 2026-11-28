@@ -132,8 +132,10 @@ function createMaterial(
 	material.transparent = state.transparent;
 	material.depthTest = state.depthTest;
 	material.depthWrite = state.depthWrite;
-	if (site === "face") {
-		if (spec.patch === undefined) throw new Error("the face variant needs a shader patch");
+	if (site === "face" && spec.patch === undefined) {
+		throw new Error("the face variant needs a shader patch");
+	}
+	if (spec.patch !== undefined) {
 		material.onBeforeCompile = spec.patch;
 		material.customProgramCacheKey = () => spec.programKey ?? "";
 		material.needsUpdate = true;

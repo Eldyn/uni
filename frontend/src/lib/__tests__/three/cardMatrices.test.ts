@@ -117,8 +117,12 @@ describe("card matrices", () => {
 		return { work, stale };
 	}
 
+	function cardRoots(scene: Scene): Object3D[] {
+		return scene.children.filter((child) => child.userData.cardId !== undefined);
+	}
+
 	function cardRoot(scene: Scene, index: number): Object3D {
-		return scene.children[index];
+		return cardRoots(scene)[index];
 	}
 
 	function deepestMeshWorldPosition(root: Object3D): Vector3 {
@@ -131,8 +135,9 @@ describe("card matrices", () => {
 
 	it("builds one root object per card", async () => {
 		const { scene } = await mountBoard();
-		expect(scene.children).toHaveLength(BOARD_CARDS);
-		expect(new Set(scene.children).size).toBe(BOARD_CARDS);
+		const roots = cardRoots(scene);
+		expect(roots).toHaveLength(BOARD_CARDS);
+		expect(new Set(roots).size).toBe(BOARD_CARDS);
 	});
 
 	it("leaves every card upright when the board yaw source moves", async () => {

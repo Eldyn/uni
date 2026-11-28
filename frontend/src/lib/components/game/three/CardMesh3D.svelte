@@ -80,7 +80,7 @@ varying vec2 vGlint;
 	import { freezeMatrix } from "./staticMatrix";
 	import type { Card, CardType } from "$stores/game.svelte";
 	import { loadSilhouette } from "./textures";
-	import { CARD_HOVER_LIFT, CARD_HOVER_SCALE, computeValueFlipRad } from "./units";
+	import { CARD_DRAG_SCALE, CARD_HOVER_LIFT, CARD_HOVER_SCALE, computeValueFlipRad } from "./units";
 	import { storeAnimation } from "$stores/animation.svelte";
 	import { storeCardDefs } from "$stores/cardDefs.svelte";
 	import {
@@ -141,7 +141,6 @@ varying vec2 vGlint;
 		renderOrder = 0,
 		wildColor,
 		hoverSpinDeg = 0,
-		shadow,
 		highlight,
 		glint = false,
 		holdLifted = false,
@@ -216,27 +215,9 @@ varying vec2 vGlint;
 		 *  hovered/selected card a little toward the discard pile, like it's
 		 *  already being aimed at where it's about to land. */
 		hoverSpinDeg?: number;
-		/** Drop shadow, nested inside this card's own group so it inherits the
-		 *  same lift/push/spin/scale tween instead of tracking it from outside
-		 *  (which only ever manages to copy the translation, not the rotation).
-		 *  Offsets are in the group's local, pre-flatten space: `offsetX` shifts
-		 *  along the card's own width axis, `dropZ` sinks it behind the card's
-		 *  own layer stack. */
-		shadow?: {
-			texture: import("three").Texture;
-			offsetX: number;
-			dropZ: number;
-			opacity: number;
-			/** Uniform scale of the shadow silhouette relative to the card.
-			 *  >1 peeks a thin rim past every edge (a contact shadow that grounds
-			 *  the card); the default 1 relies on `offsetX` alone for a
-			 *  directional drop shadow. */
-			scale?: number;
-		};
 		/** Colored rim drawn just under the card, nested in this card's own group
 		 *  so it inherits the exact same lift/push/spin/scale tween instead of a
-		 *  sibling component computing its own approximate copy of that pose —
-		 *  the same desync the shadow used to have before it moved in here. */
+		 *  sibling component computing its own approximate copy of that pose. */
 		highlight?: {
 			color?: string;
 			pulse?: boolean;
@@ -581,9 +562,8 @@ varying vec2 vGlint;
 	let flipRad = $derived((flipDeg * Math.PI) / 180);
 
 	// DnD card scale: scales up to 1.2x ONLY when dragged in DnD
-	const DRAG_SCALE = 1.2;
 	let animatedScale = $derived(
-		scale * (1 + (CARD_HOVER_SCALE - 1) * liftT * (1 - dragT) + (DRAG_SCALE - 1) * dragT)
+		scale * (1 + (CARD_HOVER_SCALE - 1) * liftT * (1 - dragT) + (CARD_DRAG_SCALE - 1) * dragT)
 	);
 	let cardDimension = $derived(Math.max(CARD_WIDTH, CARD_HEIGHT) / 2);
 	let flipLift = $derived(Math.abs(Math.sin(flipRad)) * cardDimension * animatedScale);
@@ -599,28 +579,6 @@ varying vec2 vGlint;
 		position[2] + hoverPush[1] * liftT
 	]);
 
-	// Perspective projection (larger and more distant shadow) ONLY applies to DnD (dragT)
-	let shadowExtraOffset = $derived(0.12 * dragT);
-	let shadowScale = $derived((shadow?.scale ?? 1) * (1 + 0.15 * dragT));
-	// `offsetX` is a local offset (a fraction of the card's own width), so it is
-	// NOT divided by animatedScale: the group's scale turns it into a world
-	// offset that grows/shrinks with the card. Dividing it out pins the shadow
-	// to a fixed world distance instead, which on a small card — an opponent's
-	// ring fan on portrait is only ~0.25x — leaves it hanging a third of a
-	// card-width off its own edge. `dropZ` (clears the card's fixed layer
-	// z-steps) and the drag extra (a deliberate world-space perspective
-	// displacement) stay world-fixed and keep the division.
-	let shadowPosition = $derived<[number, number, number]>(
-		shadow
-			? [
-					-shadow.offsetX - shadowExtraOffset / animatedScale,
-					0,
-					(-shadow.dropZ - shadowExtraOffset - flipLift) / animatedScale
-				]
-			: [0, 0, 0]
-	);
-
-	let highlightElapsed = $state(0);
 	useTask((delta) => {
 		if (!highlight?.pulse) return;
 		highlightElapsed += delta;
@@ -651,9 +609,6 @@ varying vec2 vGlint;
 			flipRad,
 			flipAxis,
 			valueFlipRad,
-			shadow,
-			shadowPosition,
-			shadowScale,
 			highlight,
 			highlightTexture,
 			facePlan,
@@ -769,41 +724,12 @@ varying vec2 vGlint;
 		writeGlint(geometry, phase, strength);
 	});
 
-	// Shadow and rim draw the same silhouette through the same flags for every
-	// card, so each takes one shared variant and carries its own fade in `color`.
-	const BLACK = new Color(0, 0, 0);
+	// The rim draws the same silhouette through the same flags for every card,
+	// so it takes one shared variant and carries its own fade in `color`.
 	const rimColor = new Color();
-	const shadowHold = new CardMaterialHold();
 	const rimHold = new CardMaterialHold();
-	let shadowMaterial = $state.raw<MeshBasicMaterial>(fallbackCardMaterial);
 	let rimMaterial = $state.raw<MeshBasicMaterial>(fallbackCardMaterial);
-	let shadowGeometry = $state<BufferGeometry>();
 	let rimGeometry = $state<BufferGeometry>();
-
-	$effect(() => {
-		const texture = shadow?.texture;
-		const depthTest = passesDepth;
-		if (!texture) {
-			shadowHold.release();
-			shadowMaterial = fallbackCardMaterial;
-			return;
-		}
-		shadowMaterial = shadowHold.acquire("shadow", cardMaterialParts.shadow(depthTest, texture), {
-			map: texture,
-			transparent: true,
-			depthTest,
-			depthWrite: false
-		});
-	});
-
-	$effect(() => {
-		const geometry = shadowGeometry;
-		const shadowSpec = shadow;
-		const alpha = shadowSpec ? shadowSpec.opacity * (1 + 0.2 * dragT) * opacity : 1;
-		if (!geometry || !shadowSpec) return;
-		ensureCardAttributes(geometry);
-		writeVertexColor(geometry, BLACK, alpha);
-	});
 
 	$effect(() => {
 		const texture = highlightTexture;
@@ -832,7 +758,6 @@ varying vec2 vGlint;
 	});
 
 	onDestroy(() => {
-		shadowHold.release();
 		rimHold.release();
 	});
 
@@ -913,22 +838,6 @@ varying vec2 vGlint;
 	{oncontextmenu}
 >
 	<T.Group rotation.x={-Math.PI / 2}>
-		{#if shadow}
-			<!-- The shadow's OFFSET is applied in this group's own (world-aligned)
-			     space, while only the silhouette spins: the offset must stay put as
-			     the card turns, since it comes from a fixed light direction. Nested
-			     inside the spin group instead (as it used to be) the offset rotates
-			     with the card, flipping a spun card's shadow to the opposite side. -->
-			<T.Mesh
-				position={shadowPosition}
-				rotation.z={spinRad}
-				scale={shadowScale}
-				renderOrder={renderOrder - 1}
-				material={shadowMaterial}
-			>
-				<T.PlaneGeometry args={[CARD_WIDTH, CARD_HEIGHT]} bind:ref={shadowGeometry} />
-			</T.Mesh>
-		{/if}
 		<T.Group
 			rotation.x={flipAxis === "x" ? flipRad : 0}
 			rotation.y={flipAxis === "y" ? flipRad : 0}

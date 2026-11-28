@@ -12,34 +12,10 @@
 	import { useCardBus } from "../card-bus.svelte";
 	import type { FlightHandle } from "../animation/cardRegistry.svelte";
 	import { bumpFlush, flushProbeEnabled } from "../animation/flushProbe";
-	import type { Texture } from "three";
 
-	let {
-		handle,
-		shadowTexture = null
-	}: {
-		handle: FlightHandle;
-		shadowTexture?: Texture | null;
-	} = $props();
+	let { handle }: { handle: FlightHandle } = $props();
 
 	const bus = useCardBus();
-
-	const FLIGHT_SHADOW_OFFSET = 0.08;
-	const FLIGHT_SHADOW_DROP_Z = 0.05;
-	const FLIGHT_SHADOW_OPACITY = 0.35;
-
-	// The idle shadow every flight card falls back to until its owner publishes
-	// one. Rebuilt only when the silhouette texture arrives or changes.
-	let flightShadow = $derived(
-		shadowTexture
-			? {
-					texture: shadowTexture,
-					offsetX: FLIGHT_SHADOW_OFFSET,
-					dropZ: FLIGHT_SHADOW_DROP_Z,
-					opacity: FLIGHT_SHADOW_OPACITY
-				}
-			: undefined
-	);
 
 	let isPendingPlayDrawn = $derived(handle.id === String(bus?.pendingLocalPlayDrawnId));
 
@@ -113,7 +89,6 @@
 	{hoverSpinDeg}
 	dimmed={handle.decoration?.dimmed}
 	holdLifted={isPendingPlayDrawn}
-	shadow={handle.decoration?.shadow ?? flightShadow}
 	highlight={handle.decoration?.highlight}
 	glint={handle.decoration?.glint}
 	layerDepthFactor={handle.decoration?.layerDepthFactor}
