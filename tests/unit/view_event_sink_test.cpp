@@ -242,6 +242,33 @@ TEST_CASE("view event sink: seq is monotonic and never reused") {
     CHECK(sink.NextSeq() == 2u);
 }
 
+TEST_CASE("view event sink: the cause memory keeps the newest 128 events") {
+    match::view::EventSink sink;
+    const json anchor = sink.WrapEngineEvent(
+        "anchor", json::object(), json{{"event_id", 0}});
+    REQUIRE_FALSE(anchor.contains("cause"));
+
+    // INFO: every probe names the anchor as its cause, so the cause is
+    //       remembered for the whole window and omitted after the anchor
+    //       leaves the ring.
+    for (uint32_t index = 1; index <= 300; ++index) {
+        const json event = json{{"event_id", index},
+                                {"causal_frame",
+                                 json{{"cause_event", 0}}}};
+        const std::optional<uint32_t> cause = sink.CauseSequence(event);
+        const json envelope =
+            sink.WrapEngineEvent("probe", json::object(), event);
+        const bool remembered = index <= 128;
+        CAPTURE(index);
+        CHECK(cause.has_value() == remembered);
+        CHECK(envelope.contains("cause") == remembered);
+        CHECK(envelope["sequence"] == index);
+        if (!remembered) continue;
+        CHECK(cause.value() == 0u);
+        CHECK(envelope["cause"] == 0u);
+    }
+}
+
 TEST_CASE("view event sink: public projections match the 14.2 shapes") {
     Content content;
     REQUIRE(LoadContent(content));

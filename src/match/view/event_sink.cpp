@@ -437,11 +437,9 @@ nlohmann::json EventSink::WrapEngineEvent(const std::string& type,
     if (frame.contains("round")) envelope["round"] = frame["round"];
 
     if (frame.contains("cause_event") && frame["cause_event"].is_number()) {
-        const auto cause = sequence_by_event_id_.find(
-            frame["cause_event"].get<int64_t>());
-        if (cause != sequence_by_event_id_.end()) {
-            envelope["cause"] = cause->second;
-        }
+        const std::optional<uint32_t> cause =
+            RememberedSequence(frame["cause_event"].get<int64_t>());
+        if (cause.has_value()) envelope["cause"] = *cause;
     }
     if (engine_event.contains("event_id")
         && engine_event["event_id"].is_number()) {
@@ -457,10 +455,7 @@ std::optional<uint32_t> EventSink::CauseSequence(
     if (!frame.contains("cause_event") || !frame["cause_event"].is_number()) {
         return std::nullopt;
     }
-    const auto cause =
-        sequence_by_event_id_.find(frame["cause_event"].get<int64_t>());
-    if (cause == sequence_by_event_id_.end()) return std::nullopt;
-    return cause->second;
+    return RememberedSequence(frame["cause_event"].get<int64_t>());
 }
 
 uint32_t EventSink::TakeSequence(const nlohmann::json& engine_event) {
@@ -474,12 +469,24 @@ uint32_t EventSink::TakeSequence(const nlohmann::json& engine_event) {
 }
 
 void EventSink::RememberSequence(int64_t event_id, uint32_t sequence) {
-    sequence_by_event_id_[event_id] = sequence;
-    remembered_event_ids_.push_back(event_id);
-    if (remembered_event_ids_.size() > kCauseMemoryLimit) {
-        sequence_by_event_id_.erase(remembered_event_ids_.front());
-        remembered_event_ids_.pop_front();
+    remembered_[remembered_next_] = RememberedCause{event_id, sequence};
+    remembered_next_ = (remembered_next_ + 1) % kCauseMemoryLimit;
+    if (remembered_count_ < kCauseMemoryLimit) ++remembered_count_;
+}
+
+std::optional<uint32_t> EventSink::RememberedSequence(
+    int64_t event_id) const {
+    // INFO: newest first, so a repeated id resolves to its latest sequence
+    //       and a recent cause stops the scan at once.
+    for (std::size_t step = 0; step < remembered_count_; ++step) {
+        const std::size_t index =
+            (remembered_next_ + kCauseMemoryLimit - 1 - step)
+            % kCauseMemoryLimit;
+        if (remembered_[index].event_id == event_id) {
+            return remembered_[index].sequence;
+        }
     }
+    return std::nullopt;
 }
 
 std::optional<nlohmann::json> EventSink::WrapPublic(

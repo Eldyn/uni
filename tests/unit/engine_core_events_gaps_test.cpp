@@ -442,16 +442,18 @@ TEST_CASE("cause: the memory still maps a cause after many doubled events") {
     REQUIRE(first.has_value());
     int64_t recent_id = 0;
     uint32_t recent_sequence = 0;
-    int64_t middle_id = 0;
-    uint32_t middle_sequence = 0;
+    int64_t inside_id = 0;
+    uint32_t inside_sequence = 0;
+    int64_t old_id = 0;
     for (int pair = 0; pair < kPairs; ++pair) {
         const std::optional<json> old_name = wrap("window_opened", 0);
         recent_id = event_id;
         recent_sequence = (*old_name)["sequence"].get<uint32_t>();
-        if (pair == kPairs / 2) {
-            middle_id = recent_id;
-            middle_sequence = recent_sequence;
+        if (pair == kPairs - 60) {
+            inside_id = recent_id;
+            inside_sequence = recent_sequence;
         }
+        if (pair == kPairs / 2) old_id = recent_id;
         wrap("window_opened", 0);
     }
     const std::optional<json> later = wrap("round_advance", recent_id);
@@ -459,11 +461,16 @@ TEST_CASE("cause: the memory still maps a cause after many doubled events") {
     REQUIRE(later->contains("cause"));
     CHECK((*later)["cause"].get<uint32_t>() == recent_sequence);
 
-    // INFO: an event about 400 ids back is still inside the memory.
-    const std::optional<json> middle = wrap("round_advance", middle_id);
-    REQUIRE(middle.has_value());
-    REQUIRE(middle->contains("cause"));
-    CHECK((*middle)["cause"].get<uint32_t>() == middle_sequence);
+    // INFO: an event about 120 ids back is still inside the memory.
+    const std::optional<json> inside = wrap("round_advance", inside_id);
+    REQUIRE(inside.has_value());
+    REQUIRE(inside->contains("cause"));
+    CHECK((*inside)["cause"].get<uint32_t>() == inside_sequence);
+
+    // INFO: an event about 400 ids back has left the memory.
+    const std::optional<json> old = wrap("round_advance", old_id);
+    REQUIRE(old.has_value());
+    CHECK_FALSE(old->contains("cause"));
 
     // INFO: the first event is older than the memory; it maps to no cause.
     const std::optional<json> stale = wrap("round_advance", 1);

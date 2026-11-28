@@ -2,12 +2,12 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 
 /**
  * @file event_sink.hpp
@@ -140,20 +140,28 @@ public:
     void Reset() {
         next_seq_ = 0;
         roll_ordinal_ = 0;
-        sequence_by_event_id_.clear();
-        remembered_event_ids_.clear();
+        remembered_count_ = 0;
+        remembered_next_ = 0;
     }
 
 private:
     /** Number of engine event ids that one stream remembers for `cause`. */
-    static constexpr std::size_t kCauseMemoryLimit = 512;
+    static constexpr std::size_t kCauseMemoryLimit = 128;
+
+    /** One `(event_id, sequence)` pair of the cause memory ring. */
+    struct RememberedCause {
+        int64_t event_id = 0;
+        uint32_t sequence = 0;
+    };
 
     void RememberSequence(int64_t event_id, uint32_t sequence);
+    std::optional<uint32_t> RememberedSequence(int64_t event_id) const;
 
     uint32_t next_seq_ = 0;
     uint32_t roll_ordinal_ = 0;
-    std::unordered_map<int64_t, uint32_t> sequence_by_event_id_;
-    std::deque<int64_t> remembered_event_ids_;
+    std::array<RememberedCause, kCauseMemoryLimit> remembered_{};
+    std::size_t remembered_next_ = 0;
+    std::size_t remembered_count_ = 0;
 };
 
 /**
