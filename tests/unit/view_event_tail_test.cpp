@@ -37,7 +37,7 @@ json EngineEvent(const std::string& type, uint32_t turn, uint32_t round = 1,
 std::vector<std::string> StoredTypes(const EventTail& tail) {
     std::vector<std::string> types;
     for (const match::view::TailEntry& entry : tail.Entries()) {
-        types.push_back(entry.engine_event["type"].get<std::string>());
+        types.push_back(entry.Event()["type"].get<std::string>());
     }
     return types;
 }
@@ -185,8 +185,8 @@ TEST_CASE("event tail: the log keeps the newest events up to the limit") {
                                 json{{"order", turn}}));
     }
     REQUIRE(tail.Entries().size() == 3);
-    CHECK(tail.Entries()[0].engine_event["payload"]["order"] == 3);
-    CHECK(tail.Entries()[2].engine_event["payload"]["order"] == 5);
+    CHECK(tail.Entries()[0].Event()["payload"]["order"] == 3);
+    CHECK(tail.Entries()[2].Event()["payload"]["order"] == 5);
 }
 
 TEST_CASE("event tail: the log limit does not evict a turn event") {

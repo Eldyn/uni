@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <string>
 
 /**
  * @file event_tail.hpp
@@ -37,7 +38,19 @@ namespace match::view {
 
 /** @brief One stored logical client event. */
 struct TailEntry {
-    nlohmann::json engine_event;  /**< The engine descriptor, unprojected. */
+    /**
+     * The engine descriptor, unprojected and serialized.
+     *
+     * A string holds the same descriptor as a DOM in less heap; a replay
+     * parses it once per late join.
+     */
+    std::string engine_event;
+
+    /** @brief The stored descriptor, parsed. */
+    nlohmann::json Event() const {
+        return nlohmann::json::parse(engine_event, nullptr, false);
+    }
+
     Retention retention = Retention::kLog;
     uint32_t turn = 0;   /**< Turn counter value at emit time. */
     uint32_t round = 0;  /**< Round counter value at emit time. */

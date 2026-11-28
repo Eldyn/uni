@@ -1125,7 +1125,7 @@ nlohmann::json ViewBuilder::BuildTail(const Viewer& viewer,
     json envelopes = json::array();
     for (const TailEntry& entry : tail.Entries()) {
         std::optional<json> wrapped =
-            Wrap(entry.engine_event, viewer, replay_sink);
+            Wrap(entry.Event(), viewer, replay_sink);
         if (!wrapped.has_value()) continue;
         (*wrapped)["replayed"] = true;
         envelopes.push_back(std::move(*wrapped));

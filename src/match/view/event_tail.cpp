@@ -44,7 +44,7 @@ void EventTail::Record(const nlohmann::json& engine_event) {
     if (retention == Retention::kTransient) return;
 
     TailEntry entry;
-    entry.engine_event = engine_event;
+    entry.engine_event = engine_event.dump();
     entry.retention = retention;
     entry.turn = turn;
     entry.round = round;
