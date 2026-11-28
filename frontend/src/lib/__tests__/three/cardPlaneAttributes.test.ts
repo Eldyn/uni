@@ -127,6 +127,36 @@ describe("cardPlaneAttributes: the buffers a shared card material reads", () => 
 		expect(glint.version).toBeGreaterThan(before);
 	});
 
+	it("writes nothing when the value it is given did not change", () => {
+		const geometry = plane();
+		ensureCardAttributes(geometry, { faceRect: true, glint: true });
+		const color = attribute(geometry, "color");
+		const front = attribute(geometry, "aUvRectFront");
+		const glint = attribute(geometry, "aGlint");
+		const rect = new Vector4(0.25, 0.5, 0.25, 0.25);
+		const tint = new Color(0.5, 0.25, 0.125);
+
+		writeVertexColor(geometry, tint, 0.4);
+		writeFaceRects(geometry, rect, rect);
+		writeGlint(geometry, 0.25, 1);
+		const versions = [color.version, front.version, glint.version];
+
+		// The same numbers again: a dim fade that re-runs on an unchanged colour,
+		// or a face plan rebuilt from the same entry, must upload nothing.
+		writeVertexColor(geometry, tint, 0.4);
+		writeFaceRects(geometry, rect, rect);
+		writeGlint(geometry, 0.25, 1);
+
+		expect([color.version, front.version, glint.version]).toEqual(versions);
+
+		// A real change still takes the upload.
+		writeVertexColor(geometry, tint, 0.5);
+		writeFaceRects(geometry, new Vector4(0, 0, 1, 1), rect);
+		writeGlint(geometry, 0.5, 1);
+
+		expect([color.version, front.version, glint.version]).not.toEqual(versions);
+	});
+
 	it("bakes the layer rect into the plane uv, idempotently", () => {
 		const geometry = plane();
 		ensureCardAttributes(geometry);

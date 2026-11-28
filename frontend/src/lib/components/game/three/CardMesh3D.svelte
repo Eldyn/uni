@@ -249,7 +249,6 @@ varying vec2 vGlint;
 		layerDepthFactor?: number;
 	} = $props();
 
-	const WHITE = new Color("#ffffff");
 	// Texture tint for a card that is not its owner's turn. Kept deliberately
 	// low so the difference between "your/their turn" and "waiting" reads at a
 	// glance — hands (local row and opponent rings alike) all dim through here.
@@ -444,13 +443,28 @@ varying vec2 vGlint;
 	let bgColor = $derived(renderedFace.color);
 	// INFO: mirror `bakeSlot`'s tint rule — a wild lying under a chosen colour
 	//       tints its value/border (background stays the card's own colour).
-	//       `meshColor` is only the dim/brightness multiplier, so multiply it in.
-	let layerTintColor = $derived(
-		wildColor ? (CARD_COLOR_MAP[wildColor] ?? "#ffffff") : renderedFace.color
-	);
-	let layerTint = $derived(new Color(layerTintColor));
-	let layerColor = $derived(layerTint.clone().multiply(meshColor));
-	let backgroundLayerColor = $derived(new Color(bgColor).multiply(meshColor));
+	//       `meshScale` is only the dim/brightness multiplier, so multiply it in.
+	// The tints stay number triples rather than shared `Color` instances: a
+	// derived object written in place would keep its identity, and the effects
+	// that read it would never run again (the dim fade would freeze).
+	const layerTintScratch = new Color();
+	const backgroundTintScratch = new Color();
+	let layerTint = $derived.by(() => {
+		layerTintScratch.set(wildColor ? (CARD_COLOR_MAP[wildColor] ?? "#ffffff") : renderedFace.color);
+		return [layerTintScratch.r, layerTintScratch.g, layerTintScratch.b] as [number, number, number];
+	});
+	let layerColor = $derived.by(() => {
+		const [r, g, b] = layerTint;
+		return [r * meshScale, g * meshScale, b * meshScale] as [number, number, number];
+	});
+	let backgroundLayerColor = $derived.by(() => {
+		backgroundTintScratch.set(bgColor);
+		return [
+			backgroundTintScratch.r * meshScale,
+			backgroundTintScratch.g * meshScale,
+			backgroundTintScratch.b * meshScale
+		] as [number, number, number];
+	});
 
 	const ART_INNER_MARGIN = 0.12;
 
@@ -506,9 +520,8 @@ varying vec2 vGlint;
 		void atlasPageVersion;
 		return getAtlasPage(activeFront.page);
 	});
-	let meshColor = $derived(
-		WHITE.clone().multiplyScalar((1 + (DIM_FACTOR - 1) * dimT) * brightness)
-	);
+	let meshScale = $derived((1 + (DIM_FACTOR - 1) * dimT) * brightness);
+	const meshWhite = new Color();
 
 	useTask((delta) => {
 		const material = shaderMaterial;
@@ -522,9 +535,9 @@ varying vec2 vGlint;
 			uTime: shaderTime,
 			uDelta: delta,
 			uAge: shaderAge,
-			uActiveColor: [layerTint.r, layerTint.g, layerTint.b],
+			uActiveColor: layerTint,
 			...(params === undefined ? {} : { params }),
-			tint: [meshColor.r, meshColor.g, meshColor.b],
+			tint: [meshScale, meshScale, meshScale],
 			opacity,
 			faceRect: {
 				x: activeFront.u0,
@@ -725,15 +738,26 @@ varying vec2 vGlint;
 	});
 	onDestroy(() => faceHold.release());
 
+	// Two effects, because the two attribute groups change on different
+	// schedules: a face rect moves only when the card's face does, while the
+	// colour moves on every frame of a dim fade. One effect would rewrite both
+	// rects for every colour step — three uploads where one will do.
 	$effect(() => {
 		const geometry = faceGeometry;
 		const front = atlasRect(activeFront, frontRect);
 		const back = atlasRect(activeBack, backRect);
-		const color = meshColor;
 		if (!geometry) return;
 		ensureCardAttributes(geometry, { faceRect: true, glint: true });
 		writeFaceRects(geometry, front, back);
-		writeVertexColor(geometry, color, 1);
+	});
+
+	$effect(() => {
+		const geometry = faceGeometry;
+		const scale = meshScale;
+		if (!geometry) return;
+		ensureCardAttributes(geometry, { faceRect: true, glint: true });
+		meshWhite.setScalar(scale);
+		writeVertexColor(geometry, meshWhite, 1);
 	});
 
 	$effect(() => {

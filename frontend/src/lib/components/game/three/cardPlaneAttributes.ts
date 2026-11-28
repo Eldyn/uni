@@ -69,6 +69,17 @@ function writeRect(
 	w: number
 ): void {
 	const array = attribute.array as Float32Array;
+	// Vertex 0 is enough: this writes the same value to every vertex, so an
+	// equal vertex 0 means the whole buffer already holds it. The compare is
+	// against what the buffer can store (`Math.fround`), or a value like 0.4
+	// would never match its own float32 image.
+	if (
+		array[0] === Math.fround(x) &&
+		array[1] === Math.fround(y) &&
+		array[2] === Math.fround(z) &&
+		array[3] === Math.fround(w)
+	)
+		return;
 	for (let vertex = 0; vertex < attribute.count; vertex += 1) {
 		array[vertex * 4] = x;
 		array[vertex * 4 + 1] = y;
@@ -79,11 +90,19 @@ function writeRect(
 }
 
 /** Writes one tint and opacity onto every vertex. `color` must hold linear
- *  values: `new Color("#hex")` already does. */
+ *  values: `new Color("#hex")` already does. An unchanged value uploads
+ *  nothing, so a caller may re-run with the same numbers for free. */
 export function writeVertexColor(geometry: BufferGeometry, color: Color, opacity: number): void {
 	const attribute = geometry.getAttribute("color") as Float32BufferAttribute | undefined;
 	if (attribute === undefined) return;
 	const array = attribute.array as Float32Array;
+	if (
+		array[0] === Math.fround(color.r) &&
+		array[1] === Math.fround(color.g) &&
+		array[2] === Math.fround(color.b) &&
+		array[3] === Math.fround(opacity)
+	)
+		return;
 	for (let vertex = 0; vertex < attribute.count; vertex += 1) {
 		array[vertex * 4] = color.r;
 		array[vertex * 4 + 1] = color.g;
@@ -108,6 +127,7 @@ export function writeGlint(geometry: BufferGeometry, phase: number, strength: nu
 	const attribute = geometry.getAttribute("aGlint") as Float32BufferAttribute | undefined;
 	if (attribute === undefined) return;
 	const array = attribute.array as Float32Array;
+	if (array[0] === Math.fround(strength) && array[1] === Math.fround(phase)) return;
 	for (let vertex = 0; vertex < attribute.count; vertex += 1) {
 		array[vertex * 2] = strength;
 		array[vertex * 2 + 1] = phase;
