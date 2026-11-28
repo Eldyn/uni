@@ -19,6 +19,7 @@
 	} from "../layout/discardPile";
 	import { heldCardIds, resolvePovPlayer } from "../layout/spectatorPov";
 	import { useCardRegistry } from "../animation/cardRegistry.svelte";
+	import type { CardDecoration } from "../animation/cardRegistry.svelte";
 	import { bumpFlush } from "../animation/flushProbe";
 	import { useCardBus } from "../card-bus.svelte";
 	import { loadTexture } from "./textures";
@@ -90,6 +91,34 @@
 	// its 0.007 border draws through that card's face. Hand and flight cards
 	// have no such neighbour and keep their full layer offsets.
 	let layerDepthFactor = $derived(cardLayerDepthFactor(pileStep));
+
+	// INFO: one decoration value for the whole pile, memoised on the two inputs
+	//       that shape it. Every pile card shares the same silhouette, drop and
+	//       layer factor, so a spec per card would only churn identities — and
+	//       the deep compare in `setDecoration` cannot help when each pass hands
+	//       it a fresh object.
+	const TOP_HIGHLIGHT = { pulse: true };
+	type PileShadowSpec = NonNullable<CardDecoration["shadow"]>;
+	let shadowSpecCache: {
+		texture: PileShadowSpec["texture"];
+		dropZ: number;
+		spec: PileShadowSpec;
+	} | null = null;
+	function shadowSpecFor(texture: PileShadowSpec["texture"], dropZ: number): PileShadowSpec {
+		if (shadowSpecCache?.texture === texture && shadowSpecCache.dropZ === dropZ) {
+			return shadowSpecCache.spec;
+		}
+		const spec = {
+			texture,
+			offsetX: SHADOW_OFFSET,
+			dropZ,
+			opacity: SHADOW_OPACITY,
+			scale: SHADOW_SCALE
+		};
+		shadowSpecCache = { texture, dropZ, spec };
+		return spec;
+	}
+	let shadowSpec = $derived(shadowTexture ? shadowSpecFor(shadowTexture, shadowDropY) : undefined);
 
 	// The halo hugs the top card so the pile reads as "tap this one", and the tap
 	// target is a plain plane over it — big enough to hit with a thumb, and above
@@ -165,6 +194,14 @@
 		lastPilePlacement = placement;
 		lastPileShadow = shadowTexture;
 		if (layoutArmed) bumpFlush("layoutRuns");
+		// One decoration for the whole pile: every card but the armed top takes
+		// this very object, so the pass allocates it once instead of once per
+		// card.
+		const sharedDecoration: CardDecoration = {
+			shadow: shadowSpec,
+			highlight: undefined,
+			layerDepthFactor
+		};
 		const currentIds = new Set<string>();
 		for (const [i, entry] of pileHistory.entries()) {
 			const idString = String(entry.card.id);
@@ -199,27 +236,22 @@
 				cardRegistry.setPose(idString, { scale });
 			}
 			cardRegistry.applyIdlePoseIfNotInTransit(idString);
+			// INFO: the signature names every value the decoration carries, so a
+			//       pass that changed none of them publishes nothing — a card's
+			//       render handle then never re-runs for its own pile.
+			const armedTop = dropArmed && i === topIndex;
 			const signature = [
-				shadowTexture ? 1 : 0,
+				shadowTexture?.uuid ?? "-",
 				shadowDropY,
 				layerDepthFactor,
-				dropArmed && i === topIndex ? 1 : 0
+				armedTop ? 1 : 0
 			].join("|");
 			if (decorationSignatures.get(idString) === signature) continue;
 			decorationSignatures.set(idString, signature);
-			cardRegistry.setDecoration(idString, {
-				shadow: shadowTexture
-					? {
-							texture: shadowTexture,
-							offsetX: SHADOW_OFFSET,
-							dropZ: shadowDropY,
-							opacity: SHADOW_OPACITY,
-							scale: SHADOW_SCALE
-						}
-					: undefined,
-				highlight: dropArmed && i === topIndex ? { pulse: true } : undefined,
-				layerDepthFactor
-			});
+			cardRegistry.setDecoration(
+				idString,
+				armedTop ? { ...sharedDecoration, highlight: TOP_HIGHLIGHT } : sharedDecoration
+			);
 		}
 		registeredIds = currentIds;
 		for (const id of decorationSignatures.keys()) {
