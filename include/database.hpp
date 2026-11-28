@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <variant>
 #include <vector>
 #include <optional>
@@ -177,6 +178,9 @@ public:
      * transaction back. Never block on the returned future from inside
      * another worker task — nested calls from the worker thread run inline.
      *
+     * The closure holds `db_mutex_` from BEGIN to COMMIT or ROLLBACK, so no
+     * other thread's inline read enters the transaction.
+     *
      * @return Future holding `fn`'s value, or the BEGIN/COMMIT error.
      */
     template <typename Fn>
@@ -228,16 +232,51 @@ private:
     Database(const Database&)            = delete;
     Database& operator=(const Database&) = delete;
 
-    // Direct (worker-thread-only) implementations. Every one holds db_mutex_
-    // for its whole body, so Close() can never interleave with an in-flight
+    /**
+     * @brief Holds `db_mutex_` for the whole life of a transaction.
+     *
+     * BEGIN, every statement of the closure and the COMMIT run on one thread,
+     * so the lock is taken once at the top and each statement inside skips its
+     * own. Another thread's inline point read then fails `try_lock` for the
+     * whole transaction and falls back to the worker queue, so it never reads a
+     * row that a rollback can still take away.
+     */
+    class TxnHold {
+    public:
+        explicit TxnHold(Database& db);
+        ~TxnHold();
+        TxnHold(const TxnHold&)            = delete;
+        TxnHold& operator=(const TxnHold&) = delete;
+
+    private:
+        Database& db_;
+        bool owned_ = false;
+    };
+
+    // Direct implementations. Every one holds db_mutex_ for its whole body —
+    // the statement lock is skipped only on the thread that already holds it
+    // for a transaction — so Close() can never interleave with an in-flight
     // sqlite3_* call. Never call these from the loop thread.
     VoidResult                   ExecDirect(const char* sql, const std::vector<DbValue>& params);
     Result<std::vector<DbRow>>   QueryDirect(const char* sql, const std::vector<DbValue>& params);
     VoidResult                   ApplySchemaDirect(const char* sql);
 
+    /** @brief True on the thread that holds `db_mutex_` for a transaction. */
+    bool TxnLockHeldByThisThread() const;
+
+    /**
+     * @brief The per-statement lock, skipped while this thread already holds
+     *        the transaction-wide one.
+     */
+    std::unique_lock<std::recursive_mutex> LockForStatement();
+
     sqlite3* db_ = nullptr;
     // Recursive: Close() from inside a worker task must not self-deadlock.
     mutable std::recursive_mutex db_mutex_;
+    // The thread holding db_mutex_ for a whole transaction, empty when none
+    // does. Set and cleared under the lock; read from any thread to decide a
+    // per-statement lock.
+    std::atomic<std::thread::id> in_txn_{};
     DbWorker worker_;
 
     int        GetSchemaVersion();
@@ -358,6 +397,9 @@ template <typename Fn>
 auto Database::RunInTxn(Fn&& fn) -> std::future<std::invoke_result_t<Fn, Database&>> {
     using Out = std::invoke_result_t<Fn, Database&>;
     auto run = [this, fn = std::forward<Fn>(fn)]() mutable -> Out {
+        // INFO: the hold outlives the guard, so BEGIN, every statement, the
+        //       COMMIT and a failed ROLLBACK all run under one lock.
+        TxnHold hold(*this);
         TransactionGuard tx(*this);
         if (!tx.Ok()) return Out{std::unexpected(tx.GetError())};
         Out r = fn(*this);

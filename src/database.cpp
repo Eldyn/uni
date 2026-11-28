@@ -332,6 +332,31 @@ static constexpr Migration MIGRATIONS[] = {
 Database::Database()  = default;
 Database::~Database() { Close(); }
 
+Database::TxnHold::TxnHold(Database& db) : db_(db) {
+    // INFO: a nested transaction on the holding thread keeps the outer lock,
+    //       so only the outermost hold takes and releases it.
+    if (db_.TxnLockHeldByThisThread()) return;
+    db_.db_mutex_.lock();
+    db_.in_txn_.store(std::this_thread::get_id(), std::memory_order_relaxed);
+    owned_ = true;
+}
+
+Database::TxnHold::~TxnHold() {
+    if (!owned_) return;
+    db_.in_txn_.store(std::thread::id{}, std::memory_order_relaxed);
+    db_.db_mutex_.unlock();
+}
+
+bool Database::TxnLockHeldByThisThread() const {
+    return in_txn_.load(std::memory_order_relaxed) == std::this_thread::get_id();
+}
+
+std::unique_lock<std::recursive_mutex> Database::LockForStatement() {
+    std::unique_lock<std::recursive_mutex> lock(db_mutex_, std::defer_lock);
+    if (!TxnLockHeldByThisThread()) lock.lock();
+    return lock;
+}
+
 bool Database::OnWorkerThread() const {
     return worker_.IsWorkerThread();
 }
@@ -380,7 +405,7 @@ bool Database::IsOpen() const {
 }
 
 VoidResult Database::ApplySchemaDirect(const char* sql) {
-    std::lock_guard<std::recursive_mutex> lock(db_mutex_);
+    auto lock = LockForStatement();
     if (!db_) return std::unexpected(Error::DatabaseFail("Database is not open"));
     char* zErrMsg = nullptr;
     // INFO: sqlite3_exec runs everything in the string until the end
@@ -520,7 +545,7 @@ DbRow Database::ReadRow(sqlite3_stmt* stmt) {
 
 
 VoidResult Database::ExecDirect(const char* sql, const std::vector<DbValue>& params) {
-    std::lock_guard<std::recursive_mutex> lock(db_mutex_);
+    auto lock = LockForStatement();
     if (!db_) return std::unexpected(Error::DatabaseFail("Database is not open"));
     sqlite3_stmt* stmt = Prepare(sql, params);
     if (!stmt) return std::unexpected(Error::DatabaseFail(sqlite3_errmsg(db_)));
@@ -565,7 +590,7 @@ std::future<VoidResult> Database::ExecAsync(std::string sql, std::vector<DbValue
 
 Result<std::vector<DbRow>> Database::QueryDirect(const char* sql,
                                                 const std::vector<DbValue>& params) {
-    std::lock_guard<std::recursive_mutex> lock(db_mutex_);
+    auto lock = LockForStatement();
     if (!db_) return std::unexpected(Error::DatabaseFail("Database is not open"));
     sqlite3_stmt* stmt = Prepare(sql, params);
     if (!stmt) return std::unexpected(Error::DatabaseFail(sqlite3_errmsg(db_)));
@@ -611,7 +636,7 @@ std::future<Result<std::vector<DbRow>>> Database::QueryAsync(std::string sql,
 
 Result<std::optional<DbRow>> Database::QueryOneDirect(const char* sql,
                                                      const std::vector<DbValue>& params) {
-    std::lock_guard<std::recursive_mutex> lock(db_mutex_);
+    auto lock = LockForStatement();
     if (!db_) return std::unexpected(Error::DatabaseFail("Database is not open"));
     sqlite3_stmt* stmt = Prepare(sql, params);
     if (!stmt) return std::unexpected(Error::DatabaseFail(sqlite3_errmsg(db_)));
@@ -643,7 +668,9 @@ Result<std::optional<DbRow>> Database::QueryOne(const char* sql, std::vector<DbV
     //       when the mutex is free, so a token lookup on the request thread
     //       skips the handoff instead of paying ~9 us for it. A busy DB still
     //       queues, so the request thread never waits longer than the query
-    //       already in flight.
+    //       already in flight. An open transaction holds the mutex for its
+    //       whole life, so this read queues behind it and sees only committed
+    //       rows.
     if (db_mutex_.try_lock()) {
         std::lock_guard<std::recursive_mutex> held(db_mutex_, std::adopt_lock);
         return QueryOneDirect(sql, params);
