@@ -430,7 +430,7 @@
 	<!-- Cards are drawn board-local, outside the table group: a hand card is the
 	     viewer's own UI and must stay upright, and a flight anchor already folds
 	     the board yaw itself. The particle field shares that frame. -->
-	<AllCards3D />
+	<AllCards3D {camera} />
 	{#if storeRenderSettings.particlesActive && storeFxBudget.maxParticles > 0}
 		<ParticleField />
 	{/if}

@@ -101,13 +101,14 @@ describe("a mesh never has an undefined material", () => {
 
 		const meshes = drawn(scene);
 		expect(() => projectMeshes(scene)).not.toThrow();
+		// The shadow is an instanced batch built by the frame task, so it is not
+		// one of the per-card meshes that must already hold the fallback.
 		expect(
 			meshes.filter((mesh) => mesh.material === fallbackCardMaterial).length
-		).toBeGreaterThanOrEqual(5);
+		).toBeGreaterThanOrEqual(4);
 
 		flushSync();
 		const maps = meshes.map((mesh) => (mesh.material as { map?: unknown }).map);
-		expect(maps).toContain(shadowTexture);
 		expect(maps).toContain(assetTextures.getGlyph(EMOJI_FACE.label));
 		expect(meshes.filter((mesh) => mesh.geometry.userData.cardBaseUv !== undefined).length).toBe(3);
 	});

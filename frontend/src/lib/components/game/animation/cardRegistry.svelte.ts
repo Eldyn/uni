@@ -68,7 +68,14 @@ export interface CardDecoration {
 	/** Ambient brightness multiplier (0-1) — inter-card ambient occlusion, e.g.
 	 *  darker cards deeper in a stack. Defaults to 1 when unset. */
 	brightness?: number;
-	shadow?: { texture: import("three").Texture; offsetX: number; dropZ: number; opacity: number };
+	shadow?: {
+		texture: import("three").Texture;
+		offsetX: number;
+		dropZ: number;
+		opacity: number;
+		/** Uniform scale of the silhouette relative to the card. */
+		scale?: number;
+	};
 	highlight?: { color?: string; pulse?: boolean };
 	/** Sweeping shine on a hand card the local player can play right now. */
 	glint?: boolean;

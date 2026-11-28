@@ -3,13 +3,17 @@
      disappear from CardRegistry.activeFlights once created, so there is only
      ever one render site per card id. Each card owns its own snapshots (see
      CardView3D); this component only keeps the draw order, the registry tick
-     and the shared shadow silhouette. -->
+     and the shared shadow batches. -->
 <script lang="ts">
 	import { useTask } from "@threlte/core";
+	import type { CurrentWritable } from "@threlte/core";
+	import type { Camera } from "three";
 	import { useCardRegistry } from "../animation/cardRegistry.svelte";
 	import { bumpFlush, flushProbeEnabled } from "../animation/flushProbe";
 	import CardView3D from "./CardView3D.svelte";
-	import { loadSilhouette } from "./textures";
+	import CardShadowInstances from "./CardShadowInstances.svelte";
+
+	let { camera }: { camera?: CurrentWritable<Camera> } = $props();
 
 	const cardRegistry = useCardRegistry();
 
@@ -29,19 +33,10 @@
 		// The entity runtime ticks in <EntityLayer>, next to the entities it
 		// draws, against this same shared instance.
 	});
-
-	let shadowTexture = $state<import("three").Texture | null>(null);
-	$effect(() => {
-		let cancelled = false;
-		loadSilhouette("/assets/cards/background.png").then((t) => {
-			if (!cancelled) shadowTexture = t;
-		});
-		return () => {
-			cancelled = true;
-		};
-	});
 </script>
 
 {#each cardRegistry.activeFlights as handle (handle.id)}
-	<CardView3D {handle} {shadowTexture} />
+	<CardView3D {handle} />
 {/each}
+<!-- Mounted after the cards so its frame task runs after the registry tick. -->
+<CardShadowInstances {camera} />
