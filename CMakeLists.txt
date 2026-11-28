@@ -382,13 +382,27 @@ endif()
 
 # --- Perf benches (uni_bench) ---
 # Perf-checker-first: establishes M1 baselines in tests/perf/baselines/ before
-# any hot-path change. Links only src/database.cpp so the checker stays fast
-# and dependency-free (ws_parse/snapshot benches are self-contained mirrors of
-# the WebServer::OnSocketMessage / MatchSession::EmitEvents paths).
-add_executable(uni_bench tests/perf/bench_main.cpp tests/perf/bench_db.cpp tests/perf/bench_ws_parse.cpp tests/perf/bench_snapshot.cpp
+# any hot-path change. The DB and ws_parse benches are self-contained mirrors;
+# bench_match_tick links the real view layer so the per-tick emit path is
+# measured against the actual BuildSnapshot / Wrap code.
+file(GLOB_RECURSE BENCH_MATCH_SOURCES CONFIGURE_DEPENDS "src/match/*.cpp")
+list(FILTER BENCH_MATCH_SOURCES EXCLUDE REGEX "src/match/(expr|cardschema)/")
+add_executable(uni_bench tests/perf/bench_main.cpp tests/perf/bench_db.cpp tests/perf/bench_ws_parse.cpp tests/perf/bench_snapshot.cpp tests/perf/bench_match_tick.cpp
+  ${BENCH_MATCH_SOURCES} src/common/crypto_hash.cpp
+  src/workshop/bundle.cpp src/workshop/object_store.cpp
+  src/workshop/workshop_store.cpp
   src/database.cpp src/common/db_worker.cpp)
 target_include_directories(uni_bench PRIVATE include src "${CMAKE_BINARY_DIR}/generated" tests/perf)
-target_link_libraries(uni_bench PRIVATE SQLite::SQLite3 nlohmann_json::nlohmann_json glaze::glaze)
+target_link_libraries(uni_bench PRIVATE
+    SQLite::SQLite3 nlohmann_json::nlohmann_json glaze::glaze
+    uni_expr uni_cardschema
+    uwebsockets::uwebsockets
+    usockets::usockets
+    libuv::uv_a
+    OpenSSL::SSL OpenSSL::Crypto
+    ZLIB::ZLIB
+    Threads::Threads)
+add_dependencies(uni_bench gen_ws_messages gen_contract_hpp gen_ws_actions_hpp gen_email_copy_hpp)
 
 # --- Memory/latency soak (uni_soak) ---
 # N headless bot lobbies through the real engine, view projector and wire dump.

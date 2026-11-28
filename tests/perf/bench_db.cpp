@@ -101,4 +101,28 @@ struct RegDmPage {
     RegDmPage() { RegisterBench(BenchDbDmPage); }
 };
 RegDmPage kRegDmPage;
+
+// K3 probe: the same token lookup straight on the calling thread, so the gap
+// to `db_token_lookup` is the worker hop (enqueue + promise + wake-up) and not
+// SQLite.
+Sample BenchDbTokenLookupDirect() {
+    EnsureBenchDb();
+    std::vector<double> ns;
+    ns.reserve(2000);
+    for (int i = 0; i < 2000; ++i) {
+        auto t0 = std::chrono::steady_clock::now();
+        auto r = Database::Get().QueryOneDirect(
+            "SELECT token_version FROM users WHERE username = ?;", {std::string("bench")});
+        if (!r || !r->has_value()) break;
+        auto t1 = std::chrono::steady_clock::now();
+        ns.push_back(std::chrono::duration<double, std::nano>(t1 - t0).count());
+    }
+    if (ns.size() != 2000) return {"db_token_lookup_direct", -1.0, -1.0, -1};
+    return MakeSample("db_token_lookup_direct", ns, 0);
+}
+
+struct RegTokenDirect {
+    RegTokenDirect() { RegisterBench(BenchDbTokenLookupDirect); }
+};
+RegTokenDirect kRegTokenDirect;
 }  // namespace
