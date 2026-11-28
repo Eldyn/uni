@@ -2,6 +2,7 @@
 
 #include <match/modload/artifacts.hpp>
 #include <match/view/event_sink.hpp>
+#include <match/view/wire.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -201,6 +202,51 @@ public:
                                        EventSink& sink) const;
 
     /**
+     * @brief One engine descriptor with every recipient-shared part resolved.
+     *
+     * A tick prepares each event once: the descriptor split, the public
+     * projection, the event roles and the envelope fields are the same for
+     * every recipient. Only the audience-dependent body is built per recipient
+     * (`BuildEventBody`), and the packet is written with that recipient's
+     * `sequence` (`WriteEventPacket`). This is the split the server emit loop
+     * uses; `Wrap` remains the single-recipient reference.
+     */
+    class PreparedEvent;
+
+    /**
+     * @brief Resolve the recipient-shared half of `engine_event`.
+     *
+     * @param engine_event One `MatchInstance::Events()` descriptor.
+     * @return The prepared event; a descriptor no recipient can see prepares
+     *         a value that `BuildEventBody` rejects for every viewer.
+     */
+    std::shared_ptr<const PreparedEvent> PrepareEvent(
+        const nlohmann::json& engine_event) const;
+
+    /**
+     * @brief The body `viewer` may see, or `nullopt` when it sees nothing.
+     *
+     * Same projections and redaction as `Wrap`; a `nullopt` means the caller
+     * must not consume a sequence.
+     *
+     * @param prepared An event from `PrepareEvent`.
+     * @param viewer   Recipient to build for.
+     */
+    std::optional<nlohmann::json> BuildEventBody(
+        const PreparedEvent& prepared, const Viewer& viewer) const;
+
+    /** @brief The envelope fields every recipient of `prepared` shares. */
+    const EventPacketFrame& EventFrame(const PreparedEvent& prepared) const;
+
+    /**
+     * @brief True when the body varies per stream even for one viewer.
+     *
+     * `outcome_rolled` carries this stream's `roll_ordinal`, so it must keep
+     * the per-recipient `Wrap` path.
+     */
+    bool EventBodyIsPerStream(const PreparedEvent& prepared) const;
+
+    /**
      * @brief The retained client events, projected for `viewer`.
      *
      * Each stored logical event goes through the same projector as a live
@@ -373,11 +419,6 @@ private:
     void FillSeat(nlohmann::json& document, const SnapshotBase& base,
                   const Viewer& viewer, const EventSink& sink,
                   const SnapshotOptions& options) const;
-
-    /** @brief Wrap a mod event: `type` is `mod_event`, `id` the event id. */
-    std::optional<nlohmann::json> WrapModEvent(
-        const nlohmann::json& engine_event, const nlohmann::json& body,
-        const Viewer& viewer, EventSink& sink) const;
 
     const match::engine::MatchInstance& match_;
     /** status_id -> loaded definition (the UI's status source of truth). */

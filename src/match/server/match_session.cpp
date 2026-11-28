@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -1047,37 +1048,80 @@ void MatchSession::EmitEvents(IBroadcaster& broadcaster) {
         EnsureDefs(broadcaster, socket, viewer_sinks_.at(username));
     }
     const std::vector<json>& events = engine_->Events();
-    // INFO: one scratch frame buffer for the whole drain: each per-recipient
-    //       packet still serializes on its own (the envelope carries that
-    //       recipient's `seq`), but the dump reuses this capacity instead of
-    //       allocating a fresh string per SendJson.
+    // INFO: one scratch frame buffer for the whole drain, plus one body buffer.
+    //       The body an event sends is the same for most recipients, so it is
+    //       serialized once per distinct body and each recipient writes only
+    //       its own envelope (`sequence`, `cause`) around it.
     std::string scratch;
     scratch.reserve(4096);
+    std::string body_frame;
+    body_frame.reserve(1024);
+    const match::view::Viewer spectator = SpectatorViewer();
     for (; cursor_ < events.size(); ++cursor_) {
-        tail_.Record(events[cursor_]);
+        const json& event = events[cursor_];
+        tail_.Record(event);
+        const std::shared_ptr<const match::view::ViewBuilder::PreparedEvent>
+            prepared = builder_.PrepareEvent(event);
+        const match::view::EventPacketFrame& frame =
+            builder_.EventFrame(*prepared);
+        // INFO: a roll ordinal is per stream, so that body cannot be shared.
+        const bool per_stream = builder_.EventBodyIsPerStream(*prepared);
+        std::optional<json> last_body;
         for (const auto& [username, socket] : sockets_) {
             if (socket == nullptr) continue;
-            std::optional<json> packet = builder_.Wrap(
-                events[cursor_],
-                (IsDirector(username)
-                     ? match::view::Viewer::PlayerDirector(username)
-                     : match::view::Viewer::Player(username)),
-                sinks_.at(username));
-            if (!packet.has_value()) continue;
-            (*packet)["action"] = "match_event";
-            scratch = packet->dump();
+            match::view::EventSink& sink = sinks_.at(username);
+            const match::view::Viewer viewer =
+                IsDirector(username)
+                    ? match::view::Viewer::PlayerDirector(username)
+                    : match::view::Viewer::Player(username);
+            if (per_stream) {
+                std::optional<json> packet = builder_.Wrap(event, viewer, sink);
+                if (!packet.has_value()) continue;
+                (*packet)["action"] = "match_event";
+                scratch = packet->dump();
+                broadcaster.Send(socket, scratch, uWS::OpCode::TEXT);
+                continue;
+            }
+            std::optional<json> body =
+                builder_.BuildEventBody(*prepared, viewer);
+            if (!body.has_value()) continue;
+            if (!last_body.has_value() || *last_body != *body) {
+                body_frame = body->dump();
+                last_body = std::move(body);
+            }
+            const uint32_t sequence = sink.NextSeq();
+            const std::optional<uint32_t> cause = sink.CauseSequence(event);
+            match::view::WriteEventPacket(frame, body_frame, sequence, cause,
+                                          scratch);
+            sink.TakeSequence(event);
             broadcaster.Send(socket, scratch, uWS::OpCode::TEXT);
         }
         // INFO: Spectators get the same event stream through the spectator
-        //       view on their own persistent sink. The viewer is built for
-        //       each event, so a setting change applies to the next one.
+        //       view on their own persistent sink.
         for (const auto& [username, socket] : viewers_) {
             if (socket == nullptr) continue;
-            std::optional<json> packet = builder_.Wrap(
-                events[cursor_], SpectatorViewer(), viewer_sinks_.at(username));
-            if (!packet.has_value()) continue;
-            (*packet)["action"] = "match_event";
-            scratch = packet->dump();
+            match::view::EventSink& sink = viewer_sinks_.at(username);
+            if (per_stream) {
+                std::optional<json> packet =
+                    builder_.Wrap(event, spectator, sink);
+                if (!packet.has_value()) continue;
+                (*packet)["action"] = "match_event";
+                scratch = packet->dump();
+                broadcaster.Send(socket, scratch, uWS::OpCode::TEXT);
+                continue;
+            }
+            std::optional<json> body =
+                builder_.BuildEventBody(*prepared, spectator);
+            if (!body.has_value()) continue;
+            if (!last_body.has_value() || *last_body != *body) {
+                body_frame = body->dump();
+                last_body = std::move(body);
+            }
+            const uint32_t sequence = sink.NextSeq();
+            const std::optional<uint32_t> cause = sink.CauseSequence(event);
+            match::view::WriteEventPacket(frame, body_frame, sequence, cause,
+                                          scratch);
+            sink.TakeSequence(event);
             broadcaster.Send(socket, scratch, uWS::OpCode::TEXT);
         }
     }

@@ -112,6 +112,30 @@ public:
     /** @brief The sequence the next wrapped packet will carry. */
     uint32_t NextSeq() const { return next_seq_; }
 
+    /**
+     * @brief The `cause` this stream gave the event that caused
+     *        `engine_event`, or none.
+     *
+     * Read before `TakeSequence`, the same position where
+     * `WrapEngineEvent` consults this stream's cause memory.
+     *
+     * @param engine_event The engine descriptor (`causal_frame`).
+     */
+    std::optional<uint32_t> CauseSequence(
+        const nlohmann::json& engine_event) const;
+
+    /**
+     * @brief Give the next sequence to `engine_event` and remember it.
+     *
+     * The frame-envelope path stamps an already-serialized packet itself, so
+     * it advances the stream and the cause memory here instead of building a
+     * JSON tree.
+     *
+     * @param engine_event The engine descriptor (`event_id`).
+     * @return The sequence the packet carries.
+     */
+    uint32_t TakeSequence(const nlohmann::json& engine_event);
+
     /** @brief Reset the stream to the first sequence (new match / resend). */
     void Reset() {
         next_seq_ = 0;
