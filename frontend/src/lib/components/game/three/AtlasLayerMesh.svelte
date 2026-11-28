@@ -52,7 +52,7 @@
 		slot: string;
 		positionZ?: number;
 		renderOrder?: number;
-		color?: string | Color;
+		color?: string | Color | readonly [number, number, number];
 		opacity?: number;
 		visible?: boolean;
 		alphaTest?: number;
@@ -93,7 +93,11 @@
 		rect.set(layer.u0, layer.v0, layer.u1 - layer.u0, layer.v1 - layer.v0);
 		ensureCardAttributes(target);
 		writeLayerRect(target, rect);
-		tint.set(colour);
+		// A triple holds working-space values already, so it is written as is;
+		// a string or `Color` still goes through the one scratch instance here
+		// rather than allocating one per frame.
+		if (Array.isArray(colour)) tint.setRGB(colour[0], colour[1], colour[2]);
+		else tint.set(colour);
 		writeVertexColor(target, tint, alpha);
 	});
 
