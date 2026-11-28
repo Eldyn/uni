@@ -116,6 +116,28 @@ TEST_CASE("event tail: a transient event is never stored") {
     CHECK(tail.Entries().empty());
 }
 
+TEST_CASE("event tail: an invalid UTF-8 payload is stored, not thrown") {
+    EventTail tail(10);
+    json engine_event = EngineEvent("card_played", 1);
+    // INFO: a lead byte with no tail is not valid UTF-8, so the strict
+    //       `dump` refuses it. `Record` must still take the entry, or the
+    //       session drain stops at this event on every pass.
+    std::string invalid = "bot";
+    invalid.push_back(static_cast<char>(0xC3));
+    engine_event["payload"]["player"] = invalid;
+    REQUIRE_THROWS(engine_event.dump());
+
+    CHECK_NOTHROW(tail.Record(engine_event));
+    tail.Record(EngineEvent("card_moved", 1));
+    REQUIRE(tail.Entries().size() == 2);
+
+    const json stored = tail.Entries().front().Event();
+    REQUIRE(stored.is_object());
+    CHECK(stored["type"] == "card_played");
+    CHECK(stored["payload"]["player"].get<std::string>().rfind("bot", 0) == 0);
+    CHECK(tail.Entries().back().Event()["type"] == "card_moved");
+}
+
 TEST_CASE("event tail: a match end is stored one time") {
     EventTail tail(10);
     tail.Record(EngineEvent("match_ended", 3));

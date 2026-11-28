@@ -44,7 +44,12 @@ void EventTail::Record(const nlohmann::json& engine_event) {
     if (retention == Retention::kTransient) return;
 
     TailEntry entry;
-    entry.engine_event = engine_event.dump();
+    // INFO: a raw field can hold bytes that are not valid UTF-8; the default
+    //       `dump` throws on them, and `Record` runs before the drain cursor
+    //       advances, so one bad byte would fail every drain. Replace the
+    //       byte with U+FFFD and keep the entry.
+    entry.engine_event = engine_event.dump(
+        -1, ' ', false, nlohmann::json::error_handler_t::replace);
     entry.retention = retention;
     entry.turn = turn;
     entry.round = round;
