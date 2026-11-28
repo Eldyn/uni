@@ -13,7 +13,6 @@
  * here, not in a component, so any surface that calls setViewedUsername gets
  * the exact same transition without coordinating with a render layer.
  */
-import { gsap } from "gsap";
 import { storeAnimation } from "./animation.svelte";
 import { storeGame } from "./game.svelte";
 import { ClientAction, ws } from "./ws.svelte";
@@ -41,7 +40,10 @@ class StoreSpectator {
 	 *  exposed here too so consumers of this store don't also need storeGame). */
 	isSpectating = $derived(storeGame.isSpectator);
 
-	#fadeTl: gsap.core.Timeline | null = null;
+	#fadeTl: { kill(): void } | null = null;
+	/** Bumped by every switch and reset, so a fade that waited on the gsap
+	 *  import cannot start after a newer one superseded it. */
+	#fadeGeneration = 0;
 
 	constructor() {
 		// resolveViewedPlayer silently falls back to players[0]
@@ -84,6 +86,8 @@ class StoreSpectator {
 
 		// A re-click during a fade restarts cleanly rather than stacking two
 		// timelines that both drive fadeOpacity.
+		this.#fadeGeneration += 1;
+		const generation = this.#fadeGeneration;
 		this.#fadeTl?.kill();
 		this.#fadeTl = null;
 
@@ -97,10 +101,20 @@ class StoreSpectator {
 			return;
 		}
 
-		const speed = Math.max(0.1, storeAnimation.speedMultiplier);
-		const proxy = { t: 0 };
 		this.transitioning = true;
 		this.fadeOpacity = 0;
+		void this.#playFade(generation, username);
+	}
+
+	/** INFO: gsap is a large library the lobby does not need, so it loads on
+	 *  the first POV switch instead of with the eager stores. In a match it is
+	 *  already in memory, so the await resolves without a visible delay. */
+	async #playFade(generation: number, username: string): Promise<void> {
+		const { gsap } = await import("gsap");
+		if (generation !== this.#fadeGeneration) return;
+
+		const speed = Math.max(0.1, storeAnimation.speedMultiplier);
+		const proxy = { t: 0 };
 
 		const tl = gsap.timeline({
 			onComplete: () => {
@@ -131,6 +145,7 @@ class StoreSpectator {
 	}
 
 	reset(): void {
+		this.#fadeGeneration += 1;
 		this.#fadeTl?.kill();
 		this.#fadeTl = null;
 		this.viewedUsername = null;
