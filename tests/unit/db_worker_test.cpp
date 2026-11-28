@@ -148,6 +148,57 @@ TEST_CASE("db worker warns while a task waits on a task only it can run") {
     CHECK(CountOccurrences(log, kStillRunning) == 1);
 }
 
+TEST_CASE("db worker transaction hides its uncommitted row from an inline read") {
+    auto drop = Database::Get().Exec("DROP TABLE IF EXISTS test_db_worker_scratch;");
+    REQUIRE(drop.has_value());
+    auto create = Database::Get().Exec(
+        "CREATE TABLE test_db_worker_scratch (id INTEGER PRIMARY KEY, val TEXT);");
+    REQUIRE(create.has_value());
+
+    // INFO: the closure holds the transaction open until the reader has made
+    //       its attempt, so the read happens against an uncommitted row that
+    //       the closure then rolls back.
+    std::promise<void> inserted;
+    std::shared_future<void> row_written = inserted.get_future().share();
+    std::promise<void> release;
+    std::shared_future<void> may_finish = release.get_future().share();
+
+    auto txn = Database::Get().RunInTxn([&](Database& db) -> VoidResult {
+        auto write = db.Exec(
+            "INSERT INTO test_db_worker_scratch (id, val) VALUES (9, 'open');");
+        if (!write) return std::unexpected(write.error());
+        inserted.set_value();
+        may_finish.wait();
+        return std::unexpected(Error::DatabaseFail("roll back"));
+    });
+    row_written.wait();
+
+    std::promise<bool> finished;
+    std::future<bool> saw_row = finished.get_future();
+    std::thread reader([&] {
+        auto read = Database::Get().QueryOne(
+            "SELECT val FROM test_db_worker_scratch WHERE id = 9;", {});
+        finished.set_value(read.has_value() && read->has_value());
+    });
+
+    const std::future_status status = saw_row.wait_for(std::chrono::milliseconds(250));
+    release.set_value();
+    // INFO: the read may not run inside the transaction, so it stays on the
+    //       worker queue until the rollback; only then does it answer.
+    CHECK_MESSAGE(status == std::future_status::timeout,
+                  "inline read entered the open transaction");
+    CHECK_MESSAGE(saw_row.get() == false, "read saw an uncommitted row");
+    reader.join();
+    CHECK_FALSE(txn.get().has_value());
+
+    auto rows = Database::Get().Query("SELECT * FROM test_db_worker_scratch;", {});
+    REQUIRE(rows.has_value());
+    CHECK(rows->empty());
+
+    auto cleanup = Database::Get().Exec("DROP TABLE IF EXISTS test_db_worker_scratch;");
+    CHECK(cleanup.has_value());
+}
+
 TEST_CASE("db worker RunInTxn rolls back when the closure fails") {
     auto drop = Database::Get().Exec("DROP TABLE IF EXISTS test_db_worker_scratch;");
     REQUIRE(drop.has_value());
