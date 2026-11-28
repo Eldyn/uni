@@ -106,7 +106,17 @@ function collect(base, index) {
 		{ allowFail: true, timeout: 45000 }
 	);
 	ab(["wait", String(settleMs)], { allowFail: true });
-	return parseEval(ab(["eval", "window.__uniPerf"]));
+	const perf = parseEval(ab(["eval", "window.__uniPerf"]));
+	const draw = tryParseEval(ab(["eval", "window.__perfDraw"], { allowFail: true }));
+	return { ...perf, draw };
+}
+
+function tryParseEval(raw) {
+	try {
+		return parseEval(raw);
+	} catch {
+		return null;
+	}
 }
 
 function summarize(results) {
@@ -124,8 +134,14 @@ function summarize(results) {
 		fps: pick((d) => d.stats.fps),
 		calls: pick((d) => d.render?.calls ?? null),
 		triangles: pick((d) => d.render?.triangles ?? null),
-		programs: pick((d) => d.render?.programs ?? null)
+		programs: pick((d) => d.render?.programs ?? null),
+		draws: pick((d) => d.draw?.draws ?? null),
+		materialSwitches: pick((d) => d.draw?.materialSwitches ?? null),
+		programSwitches: pick((d) => d.draw?.programSwitches ?? null),
+		attributeUploads: pick((d) => d.draw?.attributeUploads ?? null),
+		textureUploads: pick((d) => d.draw?.textureUploads ?? null)
 	};
+	const steadyDraws = results.map((r) => r.draw ?? null).filter((v) => v !== null);
 	return {
 		generatedAt: new Date().toISOString(),
 		config: { players, hand, seed, runs, settleMs, headed, uncapped, url: baseUrl },
@@ -142,11 +158,31 @@ function summarize(results) {
 			})),
 			median: medianOf(stats)
 		},
+		steady: {
+			draws: median(steadyDraws.map((d) => d.draws)),
+			materialSwitches: median(steadyDraws.map((d) => d.materialSwitches)),
+			programSwitches: median(steadyDraws.map((d) => d.programSwitches)),
+			attributeUploads: median(steadyDraws.map((d) => d.attributeUploads)),
+			textureUploads: median(steadyDraws.map((d) => d.textureUploads)),
+			histogram: mergeHistograms(steadyDraws)
+		},
+		drawRuns: results.map((r) => r.draw ?? { missing: true }),
 		steadyFpsMedian: median(results.map((r) => r.steady?.fps ?? null).filter((v) => v !== null)),
 		longTasksMedian: median(
 			results.map((r) => r.longTasks?.count ?? null).filter((v) => v !== null)
 		)
 	};
+}
+
+/** One transition histogram over the runs, summed and ordered. */
+function mergeHistograms(draws) {
+	const merged = new Map();
+	for (const draw of draws) {
+		for (const [transition, count] of draw.histogram ?? []) {
+			merged.set(transition, (merged.get(transition) ?? 0) + count);
+		}
+	}
+	return [...merged].sort((a, b) => b[1] - a[1]).slice(0, 8);
 }
 
 function describe(capture) {
@@ -163,6 +199,12 @@ function describe(capture) {
 		calls: capture.render?.calls ?? null,
 		triangles: capture.render?.triangles ?? null,
 		programs: capture.render?.programs ?? null,
+		draws: capture.draw?.draws ?? null,
+		materialSwitches: capture.draw?.materialSwitches ?? null,
+		programSwitches: capture.draw?.programSwitches ?? null,
+		attributeUploads: capture.draw?.attributeUploads ?? null,
+		textureUploads: capture.draw?.textureUploads ?? null,
+		histogram: capture.draw?.histogram ?? [],
 		longTasks: capture.longTasks
 	};
 }
@@ -208,8 +250,25 @@ function print(report) {
 	);
 	lines.push("");
 	lines.push(
-		`steady-state fps (median): ${f(report.steadyFpsMedian)}   long tasks (median count): ${report.longTasksMedian ?? "-"}`
+		`steady-state fps (median): ${f(report.steadyFpsMedian)}   long tasks (median count): ${report.longTasksMedian ?? "-"}` +
+			`   draw/frame (median): draws=${f(report.steady?.draws)} matSwitches=${f(report.steady?.materialSwitches)} ` +
+			`progSwitches=${f(report.steady?.programSwitches)} attrUploads=${f(report.steady?.attributeUploads)} ` +
+			`texUploads=${f(report.steady?.textureUploads)}`
 	);
+	const dealDraw = deal.median;
+	lines.push(
+		`deal window draw/frame (median): draws=${f(dealDraw.draws)} matSwitches=${f(dealDraw.materialSwitches)} ` +
+			`progSwitches=${f(dealDraw.programSwitches)} attrUploads=${f(dealDraw.attributeUploads)} ` +
+			`texUploads=${f(dealDraw.textureUploads)}`
+	);
+	const histogram = report.steady?.histogram ?? [];
+	if (histogram.length) {
+		lines.push("");
+		lines.push("top steady material transitions (materialNameA>materialNameB: count):");
+		for (const [transition, count] of histogram.slice(0, 5)) {
+			lines.push(`  ${count}  ${transition}`);
+		}
+	}
 	if (report.stalls?.length) {
 		lines.push("");
 		lines.push("longest stalls (LoAF: script / render / layout attribution):");

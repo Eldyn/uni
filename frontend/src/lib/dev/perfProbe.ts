@@ -113,12 +113,36 @@ export interface StartupFrame {
 	textures: number;
 }
 
+/** One frame's GL work, counted as the renderer reports it. */
+export interface DrawFrame {
+	draws: number;
+	materialSwitches: number;
+	programSwitches: number;
+	attributeUploads: number;
+	textureUploads: number;
+	/** `"materialNameA>materialNameB"` for each switch of material, in frame order. */
+	transitions: Map<string, number>;
+}
+
+/** A mean over the frames of one window, with the histogram summed the same way. */
+export interface DrawSnapshot {
+	frames: number;
+	draws: number;
+	materialSwitches: number;
+	programSwitches: number;
+	attributeUploads: number;
+	textureUploads: number;
+	/** The most frequent material transitions, descending. */
+	histogram: [string, number][];
+}
+
 export interface PerfCapture {
 	label: string;
 	startedAt: number;
 	durationMs: number;
 	stats: FrameStats;
 	render: RenderSnapshot | null;
+	draw: DrawSnapshot | null;
 	longTasks: LongTaskStats;
 }
 
@@ -129,6 +153,8 @@ export interface PerfSnapshot {
 	frames: number;
 	fps: number;
 	steady: FrameStats | null;
+	/** The draw-state means over the same rolling window as `steady`. */
+	draw: DrawSnapshot | null;
 	captures: Record<string, PerfCapture>;
 	longTasks: LongTaskStats;
 	longFrames: LongFrame[];
@@ -152,6 +178,7 @@ declare global {
 		__uniPerf?: PerfSnapshot;
 		__uniPerfStart?: (label: string) => void;
 		__uniPerfStop?: (label?: string) => void;
+		__perfDraw?: DrawSnapshot | null;
 	}
 }
 
@@ -181,6 +208,45 @@ function summarize(samples: readonly number[], budgetMs: number): FrameStats {
 	};
 }
 
+const HISTOGRAM_LIMIT = 8;
+
+function emptyDrawFrame(): DrawFrame {
+	return {
+		draws: 0,
+		materialSwitches: 0,
+		programSwitches: 0,
+		attributeUploads: 0,
+		textureUploads: 0,
+		transitions: new Map()
+	};
+}
+
+/** The mean of each counter over a window, its histograms summed. */
+function summarizeDraw(frames: readonly DrawFrame[]): DrawSnapshot | null {
+	if (frames.length === 0) return null;
+	const totals = emptyDrawFrame();
+	for (const frame of frames) {
+		totals.draws += frame.draws;
+		totals.materialSwitches += frame.materialSwitches;
+		totals.programSwitches += frame.programSwitches;
+		totals.attributeUploads += frame.attributeUploads;
+		totals.textureUploads += frame.textureUploads;
+		for (const [transition, count] of frame.transitions) {
+			totals.transitions.set(transition, (totals.transitions.get(transition) ?? 0) + count);
+		}
+	}
+	const per = (value: number): number => round(value / frames.length);
+	return {
+		frames: frames.length,
+		draws: per(totals.draws),
+		materialSwitches: per(totals.materialSwitches),
+		programSwitches: per(totals.programSwitches),
+		attributeUploads: per(totals.attributeUploads),
+		textureUploads: per(totals.textureUploads),
+		histogram: [...totals.transitions].sort((a, b) => b[1] - a[1]).slice(0, HISTOGRAM_LIMIT)
+	};
+}
+
 class PerfProbe {
 	enabled = false;
 	readonly budgetMs = BUDGET_MS;
@@ -202,6 +268,18 @@ class PerfProbe {
 	#longFrameObserver: PerformanceObserver | null = null;
 	#introWasActive = false;
 	#lastPublish = 0;
+
+	// Draw-state counters. The renderer reports one draw per `renderBufferDirect`
+	// and the GL context counts its own program, attribute and texture calls, so
+	// these are measured, never inferred from the scene graph.
+	#drawRenderer: WebGLRenderer | null = null;
+	#drawCurrent: DrawFrame = emptyDrawFrame();
+	#drawLastMaterialId = -1;
+	#drawLastMaterialName = "";
+	#drawDepth = 0;
+	#recentDraw: DrawFrame[] = [];
+	#windowDraw: DrawFrame[] = [];
+	#restoreDrawHooks: (() => void)[] = [];
 
 	/** Turns sampling on. Idempotent; called from devMatch before the board
 	 *  mounts, so the probe is already live when the deal starts. */
@@ -227,8 +305,101 @@ class PerfProbe {
 		this.#renderer = null;
 	}
 
+	/** Wraps the renderer's draw entry point and the GL context's program,
+	 *  attribute and texture calls. Frame boundary is one outermost `render`
+	 *  call, which is what three itself reports `info` per. */
+	attachDrawProbe(renderer: WebGLRenderer): void {
+		if (this.#drawRenderer !== null) return;
+		const gl = renderer.getContext() as unknown as Record<string, unknown>;
+		const frame = () => this.#drawCurrent;
+		const hook = (target: Record<string, unknown>, name: string, count: () => void): void => {
+			const original = target[name] as (...args: unknown[]) => unknown;
+			target[name] = (...args: unknown[]) => {
+				count();
+				return original.apply(target, args);
+			};
+			this.#restoreDrawHooks.push(() => {
+				target[name] = original;
+			});
+		};
+
+		hook(gl, "useProgram", () => {
+			frame().programSwitches += 1;
+		});
+		hook(gl, "bufferSubData", () => {
+			frame().attributeUploads += 1;
+		});
+		hook(gl, "texImage2D", () => {
+			frame().textureUploads += 1;
+		});
+		hook(gl, "texSubImage2D", () => {
+			frame().textureUploads += 1;
+		});
+
+		const originalRender = renderer.render;
+		renderer.render = (...args: Parameters<WebGLRenderer["render"]>) => {
+			if (this.#drawDepth === 0) this.#startDrawFrame();
+			this.#drawDepth += 1;
+			try {
+				return originalRender.apply(renderer, args);
+			} finally {
+				this.#drawDepth -= 1;
+				if (this.#drawDepth === 0) this.#endDrawFrame();
+			}
+		};
+		this.#restoreDrawHooks.push(() => {
+			renderer.render = originalRender;
+		});
+
+		const originalDraw = renderer.renderBufferDirect;
+		renderer.renderBufferDirect = (...args: Parameters<WebGLRenderer["renderBufferDirect"]>) => {
+			const material = args[3] as { id?: number; name?: string } | null | undefined;
+			const id = material?.id ?? -1;
+			const name = material?.name || "unnamed";
+			const current = this.#drawCurrent;
+			current.draws += 1;
+			if (this.#drawLastMaterialId !== -1 && id !== this.#drawLastMaterialId) {
+				current.materialSwitches += 1;
+				const transition = `${this.#drawLastMaterialName}>${name}`;
+				current.transitions.set(transition, (current.transitions.get(transition) ?? 0) + 1);
+			}
+			this.#drawLastMaterialId = id;
+			this.#drawLastMaterialName = name;
+			return originalDraw.apply(renderer, args);
+		};
+		this.#restoreDrawHooks.push(() => {
+			renderer.renderBufferDirect = originalDraw;
+		});
+
+		this.#drawRenderer = renderer;
+	}
+
+	detachDrawProbe(): void {
+		for (const restore of this.#restoreDrawHooks) restore();
+		this.#restoreDrawHooks = [];
+		this.#drawRenderer = null;
+		this.#drawCurrent = emptyDrawFrame();
+		this.#drawLastMaterialId = -1;
+		this.#drawLastMaterialName = "";
+		this.#drawDepth = 0;
+	}
+
+	#startDrawFrame(): void {
+		this.#drawCurrent = emptyDrawFrame();
+		this.#drawLastMaterialId = -1;
+		this.#drawLastMaterialName = "";
+	}
+
+	#endDrawFrame(): void {
+		const frame = this.#drawCurrent;
+		this.#recentDraw.push(frame);
+		if (this.#recentDraw.length > STEADY_WINDOW) this.#recentDraw.shift();
+		if (this.#windowLabel !== null) this.#windowDraw.push(frame);
+	}
+
 	startWindow(label: string): void {
 		this.#window = [];
+		this.#windowDraw = [];
 		this.#windowLabel = label;
 		this.#windowStart = performance.now();
 	}
@@ -241,6 +412,7 @@ class PerfProbe {
 			durationMs: round(performance.now() - this.#windowStart),
 			stats: summarize(this.#window, this.budgetMs),
 			render: this.#readRender(),
+			draw: summarizeDraw(this.#windowDraw),
 			longTasks: { ...this.#longTasks }
 		};
 		this.#captures[label] = capture;
@@ -257,6 +429,7 @@ class PerfProbe {
 			frames: this.#recent.length,
 			fps: summarize(this.#recent, this.budgetMs).fps,
 			steady: this.#recent.length > 0 ? summarize(this.#recent, this.budgetMs) : null,
+			draw: summarizeDraw(this.#recentDraw),
 			captures: this.#captures,
 			longTasks: { ...this.#longTasks },
 			longFrames: [...this.#longFrames],
@@ -386,7 +559,9 @@ class PerfProbe {
 	#publish(): void {
 		if (typeof document === "undefined") return;
 		document.documentElement.dataset.perfState = this.#windowLabel === null ? "idle" : "sampling";
-		window.__uniPerf = this.snapshot();
+		const snapshot = this.snapshot();
+		window.__uniPerf = snapshot;
+		window.__perfDraw = snapshot.draw;
 	}
 }
 

@@ -111,7 +111,11 @@ export function cardMaterialKey(site: CardMaterialSite, parts: KeyParts): string
 	return `${site}:${parts.map(serialisePart).join("|")}`;
 }
 
-function createMaterial(site: CardMaterialSite, spec: CardMaterialSpec): MeshBasicMaterial {
+function createMaterial(
+	site: CardMaterialSite,
+	spec: CardMaterialSpec,
+	key: string
+): MeshBasicMaterial {
 	const state = materialState(spec);
 	const material = new MeshBasicMaterial({
 		color: new Color(1, 1, 1),
@@ -120,6 +124,9 @@ function createMaterial(site: CardMaterialSite, spec: CardMaterialSpec): MeshBas
 		side: DoubleSide,
 		vertexColors: true
 	});
+	// A debug label only: the draw probe's transition histogram reads it, and
+	// three never puts a material name in a program key.
+	material.name = key;
 	material.map = state.map;
 	material.alphaTest = state.alphaTest;
 	material.transparent = state.transparent;
@@ -152,7 +159,7 @@ export function getCardMaterial(
 		existing.refs += 1;
 		return existing.material;
 	}
-	const material = createMaterial(site, spec);
+	const material = createMaterial(site, spec, key);
 	variants.set(key, { material, refs: 1, state });
 	return material;
 }

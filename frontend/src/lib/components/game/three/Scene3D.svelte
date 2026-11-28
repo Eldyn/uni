@@ -273,6 +273,12 @@
 			attachFlushProbeRenderer(renderer as unknown as ProbeRenderer);
 			probeAttached = true;
 		}
+		if (flushProbeBuildAllowed()) {
+			void import("$lib/dev/perfProbe").then(({ perfProbe }) => {
+				perfProbe.attachRenderer(renderer);
+				if (perfProbe.enabled) perfProbe.attachDrawProbe(renderer);
+			});
+		}
 
 		async function prepare(): Promise<void> {
 			// 1. Decode the card art and bake the atlas (async, network + canvas).
@@ -301,6 +307,12 @@
 		return () => {
 			cancelled = true;
 			if (probeAttached) restoreFlushProbeRenderer();
+			if (flushProbeBuildAllowed()) {
+				void import("$lib/dev/perfProbe").then(({ perfProbe }) => {
+					perfProbe.detachDrawProbe();
+					perfProbe.detachRenderer();
+				});
+			}
 		};
 	});
 </script>

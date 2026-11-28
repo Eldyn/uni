@@ -45,6 +45,9 @@ frontend/public/assets/audio/**/*.aiff
 
 .worktrees/
 
+# perf-harness build output (scripts/perf-harness.mjs)
+frontend/.perf-bundle/
+
 # Dev-mode rendered transactional email (EMAIL_MODE=dev) — may contain reset tokens.
 email-out/
 
