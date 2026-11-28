@@ -3,13 +3,17 @@
 	import Toast from "./lib/components/common/Toast.svelte";
 	import ContentUpdateNotice from "./lib/components/common/ContentUpdateNotice.svelte";
 	import TooltipStack from "./lib/components/common/TooltipStack.svelte";
-	import ChatDock from "$components/chat/ChatDock.svelte";
 	import ShellFrame from "./lib/components/shell/ShellFrame.svelte";
 	import GameLoader from "./lib/components/common/loader/GameLoader.svelte";
+	import { whenIdle } from "./lib/utils/idle";
 
 	// INFO: Screens are lazy-loaded so the site loads fast instead of
 	//       downloading ALL the resources before showing the landing.
 	//       AuthScreen is kept separate because it is the only one taking props.
+	//
+	// INFO: The chat dock only renders once a session exists, so its panel and
+	//       friends list load behind that gate instead of in the boot chunk.
+	const loadChatDock = () => import("$components/chat/ChatDock.svelte");
 	const loadAuthScreen = () => import("./lib/components/auth/AuthScreen.svelte");
 	const loadVerifyModal = () => import("./lib/components/auth/VerifyModal.svelte");
 	const loadResetModal = () => import("./lib/components/auth/ResetModal.svelte");
@@ -47,6 +51,7 @@
 	import * as m from "$lib/paraglide/messages.js";
 
 	let _unsubError: (() => void) | null = null;
+	let chatDockPrefetchLive = false;
 	let sessionChecked = $state(false);
 	/** Identity the session stores were last synced to, from `session.ts`. */
 	let lastSessionKey: string | null = null;
@@ -132,6 +137,10 @@
 	});
 
 	onMount(async () => {
+		chatDockPrefetchLive = true;
+		void whenIdle().then(() => {
+			if (chatDockPrefetchLive) void loadChatDock();
+		});
 		storeI18n.init();
 		installSessionResets();
 		storeAudio.init();
@@ -197,6 +206,7 @@
 	});
 
 	onDestroy(() => {
+		chatDockPrefetchLive = false;
 		_unsubError?.();
 	});
 
@@ -230,7 +240,11 @@
 	<Toast />
 	<ContentUpdateNotice />
 	<TooltipStack />
-	<ChatDock />
+	{#if storeAuth.isLoggedIn || storeAuth.isGuest}
+		{#await loadChatDock() then { default: ChatDock }}
+			<ChatDock />
+		{/await}
+	{/if}
 
 	{#if storeNavigation.current === "game"}
 		{#await lazyScreens.game() then { default: Screen }}

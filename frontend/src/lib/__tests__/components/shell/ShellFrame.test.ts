@@ -15,10 +15,10 @@ vi.mock("$lib/stores/auth.svelte", () => ({ storeAuth: { username: "eldyn", avat
 vi.mock("$lib/stores/lobby.svelte", () => ({
 	storeLobby: { isInLobby: false, current: null }
 }));
-vi.mock("$components/shop/ShopBackdrop.svelte", async () => {
+vi.mock("$components/shell/shopBackdropLoader", async () => {
 	const { default: mock } =
 		await import("$lib/__tests__/components/shell/__fixtures__/MockShopBackdrop.svelte");
-	return { default: mock };
+	return { loadShopBackdrop: async () => ({ default: mock }) };
 });
 
 import ShellFrame from "$components/shell/ShellFrame.svelte";
@@ -55,6 +55,15 @@ function makeContext(items: NavContextItem[] = ITEMS): NavContext {
 
 function renderShell() {
 	return render(ShellFrame, { props: { children: TestChild } });
+}
+
+/** The backdrop loads through a dynamic import; settle that before probing it. */
+async function settleBackdrop() {
+	for (let attempt = 0; attempt < 20; attempt++) {
+		await tick();
+		await new Promise((resolve) => setTimeout(resolve, 5));
+	}
+	await tick();
 }
 
 function primaryNav() {
@@ -118,7 +127,7 @@ describe("ShellFrame backdrop", () => {
 	it("keeps one backdrop with the right dim across shop, decks and lobby", async () => {
 		storeNavigation.current = "shop";
 		renderShell();
-		await tick();
+		await settleBackdrop();
 		expect(backdropProbe.live).toHaveLength(1);
 		const first = backdropProbe.live[0];
 		expect(first.dim).toBe(0.15);
@@ -142,7 +151,7 @@ describe("ShellFrame backdrop", () => {
 	it("renders no backdrop on main", async () => {
 		storeNavigation.current = "main";
 		renderShell();
-		await tick();
+		await settleBackdrop();
 
 		expect(backdropProbe.live).toHaveLength(0);
 		expect(backdropProbe.mounts).toBe(0);

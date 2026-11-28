@@ -3,10 +3,11 @@
 	import NavBar from "./NavBar.svelte";
 	import ContextSidebar from "./ContextSidebar.svelte";
 	import ContextBottomBar from "./ContextBottomBar.svelte";
-	import ShopBackdrop from "$components/shop/ShopBackdrop.svelte";
 	import type { Snippet } from "svelte";
 	import { onMount } from "svelte";
 	import { initKeyboardAccelerators } from "$lib/actions/keyboardAccelerators";
+	import { whenIdle } from "$lib/utils/idle";
+	import { loadShopBackdrop } from "./shopBackdropLoader";
 	import { storeNavContext } from "$stores/navContext.svelte";
 	import { storeMenu } from "$stores/menu.svelte";
 	import { storeNavigation, type AppScreen } from "$stores/navigation.svelte";
@@ -48,7 +49,17 @@
 		return () => document.body.removeAttribute("data-menu-open");
 	});
 
-	onMount(() => initKeyboardAccelerators());
+	onMount(() => {
+		const stopAccelerators = initKeyboardAccelerators();
+		let mounted = true;
+		void whenIdle().then(() => {
+			if (mounted) void loadShopBackdrop();
+		});
+		return () => {
+			mounted = false;
+			stopAccelerators?.();
+		};
+	});
 </script>
 
 <div class="shell-frame">
@@ -69,7 +80,9 @@
 		{/if}
 		<main class="shell-content">
 			{#if backdropDim !== undefined}
-				<ShopBackdrop dim={backdropDim} />
+				{#await loadShopBackdrop() then { default: ShopBackdrop }}
+					<ShopBackdrop dim={backdropDim} />
+				{/await}
 			{/if}
 			{@render children()}
 		</main>
