@@ -1180,12 +1180,16 @@ void MatchSession::BroadcastSnapshot(IBroadcaster& broadcaster,
     scratch.reserve(4096);
     const match::view::SnapshotOptions merged =
         SnapshotOptionsWithSkins(options);
+    // INFO: one seat-independent build per tick; each recipient takes a copy
+    //       of it and fills only its own hand and hidden fields.
+    const auto base = builder_.BuildSnapshotBase(merged);
     for (const auto& [username, socket] : sockets_) {
         if (socket == nullptr) continue;
         // INFO: a seat that was unreachable at start gets `defs` before its
         //       first snapshot after reconnecting.
         EnsureDefs(broadcaster, socket, sinks_.at(username));
-        const json snapshot = builder_.BuildSnapshot(
+        const json& snapshot = builder_.BuildSnapshot(
+            *base,
             IsDirector(username)
                 ? match::view::Viewer::PlayerDirector(username)
                 : match::view::Viewer::Player(username),
@@ -1198,8 +1202,8 @@ void MatchSession::BroadcastSnapshot(IBroadcaster& broadcaster,
     for (const auto& [username, socket] : viewers_) {
         if (socket == nullptr) continue;
         EnsureDefs(broadcaster, socket, viewer_sinks_.at(username));
-        const json snapshot = builder_.BuildSnapshot(
-            SpectatorViewer(), viewer_sinks_.at(username), merged);
+        const json& snapshot = builder_.BuildSnapshot(
+            *base, SpectatorViewer(), viewer_sinks_.at(username), merged);
         scratch = snapshot.dump();
         broadcaster.Send(socket, scratch, uWS::OpCode::TEXT, true, true);
     }
