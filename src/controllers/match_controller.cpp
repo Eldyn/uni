@@ -14,6 +14,7 @@
 #include "common/tick_metrics.hpp"
 #include "logger.hpp"
 #include <match/modload/mod_loader.hpp>
+#include <App.h>
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -155,6 +156,20 @@ MatchController::MatchController(IActionRouter& router, IBroadcaster& broadcast,
     Logger::Info("[Match] Bot instant delay: ", bot_instant_delay_ms_, "ms, wait spread: ",
                  bot_wait_min_ms_, "-", bot_wait_max_ms_, "ms");
 
+    // INFO: pass-burst probe. The burst is the actions handled in one uWS
+    //       loop pass: the router counts a client action, TurnScope counts a
+    //       timer turn (bot, AFK, window tick). No action passes both, so
+    //       none is counted twice. Whichever action opens the burst calls
+    //       this closer once; an idle loop queues nothing and is never
+    //       woken by the probe. The defer runs after the pass's handlers.
+    if (uni::metrics::g_tick_metrics_enabled) {
+        TickMetrics::Global().SetPassCloser([] {
+            uWS::Loop::get()->defer([] {
+                TickMetrics::Global().ClosePass(std::chrono::steady_clock::now());
+            });
+        });
+    }
+
     // INFO: tick metric entry/exit pair. The router hands a message to the
     //       lambda below; the handler runs every send it causes before it
     //       returns, so the span from here to the return covers the whole
@@ -169,6 +184,7 @@ MatchController::MatchController(IActionRouter& router, IBroadcaster& broadcast,
             TickMetrics& metrics = TickMetrics::Global();
             TickMetrics::ActionScope scope(metrics, kind);
             const auto started = std::chrono::steady_clock::now();
+            metrics.NoteActionInPass(started);
             (this->*handler)(context, message);
             metrics.RecordAction(
                 kind, static_cast<uint64_t>(
