@@ -343,7 +343,15 @@ bool MatchInstance::PlayCard(const std::string& username, ecs::Entity card) {
     //       colour prompt (a pending prompt refuses further plays).
     if (awaiting_play_drawn_.has_value()) {
         if (!(awaiting_play_drawn_->player == *player)) return false;
-        if (!(awaiting_play_drawn_->card == card)) return false;
+        if (!(awaiting_play_drawn_->card == card)) {
+            // INFO: while the play-or-keep choice holds the turn, the holder
+            //       may only play the drawn card. The refusal is the
+            //       force_play denial, so it carries that reason to the log.
+            Emit("play_denied",
+                 json{{"player", username},
+                      {"reason_id", "force_play:forced_play"}});
+            return false;
+        }
         awaiting_play_drawn_.reset();
     }
 
@@ -371,6 +379,10 @@ bool MatchInstance::PlayCard(const std::string& username, ecs::Entity card) {
     const modload::PlayDecision decision = CheckPlayRestrictions(attempt);
     if (!decision.allowed) {
         Emit("play_rejected",
+             json{{"player", username}, {"reason_id", decision.reason_id}});
+        // INFO: the private rejection reaches the acting seat only, so the
+        //       play log needs the public event that names the same reason.
+        Emit("play_denied",
              json{{"player", username}, {"reason_id", decision.reason_id}});
         return false;
     }

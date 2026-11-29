@@ -1,4 +1,6 @@
 {
   "force_play:forced_1": "{name} debe jugar la carta robada.",
-  "force_play:forced_2": "{name} está obligado a jugarla."
+  "force_play:forced_2": "{name} está obligado a jugarla.",
+  "force_play:denied_1": "{name} debe jugar la carta robada: no puede bajar otra.",
+  "force_play:denied_2": "Esa no. {name} tiene que jugar la carta que robó."
 }

@@ -559,3 +559,122 @@ TEST_CASE("engine: other players route as today while a held draw waits") {
     CHECK(engine->PendingPlayDrawnState()->card == *drawn);
     CHECK(engine->GetCurrentPlayerUsername() == "player0");
 }
+
+namespace {
+
+/** @brief The first event of `type` in the engine log, or nullptr. */
+const nlohmann::json* PlayDrawnFindEvent(const MatchInstance& engine,
+                                         const std::string& type) {
+    for (const nlohmann::json& event : engine.Events()) {
+        if (event.is_object() && event.value("type", "") == type) {
+            return &event;
+        }
+    }
+    return nullptr;
+}
+
+/** @brief True when the log holds a `signal` with this name. */
+bool HasSignal(const MatchInstance& engine, const std::string& name) {
+    for (const nlohmann::json& event : engine.Events()) {
+        if (!event.is_object()) continue;
+        if (event.value("type", "") != "signal") continue;
+        const nlohmann::json payload =
+            event.value("payload", nlohmann::json::object());
+        if (payload.value("name", "") == name) return true;
+    }
+    return false;
+}
+
+/** @brief The first hand card that is not `held`. */
+std::optional<ecs::Entity> OtherHandCard(MatchInstance& engine,
+                                         const std::string& username,
+                                         ecs::Entity held) {
+    const std::optional<ecs::Entity> player = engine.FindPlayer(username);
+    if (!player.has_value()) return std::nullopt;
+    const ecs::Hand* hand = engine.Store().Get<ecs::Hand>(*player);
+    if (hand == nullptr) return std::nullopt;
+    for (ecs::Entity card : hand->cards) {
+        if (!(card == held)) return card;
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
+TEST_CASE("engine: playing another card while a draw is held emits play_denied") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    std::unique_ptr<MatchInstance> engine = MakeEngine(content, 2, 5, 7);
+
+    const std::optional<ecs::Entity> drawn = ArmPlayableDraw(*engine);
+    REQUIRE(drawn.has_value());
+    REQUIRE(engine->DrawCard("player0"));
+    REQUIRE(engine->PendingPlayDrawnState().has_value());
+
+    const std::optional<ecs::Entity> other =
+        OtherHandCard(*engine, "player0", *drawn);
+    REQUIRE(other.has_value());
+
+    CHECK_FALSE(engine->PlayCard("player0", *other));
+
+    const nlohmann::json* denied =
+        PlayDrawnFindEvent(*engine, "play_denied");
+    REQUIRE(denied != nullptr);
+    CHECK((*denied)["payload"]["player"] == "player0");
+    CHECK((*denied)["payload"]["reason_id"] == "force_play:forced_play");
+    // INFO: the refusal leaves the choice in place.
+    REQUIRE(engine->PendingPlayDrawnState().has_value());
+    CHECK(engine->PendingPlayDrawnState()->card == *drawn);
+}
+
+TEST_CASE("engine: playing the held draw emits no play_denied") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    std::unique_ptr<MatchInstance> engine = MakeEngine(content, 2, 5, 7);
+
+    const std::optional<ecs::Entity> drawn = ArmPlayableDraw(*engine);
+    REQUIRE(drawn.has_value());
+    REQUIRE(engine->DrawCard("player0"));
+    REQUIRE(engine->PendingPlayDrawnState().has_value());
+
+    CHECK(engine->PlayCard("player0", *drawn));
+    CHECK(PlayDrawnFindEvent(*engine, "play_denied") == nullptr);
+}
+
+TEST_CASE("engine: a non-holder play while a draw is held emits no play_denied") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    std::unique_ptr<MatchInstance> engine = MakeEngine(content, 2, 5, 7);
+
+    const std::optional<ecs::Entity> drawn = ArmPlayableDraw(*engine);
+    REQUIRE(drawn.has_value());
+    REQUIRE(engine->DrawCard("player0"));
+    REQUIRE(engine->PendingPlayDrawnState().has_value());
+
+    const ecs::Entity player1 = *engine->FindPlayer("player1");
+    const ecs::Hand* hand = engine->Store().Get<ecs::Hand>(player1);
+    REQUIRE(hand != nullptr);
+    REQUIRE_FALSE(hand->cards.empty());
+
+    // INFO: the hold says what the holder must do, not what another seat may
+    //       do, so the wrong-seat refusal stays silent.
+    CHECK_FALSE(engine->PlayCard("player1", hand->cards.front()));
+    CHECK(PlayDrawnFindEvent(*engine, "play_denied") == nullptr);
+}
+
+TEST_CASE("engine: an unplayable forced draw emits no play_denied") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    content.classic.mods = {"uni", "force_play"};
+    std::unique_ptr<MatchInstance> engine = MakeEngine(content, 2, 5, 7);
+
+    const std::optional<ecs::Entity> drawn = NumericTopCard(*engine);
+    REQUIRE(drawn.has_value());
+    MakeUnplayable(*engine, *drawn);
+
+    // INFO: force_play answers this draw with its `not_playable` signal. That
+    //       is no denied play, so no `play_denied` and no line.
+    REQUIRE(engine->DrawCard("player0"));
+    CHECK(PlayDrawnFindEvent(*engine, "play_denied") == nullptr);
+    CHECK(HasSignal(*engine, "force_play:not_playable"));
+}

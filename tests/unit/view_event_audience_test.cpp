@@ -129,6 +129,9 @@ TEST_CASE("audience: a field that no table row declares has audience none") {
           == Audience::kOwner);
     CHECK(match::view::AudienceOf("play_rejected", "reason_id")
           == Audience::kTarget);
+    CHECK(match::view::AudienceOf("play_denied", "player") == Audience::kAll);
+    CHECK(match::view::AudienceOf("play_denied", "reason_id")
+          == Audience::kAll);
 }
 
 TEST_CASE("audience: the projector never sends an undeclared field") {

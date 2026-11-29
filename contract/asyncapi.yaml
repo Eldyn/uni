@@ -104,6 +104,7 @@ components:
     defs: DefsPayload
     card_played: CardPlayedPayload
     play_rejected: PlayRejectedPayload
+    play_denied: PlayDeniedPayload
     cards_drawn: CardsDrawnPayload
     drawn_card_kept: DrawnCardKeptPayload
     reshuffle: ReshufflePayload
@@ -2343,6 +2344,25 @@ components:
             the packet.
         reason_id:
           type: string
+
+    PlayDeniedPayload:
+      type: object
+      x-packet-version: "1"
+      required: [player, reason_id]
+      properties:
+        player:
+          $ref: "#/components/schemas/PlayerRef"
+          description: >
+            The seat whose play the engine denied. Every seat and every
+            spectator receives the packet: this is the public play-log line,
+            while `play_rejected` stays with the acting seat alone.
+        reason_id:
+          type: string
+          description: >
+            The restriction entry id that denied the play, or
+            `force_play:forced_play` for a play of another card while the
+            play-or-keep choice holds a drawn card. A mod binds the reasons it
+            writes a line for; any other reason posts no line.
 
     CardsDrawnPayload:
       type: object

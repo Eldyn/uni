@@ -1,0 +1,4 @@
+{
+  "no_bluffing:denied_1": "{name} cannot bluff the +4: they still hold a card of the active colour.",
+  "no_bluffing:denied_2": "No bluffing, {name}. Play a card of the active colour first."
+}

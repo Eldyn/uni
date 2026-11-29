@@ -1,4 +1,6 @@
 {
   "force_play:forced_1": "{name}必须打出抽到的牌。",
-  "force_play:forced_2": "{name}被迫打出这张牌。"
+  "force_play:forced_2": "{name}被迫打出这张牌。",
+  "force_play:denied_1": "{name}必须打出抽到的牌，不能出别的牌。",
+  "force_play:denied_2": "不是这张。{name}必须打出抽到的牌。"
 }
