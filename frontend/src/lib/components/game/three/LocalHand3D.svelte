@@ -810,6 +810,28 @@
 	);
 
 	let hoveredId = $state<number | null>(devFixturePreset.hoverId);
+	// One cue for every path that moves the hand's focus — a pointer entering
+	// a card, or a wheel/gesture step landing on a new one. The ticker lives
+	// on the bus so the keyboard controls' arrow keys feed the same rule and
+	// the same double-fire guard instead of a second, drifting copy.
+	function noteHandFocus(id: number | null): void {
+		bus.handFocus.observe(id);
+	}
+
+	/** The card nearest screen-center at a scroll offset — the hand's focus
+	 *  while the row is panned and no pointer rests on a card. */
+	function centerCardIdAt(scroll: number): number | null {
+		const centered = computeHandLine(orderedCards.length, maxHalfSpanEm, scroll);
+		const index = centerSlotIndex(centered);
+		return index === -1 ? null : (orderedCards[index]?.id ?? null);
+	}
+
+	// A row that mounts with a card already focused (a dev preset, or a focus
+	// handed over with the board) takes it as its baseline silently.
+	$effect(() => {
+		bus.handFocus.seed(focusedId ?? hoveredId);
+	});
+
 	// Whether the pointer is actually over one of the hand's hit zones right
 	// now — distinct from `hoveredId`, which the wheel handler below also
 	// drives programmatically when the pointer isn't here at all. Without
@@ -964,7 +986,12 @@
 		if (gestureMode === "scroll") {
 			// Content follows the finger: dragging right reveals the cards off the
 			// left end, which is a decreasing scroll offset.
+			bus.handFocus.seed(centerCardIdAt(scrollStartEm));
 			scrollEm = computeScrollEm(scrollStartEm, deltaPx, worldPerPixelX, handEmToWorld);
+			// One tick per card under the row's center as the pan crosses it. A
+			// single frame that jumps several cards still sounds once — a pointer
+			// move, not a card, is the step here.
+			noteHandFocus(centerCardIdAt(scrollEm));
 			return;
 		}
 
@@ -1214,6 +1241,10 @@
 			// === false branch below) this stays stale, which is fine, it's only
 			// read in that same branch's opposite.
 			const followingPointer = pointerOverHand && hoveredId !== null;
+			// The card this burst starts from: the one under the pointer, or the
+			// centered one. Seeding it silently is what lets the first step of a
+			// hand that had no focus yet still tick.
+			bus.handFocus.seed(followingPointer ? hoveredId : centerCardIdAt(line.scrollEm));
 
 			while (Math.abs(wheelAccumPx) >= WHEEL_STEP_PX) {
 				const step = Math.sign(wheelAccumPx);
@@ -1238,7 +1269,10 @@
 					const nextIndex = hoveredIndex + step;
 					if (hoveredIndex !== -1 && nextIndex >= 0 && nextIndex < orderedCards.length) {
 						hoveredId = orderedCards[nextIndex].id;
+						noteHandFocus(hoveredId);
 					}
+				} else {
+					noteHandFocus(centerCardIdAt(tentativeScrollEm));
 				}
 			}
 			scrollEm = tentativeScrollEm;
@@ -1249,9 +1283,7 @@
 			// recomputed every tick so it tracks the scroll live instead of
 			// snapping once the gesture ends.
 			if (!followingPointer) {
-				const centeredLine = computeHandLine(orderedCards.length, maxHalfSpanEm, tentativeScrollEm);
-				const centerIndex = centerSlotIndex(centeredLine);
-				hoveredId = centerIndex === -1 ? null : (orderedCards[centerIndex]?.id ?? null);
+				hoveredId = centerCardIdAt(tentativeScrollEm);
 			}
 		};
 		window.addEventListener("wheel", handleWheel, { passive: true });
@@ -1303,7 +1335,10 @@
 			onpointerenter={() => {
 				pointerOverHand = true;
 				onPointerHover?.();
-				if (draggingId === null) hoveredId = card.id;
+				if (draggingId === null) {
+					hoveredId = card.id;
+					noteHandFocus(card.id);
+				}
 			}}
 			onpointerleave={() => {
 				pointerOverHand = false;
