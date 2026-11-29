@@ -18,7 +18,13 @@ const MOD: WorkshopMod = {
 	updated_s: 1_760_000_000,
 	published_s: 1_760_000_100,
 	entitlement_required: false,
-	owned: true
+	owned: true,
+	name: "Cards Deluxe",
+	summary: "",
+	author: { id: 1, username: "eldyn" },
+	credits: null,
+	capsule_url: null,
+	tags: []
 };
 
 function jsonResponse(body: unknown, status = 200): Response {

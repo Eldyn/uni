@@ -1032,6 +1032,7 @@
 	"workshop_hero_count": "{count} Mods",
 	"workshop_card_yours": "Deine",
 	"workshop_card_community": "Community",
+	"workshop_card_by": "von {author}",
 	"workshop_card_kind_mod": "Mod",
 	"workshop_card_locked": "Kauf nötig"
 }

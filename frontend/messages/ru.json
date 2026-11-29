@@ -1032,6 +1032,7 @@
 	"workshop_hero_count": "Модов: {count}",
 	"workshop_card_yours": "Ваш",
 	"workshop_card_community": "Сообщество",
+	"workshop_card_by": "от {author}",
 	"workshop_card_kind_mod": "Мод",
 	"workshop_card_locked": "Нужна покупка"
 }

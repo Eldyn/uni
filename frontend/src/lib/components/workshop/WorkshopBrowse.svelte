@@ -6,6 +6,7 @@
 	import { storeNavigation } from "$stores/navigation.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 	import WorkshopBadge from "$components/workshop/WorkshopBadge.svelte";
+	import WorkshopCapsule from "$components/workshop/WorkshopCapsule.svelte";
 	import WorkshopPanel from "$components/workshop/WorkshopPanel.svelte";
 	import {
 		emptyWorkshopFilter,
@@ -14,7 +15,6 @@
 		formatWorkshopTime,
 		statusExplanationKey
 	} from "$lib/workshop/workshopFormat";
-	import { THUMB_SIZE, workshopThumb } from "$lib/workshop/workshopThumb";
 	import type {
 		WorkshopFailure,
 		WorkshopListStatus,
@@ -207,7 +207,6 @@
 	{:else}
 		<ul class="workshop-grid" aria-label={m.workshop_list_label({}, { locale })}>
 			{#each visible as mod (mod.mod_id)}
-				{@const thumb = workshopThumb(mod.mod_id)}
 				<li>
 					<button
 						type="button"
@@ -215,16 +214,8 @@
 						data-owned={mod.owned}
 						onclick={() => onopen(mod.mod_id)}
 					>
-						<span class="workshop-thumb dither-4" style="--thumb-colour: var({thumb.colour})">
-							<span
-								class="workshop-thumb-sprite"
-								style="--thumb-size: {THUMB_SIZE}"
-								aria-hidden="true"
-							>
-								{#each thumb.cells as lit, index (index)}
-									<span class="workshop-thumb-cell" class:lit></span>
-								{/each}
-							</span>
+						<span class="workshop-thumb">
+							<WorkshopCapsule modId={mod.mod_id} name={mod.name} url={mod.capsule_url} />
 							<span class="workshop-kind font-tiny">{m.workshop_card_kind_mod({}, { locale })}</span
 							>
 							{#if mod.entitlement_required}
@@ -235,7 +226,12 @@
 							{/if}
 						</span>
 						<span class="workshop-card-body">
-							<span class="workshop-row-name">{mod.mod_id}</span>
+							<span class="workshop-row-name">{mod.name}</span>
+							{#if mod.author}
+								<span class="workshop-row-author font-tiny"
+									>{m.workshop_card_by({ author: mod.author.username }, { locale })}</span
+								>
+							{/if}
 							<span class="workshop-row-badges">
 								{#if mod.owned}
 									<span class="workshop-owned pixel-bordered"
@@ -440,22 +436,9 @@
 
 	.workshop-thumb {
 		position: relative;
-		display: flex;
-		align-items: center;
-		justify-content: center;
+		display: block;
 		aspect-ratio: 16 / 9;
-		background-color: color-mix(in srgb, var(--thumb-colour) 22%, var(--table));
-	}
-
-	.workshop-thumb-sprite {
-		display: grid;
-		grid-template-columns: repeat(var(--thumb-size), 10px);
-		grid-auto-rows: 10px;
-		filter: drop-shadow(2px 2px 0 var(--pixel-shadow));
-	}
-
-	.workshop-thumb-cell.lit {
-		background: var(--thumb-colour);
+		overflow: hidden;
 	}
 
 	.workshop-kind,
@@ -502,6 +485,10 @@
 		letter-spacing: 0.04em;
 		overflow-wrap: anywhere;
 		color: var(--text-h);
+	}
+
+	.workshop-row-author {
+		opacity: 0.75;
 	}
 
 	.workshop-row-badges {
