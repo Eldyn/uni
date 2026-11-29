@@ -31,6 +31,8 @@
 #include <match/timers.hpp>
 #include <match/view/defs_builder.hpp>
 #include <match/view/view_util.hpp>
+#include <common/env.hpp>
+#include <common/tick_metrics.hpp>
 #include <transport/ibroadcaster.hpp>
 
 #include "mem_track.hpp"
@@ -57,6 +59,7 @@ constexpr const char* kDeckId = "test:classic_bombs";
 constexpr int64_t kStalledStepMs = 1000;
 constexpr int kIdleLimit = 200;
 constexpr int kWarmSteps = 50;
+constexpr int kMetricsWindowRounds = 50;
 constexpr double kBytesPerKb = 1024.0;
 
 struct Options {
@@ -313,6 +316,9 @@ int main(int argc, char** argv) {
     std::printf("lobbies=%d seats=%d mods_loaded=%zu\n", options.lobbies, options.seats, content->mods.size());
     ReportMemory("created", baseline_rss_kb, baseline_heap_kb, options.lobbies);
 
+    // INFO: UNI_TICK_METRICS=1 prints the histogram and kind line every
+    //       kMetricsWindowRounds rounds and once at the end (then resets).
+    uni::metrics::TickMetrics metrics(Env::Flag("UNI_TICK_METRICS"));
     std::vector<double> step_ns;
     bool warm_reported = false;
     int round = 0;
@@ -322,12 +328,32 @@ int main(int argc, char** argv) {
         for (auto& lobby : lobbies) {
             if (lobby->finished) continue;
             const auto started = std::chrono::steady_clock::now();
+            const uint64_t bytes_before = lobby->broadcaster.bytes;
+            // INFO: the step stands in for one turn: it fills
+            //       uni_bot_turn_us and owns the kind of its broadcasts.
+            const uni::metrics::TickMetrics::TurnScope turn(
+                metrics.Enabled() ? &metrics : nullptr, "soak_step");
             StepLobby(*lobby, options.max_steps);
             const auto elapsed = std::chrono::steady_clock::now() - started;
+            if (metrics.Enabled()) {
+                // INFO: the same step also stands in for one client action,
+                //       timed like the router wrapper, so both histograms
+                //       print a non-empty window.
+                metrics.RecordAction(
+                    "soak_step", static_cast<uint64_t>(
+                                     std::chrono::duration_cast<std::chrono::microseconds>(elapsed)
+                                         .count()));
+                metrics.RecordBroadcast(lobby->broadcaster.bytes - bytes_before);
+            }
             step_ns.push_back(std::chrono::duration<double, std::nano>(elapsed).count());
             if (lobby->finished) --active;
         }
         ++round;
+        if (metrics.Enabled() && round % kMetricsWindowRounds == 0) {
+            std::cout.rdbuf(original_log);
+            std::printf("%s\n", metrics.FormatAndResetHistograms().c_str());
+            std::cout.rdbuf(discarded_log.rdbuf());
+        }
         if (!warm_reported && round == kWarmSteps) {
             std::cout.rdbuf(original_log);
             ReportMemory("warm", baseline_rss_kb, baseline_heap_kb, options.lobbies);
@@ -336,6 +362,7 @@ int main(int argc, char** argv) {
         }
     }
     std::cout.rdbuf(original_log);
+    if (metrics.Enabled()) std::printf("%s\n", metrics.FormatAndResetHistograms().c_str());
     ReportMemory("finished", baseline_rss_kb, baseline_heap_kb, options.lobbies);
 
     std::size_t engine_events = 0;
