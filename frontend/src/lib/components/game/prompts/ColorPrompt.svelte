@@ -36,8 +36,6 @@
 					aria-label={color}
 					disabled={storeGame.isActionPending}
 					onclick={() => {
-						// PLACEHOLDER-SFX: sfx.color.confirm, confirmation blip when the
-						// player picks a wild-card colour; a human may want per-colour pitch.
 						storeAudio.playSfx("sfx.color.confirm");
 						storeGame.respondToPrompt(prompt.prompt_id, color);
 					}}
