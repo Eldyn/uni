@@ -55,6 +55,12 @@ private:
     void HandleFriendResponse(WsContext ctx, const nlohmann::json& message);
 
     /**
+     * @brief Handles a `remove_friend` action: deletes the accepted friendship
+     * in both directions and sends each side a fresh `friend_list`.
+     */
+    void HandleRemoveFriend(WsContext ctx, const nlohmann::json& message);
+
+    /**
      * @brief Handles a `friend_list_request` action, returning the caller's
      * friends, incoming requests, and outgoing requests.
      */

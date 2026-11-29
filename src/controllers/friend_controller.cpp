@@ -42,6 +42,11 @@ FriendController::FriendController(IActionRouter& router, IBroadcaster& broadcas
         return true;
     });
 
+    action_router_.On(ws::ClientAction::kRemoveFriend, [this](WsContext ctx, const json& msg) {
+        HandleRemoveFriend(ctx, msg);
+        return true;
+    });
+
     action_router_.On(ws::ClientAction::kFriendListRequest,
                       [this](WsContext ctx, const json& msg) {
         HandleFriendListRequest(ctx, msg);
@@ -99,6 +104,32 @@ void FriendController::HandleFriendResponse(WsContext ctx, const json& message) 
 
     auto result = friend_service_.RespondToRequest(username, payload_res->username,
                                                     payload_res->accept);
+    if (!result) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code, ToErrorCode(result.error().code),
+                               request_id, result.error().message);
+        return;
+    }
+
+    broadcaster_.SendSuccess(ctx.socket, ctx.op_code, request_id);
+    SendFriendListTo(username);
+    SendFriendListTo(payload_res->username);
+}
+
+void FriendController::HandleRemoveFriend(WsContext ctx, const json& message) {
+    const std::string request_id = ws::GetOr<std::string>(message, "request_id", "");
+    const std::string& username = ctx.socket_data->username;
+
+    auto payload_res = ws::ParsePayload<ws::RemoveFriendPayload>(message);
+    if (!payload_res) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code, contract::ErrorCode::kInvalidPayload,
+                               request_id, payload_res.error().message);
+        return;
+    }
+
+    // INFO: RemoveFriend only deletes an accepted row in either direction, so
+    //       a pending request or a stranger answers kNotFound and the other
+    //       user hears nothing.
+    auto result = friend_service_.RemoveFriend(username, payload_res->username);
     if (!result) {
         broadcaster_.SendError(ctx.socket, ctx.op_code, ToErrorCode(result.error().code),
                                request_id, result.error().message);

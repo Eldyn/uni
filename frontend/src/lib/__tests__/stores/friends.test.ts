@@ -35,7 +35,8 @@ vi.mock("$lib/stores/ws.svelte", () => ({
 		ChatHistoryRequest: "chat_history_request",
 		FriendRequest: "friend_request",
 		FriendResponse: "friend_response",
-		FriendListRequest: "friend_list_request"
+		FriendListRequest: "friend_list_request",
+		RemoveFriend: "remove_friend"
 	},
 	ServerAction: {
 		ChatMessage: "chat_message",
@@ -139,6 +140,25 @@ describe("chatStore: friend_request / friend_response", () => {
 	it("respondToRequest toasts on rejection", async () => {
 		mockEmitAndWait.mockResolvedValue(errorResponse("That friend request no longer exists"));
 		await chatStore.respondToRequest("Suki", false);
+		expect(storeToast.items).toHaveLength(1);
+	});
+});
+
+describe("chatStore: remove_friend", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		storeToast.items = [];
+	});
+
+	it("removeFriend emits remove_friend with the username", async () => {
+		mockEmitAndWait.mockResolvedValue(okResponse());
+		await chatStore.removeFriend("Suki");
+		expect(mockEmitAndWait).toHaveBeenCalledWith("remove_friend", { username: "Suki" });
+	});
+
+	it("removeFriend toasts on rejection", async () => {
+		mockEmitAndWait.mockResolvedValue(errorResponse("That friend request no longer exists"));
+		await chatStore.removeFriend("Suki");
 		expect(storeToast.items).toHaveLength(1);
 	});
 });

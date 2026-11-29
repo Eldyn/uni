@@ -2,6 +2,7 @@
 	import { chatStore, type ChatFriendStatus } from "$stores/chat.svelte";
 	import { storeAuth } from "$stores/auth.svelte";
 	import { storeNavigation } from "$stores/navigation.svelte";
+	import { storePlayerProfile } from "$stores/playerProfile.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 
@@ -106,17 +107,31 @@
 		{/if}
 
 		{#each chatStore.friends as friend (friend.username)}
-			<button
-				class="flex w-full items-center gap-2 px-2 py-2 text-left transition hover:bg-surface"
-				onclick={() => pickFriend(friend.username)}
-			>
-				<span
-					class="h-2 w-2 shrink-0 {STATUS_DOT[friend.status]}"
-					title={statusLabel(friend.status)}
-				></span>
-				<span class="sr-only">{statusLabel(friend.status)}</span>
-				<span class="font-tiny text-sm" style="color: {friend.color};">{friend.username}</span>
-			</button>
+			<div class="flex w-full items-center transition hover:bg-surface">
+				<button
+					class="flex min-w-0 flex-1 items-center gap-2 px-2 py-2 text-left"
+					onclick={() => pickFriend(friend.username)}
+				>
+					<span
+						class="h-2 w-2 shrink-0 {STATUS_DOT[friend.status]}"
+						title={statusLabel(friend.status)}
+					></span>
+					<span class="sr-only">{statusLabel(friend.status)}</span>
+					<span class="truncate font-tiny text-sm" style="color: {friend.color};"
+						>{friend.username}</span
+					>
+				</button>
+				<button
+					class="shrink-0 px-2 py-2 font-pixel text-[10px] uppercase text-text/70 hover:text-text-h"
+					aria-label={m.player_profile_open(
+						{ username: friend.username },
+						{ locale: storeI18n.locale }
+					)}
+					onclick={() => storePlayerProfile.open(friend.username)}
+				>
+					<i class="pia pixelart-icons-font-user" aria-hidden="true"></i>
+				</button>
+			</div>
 		{/each}
 	</div>
 {/if}
