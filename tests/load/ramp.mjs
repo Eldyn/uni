@@ -1499,7 +1499,7 @@ class MatchWorker {
             this.finished += 1;
             this.run.finished += 1;
             this.rec.write({
-                type: "match_end",
+                type: "match_over",
                 stage_index: this.run.stageIndex,
                 match_index: this.index + 1,
                 match_number: this.finished,
