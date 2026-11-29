@@ -109,7 +109,7 @@ TickFixture* Fixture() {
 }
 
 /**
- * @brief One tick end to end: one base, one template dump, 16 seat writes.
+ * One tick end to end: one base, one template dump, 16 seat writes.
  *
  * This is the honest A/B figure against the old binary: both time the whole
  * per-tick snapshot path (base + per-seat values + serialisation).
@@ -194,7 +194,7 @@ Sample BenchTickSnapshotBuild() {
 }
 
 /**
- * @brief Split probe of the join half: one template build plus 16 joins.
+ * Split probe of the join half: one template build plus 16 joins.
  *
  * Not the old `tick_snapshot_dump_16` metric: the old probe timed 16 dumps of
  * prebuilt documents, while this one also builds the template (mark, dump and

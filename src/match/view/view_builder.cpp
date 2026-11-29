@@ -1393,7 +1393,7 @@ namespace {
 std::atomic<std::uint64_t> g_splice_fallbacks{0};
 
 /**
- * @brief Appends values to a string exactly as `json::dump()` writes them.
+ * Appends values to a string exactly as `json::dump()` writes them.
  *
  * One serializer serves every slot of a seat: building one per value costs
  * more than the short values it writes.
@@ -1654,17 +1654,8 @@ void ViewBuilder::WriteSeatSnapshot(const SnapshotTemplate& snapshot_template,
                                     const Viewer& viewer, const EventSink& sink,
                                     const SnapshotOptions& options,
                                     std::string& out) const {
-    const TemplateImpl& impl = *snapshot_template.impl;
-    if (!impl.splittable) {
-        out.clear();
-        g_splice_fallbacks.fetch_add(1, std::memory_order_relaxed);
-        json document = impl.base->document;
-        FillSeat(document, *impl.base, viewer, sink, options);
-        out = document.dump();
-        return;
-    }
     const SeatValues values =
-        ComputeSeatValues(*impl.base, viewer, sink, options);
+        ComputeSeatValues(*snapshot_template.impl->base, viewer, sink, options);
     WriteSeatValues(snapshot_template, values, viewer, sink, options, out);
 }
 
