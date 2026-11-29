@@ -595,6 +595,12 @@ std::optional<nlohmann::json> ProjectPublicEvent(
             {"color", body.value("color", std::string())},
             {"previous_color", body.value("previous_color", std::string())}};
     }
+    if (type == "play_denied") {
+        // INFO: `player` is a username string, as `play_rejected` emits it.
+        return nlohmann::json{
+            {"player", ResolvePlayer(match, body.value("player", json()))},
+            {"reason_id", body.value("reason_id", std::string())}};
+    }
     if (type == "restriction_added") {
         return nlohmann::json{
             {"restriction_id", body.value("restriction_id", std::string())},

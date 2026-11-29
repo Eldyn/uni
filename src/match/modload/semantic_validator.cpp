@@ -795,14 +795,15 @@ const std::unordered_map<std::string, std::string>& ModifierMergeModes() {
 }
 
 /* INFO: the `match_event` wire types a presentation trigger may key on. The
- *       six core types mirror `frontend/src/lib/stores/matchEventMap.ts`; the
- *       seventh, `play_rejected`, is a real server-emitted match event
+ *       six core types mirror `frontend/src/lib/stores/matchEventMap.ts`;
+ *       `play_rejected` and `play_denied` are real server-emitted match events
  *       (`match_instance.cpp`, asyncapi `x-packet-types`) so the shipped lsd
- *       sample can install on it. */
+ *       sample can install on the private one and a mod can trigger on the
+ *       public one. */
 const std::set<std::string>& KnownMatchEventTypes() {
     static const std::set<std::string> k{
         "card_played", "auto_played", "cards_drawn", "reshuffle",
-        "turn_advance", "status_applied", "play_rejected"};
+        "turn_advance", "status_applied", "play_rejected", "play_denied"};
     return k;
 }
 
@@ -828,7 +829,8 @@ const std::set<std::string>& EventWhereFields(const std::string& type) {
         {"status_applied",
          {"target", "status_kind", "magnitude", "duration_unit",
           "instance_id"}},
-        {"play_rejected", {"player", "reason_id"}}};
+        {"play_rejected", {"player", "reason_id"}},
+        {"play_denied", {"player", "reason_id"}}};
     auto it = k.find(type);
     return it == k.end() ? NoWhereFields() : it->second;
 }

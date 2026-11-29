@@ -280,6 +280,70 @@ TEST_CASE("engine core: unowned card is rejected by must_own_card") {
     CHECK_FALSE(engine->IsMatchOver());
 }
 
+TEST_CASE("engine core: a bluffing +4 denial emits a public play_denied") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    content.classic.mods = {"uni", "no_bluffing"};
+    std::unique_ptr<MatchInstance> engine = MakeEngine(content, 2, 7, 42);
+
+    const std::vector<ecs::Entity> fours =
+        CardsByKind(*engine, "uni:wild_draw4");
+    REQUIRE_FALSE(fours.empty());
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+
+    // INFO: no_bluffing denies the +4 only while the seat holds a card of the
+    //       active colour. Take that card off the draw pile and set the
+    //       active type to its colour.
+    ecs::PileContents* draw =
+        engine->Store().Get<ecs::PileContents>(engine->Registries().draw_pile);
+    REQUIRE(draw != nullptr);
+    std::optional<ecs::Entity> colored;
+    std::string active;
+    for (ecs::Entity card : draw->cards) {
+        const ecs::FaceSpec* face = engine->Store().Get<ecs::FaceSpec>(card);
+        if (face == nullptr || face->color.empty() || face->color == "white") {
+            continue;
+        }
+        colored = card;
+        active = face->color;
+        break;
+    }
+    REQUIRE(colored.has_value());
+    ForceHand(*engine, player0, {fours.front(), *colored});
+    ecs::ActiveTypeReq* req = engine->Store().Get<ecs::ActiveTypeReq>(
+        engine->Assembly().registries.match);
+    REQUIRE(req != nullptr);
+    req->type = active;
+
+    CHECK_FALSE(engine->PlayCard("player0", fours.front()));
+
+    const nlohmann::json* denied = FindEvent(*engine, "play_denied");
+    REQUIRE(denied != nullptr);
+    CHECK((*denied)["payload"]["player"] == "player0");
+    CHECK((*denied)["payload"]["reason_id"] == "no_bluffing:drawn_four");
+    // INFO: the seat-private rejection stays, so a presentation trigger on it
+    //       keeps working next to the public line.
+    const nlohmann::json* rejected = FindEvent(*engine, "play_rejected");
+    REQUIRE(rejected != nullptr);
+    CHECK((*rejected)["payload"]["reason_id"] == "no_bluffing:drawn_four");
+}
+
+TEST_CASE("engine core: a legal play emits no play_denied") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    std::unique_ptr<MatchInstance> engine = MakeEngine(content, 4, 7, 42);
+
+    const std::vector<ecs::Entity> wilds = CardsByKind(*engine, "uni:wild");
+    REQUIRE_FALSE(wilds.empty());
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    ForceHand(*engine, player0, {wilds.front()});
+
+    // INFO: a wild passes every deny entry, so the play goes through and only
+    //       the colour prompt remains open.
+    CHECK(engine->PlayCard("player0", wilds.front()));
+    CHECK(FindEvent(*engine, "play_denied") == nullptr);
+}
+
 TEST_CASE("engine core: draw grows the hand and shrinks the draw pile") {
     Content content;
     REQUIRE(LoadContent(content));

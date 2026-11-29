@@ -1,6 +1,7 @@
 import { getContext, setContext, untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import type { Card, CardType } from "$stores/game.svelte";
+import { HandFocusTicker } from "$lib/audio/handFocusTick";
 import { appendDiscard, DISCARD_CAP, paintTopWild, type DiscardEntry } from "./layout/discardPile";
 
 /** A local play committed by dropping a dragged card on the discard pile. The
@@ -93,6 +94,11 @@ export class CardBus {
 	setHandScrollRequest(scrollEm: number): void {
 		this.handScrollRequest = scrollEm;
 	}
+
+	/** The local hand's own focus cue, shared by the 3D row (pointer, wheel,
+	 *  drag-scroll) and the keyboard hand controls so one card change plays
+	 *  one tick. Fresh per board, so a new match never inherits a focus. */
+	handFocus = new HandFocusTicker();
 
 	/** Card id currently stopped at the flip on the draw pile awaiting player's PlayDrawn input. */
 	pendingLocalPlayDrawnId = $state<number | null>(null);

@@ -77,6 +77,7 @@ channels:
           - $ref: "#/components/messages/FriendRequest"
           - $ref: "#/components/messages/FriendResponse"
           - $ref: "#/components/messages/FriendListRequest"
+          - $ref: "#/components/messages/RemoveFriend"
           - $ref: "#/components/messages/MetadataRequest"
           - $ref: "#/components/messages/UserUpdatePrivacy"
           - $ref: "#/components/messages/SpectatorView"
@@ -103,6 +104,7 @@ components:
     defs: DefsPayload
     card_played: CardPlayedPayload
     play_rejected: PlayRejectedPayload
+    play_denied: PlayDeniedPayload
     cards_drawn: CardsDrawnPayload
     drawn_card_kept: DrawnCardKeptPayload
     reshuffle: ReshufflePayload
@@ -865,6 +867,17 @@ components:
       payload:
         $ref: "#/components/schemas/FriendResponsePayload"
 
+    RemoveFriend:
+      name: remove_friend
+      title: Remove a Friend
+      description: >
+        Deletes an accepted friendship in both directions. Answers
+        `friend_request_not_found` when the two users are not friends, so a
+        repeated call changes nothing. The removed user receives only a fresh
+        `friend_list`.
+      payload:
+        $ref: "#/components/schemas/RemoveFriendPayload"
+
     FriendListRequest:
       name: friend_list_request
       title: Request Current Friends List
@@ -1346,6 +1359,14 @@ components:
           $ref: "#/components/schemas/Username"
         accept:
           type: boolean
+
+    RemoveFriendPayload:
+      type: object
+      required:
+        - username
+      properties:
+        username:
+          $ref: "#/components/schemas/Username"
 
     AnimationSequence:
       type: object
@@ -2327,6 +2348,25 @@ components:
             the packet.
         reason_id:
           type: string
+
+    PlayDeniedPayload:
+      type: object
+      x-packet-version: "1"
+      required: [player, reason_id]
+      properties:
+        player:
+          $ref: "#/components/schemas/PlayerRef"
+          description: >
+            The seat whose play the engine denied. Every seat and every
+            spectator receives the packet: this is the public play-log line,
+            while `play_rejected` stays with the acting seat alone.
+        reason_id:
+          type: string
+          description: >
+            The restriction entry id that denied the play, or
+            `force_play:forced_play` for a play of another card while the
+            play-or-keep choice holds a drawn card. A mod binds the reasons it
+            writes a line for; any other reason posts no line.
 
     CardsDrawnPayload:
       type: object

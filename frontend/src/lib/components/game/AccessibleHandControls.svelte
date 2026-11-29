@@ -23,6 +23,7 @@
 	import { storeGame, type Card, type CardValue } from "$stores/game.svelte";
 	import type { CardBus } from "./card-bus.svelte";
 	import { computeHandLine, centerSlotIndex } from "./layout/handLine";
+	import { HandFocusTicker } from "$lib/audio/handFocusTick";
 	import { storeModal } from "$stores/modal.svelte";
 	import { storeRenderSettings } from "$stores/renderSettings.svelte";
 
@@ -74,6 +75,22 @@
 	});
 	let buttonEls: (HTMLButtonElement | null)[] = $state([]);
 
+	// Every focus move goes out through here so the hand's own cue plays from
+	// the same ticker the 3D row uses. A standalone mount (no bus) still ticks.
+	const ownFocusTicker = new HandFocusTicker();
+
+	function changeFocus(cardId: number | null): void {
+		onFocusChange(cardId);
+		(bus?.handFocus ?? ownFocusTicker).observe(cardId);
+	}
+
+	// Focus can arrive with the board (a click that syncs the cursor, a
+	// restored hand): take it as the baseline silently, so mounting and the
+	// first card never click and the next arrow key does.
+	$effect(() => {
+		(bus?.handFocus ?? ownFocusTicker).seed(focusedId);
+	});
+
 	// The owner's live held draw, so the accessible path can offer the same
 	// Play/Keep choice the pointer hit target (HeldDrawCard) does. Null for
 	// every other viewer and once the decision resolves.
@@ -104,7 +121,7 @@
 		if (hand.length === 0) return;
 		const clamped = Math.max(0, Math.min(hand.length - 1, target));
 		const card = hand[clamped];
-		onFocusChange(card.id);
+		changeFocus(card.id);
 		buttonEls[clamped]?.focus({ preventScroll: true });
 
 		if (storeRenderSettings.autoScrollOnEdgeCreep && bus && bus.localHandSnapshot) {
@@ -269,8 +286,8 @@
 						aria-label={`${selectedId === card.id ? "Confirm" : "Play"} ${describeCard(card)}`}
 						onclick={() => confirmOrSelect(card)}
 						onkeydown={(event) => onButtonKeydown(event, card)}
-						onfocus={() => onFocusChange(card.id)}
-						onblur={() => onFocusChange(null)}
+						onfocus={() => changeFocus(card.id)}
+						onblur={() => changeFocus(null)}
 					>
 						{selectedId === card.id ? "Confirm" : "Play"}
 						{describeCard(card)}

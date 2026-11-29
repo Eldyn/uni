@@ -1,8 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/svelte";
+import { tick } from "svelte";
 
 import AccessibleHandControls from "$components/game/AccessibleHandControls.svelte";
 import { CardBus } from "$components/game/card-bus.svelte";
+import { SfxPlayer } from "$lib/audio/sfxPlayer";
+import { storeAudio } from "$stores/audio.svelte";
 import { storeGame, type Card } from "$stores/game.svelte";
 import { storeAuth } from "$stores/auth.svelte";
 import { storeModal } from "$stores/modal.svelte";
@@ -345,5 +348,62 @@ describe("AccessibleHandControls", () => {
 
 		expect(screen.queryByRole("button", { name: "Keep drawn card" })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Play drawn card" })).not.toBeInTheDocument();
+	});
+
+	it("plays the hand focus tick once when an arrow key moves to a new card", async () => {
+		const playSfx = vi.spyOn(storeAudio, "playSfx").mockImplementation(() => {});
+		renderControls({ focusedId: 1 });
+
+		await fireEvent.keyDown(window, { key: "ArrowRight" });
+
+		expect(playSfx).toHaveBeenCalledTimes(1);
+		expect(playSfx).toHaveBeenCalledWith("sfx.ui.tick");
+	});
+
+	it("plays nothing when the arrow key cannot move off the current card", async () => {
+		const playSfx = vi.spyOn(storeAudio, "playSfx").mockImplementation(() => {});
+		renderControls({ focusedId: 2 });
+
+		await fireEvent.keyDown(window, { key: "ArrowRight" });
+		await fireEvent.keyDown(window, { key: "ArrowRight" });
+
+		expect(playSfx).not.toHaveBeenCalled();
+	});
+
+	it("plays nothing on the first focus or on mount", async () => {
+		const playSfx = vi.spyOn(storeAudio, "playSfx").mockImplementation(() => {});
+		renderControls({ focusedId: null });
+
+		await fireEvent.keyDown(window, { key: "ArrowRight" });
+
+		expect(playSfx).not.toHaveBeenCalled();
+	});
+
+	it("plays nothing when a state update reorders the hand", async () => {
+		const playSfx = vi.spyOn(storeAudio, "playSfx").mockImplementation(() => {});
+		const bus = new CardBus();
+		storeGame.state!.players[0].hand = [card(1), card(2), card(3)];
+		storeGame.state!.players[0].card_count = 3;
+		bus.setLocalHandSnapshot({ orderIds: [1, 2, 3], scrollEm: 0, maxHalfSpanEm: 0 });
+		renderControls({ focusedId: 2, bus });
+
+		bus.setLocalHandSnapshot({ orderIds: [3, 2, 1], scrollEm: 0, maxHalfSpanEm: 0 });
+		await tick();
+
+		expect(playSfx).not.toHaveBeenCalled();
+	});
+
+	it("plays nothing when the player has muted the sfx volume", async () => {
+		const started = vi.spyOn(SfxPlayer.prototype, "playSfx").mockImplementation(() => true);
+		storeAudio.setSfxVolume(0);
+		try {
+			renderControls({ focusedId: 1 });
+
+			await fireEvent.keyDown(window, { key: "ArrowRight" });
+
+			expect(started).not.toHaveBeenCalled();
+		} finally {
+			storeAudio.setSfxVolume(0.8);
+		}
 	});
 });

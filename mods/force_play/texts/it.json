@@ -1,4 +1,6 @@
 {
   "force_play:forced_1": "{name} deve giocare la carta pescata.",
-  "force_play:forced_2": "{name} è costretto a giocarla."
+  "force_play:forced_2": "{name} è costretto a giocarla.",
+  "force_play:denied_1": "{name} deve giocare la carta pescata: nessun'altra carta può scendere.",
+  "force_play:denied_2": "Non quella. {name} deve giocare la carta pescata."
 }

@@ -343,7 +343,15 @@ bool MatchInstance::PlayCard(const std::string& username, ecs::Entity card) {
     //       colour prompt (a pending prompt refuses further plays).
     if (awaiting_play_drawn_.has_value()) {
         if (!(awaiting_play_drawn_->player == *player)) return false;
-        if (!(awaiting_play_drawn_->card == card)) return false;
+        if (!(awaiting_play_drawn_->card == card)) {
+            // INFO: while the play-or-keep choice holds the turn, the holder
+            //       may only play the drawn card. The refusal is the
+            //       force_play denial, so it carries that reason to the log.
+            Emit("play_denied",
+                 json{{"player", username},
+                      {"reason_id", "force_play:forced_play"}});
+            return false;
+        }
         awaiting_play_drawn_.reset();
     }
 
@@ -371,6 +379,10 @@ bool MatchInstance::PlayCard(const std::string& username, ecs::Entity card) {
     const modload::PlayDecision decision = CheckPlayRestrictions(attempt);
     if (!decision.allowed) {
         Emit("play_rejected",
+             json{{"player", username}, {"reason_id", decision.reason_id}});
+        // INFO: the private rejection reaches the acting seat only, so the
+        //       play log needs the public event that names the same reason.
+        Emit("play_denied",
              json{{"player", username}, {"reason_id", decision.reason_id}});
         return false;
     }
@@ -1980,10 +1992,24 @@ bool MatchInstance::PassWindow(const std::string& username) {
     response.pass = true;
     response.arrival_seq = pending_window_->next_arrival++;
     window->responses.push_back(response);
+    // INFO: a pass answers the member window that named the seat, not the
+    //       group leader, so `window_kind` names that member's kind.
+    const std::string* pass_kind = &window->kind;
+    for (std::size_t member = 0; member < pending_window_->MemberCount();
+         ++member) {
+        const resolver::WindowRequest& request =
+            pending_window_->Member(member).request;
+        if (std::find(request.responders.begin(), request.responders.end(),
+                      *player)
+            != request.responders.end()) {
+            pass_kind = &request.kind;
+            break;
+        }
+    }
     Emit("window_responded", json{{"window", window->window_id},
                                  {"player", username},
                                  {"pass", true},
-                                 {"window_kind", window->kind},
+                                 {"window_kind", *pass_kind},
                                  {"outcome", "pass"}});
 
     if (held || timers_.Window().AllResponded(*window)) {
