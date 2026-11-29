@@ -355,6 +355,13 @@ struct Lobby {
     ~Lobby();
 
     /**
+     * @brief Raises settings.max_players so it never drops below the seated
+     * members, then never exceeds the contract ceiling.
+     * Call after a host edit so a seat count can never evict a seated member.
+     */
+    void ClampSeatCountToMembers();
+
+    /**
      * @brief Lowers settings.bot_count so humans plus bots fit within
      * settings.max_players, always leaving at least one human seat.
      * Call after max_players changes so the setting never exceeds capacity.

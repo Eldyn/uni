@@ -32,6 +32,7 @@ const ERROR_TEXT: Record<string, () => string> = {
 	[ErrorCode.LobbyFull]: () => m.error_lobby_full({}, { locale: storeI18n.locale }),
 	[ErrorCode.LobbyExpired]: () => m.error_lobby_expired({}, { locale: storeI18n.locale }),
 	[ErrorCode.NotHost]: () => m.error_not_host({}, { locale: storeI18n.locale }),
+	[ErrorCode.SignInRequired]: () => m.error_sign_in_required({}, { locale: storeI18n.locale }),
 	[ErrorCode.NotEnoughPlayers]: () => m.error_not_enough_players({}, { locale: storeI18n.locale }),
 	// The lobby panel shows the hint inline, so no toast.
 	[ErrorCode.RuleNotOwned]: () => "",

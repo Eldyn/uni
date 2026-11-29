@@ -491,10 +491,6 @@ json select_deck_msg(int deck_id, const std::string& req = "req-deck") {
             {"deck_id", deck_id}};
 }
 
-json clear_deck_msg(const std::string& req = "req-clear") {
-    return {{"action", ws::ClientAction::kLobbyClearDeck}, {"request_id", req}};
-}
-
 json save_deck_msg(const std::string& name, const std::string& req = "req-save") {
     return {{"action", ws::ClientAction::kLobbySaveDeck},
             {"request_id", req},
@@ -3910,10 +3906,11 @@ TEST_CASE("select: a change that leaves the deck alone keeps the saved id") {
     CHECK(lp->settings.saved_deck_uid == *created);
 }
 
-TEST_CASE("select: only the host may select or clear a deck") {
+TEST_CASE("select: only the host may select a deck") {
     CleanupSavedDecks();
     DeckLobbyFixture f{ProjectModsRoot()};
     const int alice_id = EnsureLobbyUser("alice");
+    EnsureLobbyUser("bob");
     auto created = f.f.decks.Create(alice_id, SavedLobbyDeck("Saved"));
     REQUIRE(created.has_value());
 
@@ -3923,15 +3920,38 @@ TEST_CASE("select: only the host may select or clear a deck") {
     f.f.router.Dispatch(f.f.bctx(), select_deck_msg(*created, "req-bob-select"));
     CHECK(LastFrame(f.f, f.f.bob_sock).value("code", "") == "not_host");
 
-    f.f.router.Dispatch(f.f.bctx(), clear_deck_msg("req-bob-clear"));
-    CHECK(LastFrame(f.f, f.f.bob_sock).value("code", "") == "not_host");
+    Lobby* lp = f.f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    CHECK_FALSE(lp->settings.saved_deck_uid.has_value());
+}
+
+TEST_CASE("deck: a signed-out caller is told to sign in") {
+    CleanupSavedDecks();
+    DeckLobbyFixture f{ProjectModsRoot()};
+    // INFO: a name with no users row is signed out, so every deck op must
+    //       refuse with the sign-in code instead of a generic invalid_payload.
+    f.f.alice_sd.username = "signed_out_player";
+    const std::string code = f.f.alice_creates();
+
+    f.f.router.Dispatch(f.f.actx(), select_deck_msg(1, "req-guest-select"));
+    CHECK(LastFrame(f.f, f.f.alice_sock).value("code", "") == "sign_in_required");
+
+    f.f.router.Dispatch(
+        f.f.actx(),
+        apply_deck_msg("uni:classic", {"uni"},
+                       json{{"cards", json::object()}, {"settings", json::object()}},
+                       "req-guest-apply"));
+    CHECK(LastFrame(f.f, f.f.alice_sock).value("code", "") == "sign_in_required");
+
+    f.f.router.Dispatch(f.f.actx(), save_deck_msg("Guest deck", "req-guest-save"));
+    CHECK(LastFrame(f.f, f.f.alice_sock).value("code", "") == "sign_in_required");
 
     Lobby* lp = f.f.lobby.GetLobbyByCode(code);
     REQUIRE(lp);
     CHECK_FALSE(lp->settings.saved_deck_uid.has_value());
 }
 
-TEST_CASE("clear: the host returns to freestyle and drops the saved id") {
+TEST_CASE("deck: a running match locks select, apply and save") {
     CleanupSavedDecks();
     DeckLobbyFixture f{ProjectModsRoot()};
     const int alice_id = EnsureLobbyUser("alice");
@@ -3939,25 +3959,127 @@ TEST_CASE("clear: the host returns to freestyle and drops the saved id") {
     REQUIRE(created.has_value());
 
     const std::string code = f.f.alice_creates();
-    f.f.router.Dispatch(f.f.actx(), select_deck_msg(*created));
-    f.f.bus.Clear();
-    f.f.router.Dispatch(
-        f.f.actx(),
-        json{{"action", ws::ClientAction::kLobbyClearDeck},
-             {"request_id", "req-clear-dev"}});
-
+    f.f.bob_joins(code);
+    f.f.router.Dispatch(f.f.actx(), toggle_ready_msg());
+    f.f.router.Dispatch(f.f.bctx(), toggle_ready_msg());
+    f.f.router.Dispatch(f.f.actx(), start_msg());
     Lobby* lp = f.f.lobby.GetLobbyByCode(code);
     REQUIRE(lp);
-    // INFO: clearing to freestyle is the dev-only state, as with deck_id "".
-    if (match::modload::IsDevContentAllowed()) {
-        CHECK(LastFrame(f.f, f.f.alice_sock).value("action", "") == "success");
-        CHECK(lp->settings.deck.empty());
-        CHECK_FALSE(lp->settings.saved_deck_uid.has_value());
-    } else {
-        CHECK(LastFrame(f.f, f.f.alice_sock).value("code", "")
-              == "invalid_payload");
-        CHECK(lp->settings.saved_deck_uid == *created);
-    }
+    REQUIRE(lp->session != nullptr);
+
+    f.f.router.Dispatch(f.f.actx(), select_deck_msg(*created, "req-locked-select"));
+    CHECK(LastFrame(f.f, f.f.alice_sock).value("code", "") == "match_already_started");
+
+    f.f.router.Dispatch(
+        f.f.actx(),
+        apply_deck_msg("uni:classic", {"uni"},
+                       json{{"cards", json::object()}, {"settings", json::object()}},
+                       "req-locked-apply"));
+    CHECK(LastFrame(f.f, f.f.alice_sock).value("code", "") == "match_already_started");
+
+    f.f.router.Dispatch(f.f.actx(), save_deck_msg("Locked deck", "req-locked-save"));
+    CHECK(LastFrame(f.f, f.f.alice_sock).value("code", "") == "match_already_started");
+}
+
+TEST_CASE("settings: a running match locks every settings edit") {
+    LobbyFixture f{ProjectModsRoot()};
+    const std::string code = f.alice_creates();
+    f.bob_joins(code);
+    f.router.Dispatch(f.actx(), toggle_ready_msg());
+    f.router.Dispatch(f.bctx(), toggle_ready_msg());
+    f.router.Dispatch(f.actx(), start_msg());
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    REQUIRE(lp->session != nullptr);
+    const int turn_before = lp->settings.turn_time_limit_ms;
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-locked-settings"},
+             {"turn_time_limit_ms", 30'000}});
+    CHECK(LastFrame(f, f.alice_sock).value("code", "") == "match_already_started");
+    CHECK_EQ(lp->settings.turn_time_limit_ms, turn_before);
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-locked-bots"},
+             {"bot_count", 2}});
+    CHECK(LastFrame(f, f.alice_sock).value("code", "") == "match_already_started");
+}
+
+TEST_CASE("seats: the clamp never drops below the member count") {
+    LobbyFixture f;
+    const std::string code = f.alice_creates();
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-bots"},
+             {"bot_count", 2}});
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    REQUIRE(lp->members.size() == 3);
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-seats-low"},
+             {"max_players", 2}});
+
+    CHECK(LastFrame(f, f.alice_sock).value("action", "") == "success");
+    CHECK_EQ(lp->settings.max_players, 3);
+}
+
+TEST_CASE("seats: the clamp caps the seats at sixteen") {
+    LobbyFixture f;
+    const std::string code = f.alice_creates();
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-seats-high"},
+             {"max_players", 40}});
+
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    CHECK(LastFrame(f, f.alice_sock).value("action", "") == "success");
+    CHECK_EQ(lp->settings.max_players, 16);
+}
+
+TEST_CASE("bots: one human leaves fifteen bot seats") {
+    LobbyFixture f;
+    const std::string code = f.alice_creates();
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-one-human"},
+             {"max_players", 16},
+             {"bot_count", 40}});
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    CHECK(LastFrame(f, f.alice_sock).value("action", "") == "success");
+    CHECK_EQ(lp->settings.bot_count, 15);
+    CHECK_EQ(lp->members.size(), 16);
+}
+
+TEST_CASE("bots: two humans cap the bots at fourteen and the total at sixteen") {
+    LobbyFixture f;
+    const std::string code = f.alice_creates();
+    f.bob_joins(code);
+
+    f.router.Dispatch(
+        f.actx(),
+        json{{"action", ws::ClientAction::kLobbyUpdateSettings},
+             {"request_id", "req-two-humans"},
+             {"max_players", 16},
+             {"bot_count", 40}});
+    Lobby* lp = f.lobby.GetLobbyByCode(code);
+    REQUIRE(lp);
+    CHECK(LastFrame(f, f.alice_sock).value("action", "") == "success");
+    CHECK_EQ(lp->settings.bot_count, 14);
+    CHECK_EQ(lp->members.size(), 16);
 }
 
 TEST_CASE("save: any member saves the configuration as a copy") {

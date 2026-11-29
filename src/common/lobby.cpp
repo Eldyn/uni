@@ -229,6 +229,13 @@ void Lobby::SyncBots(std::mt19937& rng) {
     }
 }
 
+void Lobby::ClampSeatCountToMembers() {
+    const int member_count = static_cast<int>(members.size());
+    settings.max_players =
+        std::clamp(settings.max_players, std::max(2, member_count),
+                   contract::kMaxLobbyMembers);
+}
+
 void Lobby::ClampBotCountToCapacity() {
     const int human_count = static_cast<int>(
         std::count_if(members.begin(), members.end(),

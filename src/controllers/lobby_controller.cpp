@@ -361,12 +361,6 @@ LobbyController::LobbyController(IActionRouter& router, IBroadcaster& broadcast,
         return true;
     });
 
-    action_router_.On(ws::ClientAction::kLobbyClearDeck,
-                      [this](WsContext ctx, const json& msg) {
-        HandleClearDeck(ctx, msg);
-        return true;
-    });
-
     action_router_.On(ws::ClientAction::kLobbySaveDeck,
                       [this](WsContext ctx, const json& msg) {
         HandleSaveDeck(ctx, msg);
@@ -2490,12 +2484,11 @@ void LobbyController::HandleUpdateSettings(WsContext ctx, const json& message) {
         }
     }
 
-    if (lobby.session != nullptr &&
-        (lobby.settings.creative != new_settings.creative ||
-         lobby.settings.scene != new_settings.scene)) {
-        // WARN: creative lock drops late flips after session starts.
+    if (lobby.session != nullptr) {
+        // INFO: the deck, the seats, the bots and the rules are all frozen
+        //       once the match starts, so no late edit can desync clients.
         broadcaster_.SendError(ctx.socket, ctx.op_code, contract::ErrorCode::kMatchAlreadyStarted,
-                               request_id, "creative is locked after start");
+                               request_id);
         return;
     }
 
@@ -2509,6 +2502,7 @@ void LobbyController::HandleUpdateSettings(WsContext ctx, const json& message) {
     lobby.settings = std::move(new_settings);
     if (new_name) lobby.name = std::move(*new_name);
 
+    lobby.ClampSeatCountToMembers();
     lobby.ClampBotCountToCapacity();
     if (old_bot_count != lobby.settings.bot_count ||
         old_max_players != lobby.settings.max_players) {
@@ -2533,8 +2527,7 @@ void LobbyController::HandleSelectDeck(WsContext ctx, const json& message) {
     }
     if (!AuthService::IsFullMember(ctx.socket_data->username)) {
         broadcaster_.SendError(ctx.socket, ctx.op_code,
-                               contract::ErrorCode::kInvalidPayload, request_id,
-                               "a verified account is required");
+                               contract::ErrorCode::kSignInRequired, request_id);
         return;
     }
 
@@ -2623,8 +2616,7 @@ void LobbyController::HandleApplyDeck(WsContext ctx, const json& message) {
     const std::string& request_id = ws::GetOr<std::string>(message, "request_id", "");
     if (!AuthService::IsFullMember(ctx.socket_data->username)) {
         broadcaster_.SendError(ctx.socket, ctx.op_code,
-                               contract::ErrorCode::kInvalidPayload, request_id,
-                               "a verified account is required");
+                               contract::ErrorCode::kSignInRequired, request_id);
         return;
     }
 
@@ -2710,50 +2702,12 @@ void LobbyController::HandleApplyDeck(WsContext ctx, const json& message) {
     BroadcastUpdate(lobby);
 }
 
-void LobbyController::HandleClearDeck(WsContext ctx, const json& message) {
-    const std::string& code       = ctx.socket_data->lobby_code;
-    const std::string& request_id = ws::GetOr<std::string>(message, "request_id", "");
-
-    Lobby* lobby_ptr = GetLobbyByCode(code);
-    if (!lobby_ptr) {
-        broadcaster_.SendError(ctx.socket, ctx.op_code,
-                               contract::ErrorCode::kLobbyNotFound, request_id);
-        return;
-    }
-    Lobby& lobby = *lobby_ptr;
-    // INFO: the deck shapes the match, so it is part of the frozen start
-    //       state: changing it mid-match would desync the clients.
-    if (lobby.session != nullptr) {
-        broadcaster_.SendError(ctx.socket, ctx.op_code,
-                               contract::ErrorCode::kMatchAlreadyStarted, request_id);
-        return;
-    }
-    if (ctx.socket_data->username != lobby.host) {
-        broadcaster_.SendError(ctx.socket, ctx.op_code,
-                               contract::ErrorCode::kNotHost, request_id);
-        return;
-    }
-    // INFO: clears to freestyle, the same dev-only state as an empty deck_id.
-    if (!match::modload::IsDevContentAllowed()) {
-        broadcaster_.SendError(ctx.socket, ctx.op_code,
-                               contract::ErrorCode::kInvalidPayload, request_id,
-                               "a deck is required");
-        return;
-    }
-
-    lobby.settings.deck = json::object();
-    lobby.settings.saved_deck_uid.reset();
-    broadcaster_.SendSuccess(ctx.socket, ctx.op_code, request_id);
-    BroadcastUpdate(lobby);
-}
-
 void LobbyController::HandleSaveDeck(WsContext ctx, const json& message) {
     const std::string& code       = ctx.socket_data->lobby_code;
     const std::string& request_id = ws::GetOr<std::string>(message, "request_id", "");
     if (!AuthService::IsFullMember(ctx.socket_data->username)) {
         broadcaster_.SendError(ctx.socket, ctx.op_code,
-                               contract::ErrorCode::kInvalidPayload, request_id,
-                               "a verified account is required");
+                               contract::ErrorCode::kSignInRequired, request_id);
         return;
     }
 
@@ -2761,6 +2715,13 @@ void LobbyController::HandleSaveDeck(WsContext ctx, const json& message) {
     if (!lobby_ptr) {
         broadcaster_.SendError(ctx.socket, ctx.op_code,
                                contract::ErrorCode::kLobbyNotFound, request_id);
+        return;
+    }
+    // INFO: a saved copy must not freeze mid-match state the match no longer
+    //       owns, so saving shares the match lock.
+    if (lobby_ptr->session != nullptr) {
+        broadcaster_.SendError(ctx.socket, ctx.op_code,
+                               contract::ErrorCode::kMatchAlreadyStarted, request_id);
         return;
     }
     if (deck_store_ == nullptr) {
@@ -2777,8 +2738,7 @@ void LobbyController::HandleSaveDeck(WsContext ctx, const json& message) {
     auto owner = UserIdFor(ctx.socket_data->username);
     if (!owner) {
         broadcaster_.SendError(ctx.socket, ctx.op_code,
-                               contract::ErrorCode::kInvalidPayload, request_id,
-                               "saving a deck needs a registered account");
+                               contract::ErrorCode::kSignInRequired, request_id);
         return;
     }
 

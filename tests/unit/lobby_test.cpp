@@ -315,6 +315,31 @@ TEST_CASE("lobby: ClampBotCountToCapacity lowers bot_count to the seats humans l
     CHECK_EQ(lobby.settings.bot_count, 1);
 }
 
+TEST_CASE("lobby: ClampSeatCountToMembers never drops below the seated members") {
+    Lobby lobby;
+    lobby.id = 1;
+    lobby.settings.max_players = 4;
+    lobby.members.emplace_back("Host", nullptr, true, false);
+    lobby.members.emplace_back("Bot1", nullptr, false, false);
+    lobby.members.emplace_back("Bot2", nullptr, false, false);
+
+    lobby.settings.max_players = 2;
+    lobby.ClampSeatCountToMembers();
+
+    CHECK_EQ(lobby.settings.max_players, 3);
+}
+
+TEST_CASE("lobby: ClampSeatCountToMembers caps the seats at the contract ceiling") {
+    Lobby lobby;
+    lobby.id = 1;
+    lobby.members.emplace_back("Host", nullptr, true, false);
+
+    lobby.settings.max_players = contract::kMaxLobbyMembers + 4;
+    lobby.ClampSeatCountToMembers();
+
+    CHECK_EQ(lobby.settings.max_players, contract::kMaxLobbyMembers);
+}
+
 TEST_CASE("lobby: ClampBotCountToCapacity reserves a human seat in an empty lobby") {
     Lobby lobby;
     lobby.id = 1;
