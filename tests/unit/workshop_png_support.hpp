@@ -6,8 +6,7 @@
 #include <string>
 
 /**
- * @file workshop_png_support.hpp
- * @brief Builds small valid PNGs for the Workshop art tests.
+ * Builds small valid PNGs for the Workshop art tests.
  */
 
 namespace workshop_test {
@@ -31,7 +30,7 @@ inline std::string PngChunk(const std::string& type, const std::string& data) {
 }
 
 /**
- * @brief An RGB or palette PNG whose pixels use `colours` distinct colours.
+ * An RGB or palette PNG whose pixels use `colours` distinct colours.
  *
  * `padding` adds an ancillary `tEXt` chunk, so a test can reach any file size.
  * `animated` adds an `acTL` chunk before the pixel data.

@@ -12,7 +12,7 @@ namespace {
 constexpr unsigned char kContinuationMask = 0xC0;
 constexpr unsigned char kContinuationTag = 0x80;
 
-/** @brief The first `max_chars` code points, never cutting a UTF-8 sequence. */
+/** The first `max_chars` code points, never cutting a UTF-8 sequence. */
 std::string TruncateChars(std::string_view text, std::size_t max_chars) {
     std::size_t chars = 0;
     std::size_t end = 0;
@@ -49,8 +49,8 @@ WorkshopIdentity IdentityFromBundle(const Bundle& bundle, const BundleArt& art) 
     WorkshopIdentity identity = FallbackIdentity(bundle.mod_id);
     identity.capsule_hash = art.capsule_hash;
     identity.gallery_hashes = art.gallery_hashes;
-    identity.needs_identity = true;
 
+    bool manifest_named = false;
     for (const BundleFile& file : bundle.files) {
         if (file.path != "mod.json") continue;
         const nlohmann::json manifest = nlohmann::json::parse(file.bytes, nullptr, false);
@@ -64,15 +64,20 @@ WorkshopIdentity IdentityFromBundle(const Bundle& bundle, const BundleArt& art) 
                                                        : std::string();
         };
         const std::string name = TruncateChars(Trimmed(text_of("name")), kMaxNameChars);
-        if (CharCount(name) >= kMinNameChars) identity.name = name;
+        if (CharCount(name) >= kMinNameChars) {
+            identity.name = name;
+            manifest_named = true;
+        }
         const std::string description = Trimmed(text_of("description"));
         identity.summary = TruncateChars(description, kMaxSummaryChars);
         identity.description_md = TruncateChars(description, kMaxDescriptionChars);
         identity.credits = TruncateChars(Trimmed(text_of("author")), kMaxCreditsChars);
         break;
     }
-    const bool named = identity.name != bundle.mod_id;
-    identity.needs_identity = !named || identity.capsule_hash.empty();
+    // INFO: a manifest name that happens to equal the id still counts as a
+    //       name: only a missing or too-short manifest name needs the owner's
+    //       attention.
+    identity.needs_identity = !manifest_named || identity.capsule_hash.empty();
     return identity;
 }
 
@@ -85,13 +90,30 @@ WorkshopIdentity FallbackIdentity(std::string_view mod_id) {
 }
 
 std::size_t BackfillIdentity(WorkshopStore& store,
-                             const WorkshopObjectStore& objects) {
+                             const WorkshopObjectStore& objects,
+                             std::size_t max_rows) {
     std::size_t written = 0;
-    for (const WorkshopMod& mod : store.ListPendingIdentity()) {
+    // INFO: ask for one extra row, so the cap can report that more wait
+    //       without a second query.
+    const std::vector<WorkshopMod> pending =
+        store.ListPendingIdentity(max_rows + 1);
+    const bool capped = pending.size() > max_rows;
+    for (std::size_t index = 0; index < pending.size() && index < max_rows;
+         ++index) {
+        const WorkshopMod& mod = pending[index];
         WorkshopIdentity identity = FallbackIdentity(mod.mod_id);
         const auto body = objects.Fetch(mod.mod_id, mod.owner_user_id, mod.version,
                                         mod.bundle_hash);
         if (!body) {
+            const Error::Code code = body.error().code;
+            // INFO: only a missing or malformed object identity is definitive.
+            //       Any other read failure may pass, so the row stays pending
+            //       and the next boot retries it.
+            if (code != Error::Code::kNotFound && code != Error::Code::kBadRequest) {
+                Logger::Warn("[Workshop] identity deferred for ", mod.mod_id,
+                             ": bundle read failed: ", body.error().message);
+                continue;
+            }
             Logger::Warn("[Workshop] identity fallback for ", mod.mod_id,
                          ": bundle unreadable: ", body.error().message);
         } else if (const auto bundle = ParseBundle(*body); !bundle) {
@@ -107,6 +129,10 @@ std::size_t BackfillIdentity(WorkshopStore& store,
             identity = IdentityFromBundle(*bundle, *art);
         }
         if (store.SetIdentityIfPending(mod.mod_id, identity)) ++written;
+    }
+    if (capped) {
+        Logger::Warn("[Workshop] identity backfill reached ", max_rows,
+                     " row(s); the rest wait for the next boot");
     }
     return written;
 }

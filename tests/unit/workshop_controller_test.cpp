@@ -33,8 +33,7 @@
 #include <nlohmann/json.hpp>
 
 /**
- * @file workshop_controller_test.cpp
- * @brief The Workshop routes, driven over a real TLS uWS server with curl.
+ * The Workshop routes, driven over a real TLS uWS server with curl.
  */
 
 namespace fs = std::filesystem;
@@ -114,7 +113,7 @@ std::string B64(const std::string& text) {
     return Base64::Encode(std::vector<std::uint8_t>(text.begin(), text.end()));
 }
 
-/** @brief A minimal valid bundle for `mod_id`. */
+/** A minimal valid bundle for `mod_id`. */
 std::string BundleBody(const std::string& mod_id, const std::string& version,
                        std::size_t filler_bytes = 0) {
     // The manifest keeps the bare local id; the bundle adds the namespace.
@@ -134,7 +133,7 @@ std::string BundleBody(const std::string& mod_id, const std::string& version,
     return document.dump();
 }
 
-/** @brief A bundle with a manifest name and extra files (path -> bytes). */
+/** A bundle with a manifest name and extra files (path -> bytes). */
 std::string BundleBodyWithArt(const std::string& mod_id, const std::string& version,
                               const std::string& display_name,
                               const std::map<std::string, std::string>& extra) {
@@ -155,7 +154,7 @@ std::string BundleBodyWithArt(const std::string& mod_id, const std::string& vers
     return document.dump();
 }
 
-/** @brief The decoded byte total the stage budget counts for a bundle. */
+/** The decoded byte total the stage budget counts for a bundle. */
 std::uintmax_t DecodedSize(const std::string& mod_id, std::size_t filler_bytes) {
     const std::string local = mod_id.substr(mod_id.find(':') + 1);
     const std::string manifest =
@@ -190,7 +189,7 @@ std::string CookieHeader(const TestUser& user) {
     return "-H 'Cookie: " + user.cookies + "' ";
 }
 
-/** @brief The bundle hash the registry holds for `mod_id`. */
+/** The bundle hash the registry holds for `mod_id`. */
 std::string RegisteredHash(const std::string& mod_id) {
     auto row = Database::Get().QueryOne(
         "SELECT bundle_hash FROM workshop_mods WHERE mod_id = ?;", {mod_id});
@@ -199,7 +198,7 @@ std::string RegisteredHash(const std::string& mod_id) {
     return row.value()->Get<std::string>("bundle_hash");
 }
 
-/** @brief Flip the current row to the state a persistent copy needs. */
+/** Flip the current row to the state a persistent copy needs. */
 void MarkPersistent(const std::string& mod_id) {
     auto updated = Database::Get().Exec(
         "UPDATE workshop_mods SET visibility = 'public', status = 'published' "
@@ -208,7 +207,7 @@ void MarkPersistent(const std::string& mod_id) {
     REQUIRE(updated.has_value());
 }
 
-/** @brief True when the object store holds a file under `version`. */
+/** True when the object store holds a file under `version`. */
 bool HasVersionObject(const fs::path& root, const std::string& version) {
     std::error_code error;
     for (fs::recursive_directory_iterator it(root, error), end; it != end;
@@ -222,7 +221,7 @@ bool HasVersionObject(const fs::path& root, const std::string& version) {
     return false;
 }
 
-/** @brief A live server exposing the WorkshopController routes. */
+/** A live server exposing the WorkshopController routes. */
 struct WorkshopTestServer {
     fs::path root;
     std::thread server_thread;
@@ -379,7 +378,7 @@ HttpReply BarePost(const std::string& path, const std::string& body,
     return Curl("POST", path, extra + " --data-binary @" + file);
 }
 
-/** @brief Stage `local_ids` from `server` and answer the cached total. */
+/** Stage `local_ids` from `server` and answer the cached total. */
 std::uintmax_t StageMods(WorkshopTestServer& server,
                          const std::string& username,
                          const std::vector<std::string>& local_ids) {
@@ -391,7 +390,7 @@ std::uintmax_t StageMods(WorkshopTestServer& server,
 }
 
 /**
- * @brief A fresh process's total over the same stage folder.
+ * A fresh process's total over the same stage folder.
  *
  * The walk mirrors the folder first, because a boot sweep deletes the orphans
  * it finds and the fixture must not change under the test.
@@ -937,7 +936,7 @@ TEST_CASE("workshop: list reply is schema 2 with identity and art urls") {
     REQUIRE(arty.is_object());
     CHECK(arty["name"] == "Arty Pack");
     CHECK(arty["summary"] == "A pack for tests.");
-    // The shown author is the account, never the bundle string.
+    // INFO: the shown author is the account, never the bundle string.
     CHECK(arty["author"]["username"] == owner.username);
     CHECK(arty["credits"] == "bundle claims to be someone else");
     CHECK(arty["tags"].is_array());
@@ -945,7 +944,7 @@ TEST_CASE("workshop: list reply is schema 2 with identity and art urls") {
     CHECK(arty["needs_identity"] == false);
     CHECK(arty["version"] == "1.0.0");
 
-    // No manifest name and no capsule: the id and the generated capsule show.
+    // INFO: no manifest name and no capsule: the id and the generated capsule show.
     REQUIRE(plain.is_object());
     CHECK(plain["name"] == "author:plain");
     CHECK(plain["capsule_url"].is_null());
@@ -959,15 +958,15 @@ TEST_CASE("workshop: list reply is schema 2 with identity and art urls") {
     REQUIRE(item_body["gallery_urls"].size() == 1);
     CHECK(item_body["versions"].size() == 1);
 
-    // The art route serves the bundle bytes to the owner and hides them from
-    // a user who may not see a private mod.
+    // INFO: the art route serves the bundle bytes to the owner and hides them
+    //       from a user who may not see a private mod.
     const std::string capsule_url = arty["capsule_url"].get<std::string>();
     const HttpReply art = Curl("GET", capsule_url, CookieHeader(owner));
     CHECK(art.status == 200);
     CHECK(art.headers.find("content-type")->second == "image/png");
     CHECK(art.body == capsule);
     CHECK(Curl("GET", capsule_url, CookieHeader(other)).status == 404);
-    // A hash the row does not name is not served, whatever the bundle holds.
+    // INFO: a hash the row does not name is not served, whatever the bundle holds.
     CHECK(Curl("GET", "/workshop/mods/author:arty/art/" + std::string(64, '0'),
                CookieHeader(owner)).status == 404);
 }
@@ -985,4 +984,208 @@ TEST_CASE("workshop: bad art is refused before anything is stored") {
     CHECK(wrong_body["error"] == "invalid_art");
     CHECK(wrong_body["detail"].get<std::string>().starts_with("workshop/capsule.png: wrong_size"));
     CHECK(Curl("GET", "/workshop/mods/author:badart", CookieHeader(owner)).status == 404);
+    // INFO: a refused picture must leave no object, not even the directory the
+    //       object store would create on a write.
+    CHECK_FALSE(fs::exists(server.root / "workshop"));
+    std::size_t entries = 0;
+    std::error_code walk_error;
+    for (fs::recursive_directory_iterator it(server.root, walk_error), end;
+         !walk_error && it != end; it.increment(walk_error)) {
+        ++entries;
+    }
+    CHECK_FALSE(walk_error);
+    CHECK(entries == 0);
+}
+
+TEST_CASE("workshop: an empty list still reports a page size") {
+    WorkshopTestServer server("empty_list");
+    (void)Database::Get().Exec("DELETE FROM workshop_mods;");
+    const TestUser user = RegisterUser("emptylist");
+    const HttpReply list = Curl("GET", "/workshop/mods", CookieHeader(user));
+    REQUIRE(list.status == 200);
+    const json body = json::parse(list.body);
+    CHECK(body["total"] == 0);
+    CHECK(body["page"] == 1);
+    CHECK(body["page_size"] == 1);
+    REQUIRE(body["items"].is_array());
+    CHECK(body["items"].empty());
+}
+
+TEST_CASE("workshop: the art route refuses a bad hash and an anonymous call") {
+    WorkshopTestServer server("art_guard");
+    const TestUser owner = RegisterUser("artguard");
+    const std::string capsule = workshop_test::MakePng(160, 90, 9);
+    REQUIRE(Upload(owner,
+                   BundleBodyWithArt("author:guard", "1.0.0", "Guard",
+                                     {{"workshop/capsule.png", capsule}}),
+                   "guard-1")
+                .status == 201);
+    const std::string hash = Sha256Hex(capsule);
+    const std::string url = "/workshop/mods/author:guard/art/" + hash;
+
+    // INFO: a GET without a session is a page load, like every other GET.
+    CHECK(Curl("GET", url).status == 302);
+    // INFO: a short hash, a non-hex 64-character hash, and a traversal attempt
+    //       in either segment all answer 404 without reaching a file.
+    CHECK(Curl("GET", "/workshop/mods/author:guard/art/" + std::string(63, 'a'),
+               CookieHeader(owner)).status == 404);
+    CHECK(Curl("GET", "/workshop/mods/author:guard/art/" + std::string(64, 'z'),
+               CookieHeader(owner)).status == 404);
+    CHECK(Curl("GET", "/workshop/mods/%2e%2e/art/" + hash,
+               CookieHeader(owner)).status == 404);
+    CHECK(Curl("GET", "/workshop/mods/author:guard/art/%2e%2e%2f%2e%2e",
+               CookieHeader(owner)).status == 404);
+}
+
+TEST_CASE("workshop: art honours the whitelist and an entitlement") {
+    WorkshopTestServer server("art_gate");
+    const TestUser owner = RegisterUser("artgateowner");
+    const TestUser invited = RegisterUser("artgateinvited");
+    const TestUser stranger = RegisterUser("artgatestranger");
+    const std::string capsule = workshop_test::MakePng(160, 90, 9);
+    REQUIRE(Upload(owner,
+                   BundleBodyWithArt("author:gate", "1.0.0", "Gate",
+                                     {{"workshop/capsule.png", capsule}}),
+                   "gate-1")
+                .status == 201);
+    const std::string url =
+        "/workshop/mods/author:gate/art/" + Sha256Hex(capsule);
+
+    REQUIRE(SmallPost(owner, "/workshop/mods/author:gate/visibility",
+                      R"({"visibility":"whitelist"})")
+                .status == 200);
+    auto row = Database::Get().QueryOne(
+        "SELECT id FROM users WHERE username = ?;", {invited.username});
+    REQUIRE(row.has_value());
+    REQUIRE(row->has_value());
+    const int invited_id = row->value().Get<int>("id");
+    REQUIRE(SmallPost(owner, "/workshop/mods/author:gate/access",
+                      json{{"user_ids", json::array({invited_id})}}.dump())
+                .status == 200);
+
+    CHECK(Curl("GET", url, CookieHeader(owner)).status == 200);
+    CHECK(Curl("GET", url, CookieHeader(invited)).status == 200);
+    CHECK(Curl("GET", url, CookieHeader(stranger)).status == 404);
+
+    // INFO: public and published is not enough while the mod needs an
+    //       entitlement; only a granted user gets the picture.
+    REQUIRE(Database::Get()
+                .Exec("UPDATE workshop_mods SET visibility = 'public', "
+                      "status = 'published', entitlement_required = 1 "
+                      "WHERE mod_id = 'author:gate';")
+                .has_value());
+    CHECK(Curl("GET", url, CookieHeader(invited)).status == 404);
+    CHECK(Curl("GET", url, CookieHeader(stranger)).status == 404);
+    REQUIRE(Database::Get()
+                .Exec("INSERT OR IGNORE INTO workshop_entitlements "
+                      "(user_id, mod_id, source, ref, granted_s) "
+                      "VALUES (?, 'author:gate', 'test', 'r', 0);",
+                      {invited_id})
+                .has_value());
+    CHECK(Curl("GET", url, CookieHeader(invited)).status == 200);
+    CHECK(Curl("GET", url, CookieHeader(stranger)).status == 404);
+
+    // INFO: a blocked mod is closed to every viewer, the owner included.
+    REQUIRE(Database::Get()
+                .Exec("UPDATE workshop_mods SET status = 'blocked' "
+                      "WHERE mod_id = 'author:gate';")
+                .has_value());
+    CHECK(Curl("GET", url, CookieHeader(owner)).status == 404);
+    CHECK(Curl("GET", url, CookieHeader(invited)).status == 404);
+}
+
+TEST_CASE("workshop: art is cached, answers 304 and is never re-parsed") {
+    WorkshopTestServer server("art_cache");
+    const TestUser owner = RegisterUser("artcache");
+    const std::string capsule = workshop_test::MakePng(160, 90, 7);
+    const std::string shot = workshop_test::MakePng(320, 180, 20);
+    const std::string other_shot = workshop_test::MakePng(320, 180, 8);
+    REQUIRE(Upload(owner,
+                   BundleBodyWithArt("author:cache", "1.0.0", "Cache",
+                                     {{"workshop/capsule.png", capsule},
+                                      {"workshop/gallery/01.png", shot},
+                                      {"workshop/gallery/02.png", other_shot}}),
+                   "cache-1")
+                .status == 201);
+    const std::string hash = Sha256Hex(capsule);
+    const std::string url = "/workshop/mods/author:cache/art/" + hash;
+    const std::string gallery_url =
+        "/workshop/mods/author:cache/art/" + Sha256Hex(shot);
+
+    const HttpReply art = Curl("GET", url, CookieHeader(owner));
+    REQUIRE(art.status == 200);
+    CHECK(art.body == capsule);
+    CHECK(art.headers.find("content-type")->second == "image/png");
+    CHECK(art.headers.find("x-content-type-options")->second == "nosniff");
+    const auto etag = art.headers.find("etag");
+    REQUIRE(etag != art.headers.end());
+    CHECK(etag->second == "\"" + hash + "\"");
+    const auto cache = art.headers.find("cache-control");
+    REQUIRE(cache != art.headers.end());
+    CHECK(cache->second.find("immutable") != std::string::npos);
+
+    // INFO: a gallery hash the row names is served like the capsule.
+    const HttpReply gallery = Curl("GET", gallery_url, CookieHeader(owner));
+    REQUIRE(gallery.status == 200);
+    CHECK(gallery.body == shot);
+
+    // INFO: the ETag is the content hash, so a matching If-None-Match answers
+    //       304 with no body.
+    const HttpReply unchanged = Curl(
+        "GET", url,
+        CookieHeader(owner) + "-H 'If-None-Match: \"" + hash + "\"' ");
+    CHECK(unchanged.status == 304);
+    CHECK(unchanged.body.empty());
+
+    // INFO: remove the stored bundle. A second request for the same hash still
+    //       answers 200 from the cache, so the route parsed the bundle once.
+    std::error_code error;
+    fs::remove_all(server.root / "workshop", error);
+    REQUIRE_FALSE(error);
+    const HttpReply cached = Curl("GET", url, CookieHeader(owner));
+    CHECK(cached.status == 200);
+    CHECK(cached.body == capsule);
+    // INFO: a gallery hash that was never requested needs the gone bundle.
+    CHECK(Curl("GET", "/workshop/mods/author:cache/art/" + Sha256Hex(other_shot),
+               CookieHeader(owner)).status == 404);
+}
+
+TEST_CASE("workshop: a new version replaces art and a rollback restores it") {
+    WorkshopTestServer server("art_version");
+    const TestUser owner = RegisterUser("artversion");
+    const std::string first = workshop_test::MakePng(160, 90, 7);
+    const std::string second = workshop_test::MakePng(160, 90, 11);
+    REQUIRE(Upload(owner,
+                   BundleBodyWithArt("author:version", "1.0.0", "Version",
+                                     {{"workshop/capsule.png", first}}),
+                   "version-1")
+                .status == 201);
+    const std::string first_url =
+        "/workshop/mods/author:version/art/" + Sha256Hex(first);
+    REQUIRE(Curl("GET", first_url, CookieHeader(owner)).status == 200);
+
+    const std::string file = TempBodyFile(
+        "version-2", BundleBodyWithArt("author:version", "1.1.0", "Version",
+                                       {{"workshop/capsule.png", second}}));
+    const HttpReply put = Curl(
+        "PUT", "/workshop/mods/author:version",
+        CookieHeader(owner) +
+            "-H 'X-Request-Id: version-2' --data-binary @" + file);
+    REQUIRE(put.status == 200);
+    const std::string second_url =
+        "/workshop/mods/author:version/art/" + Sha256Hex(second);
+    // INFO: the old hash is not named any more, so it is a 404.
+    CHECK(Curl("GET", first_url, CookieHeader(owner)).status == 404);
+    const HttpReply current = Curl("GET", second_url, CookieHeader(owner));
+    REQUIRE(current.status == 200);
+    CHECK(current.body == second);
+
+    const HttpReply rolled = SmallPost(
+        owner, "/internal/mods/author:version/rollback", R"({"version":"1.0.0"})",
+        " -H 'Authorization: Bearer review-token'");
+    REQUIRE(rolled.status == 200);
+    const HttpReply restored = Curl("GET", first_url, CookieHeader(owner));
+    REQUIRE(restored.status == 200);
+    CHECK(restored.body == first);
+    CHECK(Curl("GET", second_url, CookieHeader(owner)).status == 404);
 }

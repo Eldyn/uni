@@ -1,8 +1,7 @@
 <script lang="ts">
 	/**
-	 * @file WorkshopCapsule.svelte
-	 * @brief The picture of one Workshop mod: the bundle capsule when it has
-	 * one, else the generated capsule drawn from the id and the name.
+	 * The picture of one Workshop mod: the bundle capsule when it has one,
+	 * else the generated capsule drawn from the id and the name.
 	 */
 	import {
 		CAPSULE_HEIGHT,

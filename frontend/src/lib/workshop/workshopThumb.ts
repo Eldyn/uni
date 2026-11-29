@@ -1,6 +1,5 @@
 /**
- * @file workshopThumb.ts
- * @brief The generated capsule for a Workshop mod that ships no capsule art.
+ * The generated capsule for a Workshop mod that ships no capsule art.
  *
  * The output is a pure function of the mod id and the name, so every client
  * draws the same picture: a dither pattern in two card colours, a card

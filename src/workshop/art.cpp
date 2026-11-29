@@ -51,7 +51,7 @@ int PaethPredictor(int left, int up, int up_left) {
     return to_up <= to_up_left ? up : up_left;
 }
 
-/** @brief Undo the per-row filters in place. `rows` holds filter byte + row. */
+/** Undo the per-row filters in place. `rows` holds filter byte + row. */
 bool Unfilter(std::string& rows, std::size_t row_bytes, int height,
               std::size_t pixel_bytes) {
     const std::size_t stride = row_bytes + 1;
@@ -84,7 +84,7 @@ bool EndsWith(std::string_view text, std::string_view suffix) {
            text.substr(text.size() - suffix.size()) == suffix;
 }
 
-/** @brief `workshop/gallery/NN.png` with a two-digit NN. */
+/** `workshop/gallery/NN.png` with a two-digit NN. */
 bool IsGalleryPath(std::string_view path) {
     const std::string_view prefix = kGalleryPrefix;
     if (!path.starts_with(prefix)) return false;

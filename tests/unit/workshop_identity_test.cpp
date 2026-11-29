@@ -14,13 +14,13 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
 /**
- * @file workshop_identity_test.cpp
- * @brief Workshop identity: art checks, bundle defaults, the migration columns
- *        and the boot backfill, including a row whose bundle is gone.
+ * Workshop identity: art checks, bundle defaults, the migration columns and
+ * the boot backfill, including a row whose bundle is gone.
  */
 
 namespace fs = std::filesystem;
@@ -65,6 +65,21 @@ void ResetRows() {
     (void)Database::Get().Exec("DELETE FROM workshop_versions;");
 }
 
+void InsertPendingRow(workshop::WorkshopStore& store, const std::string& mod_id,
+                      const std::string& hash) {
+    workshop::WorkshopMod mod;
+    mod.mod_id = mod_id;
+    mod.owner_user_id = kOwnerId;
+    mod.origin = "workshop";
+    mod.visibility = "private";
+    mod.status = "draft";
+    mod.version = "1.0.0";
+    mod.bundle_hash = hash;
+    mod.bundle_bytes = 10;
+    mod.storage_key = "k";
+    REQUIRE(store.Upsert(mod).has_value());
+}
+
 struct Scratch {
     fs::path path;
     explicit Scratch(const std::string& name)
@@ -88,7 +103,7 @@ TEST_CASE("workshop art: a pixel capsule and gallery pass") {
     REQUIRE(art.has_value());
     CHECK(art->capsule_hash == Sha256Hex(capsule));
     REQUIRE(art->gallery_hashes.size() == 2);
-    // File name order, not bundle order: 01 comes before 02.
+    // INFO: file name order, not bundle order: 01 comes before 02.
     CHECK(art->gallery_hashes[1] == Sha256Hex(shot));
 }
 
@@ -120,7 +135,7 @@ TEST_CASE("workshop art: the wrong ratio is refused") {
         BundleWith({Capsule(MakePng(160, 80, 8))}));
     REQUIRE_FALSE(capsule.has_value());
     CHECK(capsule.error().message.find("wrong_size") != std::string::npos);
-    // A gallery image is 320 x 180, so a capsule-sized one fails there.
+    // INFO: a gallery image is 320 x 180, so a capsule-sized one fails there.
     const auto gallery = workshop::ValidateBundleArt(
         BundleWith({Gallery(1, MakePng(160, 90, 8))}));
     REQUIRE_FALSE(gallery.has_value());
@@ -168,7 +183,7 @@ TEST_CASE("workshop identity: the manifest gives name, summary, credits") {
     CHECK(identity.summary.size() == workshop::kMaxSummaryChars);
     CHECK(identity.description_md == long_text);
     CHECK(identity.credits == "Bomb art by X");
-    // No capsule in the bundle: the generated one shows, so the owner is told.
+    // INFO: no capsule in the bundle: the generated one shows, so the owner is told.
     CHECK(identity.needs_identity);
 }
 
@@ -180,6 +195,17 @@ TEST_CASE("workshop identity: a short or missing name falls back to the id") {
     const auto identity = workshop::IdentityFromBundle(none, {});
     CHECK(identity.name == "author:pack");
     CHECK(identity.credits.empty());
+}
+
+TEST_CASE("workshop identity: a manifest name equal to the id is still a name") {
+    const workshop::Bundle bundle = BundleWith(
+        {Capsule(MakePng(160, 90, 8))},
+        R"({"identifier":"pack","name":"author:pack"})");
+    const auto art = workshop::ValidateBundleArt(bundle);
+    REQUIRE(art.has_value());
+    const auto identity = workshop::IdentityFromBundle(bundle, *art);
+    CHECK(identity.name == "author:pack");
+    CHECK_FALSE(identity.needs_identity);
 }
 
 TEST_CASE("workshop identity: a name is cut at 48 characters on a boundary") {
@@ -292,7 +318,63 @@ TEST_CASE("workshop identity: backfill reads bundles and survives a missing one"
     CHECK(lost_row->identity.credits.empty());
     CHECK(lost_row->identity.needs_identity);
 
-    // A second boot has nothing left to write, and never overwrites an edit.
+    // INFO: a second boot has nothing left to write, and never overwrites an edit.
     CHECK(store.ListPendingIdentity().empty());
     CHECK(workshop::BackfillIdentity(store, objects) == 0);
+}
+
+TEST_CASE("workshop identity: a transient read failure retries next boot") {
+    ResetRows();
+    Scratch scratch("transient");
+    const std::vector<std::uint8_t> key(32, 0x42);
+    workshop::WorkshopObjectStore objects(scratch.path, key);
+    workshop::WorkshopStore store(Database::Get(), {"uni"});
+
+    const json manifest{{"identifier", "retry"}, {"name", "Retry Pack"}};
+    workshop::Bundle bundle{"author:retry", "1.0.0", {}};
+    bundle.files = {{"mod.json", json{{"mod", manifest}}.dump()}};
+    const std::string body = BundleDocument(bundle);
+    const auto stored = objects.Put(bundle.mod_id, kOwnerId, bundle.version, body);
+    REQUIRE(stored.has_value());
+    InsertPendingRow(store, bundle.mod_id, stored->hash);
+
+    // INFO: the file parses as JSON but is not a stored object, the shape a
+    //       truncated or half-written object takes. That is a transient read.
+    const fs::path object = scratch.path / "workshop" / bundle.mod_id /
+        std::to_string(kOwnerId) / bundle.version /
+        (stored->hash + ".bundle.enc");
+    {
+        std::ofstream out(object, std::ios::binary | std::ios::trunc);
+        out << "{}";
+    }
+
+    CHECK(workshop::BackfillIdentity(store, objects) == 0);
+    const auto pending = store.Get("author:retry");
+    REQUIRE(pending.has_value());
+    CHECK(pending->identity.name.empty());
+    CHECK(store.ListPendingIdentity().size() == 1);
+
+    // INFO: a repaired object lets the next boot finish the row.
+    REQUIRE(objects.Put(bundle.mod_id, kOwnerId, bundle.version, body).has_value());
+    CHECK(workshop::BackfillIdentity(store, objects) == 1);
+    const auto done = store.Get("author:retry");
+    REQUIRE(done.has_value());
+    CHECK(done->identity.name == "Retry Pack");
+}
+
+TEST_CASE("workshop identity: the backfill stops at the per-boot cap") {
+    ResetRows();
+    Scratch scratch("cap");
+    const std::vector<std::uint8_t> key(32, 0x42);
+    workshop::WorkshopObjectStore objects(scratch.path, key);
+    workshop::WorkshopStore store(Database::Get(), {"uni"});
+    for (int i = 0; i < 3; ++i) {
+        InsertPendingRow(store, "author:cap" + std::to_string(i),
+                         std::string(64, static_cast<char>('a' + i)));
+    }
+
+    CHECK(workshop::BackfillIdentity(store, objects, 2) == 2);
+    CHECK(store.ListPendingIdentity().size() == 1);
+    CHECK(workshop::BackfillIdentity(store, objects, 2) == 1);
+    CHECK(store.ListPendingIdentity().empty());
 }

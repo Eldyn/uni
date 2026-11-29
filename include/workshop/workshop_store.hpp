@@ -22,16 +22,16 @@
 namespace workshop {
 
 /**
- * @brief Row metadata that names a mod to players.
+ * Row metadata that names a mod to players.
  *
- * The bundle gives the defaults at upload; after that the row owns them. The
- * art is the exception: it stays in the signed bundle, so a new version
- * replaces it.
+ * The bundle gives the defaults at upload and every new version refreshes the
+ * derived fields: name, summary, description, credits, the art hashes and
+ * `needs_identity`. Tags have no bundle source, so an upload preserves them.
  */
 struct WorkshopIdentity {
     std::string name;            // empty: the row has no identity yet
     std::string summary;
-    std::string description_md;
+    std::string description_md;  // raw markdown; a screen must sanitise it
     std::string credits;         // the bundle author string, free text
     std::string capsule_hash;    // empty: players see the generated capsule
     std::vector<std::string> gallery_hashes;
@@ -87,7 +87,7 @@ public:
 
     std::optional<WorkshopMod> Get(std::string_view mod_id);
     /** @brief Rows that no identity was written to yet (`name` is NULL). */
-    std::vector<WorkshopMod> ListPendingIdentity();
+    std::vector<WorkshopMod> ListPendingIdentity(std::size_t limit = 0);
     /** @brief Write identity to a row that still has none. No-op otherwise. */
     VoidResult SetIdentityIfPending(std::string_view mod_id,
                                     const WorkshopIdentity& identity);
@@ -116,8 +116,18 @@ public:
 
     /** @brief Owner-only withdraw. Version rows and objects stay. */
     VoidResult Delete(std::string_view mod_id, int owner_user_id);
-    /** @brief Point the current row back to a stored version. */
-    VoidResult RollbackTo(std::string_view mod_id, std::string_view version);
+    /** @brief One stored version row, for the rollback route. */
+    std::optional<WorkshopVersion> Version(std::string_view mod_id,
+                                           std::string_view version);
+    /**
+     * @brief Point the current row back to a stored version.
+     *
+     * The art hashes travel with the version, so the row names only pictures
+     * the bundle it points at carries.
+     */
+    VoidResult RollbackTo(std::string_view mod_id, std::string_view version,
+                          std::string_view capsule_hash,
+                          const std::vector<std::string>& gallery_hashes);
     std::vector<WorkshopVersion> Versions(std::string_view mod_id);
 
     /** @brief Sum of the current version bytes of one owner, for the quota. */

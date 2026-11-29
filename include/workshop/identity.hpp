@@ -10,8 +10,7 @@
 #include <workshop/workshop_store.hpp>
 
 /**
- * @file identity.hpp
- * @brief Name, summary, description, credits and art of one Workshop mod.
+ * Name, summary, description, credits and art of one Workshop mod.
  *
  * The bundle manifest (`mod.name`, `mod.description`, `mod.author`) gives the
  * defaults at upload time. A row that has none yet gets them at boot.
@@ -25,21 +24,26 @@ inline constexpr std::size_t kMaxSummaryChars = 140;
 inline constexpr std::size_t kMaxDescriptionChars = 8000;
 inline constexpr std::size_t kMaxCreditsChars = 80;
 inline constexpr const char* kNoDescription = "The author wrote no description.";
+// INFO: a first boot with many old rows must not hold the router back. The
+//       backfill writes at most this many rows and continues at the next boot.
+inline constexpr std::size_t kBackfillPerBoot = 64;
 
-/** @brief Identity defaults from one bundle manifest and its validated art. */
+/** Identity defaults from one bundle manifest and its validated art. */
 WorkshopIdentity IdentityFromBundle(const Bundle& bundle, const BundleArt& art);
 
-/** @brief Identity for a row whose bundle cannot be read. */
+/** Identity for a row whose bundle cannot be read. */
 WorkshopIdentity FallbackIdentity(std::string_view mod_id);
 
 /**
- * @brief Write identity to every row that has none.
+ * Write identity to rows that have none, up to `max_rows` per call.
  *
- * Opens each stored bundle for its manifest and art. A bundle that is missing,
- * unreadable or fails its art check leaves the fallback identity, so the row
- * still lists and plays. Returns how many rows were written.
+ * Opens each stored bundle for its manifest and art. A bundle that is missing
+ * or fails validation keeps the fallback identity, so the row still lists and
+ * plays. A transient read failure leaves the row unbackfilled for the next
+ * boot. Returns how many rows were written.
  */
 std::size_t BackfillIdentity(WorkshopStore& store,
-                             const WorkshopObjectStore& objects);
+                             const WorkshopObjectStore& objects,
+                             std::size_t max_rows = kBackfillPerBoot);
 
 }  // namespace workshop

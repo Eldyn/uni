@@ -249,6 +249,77 @@ TEST_CASE("workshop store: a guard never nests inside RollbackTo") {
     txn_window::ExpectNoRefusedGuard("bystander_txn_rollback", [&](int) {
         REQUIRE(store.Upsert(first).has_value());
         REQUIRE(store.Upsert(second).has_value());
-        CHECK(store.RollbackTo("txn:rollback", "1.0.0").has_value());
+        CHECK(store.RollbackTo("txn:rollback", "1.0.0", "", {}).has_value());
     });
+}
+
+TEST_CASE("workshop store: a new version refreshes the derived identity") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_identity_version");
+
+    workshop::WorkshopMod first = Mod("id:rename", owner, "private", "draft");
+    first.identity.name = "Old Name";
+    first.identity.summary = "Old summary";
+    first.identity.description_md = "Old text";
+    first.identity.credits = "Old credits";
+    first.identity.capsule_hash = std::string(64, 'a');
+    first.identity.gallery_hashes = {std::string(64, 'b')};
+    first.identity.tags = {"keep"};
+    first.identity.needs_identity = false;
+    REQUIRE(store.Upsert(first).has_value());
+
+    workshop::WorkshopMod second = first;
+    second.version = "1.1.0";
+    second.bundle_hash = std::string(64, 'c');
+    second.identity.name = "New Name";
+    second.identity.summary = "New summary";
+    second.identity.description_md = "New text";
+    second.identity.credits = "New credits";
+    second.identity.capsule_hash = std::string(64, 'd');
+    second.identity.gallery_hashes.clear();
+    second.identity.tags = {"replaced"};
+    second.identity.needs_identity = true;
+    REQUIRE(store.Upsert(second).has_value());
+
+    const auto row = store.Get("id:rename");
+    REQUIRE(row.has_value());
+    CHECK(row->version == "1.1.0");
+    CHECK(row->identity.name == "New Name");
+    CHECK(row->identity.summary == "New summary");
+    CHECK(row->identity.description_md == "New text");
+    CHECK(row->identity.credits == "New credits");
+    CHECK(row->identity.capsule_hash == std::string(64, 'd'));
+    CHECK(row->identity.gallery_hashes.empty());
+    CHECK(row->identity.needs_identity);
+    // INFO: tags have no bundle source, so an upload leaves them alone.
+    CHECK(row->identity.tags == std::vector<std::string>{"keep"});
+}
+
+TEST_CASE("workshop store: a rollback moves the art hashes with the version") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_rollback_art");
+
+    workshop::WorkshopMod first = Mod("roll:art", owner, "private", "draft");
+    first.identity.capsule_hash = std::string(64, 'a');
+    first.identity.gallery_hashes = {std::string(64, 'b'), std::string(64, 'c')};
+    REQUIRE(store.Upsert(first).has_value());
+
+    workshop::WorkshopMod second = first;
+    second.version = "1.0.1";
+    second.bundle_hash = std::string(64, 'd');
+    second.identity.capsule_hash = std::string(64, 'e');
+    second.identity.gallery_hashes.clear();
+    REQUIRE(store.Upsert(second).has_value());
+
+    REQUIRE(store.RollbackTo("roll:art", "1.0.0", first.identity.capsule_hash,
+                             first.identity.gallery_hashes)
+                .has_value());
+    const auto row = store.Get("roll:art");
+    REQUIRE(row.has_value());
+    CHECK(row->version == "1.0.0");
+    CHECK(row->identity.capsule_hash == std::string(64, 'a'));
+    CHECK(row->identity.gallery_hashes ==
+          std::vector<std::string>{std::string(64, 'b'), std::string(64, 'c')});
 }

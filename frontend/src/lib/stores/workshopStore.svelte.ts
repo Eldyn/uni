@@ -20,7 +20,6 @@ export type WorkshopListStatus =
 
 /** The account that uploaded a mod. The bundle cannot claim another. */
 export interface WorkshopAuthor {
-	id: number;
 	username: string;
 }
 
@@ -57,6 +56,7 @@ export interface WorkshopVersion {
 
 /** `GET /workshop/mods/:id`: a row plus its versions. */
 export interface WorkshopModDetail extends WorkshopMod {
+	/** Raw bundle markdown. A screen must sanitise it before it renders. */
 	description_md: string;
 	gallery_urls: string[];
 	versions: WorkshopVersion[];
@@ -102,7 +102,7 @@ export interface WorkshopUploadProgress {
 const VisibilitySchema = z.enum(["private", "public", "whitelist", "friends"]);
 const StatusSchema = z.enum(["draft", "published", "blocked"]);
 
-const AuthorSchema = z.looseObject({ id: z.number().int(), username: z.string() });
+const AuthorSchema = z.looseObject({ username: z.string() });
 
 /**
  * Wire shape of one mod. Loose, so the server may add fields. The identity

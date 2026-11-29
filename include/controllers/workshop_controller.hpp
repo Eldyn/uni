@@ -1,10 +1,13 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <list>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 
 #include <database.hpp>
 #include <http_router.hpp>
@@ -116,7 +119,32 @@ class WorkshopController {
                 const std::optional<std::string>& path_id,
                 const std::string& body);
 
+    /**
+     * @struct ArtCacheEntry
+     * @brief One cached picture and its place in the use order.
+     */
+    struct ArtCacheEntry {
+        std::string bytes;
+        std::list<std::string>::iterator order;
+    };
+
+    /** @brief The cached bytes of `hash`, or null when it is absent. */
+    const std::string* CachedArt(std::string_view hash);
+    /** @brief Cache one picture, evicting in use order past either cap. */
+    void RememberArt(const std::string& hash, std::string bytes);
+
     Database& db_;
     workshop::WorkshopStore& store_;
     workshop::WorkshopObjectStore& objects_;
+
+    // INFO: art is content-addressed, so an entry never goes stale: a new
+    //       version names new hashes. One server-wide LRU holds up to
+    //       `kMaxArtCacheBytes` or `kMaxArtCacheEntries`, whichever binds
+    //       first, and the handlers run on the loop thread, so it needs no
+    //       lock.
+    static constexpr std::size_t kMaxArtCacheBytes = 8 * 1024 * 1024;
+    static constexpr std::size_t kMaxArtCacheEntries = 256;
+    std::list<std::string> art_order_;  // most recently used first
+    std::unordered_map<std::string, ArtCacheEntry> art_cache_;
+    std::size_t art_cache_bytes_ = 0;
 };

@@ -21,7 +21,7 @@ const MOD: WorkshopMod = {
 	owned: true,
 	name: "Cards Deluxe",
 	summary: "",
-	author: { id: 1, username: "eldyn" },
+	author: { username: "eldyn" },
 	credits: null,
 	capsule_url: null,
 	tags: []

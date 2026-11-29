@@ -320,6 +320,15 @@ TEST_CASE("database: migration 19 drops the user_deck_slots receipt columns") {
             std::string("ALTER TABLE workshop_mods DROP COLUMN ") + column + ";";
         REQUIRE(db.Exec(drop.c_str()).has_value());
     }
+    // INFO: a row in the v19 shape proves the new columns take their defaults
+    //       and the author seed fills existing data, not only a fresh table.
+    REQUIRE(db.Exec(
+        "INSERT OR REPLACE INTO workshop_mods (mod_id, owner_user_id, origin, "
+        "visibility, status, version, bundle_hash, bundle_bytes, storage_key, "
+        "created_s, updated_s) VALUES (?, ?, 'workshop', 'private', 'draft', "
+        "'1.0.0', ?, 10, 'k', 0, 0);",
+        {std::string("migration20:populated"), 910020, std::string(64, 'c')})
+        .has_value());
     REQUIRE(db.Exec("PRAGMA user_version = 18;").has_value());
 
     auto applied = db.RunMigrations();
@@ -329,6 +338,18 @@ TEST_CASE("database: migration 19 drops the user_deck_slots receipt columns") {
     REQUIRE(ver.has_value());
     REQUIRE(ver->has_value());
     CHECK(ver.value()->Get<int>("user_version") == 20);
+
+    auto seeded = db.QueryOne(
+        "SELECT author_user_id, gallery_hashes, tags, needs_identity, name "
+        "FROM workshop_mods WHERE mod_id = ?;",
+        {std::string("migration20:populated")});
+    REQUIRE(seeded.has_value());
+    REQUIRE(seeded->has_value());
+    CHECK(seeded->value().Get<int>("author_user_id") == 910020);
+    CHECK(seeded->value().Get<std::string>("gallery_hashes") == "[]");
+    CHECK(seeded->value().Get<std::string>("tags") == "[]");
+    CHECK(seeded->value().Get<int>("needs_identity") == 0);
+    CHECK(seeded->value().GetOr<std::string>("name", "null") == "null");
 
     auto cols = db.Query("PRAGMA table_info(user_deck_slots);", {});
     REQUIRE(cols.has_value());
@@ -358,6 +379,9 @@ TEST_CASE("database: migration 19 drops the user_deck_slots receipt columns") {
     auto cleanup = db.Exec("DELETE FROM user_deck_slots WHERE user_id IN (?, ?, ?);",
                            {910001, 910002, 910003});
     CHECK(cleanup.has_value());
+    auto row_cleanup = db.Exec("DELETE FROM workshop_mods WHERE mod_id = ?;",
+                               {std::string("migration20:populated")});
+    CHECK(row_cleanup.has_value());
 }
 
 TEST_CASE("DbRow: Get/GetOr/Has round-trip through a real query") {

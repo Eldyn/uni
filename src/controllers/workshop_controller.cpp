@@ -112,6 +112,38 @@ std::string ArtUrl(const std::string& mod_id, const std::string& hash) {
     return "/workshop/mods/" + mod_id + "/art/" + hash;
 }
 
+/** @brief True for 64 lowercase hex characters, the only hash shape served. */
+bool IsArtHash(std::string_view hash) {
+    if (hash.size() != kHashHexChars) return false;
+    for (char c : hash) {
+        const bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        if (!ok) return false;
+    }
+    return true;
+}
+
+/** @brief True when an `If-None-Match` header names `etag` or `*`. */
+bool IfNoneMatch(std::string_view header, const std::string& etag) {
+    std::size_t at = 0;
+    while (at <= header.size()) {
+        const std::size_t comma = header.find(',', at);
+        std::string_view part =
+            header.substr(at, comma == std::string_view::npos
+                                  ? std::string_view::npos
+                                  : comma - at);
+        while (!part.empty() && (part.front() == ' ' || part.front() == '\t')) {
+            part.remove_prefix(1);
+        }
+        while (!part.empty() && (part.back() == ' ' || part.back() == '\t')) {
+            part.remove_suffix(1);
+        }
+        if (part == etag || part == "*") return true;
+        if (comma == std::string_view::npos) break;
+        at = comma + 1;
+    }
+    return false;
+}
+
 /** @brief Client view of one mod. Never a storage key, path or owner id. */
 json ModJson(const ws::WorkshopMod& mod, bool owned) {
     const ws::WorkshopIdentity& identity = mod.identity;
@@ -119,6 +151,8 @@ json ModJson(const ws::WorkshopMod& mod, bool owned) {
     for (const std::string& hash : identity.gallery_hashes) {
         gallery_urls.push_back(ArtUrl(mod.mod_id, hash));
     }
+    // TODO: render description_md as sanitised markdown. The value is raw
+    //       bundle text, so a screen must sanitise it before it draws it.
     json body{{"mod_id", mod.mod_id},
               {"version", mod.version},
               {"visibility", mod.visibility},
@@ -135,8 +169,9 @@ json ModJson(const ws::WorkshopMod& mod, bool owned) {
                                      : identity.description_md},
               {"credits", identity.credits.empty() ? json(nullptr)
                                                    : json(identity.credits)},
-              {"author", {{"id", mod.author_user_id},
-                          {"username", mod.author_username}}},
+              {"author", mod.author_username.empty()
+                             ? json(nullptr)
+                             : json{{"username", mod.author_username}}},
               {"capsule_url", identity.capsule_hash.empty()
                                   ? json(nullptr)
                                   : json(ArtUrl(mod.mod_id, identity.capsule_hash))},
@@ -556,12 +591,14 @@ void WorkshopController::HandleList(AppResponse* res, AppRequest* req) {
         items.push_back(ModJson(mod, mod.owner_user_id == viewer->user_id));
     }
     // INFO: paging is a later phase; the reply already has its final shape, so
-    //       one page holds every visible row.
+    //       one page holds every visible row. An empty list still reports a
+    //       positive page size, so a client that divides by it does not see 0.
     const std::size_t total = items.size();
+    const std::size_t page_size = total > 0 ? total : 1;
     WriteJson(res, "200 OK", json{{"schema", kListReplySchema},
                                   {"total", total},
                                   {"page", 1},
-                                  {"page_size", total},
+                                  {"page_size", page_size},
                                   {"items", std::move(items)}});
 }
 
@@ -611,6 +648,34 @@ void WorkshopController::HandleDetail(AppResponse* res, AppRequest* req) {
     WriteJson(res, "200 OK", body);
 }
 
+const std::string* WorkshopController::CachedArt(std::string_view hash) {
+    auto found = art_cache_.find(std::string(hash));
+    if (found == art_cache_.end()) return nullptr;
+    art_order_.splice(art_order_.begin(), art_order_, found->second.order);
+    return &found->second.bytes;
+}
+
+void WorkshopController::RememberArt(const std::string& hash, std::string bytes) {
+    if (bytes.size() > kMaxArtCacheBytes) return;
+    auto found = art_cache_.find(hash);
+    if (found != art_cache_.end()) {
+        art_cache_bytes_ -= found->second.bytes.size();
+        art_order_.erase(found->second.order);
+        art_cache_.erase(found);
+    }
+    art_order_.push_front(hash);
+    art_cache_bytes_ += bytes.size();
+    art_cache_.emplace(hash, ArtCacheEntry{std::move(bytes), art_order_.begin()});
+    while (art_cache_.size() > kMaxArtCacheEntries ||
+           art_cache_bytes_ > kMaxArtCacheBytes) {
+        const std::string& victim = art_order_.back();
+        auto entry = art_cache_.find(victim);
+        art_cache_bytes_ -= entry->second.bytes.size();
+        art_cache_.erase(entry);
+        art_order_.pop_back();
+    }
+}
+
 void WorkshopController::HandleArt(AppResponse* res, AppRequest* req) {
     if (!Enabled(res)) return;
     const std::optional<Viewer> viewer = RequireViewer(res, req);
@@ -620,8 +685,9 @@ void WorkshopController::HandleArt(AppResponse* res, AppRequest* req) {
     const auto mod = store_.Get(mod_id);
     const ws::WorkshopViewer scope{viewer->user_id, viewer->username};
     // INFO: the same gate as the detail route, so art never outlives the
-    //       visibility of its mod. Only a hash the current row names is served.
-    if (!mod || hash.size() != kHashHexChars || !store_.CanUse(scope, mod_id)) {
+    //       visibility of its mod. Only a hash the current row names is served,
+    //       and only in its canonical hex form, so no request reaches a path.
+    if (!mod || !IsArtHash(hash) || !store_.CanUse(scope, mod_id)) {
         NotFound(res);
         return;
     }
@@ -633,6 +699,26 @@ void WorkshopController::HandleArt(AppResponse* res, AppRequest* req) {
         NotFound(res);
         return;
     }
+    const std::string etag = "\"" + hash + "\"";
+    // INFO: the ETag is the content hash, so a matching `If-None-Match` answers
+    //       304 before a bundle read. The cache below repeats the headers.
+    if (IfNoneMatch(req->getHeader("if-none-match"), etag)) {
+        res->writeStatus("304 Not Modified")
+           ->writeHeader("ETag", etag)
+           ->writeHeader("Cache-Control", kArtCacheControl)
+           ->writeHeader("X-Content-Type-Options", "nosniff")
+           ->end();
+        return;
+    }
+    if (const std::string* cached = CachedArt(hash)) {
+        res->writeStatus("200 OK")
+           ->writeHeader("Content-Type", "image/png")
+           ->writeHeader("Cache-Control", kArtCacheControl)
+           ->writeHeader("ETag", etag)
+           ->writeHeader("X-Content-Type-Options", "nosniff")
+           ->end(*cached);
+        return;
+    }
     const auto body = objects_.Fetch(mod->mod_id, mod->owner_user_id,
                                      mod->version, mod->bundle_hash);
     const auto bundle = body ? ws::ParseBundle(*body)
@@ -642,9 +728,11 @@ void WorkshopController::HandleArt(AppResponse* res, AppRequest* req) {
         NotFound(res);
         return;
     }
+    RememberArt(hash, file->bytes);
     res->writeStatus("200 OK")
        ->writeHeader("Content-Type", "image/png")
        ->writeHeader("Cache-Control", kArtCacheControl)
+       ->writeHeader("ETag", etag)
        ->writeHeader("X-Content-Type-Options", "nosniff")
        ->end(file->bytes);
 }
@@ -705,7 +793,30 @@ void WorkshopController::HandleRollback(AppResponse* res, AppRequest* req) {
         }
         const std::string version = request["version"].get<std::string>();
         const auto before = store_.Get(mod_id);
-        auto result = store_.RollbackTo(mod_id, version);
+        // INFO: a rollback names a different bundle, so its art must come from
+        //       that bundle. A missing or unreadable one drops the pictures,
+        //       and the generated capsule shows instead of a broken image.
+        ws::BundleArt art;
+        const auto target = store_.Version(mod_id, version);
+        if (before && target) {
+            const auto body = objects_.Fetch(mod_id, before->owner_user_id,
+                                             version, target->bundle_hash);
+            if (!body) {
+                Logger::Warn("[Workshop] rollback art for ", mod_id, "@", version,
+                             ": bundle unreadable: ", body.error().message);
+            } else if (const auto bundle = ws::ParseBundle(*body); !bundle) {
+                Logger::Warn("[Workshop] rollback art for ", mod_id, "@", version,
+                             ": bundle invalid: ", bundle.error().message);
+            } else if (const auto checked = ws::ValidateBundleArt(*bundle);
+                       !checked) {
+                Logger::Warn("[Workshop] rollback art for ", mod_id, "@", version,
+                             ": art ignored: ", checked.error().message);
+            } else {
+                art = *checked;
+            }
+        }
+        auto result = store_.RollbackTo(mod_id, version, art.capsule_hash,
+                                        art.gallery_hashes);
         if (!result) {
             const std::string code = result.error().HttpStatus();
             WriteError(res, code.c_str(), "version", result.error().message);
