@@ -7,12 +7,9 @@
       "art": "bomb",
       "color": "white",
       "label": "bomb",
-      "art_version": 1,
-      "art_mode": "inset",
-      "art_fit": "contain",
-      "keep": [
-        "border"
-      ]
+      "art_version": 2,
+      "art_mode": "replace",
+      "art_fit": "stretch"
     },
     "tags": [
       "wild",
@@ -29,7 +26,7 @@
     "face": {
       "kind": "emoji",
       "color": "white",
-      "label": "\ud83c\udf1f",
+      "label": "🌟",
       "art_version": 1
     },
     "tags": [
