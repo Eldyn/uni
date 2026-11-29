@@ -5,8 +5,6 @@
 	import { storeI18n } from "$stores/i18n.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 
-	// PLACEHOLDER-SFX: sfx.match.interrupted, alarm/error stinger fired once
-	// when the interrupted popup appears (component only mounts on this event).
 	storeAudio.playSfx("sfx.match.interrupted");
 </script>
 

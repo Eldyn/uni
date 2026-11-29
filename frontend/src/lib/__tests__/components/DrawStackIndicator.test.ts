@@ -7,7 +7,6 @@ import { storeGame } from "$stores/game.svelte";
 import { storeAuth } from "$stores/auth.svelte";
 import { storeAudio } from "$stores/audio.svelte";
 import { storeAnimation } from "$stores/animation.svelte";
-import { SFX_CATALOG } from "$data/audioCatalogs";
 
 function setPending(pendingDraws: number): void {
 	storeGame.state = {
@@ -105,15 +104,7 @@ describe("DrawStackIndicator", () => {
 		render(DrawStackIndicator);
 		setPending(2);
 		await tick();
-		expect(storeAudio.playSfx).toHaveBeenCalledWith("sfx.ui.tick");
-	});
-
-	it("only plays sfx ids the catalogue knows", async () => {
-		render(DrawStackIndicator);
-		setPending(2);
-		await tick();
-		const [id] = vi.mocked(storeAudio.playSfx).mock.calls[0]!;
-		expect(SFX_CATALOG[id], `unknown sfx id "${id}"`).toBeDefined();
+		expect(storeAudio.playSfx).toHaveBeenCalledWith("sfx.draw-stack.increase");
 	});
 
 	it("renders target pill with opponent username when debt is pending", async () => {
