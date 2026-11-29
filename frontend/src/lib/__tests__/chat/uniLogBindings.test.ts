@@ -164,6 +164,32 @@ describe("shipped uni log bindings: the event-shaped rules", () => {
 		expect(keys[0]).toMatch(/^uni:log\.draw_/);
 	});
 
+	it("a draw from the draw debt posts the stack-taken line", () => {
+		// INFO: item 2 pins the `from_debt` case of `uni:draw_log`; the debt
+		//       draw is the "stack taken" moment of draw_stacking.
+		const outputs = presentEvent(
+			shippedRegistry(),
+			{
+				sequence: 12,
+				id: "cards_drawn",
+				actor: "ann",
+				payload: {
+					target: "ann",
+					count: 4,
+					source_pile: "draw",
+					hand_size_after: 9,
+					from_debt: true
+				}
+			},
+			VIEWER
+		);
+
+		expect(outputs).toHaveLength(1);
+		const line = outputs[0]!.line!;
+		expect(["uni:log.stack_taken_1", "uni:log.stack_taken_2"]).toContain(line.key);
+		expect(line.params).toMatchObject({ name: "ann", count: 4 });
+	});
+
 	it("a draw through a mod event after an own_log play posts no line", () => {
 		const chain = [
 			ownLogPlay(10),
