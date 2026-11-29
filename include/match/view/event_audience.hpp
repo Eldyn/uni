@@ -246,6 +246,13 @@ inline constexpr FieldRule kPlayRejected[] = {
     {"target", Audience::kTarget},
     {"reason_id", Audience::kTarget},
 };
+// INFO: `play_denied` is the public line of a denied play: the play-rejected
+//       packet stays private to the seat, while this one reaches every seat
+//       and the play log. The mod that owns the denial reason binds the line.
+inline constexpr FieldRule kPlayDenied[] = {
+    {"player", Audience::kAll},
+    {"reason_id", Audience::kAll},
+};
 inline constexpr FieldRule kCardsDrawn[] = {
     {"target", Audience::kAll},
     {"count", Audience::kAll},
@@ -399,6 +406,7 @@ inline constexpr EventRule kEvents[] = {
     {"chain_aborted", "", "", {}, Retention::kTransient},
     {"mod_disarmed", "", "", {}, Retention::kTransient},
     {"play_rejected", "player", "", kPlayRejected, Retention::kTransient},
+    {"play_denied", "", "", kPlayDenied, Retention::kLog},
     {"cards_drawn", "", "player", kCardsDrawn, Retention::kUntilTurnEnd},
     {"drawn_card_kept", "", "player", kDrawnCardKept, Retention::kUntilTurnEnd},
     {"status_applied", "", "", kStatusApplied, Retention::kUntilTurnEnd},

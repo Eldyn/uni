@@ -312,8 +312,6 @@ class StoreLobby implements SessionStore {
 			return;
 		}
 
-		// PLACEHOLDER-SFX: sfx.lobby.promote, confirmation chime when a member
-		// is promoted to host.
 		storeAudio.playSfx("sfx.lobby.promote");
 		storeToast.success(m.lobby_toast_promoted({ username }, { locale: storeI18n.locale }));
 	}
@@ -331,8 +329,6 @@ class StoreLobby implements SessionStore {
 			return;
 		}
 
-		// PLACEHOLDER-SFX: sfx.lobby.kick, punchy "removed" sting when a member
-		// is kicked from the lobby.
 		storeAudio.playSfx("sfx.lobby.kick");
 		// Bots are now removed by a targeted kick like anyone else, but the
 		// server owns their names and re-derives bot_count, so a "kicked <name>"
@@ -356,8 +352,6 @@ class StoreLobby implements SessionStore {
 			if (!response.ok) {
 				storeToast.error(response.message);
 			} else {
-				// PLACEHOLDER-SFX: sfx.lobby.start, kickoff sting when the host
-				// successfully starts the match.
 				storeAudio.playSfx("sfx.lobby.start");
 				this.#trackMatchStart();
 			}
@@ -511,11 +505,6 @@ class StoreLobby implements SessionStore {
 		return this.#deckAction("lobby_select_deck", { deck_id: deckId });
 	}
 
-	/** @brief Returns the lobby to a custom configuration (host only). */
-	clearDeck(): Promise<SettingsUpdateResult> {
-		return this.#deckAction("lobby_clear_deck", {});
-	}
-
 	/** @brief Applies an inline deck without saving it (host only). */
 	applyDeck(payload: DeckInlinePayload): Promise<SettingsUpdateResult> {
 		return this.#deckAction("lobby_apply_deck", { ...payload });
@@ -567,8 +556,6 @@ class StoreLobby implements SessionStore {
 				storeToast.error(response.message);
 				return false;
 			}
-			// PLACEHOLDER-SFX: sfx.lobby.create, confirmation chime when a new
-			// lobby is successfully created.
 			storeAudio.playSfx("sfx.lobby.create");
 			storeAnalytics.track("lobby_create", { is_public: data.is_public });
 			return true;
@@ -606,8 +593,6 @@ class StoreLobby implements SessionStore {
 				storeToast.error(response.message);
 				return false;
 			}
-			// PLACEHOLDER-SFX: sfx.lobby.join, confirmation chime when the local
-			// player successfully joins a lobby via invite code.
 			storeAudio.playSfx("sfx.lobby.join");
 			storeAnalytics.track("lobby_join");
 			storeToast.success(m.lobby_toast_joined({}, { locale: storeI18n.locale }));

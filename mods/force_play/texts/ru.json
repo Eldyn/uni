@@ -1,4 +1,6 @@
 {
   "force_play:forced_1": "{name} должен сыграть взятую карту.",
-  "force_play:forced_2": "{name} вынужден сыграть её."
+  "force_play:forced_2": "{name} вынужден сыграть её.",
+  "force_play:denied_1": "{name} должен сыграть взятую карту: другую класть нельзя.",
+  "force_play:denied_2": "Не эту. {name} обязан сыграть взятую карту."
 }

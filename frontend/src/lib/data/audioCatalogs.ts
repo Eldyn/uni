@@ -78,8 +78,6 @@ export const MUSIC_CATALOG: Record<string, MusicDef> = {
 
 const sfxPath = (fileName: string): string => assetUrl(`/assets/audio/sfx/${fileName}`);
 
-// INFO: Other sfx ids wired at gameplay trigger points (lobby, elimination)
-//       have no entry yet and warn once until their sounds are authored.
 export const SFX_CATALOG: Record<string, SfxDef> = {
 	"sfx.turn.start": {
 		id: "sfx.turn.start",
@@ -151,6 +149,65 @@ export const SFX_CATALOG: Record<string, SfxDef> = {
 		id: "sfx.match.defeat",
 		variants: [sfxPath("defeat.m4a")],
 		volume: 0.12
+	},
+	"sfx.color.confirm": {
+		id: "sfx.color.confirm",
+		variants: [sfxPath("color-confirm.m4a")],
+		volume: 0.5,
+		minIntervalMs: 150
+	},
+	"sfx.draw-stack.increase": {
+		id: "sfx.draw-stack.increase",
+		variants: [sfxPath("draw-stack-increase.m4a")],
+		volume: 0.5,
+		minIntervalMs: 200,
+		maxConcurrent: 1
+	},
+	"sfx.match.interrupted": {
+		id: "sfx.match.interrupted",
+		variants: [sfxPath("match-interrupted.m4a")],
+		volume: 0.55,
+		maxConcurrent: 1
+	},
+	"sfx.lobby.promote": {
+		id: "sfx.lobby.promote",
+		variants: [sfxPath("lobby-promote.m4a")],
+		volume: 0.45,
+		minIntervalMs: 300,
+		maxConcurrent: 1
+	},
+	"sfx.lobby.kick": {
+		id: "sfx.lobby.kick",
+		variants: [sfxPath("lobby-kick.m4a")],
+		volume: 0.5,
+		minIntervalMs: 300,
+		maxConcurrent: 1
+	},
+	"sfx.lobby.start": {
+		id: "sfx.lobby.start",
+		variants: [sfxPath("lobby-start.m4a")],
+		volume: 0.6,
+		minIntervalMs: 500,
+		maxConcurrent: 1
+	},
+	"sfx.lobby.create": {
+		id: "sfx.lobby.create",
+		variants: [sfxPath("lobby-create.m4a")],
+		volume: 0.4,
+		minIntervalMs: 300
+	},
+	"sfx.lobby.join": {
+		id: "sfx.lobby.join",
+		variants: [sfxPath("lobby-join.m4a")],
+		volume: 0.45,
+		minIntervalMs: 250,
+		maxConcurrent: 2
+	},
+	"sfx.lobby.leave": {
+		id: "sfx.lobby.leave",
+		variants: [sfxPath("lobby-leave.m4a")],
+		volume: 0.45,
+		minIntervalMs: 250
 	}
 };
 
