@@ -1,5 +1,6 @@
 #include <transport/uws_broadcaster.hpp>
 #include <common/env.hpp>
+#include <common/tick_metrics.hpp>
 #include <logger.hpp>
 
 #include <atomic>
@@ -7,6 +8,18 @@
 #include <string>
 
 namespace {
+
+using uni::metrics::SendOutcome;
+using uni::metrics::TickMetrics;
+
+SendOutcome OutcomeOf(AppWebSocket::SendStatus status) {
+    switch (status) {
+        case AppWebSocket::SUCCESS: return SendOutcome::kSuccess;
+        case AppWebSocket::BACKPRESSURE: return SendOutcome::kBackpressure;
+        case AppWebSocket::DROPPED: return SendOutcome::kDropped;
+    }
+    return SendOutcome::kSuccess;
+}
 
 // Dropped-frame counter (see Send): logged on first drop and every 256th
 // after, so a sustained burst stays visible without logging every frame.
@@ -48,9 +61,18 @@ bool UwsBroadcaster::Send(AppWebSocket* socket, const std::string& msg,
             Logger::Warn("[WS] send skipped: backpressure guard dropped " +
                          std::to_string(drops) + " frame(s)");
         }
+        if (uni::metrics::g_tick_metrics_enabled) {
+            TickMetrics::Global().RecordSend(SendOutcome::kDropped,
+                                             socket->getBufferedAmount());
+        }
         return false;
     }
-    socket->send(msg, op, compress);
+    const auto status = socket->send(msg, op, compress);
+    if (uni::metrics::g_tick_metrics_enabled) {
+        TickMetrics& metrics = TickMetrics::Global();
+        metrics.RecordSend(OutcomeOf(status), socket->getBufferedAmount());
+        metrics.AddBytesSent(msg.size());
+    }
     return true;
 }
 

@@ -353,6 +353,7 @@ if(UNI_BUILD_TESTS)
         src/http_router.cpp
         src/common/http_utils.cpp
         src/database.cpp
+        src/common/tick_metrics.cpp
         src/transport/uws_broadcaster.cpp
         src/transport/uws_timer_service.cpp
         src/transport/presence_registry.cpp
@@ -411,7 +412,7 @@ add_dependencies(uni_bench gen_ws_messages gen_contract_hpp gen_ws_actions_hpp g
 file(GLOB_RECURSE SOAK_MATCH_SOURCES CONFIGURE_DEPENDS "src/match/*.cpp")
 list(FILTER SOAK_MATCH_SOURCES EXCLUDE REGEX "src/match/(expr|cardschema)/")
 add_executable(uni_soak EXCLUDE_FROM_ALL tests/perf/soak_main.cpp ${SOAK_MATCH_SOURCES}
-  src/common/crypto_hash.cpp
+  src/common/crypto_hash.cpp src/common/tick_metrics.cpp
   src/workshop/bundle.cpp src/workshop/object_store.cpp
   src/workshop/workshop_store.cpp
   src/database.cpp src/common/db_worker.cpp)

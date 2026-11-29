@@ -1,3 +1,4 @@
+#include "common/tick_metrics.hpp"
 #include <avatar/catalogue.hpp>
 #include <avatar/rules.hpp>
 #include <common/boot_config.hpp>
@@ -93,6 +94,10 @@ int main(int argc, char** argv) {
 #endif
     try {
         Env::Load(".env");
+        // INFO: the metrics flag must be read here and only here: static init
+        //       runs before Env::Load, so a namespace-scope read would miss
+        //       `UNI_TICK_METRICS` in `.env`.
+        uni::metrics::TickMetrics::Initialize();
         {
             std::error_code exe_error;
             const auto exe_path = std::filesystem::read_symlink("/proc/self/exe", exe_error);
@@ -281,6 +286,10 @@ int main(int argc, char** argv) {
             return true;
         });
 
+        // INFO: UNI_TICK_METRICS: loop lag probe + 10 s metrics line. Arms
+        //       nothing when the variable is off.
+        uni::metrics::TickMetrics::Install(server.GetTimerService(),
+                                           uni::metrics::TickMetrics::Global());
         server.Run();
 #if UNI_HAS_LIBCURL
         curl_global_cleanup();
