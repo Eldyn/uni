@@ -1980,10 +1980,24 @@ bool MatchInstance::PassWindow(const std::string& username) {
     response.pass = true;
     response.arrival_seq = pending_window_->next_arrival++;
     window->responses.push_back(response);
+    // INFO: a pass answers the member window that named the seat, not the
+    //       group leader, so `window_kind` names that member's kind.
+    const std::string* pass_kind = &window->kind;
+    for (std::size_t member = 0; member < pending_window_->MemberCount();
+         ++member) {
+        const resolver::WindowRequest& request =
+            pending_window_->Member(member).request;
+        if (std::find(request.responders.begin(), request.responders.end(),
+                      *player)
+            != request.responders.end()) {
+            pass_kind = &request.kind;
+            break;
+        }
+    }
     Emit("window_responded", json{{"window", window->window_id},
                                  {"player", username},
                                  {"pass", true},
-                                 {"window_kind", window->kind},
+                                 {"window_kind", *pass_kind},
                                  {"outcome", "pass"}});
 
     if (held || timers_.Window().AllResponded(*window)) {

@@ -308,6 +308,34 @@ BehaviorGraph WindowGraph(const json& respond_with,
 }
 
 /**
+ * @brief Behaviour graph: one labelled window over `responders`.
+ *
+ * Two of these attached to the same hook merge into one group, so a test can
+ * give the leader and a follower different responder sets and kinds.
+ */
+BehaviorGraph KindWindowGraph(const std::string& responders,
+                              const std::string& kind) {
+    BehaviorGraph graph;
+    const json window = json{{"responders", responders},
+                             {"respond_with", json::object()},
+                             {"duration", json("env")},
+                             {"kind", kind}};
+    graph.nodes = json::array(
+        {json{{"id", "n1"},
+              {"window", window},
+              {"default", "n2"},
+              {"on_response", json{{"any", "n3"}}}},
+         json{{"id", "n2"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "window:default"}}}},
+         json{{"id", "n3"},
+              {"op", "emit_signal"},
+              {"args", json{{"name", "window:responded"}}}}});
+    graph.raw = json{{"nodes", graph.nodes}};
+    return graph;
+}
+
+/**
  * @brief Behaviour graph: window node `n1` whose default route parks a prompt.
  *
  * The prompt's answer continues into `n4`, so the resumed graph emits
@@ -599,6 +627,39 @@ TEST_CASE("engine window: all-pass closes early and routes the default") {
     CHECK((*close)["payload"]["outcome"] == "all_pass");
     CHECK(HasSignal(*engine, "window:default"));
     CHECK_FALSE(HasSignal(*engine, "window:responded"));
+}
+
+TEST_CASE("engine window: a pass reports the member kind, not the group kind") {
+    Content content;
+    REQUIRE(LoadContent(content));
+    FakeClock clock;
+    std::unique_ptr<MatchInstance> engine =
+        MakeEngine(content, 3, 7, 42, FixedWindow(1000), clock.Fn());
+    // INFO: the leader names only the next seat; the follower names both, so
+    //       player2 answers a follower member of this merged group.
+    AttachWindowSystem(*engine, KindWindowGraph("@next_player", "first_kind"));
+    AttachWindowSystem(*engine, KindWindowGraph("@others", "later_kind"));
+
+    const ecs::Entity player0 = *engine->FindPlayer("player0");
+    const std::vector<ecs::Entity> cards = LegalNumbered(*engine, 2);
+    REQUIRE(cards.size() == 2);
+    ForceHand(*engine, player0, cards);
+
+    REQUIRE(engine->PlayCard("player0", cards[0]));
+    REQUIRE(engine->WindowOpen());
+    CHECK(engine->ExportWindow()["kind"] == "first_kind");
+
+    REQUIRE(engine->PassWindow("player2"));
+    const json* passed = nullptr;
+    for (const json& event : engine->Events()) {
+        if (!event.is_object()) continue;
+        if (event.value("type", "") != "window_responded") continue;
+        if (event["payload"].value("player", "") != "player2") continue;
+        passed = &event;
+    }
+    REQUIRE(passed != nullptr);
+    CHECK((*passed)["payload"]["pass"] == true);
+    CHECK((*passed)["payload"]["window_kind"] == "later_kind");
 }
 
 TEST_CASE("engine window: timeout routes the default route") {
