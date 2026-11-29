@@ -78,6 +78,7 @@ channels:
           - $ref: "#/components/messages/FriendRequest"
           - $ref: "#/components/messages/FriendResponse"
           - $ref: "#/components/messages/FriendListRequest"
+          - $ref: "#/components/messages/RemoveFriend"
           - $ref: "#/components/messages/MetadataRequest"
           - $ref: "#/components/messages/UserUpdatePrivacy"
           - $ref: "#/components/messages/SpectatorView"
@@ -881,6 +882,17 @@ components:
       payload:
         $ref: "#/components/schemas/FriendResponsePayload"
 
+    RemoveFriend:
+      name: remove_friend
+      title: Remove a Friend
+      description: >
+        Deletes an accepted friendship in both directions. Answers
+        `friend_request_not_found` when the two users are not friends, so a
+        repeated call changes nothing. The removed user receives only a fresh
+        `friend_list`.
+      payload:
+        $ref: "#/components/schemas/RemoveFriendPayload"
+
     FriendListRequest:
       name: friend_list_request
       title: Request Current Friends List
@@ -1362,6 +1374,14 @@ components:
           $ref: "#/components/schemas/Username"
         accept:
           type: boolean
+
+    RemoveFriendPayload:
+      type: object
+      required:
+        - username
+      properties:
+        username:
+          $ref: "#/components/schemas/Username"
 
     AnimationSequence:
       type: object
