@@ -11,13 +11,16 @@
 #include "common/ws.hpp"
 #include "common/payloads.hpp"
 #include "common/env.hpp"
+#include "common/tick_metrics.hpp"
 #include "logger.hpp"
 #include <match/modload/mod_loader.hpp>
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <optional>
 #include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using json = nlohmann::json;
@@ -132,6 +135,8 @@ uint64_t BotSeed(uint32_t lobby_id, const std::string& username) {
     return hash;
 }
 
+using uni::metrics::TickMetrics;
+
 }  // namespace
 
 /**
@@ -149,74 +154,75 @@ MatchController::MatchController(IActionRouter& router, IBroadcaster& broadcast,
     Logger::Info("[Match] Bot instant delay: ", bot_instant_delay_ms_, "ms, wait spread: ",
                  bot_wait_min_ms_, "-", bot_wait_max_ms_, "ms");
 
+    // INFO: tick metric entry/exit pair. The router hands a message to the
+    //       lambda below; the handler runs every send it causes before it
+    //       returns, so the span from here to the return covers the whole
+    //       action. Off: one branch, no clock read, no scope. The flag is
+    //       the global set after Env::Load, never a namespace-scope read.
+    const auto timed = [this](std::string_view kind, auto handler) {
+        return [this, kind, handler](WsContext context, const json& message) {
+            if (!uni::metrics::g_tick_metrics_enabled) {
+                (this->*handler)(context, message);
+                return true;
+            }
+            TickMetrics& metrics = TickMetrics::Global();
+            TickMetrics::ActionScope scope(metrics, kind);
+            const auto started = std::chrono::steady_clock::now();
+            (this->*handler)(context, message);
+            metrics.RecordAction(
+                kind, static_cast<uint64_t>(
+                          std::chrono::duration_cast<std::chrono::microseconds>(
+                              std::chrono::steady_clock::now() - started)
+                              .count()));
+            return true;
+        };
+    };
+
     action_router_.On(ws::ClientAction::kMatchPlayCard,
-                      [this](WsContext context, const json& message) {
-        HandlePlayCard(context, message);
-        return true;
-    });
+                      timed(ws::ClientAction::kMatchPlayCard, &MatchController::HandlePlayCard));
 
     action_router_.On(ws::ClientAction::kDirectorCommand,
-                      [this](WsContext context, const json& message) {
-        HandleDirectorCommand(context, message);
-        return true;
-    });
+                      timed(ws::ClientAction::kDirectorCommand,
+                            &MatchController::HandleDirectorCommand));
 
     action_router_.On(ws::ClientAction::kMatchDrawCard,
-                      [this](WsContext context, const json& message) {
-        HandleDrawCard(context, message);
-        return true;
-    });
+                      timed(ws::ClientAction::kMatchDrawCard, &MatchController::HandleDrawCard));
 
     action_router_.On(ws::ClientAction::kMatchKeepDrawn,
-                      [this](WsContext context, const json& message) {
-        HandleKeepDrawn(context, message);
-        return true;
-    });
+                      timed(ws::ClientAction::kMatchKeepDrawn, &MatchController::HandleKeepDrawn));
 
     action_router_.On(ws::ClientAction::kMatchSubmitInput,
-                      [this](WsContext context, const json& message) {
-        HandleProvideInput(context, message);
-        return true;
-    });
+                      timed(ws::ClientAction::kMatchSubmitInput,
+                            &MatchController::HandleProvideInput));
 
     // INFO: the prompt-response channel carries the same
     //       `{prompt_id, value}` pair as `match_submit_input`; both route
     //       through HandleProvideInput so the session sees one prompt path.
     action_router_.On(ws::ClientAction::kMatchPromptResponse,
-                      [this](WsContext context, const json& message) {
-        HandleProvideInput(context, message);
-        return true;
-    });
+                      timed(ws::ClientAction::kMatchPromptResponse,
+                            &MatchController::HandleProvideInput));
 
     // INFO: The Pass button's wire route. A window response is
     //       either a pass (`pass: true`) or a card (`card_id`), both resolved
     //       by the session's window methods.
     action_router_.On(ws::ClientAction::kMatchWindowResponse,
-                      [this](WsContext context, const json& message) {
-        HandleWindowResponse(context, message);
-        return true;
-    });
+                      timed(ws::ClientAction::kMatchWindowResponse,
+                            &MatchController::HandleWindowResponse));
 
     // INFO: spectator_view carries which player a spectator is watching; the
     //       lobby-side member records it so the next snapshot's per-player
     //       spectator counts are accurate.
     action_router_.On(ws::ClientAction::kSpectatorView,
-                      [this](WsContext context, const json& message) {
-        HandleSpectatorView(context, message);
-        return true;
-    });
+                      timed(ws::ClientAction::kSpectatorView,
+                            &MatchController::HandleSpectatorView));
 
     action_router_.On(ws::ClientAction::kMatchClientReady,
-                      [this](WsContext context, const json& message) {
-        HandleClientReady(context, message);
-        return true;
-    });
+                      timed(ws::ClientAction::kMatchClientReady,
+                            &MatchController::HandleClientReady));
 
     action_router_.On(ws::ClientAction::kMatchSnapshotRequest,
-                      [this](WsContext context, const json& message) {
-        HandleSnapshotRequest(context, message);
-        return true;
-    });
+                      timed(ws::ClientAction::kMatchSnapshotRequest,
+                            &MatchController::HandleSnapshotRequest));
 
     lobby_store.OnGameStarted([this](Lobby* active_lobby) {
         if (active_lobby == nullptr || !active_lobby->session) return;
@@ -1261,8 +1267,16 @@ void MatchController::BroadcastMatchState(Lobby* current_lobby) {
         script_queues_->clear();
         lobby_store_.SettleMatchPayout(current_lobby->id);
     }
+    // INFO: the flag is tested before Global() is touched, so an off server
+    //       pays one branch here. The recorded bytes are the payload of this
+    //       snapshot's fan-out only: uncompressed, dropped frames excluded.
+    TickMetrics* metrics = TickMetrics::MaybeGlobal();
+    const uint64_t bytes_before = metrics == nullptr ? 0 : metrics->BytesSent();
     current_lobby->session->BroadcastSnapshot(
         broadcaster_, BuildSnapshotOptions(current_lobby));
+    if (metrics != nullptr) {
+        metrics->RecordBroadcast(metrics->BytesSent() - bytes_before);
+    }
     if (match_over) lobby_store_.NotifyMatchOver(current_lobby->id);
 }
 
@@ -1419,6 +1433,11 @@ void MatchController::OnTurnStartedSession(Lobby* active_lobby) {
             Lobby* verified_lobby = lobby_store_.GetLobbyById(lobby_id);
             if (verified_lobby == nullptr || !verified_lobby->session) return;
             if (verified_lobby->session->Engine().IsMatchOver()) return;
+            // INFO: one bot turn in uni_bot_turn_us, not in the client-action
+            //       histogram: this fire never passes the router. The span
+            //       includes the nested OnTurnStarted arming, which is real
+            //       work per bot turn.
+            const TickMetrics::TurnScope turn(TickMetrics::MaybeGlobal(), "bot_turn");
             // INFO: a window responder that cannot act yet (a non-victim, or
             //       the victim inside the hold) must not starve the others.
             for (const std::string& actor : auto_actors) {
@@ -1459,6 +1478,10 @@ void MatchController::OnTurnStartedSession(Lobby* active_lobby) {
         Lobby* verified_lobby = lobby_store_.GetLobbyById(lobby_id);
         if (verified_lobby == nullptr || !verified_lobby->session) return;
         if (verified_lobby->session->Engine().IsMatchOver()) return;
+        // INFO: the AFK takeover is a timer turn like a bot turn, so it is
+        //       timed in uni_bot_turn_us and its broadcasts belong to
+        //       `afk_turn`. The span includes the "Bot playing" log line.
+        const TickMetrics::TurnScope turn(TickMetrics::MaybeGlobal(), "afk_turn");
         // INFO: a held playable draw resolves as the engine's auto-keep on
         //       timeout; the takeover bot must not play it (that would invert
         //       the play/keep promise and risk an unintended win).
@@ -1545,6 +1568,10 @@ void MatchController::ScheduleWindowTick(Lobby* lobby) {
         Lobby* current = lobby_store_.GetLobbyById(id);
         if (current == nullptr || !current->session) return;
         if (current->session->Engine().IsMatchOver()) return;
+        // INFO: the window tick is the third timer path into the engine. Its
+        //       broadcasts go to `window_tick`; the span covers the tick, the
+        //       event flush and every re-arm this fire does.
+        const TickMetrics::TurnScope turn(TickMetrics::MaybeGlobal(), "window_tick");
         current->session->Tick();
         current->session->EmitEvents(broadcaster_);
         if (current->session->Engine().WindowOpen()) {
