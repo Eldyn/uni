@@ -40,6 +40,12 @@
 
 	let isHost = $derived(storeAuth.username === storeLobby.current?.host);
 
+	/** A started match freezes every setting until the lobby returns. */
+	let locked = $derived(storeLobby.current?.status === "in-game");
+
+	/** Every setting control shares one disabled state. */
+	let controlsDisabled = $derived(!isHost || locked);
+
 	// INFO: Each entry maps directly to a storeLobby.updateSettings key.
 	let settings = $derived({
 		is_public: storeLobby.current?.settings.is_public ?? false,
@@ -93,10 +99,16 @@
 	);
 
 	/** A lobby always needs at least one human seat, so bots can fill the rest. */
-	let botCountMax = $derived(Math.min(BOT_COUNT_MAX, settings.max_players - 1));
+	let humanCount = $derived(storeLobby.current?.members?.filter((m) => !m.is_bot).length ?? 1);
+	let botCountMax = $derived(
+		Math.min(BOT_COUNT_MAX, settings.max_players - Math.max(1, humanCount))
+	);
 
 	/** The server resolves the race target from the seats filled at start. */
 	let seatCount = $derived(storeLobby.current?.members?.length || settings.max_players);
+
+	/** A seat count can never evict a seated member, nor pass the ceiling. */
+	let seatFloor = $derived(Math.max(MIN_MAX_PLAYERS, seatCount));
 
 	/** Mirrors LobbySettings::RaceTarget. */
 	let raceTarget = $derived(
@@ -148,6 +160,16 @@
 		{m.lobby_settings_heading({}, { locale: storeI18n.locale })}
 	</h3>
 
+	{#if locked}
+		<p class="settings-note" role="status">
+			{m.lobby_settings_locked_note({}, { locale: storeI18n.locale })}
+		</p>
+	{:else if !isHost}
+		<p class="settings-note font-tiny">
+			{m.lobby_settings_host_note({}, { locale: storeI18n.locale })}
+		</p>
+	{/if}
+
 	<!-- General Section -->
 	<section class="settings-section">
 		<Divisor text={m.lobby_settings_section_general({}, { locale: storeI18n.locale })} />
@@ -155,21 +177,21 @@
 			<Toggle
 				label={m.lobby_settings_public_lobby({}, { locale: storeI18n.locale })}
 				checked={settings.is_public}
-				disabled={!isHost}
+				disabled={controlsDisabled}
 				oncommit={(v) => commit("is_public", v)}
 			/>
 			<Toggle
 				label={m.lobby_settings_ranked({}, { locale: storeI18n.locale })}
 				description={m.lobby_settings_ranked_desc({}, { locale: storeI18n.locale })}
 				checked={settings.ranked}
-				disabled={!isHost}
+				disabled={controlsDisabled}
 				oncommit={(v) => commit("ranked", v)}
 			/>
 			<Toggle
 				label={m.lobby_settings_quit_stops_match({}, { locale: storeI18n.locale })}
 				description={m.lobby_settings_quit_stops_match_desc({}, { locale: storeI18n.locale })}
 				checked={settings.quit_deletes_match}
-				disabled={!isHost}
+				disabled={controlsDisabled}
 				oncommit={(v) => commit("quit_deletes_match", v)}
 			/>
 			{#if settings.creative}
@@ -178,7 +200,7 @@
 					<input
 						type="text"
 						value={settings.scene ?? ""}
-						disabled={!isHost}
+						disabled={controlsDisabled}
 						placeholder="sample_opening"
 						onchange={(e) => commit("scene", e.currentTarget.value)}
 					/>
@@ -203,7 +225,7 @@
 				label={m.lobby_settings_game_mode({}, { locale: storeI18n.locale })}
 				description={m.lobby_settings_game_mode_desc({}, { locale: storeI18n.locale })}
 				value={settings.creative ? "creative" : (settings.mode ?? "standard")}
-				disabled={!isHost}
+				disabled={controlsDisabled}
 				options={[
 					{
 						value: "standard",
@@ -239,7 +261,7 @@
 					min={RACE_PERCENT_MIN}
 					max={RACE_PERCENT_MAX}
 					step={RACE_PERCENT_STEP}
-					disabled={!isHost}
+					disabled={controlsDisabled}
 					format={(v) => `${v}%`}
 					oncommit={(v) => commit("race_percent", v)}
 				/>
@@ -254,14 +276,14 @@
 					)}
 				</p>
 			{/if}
-			<DeckSettingsForm disabled={!isHost} />
+			<DeckSettingsForm disabled={controlsDisabled} />
 			<Slider
 				id="turn-timer"
 				label={m.lobby_settings_turn_timer({}, { locale: storeI18n.locale })}
 				value={settings.turn_time_limit_ms / 1000}
 				min={TURN_TIME_MIN_MS / 1000}
 				max={TURN_TIME_MAX_MS / 1000}
-				disabled={!isHost}
+				disabled={controlsDisabled}
 				format={(v) => m.lobby_settings_seconds_format({ count: v }, { locale: storeI18n.locale })}
 				oncommit={(v) => commit("turn_time_limit_ms", v * 1000)}
 			/>
@@ -269,9 +291,9 @@
 				id="max-players"
 				label={m.lobby_settings_max_players({}, { locale: storeI18n.locale })}
 				value={settings.max_players}
-				min={MIN_MAX_PLAYERS}
+				min={seatFloor}
 				max={MAX_LOBBY_MEMBERS}
-				disabled={!isHost}
+				disabled={controlsDisabled}
 				format={(v) => m.lobby_settings_players_format({ count: v }, { locale: storeI18n.locale })}
 				oncommit={(v) => commit("max_players", v)}
 			/>
@@ -288,7 +310,7 @@
 				value={settings.bot_count}
 				min={BOT_COUNT_MIN}
 				max={botCountMax}
-				disabled={!isHost}
+				disabled={controlsDisabled}
 				oncommit={(v) => commit("bot_count", v)}
 			/>
 			<EnumSelector
@@ -296,6 +318,7 @@
 				label={m.lobby_settings_bot_mode({}, { locale: storeI18n.locale })}
 				description={m.lobby_settings_bot_mode_desc({}, { locale: storeI18n.locale })}
 				value={settings.bot_mode}
+				disabled={controlsDisabled}
 				options={[
 					{
 						value: 0,
@@ -314,14 +337,14 @@
 				label={m.lobby_settings_players_replace_bots({}, { locale: storeI18n.locale })}
 				description={m.lobby_settings_players_replace_bots_desc({}, { locale: storeI18n.locale })}
 				checked={settings.allow_bot_takeover}
-				disabled={!isHost}
+				disabled={controlsDisabled}
 				oncommit={(v) => commit("allow_bot_takeover", v)}
 			/>
 			<Toggle
 				label={m.lobby_settings_bot_takes_over_seat({}, { locale: storeI18n.locale })}
 				description={m.lobby_settings_bot_takes_over_seat_desc({}, { locale: storeI18n.locale })}
 				checked={settings.allow_bot_replacement}
-				disabled={!isHost}
+				disabled={controlsDisabled}
 				oncommit={(v) => commit("allow_bot_replacement", v)}
 			/>
 		</div>
@@ -333,7 +356,7 @@
 		<div class="section-content">
 			<RulesGrid
 				{rules}
-				disabled={!isHost}
+				disabled={controlsDisabled}
 				revision={rulesRevision}
 				onrulechange={handleRuleChange}
 			/>
@@ -369,6 +392,12 @@
 		font-size: 1.1rem;
 		font-weight: 600;
 		color: var(--text-h);
+	}
+
+	.settings-note {
+		margin: 0;
+		font-size: 13px;
+		color: var(--text);
 	}
 
 	.settings-section {

@@ -505,11 +505,6 @@ class StoreLobby implements SessionStore {
 		return this.#deckAction("lobby_select_deck", { deck_id: deckId });
 	}
 
-	/** @brief Returns the lobby to a custom configuration (host only). */
-	clearDeck(): Promise<SettingsUpdateResult> {
-		return this.#deckAction("lobby_clear_deck", {});
-	}
-
 	/** @brief Applies an inline deck without saving it (host only). */
 	applyDeck(payload: DeckInlinePayload): Promise<SettingsUpdateResult> {
 		return this.#deckAction("lobby_apply_deck", { ...payload });

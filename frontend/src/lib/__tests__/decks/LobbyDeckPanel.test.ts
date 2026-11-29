@@ -9,7 +9,6 @@ import type { DeckBaseDeck, DeckRow } from "$stores/decksStore.svelte";
 const lobby = vi.hoisted(() => ({
 	current: null as unknown,
 	selectDeck: vi.fn(),
-	clearDeck: vi.fn(),
 	applyDeck: vi.fn(),
 	saveDeck: vi.fn(),
 	updateSettings: vi.fn()
@@ -25,10 +24,12 @@ const decks = vi.hoisted(() => ({
 }));
 
 const auth = vi.hoisted(() => ({ username: "eldyn", isLoggedIn: true }));
+const nav = vi.hoisted(() => ({ gotoAuth: vi.fn() }));
 
 vi.mock("$stores/lobby.svelte", () => ({ storeLobby: lobby }));
 vi.mock("$stores/decksStore.svelte", () => ({ storeDecks: decks }));
 vi.mock("$stores/auth.svelte", () => ({ storeAuth: auth }));
+vi.mock("$stores/navigation.svelte", () => ({ storeNavigation: nav }));
 
 function deckRow(overrides: Partial<DeckRow> = {}): DeckRow {
 	return {
@@ -136,7 +137,6 @@ describe("LobbyDeckPanel", () => {
 		auth.isLoggedIn = true;
 		lobby.current = lobbyState();
 		lobby.selectDeck.mockResolvedValue({ ok: true });
-		lobby.clearDeck.mockResolvedValue({ ok: true });
 		lobby.applyDeck.mockResolvedValue({ ok: true });
 		lobby.saveDeck.mockResolvedValue({ ok: true });
 		decks.decks = [];
@@ -205,7 +205,7 @@ describe("LobbyDeckPanel", () => {
 		expect(screen.queryByRole("button", { name: "Edit deck inline" })).not.toBeInTheDocument();
 	});
 
-	it("marks a custom configuration", async () => {
+	it("marks an inline configuration", async () => {
 		lobby.current = lobbyState({
 			active_mods: ["uni"],
 			saved_deck_uid: null,
@@ -213,8 +213,7 @@ describe("LobbyDeckPanel", () => {
 		});
 		render(LobbyDeckPanel);
 
-		expect(screen.getAllByText("Custom deck").length).toBeGreaterThan(0);
-		expect(screen.getByRole("button", { name: "Custom" })).toHaveAttribute("aria-pressed", "true");
+		expect(screen.getAllByText("Inline configuration").length).toBeGreaterThan(0);
 	});
 
 	it("applies the inline form as a reference plus overrides", async () => {

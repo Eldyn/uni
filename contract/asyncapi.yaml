@@ -70,7 +70,6 @@ channels:
           - $ref: "#/components/messages/LobbyUpdateSettings"
           - $ref: "#/components/messages/LobbySelectDeck"
           - $ref: "#/components/messages/LobbyApplyDeck"
-          - $ref: "#/components/messages/LobbyClearDeck"
           - $ref: "#/components/messages/LobbySaveDeck"
           - $ref: "#/components/messages/LobbyStartMatch"
           - $ref: "#/components/messages/ChatSend"
@@ -820,21 +819,6 @@ components:
         lobby unchanged.
       payload:
         $ref: "#/components/schemas/LobbyApplyDeckPayload"
-
-    LobbyClearDeck:
-      name: lobby_clear_deck
-      title: Return the Lobby to Freestyle (Host Only)
-      description: >
-        Clears the saved-deck selection and leaves the lobby freestyle. Dev
-        content only, matching the empty `deck_id` update.
-      payload:
-        type: object
-        properties:
-          action:
-            type: string
-            enum: ["lobby_clear_deck"]
-          request_id:
-            type: string
 
     LobbySaveDeck:
       name: lobby_save_deck
@@ -3203,6 +3187,7 @@ components:
         LobbyFull: lobby_full
         LobbyExpired: lobby_expired
         NotHost: not_host
+        SignInRequired: sign_in_required
         NotEnoughPlayers: not_enough_players
         NotEnoughReady: not_enough_ready
         MatchAlreadyStarted: match_already_started

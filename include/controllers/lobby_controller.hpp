@@ -578,13 +578,6 @@ private:
     void HandleApplyDeck(WsContext ctx, const json& msg);
 
     /**
-     * @brief Returns the lobby to freestyle and clears the selection (host only).
-     * @param ctx WebSocket context of the request.
-     * @param msg Associated JSON payload.
-     */
-    void HandleClearDeck(WsContext ctx, const json& msg);
-
-    /**
      * @brief Saves the lobby's current configuration into the caller's slots.
      * @param ctx WebSocket context of the request.
      * @param msg Associated JSON payload.

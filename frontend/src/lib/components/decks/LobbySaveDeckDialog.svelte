@@ -65,6 +65,8 @@
 
 	function failureTitle(value: SettingsUpdateResult): string {
 		if (value.code === "rule_not_owned") return m.decks_lobby_save_missing({}, { locale });
+		if (value.code === "sign_in_required") return m.decks_lobby_save_guest({}, { locale });
+		if (value.code === "match_already_started") return m.decks_lobby_error_locked({}, { locale });
 		if (value.code === "invalid_payload") return m.decks_lobby_error_invalid({}, { locale });
 		if (value.code === "lobby_not_found") return m.decks_lobby_error_not_found({}, { locale });
 		return m.decks_lobby_save_failed({}, { locale });

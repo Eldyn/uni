@@ -65,12 +65,8 @@ describe("lobby store deck actions", () => {
 		expect(payload).toEqual({ deck_id: 7 });
 	});
 
-	it("clears to custom with an empty payload", async () => {
-		await storeLobby.clearDeck();
-
-		const [action, payload] = lastCall();
-		expect(action).toBe("lobby_clear_deck");
-		expect(payload).toEqual({});
+	it("offers no freestyle action", () => {
+		expect("clearDeck" in storeLobby).toBe(false);
 	});
 
 	it("applies an inline deck without metadata", async () => {
