@@ -226,7 +226,7 @@ the run that produced it.
 
 JSONL record types: `config` (command, commit, node, start time), `sample`
 (1 Hz: `at_ms`, rss, hwm, cpu, cpu_ticks, frames, bytes, frames/s, bytes/s, max
-gap, matches, clients, stage_index, phase `build`/`warm`/`hold`), `match_end`,
+gap, matches, clients, stage_index, phase `build`/`warm`/`hold`), `match_over`,
 `summary` (per-stage counters and the pooled `metrics` block), `stall`,
 `restart_failed`, `disconnect`, `action_refused`, `error`, `guard`,
 `interrupted`, `final` (exit code, failure causes, guards, pacer waits), and
