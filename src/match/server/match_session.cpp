@@ -1218,23 +1218,35 @@ void MatchSession::BroadcastSnapshot(IBroadcaster& broadcaster,
     //       match_over) keeps the non-droppable default and must never drop.
     std::string scratch;
     scratch.reserve(4096);
+    // INFO: skip the base build, the template dump and the match_over retry
+    //       when no recipient is bound.
+    const auto any_bound = [](const auto& recipients) {
+        return std::any_of(recipients.begin(), recipients.end(),
+                           [](const auto& entry) {
+                               return entry.second != nullptr;
+                           });
+    };
+    if (!any_bound(sockets_) && !any_bound(viewers_)) return;
     const match::view::SnapshotOptions merged =
         SnapshotOptionsWithSkins(options);
-    // INFO: one seat-independent build per tick; each recipient takes a copy
-    //       of it and fills only its own hand and hidden fields.
+    // INFO: one seat-independent build per tick; each recipient splices its
+    //       own hand and hidden fields into its dump.
     const auto base = builder_.BuildSnapshotBase(merged);
+    // INFO: the base is dumped once; each seat writes only its own values
+    //       into the shared bytes (byte-equal to a per-seat dump).
+    const match::view::ViewBuilder::SnapshotTemplate snapshot_template =
+        builder_.BuildSnapshotTemplate(*base);
     for (const auto& [username, socket] : sockets_) {
         if (socket == nullptr) continue;
         // INFO: a seat that was unreachable at start gets `defs` before its
         //       first snapshot after reconnecting.
         EnsureDefs(broadcaster, socket, sinks_.at(username));
-        const json& snapshot = builder_.BuildSnapshot(
-            *base,
+        builder_.WriteSeatSnapshot(
+            snapshot_template,
             IsDirector(username)
                 ? match::view::Viewer::PlayerDirector(username)
                 : match::view::Viewer::Player(username),
-            sinks_.at(username), merged);
-        scratch = snapshot.dump();
+            sinks_.at(username), merged, scratch);
         broadcaster.Send(socket, scratch, uWS::OpCode::TEXT, true, true);
     }
     // INFO: Spectators keep receiving snapshots after their
@@ -1242,9 +1254,8 @@ void MatchSession::BroadcastSnapshot(IBroadcaster& broadcaster,
     for (const auto& [username, socket] : viewers_) {
         if (socket == nullptr) continue;
         EnsureDefs(broadcaster, socket, viewer_sinks_.at(username));
-        const json& snapshot = builder_.BuildSnapshot(
-            *base, SpectatorViewer(), viewer_sinks_.at(username), merged);
-        scratch = snapshot.dump();
+        builder_.WriteSeatSnapshot(snapshot_template, SpectatorViewer(),
+                                   viewer_sinks_.at(username), merged, scratch);
         broadcaster.Send(socket, scratch, uWS::OpCode::TEXT, true, true);
     }
     BroadcastMatchOver(broadcaster);

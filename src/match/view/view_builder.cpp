@@ -1,5 +1,9 @@
 #include <match/view/view_builder.hpp>
 
+#include <algorithm>
+#include <atomic>
+#include <charconv>
+
 #include <match/ecs/compact_card.hpp>
 #include <match/ecs/components.hpp>
 #include <match/engine/match_instance.hpp>
@@ -13,10 +17,11 @@
 #include <match/status.hpp>
 #include <match/view/view_util.hpp>
 
+#include <logger.hpp>
+
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
-#include <algorithm>
 #include <optional>
 #include <string>
 #include <vector>
@@ -1179,7 +1184,12 @@ public:
     explicit SnapshotBase(const match::engine::MatchInstance& match)
         : evaluator(match) {}
 
-    /** The shared envelope; `FillSeat` writes one viewer's fields into it. */
+    /**
+     * The shared envelope; `FillSeat` writes one viewer's fields into it.
+     * `BuildSnapshotTemplate` marks the seat slots in place for one dump and
+     * restores every value before it returns, which is why it takes the base
+     * by non-const reference.
+     */
     nlohmann::json document;
     /** The tick's legality authority, shared by every seat. */
     match::engine::PlayEvaluator evaluator;
@@ -1302,57 +1312,419 @@ std::shared_ptr<ViewBuilder::SnapshotBase> ViewBuilder::BuildSnapshotBase(
     return base;
 }
 
+ViewBuilder::SeatValues ViewBuilder::ComputeSeatValues(
+    const SnapshotBase& base, const Viewer& viewer, const EventSink& sink,
+    const SnapshotOptions& options) const {
+    const match::engine::MatchInstance& match = match_;
+    const match::engine::MatchRegistries& registries = match.Registries();
+    const std::optional<ecs::Entity> viewer_entity =
+        ViewerPlayer(match, viewer);
+    const bool viewer_holds_grant = ViewerHoldsGrant(match, viewer_entity);
+
+    SeatValues values;
+    const std::vector<ecs::Entity>& seats = registries.players;
+    for (std::size_t index = 0; index < seats.size(); ++index) {
+        values.hands.push_back(
+            BuildHand(match, base.evaluator, viewer, options, seats.at(index),
+                      viewer_entity, viewer_holds_grant));
+        values.statuses.push_back(BuildStatuses(
+            *this, match, viewer, options, seats.at(index), viewer_entity));
+    }
+    values.draw_pile = BuildPile(match, viewer, registries.draw_pile,
+                                 viewer_entity, false, viewer_holds_grant);
+    values.discard_pile = BuildPile(match, viewer, registries.discard_pile,
+                                    viewer_entity, true, viewer_holds_grant);
+    values.window = base.window;
+    RedactLostOfferCards(values.window, viewer);
+    values.draw_debt = VisibleDrawDebt(*this, match, viewer_entity);
+    values.hold = base.hold;
+    RedactOwnedChoice(values.hold, viewer);
+    values.pending_play_drawn = base.pending_play_drawn;
+    RedactOwnedChoice(values.pending_play_drawn, viewer);
+    values.last_event_sequence =
+        sink.NextSeq() == 0 ? json(nullptr) : json(sink.NextSeq() - 1);
+    values.prompts = BuildPrompts(match, viewer);
+    json card_state = BuildCardState(match, viewer);
+    if (!card_state.empty()) values.card_state = std::move(card_state);
+    values.seq_watermark = sink.NextSeq();
+    if (options.tail != nullptr) values.tail = BuildTail(viewer, *options.tail);
+    return values;
+}
+
 void ViewBuilder::FillSeat(nlohmann::json& document, const SnapshotBase& base,
                            const Viewer& viewer, const EventSink& sink,
                            const SnapshotOptions& options) const {
-    const match::engine::MatchInstance& match = match_;
-    const match::engine::MatchRegistries& registries = match.Registries();
-    const std::optional<ecs::Entity> viewer_entity = ViewerPlayer(match, viewer);
-    const bool viewer_holds_grant = ViewerHoldsGrant(match, viewer_entity);
-
+    SeatValues values = ComputeSeatValues(base, viewer, sink, options);
     json& state = document["match_state"];
     json& players = state["players"];
-    const std::vector<ecs::Entity>& seats = registries.players;
-    for (std::size_t index = 0; index < seats.size(); ++index) {
+    for (std::size_t index = 0; index < values.hands.size(); ++index) {
         json& row = players.at(index);
-        std::optional<json> hand =
-            BuildHand(match, base.evaluator, viewer, options, seats.at(index),
-                      viewer_entity, viewer_holds_grant);
-        if (hand.has_value()) {
-            row["hand"] = std::move(*hand);
+        if (values.hands[index].has_value()) {
+            row["hand"] = std::move(*values.hands[index]);
         } else {
             row.erase("hand");
         }
-        row["statuses"] = BuildStatuses(*this, match, viewer, options,
-                                        seats.at(index), viewer_entity);
+        row["statuses"] = std::move(values.statuses[index]);
     }
-
-    state["draw_pile"] = BuildPile(match, viewer, registries.draw_pile,
-                                   viewer_entity, false, viewer_holds_grant);
-    state["discard_pile"] = BuildPile(match, viewer, registries.discard_pile,
-                                      viewer_entity, true, viewer_holds_grant);
-    state["window"] = base.window;
-    RedactLostOfferCards(state["window"], viewer);
-
+    state["draw_pile"] = std::move(values.draw_pile);
+    state["discard_pile"] = std::move(values.discard_pile);
+    state["window"] = std::move(values.window);
     json& context = state["context"];
-    context["draw_debt"] = VisibleDrawDebt(*this, match, viewer_entity);
-    context["hold"] = base.hold;
-    RedactOwnedChoice(context["hold"], viewer);
-    state["pending_play_drawn"] = base.pending_play_drawn;
-    RedactOwnedChoice(state["pending_play_drawn"], viewer);
-    context["last_event_sequence"] =
-        sink.NextSeq() == 0 ? json(nullptr) : json(sink.NextSeq() - 1);
-    state["prompts"] = BuildPrompts(match, viewer);
-    json card_state = BuildCardState(match, viewer);
-    if (card_state.empty()) {
-        state.erase("card_state");
+    context["draw_debt"] = std::move(values.draw_debt);
+    context["hold"] = std::move(values.hold);
+    state["pending_play_drawn"] = std::move(values.pending_play_drawn);
+    context["last_event_sequence"] = std::move(values.last_event_sequence);
+    state["prompts"] = std::move(values.prompts);
+    if (values.card_state.has_value()) {
+        state["card_state"] = std::move(*values.card_state);
     } else {
-        state["card_state"] = std::move(card_state);
+        state.erase("card_state");
     }
-    state["seq_watermark"] = sink.NextSeq();
-    if (options.tail != nullptr) {
-        state["tail"] = BuildTail(viewer, *options.tail);
+    state["seq_watermark"] = std::move(values.seq_watermark);
+    if (values.tail.has_value()) {
+        state["tail"] = std::move(*values.tail);
+    } else {
+        state.erase("tail");
     }
+}
+
+namespace {
+
+std::atomic<std::uint64_t> g_splice_fallbacks{0};
+
+/**
+ * @brief Appends values to a string exactly as `json::dump()` writes them.
+ *
+ * One serializer serves every slot of a seat: building one per value costs
+ * more than the short values it writes.
+ */
+class DumpAppender {
+public:
+    explicit DumpAppender(std::string& out)
+        : out_(out),
+          serializer_(nlohmann::detail::output_adapter<char>(out), ' ',
+                      json::error_handler_t::strict) {}
+
+    void Append(const json& value) {
+        // INFO: the values that dominate a seat (null, empty containers,
+        //       small counters) skip the serializer; its output for them is
+        //       fixed text.
+        switch (value.type()) {
+            case json::value_t::null: out_ += "null"; return;
+            case json::value_t::array:
+                if (value.empty()) {
+                    out_ += "[]";
+                    return;
+                }
+                break;
+            case json::value_t::object:
+                if (value.empty()) {
+                    out_ += "{}";
+                    return;
+                }
+                break;
+            case json::value_t::number_unsigned:
+            case json::value_t::number_integer: {
+                char digits[24];
+                const auto result =
+                    value.type() == json::value_t::number_unsigned
+                        ? std::to_chars(digits, digits + sizeof(digits),
+                                        value.get<std::uint64_t>())
+                        : std::to_chars(digits, digits + sizeof(digits),
+                                        value.get<std::int64_t>());
+                out_.append(digits, result.ptr);
+                return;
+            }
+            default: break;
+        }
+        serializer_.dump(value, false, false, 0);
+    }
+
+private:
+    std::string& out_;
+    nlohmann::detail::serializer<json> serializer_;
+};
+
+enum class SlotKind {
+    kHand,
+    kStatuses,
+    kDrawPile,
+    kDiscardPile,
+    kWindow,
+    kDrawDebt,
+    kHold,
+    kPendingPlayDrawn,
+    kLastEventSequence,
+    kPrompts,
+    kCardState,
+    kSeqWatermark,
+    kTail,
+};
+
+struct SlotPath {
+    SlotKind kind;
+    std::size_t seat;
+    /** True when some viewers lack the key (dropped with its comma). */
+    bool optional;
+    const char* key;
+};
+
+}  // namespace
+
+struct ViewBuilder::TemplateImpl {
+    struct Slot {
+        std::size_t begin = 0;
+        std::size_t end = 0;
+        SlotKind kind = SlotKind::kHand;
+        std::size_t seat = 0;
+        bool optional = false;
+        /** `,"key":` for an optional slot, written before a present value. */
+        std::string prefix;
+    };
+    const SnapshotBase* base = nullptr;
+    bool splittable = false;
+    std::string text;
+    std::vector<Slot> slots;
+};
+
+std::string ViewBuilder::SpliceSentinel(std::size_t slot) {
+    return std::string("\x01uni-slot:") + std::to_string(slot) + "\x02";
+}
+
+namespace {
+
+/** `json(ViewBuilder::SpliceSentinel(slot)).dump()` without the DOM. */
+std::string DumpedSentinel(std::size_t slot) {
+    return std::string("\"\\u0001uni-slot:") + std::to_string(slot) +
+           "\\u0002\"";
+}
+
+}  // namespace
+
+ViewBuilder::SnapshotTemplate ViewBuilder::BuildSnapshotTemplate(
+    SnapshotBase& base) const {
+    auto impl = std::make_shared<TemplateImpl>();
+    impl->base = &base;
+
+    std::vector<SlotPath> paths;
+    // INFO: a slot that already holds a value keeps it aside; a slot the base
+    //       lacks is erased again. The base is exactly as it was on return.
+    struct Saved {
+        json* target;
+        const char* key;
+        /** The slot's value inside `target`; set when the base held one. */
+        json* value;
+        std::optional<json> original;
+    };
+    std::vector<Saved> saved;
+    struct Restore {
+        std::vector<Saved>& saved;
+        ~Restore() {
+            for (auto it = saved.rbegin(); it != saved.rend(); ++it) {
+                if (it->original.has_value()) {
+                    *it->value = std::move(*it->original);
+                } else {
+                    it->target->erase(it->key);
+                }
+            }
+        }
+    } restore{saved};
+    json& document = base.document;
+    json& state = document["match_state"];
+    const std::size_t seats = state["players"].size();
+    paths.reserve(2 * seats + 12);
+    saved.reserve(2 * seats + 12);
+    const auto mark = [&](json& target, const char* key, SlotKind kind,
+                          std::size_t seat, bool optional) {
+        auto [slot, inserted] =
+            target.emplace(key, SpliceSentinel(paths.size()));
+        if (inserted) {
+            saved.push_back({&target, key, nullptr, std::nullopt});
+        } else {
+            saved.push_back({&target, key, &*slot, std::move(*slot)});
+            *slot = SpliceSentinel(paths.size());
+        }
+        paths.push_back({kind, seat, optional, key});
+    };
+    for (std::size_t seat = 0; seat < seats; ++seat) {
+        json& row = state["players"].at(seat);
+        mark(row, "hand", SlotKind::kHand, seat, true);
+        mark(row, "statuses", SlotKind::kStatuses, seat, false);
+    }
+    mark(state, "draw_pile", SlotKind::kDrawPile, 0, false);
+    mark(state, "discard_pile", SlotKind::kDiscardPile, 0, false);
+    mark(state, "window", SlotKind::kWindow, 0, false);
+    mark(state, "pending_play_drawn", SlotKind::kPendingPlayDrawn, 0, false);
+    mark(state, "prompts", SlotKind::kPrompts, 0, false);
+    mark(state, "card_state", SlotKind::kCardState, 0, true);
+    mark(state, "seq_watermark", SlotKind::kSeqWatermark, 0, false);
+    mark(state, "tail", SlotKind::kTail, 0, true);
+    json& context = state["context"];
+    mark(context, "draw_debt", SlotKind::kDrawDebt, 0, false);
+    mark(context, "hold", SlotKind::kHold, 0, false);
+    mark(context, "last_event_sequence", SlotKind::kLastEventSequence, 0,
+         false);
+
+    impl->text = document.dump();
+    // INFO: one scan for the dumped sentinel prefix. Each slot must appear
+    //       exactly once; a second hit (user text that carries a whole
+    //       sentinel) or an unknown index makes the split ambiguous.
+    static const std::string marker = [] {
+        const std::string dumped = DumpedSentinel(0);
+        return dumped.substr(0, dumped.find(':') + 1);
+    }();
+    std::vector<std::size_t> found_at(paths.size(), std::string::npos);
+    bool ok = true;
+    std::size_t hits = 0;
+    for (std::size_t at = impl->text.find(marker); at != std::string::npos;
+         at = impl->text.find(marker, at + 1)) {
+        ++hits;
+        std::size_t cursor = at + marker.size();
+        std::size_t index = 0;
+        std::size_t digits = 0;
+        while (cursor < impl->text.size() && impl->text[cursor] >= '0' &&
+               impl->text[cursor] <= '9') {
+            index = index * 10 +
+                    static_cast<std::size_t>(impl->text[cursor] - '0');
+            ++cursor;
+            ++digits;
+        }
+        if (digits == 0 || index >= paths.size() ||
+            found_at[index] != std::string::npos) {
+            ok = false;
+            break;
+        }
+        found_at[index] = at;
+    }
+    if (hits != paths.size()) ok = false;
+    for (std::size_t index = 0; index < paths.size() && ok; ++index) {
+        const std::string needle = DumpedSentinel(index);
+        const std::size_t found = found_at[index];
+        if (impl->text.compare(found, needle.size(), needle) != 0) {
+            ok = false;
+            break;
+        }
+        TemplateImpl::Slot slot;
+        slot.begin = found;
+        slot.end = found + needle.size();
+        slot.kind = paths[index].kind;
+        slot.seat = paths[index].seat;
+        slot.optional = paths[index].optional;
+        if (slot.optional) {
+            slot.prefix = std::string(",\"") + paths[index].key + "\":";
+            if (found < slot.prefix.size() ||
+                impl->text.compare(found - slot.prefix.size(),
+                                   slot.prefix.size(), slot.prefix) != 0) {
+                // INFO: an optional key that sorts first has no leading
+                //       comma, so the slot cannot be dropped with its key.
+                static std::atomic<bool> warned{false};
+                if (!warned.exchange(true, std::memory_order_relaxed)) {
+                    Logger::Warn(std::string("[view] optional slot '") +
+                                 paths[index].key +
+                                 "' has no leading comma; the whole base "
+                                 "falls back to the per-seat build");
+                }
+                ok = false;
+                break;
+            }
+            slot.begin = found - slot.prefix.size();
+        }
+        impl->slots.push_back(std::move(slot));
+    }
+    if (ok) {
+        std::sort(impl->slots.begin(), impl->slots.end(),
+                  [](const auto& left, const auto& right) {
+                      return left.begin < right.begin;
+                  });
+        for (std::size_t index = 1; index < impl->slots.size(); ++index) {
+            if (impl->slots[index].begin < impl->slots[index - 1].end) {
+                ok = false;
+            }
+        }
+    }
+    impl->splittable = ok;
+    return SnapshotTemplate{std::move(impl)};
+}
+
+bool ViewBuilder::SnapshotTemplate::IsSplittable() const {
+    return impl->splittable;
+}
+
+void ViewBuilder::WriteSeatSnapshot(const SnapshotTemplate& snapshot_template,
+                                    const Viewer& viewer, const EventSink& sink,
+                                    const SnapshotOptions& options,
+                                    std::string& out) const {
+    const TemplateImpl& impl = *snapshot_template.impl;
+    if (!impl.splittable) {
+        out.clear();
+        g_splice_fallbacks.fetch_add(1, std::memory_order_relaxed);
+        json document = impl.base->document;
+        FillSeat(document, *impl.base, viewer, sink, options);
+        out = document.dump();
+        return;
+    }
+    const SeatValues values =
+        ComputeSeatValues(*impl.base, viewer, sink, options);
+    WriteSeatValues(snapshot_template, values, viewer, sink, options, out);
+}
+
+void ViewBuilder::WriteSeatValues(
+    const SnapshotTemplate& snapshot_template, const SeatValues& values,
+    const Viewer& viewer, const EventSink& sink, const SnapshotOptions& options,
+    std::string& out) const {
+    const TemplateImpl& impl = *snapshot_template.impl;
+    out.clear();
+    if (!impl.splittable) {
+        g_splice_fallbacks.fetch_add(1, std::memory_order_relaxed);
+        json document = impl.base->document;
+        FillSeat(document, *impl.base, viewer, sink, options);
+        out = document.dump();
+        return;
+    }
+    DumpAppender appender(out);
+    std::size_t cursor = 0;
+    for (const TemplateImpl::Slot& slot : impl.slots) {
+        out.append(impl.text, cursor, slot.begin - cursor);
+        cursor = slot.end;
+        const json* value = nullptr;
+        switch (slot.kind) {
+            case SlotKind::kHand:
+                if (values.hands[slot.seat].has_value()) {
+                    value = &*values.hands[slot.seat];
+                }
+                break;
+            case SlotKind::kStatuses:
+                value = &values.statuses[slot.seat];
+                break;
+            case SlotKind::kDrawPile: value = &values.draw_pile; break;
+            case SlotKind::kDiscardPile: value = &values.discard_pile; break;
+            case SlotKind::kWindow: value = &values.window; break;
+            case SlotKind::kDrawDebt: value = &values.draw_debt; break;
+            case SlotKind::kHold: value = &values.hold; break;
+            case SlotKind::kPendingPlayDrawn:
+                value = &values.pending_play_drawn;
+                break;
+            case SlotKind::kLastEventSequence:
+                value = &values.last_event_sequence;
+                break;
+            case SlotKind::kPrompts: value = &values.prompts; break;
+            case SlotKind::kCardState:
+                if (values.card_state.has_value()) value = &*values.card_state;
+                break;
+            case SlotKind::kSeqWatermark: value = &values.seq_watermark; break;
+            case SlotKind::kTail:
+                if (values.tail.has_value()) value = &*values.tail;
+                break;
+        }
+        if (value == nullptr) continue;
+        if (slot.optional) out += slot.prefix;
+        appender.Append(*value);
+    }
+    out.append(impl.text, cursor, std::string::npos);
+}
+
+std::uint64_t ViewBuilder::SpliceFallbackSeatWrites() {
+    return g_splice_fallbacks.load(std::memory_order_relaxed);
 }
 
 nlohmann::json ViewBuilder::BuildSnapshotUnshared(
