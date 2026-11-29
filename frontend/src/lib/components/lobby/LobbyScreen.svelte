@@ -3,6 +3,7 @@
 	import { storeAuth } from "$stores/auth.svelte";
 	import { storeAnimation } from "$stores/animation.svelte";
 	import { flip } from "svelte/animate";
+	import { storePlayerProfile } from "$stores/playerProfile.svelte";
 	import { chatStore } from "$stores/chat.svelte";
 	import { storeToast } from "$stores/toast.svelte";
 	import { storeTopbarContent } from "$stores/topbarContent.svelte";
@@ -476,6 +477,18 @@
 											<i class="pia pixelart-icons-font-close" aria-hidden="true"></i>
 											<span>{m.lobby_kick({}, { locale: storeI18n.locale })}</span>
 										</button>
+										{#if !member.is_bot}
+											<button
+												class="seat-menu__item seat-menu__item--message"
+												onclick={() => {
+													storePlayerProfile.open(member.username);
+													activeMenu = null;
+												}}
+											>
+												<i class="pia pixelart-icons-font-user" aria-hidden="true"></i>
+												<span>{m.player_profile_title({}, { locale: storeI18n.locale })}</span>
+											</button>
+										{/if}
 										{#if isFriend(member.username)}
 											<button
 												class="seat-menu__item seat-menu__item--message"

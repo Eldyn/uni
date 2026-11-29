@@ -15,6 +15,7 @@
 	//       friends list load behind that gate instead of in the boot chunk.
 	const loadChatDock = () => import("$components/chat/ChatDock.svelte");
 	const loadAuthScreen = () => import("./lib/components/auth/AuthScreen.svelte");
+	import PlayerProfileHost from "./lib/components/profile/PlayerProfileHost.svelte";
 	const loadVerifyModal = () => import("./lib/components/auth/VerifyModal.svelte");
 	const loadResetModal = () => import("./lib/components/auth/ResetModal.svelte");
 	const lazyScreens = {
@@ -291,6 +292,8 @@
 		{/await}
 	{/if}
 </div>
+
+<PlayerProfileHost />
 
 <style>
 	:global(body) {

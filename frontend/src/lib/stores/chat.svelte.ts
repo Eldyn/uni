@@ -363,6 +363,13 @@ class StoreChat implements SessionStore {
 		if (!res.ok) storeToast.error(res.message);
 	}
 
+	/** Removes an accepted friend in both directions; toasts on rejection. */
+	async removeFriend(username: string): Promise<void> {
+		await ws.connect();
+		const res = await ws.emitAndWait(ClientAction.RemoveFriend, { username });
+		if (!res.ok) storeToast.error(res.message);
+	}
+
 	/** Fetches the most recent shard of the current lobby's party chat. */
 	async #hydratePartyHistory(): Promise<void> {
 		try {

@@ -163,3 +163,22 @@ export function actionCardValue(key: string): CardValue | null {
 			return null;
 	}
 }
+
+/** How the viewer stands towards another player. */
+export type FriendRelation = "self" | "friend" | "incoming" | "outgoing" | "none";
+
+/** The three friend lists the server sends in `friend_list`. */
+export type FriendLists = { friends: string[]; incoming: string[]; outgoing: string[] };
+
+/** Resolves the friend state machine's current state for one username. */
+export function friendRelation(
+	username: string,
+	selfUsername: string,
+	lists: FriendLists
+): FriendRelation {
+	if (username === selfUsername) return "self";
+	if (lists.friends.includes(username)) return "friend";
+	if (lists.incoming.includes(username)) return "incoming";
+	if (lists.outgoing.includes(username)) return "outgoing";
+	return "none";
+}
