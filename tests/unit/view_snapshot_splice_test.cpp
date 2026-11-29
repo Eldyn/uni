@@ -455,6 +455,19 @@ bool BotStepOnce(MatchSession& session, HeuristicBotPolicy& policy) {
     return !current.empty() && BotStep(session, policy, current);
 }
 
+/** Sum of the `match_state_updated` frame payloads in `frames`. */
+std::uint64_t SnapshotBytes(const FakeBroadcaster& frames) {
+    std::uint64_t bytes = 0;
+    for (const SentFrame& frame : frames.sent) {
+        const json packet = json::parse(frame.payload, nullptr, false);
+        if (packet.is_discarded() || !packet.is_object()) continue;
+        if (packet.value("action", std::string()) == "match_state_updated") {
+            bytes += frame.payload.size();
+        }
+    }
+    return bytes;
+}
+
 }  // namespace
 
 TEST_CASE("spliced seat snapshots equal the reference over a seeded match") {
@@ -734,17 +747,38 @@ TEST_CASE("spliced snapshot matches the reference in the finished state") {
     session.EmitMatchStart(broadcaster);
     int steps = 0;
     int idle = 0;
+    bool saw_match_over = false;
+    std::uint64_t terminal_bytes = 0;
+    std::uint64_t terminal_snapshots = 0;
     while (!session.Engine().IsMatchOver() && steps < 20000 && idle <= 300) {
         const bool acted = BotStepOnce(session, policy);
         if (!acted) *now += 1000;
         session.Tick();
         session.EmitEvents(broadcaster);
-        session.BroadcastSnapshot(broadcaster);
+        const std::uint64_t reported =
+            session.BroadcastSnapshot(broadcaster);
+        bool over_frame = false;
+        for (const SentFrame& frame : broadcaster.sent) {
+            const json packet = json::parse(frame.payload, nullptr, false);
+            if (packet.is_discarded() || !packet.is_object()) continue;
+            if (packet.value("action", std::string()) == "match_over") {
+                over_frame = true;
+            }
+        }
+        if (over_frame) {
+            saw_match_over = true;
+            terminal_bytes = reported;
+            terminal_snapshots = SnapshotBytes(broadcaster);
+        }
         broadcaster.Clear();
         ++steps;
         idle = acted ? 0 : idle + 1;
     }
     REQUIRE(session.Engine().IsMatchOver());
+    CHECK(saw_match_over);
+    // INFO: the terminal frame is not a `match_state_updated`; it must not
+    //       land in the reported snapshot bytes.
+    CHECK(terminal_bytes == terminal_snapshots);
     session.BroadcastSnapshot(broadcaster);
     TickResult tick;
     CheckBroadcast(session, broadcaster, SnapshotOptions{}, tick);
@@ -759,4 +793,33 @@ TEST_CASE("spliced snapshot matches the reference in the finished state") {
     CHECK(seam.mismatches == 0);
     CHECK(seam.leaks == 0);
     CHECK(seam.saw_finished);
+}
+
+TEST_CASE("broadcast byte count covers the snapshot frames only") {
+    Content content;
+    REQUIRE(LoadContent(content, {}));
+    auto now = std::make_shared<int64_t>(0);
+    const std::vector<std::string> names = SeatNames();
+    auto engine = MakeEngine(content, now, names, 4242);
+    MatchSession::SocketMap sockets;
+    sockets[names[0]] = SocketOf(0);
+    // INFO: this seat misses `match_start`, so the next broadcast sends it
+    //       `defs`; those bytes must stay out of the snapshot count.
+    sockets[names[1]] = nullptr;
+    MatchSession session(std::move(engine), std::move(content.mods), sockets);
+    FakeBroadcaster broadcaster;
+    session.EmitMatchStart(broadcaster);
+    REQUIRE(session.BindSocket(names[1], SocketOf(1)));
+    broadcaster.Clear();
+
+    const std::uint64_t reported = session.BroadcastSnapshot(broadcaster);
+    int defs_frames = 0;
+    for (const SentFrame& frame : broadcaster.sent) {
+        const json packet = json::parse(frame.payload, nullptr, false);
+        if (packet.is_discarded() || !packet.is_object()) continue;
+        if (packet.value("id", std::string()) == "defs") ++defs_frames;
+    }
+    CHECK(defs_frames == 1);
+    CHECK(reported == SnapshotBytes(broadcaster));
+    CHECK(reported > 0);
 }

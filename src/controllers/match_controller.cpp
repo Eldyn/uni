@@ -16,6 +16,7 @@
 #include <match/modload/mod_loader.hpp>
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <fstream>
 #include <optional>
 #include <random>
@@ -1268,14 +1269,15 @@ void MatchController::BroadcastMatchState(Lobby* current_lobby) {
         lobby_store_.SettleMatchPayout(current_lobby->id);
     }
     // INFO: the flag is tested before Global() is touched, so an off server
-    //       pays one branch here. The recorded bytes are the payload of this
-    //       snapshot's fan-out only: uncompressed, dropped frames excluded.
+    //       pays one branch here. The recorded bytes are the accepted
+    //       `match_state_updated` frames only: uncompressed, drops excluded,
+    //       no `defs` or `match_over` bytes.
     TickMetrics* metrics = TickMetrics::MaybeGlobal();
-    const uint64_t bytes_before = metrics == nullptr ? 0 : metrics->BytesSent();
-    current_lobby->session->BroadcastSnapshot(
-        broadcaster_, BuildSnapshotOptions(current_lobby));
+    const std::uint64_t snapshot_bytes =
+        current_lobby->session->BroadcastSnapshot(
+            broadcaster_, BuildSnapshotOptions(current_lobby));
     if (metrics != nullptr) {
-        metrics->RecordBroadcast(metrics->BytesSent() - bytes_before);
+        metrics->RecordBroadcast(snapshot_bytes);
     }
     if (match_over) lobby_store_.NotifyMatchOver(current_lobby->id);
 }

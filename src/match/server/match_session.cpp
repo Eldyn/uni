@@ -1203,12 +1203,12 @@ void MatchSession::EmitPromptClose(IBroadcaster& broadcaster,
     outcome = "cancelled";
 }
 
-void MatchSession::BroadcastSnapshot(IBroadcaster& broadcaster) {
-    BroadcastSnapshot(broadcaster, match::view::SnapshotOptions{});
+std::uint64_t MatchSession::BroadcastSnapshot(IBroadcaster& broadcaster) {
+    return BroadcastSnapshot(broadcaster, match::view::SnapshotOptions{});
 }
 
-void MatchSession::BroadcastSnapshot(IBroadcaster& broadcaster,
-                                     const match::view::SnapshotOptions& options) {
+std::uint64_t MatchSession::BroadcastSnapshot(
+    IBroadcaster& broadcaster, const match::view::SnapshotOptions& options) {
     // INFO: same scratch-reuse contract as EmitEvents: snapshots are
     //       per-recipient (own view + own `seq` watermark), so each still
     //       serializes, but into one reused frame buffer.
@@ -1226,7 +1226,7 @@ void MatchSession::BroadcastSnapshot(IBroadcaster& broadcaster,
                                return entry.second != nullptr;
                            });
     };
-    if (!any_bound(sockets_) && !any_bound(viewers_)) return;
+    if (!any_bound(sockets_) && !any_bound(viewers_)) return 0;
     const match::view::SnapshotOptions merged =
         SnapshotOptionsWithSkins(options);
     // INFO: one seat-independent build per tick; each recipient splices its
@@ -1236,10 +1236,11 @@ void MatchSession::BroadcastSnapshot(IBroadcaster& broadcaster,
     //       into the shared bytes (byte-equal to a per-seat dump).
     const match::view::ViewBuilder::SnapshotTemplate snapshot_template =
         builder_.BuildSnapshotTemplate(*base);
+    std::uint64_t frame_bytes = 0;
     for (const auto& [username, socket] : sockets_) {
         if (socket == nullptr) continue;
         // INFO: a seat that was unreachable at start gets `defs` before its
-        //       first snapshot after reconnecting.
+        //       first snapshot after reconnecting. It is not snapshot bytes.
         EnsureDefs(broadcaster, socket, sinks_.at(username));
         builder_.WriteSeatSnapshot(
             snapshot_template,
@@ -1247,7 +1248,9 @@ void MatchSession::BroadcastSnapshot(IBroadcaster& broadcaster,
                 ? match::view::Viewer::PlayerDirector(username)
                 : match::view::Viewer::Player(username),
             sinks_.at(username), merged, scratch);
-        broadcaster.Send(socket, scratch, uWS::OpCode::TEXT, true, true);
+        if (broadcaster.Send(socket, scratch, uWS::OpCode::TEXT, true, true)) {
+            frame_bytes += scratch.size();
+        }
     }
     // INFO: Spectators keep receiving snapshots after their
     //       initial join snapshot (spectator view, own seq watermark).
@@ -1256,9 +1259,12 @@ void MatchSession::BroadcastSnapshot(IBroadcaster& broadcaster,
         EnsureDefs(broadcaster, socket, viewer_sinks_.at(username));
         builder_.WriteSeatSnapshot(snapshot_template, SpectatorViewer(),
                                    viewer_sinks_.at(username), merged, scratch);
-        broadcaster.Send(socket, scratch, uWS::OpCode::TEXT, true, true);
+        if (broadcaster.Send(socket, scratch, uWS::OpCode::TEXT, true, true)) {
+            frame_bytes += scratch.size();
+        }
     }
     BroadcastMatchOver(broadcaster);
+    return frame_bytes;
 }
 
 bool MatchSession::BroadcastMatchOver(IBroadcaster& broadcaster) {
