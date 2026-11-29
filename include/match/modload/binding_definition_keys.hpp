@@ -233,11 +233,14 @@ inline constexpr std::array<std::string_view, 16> kBeatOps = {
  * @brief The sound ids of the client catalog `SFX_CATALOG`
  *        (`audioCatalogs.ts`). A test compares this list with that file.
  */
-inline constexpr std::array<std::string_view, 13> kCoreSoundIds = {
-    "sfx.turn.start",   "sfx.action.play-card", "sfx.action.draw-card",
-    "sfx.deal",         "sfx.invalid",          "sfx.ui.tick",
-    "sfx.ui.untick",    "sfx.table.reverse",    "sfx.table.mat-color",
-    "sfx.hands.swap",   "sfx.hands.pass",       "sfx.match.victory",
-    "sfx.match.defeat"};
+inline constexpr std::array<std::string_view, 22> kCoreSoundIds = {
+    "sfx.turn.start",        "sfx.action.play-card", "sfx.action.draw-card",
+    "sfx.deal",              "sfx.invalid",          "sfx.ui.tick",
+    "sfx.ui.untick",         "sfx.table.reverse",    "sfx.table.mat-color",
+    "sfx.hands.swap",        "sfx.hands.pass",       "sfx.match.victory",
+    "sfx.match.defeat",      "sfx.color.confirm",    "sfx.draw-stack.increase",
+    "sfx.match.interrupted", "sfx.lobby.promote",    "sfx.lobby.kick",
+    "sfx.lobby.start",       "sfx.lobby.create",     "sfx.lobby.join",
+    "sfx.lobby.leave"};
 
 }  // namespace match::modload::binding_keys
