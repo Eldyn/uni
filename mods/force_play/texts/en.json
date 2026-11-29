@@ -1,4 +1,6 @@
 {
   "force_play:forced_1": "{name} must play the drawn card.",
-  "force_play:forced_2": "{name} is forced to play it."
+  "force_play:forced_2": "{name} is forced to play it.",
+  "force_play:denied_1": "{name} must play the drawn card: no other card may go down.",
+  "force_play:denied_2": "Not that card. {name} has to play the card they drew."
 }

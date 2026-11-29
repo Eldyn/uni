@@ -1,4 +1,6 @@
 {
   "force_play:forced_1": "{name}は引いたカードを出さなければならない。",
-  "force_play:forced_2": "{name}は強制的にそれを出す。"
+  "force_play:forced_2": "{name}は強制的にそれを出す。",
+  "force_play:denied_1": "{name}は引いたカードを出さなければならない。他のカードは出せない。",
+  "force_play:denied_2": "そのカードではない。{name}は引いたカードを出さなければならない。"
 }
