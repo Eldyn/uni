@@ -364,6 +364,110 @@ public:
                                         const EventSink& sink,
                                         const SnapshotOptions& options) const;
 
+    /** Opaque split of one tick's shared snapshot bytes. */
+    struct TemplateImpl;
+
+    /**
+     * The shared snapshot bytes of one tick, with a slot per seat value.
+     *
+     * Holds a pointer to the base it was built from: keep that base alive for
+     * as long as the template is used.
+     */
+    struct SnapshotTemplate {
+        std::shared_ptr<const TemplateImpl> impl;
+
+        /** True when the bytes split exactly; false forces per-seat builds. */
+        bool IsSplittable() const;
+    };
+
+    /**
+     * Dump the seat-independent base once and mark every seat slot.
+     *
+     * Every value `FillSeat` writes per seat is replaced by a sentinel before
+     * the single dump; the dumped text is split at those sentinels.
+     *
+     * Mutation contract: takes the base by non-const reference because it
+     * marks those slots in place for the dump. A guard restores every value,
+     * also when the dump throws. The base must belong to this thread and must
+     * not be read by another one; callers get one base per tick.
+     *
+     * A base that cannot be split byte-exactly (a sentinel collision, an
+     * optional key with no leading comma) yields a template that sends every
+     * seat through the per-seat build, and counts each such seat write.
+     */
+    SnapshotTemplate BuildSnapshotTemplate(SnapshotBase& base) const;
+
+    /**
+     * Every value `FillSeat` computes for one viewer.
+     *
+     * Public for the split bench probe (`tests/perf/bench_match_tick.cpp`),
+     * which measures the value build apart from the serialisation.
+     */
+    struct SeatValues {
+        std::vector<std::optional<nlohmann::json>> hands;
+        std::vector<nlohmann::json> statuses;
+        nlohmann::json draw_pile;
+        nlohmann::json discard_pile;
+        nlohmann::json window;
+        nlohmann::json draw_debt;
+        nlohmann::json hold;
+        nlohmann::json pending_play_drawn;
+        nlohmann::json last_event_sequence;
+        nlohmann::json prompts;
+        std::optional<nlohmann::json> card_state;
+        nlohmann::json seq_watermark;
+        std::optional<nlohmann::json> tail;
+    };
+
+    /** Compute `viewer`'s per-seat values (the build half of `FillSeat`). */
+    SeatValues ComputeSeatValues(const SnapshotBase& base, const Viewer& viewer,
+                                 const EventSink& sink,
+                                 const SnapshotOptions& options) const;
+
+    /**
+     * Join `values` into the template (the serialisation half).
+     *
+     * `WriteSeatSnapshot` is `ComputeSeatValues` plus this. Split so the
+     * serialisation cost can be measured apart from the value build. The
+     * `viewer`, `sink` and `options` arguments are read only by the
+     * per-seat fallback.
+     */
+    void WriteSeatValues(const SnapshotTemplate& snapshot_template,
+                         const SeatValues& values, const Viewer& viewer,
+                         const EventSink& sink, const SnapshotOptions& options,
+                         std::string& out) const;
+
+    /**
+     * Write `viewer`'s snapshot into `out`, byte-equal to the reference.
+     *
+     * Joins the shared pieces with this viewer's dumped values; a key the
+     * viewer must not see (`hand`, `card_state`, `tail`) is dropped with its
+     * comma. `out` is cleared first and keeps its capacity. A template that
+     * cannot split falls back to one per-seat build.
+     *
+     * `snapshot_template` comes from `BuildSnapshotTemplate`, `sink` is the
+     * viewer's stream (read for the watermark), `options` are the options the
+     * base was built with, and `out` receives the dumped snapshot.
+     */
+    void WriteSeatSnapshot(const SnapshotTemplate& snapshot_template,
+                           const Viewer& viewer, const EventSink& sink,
+                           const SnapshotOptions& options,
+                           std::string& out) const;
+
+    /**
+     * The raw sentinel string that marks seat slot `slot`.
+     *
+     * Public so the collision test can build a base that cannot split.
+     */
+    static std::string SpliceSentinel(std::size_t slot);
+
+    /**
+     * Seat writes that took the per-seat build since process start.
+     *
+     * Counts writes, not ticks: one fallback tick with 17 recipients adds 17.
+     */
+    static std::uint64_t SpliceFallbackSeatWrites();
+
     /**
      * @brief The single-viewer reference build, without a shared base.
      *
