@@ -463,8 +463,10 @@ public:
      * the match is finished this also sends `match_over` once per recipient
      *
      * @param broadcaster Transport sink for `SendJson`.
+     * @return Payload bytes of the accepted snapshot frames, uncompressed
+     *         (drops excluded); no `defs` or `match_over` bytes.
      */
-    void BroadcastSnapshot(IBroadcaster& broadcaster);
+    std::uint64_t BroadcastSnapshot(IBroadcaster& broadcaster);
 
     /**
      * @brief `BroadcastSnapshot` with lobby-owned snapshot options.
@@ -476,9 +478,12 @@ public:
      *
      * @param broadcaster Transport sink for `SendJson`.
      * @param options     Lobby-owned snapshot inputs.
+     * @return Payload bytes of the accepted snapshot frames, uncompressed
+     *         (drops excluded); no `defs` or `match_over` bytes.
      */
-    void BroadcastSnapshot(IBroadcaster& broadcaster,
-                           const match::view::SnapshotOptions& options);
+    std::uint64_t BroadcastSnapshot(
+        IBroadcaster& broadcaster,
+        const match::view::SnapshotOptions& options);
 
     /**
      * @brief Send one recipient their `match_state_updated` snapshot.

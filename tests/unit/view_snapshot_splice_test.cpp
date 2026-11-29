@@ -455,6 +455,60 @@ bool BotStepOnce(MatchSession& session, HeuristicBotPolicy& policy) {
     return !current.empty() && BotStep(session, policy, current);
 }
 
+/** Give `viewer` every aspect in `mask` of `target` (a player entity). */
+void AddHandGrant(MatchInstance& match, ecs::Entity target, ecs::Entity viewer,
+                  std::uint32_t mask) {
+    ecs::VisibilityGrant* grant =
+        match.Store().Get<ecs::VisibilityGrant>(target);
+    if (grant == nullptr) {
+        match.Store().Add(target, ecs::VisibilityGrant{});
+        grant = match.Store().Get<ecs::VisibilityGrant>(target);
+    }
+    REQUIRE(grant != nullptr);
+    ecs::VisibilityGrant::Entry entry;
+    entry.viewer = viewer;
+    entry.aspect_mask = mask;
+    entry.expires_ms = 0;
+    grant->entries.push_back(entry);
+}
+
+/** The `players` row for `username` in a snapshot, or nullptr. */
+const json* PlayerRow(const json& snapshot, const std::string& username) {
+    for (const json& row : snapshot.at("match_state").at("players")) {
+        if (row.value("username", std::string()) == username) return &row;
+    }
+    return nullptr;
+}
+
+/** Sum of the `match_state_updated` frame payloads in `frames`. */
+std::uint64_t SnapshotBytes(const FakeBroadcaster& frames) {
+    std::uint64_t bytes = 0;
+    for (const SentFrame& frame : frames.sent) {
+        const json packet = json::parse(frame.payload, nullptr, false);
+        if (packet.is_discarded() || !packet.is_object()) continue;
+        if (packet.value("action", std::string()) == "match_state_updated") {
+            bytes += frame.payload.size();
+        }
+    }
+    return bytes;
+}
+
+/** Run `steps` bot turns, comparing every broadcast frame to the reference. */
+TickResult RunCheckedSteps(MatchSession& session, HeuristicBotPolicy& policy,
+                           FakeBroadcaster& broadcaster,
+                           std::shared_ptr<std::int64_t> now, int steps) {
+    TickResult total;
+    for (int step = 0; step < steps; ++step) {
+        if (!BotStepOnce(session, policy)) *now += 1000;
+        session.Tick();
+        session.EmitEvents(broadcaster);
+        session.BroadcastSnapshot(broadcaster);
+        CheckBroadcast(session, broadcaster, SnapshotOptions{}, total);
+        broadcaster.Clear();
+    }
+    return total;
+}
+
 }  // namespace
 
 TEST_CASE("spliced seat snapshots equal the reference over a seeded match") {
@@ -734,17 +788,38 @@ TEST_CASE("spliced snapshot matches the reference in the finished state") {
     session.EmitMatchStart(broadcaster);
     int steps = 0;
     int idle = 0;
+    bool saw_match_over = false;
+    std::uint64_t terminal_bytes = 0;
+    std::uint64_t terminal_snapshots = 0;
     while (!session.Engine().IsMatchOver() && steps < 20000 && idle <= 300) {
         const bool acted = BotStepOnce(session, policy);
         if (!acted) *now += 1000;
         session.Tick();
         session.EmitEvents(broadcaster);
-        session.BroadcastSnapshot(broadcaster);
+        const std::uint64_t reported =
+            session.BroadcastSnapshot(broadcaster);
+        bool over_frame = false;
+        for (const SentFrame& frame : broadcaster.sent) {
+            const json packet = json::parse(frame.payload, nullptr, false);
+            if (packet.is_discarded() || !packet.is_object()) continue;
+            if (packet.value("action", std::string()) == "match_over") {
+                over_frame = true;
+            }
+        }
+        if (over_frame) {
+            saw_match_over = true;
+            terminal_bytes = reported;
+            terminal_snapshots = SnapshotBytes(broadcaster);
+        }
         broadcaster.Clear();
         ++steps;
         idle = acted ? 0 : idle + 1;
     }
     REQUIRE(session.Engine().IsMatchOver());
+    CHECK(saw_match_over);
+    // INFO: the terminal frame is not a `match_state_updated`; it must not
+    //       land in the reported snapshot bytes.
+    CHECK(terminal_bytes == terminal_snapshots);
     session.BroadcastSnapshot(broadcaster);
     TickResult tick;
     CheckBroadcast(session, broadcaster, SnapshotOptions{}, tick);
@@ -759,4 +834,126 @@ TEST_CASE("spliced snapshot matches the reference in the finished state") {
     CHECK(seam.mismatches == 0);
     CHECK(seam.leaks == 0);
     CHECK(seam.saw_finished);
+}
+
+TEST_CASE("broadcast byte count covers the snapshot frames only") {
+    Content content;
+    REQUIRE(LoadContent(content, {}));
+    auto now = std::make_shared<int64_t>(0);
+    const std::vector<std::string> names = SeatNames();
+    auto engine = MakeEngine(content, now, names, 4242);
+    MatchSession::SocketMap sockets;
+    sockets[names[0]] = SocketOf(0);
+    // INFO: this seat misses `match_start`, so the next broadcast sends it
+    //       `defs`; those bytes must stay out of the snapshot count.
+    sockets[names[1]] = nullptr;
+    MatchSession session(std::move(engine), std::move(content.mods), sockets);
+    FakeBroadcaster broadcaster;
+    session.EmitMatchStart(broadcaster);
+    REQUIRE(session.BindSocket(names[1], SocketOf(1)));
+    broadcaster.Clear();
+
+    const std::uint64_t reported = session.BroadcastSnapshot(broadcaster);
+    int defs_frames = 0;
+    for (const SentFrame& frame : broadcaster.sent) {
+        const json packet = json::parse(frame.payload, nullptr, false);
+        if (packet.is_discarded() || !packet.is_object()) continue;
+        if (packet.value("id", std::string()) == "defs") ++defs_frames;
+    }
+    CHECK(defs_frames == 1);
+    CHECK(reported == SnapshotBytes(broadcaster));
+    CHECK(reported > 0);
+}
+
+TEST_CASE("a one-recipient broadcast stays byte-equal") {
+    Content content;
+    REQUIRE(LoadContent(content, {"uni", "draw_stacking", "jump_in"}));
+    auto now = std::make_shared<int64_t>(0);
+    const std::vector<std::string> names = SeatNames();
+    auto engine = MakeEngine(content, now, names, kSeed);
+    MatchSession::SocketMap sockets;
+    sockets[names[0]] = SocketOf(0);
+    MatchSession session(std::move(engine), std::move(content.mods), sockets);
+    HeuristicBotPolicy policy(kSeed * 31 + 3, session.PromptSchemas());
+    FakeBroadcaster broadcaster;
+    session.EmitMatchStart(broadcaster);
+    broadcaster.Clear();
+
+    TickResult total;
+    const std::uint64_t reported = session.BroadcastSnapshot(broadcaster);
+    CHECK(reported == SnapshotBytes(broadcaster));
+    for (int step = 0; step < 20; ++step) {
+        if (!BotStepOnce(session, policy)) *now += 1000;
+        session.Tick();
+        session.EmitEvents(broadcaster);
+        session.BroadcastSnapshot(broadcaster);
+        CheckBroadcast(session, broadcaster, SnapshotOptions{}, total);
+        broadcaster.Clear();
+    }
+    CHECK(total.mismatches == 0);
+    CHECK(total.leaks == 0);
+    CHECK(total.frames > 0);
+}
+
+TEST_CASE("spliced snapshot covers a visibility grant") {
+    Content content;
+    REQUIRE(LoadContent(content, {}));
+    auto now = std::make_shared<int64_t>(0);
+    const std::vector<std::string> names = SeatNames();
+    auto engine = MakeEngine(content, now, names, 4242);
+    const ecs::Entity grantee = *engine->FindPlayer(names[0]);
+    const ecs::Entity owner = *engine->FindPlayer(names[1]);
+    constexpr std::uint32_t kCardAspects =
+        static_cast<std::uint32_t>(ecs::Aspect::kCount) |
+        static_cast<std::uint32_t>(ecs::Aspect::kColor) |
+        static_cast<std::uint32_t>(ecs::Aspect::kValue) |
+        static_cast<std::uint32_t>(ecs::Aspect::kIdentity);
+    AddHandGrant(*engine, owner, grantee, kCardAspects);
+    ViewBuilder builder(*engine, content.mods);
+    SeatSet set = MakeSeatSet(names, {}, {});
+    const SnapshotOptions options;
+    const json granted = builder.BuildSnapshotUnshared(
+        Viewer::Player(names[0]), set.sinks.at(0), options);
+    const json* owner_row = PlayerRow(granted, names[1]);
+    REQUIRE(owner_row != nullptr);
+    REQUIRE(owner_row->contains("hand"));
+    CHECK(!(*owner_row)["hand"].empty());
+
+    for (int pass = 0; pass < 3; ++pass) {
+        const TickResult tick = CheckTick(builder, *engine, set, options, true);
+        CHECK(tick.mismatches == 0);
+        CHECK(tick.leaks == 0);
+    }
+}
+
+TEST_CASE("a seat demoted mid-match keeps spliced snapshot bytes exact") {
+    Content content;
+    REQUIRE(LoadContent(content, {"uni", "draw_stacking", "jump_in"}));
+    auto now = std::make_shared<int64_t>(0);
+    const std::vector<std::string> names = SeatNames();
+    auto engine = MakeEngine(content, now, names, kSeed);
+    MatchSession::SocketMap sockets;
+    for (int seat = 0; seat < kSeats; ++seat) {
+        sockets[SeatName(seat)] = SocketOf(seat);
+    }
+    MatchSession session(std::move(engine), std::move(content.mods), sockets);
+    HeuristicBotPolicy policy(kSeed * 31 + 5, session.PromptSchemas());
+    FakeBroadcaster broadcaster;
+    session.EmitMatchStart(broadcaster);
+    broadcaster.Clear();
+
+    RunCheckedSteps(session, policy, broadcaster, now, 10);
+    REQUIRE(session.DemoteSeatToSpectator(names[5]));
+    TickResult total;
+    for (int step = 0; step < 10; ++step) {
+        if (!BotStepOnce(session, policy)) *now += 1000;
+        session.Tick();
+        session.EmitEvents(broadcaster);
+        session.BroadcastSnapshot(broadcaster);
+        CheckBroadcast(session, broadcaster, SnapshotOptions{}, total);
+        broadcaster.Clear();
+    }
+    CHECK(total.mismatches == 0);
+    CHECK(total.leaks == 0);
+    CHECK(total.frames > 0);
 }

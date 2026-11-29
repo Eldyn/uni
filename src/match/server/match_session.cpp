@@ -53,6 +53,22 @@ json EntityJson(const match::ecs::Entity entity) {
     return json{{"index", entity.index}, {"generation", entity.generation}};
 }
 
+/** Recipients of one registry that hold a live socket. */
+template <typename Registry>
+std::size_t BoundRecipients(const Registry& recipients) {
+    std::size_t bound = 0;
+    for (const auto& entry : recipients) {
+        if (entry.second != nullptr) ++bound;
+    }
+    return bound;
+}
+
+// INFO: below this many bound recipients the fixed splice cost (sentinel
+//       pass, one dump, one scan, one restore) is larger than the per-seat
+//       builds it saves. Crossover measured at 4 by tick_snapshot_crossover
+//       in tests/perf/bench_match_tick.cpp.
+constexpr std::size_t kSpliceMinRecipients = 4;
+
 /** @brief Wire token for a zone kind (mirrors the op-layer event payload). */
 std::string_view ZoneToken(const match::ecs::ZoneKind kind) {
     switch (kind) {
@@ -1203,12 +1219,12 @@ void MatchSession::EmitPromptClose(IBroadcaster& broadcaster,
     outcome = "cancelled";
 }
 
-void MatchSession::BroadcastSnapshot(IBroadcaster& broadcaster) {
-    BroadcastSnapshot(broadcaster, match::view::SnapshotOptions{});
+std::uint64_t MatchSession::BroadcastSnapshot(IBroadcaster& broadcaster) {
+    return BroadcastSnapshot(broadcaster, match::view::SnapshotOptions{});
 }
 
-void MatchSession::BroadcastSnapshot(IBroadcaster& broadcaster,
-                                     const match::view::SnapshotOptions& options) {
+std::uint64_t MatchSession::BroadcastSnapshot(
+    IBroadcaster& broadcaster, const match::view::SnapshotOptions& options) {
     // INFO: same scratch-reuse contract as EmitEvents: snapshots are
     //       per-recipient (own view + own `seq` watermark), so each still
     //       serializes, but into one reused frame buffer.
@@ -1220,45 +1236,52 @@ void MatchSession::BroadcastSnapshot(IBroadcaster& broadcaster,
     scratch.reserve(4096);
     // INFO: skip the base build, the template dump and the match_over retry
     //       when no recipient is bound.
-    const auto any_bound = [](const auto& recipients) {
-        return std::any_of(recipients.begin(), recipients.end(),
-                           [](const auto& entry) {
-                               return entry.second != nullptr;
-                           });
-    };
-    if (!any_bound(sockets_) && !any_bound(viewers_)) return;
+    const std::size_t recipients =
+        BoundRecipients(sockets_) + BoundRecipients(viewers_);
+    if (recipients == 0) return 0;
     const match::view::SnapshotOptions merged =
         SnapshotOptionsWithSkins(options);
-    // INFO: one seat-independent build per tick; each recipient splices its
-    //       own hand and hidden fields into its dump.
+    // INFO: one seat-independent build per tick, whichever serialiser runs.
     const auto base = builder_.BuildSnapshotBase(merged);
-    // INFO: the base is dumped once; each seat writes only its own values
-    //       into the shared bytes (byte-equal to a per-seat dump).
-    const match::view::ViewBuilder::SnapshotTemplate snapshot_template =
-        builder_.BuildSnapshotTemplate(*base);
-    for (const auto& [username, socket] : sockets_) {
-        if (socket == nullptr) continue;
+    // INFO: a bot-heavy match has one socket seat, where the template's fixed
+    //       cost is not repaid; the per-seat build dumps each viewer directly.
+    const bool splice = recipients >= kSpliceMinRecipients;
+    match::view::ViewBuilder::SnapshotTemplate snapshot_template;
+    if (splice) snapshot_template = builder_.BuildSnapshotTemplate(*base);
+    std::uint64_t frame_bytes = 0;
+    const auto send_seat = [&](const std::string& username,
+                               AppWebSocket* socket,
+                               const match::view::Viewer& viewer,
+                               match::view::EventSink& sink) {
+        if (socket == nullptr) return;
         // INFO: a seat that was unreachable at start gets `defs` before its
-        //       first snapshot after reconnecting.
-        EnsureDefs(broadcaster, socket, sinks_.at(username));
-        builder_.WriteSeatSnapshot(
-            snapshot_template,
-            IsDirector(username)
-                ? match::view::Viewer::PlayerDirector(username)
-                : match::view::Viewer::Player(username),
-            sinks_.at(username), merged, scratch);
-        broadcaster.Send(socket, scratch, uWS::OpCode::TEXT, true, true);
+        //       first snapshot after reconnecting. It is not snapshot bytes.
+        EnsureDefs(broadcaster, socket, sink);
+        if (splice) {
+            builder_.WriteSeatSnapshot(snapshot_template, viewer, sink, merged,
+                                       scratch);
+        } else {
+            scratch = builder_.BuildSnapshot(*base, viewer, sink, merged).dump();
+        }
+        if (broadcaster.Send(socket, scratch, uWS::OpCode::TEXT, true, true)) {
+            frame_bytes += scratch.size();
+        }
+    };
+    for (const auto& [username, socket] : sockets_) {
+        send_seat(username, socket,
+                  IsDirector(username)
+                      ? match::view::Viewer::PlayerDirector(username)
+                      : match::view::Viewer::Player(username),
+                  sinks_.at(username));
     }
     // INFO: Spectators keep receiving snapshots after their
     //       initial join snapshot (spectator view, own seq watermark).
     for (const auto& [username, socket] : viewers_) {
-        if (socket == nullptr) continue;
-        EnsureDefs(broadcaster, socket, viewer_sinks_.at(username));
-        builder_.WriteSeatSnapshot(snapshot_template, SpectatorViewer(),
-                                   viewer_sinks_.at(username), merged, scratch);
-        broadcaster.Send(socket, scratch, uWS::OpCode::TEXT, true, true);
+        send_seat(username, socket, SpectatorViewer(),
+                  viewer_sinks_.at(username));
     }
     BroadcastMatchOver(broadcaster);
+    return frame_bytes;
 }
 
 bool MatchSession::BroadcastMatchOver(IBroadcaster& broadcaster) {
