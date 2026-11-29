@@ -234,6 +234,111 @@ Sample BenchTickSnapshotDump() {
     return MakeSample("tick_snapshot_join_16", ns, 0);
 }
 
+/** Median of `values`, copied and sorted. */
+double MedianOf(std::vector<double> values) {
+    std::sort(values.begin(), values.end());
+    return values.at(values.size() / 2);
+}
+
+/**
+ * Recipient-count crossover: both serialisers, 1 to 16 seats, interleaved.
+ *
+ * A bot-heavy match binds one socket seat, so the template splice's fixed
+ * cost is not repaid there. Three interleaved rounds (per-seat then splice,
+ * reversed on alternate rounds) report the median tick per count; every
+ * sample's bytes must equal the per-seat reference for that count. The
+ * returned sample is `tick_snapshot_1`, the fast path a one-seat match takes.
+ */
+Sample BenchTickSnapshotCrossover() {
+    TickFixture* fixture = Fixture();
+    if (fixture == nullptr) return {"tick_snapshot_1", -1.0, -1.0, -1};
+    const view::SnapshotOptions options;
+    constexpr int kRounds = 3;
+    const std::vector<int> counts = {1, 2, 4, 8, 16};
+    std::vector<std::vector<double>> seat_medians(counts.size());
+    std::vector<std::vector<double>> splice_medians(counts.size());
+    std::vector<std::size_t> reference_bytes(counts.size(), 0);
+    for (std::size_t index = 0; index < counts.size(); ++index) {
+        for (int seat = 0; seat < counts[index]; ++seat) {
+            reference_bytes[index] +=
+                fixture->builder
+                    ->BuildSnapshotUnshared(fixture->viewers.at(seat),
+                                             fixture->sinks.at(seat), options)
+                    .dump()
+                    .size();
+        }
+    }
+
+    std::string scratch;
+    scratch.reserve(65536);
+    bool bytes_ok = true;
+    const auto measure = [&](std::size_t index, bool splice) -> double {
+        std::vector<double> ns;
+        ns.reserve(kSnapshotIters);
+        for (int iteration = 0; iteration < kSnapshotIters; ++iteration) {
+            std::size_t bytes = 0;
+            auto t0 = std::chrono::steady_clock::now();
+            const auto base = fixture->builder->BuildSnapshotBase(options);
+            if (splice) {
+                const view::ViewBuilder::SnapshotTemplate snapshot_template =
+                    fixture->builder->BuildSnapshotTemplate(*base);
+                for (int seat = 0; seat < counts[index]; ++seat) {
+                    fixture->builder->WriteSeatSnapshot(
+                        snapshot_template, fixture->viewers.at(seat),
+                        fixture->sinks.at(seat), options, scratch);
+                    bytes += scratch.size();
+                }
+            } else {
+                for (int seat = 0; seat < counts[index]; ++seat) {
+                    scratch = fixture->builder
+                                  ->BuildSnapshot(*base,
+                                                  fixture->viewers.at(seat),
+                                                  fixture->sinks.at(seat),
+                                                  options)
+                                  .dump();
+                    bytes += scratch.size();
+                }
+            }
+            auto t1 = std::chrono::steady_clock::now();
+            ns.push_back(
+                std::chrono::duration<double, std::nano>(t1 - t0).count());
+            bytes_ok = bytes_ok && bytes == reference_bytes[index];
+        }
+        return MedianOf(ns);
+    };
+
+    for (int round = 0; round < kRounds; ++round) {
+        for (std::size_t index = 0; index < counts.size(); ++index) {
+            const bool splice_first = round % 2 == 1;
+            if (splice_first) {
+                splice_medians[index].push_back(measure(index, true));
+                seat_medians[index].push_back(measure(index, false));
+            } else {
+                seat_medians[index].push_back(measure(index, false));
+                splice_medians[index].push_back(measure(index, true));
+            }
+        }
+    }
+    if (!bytes_ok) {
+        std::fprintf(stderr,
+                     "tick_snapshot_crossover: bytes differ from the reference\n");
+        return {"tick_snapshot_1", -1.0, -1.0, -1};
+    }
+
+    std::fprintf(stderr,
+                 "tick_snapshot_crossover (median of %d interleaved rounds, "
+                 "%d ticks each, us, equal bytes)\n"
+                 "recipients per-seat splice splice/per-seat bytes\n",
+                 kRounds, kSnapshotIters);
+    for (std::size_t index = 0; index < counts.size(); ++index) {
+        const double seat = MedianOf(seat_medians[index]) / 1000.0;
+        const double splice = MedianOf(splice_medians[index]) / 1000.0;
+        std::fprintf(stderr, "%10d %8.1f %6.1f %8.2f %zu\n", counts[index],
+                     seat, splice, splice / seat, reference_bytes[index]);
+    }
+    return MakeSample("tick_snapshot_1", seat_medians.front(), 0);
+}
+
 /** @brief One tick: every engine event prepared once, one body per seat. */
 Sample BenchTickEvents() {
     TickFixture* fixture = Fixture();
@@ -389,6 +494,7 @@ struct Reg {
         RegisterBench(BenchTickSnapshot);
         RegisterBench(BenchTickSnapshotBuild);
         RegisterBench(BenchTickSnapshotDump);
+        RegisterBench(BenchTickSnapshotCrossover);
         RegisterBench(BenchTickEvents);
         RegisterBench(BenchTickEventsBuild);
         RegisterBench(BenchTickEventsDump);

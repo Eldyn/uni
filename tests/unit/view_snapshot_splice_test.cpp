@@ -455,6 +455,31 @@ bool BotStepOnce(MatchSession& session, HeuristicBotPolicy& policy) {
     return !current.empty() && BotStep(session, policy, current);
 }
 
+/** Give `viewer` every aspect in `mask` of `target` (a player entity). */
+void AddHandGrant(MatchInstance& match, ecs::Entity target, ecs::Entity viewer,
+                  std::uint32_t mask) {
+    ecs::VisibilityGrant* grant =
+        match.Store().Get<ecs::VisibilityGrant>(target);
+    if (grant == nullptr) {
+        match.Store().Add(target, ecs::VisibilityGrant{});
+        grant = match.Store().Get<ecs::VisibilityGrant>(target);
+    }
+    REQUIRE(grant != nullptr);
+    ecs::VisibilityGrant::Entry entry;
+    entry.viewer = viewer;
+    entry.aspect_mask = mask;
+    entry.expires_ms = 0;
+    grant->entries.push_back(entry);
+}
+
+/** The `players` row for `username` in a snapshot, or nullptr. */
+const json* PlayerRow(const json& snapshot, const std::string& username) {
+    for (const json& row : snapshot.at("match_state").at("players")) {
+        if (row.value("username", std::string()) == username) return &row;
+    }
+    return nullptr;
+}
+
 /** Sum of the `match_state_updated` frame payloads in `frames`. */
 std::uint64_t SnapshotBytes(const FakeBroadcaster& frames) {
     std::uint64_t bytes = 0;
@@ -466,6 +491,22 @@ std::uint64_t SnapshotBytes(const FakeBroadcaster& frames) {
         }
     }
     return bytes;
+}
+
+/** Run `steps` bot turns, comparing every broadcast frame to the reference. */
+TickResult RunCheckedSteps(MatchSession& session, HeuristicBotPolicy& policy,
+                           FakeBroadcaster& broadcaster,
+                           std::shared_ptr<std::int64_t> now, int steps) {
+    TickResult total;
+    for (int step = 0; step < steps; ++step) {
+        if (!BotStepOnce(session, policy)) *now += 1000;
+        session.Tick();
+        session.EmitEvents(broadcaster);
+        session.BroadcastSnapshot(broadcaster);
+        CheckBroadcast(session, broadcaster, SnapshotOptions{}, total);
+        broadcaster.Clear();
+    }
+    return total;
 }
 
 }  // namespace
@@ -822,4 +863,34 @@ TEST_CASE("broadcast byte count covers the snapshot frames only") {
     CHECK(defs_frames == 1);
     CHECK(reported == SnapshotBytes(broadcaster));
     CHECK(reported > 0);
+}
+
+TEST_CASE("a one-recipient broadcast stays byte-equal") {
+    Content content;
+    REQUIRE(LoadContent(content, {"uni", "draw_stacking", "jump_in"}));
+    auto now = std::make_shared<int64_t>(0);
+    const std::vector<std::string> names = SeatNames();
+    auto engine = MakeEngine(content, now, names, kSeed);
+    MatchSession::SocketMap sockets;
+    sockets[names[0]] = SocketOf(0);
+    MatchSession session(std::move(engine), std::move(content.mods), sockets);
+    HeuristicBotPolicy policy(kSeed * 31 + 3, session.PromptSchemas());
+    FakeBroadcaster broadcaster;
+    session.EmitMatchStart(broadcaster);
+    broadcaster.Clear();
+
+    TickResult total;
+    const std::uint64_t reported = session.BroadcastSnapshot(broadcaster);
+    CHECK(reported == SnapshotBytes(broadcaster));
+    for (int step = 0; step < 20; ++step) {
+        if (!BotStepOnce(session, policy)) *now += 1000;
+        session.Tick();
+        session.EmitEvents(broadcaster);
+        session.BroadcastSnapshot(broadcaster);
+        CheckBroadcast(session, broadcaster, SnapshotOptions{}, total);
+        broadcaster.Clear();
+    }
+    CHECK(total.mismatches == 0);
+    CHECK(total.leaks == 0);
+    CHECK(total.frames > 0);
 }
