@@ -55,7 +55,8 @@ TickMetrics::TickMetrics(bool enabled)
     : enabled_(enabled),
       action_(ActionEdgesMicros()),
       bot_turn_(ActionEdgesMicros()),
-      loop_lag_(LoopLagEdgesMillis()) {}
+      loop_lag_(LoopLagEdgesMillis()),
+      pass_burst_(ActionEdgesMicros()) {}
 
 void TickMetrics::Initialize() {
     g_tick_metrics_enabled = Env::Flag("UNI_TICK_METRICS");
@@ -102,6 +103,32 @@ void TickMetrics::AddBytesSent(uint64_t bytes) {
     bytes_sent_ += bytes;
 }
 
+bool TickMetrics::NoteActionInPass(std::chrono::steady_clock::time_point now) {
+    if (!enabled_) return false;
+    ++burst_actions_;
+    if (burst_open_) return false;
+    burst_open_ = true;
+    burst_opened_ = now;
+    if (queue_pass_close_) queue_pass_close_();
+    return true;
+}
+
+void TickMetrics::SetPassCloser(std::function<void()> queue_close) {
+    queue_pass_close_ = std::move(queue_close);
+}
+
+void TickMetrics::ClosePass(std::chrono::steady_clock::time_point now) {
+    if (!enabled_ || !burst_open_) return;
+    const auto micros =
+        std::chrono::duration_cast<std::chrono::microseconds>(now - burst_opened_)
+            .count();
+    pass_burst_.Record(static_cast<uint64_t>(std::max<int64_t>(0, micros)));
+    pass_actions_max_ = std::max(pass_actions_max_, burst_actions_);
+    pass_actions_total_ += burst_actions_;
+    burst_open_ = false;
+    burst_actions_ = 0;
+}
+
 KindStats& TickMetrics::FindOrAdd(std::string_view kind) {
     const auto found = kinds_.find(kind);
     if (found != kinds_.end()) return found->second;
@@ -124,6 +151,9 @@ TickMetrics::TurnScope::TurnScope(TickMetrics* metrics, std::string_view kind)
     if (metrics_ == nullptr) return;
     metrics_->current_kind_ = kind;
     started_ = std::chrono::steady_clock::now();
+    // INFO: a timer turn never passes the router, so the turn itself is the
+    //       one action the pass counts for it.
+    metrics_->NoteActionInPass(started_);
 }
 
 TickMetrics::TurnScope::~TurnScope() {
@@ -152,6 +182,9 @@ void TickMetrics::Reset() {
     action_.Reset();
     bot_turn_.Reset();
     loop_lag_.Reset();
+    pass_burst_.Reset();
+    pass_actions_max_ = 0;
+    pass_actions_total_ = 0;
     send_counts_.fill(0);
     max_buffered_ = 0;
     bytes_sent_ = 0;
@@ -181,6 +214,13 @@ std::string TickMetrics::FormatWindow(bool with_sends) const {
                 ",state_bytes=" + std::to_string(stats.state_bytes);
     }
     line += "}";
+    if (with_sends) {
+        // INFO: after kinds{}, so every older field keeps its place.
+        line += " uni_pass_burst_us{" + pass_burst_.Format() +
+                "} pass_actions{passes=" + std::to_string(pass_burst_.Total()) +
+                " max=" + std::to_string(pass_actions_max_) +
+                " actions=" + std::to_string(pass_actions_total_) + "}";
+    }
     return line;
 }
 

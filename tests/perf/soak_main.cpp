@@ -319,6 +319,11 @@ int main(int argc, char** argv) {
     // INFO: UNI_TICK_METRICS=1 prints the histogram and kind line every
     //       kMetricsWindowRounds rounds and once at the end (then resets).
     uni::metrics::TickMetrics metrics(Env::Flag("UNI_TICK_METRICS"));
+    // INFO: the soak has no uWS loop, so each step is its own pass and closes
+    //       at once; no burst is left open.
+    metrics.SetPassCloser([&metrics] {
+        metrics.ClosePass(std::chrono::steady_clock::now());
+    });
     std::vector<double> step_ns;
     bool warm_reported = false;
     int round = 0;

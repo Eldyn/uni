@@ -84,6 +84,21 @@ public:
     void RecordBroadcast(uint64_t bytes);
     void AddBytesSent(uint64_t bytes);
 
+    // Pass-burst probe. A burst is the actions handled inside one uWS loop
+    // pass: the router counts a client action, TurnScope counts a timer turn
+    // (bot, AFK, window tick). No action runs through both paths, so none is
+    // counted twice. The first action opens the burst and queues exactly one
+    // close through the installed closer; later actions join it. Returns true
+    // when this call opened it. Disabled: false, nothing recorded, no call.
+    bool NoteActionInPass(std::chrono::steady_clock::time_point now);
+    // The closer owns the defer: it runs `ClosePass` after the loop pass's
+    // handlers, once per burst. Unset (a harness with no loop): nothing is
+    // queued, so an idle loop is never woken.
+    void SetPassCloser(std::function<void()> queue_close);
+    // Closes the open burst: its duration goes to `uni_pass_burst_us`, its
+    // action count to `pass_actions`. No open burst: does nothing.
+    void ClosePass(std::chrono::steady_clock::time_point now);
+
     // Marks the action kind that owns broadcasts made in its scope.
     class ActionScope {
     public:
@@ -100,7 +115,8 @@ public:
     // One timer-driven turn: its time goes to `uni_bot_turn_us` and its
     // broadcasts to `kind`. Null metrics means off: no clock read. The span
     // covers everything the fire does, including the nested OnTurnStarted
-    // arming and the AFK log line.
+    // arming and the AFK log line. The turn is also one action of its loop
+    // pass, so the constructor notes it in the pass burst.
     class TurnScope {
     public:
         TurnScope(TickMetrics* metrics, std::string_view kind);
@@ -117,6 +133,9 @@ public:
     const BucketHistogram& Action() const { return action_; }
     const BucketHistogram& BotTurn() const { return bot_turn_; }
     const BucketHistogram& LoopLag() const { return loop_lag_; }
+    const BucketHistogram& PassBurst() const { return pass_burst_; }
+    uint64_t PassActionsMax() const { return pass_actions_max_; }
+    uint64_t PassActionsTotal() const { return pass_actions_total_; }
     uint64_t SendCount(SendOutcome outcome) const;
     uint64_t MaxBuffered() const { return max_buffered_; }
     uint64_t BytesSent() const { return bytes_sent_; }
@@ -147,6 +166,14 @@ private:
     BucketHistogram action_;
     BucketHistogram bot_turn_;
     BucketHistogram loop_lag_;
+    BucketHistogram pass_burst_;
+    uint64_t pass_actions_max_ = 0;
+    uint64_t pass_actions_total_ = 0;
+    // Open burst: survives a window reset, so its close lands in the next one.
+    bool burst_open_ = false;
+    uint64_t burst_actions_ = 0;
+    std::chrono::steady_clock::time_point burst_opened_;
+    std::function<void()> queue_pass_close_;
     std::array<uint64_t, 3> send_counts_{};
     uint64_t max_buffered_ = 0;
     uint64_t bytes_sent_ = 0;

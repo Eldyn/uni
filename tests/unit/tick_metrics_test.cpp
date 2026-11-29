@@ -4,6 +4,7 @@
 #include <common/tick_metrics.hpp>
 #include <transport/itimer_service.hpp>
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -204,7 +205,10 @@ TEST_CASE("TickMetrics: FormatAndReset prints the exact window then clears it") 
         "max=0} uni_loop_lag_ms{n=1 le1=0 le2=1 le5=0 le10=0 le20=0 le50=0 "
         "le100=0 le+Inf=0 max=2} sends{ok=1 backpressure=0 dropped=0 "
         "max_buffered=4096 bytes=1234} "
-        "kinds{match_draw_card:actions=1,broadcasts=0,state_bytes=0}";
+        "kinds{match_draw_card:actions=1,broadcasts=0,state_bytes=0} "
+        "uni_pass_burst_us{n=0 le50=0 le100=0 le250=0 le500=0 le1000=0 "
+        "le2500=0 le5000=0 le10000=0 le25000=0 le50000=0 le+Inf=0 max=0} "
+        "pass_actions{passes=0 max=0 actions=0}";
     CHECK(metrics.FormatAndReset() == expected);
 
     CHECK(metrics.Action().Total() == 0);
@@ -304,4 +308,164 @@ TEST_CASE("TickMetrics: Initialize reads the env at each call, never a cached fi
     TickMetrics::Initialize();
     CHECK_FALSE(uni::metrics::g_tick_metrics_enabled);
     CHECK_FALSE(TickMetrics::Global().Enabled());
+}
+
+namespace {
+
+using PassClock = std::chrono::steady_clock;
+
+PassClock::time_point AtMicros(int64_t micros) {
+    return PassClock::time_point{} + std::chrono::microseconds(micros);
+}
+
+}  // namespace
+
+TEST_CASE("TickMetrics: first action opens a burst, later ones join it") {
+    TickMetrics metrics(true);
+    CHECK(metrics.NoteActionInPass(AtMicros(1000)));
+    CHECK_FALSE(metrics.NoteActionInPass(AtMicros(1200)));
+    CHECK_FALSE(metrics.NoteActionInPass(AtMicros(1300)));
+    // Nothing is recorded until the close.
+    CHECK(metrics.PassBurst().Total() == 0);
+
+    metrics.ClosePass(AtMicros(1900));
+    CHECK(metrics.PassBurst().Total() == 1);
+    CHECK(metrics.PassBurst().Max() == 900);
+    CHECK(metrics.PassBurst().Counts()[4] == 1);  // 900 <= le1000
+    CHECK(metrics.PassActionsMax() == 3);
+    CHECK(metrics.PassActionsTotal() == 3);
+}
+
+TEST_CASE("TickMetrics: a closed burst lets the next action open a new one") {
+    TickMetrics metrics(true);
+    CHECK(metrics.NoteActionInPass(AtMicros(0)));
+    metrics.ClosePass(AtMicros(40));
+    CHECK(metrics.NoteActionInPass(AtMicros(500)));
+    CHECK_FALSE(metrics.NoteActionInPass(AtMicros(510)));
+    metrics.ClosePass(AtMicros(30500));
+
+    CHECK(metrics.PassBurst().Total() == 2);
+    CHECK(metrics.PassBurst().Max() == 30000);
+    CHECK(metrics.PassBurst().Counts()[0] == 1);   // 40 <= le50
+    CHECK(metrics.PassBurst().Counts()[9] == 1);   // 30000 <= le50000
+    CHECK(metrics.PassActionsMax() == 2);
+    CHECK(metrics.PassActionsTotal() == 3);
+}
+
+TEST_CASE("TickMetrics: close without an open burst does nothing") {
+    TickMetrics metrics(true);
+    metrics.ClosePass(AtMicros(5000));
+    CHECK(metrics.PassBurst().Total() == 0);
+    CHECK(metrics.PassActionsMax() == 0);
+    CHECK(metrics.PassActionsTotal() == 0);
+
+    CHECK(metrics.NoteActionInPass(AtMicros(10)));
+    metrics.ClosePass(AtMicros(20));
+    metrics.ClosePass(AtMicros(9000));  // second close of the same burst
+    CHECK(metrics.PassBurst().Total() == 1);
+    CHECK(metrics.PassBurst().Max() == 10);
+}
+
+TEST_CASE("TickMetrics: a disabled probe opens nothing and records nothing") {
+    TickMetrics metrics(false);
+    CHECK_FALSE(metrics.NoteActionInPass(AtMicros(0)));
+    metrics.ClosePass(AtMicros(100));
+    CHECK(metrics.PassBurst().Total() == 0);
+    CHECK(metrics.PassActionsTotal() == 0);
+}
+
+TEST_CASE("TickMetrics: pass fields reset per window, an open burst survives") {
+    TickMetrics metrics(true);
+    CHECK(metrics.NoteActionInPass(AtMicros(0)));
+    metrics.ClosePass(AtMicros(100));
+    CHECK(metrics.NoteActionInPass(AtMicros(200)));  // burst open at the log
+
+    const std::string line = metrics.FormatAndReset();
+    CHECK(line.find("uni_pass_burst_us{n=1 ") != std::string::npos);
+    CHECK(line.find("pass_actions{passes=1 max=1 actions=1}") != std::string::npos);
+    CHECK(metrics.PassBurst().Total() == 0);
+    CHECK(metrics.PassActionsMax() == 0);
+
+    // The open burst still counts in the next window; a second action joins
+    // it, so no second defer is owed.
+    CHECK_FALSE(metrics.NoteActionInPass(AtMicros(210)));
+    metrics.ClosePass(AtMicros(300));
+    CHECK(metrics.PassBurst().Total() == 1);
+    CHECK(metrics.PassActionsMax() == 2);
+}
+
+TEST_CASE("TickMetrics: the soak histogram line has no pass fields") {
+    TickMetrics metrics(true);
+    CHECK(metrics.NoteActionInPass(AtMicros(0)));
+    metrics.ClosePass(AtMicros(10));
+    const std::string line = metrics.FormatAndResetHistograms();
+    CHECK(line.find("uni_pass_burst_us") == std::string::npos);
+    CHECK(line.find("pass_actions") == std::string::npos);
+}
+
+TEST_CASE("TickMetrics: a bot turn opens a pass burst and a client action joins it") {
+    TickMetrics metrics(true);
+    int queued = 0;
+    metrics.SetPassCloser([&queued] { ++queued; });
+
+    // The turn is the first action of its pass: it opens the burst and owes
+    // the one close.
+    {
+        const TickMetrics::TurnScope turn(&metrics, "bot_turn");
+    }
+    CHECK(queued == 1);
+
+    // A client action handled in the same pass joins the open burst: two
+    // actions total, still one close.
+    CHECK_FALSE(metrics.NoteActionInPass(AtMicros(200)));
+    CHECK(queued == 1);
+    metrics.ClosePass(AtMicros(900));
+
+    CHECK(metrics.PassBurst().Total() == 1);
+    CHECK(metrics.PassActionsMax() == 2);
+    CHECK(metrics.PassActionsTotal() == 2);
+}
+
+TEST_CASE("TickMetrics: a client action and the turn it arms are two actions") {
+    TickMetrics metrics(true);
+    int queued = 0;
+    metrics.SetPassCloser([&queued] { ++queued; });
+
+    // The router owns the client action's count.
+    CHECK(metrics.NoteActionInPass(AtMicros(0)));
+    metrics.ClosePass(AtMicros(100));
+
+    // The timer it armed fires in a later pass: TurnScope owns that count.
+    {
+        const TickMetrics::TurnScope turn(&metrics, "bot_turn");
+    }
+    CHECK(queued == 2);
+    metrics.ClosePass(AtMicros(200));
+
+    CHECK(metrics.PassBurst().Total() == 2);
+    CHECK(metrics.PassActionsMax() == 1);
+    CHECK(metrics.PassActionsTotal() == 2);
+}
+
+TEST_CASE("TickMetrics: a loop with no action queues no close") {
+    TickMetrics metrics(true);
+    int queued = 0;
+    metrics.SetPassCloser([&queued] { ++queued; });
+
+    metrics.RecordAction("match_snapshot_request", 20);
+    metrics.RecordLoopLag(1);
+    CHECK(queued == 0);
+    CHECK(metrics.PassBurst().Total() == 0);
+}
+
+TEST_CASE("TickMetrics: a disabled probe queues no close from a turn") {
+    TickMetrics metrics(false);
+    int queued = 0;
+    metrics.SetPassCloser([&queued] { ++queued; });
+
+    {
+        const TickMetrics::TurnScope turn(&metrics, "bot_turn");
+    }
+    CHECK(queued == 0);
+    CHECK(metrics.PassActionsTotal() == 0);
 }
