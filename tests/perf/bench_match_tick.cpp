@@ -1,10 +1,16 @@
 // tests/perf/bench_match_tick.cpp
 // Real per-tick emit path for a 16-seat match: one seat-independent
-// `ViewBuilder::BuildSnapshotBase` per tick, then per seat one
-// `BuildSnapshot` from that base plus one `dump()` (as MatchSession::
-// BroadcastSnapshot does), and per engine event one `PrepareEvent` plus one
-// `BuildEventBody` per seat, the body serialized once per distinct body and
-// the envelope written per recipient (as MatchSession::EmitEvents does).
+// `ViewBuilder::BuildSnapshotBase` per tick, one `BuildSnapshotTemplate`
+// dump, then per seat one spliced write (as MatchSession::BroadcastSnapshot
+// does), and per engine event one `PrepareEvent` plus one `BuildEventBody`
+// per seat, the body serialized once per distinct body and the envelope
+// written per recipient (as MatchSession::EmitEvents does).
+//
+// Probe labels: `tick_snapshot_16` is end to end. `tick_snapshot_build_16`
+// is one base plus 16 value builds with no serialisation.
+// `tick_snapshot_join_16` is one template build plus 16 joins of precomputed
+// values: it measures the serialisation half under a new definition and is
+// not comparable to the old binary's `tick_snapshot_dump_16`.
 // The fixture is assembled once outside the timer.
 #include <chrono>
 #include <cstddef>
@@ -102,7 +108,12 @@ TickFixture* Fixture() {
     return fixture.get();
 }
 
-/** @brief One tick: 16 snapshot builds, 16 dumps. Bytes checked, not timed. */
+/**
+ * @brief One tick end to end: one base, one template dump, 16 seat writes.
+ *
+ * This is the honest A/B figure against the old binary: both time the whole
+ * per-tick snapshot path (base + per-seat values + serialisation).
+ */
 Sample BenchTickSnapshot() {
     TickFixture* fixture = Fixture();
     if (fixture == nullptr) return {"tick_snapshot_16", -1.0, -1.0, -1};
@@ -112,21 +123,46 @@ Sample BenchTickSnapshot() {
     scratch.reserve(65536);
     std::size_t bytes = 0;
     const view::SnapshotOptions options;
+    // INFO: checked once outside the timer: the spliced frames must carry the
+    //       same bytes as the per-seat reference.
+    std::size_t reference_bytes = 0;
+    for (int seat = 0; seat < kSeats; ++seat) {
+        reference_bytes +=
+            fixture->builder
+                ->BuildSnapshotUnshared(fixture->viewers.at(seat),
+                                         fixture->sinks.at(seat), options)
+                .dump()
+                .size();
+    }
+    const std::uint64_t fallbacks_before =
+        view::ViewBuilder::SpliceFallbackSeatWrites();
     for (int iteration = 0; iteration < kSnapshotIters; ++iteration) {
         bytes = 0;
         auto t0 = std::chrono::steady_clock::now();
         const auto base = fixture->builder->BuildSnapshotBase(options);
+        const view::ViewBuilder::SnapshotTemplate snapshot_template =
+            fixture->builder->BuildSnapshotTemplate(*base);
         for (int seat = 0; seat < kSeats; ++seat) {
-            const json& snapshot = fixture->builder->BuildSnapshot(
-                *base, fixture->viewers.at(seat), fixture->sinks.at(seat),
-                options);
-            scratch = snapshot.dump();
+            fixture->builder->WriteSeatSnapshot(
+                snapshot_template, fixture->viewers.at(seat),
+                fixture->sinks.at(seat), options, scratch);
             bytes += scratch.size();
         }
         auto t1 = std::chrono::steady_clock::now();
         ns.push_back(std::chrono::duration<double, std::nano>(t1 - t0).count());
     }
     if (json::parse(scratch, nullptr, false).is_discarded()) {
+        return {"tick_snapshot_16", -1.0, -1.0, -1};
+    }
+    if (bytes != reference_bytes) {
+        std::fprintf(stderr,
+                     "tick_snapshot_16: spliced bytes %zu != reference %zu\n",
+                     bytes, reference_bytes);
+        return {"tick_snapshot_16", -1.0, -1.0, -1};
+    }
+    if (view::ViewBuilder::SpliceFallbackSeatWrites() != fallbacks_before) {
+        std::fprintf(stderr,
+                     "tick_snapshot_16: unexpected per-seat fallback\n");
         return {"tick_snapshot_16", -1.0, -1.0, -1};
     }
     std::fprintf(stderr, "tick_snapshot_bytes_16=%zu\n", bytes);
@@ -157,39 +193,45 @@ Sample BenchTickSnapshotBuild() {
     return MakeSample("tick_snapshot_build_16", ns, 0);
 }
 
-/** @brief Split probe: the dump half only, over prebuilt per-seat snapshots. */
+/**
+ * @brief Split probe of the join half: one template build plus 16 joins.
+ *
+ * Not the old `tick_snapshot_dump_16` metric: the old probe timed 16 dumps of
+ * prebuilt documents, while this one also builds the template (mark, dump and
+ * split) and only joins precomputed values. Quote it as "template + join",
+ * never as the old dump number or as an end-to-end ratio.
+ */
 Sample BenchTickSnapshotDump() {
     TickFixture* fixture = Fixture();
-    if (fixture == nullptr) return {"tick_snapshot_dump_16", -1.0, -1.0, -1};
-    static std::vector<json> built;
-    if (built.empty()) {
-        const view::SnapshotOptions options;
-        const auto base = fixture->builder->BuildSnapshotBase(options);
-        for (int seat = 0; seat < kSeats; ++seat) {
-            built.push_back(fixture->builder->BuildSnapshot(
-                *base, fixture->viewers.at(seat), fixture->sinks.at(seat),
-                options));
-        }
+    if (fixture == nullptr) return {"tick_snapshot_join_16", -1.0, -1.0, -1};
+    const view::SnapshotOptions options;
+    const auto base = fixture->builder->BuildSnapshotBase(options);
+    std::vector<view::ViewBuilder::SeatValues> values;
+    for (int seat = 0; seat < kSeats; ++seat) {
+        values.push_back(fixture->builder->ComputeSeatValues(
+            *base, fixture->viewers.at(seat), fixture->sinks.at(seat),
+            options));
     }
     std::vector<double> ns;
     ns.reserve(kSnapshotIters);
     std::string scratch;
     scratch.reserve(65536);
-    std::size_t bytes = 0;
     for (int iteration = 0; iteration < kSnapshotIters; ++iteration) {
-        bytes = 0;
         auto t0 = std::chrono::steady_clock::now();
+        const view::ViewBuilder::SnapshotTemplate snapshot_template =
+            fixture->builder->BuildSnapshotTemplate(*base);
         for (int seat = 0; seat < kSeats; ++seat) {
-            scratch = built.at(seat).dump();
-            bytes += scratch.size();
+            fixture->builder->WriteSeatValues(
+                snapshot_template, values.at(seat), fixture->viewers.at(seat),
+                fixture->sinks.at(seat), options, scratch);
         }
         auto t1 = std::chrono::steady_clock::now();
         ns.push_back(std::chrono::duration<double, std::nano>(t1 - t0).count());
     }
     if (json::parse(scratch, nullptr, false).is_discarded()) {
-        return {"tick_snapshot_dump_16", -1.0, -1.0, -1};
+        return {"tick_snapshot_join_16", -1.0, -1.0, -1};
     }
-    return MakeSample("tick_snapshot_dump_16", ns, 0);
+    return MakeSample("tick_snapshot_join_16", ns, 0);
 }
 
 /** @brief One tick: every engine event prepared once, one body per seat. */
