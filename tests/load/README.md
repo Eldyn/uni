@@ -11,11 +11,21 @@ upgrade handler needs for `ws_token`.
 
 ## What it does not measure
 
-`tick p99` and `lag p99` print as `not available (metric card pending)`: the
-server has no tick or loop-lag histogram yet (`UNI_TICK_METRICS` does not
-exist). Send-status counters and stall WARNs are not exported either. The
-driver reads the server log for `uni_match_tick_us` / `uni_loop_lag_ms` and
-records their absence in the JSONL `final` record.
+The tick, bot-turn and loop-lag percentiles come from the server, not the
+driver: with `UNI_TICK_METRICS=1` in the driver's environment the spawned
+server inherits it and prints one `[Metrics]` window line every 10 s. The
+driver pools the windows that fall inside each stage's hold and derives
+p50/p99/max from the bucket counts (`tick_metrics.cpp` edges: tick and bot turn
+50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000 µs; loop lag 1, 2, 5,
+10, 20, 50, 100 ms). Counts are per bucket, one value lands in the first bucket
+whose edge holds it, so a percentile is an estimate inside its bucket and the
+printed `le` bound is the conservative ceiling. Send statuses (ok /
+backpressure / dropped), the max buffered amount and the `[DbWorker]` stall
+WARNs are read from the same lines and the same span.
+
+Without the flag the exact same build runs with one branch per action and no
+clock read; the driver then prints the percentiles as unavailable instead of
+guessing.
 
 ## Build and run
 
@@ -43,9 +53,9 @@ node tests/load/ramp.mjs --dry-run --matches=20 --seats=4
 node tests/load/ramp.mjs --matches=1 --seats=4 --warm=10 --hold=600 \
   --finish-after=2 --json=out/1x4.jsonl
 
-# the acceptance shape
-node tests/load/ramp.mjs --matches=10 --seats=16 --warm=20 --hold=60 \
-  --json=docs/handoffs/perf/load-2026-11-29-10x16.jsonl
+# the acceptance shape: 5x16 then 10x16, 30 s warm and 120 s hold each
+UNI_TICK_METRICS=1 node tests/load/ramp.mjs --stages=5,10 --seats=16 --warm=30 --hold=120 \
+  --json=docs/handoffs/perf/load-2026-11-29-ramp-16.jsonl
 ```
 
 `--base-url=https://127.0.0.1:PORT --pid=NNN` drives an already running server
@@ -104,12 +114,14 @@ guard, not a driver trick.
 
 Per stage: a table row with matches × seats, peak RSS MB, CPU % of one core
 (avg/peak), peak frames/s, max inter-frame gap, matches finished, and the guards
-seen. Then `tick p99` / `lag p99` as unavailable, and one line per guard with
-the match index.
+seen. Then a `[Metrics]` row per stage: pooled windows, tick µs and bot-turn µs
+p50/p99(le)/max, loop-lag ms p99(le)/max, send statuses, max buffered amount and
+stall WARNs. Then one line per guard with the match index.
 
 JSONL record types: `config`, `sample` (1 Hz: rss, cpu, frames, bytes, frames/s,
-bytes/s, max gap, matches, clients, guards), `match_end`, `summary`, `stall`,
-`error`, `guard`, and with `--trace` `frame` / `trace`.
+bytes/s, max gap, matches, clients, guards), `match_end`, `summary` (with the
+pooled `metrics` block), `stall`, `error`, `guard`, `final`, and with `--trace`
+`frame` / `trace`.
 
 ## Reading a run
 

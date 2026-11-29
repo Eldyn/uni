@@ -9,8 +9,10 @@
 //     --json=docs/handoffs/perf/load-2026-11-29-10x16.jsonl
 //
 // See tests/load/README.md for the stages, the guards and the numbers this
-// prints. The server metrics (tick latency, loop lag) do not exist yet, so
-// those two columns read "not available (metric card pending)".
+// prints. With `UNI_TICK_METRICS=1` in the driver's environment the server
+// prints one `[Metrics]` window line every 10 s; this driver pools those
+// windows over each stage's hold and reports the tick, bot-turn and loop-lag
+// percentiles next to the `/proc` numbers.
 
 import { spawn, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -583,9 +585,9 @@ function logMetricState(logPath) {
     return {
         tickMetric: /uni_match_tick_us/.test(text),
         lagMetric: /uni_loop_lag_ms/.test(text),
-        stallWarn: (text.match(/stall/gi) ?? []).length,
+        stallWarn: (text.match(/\[WARN\s*\] \[DbWorker\]/g) ?? []).length,
         errorLines: (text.match(/\[ERROR\]/g) ?? []).length,
-        warnLines: (text.match(/\[WARN\]/g) ?? []).length,
+        warnLines: (text.match(/\[WARN\s*\]/g) ?? []).length,
     };
 }
 
@@ -601,6 +603,204 @@ function readTailAll(logPath) {
     } catch {
         return "";
     }
+}
+
+// ---------------------------------------------------------------------------
+// [Metrics] window lines, from `UNI_TICK_METRICS=1`
+// ---------------------------------------------------------------------------
+
+// Fixed edges from `TickMetrics`/`BucketHistogram` (`tick_metrics.cpp`): the
+// counts are per bucket, one value lands in the first bucket whose edge holds
+// it, and `${edges.at(-1)}..max` is the overflow bucket. The percentile is an
+// estimate inside the bucket that holds the rank, so it is only as sharp as
+// the edge spacing; `bound` is the conservative bucket upper edge.
+const TICK_EDGES_US = [50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000];
+const LAG_EDGES_MS = [1, 2, 5, 10, 20, 50, 100];
+
+function stripAnsi(text) {
+    return text.replace(/\x1b\[[0-9;]*m/g, "");
+}
+
+function msOfDay(date) {
+    return (
+        date.getHours() * 3600000 +
+        date.getMinutes() * 60000 +
+        date.getSeconds() * 1000 +
+        date.getMilliseconds()
+    );
+}
+
+function histogramField(body, name) {
+    const at = body.indexOf(`${name}{`);
+    if (at < 0) return null;
+    const start = at + name.length + 1;
+    const end = body.indexOf("}", start);
+    if (end < 0) return null;
+    return body.slice(start, end);
+}
+
+function parseHistogram(text, edges) {
+    const n = Number(/n=(\d+)/.exec(text)?.[1] ?? 0);
+    const counts = edges.map((edge) => Number(new RegExp(` le${edge}=(\\d+)`).exec(text)?.[1] ?? 0));
+    const overflow = Number(/ le\+Inf=(\d+)/.exec(text)?.[1] ?? 0);
+    const max = Number(/ max=(\d+)/.exec(text)?.[1] ?? 0);
+    return { n, counts: [...counts, overflow], max };
+}
+
+function parseMetricsWindow(line) {
+    const plain = stripAnsi(line);
+    const window = /\[Metrics\] window=(\d+)s (.*)$/.exec(plain);
+    if (window === null) return null;
+    const stamp = /\[(\d{2}):(\d{2}):(\d{2})\.(\d{3})\]/.exec(plain);
+    const body = window[2];
+    const tickText = histogramField(body, "uni_match_tick_us");
+    const botText = histogramField(body, "uni_bot_turn_us");
+    const lagText = histogramField(body, "uni_loop_lag_ms");
+    const sendsText = histogramField(body, "sends");
+    if (tickText === null) return null;
+    const send = (name) => Number(new RegExp(`${name}=(\\d+)`).exec(sendsText ?? "")?.[1] ?? 0);
+    return {
+        at_ms:
+            stamp === null
+                ? null
+                : Number(stamp[1]) * 3600000 + Number(stamp[2]) * 60000 + Number(stamp[3]) * 1000 + Number(stamp[4]),
+        window_s: Number(window[1]),
+        tick: parseHistogram(tickText, TICK_EDGES_US),
+        bot_turn: botText === null ? null : parseHistogram(botText, TICK_EDGES_US),
+        lag: lagText === null ? null : parseHistogram(lagText, LAG_EDGES_MS),
+        sends:
+            sendsText === null
+                ? null
+                : {
+                      ok: send("ok"),
+                      backpressure: send("backpressure"),
+                      dropped: send("dropped"),
+                      max_buffered: send("max_buffered"),
+                      bytes: send("bytes"),
+                  },
+    };
+}
+
+/** Pooled histogram over windows: sum the per-bucket counts, keep the max. */
+function poolHistogram(histograms) {
+    const present = histograms.filter((histogram) => histogram !== null && histogram.n > 0);
+    if (present.length === 0) return null;
+    return {
+        n: present.reduce((sum, histogram) => sum + histogram.n, 0),
+        counts: present[0].counts.map((_, bucket) =>
+            present.reduce((sum, histogram) => sum + (histogram.counts[bucket] ?? 0), 0),
+        ),
+        max: Math.max(...present.map((histogram) => histogram.max)),
+    };
+}
+
+function quantile(histogram, edges, percent) {
+    const rank = (percent / 100) * histogram.n;
+    let bucket = 0;
+    let before = 0;
+    let cumulative = 0;
+    for (; bucket < histogram.counts.length; bucket++) {
+        cumulative += histogram.counts[bucket];
+        if (cumulative >= rank) break;
+        before = cumulative;
+    }
+    if (bucket >= histogram.counts.length) bucket = histogram.counts.length - 1;
+    const inBucket = cumulative - before;
+    const lower = bucket === 0 ? 0 : edges[bucket - 1];
+    const upper = bucket < edges.length ? edges[bucket] : Math.max(lower, histogram.max);
+    const fraction = inBucket === 0 ? 1 : (rank - before) / inBucket;
+    const inside = lower + (upper - lower) * Math.min(1, Math.max(0, fraction));
+    // The bucket edge bounds the rank, `max` bounds the sample: a linear guess
+    // inside the top bucket can overshoot the largest real value.
+    return {
+        value: round1(Math.min(histogram.max, Math.max(lower, inside))),
+        bound: upper,
+    };
+}
+
+function summariseHistogram(histogram, edges) {
+    if (histogram === null) return null;
+    const p50 = quantile(histogram, edges, 50);
+    const p99 = quantile(histogram, edges, 99);
+    return {
+        n: histogram.n,
+        p50: p50.value,
+        p50_bound: p50.bound,
+        p99: p99.value,
+        p99_bound: p99.bound,
+        max: histogram.max,
+    };
+}
+
+/**
+ * Reads the windows the server logged during `[from, to]` (wall clock, both
+ * `Date`). The window line covers the previous `window_s`; the count that
+ * straddles the hold start is kept, the error is under one window.
+ */
+function readStageMetrics(logPath, from, to) {
+    const empty = {
+        available: false,
+        windows: 0,
+        window_s: null,
+        bucket_edges_us: TICK_EDGES_US,
+        bucket_edges_ms: LAG_EDGES_MS,
+        tick: null,
+        bot_turn: null,
+        lag: null,
+        sends: null,
+        stall_warn: 0,
+    };
+    if (logPath === null) return empty;
+    let text;
+    try {
+        text = fs.readFileSync(logPath, "utf8");
+    } catch {
+        return empty;
+    }
+    const fromMs = msOfDay(from);
+    const toMs = msOfDay(to) < fromMs ? msOfDay(to) + 86400000 : msOfDay(to);
+    const inside = (at) => at !== null && at >= fromMs && at <= toMs;
+    const windows = [];
+    let stallWarn = 0;
+    for (const line of text.split("\n")) {
+        const plain = stripAnsi(line);
+        const window = parseMetricsWindow(line);
+        if (window !== null) {
+            if (inside(window.at_ms)) windows.push(window);
+            continue;
+        }
+        if (!/\[WARN\s*\] \[DbWorker\]/.test(plain)) continue;
+        const stamp = /\[(\d{2}):(\d{2}):(\d{2})\.(\d{3})\]/.exec(plain);
+        if (stamp === null) continue;
+        const at = Number(stamp[1]) * 3600000 + Number(stamp[2]) * 60000 + Number(stamp[3]) * 1000 + Number(stamp[4]);
+        if (inside(at)) stallWarn += 1;
+    }
+    if (windows.length === 0) return { ...empty, stall_warn: stallWarn };
+    const pool = (key) => poolHistogram(windows.map((window) => window[key]));
+    const sums = windows.reduce(
+        (total, window) => {
+            if (window.sends === null) return total;
+            total.ok += window.sends.ok;
+            total.backpressure += window.sends.backpressure;
+            total.dropped += window.sends.dropped;
+            total.max_buffered = Math.max(total.max_buffered, window.sends.max_buffered);
+            total.bytes += window.sends.bytes;
+            return total;
+        },
+        { ok: 0, backpressure: 0, dropped: 0, max_buffered: 0, bytes: 0 },
+    );
+    return {
+        available: true,
+        windows: windows.length,
+        window_s: windows[0].window_s,
+        bucket_edges_us: TICK_EDGES_US,
+        bucket_edges_ms: LAG_EDGES_MS,
+        tick: summariseHistogram(pool("tick"), TICK_EDGES_US),
+        bot_turn: summariseHistogram(pool("bot_turn"), TICK_EDGES_US),
+        lag: summariseHistogram(pool("lag"), LAG_EDGES_MS),
+        sends: sums,
+        stall_warn: stallWarn,
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -1036,8 +1236,7 @@ function printDryRun(flags) {
     }
     out.push("");
     out.push("per-sample record: rss_kb, cpu_pct, frames/s, bytes/s, max_gap_ms, clients, matches, seats, guard counts");
-    out.push("tick p99: not available (metric card pending)");
-    out.push("lag p99: not available (metric card pending)");
+    out.push("tick/bot/lag percentiles: from the server's [Metrics] windows when UNI_TICK_METRICS=1");
     process.stdout.write(`${out.join("\n")}\n`);
 }
 
@@ -1083,6 +1282,7 @@ async function runStage({ flags, run, rec, server, stageMatches, stageLabel, sta
     }
 
     const warmUntil = now() + flags.warm * 1000;
+    const holdStartWall = new Date(Date.now() + flags.warm * 1000);
     const holdUntil = warmUntil + flags.hold * 1000;
     const firstCpu = readProcSample(server.pid);
     let previous = firstCpu;
@@ -1155,7 +1355,8 @@ async function runStage({ flags, run, rec, server, stageMatches, stageLabel, sta
     clearInterval(timer);
     sample();
 
-    return summariseStage(run, flags, stageLabel, firstCpu);
+    const metrics = readStageMetrics(server.logPath ?? null, holdStartWall, new Date());
+    return summariseStage(run, flags, stageLabel, firstCpu, metrics);
 }
 
 function guardCounts(guards) {
@@ -1164,7 +1365,7 @@ function guardCounts(guards) {
     return counts;
 }
 
-function summariseStage(run, flags, stageLabel, firstCpu) {
+function summariseStage(run, flags, stageLabel, firstCpu, metrics) {
     const hold = run.samples.filter((sample) => sample.phase === "hold");
     const pick = hold.length > 0 ? hold : run.samples;
     const peak = (field) => (pick.length === 0 ? 0 : Math.max(...pick.map((s) => s[field])));
@@ -1202,8 +1403,21 @@ function summariseStage(run, flags, stageLabel, firstCpu) {
         errors,
         guards: guardCounts(run.guards),
         first_limit: run.guards.length === 0 ? null : run.guards[0].kind,
-        tick_p99: "not available (metric card pending)",
-        lag_p99: "not available (metric card pending)",
+        metrics,
+        tick_p50_us: metrics.tick?.p50 ?? null,
+        tick_p99_us: metrics.tick?.p99 ?? null,
+        tick_p99_bound_us: metrics.tick?.p99_bound ?? null,
+        tick_max_us: metrics.tick?.max ?? null,
+        bot_turn_p50_us: metrics.bot_turn?.p50 ?? null,
+        bot_turn_p99_us: metrics.bot_turn?.p99 ?? null,
+        bot_turn_p99_bound_us: metrics.bot_turn?.p99_bound ?? null,
+        bot_turn_max_us: metrics.bot_turn?.max ?? null,
+        lag_p99_ms: metrics.lag?.p99 ?? null,
+        lag_p99_bound_ms: metrics.lag?.p99_bound ?? null,
+        lag_max_ms: metrics.lag?.max ?? null,
+        stall_warn: metrics.stall_warn,
+        tick_p99: metrics.tick === null ? "not available (no [Metrics] window in the hold)" : metrics.tick.p99,
+        lag_p99: metrics.lag === null ? "not available (no [Metrics] window in the hold)" : metrics.lag.p99,
     };
 }
 
@@ -1226,9 +1440,36 @@ function printTable(stageSummaries) {
         );
     }
     lines.push("");
+    const metricRows = stageSummaries.filter((summary) => summary.metrics?.available);
+    if (metricRows.length === 0) {
+        lines.push("tick/lag percentiles: not available (no [Metrics] window in the hold; set UNI_TICK_METRICS=1)");
+    } else {
+        lines.push(
+            `[Metrics] windows: ${metricRows[0].metrics.window_s} s each, pooled over each stage's hold; ` +
+                `tick/bot edges µs [${TICK_EDGES_US.join(",")}], lag edges ms [${LAG_EDGES_MS.join(",")}]; ` +
+                `p99(le) is the conservative bucket upper edge`,
+        );
+        lines.push("");
+        lines.push(
+            "| stage | windows | tick µs p50/p99(le)/max | bot µs p50/p99(le)/max | lag ms p99(le)/max | sends ok/bp/drop | max buffered | stall WARN |",
+        );
+        lines.push("|---|---|---|---|---|---|---|---|");
+        for (const summary of metricRows) {
+            const metrics = summary.metrics;
+            const shape = (histogram) =>
+                histogram === null
+                    ? "-"
+                    : `${histogram.p50} / ${histogram.p99}(le${histogram.p99_bound}) / ${histogram.max}`;
+            lines.push(
+                `| ${summary.stage} | ${metrics.windows} | ${shape(metrics.tick)} | ` +
+                    `${shape(metrics.bot_turn)} | ${shape(metrics.lag)} | ` +
+                    `${metrics.sends?.ok ?? 0}/${metrics.sends?.backpressure ?? 0}/${metrics.sends?.dropped ?? 0} | ` +
+                    `${metrics.sends?.max_buffered ?? 0} | ${metrics.stall_warn} |`,
+            );
+        }
+    }
+    lines.push("");
     const guards = stageSummaries.flatMap((summary) => Object.keys(summary.guards));
-    lines.push(`tick p99: not available (metric card pending)`);
-    lines.push(`lag p99: not available (metric card pending)`);
     lines.push(
         guards.length === 0
             ? "guards: none fired"
@@ -1292,7 +1533,7 @@ async function main() {
                 flags,
                 run,
                 rec,
-                server: { pid },
+                server: { pid, logPath: server?.logPath ?? null },
                 stageMatches: stage,
                 stageLabel,
                 stageFinish: flags.finishAfter,
@@ -1322,8 +1563,8 @@ async function main() {
             auth_pacer: { capacity: GUARDS.authBurst, rate: GUARDS.authRps, waits: run.authBucket.waits, total_wait_ms: Math.round(run.authBucket.totalWaitMs) },
             ws_pacer: { capacity: PACED_WS_BURST, rate: PACED_WS_RPS, waits: run.wsBucket.waits, total_wait_ms: Math.round(run.wsBucket.totalWaitMs) },
             server_log_metrics: metric,
-            tick_p99: "not available (metric card pending)",
-            lag_p99: "not available (metric card pending)",
+            tick_p99: summaries.at(-1)?.tick_p99 ?? null,
+            lag_p99: summaries.at(-1)?.lag_p99 ?? null,
         };
         rec.write(final);
         printTable(summaries);
