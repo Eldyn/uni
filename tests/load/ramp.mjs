@@ -5,18 +5,24 @@
 // never chooses a card: it draws, keeps a parked play/keep draw, or passes a
 // window the protocol offers. Everything else is bots and the turn timer.
 //
-//   node tests/load/ramp.mjs --matches=10 --seats=16 --warm=20 --hold=60 \
-//     --json=docs/handoffs/perf/load-2026-11-29-10x16.jsonl
+//   node tests/load/ramp.mjs --stages=5,10 --seats=16 --warm=30 --hold=120 \
+//     --json=docs/handoffs/perf/load-2026-11-29-ramp-16.jsonl
+//   node tests/load/ramp.mjs --report=that.jsonl > docs/handoffs/perf/doc.md
 //
-// See tests/load/README.md for the stages, the guards and the numbers this
-// prints. With `UNI_TICK_METRICS=1` in the driver's environment the server
+// See tests/load/README.md for the stages, the guards, the exit codes and the
+// numbers this prints. The spawned server always gets `UNI_TICK_METRICS=1` and
 // prints one `[Metrics]` window line every 10 s; this driver pools those
 // windows over each stage's hold and reports the tick, bot-turn and loop-lag
 // percentiles next to the `/proc` numbers.
+//
+// Exit codes: 0 every stage completed, 2 a stage stopped at a server guard,
+// 3 a harness failure (server exit, socket drop, stall, failed sample), 1 a
+// driver error, 130/143/129 SIGINT/SIGTERM/SIGHUP.
 
 import { spawn, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import https from "node:https";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -34,19 +40,33 @@ const USAGE = `usage: node tests/load/ramp.mjs [options]
   --warm=SECONDS     warm-up before the measured hold (default 20)
   --hold=SECONDS     measured hold per stage (default 60)
   --seed=N           guest/bot name seed (default 7)
-  --json=FILE        append JSONL samples + summary here
+  --json=FILE        write JSONL samples + summary here (truncates)
+  --report=FILE      render the markdown report from JSONL file(s), no run
   --dry-run          print the plan and the paced guest schedule, connect nothing
   --stages=A,B,C     ramp stages; each adds matches and keeps the old ones
   --base-url=URL     drive an already running server (no spawn)
   --pid=N            sample this server PID instead of the spawned one
   --match-timeout=S  flag a started match still running after this long (default 600)
   --finish-after=K   end a stage early once K more matches have finished (0 = off)
+  --start-delay=MS   test hook: wait this long after the spawn before probing
   --trace            record every match_state frame summary in the JSONL
   --verbose          print per-match errors on stderr
   --help             this text`;
 
+const EXIT = { ok: 0, driverError: 1, guardStopped: 2, harnessFailure: 3 };
+
 function parseArgs(argv) {
-    const flags = { stages: [], matches: 1, seats: 4, warm: 20, hold: 60, seed: 7, finishAfter: 0, matchTimeout: 600 };
+    const flags = {
+        stages: [],
+        matches: 1,
+        seats: 4,
+        warm: 20,
+        hold: 60,
+        seed: 7,
+        finishAfter: 0,
+        matchTimeout: 600,
+        startDelay: 0,
+    };
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
         if (arg === "--help" || arg === "-h") {
@@ -89,6 +109,9 @@ function parseArgs(argv) {
             case "json":
                 flags.json = value;
                 break;
+            case "report":
+                flags.report = value.split(",").filter((file) => file.length > 0);
+                break;
             case "stages":
                 flags.stages = value.split(",").map(Number).filter((n) => n > 0);
                 break;
@@ -103,6 +126,9 @@ function parseArgs(argv) {
                 break;
             case "finish-after":
                 flags.finishAfter = Number(value);
+                break;
+            case "start-delay":
+                flags.startDelay = Number(value);
                 break;
             default:
                 throw new Error(`unknown option: --${name}`);
@@ -133,9 +159,19 @@ const GUARDS = {
     maxLobbies: Number(process.env.MAX_LOBBIES ?? 200), // MAX_LOBBIES
 };
 
-// Stay under the server's WS bucket: the same IP shares it across sockets.
+// Stay under the server's buckets: the same IP shares them across sockets.
+// The auth bucket keeps one token of margin, so a slow test clock cannot make
+// the driver and the server disagree at the boundary.
+const PACED_AUTH_RPS = GUARDS.authRps;
+const PACED_AUTH_BURST = GUARDS.authBurst - 1;
 const PACED_WS_RPS = GUARDS.wsRps - 1;
 const PACED_WS_BURST = GUARDS.wsBurst - 2;
+
+// The lobby's seat count is not in LobbyUpdateSettingsPayload (contract/
+// asyncapi.yaml) although the server reads it from that patch. The driver
+// sends it because a 16-seat lobby cannot be created otherwise, and verifies
+// the echo of `lobby.settings.max_players` before it starts the match.
+const SEAT_COUNT_FIELD = "max_players";
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -150,11 +186,21 @@ function stderrLine(text) {
     process.stderr.write(`${text}\n`);
 }
 
-/** One in-memory JSONL sink, flushed at the end and on demand. */
+function driverCommit(root) {
+    try {
+        return execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+            cwd: root,
+            encoding: "utf8",
+        }).trim();
+    } catch {
+        return "unknown";
+    }
+}
+
+/** One in-memory JSONL sink, flushed on every record. */
 class Recorder {
     constructor(file) {
         this.file = file;
-        this.lines = [];
         if (file !== undefined) {
             fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
             fs.writeFileSync(file, "");
@@ -163,7 +209,6 @@ class Recorder {
 
     write(record) {
         const line = JSON.stringify({ t_ms: Math.round(now()), ...record });
-        this.lines.push(line);
         if (this.file !== undefined) fs.appendFileSync(this.file, `${line}\n`);
     }
 }
@@ -174,10 +219,9 @@ class Recorder {
  * served.
  */
 class TokenBucket {
-    constructor(capacity, rate, label) {
+    constructor(capacity, rate) {
         this.capacity = capacity;
         this.rate = rate;
-        this.label = label;
         this.tokens = capacity;
         this.updated = now();
         this.chain = Promise.resolve();
@@ -220,18 +264,26 @@ class TokenBucket {
 // ---------------------------------------------------------------------------
 
 class WsClient {
-    constructor(socket, onFrame) {
+    constructor(socket, onFrame, onClose) {
         this.socket = socket;
         this.onFrame = onFrame;
+        this.onClose = onClose;
         this.buffer = Buffer.alloc(0);
         this.onError = undefined;
         this.fragments = [];
-        this.fragmentOpcode = 0;
+        this.fragmentText = false;
+        this.pendingWireBytes = 0;
+        this.controlBytes = 0;
+        this.lastError = null;
         this.closed = false;
+        this.closing = false;
         socket.on("data", (chunk) => this.onData(chunk));
-        socket.on("error", () => {});
+        socket.on("error", (error) => {
+            this.lastError = error;
+        });
         socket.on("close", () => {
             this.closed = true;
+            if (this.onClose !== undefined) this.onClose();
         });
     }
 
@@ -277,26 +329,37 @@ class WsClient {
     handleFrame(frame) {
         const { fin, opcode, payload, wireBytes } = frame;
         if (opcode === 0x9) {
+            this.controlBytes += wireBytes;
             this.writeFrame(0xa, payload);
             return;
         }
-        if (opcode === 0xa) return;
+        if (opcode === 0xa) {
+            this.controlBytes += wireBytes;
+            return;
+        }
         if (opcode === 0x8) {
+            this.controlBytes += wireBytes;
             this.closed = true;
             this.socket.end();
             return;
         }
         if (opcode === 0x0) {
             this.fragments.push(payload);
+            this.pendingWireBytes += wireBytes;
             if (!fin) return;
             const text = Buffer.concat(this.fragments).toString("utf8");
+            const total = this.pendingWireBytes;
+            const isText = this.fragmentText;
             this.fragments = [];
-            this.deliver(text, wireBytes);
+            this.pendingWireBytes = 0;
+            this.fragmentText = false;
+            if (isText) this.deliver(text, total);
             return;
         }
         if (!fin) {
-            this.fragmentOpcode = opcode;
+            this.fragmentText = opcode === 0x1;
             this.fragments = [payload];
+            this.pendingWireBytes = wireBytes;
             return;
         }
         if (opcode === 0x1) this.deliver(payload.toString("utf8"), wireBytes);
@@ -338,6 +401,7 @@ class WsClient {
 
     close() {
         if (this.closed) return;
+        this.closing = true;
         try {
             this.writeFrame(0x8, Buffer.alloc(0));
         } catch {
@@ -348,16 +412,21 @@ class WsClient {
     }
 }
 
+function sniName(host) {
+    return net.isIP(host) === 0 ? host : undefined;
+}
+
 /**
  * Opens one WebSocket: TCP/TLS connect, HTTP upgrade with the guest cookie,
  * then frame reads. Resolves with the client or rejects with a tagged error so
- * the caller can tell a guard from a plain failure.
+ * the caller can tell a guard from a plain failure. `insecure` is set only for
+ * a loopback target with the scratch self-signed certificate.
  */
-function openSocket({ host, port, token, onFrame, onError, timeoutMs = 15000 }) {
+function openSocket({ host, port, token, onFrame, onClose, onError, timeoutMs = 15000, insecure }) {
     return new Promise((resolve, reject) => {
         const key = crypto.randomBytes(16).toString("base64");
         const socket = tls.connect(
-            { host, port, rejectUnauthorized: false, servername: host },
+            { host, port, rejectUnauthorized: !insecure, servername: sniName(host) },
             () => {
                 const request = [
                     "GET / HTTP/1.1",
@@ -403,7 +472,7 @@ function openSocket({ host, port, token, onFrame, onError, timeoutMs = 15000 }) 
             clearTimeout(timer);
             socket.removeAllListeners("data");
             const rest = head.subarray(split + 4);
-            const client = new WsClient(socket, onFrame);
+            const client = new WsClient(socket, onFrame, onClose);
             client.onError = onError;
             if (rest.length > 0) client.onData(rest);
             resolve(client);
@@ -411,6 +480,46 @@ function openSocket({ host, port, token, onFrame, onError, timeoutMs = 15000 }) 
 
         socket.once("data", onHead);
         socket.on("error", (error) => fail(error));
+    });
+}
+
+function isLoopbackHost(hostname) {
+    return hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]" || hostname === "localhost";
+}
+
+/**
+ * `POST /auth/guest` over https with the TLS decision of this run. Node's
+ * `fetch` cannot take a per-request certificate policy, so this uses
+ * `https.request` and keeps `NODE_TLS_REJECT_UNAUTHORIZED` out of the process.
+ */
+function guestAuth({ host, port, insecure }) {
+    return new Promise((resolve, reject) => {
+        const request = https.request(
+            {
+                host,
+                port,
+                path: "/auth/guest",
+                method: "POST",
+                rejectUnauthorized: !insecure,
+                servername: sniName(host),
+                headers: { "content-length": "0" },
+                timeout: 15000,
+            },
+            (response) => {
+                const chunks = [];
+                response.on("data", (chunk) => chunks.push(chunk));
+                response.on("end", () => {
+                    resolve({
+                        status: response.statusCode,
+                        setCookie: response.headers["set-cookie"] ?? [],
+                        body: Buffer.concat(chunks).toString("utf8"),
+                    });
+                });
+            },
+        );
+        request.on("timeout", () => request.destroy(new Error("guest auth timeout")));
+        request.on("error", reject);
+        request.end();
     });
 }
 
@@ -436,86 +545,126 @@ function repoRoot() {
 /**
  * Starts the worktree's own `uni_server` from a scratch folder: no `.env`, a
  * temp DB, a free port, and symlinks to the repo data the server reads. The
- * owner's server (port 9999) is never touched.
+ * owner's server (port 9999) is never touched. The handle is registered with
+ * `active.server` before the spawn, so a signal during the start wait can kill
+ * the child and remove the folder.
  */
-async function startServer() {
+async function startServer(flags) {
     const root = repoRoot();
     const binary = process.env.UNI_SERVER_BIN ?? path.join(root, "build/Release/uni_server");
     if (!fs.existsSync(binary)) {
         throw new Error(`uni_server not built at ${binary} (see tests/load/README.md)`);
     }
+    for (const name of ["cert.pem", "key.pem"]) {
+        const cert = path.join(root, name);
+        if (!fs.existsSync(cert)) {
+            throw new Error(`${name} missing at ${cert} (run scripts/worktree-setup.sh)`);
+        }
+    }
     const port = await freePort();
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "uni-load-"));
-    for (const name of ["avatar", "mods", "public", "scenes", "contract"]) {
-        const target = path.join(root, name);
-        if (fs.existsSync(target)) fs.symlinkSync(target, path.join(scratch, name));
-    }
-    const logPath = path.join(scratch, "server.log");
-    const logFd = fs.openSync(logPath, "a");
-    const env = {
-        ...process.env,
-        PORT: String(port),
-        DB_PATH: path.join(scratch, "load.sqlite"),
-        SSL_CERT_PATH: path.join(root, "cert.pem"),
-        SSL_KEY_PATH: path.join(root, "key.pem"),
-        FRONTEND_PATH: path.join(root, "public"),
-        UNI_MODS_DIR: path.join(root, "mods"),
-        UNI_AVATAR_CATALOGUE: path.join(root, "avatar/catalogue"),
-        EMAIL_MODE: "dev",
-        JWT_SECRET: crypto.randomBytes(32).toString("hex"),
-        PASSWORD_PEPPER: crypto.randomBytes(16).toString("hex"),
-        CHAT_DM_KEY: crypto.randomBytes(32).toString("base64"),
-        LOG_LEVEL: process.env.LOG_LEVEL ?? "info",
+    const server = {
+        scratch,
+        port,
+        pid: null,
+        child: null,
+        exited: null,
+        logPath: path.join(scratch, "server.log"),
+        host: "127.0.0.1",
+        url: null,
+        insecure: true,
+        owned: true,
     };
-    // stdbuf makes the server's stdout line-buffered, so the log is readable
-    // while it runs; without it the C library blocks at 4 KB.
-    const hasStdbuf = fs.existsSync("/usr/bin/stdbuf") || fs.existsSync("/bin/stdbuf");
-    const command = hasStdbuf ? "stdbuf" : binary;
-    const args = hasStdbuf ? ["-oL", "-eL", binary] : [];
-    const child = spawn(command, args, {
-        cwd: scratch,
-        env,
-        detached: true,
-        stdio: ["ignore", logFd, logFd],
-    });
-    child.unref();
-    fs.closeSync(logFd);
-
-    const fail = (message) => {
-        try {
-            process.kill(child.pid, "SIGKILL");
-        } catch {
-            // the process already exited
+    server.url = `https://${server.host}:${port}`;
+    active.server = server;
+    let logFd = null;
+    try {
+        for (const name of ["avatar", "mods", "public", "scenes", "contract"]) {
+            const target = path.join(root, name);
+            if (fs.existsSync(target)) fs.symlinkSync(target, path.join(scratch, name));
         }
-        throw new Error(message);
-    };
-
-    const deadline = now() + 60000;
-    for (;;) {
-        if (child.exitCode !== null) {
-            fail(`uni_server exited ${child.exitCode}\n${readTail(logPath, 20)}`);
-        }
-        const up = await new Promise((resolve) => {
-            const probe = tls.connect(
-                { host: "127.0.0.1", port, rejectUnauthorized: false },
-                () => {
-                    probe.destroy();
-                    resolve(true);
-                },
-            );
-            probe.on("error", () => resolve(false));
-            probe.setTimeout(1000, () => {
-                probe.destroy();
-                resolve(false);
+        logFd = fs.openSync(server.logPath, "a");
+        const env = {
+            ...process.env,
+            PORT: String(port),
+            DB_PATH: path.join(scratch, "load.sqlite"),
+            SSL_CERT_PATH: path.join(root, "cert.pem"),
+            SSL_KEY_PATH: path.join(root, "key.pem"),
+            FRONTEND_PATH: path.join(root, "public"),
+            UNI_MODS_DIR: path.join(root, "mods"),
+            UNI_AVATAR_CATALOGUE: path.join(root, "avatar/catalogue"),
+            EMAIL_MODE: "dev",
+            JWT_SECRET: crypto.randomBytes(32).toString("hex"),
+            PASSWORD_PEPPER: crypto.randomBytes(16).toString("hex"),
+            CHAT_DM_KEY: crypto.randomBytes(32).toString("base64"),
+            LOG_LEVEL: process.env.LOG_LEVEL ?? "info",
+            // Explicit, never inherited: the metric lines are the point here.
+            UNI_TICK_METRICS: "1",
+        };
+        // stdbuf makes the server's stdout line-buffered, so the log is readable
+        // while it runs; without it the C library blocks at 4 KB.
+        const stdbuf = ["/usr/bin/stdbuf", "/bin/stdbuf"].find((candidate) => fs.existsSync(candidate));
+        const command = stdbuf ?? binary;
+        const args = stdbuf === undefined ? [] : ["-oL", "-eL", binary];
+        const child = spawn(command, args, {
+            cwd: scratch,
+            env,
+            detached: true,
+            stdio: ["ignore", logFd, logFd],
+        });
+        server.child = child;
+        server.pid = child.pid;
+        child.unref();
+        fs.closeSync(logFd);
+        logFd = null;
+        child.on("exit", (code, signal) => {
+            server.exited = { code, signal };
+            const run = active.run;
+            if (run === null || run.shuttingDown) return;
+            recordFailure(run, "server_exit", `uni_server exited during the run (code=${code} signal=${signal})`, {
+                abort: true,
             });
         });
-        if (up) break;
-        if (now() > deadline) {
-            fail(`uni_server did not listen within 60 s\n${readTail(logPath, 20)}`);
+        stderrLine(`server: pid ${child.pid} on ${server.url} (cwd ${scratch})`);
+
+        if (flags.startDelay > 0) await sleep(flags.startDelay);
+        const deadline = now() + 60000;
+        for (;;) {
+            if (server.exited !== null) {
+                throw new Error(
+                    `uni_server exited ${server.exited.code} signal=${server.exited.signal}\n${readTail(server.logPath, 20)}`,
+                );
+            }
+            if (await portOpen(server)) break;
+            if (now() > deadline) {
+                throw new Error(`uni_server did not listen within 60 s\n${readTail(server.logPath, 20)}`);
+            }
+            await sleep(250);
         }
-        await sleep(250);
+        return server;
+    } catch (error) {
+        stopServer(server);
+        removeScratch(server);
+        recordFailure(active.run, "server_start_failed", String(error.message ?? error), { abort: true });
+        throw error;
     }
-    return { url: `https://127.0.0.1:${port}`, port, pid: child.pid, logPath, scratch, child };
+}
+
+function portOpen(server) {
+    return new Promise((resolve) => {
+        const probe = tls.connect(
+            { host: server.host, port: server.port, rejectUnauthorized: !server.insecure },
+            () => {
+                probe.destroy();
+                resolve(true);
+            },
+        );
+        probe.on("error", () => resolve(false));
+        probe.setTimeout(1000, () => {
+            probe.destroy();
+            resolve(false);
+        });
+    });
 }
 
 function readTail(file, lines) {
@@ -526,31 +675,53 @@ function readTail(file, lines) {
     }
 }
 
-function stopServer(server) {
-    if (server === null) return;
+function serverGroupAlive(pid) {
     try {
-        process.kill(server.pid, "SIGTERM");
+        process.kill(-pid, 0);
+        return true;
     } catch {
-        return;
+        return false;
     }
+}
+
+function signalServer(server, signal) {
+    if (server?.pid === null || server?.pid === undefined) return;
+    try {
+        process.kill(-server.pid, signal);
+    } catch {
+        try {
+            process.kill(server.pid, signal);
+        } catch {
+            // already gone
+        }
+    }
+}
+
+/** SIGTERM the child's process group, wait, then SIGKILL. Blocking on purpose:
+ * it also runs from a signal handler, where the event loop is about to stop. */
+function stopServer(server) {
+    if (server === null || server.pid === null) return;
+    if (server.exited !== null) return;
+    signalServer(server, "SIGTERM");
     const deadline = now() + 5000;
     while (now() < deadline) {
-        try {
-            process.kill(server.pid, 0);
-        } catch {
-            return;
-        }
+        if (!serverGroupAlive(server.pid)) return;
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
     }
+    signalServer(server, "SIGKILL");
+}
+
+function removeScratch(server) {
+    if (server?.scratch === undefined) return;
     try {
-        process.kill(server.pid, "SIGKILL");
+        fs.rmSync(server.scratch, { recursive: true, force: true });
     } catch {
-        // already gone
+        // a leftover folder is reported by the caller, not fatal
     }
 }
 
 // ---------------------------------------------------------------------------
-// /proc sampling: RSS and CPU of the server, 1 Hz
+// /proc sampling: RSS, high-water RSS and CPU of the server, 1 Hz
 // ---------------------------------------------------------------------------
 
 const CLK_TCK = (() => {
@@ -570,25 +741,14 @@ function readProcSample(pid) {
         const threads = /^Threads:\s+(\d+)/m.exec(status);
         const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
         return {
-            rssKb: rss === null ? 0 : Number(rss[1]),
-            hwmKb: hwm === null ? 0 : Number(hwm[1]),
-            threads: threads === null ? 0 : Number(threads[1]),
+            rssKb: rss === null ? null : Number(rss[1]),
+            hwmKb: hwm === null ? null : Number(hwm[1]),
+            threads: threads === null ? null : Number(threads[1]),
             cpuTicks: Number(fields[11]) + Number(fields[12]),
         };
     } catch {
         return null;
     }
-}
-
-function logMetricState(logPath) {
-    const text = readTailAll(logPath);
-    return {
-        tickMetric: /uni_match_tick_us/.test(text),
-        lagMetric: /uni_loop_lag_ms/.test(text),
-        stallWarn: (text.match(/\[WARN\s*\] \[DbWorker\]/g) ?? []).length,
-        errorLines: (text.match(/\[ERROR\]/g) ?? []).length,
-        warnLines: (text.match(/\[WARN\s*\]/g) ?? []).length,
-    };
 }
 
 function readTailAll(logPath) {
@@ -603,6 +763,33 @@ function readTailAll(logPath) {
     } catch {
         return "";
     }
+}
+
+const STALL_WARN = /\[WARN *\] \[DbWorker\] task '.*' still running after/;
+
+/** Counts the windows and WARN/ERROR lines in the tail of the server log. */
+function logMetricState(logPath) {
+    const text = readTailAll(logPath);
+    let windows = 0;
+    let lagWindows = 0;
+    let stallWarn = 0;
+    for (const line of text.split("\n")) {
+        const window = parseMetricsWindow(line);
+        if (window !== null) {
+            windows += 1;
+            if (window.lag !== null) lagWindows += 1;
+            continue;
+        }
+        if (STALL_WARN.test(stripAnsi(line))) stallWarn += 1;
+    }
+    return {
+        windows,
+        tick_metric: windows > 0,
+        lag_metric: lagWindows > 0,
+        stall_warn: stallWarn,
+        error_lines: (text.match(/\[ERROR\]/g) ?? []).length,
+        warn_lines: (text.match(/\[WARN *\]/g) ?? []).length,
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -630,6 +817,17 @@ function msOfDay(date) {
     );
 }
 
+function stampMs(text) {
+    const stamp = /\[(\d{2}):(\d{2}):(\d{2})\.(\d{3})\]/.exec(text);
+    if (stamp === null) return null;
+    return (
+        Number(stamp[1]) * 3600000 +
+        Number(stamp[2]) * 60000 +
+        Number(stamp[3]) * 1000 +
+        Number(stamp[4])
+    );
+}
+
 function histogramField(body, name) {
     const at = body.indexOf(`${name}{`);
     if (at < 0) return null;
@@ -647,23 +845,39 @@ function parseHistogram(text, edges) {
     return { n, counts: [...counts, overflow], max };
 }
 
+/** `kinds{bot_turn:actions=0,broadcasts=28,state_bytes=117311;...}` */
+function parseKinds(text) {
+    const kinds = {};
+    if (text === null) return kinds;
+    for (const entry of text.split(";")) {
+        const split = entry.indexOf(":");
+        if (split <= 0) continue;
+        const name = entry.slice(0, split);
+        const body = entry.slice(split + 1);
+        const field = (key) => Number(new RegExp(`${key}=(\\d+)`).exec(body)?.[1] ?? 0);
+        kinds[name] = {
+            actions: field("actions"),
+            broadcasts: field("broadcasts"),
+            state_bytes: field("state_bytes"),
+        };
+    }
+    return kinds;
+}
+
 function parseMetricsWindow(line) {
     const plain = stripAnsi(line);
     const window = /\[Metrics\] window=(\d+)s (.*)$/.exec(plain);
     if (window === null) return null;
-    const stamp = /\[(\d{2}):(\d{2}):(\d{2})\.(\d{3})\]/.exec(plain);
     const body = window[2];
     const tickText = histogramField(body, "uni_match_tick_us");
+    if (tickText === null) return null;
     const botText = histogramField(body, "uni_bot_turn_us");
     const lagText = histogramField(body, "uni_loop_lag_ms");
     const sendsText = histogramField(body, "sends");
-    if (tickText === null) return null;
+    const kindsText = histogramField(body, "kinds");
     const send = (name) => Number(new RegExp(`${name}=(\\d+)`).exec(sendsText ?? "")?.[1] ?? 0);
     return {
-        at_ms:
-            stamp === null
-                ? null
-                : Number(stamp[1]) * 3600000 + Number(stamp[2]) * 60000 + Number(stamp[3]) * 1000 + Number(stamp[4]),
+        at_ms: stampMs(plain),
         window_s: Number(window[1]),
         tick: parseHistogram(tickText, TICK_EDGES_US),
         bot_turn: botText === null ? null : parseHistogram(botText, TICK_EDGES_US),
@@ -678,6 +892,7 @@ function parseMetricsWindow(line) {
                       max_buffered: send("max_buffered"),
                       bytes: send("bytes"),
                   },
+        kinds: parseKinds(kindsText),
     };
 }
 
@@ -732,6 +947,21 @@ function summariseHistogram(histogram, edges) {
     };
 }
 
+/** Sums the `kinds` counters of the windows in one span. */
+function poolKinds(windows) {
+    const totals = {};
+    for (const window of windows) {
+        for (const [name, stats] of Object.entries(window.kinds ?? {})) {
+            const total = (totals[name] ??= { actions: 0, broadcasts: 0, state_bytes: 0 });
+            total.actions += stats.actions;
+            total.broadcasts += stats.broadcasts;
+            total.state_bytes += stats.state_bytes;
+        }
+    }
+    const sorted = Object.entries(totals).sort((a, b) => b[1].broadcasts - a[1].broadcasts);
+    return { total: sorted.length, by_kind: Object.fromEntries(sorted) };
+}
+
 /**
  * Reads the windows the server logged during `[from, to]` (wall clock, both
  * `Date`). The window line covers the previous `window_s`; the count that
@@ -748,6 +978,7 @@ function readStageMetrics(logPath, from, to) {
         bot_turn: null,
         lag: null,
         sends: null,
+        kinds: { total: 0, by_kind: {} },
         stall_warn: 0,
     };
     if (logPath === null) return empty;
@@ -769,11 +1000,8 @@ function readStageMetrics(logPath, from, to) {
             if (inside(window.at_ms)) windows.push(window);
             continue;
         }
-        if (!/\[WARN\s*\] \[DbWorker\]/.test(plain)) continue;
-        const stamp = /\[(\d{2}):(\d{2}):(\d{2})\.(\d{3})\]/.exec(plain);
-        if (stamp === null) continue;
-        const at = Number(stamp[1]) * 3600000 + Number(stamp[2]) * 60000 + Number(stamp[3]) * 1000 + Number(stamp[4]);
-        if (inside(at)) stallWarn += 1;
+        if (!STALL_WARN.test(plain)) continue;
+        if (inside(stampMs(plain))) stallWarn += 1;
     }
     if (windows.length === 0) return { ...empty, stall_warn: stallWarn };
     const pool = (key) => poolHistogram(windows.map((window) => window[key]));
@@ -799,30 +1027,34 @@ function readStageMetrics(logPath, from, to) {
         bot_turn: summariseHistogram(pool("bot_turn"), TICK_EDGES_US),
         lag: summariseHistogram(pool("lag"), LAG_EDGES_MS),
         sends: sums,
+        kinds: poolKinds(windows),
         stall_warn: stallWarn,
     };
 }
+
+// The host may draw from a state frame the server already moved past under a
+// 900 ms throttle; the server refuses with `cannot_draw` and the next frame
+// (or the AFK timer) settles the turn. Not a harness failure.
+const EXPECTED_REFUSALS = new Set(["cannot_draw"]);
 
 // ---------------------------------------------------------------------------
 // One match: guest -> socket -> lobby -> bots -> start -> watch -> restart
 // ---------------------------------------------------------------------------
 
+/** Hand size of the seat named `username`, for `--trace`. */
 function readerHand(state, username) {
     const seats = Array.isArray(state.players) ? state.players : [];
-    const seat = seats.find(
-        (player) => player.username === username || player.name === username,
-    );
+    const seat = seats.find((player) => player.username === username || player.name === username);
     if (seat === undefined || !Array.isArray(seat.hand)) return null;
     return seat.hand.length;
 }
 
 class MatchWorker {
-    constructor({ index, flags, run, rec, clients }) {
+    constructor({ index, flags, run, rec }) {
         this.index = index;
         this.flags = flags;
         this.run = run;
         this.rec = rec;
-        this.clients = clients;
         this.name = `load${flags.seed}m${index}`;
         this.username = null;
         this.token = null;
@@ -831,23 +1063,30 @@ class MatchWorker {
         this.finished = 0;
         this.restarts = 0;
         this.startAttempts = 0;
+        this.readyRetries = 0;
+        this.alreadyStartedRetries = 0;
+        this.readySeen = false;
+        this.seatCount = null;
         this.errors = [];
+        this.guarded = new Set();
+        this.requestSeq = 0;
         this.frames = 0;
         this.bytes = 0;
         this.lastFrameAt = 0;
         this.maxGapMs = 0;
-        this.gapSumMs = 0;
-        this.gapCount = 0;
         this.lastActKey = "";
         this.lastParkKey = "";
         this.lastActAt = Number.NEGATIVE_INFINITY;
         this.respondedWindows = new Set();
         this.readiedForKey = -1;
         this.dead = false;
+        this.refused = false;
         this.matchStartedAt = 0;
         this.lobbyJoined = false;
+        this.lobbyUpdated = false;
         this.botsFilled = false;
         this.botCount = 0;
+        this.hand = null;
         this.myTurns = 0;
         this.keeps = 0;
         this.passes = 0;
@@ -862,9 +1101,15 @@ class MatchWorker {
         return false;
     }
 
+    /** One guard record per worker and kind: a 429 retry loop must not write
+     * one line per attempt. */
     guard(kind, detail) {
+        if (this.guarded.has(kind)) return;
+        this.guarded.add(kind);
         this.run.guards.push({
             kind,
+            stage_index: this.run.stageIndex,
+            stage_tag: this.run.stageTag,
             match: this.index + 1,
             matches: this.run.active,
             seats: this.flags.seats,
@@ -872,6 +1117,7 @@ class MatchWorker {
         });
         this.rec.write({
             type: "guard",
+            stage_index: this.run.stageIndex,
             guard: kind,
             match_index: this.index + 1,
             active_matches: this.run.active,
@@ -886,8 +1132,12 @@ class MatchWorker {
 
     fail(stage, detail) {
         this.errors.push({ stage, detail });
+        recordFailure(this.run, "worker_error", `match ${this.index + 1} ${stage}: ${detail}`, {
+            match: this.index + 1,
+        });
         this.rec.write({
             type: "error",
+            stage_index: this.run.stageIndex,
             stage,
             detail,
             match_index: this.index + 1,
@@ -895,20 +1145,37 @@ class MatchWorker {
         if (this.flags.verbose) stderrLine(`match ${this.index + 1} ${stage}: ${detail}`);
     }
 
+    restartFailed(detail) {
+        this.run.restartFailures += 1;
+        this.run.stalls += 1;
+        recordFailure(this.run, "restart_failed", `match ${this.index + 1}: ${detail}`, {
+            match: this.index + 1,
+        });
+        this.rec.write({
+            type: "restart_failed",
+            stage_index: this.run.stageIndex,
+            match_index: this.index + 1,
+            detail,
+        });
+        stderrLine(`match ${this.index + 1}: restart failed — ${detail}`);
+    }
+
     async authenticate() {
         for (let attempt = 0; attempt < 30; attempt++) {
             await this.run.authBucket.take();
-            const res = await fetch(`${this.run.url}/auth/guest`, {
-                method: "POST",
-                headers: { "content-length": "0" },
-            });
+            const res = await guestAuth(this.run);
             if (res.status === 200) {
-                const body = await res.json();
-                if (typeof body.username === "string" && body.username.length > 0) {
-                    this.username = body.username;
+                let body;
+                try {
+                    body = JSON.parse(res.body);
+                } catch {
+                    throw new Error("guest auth returned no JSON body");
                 }
-                const cookies = res.headers.getSetCookie();
-                for (const cookie of cookies) {
+                if (typeof body.username !== "string" || body.username.length === 0) {
+                    throw new Error("guest auth returned no username (the host seat could never act)");
+                }
+                this.username = body.username;
+                for (const cookie of res.setCookie) {
                     const match = /ws_token=([^;]+)/.exec(cookie);
                     if (match !== null) {
                         this.token = match[1];
@@ -937,7 +1204,9 @@ class MatchWorker {
                     host: this.run.host,
                     port: this.run.port,
                     token: this.token,
+                    insecure: this.run.insecure,
                     onFrame: (text, bytes) => this.onFrame(text, bytes),
+                    onClose: () => this.onClose(),
                     onError: (error) => this.fail("frame", String(error?.stack ?? error)),
                 });
                 return;
@@ -948,6 +1217,8 @@ class MatchWorker {
                         `WS upgrade 429 — MAX_CONN_PER_IP=${GUARDS.maxConnPerIp} for this IP`,
                     );
                     this.dead = true;
+                    this.refused = true;
+                    this.run.guardRefused += 1;
                     return;
                 }
                 if (attempt === 4) throw error;
@@ -956,15 +1227,36 @@ class MatchWorker {
         }
     }
 
+    /** A socket that closes after the upgrade is a disconnect, not a refusal. */
+    onClose() {
+        if (this.socket !== null && this.socket.closing) return;
+        if (this.run.shuttingDown || this.dead) return;
+        this.dead = true;
+        this.run.disconnects += 1;
+        const reason = this.socket?.lastError?.message ?? "peer closed the socket";
+        recordFailure(this.run, "disconnect", `match ${this.index + 1}: ${reason}`, {
+            match: this.index + 1,
+        });
+        this.rec.write({
+            type: "disconnect",
+            stage_index: this.run.stageIndex,
+            match_index: this.index + 1,
+            detail: reason,
+        });
+        stderrLine(`match ${this.index + 1}: disconnected — ${reason}`);
+    }
+
     async send(action, extra = {}) {
         if (this.socket === null || this.socket.closed) return;
         await this.run.wsBucket.take();
-        this.socket.sendText(JSON.stringify({ action, request_id: `${action}-${this.index}` , ...extra }));
+        this.requestSeq += 1;
+        this.socket.sendText(
+            JSON.stringify({ action, request_id: `${action}-${this.index}-${this.requestSeq}`, ...extra }),
+        );
     }
 
     async startMatch() {
         this.startAttempts += 1;
-        this.pendingStart = true;
         await this.send("lobby_start_match");
     }
 
@@ -977,9 +1269,7 @@ class MatchWorker {
         if (this.lastFrameAt !== 0) {
             const gap = at - this.lastFrameAt;
             if (gap > this.maxGapMs) this.maxGapMs = gap;
-            this.gapSumMs += gap;
-            this.gapCount += 1;
-            if (gap > this.run.maxGapMs) this.run.maxGapMs = gap;
+            if (gap > this.run.stageMaxGapMs) this.run.stageMaxGapMs = gap;
         }
         this.lastFrameAt = at;
 
@@ -989,23 +1279,38 @@ class MatchWorker {
             msg = JSON.parse(text);
         } catch {
             if (this.flags.trace) {
-                this.rec.write({ type: "frame_unparsed", match_index: this.index + 1, head: text.slice(0, 160) });
+                this.rec.write({
+                    type: "frame_unparsed",
+                    stage_index: this.run.stageIndex,
+                    match_index: this.index + 1,
+                    head: text.slice(0, 160),
+                });
             }
             return;
         }
         const action = msg.action;
         if (this.flags.trace && this.frames < 200) {
-            this.rec.write({ type: "frame", match_index: this.index + 1, action: action ?? null, id: msg.id ?? null, len: text.length });
+            this.rec.write({
+                type: "frame",
+                stage_index: this.run.stageIndex,
+                match_index: this.index + 1,
+                action: action ?? null,
+                id: msg.id ?? null,
+                len: text.length,
+            });
         }
 
         if (action === "lobby_joined" || action === "lobby_updated") {
             this.lobbyJoined = true;
+            if (action === "lobby_updated") this.lobbyUpdated = true;
             const lobby = msg.lobby;
             const seen = lobby?.settings?.bot_count;
             if (typeof seen === "number" && seen > this.botCount) {
                 this.botCount = seen;
                 if (seen >= this.flags.seats - 1) this.botsFilled = true;
             }
+            const maxPlayers = lobby?.settings?.[SEAT_COUNT_FIELD];
+            if (typeof maxPlayers === "number") this.seatCount = maxPlayers;
             const me = Array.isArray(lobby?.members)
                 ? lobby.members.find((member) => member.username === this.username)
                 : undefined;
@@ -1025,6 +1330,8 @@ class MatchWorker {
             if (id === "match_begin") {
                 this.inMatch = true;
                 this.matchStartedAt = at;
+                this.readyRetries = 0;
+                this.alreadyStartedRetries = 0;
                 return;
             }
             return;
@@ -1036,6 +1343,7 @@ class MatchWorker {
             this.run.finished += 1;
             this.rec.write({
                 type: "match_end",
+                stage_index: this.run.stageIndex,
                 match_index: this.index + 1,
                 match_number: this.finished,
                 duration_ms: Math.round(at - this.matchStartedAt),
@@ -1053,6 +1361,7 @@ class MatchWorker {
                 const state = msg.match_state ?? {};
                 this.rec.write({
                     type: "trace",
+                    stage_index: this.run.stageIndex,
                     match_index: this.index + 1,
                     action,
                     current_player: state.current_player ?? null,
@@ -1081,6 +1390,11 @@ class MatchWorker {
                 return;
             }
             if (code === "match_already_started") {
+                this.alreadyStartedRetries += 1;
+                if (this.alreadyStartedRetries > 6) {
+                    this.restartFailed(`match_already_started after ${this.alreadyStartedRetries} attempts`);
+                    return;
+                }
                 await sleep(750);
                 await this.startMatch();
                 return;
@@ -1088,16 +1402,28 @@ class MatchWorker {
             if (code === "not_enough_ready") {
                 // The host stays ready across rematches; a refusal here is the
                 // teardown race after match_over, so retry the start alone.
-                this.readyRetries = (this.readyRetries ?? 0) + 1;
-                if (this.readyRetries <= 4) {
-                    await sleep(750);
-                    await this.startMatch();
+                this.readyRetries += 1;
+                if (this.readyRetries > 6) {
+                    this.restartFailed(`not_enough_ready after ${this.readyRetries} attempts`);
+                    return;
                 }
+                await sleep(750);
+                await this.startMatch();
                 return;
             }
             if (code === "internal_error" && this.run.lobbiesCreated >= GUARDS.maxLobbies) {
                 this.guard("max_lobbies", `lobby_create refused with MAX_LOBBIES=${GUARDS.maxLobbies}`);
                 this.dead = true;
+                return;
+            }
+            if (EXPECTED_REFUSALS.has(code)) {
+                this.run.actionRefusals += 1;
+                this.rec.write({
+                    type: "action_refused",
+                    stage_index: this.run.stageIndex,
+                    match_index: this.index + 1,
+                    code,
+                });
                 return;
             }
             this.fail(action, `${code}${msg.detail === undefined ? "" : ` ${msg.detail}`}`);
@@ -1130,8 +1456,11 @@ class MatchWorker {
         const window = state.window;
         if (window != null && Array.isArray(window.targets)) {
             const id = window.window_id;
-            if (window.targets.includes(this.username) && !this.respondedWindows.has(id)) {
-                this.respondedWindows.add(id);
+            // A window without an id is identified by the sequence watermark,
+            // so a second one is answered instead of being dropped as a repeat.
+            const key = id === undefined ? `seq:${state.seq_watermark ?? "?"}` : String(id);
+            if (window.targets.includes(this.username) && !this.respondedWindows.has(key)) {
+                this.respondedWindows.add(key);
                 if (this.respondedWindows.size > 500) this.respondedWindows.clear();
                 this.passes += 1;
                 await this.send("match_window_response", { window_id: id, pass: true });
@@ -1156,19 +1485,27 @@ class MatchWorker {
         const botCount = this.flags.seats - 1;
         this.run.lobbiesCreated += 1;
         await this.send("lobby_create", { name: this.name, is_public: false });
-        await this.waitUntil(() => this.lobbyJoined, 10000);
+        if (!(await this.waitUntil(() => this.lobbyJoined, 10000))) {
+            throw new Error("lobby_joined did not arrive within 10 s");
+        }
         await this.send("lobby_update_settings", {
-            max_players: this.flags.seats,
+            [SEAT_COUNT_FIELD]: this.flags.seats,
             bot_count: botCount,
         });
-        await this.waitUntil(() => this.botsFilled, 10000);
+        if (!(await this.waitUntil(() => this.lobbyUpdated, 5000))) {
+            throw new Error("lobby_updated did not arrive after lobby_update_settings");
+        }
+        if (this.seatCount !== this.flags.seats) {
+            throw new Error(
+                `seat count not applied: asked ${this.flags.seats}, lobby reports ${this.seatCount}`,
+            );
+        }
+        if (!(await this.waitUntil(() => this.botsFilled, 10000))) {
+            throw new Error(`bots never filled ${botCount} seats`);
+        }
         await this.send("lobby_toggle_ready");
         await this.waitUntil(() => this.readySeen === true, 3000);
         await this.startMatch();
-    }
-
-    countersAtSample() {
-        return { frames: this.frames, bytes: this.bytes };
     }
 
     close() {
@@ -1177,19 +1514,109 @@ class MatchWorker {
 }
 
 // ---------------------------------------------------------------------------
+// Run state, failures and exit code
+// ---------------------------------------------------------------------------
+
+/** Facts that make the run fail; `abort` also stops the stages at once. */
+function recordFailure(run, cause, detail, { abort = false, match = null } = {}) {
+    if (run === null) return;
+    run.failures.push({ cause, detail, abort, match });
+    if (abort) run.fatal = true;
+    stderrLine(`FAIL ${cause}: ${detail}`);
+}
+
+function exitCodeOf(run, stageStoppedByGuard) {
+    if (run.failures.length > 0) return EXIT.harnessFailure;
+    if (stageStoppedByGuard) return EXIT.guardStopped;
+    return EXIT.ok;
+}
+
+function failureSummary(run) {
+    const counts = {};
+    for (const failure of run.failures) counts[failure.cause] = (counts[failure.cause] ?? 0) + 1;
+    return counts;
+}
+
+function newRun(flags, url, port, host, insecure) {
+    const authBucket = new TokenBucket(PACED_AUTH_BURST, PACED_AUTH_RPS);
+    const wsBucket = new TokenBucket(PACED_WS_BURST, PACED_WS_RPS);
+    return {
+        url,
+        port,
+        host,
+        insecure,
+        active: 0,
+        workers: [],
+        guards: [],
+        frames: 0,
+        bytes: 0,
+        stageMaxGapMs: 0,
+        finished: 0,
+        stalls: 0,
+        restartFailures: 0,
+        disconnects: 0,
+        guardRefused: 0,
+        actionRefusals: 0,
+        sampleFailures: 0,
+        lobbiesCreated: 0,
+        samples: [],
+        failures: [],
+        fatal: false,
+        shuttingDown: false,
+        stageIndex: 0,
+        authBucket,
+        wsBucket,
+    };
+}
+
+function guardCounts(guards, stageIndex) {
+    const counts = {};
+    for (const guard of guards) {
+        if (guard.stage_index !== stageIndex) continue;
+        counts[guard.kind] = (counts[guard.kind] ?? 0) + 1;
+    }
+    return counts;
+}
+
+function liveWorkers(run) {
+    return run.workers.filter((worker) => !worker.dead && !worker.refused);
+}
+
+/** Cumulative per-worker counters, so a stage row is a difference of two. */
+function countersOf(workers) {
+    const sum = (field) => workers.reduce((total, worker) => total + worker[field], 0);
+    return {
+        frames: sum("frames"),
+        bytes: sum("bytes"),
+        errors: workers.reduce((total, worker) => total + worker.errors.length, 0),
+        host_draws: sum("myTurns"),
+        host_keeps: sum("keeps"),
+        host_passes: sum("passes"),
+        restarts: sum("restarts"),
+        matches_finished: sum("finished"),
+    };
+}
+
+function diffCounters(from, to) {
+    const out = {};
+    for (const key of Object.keys(to)) out[key] = to[key] - (from[key] ?? 0);
+    return out;
+}
+
+// ---------------------------------------------------------------------------
 // Plan and dry run
 // ---------------------------------------------------------------------------
 
 function authSchedule(count) {
-    // Token bucket burst 10, refill 0.5/s: the first 10 guests are free, then
-    // one every 2 s.
+    // Token bucket burst 9, refill 0.5/s: the first 9 guests are free, then one
+    // every 2 s, one token under the server's 10.
     const schedule = [];
-    let tokens = GUARDS.authBurst;
+    let tokens = PACED_AUTH_BURST;
     let clockMs = 0;
     for (let i = 0; i < count; i++) {
         if (tokens < 1) {
-            clockMs += (1 / GUARDS.authRps) * 1000;
-            tokens = Math.min(GUARDS.authBurst, tokens + 1);
+            clockMs += (1 / PACED_AUTH_RPS) * 1000;
+            tokens = Math.min(PACED_AUTH_BURST, tokens + 1);
         }
         tokens -= 1;
         schedule.push({ match: i + 1, at_ms: Math.round(clockMs) });
@@ -1199,17 +1626,19 @@ function authSchedule(count) {
 
 function printDryRun(flags) {
     const stages = flags.stages.length > 0 ? flags.stages : [flags.matches];
-    const actsPerMatch = 5; // create, update_settings, toggle_ready, start, client_ready
+    const actsPerMatch = 6; // create, update_settings, toggle_ready, start, client_ready, ...
     const out = [];
-    out.push(`plan: seats=${flags.seats} stages=${stages.join(",")} warm=${flags.warm}s hold=${flags.hold}s seed=${flags.seed}`);
+    out.push(
+        `plan: seats=${flags.seats} stages=${stages.join(",")} warm=${flags.warm}s hold=${flags.hold}s seed=${flags.seed}`,
+    );
     out.push(
         `guard math: MAX_CONN_PER_IP=${GUARDS.maxConnPerIp} clients from one IP, ` +
             `MAX_LOBBIES=${GUARDS.maxLobbies}, auth burst=${GUARDS.authBurst} refill=${GUARDS.authRps}/s, ` +
             `ws burst=${GUARDS.wsBurst} refill=${GUARDS.wsRps}/s`,
     );
     out.push(
-        `pacing: auth one guest each, burst ${GUARDS.authBurst} then 1 per ` +
-            `${round1(1 / GUARDS.authRps)}s; ws actions ${PACED_WS_RPS}/s burst ${PACED_WS_BURST} shared by all sockets`,
+        `pacing: auth burst ${PACED_AUTH_BURST} then 1 per ${round1(1 / PACED_AUTH_RPS)}s; ` +
+            `ws actions ${PACED_WS_RPS}/s burst ${PACED_WS_BURST} shared by all sockets`,
     );
     out.push(
         `guards expected: one socket per match from one IP, so matches 1..${GUARDS.maxConnPerIp} pass and ` +
@@ -1220,6 +1649,7 @@ function printDryRun(flags) {
         `server work per stage: bots only except one host socket per match; ` +
             `~${actsPerMatch} paced lobby actions per (re)start per match`,
     );
+    out.push(`metrics: the spawned server gets UNI_TICK_METRICS=1 and logs one [Metrics] window every 10 s`);
     out.push("");
     out.push("paced guest schedule (seconds from run start):");
     for (const stage of stages) {
@@ -1235,57 +1665,32 @@ function printDryRun(flags) {
         for (const bucket of buckets) out.push(`    t=${bucket.second}s  match ${bucket.matches.join(",")}`);
     }
     out.push("");
-    out.push("per-sample record: rss_kb, cpu_pct, frames/s, bytes/s, max_gap_ms, clients, matches, seats, guard counts");
-    out.push("tick/bot/lag percentiles: from the server's [Metrics] windows when UNI_TICK_METRICS=1");
+    out.push("per-sample record: at_ms, rss_kb, rss_mb, hwm, cpu_pct, cpu_ticks, frames/s, bytes/s, max_gap_ms, clients, matches, stage_index, phase");
+    out.push("tick/bot/lag percentiles: from the server's [Metrics] windows, pooled per stage hold");
     process.stdout.write(`${out.join("\n")}\n`);
 }
 
 // ---------------------------------------------------------------------------
-// Run
+// One stage: build, warm, measured hold, sample throughout
 // ---------------------------------------------------------------------------
 
-function newRun(flags, url, port) {
-    const authBucket = new TokenBucket(GUARDS.authBurst, GUARDS.authRps, "auth");
-    const wsBucket = new TokenBucket(PACED_WS_BURST, PACED_WS_RPS, "ws");
-    return {
-        url,
-        port,
-        host: "127.0.0.1",
-        active: 0,
-        workers: [],
-        guards: [],
-        frames: 0,
-        bytes: 0,
-        maxGapMs: 0,
-        finished: 0,
-        stalls: 0,
-        lobbiesCreated: 0,
-        samples: [],
-        authBucket,
-        wsBucket,
-    };
-}
+async function runStage({ flags, run, rec, server, requested, stageIndex }) {
+    run.stageIndex = stageIndex;
+    run.stageTag = `${requested}x${flags.seats}`;
+    run.stageMaxGapMs = 0;
+    const stageTag = `${requested}x${flags.seats}`;
+    const startCounters = countersOf(run.workers);
+    const stallsAtStart = run.stalls;
+    const disconnectsAtStart = run.disconnects;
+    const refusedAtStart = run.guardRefused;
+    const actionRefusalsAtStart = run.actionRefusals;
+    const buildStart = now();
+    const phase = { name: "build", warmUntil: Number.POSITIVE_INFINITY, holdFrom: 0 };
+    let holdStartWall = new Date();
+    let achieved = 0;
+    let buildSeconds = 0;
 
-async function runStage({ flags, run, rec, server, stageMatches, stageLabel, stageFinish = 0 }) {
-    while (run.workers.length < stageMatches) {
-        const index = run.workers.length;
-        const worker = new MatchWorker({ index, flags, run, rec, clients: run.workers });
-        run.workers.push(worker);
-        try {
-            await worker.build();
-        } catch (error) {
-            worker.fail("build", String(error.message ?? error));
-        }
-        if (!worker.dead) run.active += 1;
-        if (run.guards.some((guard) => guard.kind === "max_conn_per_ip")) break;
-        await sleep(50);
-    }
-
-    const warmUntil = now() + flags.warm * 1000;
-    const holdStartWall = new Date(Date.now() + flags.warm * 1000);
-    const holdUntil = warmUntil + flags.hold * 1000;
-    const firstCpu = readProcSample(server.pid);
-    let previous = firstCpu;
+    let previous = readProcSample(server.pid);
     let previousAt = now();
     let frameCursor = run.frames;
     let byteCursor = run.bytes;
@@ -1295,11 +1700,15 @@ async function runStage({ flags, run, rec, server, stageMatches, stageLabel, sta
         const dtS = (at - previousAt) / 1000;
         if (dtS < 0.25) return;
         const proc = readProcSample(server.pid);
-        let cpuPct = 0;
-        if (proc !== null && previous !== null && dtS > 0) {
-            const ticks = proc.cpuTicks - previous.cpuTicks;
-            cpuPct = (ticks / CLK_TCK / dtS) * 100;
+        if (proc === null) {
+            run.sampleFailures += 1;
+            recordFailure(run, "sample_failed", `no /proc/${server.pid} sample at ${Math.round(at)} ms`, {
+                abort: true,
+            });
+            return;
         }
+        let cpuPct = 0;
+        if (previous !== null && dtS > 0) cpuPct = ((proc.cpuTicks - previous.cpuTicks) / CLK_TCK / dtS) * 100;
         previous = proc;
         previousAt = at;
         const frames = run.frames;
@@ -1308,25 +1717,33 @@ async function runStage({ flags, run, rec, server, stageMatches, stageLabel, sta
         const bytesPerS = dtS > 0 ? (bytes - byteCursor) / dtS : 0;
         frameCursor = frames;
         byteCursor = bytes;
+        const live = liveWorkers(run).length;
         const record = {
             type: "sample",
-            stage: stageLabel,
-            matches: run.workers.filter((worker) => !worker.dead).length,
-            clients: run.workers.filter((worker) => !worker.dead && worker.socket !== null).length,
+            at_ms: Math.round(at),
+            stage_index: stageIndex,
+            stage: phase.name === "build" ? stageTag : `${live}x${flags.seats}`,
+            requested_matches: requested,
+            matches: live,
+            clients: run.workers.filter((worker) => !worker.dead && !worker.refused && worker.socket !== null).length,
             seats: flags.seats,
-            phase: at < warmUntil ? "warm" : "hold",
-            rss_kb: proc === null ? 0 : proc.rssKb,
-            rss_mb: proc === null ? 0 : round1(proc.rssKb / 1024),
+            phase: phase.name,
+            rss_kb: proc.rssKb,
+            rss_mb: proc.rssKb === null ? null : round1(proc.rssKb / 1024),
+            hwm_kb: proc.hwmKb,
+            hwm_mb: proc.hwmKb === null ? null : round1(proc.hwmKb / 1024),
             cpu_pct: round1(cpuPct),
-            threads: proc === null ? 0 : proc.threads,
+            cpu_ticks: proc.cpuTicks,
+            threads: proc.threads,
             frames,
             bytes,
             frames_per_s: round1(framesPerS),
             bytes_per_s: Math.round(bytesPerS),
-            max_gap_ms: Math.round(run.maxGapMs),
+            max_gap_ms: Math.round(run.stageMaxGapMs),
             matches_finished: run.finished,
             stalls: run.stalls,
-            guards: guardCounts(run.guards),
+            disconnects: run.disconnects,
+            guards: guardCounts(run.guards, stageIndex),
         };
         run.samples.push(record);
         rec.write(record);
@@ -1334,75 +1751,192 @@ async function runStage({ flags, run, rec, server, stageMatches, stageLabel, sta
 
     const timer = setInterval(sample, 1000);
     sample();
-    const finishTarget = stageFinish > 0 ? run.finished + stageFinish : 0;
-    while (now() < holdUntil && (finishTarget === 0 || run.finished < finishTarget)) {
-        for (const worker of run.workers) {
-            if (!worker.inMatch || worker.matchStartedAt === 0) continue;
-            if (worker.stallReported) continue;
-            if (now() - worker.matchStartedAt <= flags.matchTimeout * 1000) continue;
-            worker.stallReported = true;
-            run.stalls += 1;
-            rec.write({
-                type: "stall",
-                match_index: worker.index + 1,
-                match_started_ms_ago: Math.round(now() - worker.matchStartedAt),
-                detail: `a started match is older than --match-timeout=${flags.matchTimeout}s`,
-            });
-            if (flags.verbose) stderrLine(`match ${worker.index + 1}: stall watchdog fired`);
+    try {
+        while (run.workers.length < requested && !run.fatal) {
+            const index = run.workers.length;
+            const worker = new MatchWorker({ index, flags, run, rec });
+            run.workers.push(worker);
+            try {
+                await worker.build();
+            } catch (error) {
+                worker.fail("build", String(error.message ?? error));
+                worker.dead = true;
+            }
+            if (!worker.dead) run.active += 1;
+            if (run.guards.some((guard) => guard.kind === "max_conn_per_ip" && guard.stage_index === stageIndex)) {
+                break;
+            }
+            if (run.fatal) break;
+            await sleep(50);
         }
-        await sleep(Math.min(500, Math.max(50, holdUntil - now())));
+
+        const liveAtStart = liveWorkers(run).length;
+        achieved = liveAtStart;
+        buildSeconds = (now() - buildStart) / 1000;
+        const connectionGuard = run.guards.some(
+            (guard) => guard.kind === "max_conn_per_ip" && guard.stage_index === stageIndex,
+        );
+        if (liveAtStart < requested && !connectionGuard && !run.fatal) {
+            recordFailure(
+                run,
+                "stage_incomplete",
+                `stage ${stageTag} built ${liveAtStart} of ${requested} matches`,
+            );
+        }
+
+        phase.name = "warm";
+        phase.warmUntil = now() + flags.warm * 1000;
+        phase.holdFrom = phase.warmUntil;
+        holdStartWall = new Date(Date.now() + flags.warm * 1000);
+        const holdUntil = phase.warmUntil + flags.hold * 1000;
+        const finishTarget = flags.finishAfter > 0 ? run.finished + flags.finishAfter : 0;
+
+        while (!run.fatal && now() < holdUntil && (finishTarget === 0 || run.finished < finishTarget)) {
+            if (now() >= phase.warmUntil) phase.name = "hold";
+            for (const worker of run.workers) {
+                if (!worker.inMatch || worker.matchStartedAt === 0) continue;
+                if (worker.stallReported) continue;
+                if (now() - worker.matchStartedAt <= flags.matchTimeout * 1000) continue;
+                worker.stallReported = true;
+                run.stalls += 1;
+                recordFailure(
+                    run,
+                    "stall",
+                    `match ${worker.index + 1} ran longer than --match-timeout=${flags.matchTimeout}s`,
+                    { match: worker.index + 1 },
+                );
+                rec.write({
+                    type: "stall",
+                    stage_index: stageIndex,
+                    match_index: worker.index + 1,
+                    match_started_ms_ago: Math.round(now() - worker.matchStartedAt),
+                    detail: `a started match is older than --match-timeout=${flags.matchTimeout}s`,
+                });
+                if (flags.verbose) stderrLine(`match ${worker.index + 1}: stall watchdog fired`);
+            }
+            await sleep(Math.min(500, Math.max(50, holdUntil - now())));
+        }
+    } finally {
+        clearInterval(timer);
     }
-    clearInterval(timer);
     sample();
 
     const metrics = readStageMetrics(server.logPath ?? null, holdStartWall, new Date());
-    return summariseStage(run, flags, stageLabel, firstCpu, metrics);
+    const endCounters = countersOf(run.workers);
+    const summary = summariseStage({
+        flags,
+        run,
+        stageIndex,
+        stageTag,
+        requested,
+        achieved,
+        metrics,
+        startCounters,
+        endCounters,
+        stallsAtStart,
+        disconnectsAtStart,
+        refusedAtStart,
+        actionRefusalsAtStart,
+        buildS: buildSeconds,
+        stageS: (now() - buildStart) / 1000,
+        holdFrom: phase.holdFrom,
+        holdTo: now(),
+        holdFromWall: holdStartWall,
+    });
+    return summary;
 }
 
-function guardCounts(guards) {
-    const counts = {};
-    for (const guard of guards) counts[guard.kind] = (counts[guard.kind] ?? 0) + 1;
-    return counts;
-}
+function summariseStage({
+    flags,
+    run,
+    stageIndex,
+    stageTag,
+    requested,
+    achieved,
+    metrics,
+    startCounters,
+    endCounters,
+    stallsAtStart,
+    disconnectsAtStart,
+    refusedAtStart,
+    actionRefusalsAtStart,
+    buildS,
+    stageS,
+    holdFrom,
+    holdTo,
+    holdFromWall,
+}) {
+    const samples = run.samples.filter((sample) => sample.stage_index === stageIndex);
+    const hold = samples.filter((sample) => sample.phase === "hold");
+    const pick = hold.length > 0 ? hold : samples;
+    const peak = (field) => {
+        const values = pick.map((s) => s[field]).filter((value) => value !== null && value !== undefined);
+        return values.length === 0 ? 0 : Math.max(...values);
+    };
+    const mean = (field) =>
+        pick.length === 0
+            ? 0
+            : pick.reduce((total, s) => total + (s[field] ?? 0), 0) / pick.length;
+    // CPU of the hold from the tick counters across the whole window: a 1 %
+    // step per sample does not average to a mean of one decimal.
+    const ticks = hold.filter((sample) => sample.cpu_ticks !== null);
+    let cpuAvg = 0;
+    if (ticks.length >= 2) {
+        const first = ticks[0];
+        const last = ticks[ticks.length - 1];
+        const dtS = (last.at_ms - first.at_ms) / 1000;
+        if (dtS > 0) cpuAvg = ((last.cpu_ticks - first.cpu_ticks) / CLK_TCK / dtS) * 100;
+    }
+    const counters = diffCounters(startCounters, endCounters);
+    const matches = achieved;
+    const label = `${matches}x${flags.seats}`;
+    const stoppedByGuard = run.guards.some(
+        (guard) => guard.kind === "max_conn_per_ip" && guard.stage_index === stageIndex,
+    );
+    const guards = guardCounts(run.guards, stageIndex);
+    const disconnects = run.disconnects - disconnectsAtStart;
+    const refused = run.guardRefused - refusedAtStart;
 
-function summariseStage(run, flags, stageLabel, firstCpu, metrics) {
-    const hold = run.samples.filter((sample) => sample.phase === "hold");
-    const pick = hold.length > 0 ? hold : run.samples;
-    const peak = (field) => (pick.length === 0 ? 0 : Math.max(...pick.map((s) => s[field])));
-    const evil = (field) => (pick.length === 0 ? 0 : Math.round(pick.reduce((a, s) => a + s[field], 0) / pick.length));
-    const workers = run.workers;
-    const frames = workers.reduce((a, w) => a + w.frames, 0);
-    const bytes = workers.reduce((a, w) => a + w.bytes, 0);
-    const errors = workers.reduce((a, w) => a + w.errors.length, 0);
-    const dead = workers.filter((w) => w.dead).length;
-    const sum = (field) => workers.reduce((a, w) => a + w[field], 0);
-    return {
+    const summary = {
         type: "summary",
-        stage: stageLabel,
-        matches: workers.filter((worker) => !worker.dead).length,
+        stage_index: stageIndex,
+        stage: label,
+        stage_tag: stageTag,
+        requested_matches: requested,
+        matches,
+        live_at_end: liveWorkers(run).length,
         seats: flags.seats,
         warm_s: flags.warm,
         hold_s: flags.hold,
-        host_draws: sum("myTurns"),
-        host_keeps: sum("keeps"),
-        host_passes: sum("passes"),
-        restarts: sum("restarts"),
-        rss_mb_peak: peak("rss_mb"),
+        build_s: round1(buildS),
+        stage_s: round1(stageS),
+        stage_window: { hold_from_ms: Math.round(holdFrom), hold_to_ms: Math.round(holdTo) },
+        hold_samples: hold.length,
+        host_draws: counters.host_draws,
+        host_keeps: counters.host_keeps,
+        host_passes: counters.host_passes,
+        restarts: counters.restarts,
+        rss_mb_peak: samples.length === 0 ? 0 : round1(Math.max(...samples.map((s) => s.hwm_mb ?? 0))),
+        rss_mb_sampled_peak: peak("rss_mb"),
         rss_mb_idle: run.baselineRssMb ?? null,
         cpu_pct_peak: peak("cpu_pct"),
-        cpu_pct_avg: round1(evil("cpu_pct")),
-        frames,
-        bytes,
+        cpu_pct_avg: round1(cpuAvg),
+        frames: counters.frames,
+        bytes: counters.bytes,
         frames_per_s_peak: peak("frames_per_s"),
         bytes_per_s_peak: peak("bytes_per_s"),
-        frames_per_client: workers.length === 0 ? 0 : Math.round(frames / workers.length),
-        max_gap_ms: Math.round(run.maxGapMs),
-        matches_finished: run.finished,
-        stalls: run.stalls,
-        disconnects: dead,
-        errors,
-        guards: guardCounts(run.guards),
-        first_limit: run.guards.length === 0 ? null : run.guards[0].kind,
+        frames_per_live_client: matches === 0 ? 0 : Math.round(counters.frames / matches),
+        mb_per_live_client: matches === 0 ? 0 : round2(counters.bytes / 1048576 / matches),
+        max_gap_ms: Math.round(run.stageMaxGapMs),
+        matches_finished: counters.matches_finished,
+        stalls: run.stalls - stallsAtStart,
+        disconnects,
+        guard_refused: refused,
+        action_refusals: run.actionRefusals - actionRefusalsAtStart,
+        errors: counters.errors,
+        guards,
+        stopped_by_guard: stoppedByGuard,
+        counters: { at_start: startCounters, at_end: endCounters },
         metrics,
         tick_p50_us: metrics.tick?.p50 ?? null,
         tick_p99_us: metrics.tick?.p99 ?? null,
@@ -1416,177 +1950,614 @@ function summariseStage(run, flags, stageLabel, firstCpu, metrics) {
         lag_p99_bound_ms: metrics.lag?.p99_bound ?? null,
         lag_max_ms: metrics.lag?.max ?? null,
         stall_warn: metrics.stall_warn,
-        tick_p99: metrics.tick === null ? "not available (no [Metrics] window in the hold)" : metrics.tick.p99,
-        lag_p99: metrics.lag === null ? "not available (no [Metrics] window in the hold)" : metrics.lag.p99,
+        window_from_wall: holdFromWall.toISOString(),
     };
+    summary.acceptance = acceptanceOf(summary);
+    summary.verdict = verdictOf(summary);
+    summary.cpu_pct_sample_mean = round1(mean("cpu_pct"));
+    return summary;
 }
 
-function printTable(stageSummaries) {
+const ACCEPTANCE = [
+    { metric: "stall WARN", line: "0 stall WARN", threshold: "== 0" },
+    { metric: "dropped sends", line: "0 dropped", threshold: "== 0" },
+    { metric: "disconnects", line: "0 disconnects", threshold: "== 0" },
+    { metric: "tick p99", line: "tick p99 < 10 ms", threshold: "< 10 ms" },
+    { metric: "loop lag p99", line: "lag p99 < 20 ms", threshold: "< 20 ms" },
+    { metric: "RSS", line: "RSS <= idle + 32 MB", threshold: "<= idle + 32 MB" },
+    { metric: "CPU peak", line: "CPU < 50 % of one core", threshold: "< 50 %" },
+];
+
+/**
+ * One row per acceptance line of design 2.5. A line whose input the server did
+ * not export is `n/a`, never a guess; a guard-stopped stage is `n/a` for the
+ * whole verdict because it did not run the plan it was asked for.
+ */
+function acceptanceOf(summary) {
+    const metrics = summary.metrics ?? {};
+    const sends = metrics.sends ?? null;
+    const measurable = metrics.available === true;
+    const idle = summary.rss_mb_idle ?? null;
+    const rssBudget = idle === null ? null : idle + 32;
+    const tickBound = summary.tick_p99_bound_us ?? null;
+    const lagBound = summary.lag_p99_bound_ms ?? null;
+    const value = (name) => {
+        switch (name) {
+            case "0 stall WARN":
+                return measurable ? `${summary.stall_warn} stall WARN` : "n/a (no [Metrics] window)";
+            case "0 dropped":
+                return sends === null ? "n/a (no send counters)" : `dropped=${sends.dropped}, backpressure=${sends.backpressure}`;
+            case "0 disconnects":
+                return `${summary.disconnects} disconnects, ${summary.guard_refused} guard refusals`;
+            case "tick p99 < 10 ms":
+                return tickBound === null
+                    ? "n/a (no [Metrics] window)"
+                    : `${summary.tick_p99_us} µs estimate, le${tickBound} µs bound`;
+            case "lag p99 < 20 ms":
+                return lagBound === null
+                    ? "n/a (no [Metrics] window)"
+                    : `${summary.lag_p99_ms} ms estimate, le${lagBound} ms bound, max ${summary.lag_max_ms} ms`;
+            case "RSS <= idle + 32 MB":
+                return rssBudget === null
+                    ? `${summary.rss_mb_peak} MB peak, idle unknown`
+                    : `${summary.rss_mb_peak} MB peak vs ${round1(rssBudget)} MB budget (idle ${idle})`;
+            case "CPU < 50 % of one core":
+                return `${summary.cpu_pct_avg} % avg, ${summary.cpu_pct_peak} % peak`;
+            default:
+                return "";
+        }
+    };
+    const passed = (name) => {
+        switch (name) {
+            case "0 stall WARN":
+                return measurable ? (summary.stall_warn ?? 0) === 0 : null;
+            case "0 dropped":
+                return sends === null ? null : sends.dropped === 0;
+            case "0 disconnects":
+                return (summary.disconnects ?? 0) === 0;
+            case "tick p99 < 10 ms":
+                return tickBound === null ? null : tickBound <= 10000;
+            case "lag p99 < 20 ms":
+                return lagBound === null ? null : lagBound <= 20;
+            case "RSS <= idle + 32 MB":
+                return rssBudget === null ? null : summary.rss_mb_peak <= rssBudget;
+            case "CPU < 50 % of one core":
+                return (summary.cpu_pct_peak ?? 0) < 50;
+            default:
+                return null;
+        }
+    };
+    return ACCEPTANCE.map(({ metric, line, threshold }) => {
+        const pass = passed(line);
+        return {
+            metric,
+            line,
+            threshold,
+            value: value(line),
+            pass,
+            verdict: pass === null ? "n/a" : pass ? "PASS" : "FAIL",
+        };
+    });
+}
+
+function verdictOf(summary) {
+    if (summary.stopped_by_guard) return "n/a (guard-stopped)";
+    if (summary.acceptance.some((row) => row.pass === false)) return "FAIL";
+    if (summary.acceptance.some((row) => row.pass === null)) return "PASS (partial)";
+    return "PASS";
+}
+
+/**
+ * Fills the fields a summary written by an older driver may lack, so
+ * `--report` renders any JSONL it is handed instead of printing `undefined`.
+ */
+function normaliseSummary(summary) {
+    const out = { ...summary };
+    out.requested_matches = summary.requested_matches ?? summary.matches ?? 0;
+    out.disconnects = summary.disconnects ?? 0;
+    out.guard_refused = summary.guard_refused ?? 0;
+    out.action_refusals = summary.action_refusals ?? 0;
+    out.guards = summary.guards ?? {};
+    out.metrics = summary.metrics ?? {
+        available: false,
+        windows: 0,
+        window_s: null,
+        tick: null,
+        bot_turn: null,
+        lag: null,
+        sends: null,
+        kinds: { total: 0, by_kind: {} },
+        stall_warn: 0,
+    };
+    out.frames_per_live_client =
+        summary.frames_per_live_client ?? summary.frames_per_client ?? 0;
+    out.mb_per_live_client =
+        summary.mb_per_live_client ??
+        round2((summary.bytes ?? 0) / 1048576 / Math.max(1, summary.matches ?? 1));
+    out.acceptance = summary.acceptance ?? acceptanceOf(out);
+    out.verdict = summary.verdict ?? verdictOf(out);
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Report rendering: stdout after a run, or `--report=FILE` from the JSONL
+// ---------------------------------------------------------------------------
+
+function shape(histogram) {
+    if (histogram === null || histogram === undefined) return "-";
+    return `${histogram.p50} / ${histogram.p99}(le${histogram.p99_bound}) / ${histogram.max}`;
+}
+
+function stageLabelOf(summary) {
+    const achieved = `${summary.matches}x${summary.seats ?? "?"}`;
+    if (summary.matches === summary.requested_matches) return achieved;
+    return `${achieved} (${summary.requested_matches} asked)`;
+}
+
+function stageTable(summaries) {
     const lines = [];
-    lines.push("");
     lines.push(
-        "| stage | matches x seats | RSS MB | CPU % (avg/peak) | frames/s | frames/client | MB/client | max gap ms | finished | guards |",
+        "| stage | matches x seats | RSS MB high-water (idle) | CPU % avg/peak | frames/s peak | frames/live client | MB/live client | max gap ms | finished | disconnects | guard refusals | guards | verdict |",
     );
-    lines.push("|---|---|---|---|---|---|---|---|---|---|");
-    for (const summary of stageSummaries) {
+    lines.push("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for (const summary of summaries) {
         const guards = Object.entries(summary.guards)
             .map(([kind, count]) => `${kind}×${count}`)
             .join(",");
         lines.push(
-            `| ${summary.stage} | ${summary.matches}x${summary.seats} | ${summary.rss_mb_peak} | ` +
+            `| ${summary.stage} | ${stageLabelOf(summary)} | ${summary.rss_mb_peak} (${summary.rss_mb_idle ?? "?"}) | ` +
                 `${summary.cpu_pct_avg}/${summary.cpu_pct_peak} | ${summary.frames_per_s_peak} | ` +
-                `${summary.frames_per_client} | ${round2(summary.bytes / 1048576 / Math.max(1, summary.matches))} | ` +
-                `${summary.max_gap_ms} | ${summary.matches_finished} | ${guards === "" ? "-" : guards} |`,
+                `${summary.frames_per_live_client} | ${summary.mb_per_live_client} | ` +
+                `${summary.max_gap_ms} | ${summary.matches_finished} | ${summary.disconnects} | ` +
+                `${summary.guard_refused} | ${guards === "" ? "-" : guards} | ${summary.verdict} |`,
+        );
+    }
+    return lines;
+}
+
+function volumeTable(summaries) {
+    const lines = [];
+    lines.push(
+        "| stage | host draws | host keeps | host passes | restarts | frames | bytes | frames/s peak | bytes/s peak | stage s | hold samples |",
+    );
+    lines.push("|---|---|---|---|---|---|---|---|---|---|---|");
+    for (const summary of summaries) {
+        lines.push(
+            `| ${stageLabelOf(summary)} | ${summary.host_draws ?? 0} | ${summary.host_keeps ?? 0} | ` +
+                `${summary.host_passes ?? 0} | ${summary.restarts ?? 0} | ${summary.frames ?? 0} | ` +
+                `${summary.bytes ?? 0} | ${summary.frames_per_s_peak ?? 0} | ${summary.bytes_per_s_peak ?? 0} | ` +
+                `${summary.stage_s ?? summary.build_s ?? "?"} | ${summary.hold_samples ?? "?"} |`,
+        );
+    }
+    return lines;
+}
+
+function metricsTable(summaries) {
+    const lines = [];
+    const withWindows = summaries.filter((summary) => summary.metrics?.available);
+    if (withWindows.length === 0) {
+        lines.push(
+            "tick/lag percentiles: not available (each stage needs at least one [Metrics] window in its hold)",
+        );
+        return lines;
+    }
+    lines.push(
+        `[Metrics] windows: ${withWindows[0].metrics.window_s} s each, pooled over each stage's hold; ` +
+            `tick/bot edges µs [${TICK_EDGES_US.join(",")}], lag edges ms [${LAG_EDGES_MS.join(",")}]; ` +
+            `p99(le) is the conservative bucket upper edge`,
+    );
+    lines.push("");
+    lines.push(
+        "| stage | windows | tick µs p50/p99(le)/max | bot µs p50/p99(le)/max | lag ms p99(le)/max | sends ok/bp/drop | max buffered | stall WARN |",
+    );
+    lines.push("|---|---|---|---|---|---|---|---|");
+    for (const summary of withWindows) {
+        const metrics = summary.metrics;
+        lines.push(
+            `| ${stageLabelOf(summary)} | ${metrics.windows} | ${shape(metrics.tick)} | ` +
+                `${shape(metrics.bot_turn)} | ${shape(metrics.lag)} | ` +
+                `${metrics.sends?.ok ?? 0}/${metrics.sends?.backpressure ?? 0}/${metrics.sends?.dropped ?? 0} | ` +
+                `${metrics.sends?.max_buffered ?? 0} | ${metrics.stall_warn} |`,
         );
     }
     lines.push("");
-    const metricRows = stageSummaries.filter((summary) => summary.metrics?.available);
-    if (metricRows.length === 0) {
-        lines.push("tick/lag percentiles: not available (no [Metrics] window in the hold; set UNI_TICK_METRICS=1)");
-    } else {
-        lines.push(
-            `[Metrics] windows: ${metricRows[0].metrics.window_s} s each, pooled over each stage's hold; ` +
-                `tick/bot edges µs [${TICK_EDGES_US.join(",")}], lag edges ms [${LAG_EDGES_MS.join(",")}]; ` +
-                `p99(le) is the conservative bucket upper edge`,
-        );
-        lines.push("");
-        lines.push(
-            "| stage | windows | tick µs p50/p99(le)/max | bot µs p50/p99(le)/max | lag ms p99(le)/max | sends ok/bp/drop | max buffered | stall WARN |",
-        );
-        lines.push("|---|---|---|---|---|---|---|---|");
-        for (const summary of metricRows) {
-            const metrics = summary.metrics;
-            const shape = (histogram) =>
-                histogram === null
-                    ? "-"
-                    : `${histogram.p50} / ${histogram.p99}(le${histogram.p99_bound}) / ${histogram.max}`;
+    lines.push("| stage | kind | actions | broadcasts | state bytes |");
+    lines.push("|---|---|---|---|---|");
+    for (const summary of withWindows) {
+        const kinds = Object.entries(summary.metrics.kinds?.by_kind ?? {});
+        for (const [name, stats] of kinds) {
             lines.push(
-                `| ${summary.stage} | ${metrics.windows} | ${shape(metrics.tick)} | ` +
-                    `${shape(metrics.bot_turn)} | ${shape(metrics.lag)} | ` +
-                    `${metrics.sends?.ok ?? 0}/${metrics.sends?.backpressure ?? 0}/${metrics.sends?.dropped ?? 0} | ` +
-                    `${metrics.sends?.max_buffered ?? 0} | ${metrics.stall_warn} |`,
+                `| ${stageLabelOf(summary)} | ${name} | ${stats.actions} | ${stats.broadcasts} | ${stats.state_bytes} |`,
             );
         }
     }
+    return lines;
+}
+
+function acceptanceTable(summaries) {
+    const lines = [];
+    lines.push("| stage | verdict | line | value | threshold | result |");
+    lines.push("|---|---|---|---|---|---|");
+    for (const summary of summaries) {
+        for (const row of summary.acceptance ?? []) {
+            lines.push(
+                `| ${stageLabelOf(summary)} | ${summary.verdict} | ${row.line} | ${row.value} | ${row.threshold} | ${row.verdict} |`,
+            );
+        }
+    }
+    return lines;
+}
+
+function firstLimitLine(summaries, guards) {
+    for (const summary of summaries) {
+        const failed = (summary.acceptance ?? []).find((row) => row.pass === false);
+        if (failed !== undefined) {
+            return (
+                `first limit: ${summary.stage} ${failed.metric} = ${failed.value} ` +
+                `(threshold ${failed.threshold})`
+            );
+        }
+    }
+    const guard = guards[0];
+    if (guard !== undefined) {
+        return (
+            `first limit: none within the planned stages — the per-IP ${guard.kind} guard stopped the ramp at ` +
+            `match ${guard.match} (${guard.detail})`
+        );
+    }
+    return "first limit: none (no acceptance line failed and no guard fired)";
+}
+
+function ceilingLine(summaries) {
+    const passing = summaries.filter((summary) => summary.verdict.startsWith("PASS"));
+    if (passing.length === 0) return "ceiling: none (no stage passed its acceptance lines)";
+    const bySeats = new Map();
+    for (const summary of passing) {
+        const seats = summary.seats ?? "?";
+        const previous = bySeats.get(seats);
+        if (previous === undefined || (summary.matches ?? 0) >= (previous.matches ?? 0)) {
+            bySeats.set(seats, summary);
+        }
+    }
+    const parts = [...bySeats.entries()]
+        .sort((a, b) => b[0] - a[0])
+        .map(([seats, summary]) => `${summary.matches}x${seats}`);
+    return `ceiling: ${parts.join(" and ")}, every measurable acceptance line PASS`;
+}
+
+function reportFromSummaries(summaries, guards) {
+    const rows = summaries.map(normaliseSummary);
+    const lines = [];
+    lines.push(...stageTable(rows));
     lines.push("");
-    const guards = stageSummaries.flatMap((summary) => Object.keys(summary.guards));
+    lines.push(...volumeTable(rows));
+    lines.push("");
+    lines.push(...metricsTable(rows));
+    lines.push("");
+    lines.push("Acceptance, per stage (design 2.5):");
+    lines.push("");
+    lines.push(...acceptanceTable(rows));
+    lines.push("");
+    lines.push(firstLimitLine(rows, guards));
+    lines.push(ceilingLine(rows));
+    return lines;
+}
+
+function printRunReport(summaries, run) {
+    const lines = reportFromSummaries(summaries, run.guards);
+    lines.push("");
+    if (run.guards.length === 0) {
+        lines.push("guards: none fired");
+    } else {
+        lines.push(
+            `guards: ${[...new Set(run.guards.map((guard) => guard.kind))].join(", ")} — a guard is a server limit, not measured capacity`,
+        );
+        for (const guard of run.guards.slice(0, 10)) {
+            lines.push(
+                `  ${guard.kind} at match ${guard.match} of stage ${guard.stage_index} (${guard.matches} active, ${guard.seats} seats) — ${guard.detail}`,
+            );
+        }
+    }
+    const failures = failureSummary(run);
     lines.push(
-        guards.length === 0
-            ? "guards: none fired"
-            : `guards: ${[...new Set(guards)].join(", ")} — a guard is a server limit, not measured capacity`,
+        `exit: ${exitCodeOf(run, summaries.some((summary) => summary.stopped_by_guard))}` +
+            (Object.keys(failures).length === 0 ? " (clean)" : ` (failures: ${JSON.stringify(failures)})`),
     );
     process.stdout.write(`${lines.join("\n")}\n`);
+}
+
+function loadJsonl(files) {
+    const records = [];
+    for (const file of files) {
+        const text = fs.readFileSync(file, "utf8").trim();
+        if (text.length === 0) continue;
+        for (const line of text.split("\n")) records.push(JSON.parse(line));
+    }
+    return records;
+}
+
+/** Full markdown document from a JSONL run, so a doc never drifts by hand. */
+function printReport(files) {
+    const records = loadJsonl(files);
+    const configs = records.filter((record) => record.type === "config");
+    const config = configs[0];
+    const summaries = records.filter((record) => record.type === "summary").map(normaliseSummary);
+    const finals = records.filter((record) => record.type === "final");
+    const guards = finals.flatMap((record) => record.guards ?? []);
+    const out = [];
+    out.push(`# Load ramp — ${config?.started_at?.slice(0, 10) ?? "date not recorded"}`);
+    out.push("");
+    out.push("Generated by `node tests/load/ramp.mjs --report` from the JSONL named below;");
+    out.push("the tables reproduce that file exactly, and no cell is typed by hand.");
+    out.push("");
+    out.push("```");
+    for (const [index, entry] of configs.entries()) {
+        if (index > 0) out.push("");
+        out.push(`command:   node tests/load/ramp.mjs ${entry.argv ?? "(not recorded)"}`);
+        out.push(`driver:    ${entry.driver_commit ?? "unknown"} (git rev-parse --short HEAD at run start)`);
+        out.push(`node:      ${entry.node ?? "not recorded"}`);
+        out.push(`started:   ${entry.started_at ?? "not recorded"}`);
+        out.push(
+            `seats:     ${entry.seats ?? "?"}, warm ${entry.warm_s ?? "?"} s, hold ${entry.hold_s ?? "?"} s, ` +
+                `stages ${(entry.stages ?? []).join(",") || "single"}`,
+        );
+        out.push(`server:    ${entry.url ?? "?"} pid ${entry.pid ?? "?"}, UNI_TICK_METRICS=1`);
+    }
+    out.push(`jsonl:     ${files.join(", ")}`);
+    out.push("```");
+    out.push("");
+    out.push(
+        "The driver starts its own `uni_server` from a scratch folder (symlinked `avatar`, `mods`,",
+    );
+    out.push(
+        "`contract`, `scenes`, `public`; temp DB; free port; no `.env`), kills only that PID's",
+    );
+    out.push("process group, and removes the folder on a clean exit.");
+    out.push("");
+    out.push("## Stages");
+    out.push("");
+    out.push(...stageTable(summaries));
+    out.push("");
+    out.push(...volumeTable(summaries));
+    out.push("");
+    out.push(...metricsTable(summaries));
+    out.push("");
+    out.push("## Acceptance");
+    out.push("");
+    out.push(...acceptanceTable(summaries));
+    out.push("");
+    out.push(firstLimitLine(summaries, guards));
+    out.push(ceilingLine(summaries));
+    out.push("");
+    out.push("## Guards and exit");
+    out.push("");
+    if (guards.length === 0) {
+        out.push("- no guard fired");
+    } else {
+        for (const guard of guards) {
+            out.push(
+                `- \`${guard.kind}\` at match ${guard.match} of stage ${guard.stage_tag ?? `index ${guard.stage_index}`} ` +
+                    `(${guard.matches} active, ${guard.seats} seats) — ${guard.detail}`,
+            );
+        }
+    }
+    for (const final of finals) {
+        const causes = final.exit?.causes ?? final.failure_causes ?? {};
+        const causeText =
+            Object.keys(causes).length === 0 ? "clean" : `failures: ${JSON.stringify(causes)}`;
+        out.push(
+            `- exit: ${final.exit?.code ?? "not recorded"} (${causeText})` +
+                (final.action_refusals === undefined ? "" : `, action refusals: ${final.action_refusals}`),
+        );
+        out.push(
+            `- server log: ${final.server_log_metrics === undefined ? "not recorded" : JSON.stringify(final.server_log_metrics)}`,
+        );
+    }
+    out.push("");
+    process.stdout.write(`${out.join("\n")}\n`);
+}
+
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
+
+/** Handle the signal handlers and the final cleanup share. */
+const active = { server: null, run: null, rec: null };
+
+function cleanup({ keepScratch = false } = {}) {
+    const run = active.run;
+    if (run !== null) {
+        run.shuttingDown = true;
+        for (const worker of run.workers) worker.close();
+    }
+    const server = active.server;
+    if (server !== null) {
+        stopServer(server);
+        if (keepScratch) {
+            stderrLine(`server: kept the scratch folder for evidence: ${server.scratch} (log ${server.logPath})`);
+        } else {
+            removeScratch(server);
+        }
+    }
+}
+
+/**
+ * Installed before the server is spawned: a signal during the start wait must
+ * kill the child and remove the scratch folder, never orphan it.
+ */
+function installSignalHandlers() {
+    for (const [signal, code] of [
+        ["SIGINT", 130],
+        ["SIGTERM", 143],
+        ["SIGHUP", 129],
+    ]) {
+        process.on(signal, () => {
+            if (active.run !== null) active.run.shuttingDown = true;
+            stderrLine(`interrupted: ${signal}`);
+            active.rec?.write({ type: "interrupted", signal });
+            cleanup({ keepScratch: false });
+            process.exit(code);
+        });
+    }
+    process.on("uncaughtException", (error) => {
+        stderrLine(`error: ${error?.stack ?? error}`);
+        active.rec?.write({ type: "driver_error", detail: String(error?.message ?? error) });
+        cleanup({ keepScratch: true });
+        process.exit(EXIT.driverError);
+    });
+    process.on("unhandledRejection", (error) => {
+        stderrLine(`error: ${error?.stack ?? error}`);
+        active.rec?.write({ type: "driver_error", detail: String(error?.message ?? error) });
+        cleanup({ keepScratch: true });
+        process.exit(EXIT.driverError);
+    });
 }
 
 async function main() {
     const flags = parseArgs(process.argv.slice(2));
     if (flags.help) {
         process.stdout.write(`${USAGE}\n`);
-        return 0;
+        return EXIT.ok;
+    }
+    if (flags.report !== undefined) {
+        printReport(flags.report);
+        return EXIT.ok;
     }
     if (flags.dryRun) {
         printDryRun(flags);
-        return 0;
+        return EXIT.ok;
     }
 
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED ??= "0";
+    installSignalHandlers();
     const rec = new Recorder(flags.json);
+    active.rec = rec;
+
     let server = null;
     let url = flags.baseUrl;
+    let host = "127.0.0.1";
     let port;
+    let insecure = true;
     if (url === undefined) {
-        server = await startServer();
+        server = await startServer(flags);
         url = server.url;
+        host = server.host;
         port = server.port;
-        stderrLine(`server: pid ${server.pid} on ${url} (cwd ${server.scratch})`);
     } else {
-        port = Number(new URL(url).port);
+        const parsed = new URL(url);
+        host = parsed.hostname;
+        port = Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80));
+        insecure = isLoopbackHost(host);
+        if (!insecure) {
+            // The scratch certificate is self-signed: never disable verification
+            // for a host that is not this machine.
+            stderrLine(`tls: ${host} is not loopback, certificate verification stays on`);
+        }
         if (flags.pid === undefined) {
             throw new Error("--base-url needs --pid so the driver samples the right process");
         }
     }
     const pid = flags.pid ?? server.pid;
 
-    const run = newRun(flags, url, port);
+    const run = newRun(flags, url, port, host, insecure);
+    active.run = run;
     const baseline = readProcSample(pid);
-    run.baselineRssMb = baseline === null ? null : round1(baseline.rssKb / 1024);
-    rec.write({ type: "config", seats: flags.seats, matches: flags.matches, stages: flags.stages, warm_s: flags.warm, hold_s: flags.hold, seed: flags.seed, guards: GUARDS, pid, url });
+    run.baselineRssMb = baseline === null || baseline.rssKb === null ? null : round1(baseline.rssKb / 1024);
+    rec.write({
+        type: "config",
+        seats: flags.seats,
+        matches: flags.matches,
+        stages: flags.stages,
+        warm_s: flags.warm,
+        hold_s: flags.hold,
+        seed: flags.seed,
+        guards: GUARDS,
+        pid,
+        url,
+        node: process.version,
+        driver_commit: driverCommit(repoRoot()),
+        started_at: new Date().toISOString(),
+        argv: process.argv.slice(2).join(" "),
+        metrics_env: "UNI_TICK_METRICS=1",
+    });
 
     const stages = flags.stages.length > 0 ? flags.stages : [flags.matches];
     const summaries = [];
-    let aborted = false;
-
-    const shutdown = () => {
-        for (const worker of run.workers) worker.close();
-        stopServer(server);
-    };
-    process.on("SIGINT", () => {
-        shutdown();
-        process.exit(130);
-    });
+    let abortedOnGuard = false;
+    let code = EXIT.ok;
 
     try {
-        for (const stage of stages) {
-            const stageLabel = `${stage}x${flags.seats}`;
-            stderrLine(`stage ${stageLabel}: adding matches up to ${stage}`);
+        for (const [stageIndex, stage] of stages.entries()) {
+            if (run.fatal) break;
+            stderrLine(`stage ${stage}x${flags.seats}: adding matches up to ${stage}`);
             const summary = await runStage({
                 flags,
                 run,
                 rec,
                 server: { pid, logPath: server?.logPath ?? null },
-                stageMatches: stage,
-                stageLabel,
-                stageFinish: flags.finishAfter,
+                requested: stage,
+                stageIndex,
             });
             summaries.push(summary);
             rec.write(summary);
             stderrLine(
-                `stage ${stageLabel}: ${summary.matches} matches, RSS ${summary.rss_mb_peak} MB, ` +
+                `stage ${summary.stage}: ${summary.matches} matches, RSS ${summary.rss_mb_peak} MB, ` +
                     `CPU ${summary.cpu_pct_avg}% avg / ${summary.cpu_pct_peak}% peak, ` +
-                    `${summary.frames_per_s_peak} frames/s, max gap ${summary.max_gap_ms} ms`,
+                    `${summary.frames_per_s_peak} frames/s, max gap ${summary.max_gap_ms} ms, ${summary.verdict}`,
             );
-            if (summary.first_limit === "max_conn_per_ip") {
+            if (summary.stopped_by_guard) {
                 stderrLine("stopping the ramp: the per-IP connection guard, not capacity");
-                aborted = true;
+                abortedOnGuard = true;
                 break;
             }
         }
     } finally {
-        const metric = server === null ? { tickMetric: false, lagMetric: false, stallWarn: 0, errorLines: 0, warnLines: 0 } : logMetricState(server.logPath);
+        const metric =
+            server === null
+                ? { windows: 0, tick_metric: false, lag_metric: false, stall_warn: 0, error_lines: 0, warn_lines: 0 }
+                : logMetricState(server.logPath);
+        code = exitCodeOf(run, abortedOnGuard);
         const final = {
             type: "final",
             stages: summaries.map((summary) => summary.stage),
+            requested_stages: stages,
             guards: run.guards,
             guard_labels: [...new Set(run.guards.map((guard) => guard.kind))],
-            aborted_on_guard: aborted,
+            aborted_on_guard: abortedOnGuard,
             first_limit: run.guards.length === 0 ? null : run.guards[0].kind,
-            auth_pacer: { capacity: GUARDS.authBurst, rate: GUARDS.authRps, waits: run.authBucket.waits, total_wait_ms: Math.round(run.authBucket.totalWaitMs) },
-            ws_pacer: { capacity: PACED_WS_BURST, rate: PACED_WS_RPS, waits: run.wsBucket.waits, total_wait_ms: Math.round(run.wsBucket.totalWaitMs) },
+            auth_pacer: {
+                capacity: PACED_AUTH_BURST,
+                rate: PACED_AUTH_RPS,
+                waits: run.authBucket.waits,
+                total_wait_ms: Math.round(run.authBucket.totalWaitMs),
+            },
+            ws_pacer: {
+                capacity: PACED_WS_BURST,
+                rate: PACED_WS_RPS,
+                waits: run.wsBucket.waits,
+                total_wait_ms: Math.round(run.wsBucket.totalWaitMs),
+            },
             server_log_metrics: metric,
-            tick_p99: summaries.at(-1)?.tick_p99 ?? null,
-            lag_p99: summaries.at(-1)?.lag_p99 ?? null,
+            failures: run.failures,
+            failure_causes: failureSummary(run),
+            action_refusals: run.actionRefusals,
+            sample_failures: run.sampleFailures,
+            exit: { code, causes: failureSummary(run) },
         };
         rec.write(final);
-        printTable(summaries);
-        if (run.guards.length > 0) {
-            for (const guard of run.guards.slice(0, 10)) {
-                process.stdout.write(
-                    `guard: ${guard.kind} at match ${guard.match} (${guard.matches} active, ${guard.seats} seats) — ${guard.detail}\n`,
-                );
-            }
-        }
+        printRunReport(summaries, run);
         process.stdout.write(
             `server log: ${server === null ? "(attached, not owned)" : server.logPath}\n` +
                 `jsonl: ${flags.json ?? "(not written)"}\n`,
         );
-        shutdown();
+        cleanup({ keepScratch: code === EXIT.harnessFailure || code === EXIT.driverError });
     }
-    return 0;
+    return code;
 }
 
 main()
     .then((code) => process.exit(code))
     .catch((error) => {
         stderrLine(`error: ${error.message ?? error}`);
-        process.exit(1);
+        cleanup({ keepScratch: true });
+        process.exit(EXIT.driverError);
     });
