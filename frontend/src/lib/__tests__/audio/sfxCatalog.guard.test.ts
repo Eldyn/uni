@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SFX_CATALOG } from "$data/audioCatalogs";
 
@@ -7,6 +8,14 @@ import { SFX_CATALOG } from "$data/audioCatalogs";
  * Every sfx id the client plays resolves in `SFX_CATALOG`, and every catalogue
  * variant points at a file that exists under `public/assets/audio/sfx`.
  */
+
+// `new URL(relative, import.meta.url)` is rewritten by Vite into an asset URL,
+// so the served path is derived from the module file instead.
+const publicDirectory = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../public");
+
+function assetFile(src: string): string {
+	return join(publicDirectory, src.replace(/^\//, ""));
+}
 
 const sourceFiles = import.meta.glob(["../../../**/*.ts", "../../../**/*.svelte"], {
 	eager: true,
@@ -49,7 +58,7 @@ describe("SFX catalogue guard", () => {
 			expect(def, `missing catalogue entry for ${id}`).toBeDefined();
 			expect(def!.variants.length, `no variant for ${id}`).toBeGreaterThan(0);
 			for (const src of def!.variants) {
-				const file = fileURLToPath(new URL(`../../../../public${src}`, import.meta.url));
+				const file = assetFile(src);
 				expect(existsSync(file), `missing file ${src} for ${id}`).toBe(true);
 			}
 		}
@@ -58,7 +67,7 @@ describe("SFX catalogue guard", () => {
 	it("points every catalogue variant at an existing file", () => {
 		for (const [id, def] of Object.entries(SFX_CATALOG)) {
 			for (const src of def.variants) {
-				const file = fileURLToPath(new URL(`../../../../public${src}`, import.meta.url));
+				const file = assetFile(src);
 				expect(existsSync(file), `missing file ${src} for ${id}`).toBe(true);
 			}
 		}
