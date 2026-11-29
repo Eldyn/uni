@@ -95,6 +95,7 @@ class WorkshopController {
     void HandleAccess(AppResponse* res, AppRequest* req);
     void HandleList(AppResponse* res, AppRequest* req);
     void HandleDetail(AppResponse* res, AppRequest* req);
+    void HandleArt(AppResponse* res, AppRequest* req);
     void HandleDelete(AppResponse* res, AppRequest* req);
     void HandleReview(AppResponse* res, AppRequest* req);
     void HandleRollback(AppResponse* res, AppRequest* req);

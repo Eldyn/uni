@@ -10,6 +10,7 @@
 #include <match/modload/mod_source.hpp>
 #include <services/auth_service.hpp>
 #include <websocket_context.hpp>
+#include "workshop_png_support.hpp"
 #include <workshop/object_store.hpp>
 #include <workshop/workshop_store.hpp>
 
@@ -125,6 +126,27 @@ std::string BundleBody(const std::string& mod_id, const std::string& version,
     if (filler_bytes > 0) {
         files["notes.txt"] = B64(std::string(filler_bytes, 'x'));
     }
+    json document;
+    document["format_version"] = "1.0.0";
+    document["mod_id"] = mod_id;
+    document["version"] = version;
+    document["files"] = files;
+    return document.dump();
+}
+
+/** @brief A bundle with a manifest name and extra files (path -> bytes). */
+std::string BundleBodyWithArt(const std::string& mod_id, const std::string& version,
+                              const std::string& display_name,
+                              const std::map<std::string, std::string>& extra) {
+    const std::string local = mod_id.substr(mod_id.find(':') + 1);
+    const std::string manifest =
+        json{{"mod", {{"identifier", local},
+                      {"name", display_name},
+                      {"description", "A pack for tests."},
+                      {"author", "bundle claims to be someone else"}}}}.dump();
+    json files;
+    files["mod.json"] = B64(manifest);
+    for (const auto& [path, bytes] : extra) files[path] = B64(bytes);
     json document;
     document["format_version"] = "1.0.0";
     document["mod_id"] = mod_id;
@@ -872,4 +894,95 @@ TEST_CASE("workshop: delete withdraws the mod") {
     REQUIRE(removed.status == 200);
     CHECK(Curl("GET", "/workshop/mods/author:delete",
                CookieHeader(owner)).status == 404);
+}
+
+TEST_CASE("workshop: list reply is schema 2 with identity and art urls") {
+    WorkshopTestServer server("identity_list");
+    (void)Database::Get().Exec("DELETE FROM workshop_mods;");
+    const TestUser owner = RegisterUser("idowner");
+    const TestUser other = RegisterUser("idother");
+    const std::string capsule = workshop_test::MakePng(160, 90, 12);
+    const std::string shot = workshop_test::MakePng(320, 180, 20);
+
+    const HttpReply created = Upload(
+        owner,
+        BundleBodyWithArt("author:arty", "1.0.0", "Arty Pack",
+                          {{"workshop/capsule.png", capsule},
+                           {"workshop/gallery/01.png", shot}}),
+        "id-1");
+    REQUIRE(created.status == 201);
+    const json created_body = json::parse(created.body);
+    CHECK(created_body["name"] == "Arty Pack");
+
+    const HttpReply bare = Upload(
+        owner, BundleBody("author:plain", "1.0.0"), "id-2");
+    REQUIRE(bare.status == 201);
+
+    const HttpReply list = Curl("GET", "/workshop/mods", CookieHeader(owner));
+    REQUIRE(list.status == 200);
+    const json body = json::parse(list.body);
+    CHECK(body["schema"] == 2);
+    CHECK(body["total"] == 2);
+    CHECK(body["page"] == 1);
+    CHECK(body["page_size"] == 2);
+    REQUIRE(body["items"].is_array());
+    CHECK_FALSE(body.contains("mods"));
+
+    json arty;
+    json plain;
+    for (const json& item : body["items"]) {
+        if (item["mod_id"] == "author:arty") arty = item;
+        if (item["mod_id"] == "author:plain") plain = item;
+    }
+    REQUIRE(arty.is_object());
+    CHECK(arty["name"] == "Arty Pack");
+    CHECK(arty["summary"] == "A pack for tests.");
+    // The shown author is the account, never the bundle string.
+    CHECK(arty["author"]["username"] == owner.username);
+    CHECK(arty["credits"] == "bundle claims to be someone else");
+    CHECK(arty["tags"].is_array());
+    CHECK(arty["capsule_url"].get<std::string>().starts_with("/workshop/mods/author:arty/art/"));
+    CHECK(arty["needs_identity"] == false);
+    CHECK(arty["version"] == "1.0.0");
+
+    // No manifest name and no capsule: the id and the generated capsule show.
+    REQUIRE(plain.is_object());
+    CHECK(plain["name"] == "author:plain");
+    CHECK(plain["capsule_url"].is_null());
+    CHECK(plain["credits"].is_null());
+    CHECK(plain["needs_identity"] == true);
+
+    const HttpReply item = Curl("GET", "/workshop/mods/author:arty", CookieHeader(owner));
+    REQUIRE(item.status == 200);
+    const json item_body = json::parse(item.body);
+    CHECK(item_body["description_md"] == "A pack for tests.");
+    REQUIRE(item_body["gallery_urls"].size() == 1);
+    CHECK(item_body["versions"].size() == 1);
+
+    // The art route serves the bundle bytes to the owner and hides them from
+    // a user who may not see a private mod.
+    const std::string capsule_url = arty["capsule_url"].get<std::string>();
+    const HttpReply art = Curl("GET", capsule_url, CookieHeader(owner));
+    CHECK(art.status == 200);
+    CHECK(art.headers.find("content-type")->second == "image/png");
+    CHECK(art.body == capsule);
+    CHECK(Curl("GET", capsule_url, CookieHeader(other)).status == 404);
+    // A hash the row does not name is not served, whatever the bundle holds.
+    CHECK(Curl("GET", "/workshop/mods/author:arty/art/" + std::string(64, '0'),
+               CookieHeader(owner)).status == 404);
+}
+
+TEST_CASE("workshop: bad art is refused before anything is stored") {
+    WorkshopTestServer server("identity_art");
+    const TestUser owner = RegisterUser("badart");
+    const HttpReply wrong = Upload(
+        owner,
+        BundleBodyWithArt("author:badart", "1.0.0", "Bad Art",
+                          {{"workshop/capsule.png", workshop_test::MakePng(160, 80, 8)}}),
+        "bad-1");
+    CHECK(wrong.status == 422);
+    const json wrong_body = json::parse(wrong.body);
+    CHECK(wrong_body["error"] == "invalid_art");
+    CHECK(wrong_body["detail"].get<std::string>().starts_with("workshop/capsule.png: wrong_size"));
+    CHECK(Curl("GET", "/workshop/mods/author:badart", CookieHeader(owner)).status == 404);
 }

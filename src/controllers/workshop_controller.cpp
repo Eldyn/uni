@@ -5,13 +5,16 @@
 #include <common/http.hpp>
 #include <logger.hpp>
 #include <services/auth_service.hpp>
+#include <workshop/art.hpp>
 #include <workshop/bundle.hpp>
+#include <workshop/identity.hpp>
 #include <workshop/object_store.hpp>
 
 #include <nlohmann/json.hpp>
 
 #include <openssl/crypto.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -36,6 +39,9 @@ constexpr std::string_view kBearerPrefix = "Bearer ";
 constexpr std::size_t kMaxSmallBodyBytes = 8 * 1024;
 constexpr std::size_t kMaxRequestIdBytes = 128;
 constexpr std::size_t kMaxWhitelistEntries = 512;
+constexpr int kListReplySchema = 2;
+constexpr std::size_t kHashHexChars = 64;
+constexpr const char* kArtCacheControl = "private, max-age=31536000, immutable";
 
 void WriteJson(AppResponse* res, const char* status, const json& body) {
     res->writeStatus(status)
@@ -101,17 +107,43 @@ std::int64_t EnvInt(const char* name, std::int64_t fallback) {
     }
 }
 
+/** @brief The art route of one hash. A hash names bytes, never a path. */
+std::string ArtUrl(const std::string& mod_id, const std::string& hash) {
+    return "/workshop/mods/" + mod_id + "/art/" + hash;
+}
+
 /** @brief Client view of one mod. Never a storage key, path or owner id. */
 json ModJson(const ws::WorkshopMod& mod, bool owned) {
-    return json{{"mod_id", mod.mod_id},
-                {"version", mod.version},
-                {"visibility", mod.visibility},
-                {"status", mod.status},
-                {"bundle_bytes", mod.bundle_bytes},
-                {"updated_s", mod.updated_s},
-                {"published_s", mod.published_s},
-                {"entitlement_required", mod.entitlement_required},
-                {"owned", owned}};
+    const ws::WorkshopIdentity& identity = mod.identity;
+    json gallery_urls = json::array();
+    for (const std::string& hash : identity.gallery_hashes) {
+        gallery_urls.push_back(ArtUrl(mod.mod_id, hash));
+    }
+    json body{{"mod_id", mod.mod_id},
+              {"version", mod.version},
+              {"visibility", mod.visibility},
+              {"status", mod.status},
+              {"bundle_bytes", mod.bundle_bytes},
+              {"updated_s", mod.updated_s},
+              {"published_s", mod.published_s},
+              {"entitlement_required", mod.entitlement_required},
+              {"owned", owned},
+              {"name", identity.name.empty() ? mod.mod_id : identity.name},
+              {"summary", identity.summary},
+              {"description_md", identity.description_md.empty()
+                                     ? std::string(ws::kNoDescription)
+                                     : identity.description_md},
+              {"credits", identity.credits.empty() ? json(nullptr)
+                                                   : json(identity.credits)},
+              {"author", {{"id", mod.author_user_id},
+                          {"username", mod.author_username}}},
+              {"capsule_url", identity.capsule_hash.empty()
+                                  ? json(nullptr)
+                                  : json(ArtUrl(mod.mod_id, identity.capsule_hash))},
+              {"gallery_urls", std::move(gallery_urls)},
+              {"tags", identity.tags}};
+    if (owned) body["needs_identity"] = identity.needs_identity;
+    return body;
 }
 
 /** @brief Parse a small JSON object body, or write 400. */
@@ -158,6 +190,10 @@ WorkshopController::WorkshopController(HttpRouter& router, Database& db,
     router.Delete("/workshop/mods/:id",
                   [this](AppResponse* res, AppRequest* req) {
         HandleDelete(res, req);
+    });
+    router.Get("/workshop/mods/:id/art/:hash",
+               [this](AppResponse* res, AppRequest* req) {
+        HandleArt(res, req);
     });
     router.Post("/internal/mods/:id/review",
                 [this](AppResponse* res, AppRequest* req) {
@@ -295,6 +331,14 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
                    "the id belongs to an official mod");
         return;
     }
+    // INFO: art is checked before any byte is stored, so a bad picture never
+    //       leaves an object behind.
+    const auto art = ws::ValidateBundleArt(*bundle);
+    if (!art) {
+        WriteError(res, "422 Unprocessable Entity", "invalid_art",
+                   art.error().message);
+        return;
+    }
     const auto existing = store_.Get(bundle->mod_id);
     if (existing && existing->owner_user_id != viewer.user_id) {
         NotFound(res);
@@ -396,6 +440,8 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
     row.published_s =
         (row.status == "published" && existing) ? existing->published_s : 0;
     row.entitlement_required = existing ? existing->entitlement_required : false;
+    row.author_user_id = viewer.user_id;
+    row.identity = ws::IdentityFromBundle(*bundle, *art);
 
     if (auto upserted = store_.Upsert(row); !upserted) {
         (void)objects_.Remove(stored->storage_key);
@@ -428,7 +474,9 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
                                             row.version, row.bundle_hash);
     }
     Logger::Info("[Workshop] stored ", row.mod_id, "@", row.version);
-    WriteJson(res, existing ? "200 OK" : "201 Created", ModJson(row, true));
+    const auto saved = store_.Get(row.mod_id);
+    WriteJson(res, existing ? "200 OK" : "201 Created",
+              ModJson(saved ? *saved : row, true));
 }
 
 void WorkshopController::HandleVisibility(AppResponse* res, AppRequest* req) {
@@ -503,11 +551,18 @@ void WorkshopController::HandleList(AppResponse* res, AppRequest* req) {
     const std::optional<Viewer> viewer = RequireViewer(res, req);
     if (!viewer) return;
     const ws::WorkshopViewer scope{viewer->user_id, viewer->username};
-    json mods = json::array();
+    json items = json::array();
     for (const ws::WorkshopMod& mod : store_.ListFor(scope)) {
-        mods.push_back(ModJson(mod, mod.owner_user_id == viewer->user_id));
+        items.push_back(ModJson(mod, mod.owner_user_id == viewer->user_id));
     }
-    WriteJson(res, "200 OK", json{{"mods", mods}});
+    // INFO: paging is a later phase; the reply already has its final shape, so
+    //       one page holds every visible row.
+    const std::size_t total = items.size();
+    WriteJson(res, "200 OK", json{{"schema", kListReplySchema},
+                                  {"total", total},
+                                  {"page", 1},
+                                  {"page_size", total},
+                                  {"items", std::move(items)}});
 }
 
 void WorkshopController::HandleDetail(AppResponse* res, AppRequest* req) {
@@ -554,6 +609,44 @@ void WorkshopController::HandleDetail(AppResponse* res, AppRequest* req) {
         body["user_ids"] = std::move(user_ids);
     }
     WriteJson(res, "200 OK", body);
+}
+
+void WorkshopController::HandleArt(AppResponse* res, AppRequest* req) {
+    if (!Enabled(res)) return;
+    const std::optional<Viewer> viewer = RequireViewer(res, req);
+    if (!viewer) return;
+    const std::string mod_id(req->getParameter(0));
+    const std::string hash(req->getParameter(1));
+    const auto mod = store_.Get(mod_id);
+    const ws::WorkshopViewer scope{viewer->user_id, viewer->username};
+    // INFO: the same gate as the detail route, so art never outlives the
+    //       visibility of its mod. Only a hash the current row names is served.
+    if (!mod || hash.size() != kHashHexChars || !store_.CanUse(scope, mod_id)) {
+        NotFound(res);
+        return;
+    }
+    const ws::WorkshopIdentity& identity = mod->identity;
+    const bool named = hash == identity.capsule_hash ||
+        std::find(identity.gallery_hashes.begin(), identity.gallery_hashes.end(),
+                  hash) != identity.gallery_hashes.end();
+    if (!named) {
+        NotFound(res);
+        return;
+    }
+    const auto body = objects_.Fetch(mod->mod_id, mod->owner_user_id,
+                                     mod->version, mod->bundle_hash);
+    const auto bundle = body ? ws::ParseBundle(*body)
+                             : std::unexpected(body.error());
+    const ws::BundleFile* file = bundle ? ws::FindArtFile(*bundle, hash) : nullptr;
+    if (!file) {
+        NotFound(res);
+        return;
+    }
+    res->writeStatus("200 OK")
+       ->writeHeader("Content-Type", "image/png")
+       ->writeHeader("Cache-Control", kArtCacheControl)
+       ->writeHeader("X-Content-Type-Options", "nosniff")
+       ->end(file->bytes);
 }
 
 void WorkshopController::HandleDelete(AppResponse* res, AppRequest* req) {

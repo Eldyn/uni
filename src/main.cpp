@@ -27,6 +27,7 @@
 #include <decks/deck_store.hpp>
 #include <match/modload/mod_loader.hpp>
 #include <match/modload/mod_source.hpp>
+#include <workshop/identity.hpp>
 #include <workshop/object_store.hpp>
 #include <workshop/workshop_store.hpp>
 #include <economy/economy_service.hpp>
@@ -154,6 +155,14 @@ int main(int argc, char** argv) {
                 std::filesystem::path(workshop_dir),
                 Crypto::LoadKeyFromEnv("WORKSHOP_BUNDLE_KEY"));
             workshop_store.emplace(Database::Get(), std::move(official_ids));
+            // INFO: rows from before the identity columns take their name and
+            //       art from the stored bundle once; a lost bundle falls back.
+            const std::size_t identified =
+                workshop::BackfillIdentity(*workshop_store, *workshop_objects);
+            if (identified > 0) {
+                Logger::Info("[Workshop] identity written for ", identified,
+                             " row(s)");
+            }
             workshop_controller.emplace(server.GetHTTPRouter(), Database::Get(),
                                         *workshop_store, *workshop_objects);
             match::modload::ModSourceConfig source_config;

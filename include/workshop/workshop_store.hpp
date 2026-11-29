@@ -21,6 +21,24 @@
 
 namespace workshop {
 
+/**
+ * @brief Row metadata that names a mod to players.
+ *
+ * The bundle gives the defaults at upload; after that the row owns them. The
+ * art is the exception: it stays in the signed bundle, so a new version
+ * replaces it.
+ */
+struct WorkshopIdentity {
+    std::string name;            // empty: the row has no identity yet
+    std::string summary;
+    std::string description_md;
+    std::string credits;         // the bundle author string, free text
+    std::string capsule_hash;    // empty: players see the generated capsule
+    std::vector<std::string> gallery_hashes;
+    std::vector<std::string> tags;
+    bool needs_identity = false;  // fallback name or no picture
+};
+
 struct WorkshopMod {
     std::string mod_id;
     int owner_user_id = 0;
@@ -35,6 +53,9 @@ struct WorkshopMod {
     int updated_s = 0;
     int published_s = 0;
     bool entitlement_required = false;
+    int author_user_id = 0;       // the uploading account, never the bundle
+    std::string author_username;  // joined on read; empty when the user is gone
+    WorkshopIdentity identity;
 };
 
 struct WorkshopViewer {
@@ -65,6 +86,11 @@ public:
     VoidResult Upsert(const WorkshopMod& mod);
 
     std::optional<WorkshopMod> Get(std::string_view mod_id);
+    /** @brief Rows that no identity was written to yet (`name` is NULL). */
+    std::vector<WorkshopMod> ListPendingIdentity();
+    /** @brief Write identity to a row that still has none. No-op otherwise. */
+    VoidResult SetIdentityIfPending(std::string_view mod_id,
+                                    const WorkshopIdentity& identity);
     std::vector<WorkshopMod> ListFor(const WorkshopViewer& viewer);
     /** @brief The viewer row for `username`, or nullopt when it is unknown. */
     std::optional<WorkshopViewer> ViewerFor(std::string_view username);
