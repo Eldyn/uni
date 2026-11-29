@@ -31,8 +31,26 @@ handler needs for `ws_token`.
 
 The acceptance lines are the ones of the perf design (2.5): 0 stall WARN, 0
 dropped, 0 disconnects, tick p99 < 10 ms, loop lag p99 < 20 ms, RSS <= idle +
-32 MB, CPU < 50 % of one core. A line whose input is missing is `n/a`, never a
+32 MB, CPU < 50 % of one core. `--criteria=load` swaps in the load card's
+failing list, where the per-process budget cannot hold at 1000 matches: 0 stall
+WARN, 0 dropped or backpressured, 0 disconnects, tick and bot-turn p99 < 10 ms,
+loop lag p99 < 20 ms, server RSS under `--server-rss-limit-mb`, and creation
+inside `--create-limit-s`. A line whose input is missing is `n/a`, never a
 guess; a stage stopped by a guard is `n/a` as a whole.
+
+A bucket the `--rate-*` flags describe cannot fire: the pacer runs 5 % under
+it. If a bucket does fire, or a rate flag and a `--server-env` value disagree,
+the driver writes `FAIL rate_mismatch` and stops, because the flags no longer
+describe the server.
+
+## Create and hold
+
+The build, the warm-up and the measured hold are counted separately. The create
+row reports the wall time to build every match of the stage, the longest single
+match build with its p50/p99, the driver's longest sample gap (its own event
+loop), the server RSS at the end of the build, and the `[Metrics]` windows that
+fell inside the build, so a mod scan or a lobby start cannot hide in the hold
+numbers. The hold row is everything else.
 
 ## Exit codes and signals
 
@@ -104,6 +122,16 @@ process-wide `NODE_TLS_REJECT_UNAUTHORIZED`.
 | `--seats=S` | seats per match, host included, 2..16 (default 4) |
 | `--warm=S` / `--hold=S` | warm-up and measured hold in seconds |
 | `--stages=5,10,20` | ramp: each stage adds matches, old ones keep running |
+| `--stage-matches=100,200` | ramp that stops at the first stage with a failed acceptance line, every failing line counted (cumulative like `--stages`) |
+| `--rate-auth-burst=N` / `--rate-auth-rps=N` | the `RATE_AUTH_BURST` / `RATE_AUTH_RPS` the server runs with, so the pacer matches it |
+| `--rate-ws-burst=N` / `--rate-ws-rps=N` | the `RATE_WS_BURST` / `RATE_WS_RPS` the server runs with |
+| `--connect-rate=N` | WS upgrades per second, one second of burst, `0` = unpaced |
+| `--stagger-ms=N` | delay between match starts while building a stage (default 50) |
+| `--server-env=K=V` | environment for the spawned server, repeatable (`MAX_CONN_PER_IP=2000`) |
+| `--server-rss-limit-mb=N` | abort the run when the server's RSS passes this (default 0 = off) |
+| `--driver-rss-limit-mb=N` | abort the run when the driver's own RSS passes this (default 0 = off) |
+| `--create-limit-s=N` | fail a stage whose creation takes longer than this (default 300) |
+| `--criteria=design\|load` | acceptance lines: perf design 2.5, or the load card's failing list (default `design`) |
 | `--finish-after=K` | end a stage once K more matches have finished |
 | `--match-timeout=S` | flag a started match still running after S seconds |
 | `--seed=N` | lobby name seed, so runs are repeatable |
@@ -160,16 +188,36 @@ a capacity number and the summary never counts it as one. Above 10 matches the
 connection cap is expected to fire first; a higher stage needs a second source
 IP or a raised guard, not a driver trick.
 
+A capacity run raises the caps instead of dodging them: pass the same values as
+`--server-env` (the server it spawns) and as `--rate-*` (the pacer), and pass
+`MAX_CONN_PER_IP` / `MAX_LOBBIES` as `--server-env` so the guard the driver
+records is the guard the server enforces. The pacer then runs at 95 % of the
+stated bucket. When only a rate flag is given, the driver sets the matching
+`--server-env` itself; when both are given they must be equal.
+
+```bash
+node tests/load/ramp.mjs --matches=1000 --seats=4 --warm=30 --hold=120 \
+  --criteria=load --connect-rate=40 --stagger-ms=10 \
+  --server-rss-limit-mb=3072 --driver-rss-limit-mb=3072 \
+  --server-env MAX_CONN_PER_IP=2000 --server-env MAX_LOBBIES=1200 \
+  --rate-auth-burst=1200 --rate-auth-rps=500 \
+  --rate-ws-burst=4000 --rate-ws-rps=2000 \
+  --json=docs/handoffs/perf/load-2026-11-29-1000-a.jsonl
+```
+
 ## What it prints
 
 Per stage: a table row labelled by the matches that actually ran (`10x4 (20
 asked)` when a guard stopped the build), matches × seats, RSS high-water and
-idle, CPU % of one core (avg/peak), peak frames/s, frames and MB per *live*
-client, the largest inter-frame gap inside the stage, matches finished,
-disconnects, guard refusals, guards, and a verdict. Then a `[Metrics]` row per
-stage (pooled windows, tick/bot-turn µs, loop-lag ms p50/p99(le)/max, send
-statuses, max buffered, stall WARNs) and the `kinds` counters. Then the seven
-acceptance lines per stage, `first limit:` and `ceiling:`.
+idle, driver RSS peak, CPU % of one core (avg/peak), create seconds, peak
+frames/s, frames and MB per *live* client, the largest inter-frame gap inside
+the stage, matches finished, disconnects, guard refusals, guards, and a verdict.
+Then a create-phase row (build seconds, longest single build and its p50/p99,
+the driver's longest sample gap, RSS at the end of the build, the `[Metrics]`
+windows inside the build). Then a `[Metrics]` row per hold (pooled windows,
+tick/bot-turn µs, loop-lag ms p50/p99(le)/max, send statuses, max buffered,
+stall WARNs) and the `kinds` counters. Then the acceptance lines per stage,
+`first limit:` with the mechanism the summary shows, and `ceiling:`.
 
 Every counter in a stage row is a difference between the value at that stage's
 start and at its end, so stage 2 never includes stage 1 traffic. `--report`
@@ -197,8 +245,16 @@ with `--trace` `frame` / `trace`.
 - A match that never finishes inside `--hold` is not a failure: the acceptance
   sample only needs the hold to be steady. Use `--finish-after` when the point
   of the run is a completed match.
-- A stage row covers everything the stage did (build, warm, hold); the
+- A stage row covers everything the stage did (build, warm, hold); the stage
+  table's CPU and frames/s are the hold, the create table is the build, and the
   `[Metrics]` block covers only the hold.
+- `--server-rss-limit-mb` aborts the run (`server_rss_limit`) before the host
+  swaps; `--driver-rss-limit-mb` does the same for the driver, which holds one
+  TLS socket and one match state per match. An abort is a harness failure: the
+  scratch folder and the server log are kept.
+- `max_buffered` is the high-water of the send buffer in the `sends` histogram;
+  a `backpressure` count means a broadcast was buffered instead of written, a
+  `dropped` count means it was discarded.
 - `cannot_draw` is the one server refusal the driver expects: the host acted on
   a state frame the server had already moved past, and the next frame or the
   AFK timer settles the turn. It is counted as `action_refusals` (record type

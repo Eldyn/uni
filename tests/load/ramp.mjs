@@ -44,6 +44,18 @@ const USAGE = `usage: node tests/load/ramp.mjs [options]
   --report=FILE      render the markdown report from JSONL file(s), no run
   --dry-run          print the plan and the paced guest schedule, connect nothing
   --stages=A,B,C     ramp stages; each adds matches and keeps the old ones
+  --stage-matches=A,B  ramp stages that stop at the first failing stage
+  --rate-auth-burst=N  RATE_AUTH_BURST the server runs with (default 10)
+  --rate-auth-rps=N    RATE_AUTH_RPS the server runs with (default 0.5)
+  --rate-ws-burst=N    RATE_WS_BURST the server runs with (default 30)
+  --rate-ws-rps=N      RATE_WS_RPS the server runs with (default 15)
+  --connect-rate=N   WS upgrades per second, burst one second (0 = unpaced)
+  --stagger-ms=N     delay between match starts while building a stage (default 50)
+  --server-env=K=V   environment for the spawned server, repeatable
+  --server-rss-limit-mb=N  abort when the server RSS passes this (default 0 = off)
+  --driver-rss-limit-mb=N  abort when the driver RSS passes this (default 0 = off)
+  --create-limit-s=N fail a stage whose creation takes longer than this (default 300)
+  --criteria=design|load  acceptance lines: design 2.5 or the load card (default design)
   --base-url=URL     drive an already running server (no spawn)
   --pid=N            sample this server PID instead of the spawned one
   --match-timeout=S  flag a started match still running after this long (default 600)
@@ -58,6 +70,7 @@ const EXIT = { ok: 0, driverError: 1, guardStopped: 2, harnessFailure: 3 };
 function parseArgs(argv) {
     const flags = {
         stages: [],
+        stageMatches: [],
         matches: 1,
         seats: 4,
         warm: 20,
@@ -66,6 +79,13 @@ function parseArgs(argv) {
         finishAfter: 0,
         matchTimeout: 600,
         startDelay: 0,
+        connectRate: 0,
+        staggerMs: 50,
+        serverEnv: {},
+        serverRssLimitMb: 0,
+        driverRssLimitMb: 0,
+        createLimitS: 300,
+        criteria: "design",
     };
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
@@ -115,6 +135,50 @@ function parseArgs(argv) {
             case "stages":
                 flags.stages = value.split(",").map(Number).filter((n) => n > 0);
                 break;
+            case "stage-matches":
+                flags.stageMatches = value.split(",").map(Number).filter((n) => n > 0);
+                break;
+            case "rate-auth-burst":
+                flags.rateAuthBurst = Number(value);
+                break;
+            case "rate-auth-rps":
+                flags.rateAuthRps = Number(value);
+                break;
+            case "rate-ws-burst":
+                flags.rateWsBurst = Number(value);
+                break;
+            case "rate-ws-rps":
+                flags.rateWsRps = Number(value);
+                break;
+            case "connect-rate":
+                flags.connectRate = Number(value);
+                break;
+            case "stagger-ms":
+                flags.staggerMs = Number(value);
+                break;
+            case "server-env": {
+                const split = value.indexOf("=");
+                if (split <= 0) throw new Error(`--server-env needs KEY=VALUE, got ${value}`);
+                const key = value.slice(0, split);
+                if (!/^[A-Z][A-Z0-9_]*$/.test(key)) throw new Error(`--server-env key ${key} is not an env name`);
+                flags.serverEnv[key] = value.slice(split + 1);
+                break;
+            }
+            case "server-rss-limit-mb":
+                flags.serverRssLimitMb = Number(value);
+                break;
+            case "driver-rss-limit-mb":
+                flags.driverRssLimitMb = Number(value);
+                break;
+            case "create-limit-s":
+                flags.createLimitS = Number(value);
+                break;
+            case "criteria":
+                if (value !== "design" && value !== "load") {
+                    throw new Error("--criteria must be design or load");
+                }
+                flags.criteria = value;
+                break;
             case "base-url":
                 flags.baseUrl = value;
                 break;
@@ -143,6 +207,31 @@ function parseArgs(argv) {
     if (flags.stages.length > 0) {
         flags.stages = [...new Set(flags.stages)].sort((a, b) => a - b);
     }
+    if (flags.stageMatches.length > 0) {
+        if (flags.stages.length > 0) {
+            throw new Error("--stages and --stage-matches are two ramps; pick one");
+        }
+        flags.stageMatches = [...new Set(flags.stageMatches)].sort((a, b) => a - b);
+    }
+    for (const name of ["rateAuthBurst", "rateAuthRps", "rateWsBurst", "rateWsRps"]) {
+        if (flags[name] !== undefined && !(Number.isFinite(flags[name]) && flags[name] > 0)) {
+            throw new Error(`--${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)} must be a positive number`);
+        }
+    }
+    for (const name of ["connectRate", "staggerMs", "serverRssLimitMb", "driverRssLimitMb", "createLimitS"]) {
+        if (!Number.isFinite(flags[name]) || flags[name] < 0) {
+            throw new Error(`--${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)} must be zero or positive`);
+        }
+    }
+    // The scratch folder owns these: a flag that moves them would break the
+    // isolation from the owner's server (port, DB, certs, .env).
+    for (const key of Object.keys(flags.serverEnv)) {
+        if (["PORT", "DB_PATH", "SSL_CERT_PATH", "SSL_KEY_PATH", "FRONTEND_PATH", "UNI_MODS_DIR", "UNI_AVATAR_CATALOGUE", "UNI_TICK_METRICS"].includes(key)) {
+            throw new Error(`--server-env ${key} is set by the driver, not by a flag`);
+        }
+    }
+    // The driver reports tick percentiles from this flag or nothing.
+    if (flags.stageMatches.length > 0) flags.stopOnStageFail = true;
     return flags;
 }
 
@@ -157,15 +246,69 @@ const GUARDS = {
     wsRps: 15, // RATE_WS_RPS
     maxConnPerIp: Number(process.env.MAX_CONN_PER_IP ?? 10), // MAX_CONN_PER_IP
     maxLobbies: Number(process.env.MAX_LOBBIES ?? 200), // MAX_LOBBIES
+    rateExplicit: false, // a rate flag stated the bucket, so a 429 is a mismatch
 };
 
 // Stay under the server's buckets: the same IP shares them across sockets.
-// The auth bucket keeps one token of margin, so a slow test clock cannot make
-// the driver and the server disagree at the boundary.
-const PACED_AUTH_RPS = GUARDS.authRps;
-const PACED_AUTH_BURST = GUARDS.authBurst - 1;
-const PACED_WS_RPS = GUARDS.wsRps - 1;
-const PACED_WS_BURST = GUARDS.wsBurst - 2;
+// The pacer keeps 5 % of margin, so a slow test clock cannot make the driver
+// and the server disagree at the boundary; a 429 then means the flags and the
+// server disagree, not that the pacer clipped a bucket.
+const PACER_MARGIN = 0.95;
+const PACED = { authBurst: 9, authRps: 0.5, wsBurst: 28, wsRps: 14 };
+
+/**
+ * Applies the bucket and cap flags, then re-derives the pacer. The caps the
+ * driver only reads (`MAX_CONN_PER_IP`, `MAX_LOBBIES`) come from `--server-env`
+ * when the driver spawns the server, else from this process's environment.
+ */
+function applyGuardFlags(flags) {
+    // A rate flag describes the server the driver talks to. When both are
+    // given they must agree, and when the driver spawns that server the flag
+    // also sets its environment: a pacer cannot describe a bucket the server
+    // does not have.
+    const align = (flag, key, value) => {
+        const env = flags.serverEnv;
+        if (value === undefined) return;
+        if (env[key] !== undefined && Number(env[key]) !== Number(value)) {
+            throw new Error(`${key}=${env[key]} in --server-env but ${flag}=${value}: they must match`);
+        }
+        env[key] = String(value);
+    };
+    align("--rate-auth-burst", "RATE_AUTH_BURST", flags.rateAuthBurst);
+    align("--rate-auth-rps", "RATE_AUTH_RPS", flags.rateAuthRps);
+    align("--rate-ws-burst", "RATE_WS_BURST", flags.rateWsBurst);
+    align("--rate-ws-rps", "RATE_WS_RPS", flags.rateWsRps);
+    if (flags.rateAuthBurst !== undefined) {
+        GUARDS.authBurst = flags.rateAuthBurst;
+        GUARDS.rateExplicit = true;
+    }
+    if (flags.rateAuthRps !== undefined) {
+        GUARDS.authRps = flags.rateAuthRps;
+        GUARDS.rateExplicit = true;
+    }
+    if (flags.rateWsBurst !== undefined) {
+        GUARDS.wsBurst = flags.rateWsBurst;
+        GUARDS.rateExplicit = true;
+    }
+    if (flags.rateWsRps !== undefined) {
+        GUARDS.wsRps = flags.rateWsRps;
+        GUARDS.rateExplicit = true;
+    }
+    const env = flags.serverEnv ?? {};
+    const cap = (key, fallback) => {
+        const raw = env[key] ?? process.env[key];
+        const number = raw === undefined ? fallback : Number(raw);
+        if (!Number.isFinite(number) || number <= 0) throw new Error(`${key}=${raw} is not a positive number`);
+        return number;
+    };
+    GUARDS.maxConnPerIp = cap("MAX_CONN_PER_IP", GUARDS.maxConnPerIp);
+    GUARDS.maxLobbies = cap("MAX_LOBBIES", GUARDS.maxLobbies);
+    PACED.authBurst = Math.max(1, Math.floor(GUARDS.authBurst * PACER_MARGIN));
+    PACED.authRps = Math.max(0.01, GUARDS.authRps * PACER_MARGIN);
+    PACED.wsBurst = Math.max(1, Math.floor(GUARDS.wsBurst * PACER_MARGIN));
+    PACED.wsRps = Math.max(0.01, GUARDS.wsRps * PACER_MARGIN);
+    return GUARDS;
+}
 
 // The lobby's seat count is not in LobbyUpdateSettingsPayload (contract/
 // asyncapi.yaml) although the server reads it from that patch. The driver
@@ -600,6 +743,8 @@ async function startServer(flags) {
             LOG_LEVEL: process.env.LOG_LEVEL ?? "info",
             // Explicit, never inherited: the metric lines are the point here.
             UNI_TICK_METRICS: "1",
+            // The caps the card states, as the server reads them.
+            ...(flags.serverEnv ?? {}),
         };
         // stdbuf makes the server's stdout line-buffered, so the log is readable
         // while it runs; without it the C library blocks at 4 KB.
@@ -1079,6 +1224,7 @@ class MatchWorker {
         this.lastActAt = Number.NEGATIVE_INFINITY;
         this.respondedWindows = new Set();
         this.readiedForKey = -1;
+        this.buildMs = 0;
         this.dead = false;
         this.refused = false;
         this.matchStartedAt = 0;
@@ -1128,6 +1274,16 @@ class MatchWorker {
             `guard: ${kind} at match ${this.index + 1} (${this.run.active} active, ` +
                 `${this.flags.seats} seats) — ${detail}`,
         );
+        // The pacer runs 5 % under the stated bucket, so a bucket the flags
+        // describe cannot fire: the flags and the server disagree.
+        if (GUARDS.rateExplicit && (kind === "auth_bucket" || kind === "ws_action_bucket")) {
+            recordFailure(
+                this.run,
+                "rate_mismatch",
+                `${kind} fired although the rate flags state that bucket — the flags do not match the server: ${detail}`,
+                { abort: true },
+            );
+        }
     }
 
     fail(stage, detail) {
@@ -1200,6 +1356,7 @@ class MatchWorker {
     async connect() {
         for (let attempt = 0; attempt < 5; attempt++) {
             try {
+                if (this.run.connectBucket !== null) await this.run.connectBucket.take();
                 this.socket = await openSocket({
                     host: this.run.host,
                     port: this.run.port,
@@ -1538,8 +1695,12 @@ function failureSummary(run) {
 }
 
 function newRun(flags, url, port, host, insecure) {
-    const authBucket = new TokenBucket(PACED_AUTH_BURST, PACED_AUTH_RPS);
-    const wsBucket = new TokenBucket(PACED_WS_BURST, PACED_WS_RPS);
+    const authBucket = new TokenBucket(PACED.authBurst, PACED.authRps);
+    const wsBucket = new TokenBucket(PACED.wsBurst, PACED.wsRps);
+    // One second of connections free, then the stated rate: 1000 upgrades must
+    // not arrive as one burst and hide the server's accept behaviour.
+    const connectBucket =
+        flags.connectRate > 0 ? new TokenBucket(flags.connectRate, flags.connectRate) : null;
     return {
         url,
         port,
@@ -1566,6 +1727,7 @@ function newRun(flags, url, port, host, insecure) {
         stageIndex: 0,
         authBucket,
         wsBucket,
+        connectBucket,
     };
 }
 
@@ -1611,12 +1773,12 @@ function authSchedule(count) {
     // Token bucket burst 9, refill 0.5/s: the first 9 guests are free, then one
     // every 2 s, one token under the server's 10.
     const schedule = [];
-    let tokens = PACED_AUTH_BURST;
+    let tokens = PACED.authBurst;
     let clockMs = 0;
     for (let i = 0; i < count; i++) {
         if (tokens < 1) {
-            clockMs += (1 / PACED_AUTH_RPS) * 1000;
-            tokens = Math.min(PACED_AUTH_BURST, tokens + 1);
+            clockMs += (1 / PACED.authRps) * 1000;
+            tokens = Math.min(PACED.authBurst, tokens + 1);
         }
         tokens -= 1;
         schedule.push({ match: i + 1, at_ms: Math.round(clockMs) });
@@ -1625,7 +1787,7 @@ function authSchedule(count) {
 }
 
 function printDryRun(flags) {
-    const stages = flags.stages.length > 0 ? flags.stages : [flags.matches];
+    const stages = flags.stageMatches.length > 0 ? flags.stageMatches : flags.stages.length > 0 ? flags.stages : [flags.matches];
     const actsPerMatch = 6; // create, update_settings, toggle_ready, start, client_ready, ...
     const out = [];
     out.push(
@@ -1637,14 +1799,29 @@ function printDryRun(flags) {
             `ws burst=${GUARDS.wsBurst} refill=${GUARDS.wsRps}/s`,
     );
     out.push(
-        `pacing: auth burst ${PACED_AUTH_BURST} then 1 per ${round1(1 / PACED_AUTH_RPS)}s; ` +
-            `ws actions ${PACED_WS_RPS}/s burst ${PACED_WS_BURST} shared by all sockets`,
+        `pacing: auth burst ${PACED.authBurst} then ` +
+            (PACED.authRps >= 1 ? `${round1(PACED.authRps)}/s` : `1 per ${round1(1 / PACED.authRps)}s`) +
+            `; ws actions ${PACED.wsRps}/s burst ${PACED.wsBurst} shared by all sockets`,
     );
     out.push(
         `guards expected: one socket per match from one IP, so matches 1..${GUARDS.maxConnPerIp} pass and ` +
             `match ${GUARDS.maxConnPerIp + 1} is refused by MAX_CONN_PER_IP; ` +
-            `stages above ${GUARDS.maxConnPerIp} need a second source IP or a higher guard`,
+            `stages above ${GUARDS.maxConnPerIp} need a second source IP or a higher guard; ` +
+            `${flags.serverEnv.MAX_CONN_PER_IP === undefined ? "the spawned server keeps its own default" : `spawned MAX_CONN_PER_IP=${flags.serverEnv.MAX_CONN_PER_IP}`}`,
     );
+    out.push(
+        `build: ${flags.connectRate > 0 ? `${flags.connectRate} WS upgrades/s` : "WS upgrades unpaced"}, ` +
+            `one match start every ${flags.staggerMs} ms; ` +
+            `${flags.stopOnStageFail === true ? "stop at the first failing stage" : "run every stage"}`,
+    );
+    out.push(
+        `server env: ${Object.entries(flags.serverEnv).map(([key, value]) => `${key}=${value}`).join(" ") || "(none)"}`,
+    );
+    out.push(
+        `abort: server RSS > ${flags.serverRssLimitMb || "off"} MB, driver RSS > ${flags.driverRssLimitMb || "off"} MB, ` +
+            `create > ${flags.createLimitS} s`,
+    );
+    out.push(`criteria: ${flags.criteria}`);
     out.push(
         `server work per stage: bots only except one host socket per match; ` +
             `~${actsPerMatch} paced lobby actions per (re)start per match`,
@@ -1662,7 +1839,12 @@ function printDryRun(flags) {
             else buckets.push({ second, matches: [item.match] });
         }
         out.push(`  stage ${stage} matches:`);
-        for (const bucket of buckets) out.push(`    t=${bucket.second}s  match ${bucket.matches.join(",")}`);
+        for (const bucket of buckets) {
+            const list = bucket.matches;
+            const label =
+                list.length > 6 ? `${list[0]}..${list.at(-1)} (${list.length})` : list.join(",");
+            out.push(`    t=${bucket.second}s  match ${label}`);
+        }
     }
     out.push("");
     out.push("per-sample record: at_ms, rss_kb, rss_mb, hwm, cpu_pct, cpu_ticks, frames/s, bytes/s, max_gap_ms, clients, matches, stage_index, phase");
@@ -1684,11 +1866,15 @@ async function runStage({ flags, run, rec, server, requested, stageIndex }) {
     const disconnectsAtStart = run.disconnects;
     const refusedAtStart = run.guardRefused;
     const actionRefusalsAtStart = run.actionRefusals;
+    const buildStartWall = new Date();
     const buildStart = now();
     const phase = { name: "build", warmUntil: Number.POSITIVE_INFINITY, holdFrom: 0 };
     let holdStartWall = new Date();
+    let warmStartWall = new Date();
     let achieved = 0;
     let buildSeconds = 0;
+    let createMaxSampleGapMs = 0;
+    let lastSampleAt = buildStart;
 
     let previous = readProcSample(server.pid);
     let previousAt = now();
@@ -1706,6 +1892,34 @@ async function runStage({ flags, run, rec, server, requested, stageIndex }) {
                 abort: true,
             });
             return;
+        }
+        // The create phase is where a mod scan or a lobby start blocks the
+        // host; its longest sample gap is reported apart from the hold.
+        const sampleGap = at - lastSampleAt;
+        lastSampleAt = at;
+        if (phase.name === "build" && sampleGap > createMaxSampleGapMs) createMaxSampleGapMs = sampleGap;
+        const driverRssMb = round1(process.memoryUsage().rss / 1048576);
+        if (
+            flags.serverRssLimitMb > 0 &&
+            proc.rssKb !== null &&
+            proc.rssKb / 1024 > flags.serverRssLimitMb
+        ) {
+            recordFailure(
+                run,
+                "server_rss_limit",
+                `server RSS ${round1(proc.rssKb / 1024)} MB passed --server-rss-limit-mb=${flags.serverRssLimitMb} ` +
+                    `at stage ${stageTag} (${Math.round(at - buildStart)} ms in)`,
+                { abort: true },
+            );
+        }
+        if (flags.driverRssLimitMb > 0 && driverRssMb > flags.driverRssLimitMb) {
+            recordFailure(
+                run,
+                "driver_rss_limit",
+                `driver RSS ${driverRssMb} MB passed --driver-rss-limit-mb=${flags.driverRssLimitMb} ` +
+                    `at stage ${stageTag} (${Math.round(at - buildStart)} ms in)`,
+                { abort: true },
+            );
         }
         let cpuPct = 0;
         if (previous !== null && dtS > 0) cpuPct = ((proc.cpuTicks - previous.cpuTicks) / CLK_TCK / dtS) * 100;
@@ -1732,6 +1946,7 @@ async function runStage({ flags, run, rec, server, requested, stageIndex }) {
             rss_mb: proc.rssKb === null ? null : round1(proc.rssKb / 1024),
             hwm_kb: proc.hwmKb,
             hwm_mb: proc.hwmKb === null ? null : round1(proc.hwmKb / 1024),
+            driver_rss_mb: driverRssMb,
             cpu_pct: round1(cpuPct),
             cpu_ticks: proc.cpuTicks,
             threads: proc.threads,
@@ -1753,21 +1968,34 @@ async function runStage({ flags, run, rec, server, requested, stageIndex }) {
     sample();
     try {
         while (run.workers.length < requested && !run.fatal) {
+            if ((now() - buildStart) / 1000 > flags.createLimitS) {
+                recordFailure(
+                    run,
+                    "create_timeout",
+                    `stage ${stageTag} built ${run.workers.length} of ${requested} matches in ` +
+                        `>${flags.createLimitS} s (--create-limit-s)`,
+                    { abort: true },
+                );
+                break;
+            }
             const index = run.workers.length;
             const worker = new MatchWorker({ index, flags, run, rec });
             run.workers.push(worker);
+            const buildStartedAt = now();
             try {
                 await worker.build();
             } catch (error) {
                 worker.fail("build", String(error.message ?? error));
                 worker.dead = true;
+            } finally {
+                worker.buildMs = now() - buildStartedAt;
             }
             if (!worker.dead) run.active += 1;
             if (run.guards.some((guard) => guard.kind === "max_conn_per_ip" && guard.stage_index === stageIndex)) {
                 break;
             }
             if (run.fatal) break;
-            await sleep(50);
+            await sleep(flags.staggerMs);
         }
 
         const liveAtStart = liveWorkers(run).length;
@@ -1787,6 +2015,7 @@ async function runStage({ flags, run, rec, server, requested, stageIndex }) {
         phase.name = "warm";
         phase.warmUntil = now() + flags.warm * 1000;
         phase.holdFrom = phase.warmUntil;
+        warmStartWall = new Date();
         holdStartWall = new Date(Date.now() + flags.warm * 1000);
         const holdUntil = phase.warmUntil + flags.hold * 1000;
         const finishTarget = flags.finishAfter > 0 ? run.finished + flags.finishAfter : 0;
@@ -1821,8 +2050,16 @@ async function runStage({ flags, run, rec, server, requested, stageIndex }) {
     }
     sample();
 
+    const metricsCreate = readStageMetrics(server.logPath ?? null, buildStartWall, warmStartWall);
     const metrics = readStageMetrics(server.logPath ?? null, holdStartWall, new Date());
     const endCounters = countersOf(run.workers);
+    const createEndSample = run.samples.filter((sample) => sample.stage_index === stageIndex).at(-1) ?? null;
+    const buildTimes = run.workers
+        .filter((worker) => worker.buildMs > 0)
+        .map((worker) => Math.round(worker.buildMs))
+        .sort((a, b) => a - b);
+    const buildQuantile = (percent) =>
+        buildTimes.length === 0 ? null : buildTimes[Math.min(buildTimes.length - 1, Math.floor((percent / 100) * buildTimes.length))];
     const summary = summariseStage({
         flags,
         run,
@@ -1831,6 +2068,14 @@ async function runStage({ flags, run, rec, server, requested, stageIndex }) {
         requested,
         achieved,
         metrics,
+        metricsCreate,
+        createMaxSampleGapMs,
+        createRssMb: createEndSample?.hwm_mb ?? null,
+        buildLatency: {
+            longest_ms: buildTimes.length === 0 ? null : buildTimes.at(-1),
+            p50_ms: buildQuantile(50),
+            p99_ms: buildQuantile(99),
+        },
         startCounters,
         endCounters,
         stallsAtStart,
@@ -1854,6 +2099,10 @@ function summariseStage({
     requested,
     achieved,
     metrics,
+    metricsCreate,
+    createMaxSampleGapMs,
+    createRssMb,
+    buildLatency,
     startCounters,
     endCounters,
     stallsAtStart,
@@ -1951,6 +2200,32 @@ function summariseStage({
         lag_max_ms: metrics.lag?.max ?? null,
         stall_warn: metrics.stall_warn,
         window_from_wall: holdFromWall.toISOString(),
+        criteria: flags.criteria,
+        limits: { server_rss_mb: flags.serverRssLimitMb, create_s: flags.createLimitS },
+        driver_rss_mb_peak: samples.length === 0 ? 0 : Math.max(...samples.map((s) => s.driver_rss_mb ?? 0)),
+        create: {
+            seconds: round1(buildS),
+            requested_matches: requested,
+            built_matches: matches,
+            longest_sample_gap_ms: Math.round(createMaxSampleGapMs),
+            longest_build_ms: buildLatency?.longest_ms ?? null,
+            build_p50_ms: buildLatency?.p50_ms ?? null,
+            build_p99_ms: buildLatency?.p99_ms ?? null,
+            rss_mb_high_water: createRssMb,
+            metrics: metricsCreate,
+            available: metricsCreate.available === true,
+            windows: metricsCreate.windows,
+            tick_p50_us: metricsCreate.tick?.p50 ?? null,
+            tick_p99_us: metricsCreate.tick?.p99 ?? null,
+            tick_p99_bound_us: metricsCreate.tick?.p99_bound ?? null,
+            tick_max_us: metricsCreate.tick?.max ?? null,
+            lag_p99_ms: metricsCreate.lag?.p99 ?? null,
+            lag_p99_bound_ms: metricsCreate.lag?.p99_bound ?? null,
+            lag_max_ms: metricsCreate.lag?.max ?? null,
+            sends_dropped: metricsCreate.sends?.dropped ?? null,
+            sends_backpressure: metricsCreate.sends?.backpressure ?? null,
+            stall_warn: metricsCreate.stall_warn ?? 0,
+        },
     };
     summary.acceptance = acceptanceOf(summary);
     summary.verdict = verdictOf(summary);
@@ -1968,10 +2243,24 @@ const ACCEPTANCE = [
     { metric: "CPU peak", line: "CPU < 50 % of one core", threshold: "< 50 %" },
 ];
 
+// The load card's failing list: RSS is a host guard, not a per-process budget,
+// and CPU is reported but does not fail a stage on its own.
+const LOAD_ACCEPTANCE = [
+    { metric: "stall WARN", line: "0 stall WARN", threshold: "== 0" },
+    { metric: "dropped sends", line: "0 dropped or backpressured", threshold: "== 0" },
+    { metric: "disconnects", line: "0 disconnects", threshold: "== 0" },
+    { metric: "tick p99", line: "tick p99 < 10 ms", threshold: "< 10 ms" },
+    { metric: "bot-turn p99", line: "bot-turn p99 < 10 ms", threshold: "< 10 ms" },
+    { metric: "loop lag p99", line: "lag p99 < 20 ms", threshold: "< 20 ms" },
+    { metric: "server RSS", line: "server RSS under the abort limit", threshold: "<= limit" },
+    { metric: "create phase", line: "create inside the limit", threshold: "<= limit" },
+];
+
 /**
- * One row per acceptance line of design 2.5. A line whose input the server did
- * not export is `n/a`, never a guess; a guard-stopped stage is `n/a` for the
- * whole verdict because it did not run the plan it was asked for.
+ * One row per acceptance line. A line whose input the server did not export is
+ * `n/a`, never a guess; a guard-stopped stage is `n/a` for the whole verdict
+ * because it did not run the plan it was asked for. `--criteria=load` swaps in
+ * the load card's failing list.
  */
 function acceptanceOf(summary) {
     const metrics = summary.metrics ?? {};
@@ -1981,18 +2270,31 @@ function acceptanceOf(summary) {
     const rssBudget = idle === null ? null : idle + 32;
     const tickBound = summary.tick_p99_bound_us ?? null;
     const lagBound = summary.lag_p99_bound_ms ?? null;
+    const botBound = summary.bot_turn_p99_bound_us ?? null;
+    const create = summary.create ?? null;
+    const rssLimit = summary.limits?.server_rss_mb ?? 0;
+    const createLimit = summary.limits?.create_s ?? 0;
+    const load = (summary.criteria ?? "design") === "load";
     const value = (name) => {
         switch (name) {
             case "0 stall WARN":
                 return measurable ? `${summary.stall_warn} stall WARN` : "n/a (no [Metrics] window)";
             case "0 dropped":
                 return sends === null ? "n/a (no send counters)" : `dropped=${sends.dropped}, backpressure=${sends.backpressure}`;
+            case "0 dropped or backpressured":
+                return sends === null
+                    ? "n/a (no send counters)"
+                    : `dropped=${sends.dropped}, backpressure=${sends.backpressure}, max_buffered=${sends.max_buffered}`;
             case "0 disconnects":
                 return `${summary.disconnects} disconnects, ${summary.guard_refused} guard refusals`;
             case "tick p99 < 10 ms":
                 return tickBound === null
                     ? "n/a (no [Metrics] window)"
-                    : `${summary.tick_p99_us} µs estimate, le${tickBound} µs bound`;
+                    : `${summary.tick_p99_us} µs estimate, le${tickBound} µs bound, max ${summary.tick_max_us}`;
+            case "bot-turn p99 < 10 ms":
+                return botBound === null
+                    ? "n/a (no bot-turn window)"
+                    : `${summary.bot_turn_p99_us} µs estimate, le${botBound} µs bound, max ${summary.bot_turn_max_us}`;
             case "lag p99 < 20 ms":
                 return lagBound === null
                     ? "n/a (no [Metrics] window)"
@@ -2001,6 +2303,16 @@ function acceptanceOf(summary) {
                 return rssBudget === null
                     ? `${summary.rss_mb_peak} MB peak, idle unknown`
                     : `${summary.rss_mb_peak} MB peak vs ${round1(rssBudget)} MB budget (idle ${idle})`;
+            case "server RSS under the abort limit":
+                return rssLimit <= 0
+                    ? `${summary.rss_mb_peak} MB peak, no limit set`
+                    : `${summary.rss_mb_peak} MB peak vs ${rssLimit} MB limit`;
+            case "create inside the limit":
+                return create === null
+                    ? "n/a (no create phase recorded)"
+                    : `${create.seconds} s for ${create.built_matches}x${summary.seats}, longest single build ` +
+                          `${create.longest_build_ms ?? "?"} ms (p50 ${create.build_p50_ms ?? "?"} / ` +
+                          `p99 ${create.build_p99_ms ?? "?"} ms)`;
             case "CPU < 50 % of one core":
                 return `${summary.cpu_pct_avg} % avg, ${summary.cpu_pct_peak} % peak`;
             default:
@@ -2013,26 +2325,41 @@ function acceptanceOf(summary) {
                 return measurable ? (summary.stall_warn ?? 0) === 0 : null;
             case "0 dropped":
                 return sends === null ? null : sends.dropped === 0;
+            case "0 dropped or backpressured":
+                return sends === null ? null : sends.dropped === 0 && sends.backpressure === 0;
             case "0 disconnects":
                 return (summary.disconnects ?? 0) === 0;
             case "tick p99 < 10 ms":
                 return tickBound === null ? null : tickBound <= 10000;
+            case "bot-turn p99 < 10 ms":
+                return botBound === null ? null : botBound <= 10000;
             case "lag p99 < 20 ms":
                 return lagBound === null ? null : lagBound <= 20;
             case "RSS <= idle + 32 MB":
                 return rssBudget === null ? null : summary.rss_mb_peak <= rssBudget;
+            case "server RSS under the abort limit":
+                return rssLimit <= 0 ? null : summary.rss_mb_peak <= rssLimit;
+            case "create inside the limit":
+                return create === null || createLimit <= 0 ? null : create.seconds <= createLimit;
             case "CPU < 50 % of one core":
                 return (summary.cpu_pct_peak ?? 0) < 50;
             default:
                 return null;
         }
     };
-    return ACCEPTANCE.map(({ metric, line, threshold }) => {
+    const rows = load ? LOAD_ACCEPTANCE : ACCEPTANCE;
+    return rows.map(({ metric, line, threshold }) => {
         const pass = passed(line);
+        const limit =
+            line === "server RSS under the abort limit"
+                ? `<= ${rssLimit} MB`
+                : line === "create inside the limit"
+                  ? `<= ${createLimit} s`
+                  : threshold;
         return {
             metric,
             line,
-            threshold,
+            threshold: limit,
             value: value(line),
             pass,
             verdict: pass === null ? "n/a" : pass ? "PASS" : "FAIL",
@@ -2058,6 +2385,10 @@ function normaliseSummary(summary) {
     out.guard_refused = summary.guard_refused ?? 0;
     out.action_refusals = summary.action_refusals ?? 0;
     out.guards = summary.guards ?? {};
+    out.criteria = summary.criteria ?? "design";
+    out.limits = summary.limits ?? { server_rss_mb: 0, create_s: 0 };
+    out.create = summary.create ?? null;
+    out.driver_rss_mb_peak = summary.driver_rss_mb_peak ?? 0;
     out.metrics = summary.metrics ?? {
         available: false,
         windows: 0,
@@ -2097,19 +2428,48 @@ function stageLabelOf(summary) {
 function stageTable(summaries) {
     const lines = [];
     lines.push(
-        "| stage | matches x seats | RSS MB high-water (idle) | CPU % avg/peak | frames/s peak | frames/live client | MB/live client | max gap ms | finished | disconnects | guard refusals | guards | verdict |",
+        "| stage | matches x seats | RSS MB high-water (idle) | driver RSS MB peak | CPU % avg/peak | create s | frames/s peak | frames/live client | MB/live client | max gap ms | finished | disconnects | guard refusals | guards | verdict |",
     );
-    lines.push("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    lines.push("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     for (const summary of summaries) {
         const guards = Object.entries(summary.guards)
             .map(([kind, count]) => `${kind}×${count}`)
             .join(",");
         lines.push(
             `| ${summary.stage} | ${stageLabelOf(summary)} | ${summary.rss_mb_peak} (${summary.rss_mb_idle ?? "?"}) | ` +
-                `${summary.cpu_pct_avg}/${summary.cpu_pct_peak} | ${summary.frames_per_s_peak} | ` +
+                `${summary.driver_rss_mb_peak ?? "?"} | ` +
+                `${summary.cpu_pct_avg}/${summary.cpu_pct_peak} | ${summary.create?.seconds ?? summary.build_s ?? "?"} | ` +
+                `${summary.frames_per_s_peak} | ` +
                 `${summary.frames_per_live_client} | ${summary.mb_per_live_client} | ` +
                 `${summary.max_gap_ms} | ${summary.matches_finished} | ${summary.disconnects} | ` +
                 `${summary.guard_refused} | ${guards === "" ? "-" : guards} | ${summary.verdict} |`,
+        );
+    }
+    return lines;
+}
+
+/** The create phase on its own: a mod scan or a lobby start must not hide in
+ * the hold numbers, so its duration, its longest stall and its own windows are
+ * a separate table. */
+function createTable(summaries) {
+    const lines = [];
+    lines.push(
+        "| stage | matches built | create s | longest single build ms | build p50/p99 ms | driver sample gap ms | RSS MB at end of create | create tick p99(le) µs | create lag p99(le) ms | create dropped/bp | create stall WARN |",
+    );
+    lines.push("|---|---|---|---|---|---|---|---|---|---|---|");
+    for (const summary of summaries) {
+        const create = summary.create;
+        if (create === undefined || create === null) {
+            lines.push(`| ${summary.stage} | - | - | - | - | - | - | - | - | - | - |`);
+            continue;
+        }
+        lines.push(
+            `| ${summary.stage} | ${create.built_matches}/${create.requested_matches} | ${create.seconds} | ` +
+                `${create.longest_build_ms ?? "?"} | ${create.build_p50_ms ?? "?"}/${create.build_p99_ms ?? "?"} | ` +
+                `${create.longest_sample_gap_ms} | ${create.rss_mb_high_water ?? "?"} | ` +
+                `${create.tick_p99_us ?? "n/a"}${create.tick_p99_bound_us === null ? "" : `(le${create.tick_p99_bound_us})`} | ` +
+                `${create.lag_p99_ms ?? "n/a"}${create.lag_p99_bound_ms === null ? "" : `(le${create.lag_p99_bound_ms})`} | ` +
+                `${create.sends_dropped ?? "n/a"}/${create.sends_backpressure ?? "n/a"} | ${create.stall_warn} |`,
         );
     }
     return lines;
@@ -2143,6 +2503,7 @@ function metricsTable(summaries) {
     }
     lines.push(
         `[Metrics] windows: ${withWindows[0].metrics.window_s} s each, pooled over each stage's hold; ` +
+            `the create phase has its own table; ` +
             `tick/bot edges µs [${TICK_EDGES_US.join(",")}], lag edges ms [${LAG_EDGES_MS.join(",")}]; ` +
             `p99(le) is the conservative bucket upper edge`,
     );
@@ -2188,13 +2549,48 @@ function acceptanceTable(summaries) {
     return lines;
 }
 
+/**
+ * Names the mechanism behind a failed line when the summary shows one: loop
+ * CPU, a DB worker stall, broadcast backpressure, memory or a socket. Anything
+ * the run cannot show stays unsaid rather than guessed.
+ */
+function mechanismOf(summary, failed) {
+    const sends = summary.metrics?.sends ?? null;
+    switch (failed.metric) {
+        case "tick p99":
+        case "bot-turn p99":
+        case "loop lag p99":
+            if ((summary.stall_warn ?? 0) > 0) return "DB worker stall (stall WARN in the same window)";
+            if (sends !== null && sends.backpressure > 0) return "broadcast backpressure on the hold sockets";
+            return (
+                `single engine loop: CPU ${summary.cpu_pct_avg} % avg / ${summary.cpu_pct_peak} % peak of one core, ` +
+                `tick max ${summary.tick_max_us} µs, bot-turn max ${summary.bot_turn_max_us} µs, ` +
+                `no single dominant tick — the loop's own iteration reached ${summary.lag_max_ms} ms`
+            );
+        case "server RSS":
+            return "server memory (RSS passed the abort limit)";
+        case "create phase":
+            return (
+                `creation cost per lobby: ${summary.create?.seconds} s for ` +
+                `${summary.create?.built_matches} matches, longest single build ` +
+                `${summary.create?.longest_build_ms} ms`
+            );
+        case "disconnects":
+            return "socket (a host socket closed after the upgrade)";
+        case "dropped sends":
+            return "broadcast buffer (a send was dropped or throttled)";
+        default:
+            return "mechanism not visible in the summary";
+    }
+}
+
 function firstLimitLine(summaries, guards) {
     for (const summary of summaries) {
         const failed = (summary.acceptance ?? []).find((row) => row.pass === false);
         if (failed !== undefined) {
             return (
                 `first limit: ${summary.stage} ${failed.metric} = ${failed.value} ` +
-                `(threshold ${failed.threshold})`
+                `(threshold ${failed.threshold}) — mechanism: ${mechanismOf(summary, failed)}`
             );
         }
     }
@@ -2225,16 +2621,54 @@ function ceilingLine(summaries) {
     return `ceiling: ${parts.join(" and ")}, every measurable acceptance line PASS`;
 }
 
+/**
+ * One row per stage with every field the load card asks for, both phases
+ * side by side. This is the table a handoff quotes.
+ */
+function phaseTable(summaries) {
+    const lines = [];
+    lines.push(
+        "| stage | matches | seats | create s | longest build ms | hold s | server RSS MB | driver RSS MB | CPU % avg/peak | conns | frames/s peak | wire MB/s peak | tick p50/p99 µs | bot p50/p99 µs | lag p99/max ms | sends ok/drop/bp | stall WARN | disconnects | finished | verdict |",
+    );
+    lines.push("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for (const summary of summaries) {
+        const metrics = summary.metrics ?? {};
+        const create = summary.create ?? {};
+        lines.push(
+            `| ${stageLabelOf(summary)} | ${summary.matches} | ${summary.seats ?? "?"} | ` +
+                `${create.seconds ?? summary.build_s ?? "?"} | ${create.longest_build_ms ?? "?"} | ` +
+                `${summary.hold_s ?? "?"} | ${summary.rss_mb_peak} | ${summary.driver_rss_mb_peak ?? "?"} | ` +
+                `${summary.cpu_pct_avg}/${summary.cpu_pct_peak} | ${summary.matches} | ${summary.frames_per_s_peak} | ` +
+                `${round2((summary.bytes_per_s_peak ?? 0) / 1048576)} | ` +
+                `${metrics.tick?.p50 ?? "n/a"}/${metrics.tick?.p99 ?? "n/a"} | ` +
+                `${metrics.bot_turn?.p50 ?? "n/a"}/${metrics.bot_turn?.p99 ?? "n/a"} | ` +
+                `${summary.lag_p99_ms ?? "n/a"}/${summary.lag_max_ms ?? "n/a"} | ` +
+                `${metrics.sends?.ok ?? 0}/${metrics.sends?.dropped ?? 0}/${metrics.sends?.backpressure ?? 0} | ` +
+                `${summary.stall_warn} | ${summary.disconnects} | ${summary.matches_finished} | ${summary.verdict} |`,
+        );
+    }
+    return lines;
+}
+
 function reportFromSummaries(summaries, guards) {
     const rows = summaries.map(normaliseSummary);
     const lines = [];
+    lines.push("Phases, per stage (create and hold side by side):");
+    lines.push("");
+    lines.push(...phaseTable(rows));
+    lines.push("");
     lines.push(...stageTable(rows));
+    lines.push("");
+    lines.push("Create phase, per stage (the build, before any warm-up):");
+    lines.push("");
+    lines.push(...createTable(rows));
     lines.push("");
     lines.push(...volumeTable(rows));
     lines.push("");
     lines.push(...metricsTable(rows));
     lines.push("");
-    lines.push("Acceptance, per stage (design 2.5):");
+    const criteria = rows[0]?.criteria === "load" ? "load card" : "design 2.5";
+    lines.push(`Acceptance, per stage (${criteria}):`);
     lines.push("");
     lines.push(...acceptanceTable(rows));
     lines.push("");
@@ -2316,7 +2750,15 @@ function printReport(files) {
     out.push("");
     out.push("## Stages");
     out.push("");
+    out.push(...phaseTable(summaries));
+    out.push("");
     out.push(...stageTable(summaries));
+    out.push("");
+    out.push("### Create phase");
+    out.push("");
+    out.push(...createTable(summaries));
+    out.push("");
+    out.push("### Hold phase");
     out.push("");
     out.push(...volumeTable(summaries));
     out.push("");
@@ -2419,6 +2861,7 @@ async function main() {
         process.stdout.write(`${USAGE}\n`);
         return EXIT.ok;
     }
+    applyGuardFlags(flags);
     if (flags.report !== undefined) {
         printReport(flags.report);
         return EXIT.ok;
@@ -2466,11 +2909,20 @@ async function main() {
         type: "config",
         seats: flags.seats,
         matches: flags.matches,
-        stages: flags.stages,
+        stages: flags.stageMatches.length > 0 ? flags.stageMatches : flags.stages,
+        stage_matches: flags.stageMatches,
+        stop_on_stage_fail: flags.stopOnStageFail === true,
+        criteria: flags.criteria,
         warm_s: flags.warm,
         hold_s: flags.hold,
         seed: flags.seed,
         guards: GUARDS,
+        connect_rate: flags.connectRate,
+        stagger_ms: flags.staggerMs,
+        server_env: flags.serverEnv,
+        server_rss_limit_mb: flags.serverRssLimitMb,
+        driver_rss_limit_mb: flags.driverRssLimitMb,
+        create_limit_s: flags.createLimitS,
         pid,
         url,
         node: process.version,
@@ -2480,9 +2932,10 @@ async function main() {
         metrics_env: "UNI_TICK_METRICS=1",
     });
 
-    const stages = flags.stages.length > 0 ? flags.stages : [flags.matches];
+    const stages = flags.stageMatches.length > 0 ? flags.stageMatches : flags.stages.length > 0 ? flags.stages : [flags.matches];
     const summaries = [];
     let abortedOnGuard = false;
+    let stoppedAtStage = null;
     let code = EXIT.ok;
 
     try {
@@ -2509,6 +2962,14 @@ async function main() {
                 abortedOnGuard = true;
                 break;
             }
+            const failedLine = (summary.acceptance ?? []).find((row) => row.pass === false);
+            if (flags.stopOnStageFail === true && failedLine !== undefined) {
+                stderrLine(
+                    `stopping the ramp at ${summary.stage}: ${failedLine.line} failed (${failedLine.value})`,
+                );
+                stoppedAtStage = summary.stage;
+                break;
+            }
         }
     } finally {
         const metric =
@@ -2523,16 +2984,26 @@ async function main() {
             guards: run.guards,
             guard_labels: [...new Set(run.guards.map((guard) => guard.kind))],
             aborted_on_guard: abortedOnGuard,
+            stopped_at_stage: stoppedAtStage,
+            connect_pacer:
+                run.connectBucket === null
+                    ? null
+                    : {
+                          capacity: flags.connectRate,
+                          rate: flags.connectRate,
+                          waits: run.connectBucket.waits,
+                          total_wait_ms: Math.round(run.connectBucket.totalWaitMs),
+                      },
             first_limit: run.guards.length === 0 ? null : run.guards[0].kind,
             auth_pacer: {
-                capacity: PACED_AUTH_BURST,
-                rate: PACED_AUTH_RPS,
+                capacity: PACED.authBurst,
+                rate: PACED.authRps,
                 waits: run.authBucket.waits,
                 total_wait_ms: Math.round(run.authBucket.totalWaitMs),
             },
             ws_pacer: {
-                capacity: PACED_WS_BURST,
-                rate: PACED_WS_RPS,
+                capacity: PACED.wsBurst,
+                rate: PACED.wsRps,
                 waits: run.wsBucket.waits,
                 total_wait_ms: Math.round(run.wsBucket.totalWaitMs),
             },
