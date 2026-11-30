@@ -1919,6 +1919,32 @@ TEST_CASE("decks: the catalog lists only lobby-visible settings with their decla
     CHECK(decl["label"] == "uni:setting.starting_cards.label");
 }
 
+TEST_CASE("decks: the catalog exports a setting description and omits an empty one") {
+    auto mods = ShippedMods();
+    REQUIRE(!mods.empty());
+    const auto first_decl = [](const json& catalog) -> const json* {
+        for (const json& deck : catalog["decks"]) {
+            if (deck["id"] == "classic") return &deck["setting_decls"][0];
+        }
+        return nullptr;
+    };
+
+    const json described = LobbyController::DeckCatalogJson(mods);
+    const json* with_text = first_decl(described);
+    REQUIRE(with_text != nullptr);
+    REQUIRE(with_text->contains("description"));
+    CHECK((*with_text)["description"].is_string());
+    CHECK(!(*with_text)["description"].get<std::string>().empty());
+
+    for (auto& mod : mods) {
+        for (auto& decl : mod.manifest.settings) decl.description.clear();
+    }
+    const json bare = LobbyController::DeckCatalogJson(mods);
+    const json* without_text = first_decl(bare);
+    REQUIRE(without_text != nullptr);
+    CHECK(!without_text->contains("description"));
+}
+
 TEST_CASE("settings: unknown deck id returns an error and keeps freestyle") {
     LobbyFixture f{ProjectModsRoot()};
     std::string code = f.alice_creates();

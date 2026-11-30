@@ -1434,6 +1434,9 @@ json LobbyController::DeckCatalogJson(
                                   {"unit", decl.unit},
                                   {"step", decl.step},
                                   {"default", decl.default_value}};
+                    // INFO: the description is a mod text key the client
+                    //       resolves; a setting without one omits the field.
+                    if (!decl.description.empty()) entry["description"] = decl.description;
                     if (bounds.low.has_value()) entry["min"] = *bounds.low;
                     if (bounds.high.has_value()) entry["max"] = *bounds.high;
                     setting_decls.push_back(std::move(entry));
