@@ -7,19 +7,24 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { contrastRatio } from "$lib/utils/contrast";
 import {
 	CARD_COLOR_MAP,
 	CARD_PALETTE,
 	LIGHT_CARD_COLORS,
 	NEUTRAL_CARD_COLORS,
+	PLAYER_COLORS,
+	SEAT_COLOR_ORDER,
+	SEAT_COLORS_LIGHT_TABLE,
 	cardColorFor,
 	cardPaletteKey,
+	seatColorFor,
 	usesFriendlySuits
 } from "$lib/palette";
 import { sceneTheme } from "$lib/theme";
+import itemViewSource from "../../components/shop/ItemView.svelte?raw";
 
 const SUITS = ["red", "green", "blue", "yellow"] as const;
-
 const sheetText = readFileSync(resolve(__dirname, "../../../app.css"), "utf8");
 
 /** The body of the `[data-card-palette="friendly"]` rule. */
@@ -162,6 +167,17 @@ describe("cardColorFor", () => {
 });
 
 describe("the DOM card tokens", () => {
+	/** The `:root` block of app.css, the dark, primary theme. */
+	function baseBlock(css: string): string {
+		const start = css.search(/^:root \{/m);
+		const end = css.indexOf("\n}", start);
+		return css.slice(start, end);
+	}
+
+	function tokenValue(block: string, token: string): string | undefined {
+		return new RegExp(`${token}:\\s*(#[0-9a-f]{6});`).exec(block)?.[1];
+	}
+
 	it("carry the same four fills under the colour-blind marker", () => {
 		const block = friendlyBlock(sheetText);
 		for (const [suit, hex] of Object.entries(FRIENDLY_FILLS)) {
@@ -182,5 +198,107 @@ describe("the DOM card tokens", () => {
 		expect(sheetText.indexOf(':root[data-card-palette="friendly"]')).toBeGreaterThan(
 			sheetText.indexOf("@media (prefers-color-scheme: light)")
 		);
+	});
+
+	it("keep the white card token on the resolver neutral", () => {
+		expect(tokenValue(baseBlock(sheetText), "--whiteCard")).toBe(sceneTheme("dark").cardWhite);
+		expect(tokenValue(lightBlock(sheetText), "--whiteCard")).toBe(sceneTheme("light").cardWhite);
+	});
+
+	it("keep text on a card-coloured fill white in both schemes", () => {
+		expect(tokenValue(baseBlock(sheetText), "--on-card-fill")).toBe("#ffffff");
+		expect(lightBlock(sheetText)).not.toContain("--on-card-fill:");
+	});
+
+	it("never ask a flag for white text through the card body token", () => {
+		// INFO: `--whiteCard` is a body neutral now; a flag's label is text on a
+		//  saturated fill and must not borrow it.
+		expect(itemViewSource).toContain("color: var(--on-card-fill)");
+		expect(itemViewSource).not.toContain("color: var(--whiteCard)");
+	});
+});
+
+describe("card bodies on the light felt", () => {
+	/**
+	 * `background.png` is a solid `#10141f` rounded rect and the card fill is a
+	 * multiply over it, so the body is not the fill: it is the art times the
+	 * fill. This is the tone the felt actually meets.
+	 */
+	const BACKGROUND_ART = [0x10, 0x14, 0x1f];
+	const LIGHT_FELT = "#d2cec3";
+
+	const toLinear = (value: number) => {
+		const channel = value / 255;
+		return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+	};
+	const toSrgb = (value: number) => {
+		const channel = value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
+		return Math.round(Math.min(1, Math.max(0, channel)) * 255);
+	};
+
+	/** The card body given a fill, as the `#rrggbb` the felt meets. */
+	function bodyUnder(fill: string): string {
+		const packed = Number.parseInt(fill.slice(1), 16);
+		const channels = [16, 8, 0].map((shift) => (packed >> shift) & 255);
+		return `#${channels
+			.map((channel, index) => toSrgb(toLinear(BACKGROUND_ART[index]) * toLinear(channel)))
+			.map((byte) => byte.toString(16).padStart(2, "0"))
+			.join("")}`;
+	}
+
+	it("reads on the felt through its body, not its frame", () => {
+		for (const name of SEAT_COLOR_ORDER) {
+			const fill = cardColorFor(name, "light");
+			expect(contrastRatio(fill, LIGHT_FELT), `${name} frame`).toBeLessThan(3);
+			expect(contrastRatio(bodyUnder(fill), LIGHT_FELT), `${name} body`).toBeGreaterThanOrEqual(
+				4.5
+			);
+		}
+	});
+
+	it("reads the neutral body too, though its tint is the lightest", () => {
+		const fill = cardColorFor("white", "light");
+		expect(contrastRatio(fill, LIGHT_FELT)).toBeLessThan(3);
+		expect(contrastRatio(bodyUnder(fill), LIGHT_FELT)).toBeGreaterThanOrEqual(4.5);
+	});
+});
+
+describe("seat fills on the light table", () => {
+	/** `--table` in the light block; the felt a seat ring sits on. */
+	const LIGHT_TABLE = "#d2cec3";
+	/** WCAG AA for a non-text boundary such as a seat ring. */
+	const AA_NON_TEXT = 3;
+
+	it("clears 3:1 for every seat on the light table", () => {
+		for (const name of SEAT_COLOR_ORDER) {
+			expect(
+				contrastRatio(SEAT_COLORS_LIGHT_TABLE[name], LIGHT_TABLE),
+				name
+			).toBeGreaterThanOrEqual(AA_NON_TEXT);
+		}
+	});
+
+	it("shows why green and yellow needed a counterpart", () => {
+		// INFO: the shipped dark fills, on the light felt.
+		expect(contrastRatio(CARD_PALETTE.green.base, LIGHT_TABLE)).toBeLessThan(AA_NON_TEXT);
+		expect(contrastRatio(CARD_PALETTE.yellow.base, LIGHT_TABLE)).toBeLessThan(AA_NON_TEXT);
+	});
+
+	it("picks the shipped fills in dark and the light-table fills in light", () => {
+		expect(seatColorFor(0, "dark")).toBe(PLAYER_COLORS[0]);
+		expect(seatColorFor(3, "dark")).toBe(PLAYER_COLORS[3]);
+		const lightFills = SEAT_COLOR_ORDER.map((name) => SEAT_COLORS_LIGHT_TABLE[name]);
+		expect(seatColorFor(0, "light")).toBe(lightFills[0]);
+		expect(seatColorFor(3, "light")).toBe(lightFills[3]);
+	});
+
+	it("wraps a seat index and keeps a negative one on the first seat", () => {
+		expect(seatColorFor(4, "light")).toBe(seatColorFor(0, "light"));
+		expect(seatColorFor(-1, "light")).toBe(seatColorFor(0, "light"));
+	});
+
+	it("keeps a seat label and the bot rim readable on the light felt", () => {
+		expect(contrastRatio(sceneTheme("light").seatInk, LIGHT_TABLE)).toBeGreaterThanOrEqual(4.5);
+		expect(sceneTheme("dark").seatInk).toBe("#ffffff");
 	});
 });

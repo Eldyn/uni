@@ -106,12 +106,24 @@ export const SEAT_COLOR_ORDER: CardColorName[] = ["blue", "green", "red", "yello
 
 export const PLAYER_COLORS: string[] = SEAT_COLOR_ORDER.map((name) => CARD_PALETTE[name].base);
 
-export const PLAYER_COLORS_LIGHT: string[] = SEAT_COLOR_ORDER.map(
-	(name) => CARD_PALETTE[name].light
-);
+/**
+ * Seat fills for the light table (`--table` light, `#d2cec3`). Red and blue
+ * already clear the 3:1 non-text floor there; green and yellow are taken
+ * darker versions of the same hue. The four still read as one family.
+ */
+export const SEAT_COLORS_LIGHT_TABLE: Record<CardColorName, string> = {
+	red: "#bd3130",
+	green: "#2f7a2b",
+	blue: "#0470dd",
+	yellow: "#8a6f14"
+};
 
-/** Cycles a seat index onto its colour, wrapping past the fourth seat. */
-export function playerColorFor(seatIndex: number): string {
-	if (seatIndex < 0) return PLAYER_COLORS[0];
-	return PLAYER_COLORS[seatIndex % PLAYER_COLORS.length];
+/** Cycles a seat index onto its colour for the running scheme. */
+export function seatColorFor(seatIndex: number, scheme: ColorScheme): string {
+	const fills =
+		scheme === "light"
+			? SEAT_COLOR_ORDER.map((name) => SEAT_COLORS_LIGHT_TABLE[name])
+			: PLAYER_COLORS;
+	const index = seatIndex < 0 ? 0 : seatIndex % fills.length;
+	return fills[index];
 }

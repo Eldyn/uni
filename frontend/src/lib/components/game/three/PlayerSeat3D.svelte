@@ -326,7 +326,15 @@
 	});
 
 	$effect(() => {
-		const canvas = drawSeatLabel(displayName, labelLayout, overheadRadius, color, isActive);
+		const canvas = drawSeatLabel(
+			displayName,
+			labelLayout,
+			overheadRadius,
+			color,
+			isActive,
+			storeTheme.palette.seatInk,
+			storeTheme.palette.seatHalo
+		);
 		if (!canvas) {
 			labelTexture = null;
 			return;

@@ -181,7 +181,9 @@ export function drawSeatLabel(
 	layout: SeatLabelLayout,
 	overheadRadius: number,
 	accent: string,
-	active: boolean
+	active: boolean,
+	ink = "#ffffff",
+	halo = "rgba(0, 0, 0, 0.9)"
 ): HTMLCanvasElement | null {
 	if (typeof document === "undefined") return null;
 
@@ -201,19 +203,23 @@ export function drawSeatLabel(
 	const endRad = ((SEAT_LABEL_ARC_START_DEG + SEAT_LABEL_ARC_SWEEP_DEG) * Math.PI) / 180;
 	ctx.beginPath();
 	ctx.arc(0, 0, overheadRadius, startRad, endRad);
-	ctx.strokeStyle = active ? accent : "rgba(255, 255, 255, 0.28)";
+	// INFO: the inactive rail is the seat's own ink at a low alpha, so it reads
+	// on either felt instead of assuming a dark one.
+	ctx.strokeStyle = active ? accent : ink;
+	ctx.globalAlpha = active ? 1 : 0.28;
 	ctx.lineWidth = active ? 2 : 1.5;
 	ctx.setLineDash(active ? [] : [4, 3]);
 	ctx.lineCap = "round";
 	ctx.stroke();
+	ctx.globalAlpha = 1;
 
 	if (!displayName) return canvas;
 
 	ctx.font = `${active ? "bold " : ""}${layout.fontSize}px ${SEAT_LABEL_FONT}`;
-	ctx.fillStyle = "#ffffff";
+	ctx.fillStyle = ink;
 	ctx.textAlign = "center";
 	ctx.textBaseline = "alphabetic";
-	ctx.shadowColor = "rgba(0, 0, 0, 0.9)";
+	ctx.shadowColor = halo;
 	ctx.shadowBlur = 2;
 	ctx.shadowOffsetY = 1;
 

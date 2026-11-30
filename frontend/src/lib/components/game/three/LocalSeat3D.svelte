@@ -111,7 +111,7 @@
 	});
 
 	const DANGER_COLOR = new Color("#ff4a3a");
-	let baseColor = $derived(isBot ? new Color(storeTheme.palette.neutral) : new Color(color));
+	let baseColor = $derived(isBot ? new Color(storeTheme.palette.seatInk) : new Color(color));
 	let effectiveColor = $derived(
 		isDebtTarget ? DANGER_COLOR : dimmed ? baseColor.clone().multiplyScalar(0.45) : baseColor
 	);

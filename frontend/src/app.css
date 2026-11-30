@@ -274,11 +274,17 @@
 	--text-body: clamp(1rem, 0.5vw + 0.85rem, 1.125rem);
 	--text-small: clamp(0.75rem, 0.3vw + 0.65rem, 0.875rem);
 
-	/* Card colours & shadows (theme-independent). Each of the four game colours
-	   has a *Light companion for highlighted/lit variants of the same surface;
-	   src/lib/palette.ts mirrors these for the WebGL scene. */
+	/* Card colours & shadows. The four game fills are re-pointed by the light
+	   block and by the colour-blind marker; each has a *Light companion for a
+	   highlighted/lit variant of the same surface. Nothing reads a *Light token
+	   today: the surface highlight rides the base fill, so they stay on the
+	   dark-scheme hexes. src/lib/palette.ts mirrors the fills for the WebGL
+	   scene and the face atlas. */
 	--cardSize: 5em;
-	--whiteCard: white;
+	--whiteCard: #aaaaaa;
+	/* INFO: text on a card-coloured fill (sale flag, price tag, type plate).
+	   White in both schemes; the fills stay saturated. */
+	--on-card-fill: #ffffff;
 	--redCard: #bd3130;
 	--redCardLight: #ca4a49;
 	--yellowCard: #f2cc47;
@@ -407,6 +413,7 @@
 
 		/* INFO: the suit fills in the light scheme, the same four hexes the
 		   colour-blind option forces in dark. Low-value fills on warm paper. */
+		--whiteCard: #e0e0e0;
 		--redCard: #ca4a49;
 		--greenCard: #79bd4c;
 		--blueCard: #1790df;

@@ -43,6 +43,13 @@ export interface SceneTheme {
 	cardWhite: string;
 	/** A white 3D surface: the avatar tint and the bot seat rim. */
 	neutral: string;
+	/**
+	 * Ink for a seat's label glyph and its inactive rail, and for the bot seat
+	 * rim: the pole opposite the table, so a name reads on either felt.
+	 */
+	seatInk: string;
+	/** The halo behind a seat label glyph, the felt's own tone. */
+	seatHalo: string;
 	/** Ambient dust motes over the playmat, as 0xRRGGBB. */
 	dustColor: number;
 	/** The pulse a targeted seat or pile takes: the opposite pole of the table. */
@@ -65,6 +72,8 @@ export const DARK_SCENE_THEME: SceneTheme = {
 	// set the dark neutral to #aaaaaa.
 	cardWhite: "#aaaaaa",
 	neutral: "#ffffff",
+	seatInk: "#ffffff",
+	seatHalo: "rgba(0, 0, 0, 0.9)",
 	targetHighlight: "#ffffff",
 	dustColor: 0x9aa0a6,
 	glintStrength: 0.85
@@ -84,6 +93,10 @@ export const LIGHT_SCENE_THEME: SceneTheme = {
 	homeInk: 0xd6e5ec,
 	cardWhite: "#e0e0e0",
 	neutral: "#e0e0e0",
+	// INFO: white text and a white rim vanish on the light felt, so the ink
+	// flips; the halo becomes the page's own paper tone.
+	seatInk: "#17131f",
+	seatHalo: "rgba(244, 242, 236, 0.9)",
 	// INFO: white would vanish on the light table; the pulse goes dark.
 	targetHighlight: "#17131f",
 	// INFO: darker than the dark-mode grey, so a mote reads as dust on the light
