@@ -210,9 +210,10 @@ TEST_CASE("workshop store: a rollback is audited and returns the item to review"
     REQUIRE(store.Upsert(second).has_value());
     REQUIRE(store.Moderate("rb:mod", 0, workshop::kActionApprove, "").has_value());
 
-    CHECK_FALSE(store.RollbackTo("rb:mod", "1.0.0", "", {}, 0, "  ").has_value());
+    CHECK_FALSE(store.RollbackTo("rb:mod", "1.0.0", workshop::WorkshopIdentity{}, 0, "  ").has_value());
     CHECK(store.Get("rb:mod")->version == "1.0.1");
-    REQUIRE(store.RollbackTo("rb:mod", "1.0.0", "", {}, 0, "bad 1.0.1")
+    REQUIRE(store.RollbackTo("rb:mod", "1.0.0", workshop::WorkshopIdentity{}, 0,
+                            "bad 1.0.1")
                 .has_value());
     CHECK(store.Get("rb:mod")->version == "1.0.0");
     CHECK(store.Get("rb:mod")->status == "draft");
@@ -225,7 +226,8 @@ TEST_CASE("workshop store: a rollback is audited and returns the item to review"
     // INFO: a blocked item stays blocked across a rollback.
     REQUIRE(store.Moderate("rb:mod", 0, workshop::kActionBlock, "abuse")
                 .has_value());
-    REQUIRE(store.RollbackTo("rb:mod", "1.0.1", "", {}, 0, "again").has_value());
+    REQUIRE(store.RollbackTo("rb:mod", "1.0.1", workshop::WorkshopIdentity{}, 0,
+                            "again").has_value());
     CHECK(store.Get("rb:mod")->status == "blocked");
 }
 
@@ -682,9 +684,9 @@ TEST_CASE("workshop store: a draft keeps the approved copy for players") {
     CHECK(listed[0].version == "1.0.0");
     CHECK(listed[0].identity.name == "Approved");
 
-    // INFO: a rejection returns the row to draft and leaves the copy serving.
+    // INFO: a rejection hides the draft and leaves the approved copy serving.
     REQUIRE(store.Moderate("g:mod", workshop::kSystemActor,
-                           workshop::kActionRevert, "test revert")
+                           workshop::kActionReject, "test reject")
                 .has_value());
     const auto rejected = store.Get("g:mod");
     REQUIRE(rejected.has_value());
@@ -731,6 +733,7 @@ TEST_CASE("workshop store: a published rollback moves the approved copy") {
     workshop::WorkshopMod second = *store.Get("g:roll");
     second.version = "1.1.0";
     second.bundle_hash = std::string(64, 'c');
+    second.status = "draft";
     second.identity.name = "New";
     second.identity.capsule_hash = std::string(64, 'd');
     REQUIRE(store.Upsert(second).has_value());
