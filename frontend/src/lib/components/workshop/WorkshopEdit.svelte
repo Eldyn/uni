@@ -178,7 +178,7 @@
 		{:else}
 			<header class="workshop-edit-head">
 				<div>
-					<h2>{m.workshop_edit_title({}, { locale })}</h2>
+					<h2>{mod.name}</h2>
 					<p class="workshop-edit-id font-tiny">{mod.mod_id}</p>
 				</div>
 				<div class="workshop-edit-badges">

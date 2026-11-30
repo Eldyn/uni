@@ -19,7 +19,13 @@ const BASE: WorkshopMod = {
 	updated_s: 1_760_000_000,
 	published_s: 0,
 	entitlement_required: false,
-	owned: true
+	owned: true,
+	name: "Cards Deluxe",
+	summary: "",
+	author: { username: "eldyn" },
+	credits: null,
+	capsule_url: null,
+	tags: []
 };
 
 describe("formatBundleBytes", () => {

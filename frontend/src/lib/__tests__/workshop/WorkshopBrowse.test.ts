@@ -15,12 +15,19 @@ const DRAFT: WorkshopMod = {
 	updated_s: 1_760_000_000,
 	published_s: 0,
 	entitlement_required: false,
-	owned: true
+	owned: true,
+	name: "Cards Deluxe",
+	summary: "",
+	author: { username: "eldyn" },
+	credits: null,
+	capsule_url: null,
+	tags: []
 };
 
 const BLOCKED: WorkshopMod = {
 	...DRAFT,
 	mod_id: "rival:boards",
+	name: "Boards Block",
 	visibility: "public",
 	status: "blocked",
 	owned: false
@@ -29,6 +36,8 @@ const BLOCKED: WorkshopMod = {
 const PUBLISHED: WorkshopMod = {
 	...DRAFT,
 	mod_id: "rival:published",
+	name: "Published Pack",
+	author: { username: "rival" },
 	status: "published",
 	owned: false
 };
@@ -95,7 +104,7 @@ describe("WorkshopBrowse", () => {
 		render(WorkshopBrowse, props({ mods: [PUBLISHED] }));
 
 		const list = within(screen.getByRole("list", { name: "Workshop mods" }));
-		expect(list.getByText("rival:published")).toBeInTheDocument();
+		expect(list.getByText("Published Pack")).toBeInTheDocument();
 		expect(list.getByText("v1.0.0")).toBeInTheDocument();
 		expect(list.getByText("Public")).toBeInTheDocument();
 		expect(list.getByText("2.0 KiB")).toBeInTheDocument();
@@ -108,7 +117,7 @@ describe("WorkshopBrowse", () => {
 		render(WorkshopBrowse, props({ mods: [DRAFT], onopen }));
 
 		expect(screen.getByText("Mine")).toBeInTheDocument();
-		await fireEvent.click(screen.getByText("eldyn:cards"));
+		await fireEvent.click(screen.getByText("Cards Deluxe"));
 		expect(onopen).toHaveBeenCalledWith("eldyn:cards");
 	});
 
@@ -129,14 +138,14 @@ describe("WorkshopBrowse", () => {
 
 	it("filters by the search field", async () => {
 		render(WorkshopBrowse, props({ mods: [PUBLISHED, BLOCKED] }));
-		expect(screen.getByText("rival:published")).toBeInTheDocument();
+		expect(screen.getByText("Published Pack")).toBeInTheDocument();
 
 		await fireEvent.input(screen.getByPlaceholderText("Search mod id"), {
 			target: { value: "boards" }
 		});
 
-		expect(screen.queryByText("rival:published")).not.toBeInTheDocument();
-		expect(screen.getByText("rival:boards")).toBeInTheDocument();
+		expect(screen.queryByText("Published Pack")).not.toBeInTheDocument();
+		expect(screen.getByText("Boards Block")).toBeInTheDocument();
 	});
 
 	it("shows the filtered-empty state and clears the filters", async () => {
@@ -148,7 +157,7 @@ describe("WorkshopBrowse", () => {
 		expect(screen.getByText("No mods match these filters.")).toBeInTheDocument();
 
 		await fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-		expect(screen.getByText("rival:published")).toBeInTheDocument();
+		expect(screen.getByText("Published Pack")).toBeInTheDocument();
 	});
 
 	it("heads the page with the mod counts and the upload entry", async () => {
@@ -172,10 +181,10 @@ describe("WorkshopBrowse", () => {
 	it("draws each mod as a card with a thumbnail, kind and owner", () => {
 		render(WorkshopBrowse, props({ mods: [DRAFT, { ...PUBLISHED, entitlement_required: true }] }));
 
-		const cards = screen.getAllByRole("button", { name: /eldyn:cards|rival:published/ });
+		const cards = screen.getAllByRole("button", { name: /Cards Deluxe|Published Pack/ });
 		expect(cards).toHaveLength(2);
 		for (const card of cards) {
-			expect(card.querySelectorAll(".workshop-thumb-cell")).toHaveLength(25);
+			expect(card.querySelector(".workshop-capsule-generated")).not.toBeNull();
 			expect(within(card).getByText("Mod")).toBeInTheDocument();
 		}
 		const [mine, theirs] = cards;
@@ -183,5 +192,33 @@ describe("WorkshopBrowse", () => {
 		expect(within(theirs).getByText("Community")).toBeInTheDocument();
 		expect(within(theirs).getByText("Needs purchase")).toBeInTheDocument();
 		expect(within(mine).queryByText("Needs purchase")).not.toBeInTheDocument();
+	});
+
+	it("shows the name and the author instead of the id", () => {
+		render(WorkshopBrowse, props({ mods: [PUBLISHED] }));
+
+		const card = screen.getByRole("button", { name: /Published Pack/ });
+		expect(within(card).getByText("Published Pack")).toBeInTheDocument();
+		expect(within(card).getByText("by rival")).toBeInTheDocument();
+		expect(within(card).queryByText("rival:published")).not.toBeInTheDocument();
+	});
+
+	it("draws the bundle capsule when the row has one", () => {
+		const capsule_url = "/workshop/mods/rival:published/art/" + "a".repeat(64);
+		render(WorkshopBrowse, props({ mods: [{ ...PUBLISHED, capsule_url }] }));
+
+		const card = screen.getByRole("button", { name: /Published Pack/ });
+		expect(card.querySelector("img.workshop-capsule")?.getAttribute("src")).toBe(capsule_url);
+		expect(card.querySelector(".workshop-capsule-generated")).toBeNull();
+	});
+
+	it("finds a mod by its name or its author", async () => {
+		render(WorkshopBrowse, props({ mods: [PUBLISHED, BLOCKED] }));
+
+		await fireEvent.input(screen.getByPlaceholderText("Search mod id"), {
+			target: { value: "published pack" }
+		});
+		expect(screen.getByText("Published Pack")).toBeInTheDocument();
+		expect(screen.queryByText("Boards Block")).not.toBeInTheDocument();
 	});
 });

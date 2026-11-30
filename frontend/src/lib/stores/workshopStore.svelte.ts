@@ -18,9 +18,24 @@ export type WorkshopStatus = "draft" | "published" | "blocked";
 export type WorkshopListStatus =
 	"idle" | "loading" | "ready" | "error" | "unavailable" | "unauthorized" | "guest";
 
+/** The account that uploaded a mod. The bundle cannot claim another. */
+export interface WorkshopAuthor {
+	username: string;
+}
+
 /** One row of `GET /workshop/mods`. */
 export interface WorkshopMod {
 	mod_id: string;
+	/** The shown name; the server sends `mod_id` when the row has none. */
+	name: string;
+	summary: string;
+	/** Null when the account is gone or an old server sent no author. */
+	author: WorkshopAuthor | null;
+	/** Free-text credit from the bundle; null when it has none. */
+	credits: string | null;
+	/** Null means the client draws the generated capsule. */
+	capsule_url: string | null;
+	tags: string[];
 	version: string;
 	visibility: WorkshopVisibility;
 	status: WorkshopStatus;
@@ -41,6 +56,9 @@ export interface WorkshopVersion {
 
 /** `GET /workshop/mods/:id`: a row plus its versions. */
 export interface WorkshopModDetail extends WorkshopMod {
+	/** Raw bundle markdown. A screen must sanitise it before it renders. */
+	description_md: string;
+	gallery_urls: string[];
 	versions: WorkshopVersion[];
 }
 
@@ -53,6 +71,7 @@ export type WorkshopFailureCode =
 	| "mod_id_mismatch"
 	| "quota"
 	| "invalid_bundle"
+	| "invalid_art"
 	| "unauthorized"
 	| "guest"
 	| "forbidden"
@@ -83,8 +102,13 @@ export interface WorkshopUploadProgress {
 const VisibilitySchema = z.enum(["private", "public", "whitelist", "friends"]);
 const StatusSchema = z.enum(["draft", "published", "blocked"]);
 
-/** Wire shape of one mod. Loose, so the server may add fields. */
-const ModSchema = z.looseObject({
+const AuthorSchema = z.looseObject({ username: z.string() });
+
+/**
+ * Wire shape of one mod. Loose, so the server may add fields. The identity
+ * fields are optional: a reply without them is the schema-1 shape.
+ */
+const RawModSchema = z.looseObject({
 	mod_id: z.string().min(1),
 	version: z.string(),
 	visibility: VisibilitySchema,
@@ -93,8 +117,33 @@ const ModSchema = z.looseObject({
 	updated_s: z.number().int().nonnegative(),
 	published_s: z.number().int().nonnegative(),
 	entitlement_required: z.boolean(),
-	owned: z.boolean()
+	owned: z.boolean(),
+	name: z.string().optional(),
+	summary: z.string().optional(),
+	description_md: z.string().optional(),
+	credits: z.string().nullish(),
+	author: AuthorSchema.nullish(),
+	capsule_url: z.string().nullish(),
+	gallery_urls: z.array(z.string()).optional(),
+	tags: z.array(z.string()).optional()
 });
+
+type RawMod = z.infer<typeof RawModSchema>;
+
+/** Fills what a schema-1 row lacks, so every screen reads one shape. */
+function normaliseMod(raw: RawMod): WorkshopMod {
+	return {
+		...raw,
+		name: raw.name && raw.name !== "" ? raw.name : raw.mod_id,
+		summary: raw.summary ?? "",
+		author: raw.author ?? null,
+		credits: raw.credits ?? null,
+		capsule_url: raw.capsule_url ?? null,
+		tags: raw.tags ?? []
+	};
+}
+
+const ModSchema = RawModSchema.transform(normaliseMod);
 
 const VersionSchema = z.looseObject({
 	version: z.string(),
@@ -103,13 +152,26 @@ const VersionSchema = z.looseObject({
 	created_s: z.number().int().nonnegative()
 });
 
-const ModDetailSchema = ModSchema.extend({
+const ModDetailSchema = RawModSchema.extend({
 	versions: z.array(VersionSchema)
-});
+}).transform((raw): WorkshopModDetail => ({
+	...normaliseMod(raw),
+	description_md: raw.description_md ?? "",
+	gallery_urls: raw.gallery_urls ?? [],
+	versions: raw.versions
+}));
 
-const ModListSchema = z.looseObject({
-	mods: z.array(ModSchema)
-});
+/**
+ * `GET /workshop/mods`. Schema 2 sends `items`; a reply with no `schema` is
+ * the old `{mods}` shape and still reads, with identity left to the defaults.
+ */
+const ModListSchema = z
+	.looseObject({
+		schema: z.number().int().optional(),
+		items: z.array(ModSchema).optional(),
+		mods: z.array(ModSchema).optional()
+	})
+	.transform((reply) => ({ mods: reply.items ?? reply.mods ?? [] }));
 
 /** The error codes the server sends, mapped to their client meaning. */
 const FAILURE_CODES = new Set<string>([
@@ -120,6 +182,7 @@ const FAILURE_CODES = new Set<string>([
 	"mod_id_mismatch",
 	"quota",
 	"invalid_bundle",
+	"invalid_art",
 	"guest",
 	"forbidden",
 	"storage"

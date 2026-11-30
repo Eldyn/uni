@@ -323,6 +323,22 @@ static constexpr Migration MIGRATIONS[] = {
     // retry, so the two columns are dead weight.
     { 19, "ALTER TABLE user_deck_slots DROP COLUMN last_price;"
           "ALTER TABLE user_deck_slots DROP COLUMN last_request_id;" },
+    // Migration v20: Workshop identity. Row metadata that names a mod to
+    // players. `name` stays NULL until a bundle default or the boot backfill
+    // writes it, so NULL marks a row that still needs identity. The author is
+    // the uploading account; the bundle author string is only `credits`.
+    { 20, R"sql(
+        ALTER TABLE workshop_mods ADD COLUMN name TEXT;
+        ALTER TABLE workshop_mods ADD COLUMN summary TEXT;
+        ALTER TABLE workshop_mods ADD COLUMN description_md TEXT;
+        ALTER TABLE workshop_mods ADD COLUMN author_user_id INTEGER;
+        ALTER TABLE workshop_mods ADD COLUMN credits TEXT;
+        ALTER TABLE workshop_mods ADD COLUMN capsule_hash TEXT;
+        ALTER TABLE workshop_mods ADD COLUMN gallery_hashes TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE workshop_mods ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE workshop_mods ADD COLUMN needs_identity INTEGER NOT NULL DEFAULT 0;
+        UPDATE workshop_mods SET author_user_id = owner_user_id;
+    )sql" },
 };
 
 }  // namespace

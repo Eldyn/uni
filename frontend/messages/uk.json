@@ -1050,6 +1050,7 @@
 	"workshop_hero_count": "Модів: {count}",
 	"workshop_card_yours": "Ваш",
 	"workshop_card_community": "Спільнота",
+	"workshop_card_by": "від {author}",
 	"workshop_card_kind_mod": "Мод",
 	"workshop_card_locked": "Потрібна покупка"
 }

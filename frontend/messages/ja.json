@@ -1050,6 +1050,7 @@
 	"workshop_hero_count": "{count}個のMOD",
 	"workshop_card_yours": "自分の",
 	"workshop_card_community": "コミュニティ",
+	"workshop_card_by": "作者: {author}",
 	"workshop_card_kind_mod": "MOD",
 	"workshop_card_locked": "購入が必要"
 }

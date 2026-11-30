@@ -1050,6 +1050,7 @@
 	"workshop_hero_count": "{count} 个模组",
 	"workshop_card_yours": "我的",
 	"workshop_card_community": "社区",
+	"workshop_card_by": "作者：{author}",
 	"workshop_card_kind_mod": "模组",
 	"workshop_card_locked": "需要购买"
 }

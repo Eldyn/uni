@@ -2,6 +2,8 @@
 
 #include <logger.hpp>
 
+#include <nlohmann/json.hpp>
+
 #include <ctime>
 #include <utility>
 
@@ -9,6 +11,20 @@ namespace workshop {
 namespace {
 
 int NowSeconds() { return static_cast<int>(std::time(nullptr)); }
+
+std::string ToJsonArray(const std::vector<std::string>& values) {
+    return nlohmann::json(values).dump();
+}
+
+std::vector<std::string> FromJsonArray(const std::string& text) {
+    const nlohmann::json parsed = nlohmann::json::parse(text, nullptr, false);
+    std::vector<std::string> values;
+    if (!parsed.is_array()) return values;
+    for (const nlohmann::json& entry : parsed) {
+        if (entry.is_string()) values.push_back(entry.get<std::string>());
+    }
+    return values;
+}
 
 WorkshopMod RowToMod(const DbRow& row) {
     WorkshopMod mod;
@@ -25,6 +41,18 @@ WorkshopMod RowToMod(const DbRow& row) {
     mod.updated_s = row.GetOr<int>("updated_s", 0);
     mod.published_s = row.GetOr<int>("published_s", 0);
     mod.entitlement_required = row.GetOr<int>("entitlement_required", 0) != 0;
+    mod.author_user_id = row.GetOr<int>("author_user_id", mod.owner_user_id);
+    mod.author_username = row.GetOr<std::string>("author_username", "");
+    WorkshopIdentity& identity = mod.identity;
+    identity.name = row.GetOr<std::string>("name", "");
+    identity.summary = row.GetOr<std::string>("summary", "");
+    identity.description_md = row.GetOr<std::string>("description_md", "");
+    identity.credits = row.GetOr<std::string>("credits", "");
+    identity.capsule_hash = row.GetOr<std::string>("capsule_hash", "");
+    identity.gallery_hashes =
+        FromJsonArray(row.GetOr<std::string>("gallery_hashes", "[]"));
+    identity.tags = FromJsonArray(row.GetOr<std::string>("tags", "[]"));
+    identity.needs_identity = row.GetOr<int>("needs_identity", 0) != 0;
     return mod;
 }
 
@@ -51,19 +79,39 @@ VoidResult WorkshopStore::Upsert(const WorkshopMod& mod) {
         auto result = db.Exec(
             "INSERT INTO workshop_mods (mod_id, owner_user_id, origin, visibility, "
             "status, version, bundle_hash, bundle_bytes, storage_key, created_s, "
-            "updated_s, published_s, entitlement_required) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "updated_s, published_s, entitlement_required, author_user_id, name, "
+            "summary, description_md, credits, capsule_hash, gallery_hashes, tags, "
+            "needs_identity) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, "
+            "?, ?, ?, ?, ?) "
             "ON CONFLICT(mod_id) DO UPDATE SET "
             "owner_user_id=excluded.owner_user_id, origin=excluded.origin, "
             "visibility=excluded.visibility, status=excluded.status, "
             "version=excluded.version, bundle_hash=excluded.bundle_hash, "
             "bundle_bytes=excluded.bundle_bytes, storage_key=excluded.storage_key, "
             "updated_s=excluded.updated_s, published_s=excluded.published_s, "
-            "entitlement_required=excluded.entitlement_required;",
+            "entitlement_required=excluded.entitlement_required, "
+            // INFO: these fields come from the bundle, so a new version
+            //       replaces them. Tags have no bundle source: a future edit
+            //       route owns them, so an upload leaves them alone.
+            "author_user_id=COALESCE(workshop_mods.author_user_id, "
+            "excluded.author_user_id), "
+            "name=excluded.name, "
+            "summary=excluded.summary, "
+            "description_md=excluded.description_md, "
+            "credits=excluded.credits, "
+            "needs_identity=excluded.needs_identity, "
+            "capsule_hash=excluded.capsule_hash, "
+            "gallery_hashes=excluded.gallery_hashes;",
             {mod.mod_id, mod.owner_user_id, mod.origin, mod.visibility, mod.status,
              mod.version, mod.bundle_hash, mod.bundle_bytes, mod.storage_key,
              mod.created_s > 0 ? mod.created_s : now, now,
-             mod.published_s, mod.entitlement_required ? 1 : 0});
+             mod.published_s, mod.entitlement_required ? 1 : 0,
+             mod.owner_user_id, mod.identity.name, mod.identity.summary,
+             mod.identity.description_md, mod.identity.credits,
+             mod.identity.capsule_hash, ToJsonArray(mod.identity.gallery_hashes),
+             ToJsonArray(mod.identity.tags),
+             mod.identity.needs_identity ? 1 : 0});
         if (!result) return result;
 
         return db.Exec(
@@ -76,17 +124,50 @@ VoidResult WorkshopStore::Upsert(const WorkshopMod& mod) {
 }
 
 std::optional<WorkshopMod> WorkshopStore::Get(std::string_view mod_id) {
-    auto row = db_.QueryOne("SELECT * FROM workshop_mods WHERE mod_id = ?;",
-                            {std::string(mod_id)});
+    auto row = db_.QueryOne(
+        "SELECT m.*, u.username AS author_username FROM workshop_mods AS m "
+        "LEFT JOIN users AS u ON u.id = m.author_user_id WHERE m.mod_id = ?;",
+        {std::string(mod_id)});
     if (!row || !row.value()) return std::nullopt;
     return RowToMod(*row.value());
+}
+
+std::vector<WorkshopMod> WorkshopStore::ListPendingIdentity(std::size_t limit) {
+    const char* sql =
+        limit == 0
+            ? "SELECT m.*, u.username AS author_username FROM workshop_mods AS m "
+              "LEFT JOIN users AS u ON u.id = m.author_user_id "
+              "WHERE m.name IS NULL ORDER BY m.mod_id;"
+            : "SELECT m.*, u.username AS author_username FROM workshop_mods AS m "
+              "LEFT JOIN users AS u ON u.id = m.author_user_id "
+              "WHERE m.name IS NULL ORDER BY m.mod_id LIMIT ?;";
+    std::vector<DbValue> args;
+    if (limit > 0) args.push_back(static_cast<int>(limit));
+    auto rows = db_.Query(sql, args);
+    std::vector<WorkshopMod> result;
+    if (!rows) return result;
+    for (const DbRow& row : *rows) result.push_back(RowToMod(row));
+    return result;
+}
+
+VoidResult WorkshopStore::SetIdentityIfPending(std::string_view mod_id,
+                                               const WorkshopIdentity& identity) {
+    return db_.Exec(
+        "UPDATE workshop_mods SET name = ?, summary = ?, description_md = ?, "
+        "credits = NULLIF(?, ''), capsule_hash = NULLIF(?, ''), "
+        "gallery_hashes = ?, needs_identity = ? "
+        "WHERE mod_id = ? AND name IS NULL;",
+        {identity.name, identity.summary, identity.description_md, identity.credits,
+         identity.capsule_hash, ToJsonArray(identity.gallery_hashes),
+         identity.needs_identity ? 1 : 0, std::string(mod_id)});
 }
 
 std::vector<WorkshopMod> WorkshopStore::ListFor(const WorkshopViewer& viewer) {
     // INFO: one query with EXISTS replaces a CanUse call per row, so listing
     //       does not grow a query per mod.
     auto rows = db_.Query(
-        "SELECT * FROM workshop_mods AS m "
+        "SELECT m.*, u.username AS author_username FROM workshop_mods AS m "
+        "LEFT JOIN users AS u ON u.id = m.author_user_id "
         "WHERE m.status != 'blocked' AND ("
         "  m.owner_user_id = ? "
         "  OR (m.visibility = 'public' AND m.status = 'published') "
@@ -215,8 +296,26 @@ VoidResult WorkshopStore::Delete(std::string_view mod_id, int owner_user_id) {
     }).get();
 }
 
-VoidResult WorkshopStore::RollbackTo(std::string_view mod_id,
-                                     std::string_view version) {
+std::optional<WorkshopVersion> WorkshopStore::Version(std::string_view mod_id,
+                                                      std::string_view version) {
+    auto row = db_.QueryOne(
+        "SELECT version, bundle_hash, bundle_bytes, created_s "
+        "FROM workshop_versions WHERE mod_id = ? AND version = ?;",
+        {std::string(mod_id), std::string(version)});
+    if (!row || !row.value()) return std::nullopt;
+    const DbRow& found = *row.value();
+    WorkshopVersion result;
+    result.version = found.Get<std::string>("version");
+    result.bundle_hash = found.Get<std::string>("bundle_hash");
+    result.bundle_bytes = found.Get<int>("bundle_bytes");
+    result.created_s = found.GetOr<int>("created_s", 0);
+    return result;
+}
+
+VoidResult WorkshopStore::RollbackTo(
+    std::string_view mod_id, std::string_view version,
+    std::string_view capsule_hash,
+    const std::vector<std::string>& gallery_hashes) {
     const std::string id(mod_id);
     const std::string wanted(version);
     // INFO: the version lookup and the pointer move commit together, so no
@@ -231,12 +330,17 @@ VoidResult WorkshopStore::RollbackTo(std::string_view mod_id,
             return std::unexpected(Error::NotFound("version not found"));
         }
         const DbRow& found = row->value();
+        // INFO: the art hashes move with the version; otherwise the row names
+        //       pictures the served bundle no longer carries and every art
+        //       request 404s.
         return db.Exec(
             "UPDATE workshop_mods SET version = ?, bundle_hash = ?, "
-            "bundle_bytes = ?, storage_key = ?, updated_s = ? WHERE mod_id = ?;",
+            "bundle_bytes = ?, storage_key = ?, capsule_hash = NULLIF(?, ''), "
+            "gallery_hashes = ?, updated_s = ? WHERE mod_id = ?;",
             {wanted, found.Get<std::string>("bundle_hash"),
              found.Get<int>("bundle_bytes"),
-             found.Get<std::string>("storage_key"), NowSeconds(), id});
+             found.Get<std::string>("storage_key"), std::string(capsule_hash),
+             ToJsonArray(gallery_hashes), NowSeconds(), id});
     }).get();
 }
 

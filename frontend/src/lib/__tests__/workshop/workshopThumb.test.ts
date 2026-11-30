@@ -1,30 +1,71 @@
-// The Workshop pixel thumbnail: stable per id, mirrored, never empty.
+// The generated Workshop capsule: a pure function of the id and the name.
 
 import { describe, expect, it } from "vitest";
-import { THUMB_COLOURS, THUMB_SIZE, hashModId, workshopThumb } from "$lib/workshop/workshopThumb";
+import {
+	CAPSULE_COLOURS,
+	DITHER_PATTERN_COUNT,
+	DITHER_SIZE,
+	capsuleInitials,
+	capsuleSpec,
+	ditherCells
+} from "$lib/workshop/workshopThumb";
 
-describe("workshopThumb", () => {
-	it("draws the same sprite for the same id", () => {
-		expect(workshopThumb("eldyn:cards")).toEqual(workshopThumb("eldyn:cards"));
-		expect(hashModId("eldyn:cards")).not.toBe(hashModId("rival:boards"));
+describe("capsuleSpec", () => {
+	it("gives the same spec for the same id and name", () => {
+		expect(capsuleSpec("eldyn:cards", "Cards Deluxe")).toEqual(
+			capsuleSpec("eldyn:cards", "Cards Deluxe")
+		);
 	});
 
-	it("mirrors every row", () => {
-		for (const id of ["eldyn:cards", "rival:boards", "a", ""]) {
-			const { cells } = workshopThumb(id);
-			expect(cells).toHaveLength(THUMB_SIZE * THUMB_SIZE);
-			for (let row = 0; row < THUMB_SIZE; row++) {
-				const line = cells.slice(row * THUMB_SIZE, (row + 1) * THUMB_SIZE);
-				expect(line).toEqual([...line].reverse());
-			}
+	it("changes with the name, so a rename redraws the capsule", () => {
+		const seeds = new Set(
+			["Cards Deluxe", "Boards", "Bomb Pack", "Dice Pack"].map(
+				(name) => capsuleSpec("eldyn:cards", name).seed
+			)
+		);
+		expect(seeds.size).toBe(4);
+	});
+
+	it("always picks a known pattern and two different card colours", () => {
+		for (const id of ["", "x", "eldyn:cards", "rival:boards", "a:b", "z:z"]) {
+			const spec = capsuleSpec(id, id);
+			expect(spec.pattern).toBeGreaterThanOrEqual(0);
+			expect(spec.pattern).toBeLessThan(DITHER_PATTERN_COUNT);
+			expect(CAPSULE_COLOURS).toContain(spec.background);
+			expect(CAPSULE_COLOURS).toContain(spec.foreground);
+			expect(spec.foreground).not.toBe(spec.background);
 		}
 	});
 
-	it("lights at least one pixel and picks a card colour", () => {
-		for (const id of ["", "x", "eldyn:cards"]) {
-			const thumb = workshopThumb(id);
-			expect(thumb.cells.some(Boolean)).toBe(true);
-			expect(THUMB_COLOURS).toContain(thumb.colour);
+	it("spreads ids over several patterns", () => {
+		const patterns = new Set(
+			Array.from({ length: 64 }, (_, index) => capsuleSpec(`pack:mod${index}`, "x").pattern)
+		);
+		expect(patterns.size).toBeGreaterThan(3);
+	});
+});
+
+describe("capsuleInitials", () => {
+	it("takes the first letter of the first two words", () => {
+		expect(capsuleInitials("a:b", "bomb pack deluxe")).toBe("BP");
+		expect(capsuleInitials("a:b", "Arty")).toBe("A");
+	});
+
+	it("falls back to the id when the name is blank", () => {
+		expect(capsuleInitials("author:pack", "  ")).toBe("P");
+		expect(capsuleInitials("", "")).toBe("?");
+	});
+});
+
+describe("ditherCells", () => {
+	it("lights at least one pixel of every tile, inside the tile", () => {
+		for (let pattern = 0; pattern < DITHER_PATTERN_COUNT; pattern++) {
+			const cells = ditherCells(pattern);
+			expect(cells.length).toBeGreaterThan(0);
+			for (const [x, y] of cells) {
+				expect(x).toBeLessThan(DITHER_SIZE);
+				expect(y).toBeLessThan(DITHER_SIZE);
+			}
 		}
 	});
 });

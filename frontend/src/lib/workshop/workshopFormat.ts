@@ -67,6 +67,15 @@ export function emptyWorkshopFilter(): WorkshopFilter {
 	return { query: "", status: "all", visibility: "all", mineOnly: false };
 }
 
+/** True when the name, the author or the id contains the lower-case query. */
+function matchesQuery(mod: WorkshopMod, query: string): boolean {
+	return (
+		mod.name.toLowerCase().includes(query) ||
+		mod.mod_id.toLowerCase().includes(query) ||
+		(mod.author?.username.toLowerCase().includes(query) ?? false)
+	);
+}
+
 /** Applies the toolbar's search, status, visibility and ownership filters. */
 export function filterWorkshopMods(mods: WorkshopMod[], filter: WorkshopFilter): WorkshopMod[] {
 	const query = filter.query.trim().toLowerCase();
@@ -74,7 +83,7 @@ export function filterWorkshopMods(mods: WorkshopMod[], filter: WorkshopFilter):
 		if (filter.mineOnly && !mod.owned) return false;
 		if (filter.status !== "all" && mod.status !== filter.status) return false;
 		if (filter.visibility !== "all" && mod.visibility !== filter.visibility) return false;
-		if (query !== "" && !mod.mod_id.toLowerCase().includes(query)) return false;
+		if (query !== "" && !matchesQuery(mod, query)) return false;
 		return true;
 	});
 }

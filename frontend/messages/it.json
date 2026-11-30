@@ -1050,6 +1050,7 @@
 	"workshop_hero_count": "{count} mod",
 	"workshop_card_yours": "Tue",
 	"workshop_card_community": "Community",
+	"workshop_card_by": "di {author}",
 	"workshop_card_kind_mod": "Mod",
 	"workshop_card_locked": "Richiede acquisto"
 }

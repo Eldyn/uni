@@ -142,7 +142,12 @@
 	{:else if mod}
 		<header class="workshop-detail-head">
 			<div class="workshop-detail-title">
-				<h2>{mod.mod_id}</h2>
+				<h2>{mod.name}</h2>
+				{#if mod.author}
+					<p class="workshop-detail-author font-tiny">
+						{m.workshop_card_by({ author: mod.author.username }, { locale })}
+					</p>
+				{/if}
 				<div class="workshop-detail-badges">
 					{#if mod.owned}
 						<span class="workshop-owned pixel-bordered">{m.workshop_owned({}, { locale })}</span>
@@ -277,6 +282,11 @@
 		align-items: flex-start;
 		justify-content: space-between;
 		gap: var(--space-3);
+	}
+
+	.workshop-detail-author {
+		margin: 0;
+		opacity: 0.75;
 	}
 
 	.workshop-detail-title h2 {

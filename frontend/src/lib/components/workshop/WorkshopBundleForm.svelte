@@ -59,6 +59,7 @@
 			case "quota":
 				return m.workshop_error_quota({}, { locale });
 			case "invalid_bundle":
+			case "invalid_art":
 				return m.workshop_error_invalid_bundle({}, { locale });
 			case "unauthorized":
 				return m.workshop_error_unauthorized({}, { locale });

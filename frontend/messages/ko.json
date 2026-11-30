@@ -1050,6 +1050,7 @@
 	"workshop_hero_count": "모드 {count}개",
 	"workshop_card_yours": "내 것",
 	"workshop_card_community": "커뮤니티",
+	"workshop_card_by": "제작: {author}",
 	"workshop_card_kind_mod": "모드",
 	"workshop_card_locked": "구매 필요"
 }

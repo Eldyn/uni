@@ -1050,6 +1050,7 @@
 	"workshop_hero_count": "{count} mods",
 	"workshop_card_yours": "Tuyos",
 	"workshop_card_community": "Comunidad",
+	"workshop_card_by": "por {author}",
 	"workshop_card_kind_mod": "Mod",
 	"workshop_card_locked": "Requiere compra"
 }
