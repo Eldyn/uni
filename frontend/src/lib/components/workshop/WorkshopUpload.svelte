@@ -1,9 +1,10 @@
-<!-- The first-version upload screen: one bundle, one request id, one visible
-     progress bar. On success it opens the new mod's detail screen. -->
+<!-- The first-version upload screen: the five-step wizard. On success it
+     opens the new mod's detail screen, which shows the status the server
+     stored. -->
 <script lang="ts">
 	import { storeI18n } from "$stores/i18n.svelte";
 	import * as m from "$lib/paraglide/messages.js";
-	import WorkshopBundleForm from "$components/workshop/WorkshopBundleForm.svelte";
+	import WorkshopWizard from "$components/workshop/WorkshopWizard.svelte";
 	import type { WorkshopMod } from "$stores/workshopStore.svelte";
 
 	let {
@@ -27,7 +28,7 @@
 		<h2>{m.workshop_upload_title({}, { locale })}</h2>
 	</header>
 
-	<WorkshopBundleForm ondone={onuploaded} oncancel={onback} />
+	<WorkshopWizard ondone={onuploaded} oncancel={onback} />
 </div>
 
 <style>
@@ -36,6 +37,7 @@
 		flex-direction: column;
 		gap: 1rem;
 		max-width: 46rem;
+		min-width: 0;
 	}
 
 	.workshop-back {

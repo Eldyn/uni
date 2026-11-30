@@ -8,6 +8,7 @@
 	import WorkshopBundleForm from "$components/workshop/WorkshopBundleForm.svelte";
 	import WorkshopDeleteDialog from "$components/workshop/WorkshopDeleteDialog.svelte";
 	import WorkshopPanel from "$components/workshop/WorkshopPanel.svelte";
+	import WorkshopUserPicker from "$components/workshop/WorkshopUserPicker.svelte";
 	import WorkshopVisibilityPicker from "$components/workshop/WorkshopVisibilityPicker.svelte";
 	import { formatBundleBytes } from "$lib/workshop/workshopFormat";
 	import {
@@ -39,8 +40,7 @@
 	let visibilityError = $state("");
 	let visibilitySaved = $state(false);
 
-	let userIds = $state<number[]>([]);
-	let idInput = $state("");
+	let whitelistNames = $state<string[]>([]);
 	let whitelistPending = $state(false);
 	let whitelistError = $state("");
 	let whitelistSaved = $state(false);
@@ -91,22 +91,13 @@
 		await load();
 	}
 
-	function addUserId(): void {
-		const raw = idInput.trim();
-		const parsed = Number(raw);
-		if (raw === "" || !Number.isInteger(parsed) || parsed <= 0) {
-			whitelistError = m.workshop_edit_whitelist_invalid({}, { locale });
-			return;
+	function whitelistErrorText(code: string): string {
+		if (code === "too_many") return m.workshop_error_too_many({}, { locale });
+		if (code === "unavailable") return m.workshop_error_unavailable({}, { locale });
+		if (code === "not_found" || code === "network") {
+			return m.workshop_wizard_whitelist_unavailable({}, { locale });
 		}
-		whitelistError = "";
-		whitelistSaved = false;
-		if (!userIds.includes(parsed)) userIds = [...userIds, parsed];
-		idInput = "";
-	}
-
-	function removeUserId(id: number): void {
-		userIds = userIds.filter((value) => value !== id);
-		whitelistSaved = false;
+		return m.workshop_edit_whitelist_failed({}, { locale });
 	}
 
 	async function saveWhitelist(): Promise<void> {
@@ -114,13 +105,11 @@
 		whitelistPending = true;
 		whitelistError = "";
 		whitelistSaved = false;
-		const result = await storeWorkshop.setWorkshopAccess(mod.mod_id, userIds);
+
+		const result = await storeWorkshop.setWorkshopAccess(mod.mod_id, whitelistNames);
 		whitelistPending = false;
 		if (!result.ok) {
-			whitelistError =
-				result.code === "unavailable"
-					? m.workshop_error_unavailable({}, { locale })
-					: result.detail || m.workshop_edit_whitelist_failed({}, { locale });
+			whitelistError = whitelistErrorText(result.code);
 			return;
 		}
 		whitelistSaved = true;
@@ -210,39 +199,14 @@
 			<section class="workshop-edit-section">
 				<h3>{m.workshop_edit_whitelist({}, { locale })}</h3>
 				<p class="workshop-muted font-tiny">{m.workshop_edit_whitelist_hint({}, { locale })}</p>
-				<div class="workshop-whitelist-add">
-					<input
-						class="workshop-control font-tiny"
-						type="text"
-						inputmode="numeric"
-						bind:value={idInput}
-						placeholder={m.workshop_edit_whitelist_placeholder({}, { locale })}
-						aria-label={m.workshop_edit_whitelist_placeholder({}, { locale })}
-					/>
-					<button type="button" class="btn-secondary" onclick={addUserId}>
-						{m.workshop_edit_whitelist_add({}, { locale })}
-					</button>
-				</div>
-				{#if userIds.length === 0}
-					<p class="workshop-muted font-tiny">{m.workshop_edit_whitelist_empty({}, { locale })}</p>
-				{:else}
-					<ul class="workshop-whitelist">
-						{#each userIds as id (id)}
-							<li class="workshop-whitelist-entry pixel-bordered">
-								<span class="font-tiny">{id}</span>
-								<button
-									type="button"
-									class="workshop-whitelist-remove"
-									aria-label="{m.workshop_edit_whitelist_remove({}, { locale })}: {id}"
-									title={m.workshop_edit_whitelist_remove({}, { locale })}
-									onclick={() => removeUserId(id)}
-								>
-									<i class="pia pixelart-icons-font-close" aria-hidden="true"></i>
-								</button>
-							</li>
-						{/each}
-					</ul>
-				{/if}
+				<WorkshopUserPicker
+					value={whitelistNames}
+					pending={whitelistPending}
+					onchange={(value) => {
+						whitelistNames = value;
+						whitelistSaved = false;
+					}}
+				/>
 				{#if whitelistError}
 					<p class="workshop-inline-error" role="alert">{whitelistError}</p>
 				{/if}
@@ -382,53 +346,6 @@
 		font-family: var(--tiny);
 		font-size: var(--text-small);
 		color: var(--gold);
-	}
-
-	.workshop-whitelist-add {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-2);
-	}
-
-	.workshop-control {
-		flex: 1 1 10rem;
-		min-width: 0;
-		min-height: 44px;
-		padding: 0.35rem 0.45rem;
-		border: 1px solid var(--surface);
-		border-radius: 0;
-		background: var(--surface);
-		color: var(--text-h);
-	}
-
-	.workshop-whitelist {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-2);
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-
-	.workshop-whitelist-entry {
-		display: flex;
-		align-items: center;
-		gap: var(--space-2);
-		padding: 0 var(--space-2);
-		--pc-fill: var(--surface);
-		--pc-border: var(--border);
-	}
-
-	.workshop-whitelist-remove {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 36px;
-		height: 36px;
-		background: transparent;
-		border: none;
-		color: var(--danger);
-		cursor: pointer;
 	}
 
 	.workshop-inline-error {

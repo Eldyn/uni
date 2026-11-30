@@ -72,6 +72,8 @@ export type WorkshopFailureCode =
 	| "quota"
 	| "invalid_bundle"
 	| "invalid_art"
+	| "too_many"
+	| "request_id_reused"
 	| "unauthorized"
 	| "guest"
 	| "forbidden"
@@ -97,6 +99,12 @@ export interface WorkshopUploadProgress {
 	loaded: number;
 	total: number;
 	percent: number;
+}
+
+/** One player the whitelist search offers: the shown name and the username sent. */
+export interface WorkshopUserRef {
+	username: string;
+	display_name: string;
 }
 
 const VisibilitySchema = z.enum(["private", "public", "whitelist", "friends"]);
@@ -177,12 +185,14 @@ const ModListSchema = z
 const FAILURE_CODES = new Set<string>([
 	"bad_json",
 	"request_id",
+	"request_id_reused",
 	"exists",
 	"official_id",
 	"mod_id_mismatch",
 	"quota",
 	"invalid_bundle",
 	"invalid_art",
+	"too_many",
 	"guest",
 	"forbidden",
 	"storage"
@@ -190,6 +200,7 @@ const FAILURE_CODES = new Set<string>([
 
 const LIST_URL = "/workshop/mods";
 const MAX_REQUEST_ID_BYTES = 128;
+const LOOKUP_LIMIT = 8;
 
 /** A fresh idempotency key for one upload attempt. */
 export function newRequestId(): string {
@@ -325,17 +336,43 @@ export class StoreWorkshop implements SessionStore {
 		);
 	}
 
-	/** @brief Replaces one mod's whitelist with `userIds`. */
+	/** @brief Replaces one mod's whitelist with `usernames`. */
 	setWorkshopAccess(
 		modId: string,
-		userIds: number[]
-	): Promise<WorkshopResult<{ mod_id: string; user_ids: number[] }>> {
-		const Schema = z.looseObject({ mod_id: z.string(), user_ids: z.array(z.number().int()) });
-		return this.#postJson(
-			`${LIST_URL}/${encodeURIComponent(modId)}/access`,
-			{ user_ids: userIds },
-			Schema
-		);
+		usernames: string[]
+	): Promise<WorkshopResult<{ mod_id: string }>> {
+		const Schema = z.looseObject({ mod_id: z.string() });
+		return this.#postJson(`${LIST_URL}/${encodeURIComponent(modId)}/access`, { usernames }, Schema);
+	}
+
+	/**
+	 * @brief Searches players by name for the whitelist picker.
+	 *
+	 * Rows carry the shown display name and the username the whitelist sends;
+	 * no account id crosses this boundary. A server without the route answers
+	 * not_found, which the picker reports as no such player.
+	 */
+	async lookupWorkshopUsers(
+		query: string,
+		limit = LOOKUP_LIMIT
+	): Promise<WorkshopResult<WorkshopUserRef[]>> {
+		const Schema = z
+			.looseObject({
+				results: z.array(
+					z.looseObject({
+						username: z.string().min(1),
+						display_name: z.string().optional()
+					})
+				)
+			})
+			.transform((reply) =>
+				reply.results.map((row) => ({
+					username: row.username,
+					display_name:
+						row.display_name && row.display_name !== "" ? row.display_name : row.username
+				}))
+			);
+		return this.#getJson(`/users/lookup?q=${encodeURIComponent(query)}&limit=${limit}`, Schema);
 	}
 
 	/** @brief Withdraws one mod. Open lobbies keep their staged copy. */
