@@ -4,6 +4,18 @@
 
 import { describe, expect, it, vi } from "vitest";
 
+// INFO: in jsdom every glyph URL "loads" (the loader hands back a dummy canvas),
+//  so a skin would look like it ships a glyph. Keep the real base-deck rule and
+//  give a skinned face none, which is what a skin without the file draws.
+vi.mock("$lib/cards/skinPaths", async (importOriginal) => {
+	const original = await importOriginal<typeof import("$lib/cards/skinPaths")>();
+	return {
+		...original,
+		glyphUrlCandidates: (value: string, skinId: string | null | undefined) =>
+			skinId ? [] : [`/assets/cards/glyph/${value}.png`]
+	};
+});
+
 const operations: string[] = [];
 
 function fakeContext(canvas: HTMLCanvasElement) {

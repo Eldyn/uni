@@ -71,12 +71,11 @@ export function cardFaceUrlCandidates(
  * @param value The face name, e.g. `"7"` or `"+2"`.
  * @param faceItemId The equipped `card_face` catalogue item, if any.
  */
-export function glyphUrlCandidates(
-	value: string,
-	faceItemId: string | null | undefined
-): string[] {
+export function glyphUrlCandidates(value: string, faceItemId: string | null | undefined): string[] {
 	const item = skinItem(faceItemId, "card_face");
-	if (!item) return [assetUrl(`${BASE_CARDS}/glyph/${value}.png`)];
+	// INFO: an equipped skin never borrows the base deck's glyph, so a skin
+	//  without its own file draws none.
+	if (!item) return faceItemId ? [] : [assetUrl(`${BASE_CARDS}/glyph/${value}.png`)];
 	return [assetUrl(`${ASSETS}/${item.asset.path}/glyph/${value}.png`)];
 }
 

@@ -495,6 +495,8 @@ function bakeSlot(slot: AllocatedSlot): boolean {
 
 		// Layer 2b: Glyph, untinted so it keeps its own ink above the tinted value.
 		// A skin without a glyph file has none in `loadedArt` and draws none.
+		// INFO: the PNG is generated offline from the value art's enclosed holes;
+		//  it carries the centre symbol only, never the corner index counters.
 		const glyphImg = loadedArt.get(artKeyFor(key, glyphArtName(key.value)));
 		if (glyphImg && shouldTint) {
 			drawTinted(ctx, glyphImg, glyphInkFor(tintColorHex), drawX, drawY, w, h, "flat");
