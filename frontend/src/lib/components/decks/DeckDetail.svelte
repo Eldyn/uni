@@ -251,97 +251,106 @@
 			</div>
 		{/if}
 
-		<p class="deck-detail-description">
-			{deck.description.trim() === "" ? m.decks_no_description({}, { locale }) : deck.description}
-		</p>
+		<div class="deck-detail-body">
+			<div class="deck-detail-side">
+				<p class="deck-detail-description">
+					{deck.description.trim() === ""
+						? m.decks_no_description({}, { locale })
+						: deck.description}
+				</p>
 
-		<dl class="deck-facts">
-			<div class="deck-fact">
-				<dt>{m.decks_field_owner({}, { locale })}</dt>
-				<dd>{deck.owner}</dd>
-			</div>
-			<div class="deck-fact">
-				<dt>{m.decks_visibility({}, { locale })}</dt>
-				<dd><DeckVisibilityBadge visibility={deck.visibility} /></dd>
-			</div>
-			<div class="deck-fact">
-				<dt>{m.decks_field_base_deck({}, { locale })}</dt>
-				<dd>{deck.base_deck}</dd>
-			</div>
-			<div class="deck-fact">
-				<dt>{m.decks_field_created({}, { locale })}</dt>
-				<dd>{formatDeckTime(deck.created_s, locale)}</dd>
-			</div>
-			<div class="deck-fact">
-				<dt>{m.decks_field_updated({}, { locale })}</dt>
-				<dd>{formatDeckTime(deck.updated_s, locale)}</dd>
-			</div>
-			{#if deck.copy_of !== null}
-				<div class="deck-fact">
-					<dt>{m.decks_field_copy_of({}, { locale })}</dt>
-					<dd>{m.decks_copy_of_value({ id: deck.copy_of }, { locale })}</dd>
-				</div>
-			{/if}
-			<div class="deck-fact">
-				<dt>{m.decks_field_overrides({}, { locale })}</dt>
-				<dd>
-					{overrides.cards === 0 && overrides.settings === 0
-						? m.decks_no_overrides({}, { locale })
-						: m.decks_overrides_summary(
-								{ cards: overrides.cards, settings: overrides.settings },
-								{ locale }
-							)}
-				</dd>
-			</div>
-			<div class="deck-fact">
-				<dt>{m.decks_field_cards_total({}, { locale })}</dt>
-				<dd
-					class="deck-card-total"
-					data-over-limit={overLimit}
-					title={overLimit && cardLimit !== null
-						? m.decks_cards_over_limit({ limit: cardLimit }, { locale })
-						: undefined}
-				>
-					{cardTotalText()}
-				</dd>
-			</div>
-		</dl>
+				<dl class="deck-facts">
+					<div class="deck-fact">
+						<dt>{m.decks_field_owner({}, { locale })}</dt>
+						<dd>{deck.owner}</dd>
+					</div>
+					<div class="deck-fact">
+						<dt>{m.decks_visibility({}, { locale })}</dt>
+						<dd><DeckVisibilityBadge visibility={deck.visibility} /></dd>
+					</div>
+					<div class="deck-fact">
+						<dt>{m.decks_field_base_deck({}, { locale })}</dt>
+						<dd>{deck.base_deck}</dd>
+					</div>
+					<div class="deck-fact">
+						<dt>{m.decks_field_created({}, { locale })}</dt>
+						<dd>{formatDeckTime(deck.created_s, locale)}</dd>
+					</div>
+					<div class="deck-fact">
+						<dt>{m.decks_field_updated({}, { locale })}</dt>
+						<dd>{formatDeckTime(deck.updated_s, locale)}</dd>
+					</div>
+					{#if deck.copy_of !== null}
+						<div class="deck-fact">
+							<dt>{m.decks_field_copy_of({}, { locale })}</dt>
+							<dd>{m.decks_copy_of_value({ id: deck.copy_of }, { locale })}</dd>
+						</div>
+					{/if}
+					<div class="deck-fact">
+						<dt>{m.decks_field_overrides({}, { locale })}</dt>
+						<dd>
+							{overrides.cards === 0 && overrides.settings === 0
+								? m.decks_no_overrides({}, { locale })
+								: m.decks_overrides_summary(
+										{ cards: overrides.cards, settings: overrides.settings },
+										{ locale }
+									)}
+						</dd>
+					</div>
+					<div class="deck-fact">
+						<dt>{m.decks_field_cards_total({}, { locale })}</dt>
+						<dd
+							class="deck-card-total"
+							data-over-limit={overLimit}
+							title={overLimit && cardLimit !== null
+								? m.decks_cards_over_limit({ limit: cardLimit }, { locale })
+								: undefined}
+						>
+							{cardTotalText()}
+						</dd>
+					</div>
+				</dl>
 
-		{#if overLimit && cardLimit !== null}
-			<p class="deck-detail-error" role="alert">
-				{m.decks_cards_over_limit({ limit: cardLimit }, { locale })}
-			</p>
-		{/if}
+				{#if overLimit && cardLimit !== null}
+					<p class="deck-detail-error" role="alert">
+						{m.decks_cards_over_limit({ limit: cardLimit }, { locale })}
+					</p>
+				{/if}
+			</div>
+			<div class="deck-detail-main">
+				<section class="deck-section">
+					<h3>{m.decks_field_mods({}, { locale })}</h3>
+					{#if deck.mods.length === 0}
+						<p class="deck-muted font-tiny">{m.decks_no_mods({}, { locale })}</p>
+					{:else}
+						<ul class="deck-mod-list">
+							{#each deck.mods as modId (modId)}
+								<li class="deck-mod pixel-bordered">{modId}</li>
+							{/each}
+						</ul>
+					{/if}
+				</section>
 
-		<section class="deck-section">
-			<h3>{m.decks_field_mods({}, { locale })}</h3>
-			{#if deck.mods.length === 0}
-				<p class="deck-muted font-tiny">{m.decks_no_mods({}, { locale })}</p>
-			{:else}
-				<ul class="deck-mod-list">
-					{#each deck.mods as modId (modId)}
-						<li class="deck-mod pixel-bordered">{modId}</li>
-					{/each}
-				</ul>
-			{/if}
-		</section>
-
-		<section class="deck-section">
-			<h3>{m.decks_missing_mods_title({}, { locale })}</h3>
-			{#if deck.availability.ok}
-				<p class="deck-muted font-tiny">{m.decks_mods_available({}, { locale })}</p>
-			{:else}
-				<p class="deck-missing-body font-tiny">{m.decks_missing_mods_body({}, { locale })}</p>
-				<ul class="deck-missing-list">
-					{#each deck.availability.missing_mods as modId (modId)}
-						<li class="deck-missing pixel-bordered">
-							<span class="deck-missing-id">{modId}</span>
-							<span class="deck-missing-needs">{m.decks_missing_mods_needs({}, { locale })}</span>
-						</li>
-					{/each}
-				</ul>
-			{/if}
-		</section>
+				<section class="deck-section">
+					<h3>{m.decks_missing_mods_title({}, { locale })}</h3>
+					{#if deck.availability.ok}
+						<p class="deck-muted font-tiny">{m.decks_mods_available({}, { locale })}</p>
+					{:else}
+						<p class="deck-missing-body font-tiny">{m.decks_missing_mods_body({}, { locale })}</p>
+						<ul class="deck-missing-list">
+							{#each deck.availability.missing_mods as modId (modId)}
+								<li class="deck-missing pixel-bordered">
+									<span class="deck-missing-id">{modId}</span>
+									<span class="deck-missing-needs"
+										>{m.decks_missing_mods_needs({}, { locale })}</span
+									>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</section>
+			</div>
+		</div>
 
 		{#if deck.owned}
 			<DeckDeleteDialog
@@ -366,6 +375,30 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
+	}
+
+	.deck-detail-body,
+	.deck-detail-side,
+	.deck-detail-main {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+		min-width: 0;
+	}
+
+	/* Desktop: facts keep a readable side column, the mod sections take the
+	   rest, so a wide viewport is used instead of leaving the right empty. */
+	@media (min-width: 1024px) {
+		.deck-detail-body {
+			display: grid;
+			grid-template-columns: minmax(16rem, 24rem) minmax(0, 1fr);
+			align-items: start;
+			gap: 1.5rem;
+		}
+
+		.deck-facts {
+			grid-template-columns: 1fr;
+		}
 	}
 
 	.deck-back {
