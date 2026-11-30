@@ -2,6 +2,7 @@
      withdrawal. A public mod with new bytes returns to draft for review, so
      the new-version form says so before the upload starts. -->
 <script lang="ts">
+	import { storeAuth } from "$stores/auth.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 	import WorkshopBadge from "$components/workshop/WorkshopBadge.svelte";
@@ -10,7 +11,7 @@
 	import WorkshopPanel from "$components/workshop/WorkshopPanel.svelte";
 	import WorkshopUserPicker from "$components/workshop/WorkshopUserPicker.svelte";
 	import WorkshopVisibilityPicker from "$components/workshop/WorkshopVisibilityPicker.svelte";
-	import { formatBundleBytes } from "$lib/workshop/workshopFormat";
+	import { formatBundleBytes, isAuthorOf } from "$lib/workshop/workshopFormat";
 	import {
 		storeWorkshop,
 		type WorkshopFailure,
@@ -29,6 +30,8 @@
 	} = $props();
 
 	const locale = $derived(storeI18n.locale);
+	// INFO: `owned` also covers an entitlement, so the edit screen asks who wrote it.
+	const isAuthor = $derived(isAuthorOf(mod?.author ?? null, storeAuth.username));
 
 	type EditStatus =
 		"loading" | "ready" | "error" | "unavailable" | "not_found" | "guest" | "unauthorized";
@@ -158,7 +161,7 @@
 			{/snippet}
 		</WorkshopPanel>
 	{:else if mod}
-		{#if !mod.owned}
+		{#if !isAuthor}
 			<WorkshopPanel
 				title={m.workshop_edit_not_owner_title({}, { locale })}
 				body={m.workshop_edit_not_owner_body({}, { locale })}

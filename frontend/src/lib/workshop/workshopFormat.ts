@@ -37,6 +37,16 @@ export function shortBundleHash(hash: string): string {
 	return hash.length > 16 ? `${hash.slice(0, 16)}…` : hash;
 }
 
+/**
+ * True when `username` wrote this item. `owned` also covers an entitlement, so
+ * an owner-only control never reads it.
+ */
+export function isAuthorOf(author: { username: string } | null, username: string): boolean {
+	return (
+		author !== null && username !== "" && author.username.toLowerCase() === username.toLowerCase()
+	);
+}
+
 /** A public draft waits for review; every other status is its own badge. */
 export function statusBadgeKey(mod: {
 	status: WorkshopStatus;

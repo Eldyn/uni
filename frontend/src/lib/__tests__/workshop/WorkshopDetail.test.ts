@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import WorkshopDetail from "$components/workshop/WorkshopDetail.svelte";
+import { storeAuth } from "$stores/auth.svelte";
 import { storeWorkshop, type WorkshopModDetail } from "$stores/workshopStore.svelte";
 
 const DETAIL: WorkshopModDetail = {
@@ -120,14 +121,26 @@ describe("WorkshopDetail", () => {
 	});
 
 	it("hides owner facts and actions from a visitor, and shows them to the owner", async () => {
+		storeAuth.username = "";
 		const { unmount } = await open();
 		expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
 		expect(screen.queryByText("Visibility")).toBeNull();
 		unmount();
 
+		storeAuth.username = "eldyn";
 		await open({ owned: true });
 		expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
 		expect(screen.getAllByText("Visibility").length).toBeGreaterThan(0);
+	});
+
+	it("keeps the owner's controls from an entitled player", async () => {
+		storeAuth.username = "mia";
+		const { unmount } = await open({ owned: true });
+		expect(screen.getByText("Mine")).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+		unmount();
+		storeAuth.username = "";
 	});
 
 	it("shows the not-found state for a missing or hidden mod", async () => {

@@ -2,6 +2,7 @@
      phone; the description as sanitised markdown, the version list, and the
      owner's actions (edit, visibility, delete). The Get action is P2. -->
 <script lang="ts">
+	import { storeAuth } from "$stores/auth.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 	import WorkshopBadge from "$components/workshop/WorkshopBadge.svelte";
@@ -14,6 +15,7 @@
 		formatBundleBytes,
 		formatWorkshopDate,
 		formatWorkshopTime,
+		isAuthorOf,
 		shortBundleHash,
 		statusExplanationKey
 	} from "$lib/workshop/workshopFormat";
@@ -37,6 +39,9 @@
 	} = $props();
 
 	const locale = $derived(storeI18n.locale);
+	// INFO: `owned` also covers an entitlement, so the owner's controls ask who
+	//  wrote the item; the Owned badge keeps reading `owned`.
+	const isAuthor = $derived(isAuthorOf(mod?.author ?? null, storeAuth.username));
 
 	type DetailStatus =
 		"loading" | "ready" | "error" | "unavailable" | "not_found" | "guest" | "unauthorized";
@@ -177,7 +182,7 @@
 				</div>
 			</div>
 			<div class="workshop-detail-actions">
-				{#if mod.owned}
+				{#if isAuthor}
 					<button type="button" class="btn" onclick={() => onedit(mod.mod_id)}>
 						<i class="pia pixelart-icons-font-edit" aria-hidden="true"></i>
 						{m.workshop_detail_edit({}, { locale })}
@@ -231,7 +236,7 @@
 						<dt>{m.workshop_size({}, { locale })}</dt>
 						<dd>{formatBundleBytes(mod.bundle_bytes)}</dd>
 					</div>
-					{#if mod.owned}
+					{#if isAuthor}
 						<div class="workshop-fact">
 							<dt>{m.workshop_visibility({}, { locale })}</dt>
 							<dd>{visibilityLabel(mod.visibility)}</dd>
@@ -276,7 +281,7 @@
 			<WorkshopMarkdown source={mod.description_md} />
 		</section>
 
-		{#if mod.owned}
+		{#if isAuthor}
 			<section class="workshop-section">
 				<h3>{m.workshop_edit_visibility({}, { locale })}</h3>
 				<WorkshopVisibilityPicker
@@ -314,7 +319,7 @@
 			{/if}
 		</section>
 
-		{#if mod.owned}
+		{#if isAuthor}
 			<WorkshopDeleteDialog bind:open={confirmOpen} modId={mod.mod_id} ondone={ondeleted} />
 		{/if}
 	{/if}

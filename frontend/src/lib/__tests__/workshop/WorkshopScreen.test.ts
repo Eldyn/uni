@@ -5,8 +5,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import WorkshopScreen from "$components/workshop/WorkshopScreen.svelte";
+import { storeAuth } from "$stores/auth.svelte";
 import { storeNavContext } from "$stores/navContext.svelte";
 import { storeWorkshop } from "$stores/workshopStore.svelte";
+import { storeWorkshopModeration } from "$stores/workshopModerationStore.svelte";
 
 global.fetch = vi.fn();
 
@@ -84,6 +86,69 @@ describe("WorkshopScreen", () => {
 		await waitFor(() =>
 			expect(urls()).toContain("/workshop/mods?scope=browse&sort=updated&q=bomb")
 		);
+	});
+
+	it("adds the Moderation tab only after the queue probe succeeds", async () => {
+		vi.mocked(fetch).mockImplementation(async (input) => {
+			const url = String(input);
+			if (url.startsWith("/workshop/moderation/queue")) {
+				return new Response(JSON.stringify({ total: 0, page: 1, page_size: 20, items: [] }), {
+					status: 200
+				});
+			}
+			return new Response(
+				JSON.stringify({
+					schema: 2,
+					total: 1,
+					page: 1,
+					page_size: 1,
+					facets: { tags: [] },
+					items: [ROW]
+				}),
+				{ status: 200 }
+			);
+		});
+		storeAuth.isLoggedIn = true;
+		storeAuth.username = "op";
+
+		const { unmount } = render(WorkshopScreen);
+		await waitFor(() =>
+			expect(storeNavContext.current?.items.map((item) => item.id)).toEqual([
+				"browse",
+				"mine",
+				"upload",
+				"moderation"
+			])
+		);
+		unmount();
+
+		vi.mocked(fetch).mockImplementation(async (input) => {
+			const url = String(input);
+			if (url.startsWith("/workshop/moderation/queue")) {
+				return new Response("", { status: 404 });
+			}
+			return new Response(
+				JSON.stringify({
+					schema: 2,
+					total: 0,
+					page: 1,
+					page_size: 1,
+					facets: { tags: [] },
+					items: []
+				}),
+				{ status: 200 }
+			);
+		});
+		storeWorkshopModeration.reset();
+		render(WorkshopScreen);
+		await waitFor(() => expect(storeNavContext.current).toBeDefined());
+		expect(storeNavContext.current?.items.map((item) => item.id)).toEqual([
+			"browse",
+			"mine",
+			"upload"
+		]);
+		storeAuth.isLoggedIn = false;
+		storeAuth.username = "";
 	});
 
 	it("asks for scope=mine from the Your files entry and keeps Browse's own query", async () => {
