@@ -23,7 +23,14 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
   reason, or takes down a published mod. An operator action is logged with its
   actor, target, version and reason. The item's owner sees why their item was
   rejected or taken down; no one else sees the reason. A new version of an
-  approved mod goes back to review before it is live again.
+  approved mod goes back to review before it is live again. Every upload, a
+  rollback or a move to public or friends of unreviewed bytes returns the item
+  to review, so the private-then-public route no longer skips it. An operator
+  cannot approve their own item and reads only public or friends items; a
+  taken-down or rejected item is unusable on a whitelist too, and an upload
+  does not clear a block. The script routes now write audit rows (actor 0) and
+  need a reason for draft, blocked and rollback. Existing friends items still in
+  draft leave friends' lists until an operator approves them.
 - **Workshop names and capsules** — Workshop mods show their name and author instead of the raw id, on the browse cards, the detail title and the owner's edit screen. A mod can ship a 160 x 90 capsule (PNG, 64 KB, 32 colours); a bundle may also carry up to six 320 x 180 gallery pictures, which no screen shows yet. A mod without a capsule shows a generated capsule with its initials, the same on every device. A new version refreshes the name, summary and credits from its bundle. Old mods take their identity from the bundle, or keep their id when the bundle is gone.
 - **Workshop cards** — the Workshop browse page opens on a hero with the mod count, your own count and the upload entry, and shows mods as a card grid: a pixel thumbnail hashed from the mod id, a kind tag, a purchase lock, the owner line, status, visibility, size and update time.
 - **End-screen confetti** — a win throws two volleys of pixel confetti over the game screen: chips fly arcs at 12 fps, smear while fast and take random card, accent and gold colours, drawn by one WebGL2 shader under the result popup. A loss lets a few muted chips drift down. Reduced motion draws one still frame.
