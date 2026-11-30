@@ -70,6 +70,8 @@ export interface DeckBaseSetting {
 	default: number;
 	min?: number;
 	max?: number;
+	/** Text key of the help text; absent when the mod ships none. */
+	description?: string;
 }
 
 /**
@@ -198,7 +200,8 @@ const BaseSettingSchema = z.looseObject({
 	step: z.number().int().default(1),
 	default: z.number().int().default(0),
 	min: z.number().int().optional(),
-	max: z.number().int().optional()
+	max: z.number().int().optional(),
+	description: z.string().optional()
 });
 
 /** Wire shape of one base deck. Counts and settings may be absent. */

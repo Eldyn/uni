@@ -17,6 +17,7 @@
 	import { ruleLabel, ruleNotOwnedHint } from "$lib/data/lobbyCatalogs";
 	import * as m from "$lib/paraglide/messages.js";
 	import { ErrorCode } from "$lib/generated/schemas";
+	import { SettingCommitFeedback } from "$lib/lobby/settingCommit.svelte";
 	import {
 		TURN_TIME_MIN_MS,
 		TURN_TIME_MAX_MS,
@@ -123,6 +124,27 @@
 		storeLobby.updateSettings({ [key]: value });
 	}
 
+	const feedback = new SettingCommitFeedback();
+
+	/**
+	 * Commits a numeric control and reconciles it with the server's answer: a
+	 * refusal or a clamp returns the control to the server value with a message.
+	 */
+	function commitNumber(
+		key: "turn_time_limit_ms" | "max_players" | "bot_count" | "race_percent",
+		value: number,
+		show: (value: number) => string = String
+	) {
+		if (!isHost) return;
+		void feedback.commit(
+			key,
+			value,
+			() => storeLobby.updateSettings({ [key]: value }),
+			() => storeLobby.current?.settings[key] ?? undefined,
+			show
+		);
+	}
+
 	function handleRuleChange(id: string, enabled: boolean) {
 		if (!isHost) return;
 		const current = storeLobby.current?.settings.active_mods ?? [];
@@ -149,6 +171,12 @@
 		if (deniedRuleId === id) deniedRuleId = null;
 	}
 </script>
+
+{#snippet notice(key: string)}
+	{#if feedback.noticeOf(key)}
+		<p class="setting-notice" role="alert">{feedback.noticeOf(key)}</p>
+	{/if}
+{/snippet}
 
 <div
 	class="lobby-settings-panel"
@@ -214,6 +242,7 @@
 		<Divisor text={m.lobby_settings_section_deck({}, { locale: storeI18n.locale })} />
 		<div class="section-content">
 			<LobbyDeckPanel />
+			<DeckSettingsForm disabled={controlsDisabled} />
 		</div>
 	</section>
 
@@ -263,8 +292,10 @@
 					step={RACE_PERCENT_STEP}
 					disabled={controlsDisabled}
 					format={(v) => `${v}%`}
-					oncommit={(v) => commit("race_percent", v)}
+					revision={feedback.revisionOf("race_percent")}
+					oncommit={(v) => commitNumber("race_percent", v, (n) => `${n}%`)}
 				/>
+				{@render notice("race_percent")}
 				<p class="race-target-hint">
 					{m.lobby_settings_race_target_hint(
 						{
@@ -276,7 +307,6 @@
 					)}
 				</p>
 			{/if}
-			<DeckSettingsForm disabled={controlsDisabled} />
 			<Slider
 				id="turn-timer"
 				label={m.lobby_settings_turn_timer({}, { locale: storeI18n.locale })}
@@ -285,8 +315,13 @@
 				max={TURN_TIME_MAX_MS / 1000}
 				disabled={controlsDisabled}
 				format={(v) => m.lobby_settings_seconds_format({ count: v }, { locale: storeI18n.locale })}
-				oncommit={(v) => commit("turn_time_limit_ms", v * 1000)}
+				revision={feedback.revisionOf("turn_time_limit_ms")}
+				oncommit={(v) =>
+					commitNumber("turn_time_limit_ms", v * 1000, (ms) =>
+						m.lobby_settings_seconds_format({ count: ms / 1000 }, { locale: storeI18n.locale })
+					)}
 			/>
+			{@render notice("turn_time_limit_ms")}
 			<Slider
 				id="max-players"
 				label={m.lobby_settings_max_players({}, { locale: storeI18n.locale })}
@@ -295,8 +330,13 @@
 				max={MAX_LOBBY_MEMBERS}
 				disabled={controlsDisabled}
 				format={(v) => m.lobby_settings_players_format({ count: v }, { locale: storeI18n.locale })}
-				oncommit={(v) => commit("max_players", v)}
+				revision={feedback.revisionOf("max_players")}
+				oncommit={(v) =>
+					commitNumber("max_players", v, (n) =>
+						m.lobby_settings_players_format({ count: n }, { locale: storeI18n.locale })
+					)}
 			/>
+			{@render notice("max_players")}
 		</div>
 	</section>
 
@@ -311,8 +351,10 @@
 				min={BOT_COUNT_MIN}
 				max={botCountMax}
 				disabled={controlsDisabled}
-				oncommit={(v) => commit("bot_count", v)}
+				revision={feedback.revisionOf("bot_count")}
+				oncommit={(v) => commitNumber("bot_count", v)}
 			/>
+			{@render notice("bot_count")}
 			<EnumSelector
 				extraClass="bot-mode"
 				label={m.lobby_settings_bot_mode({}, { locale: storeI18n.locale })}
@@ -356,6 +398,7 @@
 		<div class="section-content">
 			<RulesGrid
 				{rules}
+				heading={false}
 				disabled={controlsDisabled}
 				revision={rulesRevision}
 				onrulechange={handleRuleChange}
@@ -370,6 +413,13 @@
 		font-family: var(--tiny);
 		font-size: 13px;
 		color: var(--text);
+	}
+
+	.setting-notice {
+		margin: 0;
+		font-family: var(--tiny);
+		font-size: 13px;
+		color: var(--accent);
 	}
 
 	.scene-row {

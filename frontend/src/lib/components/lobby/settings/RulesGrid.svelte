@@ -21,19 +21,26 @@
 		rules,
 		disabled = false,
 		revision = 0,
+		heading = true,
 		onrulechange
 	}: {
 		rules: RuleDef[];
 		disabled?: boolean;
 		/** Bumped after a failed commit so the checkbox resyncs with the store. */
 		revision?: number;
+		/** False when the parent already shows the section heading. */
+		heading?: boolean;
 		onrulechange: (id: string, enabled: boolean) => void;
 	} = $props();
 </script>
 
 <div class="rules-section">
-	<span class="rules-header">Custom Rules</span>
-	<div class="rules-grid">
+	{#if heading}
+		<span class="rules-header"
+			>{m.lobby_settings_section_custom({}, { locale: storeI18n.locale })}</span
+		>
+	{/if}
+	<div class="rules-grid" data-layout="auto-fit">
 		{#each rules as rule (rule.id)}
 			<div class="rule-entry">
 				<Tooltip
@@ -78,7 +85,7 @@
 
 	.rules-grid {
 		display: grid;
-		grid-template-columns: 1fr 1fr;
+		grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
 		gap: var(--space-3);
 	}
 
