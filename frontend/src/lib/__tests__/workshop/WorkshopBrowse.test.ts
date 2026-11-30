@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import WorkshopBrowse from "$components/workshop/WorkshopBrowse.svelte";
 import { defaultWorkshopQuery, type WorkshopMod } from "$stores/workshopStore.svelte";
+import { storeAnimation } from "$stores/animation.svelte";
+import { storePresentation } from "$stores/presentation.svelte";
 
 const DRAFT: WorkshopMod = {
 	mod_id: "eldyn:cards",
@@ -17,6 +19,7 @@ const DRAFT: WorkshopMod = {
 	published_s: 0,
 	entitlement_required: false,
 	owned: true,
+	players: 0,
 	name: "Cards Deluxe",
 	summary: "",
 	author: { username: "eldyn" },
@@ -47,13 +50,17 @@ const PUBLISHED: WorkshopMod = {
 const noop = () => {};
 
 function props(overrides: Record<string, unknown> = {}) {
+	const mods = (overrides.mods as WorkshopMod[] | undefined) ?? [];
 	return {
 		mods: [] as WorkshopMod[],
 		status: "ready" as const,
 		failure: null,
 		tags: [],
 		query: defaultWorkshopQuery(),
+		total: mods.length,
+		pageCount: 1,
 		strip: [] as WorkshopMod[],
+		featured: [] as WorkshopMod[],
 		onquery: noop,
 		onretry: noop,
 		onupload: noop,
@@ -324,5 +331,140 @@ describe("WorkshopBrowse sends queries to the server", () => {
 			})
 		);
 		expect(screen.queryByRole("list", { name: "Tags" })).not.toBeInTheDocument();
+	});
+});
+
+describe("WorkshopBrowse paging", () => {
+	it("shows the total over every page, not the rows of this page", () => {
+		render(WorkshopBrowse, props({ mods: [PUBLISHED], total: 61, pageCount: 3 }));
+		expect(screen.getByText("61 mod(s)")).toBeInTheDocument();
+		expect(within(screen.getByRole("banner")).getByText("61 mods")).toBeInTheDocument();
+	});
+
+	it("numbers the pages, marks the current one and its row range", () => {
+		render(
+			WorkshopBrowse,
+			props({
+				mods: [PUBLISHED],
+				total: 61,
+				pageCount: 3,
+				query: { ...defaultWorkshopQuery(), page: 2 }
+			})
+		);
+		const pager = screen.getByRole("navigation", { name: "Pages" });
+		expect(within(pager).getByRole("button", { name: "Page 2" })).toHaveAttribute(
+			"aria-current",
+			"page"
+		);
+		expect(within(pager).getByText("Page 2 of 3 · mods 25–48 of 61")).toBeInTheDocument();
+	});
+
+	it("keeps every filter when another page is opened", async () => {
+		const onquery = vi.fn();
+		render(
+			WorkshopBrowse,
+			props({
+				mods: [PUBLISHED],
+				total: 61,
+				pageCount: 3,
+				query: {
+					...defaultWorkshopQuery(),
+					sort: "popular",
+					range: "month",
+					tag: "chaos",
+					q: "bo"
+				},
+				onquery
+			})
+		);
+		await fireEvent.click(screen.getByRole("button", { name: "Page 3" }));
+		expect(onquery).toHaveBeenCalledWith({ page: 3 });
+		await fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+		expect(onquery).toHaveBeenLastCalledWith({ page: 2 });
+	});
+
+	it("disables the arrows at the ends and shows no pager for one page", () => {
+		const { unmount } = render(
+			WorkshopBrowse,
+			props({ mods: [PUBLISHED], total: 61, pageCount: 3 })
+		);
+		expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "Next page" })).toBeEnabled();
+		unmount();
+
+		render(WorkshopBrowse, props({ mods: [PUBLISHED], total: 3, pageCount: 1 }));
+		expect(screen.queryByRole("navigation", { name: "Pages" })).not.toBeInTheDocument();
+	});
+
+	it("hides the home rows from page two, where they would repeat the grid", () => {
+		render(
+			WorkshopBrowse,
+			props({
+				mods: [PUBLISHED],
+				strip: [PUBLISHED],
+				total: 61,
+				pageCount: 3,
+				query: { ...defaultWorkshopQuery(), page: 2 }
+			})
+		);
+		expect(screen.queryByRole("region", { name: "Latest update" })).not.toBeInTheDocument();
+	});
+});
+
+describe("WorkshopBrowse popular and featured", () => {
+	it("offers a time range only with the popular sort, and sends it", async () => {
+		const onquery = vi.fn();
+		const { unmount } = render(WorkshopBrowse, props({ mods: [PUBLISHED], onquery }));
+		expect(screen.queryByRole("combobox", { name: "Played in" })).not.toBeInTheDocument();
+		unmount();
+
+		render(
+			WorkshopBrowse,
+			props({
+				mods: [PUBLISHED],
+				query: { ...defaultWorkshopQuery(), sort: "popular" },
+				onquery
+			})
+		);
+		const range = screen.getByRole("combobox", { name: "Played in" });
+		expect(range).toHaveValue("week");
+		await fireEvent.change(range, { target: { value: "month" } });
+		expect(onquery).toHaveBeenCalledWith({ range: "month" });
+	});
+
+	it("shows the featured row from the most played rows, with no strip needed", () => {
+		render(WorkshopBrowse, props({ mods: [PUBLISHED], featured: [{ ...PUBLISHED, players: 9 }] }));
+		const row = screen.getByRole("heading", { name: "Featured" }).closest("section");
+		expect(row).not.toBeNull();
+		expect(within(row as HTMLElement).getByText("Published Pack")).toBeInTheDocument();
+	});
+
+	it("hides the featured row when no mod has a player", () => {
+		render(WorkshopBrowse, props({ mods: [PUBLISHED], featured: [] }));
+		expect(screen.queryByRole("heading", { name: "Featured" })).not.toBeInTheDocument();
+	});
+});
+
+describe("WorkshopBrowse calm mode", () => {
+	afterEach(() => storePresentation.setQuality("auto"));
+
+	it("turns calm mode on for the low tier", () => {
+		storePresentation.setQuality("low");
+		const { container } = render(WorkshopBrowse, props({ mods: [PUBLISHED] }));
+		expect(container.querySelector(".workshop-browse")).toHaveAttribute("data-calm", "true");
+	});
+
+	it("turns calm mode on when the player disabled animations", () => {
+		storeAnimation.enabled = false;
+		const { container } = render(WorkshopBrowse, props({ mods: [PUBLISHED] }));
+		expect(container.querySelector(".workshop-browse")).toHaveAttribute("data-calm", "true");
+		storeAnimation.enabled = true;
+	});
+
+	it("keeps the lift and the animation on a capable device", () => {
+		storePresentation.setQuality("high");
+		storeAnimation.enabled = true;
+		const { container } = render(WorkshopBrowse, props({ mods: [PUBLISHED] }));
+		expect(container.querySelector(".workshop-browse")).toHaveAttribute("data-calm", "false");
 	});
 });

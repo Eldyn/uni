@@ -22,7 +22,16 @@ export type WorkshopListStatus =
 export type WorkshopListScope = "browse" | "mine";
 
 /** The sort orders the server knows. */
-export type WorkshopSort = "updated" | "newest" | "name";
+export type WorkshopSort = "updated" | "newest" | "name" | "popular" | "players";
+
+/** The time range `popular` counts new players in. Other sorts ignore it. */
+export type WorkshopRange = "week" | "month" | "all";
+
+/** Rows on one browse page. The server cuts a larger ask to its own cap. */
+export const WORKSHOP_PAGE_SIZE = 24;
+
+/** Rows in the featured row of the home view. */
+export const WORKSHOP_FEATURED_SIZE = 4;
 
 /** One list request. Every field is sent to the server; none filters on the client. */
 export interface WorkshopListQuery {
@@ -32,6 +41,12 @@ export interface WorkshopListQuery {
 	tag: string;
 	/** Search text, or "" for none. */
 	q: string;
+	/** The range `popular` counts in; sent only with that sort. */
+	range: WorkshopRange;
+	/** One-based page of the result. */
+	page: number;
+	/** Rows per page. */
+	pageSize: number;
 }
 
 /** A tag with the number of rows in the scope that carry it. */
@@ -42,7 +57,15 @@ export interface WorkshopTagFacet {
 
 /** The query a fresh browse screen starts on. */
 export function defaultWorkshopQuery(scope: WorkshopListScope = "browse"): WorkshopListQuery {
-	return { scope, sort: "updated", tag: "", q: "" };
+	return {
+		scope,
+		sort: "updated",
+		tag: "",
+		q: "",
+		range: "week",
+		page: 1,
+		pageSize: WORKSHOP_PAGE_SIZE
+	};
 }
 
 /** The query string of `query`; empty fields are left out. */
@@ -50,8 +73,11 @@ export function workshopQueryString(query: WorkshopListQuery): string {
 	const params = new URLSearchParams();
 	params.set("scope", query.scope);
 	params.set("sort", query.sort);
+	if (query.sort === "popular") params.set("range", query.range);
 	if (query.tag !== "") params.set("tag", query.tag);
 	if (query.q.trim() !== "") params.set("q", query.q.trim());
+	if (query.page > 1) params.set("page", String(query.page));
+	if (query.pageSize > 1) params.set("page_size", String(query.pageSize));
 	return params.toString();
 }
 
@@ -81,6 +107,8 @@ export interface WorkshopMod {
 	published_s: number;
 	entitlement_required: boolean;
 	owned: boolean;
+	/** Players who hold it, all time. 0 from a server that sends none. */
+	players: number;
 }
 
 /** One entry of a mod's version history. */
@@ -163,6 +191,7 @@ const RawModSchema = z.looseObject({
 	published_s: z.number().int().nonnegative(),
 	entitlement_required: z.boolean(),
 	owned: z.boolean(),
+	players: z.number().int().nonnegative().optional(),
 	name: z.string().optional(),
 	summary: z.string().optional(),
 	description_md: z.string().optional(),
@@ -184,7 +213,8 @@ function normaliseMod(raw: RawMod): WorkshopMod {
 		author: raw.author ?? null,
 		credits: raw.credits ?? null,
 		capsule_url: raw.capsule_url ?? null,
-		tags: raw.tags ?? []
+		tags: raw.tags ?? [],
+		players: raw.players ?? 0
 	};
 }
 
@@ -218,14 +248,24 @@ const FacetSchema = z.looseObject({
 const ModListSchema = z
 	.looseObject({
 		schema: z.number().int().optional(),
+		total: z.number().int().nonnegative().optional(),
+		page: z.number().int().positive().optional(),
+		page_size: z.number().int().positive().optional(),
 		items: z.array(ModSchema).optional(),
 		mods: z.array(ModSchema).optional(),
 		facets: z.looseObject({ tags: z.array(FacetSchema).optional() }).optional()
 	})
-	.transform((reply) => ({
-		mods: reply.items ?? reply.mods ?? [],
-		tags: (reply.facets?.tags ?? []) as WorkshopTagFacet[]
-	}));
+	.transform((reply) => {
+		const mods = reply.items ?? reply.mods ?? [];
+		return {
+			mods,
+			tags: (reply.facets?.tags ?? []) as WorkshopTagFacet[],
+			// INFO: an old reply has no paging fields; it is one page of every row.
+			total: reply.total ?? mods.length,
+			page: reply.page ?? 1,
+			pageSize: reply.page_size ?? Math.max(1, mods.length)
+		};
+	});
 
 /** The error codes the server sends, mapped to their client meaning. */
 const FAILURE_CODES = new Set<string>([
@@ -283,6 +323,26 @@ export class StoreWorkshop implements SessionStore {
 	/** The newest approved rows, for the home strip; empty until it loads. */
 	strip = $state<WorkshopMod[]>([]);
 
+	/**
+	 * The most played approved rows that have at least one player, for the home
+	 * row. The Workshop stores no editorial pick, so this is the only signal.
+	 */
+	featured = $state<WorkshopMod[]>([]);
+
+	/** Rows that matched the last list query, over every page. */
+	total = $state(0);
+
+	/** The page the server answered, one-based. It may be below the page asked. */
+	page = $state(1);
+
+	/** Rows per page the server used. */
+	pageSize = $state(WORKSHOP_PAGE_SIZE);
+
+	/** Pages in the last result, never below one. */
+	get pageCount(): number {
+		return Math.max(1, Math.ceil(this.total / Math.max(1, this.pageSize)));
+	}
+
 	/** Lifecycle of the browse list. */
 	status = $state<WorkshopListStatus>("idle");
 
@@ -304,6 +364,10 @@ export class StoreWorkshop implements SessionStore {
 		this.mods = [];
 		this.tags = [];
 		this.strip = [];
+		this.featured = [];
+		this.total = 0;
+		this.page = 1;
+		this.pageSize = WORKSHOP_PAGE_SIZE;
 		this.status = "idle";
 		this.failure = null;
 		this.#available = null;
@@ -334,6 +398,9 @@ export class StoreWorkshop implements SessionStore {
 		if (result.ok) {
 			this.mods = result.data.mods;
 			this.tags = result.data.tags;
+			this.total = result.data.total;
+			this.page = result.data.page;
+			this.pageSize = result.data.pageSize;
 			this.status = "ready";
 			return { ok: true, data: result.data.mods };
 		}
@@ -353,10 +420,30 @@ export class StoreWorkshop implements SessionStore {
 	/** @brief Reads the newest approved rows for the home strip. */
 	async loadWorkshopStrip(count = STRIP_SIZE): Promise<void> {
 		const result = await this.#getJson(
-			`${LIST_URL}?${workshopQueryString(defaultWorkshopQuery())}`,
+			`${LIST_URL}?${workshopQueryString({ ...defaultWorkshopQuery(), pageSize: count })}`,
 			ModListSchema
 		);
 		this.strip = result.ok ? result.data.mods.slice(0, count) : [];
+	}
+
+	/**
+	 * @brief Reads the most played approved rows for the home row.
+	 *
+	 * A row with no player never counts as played, so a Workshop that nobody has
+	 * used yet shows no row instead of an arbitrary one.
+	 */
+	async loadWorkshopFeatured(count = WORKSHOP_FEATURED_SIZE): Promise<void> {
+		const result = await this.#getJson(
+			`${LIST_URL}?${workshopQueryString({
+				...defaultWorkshopQuery(),
+				sort: "players",
+				pageSize: count
+			})}`,
+			ModListSchema
+		);
+		this.featured = result.ok
+			? result.data.mods.filter((mod) => mod.players > 0).slice(0, count)
+			: [];
 	}
 
 	/** @brief Reads one mod and its version list. */

@@ -19,6 +19,7 @@ const MOD: WorkshopMod = {
 	published_s: 1_760_000_100,
 	entitlement_required: false,
 	owned: true,
+	players: 0,
 	name: "Cards Deluxe",
 	summary: "",
 	author: { username: "eldyn" },

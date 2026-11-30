@@ -46,14 +46,30 @@ function urlOf(call: number): string {
 
 describe("workshopQueryString", () => {
 	it("always names scope and sort, and leaves out empty tag and search", () => {
-		expect(workshopQueryString(defaultWorkshopQuery())).toBe("scope=browse&sort=updated");
-		expect(workshopQueryString(defaultWorkshopQuery("mine"))).toBe("scope=mine&sort=updated");
+		expect(workshopQueryString(defaultWorkshopQuery())).toBe(
+			"scope=browse&sort=updated&page_size=24"
+		);
+		expect(workshopQueryString(defaultWorkshopQuery("mine"))).toBe(
+			"scope=mine&sort=updated&page_size=24"
+		);
 	});
 
 	it("encodes a tag and a trimmed search", () => {
 		expect(
 			workshopQueryString({ scope: "browse", sort: "name", tag: "cards", q: "  bomb & co " })
 		).toBe("scope=browse&sort=name&tag=cards&q=bomb+%26+co");
+	});
+
+	it("sends the range only with the popular sort", () => {
+		const popular = { ...defaultWorkshopQuery(), sort: "popular", range: "month" } as const;
+		expect(workshopQueryString(popular)).toContain("range=month");
+		expect(workshopQueryString({ ...popular, sort: "updated" })).not.toContain("range=");
+	});
+
+	it("sends the page only above the first one", () => {
+		expect(workshopQueryString({ ...defaultWorkshopQuery(), page: 2 })).toBe(
+			"scope=browse&sort=updated&page=2&page_size=24"
+		);
 	});
 });
 
@@ -74,7 +90,7 @@ describe("StoreWorkshop list query", () => {
 	it("asks for the caller's own rows in Your files", async () => {
 		vi.mocked(fetch).mockResolvedValueOnce(reply([]));
 		await store.listWorkshopMods(defaultWorkshopQuery("mine"));
-		expect(urlOf(0)).toBe("/workshop/mods?scope=mine&sort=updated");
+		expect(urlOf(0)).toBe("/workshop/mods?scope=mine&sort=updated&page_size=24");
 	});
 
 	it("keeps the old unfiltered call when it gets no query", async () => {
@@ -129,7 +145,7 @@ describe("StoreWorkshop list query", () => {
 			reply(Array.from({ length: 9 }, (_, index) => row(`a:m${index}`, `M${index}`)))
 		);
 		await store.loadWorkshopStrip();
-		expect(urlOf(0)).toBe("/workshop/mods?scope=browse&sort=updated");
+		expect(urlOf(0)).toBe("/workshop/mods?scope=browse&sort=updated&page_size=6");
 		expect(store.strip).toHaveLength(6);
 		// INFO: the strip never touches the grid's rows or status.
 		expect(store.mods).toEqual([]);
@@ -140,5 +156,97 @@ describe("StoreWorkshop list query", () => {
 		vi.mocked(fetch).mockRejectedValueOnce(new Error("down"));
 		await store.loadWorkshopStrip();
 		expect(store.strip).toEqual([]);
+	});
+});
+
+describe("StoreWorkshop paging", () => {
+	let store: StoreWorkshop;
+
+	beforeEach(() => {
+		vi.resetAllMocks();
+		store = new StoreWorkshop();
+	});
+
+	function pagedReply(items: unknown[], total: number, page: number, pageSize: number): Response {
+		return new Response(JSON.stringify({ schema: 2, total, page, page_size: pageSize, items }), {
+			status: 200
+		});
+	}
+
+	it("reads the total and the page the server answered, and counts the pages", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(pagedReply([row("a:b", "Bomb")], 61, 3, 24));
+		await store.listWorkshopMods({ ...defaultWorkshopQuery(), page: 3 });
+		expect(urlOf(0)).toBe("/workshop/mods?scope=browse&sort=updated&page=3&page_size=24");
+		expect(store.total).toBe(61);
+		expect(store.page).toBe(3);
+		expect(store.pageSize).toBe(24);
+		expect(store.pageCount).toBe(3);
+	});
+
+	it("reports one page for an empty result", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(pagedReply([], 0, 1, 24));
+		await store.listWorkshopMods(defaultWorkshopQuery());
+		expect(store.total).toBe(0);
+		expect(store.pageCount).toBe(1);
+	});
+
+	it("reads an old unpaged reply as one page of every row", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(
+			new Response(JSON.stringify({ schema: 2, items: [row("a:b", "Bomb")] }), { status: 200 })
+		);
+		await store.listWorkshopMods(defaultWorkshopQuery());
+		expect(store.total).toBe(1);
+		expect(store.page).toBe(1);
+		expect(store.pageCount).toBe(1);
+	});
+
+	it("sends the range with the popular sort", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(pagedReply([], 0, 1, 24));
+		await store.listWorkshopMods({
+			...defaultWorkshopQuery(),
+			sort: "popular",
+			range: "month"
+		});
+		expect(urlOf(0)).toBe("/workshop/mods?scope=browse&sort=popular&range=month&page_size=24");
+	});
+
+	it("clears the paging fields on reset", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(pagedReply([row("a:b", "Bomb")], 61, 3, 24));
+		await store.listWorkshopMods({ ...defaultWorkshopQuery(), page: 3 });
+		store.reset();
+		expect(store.total).toBe(0);
+		expect(store.page).toBe(1);
+		expect(store.pageCount).toBe(1);
+	});
+});
+
+describe("StoreWorkshop featured", () => {
+	let store: StoreWorkshop;
+
+	beforeEach(() => {
+		vi.resetAllMocks();
+		store = new StoreWorkshop();
+	});
+
+	it("asks for the most played rows and keeps only those with a player", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(
+			reply([
+				{ ...row("a:played", "Played"), players: 12 },
+				{ ...row("a:unused", "Unused"), players: 0 },
+				{ ...row("a:older", "Older"), players: 3 }
+			])
+		);
+		await store.loadWorkshopFeatured();
+		expect(urlOf(0)).toBe("/workshop/mods?scope=browse&sort=players&page_size=4");
+		expect(store.featured.map((mod) => mod.mod_id)).toEqual(["a:played", "a:older"]);
+	});
+
+	it("leaves the row empty when the call fails or nobody played", async () => {
+		vi.mocked(fetch).mockRejectedValueOnce(new Error("down"));
+		await store.loadWorkshopFeatured();
+		expect(store.featured).toEqual([]);
+		// INFO: the row never touches the grid's rows or status.
+		expect(store.mods).toEqual([]);
+		expect(store.status).toBe("idle");
 	});
 });
