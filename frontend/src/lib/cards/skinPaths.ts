@@ -63,6 +63,24 @@ export function cardFaceUrlCandidates(
 }
 
 /**
+ * @brief The URLs that may draw the untinted glyph layer of face `value`.
+ *
+ * The base deck ships `glyph/<value>.png`. A skin draws a glyph only when its
+ * own folder ships one, so there is no base fallback: a skin without a glyph
+ * keeps its own look.
+ * @param value The face name, e.g. `"7"` or `"+2"`.
+ * @param faceItemId The equipped `card_face` catalogue item, if any.
+ */
+export function glyphUrlCandidates(
+	value: string,
+	faceItemId: string | null | undefined
+): string[] {
+	const item = skinItem(faceItemId, "card_face");
+	if (!item) return [assetUrl(`${BASE_CARDS}/glyph/${value}.png`)];
+	return [assetUrl(`${ASSETS}/${item.asset.path}/glyph/${value}.png`)];
+}
+
+/**
  * @brief URL of the card face for `value`, skinned by `faceItemId`.
  * @param value The card value, e.g. `"7"` or `"+2"`.
  * @param faceItemId The equipped `card_face` catalogue item, if any.

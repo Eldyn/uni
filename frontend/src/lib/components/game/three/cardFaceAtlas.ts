@@ -8,11 +8,11 @@
  */
 
 import { CanvasTexture, NearestFilter, SRGBColorSpace, type Texture } from "three";
-import { CARD_COLOR_MAP } from "$lib/palette";
+import { CARD_COLOR_MAP, glyphInkFor } from "$lib/palette";
 import { assetOrigin, isAllowedAssetUrl } from "./assetTrust";
 import type { Card } from "$stores/game.svelte";
 import { assetUrl } from "$lib/utils/assetUrl";
-import { cardBackUrl, cardFaceUrlCandidates } from "$lib/cards/skinPaths";
+import { cardBackUrl, cardFaceUrlCandidates, glyphUrlCandidates } from "$lib/cards/skinPaths";
 import type { FaceOverride } from "$components/game/affliction/overrideChannel";
 import {
 	PersistentFaceStore,
@@ -81,6 +81,31 @@ const STANDARD_ART_NAMES = [
 	"jolly_draw4",
 	"bomb"
 ] as const;
+
+/**
+ * The value faces that own a glyph layer: the hole of the face, filled and
+ * drawn untinted above the tinted value. Jolly faces have none.
+ */
+export const GLYPH_VALUES: readonly string[] = [
+	"0",
+	"1",
+	"2",
+	"3",
+	"4",
+	"5",
+	"6",
+	"7",
+	"8",
+	"9",
+	"skip",
+	"reverse",
+	"+2"
+];
+
+/** The `loadedArt` name of the glyph layer of `value`. */
+function glyphArtName(value: string): string {
+	return `glyph/${value}`;
+}
 
 /** One standard art name and the URLs to try for it, skinned first. */
 export interface StandardArtSource {
@@ -250,6 +275,8 @@ const pages: AtlasPage[] = [];
 const cache = new Map<string, AtlasEntry>();
 const allocatedSlots: AllocatedSlot[] = [];
 const loadedArt = new Map<string, CanvasImageSource>();
+/** Glyph art keys whose load has ended, found or not, so a bake never races it. */
+const glyphSettled = new Set<string>();
 
 const FACE_LAYERS: FaceLayer[] = ["background", "value", "border"];
 
@@ -259,7 +286,15 @@ export interface PersistedFaceMeta {
 	layer?: FaceLayer;
 	/** The layer tint rule the pixels were baked under. */
 	tintRule?: number;
+	/** The glyph bake rule a composite was baked under. */
+	glyphRule?: number;
 }
+
+/**
+ * INFO: composites bake the glyph layer from rule 1 on. A composite stored
+ * before it lacks the glyph, so such a row is dropped instead of painted.
+ */
+const GLYPH_BAKE_RULE = 1;
 
 /**
  * INFO: layer slots bake untinted from rule 2 on, so the row a rule 1 bake wrote
@@ -409,7 +444,10 @@ function canBakeKey(key: CardFaceKey): boolean {
 	if (key.turned) {
 		return loadedArt.has(artKeyFor(key, "back"));
 	}
+	const glyphReady =
+		!GLYPH_VALUES.includes(key.value) || glyphSettled.has(artKeyFor(key, glyphArtName(key.value)));
 	return (
+		glyphReady &&
 		loadedArt.has(artKeyFor(key, "background")) &&
 		loadedArt.has(artKeyFor(key, key.value)) &&
 		loadedArt.has(artKeyFor(key, "border"))
@@ -453,6 +491,13 @@ function bakeSlot(slot: AllocatedSlot): boolean {
 			} else {
 				ctx.drawImage(valImg, drawX, drawY, w, h);
 			}
+		}
+
+		// Layer 2b: Glyph, untinted so it keeps its own ink above the tinted value.
+		// A skin without a glyph file has none in `loadedArt` and draws none.
+		const glyphImg = loadedArt.get(artKeyFor(key, glyphArtName(key.value)));
+		if (glyphImg && shouldTint) {
+			drawTinted(ctx, glyphImg, glyphInkFor(tintColorHex), drawX, drawY, w, h, "flat");
 		}
 
 		// Layer 3: Border, in the same blend as the value
@@ -579,7 +624,7 @@ function persistSlot(slot: AllocatedSlot): void {
 	}
 	const meta: PersistedFaceMeta = slot.layer
 		? { key: slot.key, layer: slot.layer, tintRule: LAYER_TINT_RULE }
-		: { key: slot.key, layer: slot.layer };
+		: { key: slot.key, layer: slot.layer, glyphRule: GLYPH_BAKE_RULE };
 	getFaceStore()
 		.put({ hash: slot.hash, width: CARD_PX_WIDTH, height: CARD_PX_HEIGHT, data, meta })
 		.catch(() => {
@@ -611,7 +656,10 @@ export function hydrateAtlasFaces(): Promise<void> {
 					});
 				continue;
 			}
-			if (meta.layer && (meta.tintRule ?? 1) < LAYER_TINT_RULE) {
+			const staleLayer = meta.layer && (meta.tintRule ?? 1) < LAYER_TINT_RULE;
+			const staleComposite =
+				!meta.layer && !meta.key.turned && (meta.glyphRule ?? 0) < GLYPH_BAKE_RULE;
+			if (staleLayer || staleComposite) {
 				void getFaceStore()
 					.remove(row.hash)
 					.catch(() => {
@@ -799,7 +847,18 @@ export async function preloadCardArt(
 				}
 			});
 
-			await Promise.all(loadPromises);
+			const glyphPromises = GLYPH_VALUES.map(async (value) => {
+				const key = loadedArtKey(glyphArtName(value), skinId, backId);
+				if (glyphSettled.has(key)) return;
+				try {
+					loadedArt.set(key, await loadFirstArtSource(glyphUrlCandidates(value, skinId)));
+				} catch {
+					// INFO: a skin without a glyph file keeps its own look.
+				}
+				glyphSettled.add(key);
+			});
+
+			await Promise.all([...loadPromises, ...glyphPromises]);
 		})();
 		artLoadingPromises.set(variant, artLoadingPromise);
 	}

@@ -40,6 +40,32 @@ export const CARD_COLOR_MAP: Record<string, string> = {
 	black: NEUTRAL_CARD_COLORS.black
 };
 
+/** Least contrast ratio white may have on a card colour to be its glyph ink. */
+export const GLYPH_MIN_CONTRAST = 3;
+
+function relativeLuminance(hex: string): number {
+	const channels = [1, 3, 5].map((start) => {
+		const unit = parseInt(hex.slice(start, start + 2), 16) / 255;
+		return unit <= 0.03928 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
+	});
+	return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+/** WCAG contrast ratio of white on `fillHex` (`#rrggbb`). */
+export function whiteContrastOn(fillHex: string): number {
+	return 1.05 / (relativeLuminance(fillHex) + 0.05);
+}
+
+/**
+ * The ink of the number/symbol drawn on a card of colour `fillHex`: white while
+ * it holds `GLYPH_MIN_CONTRAST`, else the dark card ink (`--blackCard`).
+ */
+export function glyphInkFor(fillHex: string): string {
+	return whiteContrastOn(fillHex) >= GLYPH_MIN_CONTRAST
+		? NEUTRAL_CARD_COLORS.white
+		: NEUTRAL_CARD_COLORS.black;
+}
+
 /**
  * Seat identity colours, cycled by seat index rather than picked per player.
  * Same four colours as the cards, ordered so the first two seats — the local

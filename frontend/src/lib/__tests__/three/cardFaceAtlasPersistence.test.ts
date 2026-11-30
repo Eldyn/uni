@@ -163,7 +163,7 @@ describe("cardFaceAtlas persistence", () => {
 			width: CARD_W,
 			height: CARD_H,
 			data: new Uint8Array(CARD_W * CARD_H * 4).fill(7),
-			meta: { key }
+			meta: { key, glyphRule: 1 }
 		});
 
 		await atlas.preloadCardArt(); // hydrates the record above into the cache
