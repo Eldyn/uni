@@ -10,12 +10,23 @@
 	import WorkshopCapsule from "$components/workshop/WorkshopCapsule.svelte";
 	import WorkshopCard from "$components/workshop/WorkshopCard.svelte";
 	import WorkshopPanel from "$components/workshop/WorkshopPanel.svelte";
+	import { storeAnimation } from "$stores/animation.svelte";
+	import { storePresentation } from "$stores/presentation.svelte";
+	import { storeWebglCapability } from "$stores/webglCapability.svelte";
 	import { formatWorkshopDate } from "$lib/workshop/workshopFormat";
+	import { isCalm } from "$lib/workshop/workshopCalm";
+	import {
+		PAGER_SIBLINGS_PHONE,
+		PAGER_SIBLINGS_WIDE,
+		pageWindow,
+		pagerSlots
+	} from "$lib/workshop/workshopPager";
 	import type {
 		WorkshopFailure,
 		WorkshopListQuery,
 		WorkshopListStatus,
 		WorkshopMod,
+		WorkshopRange,
 		WorkshopSort,
 		WorkshopTagFacet
 	} from "$stores/workshopStore.svelte";
@@ -24,7 +35,8 @@
 	const SEARCH_DEBOUNCE_MS = 300;
 	/** Card frames of the loading skeleton. */
 	const SKELETON_CARDS = 12;
-	const SORTS: WorkshopSort[] = ["updated", "newest", "name"];
+	const SORTS: WorkshopSort[] = ["popular", "updated", "newest", "name"];
+	const RANGES: WorkshopRange[] = ["week", "month", "all"];
 
 	let {
 		mods,
@@ -32,7 +44,10 @@
 		failure,
 		tags,
 		query,
+		total,
+		pageCount,
 		strip,
+		featured,
 		onquery,
 		onretry,
 		onupload,
@@ -43,8 +58,14 @@
 		failure: WorkshopFailure | null;
 		tags: WorkshopTagFacet[];
 		query: WorkshopListQuery;
+		/** Rows that matched over every page. */
+		total: number;
+		/** Pages of the result, at least one. */
+		pageCount: number;
 		/** The newest approved rows; empty hides the spotlight and strip. */
 		strip: WorkshopMod[];
+		/** The most played rows; empty hides the featured row. */
+		featured: WorkshopMod[];
 		onquery: (next: Partial<WorkshopListQuery>) => void;
 		onretry: () => void;
 		onupload: () => void;
@@ -54,11 +75,35 @@
 	const locale = $derived(storeI18n.locale);
 	const mine = $derived(query.scope === "mine");
 	const filtered = $derived(query.tag !== "" || query.q.trim() !== "");
-	const showHome = $derived(!mine && !filtered && query.sort === "updated" && strip.length > 0);
+	const home = $derived(!mine && !filtered && query.sort === "updated" && query.page === 1);
+	const showHome = $derived(home && strip.length > 0);
 	const spotlight = $derived(strip[0] ?? null);
 	const hasRows = $derived(mods.length > 0);
 	// INFO: a failed refresh keeps the last good rows under a dim.
 	const stale = $derived(status === "error" && hasRows);
+
+	// INFO: calm mode drops every animation and lift of this screen. The `low`
+	//       tier asks for it because a page of 24 clip-path frames that animate
+	//       or lift on hover costs frames on weak devices; reduced motion and the
+	//       in-game animation switch ask for it by choice. Nothing else changes:
+	//       the same rows, the same layout.
+	const calm = $derived(
+		isCalm(storePresentation.tier, storeWebglCapability.reducedMotion, storeAnimation.enabled)
+	);
+
+	const pager = $derived(
+		pagerSlots(query.page, pageCount, phone ? PAGER_SIBLINGS_PHONE : PAGER_SIBLINGS_WIDE)
+	);
+
+	const rows = $derived(pageWindow(query.page, query.pageSize, total));
+
+	let resultsElement = $state<HTMLElement | null>(null);
+
+	/** Opens another page of the same search, and brings the grid back into view. */
+	function goToPage(page: number): void {
+		onquery({ page });
+		resultsElement?.scrollIntoView?.({ block: "start", behavior: calm ? "auto" : "smooth" });
+	}
 
 	let draft = $state("");
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -91,7 +136,19 @@
 	// INFO: the tag rail is a side column on desktop and a closed disclosure on a
 	//       phone, so a phone sees the grid first.
 	let wide = $state(false);
+	let phone = $state(false);
 	let tagsOpen = $state(false);
+
+	$effect(() => {
+		if (typeof window.matchMedia !== "function") return;
+		const media = window.matchMedia("(max-width: 599px)");
+		phone = media.matches;
+		const follow = (event: MediaQueryListEvent): void => {
+			phone = event.matches;
+		};
+		media.addEventListener("change", follow);
+		return () => media.removeEventListener("change", follow);
+	});
 
 	$effect(() => {
 		if (typeof window.matchMedia !== "function") return;
@@ -108,7 +165,14 @@
 		tagsOpen = wide;
 	});
 
+	function rangeLabel(range: WorkshopRange): string {
+		if (range === "month") return m.workshop_range_month({}, { locale });
+		if (range === "all") return m.workshop_range_all({}, { locale });
+		return m.workshop_range_week({}, { locale });
+	}
+
 	function sortLabel(sort: WorkshopSort): string {
+		if (sort === "popular") return m.workshop_sort_popular({}, { locale });
 		if (sort === "newest") return m.workshop_sort_newest({}, { locale });
 		if (sort === "name") return m.workshop_sort_name({}, { locale });
 		return m.workshop_sort_updated({}, { locale });
@@ -123,7 +187,7 @@
 	}
 </script>
 
-<div class="workshop-browse">
+<div class="workshop-browse" data-calm={calm}>
 	<header class="workshop-hero pixel-bordered">
 		<div class="workshop-hero-text">
 			<h2 class="workshop-hero-title">
@@ -132,7 +196,7 @@
 			<p class="workshop-hero-subtitle font-tiny">{m.workshop_hero_subtitle({}, { locale })}</p>
 			{#if status === "ready" && hasRows}
 				<p class="workshop-hero-stats font-tiny">
-					<span>{m.workshop_hero_count({ count: mods.length }, { locale })}</span>
+					<span>{m.workshop_hero_count({ count: total }, { locale })}</span>
 				</p>
 			{/if}
 		</div>
@@ -141,6 +205,19 @@
 			{m.workshop_upload_button({}, { locale })}
 		</button>
 	</header>
+
+	{#if home && featured.length > 0}
+		<section class="workshop-strip-section" aria-labelledby="workshop-featured-title">
+			<h3 id="workshop-featured-title" class="workshop-section-title">
+				{m.workshop_featured_title({}, { locale })}
+			</h3>
+			<ul class="workshop-strip">
+				{#each featured as mod (mod.mod_id)}
+					<li><WorkshopCard {mod} {onopen} /></li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
 
 	{#if showHome && spotlight}
 		<section
@@ -176,7 +253,9 @@
 				</button>
 			</div>
 		</section>
+	{/if}
 
+	{#if showHome}
 		<section class="workshop-strip-section" aria-labelledby="workshop-strip-title">
 			<h3 id="workshop-strip-title" class="workshop-section-title">
 				{m.workshop_sort_updated({}, { locale })}
@@ -213,6 +292,21 @@
 				</button>
 			{/each}
 		</div>
+
+		{#if query.sort === "popular"}
+			<label class="workshop-field workshop-range">
+				<span class="workshop-field-label font-tiny">{m.workshop_range_label({}, { locale })}</span>
+				<select
+					class="workshop-control font-tiny"
+					value={query.range}
+					onchange={(event) => onquery({ range: event.currentTarget.value as WorkshopRange })}
+				>
+					{#each RANGES as range (range)}
+						<option value={range}>{rangeLabel(range)}</option>
+					{/each}
+				</select>
+			</label>
+		{/if}
 	</form>
 
 	<div class="workshop-body">
@@ -249,7 +343,7 @@
 			</details>
 		{/if}
 
-		<div class="workshop-results">
+		<div class="workshop-results" bind:this={resultsElement}>
 			{#if status === "loading" || (status === "idle" && !hasRows)}
 				<p class="sr-only" role="status">{m.workshop_skeleton_label({}, { locale })}</p>
 				<ul class="workshop-grid" aria-hidden="true">
@@ -320,7 +414,7 @@
 					{/if}
 				{:else if hasRows}
 					<p class="workshop-count font-tiny" aria-live="polite">
-						{m.workshop_result_count({ count: mods.length }, { locale })}
+						{m.workshop_result_count({ count: total }, { locale })}
 					</p>
 					<ul
 						class="workshop-grid"
@@ -331,6 +425,58 @@
 							<li><WorkshopCard {mod} {onopen} /></li>
 						{/each}
 					</ul>
+
+					{#if pager.length > 0}
+						<nav class="workshop-pager" aria-label={m.workshop_pager_label({}, { locale })}>
+							<button
+								type="button"
+								class="workshop-page font-tiny"
+								disabled={query.page <= 1}
+								aria-label={m.workshop_pager_prev({}, { locale })}
+								onclick={() => goToPage(query.page - 1)}
+							>
+								<span class="pixelart-icons-font-chevron-left" aria-hidden="true"></span>
+							</button>
+							{#each pager as slot (slot.kind === "page" ? `p${slot.page}` : `g${slot.after}`)}
+								{#if slot.kind === "page"}
+									<button
+										type="button"
+										class="workshop-page font-tiny"
+										aria-current={slot.page === query.page ? "page" : undefined}
+										aria-label={m.workshop_pager_page({ page: slot.page }, { locale })}
+										onclick={() => goToPage(slot.page)}
+									>
+										{slot.page}
+									</button>
+								{:else}
+									<span class="workshop-page-gap font-tiny" aria-hidden="true">…</span>
+								{/if}
+							{/each}
+							<button
+								type="button"
+								class="workshop-page font-tiny"
+								disabled={query.page >= pageCount}
+								aria-label={m.workshop_pager_next({}, { locale })}
+								onclick={() => goToPage(query.page + 1)}
+							>
+								<span class="pixelart-icons-font-chevron-right" aria-hidden="true"></span>
+							</button>
+							{#if rows}
+								<p class="workshop-pager-status font-tiny" aria-live="polite">
+									{m.workshop_pager_status(
+										{
+											page: query.page,
+											pages: pageCount,
+											first: rows.first,
+											last: rows.last,
+											total
+										},
+										{ locale }
+									)}
+								</p>
+							{/if}
+						</nav>
+					{/if}
 				{/if}
 			{/if}
 		</div>
@@ -548,6 +694,54 @@
 		font-weight: 800;
 	}
 
+	.workshop-range {
+		min-width: 0;
+	}
+
+	.workshop-pager {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: center;
+		gap: var(--space-2);
+		min-width: 0;
+	}
+
+	.workshop-page {
+		min-width: 44px;
+		min-height: 44px;
+		padding: 0 var(--space-2);
+		border: 1px solid var(--border);
+		background: var(--surface-deep);
+		color: var(--text);
+		cursor: pointer;
+	}
+
+	.workshop-page[aria-current="page"] {
+		border: 3px double var(--accent);
+		color: var(--text-h);
+		font-weight: 800;
+	}
+
+	.workshop-page:disabled {
+		opacity: 0.45;
+		cursor: default;
+	}
+
+	.workshop-page-gap {
+		min-width: 1.5rem;
+		text-align: center;
+		color: var(--text);
+	}
+
+	.workshop-pager-status {
+		flex-basis: 100%;
+		margin: 0;
+		text-align: center;
+		color: var(--text);
+		overflow-wrap: anywhere;
+	}
+
 	.workshop-body {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
@@ -675,5 +869,25 @@
 		.workshop-skeleton {
 			animation: none;
 		}
+	}
+
+	/* INFO: calm mode (tier low, reduced motion, animations off) stops the one
+	   looping animation of this screen and the hover lift of every card. */
+	.workshop-browse[data-calm="true"] .workshop-skeleton {
+		animation: none;
+	}
+
+	.workshop-browse[data-calm="true"] :global(.workshop-card) {
+		transition: none;
+	}
+
+	.workshop-browse[data-calm="true"] :global(.workshop-card:hover),
+	.workshop-browse[data-calm="true"] :global(.workshop-card:focus-visible) {
+		transform: none;
+	}
+
+	.workshop-browse[data-calm="true"] .workshop-strip {
+		scroll-snap-type: none;
+		scroll-behavior: auto;
 	}
 </style>

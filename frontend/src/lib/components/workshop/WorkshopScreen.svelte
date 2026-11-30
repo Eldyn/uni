@@ -19,6 +19,7 @@
 		type WorkshopMod
 	} from "$stores/workshopStore.svelte";
 	import { storeWorkshopModeration } from "$stores/workshopModerationStore.svelte";
+	import { mergeQuery } from "$lib/workshop/workshopPager";
 	import WorkshopBrowse from "$components/workshop/WorkshopBrowse.svelte";
 	import WorkshopDetail from "$components/workshop/WorkshopDetail.svelte";
 	import WorkshopEdit from "$components/workshop/WorkshopEdit.svelte";
@@ -43,14 +44,30 @@
 	});
 	const scope = $derived<WorkshopListScope>(view.kind === "mine" ? "mine" : "browse");
 
+	/**
+	 * Reads the list for the current query. The server answers the last page
+	 * when the asked one is past the end, so the query follows the answer; a
+	 * query that changed while the call ran is left alone.
+	 */
+	async function loadList(): Promise<void> {
+		const sent = queries[scope];
+		const result = await storeWorkshop.listWorkshopMods(sent);
+		if (result.ok && queries[scope] === sent && storeWorkshop.page !== sent.page) {
+			queries[scope] = { ...sent, page: storeWorkshop.page };
+		}
+	}
+
 	function refreshList(): void {
-		void storeWorkshop.listWorkshopMods(queries[scope]);
-		if (scope === "browse") void storeWorkshop.loadWorkshopStrip();
+		void loadList();
+		if (scope === "browse") {
+			void storeWorkshop.loadWorkshopStrip();
+			void storeWorkshop.loadWorkshopFeatured();
+		}
 	}
 
 	function changeQuery(next: Partial<WorkshopListQuery>): void {
-		queries[scope] = { ...queries[scope], ...next, scope };
-		void storeWorkshop.listWorkshopMods(queries[scope]);
+		queries[scope] = { ...mergeQuery(queries[scope], next), scope };
+		void loadList();
 	}
 
 	function openBrowse(): void {
@@ -172,7 +189,10 @@
 				failure={storeWorkshop.failure}
 				tags={storeWorkshop.tags}
 				query={queries[scope]}
+				total={storeWorkshop.total}
+				pageCount={storeWorkshop.pageCount}
 				strip={storeWorkshop.strip}
+				featured={storeWorkshop.featured}
 				onquery={changeQuery}
 				onretry={refreshList}
 				onupload={openUpload}

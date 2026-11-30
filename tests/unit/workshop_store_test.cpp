@@ -758,3 +758,45 @@ TEST_CASE("workshop store: a published rollback moves the approved copy") {
     CHECK(shown.identity.name == "Old");
     CHECK(shown.identity.capsule_hash == std::string(64, 'a'));
 }
+
+TEST_CASE("workshop store: recent players counts only grants inside the range") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_rp");
+    const int first = InsertUser("first_rp");
+    const int second = InsertUser("second_rp");
+    REQUIRE(store.Upsert(Mod("rp:old", owner, "public", "published", true)).has_value());
+    REQUIRE(store.Upsert(Mod("rp:new", owner, "public", "published", true)).has_value());
+    REQUIRE(store.GrantFree(first, "rp:old").has_value());
+    REQUIRE(store.GrantFree(second, "rp:old").has_value());
+    REQUIRE(store.GrantFree(first, "rp:new").has_value());
+    // INFO: age both grants of rp:old past the cut, keep the one of rp:new.
+    REQUIRE(Db().Exec("UPDATE workshop_entitlements SET granted_s = 1000 "
+                      "WHERE mod_id = 'rp:old';")
+                .has_value());
+
+    const auto gained = store.RecentPlayers(5000);
+    CHECK(gained.count("rp:old") == 0);
+    REQUIRE(gained.count("rp:new") == 1);
+    CHECK(gained.at("rp:new") == 1);
+    // INFO: a cut of zero is the whole table, so the old grants count again.
+    CHECK(store.RecentPlayers(0).at("rp:old") == 2);
+    // INFO: the all-time count the item page shows does not depend on the range.
+    CHECK(store.Players("rp:old") == 2);
+}
+
+TEST_CASE("workshop store: the popular range query seeks its index, never scans the table") {
+    REQUIRE(Db().RunMigrations().has_value());
+    const std::string plan_sql = std::string("EXPLAIN QUERY PLAN ") + workshop::kRecentPlayersSql;
+    const auto plan = Db().Query(plan_sql.c_str(), {0});
+    REQUIRE(plan.has_value());
+    std::string detail;
+    for (const DbRow& row : *plan) detail += row.Get<std::string>("detail") + "\n";
+
+    // INFO: a range seek on granted_s; a scan of the entitlement table would
+    //       read `SCAN workshop_entitlements` without the index name.
+    CHECK(detail.find("idx_workshop_entitlements_granted") != std::string::npos);
+    CHECK(detail.find("SEARCH") != std::string::npos);
+    CHECK(detail.find("SCAN workshop_entitlements USING") == std::string::npos);
+    CHECK(detail.find("SCAN workshop_entitlements\n") == std::string::npos);
+}

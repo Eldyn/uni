@@ -276,7 +276,7 @@ std::vector<WorkshopMod> WorkshopStore::List(const WorkshopViewer& viewer,
                      "    SELECT 1 FROM workshop_entitlements AS e "
                      "    WHERE e.user_id = ? AND e.mod_id = m.mod_id))"
                    : "")
-        + " ORDER BY m.updated_s DESC;";
+        + " ORDER BY m.updated_s DESC, m.mod_id ASC;";
     std::vector<DbValue> args{viewer.user_id, viewer.user_id, viewer.user_id,
                               viewer.user_id, viewer.username, viewer.username};
     if (usable_only) {
@@ -763,6 +763,16 @@ int WorkshopStore::Players(std::string_view mod_id) {
         {std::string(mod_id)});
     if (!row || !row.value()) return 0;
     return row.value()->Get<int>("players");
+}
+
+std::map<std::string, int> WorkshopStore::RecentPlayers(int since_s) {
+    std::map<std::string, int> gained;
+    auto rows = db_.Query(kRecentPlayersSql, {since_s});
+    if (!rows) return gained;
+    for (const DbRow& row : *rows) {
+        gained[row.Get<std::string>("mod_id")] = row.Get<int>("gained");
+    }
+    return gained;
 }
 
 VoidResult WorkshopStore::GrantEntitlement(int user_id, std::string_view mod_id,

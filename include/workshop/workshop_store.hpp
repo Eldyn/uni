@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -87,6 +88,16 @@ inline constexpr std::string_view kActionRollback = "rollback";
  * with one. It reads as "system", never as a person.
  */
 inline constexpr int kSystemActor = 0;
+
+/**
+ * @brief The query behind `WorkshopStore::RecentPlayers`.
+ *
+ * Kept as one constant so a test can ask SQLite for its plan and prove that it
+ * seeks `idx_workshop_entitlements_granted` instead of scanning the table.
+ */
+inline constexpr const char* kRecentPlayersSql =
+    "SELECT mod_id, COUNT(*) AS gained FROM workshop_entitlements "
+    "WHERE granted_s >= ? GROUP BY mod_id;";
 
 /** @brief Longest audit reason the store accepts, in bytes. */
 inline constexpr std::size_t kMaxModerationReasonBytes = 500;
@@ -246,6 +257,13 @@ public:
     VoidResult GrantFree(int user_id, std::string_view mod_id);
     /** @brief Entitlement rows of one mod: the item page's Players number. */
     int Players(std::string_view mod_id);
+    /**
+     * @brief Entitlements each mod gained at or after `since_s`.
+     *
+     * Mods with no grant in the range are absent from the map. Reads only
+     * `idx_workshop_entitlements_granted`; `kRecentPlayersSql` is the exact text.
+     */
+    std::map<std::string, int> RecentPlayers(int since_s);
 
     /**
      * @brief Whether the viewer may open the item: detail, art and acquire.

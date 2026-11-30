@@ -46,6 +46,27 @@ function serve(): void {
 
 const urls = (): string[] => vi.mocked(fetch).mock.calls.map((call) => String(call[0]));
 
+/**
+ * Serves a result of `pages` pages that always answers `page`, whatever page
+ * was asked, which is how the server answers a page past the end.
+ */
+function servePage(page: number, pages: number): void {
+	vi.mocked(fetch).mockImplementation(
+		async () =>
+			new Response(
+				JSON.stringify({
+					schema: 2,
+					total: pages * 24,
+					page,
+					page_size: 24,
+					facets: { tags: [{ tag: "cards", count: 1 }] },
+					items: [ROW]
+				}),
+				{ status: 200 }
+			)
+	);
+}
+
 describe("WorkshopScreen", () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
@@ -57,14 +78,16 @@ describe("WorkshopScreen", () => {
 	it("loads the approved list and the strip on open", async () => {
 		render(WorkshopScreen);
 		await waitFor(() => expect(screen.getAllByText("Published Pack").length).toBeGreaterThan(0));
-		expect(urls()).toContain("/workshop/mods?scope=browse&sort=updated");
+		expect(urls()).toContain("/workshop/mods?scope=browse&sort=updated&page_size=24");
 	});
 
 	it("sends a sort tab to the server", async () => {
 		render(WorkshopScreen);
 		await waitFor(() => expect(screen.getAllByText("Published Pack").length).toBeGreaterThan(0));
 		await fireEvent.click(screen.getByRole("button", { name: "Newest" }));
-		await waitFor(() => expect(urls()).toContain("/workshop/mods?scope=browse&sort=newest"));
+		await waitFor(() =>
+			expect(urls()).toContain("/workshop/mods?scope=browse&sort=newest&page_size=24")
+		);
 	});
 
 	it("sends a tag to the server and keeps the sort", async () => {
@@ -73,7 +96,7 @@ describe("WorkshopScreen", () => {
 		await fireEvent.click(screen.getByRole("button", { name: "Name A–Z" }));
 		await fireEvent.click(screen.getByRole("button", { name: /^cards/ }));
 		await waitFor(() =>
-			expect(urls()).toContain("/workshop/mods?scope=browse&sort=name&tag=cards")
+			expect(urls()).toContain("/workshop/mods?scope=browse&sort=name&tag=cards&page_size=24")
 		);
 	});
 
@@ -84,7 +107,7 @@ describe("WorkshopScreen", () => {
 		await fireEvent.input(box, { target: { value: "bomb" } });
 		await fireEvent.submit(box.closest("form") as HTMLFormElement);
 		await waitFor(() =>
-			expect(urls()).toContain("/workshop/mods?scope=browse&sort=updated&q=bomb")
+			expect(urls()).toContain("/workshop/mods?scope=browse&sort=updated&q=bomb&page_size=24")
 		);
 	});
 
@@ -155,15 +178,62 @@ describe("WorkshopScreen", () => {
 		render(WorkshopScreen);
 		await waitFor(() => screen.getByRole("button", { name: "Newest" }));
 		await fireEvent.click(screen.getByRole("button", { name: "Newest" }));
-		await waitFor(() => expect(urls()).toContain("/workshop/mods?scope=browse&sort=newest"));
+		await waitFor(() =>
+			expect(urls()).toContain("/workshop/mods?scope=browse&sort=newest&page_size=24")
+		);
 
 		await waitFor(() => expect(storeNavContext.current).toBeDefined());
 		const nav = storeNavContext.current;
 		expect(nav?.items.map((item) => item.id)).toEqual(["browse", "mine", "upload"]);
 		nav?.onSelect("mine");
-		await waitFor(() => expect(urls()).toContain("/workshop/mods?scope=mine&sort=updated"));
+		await waitFor(() =>
+			expect(urls()).toContain("/workshop/mods?scope=mine&sort=updated&page_size=24")
+		);
 
 		nav?.onSelect("browse");
-		await waitFor(() => expect(urls().at(-2)).toBe("/workshop/mods?scope=browse&sort=newest"));
+		await waitFor(() =>
+			expect(urls()).toContain("/workshop/mods?scope=browse&sort=newest&page_size=24")
+		);
+	});
+
+	it("opens another page with every filter still on it", async () => {
+		servePage(1, 5);
+		render(WorkshopScreen);
+		await waitFor(() => screen.getByRole("button", { name: "Popular" }));
+		await fireEvent.click(screen.getByRole("button", { name: "Popular" }));
+		await fireEvent.change(screen.getByRole("combobox", { name: "Played in" }), {
+			target: { value: "month" }
+		});
+		const box = screen.getByPlaceholderText("Name, author or tag");
+		await fireEvent.input(box, { target: { value: "pack" } });
+		await fireEvent.submit(box.closest("form") as HTMLFormElement);
+		await waitFor(() =>
+			expect(urls()).toContain(
+				"/workshop/mods?scope=browse&sort=popular&range=month&q=pack&page_size=24"
+			)
+		);
+
+		await fireEvent.click(await screen.findByRole("button", { name: "Page 2" }));
+		await waitFor(() =>
+			expect(urls()).toContain(
+				"/workshop/mods?scope=browse&sort=popular&range=month&q=pack&page=2&page_size=24"
+			)
+		);
+	});
+
+	it("follows the page the server answered when the asked one is past the end", async () => {
+		servePage(1, 5);
+		render(WorkshopScreen);
+		await waitFor(() => screen.getByRole("button", { name: "Next page" }));
+		servePage(1, 1);
+		await fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+		await waitFor(() =>
+			expect(urls()).toContain("/workshop/mods?scope=browse&sort=updated&page=2&page_size=24")
+		);
+		// INFO: the server answered page 1, so the pager follows the answer
+		//       instead of staying on a page the result does not have.
+		await waitFor(() =>
+			expect(screen.queryByRole("navigation", { name: "Pages" })).not.toBeInTheDocument()
+		);
 	});
 });

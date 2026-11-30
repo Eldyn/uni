@@ -74,6 +74,43 @@ describe("Workshop browse layout", () => {
 	});
 });
 
+describe("Workshop phone layout at 375 and 390 px", () => {
+	const browse = style("WorkshopBrowse.svelte");
+	const detail = style("WorkshopDetail.svelte");
+
+	it("keeps the filter bar in one column below 720 px", () => {
+		expect(browse).toMatch(/\.workshop-toolbar\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/);
+		expect(browse).toMatch(
+			/@media \(min-width: 720px\)[\s\S]*\.workshop-toolbar\s*\{[^}]*minmax\(0, 2fr\) minmax\(0, 3fr\)/
+		);
+	});
+
+	it("lets the pager and its count line wrap instead of running off the edge", () => {
+		expect(browse).toMatch(/\.workshop-pager\s*\{[^}]*flex-wrap:\s*wrap/);
+		expect(browse).toMatch(/\.workshop-pager-status\s*\{[^}]*flex-basis:\s*100%/);
+		expect(browse).toMatch(/\.workshop-pager-status\s*\{[^}]*overflow-wrap:\s*anywhere/);
+	});
+
+	it("keeps every page button and the range select at a 44 px touch target", () => {
+		expect(browse).toMatch(/\.workshop-page\s*\{[^}]*min-width:\s*44px[^}]*min-height:\s*44px/);
+		expect(browse).toMatch(/\.workshop-control\s*\{[^}]*width:\s*100%/);
+	});
+
+	it("has no fixed width wide enough to overflow a 375 px phone", () => {
+		// INFO: 340 px is the narrowest phone this pass targets (375 px less the
+		//       page padding); a wider fixed minimum would push the page sideways.
+		expect(browse).not.toMatch(/^\s+min-width:\s*(?:3[4-9]\d|[4-9]\d{2,}|\d{4,})px/m);
+		expect(detail).not.toMatch(/^\s+min-width:\s*(?:3[4-9]\d|[4-9]\d{2,}|\d{4,})px/m);
+		expect(detail).not.toMatch(/^\s+width:\s*(?:3[4-9]\d|[4-9]\d{2,}|\d{4,})px/m);
+	});
+
+	it("stacks the item page, and its gallery never widens it", () => {
+		const base = detail.split("@media (min-width: 1024px)")[0];
+		expect(detail).toMatch(/\.workshop-detail-main\s*\{[^}]*flex-direction:\s*column/);
+		expect(style("WorkshopGallery.svelte")).toMatch(/\.workshop-gallery\s*\{[^}]*min-width:\s*0/);
+	});
+});
+
 describe("Workshop tokens and borders", () => {
 	it.each([
 		"WorkshopBrowse",
