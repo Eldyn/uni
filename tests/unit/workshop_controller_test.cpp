@@ -191,6 +191,48 @@ std::string CookieHeader(const TestUser& user) {
     return "-H 'Cookie: " + user.cookies + "' ";
 }
 
+/** The database id of a registered user. */
+int UserIdOf(const TestUser& user) {
+    auto row = Database::Get().QueryOne(
+        "SELECT id FROM users WHERE username = ?;", {user.username});
+    REQUIRE(row.has_value());
+    REQUIRE(row.value().has_value());
+    return row.value()->Get<int>("id");
+}
+
+/** The stored status of one mod row. */
+std::string StatusOf(const std::string& mod_id) {
+    auto row = Database::Get().QueryOne(
+        "SELECT status FROM workshop_mods WHERE mod_id = ?;", {mod_id});
+    REQUIRE(row.has_value());
+    REQUIRE(row.value().has_value());
+    return row.value()->Get<std::string>("status");
+}
+
+/** How many audit rows one mod has. */
+int AuditCount(const std::string& mod_id) {
+    auto row = Database::Get().QueryOne(
+        "SELECT COUNT(*) AS n FROM workshop_audit WHERE mod_id = ?;", {mod_id});
+    REQUIRE(row.has_value());
+    REQUIRE(row.value().has_value());
+    return row.value()->Get<int>("n");
+}
+
+/** The newest audit row of one mod, as JSON. */
+json LatestAudit(const std::string& mod_id) {
+    auto row = Database::Get().QueryOne(
+        "SELECT action, reason, actor_user_id, version FROM workshop_audit "
+        "WHERE mod_id = ? ORDER BY id DESC LIMIT 1;",
+        {mod_id});
+    REQUIRE(row.has_value());
+    REQUIRE(row.value().has_value());
+    const DbRow& found = row.value().value();
+    return json{{"action", found.Get<std::string>("action")},
+                {"reason", found.Get<std::string>("reason")},
+                {"actor_user_id", found.Get<int>("actor_user_id")},
+                {"version", found.Get<std::string>("version")}};
+}
+
 /** Make the secrets the auth helpers need available before a user exists. */
 void EnsureTestEnv() {
     setenv("JWT_SECRET", "test-jwt-secret", 1);
@@ -724,7 +766,7 @@ TEST_CASE("workshop: acquire refuses a signed-out caller and a hidden item") {
                      "-H 'Content-Type: application/json'")
                 .status == 200);
     REQUIRE(BarePost("/internal/mods/author:hidden/review",
-                     json{{"status", "blocked"}}.dump(),
+                     json{{"status", "blocked"}, {"reason", "test block"}}.dump(),
                      "-H 'Authorization: Bearer review-token' "
                      "-H 'Content-Type: application/json'")
                 .status == 200);
@@ -816,23 +858,31 @@ TEST_CASE("workshop: a whitelist collapses duplicates and holds its cap") {
     WorkshopTestServer server("whitelist_cap");
     const TestUser owner = RegisterUser("wlcap");
     const TestUser allowed = RegisterUser("wlcapallowed");
+    // INFO: the cap test needs a full page of entries under the small-body
+    //       limit, so the account gets a short unique name.
+    const std::string short_name =
+        "wc" + std::to_string(static_cast<unsigned>(getpid()) % 10000);
+    REQUIRE(Database::Get()
+                .Exec("UPDATE users SET username = ? WHERE username = ?;",
+                      {short_name, allowed.username})
+                .has_value());
     REQUIRE(Upload(owner, BundleBody("author:cap", "1.0.0"), "req-cap")
                 .status == 201);
 
     // INFO: a case variant of the same account is one grant, under the stored
     //       spelling, and a full page of repeats still passes the cap.
     json repeated = json::array();
-    for (int i = 0; i < 511; ++i) repeated.push_back(allowed.username);
-    repeated.push_back(UpperName(allowed.username));
+    for (int i = 0; i < 511; ++i) repeated.push_back(short_name);
+    repeated.push_back(UpperName(short_name));
     const HttpReply collapsed = SmallPost(
         owner, "/workshop/mods/author:cap/access",
         json{{"usernames", repeated}}.dump());
     REQUIRE(collapsed.status == 200);
     CHECK(json::parse(collapsed.body)["usernames"]
-          == json::array({allowed.username}));
+          == json::array({short_name}));
 
     json over = json::array();
-    for (int i = 0; i < 513; ++i) over.push_back(allowed.username);
+    for (int i = 0; i < 513; ++i) over.push_back(short_name);
     const HttpReply too_many = SmallPost(
         owner, "/workshop/mods/author:cap/access",
         json{{"usernames", over}}.dump());
@@ -1791,10 +1841,13 @@ TEST_CASE("workshop moderation: a new version of an approved item returns to rev
         CookieHeader(owner) + "-H 'X-Request-Id: req-revise-2' --data-binary @"
         + file);
     REQUIRE(put.status == 200);
-    // INFO: the new bytes are not live until a second approve.
+    // INFO: the new bytes are not live until a second approve; the approved
+    //       copy keeps serving players meanwhile.
     CHECK(StatusOf("author:revise") == "draft");
-    CHECK(Curl("GET", "/workshop/mods/author:revise", CookieHeader(player)).status
-          == 404);
+    const HttpReply served =
+        Curl("GET", "/workshop/mods/author:revise", CookieHeader(player));
+    REQUIRE(served.status == 200);
+    CHECK(json::parse(served.body)["version"] == "1.0.0");
 
     const HttpReply preview = Curl(
         "GET", "/workshop/moderation/items/author:revise", CookieHeader(moderator));
@@ -1914,8 +1967,12 @@ TEST_CASE("workshop moderation: a private round trip does not skip review") {
 
         REQUIRE(SetVisibilityTo(owner, id, "public").status == 200);
         CHECK(StatusOf(id) == "draft");
-        CHECK(Curl("GET", "/workshop/mods/" + id, CookieHeader(player)).status
-              == 404);
+        // INFO: the re-shown row still serves its approved v1 copy, so the
+        //       unreviewed v2 is not what a player reads.
+        const HttpReply served =
+            Curl("GET", "/workshop/mods/" + id, CookieHeader(player));
+        REQUIRE(served.status == 200);
+        CHECK(json::parse(served.body)["version"] == "1.0.0");
         CHECK(AuditCount(id) == 1);
         CHECK(QueueHas(moderator, id));
 
@@ -2155,6 +2212,8 @@ TEST_CASE("workshop moderation: a disabled Workshop is a bare 404 to non-operato
     const HttpReply operator_reply = Curl("GET", queue, CookieHeader(moderator));
     CHECK(operator_reply.status == 404);
     CHECK(operator_reply.body.find("disabled") != std::string::npos);
+}
+
 TEST_CASE("workshop: an approved version stays live while the next waits") {
     EnsureTestEnv();
     const TestUser moderator = RegisterUser("pvmoderator");

@@ -339,10 +339,12 @@ if(UNI_BUILD_TESTS)
         src/controllers/workshop_controller.cpp
         src/controllers/friend_controller.cpp
         src/controllers/chat_controller.cpp
+        src/controllers/user_controller.cpp
         src/services/auth_service.cpp
         src/services/verification_service.cpp
         src/services/password_reset_service.cpp
         src/services/account_reaper.cpp
+        src/services/user_service.cpp
         src/common/email_sender.cpp
         src/common/email_queue.cpp
         src/common/db_worker.cpp
