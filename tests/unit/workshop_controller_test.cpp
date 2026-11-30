@@ -18,6 +18,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -1456,6 +1457,123 @@ TEST_CASE("workshop: list filters and sorts on the server and reports tag facets
     // INFO: no params keeps the old reply; an unknown sort is refused.
     CHECK(get(owner, "")["total"] == 4);
     CHECK(Curl("GET", "/workshop/mods?sort=random", CookieHeader(viewer)).status == 400);
+}
+
+TEST_CASE("workshop: browse pages with a stable order and reports total") {
+    WorkshopTestServer server("list_paging");
+    (void)Database::Get().Exec("DELETE FROM workshop_mods;");
+    const TestUser owner = RegisterUser("pageowner");
+    const TestUser viewer = RegisterUser("pageviewer");
+    // INFO: five public published rows, ids a..e, named so `name` order is a..e.
+    const std::vector<std::string> names = {"A", "B", "C", "D", "E"};
+    for (const std::string& name : names) {
+        const std::string id = "author:page" + name;
+        REQUIRE(Upload(owner, BundleBodyWithArt(id, "1.0.0", "Page " + name, {}, {"cards"}), id)
+                    .status == 201);
+        REQUIRE(SmallPost(owner, "/workshop/mods/" + id + "/visibility",
+                          json{{"visibility", "public"}}.dump()).status == 200);
+        REQUIRE(BarePost("/internal/mods/" + id + "/review",
+                         json{{"status", "published"}}.dump(),
+                         "-H 'Authorization: Bearer review-token' "
+                         "-H 'Content-Type: application/json'").status == 200);
+    }
+    const auto get = [&](const std::string& query) {
+        const HttpReply reply = Curl("GET", "/workshop/mods" + query, CookieHeader(viewer));
+        REQUIRE(reply.status == 200);
+        return json::parse(reply.body);
+    };
+    const auto ids = [](const json& body) {
+        std::vector<std::string> out;
+        for (const json& item : body["items"]) out.push_back(item["mod_id"]);
+        return out;
+    };
+    using Ids = std::vector<std::string>;
+
+    const json first = get("?scope=browse&sort=name&page=1&page_size=2");
+    CHECK(ids(first) == Ids{"author:pageA", "author:pageB"});
+    CHECK(first["total"] == 5);
+    CHECK(first["page"] == 1);
+    CHECK(first["page_size"] == 2);
+    CHECK(ids(get("?scope=browse&sort=name&page=2&page_size=2")) ==
+          Ids{"author:pageC", "author:pageD"});
+    CHECK(ids(get("?scope=browse&sort=name&page=3&page_size=2")) == Ids{"author:pageE"});
+
+    // INFO: a page past the end answers with the last page and says which.
+    const json past = get("?scope=browse&sort=name&page=99&page_size=2");
+    CHECK(past["page"] == 3);
+    CHECK(ids(past) == Ids{"author:pageE"});
+
+    // INFO: the filters keep working under paging: total is the matched count.
+    const json tagged = get("?scope=browse&tag=cards&sort=name&page_size=2");
+    CHECK(tagged["total"] == 5);
+    CHECK(get("?scope=browse&tag=nope&page_size=2")["total"] == 0);
+
+    // INFO: the server cuts a size above 48; a bad number is refused.
+    CHECK(get("?scope=browse&page_size=500")["page_size"] == 48);
+    CHECK(Curl("GET", "/workshop/mods?page=0", CookieHeader(viewer)).status == 400);
+    CHECK(Curl("GET", "/workshop/mods?page_size=x", CookieHeader(viewer)).status == 400);
+
+    // INFO: no page param keeps the old reply, every row on page one.
+    const json whole = get("?scope=browse");
+    CHECK(whole["page"] == 1);
+    CHECK(whole["items"].size() == 5);
+}
+
+TEST_CASE("workshop: popular ranks by grants inside the range, players by all time") {
+    WorkshopTestServer server("list_popular");
+    (void)Database::Get().Exec("DELETE FROM workshop_mods;");
+    (void)Database::Get().Exec("DELETE FROM workshop_entitlements;");
+    const TestUser owner = RegisterUser("popowner");
+    const TestUser viewer = RegisterUser("popviewer");
+    for (const std::string id : {"author:popold", "author:popnew", "author:popnone"}) {
+        REQUIRE(Upload(owner, BundleBodyWithArt(id, "1.0.0", id, {}, {}), id).status == 201);
+        REQUIRE(SmallPost(owner, "/workshop/mods/" + id + "/visibility",
+                          json{{"visibility", "public"}}.dump()).status == 200);
+        REQUIRE(BarePost("/internal/mods/" + id + "/review",
+                         json{{"status", "published"}}.dump(),
+                         "-H 'Authorization: Bearer review-token' "
+                         "-H 'Content-Type: application/json'").status == 200);
+    }
+    const auto now = static_cast<int>(std::time(nullptr));
+    const int day = 24 * 60 * 60;
+    int ref = 0;
+    const auto grant = [&](const std::string& id, int age_days) {
+        REQUIRE(Database::Get().Exec(
+                    "INSERT INTO workshop_entitlements (user_id, mod_id, source, ref, "
+                    "granted_s) VALUES (?, ?, 'free', ?, ?);",
+                    {900000 + ref, id, "pop-" + std::to_string(ref), now - age_days * day})
+                    .has_value());
+        ++ref;
+    };
+    // INFO: popold has three grants, all 20 days old; popnew has one, a day old.
+    grant("author:popold", 20);
+    grant("author:popold", 20);
+    grant("author:popold", 20);
+    grant("author:popnew", 1);
+
+    const auto order = [&](const std::string& query) {
+        const HttpReply reply = Curl("GET", "/workshop/mods" + query, CookieHeader(viewer));
+        REQUIRE(reply.status == 200);
+        std::vector<std::string> out;
+        for (const json& item : json::parse(reply.body)["items"]) out.push_back(item["mod_id"]);
+        return out;
+    };
+    using Ids = std::vector<std::string>;
+
+    // INFO: the week sees only popnew's grant. 20 days is inside a month, so
+    //       popold's three grants count there and popold leads.
+    CHECK(order("?scope=browse&sort=popular&range=week") ==
+          Ids{"author:popnew", "author:popold", "author:popnone"});
+    CHECK(order("?scope=browse&sort=popular&range=month") ==
+          Ids{"author:popold", "author:popnew", "author:popnone"});
+    CHECK(order("?scope=browse&sort=popular&range=all") ==
+          Ids{"author:popold", "author:popnew", "author:popnone"});
+    // INFO: no range on `popular` means the week; `players` ignores the range.
+    CHECK(order("?scope=browse&sort=popular") == order("?scope=browse&sort=popular&range=week"));
+    CHECK(order("?scope=browse&sort=players&range=week") ==
+          Ids{"author:popold", "author:popnew", "author:popnone"});
+    CHECK(Curl("GET", "/workshop/mods?sort=popular&range=year", CookieHeader(viewer)).status ==
+          400);
 }
 
 TEST_CASE("workshop: an empty list still reports a page size") {

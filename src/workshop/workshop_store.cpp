@@ -765,6 +765,16 @@ int WorkshopStore::Players(std::string_view mod_id) {
     return row.value()->Get<int>("players");
 }
 
+std::map<std::string, int> WorkshopStore::RecentPlayers(int since_s) {
+    std::map<std::string, int> gained;
+    auto rows = db_.Query(kRecentPlayersSql, {since_s});
+    if (!rows) return gained;
+    for (const DbRow& row : *rows) {
+        gained[row.Get<std::string>("mod_id")] = row.Get<int>("gained");
+    }
+    return gained;
+}
+
 VoidResult WorkshopStore::GrantEntitlement(int user_id, std::string_view mod_id,
                                            std::string_view source,
                                            std::string_view ref) {

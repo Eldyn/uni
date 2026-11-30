@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -50,6 +51,12 @@ constexpr int kModerationMaxPage = 100000;
 constexpr int kModerationPageSize = 20;
 constexpr int kModerationMaxPageSize = 100;
 constexpr int kListReplySchema = 2;
+/** @brief Browse page size when the client asks for paging, and its cap. */
+constexpr int kBrowsePageSize = 24;
+constexpr int kBrowseMaxPageSize = 48;
+constexpr std::int64_t kSecondsPerDay = 24 * 60 * 60;
+constexpr std::int64_t kWeekDays = 7;
+constexpr std::int64_t kMonthDays = 30;
 constexpr std::size_t kHashHexChars = 64;
 constexpr const char* kArtCacheControl = "private, max-age=31536000, immutable";
 
@@ -232,6 +239,19 @@ bool IfNoneMatch(std::string_view header, const std::string& etag) {
         at = comma + 1;
     }
     return false;
+}
+
+/**
+ * @brief First second that counts for the `popular` range `week` or `month`.
+ *
+ * `all` never reaches this: it has no start, so the caller skips the range read.
+ */
+int RangeStart(const std::string& range) {
+    const std::int64_t now = std::chrono::duration_cast<std::chrono::seconds>(
+                                 std::chrono::system_clock::now().time_since_epoch())
+                                 .count();
+    const std::int64_t days = range == "month" ? kMonthDays : kWeekDays;
+    return static_cast<int>(std::max<std::int64_t>(0, now - days * kSecondsPerDay));
 }
 
 /** @brief Lower-case ASCII copy, for the case-blind search and tag match. */
@@ -981,10 +1001,25 @@ void WorkshopController::HandleList(AppResponse* res, AppRequest* req) {
     //       bug, so it is refused instead of read as the default.
     const std::string list_scope(req->getQuery("scope"));
     const std::string sort(req->getQuery("sort"));
+    const std::string range(req->getQuery("range"));
     if ((!list_scope.empty() && list_scope != "browse" && list_scope != "mine") ||
-        (!sort.empty() && sort != "updated" && sort != "newest" && sort != "name")) {
+        (!sort.empty() && sort != "updated" && sort != "newest" && sort != "name" &&
+         sort != "popular" && sort != "players") ||
+        (!range.empty() && range != "week" && range != "month" && range != "all")) {
         WriteError(res, "400 Bad Request", "bad_query",
-                   "scope is browse or mine; sort is updated, newest or name");
+                   "scope is browse or mine; sort is updated, newest, name, popular "
+                   "or players; range is week, month or all");
+        return;
+    }
+    // INFO: no `page` and no `page_size` is the old reply, one page with every
+    //       row. Either one asks for paging; a size above the cap is cut, not
+    //       refused, so a client that asks for more still gets a page.
+    const bool paged = !req->getQuery("page").empty() || !req->getQuery("page_size").empty();
+    const auto page_param = QueryInt(req, "page", 1);
+    const auto size_param = QueryInt(req, "page_size", kBrowsePageSize);
+    if (!page_param || !size_param || *page_param < 1 || *size_param < 1) {
+        WriteError(res, "400 Bad Request", "bad_query",
+                   "page and page_size must be positive whole numbers");
         return;
     }
     const std::string tag = LowerAscii(std::string(req->getQuery("tag")));
@@ -1017,21 +1052,53 @@ void WorkshopController::HandleList(AppResponse* res, AppRequest* req) {
         std::stable_sort(matched.begin(), matched.end(), [](const auto* a, const auto* b) {
             return LowerAscii(a->identity.name) < LowerAscii(b->identity.name);
         });
+    } else if (sort == "players" || sort == "popular") {
+        // INFO: `players` ranks by every entitlement. `popular` ranks by the
+        //       entitlements granted inside `range`, read from one range seek on
+        //       `idx_workshop_entitlements_granted`; `all` is the same as
+        //       `players`. Ties fall back to all-time players, then to the newest
+        //       update, then to the id, so the order is total and a page boundary
+        //       never repeats or skips a row.
+        std::map<std::string, int> gained;
+        if (sort == "popular" && range != "all") {
+            gained = store_.RecentPlayers(RangeStart(range.empty() ? "week" : range));
+        }
+        const auto gain_of = [&](const ws::WorkshopMod* mod) {
+            const auto found = gained.find(mod->mod_id);
+            return found == gained.end() ? 0 : found->second;
+        };
+        std::stable_sort(matched.begin(), matched.end(),
+                         [&](const ws::WorkshopMod* a, const ws::WorkshopMod* b) {
+            if (gain_of(a) != gain_of(b)) return gain_of(a) > gain_of(b);
+            if (a->players != b->players) return a->players > b->players;
+            if (a->updated_s != b->updated_s) return a->updated_s > b->updated_s;
+            return a->mod_id < b->mod_id;
+        });
     }  // INFO: `updated` and no sort keep the store order, newest update first.
 
+    // INFO: an unpaged call keeps the old reply, and an empty list still reports
+    //       a positive page size, so a client that divides by it does not see 0.
+    const std::size_t total = matched.size();
+    const std::size_t page_size =
+        paged ? static_cast<std::size_t>(std::min(*size_param, kBrowseMaxPageSize))
+              : (total > 0 ? total : 1);
+    const std::size_t page_count = std::max<std::size_t>(1, (total + page_size - 1) / page_size);
+    // INFO: a page past the end answers with the last page, and says which.
+    const std::size_t page =
+        std::min(paged ? static_cast<std::size_t>(*page_param) : std::size_t{1}, page_count);
+    const std::size_t first = (page - 1) * page_size;
+    const std::size_t last = std::min(total, first + page_size);
+
+    // INFO: only the rows of this page become JSON.
     json items = json::array();
-    for (const ws::WorkshopMod* mod : matched) {
+    for (std::size_t at = first; at < last; ++at) {
+        const ws::WorkshopMod* mod = matched[at];
         items.push_back(ModJson(
             *mod, mod->owned, mod->owner_user_id == viewer->user_id));
     }
-    // INFO: paging is a later phase; the reply already has its final shape, so
-    //       one page holds every matching row. An empty list still reports a
-    //       positive page size, so a client that divides by it does not see 0.
-    const std::size_t total = items.size();
-    const std::size_t page_size = total > 0 ? total : 1;
     WriteJson(res, "200 OK", json{{"schema", kListReplySchema},
                                   {"total", total},
-                                  {"page", 1},
+                                  {"page", page},
                                   {"page_size", page_size},
                                   {"facets", std::move(facets)},
                                   {"items", std::move(items)}});

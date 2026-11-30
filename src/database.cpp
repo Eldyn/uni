@@ -405,6 +405,12 @@ static constexpr Migration MIGRATIONS[] = {
     // reads no column other than `username`.
     { 24, "CREATE INDEX IF NOT EXISTS idx_users_username_nocase "
           "ON users(username COLLATE NOCASE);" },
+    // Migration v25: the Workshop `popular` sort counts the entitlements that a
+    // mod gained inside a time range. A range seek on (granted_s, mod_id) reads
+    // only the rows in the range and no table page, so the cost follows the
+    // number of recent grants, not the size of the table.
+    { 25, "CREATE INDEX IF NOT EXISTS idx_workshop_entitlements_granted "
+          "ON workshop_entitlements(granted_s, mod_id);" },
 };
 
 }  // namespace
