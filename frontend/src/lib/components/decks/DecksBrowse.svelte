@@ -437,6 +437,14 @@
 		gap: 0.5rem 0.75rem;
 	}
 
+	/* Phone: the two toolbar fields stack so neither is squeezed below a
+	   usable width at 375 px. */
+	@media (max-width: 640px) {
+		.deck-toolbar {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+
 	.deck-field {
 		display: flex;
 		flex-direction: column;

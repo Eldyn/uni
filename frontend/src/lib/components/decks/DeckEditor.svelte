@@ -530,7 +530,7 @@
 			</section>
 
 			{#if missing.length > 0}
-				<section class="deck-editor-section deck-editor-missing" role="alert">
+				<section class="deck-editor-section deck-editor-wide deck-editor-missing" role="alert">
 					<h3>{m.decks_missing_mods_title({}, { locale })}</h3>
 					<p class="deck-editor-hint font-tiny">
 						{m.decks_editor_missing_body({}, { locale })}
@@ -547,7 +547,7 @@
 			{/if}
 
 			<section
-				class="deck-editor-section"
+				class="deck-editor-section deck-editor-wide"
 				class:deck-editor-field-rejected={cardLimitRejected}
 				data-invalid={cardLimitRejected}
 			>
@@ -625,7 +625,7 @@
 				{/if}
 			</section>
 
-			<section class="deck-editor-section">
+			<section class="deck-editor-section deck-editor-wide">
 				<h3>{m.decks_editor_preview({}, { locale })}</h3>
 				<p class="deck-editor-hint font-tiny">{m.decks_editor_preview_hint({}, { locale })}</p>
 				<pre
@@ -690,7 +690,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
-		max-width: 52rem;
+		min-width: 0;
 	}
 
 	.deck-back {
@@ -726,6 +726,23 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
+	}
+
+	/* Desktop: sections flow in two columns; the card grid, preview, errors
+	   and actions span both so wide screens are used. */
+	@media (min-width: 1024px) {
+		.deck-editor-form {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			align-items: start;
+			gap: 1rem 1.5rem;
+		}
+
+		.deck-editor-form > .deck-editor-wide,
+		.deck-editor-form > .deck-editor-error,
+		.deck-editor-form > .deck-editor-actions {
+			grid-column: 1 / -1;
+		}
 	}
 
 	.deck-editor-section {
