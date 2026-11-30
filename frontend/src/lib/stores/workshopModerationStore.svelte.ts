@@ -319,13 +319,13 @@ export class StoreWorkshopModeration {
 			});
 			const text = await res.text().catch(() => "");
 			if (!res.ok) return this.#failure(res, text);
-			let body: unknown = null;
+			let reply: unknown = null;
 			try {
-				body = text.trim() === "" ? null : JSON.parse(text);
+				reply = text.trim() === "" ? null : JSON.parse(text);
 			} catch {
 				return { ok: false, code: "server" };
 			}
-			const parsed = ActionReplySchema.safeParse(body);
+			const parsed = ActionReplySchema.safeParse(reply);
 			if (!parsed.success) return { ok: false, code: "server" };
 			this.#available = true;
 			return { ok: true, data: parsed.data };
