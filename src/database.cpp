@@ -339,6 +339,17 @@ static constexpr Migration MIGRATIONS[] = {
         ALTER TABLE workshop_mods ADD COLUMN needs_identity INTEGER NOT NULL DEFAULT 0;
         UPDATE workshop_mods SET author_user_id = owner_user_id;
     )sql" },
+    // Migration v24: username prefix search for `GET /users/lookup`.
+    // INFO: v21-v23 are claimed in landing order by their own branches:
+    //       feat/workshop-moderation-api (workshop_audit),
+    //       fix/workshop-published-version (published_version) and
+    //       feat/workshop-acquire-free (entitlements index), so this entry
+    //       takes the next number after them.
+    // The UNIQUE `username` index is BINARY, so a case-insensitive range or LIKE
+    // cannot use it; this NOCASE copy turns the lookup into a covering seek that
+    // reads no column other than `username`.
+    { 24, "CREATE INDEX IF NOT EXISTS idx_users_username_nocase "
+          "ON users(username COLLATE NOCASE);" },
 };
 
 }  // namespace
