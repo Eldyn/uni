@@ -1233,5 +1233,14 @@
 	"workshop_item_credits": "Credits: {credits}",
 	"workshop_report": "Melden",
 	"workshop_report_later": "Melden folgt in einem späteren Update.",
-	"workshop_item_facts": "Fakten"
+	"workshop_item_facts": "Fakten",
+	"workshop_get": "Holen",
+	"workshop_get_free": "Gratis",
+	"workshop_get_busy": "Wird geholt…",
+	"workshop_get_owned": "Im Besitz",
+	"workshop_get_in_decks": "In deinen Decks",
+	"workshop_get_failed": "Mod konnte nicht geholt werden. Versuche es erneut.",
+	"workshop_get_signin": "Melde dich an, um diese Mod zu holen.",
+	"workshop_get_players": "Spieler: {count}",
+	"workshop_get_done": "Hinzugefügt. Du kannst sie in Decks wählen."
 }

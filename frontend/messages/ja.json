@@ -1233,5 +1233,14 @@
 	"workshop_item_credits": "クレジット: {credits}",
 	"workshop_report": "報告",
 	"workshop_report_later": "報告機能は今後のアップデートで追加されます。",
-	"workshop_item_facts": "詳細情報"
+	"workshop_item_facts": "詳細情報",
+	"workshop_get": "入手",
+	"workshop_get_free": "無料",
+	"workshop_get_busy": "入手中…",
+	"workshop_get_owned": "入手済み",
+	"workshop_get_in_decks": "デッキで使用可能",
+	"workshop_get_failed": "このModを入手できませんでした。もう一度お試しください。",
+	"workshop_get_signin": "このModを入手するにはログインしてください。",
+	"workshop_get_players": "プレイヤー: {count}",
+	"workshop_get_done": "追加しました。デッキで選べます。"
 }

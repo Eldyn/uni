@@ -1,5 +1,5 @@
 // The item page: title and author, the assembled sections, a sanitised
-// description, the empty Get slot, and the stacked-then-split layout.
+// description, the free Get action, and the stacked-then-split layout.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
@@ -106,11 +106,83 @@ describe("WorkshopDetail", () => {
 		expect(screen.getByText("The author wrote no description.")).toBeInTheDocument();
 	});
 
-	it("leaves the Get slot empty: no Get, Buy or Sign-in-to-get control (P2 owns it)", async () => {
-		const { container } = await open();
-		expect(container.querySelector('[data-slot="get"]')).not.toBeNull();
-		expect(container.querySelector('[data-slot="get"]')?.children).toHaveLength(0);
-		expect(screen.queryByRole("button", { name: /^(Get|Buy|In your library)/ })).toBeNull();
+	describe("Get", () => {
+		function signIn(): void {
+			storeAuth.isLoggedIn = true;
+			storeAuth.isGuest = false;
+			storeAuth.username = "mia";
+		}
+
+		afterEach(() => {
+			storeAuth.isLoggedIn = false;
+			storeAuth.username = "";
+		});
+
+		it("offers a free Get to a signed-in viewer who does not own the mod", async () => {
+			signIn();
+			const { container } = await open();
+			const slot = container.querySelector('[data-slot="get"]') as HTMLElement;
+			expect(within(slot).getByRole("button", { name: "Get" })).toBeEnabled();
+			expect(within(slot).getByText("Free")).toBeInTheDocument();
+			expect(slot.textContent).not.toMatch(/[$€£]|Blanks/);
+		});
+
+		it("hides Get for an owned mod and links to Decks", async () => {
+			signIn();
+			await open({ owned: true, players: 3 });
+			expect(screen.queryByRole("button", { name: "Get" })).toBeNull();
+			expect(screen.getByText("Owned")).toBeInTheDocument();
+			expect(screen.getByRole("button", { name: "In your decks" })).toBeInTheDocument();
+			expect(screen.getByText("Players: 3")).toBeInTheDocument();
+		});
+
+		it("hides Get for a signed-out viewer and says why", async () => {
+			const { container } = await open();
+			expect(screen.queryByRole("button", { name: "Get" })).toBeNull();
+			expect(container.querySelector('[data-slot="get"]')?.textContent).toContain(
+				"Sign in to get this mod."
+			);
+		});
+
+		it("sends one acquire per click burst and flips to owned with the players", async () => {
+			signIn();
+			let finish!: (value: Awaited<ReturnType<typeof storeWorkshop.acquireWorkshopMod>>) => void;
+			const acquire = vi
+				.spyOn(storeWorkshop, "acquireWorkshopMod")
+				.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+			await open();
+			const button = screen.getByRole("button", { name: "Get" });
+			await fireEvent.click(button);
+			await fireEvent.click(button);
+			expect(acquire).toHaveBeenCalledTimes(1);
+			expect(acquire).toHaveBeenCalledWith("eldyn:cards");
+			expect(screen.getByRole("button", { name: "Getting…" })).toBeDisabled();
+
+			finish({ ok: true, data: { mod_id: "eldyn:cards", owned: true, players: 7 } });
+			await waitFor(() => screen.getByText("Owned"));
+			expect(screen.getByText("Players: 7")).toBeInTheDocument();
+			expect(screen.getByRole("status")).toHaveTextContent("Added. You can pick it in Decks.");
+			expect(screen.queryByRole("button", { name: "Get" })).toBeNull();
+		});
+
+		it("shows a localised failure and allows a retry", async () => {
+			signIn();
+			const acquire = vi
+				.spyOn(storeWorkshop, "acquireWorkshopMod")
+				.mockResolvedValueOnce({ ok: false, code: "server", detail: "" })
+				.mockResolvedValueOnce({
+					ok: true,
+					data: { mod_id: "eldyn:cards", owned: true, players: 1 }
+				});
+			await open();
+			await fireEvent.click(screen.getByRole("button", { name: "Get" }));
+			await waitFor(() =>
+				expect(screen.getByRole("alert")).toHaveTextContent("Could not get this mod. Try again.")
+			);
+			await fireEvent.click(screen.getByRole("button", { name: "Get" }));
+			await waitFor(() => screen.getByText("Owned"));
+			expect(acquire).toHaveBeenCalledTimes(2);
+		});
 	});
 
 	it("shows Report as a disabled placeholder that says why", async () => {

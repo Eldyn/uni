@@ -1233,5 +1233,14 @@
 	"workshop_item_credits": "[Crédîtš: {credits} éxträ pâddîñg för pšéüdölöcâlé.]",
 	"workshop_report": "[Répört éxträ pâddîñg för pšéüdölöcâlé.]",
 	"workshop_report_later": "[Répörtîñg öpéñš îñ â lâtér üpdâté. éxträ pâddîñg för pšéüdölöcâlé.]",
-	"workshop_item_facts": "[Fâçtš éxträ pâddîñg för pšéüdölöcâlé.]"
+	"workshop_item_facts": "[Fâçtš éxträ pâddîñg för pšéüdölöcâlé.]",
+	"workshop_get": "[Gét]",
+	"workshop_get_free": "[Fréé]",
+	"workshop_get_busy": "[Géttîñg… éxträ]",
+	"workshop_get_owned": "[Öwñéd]",
+	"workshop_get_in_decks": "[Îñ yöür déçkš éxträ pâddîñg för pšéüdölöcâlé.]",
+	"workshop_get_failed": "[Çöüld ñöt gét thîš möd. Try âgâîñ. éxträ pâddîñg för pšéüdölöcâlé.]",
+	"workshop_get_signin": "[Šîgñ îñ tö gét thîš möd. éxträ pâddîñg för pšéüdölöcâlé.]",
+	"workshop_get_players": "[Plâyérš: {count} éxträ pâddîñg för pšéüdölöcâlé.]",
+	"workshop_get_done": "[Âddéd. Yöü çâñ pîçk ît îñ Déçkš. éxträ pâddîñg för pšéüdölöcâlé.]"
 }

@@ -1233,5 +1233,14 @@
 	"workshop_item_credits": "Credits: {credits}",
 	"workshop_report": "Report",
 	"workshop_report_later": "Reporting opens in a later update.",
-	"workshop_item_facts": "Facts"
+	"workshop_item_facts": "Facts",
+	"workshop_get": "Get",
+	"workshop_get_free": "Free",
+	"workshop_get_busy": "Getting…",
+	"workshop_get_owned": "Owned",
+	"workshop_get_in_decks": "In your decks",
+	"workshop_get_failed": "Could not get this mod. Try again.",
+	"workshop_get_signin": "Sign in to get this mod.",
+	"workshop_get_players": "Players: {count}",
+	"workshop_get_done": "Added. You can pick it in Decks."
 }

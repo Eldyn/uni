@@ -81,6 +81,8 @@ export interface WorkshopMod {
 	published_s: number;
 	entitlement_required: boolean;
 	owned: boolean;
+	/** Players the mod serves; absent on an old server. */
+	players?: number;
 }
 
 /** One entry of a mod's version history. */
@@ -163,6 +165,7 @@ const RawModSchema = z.looseObject({
 	published_s: z.number().int().nonnegative(),
 	entitlement_required: z.boolean(),
 	owned: z.boolean(),
+	players: z.number().int().nonnegative().optional(),
 	name: z.string().optional(),
 	summary: z.string().optional(),
 	description_md: z.string().optional(),
@@ -411,6 +414,34 @@ export class StoreWorkshop implements SessionStore {
 			{ visibility },
 			Schema
 		);
+	}
+
+	/**
+	 * @brief Gets one mod for free. The server writes a free entitlement row.
+	 *
+	 * On success the list rows and the home strip take the answer in place, so
+	 * no list refetch runs. A repeat is safe: the server writes nothing twice.
+	 */
+	async acquireWorkshopMod(
+		modId: string
+	): Promise<WorkshopResult<{ mod_id: string; owned: true; players: number }>> {
+		const Schema = z.looseObject({
+			mod_id: z.string(),
+			owned: z.literal(true),
+			players: z.number().int().nonnegative()
+		});
+		const result = await this.#postJson(
+			`${LIST_URL}/${encodeURIComponent(modId)}/acquire`,
+			{},
+			Schema
+		);
+		if (result.ok) {
+			const patch = (row: WorkshopMod): WorkshopMod =>
+				row.mod_id === modId ? { ...row, owned: true, players: result.data.players } : row;
+			this.mods = this.mods.map(patch);
+			this.strip = this.strip.map(patch);
+		}
+		return result;
 	}
 
 	/** @brief Replaces one mod's whitelist with `usernames`. */

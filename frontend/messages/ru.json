@@ -1233,5 +1233,14 @@
 	"workshop_item_credits": "Авторы: {credits}",
 	"workshop_report": "Пожаловаться",
 	"workshop_report_later": "Жалобы появятся в одном из следующих обновлений.",
-	"workshop_item_facts": "Сведения"
+	"workshop_item_facts": "Сведения",
+	"workshop_get": "Получить",
+	"workshop_get_free": "Бесплатно",
+	"workshop_get_busy": "Получаем…",
+	"workshop_get_owned": "Получено",
+	"workshop_get_in_decks": "В ваших колодах",
+	"workshop_get_failed": "Не удалось получить мод. Попробуйте ещё раз.",
+	"workshop_get_signin": "Войдите, чтобы получить этот мод.",
+	"workshop_get_players": "Игроки: {count}",
+	"workshop_get_done": "Добавлено. Выберите мод в колодах."
 }

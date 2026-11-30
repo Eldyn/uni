@@ -1233,5 +1233,14 @@
 	"workshop_item_credits": "Автори: {credits}",
 	"workshop_report": "Поскаржитися",
 	"workshop_report_later": "Скарги з’являться в одному з наступних оновлень.",
-	"workshop_item_facts": "Відомості"
+	"workshop_item_facts": "Відомості",
+	"workshop_get": "Отримати",
+	"workshop_get_free": "Безкоштовно",
+	"workshop_get_busy": "Отримуємо…",
+	"workshop_get_owned": "Отримано",
+	"workshop_get_in_decks": "У ваших колодах",
+	"workshop_get_failed": "Не вдалося отримати мод. Спробуйте ще раз.",
+	"workshop_get_signin": "Увійдіть, щоб отримати цей мод.",
+	"workshop_get_players": "Гравці: {count}",
+	"workshop_get_done": "Додано. Оберіть мод у колодах."
 }
