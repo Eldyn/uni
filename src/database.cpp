@@ -394,6 +394,17 @@ static constexpr Migration MIGRATIONS[] = {
         CREATE INDEX IF NOT EXISTS idx_workshop_entitlements_mod
             ON workshop_entitlements(mod_id);
     )sql" },
+    // Migration v24: username prefix search for `GET /users/lookup`.
+    // INFO: v21-v23 are claimed in landing order by their own branches:
+    //       feat/workshop-moderation-api (workshop_audit),
+    //       fix/workshop-published-version (published_version) and
+    //       feat/workshop-acquire-free (entitlements index), so this entry
+    //       takes the next number after them.
+    // The UNIQUE `username` index is BINARY, so a case-insensitive range or LIKE
+    // cannot use it; this NOCASE copy turns the lookup into a covering seek that
+    // reads no column other than `username`.
+    { 24, "CREATE INDEX IF NOT EXISTS idx_users_username_nocase "
+          "ON users(username COLLATE NOCASE);" },
 };
 
 }  // namespace

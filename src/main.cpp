@@ -21,6 +21,7 @@
 #include <controllers/lobby_controller.hpp>
 #include <controllers/match_controller.hpp>
 #include <controllers/stats_controller.hpp>
+#include <controllers/user_controller.hpp>
 #include <controllers/workshop_controller.hpp>
 #include <common/crypto.hpp>
 #include <database.hpp>
@@ -270,6 +271,10 @@ int main(int argc, char** argv) {
             server.GetHTTPRouter(), economy, uni::avatar::Catalogue::Instance(), blanks);
         MatchController  game(server.GetActionRouter(), server.GetBroadcaster(),
                               server.GetTimerService(), lobby);
+        // INFO: the Workshop whitelist picker and the profile screens resolve
+        //       a typed username through this bounded, session-gated search.
+        UserService      user_service;
+        UserController   user_lookup(server.GetHTTPRouter(), user_service);
         FriendController friends(server.GetActionRouter(), server.GetBroadcaster(), presence);
         // INFO: a friendship change flips friends-only Workshop visibility, so
         //       the cached registry view must be rebuilt.
