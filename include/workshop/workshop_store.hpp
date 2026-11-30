@@ -110,7 +110,7 @@ public:
                              std::string_view visibility);
     /** @brief Review-token status change (draft/published/blocked). */
     VoidResult SetStatus(std::string_view mod_id, std::string_view status);
-    /** @brief Owner-only whitelist replacement. */
+    /** @brief Owner-only whitelist replacement, keyed by account id. */
     VoidResult SetAccess(std::string_view mod_id, int owner_user_id,
                          const std::vector<int>& user_ids);
 

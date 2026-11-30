@@ -21,6 +21,9 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 /**
@@ -38,6 +41,7 @@ namespace ws = workshop;
 constexpr std::string_view kBearerPrefix = "Bearer ";
 constexpr std::size_t kMaxSmallBodyBytes = 8 * 1024;
 constexpr std::size_t kMaxRequestIdBytes = 128;
+/** @brief Whitelist entries one request may name, checked before resolution. */
 constexpr std::size_t kMaxWhitelistEntries = 512;
 constexpr int kListReplySchema = 2;
 constexpr std::size_t kHashHexChars = 64;
@@ -54,6 +58,73 @@ void NotFound(AppResponse* res) { res->writeStatus("404 Not Found")->end(); }
 void WriteError(AppResponse* res, const char* status, const std::string& code,
                 const std::string& detail) {
     WriteJson(res, status, json{{"error", code}, {"detail", detail}});
+}
+
+/** @brief ASCII lowercase, independent of the process locale. */
+std::string LowerAscii(std::string_view text) {
+    std::string folded;
+    folded.reserve(text.size());
+    for (char c : text) {
+        folded.push_back(c >= 'A' && c <= 'Z'
+                             ? static_cast<char>(c - 'A' + 'a')
+                             : c);
+    }
+    return folded;
+}
+
+/** @brief One account the whitelist names, by its current username. */
+struct WhitelistEntry {
+    int user_id = 0;
+    std::string username;
+};
+
+/**
+ * @brief Resolve `usernames` to accounts, one statement for the whole list.
+ *
+ * Matching is exact and ignores case, the rule the registration duplicate check
+ * already uses. A name with no account fails the whole request; the error names
+ * it and carries no id. Duplicates collapse by folded name, and the surviving
+ * entry keeps the spelling the account stores.
+ */
+Result<std::vector<WhitelistEntry>> ResolveWhitelist(
+    Database& db, const std::vector<std::string>& usernames) {
+    if (usernames.empty()) return std::vector<WhitelistEntry>{};
+
+    std::string placeholders;
+    std::vector<DbValue> params;
+    params.reserve(usernames.size());
+    for (std::size_t i = 0; i < usernames.size(); ++i) {
+        if (i > 0) placeholders.push_back(',');
+        placeholders.push_back('?');
+        params.emplace_back(usernames[i]);
+    }
+    const std::string sql =
+        "SELECT id, username FROM users WHERE username COLLATE NOCASE IN (" +
+        placeholders + ");";
+    auto rows = db.Query(sql.c_str(), params);
+    if (!rows) return std::unexpected(Error::DatabaseFail(rows.error().message));
+
+    std::unordered_map<std::string, WhitelistEntry> by_name;
+    for (const DbRow& row : *rows) {
+        WhitelistEntry entry{row.Get<int>("id"), row.Get<std::string>("username")};
+        const std::string key = LowerAscii(entry.username);
+        by_name.insert_or_assign(key, std::move(entry));
+    }
+
+    std::vector<WhitelistEntry> resolved;
+    resolved.reserve(usernames.size());
+    std::unordered_set<std::string> seen;
+    for (const std::string& name : usernames) {
+        const std::string key = LowerAscii(name);
+        if (!seen.insert(key).second) continue;
+        auto found = by_name.find(key);
+        if (found == by_name.end()) {
+            return std::unexpected(
+                Error::BadRequest("unknown username '" + name + "'"));
+        }
+        resolved.push_back(found->second);
+    }
+    return resolved;
 }
 
 /** @brief Decoded size of every file in one bundle. */
@@ -549,26 +620,50 @@ void WorkshopController::HandleAccess(AppResponse* res, AppRequest* req) {
     const std::optional<Viewer> viewer = RequireViewer(res, req);
     if (!viewer) return;
     const std::string mod_id(req->getParameter(0));
+    // INFO: settle ownership before any name is looked up, so a stranger
+    //       cannot use this route to tell an unknown account from a known one.
+    const auto mod = store_.Get(mod_id);
+    if (!mod || mod->owner_user_id != viewer->user_id) {
+        NotFound(res);
+        return;
+    }
     ReadSmallJson(res, req, [this, res, viewer = *viewer,
                              mod_id](const json& request) {
-        if (!request.contains("user_ids") || !request["user_ids"].is_array()) {
+        if (!request.contains("usernames") || !request["usernames"].is_array()) {
             WriteError(res, "400 Bad Request", "bad_json",
-                       "body must be {user_ids: []}");
+                       "body must be {usernames: []}");
             return;
         }
-        if (request["user_ids"].size() > kMaxWhitelistEntries) {
+        if (request["usernames"].size() > kMaxWhitelistEntries) {
             WriteError(res, "400 Bad Request", "too_many",
                        "the whitelist is too long");
             return;
         }
-        std::vector<int> user_ids;
-        for (const json& entry : request["user_ids"]) {
-            if (!entry.is_number_integer()) {
+        std::vector<std::string> usernames;
+        for (const json& entry : request["usernames"]) {
+            if (!entry.is_string()) {
                 WriteError(res, "400 Bad Request", "bad_json",
-                           "user_ids must be integers");
+                           "usernames must be strings");
                 return;
             }
-            user_ids.push_back(entry.get<int>());
+            usernames.push_back(entry.get<std::string>());
+        }
+        const auto resolved = ResolveWhitelist(db_, usernames);
+        if (!resolved) {
+            const std::string status = resolved.error().HttpStatus();
+            const char* code =
+                resolved.error().code == Error::Code::kDatabaseFailure
+                    ? "database"
+                    : "user_not_found";
+            WriteError(res, status.c_str(), code, resolved.error().message);
+            return;
+        }
+        std::vector<int> user_ids;
+        json canonical = json::array();
+        user_ids.reserve(resolved->size());
+        for (const WhitelistEntry& entry : *resolved) {
+            user_ids.push_back(entry.user_id);
+            canonical.push_back(entry.username);
         }
         auto result = store_.SetAccess(mod_id, viewer.user_id, user_ids);
         if (!result) {
@@ -578,7 +673,7 @@ void WorkshopController::HandleAccess(AppResponse* res, AppRequest* req) {
         }
         if (on_write) on_write();
         WriteJson(res, "200 OK", json{{"mod_id", mod_id},
-                                      {"user_ids", user_ids}});
+                                      {"usernames", std::move(canonical)}});
     });
 }
 
@@ -634,17 +729,21 @@ void WorkshopController::HandleDetail(AppResponse* res, AppRequest* req) {
         body["owner"] = owner->value().Get<std::string>("username");
     }
     if (owned) {
-        json user_ids = json::array();
+        // INFO: the wire carries usernames only. An account deleted after a
+        //       grant has no row to name, so the join drops it; its access row
+        //       grants nobody, because autoincrement ids are never reused.
+        json usernames = json::array();
         auto rows = db_.Query(
-            "SELECT user_id FROM workshop_access WHERE mod_id = ? "
-            "ORDER BY user_id;",
+            "SELECT u.username AS username FROM workshop_access a "
+            "JOIN users u ON u.id = a.user_id WHERE a.mod_id = ? "
+            "ORDER BY username COLLATE NOCASE;",
             {mod_id});
         if (rows) {
             for (const DbRow& row : *rows) {
-                user_ids.push_back(row.Get<int>("user_id"));
+                usernames.push_back(row.Get<std::string>("username"));
             }
         }
-        body["user_ids"] = std::move(user_ids);
+        body["usernames"] = std::move(usernames);
     }
     WriteJson(res, "200 OK", body);
 }

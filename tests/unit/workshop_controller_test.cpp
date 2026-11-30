@@ -189,6 +189,14 @@ std::string CookieHeader(const TestUser& user) {
     return "-H 'Cookie: " + user.cookies + "' ";
 }
 
+/** @brief `name` in ASCII uppercase, to prove matching folds case. */
+std::string UpperName(std::string name) {
+    for (char& c : name) {
+        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    }
+    return name;
+}
+
 /** The bundle hash the registry holds for `mod_id`. */
 std::string RegisteredHash(const std::string& mod_id) {
     auto row = Database::Get().QueryOne(
@@ -478,7 +486,7 @@ TEST_CASE("workshop: upload, replay and private detail") {
     const json own_body = json::parse(own.body);
     CHECK(own_body["versions"].size() == 1);
     CHECK(own_body["owner"] == owner.username);
-    CHECK(own_body["user_ids"].is_array());
+    CHECK(own_body["usernames"].is_array());
 
     const HttpReply stranger = Curl("GET", "/workshop/mods/author:mod",
                                     CookieHeader(other));
@@ -540,7 +548,7 @@ TEST_CASE("workshop: public needs review, then other users can read") {
     CHECK(hidden.status == 404);
 }
 
-TEST_CASE("workshop: whitelist admits only the listed users") {
+TEST_CASE("workshop: whitelist admits only the listed usernames") {
     WorkshopTestServer server("whitelist");
     const TestUser owner = RegisterUser("wlowner");
     const TestUser allowed = RegisterUser("wlallowed");
@@ -548,14 +556,13 @@ TEST_CASE("workshop: whitelist admits only the listed users") {
     REQUIRE(Upload(owner, BundleBody("author:whitelist", "1.0.0"), "req-wl").status == 201);
     REQUIRE(SmallPost(owner, "/workshop/mods/author:whitelist/visibility",
                       json{{"visibility", "whitelist"}}.dump()).status == 200);
-    const auto id_row = Database::Get().QueryOne(
-        "SELECT id FROM users WHERE username = ?;", {allowed.username});
-    REQUIRE(id_row.has_value());
-    REQUIRE(id_row->has_value());
-    const int allowed_id = id_row->value().Get<int>("id");
-    REQUIRE(SmallPost(owner, "/workshop/mods/author:whitelist/access",
-                      json{{"user_ids", json::array({allowed_id})}}.dump())
-                .status == 200);
+
+    const HttpReply written = SmallPost(
+        owner, "/workshop/mods/author:whitelist/access",
+        json{{"usernames", json::array({allowed.username})}}.dump());
+    REQUIRE(written.status == 200);
+    CHECK(json::parse(written.body)["usernames"]
+          == json::array({allowed.username}));
 
     CHECK(Curl("GET", "/workshop/mods/author:whitelist",
                CookieHeader(allowed)).status == 200);
@@ -566,9 +573,146 @@ TEST_CASE("workshop: whitelist admits only the listed users") {
                                CookieHeader(owner));
     REQUIRE(own.status == 200);
     const json own_body = json::parse(own.body);
-    REQUIRE(own_body["user_ids"].is_array());
-    CHECK(own_body["user_ids"].size() == 1);
-    CHECK(own_body["user_ids"][0] == allowed_id);
+    REQUIRE(own_body["usernames"].is_array());
+    CHECK(own_body["usernames"] == json::array({allowed.username}));
+    CHECK_FALSE(own_body.contains("user_ids"));
+
+    // INFO: a player who holds access reads the mod but never the whitelist.
+    const HttpReply player = Curl("GET", "/workshop/mods/author:whitelist",
+                                  CookieHeader(allowed));
+    REQUIRE(player.status == 200);
+    CHECK_FALSE(json::parse(player.body).contains("usernames"));
+
+    // INFO: the id-keyed payload is gone; only names are accepted.
+    const HttpReply legacy = SmallPost(
+        owner, "/workshop/mods/author:whitelist/access",
+        R"({"user_ids":[1]})");
+    CHECK(legacy.status == 400);
+    CHECK(json::parse(legacy.body)["error"] == "bad_json");
+}
+
+TEST_CASE("workshop: an unknown username rejects the whole whitelist write") {
+    WorkshopTestServer server("whitelist_unknown");
+    const TestUser owner = RegisterUser("wlunk");
+    const TestUser allowed = RegisterUser("wlunkallowed");
+    REQUIRE(Upload(owner, BundleBody("author:unknown", "1.0.0"), "req-unk")
+                .status == 201);
+    REQUIRE(SmallPost(owner, "/workshop/mods/author:unknown/visibility",
+                      json{{"visibility", "whitelist"}}.dump()).status == 200);
+    REQUIRE(SmallPost(owner, "/workshop/mods/author:unknown/access",
+                      json{{"usernames", json::array({allowed.username})}}.dump())
+                .status == 200);
+    const std::string missing = UniqueName("no_such_user");
+
+    const HttpReply rejected = SmallPost(
+        owner, "/workshop/mods/author:unknown/access",
+        json{{"usernames", json::array({allowed.username, missing})}}.dump());
+    REQUIRE(rejected.status == 400);
+    const json rejected_body = json::parse(rejected.body);
+    CHECK(rejected_body["error"] == "user_not_found");
+    // INFO: the detail names the account and carries no id.
+    CHECK(rejected_body["detail"].get<std::string>().find(missing)
+          != std::string::npos);
+
+    // INFO: nothing was written, so the earlier grant still stands.
+    CHECK(Curl("GET", "/workshop/mods/author:unknown",
+               CookieHeader(allowed)).status == 200);
+    const HttpReply own = Curl("GET", "/workshop/mods/author:unknown",
+                               CookieHeader(owner));
+    REQUIRE(own.status == 200);
+    CHECK(json::parse(own.body)["usernames"]
+          == json::array({allowed.username}));
+}
+
+TEST_CASE("workshop: a whitelist collapses duplicates and holds its cap") {
+    WorkshopTestServer server("whitelist_cap");
+    const TestUser owner = RegisterUser("wlcap");
+    const TestUser allowed = RegisterUser("wlcapallowed");
+    REQUIRE(Upload(owner, BundleBody("author:cap", "1.0.0"), "req-cap")
+                .status == 201);
+
+    // INFO: a case variant of the same account is one grant, under the stored
+    //       spelling, and a full page of repeats still passes the cap.
+    json repeated = json::array();
+    for (int i = 0; i < 511; ++i) repeated.push_back(allowed.username);
+    repeated.push_back(UpperName(allowed.username));
+    const HttpReply collapsed = SmallPost(
+        owner, "/workshop/mods/author:cap/access",
+        json{{"usernames", repeated}}.dump());
+    REQUIRE(collapsed.status == 200);
+    CHECK(json::parse(collapsed.body)["usernames"]
+          == json::array({allowed.username}));
+
+    json over = json::array();
+    for (int i = 0; i < 513; ++i) over.push_back(allowed.username);
+    const HttpReply too_many = SmallPost(
+        owner, "/workshop/mods/author:cap/access",
+        json{{"usernames", over}}.dump());
+    CHECK(too_many.status == 400);
+    CHECK(json::parse(too_many.body)["error"] == "too_many");
+}
+
+TEST_CASE("workshop: a renamed account resolves by its current username") {
+    WorkshopTestServer server("whitelist_rename");
+    const TestUser owner = RegisterUser("wlren");
+    const TestUser invited = RegisterUser("wlreninvited");
+    REQUIRE(Upload(owner, BundleBody("author:rename", "1.0.0"), "req-ren")
+                .status == 201);
+    REQUIRE(SmallPost(owner, "/workshop/mods/author:rename/access",
+                      json{{"usernames", json::array({invited.username})}}.dump())
+                .status == 200);
+
+    const std::string renamed = UniqueName("wlrenmoved");
+    auto moved = Database::Get().Exec(
+        "UPDATE users SET username = ? WHERE username = ?;",
+        {renamed, invited.username});
+    REQUIRE(moved.has_value());
+
+    // INFO: the stored id still answers; the reply shows the current name.
+    const HttpReply own = Curl("GET", "/workshop/mods/author:rename",
+                               CookieHeader(owner));
+    REQUIRE(own.status == 200);
+    CHECK(json::parse(own.body)["usernames"] == json::array({renamed}));
+
+    // INFO: the name that no longer exists is rejected like any unknown one.
+    const HttpReply stale = SmallPost(
+        owner, "/workshop/mods/author:rename/access",
+        json{{"usernames", json::array({invited.username})}}.dump());
+    CHECK(stale.status == 400);
+    CHECK(json::parse(stale.body)["error"] == "user_not_found");
+
+    const HttpReply fresh = SmallPost(
+        owner, "/workshop/mods/author:rename/access",
+        json{{"usernames", json::array({renamed})}}.dump());
+    CHECK(fresh.status == 200);
+}
+
+TEST_CASE("workshop: a deleted account leaves the owner reply") {
+    WorkshopTestServer server("whitelist_deleted");
+    const TestUser owner = RegisterUser("wldel");
+    const TestUser invited = RegisterUser("wldelinvited");
+    REQUIRE(Upload(owner, BundleBody("author:deleted", "1.0.0"), "req-del")
+                .status == 201);
+    REQUIRE(SmallPost(owner, "/workshop/mods/author:deleted/access",
+                      json{{"usernames", json::array({invited.username})}}.dump())
+                .status == 200);
+
+    auto removed = Database::Get().Exec(
+        "DELETE FROM users WHERE username = ?;", {invited.username});
+    REQUIRE(removed.has_value());
+
+    // INFO: the access row keeps the id, but no row can name it, so the reply
+    //       drops it instead of leaking a sequential id.
+    const HttpReply own = Curl("GET", "/workshop/mods/author:deleted",
+                               CookieHeader(owner));
+    REQUIRE(own.status == 200);
+    CHECK(json::parse(own.body)["usernames"].empty());
+
+    const HttpReply again = SmallPost(
+        owner, "/workshop/mods/author:deleted/access",
+        json{{"usernames", json::array({invited.username})}}.dump());
+    CHECK(again.status == 400);
+    CHECK(json::parse(again.body)["error"] == "user_not_found");
 }
 
 TEST_CASE("workshop: a non-owner cannot update or delete") {
@@ -1060,7 +1204,7 @@ TEST_CASE("workshop: art honours the whitelist and an entitlement") {
     REQUIRE(row->has_value());
     const int invited_id = row->value().Get<int>("id");
     REQUIRE(SmallPost(owner, "/workshop/mods/author:gate/access",
-                      json{{"user_ids", json::array({invited_id})}}.dump())
+                      json{{"usernames", json::array({invited.username})}}.dump())
                 .status == 200);
 
     CHECK(Curl("GET", url, CookieHeader(owner)).status == 200);
