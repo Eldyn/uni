@@ -151,8 +151,9 @@ json ModJson(const ws::WorkshopMod& mod, bool owned) {
     for (const std::string& hash : identity.gallery_hashes) {
         gallery_urls.push_back(ArtUrl(mod.mod_id, hash));
     }
-    // TODO: render description_md as sanitised markdown. The value is raw
-    //       bundle text, so a screen must sanitise it before it draws it.
+    // TODO(workshop): render description_md as sanitised markdown. The value
+    //       is raw bundle text, so a screen must sanitise it before it draws
+    //       it.
     json body{{"mod_id", mod.mod_id},
               {"version", mod.version},
               {"visibility", mod.visibility},
