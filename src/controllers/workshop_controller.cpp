@@ -39,7 +39,7 @@ constexpr std::string_view kBearerPrefix = "Bearer ";
 constexpr std::size_t kMaxSmallBodyBytes = 8 * 1024;
 constexpr std::size_t kMaxRequestIdBytes = 128;
 constexpr std::size_t kMaxWhitelistEntries = 512;
-constexpr int kListReplySchema = 2;
+constexpr int kReplySchema = 2;
 constexpr std::size_t kHashHexChars = 64;
 constexpr const char* kArtCacheControl = "private, max-age=31536000, immutable";
 
@@ -163,6 +163,7 @@ json ModJson(const ws::WorkshopMod& mod, bool owned) {
               {"published_s", mod.published_s},
               {"entitlement_required", mod.entitlement_required},
               {"owned", owned},
+              {"players", mod.players},
               {"name", identity.name.empty() ? mod.mod_id : identity.name},
               {"summary", identity.summary},
               {"description_md", identity.description_md.empty()
@@ -216,6 +217,10 @@ WorkshopController::WorkshopController(HttpRouter& router, Database& db,
     router.Post("/workshop/mods/:id/access",
                 [this](AppResponse* res, AppRequest* req) {
         HandleAccess(res, req);
+    });
+    router.Post("/workshop/mods/:id/acquire",
+                [this](AppResponse* res, AppRequest* req) {
+        HandleAcquire(res, req);
     });
     router.Get("/workshop/mods", [this](AppResponse* res, AppRequest* req) {
         HandleList(res, req);
@@ -582,21 +587,52 @@ void WorkshopController::HandleAccess(AppResponse* res, AppRequest* req) {
     });
 }
 
+void WorkshopController::HandleAcquire(AppResponse* res, AppRequest* req) {
+    if (!Enabled(res)) return;
+    const std::optional<Viewer> viewer = RequireViewer(res, req);
+    if (!viewer) return;
+    const std::string mod_id(req->getParameter(0));
+    const auto mod = store_.Get(mod_id);
+    const ws::WorkshopViewer scope{viewer->user_id, viewer->username};
+    // INFO: a missing row, a hidden one and an unpublished one answer the same
+    //       404 as detail, so an acquire cannot tell an id that exists from
+    //       one that does not. A locked item is acquirable: it is published.
+    if (!mod || mod->status != "published" || !store_.CanView(scope, *mod)) {
+        NotFound(res);
+        return;
+    }
+    // INFO: the grant is a free entitlement row. No price, no ledger, no
+    //       economy write; a repeat hits the primary key and writes nothing.
+    if (auto granted = store_.GrantFree(viewer->user_id, mod_id); !granted) {
+        WriteError(res, "500 Internal Server Error", "database",
+                   granted.error().message);
+        return;
+    }
+    // INFO: the staging view is cached per generation, so the next deck build
+    //       must not answer from the list taken before the grant.
+    if (on_write) on_write();
+    WriteJson(res, "200 OK",
+              json{{"schema", kReplySchema},
+                   {"mod_id", mod_id},
+                   {"owned", true},
+                   {"players", store_.Players(mod_id)}});
+}
+
 void WorkshopController::HandleList(AppResponse* res, AppRequest* req) {
     if (!Enabled(res)) return;
     const std::optional<Viewer> viewer = RequireViewer(res, req);
     if (!viewer) return;
     const ws::WorkshopViewer scope{viewer->user_id, viewer->username};
     json items = json::array();
-    for (const ws::WorkshopMod& mod : store_.ListFor(scope)) {
-        items.push_back(ModJson(mod, mod.owner_user_id == viewer->user_id));
+    for (const ws::WorkshopMod& mod : store_.ListVisible(scope)) {
+        items.push_back(ModJson(mod, mod.owned));
     }
     // INFO: paging is a later phase; the reply already has its final shape, so
     //       one page holds every visible row. An empty list still reports a
     //       positive page size, so a client that divides by it does not see 0.
     const std::size_t total = items.size();
     const std::size_t page_size = total > 0 ? total : 1;
-    WriteJson(res, "200 OK", json{{"schema", kListReplySchema},
+    WriteJson(res, "200 OK", json{{"schema", kReplySchema},
                                   {"total", total},
                                   {"page", 1},
                                   {"page_size", page_size},
@@ -614,7 +650,7 @@ void WorkshopController::HandleDetail(AppResponse* res, AppRequest* req) {
         return;
     }
     const ws::WorkshopViewer scope{viewer->user_id, viewer->username};
-    if (!store_.CanUse(scope, mod_id)) {
+    if (!store_.CanView(scope, *mod)) {
         NotFound(res);
         return;
     }
@@ -625,7 +661,8 @@ void WorkshopController::HandleDetail(AppResponse* res, AppRequest* req) {
                                 {"bundle_bytes", version.bundle_bytes},
                                 {"created_s", version.created_s}});
     }
-    const bool owned = mod->owner_user_id == viewer->user_id;
+    const bool owned = mod->owner_user_id == viewer->user_id
+        || store_.IsEntitled(viewer->user_id, mod_id);
     json body = ModJson(*mod, owned);
     body["versions"] = std::move(versions);
     auto owner = db_.QueryOne("SELECT username FROM users WHERE id = ?;",
@@ -633,7 +670,9 @@ void WorkshopController::HandleDetail(AppResponse* res, AppRequest* req) {
     if (owner && owner->has_value()) {
         body["owner"] = owner->value().Get<std::string>("username");
     }
-    if (owned) {
+    // INFO: the whitelist stays with the owner. `owned` now also covers a
+    //       granted player, so it must not gate this block.
+    if (mod->owner_user_id == viewer->user_id) {
         json user_ids = json::array();
         auto rows = db_.Query(
             "SELECT user_id FROM workshop_access WHERE mod_id = ? "
@@ -688,7 +727,7 @@ void WorkshopController::HandleArt(AppResponse* res, AppRequest* req) {
     // INFO: the same gate as the detail route, so art never outlives the
     //       visibility of its mod. Only a hash the current row names is served,
     //       and only in its canonical hex form, so no request reaches a path.
-    if (!mod || !IsArtHash(hash) || !store_.CanUse(scope, mod_id)) {
+    if (!mod || !IsArtHash(hash) || !store_.CanView(scope, *mod)) {
         NotFound(res);
         return;
     }

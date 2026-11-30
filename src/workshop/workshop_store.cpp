@@ -53,6 +53,8 @@ WorkshopMod RowToMod(const DbRow& row) {
         FromJsonArray(row.GetOr<std::string>("gallery_hashes", "[]"));
     identity.tags = FromJsonArray(row.GetOr<std::string>("tags", "[]"));
     identity.needs_identity = row.GetOr<int>("needs_identity", 0) != 0;
+    mod.players = row.GetOr<int>("players", 0);
+    mod.owned = row.GetOr<int>("owned", 0) != 0;
     return mod;
 }
 
@@ -125,7 +127,10 @@ VoidResult WorkshopStore::Upsert(const WorkshopMod& mod) {
 
 std::optional<WorkshopMod> WorkshopStore::Get(std::string_view mod_id) {
     auto row = db_.QueryOne(
-        "SELECT m.*, u.username AS author_username FROM workshop_mods AS m "
+        "SELECT m.*, u.username AS author_username, "
+        "(SELECT COUNT(*) FROM workshop_entitlements AS p "
+        " WHERE p.mod_id = m.mod_id) AS players "
+        "FROM workshop_mods AS m "
         "LEFT JOIN users AS u ON u.id = m.author_user_id WHERE m.mod_id = ?;",
         {std::string(mod_id)});
     if (!row || !row.value()) return std::nullopt;
@@ -162,11 +167,28 @@ VoidResult WorkshopStore::SetIdentityIfPending(std::string_view mod_id,
          identity.needs_identity ? 1 : 0, std::string(mod_id)});
 }
 
-std::vector<WorkshopMod> WorkshopStore::ListFor(const WorkshopViewer& viewer) {
-    // INFO: one query with EXISTS replaces a CanUse call per row, so listing
-    //       does not grow a query per mod.
-    auto rows = db_.Query(
-        "SELECT m.*, u.username AS author_username FROM workshop_mods AS m "
+std::vector<WorkshopMod> WorkshopStore::ListUsable(const WorkshopViewer& viewer) {
+    return List(viewer, true);
+}
+
+std::vector<WorkshopMod> WorkshopStore::ListVisible(
+    const WorkshopViewer& viewer) {
+    return List(viewer, false);
+}
+
+std::vector<WorkshopMod> WorkshopStore::List(const WorkshopViewer& viewer,
+                                             bool usable_only) {
+    // INFO: one query with EXISTS replaces a CanView call per row, so listing
+    //       does not grow a query per mod, and `players` is a counted subquery
+    //       over the entitlement index rather than one read per row.
+    const std::string sql = std::string(
+        "SELECT m.*, u.username AS author_username, "
+        "(m.owner_user_id = ? OR EXISTS ("
+        "  SELECT 1 FROM workshop_entitlements AS o "
+        "  WHERE o.mod_id = m.mod_id AND o.user_id = ?)) AS owned, "
+        "(SELECT COUNT(*) FROM workshop_entitlements AS p "
+        " WHERE p.mod_id = m.mod_id) AS players "
+        "FROM workshop_mods AS m "
         "LEFT JOIN users AS u ON u.id = m.author_user_id "
         "WHERE m.status != 'blocked' AND ("
         "  m.owner_user_id = ? "
@@ -180,13 +202,20 @@ std::vector<WorkshopMod> WorkshopStore::ListFor(const WorkshopViewer& viewer) {
         "      WHERE f.status = 'accepted' "
         "        AND ((f.user_a = ? AND f.user_b = u.username) "
         "          OR (f.user_b = ? AND f.user_a = u.username)))) "
-        ") AND ("
-        "  m.owner_user_id = ? OR m.entitlement_required = 0 OR EXISTS ("
-        "    SELECT 1 FROM workshop_entitlements AS e "
-        "    WHERE e.user_id = ? AND e.mod_id = m.mod_id)) "
-        "ORDER BY m.updated_s DESC;",
-        {viewer.user_id, viewer.user_id, viewer.username, viewer.username,
-         viewer.user_id, viewer.user_id});
+        ")") + (usable_only
+                   ? " AND (m.owner_user_id = ? OR m.entitlement_required = 0 "
+                     "OR EXISTS ("
+                     "    SELECT 1 FROM workshop_entitlements AS e "
+                     "    WHERE e.user_id = ? AND e.mod_id = m.mod_id))"
+                   : "")
+        + " ORDER BY m.updated_s DESC;";
+    std::vector<DbValue> args{viewer.user_id, viewer.user_id, viewer.user_id,
+                              viewer.user_id, viewer.username, viewer.username};
+    if (usable_only) {
+        args.push_back(viewer.user_id);
+        args.push_back(viewer.user_id);
+    }
+    auto rows = db_.Query(sql.c_str(), args);
     std::vector<WorkshopMod> result;
     if (!rows) return result;
     result.reserve(rows->size());
@@ -404,6 +433,20 @@ bool WorkshopStore::IsEntitled(int user_id, std::string_view mod_id) {
     return row && row.value().has_value();
 }
 
+VoidResult WorkshopStore::GrantFree(int user_id, std::string_view mod_id) {
+    return GrantEntitlement(user_id, mod_id, "free",
+                            std::to_string(user_id) + ":" + std::string(mod_id));
+}
+
+int WorkshopStore::Players(std::string_view mod_id) {
+    auto row = db_.QueryOne(
+        "SELECT COUNT(*) AS players FROM workshop_entitlements "
+        "WHERE mod_id = ?;",
+        {std::string(mod_id)});
+    if (!row || !row.value()) return 0;
+    return row.value()->Get<int>("players");
+}
+
 VoidResult WorkshopStore::GrantEntitlement(int user_id, std::string_view mod_id,
                                            std::string_view source,
                                            std::string_view ref) {
@@ -414,28 +457,24 @@ VoidResult WorkshopStore::GrantEntitlement(int user_id, std::string_view mod_id,
          NowSeconds()});
 }
 
-bool WorkshopStore::CanUse(const WorkshopViewer& viewer,
-                           std::string_view mod_id) {
-    if (IsOfficial(mod_id)) return true;
-    const auto mod = Get(mod_id);
-    if (!mod || mod->status == "blocked") return false;
-    if (mod->owner_user_id == viewer.user_id) return true;
-    if (mod->visibility == "private") return false;
-    if (mod->visibility == "public") {
-        if (mod->status != "published") return false;
-    } else if (mod->visibility == "whitelist") {
-        if (!HasAccess(viewer.user_id, mod_id)) return false;
-    } else if (mod->visibility == "friends") {
+bool WorkshopStore::CanView(const WorkshopViewer& viewer,
+                            const WorkshopMod& mod) {
+    if (IsOfficial(mod.mod_id)) return true;
+    if (mod.status == "blocked") return false;
+    if (mod.owner_user_id == viewer.user_id) return true;
+    if (mod.visibility == "private") return false;
+    if (mod.visibility == "public") {
+        if (mod.status != "published") return false;
+    } else if (mod.visibility == "whitelist") {
+        if (!HasAccess(viewer.user_id, mod.mod_id)) return false;
+    } else if (mod.visibility == "friends") {
         const auto owner = db_.QueryOne("SELECT username FROM users WHERE id = ?;",
-                                        {mod->owner_user_id});
+                                        {mod.owner_user_id});
         if (!owner || !owner.value()) return false;
         if (!IsFriend(viewer.username, owner.value()->Get<std::string>("username"))) {
             return false;
         }
     } else {
-        return false;
-    }
-    if (mod->entitlement_required && !IsEntitled(viewer.user_id, mod_id)) {
         return false;
     }
     return true;

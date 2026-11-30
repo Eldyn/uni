@@ -50,13 +50,25 @@ workshop::WorkshopMod Mod(const std::string& id, int owner,
     return mod;
 }
 
+/** The view gate reads a loaded row, the way every route does. */
+bool CanView(workshop::WorkshopStore& store, int user_id,
+             const std::string& username, const std::string& mod_id) {
+    const auto row = store.Get(mod_id);
+    REQUIRE(row.has_value());
+    return store.CanView({user_id, username}, *row);
+}
+
 }  // namespace
 
 TEST_CASE("workshop store: official mods are always usable") {
     Reset();
     workshop::WorkshopStore store(Db(), {"uni:classic"});
     workshop::WorkshopViewer viewer{InsertUser("official_user"), "official_user"};
-    CHECK(store.CanUse(viewer, "uni:classic"));
+    workshop::WorkshopMod official;
+    official.mod_id = "uni:classic";
+    official.visibility = "private";
+    official.status = "draft";
+    CHECK(store.CanView(viewer, official));
     CHECK(store.IsOfficial("uni:classic"));
 }
 
@@ -67,8 +79,8 @@ TEST_CASE("workshop store: owner and private visibility") {
     const int other = InsertUser("other_a");
     REQUIRE(store.Upsert(Mod("a:mod", owner, "private", "draft")).has_value());
 
-    CHECK(store.CanUse({owner, "owner_a"}, "a:mod"));
-    CHECK_FALSE(store.CanUse({other, "other_a"}, "a:mod"));
+    CHECK(CanView(store, owner, "owner_a", "a:mod"));
+    CHECK_FALSE(CanView(store, other, "other_a", "a:mod"));
 }
 
 TEST_CASE("workshop store: public requires published status") {
@@ -77,13 +89,13 @@ TEST_CASE("workshop store: public requires published status") {
     const int owner = InsertUser("owner_b");
     const int other = InsertUser("other_b");
     REQUIRE(store.Upsert(Mod("b:mod", owner, "public", "draft")).has_value());
-    CHECK_FALSE(store.CanUse({other, "other_b"}, "b:mod"));
+    CHECK_FALSE(CanView(store, other, "other_b", "b:mod"));
 
     REQUIRE(store.SetStatus("b:mod", "published").has_value());
-    CHECK(store.CanUse({other, "other_b"}, "b:mod"));
+    CHECK(CanView(store, other, "other_b", "b:mod"));
 
     REQUIRE(store.SetStatus("b:mod", "blocked").has_value());
-    CHECK_FALSE(store.CanUse({other, "other_b"}, "b:mod"));
+    CHECK_FALSE(CanView(store, other, "other_b", "b:mod"));
 }
 
 TEST_CASE("workshop store: whitelist membership") {
@@ -95,8 +107,8 @@ TEST_CASE("workshop store: whitelist membership") {
     REQUIRE(store.Upsert(Mod("c:mod", owner, "whitelist", "published")).has_value());
     REQUIRE(store.SetAccess("c:mod", owner, {invited}).has_value());
 
-    CHECK(store.CanUse({invited, "invited_c"}, "c:mod"));
-    CHECK_FALSE(store.CanUse({stranger, "stranger_c"}, "c:mod"));
+    CHECK(CanView(store, invited, "invited_c", "c:mod"));
+    CHECK_FALSE(CanView(store, stranger, "stranger_c", "c:mod"));
 }
 
 TEST_CASE("workshop store: friends-only visibility") {
@@ -112,23 +124,77 @@ TEST_CASE("workshop store: friends-only visibility") {
                       {"owner_d", "friend_d"})
                 .has_value());
 
-    CHECK(store.CanUse({friend_id, "friend_d"}, "d:mod"));
-    CHECK_FALSE(store.CanUse({stranger, "stranger_d"}, "d:mod"));
+    CHECK(CanView(store, friend_id, "friend_d", "d:mod"));
+    CHECK_FALSE(CanView(store, stranger, "stranger_d", "d:mod"));
 }
 
-TEST_CASE("workshop store: entitlement is required when flagged") {
+TEST_CASE("workshop store: a locked item is browsable but not usable") {
     Reset();
     workshop::WorkshopStore store(Db(), {});
     const int owner = InsertUser("owner_e");
-    const int buyer = InsertUser("buyer_e");
+    const int player = InsertUser("player_e");
     REQUIRE(store
                 .Upsert(Mod("e:mod", owner, "public", "published", true))
                 .has_value());
-    CHECK_FALSE(store.CanUse({buyer, "buyer_e"}, "e:mod"));
 
-    REQUIRE(store.GrantEntitlement(buyer, "e:mod", "purchase", "req-1").has_value());
-    CHECK(store.CanUse({buyer, "buyer_e"}, "e:mod"));
-    CHECK(store.IsEntitled(buyer, "e:mod"));
+    // INFO: the item page must draw while locked, so the view gate stays open.
+    CHECK(CanView(store, player, "player_e", "e:mod"));
+    const auto visible = store.ListVisible({player, "player_e"});
+    REQUIRE(visible.size() == 1);
+    CHECK_FALSE(visible.front().owned);
+    CHECK(visible.front().players == 0);
+    // INFO: the staging path reads this set, so a deck cannot name it yet.
+    CHECK(store.ListUsable({player, "player_e"}).empty());
+}
+
+TEST_CASE("workshop store: a free grant is idempotent and unlocks the mod") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_g");
+    const int player = InsertUser("player_g");
+    const int other = InsertUser("other_g");
+    REQUIRE(store
+                .Upsert(Mod("g:mod", owner, "public", "published", true))
+                .has_value());
+
+    REQUIRE(store.GrantFree(player, "g:mod").has_value());
+    const auto usable = store.ListUsable({player, "player_g"});
+    REQUIRE(usable.size() == 1);
+    CHECK(usable.front().owned);
+    CHECK(usable.front().players == 1);
+    CHECK(store.Players("g:mod") == 1);
+    CHECK(store.IsEntitled(player, "g:mod"));
+
+    // INFO: a second Get writes no row and adds no player.
+    REQUIRE(store.GrantFree(player, "g:mod").has_value());
+    CHECK(store.Players("g:mod") == 1);
+
+    // INFO: the grant ref carries the player id, so another player is not
+    //       swallowed by the UNIQUE(source, ref) index over the same mod.
+    REQUIRE(store.GrantFree(other, "g:mod").has_value());
+    CHECK(store.Players("g:mod") == 2);
+    CHECK(store.IsEntitled(other, "g:mod"));
+    auto counted = Db().QueryOne(
+        "SELECT COUNT(*) AS c FROM workshop_entitlements WHERE mod_id = 'g:mod';");
+    REQUIRE(counted.has_value());
+    CHECK(counted->value().Get<int>("c") == 2);
+}
+
+TEST_CASE("workshop store: players counts distinct users per mod") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_p");
+    const int first = InsertUser("first_p");
+    const int second = InsertUser("second_p");
+    REQUIRE(store.Upsert(Mod("p:one", owner, "public", "published", true)).has_value());
+    REQUIRE(store.Upsert(Mod("p:two", owner, "public", "published", true)).has_value());
+
+    REQUIRE(store.GrantFree(first, "p:one").has_value());
+    REQUIRE(store.GrantFree(second, "p:one").has_value());
+    REQUIRE(store.GrantFree(first, "p:two").has_value());
+    CHECK(store.Players("p:one") == 2);
+    CHECK(store.Players("p:two") == 1);
+    CHECK(store.Players("p:none") == 0);
 }
 
 TEST_CASE("workshop store: list hides what the viewer cannot use") {
@@ -140,7 +206,7 @@ TEST_CASE("workshop store: list hides what the viewer cannot use") {
     REQUIRE(store.Upsert(Mod("f:public", owner, "public", "published")).has_value());
     REQUIRE(store.Upsert(Mod("f:draft", owner, "public", "draft")).has_value());
 
-    const auto listed = store.ListFor({viewer, "viewer_f"});
+    const auto listed = store.ListUsable({viewer, "viewer_f"});
     bool has_private = false;
     bool has_public = false;
     bool has_draft = false;
@@ -152,6 +218,21 @@ TEST_CASE("workshop store: list hides what the viewer cannot use") {
     CHECK_FALSE(has_private);
     CHECK(has_public);
     CHECK_FALSE(has_draft);
+
+    // INFO: the browse view hides the same rows; the difference is only the
+    //       entitlement filter applied to the staging set above.
+    const auto visible = store.ListVisible({viewer, "viewer_f"});
+    bool browsable_private = false;
+    bool browsable_public = false;
+    bool browsable_draft = false;
+    for (const auto& mod : visible) {
+        browsable_private = browsable_private || mod.mod_id == "f:private";
+        browsable_public = browsable_public || mod.mod_id == "f:public";
+        browsable_draft = browsable_draft || mod.mod_id == "f:draft";
+    }
+    CHECK_FALSE(browsable_private);
+    CHECK(browsable_public);
+    CHECK_FALSE(browsable_draft);
 }
 
 TEST_CASE("workshop store: the quota counts every retained version") {

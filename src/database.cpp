@@ -339,6 +339,13 @@ static constexpr Migration MIGRATIONS[] = {
         ALTER TABLE workshop_mods ADD COLUMN needs_identity INTEGER NOT NULL DEFAULT 0;
         UPDATE workshop_mods SET author_user_id = owner_user_id;
     )sql" },
+    // Migration v21: the Players number counts the entitlement rows of one
+    // mod, so the count subquery needs an index on `mod_id` rather than a
+    // scan of the whole table per listed row.
+    { 21, R"sql(
+        CREATE INDEX IF NOT EXISTS idx_workshop_entitlements_mod
+            ON workshop_entitlements(mod_id);
+    )sql" },
 };
 
 }  // namespace

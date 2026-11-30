@@ -378,6 +378,22 @@ HttpReply BarePost(const std::string& path, const std::string& body,
     return Curl("POST", path, extra + " --data-binary @" + file);
 }
 
+/** The free Get: a POST with no body. */
+HttpReply Acquire(const TestUser& user, const std::string& mod_id) {
+    return Curl("POST", "/workshop/mods/" + mod_id + "/acquire",
+                CookieHeader(user));
+}
+
+/** Publish `mod_id` and flag it as needing an entitlement. */
+void PublishLocked(const std::string& mod_id) {
+    REQUIRE(Database::Get()
+                .Exec("UPDATE workshop_mods SET visibility = 'public', "
+                      "status = 'published', entitlement_required = 1 "
+                      "WHERE mod_id = ?;",
+                      {mod_id})
+                .has_value());
+}
+
 /** Stage `local_ids` from `server` and answer the cached total. */
 std::uintmax_t StageMods(WorkshopTestServer& server,
                          const std::string& username,
@@ -538,6 +554,108 @@ TEST_CASE("workshop: public needs review, then other users can read") {
     const HttpReply hidden = Curl("GET", "/workshop/mods/author:public",
                                   CookieHeader(other));
     CHECK(hidden.status == 404);
+}
+
+TEST_CASE("workshop: acquire grants the free entitlement once") {
+    WorkshopTestServer server("acquire");
+    const TestUser owner = RegisterUser("acqowner");
+    const TestUser player = RegisterUser("acqplayer");
+    const TestUser other = RegisterUser("acqother");
+    REQUIRE(Upload(owner, BundleBody("author:free", "1.0.0"), "acq-1").status
+            == 201);
+    PublishLocked("author:free");
+
+    // INFO: a locked public item still opens, so its page can offer Get.
+    const HttpReply locked =
+        Curl("GET", "/workshop/mods/author:free", CookieHeader(player));
+    REQUIRE(locked.status == 200);
+    CHECK(json::parse(locked.body)["owned"] == false);
+    CHECK(json::parse(locked.body)["players"] == 0);
+    CHECK_FALSE(json::parse(locked.body).contains("price"));
+
+    const HttpReply first = Acquire(player, "author:free");
+    REQUIRE(first.status == 200);
+    const json first_body = json::parse(first.body);
+    CHECK(first_body["schema"] == 2);
+    CHECK(first_body["mod_id"] == "author:free");
+    CHECK(first_body["owned"] == true);
+    CHECK(first_body["players"] == 1);
+    CHECK_FALSE(first_body.contains("price"));
+
+    // INFO: a second Get writes nothing and answers the same body.
+    const HttpReply second = Acquire(player, "author:free");
+    REQUIRE(second.status == 200);
+    CHECK(second.body == first.body);
+
+    const auto rows = Database::Get().QueryOne(
+        "SELECT COUNT(*) AS c FROM workshop_entitlements "
+        "WHERE mod_id = 'author:free';");
+    REQUIRE(rows.has_value());
+    CHECK(rows->value().Get<int>("c") == 1);
+
+    // INFO: owned flips in both reads, and players is the distinct count.
+    const HttpReply list = Curl("GET", "/workshop/mods", CookieHeader(player));
+    REQUIRE(list.status == 200);
+    json row;
+    for (const json& item : json::parse(list.body)["items"]) {
+        if (item["mod_id"] == "author:free") row = item;
+    }
+    REQUIRE(row.is_object());
+    CHECK(row["owned"] == true);
+    CHECK(row["players"] == 1);
+
+    const HttpReply detail =
+        Curl("GET", "/workshop/mods/author:free", CookieHeader(player));
+    REQUIRE(detail.status == 200);
+    CHECK(json::parse(detail.body)["owned"] == true);
+    CHECK(json::parse(detail.body)["players"] == 1);
+
+    // INFO: another player's Get is a second row over the same mod.
+    const HttpReply third_party = Acquire(other, "author:free");
+    REQUIRE(third_party.status == 200);
+    CHECK(json::parse(third_party.body)["players"] == 2);
+    const HttpReply after =
+        Curl("GET", "/workshop/mods/author:free", CookieHeader(player));
+    REQUIRE(after.status == 200);
+    CHECK(json::parse(after.body)["players"] == 2);
+}
+
+TEST_CASE("workshop: acquire refuses a signed-out caller and a hidden item") {
+    WorkshopTestServer server("acquire_guard");
+    const TestUser owner = RegisterUser("acqgowner");
+    const TestUser player = RegisterUser("acqgplayer");
+    REQUIRE(Upload(owner, BundleBody("author:hidden", "1.0.0"), "acqg-1").status
+            == 201);
+
+    // INFO: a write keeps its JSON 401, as every other Workshop write does.
+    CHECK(Curl("POST", "/workshop/mods/author:hidden/acquire").status == 401);
+    // INFO: a private draft answers exactly what a missing id answers.
+    CHECK(Acquire(player, "author:hidden").status == 404);
+    CHECK(Acquire(player, "author:missing").status == 404);
+
+    // Public but still in review: no published copy to grant.
+    REQUIRE(SmallPost(owner, "/workshop/mods/author:hidden/visibility",
+                      json{{"visibility", "public"}}.dump())
+                .status == 200);
+    CHECK(Acquire(player, "author:hidden").status == 404);
+
+    // Published, then taken down: the grant is refused and writes no row.
+    REQUIRE(BarePost("/internal/mods/author:hidden/review",
+                     json{{"status", "published"}}.dump(),
+                     "-H 'Authorization: Bearer review-token' "
+                     "-H 'Content-Type: application/json'")
+                .status == 200);
+    REQUIRE(BarePost("/internal/mods/author:hidden/review",
+                     json{{"status", "blocked"}}.dump(),
+                     "-H 'Authorization: Bearer review-token' "
+                     "-H 'Content-Type: application/json'")
+                .status == 200);
+    CHECK(Acquire(player, "author:hidden").status == 404);
+    const auto rows = Database::Get().QueryOne(
+        "SELECT COUNT(*) AS c FROM workshop_entitlements "
+        "WHERE mod_id = 'author:hidden';");
+    REQUIRE(rows.has_value());
+    CHECK(rows->value().Get<int>("c") == 0);
 }
 
 TEST_CASE("workshop: whitelist admits only the listed users") {
@@ -1037,7 +1155,7 @@ TEST_CASE("workshop: the art route refuses a bad hash and an anonymous call") {
                CookieHeader(owner)).status == 404);
 }
 
-TEST_CASE("workshop: art honours the whitelist and an entitlement") {
+TEST_CASE("workshop: art follows visibility, not entitlement") {
     WorkshopTestServer server("art_gate");
     const TestUser owner = RegisterUser("artgateowner");
     const TestUser invited = RegisterUser("artgateinvited");
@@ -1067,15 +1185,15 @@ TEST_CASE("workshop: art honours the whitelist and an entitlement") {
     CHECK(Curl("GET", url, CookieHeader(invited)).status == 200);
     CHECK(Curl("GET", url, CookieHeader(stranger)).status == 404);
 
-    // INFO: public and published is not enough while the mod needs an
-    //       entitlement; only a granted user gets the picture.
+    // INFO: public and published is enough for the picture while the mod is
+    //       locked: the browse grid and the item page draw it before the Get.
     REQUIRE(Database::Get()
                 .Exec("UPDATE workshop_mods SET visibility = 'public', "
                       "status = 'published', entitlement_required = 1 "
                       "WHERE mod_id = 'author:gate';")
                 .has_value());
-    CHECK(Curl("GET", url, CookieHeader(invited)).status == 404);
-    CHECK(Curl("GET", url, CookieHeader(stranger)).status == 404);
+    CHECK(Curl("GET", url, CookieHeader(invited)).status == 200);
+    CHECK(Curl("GET", url, CookieHeader(stranger)).status == 200);
     REQUIRE(Database::Get()
                 .Exec("INSERT OR IGNORE INTO workshop_entitlements "
                       "(user_id, mod_id, source, ref, granted_s) "
@@ -1083,7 +1201,6 @@ TEST_CASE("workshop: art honours the whitelist and an entitlement") {
                       {invited_id})
                 .has_value());
     CHECK(Curl("GET", url, CookieHeader(invited)).status == 200);
-    CHECK(Curl("GET", url, CookieHeader(stranger)).status == 404);
 
     // INFO: a blocked mod is closed to every viewer, the owner included.
     REQUIRE(Database::Get()
