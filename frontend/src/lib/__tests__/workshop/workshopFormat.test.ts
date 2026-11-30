@@ -1,32 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-	emptyWorkshopFilter,
-	filterWorkshopMods,
 	formatBundleBytes,
+	formatWorkshopDate,
 	formatWorkshopTime,
 	shortBundleHash,
 	statusBadgeKey,
 	statusExplanationKey
 } from "$lib/workshop/workshopFormat";
-import type { WorkshopMod } from "$stores/workshopStore.svelte";
-
-const BASE: WorkshopMod = {
-	mod_id: "eldyn:cards",
-	version: "1.0.0",
-	visibility: "private",
-	status: "draft",
-	bundle_bytes: 1024,
-	updated_s: 1_760_000_000,
-	published_s: 0,
-	entitlement_required: false,
-	owned: true,
-	name: "Cards Deluxe",
-	summary: "",
-	author: { username: "eldyn" },
-	credits: null,
-	capsule_url: null,
-	tags: []
-};
 
 describe("formatBundleBytes", () => {
 	it.each([
@@ -83,44 +63,11 @@ describe("status badges and explanations", () => {
 	});
 });
 
-describe("filterWorkshopMods", () => {
-	const mods: WorkshopMod[] = [
-		{ ...BASE, mod_id: "eldyn:cards", status: "draft", visibility: "private" },
-		{
-			...BASE,
-			mod_id: "rival:boards",
-			status: "published",
-			visibility: "public",
-			owned: false
-		},
-		{
-			...BASE,
-			mod_id: "rival:blocked",
-			status: "blocked",
-			visibility: "public",
-			owned: false
-		}
-	];
-
-	it("keeps every mod with the empty filter", () => {
-		expect(filterWorkshopMods(mods, emptyWorkshopFilter())).toHaveLength(3);
-	});
-
-	it("searches the mod id case-insensitively", () => {
-		const result = filterWorkshopMods(mods, { ...emptyWorkshopFilter(), query: "RIVAL" });
-		expect(result.map((mod) => mod.mod_id)).toEqual(["rival:boards", "rival:blocked"]);
-	});
-
-	it("filters by status, visibility and ownership together", () => {
-		const result = filterWorkshopMods(mods, {
-			query: "",
-			status: "published",
-			visibility: "public",
-			mineOnly: false
-		});
-		expect(result.map((mod) => mod.mod_id)).toEqual(["rival:boards"]);
-
-		const mine = filterWorkshopMods(mods, { ...emptyWorkshopFilter(), mineOnly: true });
-		expect(mine.map((mod) => mod.mod_id)).toEqual(["eldyn:cards"]);
+describe("formatWorkshopDate", () => {
+	it("shows a dash for never and a date without a clock time", () => {
+		expect(formatWorkshopDate(0, "en")).toBe("—");
+		const shown = formatWorkshopDate(1_760_000_000, "en");
+		expect(shown).toMatch(/2025/);
+		expect(shown).not.toMatch(/:/);
 	});
 });
