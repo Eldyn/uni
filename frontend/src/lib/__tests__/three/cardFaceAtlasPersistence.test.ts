@@ -66,7 +66,10 @@ let atlas: AtlasModule;
 beforeAll(async () => {
 	// INFO: must run before the atlas import, because ensurePage(0) captures
 	// its canvas context at module init.
-	const fakeGetContext = function (this: HTMLCanvasElement) {
+	const fakeGetContext = function (this: HTMLCanvasElement, contextId: string) {
+		// INFO: the atlas import also reaches the WebGL capability probe, which
+		//  must not receive this 2D fake.
+		if (contextId !== "2d") return null;
 		let ctx = ctxByCanvas.get(this);
 		if (!ctx) {
 			ctx = createFakeContext(this);

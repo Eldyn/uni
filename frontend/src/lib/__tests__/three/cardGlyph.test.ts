@@ -141,8 +141,12 @@ let atlas: AtlasModule;
 
 beforeAll(async () => {
 	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
-		this: HTMLCanvasElement
+		this: HTMLCanvasElement,
+		contextId: string
 	) {
+		// INFO: the atlas import also reaches the WebGL capability probe, which
+		//  must not receive this 2D fake.
+		if (contextId !== "2d") return null;
 		let ctx = ctxByCanvas.get(this);
 		if (!ctx) {
 			ctx = createFakeContext(this);
