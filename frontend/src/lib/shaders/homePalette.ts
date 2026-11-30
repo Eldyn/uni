@@ -4,7 +4,8 @@
  * Wardrobe backdrop so both screens use the exact same colours.
  */
 
-/** Flat field color. Equals `--bg` in app.css. */
+/** Flat field color of the dark scheme. Equals `--bg` in app.css. The light
+ * scheme's entry lives in `$lib/theme`. */
 export const HOME_BACKGROUND_BASE_HEX = 0x16171d;
 /** Broad glow tone between base and hint, as in bg_full.png. */
 export const HOME_BACKGROUND_MID_HEX = 0x1c2335;

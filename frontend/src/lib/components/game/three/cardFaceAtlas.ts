@@ -8,7 +8,8 @@
  */
 
 import { CanvasTexture, NearestFilter, SRGBColorSpace, type Texture } from "three";
-import { CARD_COLOR_MAP } from "$lib/palette";
+import { cardColorFor } from "$lib/palette";
+import { storeTheme } from "$stores/theme.svelte";
 import { assetOrigin, isAllowedAssetUrl } from "./assetTrust";
 import type { Card } from "$stores/game.svelte";
 import { assetUrl } from "$lib/utils/assetUrl";
@@ -441,7 +442,7 @@ function bakeSlot(slot: AllocatedSlot): boolean {
 
 		// Layer 2: Value (tinted unless unpainted jolly)
 		const tintType = key.wildColor ?? key.type;
-		const tintColorHex = CARD_COLOR_MAP[tintType] ?? "#ffffff";
+		const tintColorHex = cardColorFor(tintType, storeTheme.scheme);
 		const tintMode = faceTintMode(key);
 		const paintedJolly = key.value === "jolly" && key.wildColor !== undefined;
 		const shouldTint = key.value !== "jolly" || paintedJolly;

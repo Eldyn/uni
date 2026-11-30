@@ -42,6 +42,7 @@
 	import { MOVE_DURATION_S } from "../animation/stepRenderers/move";
 	import { storeAnimation } from "$stores/animation.svelte";
 	import { storeTurnSkip } from "$stores/turnSkip.svelte";
+	import { storeTheme } from "$stores/theme.svelte";
 	import type { HandMorph } from "$stores/tableSpin.svelte";
 	import { gsap } from "gsap";
 	import { FRAME_COUNT, FRAME_MS } from "$lib/avatar/types";
@@ -282,7 +283,13 @@
 	let avatarScale = $derived(avatarSpriteSize * pulseScale);
 	let labelWorldSize = $derived(labelCanvasSize * worldPerPx);
 	let tintColor = $derived(
-		opponentAvatarTint(dimmed, highlightMix, isDebtTarget, TARGET_HIGHLIGHT)
+		opponentAvatarTint(
+			dimmed,
+			highlightMix,
+			isDebtTarget,
+			TARGET_HIGHLIGHT,
+			storeTheme.palette.neutral
+		)
 	);
 
 	// Skip mark: this seat is losing its turn, so stamp an X over the avatar.

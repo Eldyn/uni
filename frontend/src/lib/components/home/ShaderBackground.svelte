@@ -23,6 +23,9 @@
 	.shader-bg {
 		width: 100%;
 		height: 100%;
+		/* INFO: the page colour until the first frame lands, so a light page
+		   never flashes a black canvas. */
+		background: var(--bg);
 	}
 	.shader-bg :global(canvas) {
 		width: 100%;

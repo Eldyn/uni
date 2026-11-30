@@ -21,6 +21,11 @@ describe("opponentAvatarTint", () => {
 		expect(opponentAvatarTint.length).toBe(4);
 	});
 
+	it("takes the scene's theme neutral when one is given", () => {
+		const tint = opponentAvatarTint(false, 0, false, TARGET, "#e0e0e0");
+		expect(tint.getHexString()).toBe("e0e0e0");
+	});
+
 	it("leans to red on a draw debt target", () => {
 		const tint = opponentAvatarTint(false, 0, true, TARGET);
 		expect(tint.r).toBeGreaterThan(tint.g);

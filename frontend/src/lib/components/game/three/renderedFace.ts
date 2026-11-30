@@ -11,11 +11,10 @@
  * No Svelte, DOM or three.js import: the renderer tests this as plain data.
  */
 
-import { CARD_COLOR_MAP } from "$lib/palette";
+import { cardColorFor } from "$lib/palette";
+import type { ColorScheme } from "$lib/theme";
 import { parseShaderParams } from "$components/game/fx/modShader";
 import type { ComposedFace, ComposedFaceLayer } from "./faceCompositor";
-
-const DEFAULT_FACE_COLOR = "#ffffff";
 
 /** @brief The subset of a composed face the current renderer applies. */
 export interface RenderedFace {
@@ -58,15 +57,16 @@ function topShader(layers: readonly ComposedFaceLayer[]): RenderedFace["shader"]
  * @brief Resolves the effective face colour for one composed card.
  *
  * `fallbackColorToken` is the existing face colour token (`facePlan.color ??
- * card.type`) or the wild colour. With no tint, the result is exactly the old
- * `CARD_COLOR_MAP[token]` lookup, so a card with no contribution renders as
- * before.
+ * card.type`) or the wild colour. `scheme` picks the card palette: the suits
+ * read the same in both schemes until the pending light hexes land, and the
+ * generic body is the scheme's neutral grey instead of pure white.
  */
 export function renderedFaceFromComposed(
 	composed: ComposedFace | undefined,
-	fallbackColorToken: string | undefined
+	fallbackColorToken: string | undefined,
+	scheme: ColorScheme = "dark"
 ): RenderedFace {
-	const fallbackColor = CARD_COLOR_MAP[fallbackColorToken ?? ""] ?? DEFAULT_FACE_COLOR;
+	const fallbackColor = cardColorFor(fallbackColorToken, scheme);
 	const tint = composed === undefined ? undefined : topTint(composed.layers);
 	const shader = composed === undefined ? undefined : topShader(composed.layers);
 	const result: RenderedFace = {

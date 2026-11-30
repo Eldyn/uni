@@ -10,6 +10,7 @@
 	import cardMeshGlint from "$lib/shaders/cardMesh/glint.frag.glsl?raw";
 	import { CARD_ART_PX } from "./cardFaceAtlas";
 	import { CARD_HEIGHT, CARD_WIDTH } from "./units";
+	import { sceneTheme, type ColorScheme } from "$lib/theme";
 
 	export const CARD_SHADER_PROGRAM_KEY = "CardMesh3D_AtlasShader";
 	export const CARD_ALPHA_TEST = 0.5;
@@ -31,9 +32,13 @@ varying vec2 vGlint;
 	vUvRectBack = aUvRectBack;
 	vGlint = aGlint;`;
 
-	export function patchCardShader(shader: WebGLProgramParametersWithUniforms) {
+	export function patchCardShader(
+		shader: WebGLProgramParametersWithUniforms,
+		scheme: ColorScheme = "dark"
+	) {
 		shader.uniforms.uGlintAspect = { value: CARD_WIDTH / CARD_HEIGHT };
 		shader.uniforms.uGlintPixels = { value: [CARD_ART_PX.width, CARD_ART_PX.height] };
+		shader.uniforms.uGlintStrength = { value: sceneTheme(scheme).glintStrength };
 
 		shader.vertexShader = CARD_FACE_ATTRIBUTES + shader.vertexShader;
 		shader.vertexShader = shader.vertexShader.replace(
@@ -112,7 +117,8 @@ varying vec2 vGlint;
 	import { storeMaterialEffect } from "$stores/materialEffect.svelte";
 	import AtlasLayerMesh from "./AtlasLayerMesh.svelte";
 	import CardSpritePlane from "./CardSpritePlane.svelte";
-	import { CARD_COLOR_MAP } from "$lib/palette";
+	import { cardColorFor } from "$lib/palette";
+	import { storeTheme } from "$stores/theme.svelte";
 	import { storePresentation } from "$stores/presentation.svelte";
 	import { storeAffliction } from "$stores/affliction.svelte";
 	import { useCosmeticView } from "$lib/cosmetics/cosmeticView.svelte";
@@ -357,7 +363,9 @@ varying vec2 vGlint;
 	});
 	// A winning contribution tint replaces the baked colour for the body and
 	// value/border layers. With no tint this is exactly the old lookup.
-	let renderedFace = $derived(renderedFaceFromComposed(composedFace, facePlan.color ?? card.type));
+	let renderedFace = $derived(
+		renderedFaceFromComposed(composedFace, facePlan.color ?? card.type, storeTheme.scheme)
+	);
 
 	// One mod shader per card: the topmost resolved contribution. The source is
 	// fetched only from a trusted, hash-pinned URL; a stale or failed hash
@@ -431,7 +439,9 @@ varying vec2 vGlint;
 	const layerTintScratch = new Color();
 	const backgroundTintScratch = new Color();
 	let layerTint = $derived.by(() => {
-		layerTintScratch.set(wildColor ? (CARD_COLOR_MAP[wildColor] ?? "#ffffff") : renderedFace.color);
+		layerTintScratch.set(
+			wildColor ? cardColorFor(wildColor, storeTheme.scheme) : renderedFace.color
+		);
 		return [layerTintScratch.r, layerTintScratch.g, layerTintScratch.b] as [number, number, number];
 	});
 	let layerColor = $derived.by(() => {
@@ -677,17 +687,18 @@ varying vec2 vGlint;
 		const texture = atlasTexture;
 		const transparent = dragging || holdLifted;
 		const depthTest = passesDepth;
+		const scheme = storeTheme.scheme;
 		faceMaterial = faceHold.acquire(
 			"face",
-			cardMaterialParts.face(texture, transparent, depthTest),
+			cardMaterialParts.face(texture, transparent, depthTest, scheme),
 			{
 				map: texture,
 				alphaTest: CARD_ALPHA_TEST,
 				transparent,
 				depthTest,
 				depthWrite: true,
-				patch: patchCardShader,
-				programKey: CARD_SHADER_PROGRAM_KEY
+				patch: (shader) => patchCardShader(shader, scheme),
+				programKey: `${CARD_SHADER_PROGRAM_KEY}:${scheme}`
 			}
 		);
 	});

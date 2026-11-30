@@ -87,19 +87,32 @@ describe("contrast helper", () => {
 });
 
 describe("backdrop text tokens", () => {
-	it.each(BACKDROP_TOKENS)("declares %s once, in :root, as a hex colour", (token) => {
+	/* The two field tones the backdrop paints behind text: the base and the
+	   mid glow. The hint is the ripple ink — an animated, dithered ring that
+	   crosses the field like moving scenery, so it is not a text backdrop and
+	   is not measured here. */
+	const SCHEME_FIELD = {
+		dark: [hexToCss(HOME_BACKGROUND_BASE_HEX), hexToCss(0x1c2335)],
+		light: [hexToCss(0xf4f2ec), hexToCss(0xe9e6dc)]
+	} as const;
+
+	it.each(BACKDROP_TOKENS)("declares %s in both schemes, as a hex colour", (token) => {
 		expect(tokenValue(rootBlock(appCss), token)).not.toBeNull();
+		expect(tokenValue(lightRootBlock(appCss), token)).not.toBeNull();
 		const declarations = appCss.match(new RegExp(`${escapeRegExp(token)}:`, "g")) ?? [];
-		expect(declarations).toHaveLength(1);
+		expect(declarations).toHaveLength(2);
 	});
 
-	it.each(BACKDROP_TOKENS)("does not let the light scheme override %s", (token) => {
-		expect(lightRootBlock(appCss)).not.toContain(`${token}:`);
-	});
-
-	it.each(BACKDROP_TOKENS)("keeps %s at 4.5:1 or more on both backdrop colours", (token) => {
+	it.each(BACKDROP_TOKENS)("keeps %s at 4.5:1 or more on the dark field", (token) => {
 		const value = tokenValue(rootBlock(appCss), token)!;
-		for (const backdrop of BACKDROP_COLOURS) {
+		for (const backdrop of SCHEME_FIELD.dark) {
+			expect(contrastRatio(value, backdrop)).toBeGreaterThanOrEqual(BODY_TEXT_MIN_CONTRAST);
+		}
+	});
+
+	it.each(BACKDROP_TOKENS)("keeps %s at 4.5:1 or more on the light field", (token) => {
+		const value = tokenValue(lightRootBlock(appCss), token)!;
+		for (const backdrop of SCHEME_FIELD.light) {
 			expect(contrastRatio(value, backdrop)).toBeGreaterThanOrEqual(BODY_TEXT_MIN_CONTRAST);
 		}
 	});

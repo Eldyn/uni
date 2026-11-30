@@ -28,8 +28,7 @@ describe("homePalette", () => {
 	});
 
 	it("is the only place that spells the home colors in RippleQuad", () => {
-		expect(rippleQuadSource).toContain("HOME_BACKGROUND_BASE_HEX");
-		expect(rippleQuadSource).toContain("HOME_BACKGROUND_HINT_HEX");
+		expect(rippleQuadSource).toContain("storeTheme.palette");
 		expect(rippleQuadSource).not.toMatch(/hexToVec3\(0x[0-9a-fA-F]{6}\)/);
 	});
 

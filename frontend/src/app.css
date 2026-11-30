@@ -236,9 +236,10 @@
 	--table-chip: #2e3138;
 	--table-text: #f3f4f6;
 
-	/* Text drawn straight on the Shop and My Collection backdrop. The backdrop
-	   is the dark home palette in both schemes, so these are NOT overridden in
-	   light mode either. Each keeps 4.5:1 or more on both backdrop colours
+	/* Text drawn straight on the Shop and My Collection backdrop. The dark
+	   scheme's backdrop is the dark home palette; the light scheme's backdrop is
+	   the light one, so the light block below re-points these four. Each keeps
+	   4.5:1 or more on the backdrop colours of its own scheme
 	   (backdropTextTokens.test.ts). Text on a card or panel keeps --text-h. */
 	--backdrop-text-h: #f3f4f6;
 	--backdrop-text: #b4bac6;
@@ -389,6 +390,14 @@
 		--text-on-fill: #ffffff;
 
 		--social-bg: rgba(235, 231, 222, 0.5);
+
+		/* INFO: the Shop and Collection backdrop is the light home palette in
+		   this scheme, so the text that sits straight on it flips to the dark
+		   rung of the ladder. Each keeps 4.5:1 on the light base and mid. */
+		--backdrop-text-h: #17131f;
+		--backdrop-text: #5f5868;
+		--backdrop-accent: #8f2ce0;
+		--backdrop-danger: #b03a35;
 
 		/* INFO: still a dark shadow, only softer so it does not smudge dark
 		   text. */

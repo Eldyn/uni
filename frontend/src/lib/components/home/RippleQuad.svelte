@@ -5,7 +5,7 @@
 	import * as THREE from "three";
 	import { RippleField, MAX_RIPPLES } from "$lib/webgl/rippleField";
 	import bayerDither from "$lib/shaders/chunks/bayerDither.glsl?raw";
-	import { HOME_BACKGROUND_BASE_HEX, HOME_BACKGROUND_HINT_HEX } from "$lib/shaders/homePalette";
+	import { storeTheme } from "$stores/theme.svelte";
 	import rippleQuadVertex from "$lib/shaders/rippleQuad.vert.glsl?raw";
 	import rippleQuadFragment from "$lib/shaders/rippleQuad.frag.glsl?raw";
 
@@ -54,8 +54,8 @@
 	const uniforms = {
 		uAspect: { value: currentAspect() },
 		uResolution: { value: new THREE.Vector2(size.current.width, size.current.height) },
-		uBase: { value: hexToVec3(HOME_BACKGROUND_BASE_HEX) },
-		uHint: { value: hexToVec3(HOME_BACKGROUND_HINT_HEX) },
+		uBase: { value: hexToVec3(storeTheme.palette.homeBase) },
+		uHint: { value: hexToVec3(storeTheme.palette.homeHint) },
 		uTime: { value: 0 },
 		uCentersX: { value: new Float32Array(MAX_RIPPLES) },
 		uCentersY: { value: new Float32Array(MAX_RIPPLES) },
@@ -63,6 +63,14 @@
 		uIntensities: { value: new Float32Array(MAX_RIPPLES) },
 		uShapes: { value: new Float32Array(MAX_RIPPLES) }
 	};
+
+	// INFO: one palette swap, no material rebuild (the shader source and the
+	// program stay the same): the background follows the OS theme live.
+	$effect(() => {
+		const palette = storeTheme.palette;
+		uniforms.uBase.value.copy(hexToVec3(palette.homeBase));
+		uniforms.uHint.value.copy(hexToVec3(palette.homeHint));
+	});
 
 	// Capped well below display refresh: the wave is meant to read as a
 	// stepped pixel-art animation, not a smoothly interpolated one, and

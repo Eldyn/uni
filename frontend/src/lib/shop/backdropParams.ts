@@ -4,12 +4,8 @@
  * size the full-pane shader draws at, and the palette uniforms.
  */
 
-import {
-	HOME_BACKGROUND_BASE_HEX,
-	HOME_BACKGROUND_HINT_HEX,
-	HOME_BACKGROUND_MID_HEX,
-	hexToRgb01
-} from "$lib/shaders/homePalette";
+import { hexToRgb01 } from "$lib/shaders/homePalette";
+import { sceneTheme, type ColorScheme } from "$lib/theme";
 
 /**
  * Backing-store scale against CSS pixels. The backdrop deliberately renders
@@ -57,12 +53,13 @@ export function backdropRenderSize(
 	};
 }
 
-export function backdropUniforms(dim: number): BackdropUniforms {
+export function backdropUniforms(dim: number, scheme: ColorScheme = "dark"): BackdropUniforms {
 	const shade = Number.isFinite(dim) ? Math.min(Math.max(dim, 0), BACKDROP_MAX_SHADE) : 0;
+	const palette = sceneTheme(scheme);
 	return {
-		base: hexToRgb01(HOME_BACKGROUND_BASE_HEX),
-		mid: hexToRgb01(HOME_BACKGROUND_MID_HEX),
-		hint: hexToRgb01(HOME_BACKGROUND_HINT_HEX),
+		base: hexToRgb01(palette.homeBase),
+		mid: hexToRgb01(palette.homeMid),
+		hint: hexToRgb01(palette.homeHint),
 		shade
 	};
 }
