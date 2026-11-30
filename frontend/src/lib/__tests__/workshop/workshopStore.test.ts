@@ -88,6 +88,33 @@ describe("StoreWorkshop", () => {
 		store = new StoreWorkshop();
 	});
 
+	describe("acquireWorkshopMod", () => {
+		it("posts the acquire route and patches the list row in place", async () => {
+			store.mods = [{ ...MOD, owned: false }];
+			vi.mocked(fetch).mockResolvedValueOnce(
+				jsonResponse({ schema: 2, mod_id: "eldyn:cards", owned: true, players: 4 })
+			);
+
+			const result = await store.acquireWorkshopMod("eldyn:cards");
+
+			expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/workshop/mods/eldyn%3Acards/acquire");
+			expect(vi.mocked(fetch).mock.calls[0][1]).toMatchObject({ method: "POST" });
+			expect(result).toMatchObject({ ok: true, data: { owned: true, players: 4 } });
+			expect(store.mods[0]).toMatchObject({ owned: true, players: 4 });
+			expect(fetch).toHaveBeenCalledTimes(1);
+		});
+
+		it("leaves the list alone when the server refuses", async () => {
+			store.mods = [{ ...MOD, owned: false }];
+			vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 500 }));
+
+			const result = await store.acquireWorkshopMod("eldyn:cards");
+
+			expect(result.ok).toBe(false);
+			expect(store.mods[0].owned).toBe(false);
+		});
+	});
+
 	describe("listWorkshopMods", () => {
 		it("reads GET /workshop/mods with the session cookie and fills the list", async () => {
 			vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ mods: [MOD] }));

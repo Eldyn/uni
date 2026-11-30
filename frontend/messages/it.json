@@ -1233,5 +1233,14 @@
 	"workshop_item_credits": "Crediti: {credits}",
 	"workshop_report": "Segnala",
 	"workshop_report_later": "Le segnalazioni arriveranno in un aggiornamento successivo.",
-	"workshop_item_facts": "Dettagli"
+	"workshop_item_facts": "Dettagli",
+	"workshop_get": "Ottieni",
+	"workshop_get_free": "Gratis",
+	"workshop_get_busy": "Recupero…",
+	"workshop_get_owned": "Posseduto",
+	"workshop_get_in_decks": "Nei tuoi mazzi",
+	"workshop_get_failed": "Impossibile ottenere questa mod. Riprova.",
+	"workshop_get_signin": "Accedi per ottenere questa mod.",
+	"workshop_get_players": "Giocatori: {count}",
+	"workshop_get_done": "Aggiunta. Puoi sceglierla in Mazzi."
 }

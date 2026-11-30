@@ -1233,5 +1233,14 @@
 	"workshop_item_credits": "크레딧: {credits}",
 	"workshop_report": "신고",
 	"workshop_report_later": "신고 기능은 이후 업데이트에서 열립니다.",
-	"workshop_item_facts": "정보"
+	"workshop_item_facts": "정보",
+	"workshop_get": "받기",
+	"workshop_get_free": "무료",
+	"workshop_get_busy": "받는 중…",
+	"workshop_get_owned": "보유 중",
+	"workshop_get_in_decks": "내 덱에서 사용 가능",
+	"workshop_get_failed": "이 모드를 받지 못했습니다. 다시 시도하세요.",
+	"workshop_get_signin": "이 모드를 받으려면 로그인하세요.",
+	"workshop_get_players": "플레이어: {count}",
+	"workshop_get_done": "추가했습니다. 덱에서 선택할 수 있습니다."
 }

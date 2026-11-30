@@ -1,9 +1,10 @@
 <!-- The Workshop item page: gallery beside the facts on a desktop, stacked on a
      phone; the description as sanitised markdown, the version list, and the
-     owner's actions (edit, visibility, delete). The Get action is P2. -->
+     owner's actions (edit, visibility, delete), and the free Get action. -->
 <script lang="ts">
 	import { storeAuth } from "$stores/auth.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
+	import { storeNavigation } from "$stores/navigation.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 	import WorkshopBadge from "$components/workshop/WorkshopBadge.svelte";
 	import WorkshopGallery from "$components/workshop/WorkshopGallery.svelte";
@@ -51,6 +52,14 @@
 	let visibilityPending = $state(false);
 	let visibilityError = $state("");
 	let confirmOpen = $state(false);
+	let acquireState = $state<"idle" | "acquiring" | "error" | "done">("idle");
+	let acquireMessage = $state("");
+	// INFO: set before the first await, so a second click in the same tick
+	//  cannot send twice; the disabled attribute only lands after a render.
+	let acquireSent = false;
+
+	const canAcquire = $derived(mod !== null && mod.status === "published" && !mod.owned);
+	const signedIn = $derived(storeAuth.isLoggedIn && !storeAuth.isGuest);
 
 	function failureStatus(value: WorkshopFailure): DetailStatus {
 		if (value.code === "unavailable") return "unavailable";
@@ -92,6 +101,28 @@
 		if (value === "whitelist") return m.workshop_visibility_whitelist({}, { locale });
 		if (value === "friends") return m.workshop_visibility_friends({}, { locale });
 		return m.workshop_visibility_private({}, { locale });
+	}
+
+	async function acquire(): Promise<void> {
+		if (!mod || acquireSent) return;
+		acquireSent = true;
+		acquireState = "acquiring";
+		acquireMessage = "";
+		const result = await storeWorkshop.acquireWorkshopMod(mod.mod_id);
+		acquireSent = false;
+		if (!result.ok) {
+			acquireState = "error";
+			acquireMessage =
+				result.code === "unavailable"
+					? m.workshop_error_unavailable({}, { locale })
+					: m.workshop_get_failed({}, { locale });
+			return;
+		}
+		// INFO: the store already patched the list rows; the open page takes
+		//  the same answer, with no refetch of the detail.
+		mod = { ...mod, owned: true, players: result.data.players };
+		acquireState = "done";
+		acquireMessage = m.workshop_get_done({}, { locale });
 	}
 
 	async function changeVisibility(next: WorkshopVisibility): Promise<void> {
@@ -215,9 +246,53 @@
 			/>
 
 			<aside class="workshop-detail-side" aria-label={m.workshop_item_facts({}, { locale })}>
-				<!-- INFO: the Get action lands here in P2, when the entitlement model is ruled.
-				     The slot keeps its space; it holds no control until then. -->
-				<div class="workshop-get-slot" data-slot="get"></div>
+				<div class="workshop-get-slot" data-slot="get">
+					{#if canAcquire && signedIn}
+						<div class="workshop-get-row">
+							<button
+								type="button"
+								class="btn workshop-get-button"
+								disabled={acquireState === "acquiring"}
+								onclick={acquire}
+							>
+								{acquireState === "acquiring"
+									? m.workshop_get_busy({}, { locale })
+									: m.workshop_get({}, { locale })}
+							</button>
+							<span class="workshop-get-free pixel-bordered"
+								>{m.workshop_get_free({}, { locale })}</span
+							>
+						</div>
+					{:else if canAcquire}
+						<p class="workshop-muted font-tiny">{m.workshop_get_signin({}, { locale })}</p>
+					{:else if mod.owned && signedIn}
+						<div class="workshop-get-row">
+							<span class="workshop-get-owned pixel-bordered"
+								>{m.workshop_get_owned({}, { locale })}</span
+							>
+							<button
+								type="button"
+								class="btn-secondary workshop-get-button"
+								onclick={() => storeNavigation.goto("decks")}
+							>
+								{m.workshop_get_in_decks({}, { locale })}
+							</button>
+						</div>
+					{/if}
+					{#if mod.players !== undefined && (mod.owned || acquireState === "done")}
+						<p class="workshop-muted font-tiny">
+							{m.workshop_get_players({ count: mod.players }, { locale })}
+						</p>
+					{/if}
+					<p
+						class="workshop-get-message font-tiny"
+						class:workshop-inline-error={acquireState === "error"}
+						role={acquireState === "error" ? "alert" : "status"}
+						aria-live={acquireState === "error" ? "assertive" : "polite"}
+					>
+						{acquireMessage}
+					</p>
+				</div>
 
 				<dl class="workshop-facts">
 					<div class="workshop-fact">
@@ -434,8 +509,56 @@
 		min-width: 0;
 	}
 
-	.workshop-get-slot:empty {
+	.workshop-get-slot {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+	}
+
+	.workshop-get-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2);
+	}
+
+	.workshop-get-button {
+		min-height: 44px;
+		transition: opacity 0.15s ease;
+	}
+
+	.workshop-get-button:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+
+	.workshop-get-button:disabled {
+		opacity: 0.6;
+		cursor: progress;
+	}
+
+	.workshop-get-free,
+	.workshop-get-owned {
+		display: inline-flex;
+		padding: 1px calc(var(--space-2) + 2px);
+		font-family: var(--pypx);
+		font-weight: 800;
+		font-size: 0.7rem;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		--pc-fill: var(--surface-deep);
+		--pc-border: var(--accent);
+		color: var(--accent);
+	}
+
+	.workshop-get-message:empty {
 		display: none;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.workshop-get-button {
+			transition: none;
+		}
 	}
 
 	.workshop-author-card {

@@ -1233,5 +1233,14 @@
 	"workshop_item_credits": "致谢：{credits}",
 	"workshop_report": "举报",
 	"workshop_report_later": "举报功能将在之后的更新中开放。",
-	"workshop_item_facts": "详细信息"
+	"workshop_item_facts": "详细信息",
+	"workshop_get": "获取",
+	"workshop_get_free": "免费",
+	"workshop_get_busy": "获取中…",
+	"workshop_get_owned": "已拥有",
+	"workshop_get_in_decks": "可在牌组中使用",
+	"workshop_get_failed": "无法获取此模组，请重试。",
+	"workshop_get_signin": "登录后才能获取此模组。",
+	"workshop_get_players": "玩家：{count}",
+	"workshop_get_done": "已添加，可在牌组中选择。"
 }

@@ -1233,5 +1233,14 @@
 	"workshop_item_credits": "Créditos: {credits}",
 	"workshop_report": "Denunciar",
 	"workshop_report_later": "Las denuncias llegarán en una actualización posterior.",
-	"workshop_item_facts": "Datos"
+	"workshop_item_facts": "Datos",
+	"workshop_get": "Obtener",
+	"workshop_get_free": "Gratis",
+	"workshop_get_busy": "Obteniendo…",
+	"workshop_get_owned": "En tu poder",
+	"workshop_get_in_decks": "En tus mazos",
+	"workshop_get_failed": "No se pudo obtener este mod. Inténtalo de nuevo.",
+	"workshop_get_signin": "Inicia sesión para obtener este mod.",
+	"workshop_get_players": "Jugadores: {count}",
+	"workshop_get_done": "Añadido. Puedes elegirlo en Mazos."
 }
