@@ -443,7 +443,9 @@ std::vector<workshop::WorkshopMod> ModSource::RegistryView(
             return found->second.mods;
         }
     }
-    std::vector<workshop::WorkshopMod> mods = registry_->ListFor(viewer);
+    // INFO: the usable set, not the browsable one: a locked item reaches its
+    //       page but never a deck.
+    std::vector<workshop::WorkshopMod> mods = registry_->ListUsable(viewer);
     // INFO: a write during the query bumps the generation, so the fresh rows
     //       must not be cached under the old (or the new) counter.
     if (generation_.load() != before) return mods;

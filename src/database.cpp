@@ -387,6 +387,13 @@ static constexpr Migration MIGRATIONS[] = {
             published_needs_identity = needs_identity
         WHERE status = 'published';
     )sql" },
+    // Migration v23: the Players number counts the entitlement rows of one
+    // mod, so the count subquery needs an index on `mod_id` rather than a
+    // scan of the whole table per listed row.
+    { 23, R"sql(
+        CREATE INDEX IF NOT EXISTS idx_workshop_entitlements_mod
+            ON workshop_entitlements(mod_id);
+    )sql" },
 };
 
 }  // namespace

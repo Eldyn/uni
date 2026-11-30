@@ -58,6 +58,10 @@ struct WorkshopMod {
     std::string author_username;  // joined on read; empty when the user is gone
     int version_count = 1;        // stored versions, joined on the queue read
     WorkshopIdentity identity;
+    // INFO: the next two are viewer-relative, so only a list read fills them.
+    //       `players` counts the entitlement rows of this mod.
+    int players = 0;
+    bool owned = false;  // the viewer uploaded it or holds its entitlement
     // INFO: the last approved version, while the current one is not published.
     //       Empty until the first approval. The bundle size travels with it so
     //       players see the approved copy, not the draft's.
@@ -138,7 +142,14 @@ public:
     /** @brief Write identity to a row that still has none. No-op otherwise. */
     VoidResult SetIdentityIfPending(std::string_view mod_id,
                                     const WorkshopIdentity& identity);
-    std::vector<WorkshopMod> ListFor(const WorkshopViewer& viewer);
+    std::vector<WorkshopMod> ListUsable(const WorkshopViewer& viewer);
+    /**
+     * @brief Rows the viewer may browse, whether or not they may use them.
+     *
+     * Same visibility as `ListUsable`, without the entitlement filter, so a
+     * locked item reaches its page and `owned` reads false there.
+     */
+    std::vector<WorkshopMod> ListVisible(const WorkshopViewer& viewer);
     /** @brief The viewer row for `username`, or nullopt when it is unknown. */
     std::optional<WorkshopViewer> ViewerFor(std::string_view username);
     /**
@@ -225,10 +236,25 @@ public:
                             std::string_view bundle_hash);
 
     bool IsEntitled(int user_id, std::string_view mod_id);
-    VoidResult GrantEntitlement(int user_id, std::string_view mod_id,
-                                std::string_view source, std::string_view ref);
+    /**
+     * @brief Grant the free entitlement. A repeat writes no second row.
+     *
+     * The store owns the row shape: the primary key is (user_id, mod_id) and
+     * the grant ref carries the player id, so the UNIQUE(source, ref) index
+     * cannot swallow another player's grant of the same mod.
+     */
+    VoidResult GrantFree(int user_id, std::string_view mod_id);
+    /** @brief Entitlement rows of one mod: the item page's Players number. */
+    int Players(std::string_view mod_id);
 
-    bool CanUse(const WorkshopViewer& viewer, std::string_view mod_id);
+    /**
+     * @brief Whether the viewer may open the item: detail, art and acquire.
+     *
+     * Visibility and moderation state only. An entitlement-required mod is
+     * browsable while locked; it stays out of `ListUsable`, which is what the
+     * staging path reads, so a deck cannot name it before the grant.
+     */
+    bool CanView(const WorkshopViewer& viewer, const WorkshopMod& mod);
     bool IsOfficial(std::string_view mod_id) const;
     /**
      * @brief True when a bundle id's local part is an official mod id.
@@ -241,6 +267,10 @@ public:
 private:
     bool IsFriend(const std::string& user_a, const std::string& user_b);
     bool HasAccess(int user_id, std::string_view mod_id);
+    VoidResult GrantEntitlement(int user_id, std::string_view mod_id,
+                                std::string_view source, std::string_view ref);
+    /** @brief One list query; `usable_only` adds the entitlement filter. */
+    std::vector<WorkshopMod> List(const WorkshopViewer& viewer, bool usable_only);
 
     Database& db_;
     std::set<std::string> official_ids_;

@@ -19,6 +19,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 - **Entity flight controls** — `moveEntity` accepts `offset` (a landing lift, or alone a relative move), `arc: true` for one parabola over the eased progress, `spinDeg` with `spinAxis`, and `scaleFrom`/`scaleTo`. Each tick writes the entity `velocity`, and the landing writes zero, so a shader can roll with the motion.
 - **Shader entity faces** — `visual.shader` takes an optional `face` token from the mod's `sprite` bundle; the server resolves it to `face_url` + `face_hash` and the client samples it as `face`, so a mod shader can wrap real art. The uniform ABI gains `uTravel` (distance moved, integrated from velocity) and entities gain a uniform `scale` in their pose.
 
+- **Workshop Get** — a signed-in player can Get a published Workshop mod with `POST /workshop/mods/:id/acquire`. The server grants a free entitlement: no price, no cash write. A second Get adds nothing, a taken-down item and a hidden one answer the same 404 as a missing one, and the item replies `owned` and a Players count of the players who hold it. A mod that asks for the entitlement stays out of decks until it is granted.
 - **Workshop moderation** — an allowlisted operator reviews a public or
   friends upload before players can see it, approves it, rejects it with a
   reason, or takes down a published mod. An operator action is logged with its

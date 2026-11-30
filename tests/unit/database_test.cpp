@@ -11,7 +11,7 @@ TEST_CASE("migrations: user_version advances to latest") {
     auto ver = Database::Get().QueryOne("PRAGMA user_version;", {});
     REQUIRE(ver.has_value());
     REQUIRE(ver->has_value());
-    CHECK(ver.value()->Get<int>("user_version") == 22);
+    CHECK(ver.value()->Get<int>("user_version") == 23);
 }
 
 TEST_CASE("migrations: v13 adds users.avatar_loadout as a nullable text column") {
@@ -209,7 +209,7 @@ TEST_CASE("database: migration 14 adds the economy tables") {
     auto ver = Database::Get().QueryOne("PRAGMA user_version;", {});
     REQUIRE(ver.has_value());
     REQUIRE(ver->has_value());
-    CHECK(ver.value()->Get<int>("user_version") == 22);
+    CHECK(ver.value()->Get<int>("user_version") == 23);
 
     auto cols = Database::Get().Query("PRAGMA table_info(users);", {});
     REQUIRE(cols.has_value());
@@ -263,7 +263,7 @@ TEST_CASE("database: migration 15 adds the shop tables and ownership index") {
     auto ver = Database::Get().QueryOne("PRAGMA user_version;", {});
     REQUIRE(ver.has_value());
     REQUIRE(ver->has_value());
-    CHECK(ver.value()->Get<int>("user_version") == 22);
+    CHECK(ver.value()->Get<int>("user_version") == 23);
 
     for (const char* table : {"wishlist", "user_cosmetics"}) {
         auto rows = Database::Get().Query(
@@ -367,7 +367,7 @@ TEST_CASE("database: migration 19 drops the user_deck_slots receipt columns") {
     auto ver = db.QueryOne("PRAGMA user_version;", {});
     REQUIRE(ver.has_value());
     REQUIRE(ver->has_value());
-    CHECK(ver.value()->Get<int>("user_version") == 22);
+    CHECK(ver.value()->Get<int>("user_version") == 23);
 
     auto seeded = db.QueryOne(
         "SELECT author_user_id, gallery_hashes, tags, needs_identity, name "

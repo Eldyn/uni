@@ -27,6 +27,7 @@ class WorkshopObjectStore;
  *   PUT    /workshop/mods/:id             upload a new version (owner)
  *   POST   /workshop/mods/:id/visibility  set private/public/whitelist/friends
  *   POST   /workshop/mods/:id/access      replace the whitelist (owner)
+ *   POST   /workshop/mods/:id/acquire     grant the caller the free entitlement
  *   GET    /workshop/mods                 public approved plus the caller's own
  *   GET    /workshop/mods/:id             detail, gated by visibility
  *   DELETE /workshop/mods/:id             withdraw (owner)
@@ -107,6 +108,7 @@ class WorkshopController {
     void HandleUpload(AppResponse* res, AppRequest* req, bool update);
     void HandleVisibility(AppResponse* res, AppRequest* req);
     void HandleAccess(AppResponse* res, AppRequest* req);
+    void HandleAcquire(AppResponse* res, AppRequest* req);
     void HandleList(AppResponse* res, AppRequest* req);
     void HandleDetail(AppResponse* res, AppRequest* req);
     void HandleArt(AppResponse* res, AppRequest* req);

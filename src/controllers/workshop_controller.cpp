@@ -163,7 +163,7 @@ bool IfNoneMatch(std::string_view header, const std::string& etag) {
 }
 
 /** @brief Client view of one mod. Never a storage key, path or owner id. */
-json ModJson(const ws::WorkshopMod& mod, bool owned) {
+json ModJson(const ws::WorkshopMod& mod, bool owned, bool is_owner) {
     const ws::WorkshopIdentity& identity = mod.identity;
     json gallery_urls = json::array();
     for (const std::string& hash : identity.gallery_hashes) {
@@ -181,6 +181,7 @@ json ModJson(const ws::WorkshopMod& mod, bool owned) {
               {"published_s", mod.published_s},
               {"entitlement_required", mod.entitlement_required},
               {"owned", owned},
+              {"players", mod.players},
               {"name", identity.name.empty() ? mod.mod_id : identity.name},
               {"summary", identity.summary},
               {"description_md", identity.description_md.empty()
@@ -196,7 +197,7 @@ json ModJson(const ws::WorkshopMod& mod, bool owned) {
                                   : json(ArtUrl(mod.mod_id, identity.capsule_hash))},
               {"gallery_urls", std::move(gallery_urls)},
               {"tags", identity.tags}};
-    if (owned) {
+    if (is_owner) {
         body["needs_identity"] = identity.needs_identity;
         // INFO: the owner sees the upload in review and, while a different
         //       approved version serves players, which one that is.
@@ -310,6 +311,10 @@ WorkshopController::WorkshopController(HttpRouter& router, Database& db,
     router.Post("/workshop/mods/:id/access",
                 [this](AppResponse* res, AppRequest* req) {
         HandleAccess(res, req);
+    });
+    router.Post("/workshop/mods/:id/acquire",
+                [this](AppResponse* res, AppRequest* req) {
+        HandleAcquire(res, req);
     });
     router.Get("/workshop/mods", [this](AppResponse* res, AppRequest* req) {
         HandleList(res, req);
@@ -570,7 +575,7 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
                                           {"replayed", true}});
             return;
         }
-        json replay = ModJson(*current, true);
+        json replay = ModJson(*current, true, true);
         replay["replayed"] = true;
         WriteJson(res, "200 OK", replay);
         return;
@@ -726,7 +731,7 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
     Logger::Info("[Workshop] stored ", row.mod_id, "@", row.version);
     const auto saved = store_.Get(row.mod_id);
     WriteJson(res, existing ? "200 OK" : "201 Created",
-              ModJson(saved ? *saved : row, true));
+              ModJson(saved ? *saved : row, true, true));
 }
 
 void WorkshopController::HandleVisibility(AppResponse* res, AppRequest* req) {
@@ -796,14 +801,46 @@ void WorkshopController::HandleAccess(AppResponse* res, AppRequest* req) {
     });
 }
 
+void WorkshopController::HandleAcquire(AppResponse* res, AppRequest* req) {
+    if (!Enabled(res)) return;
+    const std::optional<Viewer> viewer = RequireViewer(res, req);
+    if (!viewer) return;
+    const std::string mod_id(req->getParameter(0));
+    const auto mod = store_.Get(mod_id);
+    const ws::WorkshopViewer scope{viewer->user_id, viewer->username};
+    // INFO: a missing row, a hidden one and an unpublished one answer the same
+    //       404 as detail, so an acquire cannot tell an id that exists from
+    //       one that does not. A locked item is acquirable: it is published.
+    if (!mod || mod->status != "published" || !store_.CanView(scope, *mod)) {
+        NotFound(res);
+        return;
+    }
+    // INFO: the grant is a free entitlement row. No price, no ledger, no
+    //       economy write; a repeat hits the primary key and writes nothing.
+    if (auto granted = store_.GrantFree(viewer->user_id, mod_id); !granted) {
+        WriteError(res, "500 Internal Server Error", "database",
+                   granted.error().message);
+        return;
+    }
+    // INFO: the staging view is cached per generation, so the next deck build
+    //       must not answer from the list taken before the grant.
+    if (on_write) on_write();
+    WriteJson(res, "200 OK",
+              json{{"schema", kListReplySchema},
+                   {"mod_id", mod_id},
+                   {"owned", true},
+                   {"players", store_.Players(mod_id)}});
+}
+
 void WorkshopController::HandleList(AppResponse* res, AppRequest* req) {
     if (!Enabled(res)) return;
     const std::optional<Viewer> viewer = RequireViewer(res, req);
     if (!viewer) return;
     const ws::WorkshopViewer scope{viewer->user_id, viewer->username};
     json items = json::array();
-    for (const ws::WorkshopMod& mod : store_.ListFor(scope)) {
-        items.push_back(ModJson(mod, mod.owner_user_id == viewer->user_id));
+    for (const ws::WorkshopMod& mod : store_.ListVisible(scope)) {
+        items.push_back(ModJson(
+            mod, mod.owned, mod.owner_user_id == viewer->user_id));
     }
     // INFO: paging is a later phase; the reply already has its final shape, so
     //       one page holds every visible row. An empty list still reports a
@@ -828,7 +865,7 @@ void WorkshopController::HandleDetail(AppResponse* res, AppRequest* req) {
         return;
     }
     const ws::WorkshopViewer scope{viewer->user_id, viewer->username};
-    if (!store_.CanUse(scope, mod_id)) {
+    if (!store_.CanView(scope, *mod)) {
         NotFound(res);
         return;
     }
@@ -839,17 +876,20 @@ void WorkshopController::HandleDetail(AppResponse* res, AppRequest* req) {
                                 {"bundle_bytes", version.bundle_bytes},
                                 {"created_s", version.created_s}});
     }
-    const bool owned = mod->owner_user_id == viewer->user_id;
+    const bool is_owner = mod->owner_user_id == viewer->user_id;
+    const bool owned = is_owner || store_.IsEntitled(viewer->user_id, mod_id);
     const ws::WorkshopMod shown =
-        owned ? *mod : ws::ResolveForViewer(*mod, scope);
-    json body = ModJson(shown, owned);
+        is_owner ? *mod : ws::ResolveForViewer(*mod, scope);
+    json body = ModJson(shown, owned, is_owner);
     body["versions"] = std::move(versions);
     auto owner = db_.QueryOne("SELECT username FROM users WHERE id = ?;",
                               {mod->owner_user_id});
     if (owner && owner->has_value()) {
         body["owner"] = owner->value().Get<std::string>("username");
     }
-    if (owned) {
+    // INFO: the whitelist stays with the owner. `owned` now also covers a
+    //       granted player, so it must not gate this block.
+    if (mod->owner_user_id == viewer->user_id) {
         json user_ids = json::array();
         auto rows = db_.Query(
             "SELECT user_id FROM workshop_access WHERE mod_id = ? "
@@ -915,7 +955,7 @@ void WorkshopController::HandleArt(AppResponse* res, AppRequest* req) {
     const bool moderating = operators_.contains(viewer->user_id) && mod &&
                             OperatorMayRead(*mod);
     if (!mod || !IsArtHash(hash) ||
-        (!moderating && !store_.CanUse(scope, mod_id))) {
+        (!moderating && !store_.CanView(scope, *mod))) {
         NotFound(res);
         return;
     }
