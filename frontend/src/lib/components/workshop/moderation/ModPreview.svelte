@@ -8,8 +8,8 @@
 	import WorkshopPanel from "$components/workshop/WorkshopPanel.svelte";
 	import { formatBundleBytes, formatWorkshopTime } from "$lib/workshop/workshopFormat";
 	import {
-		hasPendingVersion,
-		hasPublishedVersion,
+		isAwaitingReview,
+		isPublished,
 		moderationStatusLabel
 	} from "$lib/workshop/moderationFormat";
 	import type { ModerationPreview } from "$stores/workshopModerationStore.svelte";
@@ -31,8 +31,8 @@
 	} = $props();
 
 	const locale = $derived(storeI18n.locale);
-	const canDecide = $derived(preview !== null && hasPendingVersion(preview));
-	const canTakeDown = $derived(preview !== null && hasPublishedVersion(preview));
+	const canDecide = $derived(preview !== null && isAwaitingReview(preview));
+	const canTakeDown = $derived(preview !== null && isPublished(preview));
 </script>
 
 <section class="workshop-mod-preview" aria-labelledby="workshop-mod-preview-title">
@@ -68,7 +68,7 @@
 	{:else}
 		<header class="workshop-mod-preview-head">
 			<span class="workshop-mod-preview-thumb">
-				<WorkshopCapsule modId={preview.mod_id} name={preview.name} url={preview.art_url} />
+				<WorkshopCapsule modId={preview.mod_id} name={preview.name} url={preview.art.capsule_url} />
 			</span>
 			<div class="workshop-mod-preview-identity">
 				<p class="workshop-mod-preview-name">{preview.name}</p>
@@ -101,16 +101,16 @@
 
 		<section class="workshop-mod-section">
 			<h4>{m.workshop_mod_description({}, { locale })}</h4>
-			{#if preview.description.trim() === ""}
+			{#if preview.description_md.trim() === ""}
 				<p class="workshop-mod-muted font-tiny">{m.workshop_mod_no_description({}, { locale })}</p>
 			{:else}
-				<p class="workshop-mod-description">{preview.description}</p>
+				<p class="workshop-mod-description">{preview.description_md}</p>
 			{/if}
 		</section>
 
 		<section class="workshop-mod-section">
 			<h4>{m.workshop_mod_art({}, { locale })}</h4>
-			{#if !preview.art_available && !preview.art_url}
+			{#if !preview.art.available}
 				<p class="workshop-mod-muted font-tiny">{m.workshop_mod_no_art({}, { locale })}</p>
 			{:else}
 				<p class="workshop-mod-availability font-tiny">
@@ -128,9 +128,6 @@
 					{#each preview.versions as version (version.version)}
 						<li class="workshop-mod-version pixel-bordered">
 							<span class="workshop-mod-version-name">{version.version}</span>
-							<span class="workshop-mod-status" data-tone={version.status}>
-								{moderationStatusLabel(version.status, locale)}
-							</span>
 							<span class="workshop-mod-version-meta font-tiny">
 								{formatBundleBytes(version.bundle_bytes)} ·
 								{formatWorkshopTime(version.created_s, locale)}
@@ -232,7 +229,7 @@
 		color: var(--text);
 	}
 
-	.workshop-mod-status[data-tone="pending"] {
+	.workshop-mod-status[data-tone="draft"] {
 		--pc-border: var(--gold);
 		color: var(--gold);
 	}
@@ -243,7 +240,8 @@
 	}
 
 	.workshop-mod-status[data-tone="rejected"],
-	.workshop-mod-status[data-tone="taken_down"] {
+	.workshop-mod-status[data-tone="taken_down"],
+	.workshop-mod-status[data-tone="blocked"] {
 		--pc-border: var(--danger);
 		color: var(--danger);
 	}

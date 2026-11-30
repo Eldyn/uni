@@ -1,29 +1,26 @@
-<!-- The operator review queue: pending items, paging and the selected item's
+<!-- The operator review queue: draft items, paging and the selected item's
      preview with approve, reject and take down. A 404 on the queue is the
      hidden-route answer, so it reads as "not available" and names nothing. -->
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import * as m from "$lib/paraglide/messages.js";
-	import { storeNavigation } from "$stores/navigation.svelte";
 	import WorkshopPanel from "$components/workshop/WorkshopPanel.svelte";
 	import { formatWorkshopTime } from "$lib/workshop/workshopFormat";
-	import {
-		moderationFailureMessage,
-		moderationStatusLabel
-	} from "$lib/workshop/moderationFormat";
+	import { moderationFailureMessage, moderationStatusLabel } from "$lib/workshop/moderationFormat";
 	import ModPreview from "$components/workshop/moderation/ModPreview.svelte";
 	import ModerationActionDialog from "$components/workshop/moderation/ModerationActionDialog.svelte";
 	import {
 		MODERATION_PAGE_SIZE,
 		storeWorkshopModeration,
+		type ModerationActionReply,
 		type ModerationFailure,
 		type ModerationPreview,
 		type ModerationQueueItem,
 		type ModerationResult
 	} from "$stores/workshopModerationStore.svelte";
 
-	type QueueStatus = "loading" | "ready" | "error" | "not_available" | "unauthorized";
+	type QueueStatus = "loading" | "ready" | "error" | "not_available";
 	type PreviewStatus = "idle" | "loading" | "ready" | "error" | "not_found";
 	type ActionKind = "approve" | "reject" | "takedown";
 
@@ -32,7 +29,7 @@
 	let items = $state<ModerationQueueItem[]>([]);
 	let page = $state(1);
 	let pageSize = $state(MODERATION_PAGE_SIZE);
-	let total = $state<number | null>(null);
+	let total = $state(0);
 	let queueStatus = $state<QueueStatus>("loading");
 	let queueFailure = $state<ModerationFailure | null>(null);
 
@@ -44,13 +41,10 @@
 	let actionKind = $state<ActionKind>("approve");
 	let success = $state<ActionKind | null>(null);
 
-	const pendingLabel = $derived(
-		m.workshop_mod_pending_count({ count: total ?? items.length }, { locale })
-	);
-	const hasNext = $derived(
-		total !== null ? page * pageSize < total : items.length >= pageSize
-	);
+	const pendingLabel = $derived(m.workshop_mod_pending_count({ count: total }, { locale }));
+	const hasNext = $derived(page * pageSize < total);
 	const hasPrevious = $derived(page > 1);
+	const pages = $derived(Math.max(1, Math.ceil(total / pageSize)));
 	const successLabel = $derived(
 		success === "approve"
 			? m.workshop_mod_success_approved({}, { locale })
@@ -74,12 +68,7 @@
 			return;
 		}
 		queueFailure = result;
-		queueStatus =
-			result.code === "not_available"
-				? "not_available"
-				: result.code === "unauthorized" || result.code === "forbidden"
-					? "unauthorized"
-					: "error";
+		queueStatus = result.code === "not_available" ? "not_available" : "error";
 	}
 
 	async function selectItem(modId: string): Promise<void> {
@@ -107,9 +96,12 @@
 		dialogOpen = true;
 	}
 
-	function submitAction(reason: string): Promise<ModerationResult<true>> {
+	function submitAction(reason: string): Promise<ModerationResult<ModerationActionReply>> {
 		if (!selectedId) {
-			return Promise.resolve<ModerationResult<true>>({ ok: false, code: "not_found" });
+			return Promise.resolve<ModerationResult<ModerationActionReply>>({
+				ok: false,
+				code: "not_found"
+			});
 		}
 		if (actionKind === "approve") return storeWorkshopModeration.approve(selectedId);
 		if (actionKind === "reject") return storeWorkshopModeration.reject(selectedId, reason);
@@ -124,10 +116,6 @@
 		// INFO: the last row of a later page leaves an empty page behind.
 		const target = items.length <= 1 && page > 1 ? page - 1 : page;
 		void loadQueue(target);
-	}
-
-	function signIn(): void {
-		storeNavigation.gotoAuth("login");
 	}
 
 	onMount(() => {
@@ -159,17 +147,6 @@
 			title={m.workshop_mod_unavailable_title({}, { locale })}
 			body={m.workshop_mod_unavailable_body({}, { locale })}
 		/>
-	{:else if queueStatus === "unauthorized"}
-		<WorkshopPanel
-			title={m.workshop_unauthorized_title({}, { locale })}
-			body={m.workshop_unauthorized_body({}, { locale })}
-		>
-			{#snippet action()}
-				<button type="button" class="btn" onclick={signIn}>
-					{m.workshop_sign_in({}, { locale })}
-				</button>
-			{/snippet}
-		</WorkshopPanel>
 	{:else if queueStatus === "error"}
 		<WorkshopPanel
 			title={m.workshop_mod_error({}, { locale })}
@@ -209,7 +186,9 @@
 								onclick={() => selectItem(item.mod_id)}
 							>
 								<span class="workshop-mod-cell" data-col="name">
-									<span class="workshop-mod-cell-label">{m.workshop_mod_col_name({}, { locale })}</span>
+									<span class="workshop-mod-cell-label"
+										>{m.workshop_mod_col_name({}, { locale })}</span
+									>
 									<span class="workshop-mod-name">{item.name}</span>
 									<span class="workshop-mod-id font-tiny">{item.mod_id}</span>
 								</span>
@@ -254,10 +233,7 @@
 						{m.workshop_mod_prev({}, { locale })}
 					</button>
 					<span class="font-tiny">
-						{m.workshop_mod_page_of(
-							{ page, pages: total === null ? page : Math.max(1, Math.ceil(total / pageSize)) },
-							{ locale }
-						)}
+						{m.workshop_mod_page_of({ page, pages }, { locale })}
 					</span>
 					<button
 						type="button"
@@ -457,7 +433,7 @@
 		color: var(--text);
 	}
 
-	.workshop-mod-status[data-tone="pending"] {
+	.workshop-mod-status[data-tone="draft"] {
 		--pc-border: var(--gold);
 		color: var(--gold);
 	}
@@ -468,7 +444,8 @@
 	}
 
 	.workshop-mod-status[data-tone="rejected"],
-	.workshop-mod-status[data-tone="taken_down"] {
+	.workshop-mod-status[data-tone="taken_down"],
+	.workshop-mod-status[data-tone="blocked"] {
 		--pc-border: var(--danger);
 		color: var(--danger);
 	}

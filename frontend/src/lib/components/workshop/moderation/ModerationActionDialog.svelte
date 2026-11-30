@@ -5,11 +5,14 @@
 	import { storeI18n } from "$stores/i18n.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 	import {
-		MODERATION_REASON_MAX_CHARS,
+		MODERATION_REASON_MAX_BYTES,
+		isReasonValid,
 		moderationFailureMessage,
-		normaliseReason
+		normaliseReason,
+		reasonBytes
 	} from "$lib/workshop/moderationFormat";
 	import type {
+		ModerationActionReply,
 		ModerationFailure,
 		ModerationResult
 	} from "$stores/workshopModerationStore.svelte";
@@ -24,7 +27,7 @@
 		open?: boolean;
 		kind: "approve" | "reject" | "takedown";
 		itemName: string;
-		onsubmit: (reason: string) => Promise<ModerationResult<true>>;
+		onsubmit: (reason: string) => Promise<ModerationResult<ModerationActionReply>>;
 		ondone: () => void;
 	} = $props();
 
@@ -62,7 +65,7 @@
 	let failure = $state<ModerationFailure | null>(null);
 	let validation = $state<"required" | "too_long" | null>(null);
 
-	const reasonCount = $derived(reason.trim().length);
+	const reasonCount = $derived(reasonBytes(reason));
 
 	function reset(): void {
 		reason = "";
@@ -86,7 +89,7 @@
 			validation = "required";
 			return;
 		}
-		if (value.length > MODERATION_REASON_MAX_CHARS) {
+		if (needsReason && !isReasonValid(value)) {
 			validation = "too_long";
 			return;
 		}
@@ -121,16 +124,14 @@
 			<textarea
 				class="workshop-mod-dialog-reason font-tiny"
 				bind:value={reason}
-				maxlength={MODERATION_REASON_MAX_CHARS}
 				rows="4"
 				disabled={pending}
 				aria-invalid={validation !== null || failure !== null}
-				aria-describedby="workshop-mod-reason-help"
-			></textarea>
+				aria-describedby="workshop-mod-reason-help"></textarea>
 		</label>
 		<p class="workshop-mod-dialog-help font-tiny" id="workshop-mod-reason-help">
 			{m.workshop_mod_reason_counter(
-				{ count: reasonCount, max: MODERATION_REASON_MAX_CHARS },
+				{ count: reasonCount, max: MODERATION_REASON_MAX_BYTES },
 				{ locale }
 			)}
 		</p>
@@ -142,7 +143,7 @@
 		</p>
 	{:else if validation === "too_long"}
 		<p class="workshop-mod-dialog-error" role="alert">
-			{m.workshop_mod_reason_too_long({ max: MODERATION_REASON_MAX_CHARS }, { locale })}
+			{m.workshop_mod_reason_too_long({ max: MODERATION_REASON_MAX_BYTES }, { locale })}
 		</p>
 	{:else if failure}
 		<p class="workshop-mod-dialog-error" role="alert">
