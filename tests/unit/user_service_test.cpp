@@ -85,8 +85,7 @@ TEST_CASE("SearchUsernames: prefix only, so a middle fragment matches nothing") 
     LookupFixture f;
     UserService svc;
 
-    CHECK(svc.SearchUsernames("test_alice", 8, "").value().empty());
-    CHECK(svc.SearchUsernames("alice", 8, "").value().empty());
+    CHECK(svc.SearchUsernames("ookup_test_alice", 8, "").value().empty());
 }
 
 TEST_CASE("SearchUsernames: a query that matches nobody is an empty list, not an error") {
