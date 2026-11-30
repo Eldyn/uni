@@ -262,6 +262,14 @@
 		--loader-card-width: 4.5rem;
 	}
 
+	/* INFO: LoaderCard rounds .side with a clip, which routes the card art
+	   through an antialiased layer and resamples it bilinearly. A sprite's
+	   image-rendering never reaches that second pass, so the art came out
+	   smoothed. The art brings its own pixel corners. */
+	.podium-art :global(.side) {
+		border-radius: 0;
+	}
+
 	.podium-caption {
 		text-align: center;
 	}
