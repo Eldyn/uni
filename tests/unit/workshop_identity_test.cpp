@@ -187,6 +187,24 @@ TEST_CASE("workshop identity: the manifest gives name, summary, credits") {
     CHECK(identity.needs_identity);
 }
 
+TEST_CASE("workshop identity: manifest tags are trimmed, lowered, deduped and capped") {
+    const json manifest{{"identifier", "pack"},
+                        {"tags", json::array({" Cards ", "cards", "Chaos", 7, "",
+                                              std::string(40, 'x'), "a", "b", "c", "d",
+                                              "e", "f", "g"})}};
+    const workshop::Bundle bundle = BundleWith({}, manifest.dump());
+    const auto identity = workshop::IdentityFromBundle(bundle, {});
+    REQUIRE(identity.tags.size() == workshop::kMaxTags);
+    CHECK(identity.tags[0] == "cards");
+    CHECK(identity.tags[1] == "chaos");
+    // INFO: a tag over the length cap is dropped, never cut.
+    CHECK(std::find(identity.tags.begin(), identity.tags.end(), std::string(40, 'x')) ==
+          identity.tags.end());
+
+    const workshop::Bundle bare = BundleWith({});
+    CHECK(workshop::IdentityFromBundle(bare, {}).tags.empty());
+}
+
 TEST_CASE("workshop identity: a short or missing name falls back to the id") {
     const workshop::Bundle short_name =
         BundleWith({}, R"({"identifier":"pack","name":"ab"})");

@@ -4,7 +4,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <string>
+#include <vector>
 
 namespace workshop {
 namespace {
@@ -43,6 +45,32 @@ std::string Trimmed(std::string_view text) {
     return std::string(text.substr(first, last - first + 1));
 }
 
+/** Lower-case ASCII only; other bytes pass, so a UTF-8 tag keeps its bytes. */
+std::string Lowered(std::string text) {
+    for (char& byte : text) {
+        if (byte >= 'A' && byte <= 'Z') byte = static_cast<char>(byte - 'A' + 'a');
+    }
+    return text;
+}
+
+/** Tags a manifest names: trimmed, lowered, unique, at most `kMaxTags`. */
+std::vector<std::string> TagsFromManifest(const nlohmann::json& mod) {
+    std::vector<std::string> tags;
+    const auto it = mod.find("tags");
+    if (it == mod.end() || !it->is_array()) return tags;
+    for (const nlohmann::json& entry : *it) {
+        if (tags.size() == kMaxTags) break;
+        if (!entry.is_string()) continue;
+        const std::string tag = Lowered(Trimmed(entry.get<std::string>()));
+        // INFO: an over-long tag is dropped, not cut: a cut tag would name
+        //       something the author never wrote.
+        if (tag.empty() || CharCount(tag) > kMaxTagChars) continue;
+        if (std::find(tags.begin(), tags.end(), tag) != tags.end()) continue;
+        tags.push_back(tag);
+    }
+    return tags;
+}
+
 }  // namespace
 
 WorkshopIdentity IdentityFromBundle(const Bundle& bundle, const BundleArt& art) {
@@ -72,6 +100,7 @@ WorkshopIdentity IdentityFromBundle(const Bundle& bundle, const BundleArt& art) 
         identity.summary = TruncateChars(description, kMaxSummaryChars);
         identity.description_md = TruncateChars(description, kMaxDescriptionChars);
         identity.credits = TruncateChars(Trimmed(text_of("author")), kMaxCreditsChars);
+        identity.tags = TagsFromManifest(mod);
         break;
     }
     // INFO: a manifest name that happens to equal the id still counts as a
