@@ -775,6 +775,7 @@
 	"workshop_status_draft": "Draft",
 	"workshop_status_published": "Published",
 	"workshop_status_blocked": "Blocked",
+	"workshop_status_taken_down": "Taken down",
 	"workshop_status_review": "Pending review",
 	"workshop_why_draft": "Draft mods cannot be used in a lobby. Publish it, or upload a new version, before a host can pick it.",
 	"workshop_why_blocked": "The server blocked this mod, so no lobby can use it.",

@@ -775,6 +775,7 @@
 	"workshop_status_draft": "Чернетка",
 	"workshop_status_published": "Опубліковано",
 	"workshop_status_blocked": "Заблоковано",
+	"workshop_status_taken_down": "Знято з публікації",
 	"workshop_status_review": "На перевірці",
 	"workshop_why_draft": "Чернетки не можна використовувати в лобі. Опублікуйте мод або вивантажте нову версію, щоб хост міг його вибрати.",
 	"workshop_why_blocked": "Сервер заблокував цей мод, тому жодне лобі не може його використати.",

@@ -27,7 +27,7 @@ class WorkshopObjectStore;
  *   PUT    /workshop/mods/:id             upload a new version (owner)
  *   POST   /workshop/mods/:id/visibility  set private/public/whitelist/friends
  *   POST   /workshop/mods/:id/access      replace the whitelist (owner)
- *   GET    /workshop/mods                 public published plus the caller's own
+ *   GET    /workshop/mods                 public approved plus the caller's own
  *   GET    /workshop/mods/:id             detail, gated by visibility
  *   DELETE /workshop/mods/:id             withdraw (owner)
  *

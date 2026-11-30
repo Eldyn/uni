@@ -775,6 +775,7 @@
 	"workshop_status_draft": "下書き",
 	"workshop_status_published": "公開済み",
 	"workshop_status_blocked": "ブロック",
+	"workshop_status_taken_down": "公開停止",
 	"workshop_status_review": "審査待ち",
 	"workshop_why_draft": "下書きのモッドはロビーで使えません。ホストが選べるようにするには、公開するか新しいバージョンをアップロードしてください。",
 	"workshop_why_blocked": "サーバーがこのモッドをブロックしたため、どのロビーでも使えません。",

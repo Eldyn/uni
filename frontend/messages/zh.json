@@ -775,6 +775,7 @@
 	"workshop_status_draft": "草稿",
 	"workshop_status_published": "已发布",
 	"workshop_status_blocked": "已屏蔽",
+	"workshop_status_taken_down": "已下架",
 	"workshop_status_review": "待审核",
 	"workshop_why_draft": "草稿模组不能在房间中使用。请发布它或上传新版本，主机才能选择。",
 	"workshop_why_blocked": "服务器已屏蔽此模组，任何房间都不能使用。",

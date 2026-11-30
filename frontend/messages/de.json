@@ -775,6 +775,7 @@
 	"workshop_status_draft": "Entwurf",
 	"workshop_status_published": "Veröffentlicht",
 	"workshop_status_blocked": "Gesperrt",
+	"workshop_status_taken_down": "Entfernt",
 	"workshop_status_review": "In Prüfung",
 	"workshop_why_draft": "Entwürfe lassen sich nicht in einer Lobby nutzen. Veröffentliche den Mod oder lade eine neue Version hoch, bevor ein Host ihn wählen kann.",
 	"workshop_why_blocked": "Der Server hat diesen Mod gesperrt, daher kann ihn keine Lobby nutzen.",
