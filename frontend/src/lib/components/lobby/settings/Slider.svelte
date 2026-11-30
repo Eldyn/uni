@@ -13,6 +13,7 @@
 		step = 1,
 		disabled = false,
 		live = false,
+		revision = 0,
 		format = (v: number) => String(v),
 		oncommit
 	}: {
@@ -27,6 +28,8 @@
 		disabled?: boolean;
 		/** When true, oncommit fires on every drag tick instead of only on release. Client-side-only controls (e.g. audio volume) want this; anything that sends a server update on commit must leave this false to avoid flooding the server mid-drag. */
 		live?: boolean;
+		/** Bumped after a refused or clamped commit so the thumb returns to `value`. */
+		revision?: number;
 		format?: (value: number) => string;
 		oncommit: (value: number) => void;
 	} = $props();
@@ -36,6 +39,7 @@
 
 	// Keep in sync if the store pushes a new value (e.g. host changes it)
 	$effect(() => {
+		void revision;
 		localValue = value;
 	});
 

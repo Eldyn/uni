@@ -126,6 +126,11 @@ describe("LobbySettings race percent", () => {
 
 	it("steps the percent by 5 and commits race_percent", async () => {
 		settings().mode = "race";
+		// INFO: like the server, an accepted commit lands in the lobby settings.
+		updateSettings.mockImplementation(async (patch: Record<string, unknown>) => {
+			Object.assign(settings(), patch);
+			return { ok: true };
+		});
 		render(LobbySettings);
 		await fireEvent.click(screen.getByRole("button", { name: "Players who win +" }));
 		expect(updateSettings).toHaveBeenCalledWith({ race_percent: 55 });

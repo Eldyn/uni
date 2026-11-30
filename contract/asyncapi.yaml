@@ -1198,6 +1198,8 @@ components:
           # further at runtime (see LobbySettings::Sanitize/AdjustBots).
           maximum: 15
           x-constants: { minimum: BotCountMin, maximum: BotCountMax }
+        max_players:
+          $ref: "#/components/schemas/LobbyMemberCap"
         turn_time_limit_ms:
           type: integer
           minimum: 3000

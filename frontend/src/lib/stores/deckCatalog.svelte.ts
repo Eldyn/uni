@@ -26,6 +26,8 @@ export interface DeckSettingDecl {
 	default: number;
 	min?: number;
 	max?: number;
+	/** Text key of the help text; absent when the mod ships none. */
+	description?: string;
 }
 
 /**
