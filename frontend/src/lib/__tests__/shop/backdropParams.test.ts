@@ -90,10 +90,11 @@ describe("backdropUniforms under the light scheme", () => {
 		const light = backdropUniforms(0, "light");
 		expect(light.base).toEqual(hexToRgb01(0xf4f2ec));
 		expect(light.mid).toEqual(hexToRgb01(0xe9e6dc));
-		expect(light.hint).toEqual(hexToRgb01(0x1790df));
+		// The drawn ink is the faded hint, so copy over a ripple stays readable.
+		expect(light.hint).toEqual(hexToRgb01(0xd6e5ec));
 	});
 
-	it("leaves the dark palette byte-for-byte unchanged", () => {
+	it("keeps the dark uniform values equal to the ones before the scheme argument", () => {
 		expect(backdropUniforms(0.2)).toEqual(backdropUniforms(0.2, "dark"));
 		expect(backdropUniforms(0.2, "dark").base).toEqual(hexToRgb01(0x16171d));
 	});

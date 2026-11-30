@@ -6,6 +6,7 @@
 	import { T } from "@threlte/core";
 	import { gsap } from "gsap";
 	import { storeGame } from "$stores/game.svelte";
+	import { storeTheme } from "$stores/theme.svelte";
 	import { storeWebglCapability } from "$stores/webglCapability.svelte";
 	import { storeRenderSettings } from "$stores/renderSettings.svelte";
 	import { storeAnimation } from "$stores/animation.svelte";
@@ -365,7 +366,9 @@
 				]}
 				scale={placement.drawPileScale}
 				brightness={cardBrightness}
-				highlight={acceptDebt && isTopCard ? { color: "#ffffff", pulse: true } : undefined}
+				highlight={acceptDebt && isTopCard
+					? { color: storeTheme.palette.targetHighlight, pulse: true }
+					: undefined}
 			/>
 		{/each}
 

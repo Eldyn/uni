@@ -698,6 +698,9 @@ varying vec2 vGlint;
 				depthTest,
 				depthWrite: true,
 				patch: (shader) => patchCardShader(shader, scheme),
+				// INFO: the key now names the scheme, so a dark program's cache key
+				//  differs from the one before this change. Its uniform values
+				//  are the same; only the key is new.
 				programKey: `${CARD_SHADER_PROGRAM_KEY}:${scheme}`
 			}
 		);

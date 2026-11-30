@@ -1,6 +1,5 @@
 /**
- * @file theme.svelte.ts
- * @brief The live colour scheme, matched once against the media query the DOM
+ * The live colour scheme, matched once against the media query the DOM
  * uses and kept live so toggling the OS theme re-tints the canvas without a
  * reload. Every canvas-side consumer reads `scheme` or `palette` from here;
  * nothing else calls `matchMedia` for the colour scheme.

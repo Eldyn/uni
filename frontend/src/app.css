@@ -226,12 +226,10 @@
 		0 calc(100% - 4px)
 	);
 
-	/* The play surface, and the chrome that floats on it. Deliberately NOT
-	   theme-dependent: a board is read by picking saturated cards out of their
-	   surroundings, which only works when the surroundings stay low-value, so
-	   the table is dark in light mode too (a card table is felt on dark wood in
-	   every room's lighting). That's also what makes `color: var(--table-text)`
-	   safe as a constant near-white in every component that sits on it. */
+	/* The play surface, and the chrome that floats on it. Dark here; the light
+	   block below re-points all three to a warm mid-light mat, so the 3D table
+	   follows the scheme like the page does. Text on the table is
+	   `--table-text`, never a constant, so it flips with the surface. */
 	--table: #1b1d22;
 	--table-chip: #2e3138;
 	--table-text: #f3f4f6;
@@ -398,6 +396,14 @@
 		--backdrop-text: #5f5868;
 		--backdrop-accent: #8f2ce0;
 		--backdrop-danger: #b03a35;
+
+		/* INFO: the play table. A mid-light warm mat, a step darker than the
+		   page, so the white-grey card bodies and the saturated suits still
+		   stand off it. --border keeps 3.1:1 on --table, dust 5.3:1,
+		   --table-text 9.5:1 on the chip. */
+		--table: #d2cec3;
+		--table-chip: #bfbbae;
+		--table-text: #17131f;
 
 		/* INFO: still a dark shadow, only softer so it does not smudge dark
 		   text. */

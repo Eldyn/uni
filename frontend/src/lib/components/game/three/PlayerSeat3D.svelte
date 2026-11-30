@@ -132,7 +132,6 @@
 	// the sprite by frame/figure keeps the drawn figure `avatarWorld` tall.
 	const AVATAR_FRAME_RATIO = 96 / 68;
 	const FRAME_DURATION = FRAME_MS / 1000;
-	const TARGET_HIGHLIGHT = new Color("#ffffff");
 	const TARGET_HIGHLIGHT_PERIOD_S = 0.8;
 	const TARGET_HIGHLIGHT_MAX_MIX = 0.65;
 
@@ -287,7 +286,7 @@
 			dimmed,
 			highlightMix,
 			isDebtTarget,
-			TARGET_HIGHLIGHT,
+			new Color(storeTheme.palette.targetHighlight),
 			storeTheme.palette.neutral
 		)
 	);
@@ -646,7 +645,7 @@
 	$effect(() => {
 		if (!cardRegistry) return;
 		const highlight = targetHighlightActive
-			? { color: "#ffffff", pulse: true }
+			? { color: storeTheme.palette.targetHighlight, pulse: true }
 			: isDebtTarget
 				? { color: "#ff4a3a", pulse: true }
 				: undefined;

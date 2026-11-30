@@ -14,6 +14,21 @@ import {
 
 const SUITS = ["red", "green", "blue", "yellow"] as const;
 
+/**
+ * The dark fill of every token before the theme resolver, written out as
+ * literals so no edit to `palette.ts` can move both sides together. The one
+ * deliberate change: `white` went from `#ffffff` to `#aaaaaa` (owner: never
+ * pure white), and so does the unknown-token fallback that used to be white.
+ */
+const LEGACY_DARK_FILL: Record<string, string> = {
+	red: "#bd3130",
+	green: "#4aab42",
+	blue: "#0470dd",
+	yellow: "#f2cc47",
+	white: "#aaaaaa",
+	black: "#1f1b18"
+};
+
 describe("cardColorFor", () => {
 	it("keeps every suit hex identical in both schemes", () => {
 		for (const suit of SUITS) {
@@ -46,9 +61,17 @@ describe("cardColorFor", () => {
 		expect(cardColorFor("black", "light")).toBe(NEUTRAL_CARD_COLORS.black);
 	});
 
-	it("agrees with the legacy map for every token in the dark scheme", () => {
-		for (const token of Object.keys(CARD_COLOR_MAP)) {
-			expect(cardColorFor(token, "dark")).toBe(CARD_COLOR_MAP[token]);
+	it("agrees with the independent legacy fills for every token in the dark scheme", () => {
+		for (const [token, hex] of Object.entries(LEGACY_DARK_FILL)) {
+			expect(cardColorFor(token, "dark"), token).toBe(hex);
+		}
+		expect(Object.keys(CARD_COLOR_MAP).sort()).toEqual(Object.keys(LEGACY_DARK_FILL).sort());
+	});
+
+	it("does not read the prototype for a token such as constructor", () => {
+		for (const token of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+			expect(cardColorFor(token, "dark"), token).toBe("#aaaaaa");
+			expect(cardColorFor(token, "light"), token).toBe("#e0e0e0");
 		}
 	});
 });

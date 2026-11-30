@@ -1,6 +1,5 @@
 /**
- * @file theme.ts
- * @brief The one place that turns the page's colour scheme into the values the
+ * The one place that turns the page's colour scheme into the values the
  * canvas cannot read from CSS: the home/shop backdrop palette, the card body
  * neutral, the scene neutral (avatar tint, seat backing), the dust motes and
  * the glint strength.
@@ -33,31 +32,41 @@ export interface SceneTheme {
 	homeBase: number;
 	/** Broad glow tone between base and hint. */
 	homeMid: number;
-	/** The ripple and field-line tone. */
+	/** The recorded backdrop accent tone. */
 	homeHint: number;
+	/**
+	 * The tone the ripple and field lines draw at full ink. Dark: the hint. Light:
+	 * the hint faded so muted copy over a ripple stays readable.
+	 */
+	homeInk: number;
 	/** Body colour of a generic/white card face. Never pure white. */
 	cardWhite: string;
 	/** A white 3D surface: the avatar tint and the bot seat rim. */
 	neutral: string;
-	/** Ambient dust motes over the playmat. */
-	dustColor: string;
+	/** Ambient dust motes over the playmat, as 0xRRGGBB. */
+	dustColor: number;
+	/** The pulse a targeted seat or pile takes: the opposite pole of the table. */
+	targetHighlight: string;
 	/** Additive glint painted across a card face. */
 	glintStrength: number;
 }
 
 /**
  * Dark is the shipped look. Every value here is the constant the scene used
- * before the theme resolver existed, so a dark-mode render is unchanged.
+ * before the theme resolver existed, except `cardWhite`: the owner moved the
+ * dark generic card body from `#ffffff` to `#aaaaaa` ("never pure white").
  */
 export const DARK_SCENE_THEME: SceneTheme = {
 	homeBase: HOME_BACKGROUND_BASE_HEX,
 	homeMid: HOME_BACKGROUND_MID_HEX,
 	homeHint: HOME_BACKGROUND_HINT_HEX,
+	homeInk: HOME_BACKGROUND_HINT_HEX,
 	// INFO: a white card body at #ffffff glares against the page; the owner
 	// set the dark neutral to #aaaaaa.
 	cardWhite: "#aaaaaa",
 	neutral: "#ffffff",
-	dustColor: "#9aa0a6",
+	targetHighlight: "#ffffff",
+	dustColor: 0x9aa0a6,
 	glintStrength: 0.85
 };
 
@@ -70,11 +79,16 @@ export const LIGHT_SCENE_THEME: SceneTheme = {
 	homeBase: 0xf4f2ec,
 	homeMid: 0xe9e6dc,
 	homeHint: 0x1790df,
+	// INFO: about 15% of the hint over the base. Every light copy token keeps
+	// 4.5:1 on it; at the full hint muted copy fell to about 2:1.
+	homeInk: 0xd6e5ec,
 	cardWhite: "#e0e0e0",
 	neutral: "#e0e0e0",
-	// INFO: darker that the dark-mode grey, so a mote reads as dust on a
-	// light field instead of a glow on a dark one.
-	dustColor: "#6b7076",
+	// INFO: white would vanish on the light table; the pulse goes dark.
+	targetHighlight: "#17131f",
+	// INFO: darker than the dark-mode grey, so a mote reads as dust on the light
+	// table instead of a glow on a dark one.
+	dustColor: 0x4a4f55,
 	// INFO: an additive highlight halves in size on a light scene.
 	glintStrength: 0.45
 };

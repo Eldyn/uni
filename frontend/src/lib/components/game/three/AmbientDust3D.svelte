@@ -36,9 +36,7 @@
 
 	/** The dust grey as raw 0..1 output-space components, no colour conversion. */
 	function dustColorVector(scheme: ColorScheme): THREE.Vector3 {
-		const [red, green, blue] = hexToRgb01(
-			Number.parseInt(sceneTheme(scheme).dustColor.slice(1), 16)
-		);
+		const [red, green, blue] = hexToRgb01(sceneTheme(scheme).dustColor);
 		return new THREE.Vector3(red, green, blue);
 	}
 

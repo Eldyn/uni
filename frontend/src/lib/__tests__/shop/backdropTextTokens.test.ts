@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 import appCss from "../../../app.css?raw";
+import { DARK_SCENE_THEME, LIGHT_SCENE_THEME } from "$lib/theme";
 import { contrastRatio, relativeLuminance } from "$lib/utils/contrast";
 import { RARITIES } from "$lib/avatar/types";
 import { RARITY_COLOURS, rarityLabelColour } from "$lib/shop/rarity";
@@ -115,6 +116,30 @@ describe("backdrop text tokens", () => {
 		for (const backdrop of SCHEME_FIELD.light) {
 			expect(contrastRatio(value, backdrop)).toBeGreaterThanOrEqual(BODY_TEXT_MIN_CONTRAST);
 		}
+	});
+});
+
+describe("light ripple ink", () => {
+	/* The ripple draws the ink tone straight over copy where it crosses it, so
+	   the worst case for any light copy token is the ink, not the field. */
+	const inkCss = hexToCss(LIGHT_SCENE_THEME.homeInk);
+	const lightBlock = lightRootBlock(appCss);
+
+	it.each(["--text", "--text-muted", ...BACKDROP_TOKENS])(
+		"keeps %s at 4.5:1 or more on the full ink",
+		(token) => {
+			const value = tokenValue(lightBlock, token);
+			expect(value, `${token} in the light block`).not.toBeNull();
+			expect(contrastRatio(value!, inkCss)).toBeGreaterThanOrEqual(BODY_TEXT_MIN_CONTRAST);
+		}
+	);
+
+	it("is still a visible ring on the light field", () => {
+		expect(contrastRatio(inkCss, hexToCss(LIGHT_SCENE_THEME.homeBase))).toBeGreaterThan(1.1);
+	});
+
+	it("leaves the dark ink as the dark hint", () => {
+		expect(DARK_SCENE_THEME.homeInk).toBe(DARK_SCENE_THEME.homeHint);
 	});
 });
 

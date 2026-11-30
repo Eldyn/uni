@@ -59,7 +59,7 @@ export function backdropUniforms(dim: number, scheme: ColorScheme = "dark"): Bac
 	return {
 		base: hexToRgb01(palette.homeBase),
 		mid: hexToRgb01(palette.homeMid),
-		hint: hexToRgb01(palette.homeHint),
+		hint: hexToRgb01(palette.homeInk),
 		shade
 	};
 }

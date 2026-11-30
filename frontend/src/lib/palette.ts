@@ -59,12 +59,15 @@ export const CARD_COLOR_MAP: Record<string, string> = {
 export function cardColorFor(token: string | undefined, scheme: ColorScheme): string {
 	const palette = sceneTheme(scheme);
 	if (scheme === "light" && token !== undefined) {
-		const light = LIGHT_CARD_COLORS[token as CardColorName];
-		if (light !== undefined) return light;
+		if (Object.hasOwn(LIGHT_CARD_COLORS, token)) {
+			const light = LIGHT_CARD_COLORS[token as CardColorName];
+			if (light !== undefined) return light;
+		}
 	}
 	// INFO: the generic face is a scheme neutral, never pure white.
 	if (token === "white") return palette.cardWhite;
-	return CARD_COLOR_MAP[token ?? ""] ?? palette.cardWhite;
+	const known = token !== undefined && Object.hasOwn(CARD_COLOR_MAP, token);
+	return known ? CARD_COLOR_MAP[token] : palette.cardWhite;
 }
 
 /**

@@ -55,7 +55,7 @@
 		uAspect: { value: currentAspect() },
 		uResolution: { value: new THREE.Vector2(size.current.width, size.current.height) },
 		uBase: { value: hexToVec3(storeTheme.palette.homeBase) },
-		uHint: { value: hexToVec3(storeTheme.palette.homeHint) },
+		uHint: { value: hexToVec3(storeTheme.palette.homeInk) },
 		uTime: { value: 0 },
 		uCentersX: { value: new Float32Array(MAX_RIPPLES) },
 		uCentersY: { value: new Float32Array(MAX_RIPPLES) },
@@ -69,7 +69,7 @@
 	$effect(() => {
 		const palette = storeTheme.palette;
 		uniforms.uBase.value.copy(hexToVec3(palette.homeBase));
-		uniforms.uHint.value.copy(hexToVec3(palette.homeHint));
+		uniforms.uHint.value.copy(hexToVec3(palette.homeInk));
 	});
 
 	// Capped well below display refresh: the wave is meant to read as a
