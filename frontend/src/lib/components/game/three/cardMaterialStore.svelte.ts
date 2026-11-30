@@ -26,8 +26,8 @@ export interface CardMaterialSpec {
 export const cardMaterialParts = {
 	shadow: (passesDepth: boolean, silhouette: object) => [passesDepth, silhouette] as const,
 	rim: (silhouette: object) => [silhouette] as const,
-	face: (page: object, transparent: boolean, depthTest: boolean, scheme = "dark") =>
-		[page, transparent, depthTest, scheme] as const,
+	face: (page: object, transparent: boolean, depthTest: boolean, palette = "dark") =>
+		[page, transparent, depthTest, palette] as const,
 	art: (texture: object, transparent: boolean, depthTest: boolean) =>
 		[texture, transparent, depthTest] as const,
 	layer: (

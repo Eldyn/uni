@@ -117,8 +117,8 @@ varying vec2 vGlint;
 	import { storeMaterialEffect } from "$stores/materialEffect.svelte";
 	import AtlasLayerMesh from "./AtlasLayerMesh.svelte";
 	import CardSpritePlane from "./CardSpritePlane.svelte";
-	import { cardColorFor } from "$lib/palette";
-	import { storeTheme } from "$stores/theme.svelte";
+	import { cardColor, currentCardPaletteKey, storeTheme } from "$stores/theme.svelte";
+	import { storeRenderSettings } from "$stores/renderSettings.svelte";
 	import { storePresentation } from "$stores/presentation.svelte";
 	import { storeAffliction } from "$stores/affliction.svelte";
 	import { useCosmeticView } from "$lib/cosmetics/cosmeticView.svelte";
@@ -364,7 +364,12 @@ varying vec2 vGlint;
 	// A winning contribution tint replaces the baked colour for the body and
 	// value/border layers. With no tint this is exactly the old lookup.
 	let renderedFace = $derived(
-		renderedFaceFromComposed(composedFace, facePlan.color ?? card.type, storeTheme.scheme)
+		renderedFaceFromComposed(
+			composedFace,
+			facePlan.color ?? card.type,
+			storeTheme.scheme,
+			storeRenderSettings.colourBlindCards
+		)
 	);
 
 	// One mod shader per card: the topmost resolved contribution. The source is
@@ -439,9 +444,7 @@ varying vec2 vGlint;
 	const layerTintScratch = new Color();
 	const backgroundTintScratch = new Color();
 	let layerTint = $derived.by(() => {
-		layerTintScratch.set(
-			wildColor ? cardColorFor(wildColor, storeTheme.scheme) : renderedFace.color
-		);
+		layerTintScratch.set(wildColor ? cardColor(wildColor) : renderedFace.color);
 		return [layerTintScratch.r, layerTintScratch.g, layerTintScratch.b] as [number, number, number];
 	});
 	let layerColor = $derived.by(() => {
@@ -688,9 +691,10 @@ varying vec2 vGlint;
 		const transparent = dragging || holdLifted;
 		const depthTest = passesDepth;
 		const scheme = storeTheme.scheme;
+		const paletteKey = currentCardPaletteKey();
 		faceMaterial = faceHold.acquire(
 			"face",
-			cardMaterialParts.face(texture, transparent, depthTest, scheme),
+			cardMaterialParts.face(texture, transparent, depthTest, paletteKey),
 			{
 				map: texture,
 				alphaTest: CARD_ALPHA_TEST,
@@ -698,10 +702,9 @@ varying vec2 vGlint;
 				depthTest,
 				depthWrite: true,
 				patch: (shader) => patchCardShader(shader, scheme),
-				// INFO: the key now names the scheme, so a dark program's cache key
-				//  differs from the one before this change. Its uniform values
-				//  are the same; only the key is new.
-				programKey: `${CARD_SHADER_PROGRAM_KEY}:${scheme}`
+				// INFO: the key names the card palette, so a face baked for another
+				//  palette never shares a program with this one.
+				programKey: `${CARD_SHADER_PROGRAM_KEY}:${paletteKey}`
 			}
 		);
 	});

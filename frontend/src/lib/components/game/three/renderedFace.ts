@@ -57,16 +57,18 @@ function topShader(layers: readonly ComposedFaceLayer[]): RenderedFace["shader"]
  * @brief Resolves the effective face colour for one composed card.
  *
  * `fallbackColorToken` is the existing face colour token (`facePlan.color ??
- * card.type`) or the wild colour. `scheme` picks the card palette: the suits
- * read the same in both schemes until the pending light hexes land, and the
- * generic body is the scheme's neutral grey instead of pure white.
+ * card.type`) or the wild colour. `scheme` and `colourBlindFriendly` pick the
+ * card palette: the friendly suit fills apply in the light scheme and, with the
+ * option on, in dark mode too; the generic body is the scheme's neutral grey
+ * instead of pure white.
  */
 export function renderedFaceFromComposed(
 	composed: ComposedFace | undefined,
 	fallbackColorToken: string | undefined,
-	scheme: ColorScheme = "dark"
+	scheme: ColorScheme = "dark",
+	colourBlindFriendly = false
 ): RenderedFace {
-	const fallbackColor = cardColorFor(fallbackColorToken, scheme);
+	const fallbackColor = cardColorFor(fallbackColorToken, scheme, colourBlindFriendly);
 	const tint = composed === undefined ? undefined : topTint(composed.layers);
 	const shader = composed === undefined ? undefined : topShader(composed.layers);
 	const result: RenderedFace = {

@@ -36,6 +36,8 @@
 	"settings_graphics_autoscroll_description": "Automatically scroll hand cards when pointer or cursor hovers near edges.",
 	"settings_graphics_mat_ripple": "Playmat ripple",
 	"settings_graphics_mat_ripple_description": "Colour changes sweep across the mat in a pixel wave.",
+	"settings_graphics_colour_blind_cards": "Colour-blind friendly cards",
+	"settings_graphics_colour_blind_cards_description": "Draw the four suits in the high-contrast palette in dark mode too.",
 	"settings_graphics_ambient_dust": "Ambient dust",
 	"settings_graphics_ambient_dust_description": "Tiny dust motes drift around the table.",
 	"home_quick_play": "Quick Play",

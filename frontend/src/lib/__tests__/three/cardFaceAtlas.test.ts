@@ -34,6 +34,18 @@ describe("cardFaceAtlas", () => {
 		expect(faceKeyHash(back, "light")).toBe(faceKeyHash(back, "dark"));
 	});
 
+	it("puts the colour-blind option in a dark front's hash, distinct from both", () => {
+		const front: CardFaceKey = { type: "blue", value: "7", turned: false };
+		const darkHash = faceKeyHash(front, "dark");
+		const friendlyHash = faceKeyHash(front, "dark-friendly");
+		const lightHash = faceKeyHash(front, "light");
+		expect(darkHash).toBe("front:blue:7::");
+		expect(friendlyHash).not.toBe(darkHash);
+		// INFO: the light scheme bakes the same fills with a different body, so
+		//  the two keys stay apart.
+		expect(friendlyHash).not.toBe(lightHash);
+	});
+
 	it("hashes turned cards consistently", () => {
 		const turned1: CardFaceKey = { type: "red", value: "5", turned: true };
 		const turned2: CardFaceKey = { type: "blue", value: "5", turned: true };

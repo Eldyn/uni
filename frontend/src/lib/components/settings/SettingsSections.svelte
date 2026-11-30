@@ -206,6 +206,16 @@
 			/>
 
 			<Toggle
+				label={m.settings_graphics_colour_blind_cards({}, { locale: storeI18n.locale })}
+				description={m.settings_graphics_colour_blind_cards_description(
+					{},
+					{ locale: storeI18n.locale }
+				)}
+				checked={storeRenderSettings.colourBlindCards}
+				oncommit={(v) => storeRenderSettings.setColourBlindCards(v)}
+			/>
+
+			<Toggle
 				label={m.settings_graphics_ambient_dust({}, { locale: storeI18n.locale })}
 				description={m.settings_graphics_ambient_dust_description({}, { locale: storeI18n.locale })}
 				checked={storeRenderSettings.ambientDust}

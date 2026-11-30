@@ -34,12 +34,33 @@ export const NEUTRAL_CARD_COLORS = {
 } as const;
 
 /**
- * PENDING: the light-mode suit hexes. The owner supplied `#1790df` for all four
- * suits, which cannot be right for four distinct suits, so the suits keep their
- * dark hexes in both schemes until the four light values arrive. Fill this in
- * with the real light hexes; nothing else has to change.
+ * The four suit fills of the light scheme, and the palette the colour-blind
+ * option forces in dark mode too. One palette, not a per-type hue shift: a
+ * symbol on the face art is the next step and needs art that does not exist
+ * yet (see the CHANGELOG note).
  */
-export const LIGHT_CARD_COLORS: Partial<Record<CardColorName, string>> = {};
+export const LIGHT_CARD_COLORS: Record<CardColorName, string> = {
+	red: "#ca4a49",
+	green: "#79bd4c",
+	blue: "#1790df",
+	yellow: "#f6d55e"
+};
+
+/**
+ * Which card palette is drawn, for a face-atlas slot key. Light always draws
+ * the friendly suits; dark draws them only with the option on.
+ */
+export type CardPaletteKey = "dark" | "light" | "dark-friendly";
+
+export function cardPaletteKey(scheme: ColorScheme, colourBlindFriendly = false): CardPaletteKey {
+	if (scheme === "light") return "light";
+	return colourBlindFriendly ? "dark-friendly" : "dark";
+}
+
+/** True when the friendly suit fills apply: the light scheme, or the option. */
+export function usesFriendlySuits(scheme: ColorScheme, colourBlindFriendly = false): boolean {
+	return scheme === "light" || colourBlindFriendly;
+}
 
 /** Card `type` → fill colour, covering the neutral faces too. */
 export const CARD_COLOR_MAP: Record<string, string> = {
@@ -52,17 +73,22 @@ export const CARD_COLOR_MAP: Record<string, string> = {
 };
 
 /**
- * The fill colour of a card token in one scheme. The suits read the same in
- * both schemes until the pending light hexes land; only the neutral body
- * follows the theme. An unknown token gets the generic card body.
+ * The fill colour of a card token. The suits take the friendly palette in the
+ * light scheme and, with the option on, in dark mode as well; the neutral body
+ * follows the scheme only. An unknown token gets the generic card body.
  */
-export function cardColorFor(token: string | undefined, scheme: ColorScheme): string {
+export function cardColorFor(
+	token: string | undefined,
+	scheme: ColorScheme,
+	colourBlindFriendly = false
+): string {
 	const palette = sceneTheme(scheme);
-	if (scheme === "light" && token !== undefined) {
-		if (Object.hasOwn(LIGHT_CARD_COLORS, token)) {
-			const light = LIGHT_CARD_COLORS[token as CardColorName];
-			if (light !== undefined) return light;
-		}
+	if (
+		usesFriendlySuits(scheme, colourBlindFriendly) &&
+		token !== undefined &&
+		Object.hasOwn(LIGHT_CARD_COLORS, token)
+	) {
+		return LIGHT_CARD_COLORS[token as CardColorName];
 	}
 	// INFO: the generic face is a scheme neutral, never pure white.
 	if (token === "white") return palette.cardWhite;

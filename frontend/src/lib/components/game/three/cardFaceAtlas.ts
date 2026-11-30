@@ -8,9 +8,8 @@
  */
 
 import { CanvasTexture, NearestFilter, SRGBColorSpace, type Texture } from "three";
-import { cardColorFor } from "$lib/palette";
-import { storeTheme } from "$stores/theme.svelte";
-import type { ColorScheme } from "$lib/theme";
+import type { CardPaletteKey } from "$lib/palette";
+import { cardColor, currentCardPaletteKey } from "$stores/theme.svelte";
 import { assetOrigin, isAllowedAssetUrl } from "./assetTrust";
 import type { Card } from "$stores/game.svelte";
 import { assetUrl } from "$lib/utils/assetUrl";
@@ -246,8 +245,8 @@ interface AllocatedSlot {
 	baked: boolean;
 	/** Set for a single-layer slot (`getLayerTexture`); undefined = composite. */
 	layer?: FaceLayer;
-	/** The scheme whose card colour this slot bakes; it is part of `hash`. */
-	scheme: ColorScheme;
+	/** The card palette whose fills this slot bakes; it is part of `hash`. */
+	palette: CardPaletteKey;
 }
 
 const pages: AtlasPage[] = [];
@@ -263,8 +262,10 @@ export interface PersistedFaceMeta {
 	layer?: FaceLayer;
 	/** The layer tint rule the pixels were baked under. */
 	tintRule?: number;
-	/** The scheme the pixels were tinted for; a row without it is dark. */
-	scheme?: ColorScheme;
+	/** The card palette the pixels were baked for; a row without it is dark. */
+	palette?: CardPaletteKey;
+	/** @deprecated A row written before the colour-blind option; read as `palette`. */
+	scheme?: "dark" | "light";
 }
 
 /**
@@ -339,18 +340,22 @@ ensurePage(0);
  * Deterministically hashes a CardFaceKey for atlas slot caching.
  * Turned cards share a single visual representation (back.png) per artVersion.
  * The equipped skin ids join the hash so changing a skin allocates fresh slots.
- * A light front carries the scheme too (see below); a back is never tinted.
+ * A front carries the card palette too (see below); a back is never tinted.
  */
-export function faceKeyHash(key: CardFaceKey, scheme: ColorScheme = storeTheme.scheme): string {
+export function faceKeyHash(
+	key: CardFaceKey,
+	palette: CardPaletteKey = currentCardPaletteKey()
+): string {
 	const skin = key.skinId ? `:${key.skinId}` : "";
 	const back = key.backId ? `:${key.backId}` : "";
 	if (key.turned) {
 		return `back:${key.artVersion ?? ""}${back}`;
 	}
-	// INFO: a front bakes the scheme's card colour into its pixels, so the scheme
-	//  joins the key and a live flip allocates a fresh slot. Dark adds nothing, so
-	//  the dark hashes (and the rows persisted under them) are the ones from before.
-	const tone = scheme === "light" ? ":light" : "";
+	// INFO: a front bakes the palette's card fill into its pixels, so the palette
+	//  joins the key and a live theme or option change allocates a fresh slot.
+	//  Dark adds nothing, so the dark hashes (and the rows persisted under them)
+	//  are the ones from before.
+	const tone = palette === "light" ? ":light" : palette === "dark-friendly" ? ":friendly" : "";
 	return `front:${key.type}:${key.value}:${key.wildColor ?? ""}:${key.artVersion ?? ""}${skin}${tone}`;
 }
 
@@ -452,7 +457,7 @@ function bakeSlot(slot: AllocatedSlot): boolean {
 
 		// Layer 2: Value (tinted unless unpainted jolly)
 		const tintType = key.wildColor ?? key.type;
-		const tintColorHex = cardColorFor(tintType, slot.scheme);
+		const tintColorHex = cardColor(tintType);
 		const tintMode = faceTintMode(key);
 		const paintedJolly = key.value === "jolly" && key.wildColor !== undefined;
 		const shouldTint = key.value !== "jolly" || paintedJolly;
@@ -483,14 +488,14 @@ function bakeSlot(slot: AllocatedSlot): boolean {
  * Bakes synchronously if art is loaded, or allocates slot and defers baking.
  */
 export function getFaceTexture(key: CardFaceKey): AtlasEntry {
-	const scheme = storeTheme.scheme;
-	const hash = faceKeyHash(key, scheme);
+	const palette = currentCardPaletteKey();
+	const hash = faceKeyHash(key, palette);
 	const existing = cache.get(hash);
 	if (existing) {
 		return existing;
 	}
 
-	const { entry, slot } = allocateSlot(hash, key, undefined, scheme);
+	const { entry, slot } = allocateSlot(hash, key, undefined, palette);
 
 	if (canBakeKey(key)) {
 		if (bakeSlot(slot)) {
@@ -507,7 +512,7 @@ function allocateSlot(
 	hash: string,
 	key: CardFaceKey,
 	layer?: FaceLayer,
-	scheme: ColorScheme = "dark"
+	palette: CardPaletteKey = "dark"
 ): { entry: AtlasEntry; slot: AllocatedSlot } {
 	const slotIndex = allocatedSlots.length;
 	const pageIndex = Math.floor(slotIndex / TILES_PER_PAGE);
@@ -539,7 +544,7 @@ function allocateSlot(
 		drawY,
 		baked: false,
 		layer,
-		scheme
+		palette
 	};
 	allocatedSlots.push(slot);
 
@@ -592,8 +597,8 @@ function persistSlot(slot: AllocatedSlot): void {
 		return;
 	}
 	const meta: PersistedFaceMeta = slot.layer
-		? { key: slot.key, layer: slot.layer, tintRule: LAYER_TINT_RULE, scheme: slot.scheme }
-		: { key: slot.key, layer: slot.layer, scheme: slot.scheme };
+		? { key: slot.key, layer: slot.layer, tintRule: LAYER_TINT_RULE, palette: slot.palette }
+		: { key: slot.key, layer: slot.layer, palette: slot.palette };
 	getFaceStore()
 		.put({ hash: slot.hash, width: CARD_PX_WIDTH, height: CARD_PX_HEIGHT, data, meta })
 		.catch(() => {
@@ -634,7 +639,12 @@ export function hydrateAtlasFaces(): Promise<void> {
 				continue;
 			}
 			if (cache.has(row.hash)) continue;
-			const { slot } = allocateSlot(row.hash, meta.key, meta.layer, meta.scheme ?? "dark");
+			const { slot } = allocateSlot(
+				row.hash,
+				meta.key,
+				meta.layer,
+				meta.palette ?? meta.scheme ?? "dark"
+			);
 			if (paintSlot(slot, row)) painted++;
 		}
 		if (painted > 0) ATLAS_PAGE_VERSION.value++;
@@ -707,12 +717,12 @@ function bakeLayerSlot(slot: AllocatedSlot, layer: FaceLayer): boolean {
  * layers individually and stacks them around the art plane.
  */
 export function getLayerTexture(layer: FaceLayer, key: CardFaceKey): AtlasEntry {
-	const scheme = storeTheme.scheme;
-	const hash = `${faceKeyHash(key, scheme)}:${layer}`;
+	const palette = currentCardPaletteKey();
+	const hash = `${faceKeyHash(key, palette)}:${layer}`;
 	const existing = cache.get(hash);
 	if (existing) return existing;
 
-	const { entry, slot } = allocateSlot(hash, key, layer, scheme);
+	const { entry, slot } = allocateSlot(hash, key, layer, palette);
 
 	if (canBakeLayer(key, layer)) {
 		if (bakeLayerSlot(slot, layer)) {

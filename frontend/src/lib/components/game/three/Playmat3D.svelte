@@ -17,7 +17,7 @@
 	import { storeGame } from "$stores/game.svelte";
 	import { storeMatchIntro } from "$stores/matchIntro.svelte";
 	import { useCosmeticView } from "$lib/cosmetics/cosmeticView.svelte";
-	import { CARD_COLOR_MAP } from "$lib/palette";
+	import { cardColor } from "$stores/theme.svelte";
 	import { loadTexture } from "./textures";
 	import playmatFeltVertexSource from "$lib/shaders/playmatFelt.vert.glsl?raw";
 	import { buildFeltFragmentShader } from "./ripple/feltShader";
@@ -57,7 +57,13 @@
 
 	// The game's four colours, from the one module that defines them —
 	// three.js needs real values, not the var() references the DOM side uses.
-	const TINTS: Record<string, string> = { ...CARD_COLOR_MAP };
+	// Derived, so the colour-blind option re-tints the felt live.
+	let tints: Record<string, string> = $derived({
+		red: cardColor("red"),
+		green: cardColor("green"),
+		blue: cardColor("blue"),
+		yellow: cardColor("yellow")
+	});
 
 	// Both playmat.png and mobile_playmat.png are upscaled pixel art, not
 	// native-resolution textures: a roundtrip downscale/upscale error probe
@@ -140,7 +146,7 @@
 		wasForcedPurple = false;
 		const type = storeGame.state?.active_type;
 		if (!type || type === "white") return;
-		const color = TINTS[type] ?? MAT_INITIAL_COLOR;
+		const color = tints[type] ?? MAT_INITIAL_COLOR;
 		if (releasing) {
 			if (!storeMatRipple.active && !storeMatRipple.pending) {
 				const aspect = mat.size[1] / mat.size[0];

@@ -36,6 +36,8 @@
 	"settings_graphics_autoscroll_description": "포인터나 커서가 가장자리에 가까워지면 손패를 자동으로 스크롤합니다.",
 	"settings_graphics_mat_ripple": "플레이매트 물결",
 	"settings_graphics_mat_ripple_description": "색상 변화가 픽셀 파도처럼 매트 위를 흐릅니다.",
+	"settings_graphics_colour_blind_cards": "색약 친화적 카드",
+	"settings_graphics_colour_blind_cards_description": "어두운 모드에서도 네 가지 무늬를 고대비 색상으로 표시합니다.",
 	"settings_graphics_ambient_dust": "주변 먼지",
 	"settings_graphics_ambient_dust_description": "작은 먼지 입자가 테이블 주위를 떠다닙니다.",
 	"home_quick_play": "빠른 시작",

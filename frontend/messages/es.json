@@ -36,6 +36,8 @@
 	"settings_graphics_autoscroll_description": "Desplaza automáticamente las cartas de la mano cuando el puntero o el cursor se acerca a los bordes.",
 	"settings_graphics_mat_ripple": "Ondulación del tapete",
 	"settings_graphics_mat_ripple_description": "Los cambios de color recorren el tapete en una onda de píxeles.",
+	"settings_graphics_colour_blind_cards": "Cartas para daltonismo",
+	"settings_graphics_colour_blind_cards_description": "Dibuja los cuatro palos con la paleta de alto contraste también en el modo oscuro.",
 	"settings_graphics_ambient_dust": "Polvo ambiental",
 	"settings_graphics_ambient_dust_description": "Pequeñas motas de polvo flotan alrededor de la mesa.",
 	"home_quick_play": "Partida rápida",

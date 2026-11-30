@@ -36,6 +36,8 @@
 	"settings_graphics_autoscroll_description": "Scrollt die Handkarten automatisch, wenn sich Zeiger oder Cursor einem Rand nähern.",
 	"settings_graphics_mat_ripple": "Spielmatten-Welle",
 	"settings_graphics_mat_ripple_description": "Farbänderungen wandern als Pixelwelle über die Matte.",
+	"settings_graphics_colour_blind_cards": "Farbenblind-freundliche Karten",
+	"settings_graphics_colour_blind_cards_description": "Zeichnet die vier Farben auch im dunklen Modus in der kontrastreichen Palette.",
 	"settings_graphics_ambient_dust": "Umgebungsstaub",
 	"settings_graphics_ambient_dust_description": "Kleine Staubpartikel treiben über den Tisch.",
 	"home_quick_play": "Schnellspiel",

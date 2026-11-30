@@ -12,6 +12,8 @@ import {
 	type ColorScheme,
 	type SceneTheme
 } from "$lib/theme";
+import { cardColorFor, cardPaletteKey, type CardPaletteKey } from "$lib/palette";
+import { storeRenderSettings } from "$stores/renderSettings.svelte";
 
 function mediaMatches(query: string): boolean {
 	return typeof window !== "undefined" && window.matchMedia(query).matches;
@@ -33,3 +35,17 @@ class StoreTheme {
 }
 
 export const storeTheme = new StoreTheme();
+
+/**
+ * The fill of one card token on the running scheme and palette option. Every
+ * card surface — hand, table, piles, previews, the face atlas — reads this, so
+ * one place decides what "red" means.
+ */
+export function cardColor(token: string | undefined): string {
+	return cardColorFor(token, storeTheme.scheme, storeRenderSettings.colourBlindCards);
+}
+
+/** The face-atlas slot key for the running scheme and palette option. */
+export function currentCardPaletteKey(): CardPaletteKey {
+	return cardPaletteKey(storeTheme.scheme, storeRenderSettings.colourBlindCards);
+}

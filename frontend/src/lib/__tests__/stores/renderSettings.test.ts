@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { RenderSettings, SETTINGS_STORAGE_KEY } from "$stores/renderSettings.svelte";
+import {
+	CARD_PALETTE_ATTRIBUTE,
+	RenderSettings,
+	SETTINGS_STORAGE_KEY
+} from "$stores/renderSettings.svelte";
 import { storeWebglCapability } from "$stores/webglCapability.svelte";
 import { storeAnimation } from "$stores/animation.svelte";
 import { storePresentation } from "$stores/presentation.svelte";
@@ -21,6 +25,7 @@ describe("RenderSettings store", () => {
 		expect(store.particles).toBe(true);
 		expect(store.cameraImpulses).toBe(true);
 		expect(store.screenEffects).toBe(true);
+		expect(store.colourBlindCards).toBe(false);
 	});
 
 	it("persists updates to localStorage via property assignments", () => {
@@ -49,6 +54,7 @@ describe("RenderSettings store", () => {
 		store.setParticles(false);
 		store.setCameraImpulses(false);
 		store.setScreenEffects(false);
+		store.setColourBlindCards(true);
 
 		const persisted = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY)!);
 		expect(persisted).toEqual({
@@ -61,7 +67,8 @@ describe("RenderSettings store", () => {
 			ambientDust: true,
 			particles: false,
 			cameraImpulses: false,
-			screenEffects: false
+			screenEffects: false,
+			colourBlindCards: true
 		});
 	});
 
@@ -164,6 +171,58 @@ describe("RenderSettings store", () => {
 		const reloaded = new RenderSettings();
 		expect(reloaded.screenEffects).toBe(false);
 		expect(reloaded.screenEffectsActive).toBe(false);
+	});
+});
+
+describe("RenderSettings colour-blind cards", () => {
+	beforeEach(() => {
+		localStorage.clear();
+		document.documentElement.removeAttribute(CARD_PALETTE_ATTRIBUTE);
+	});
+
+	afterEach(() => {
+		document.documentElement.removeAttribute(CARD_PALETTE_ATTRIBUTE);
+	});
+
+	it("defaults off, so dark mode keeps the shipped suits", () => {
+		const store = new RenderSettings();
+		expect(store.colourBlindCards).toBe(false);
+		expect(document.documentElement.hasAttribute(CARD_PALETTE_ATTRIBUTE)).toBe(false);
+	});
+
+	it("persists the choice and restores it on the next load", () => {
+		const store = new RenderSettings();
+		store.setColourBlindCards(true);
+		expect(localStorage.getItem(SETTINGS_STORAGE_KEY)).toContain('"colourBlindCards":true');
+
+		const reloaded = new RenderSettings();
+		expect(reloaded.colourBlindCards).toBe(true);
+	});
+
+	it("marks the html element for the DOM card tokens while on", () => {
+		const store = new RenderSettings();
+		store.colourBlindCards = true;
+		expect(document.documentElement.getAttribute(CARD_PALETTE_ATTRIBUTE)).toBe("friendly");
+	});
+
+	it("clears the marker when turned off again", () => {
+		const store = new RenderSettings();
+		store.colourBlindCards = true;
+		store.colourBlindCards = false;
+		expect(document.documentElement.hasAttribute(CARD_PALETTE_ATTRIBUTE)).toBe(false);
+	});
+
+	it("applies the stored choice to the html element on load", () => {
+		localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ colourBlindCards: true }));
+		const store = new RenderSettings();
+		expect(store.colourBlindCards).toBe(true);
+		expect(document.documentElement.getAttribute(CARD_PALETTE_ATTRIBUTE)).toBe("friendly");
+	});
+
+	it("ignores a non-boolean stored value", () => {
+		localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ colourBlindCards: "yes" }));
+		const store = new RenderSettings();
+		expect(store.colourBlindCards).toBe(false);
 	});
 });
 

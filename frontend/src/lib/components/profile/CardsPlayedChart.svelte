@@ -16,7 +16,8 @@
 		type CardsPlayedGroupId,
 		type CardsPlayedRow
 	} from "$components/profile/profileModel";
-	import { CARD_PALETTE, type CardColorName } from "$lib/palette";
+	import { CARD_PALETTE } from "$lib/palette";
+	import { cardColor } from "$stores/theme.svelte";
 
 	type CardsPlayedChartProps = { groups: CardsPlayedGroup[] };
 
@@ -101,7 +102,7 @@
 
 	/** Color bars use the card color they describe; other bars use the accent. */
 	function barColor(key: string): string {
-		if (key in CARD_PALETTE) return CARD_PALETTE[key as CardColorName].base;
+		if (key in CARD_PALETTE) return cardColor(key);
 		return "var(--accent)";
 	}
 

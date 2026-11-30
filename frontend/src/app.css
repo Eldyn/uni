@@ -405,10 +405,30 @@
 		--table-chip: #bfbbae;
 		--table-text: #17131f;
 
+		/* INFO: the suit fills in the light scheme, the same four hexes the
+		   colour-blind option forces in dark. Low-value fills on warm paper. */
+		--redCard: #ca4a49;
+		--greenCard: #79bd4c;
+		--blueCard: #1790df;
+		--yellowCard: #f6d55e;
+
 		/* INFO: still a dark shadow, only softer so it does not smudge dark
 		   text. */
 		--pixel-shadow: rgba(26, 26, 26, 0.55);
 	}
+}
+
+/*
+ * The colour-blind friendly option (Settings, client-side only). It sets the
+ * same four fills in either scheme, so the suits never change hue when the page
+ * flips. No symbols are drawn on the faces yet: that needs a slot in the face
+ * art, so this palette alone carries the distinction.
+ */
+:root[data-card-palette="friendly"] {
+	--redCard: #ca4a49;
+	--greenCard: #79bd4c;
+	--blueCard: #1790df;
+	--yellowCard: #f6d55e;
 }
 
 /*
