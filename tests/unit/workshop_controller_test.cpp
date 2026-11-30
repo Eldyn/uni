@@ -439,6 +439,48 @@ HttpReply MakePublic(const TestUser& owner, const std::string& mod_id) {
                      json{{"visibility", "public"}}.dump());
 }
 
+
+const std::string kScriptAuth =
+    "-H 'Authorization: Bearer review-token' "
+    "-H 'Content-Type: application/json'";
+
+/** A script-route call: the review token and a JSON body, no session. */
+HttpReply ScriptPost(const std::string& path, const json& body) {
+    return BarePost(path, body.dump(), kScriptAuth);
+}
+
+/** A new version of an existing mod. */
+HttpReply PutVersion(const TestUser& owner, const std::string& mod_id,
+                     const std::string& version, const std::string& request_id) {
+    const std::string file =
+        TempBodyFile(request_id, BundleBody(mod_id, version));
+    return Curl("PUT", "/workshop/mods/" + mod_id,
+                CookieHeader(owner) + "-H 'X-Request-Id: " + request_id +
+                    "' --data-binary @" + file);
+}
+
+HttpReply SetVisibilityTo(const TestUser& owner, const std::string& mod_id,
+                          const std::string& visibility) {
+    return SmallPost(owner, "/workshop/mods/" + mod_id + "/visibility",
+                     json{{"visibility", visibility}}.dump());
+}
+
+HttpReply Approve(const TestUser& operator_user, const std::string& mod_id) {
+    return Curl("POST", "/workshop/moderation/items/" + mod_id + "/approve",
+                CookieHeader(operator_user));
+}
+
+/** True when the review queue the operator reads lists `mod_id`. */
+bool QueueHas(const TestUser& operator_user, const std::string& mod_id) {
+    const HttpReply queue =
+        Curl("GET", "/workshop/moderation/queue", CookieHeader(operator_user));
+    REQUIRE(queue.status == 200);
+    for (const json& item : json::parse(queue.body)["items"]) {
+        if (item["mod_id"] == mod_id) return true;
+    }
+    return false;
+}
+
 /** Stage `local_ids` from `server` and answer the cached total. */
 std::uintmax_t StageMods(WorkshopTestServer& server,
                          const std::string& username,
@@ -592,7 +634,7 @@ TEST_CASE("workshop: public needs review, then other users can read") {
 
     const HttpReply blocked = BarePost(
         "/internal/mods/author:public/review",
-        json{{"status", "blocked"}}.dump(),
+        json{{"status", "blocked"}, {"reason", "test block"}}.dump(),
         "-H 'Authorization: Bearer review-token' "
         "-H 'Content-Type: application/json'");
     REQUIRE(blocked.status == 200);
@@ -870,7 +912,8 @@ TEST_CASE("workshop: a review decides whether the copy counts") {
 
     const std::uint64_t before = server.source->Generation();
     const HttpReply blocked = SmallPost(
-        owner, "/internal/mods/author:rev/review", R"({"status":"blocked"})",
+        owner, "/internal/mods/author:rev/review",
+        R"({"status":"blocked","reason":"test block"})",
         " -H 'Authorization: Bearer review-token'");
     REQUIRE(blocked.status == 200);
     // INFO: the copy is retired only after the registry change is visible.
@@ -882,7 +925,8 @@ TEST_CASE("workshop: a review decides whether the copy counts") {
     // INFO: publishing it again names the copy that is still on disk. A blocked
     //       item goes back to draft first, so approve is the only publish step.
     const HttpReply reopened = SmallPost(
-        owner, "/internal/mods/author:rev/review", R"({"status":"draft"})",
+        owner, "/internal/mods/author:rev/review",
+        R"({"status":"draft","reason":"test reopen"})",
         " -H 'Authorization: Bearer review-token'");
     REQUIRE(reopened.status == 200);
     const HttpReply restored = SmallPost(
@@ -916,12 +960,20 @@ TEST_CASE("workshop: a rollback counts the version it points at") {
 
     const std::uint64_t before = server.source->Generation();
     const HttpReply rolled = SmallPost(
-        owner, "/internal/mods/author:roll/rollback", R"({"version":"1.0.0"})",
+        owner, "/internal/mods/author:roll/rollback",
+        R"({"version":"1.0.0","reason":"test rollback"})",
         " -H 'Authorization: Bearer review-token'");
     REQUIRE(rolled.status == 200);
     CHECK(server.stale_retire == 0);
     CHECK(server.retire_generation > before);
     CHECK(server.source->StagedCopyBytes("roll", "1.1.0", second_hash) == 0);
+    // INFO: a rollback serves other bytes, so the item waits in review; the
+    //       approve path publishes it and names the older copy again.
+    CHECK(StatusOf(id) == "draft");
+    REQUIRE(SmallPost(owner, "/internal/mods/author:roll/review",
+                      R"({"status":"published"})",
+                      " -H 'Authorization: Bearer review-token'")
+                .status == 200);
     // INFO: v1 still sits on disk, so the rollback counts it again.
     CHECK(server.source->CurrentBytes() == first);
     CHECK(FreshWalk(server.root / "staging", server.root / "fresh") == first);
@@ -1247,7 +1299,8 @@ TEST_CASE("workshop: a new version replaces art and a rollback restores it") {
     CHECK(current.body == second);
 
     const HttpReply rolled = SmallPost(
-        owner, "/internal/mods/author:version/rollback", R"({"version":"1.0.0"})",
+        owner, "/internal/mods/author:version/rollback",
+        R"({"version":"1.0.0","reason":"test rollback"})",
         " -H 'Authorization: Bearer review-token'");
     REQUIRE(rolled.status == 200);
     const HttpReply restored = Curl("GET", first_url, CookieHeader(owner));
@@ -1540,4 +1593,274 @@ TEST_CASE("workshop moderation: a failed audit write rolls back the status chang
     REQUIRE(Curl("POST", approve, CookieHeader(moderator)).status == 200);
     CHECK(StatusOf("author:atomic") == "published");
     CHECK(AuditCount("author:atomic") == 1);
+}
+
+TEST_CASE("workshop moderation: a private round trip does not skip review") {
+    EnsureTestEnv();
+    const TestUser moderator = RegisterUser("modtripop");
+    WorkshopTestServer server("modtrip", true, 0, false,
+                              std::to_string(UserIdOf(moderator)));
+    const TestUser owner = RegisterUser("modtripowner");
+    const TestUser player = RegisterUser("modtripplayer");
+
+    // INFO: private and whitelist both keep unreviewed bytes off the queue, so
+    //       both are a route round the review when the status survives them.
+    for (const std::string hidden : {"private", "whitelist"}) {
+        const std::string id = "author:trip" + hidden;
+        REQUIRE(Upload(owner, BundleBody(id, "1.0.0"), "trip-1-" + hidden).status
+                == 201);
+        REQUIRE(MakePublic(owner, id).status == 200);
+        REQUIRE(Approve(moderator, id).status == 200);
+        REQUIRE(Curl("GET", "/workshop/mods/" + id, CookieHeader(player)).status
+                == 200);
+
+        REQUIRE(SetVisibilityTo(owner, id, hidden).status == 200);
+        // INFO: v1 is approved, so it keeps its status while it is hidden.
+        CHECK(StatusOf(id) == "published");
+        REQUIRE(PutVersion(owner, id, "1.1.0", "trip-2-" + hidden).status == 200);
+        CHECK(StatusOf(id) == "draft");
+
+        REQUIRE(SetVisibilityTo(owner, id, "public").status == 200);
+        CHECK(StatusOf(id) == "draft");
+        CHECK(Curl("GET", "/workshop/mods/" + id, CookieHeader(player)).status
+              == 404);
+        CHECK(AuditCount(id) == 1);
+        CHECK(QueueHas(moderator, id));
+
+        REQUIRE(Approve(moderator, id).status == 200);
+        CHECK(StatusOf(id) == "published");
+        CHECK(AuditCount(id) == 2);
+        CHECK(LatestAudit(id)["version"] == "1.1.0");
+    }
+}
+
+TEST_CASE("workshop moderation: every token route write is audited with actor 0") {
+    EnsureTestEnv();
+    const TestUser moderator = RegisterUser("modaliasop");
+    WorkshopTestServer server("modalias", true, 0, false,
+                              std::to_string(UserIdOf(moderator)));
+    const TestUser owner = RegisterUser("modaliasowner");
+    const std::string id = "author:alias";
+    const std::string review = "/internal/mods/" + id + "/review";
+    const std::string rollback = "/internal/mods/" + id + "/rollback";
+    REQUIRE(Upload(owner, BundleBody(id, "1.0.0"), "alias-1").status == 201);
+    const std::string first_hash = RegisteredHash(id);
+    REQUIRE(MakePublic(owner, id).status == 200);
+
+    // INFO: a signed-in operator is not the token: the route stays closed.
+    CHECK(SmallPost(moderator, review, R"({"status":"published"})").status
+          == 401);
+
+    REQUIRE(ScriptPost(review, json{{"status", "published"}}).status == 200);
+    REQUIRE(AuditCount(id) == 1);
+    CHECK(LatestAudit(id)["action"] == "approve");
+    CHECK(LatestAudit(id)["actor_user_id"] == 0);
+
+    // INFO: blocked and draft need a reason, and a refused write leaves the
+    //       status and the audit log alone.
+    CHECK(ScriptPost(review, json{{"status", "blocked"}}).status == 400);
+    CHECK(ScriptPost(review, json{{"status", "blocked"}, {"reason", 7}}).status
+          == 400);
+    CHECK(ScriptPost(review, json{{"status", "rejected"}, {"reason", "x"}}).status
+          == 400);
+    CHECK(StatusOf(id) == "published");
+    CHECK(AuditCount(id) == 1);
+
+    REQUIRE(ScriptPost(review, json{{"status", "blocked"}, {"reason", "abuse"}})
+                .status == 200);
+    CHECK(StatusOf(id) == "blocked");
+    REQUIRE(AuditCount(id) == 2);
+    CHECK(LatestAudit(id)["action"] == "block");
+    CHECK(LatestAudit(id)["reason"] == "abuse");
+    CHECK(LatestAudit(id)["actor_user_id"] == 0);
+
+    CHECK(ScriptPost(review, json{{"status", "draft"}}).status == 400);
+    REQUIRE(ScriptPost(review, json{{"status", "draft"}, {"reason", "cleared"}})
+                .status == 200);
+    CHECK(StatusOf(id) == "draft");
+    REQUIRE(AuditCount(id) == 3);
+    CHECK(LatestAudit(id)["action"] == "revert");
+
+    REQUIRE(ScriptPost(review, json{{"status", "published"}}).status == 200);
+    REQUIRE(PutVersion(owner, id, "1.1.0", "alias-2").status == 200);
+    REQUIRE(RegisteredHash(id) != first_hash);
+    const int audits_before_rollback = AuditCount(id);
+
+    // INFO: a rollback moves the served bytes, so it needs a reason, writes an
+    //       audit row and puts the item back in review.
+    CHECK(ScriptPost(rollback, json{{"version", "1.0.0"}}).status == 400);
+    CHECK(RegisteredHash(id) != first_hash);
+    CHECK(AuditCount(id) == audits_before_rollback);
+    REQUIRE(ScriptPost(rollback,
+                       json{{"version", "1.0.0"}, {"reason", "bad 1.1.0"}})
+                .status == 200);
+    CHECK(RegisteredHash(id) == first_hash);
+    CHECK(StatusOf(id) == "draft");
+    REQUIRE(AuditCount(id) == audits_before_rollback + 1);
+    CHECK(LatestAudit(id)["action"] == "rollback");
+    CHECK(LatestAudit(id)["actor_user_id"] == 0);
+    CHECK(LatestAudit(id)["version"] == "1.0.0");
+}
+
+TEST_CASE("workshop moderation: an operator reads only items that are in review") {
+    EnsureTestEnv();
+    const TestUser moderator = RegisterUser("modscopeop");
+    WorkshopTestServer server("modscope", true, 0, false,
+                              std::to_string(UserIdOf(moderator)));
+    const TestUser owner = RegisterUser("modscopeowner");
+    const std::string capsule = workshop_test::MakePng(160, 90, 21);
+    const std::string id = "author:scope";
+    const std::string item = "/workshop/moderation/items/" + id;
+    const std::string art = "/workshop/mods/" + id + "/art/" + Sha256Hex(capsule);
+    REQUIRE(Upload(owner,
+                   BundleBodyWithArt(id, "1.0.0", "Scope",
+                                     {{"workshop/capsule.png", capsule}}),
+                   "scope-1")
+                .status == 201);
+
+    // INFO: private, then whitelist: neither is reviewable, so both read as
+    //       a missing item, and the art stays closed to the operator.
+    CHECK(Curl("GET", item, CookieHeader(moderator)).status == 404);
+    CHECK(Curl("GET", art, CookieHeader(moderator)).status == 404);
+    REQUIRE(SetVisibilityTo(owner, id, "whitelist").status == 200);
+    CHECK(Curl("GET", item, CookieHeader(moderator)).status == 404);
+    CHECK(Curl("GET", art, CookieHeader(moderator)).status == 404);
+
+    REQUIRE(MakePublic(owner, id).status == 200);
+    CHECK(Curl("GET", item, CookieHeader(moderator)).status == 200);
+    CHECK(Curl("GET", art, CookieHeader(moderator)).status == 200);
+
+    // INFO: a blocked item is closed again, and so is a private one.
+    REQUIRE(ScriptPost("/internal/mods/" + id + "/review",
+                       json{{"status", "blocked"}, {"reason", "abuse"}})
+                .status == 200);
+    CHECK(Curl("GET", item, CookieHeader(moderator)).status == 404);
+    CHECK(Curl("GET", art, CookieHeader(moderator)).status == 404);
+    REQUIRE(ScriptPost("/internal/mods/" + id + "/review",
+                       json{{"status", "draft"}, {"reason", "cleared"}})
+                .status == 200);
+    REQUIRE(SetVisibilityTo(owner, id, "private").status == 200);
+    CHECK(Curl("GET", item, CookieHeader(moderator)).status == 404);
+    CHECK(Curl("GET", art, CookieHeader(moderator)).status == 404);
+    CHECK(Curl("GET", art, CookieHeader(owner)).status == 200);
+}
+
+TEST_CASE("workshop moderation: an operator cannot approve their own item") {
+    EnsureTestEnv();
+    const TestUser first = RegisterUser("modselffirst");
+    const TestUser second = RegisterUser("modselfsecond");
+    WorkshopTestServer server(
+        "modself", true, 0, false,
+        std::to_string(UserIdOf(first)) + "," + std::to_string(UserIdOf(second)));
+    const std::string id = "author:self";
+    REQUIRE(Upload(first, BundleBody(id, "1.0.0"), "self-1").status == 201);
+    REQUIRE(MakePublic(first, id).status == 200);
+
+    CHECK(Approve(first, id).status == 409);
+    CHECK(StatusOf(id) == "draft");
+    CHECK(AuditCount(id) == 0);
+
+    // INFO: another operator may; the owner still reads the item in review.
+    REQUIRE(Approve(second, id).status == 200);
+    CHECK(StatusOf(id) == "published");
+    CHECK(LatestAudit(id)["actor_user_id"] == UserIdOf(second));
+}
+
+TEST_CASE("workshop moderation: a taken-down item is not usable on a whitelist") {
+    EnsureTestEnv();
+    const TestUser moderator = RegisterUser("modwlop");
+    WorkshopTestServer server("modwl", true, 0, false,
+                              std::to_string(UserIdOf(moderator)));
+    const TestUser owner = RegisterUser("modwlowner");
+    const TestUser invited = RegisterUser("modwlinvited");
+    const std::string id = "author:wl";
+    REQUIRE(Upload(owner, BundleBody(id, "1.0.0"), "wl-1").status == 201);
+    REQUIRE(MakePublic(owner, id).status == 200);
+    REQUIRE(Approve(moderator, id).status == 200);
+    REQUIRE(SmallPost(moderator, "/workshop/moderation/items/" + id + "/takedown",
+                      json{{"reason", "stolen art"}}.dump())
+                .status == 200);
+
+    REQUIRE(SmallPost(owner, "/workshop/mods/" + id + "/access",
+                      json{{"user_ids", json::array({UserIdOf(invited)})}}.dump())
+                .status == 200);
+    REQUIRE(SetVisibilityTo(owner, id, "whitelist").status == 200);
+    CHECK(StatusOf(id) == "taken_down");
+    CHECK(Curl("GET", "/workshop/mods/" + id, CookieHeader(invited)).status == 404);
+    CHECK(Curl("GET", "/workshop/mods/" + id, CookieHeader(owner)).status == 200);
+}
+
+TEST_CASE("workshop moderation: an upload does not clear a block") {
+    EnsureTestEnv();
+    const TestUser moderator = RegisterUser("modblockop");
+    WorkshopTestServer server("modblock", true, 0, false,
+                              std::to_string(UserIdOf(moderator)));
+    const TestUser owner = RegisterUser("modblockowner");
+    const std::string id = "author:block";
+    REQUIRE(Upload(owner, BundleBody(id, "1.0.0"), "block-1").status == 201);
+    REQUIRE(MakePublic(owner, id).status == 200);
+    REQUIRE(ScriptPost("/internal/mods/" + id + "/review",
+                       json{{"status", "blocked"}, {"reason", "abuse"}})
+                .status == 200);
+
+    REQUIRE(PutVersion(owner, id, "1.1.0", "block-2").status == 200);
+    CHECK(StatusOf(id) == "blocked");
+    CHECK_FALSE(QueueHas(moderator, id));
+
+    // INFO: the same holds for a block on a private item.
+    REQUIRE(SetVisibilityTo(owner, id, "private").status == 200);
+    REQUIRE(PutVersion(owner, id, "1.2.0", "block-3").status == 200);
+    CHECK(StatusOf(id) == "blocked");
+}
+
+TEST_CASE("workshop moderation: reason and page bounds hold") {
+    EnsureTestEnv();
+    const TestUser moderator = RegisterUser("modboundop");
+    WorkshopTestServer server("modbound", true, 0, false,
+                              std::to_string(UserIdOf(moderator)));
+    const TestUser owner = RegisterUser("modboundowner");
+    const std::string id = "author:bound";
+    REQUIRE(Upload(owner, BundleBody(id, "1.0.0"), "bound-1").status == 201);
+    REQUIRE(MakePublic(owner, id).status == 200);
+    const std::string reject = "/workshop/moderation/items/" + id + "/reject";
+
+    CHECK(SmallPost(moderator, reject,
+                    json{{"reason", std::string(501, 'x')}}.dump())
+              .status == 400);
+    CHECK(SmallPost(moderator, reject, json{{"reason", 12}}.dump()).status == 400);
+    CHECK(StatusOf(id) == "draft");
+    CHECK(AuditCount(id) == 0);
+
+    const std::string queue = "/workshop/moderation/queue";
+    CHECK(Curl("GET", queue + "?page=0", CookieHeader(moderator)).status == 400);
+    CHECK(Curl("GET", queue + "?page_size=0", CookieHeader(moderator)).status
+          == 400);
+    CHECK(Curl("GET", queue + "?page=2147483647", CookieHeader(moderator)).status
+          == 400);
+    CHECK(Curl("GET", queue + "?page=99999999999", CookieHeader(moderator)).status
+          == 400);
+    const HttpReply wide =
+        Curl("GET", queue + "?page_size=1000", CookieHeader(moderator));
+    REQUIRE(wide.status == 200);
+    CHECK(json::parse(wide.body)["page_size"] == 100);
+}
+
+TEST_CASE("workshop moderation: a disabled Workshop is a bare 404 to non-operators") {
+    EnsureTestEnv();
+    const TestUser moderator = RegisterUser("moddisop");
+    WorkshopTestServer server("moddis", false, 0, false,
+                              std::to_string(UserIdOf(moderator)));
+    const TestUser other = RegisterUser("moddisother");
+    const std::string queue = "/workshop/moderation/queue";
+
+    const HttpReply stranger = Curl("GET", queue, CookieHeader(other));
+    CHECK(stranger.status == 404);
+    CHECK(stranger.body.empty());
+    const HttpReply anonymous = Curl("GET", queue);
+    CHECK(anonymous.status == 404);
+    CHECK(anonymous.body.empty());
+    // INFO: an operator may learn that the Workshop is off.
+    const HttpReply operator_reply = Curl("GET", queue, CookieHeader(moderator));
+    CHECK(operator_reply.status == 404);
+    CHECK(operator_reply.body.find("disabled") != std::string::npos);
 }

@@ -41,7 +41,7 @@ constexpr std::string_view kBearerPrefix = "Bearer ";
 constexpr std::size_t kMaxSmallBodyBytes = 8 * 1024;
 constexpr std::size_t kMaxRequestIdBytes = 128;
 constexpr std::size_t kMaxWhitelistEntries = 512;
-constexpr std::size_t kMaxModerationReasonBytes = 500;
+constexpr int kModerationMaxPage = 100000;
 constexpr int kModerationPageSize = 20;
 constexpr int kModerationMaxPageSize = 100;
 constexpr int kListReplySchema = 2;
@@ -251,6 +251,19 @@ json OwnerModerationJson(const ws::ModerationEntry& entry) {
                 {"reason", entry.reason},
                 {"version", entry.version},
                 {"at_s", entry.at_s}};
+}
+
+/**
+ * @brief Whether an operator may read this item without owning it.
+ *
+ * Only an item a review can concern: public or friends, and in a state the
+ * queue or its history can hold. A private or whitelist item, and a blocked
+ * one, stay closed to every operator.
+ */
+bool OperatorMayRead(const ws::WorkshopMod& mod) {
+    if (mod.visibility != "public" && mod.visibility != "friends") return false;
+    return mod.status == "draft" || mod.status == "published" ||
+           mod.status == "rejected" || mod.status == "taken_down";
 }
 
 /** @brief Parse a small JSON object body, or write 400. */
@@ -591,18 +604,29 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
     row.owner_user_id = viewer.user_id;
     row.origin = "workshop";
     row.visibility = existing ? existing->visibility : "private";
-    row.status = existing ? existing->status : "draft";
-    // INFO: public and friends go back to review when their bytes change.
-    if (row.visibility == "public" || row.visibility == "friends") {
-        row.status = "draft";
+    // INFO: new bytes are never `published`, whatever the visibility: a
+    //       private upload that kept the old status went live unreviewed the
+    //       moment the owner made it public. Every upload waits in `draft`.
+    //       A blocked item stays blocked until an operator clears it. A
+    //       rejected or taken-down item keeps that decision until the owner
+    //       resubmits in a visibility that has a review.
+    row.status = "draft";
+    if (existing) {
+        const bool reviewable =
+            row.visibility == "public" || row.visibility == "friends";
+        if (existing->status == "blocked") {
+            row.status = "blocked";
+        } else if (!reviewable && (existing->status == "rejected" ||
+                                   existing->status == "taken_down")) {
+            row.status = existing->status;
+        }
     }
     row.version = bundle->version;
     row.bundle_hash = stored->hash;
     row.bundle_bytes = static_cast<int>(stored->bytes);
     row.storage_key = stored->storage_key;
     row.created_s = existing ? existing->created_s : 0;
-    row.published_s =
-        (row.status == "published" && existing) ? existing->published_s : 0;
+    row.published_s = existing ? existing->published_s : 0;
     row.entitlement_required = existing ? existing->entitlement_required : false;
     row.author_user_id = viewer.user_id;
     row.identity = ws::IdentityFromBundle(*bundle, *art);
@@ -821,8 +845,10 @@ void WorkshopController::HandleArt(AppResponse* res, AppRequest* req) {
     // INFO: the same gate as the detail route, so art never outlives the
     //       visibility of its mod. Only a hash the current row names is served,
     //       and only in its canonical hex form, so no request reaches a path.
-    //       An operator may read the art of an item still in review.
-    const bool moderating = operators_.contains(viewer->user_id);
+    //       An operator may also read the art of a public or friends item that
+    //       is in review or has been, never that of a private one.
+    const bool moderating = operators_.contains(viewer->user_id) && mod &&
+                            OperatorMayRead(*mod);
     if (!mod || !IsArtHash(hash) ||
         (!moderating && !store_.CanUse(scope, mod_id))) {
         NotFound(res);
@@ -904,11 +930,36 @@ void WorkshopController::HandleReview(AppResponse* res, AppRequest* req) {
             return;
         }
         const std::string status = request["status"].get<std::string>();
-        // INFO: a publish goes through the audited approve path, so the token
-        //       route cannot write a status that skips its audit row.
-        auto result = status == "published"
-            ? store_.Moderate(mod_id, 0, ws::kActionApprove, "")
-            : store_.SetStatus(mod_id, status);
+        // INFO: every status the token route writes goes through `Moderate`
+        //       with the system actor, so each one leaves an audit row. A
+        //       publish needs no reason; a draft or blocked write needs one.
+        std::string_view action;
+        if (status == "published") {
+            action = ws::kActionApprove;
+        } else if (status == "blocked") {
+            action = ws::kActionBlock;
+        } else if (status == "draft") {
+            action = ws::kActionRevert;
+        } else {
+            WriteError(res, "400 Bad Request", "status",
+                       "the script route sets published, draft or blocked");
+            return;
+        }
+        std::string reason;
+        if (action != ws::kActionApprove) {
+            if (!request.contains("reason") || !request["reason"].is_string()) {
+                WriteError(res, "400 Bad Request", "reason_required",
+                           "a reason is required");
+                return;
+            }
+            reason = Env::Trim(request["reason"].get<std::string>());
+            if (reason.empty() || reason.size() > ws::kMaxModerationReasonBytes) {
+                WriteError(res, "400 Bad Request", "reason_required",
+                           "a reason of 1 to 500 bytes is required");
+                return;
+            }
+        }
+        auto result = store_.Moderate(mod_id, ws::kSystemActor, action, reason);
         if (!result) {
             const std::string code = result.error().HttpStatus();
             WriteError(res, code.c_str(), "status", result.error().message);
@@ -933,6 +984,17 @@ void WorkshopController::HandleRollback(AppResponse* res, AppRequest* req) {
             return;
         }
         const std::string version = request["version"].get<std::string>();
+        if (!request.contains("reason") || !request["reason"].is_string()) {
+            WriteError(res, "400 Bad Request", "reason_required",
+                       "a reason is required");
+            return;
+        }
+        const std::string reason = Env::Trim(request["reason"].get<std::string>());
+        if (reason.empty() || reason.size() > ws::kMaxModerationReasonBytes) {
+            WriteError(res, "400 Bad Request", "reason_required",
+                       "a reason of 1 to 500 bytes is required");
+            return;
+        }
         const auto before = store_.Get(mod_id);
         // INFO: a rollback names a different bundle, so its art must come from
         //       that bundle. A missing or unreadable one drops the pictures,
@@ -957,7 +1019,8 @@ void WorkshopController::HandleRollback(AppResponse* res, AppRequest* req) {
             }
         }
         auto result = store_.RollbackTo(mod_id, version, art.capsule_hash,
-                                        art.gallery_hashes);
+                                        art.gallery_hashes, ws::kSystemActor,
+                                        reason);
         if (!result) {
             const std::string code = result.error().HttpStatus();
             WriteError(res, code.c_str(), "version", result.error().message);
@@ -983,16 +1046,20 @@ void WorkshopController::HandleRollback(AppResponse* res, AppRequest* req) {
 
 void WorkshopController::HandleModerationQueue(AppResponse* res,
                                                AppRequest* req) {
-    if (!Enabled(res)) return;
+    // INFO: the operator check comes first, so a caller who is no operator
+    //       gets the same bare 404 whether the Workshop is on or off.
     if (!RequireOperator(res, req)) return;
+    if (!Enabled(res)) return;
     const auto page = QueryInt(req, "page", 1);
     const auto page_size = QueryInt(req, "page_size", kModerationPageSize);
-    if (!page || !page_size || *page < 1 || *page_size < 1) {
+    if (!page || !page_size || *page < 1 || *page_size < 1 ||
+        *page > kModerationMaxPage) {
         WriteError(res, "400 Bad Request", "invalid_input",
                    "page and page_size must be positive whole numbers");
         return;
     }
     const int size = std::min(*page_size, kModerationMaxPageSize);
+    // INFO: both factors are capped, so the product fits an int.
     const int offset = (*page - 1) * size;
     json items = json::array();
     for (const ws::WorkshopMod& mod : store_.ListReviewQueue(size, offset)) {
@@ -1007,11 +1074,12 @@ void WorkshopController::HandleModerationQueue(AppResponse* res,
 
 void WorkshopController::HandleModerationPreview(AppResponse* res,
                                                  AppRequest* req) {
-    if (!Enabled(res)) return;
     if (!RequireOperator(res, req)) return;
+    if (!Enabled(res)) return;
     const std::string mod_id(req->getParameter(0));
     const auto mod = store_.Get(mod_id);
-    if (!mod) {
+    // INFO: a private, whitelist or blocked item answers like a missing one.
+    if (!mod || !OperatorMayRead(*mod)) {
         NotFound(res);
         return;
     }
@@ -1030,9 +1098,9 @@ void WorkshopController::HandleModerationPreview(AppResponse* res,
 void WorkshopController::HandleModerationAction(AppResponse* res,
                                                 AppRequest* req,
                                                 std::string_view action) {
-    if (!Enabled(res)) return;
     const std::optional<Viewer> viewer = RequireOperator(res, req);
     if (!viewer) return;
+    if (!Enabled(res)) return;
     const std::string mod_id(req->getParameter(0));
     // INFO: approve reads no body; reject and takedown carry their reason.
     if (action == ws::kActionApprove) {
@@ -1053,7 +1121,7 @@ void WorkshopController::HandleModerationAction(AppResponse* res,
                        "a reason is required");
             return;
         }
-        if (reason.size() > kMaxModerationReasonBytes) {
+        if (reason.size() > ws::kMaxModerationReasonBytes) {
             WriteError(res, "400 Bad Request", "reason_too_long",
                        "the reason is too long");
             return;

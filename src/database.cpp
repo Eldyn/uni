@@ -341,8 +341,11 @@ static constexpr Migration MIGRATIONS[] = {
     )sql" },
     // Migration v21: Workshop moderation audit. One row per operator action,
     // written in the same transaction as the status change. `actor_user_id` is
-    // the operator account (0 for the internal token route); `reason` is the
-    // operator's text and is never bundle content.
+    // the operator account (0 = system, the internal token route; operators
+    // are above 0, so it cannot collide); `reason` is the operator's text and
+    // is never bundle content. Rows are kept forever, never purged, and the
+    // table has no foreign key on purpose: a row outlives a deleted mod or
+    // user, which is what an audit needs.
     { 21, R"sql(
         CREATE TABLE IF NOT EXISTS workshop_audit (
             id            INTEGER PRIMARY KEY AUTOINCREMENT,
