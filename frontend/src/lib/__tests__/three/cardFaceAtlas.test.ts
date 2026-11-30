@@ -136,6 +136,7 @@ describe("cardFaceKeyFor defs-face resolution", () => {
 		expect(hasStandardFaceArt("5")).toBe(true);
 		expect(hasStandardFaceArt("skip")).toBe(true);
 		expect(hasStandardFaceArt("jolly_draw4")).toBe(true);
+		expect(hasStandardFaceArt("bomb")).toBe(true);
 		expect(hasStandardFaceArt("banana")).toBe(false);
 		expect(hasStandardFaceArt(undefined)).toBe(false);
 	});

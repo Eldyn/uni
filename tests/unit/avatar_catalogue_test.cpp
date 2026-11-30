@@ -281,6 +281,7 @@ TEST_CASE("avatar catalogue: card_face skins may map faces to art") {
         const json faces = {{"7", "cards/skins/dusk/7.png"},
                             {"+2", "cards/skins/dusk/plus_two.png"},
                             {"jolly_draw4", "content:" + std::string(64, 'a')},
+                            {"bomb", "cards/skins/dusk/bomb.png"},
                             {"background", "cards/skins/dusk/background.png"}};
         CHECK_NOTHROW(Catalogue::Parse(DocWithCardFaces(faces)));
     }

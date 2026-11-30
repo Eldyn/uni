@@ -54,7 +54,8 @@ describe("CardSkinGallery", () => {
 			"Reverse",
 			"+2",
 			"Wild",
-			"+4"
+			"+4",
+			"Bomb"
 		]);
 		expect(screen.getByRole("radio", { name: "7" }).getAttribute("aria-checked")).toBe("true");
 		expect(screen.getByRole("img", { name: "Test, 7" })).toBeTruthy();
@@ -92,6 +93,27 @@ describe("CardSkinGallery", () => {
 		expect(container.querySelector(".gallery-row")?.getAttribute("data-style")).toBe("cards");
 	});
 
+	it("marks a face the skin has no art for as the standard art", async () => {
+		vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
+			this: HTMLElement
+		) {
+			return this.classList.contains("skin-gallery") ? 300 : 0;
+		});
+		renderGallery(skin("cards/skins/midnight"));
+
+		const bomb = screen.getByRole("radio", { name: "Bomb" });
+		expect(bomb.querySelector(".face-base")).toBeNull();
+		const probe = bomb.querySelector<HTMLImageElement>('img.skin-probe[src*="bomb"]');
+		expect(probe).toBeTruthy();
+
+		await fireEvent.error(probe!);
+
+		expect(bomb.querySelector(".face-base")?.textContent?.trim()).toBe("Standard art");
+
+		await fireEvent.click(bomb);
+		expect(screen.getByRole("img", { name: "Test, Bomb, Standard art" })).toBeTruthy();
+	});
+
 	it("shows the clicked face as the large card", async () => {
 		const { container } = renderGallery(skin("cards/skins/midnight"));
 
@@ -114,9 +136,9 @@ describe("CardSkinGallery", () => {
 		expect(document.activeElement).toBe(eight);
 
 		await fireEvent.keyDown(eight, { key: "End" });
-		expect(screen.getByRole("radio", { name: "+4" }).getAttribute("aria-checked")).toBe("true");
+		expect(screen.getByRole("radio", { name: "Bomb" }).getAttribute("aria-checked")).toBe("true");
 
-		await fireEvent.keyDown(screen.getByRole("radio", { name: "+4" }), { key: "ArrowRight" });
+		await fireEvent.keyDown(screen.getByRole("radio", { name: "Bomb" }), { key: "ArrowRight" });
 		expect(screen.getByRole("radio", { name: "0" }).getAttribute("aria-checked")).toBe("true");
 
 		const tabStops = screen.getAllByRole("radio").filter((face) => face.tabIndex === 0);

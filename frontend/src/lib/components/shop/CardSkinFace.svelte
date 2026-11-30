@@ -5,8 +5,9 @@
      base art. The card is drawn at a whole pixel scale. -->
 <script lang="ts">
 	import TintedSprite from "$components/common/TintedSprite.svelte";
+	import { untrack } from "svelte";
 	import type { ItemAsset } from "$lib/avatar/types";
-	import type { CardValueFace } from "$lib/cards/skinFaces";
+	import { BASE_CARD_FOLDER, type CardValueFace } from "$lib/cards/skinFaces";
 	import { skinFaceUrlCandidates } from "$lib/cards/skinPaths";
 	import { CARD_FACE_PX, type GalleryColour } from "$lib/shop/skinGallery";
 
@@ -14,7 +15,8 @@
 		asset,
 		face,
 		colour,
-		scale
+		scale,
+		onBaseArt
 	}: {
 		/** The skin's asset; null draws the base deck. */
 		asset: ItemAsset | null;
@@ -22,6 +24,8 @@
 		colour: GalleryColour;
 		/** Whole pixels per art pixel. */
 		scale: number;
+		/** Reports whether the value layer falls back to the base deck art. */
+		onBaseArt?: (fromBase: boolean) => void;
 	} = $props();
 
 	const CARD_COLOUR_TOKENS: Record<GalleryColour, string> = {
@@ -58,6 +62,18 @@
 	const borderSrc = $derived(sourceOf("border"));
 	const tintColour = $derived(CARD_COLOUR_TOKENS[colour]);
 	const tinted = $derived(face !== "jolly");
+
+	/** The last candidate of a layer is the base deck art. */
+	const valueFromBase = $derived(
+		asset !== null &&
+			asset.path !== BASE_CARD_FOLDER &&
+			valueSrc === skinFaceUrlCandidates(face, asset).at(-1)
+	);
+
+	$effect(() => {
+		const fromBase = valueFromBase;
+		untrack(() => onBaseArt?.(fromBase));
+	});
 </script>
 
 <div
