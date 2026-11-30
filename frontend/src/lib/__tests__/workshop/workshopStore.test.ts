@@ -293,19 +293,33 @@ describe("StoreWorkshop", () => {
 		});
 	});
 
-	it("posts the whitelist as {user_ids}", async () => {
+	it("posts the whitelist as usernames", async () => {
 		vi.mocked(fetch).mockResolvedValueOnce(
-			jsonResponse({ mod_id: "eldyn:cards", user_ids: [7, 9] })
+			jsonResponse({ mod_id: "eldyn:cards", usernames: ["mia", "sam"] })
 		);
 
-		await store.setWorkshopAccess("eldyn:cards", [7, 9]);
+		await store.setWorkshopAccess("eldyn:cards", ["mia", "sam"]);
 
 		expect(fetch).toHaveBeenCalledWith("/workshop/mods/eldyn%3Acards/access", {
 			method: "POST",
 			credentials: "include",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ user_ids: [7, 9] })
+			body: JSON.stringify({ usernames: ["mia", "sam"] })
 		});
+	});
+
+	it("searches players by name without an id in the reply", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(
+			jsonResponse({ results: [{ username: "sam", display_name: "Sam" }] })
+		);
+
+		const result = await store.lookupWorkshopUsers("sa");
+
+		expect(fetch).toHaveBeenCalledWith("/users/lookup?q=sa&limit=8", {
+			credentials: "include",
+			headers: { "Content-Type": "application/json" }
+		});
+		expect(result).toEqual({ ok: true, data: [{ username: "sam", display_name: "Sam" }] });
 	});
 
 	it("deletes over DELETE and drops the mod from the list", async () => {
