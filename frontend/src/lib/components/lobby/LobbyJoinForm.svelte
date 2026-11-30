@@ -54,7 +54,7 @@
 
 	<button
 		type="submit"
-		class="pixel-bordered px-5 py-3 font-pixel text-lg uppercase text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
+		class="pixel-bordered px-5 py-3 font-pixel text-lg uppercase text-text-on-fill transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
 		disabled={storeLobby.isLoadingJoin}
 	>
 		{storeLobby.isLoadingJoin

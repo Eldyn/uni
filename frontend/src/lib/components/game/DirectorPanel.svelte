@@ -1015,7 +1015,7 @@
 		--pc-border: var(--accent);
 	}
 	.d-btn--primary {
-		color: #fff;
+		color: var(--text-on-fill);
 		--pc-fill: var(--accent);
 		--pc-border: var(--accent);
 	}

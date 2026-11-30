@@ -88,7 +88,7 @@
 		aria-label={m.chat_composer_aria({}, { locale: storeI18n.locale })}
 	/>
 	<button
-		class="pixel-bordered px-3 py-1.5 font-pixel text-xs uppercase text-white [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
+		class="pixel-bordered px-3 py-1.5 font-pixel text-xs uppercase text-text-on-fill [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
 		onclick={send}
 	>
 		{m.chat_composer_send({}, { locale: storeI18n.locale })}

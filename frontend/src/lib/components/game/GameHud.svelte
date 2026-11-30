@@ -207,7 +207,7 @@
 		font-family: var(--pixel);
 		font-weight: bold;
 		font-size: 0.85rem;
-		color: #fff;
+		color: var(--text-on-fill);
 		background: var(--danger);
 		border: none;
 		padding: 6px 12px;
@@ -223,7 +223,7 @@
 	.spectating-badge {
 		padding: 3px 6px;
 		background: var(--accent-violet);
-		color: #fff;
+		color: var(--text-on-fill);
 		font-family: var(--tiny);
 		font-size: 0.62rem;
 		text-transform: uppercase;

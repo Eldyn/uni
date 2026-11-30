@@ -40,7 +40,7 @@
 			? m.chat_tab_party_disabled_tooltip({}, { locale: storeI18n.locale })
 			: undefined}
 		class="flex flex-1 items-center justify-center px-2 py-2 font-pypx text-xs font-extrabold uppercase transition {active
-			? 'bg-accent text-white'
+			? 'bg-accent text-text-on-fill'
 			: disabled
 				? 'text-text/30'
 				: 'text-text hover:text-text-h'}"

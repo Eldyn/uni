@@ -146,6 +146,19 @@ describe("joinInfo", () => {
 		expect(info.label).toBeNull();
 		expect(info.disabled).toBe(true);
 	});
+
+	it("gives a labelled join button a label colour for its fill", () => {
+		const states = [
+			makeBrowse({ status: "open" }),
+			makeBrowse({ status: "full" }),
+			makeBrowse({ status: "in-game", allowBotTakeover: true, bots: 1 })
+		];
+		for (const lobby of states) {
+			const info = joinInfo(lobby, "en");
+			expect(info.label, "the state should render a button").not.toBeNull();
+			expect(info.text, "a labelled button needs a text colour").not.toBe("");
+		}
+	});
 });
 
 describe("filterLobbies", () => {

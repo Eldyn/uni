@@ -23,11 +23,30 @@ export interface GlossaryEntry {
 
 export type GlossaryTagKind = "action" | "flow" | "rule" | "pile";
 
-const GLOSSARY_TAG_PRESETS: Record<GlossaryTagKind, { bg: string; shadowColor: string }> = {
-	action: { bg: "var(--glossary-tag-action)", shadowColor: "var(--glossary-tag-action-shadow)" },
-	flow: { bg: "var(--glossary-tag-flow)", shadowColor: "var(--glossary-tag-flow-shadow)" },
-	rule: { bg: "var(--glossary-tag-rule)", shadowColor: "var(--glossary-tag-rule-shadow)" },
-	pile: { bg: "var(--glossary-tag-pile)", shadowColor: "var(--glossary-tag-pile-shadow)" }
+const GLOSSARY_TAG_PRESETS: Record<
+	GlossaryTagKind,
+	{ bg: string; shadowColor: string; textColor: string }
+> = {
+	action: {
+		bg: "var(--glossary-tag-action)",
+		shadowColor: "var(--glossary-tag-action-shadow)",
+		textColor: "var(--glossary-tag-action-text)"
+	},
+	flow: {
+		bg: "var(--glossary-tag-flow)",
+		shadowColor: "var(--glossary-tag-flow-shadow)",
+		textColor: "var(--glossary-tag-flow-text)"
+	},
+	rule: {
+		bg: "var(--glossary-tag-rule)",
+		shadowColor: "var(--glossary-tag-rule-shadow)",
+		textColor: "var(--glossary-tag-rule-text)"
+	},
+	pile: {
+		bg: "var(--glossary-tag-pile)",
+		shadowColor: "var(--glossary-tag-pile-shadow)",
+		textColor: "var(--glossary-tag-pile-text)"
+	}
 };
 
 /**
@@ -37,7 +56,12 @@ const GLOSSARY_TAG_PRESETS: Record<GlossaryTagKind, { bg: string; shadowColor: s
  */
 export function glossaryTag(kind: GlossaryTagKind, label: string): GlossaryTag {
 	const preset = GLOSSARY_TAG_PRESETS[kind];
-	return { label, bg: preset.bg, shadowColor: preset.shadowColor };
+	return {
+		label,
+		bg: preset.bg,
+		shadowColor: preset.shadowColor,
+		textColor: preset.textColor
+	};
 }
 
 /**

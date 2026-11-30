@@ -147,7 +147,7 @@
 		align-items: center;
 		gap: 8px;
 		padding: 6px 16px;
-		background: rgba(14, 12, 12, 0.9);
+		background: color-mix(in srgb, var(--table) 90%, transparent);
 		border: 2px solid #ffd23f;
 		box-shadow:
 			0 4px 16px rgba(0, 0, 0, 0.7),

@@ -329,7 +329,7 @@
 	}
 
 	.standing-item.is-local {
-		background: #3a1b5c;
+		background: var(--surface-violet);
 		box-shadow: inset 0 0 0 4px var(--accent);
 		color: var(--text-h);
 		font-weight: bold;
@@ -370,7 +370,7 @@
 	}
 
 	.standing-item.is-lost.is-local {
-		background: color-mix(in srgb, var(--danger) 40%, #3a1b5c);
+		background: color-mix(in srgb, var(--danger) 40%, var(--surface-violet));
 	}
 
 	.standing-item .marker {
@@ -387,10 +387,10 @@
 		color: var(--gold);
 	}
 	.rank-silver {
-		color: #d4d4d8;
+		color: var(--rank-silver);
 	}
 	.rank-bronze {
-		color: #cd7f32;
+		color: var(--rank-bronze);
 	}
 
 	.podium {

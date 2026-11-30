@@ -334,7 +334,7 @@
 	}
 
 	.workshop-field-label {
-		color: var(--backdrop-text);
+		color: var(--text);
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
 	}
@@ -379,7 +379,7 @@
 
 	.workshop-hero-subtitle {
 		margin: 0;
-		color: var(--backdrop-text, var(--text));
+		color: var(--text);
 	}
 
 	.workshop-hero-stats {

@@ -240,7 +240,7 @@
 {/snippet}
 
 <div
-	class="lobby-screen relative flex h-full w-full flex-col overflow-hidden bg-cover bg-center"
+	class="lobby-screen relative flex h-full w-full flex-col overflow-hidden bg-bg bg-cover bg-center"
 	style="background-image: url('/assets/bg_full.png'); image-rendering: pixelated;"
 >
 	<div data-testid="lobby-content" class="relative z-1 flex h-full w-full flex-col">
@@ -657,7 +657,7 @@
 		cursor: not-allowed;
 	}
 	.start-button:disabled :global(.start-letters) {
-		color: #888;
+		color: var(--text-muted);
 	}
 	.start-button:disabled :global(.start-letters .char) {
 		animation: none;

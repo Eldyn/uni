@@ -44,7 +44,7 @@
 					class="tooltip-tag-pill"
 					style:background={tag.bg}
 					style:--pill-shadow={tag.shadowColor ?? "rgba(0, 0, 0, 0.4)"}
-					style:color={tag.textColor ?? "#ffffff"}
+					style:color={tag.textColor ?? "var(--text-on-fill)"}
 				>
 					{tag.label}
 				</span>

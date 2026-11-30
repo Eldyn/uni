@@ -42,6 +42,8 @@ export interface JoinInfo {
 	dot: string;
 	label: string | null;
 	bg: string;
+	/** Label colour that reads on `bg`, which differs per state. */
+	text: string;
 	disabled: boolean;
 	title: string;
 }
@@ -82,6 +84,7 @@ export function joinInfo(l: BrowseLobby, locale: Locale): JoinInfo {
 				dot: "bg-orange-400",
 				label: m.browse_join_label({}, { locale }),
 				bg: "bg-orange-500",
+				text: "text-black",
 				disabled: false,
 				title: m.browse_join_title_takeover({}, { locale })
 			};
@@ -89,6 +92,7 @@ export function joinInfo(l: BrowseLobby, locale: Locale): JoinInfo {
 			dot: "bg-red-500",
 			label: null,
 			bg: "",
+			text: "",
 			disabled: true,
 			title: m.browse_join_title_ingame({}, { locale })
 		};
@@ -98,6 +102,7 @@ export function joinInfo(l: BrowseLobby, locale: Locale): JoinInfo {
 			dot: "bg-zinc-500",
 			label: m.browse_full_label({}, { locale }),
 			bg: "bg-surface-2",
+			text: "text-text-h",
 			disabled: true,
 			title: m.browse_join_title_full({}, { locale })
 		};
@@ -106,6 +111,7 @@ export function joinInfo(l: BrowseLobby, locale: Locale): JoinInfo {
 			dot: "bg-orange-400",
 			label: m.browse_join_label({}, { locale }),
 			bg: "bg-orange-500",
+			text: "text-black",
 			disabled: false,
 			title: m.browse_join_title_takeover({}, { locale })
 		};
@@ -113,6 +119,7 @@ export function joinInfo(l: BrowseLobby, locale: Locale): JoinInfo {
 		dot: "bg-green-500",
 		label: m.browse_play_label({}, { locale }),
 		bg: "bg-accent",
+		text: "text-text-on-fill",
 		disabled: false,
 		title: m.browse_join_title_open({}, { locale })
 	};
