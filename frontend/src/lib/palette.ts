@@ -10,6 +10,8 @@
  * CSS side; keep the two in step.
  */
 
+import { sceneTheme, type ColorScheme } from "$lib/theme";
+
 export type CardColorName = "red" | "green" | "blue" | "yellow";
 
 export interface CardColorPair {
@@ -24,11 +26,41 @@ export const CARD_PALETTE: Record<CardColorName, CardColorPair> = {
 	yellow: { base: "#f2cc47", light: "#f6d55e" }
 };
 
-/** Neutral card faces — wilds are white, the deck back is near-black. */
+/** Neutral card faces — wilds are a grey, the deck back is near-black. */
 export const NEUTRAL_CARD_COLORS = {
-	white: "#ffffff",
+	// INFO: never pure #ffffff; a white card body glares on the page.
+	white: "#aaaaaa",
 	black: "#1f1b18"
 } as const;
+
+/**
+ * The four suit fills of the light scheme, and the palette the colour-blind
+ * option forces in dark mode too. One palette, not a per-type hue shift: a
+ * symbol on the face art is the next step and needs art that does not exist
+ * yet (see the CHANGELOG note).
+ */
+export const LIGHT_CARD_COLORS: Record<CardColorName, string> = {
+	red: "#ca4a49",
+	green: "#79bd4c",
+	blue: "#1790df",
+	yellow: "#f6d55e"
+};
+
+/**
+ * Which card palette is drawn, for a face-atlas slot key. Light always draws
+ * the friendly suits; dark draws them only with the option on.
+ */
+export type CardPaletteKey = "dark" | "light" | "dark-friendly";
+
+export function cardPaletteKey(scheme: ColorScheme, colourBlindFriendly = false): CardPaletteKey {
+	if (scheme === "light") return "light";
+	return colourBlindFriendly ? "dark-friendly" : "dark";
+}
+
+/** True when the friendly suit fills apply: the light scheme, or the option. */
+export function usesFriendlySuits(scheme: ColorScheme, colourBlindFriendly = false): boolean {
+	return scheme === "light" || colourBlindFriendly;
+}
 
 /** Card `type` → fill colour, covering the neutral faces too. */
 export const CARD_COLOR_MAP: Record<string, string> = {
@@ -41,6 +73,30 @@ export const CARD_COLOR_MAP: Record<string, string> = {
 };
 
 /**
+ * The fill colour of a card token. The suits take the friendly palette in the
+ * light scheme and, with the option on, in dark mode as well; the neutral body
+ * follows the scheme only. An unknown token gets the generic card body.
+ */
+export function cardColorFor(
+	token: string | undefined,
+	scheme: ColorScheme,
+	colourBlindFriendly = false
+): string {
+	const palette = sceneTheme(scheme);
+	if (
+		usesFriendlySuits(scheme, colourBlindFriendly) &&
+		token !== undefined &&
+		Object.hasOwn(LIGHT_CARD_COLORS, token)
+	) {
+		return LIGHT_CARD_COLORS[token as CardColorName];
+	}
+	// INFO: the generic face is a scheme neutral, never pure white.
+	if (token === "white") return palette.cardWhite;
+	const known = token !== undefined && Object.hasOwn(CARD_COLOR_MAP, token);
+	return known ? CARD_COLOR_MAP[token] : palette.cardWhite;
+}
+
+/**
  * Seat identity colours, cycled by seat index rather than picked per player.
  * Same four colours as the cards, ordered so the first two seats — the local
  * player and the opponent most often opposite them — land on the two that
@@ -50,12 +106,24 @@ export const SEAT_COLOR_ORDER: CardColorName[] = ["blue", "green", "red", "yello
 
 export const PLAYER_COLORS: string[] = SEAT_COLOR_ORDER.map((name) => CARD_PALETTE[name].base);
 
-export const PLAYER_COLORS_LIGHT: string[] = SEAT_COLOR_ORDER.map(
-	(name) => CARD_PALETTE[name].light
-);
+/**
+ * Seat fills for the light table (`--table` light, `#d2cec3`). Red and blue
+ * already clear the 3:1 non-text floor there; green and yellow are taken
+ * darker versions of the same hue. The four still read as one family.
+ */
+export const SEAT_COLORS_LIGHT_TABLE: Record<CardColorName, string> = {
+	red: "#bd3130",
+	green: "#2f7a2b",
+	blue: "#0470dd",
+	yellow: "#8a6f14"
+};
 
-/** Cycles a seat index onto its colour, wrapping past the fourth seat. */
-export function playerColorFor(seatIndex: number): string {
-	if (seatIndex < 0) return PLAYER_COLORS[0];
-	return PLAYER_COLORS[seatIndex % PLAYER_COLORS.length];
+/** Cycles a seat index onto its colour for the running scheme. */
+export function seatColorFor(seatIndex: number, scheme: ColorScheme): string {
+	const fills =
+		scheme === "light"
+			? SEAT_COLOR_ORDER.map((name) => SEAT_COLORS_LIGHT_TABLE[name])
+			: PLAYER_COLORS;
+	const index = seatIndex < 0 ? 0 : seatIndex % fills.length;
+	return fills[index];
 }

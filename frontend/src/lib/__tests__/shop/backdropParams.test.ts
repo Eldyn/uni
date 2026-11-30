@@ -9,7 +9,8 @@ import {
 import {
 	HOME_BACKGROUND_BASE_HEX,
 	HOME_BACKGROUND_HINT_HEX,
-	HOME_BACKGROUND_MID_HEX
+	HOME_BACKGROUND_MID_HEX,
+	hexToRgb01
 } from "$lib/shaders/homePalette";
 import { BACKDROP_FRAGMENT_SOURCE } from "$lib/shop/backdrop.glsl";
 
@@ -81,5 +82,27 @@ describe("backdropUniforms", () => {
 	it("clamps a negative or invalid dim to no shade", () => {
 		expect(backdropUniforms(-1).shade).toBe(0);
 		expect(backdropUniforms(Number.NaN).shade).toBe(0);
+	});
+});
+
+describe("backdropUniforms under the light scheme", () => {
+	it("returns the light palette", () => {
+		const light = backdropUniforms(0, "light");
+		expect(light.base).toEqual(hexToRgb01(0xf4f2ec));
+		expect(light.mid).toEqual(hexToRgb01(0xe9e6dc));
+		// The drawn ink is the faded hint, so copy over a ripple stays readable.
+		expect(light.hint).toEqual(hexToRgb01(0xd6e5ec));
+	});
+
+	it("keeps the dark uniform values equal to the ones before the scheme argument", () => {
+		expect(backdropUniforms(0.2)).toEqual(backdropUniforms(0.2, "dark"));
+		expect(backdropUniforms(0.2, "dark").base).toEqual(hexToRgb01(0x16171d));
+	});
+
+	it("lifts the field so a light page does not sit around a dark void", () => {
+		const dark = backdropUniforms(0, "dark").base;
+		const light = backdropUniforms(0, "light").base;
+		const sum = (rgb: [number, number, number]) => rgb[0] + rgb[1] + rgb[2];
+		expect(sum(light)).toBeGreaterThan(sum(dark) * 5);
 	});
 });

@@ -36,6 +36,8 @@
 	"settings_graphics_autoscroll_description": "Автоматично прокручувати карти в руці, коли вказівник або курсор наближається до країв.",
 	"settings_graphics_mat_ripple": "Хвиля на килимку",
 	"settings_graphics_mat_ripple_description": "Зміни кольору пробігають килимком пікселевою хвилею.",
+	"settings_graphics_colour_blind_cards": "Карти для людей з дальтонізмом",
+	"settings_graphics_colour_blind_cards_description": "Малює чотири масті контрастною палітрою і в темній темі.",
 	"settings_graphics_ambient_dust": "Фонова пилюка",
 	"settings_graphics_ambient_dust_description": "Дрібні порошинки витають навколо столу.",
 	"home_quick_play": "Швидка гра",

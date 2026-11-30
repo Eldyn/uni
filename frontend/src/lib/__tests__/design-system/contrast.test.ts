@@ -178,9 +178,11 @@ describe("theme tokens", () => {
 		}
 	});
 
-	it("leaves the play table dark in both schemes", () => {
-		expect(light.has("table")).toBe(false);
-		expect(light.has("table-text")).toBe(false);
+	it("re-points the play table and its text for the light scheme", () => {
+		for (const name of ["table", "table-chip", "table-text"]) {
+			expect(light.has(name), `--${name} missing from the light override`).toBe(true);
+			expect(light.get(name)).not.toBe(base.get(name));
+		}
 	});
 });
 
@@ -201,9 +203,8 @@ describe("known AA gaps stay above the large-text floor", () => {
 });
 
 /**
- * Light fills a notched `--border` is drawn against. `--table` is pinned dark
- * in both schemes, so the light border must clear it too; the pinned-dark game
- * chrome (table chip, HUD panels) keeps the dark border, tested below.
+ * Light fills a notched `--border` is drawn against. `--table` is a light mat
+ * in this scheme, so the light border must clear it too.
  */
 const lightBorderSurfaces = [
 	"bg",

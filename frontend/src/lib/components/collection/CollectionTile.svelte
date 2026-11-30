@@ -321,7 +321,7 @@
 		padding: 2px calc(0.2rem + 2px);
 		font-size: 0.65rem;
 		line-height: 1;
-		color: var(--whiteCard);
+		color: var(--on-card-fill);
 		--pc-border: var(--pixel-shadow);
 		--pc-fill: var(--redCard);
 	}

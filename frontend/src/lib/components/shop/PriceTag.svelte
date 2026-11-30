@@ -56,6 +56,6 @@
 		white-space: nowrap;
 		--pc-border: var(--pixel-shadow);
 		--pc-fill: var(--redCard);
-		color: var(--whiteCard);
+		color: var(--on-card-fill);
 	}
 </style>

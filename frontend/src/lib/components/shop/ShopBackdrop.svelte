@@ -43,7 +43,8 @@
 		type CardFaceAtlas
 	} from "$lib/shop/cardFaceAtlas";
 	import { BACKDROP_HOLE_URL, backdropHoleState } from "$lib/shop/backdropHole";
-	import { HOME_BACKGROUND_BASE_CSS } from "$lib/shaders/homePalette";
+	import { hexToCss } from "$lib/shaders/homePalette";
+	import { storeTheme } from "$stores/theme.svelte";
 
 	// A full-screen triangle: the vertex shader writes clip space directly, so
 	// the fragment shader can derive uv from gl_FragCoord alone.
@@ -55,6 +56,9 @@ void main() {
 `;
 
 	let { dim = 0 }: { dim?: number } = $props();
+
+	/** The fallback field under the canvas and the whole backdrop without WebGL2. */
+	let baseCss = $derived(hexToCss(storeTheme.palette.homeBase));
 
 	let host: HTMLDivElement | undefined = $state();
 	let ready = $state(false);
@@ -181,7 +185,7 @@ void main() {
 
 	function draw(timeSeconds: number): void {
 		if (!gl || !program || !uniforms || !canvas) return;
-		const palette = backdropUniforms(dim);
+		const palette = backdropUniforms(dim, storeTheme.scheme);
 		const faceCount = faceAtlas?.count || BACKDROP_FACE_DEFAULT_COUNT;
 		const faceUv = faceAtlas?.uvRect ?? BACKDROP_FACE_FULL_UV;
 		const poses = backdropCardPoses(timeSeconds, canvas.width, canvas.height, faceCount);
@@ -406,6 +410,17 @@ void main() {
 		syncLoop();
 	});
 
+	// INFO: a still frame and a stopped loop do not repaint on their own, and
+	// the OS theme can flip with the canvas idle. Only the shader values change:
+	// the pane's own background is a CSS token and follows on its own.
+	let drawnScheme = storeTheme.scheme;
+	$effect(() => {
+		const scheme = storeTheme.scheme;
+		if (scheme === drawnScheme) return;
+		drawnScheme = scheme;
+		if (lastDrawSeconds !== null) draw(lastDrawSeconds);
+	});
+
 	onDestroy(dispose);
 </script>
 
@@ -413,7 +428,7 @@ void main() {
 	class="shop-backdrop"
 	data-webgl={ready}
 	bind:this={host}
-	style:background-color={HOME_BACKGROUND_BASE_CSS}
+	style:background-color={baseCss}
 	aria-hidden="true"
 ></div>
 

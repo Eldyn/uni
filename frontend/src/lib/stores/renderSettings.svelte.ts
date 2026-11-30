@@ -8,6 +8,19 @@ import { storePresentation } from "./presentation.svelte";
 
 export const SETTINGS_STORAGE_KEY = "uni:render:settings";
 
+/** The `html` attribute the DOM card-colour tokens switch on. */
+export const CARD_PALETTE_ATTRIBUTE = "data-card-palette";
+
+/**
+ * Mirrors the option onto `html`, where `app.css` re-points `--redCard` and
+ * friends. The 3D scene reads the store instead; this is the DOM half.
+ */
+function syncCardPaletteAttribute(enabled: boolean): void {
+	if (typeof document === "undefined") return;
+	if (enabled) document.documentElement.setAttribute(CARD_PALETTE_ATTRIBUTE, "friendly");
+	else document.documentElement.removeAttribute(CARD_PALETTE_ATTRIBUTE);
+}
+
 export interface RenderSettingsState {
 	cardRenderMode: "legacy" | "atlas" | "instanced";
 	drawPileThickness: "full" | "capped";
@@ -19,6 +32,7 @@ export interface RenderSettingsState {
 	particles: boolean;
 	cameraImpulses: boolean;
 	screenEffects: boolean;
+	colourBlindCards: boolean;
 }
 
 export class RenderSettings {
@@ -36,6 +50,7 @@ export class RenderSettings {
 	#particles = $state<boolean>(true);
 	#cameraImpulses = $state<boolean>(true);
 	#screenEffects = $state<boolean>(true);
+	#colourBlindCards = $state<boolean>(false);
 
 	constructor() {
 		try {
@@ -77,10 +92,14 @@ export class RenderSettings {
 				if (typeof parsed.screenEffects === "boolean") {
 					this.#screenEffects = parsed.screenEffects;
 				}
+				if (typeof parsed.colourBlindCards === "boolean") {
+					this.#colourBlindCards = parsed.colourBlindCards;
+				}
 			}
 		} catch {
 			// localStorage unavailable or malformed
 		}
+		syncCardPaletteAttribute(this.#colourBlindCards);
 	}
 
 	get cardRenderMode(): "legacy" | "atlas" | "instanced" {
@@ -173,6 +192,16 @@ export class RenderSettings {
 		this.#persist();
 	}
 
+	get colourBlindCards(): boolean {
+		return this.#colourBlindCards;
+	}
+
+	set colourBlindCards(v: boolean) {
+		this.#colourBlindCards = v;
+		syncCardPaletteAttribute(v);
+		this.#persist();
+	}
+
 	/** Combines the saved toggle with the reduced-motion and animation-enabled
 	 *  runtime gates. Reduced motion never mutates `#matRipple` itself. */
 	get matRippleActive(): boolean {
@@ -235,7 +264,8 @@ export class RenderSettings {
 				ambientDust: this.#ambientDust,
 				particles: this.#particles,
 				cameraImpulses: this.#cameraImpulses,
-				screenEffects: this.#screenEffects
+				screenEffects: this.#screenEffects,
+				colourBlindCards: this.#colourBlindCards
 			};
 			localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(data));
 		} catch {
@@ -281,6 +311,10 @@ export class RenderSettings {
 
 	setScreenEffects(v: boolean): void {
 		this.screenEffects = v;
+	}
+
+	setColourBlindCards(v: boolean): void {
+		this.colourBlindCards = v;
 	}
 }
 

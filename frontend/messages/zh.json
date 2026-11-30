@@ -36,6 +36,8 @@
 	"settings_graphics_autoscroll_description": "当指针或光标靠近边缘时，自动滚动手中的卡牌。",
 	"settings_graphics_mat_ripple": "桌垫涟漪",
 	"settings_graphics_mat_ripple_description": "颜色变化以像素波纹的形式扫过桌垫。",
+	"settings_graphics_colour_blind_cards": "色盲友好卡面",
+	"settings_graphics_colour_blind_cards_description": "在深色模式下也使用高对比度配色绘制四种花色。",
 	"settings_graphics_ambient_dust": "环境尘埃",
 	"settings_graphics_ambient_dust_description": "细小的尘埃在桌面周围飘动。",
 	"home_quick_play": "快速游戏",

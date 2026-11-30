@@ -487,7 +487,7 @@
 
 	.type-plate[data-type="cards"],
 	.type-plate[data-type="rules"] {
-		color: var(--whiteCard);
+		color: var(--on-card-fill);
 	}
 
 	.new-flag {
@@ -497,7 +497,7 @@
 
 	.sale-flag {
 		--pc-fill: var(--redCard);
-		color: var(--whiteCard);
+		color: var(--on-card-fill);
 	}
 
 	/* INFO: the chat launcher (ChatDock.svelte: w-12, right-4 plus the right

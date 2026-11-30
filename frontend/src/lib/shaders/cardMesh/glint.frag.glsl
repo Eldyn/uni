@@ -4,7 +4,9 @@
 	const float GLINT_THICKNESS = 0.07;
 	const float GLINT_RELIEF = 6.0;
 	const float GLINT_SHINE = 5.0;
-	const float GLINT_STRENGTH = 0.85;
+	// Scene strength: the dark theme's own value, halved on the light one so
+	// the additive sweep does not bloom against a paper-bright page.
+	uniform float uGlintStrength;
 	const vec3 GLINT_COLOR = vec3(1.0, 0.97, 0.86);
 
 	float glintLumaAt(vec4 rect, vec2 pixel) {
@@ -38,6 +40,6 @@
 		float relief = mix(0.6, 1.25, spec);
 		float lum = mix(0.78, 1.10, hC);
 
-		return GLINT_COLOR * (line * relief * lum * GLINT_STRENGTH);
+		return GLINT_COLOR * (line * relief * lum * uGlintStrength);
 	}
 #endif

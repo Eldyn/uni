@@ -34,7 +34,8 @@
 	import type { TableLook } from "$lib/cosmetics/cosmeticView.svelte";
 	import { isLockedSecret } from "$lib/collection/collectionRows";
 	import { defaultArtUrl, defaultEntryId } from "$lib/collection/defaultEntries";
-	import { HOME_BACKGROUND_BASE_CSS } from "$lib/shaders/homePalette";
+	import { hexToCss } from "$lib/shaders/homePalette";
+	import { storeTheme } from "$stores/theme.svelte";
 	import { collectionNavItems } from "$lib/shop/navItems";
 	import { DEFAULT_CARD_FACE_ASSET } from "$lib/shop/skinGallery";
 	import { rarityLabelColour, rarityLabelKey } from "$lib/shop/rarity";
@@ -450,7 +451,7 @@
 	{/if}
 {/snippet}
 
-<div class="customisation-screen" style:background-color={HOME_BACKGROUND_BASE_CSS}>
+<div class="customisation-screen" style:background-color={hexToCss(storeTheme.palette.homeBase)}>
 	<div class="collection-body" data-section={section}>
 		{#if section === "avatar"}
 			<AvatarSection

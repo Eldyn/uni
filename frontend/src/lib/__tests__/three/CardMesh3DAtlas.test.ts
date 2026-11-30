@@ -23,9 +23,10 @@ describe("CardMesh3DAtlas onBeforeCompile shader", () => {
 
 		patchCardShader(dummyShader);
 
-		// Per-card rects and glint travel in the geometry, not in uniforms.
+		// Per-card rects travel in the geometry, not in uniforms.
 		expect(dummyShader.uniforms.uUvRectFront).toBeUndefined();
-		expect(dummyShader.uniforms.uGlintStrength).toBeUndefined();
+		// The glint strength is one scene-wide uniform (theme), not per card.
+		expect(dummyShader.uniforms.uGlintStrength.value).toBe(0.85);
 
 		// Verify the vertex stage reads the attributes into the varyings
 		expect(dummyShader.vertexShader).toContain("attribute vec4 aUvRectFront;");

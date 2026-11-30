@@ -36,6 +36,8 @@
 	"settings_graphics_autoscroll_description": "Scorre automaticamente le carte in mano quando il puntatore o il cursore si avvicina ai bordi.",
 	"settings_graphics_mat_ripple": "Increspatura del tappetino",
 	"settings_graphics_mat_ripple_description": "I cambi di colore attraversano il tappetino in un'onda di pixel.",
+	"settings_graphics_colour_blind_cards": "Carte per daltonici",
+	"settings_graphics_colour_blind_cards_description": "Disegna i quattro semi con la tavolozza ad alto contrasto anche in modalità scura.",
 	"settings_graphics_ambient_dust": "Polvere ambientale",
 	"settings_graphics_ambient_dust_description": "Piccoli granelli di polvere fluttuano intorno al tavolo.",
 	"home_quick_play": "Gioco rapido",

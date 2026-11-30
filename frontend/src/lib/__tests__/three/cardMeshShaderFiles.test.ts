@@ -41,8 +41,19 @@ describe("CardMesh3D patchCardShader", () => {
 		expect(uniforms.uGlintAspect.value).toBeCloseTo(CARD_WIDTH / CARD_HEIGHT);
 		expect(uniforms.uGlintPixels.value).toEqual([CARD_ART_PX.width, CARD_ART_PX.height]);
 		expect(uniforms.uUvRectFront).toBeUndefined();
-		expect(uniforms.uGlintStrength).toBeUndefined();
 		expect(uniforms.uGlintPhase).toBeUndefined();
+		expect(uniforms.uGlintStrength.value).toBe(0.85);
+	});
+
+	it("halves the glint strength on the light scene", () => {
+		const stub = {
+			uniforms: {},
+			vertexShader: "before\n#include <uv_vertex>\nafter",
+			fragmentShader: "before#include <map_pars_fragment>mid#include <map_fragment>after"
+		} as unknown as WebGLProgramParametersWithUniforms;
+		patchCardShader(stub, "light");
+		const uniforms = stub.uniforms as Record<string, { value: unknown }>;
+		expect(uniforms.uGlintStrength.value).toBe(0.45);
 	});
 
 	it("declares the varyings in the fragment shader instead of per-card uniforms", () => {
@@ -53,7 +64,7 @@ describe("CardMesh3D patchCardShader", () => {
 		expect(fragment).toContain("varying vec4 vUvRectBack;");
 		expect(fragment).toContain("varying vec2 vGlint;");
 		expect(fragment).not.toContain("uniform vec4 uUvRectFront;");
-		expect(fragment).not.toContain("uniform float uGlintStrength;");
+		expect(fragment).toContain("uniform float uGlintStrength;");
 		expect(fragment).not.toContain("uniform float uGlintPhase;");
 		expect(fragment).toContain("uniform float uGlintAspect;");
 	});

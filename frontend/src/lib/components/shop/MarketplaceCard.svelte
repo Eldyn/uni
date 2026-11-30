@@ -419,7 +419,7 @@
 
 	.sale-flag {
 		--pc-fill: var(--redCard);
-		color: var(--whiteCard);
+		color: var(--on-card-fill);
 	}
 
 	.new-flag {
@@ -447,7 +447,7 @@
 
 	.type-plate[data-type="cards"],
 	.type-plate[data-type="rules"] {
-		color: var(--whiteCard);
+		color: var(--on-card-fill);
 	}
 
 	/* INFO: the compact feed column is 140px wide; below 10rem only the type

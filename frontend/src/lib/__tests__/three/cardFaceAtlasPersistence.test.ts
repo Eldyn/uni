@@ -135,7 +135,7 @@ describe("cardFaceAtlas persistence", () => {
 		expect(row?.width).toBe(CARD_W);
 		expect(row?.height).toBe(CARD_H);
 		expect(row?.data.byteLength).toBe(CARD_W * CARD_H * 4);
-		expect(row?.meta).toEqual({ key });
+		expect(row?.meta).toEqual({ key, palette: "dark" });
 	});
 
 	it("persists a fresh bake keyed by the content hash", async () => {
@@ -150,7 +150,7 @@ describe("cardFaceAtlas persistence", () => {
 			expect(hashes).toContain(atlas.faceKeyHash(key));
 		});
 		const row = (await store.entries()).find((r) => r.hash === atlas.faceKeyHash(key));
-		expect(row?.meta).toEqual({ key });
+		expect(row?.meta).toEqual({ key, palette: "dark" });
 		expect(row?.data.byteLength).toBe(CARD_W * CARD_H * 4);
 	});
 

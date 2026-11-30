@@ -147,7 +147,9 @@
 		align-items: center;
 		gap: 8px;
 		padding: 6px 16px;
-		background: color-mix(in srgb, var(--table) 90%, transparent);
+		/* INFO: a fixed dark pill, so the yellow and orange tier text keeps its
+		   contrast on the light table too. */
+		background: rgba(27, 29, 34, 0.9);
 		border: 2px solid #ffd23f;
 		box-shadow:
 			0 4px 16px rgba(0, 0, 0, 0.7),
