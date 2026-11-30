@@ -202,7 +202,7 @@ public:
     std::vector<WorkshopMod> ListReviewQueue(int limit, int offset);
     /** @brief How many rows `ListReviewQueue` covers in total. */
     int CountReviewQueue();
-    /** @brief Owner-only whitelist replacement. */
+    /** @brief Owner-only whitelist replacement, keyed by account id. */
     VoidResult SetAccess(std::string_view mod_id, int owner_user_id,
                          const std::vector<int>& user_ids);
 

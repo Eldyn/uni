@@ -76,6 +76,7 @@ version; each release below corresponds to a `vX.Y.Z` git tag.
 
 ### Changed
 
+- **Workshop whitelist by username** — the owner whitelist write takes `{usernames: [...]}` and answers the same names; an unknown name rejects the whole write with 400 `user_not_found`, and the owner detail reports the whitelist as usernames instead of account ids.
 - **Decks use the full desktop width** — from 1024 px the deck detail shows a facts column beside the mod sections, and the deck editor lays its sections in two columns; the 52 rem editor cap is gone. On phones the browse toolbar stacks. Decks and Workshop show the shell backdrop with no plate over it.
 - **Bomb explosion** — the test Bomb is now a lit 2.5D sphere: `bomb.frag` wraps the bomb sprite on a fake sphere with a barrel lens, rolls it by distance moved and squashes it with speed. It pops in over the thrower, winds up, spins along a real parabola to the target seat and lands lifted on the mat. The impact plays a red screen flash, a hit-stop with a camera punch, a hot glow, a ring shockwave, a spark burst that cools to ember, and throws the target hand outward before it trembles back; the two drawn cards land after.
 - **Card flush** — each card on the 3D board now renders from its own view and re-derives only what changed. A snapshot that repeats itself rebuilds no card, a single moved card updates only itself, and a card's pose is board-local so no per-card board rotation is folded in at render time.
