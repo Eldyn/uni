@@ -11,7 +11,7 @@ TEST_CASE("migrations: user_version advances to latest") {
     auto ver = Database::Get().QueryOne("PRAGMA user_version;", {});
     REQUIRE(ver.has_value());
     REQUIRE(ver->has_value());
-    CHECK(ver.value()->Get<int>("user_version") == 20);
+    CHECK(ver.value()->Get<int>("user_version") == 21);
 }
 
 TEST_CASE("migrations: v13 adds users.avatar_loadout as a nullable text column") {
@@ -68,6 +68,12 @@ TEST_CASE("migrations: expected tables exist") {
     rows = Database::Get().Query(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?;",
         {std::string("password_reset_tokens")});
+    REQUIRE(rows.has_value());
+    CHECK(rows->size() == 1);
+
+    rows = Database::Get().Query(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?;",
+        {std::string("workshop_audit")});
     REQUIRE(rows.has_value());
     CHECK(rows->size() == 1);
 }
@@ -203,7 +209,7 @@ TEST_CASE("database: migration 14 adds the economy tables") {
     auto ver = Database::Get().QueryOne("PRAGMA user_version;", {});
     REQUIRE(ver.has_value());
     REQUIRE(ver->has_value());
-    CHECK(ver.value()->Get<int>("user_version") == 20);
+    CHECK(ver.value()->Get<int>("user_version") == 21);
 
     auto cols = Database::Get().Query("PRAGMA table_info(users);", {});
     REQUIRE(cols.has_value());
@@ -257,7 +263,7 @@ TEST_CASE("database: migration 15 adds the shop tables and ownership index") {
     auto ver = Database::Get().QueryOne("PRAGMA user_version;", {});
     REQUIRE(ver.has_value());
     REQUIRE(ver->has_value());
-    CHECK(ver.value()->Get<int>("user_version") == 20);
+    CHECK(ver.value()->Get<int>("user_version") == 21);
 
     for (const char* table : {"wishlist", "user_cosmetics"}) {
         auto rows = Database::Get().Query(
@@ -291,6 +297,25 @@ TEST_CASE("database: migration 17 adds the workshop upload idempotency table") {
         if (row.Get<std::string>("name") == "request_id") has_request_id = true;
     }
     CHECK(has_request_id);
+}
+
+TEST_CASE("database: migration 21 adds the workshop audit table") {
+    auto applied = Database::Get().RunMigrations();
+    REQUIRE(applied.has_value());
+
+    auto cols = Database::Get().Query("PRAGMA table_info(workshop_audit);", {});
+    REQUIRE(cols.has_value());
+    std::vector<std::string> names;
+    for (const auto& row : *cols) names.push_back(row.Get<std::string>("name"));
+    for (const char* expected :
+         {"id", "at_s", "actor_user_id", "action", "mod_id", "version", "reason"}) {
+        CHECK(std::find(names.begin(), names.end(), expected) != names.end());
+    }
+    auto index = Database::Get().Query(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?;",
+        {std::string("idx_workshop_audit_mod")});
+    REQUIRE(index.has_value());
+    CHECK(index->size() == 1);
 }
 
 TEST_CASE("database: migration 19 drops the user_deck_slots receipt columns") {
@@ -337,7 +362,7 @@ TEST_CASE("database: migration 19 drops the user_deck_slots receipt columns") {
     auto ver = db.QueryOne("PRAGMA user_version;", {});
     REQUIRE(ver.has_value());
     REQUIRE(ver->has_value());
-    CHECK(ver.value()->Get<int>("user_version") == 20);
+    CHECK(ver.value()->Get<int>("user_version") == 21);
 
     auto seeded = db.QueryOne(
         "SELECT author_user_id, gallery_hashes, tags, needs_identity, name "

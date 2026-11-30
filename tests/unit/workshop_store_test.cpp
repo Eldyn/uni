@@ -19,6 +19,7 @@ void Reset() {
     (void)Db().Exec("DELETE FROM workshop_versions;");
     (void)Db().Exec("DELETE FROM workshop_access;");
     (void)Db().Exec("DELETE FROM workshop_entitlements;");
+    (void)Db().Exec("DELETE FROM workshop_audit;");
 }
 
 int InsertUser(const std::string& name) {
@@ -79,11 +80,86 @@ TEST_CASE("workshop store: public requires published status") {
     REQUIRE(store.Upsert(Mod("b:mod", owner, "public", "draft")).has_value());
     CHECK_FALSE(store.CanUse({other, "other_b"}, "b:mod"));
 
-    REQUIRE(store.SetStatus("b:mod", "published").has_value());
+    REQUIRE(store.Moderate("b:mod", 0, workshop::kActionApprove, "").has_value());
     CHECK(store.CanUse({other, "other_b"}, "b:mod"));
 
     REQUIRE(store.SetStatus("b:mod", "blocked").has_value());
     CHECK_FALSE(store.CanUse({other, "other_b"}, "b:mod"));
+}
+
+TEST_CASE("workshop store: the script route cannot publish") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_pub");
+    REQUIRE(store.Upsert(Mod("p:mod", owner, "public", "draft")).has_value());
+    const auto refused = store.SetStatus("p:mod", "published");
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(store.Get("p:mod")->status == "draft");
+}
+
+TEST_CASE("workshop store: a friends draft waits for review") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_fr");
+    const int friend_id = InsertUser("friend_fr");
+    REQUIRE(Db()
+                .Exec("INSERT INTO friends (user_a, user_b, status) VALUES (?, ?, "
+                      "'accepted');",
+                      {"owner_fr", "friend_fr"})
+                .has_value());
+    REQUIRE(store.Upsert(Mod("f:mod", owner, "friends", "draft")).has_value());
+    CHECK_FALSE(store.CanUse({friend_id, "friend_fr"}, "f:mod"));
+    REQUIRE(store.Moderate("f:mod", 0, workshop::kActionApprove, "").has_value());
+    CHECK(store.CanUse({friend_id, "friend_fr"}, "f:mod"));
+}
+
+TEST_CASE("workshop store: the queue lists only reviewable drafts, oldest first") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_q");
+    REQUIRE(store.Upsert(Mod("q:public", owner, "public", "draft")).has_value());
+    REQUIRE(store.Upsert(Mod("q:friends", owner, "friends", "draft")).has_value());
+    REQUIRE(store.Upsert(Mod("q:private", owner, "private", "draft")).has_value());
+    REQUIRE(store.Upsert(Mod("q:live", owner, "public", "published")).has_value());
+
+    const auto queue = store.ListReviewQueue(20, 0);
+    REQUIRE(queue.size() == 2);
+    bool public_row = false;
+    bool friends_row = false;
+    for (const workshop::WorkshopMod& mod : queue) {
+        if (mod.mod_id == "q:public") public_row = true;
+        if (mod.mod_id == "q:friends") friends_row = true;
+        CHECK(mod.mod_id != "q:private");
+        CHECK(mod.mod_id != "q:live");
+    }
+    CHECK(public_row);
+    CHECK(friends_row);
+    CHECK(store.CountReviewQueue() == 2);
+    CHECK(store.ListReviewQueue(1, 1).size() == 1);
+}
+
+TEST_CASE("workshop store: reject and takedown need a reason and are audited") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_m");
+    REQUIRE(store.Upsert(Mod("m:mod", owner, "public", "draft")).has_value());
+
+    CHECK_FALSE(store.Moderate("m:mod", 7, workshop::kActionReject, "  ")
+                    .has_value());
+    REQUIRE(store.Moderate("m:mod", 7, workshop::kActionReject, "bad art")
+                .has_value());
+    CHECK(store.Get("m:mod")->status == "rejected");
+    const auto rejected = store.LatestModeration("m:mod");
+    REQUIRE(rejected.has_value());
+    CHECK(rejected->action == "reject");
+    CHECK(rejected->reason == "bad art");
+    CHECK(rejected->actor_user_id == 7);
+    CHECK(rejected->version == "1.0.0");
+
+    // INFO: a rejected item is not published, so a takedown has nothing to do.
+    CHECK_FALSE(store.Moderate("m:mod", 7, workshop::kActionTakedown, "gone")
+                    .has_value());
+    CHECK(store.Get("m:mod")->status == "rejected");
 }
 
 TEST_CASE("workshop store: whitelist membership") {

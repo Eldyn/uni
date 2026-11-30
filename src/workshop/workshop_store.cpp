@@ -43,6 +43,7 @@ WorkshopMod RowToMod(const DbRow& row) {
     mod.entitlement_required = row.GetOr<int>("entitlement_required", 0) != 0;
     mod.author_user_id = row.GetOr<int>("author_user_id", mod.owner_user_id);
     mod.author_username = row.GetOr<std::string>("author_username", "");
+    mod.version_count = row.GetOr<int>("version_count", 1);
     WorkshopIdentity& identity = mod.identity;
     identity.name = row.GetOr<std::string>("name", "");
     identity.summary = row.GetOr<std::string>("summary", "");
@@ -61,8 +62,11 @@ bool ValidVisibility(std::string_view visibility) {
            visibility == "whitelist" || visibility == "friends";
 }
 
-bool ValidStatus(std::string_view status) {
-    return status == "draft" || status == "published" || status == "blocked";
+std::string_view TrimText(std::string_view text) {
+    const std::size_t first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string_view::npos) return {};
+    const std::size_t last = text.find_last_not_of(" \t\r\n");
+    return text.substr(first, last - first + 1);
 }
 
 }  // namespace
@@ -174,7 +178,7 @@ std::vector<WorkshopMod> WorkshopStore::ListFor(const WorkshopViewer& viewer) {
         "  OR (m.visibility = 'whitelist' AND EXISTS ("
         "      SELECT 1 FROM workshop_access AS a "
         "      WHERE a.mod_id = m.mod_id AND a.user_id = ?)) "
-        "  OR (m.visibility = 'friends' AND EXISTS ("
+        "  OR (m.visibility = 'friends' AND m.status = 'published' AND EXISTS ("
         "      SELECT 1 FROM friends AS f "
         "      JOIN users AS u ON u.id = m.owner_user_id "
         "      WHERE f.status = 'accepted' "
@@ -242,17 +246,121 @@ VoidResult WorkshopStore::SetVisibility(std::string_view mod_id,
 
 VoidResult WorkshopStore::SetStatus(std::string_view mod_id,
                                     std::string_view status) {
-    if (!ValidStatus(status)) {
-        return std::unexpected(Error::InvalidInput("unknown status"));
+    // INFO: the reviewed states are written by Moderate only, so every one of
+    //       them carries an audit row.
+    if (status != "draft" && status != "blocked") {
+        return std::unexpected(Error::InvalidInput(
+            "the script route sets only draft and blocked"));
     }
     const auto mod = Get(mod_id);
     if (!mod) return std::unexpected(Error::NotFound("mod not found"));
-    const int now = NowSeconds();
-    const int published = status == "published" ? now : mod->published_s;
     return db_.Exec(
-        "UPDATE workshop_mods SET status = ?, updated_s = ?, published_s = ? "
-        "WHERE mod_id = ?;",
-        {std::string(status), now, published, std::string(mod_id)});
+        "UPDATE workshop_mods SET status = ?, updated_s = ? WHERE mod_id = ?;",
+        {std::string(status), NowSeconds(), std::string(mod_id)});
+}
+
+VoidResult WorkshopStore::Moderate(std::string_view mod_id, int actor_user_id,
+                                   std::string_view action,
+                                   std::string_view reason) {
+    const bool approve = action == kActionApprove;
+    const bool reject = action == kActionReject;
+    const bool takedown = action == kActionTakedown;
+    if (!approve && !reject && !takedown) {
+        return std::unexpected(Error::InvalidInput("unknown moderation action"));
+    }
+    const std::string note(TrimText(reason));
+    if (!approve && note.empty()) {
+        return std::unexpected(Error::InvalidInput("a reason is required"));
+    }
+    const std::string id(mod_id);
+    const std::string action_name(action);
+    // INFO: the status change and the audit row commit together, so a failed
+    //       audit write leaves the item in its previous state.
+    return db_.RunInTxn([&](Database& db) -> VoidResult {
+        auto row = db.QueryOne(
+            "SELECT visibility, status, version, published_s "
+            "FROM workshop_mods WHERE mod_id = ?;",
+            {id});
+        if (!row) return std::unexpected(row.error());
+        if (!row->has_value()) {
+            return std::unexpected(Error::NotFound("mod not found"));
+        }
+        const DbRow& found = row->value();
+        const std::string visibility = found.Get<std::string>("visibility");
+        const std::string status = found.Get<std::string>("status");
+        const std::string version = found.Get<std::string>("version");
+        const bool reviewable =
+            visibility == "public" || visibility == "friends";
+        std::string next;
+        if (approve || reject) {
+            if (!reviewable || status != "draft") {
+                return std::unexpected(
+                    Error::Conflict("the item is not awaiting review"));
+            }
+            next = approve ? "published" : "rejected";
+        } else {
+            if (status != "published") {
+                return std::unexpected(
+                    Error::Conflict("the item is not published"));
+            }
+            next = "taken_down";
+        }
+        const int now = NowSeconds();
+        const int published_s =
+            approve ? now : found.GetOr<int>("published_s", 0);
+        auto updated = db.Exec(
+            "UPDATE workshop_mods SET status = ?, updated_s = ?, published_s = ? "
+            "WHERE mod_id = ?;",
+            {next, now, published_s, id});
+        if (!updated) return updated;
+        return db.Exec(
+            "INSERT INTO workshop_audit (at_s, actor_user_id, action, mod_id, "
+            "version, reason) VALUES (?, ?, ?, ?, ?, ?);",
+            {now, actor_user_id, action_name, id, version, note});
+    }).get();
+}
+
+std::optional<ModerationEntry> WorkshopStore::LatestModeration(
+    std::string_view mod_id) {
+    auto row = db_.QueryOne(
+        "SELECT at_s, actor_user_id, action, version, reason FROM workshop_audit "
+        "WHERE mod_id = ? ORDER BY id DESC LIMIT 1;",
+        {std::string(mod_id)});
+    if (!row || !row.value()) return std::nullopt;
+    const DbRow& found = row.value().value();
+    ModerationEntry entry;
+    entry.at_s = found.Get<int>("at_s");
+    entry.actor_user_id = found.Get<int>("actor_user_id");
+    entry.action = found.Get<std::string>("action");
+    entry.version = found.Get<std::string>("version");
+    entry.reason = found.Get<std::string>("reason");
+    return entry;
+}
+
+std::vector<WorkshopMod> WorkshopStore::ListReviewQueue(int limit, int offset) {
+    auto rows = db_.Query(
+        "SELECT m.*, u.username AS author_username, "
+        "(SELECT COUNT(*) FROM workshop_versions AS v "
+        " WHERE v.mod_id = m.mod_id) AS version_count "
+        "FROM workshop_mods AS m "
+        "LEFT JOIN users AS u ON u.id = m.author_user_id "
+        "WHERE m.status = 'draft' AND m.visibility IN ('public', 'friends') "
+        "ORDER BY m.created_s ASC, m.mod_id ASC LIMIT ? OFFSET ?;",
+        {limit, offset});
+    std::vector<WorkshopMod> result;
+    if (!rows) return result;
+    result.reserve(rows->size());
+    for (const DbRow& row : *rows) result.push_back(RowToMod(row));
+    return result;
+}
+
+int WorkshopStore::CountReviewQueue() {
+    auto row = db_.QueryOne(
+        "SELECT COUNT(*) AS total FROM workshop_mods "
+        "WHERE status = 'draft' AND visibility IN ('public', 'friends');",
+        {});
+    if (!row || !row.value()) return 0;
+    return row.value()->Get<int>("total");
 }
 
 VoidResult WorkshopStore::SetAccess(std::string_view mod_id, int owner_user_id,
@@ -426,6 +534,8 @@ bool WorkshopStore::CanUse(const WorkshopViewer& viewer,
     } else if (mod->visibility == "whitelist") {
         if (!HasAccess(viewer.user_id, mod_id)) return false;
     } else if (mod->visibility == "friends") {
+        // INFO: friends, like public, needs review before players see it.
+        if (mod->status != "published") return false;
         const auto owner = db_.QueryOne("SELECT username FROM users WHERE id = ?;",
                                         {mod->owner_user_id});
         if (!owner || !owner.value()) return false;

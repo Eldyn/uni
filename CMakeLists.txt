@@ -264,6 +264,7 @@ if(UNI_BUILD_TESTS)
         src/workshop/bundle.cpp
         src/workshop/art.cpp
         src/workshop/identity.cpp
+        src/workshop/moderation.cpp
         src/workshop/object_store.cpp
         src/workshop/workshop_store.cpp
         src/avatar/loadout.cpp

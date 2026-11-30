@@ -5,6 +5,7 @@
 #include <functional>
 #include <list>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -34,6 +35,14 @@ class WorkshopObjectStore;
  * 404 while the token is unset:
  *   POST /internal/mods/:id/review        publish or block
  *   POST /internal/mods/:id/rollback      point back to a stored version
+ *
+ * Moderation routes need a signed-in account whose id is in
+ * `UNI_OPERATOR_USER_IDS`. Every other caller, signed in or not, gets 404:
+ *   GET  /workshop/moderation/queue                 public/friends drafts
+ *   GET  /workshop/moderation/items/:id             preview one item
+ *   POST /workshop/moderation/items/:id/approve     publish it
+ *   POST /workshop/moderation/items/:id/reject      {reason}
+ *   POST /workshop/moderation/items/:id/takedown    {reason}
  *
  * Every route answers 404 while `UNI_WORKSHOP_DIR` or `WORKSHOP_BUNDLE_KEY` is
  * unset, so the feature is inert until it is configured.
@@ -92,6 +101,8 @@ class WorkshopController {
     bool Enabled(AppResponse* res) const;
     std::optional<Viewer> RequireViewer(AppResponse* res, AppRequest* req);
     bool AuthoriseReviewer(AppResponse* res, AppRequest* req);
+    /** @brief The signed-in operator, or 404 when the caller is not one. */
+    std::optional<Viewer> RequireOperator(AppResponse* res, AppRequest* req);
 
     void HandleUpload(AppResponse* res, AppRequest* req, bool update);
     void HandleVisibility(AppResponse* res, AppRequest* req);
@@ -102,6 +113,14 @@ class WorkshopController {
     void HandleDelete(AppResponse* res, AppRequest* req);
     void HandleReview(AppResponse* res, AppRequest* req);
     void HandleRollback(AppResponse* res, AppRequest* req);
+    void HandleModerationQueue(AppResponse* res, AppRequest* req);
+    void HandleModerationPreview(AppResponse* res, AppRequest* req);
+    void HandleModerationAction(AppResponse* res, AppRequest* req,
+                                std::string_view action);
+    /** @brief Run one moderation action and answer its new status. */
+    void ApplyModeration(AppResponse* res, int actor_user_id,
+                         const std::string& mod_id, std::string_view action,
+                         const std::string& reason);
 
     /** @brief Retire a staged copy through the wired budget, when present. */
     void RetireCopy(std::string_view mod_id, std::string_view version,
@@ -136,6 +155,9 @@ class WorkshopController {
     Database& db_;
     workshop::WorkshopStore& store_;
     workshop::WorkshopObjectStore& objects_;
+    // INFO: read once when the controller is built, so a restart is the only
+    //       way to change who may moderate.
+    std::set<int> operators_;
 
     // INFO: art is content-addressed, so an entry never goes stale: a new
     //       version names new hashes. One server-wide LRU holds up to

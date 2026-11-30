@@ -44,7 +44,8 @@ struct WorkshopMod {
     int owner_user_id = 0;
     std::string origin;      // official | workshop
     std::string visibility;  // private | public | whitelist | friends
-    std::string status;      // draft | published | blocked
+    // draft | published | rejected | taken_down | blocked
+    std::string status;
     std::string version;
     std::string bundle_hash;
     int bundle_bytes = 0;
@@ -55,7 +56,22 @@ struct WorkshopMod {
     bool entitlement_required = false;
     int author_user_id = 0;       // the uploading account, never the bundle
     std::string author_username;  // joined on read; empty when the user is gone
+    int version_count = 1;        // stored versions, joined on the queue read
     WorkshopIdentity identity;
+};
+
+/** @brief The moderation actions the store accepts. */
+inline constexpr std::string_view kActionApprove = "approve";
+inline constexpr std::string_view kActionReject = "reject";
+inline constexpr std::string_view kActionTakedown = "takedown";
+
+/** @brief One audit row of an operator or owner action. */
+struct ModerationEntry {
+    std::string action;
+    std::string reason;
+    std::string version;
+    int actor_user_id = 0;
+    int at_s = 0;
 };
 
 struct WorkshopViewer {
@@ -108,8 +124,33 @@ public:
     /** @brief Owner-only visibility change. */
     VoidResult SetVisibility(std::string_view mod_id, int owner_user_id,
                              std::string_view visibility);
-    /** @brief Review-token status change (draft/published/blocked). */
+    /**
+     * @brief Script-only status change: draft or blocked.
+     *
+     * `published`, `rejected` and `taken_down` are reached only through
+     * `Moderate`, so every one of them carries an audit row.
+     */
     VoidResult SetStatus(std::string_view mod_id, std::string_view status);
+    /**
+     * @brief Apply one moderation action and write its audit row.
+     *
+     * `approve` and `reject` need a public or friends item in `draft`;
+     * `takedown` needs a `published` item. `reject` and `takedown` need a
+     * reason. The status change and the audit row share one transaction, so a
+     * failed audit write leaves the status untouched.
+     */
+    VoidResult Moderate(std::string_view mod_id, int actor_user_id,
+                        std::string_view action, std::string_view reason);
+    /** @brief The newest audit row of one mod, or nullopt when it has none. */
+    std::optional<ModerationEntry> LatestModeration(std::string_view mod_id);
+    /**
+     * @brief Public and friends drafts, oldest first, for the review queue.
+     *
+     * A private or whitelist item skips review, so it never appears here.
+     */
+    std::vector<WorkshopMod> ListReviewQueue(int limit, int offset);
+    /** @brief How many rows `ListReviewQueue` covers in total. */
+    int CountReviewQueue();
     /** @brief Owner-only whitelist replacement. */
     VoidResult SetAccess(std::string_view mod_id, int owner_user_id,
                          const std::vector<int>& user_ids);

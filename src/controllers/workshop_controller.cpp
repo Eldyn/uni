@@ -8,6 +8,7 @@
 #include <workshop/art.hpp>
 #include <workshop/bundle.hpp>
 #include <workshop/identity.hpp>
+#include <workshop/moderation.hpp>
 #include <workshop/object_store.hpp>
 
 #include <nlohmann/json.hpp>
@@ -15,6 +16,7 @@
 #include <openssl/crypto.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -39,6 +41,9 @@ constexpr std::string_view kBearerPrefix = "Bearer ";
 constexpr std::size_t kMaxSmallBodyBytes = 8 * 1024;
 constexpr std::size_t kMaxRequestIdBytes = 128;
 constexpr std::size_t kMaxWhitelistEntries = 512;
+constexpr std::size_t kMaxModerationReasonBytes = 500;
+constexpr int kModerationPageSize = 20;
+constexpr int kModerationMaxPageSize = 100;
 constexpr int kListReplySchema = 2;
 constexpr std::size_t kHashHexChars = 64;
 constexpr const char* kArtCacheControl = "private, max-age=31536000, immutable";
@@ -105,6 +110,19 @@ std::int64_t EnvInt(const char* name, std::int64_t fallback) {
     } catch (...) {
         return fallback;
     }
+}
+
+/** @brief One decimal query parameter: `fallback` when absent, nullopt when malformed. */
+std::optional<int> QueryInt(AppRequest* req, std::string_view key, int fallback) {
+    const std::string_view raw = req->getQuery(key);
+    if (raw.empty()) return fallback;
+    int value = 0;
+    const auto [ptr, error] =
+        std::from_chars(raw.data(), raw.data() + raw.size(), value);
+    if (error != std::errc() || ptr != raw.data() + raw.size()) {
+        return std::nullopt;
+    }
+    return value;
 }
 
 /** @brief The art route of one hash. A hash names bytes, never a path. */
@@ -182,6 +200,59 @@ json ModJson(const ws::WorkshopMod& mod, bool owned) {
     return body;
 }
 
+/** @brief One row of the operator review queue. */
+json ModerationQueueJson(const ws::WorkshopMod& mod) {
+    return json{
+        {"mod_id", mod.mod_id},
+        {"name", mod.identity.name.empty() ? mod.mod_id : mod.identity.name},
+        {"author", mod.author_username.empty()
+                       ? json(nullptr)
+                       : json{{"username", mod.author_username}}},
+        {"version", mod.version},
+        {"visibility", mod.visibility},
+        {"status", mod.status},
+        {"bundle_bytes", mod.bundle_bytes},
+        {"created_s", mod.created_s},
+        {"updated_s", mod.updated_s},
+        // INFO: the queue row says whether this is the first upload or an
+        //       update, so the operator can tell them apart at a glance.
+        {"update", mod.version_count > 1}};
+}
+
+/** @brief Everything the operator previews about one item. */
+json ModerationItemJson(const ws::WorkshopMod& mod) {
+    const ws::WorkshopIdentity& identity = mod.identity;
+    json gallery = json::array();
+    for (const std::string& hash : identity.gallery_hashes) {
+        gallery.push_back(ArtUrl(mod.mod_id, hash));
+    }
+    json body = ModerationQueueJson(mod);
+    body["summary"] = identity.summary;
+    body["description_md"] = identity.description_md.empty()
+                                 ? std::string(ws::kNoDescription)
+                                 : identity.description_md;
+    body["credits"] =
+        identity.credits.empty() ? json(nullptr) : json(identity.credits);
+    body["tags"] = identity.tags;
+    body["published_s"] = mod.published_s;
+    body["needs_identity"] = identity.needs_identity;
+    body["art"] = {
+        {"available", !identity.capsule_hash.empty() || !gallery.empty()},
+        {"capsule_url", identity.capsule_hash.empty()
+                            ? json(nullptr)
+                            : json(ArtUrl(mod.mod_id, identity.capsule_hash))},
+        {"gallery_urls", std::move(gallery)}};
+    return body;
+}
+
+/** @brief The newest moderation entry, as the owner of the item reads it. */
+json OwnerModerationJson(const ws::ModerationEntry& entry) {
+    return json{{"action", entry.action},
+                {"reason", entry.reason},
+                {"version", entry.version},
+                {"at_s", entry.at_s}};
+}
+
 /** @brief Parse a small JSON object body, or write 400. */
 void ReadSmallJson(AppResponse* res, AppRequest* req,
                    std::function<void(const json&)> next) {
@@ -202,7 +273,9 @@ void ReadSmallJson(AppResponse* res, AppRequest* req,
 WorkshopController::WorkshopController(HttpRouter& router, Database& db,
                                        workshop::WorkshopStore& store,
                                        workshop::WorkshopObjectStore& objects)
-    : db_(db), store_(store), objects_(objects) {
+    : db_(db), store_(store), objects_(objects),
+      operators_(ws::ParseOperatorUserIds(
+          Env::Get("UNI_OPERATOR_USER_IDS", ""))) {
     router.Post("/workshop/mods", [this](AppResponse* res, AppRequest* req) {
         HandleUpload(res, req, false);
     });
@@ -238,6 +311,26 @@ WorkshopController::WorkshopController(HttpRouter& router, Database& db,
     router.Post("/internal/mods/:id/rollback",
                 [this](AppResponse* res, AppRequest* req) {
         HandleRollback(res, req);
+    });
+    router.Get("/workshop/moderation/queue",
+               [this](AppResponse* res, AppRequest* req) {
+        HandleModerationQueue(res, req);
+    });
+    router.Get("/workshop/moderation/items/:id",
+               [this](AppResponse* res, AppRequest* req) {
+        HandleModerationPreview(res, req);
+    });
+    router.Post("/workshop/moderation/items/:id/approve",
+                [this](AppResponse* res, AppRequest* req) {
+        HandleModerationAction(res, req, ws::kActionApprove);
+    });
+    router.Post("/workshop/moderation/items/:id/reject",
+                [this](AppResponse* res, AppRequest* req) {
+        HandleModerationAction(res, req, ws::kActionReject);
+    });
+    router.Post("/workshop/moderation/items/:id/takedown",
+                [this](AppResponse* res, AppRequest* req) {
+        HandleModerationAction(res, req, ws::kActionTakedown);
     });
 }
 
@@ -296,6 +389,39 @@ bool WorkshopController::AuthoriseReviewer(AppResponse* res, AppRequest* req) {
         return false;
     }
     return true;
+}
+
+std::optional<WorkshopController::Viewer> WorkshopController::RequireOperator(
+    AppResponse* res, AppRequest* req) {
+    // INFO: every refusal is a 404, never a 401 or 403, so the moderation
+    //       surface stays unknown to a caller who may not use it.
+    const std::optional<std::string> token = SessionToken(req);
+    if (!token) {
+        NotFound(res);
+        return std::nullopt;
+    }
+    const auto payload = AuthService::VerifyToken(*token);
+    if (!payload) {
+        NotFound(res);
+        return std::nullopt;
+    }
+    auto row = db_.QueryOne("SELECT id FROM users WHERE username = ?;",
+                            {payload->username});
+    if (!row) {
+        WriteError(res, "500 Internal Server Error", "database",
+                   row.error().message);
+        return std::nullopt;
+    }
+    if (!row->has_value()) {
+        NotFound(res);
+        return std::nullopt;
+    }
+    const int user_id = row->value().Get<int>("id");
+    if (!operators_.contains(user_id)) {
+        NotFound(res);
+        return std::nullopt;
+    }
+    return Viewer{user_id, payload->username};
 }
 
 void WorkshopController::RetireCopy(std::string_view mod_id,
@@ -466,8 +592,10 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
     row.origin = "workshop";
     row.visibility = existing ? existing->visibility : "private";
     row.status = existing ? existing->status : "draft";
-    // INFO: a published mod goes back to review when its bytes change.
-    if (row.visibility == "public") row.status = "draft";
+    // INFO: public and friends go back to review when their bytes change.
+    if (row.visibility == "public" || row.visibility == "friends") {
+        row.status = "draft";
+    }
     row.version = bundle->version;
     row.bundle_hash = stored->hash;
     row.bundle_bytes = static_cast<int>(stored->bytes);
@@ -645,6 +773,11 @@ void WorkshopController::HandleDetail(AppResponse* res, AppRequest* req) {
             }
         }
         body["user_ids"] = std::move(user_ids);
+        // INFO: the reviewer's reason is for the owner alone; no other viewer
+        //       reaches this branch.
+        if (const auto note = store_.LatestModeration(mod_id)) {
+            body["moderation"] = OwnerModerationJson(*note);
+        }
     }
     WriteJson(res, "200 OK", body);
 }
@@ -688,7 +821,10 @@ void WorkshopController::HandleArt(AppResponse* res, AppRequest* req) {
     // INFO: the same gate as the detail route, so art never outlives the
     //       visibility of its mod. Only a hash the current row names is served,
     //       and only in its canonical hex form, so no request reaches a path.
-    if (!mod || !IsArtHash(hash) || !store_.CanUse(scope, mod_id)) {
+    //       An operator may read the art of an item still in review.
+    const bool moderating = operators_.contains(viewer->user_id);
+    if (!mod || !IsArtHash(hash) ||
+        (!moderating && !store_.CanUse(scope, mod_id))) {
         NotFound(res);
         return;
     }
@@ -768,7 +904,11 @@ void WorkshopController::HandleReview(AppResponse* res, AppRequest* req) {
             return;
         }
         const std::string status = request["status"].get<std::string>();
-        auto result = store_.SetStatus(mod_id, status);
+        // INFO: a publish goes through the audited approve path, so the token
+        //       route cannot write a status that skips its audit row.
+        auto result = status == "published"
+            ? store_.Moderate(mod_id, 0, ws::kActionApprove, "")
+            : store_.SetStatus(mod_id, status);
         if (!result) {
             const std::string code = result.error().HttpStatus();
             WriteError(res, code.c_str(), "status", result.error().message);
@@ -839,4 +979,108 @@ void WorkshopController::HandleRollback(AppResponse* res, AppRequest* req) {
         Logger::Info("[Workshop] rolled ", mod_id, " back to ", version);
         WriteJson(res, "200 OK", json{{"mod_id", mod_id}, {"version", version}});
     });
+}
+
+void WorkshopController::HandleModerationQueue(AppResponse* res,
+                                               AppRequest* req) {
+    if (!Enabled(res)) return;
+    if (!RequireOperator(res, req)) return;
+    const auto page = QueryInt(req, "page", 1);
+    const auto page_size = QueryInt(req, "page_size", kModerationPageSize);
+    if (!page || !page_size || *page < 1 || *page_size < 1) {
+        WriteError(res, "400 Bad Request", "invalid_input",
+                   "page and page_size must be positive whole numbers");
+        return;
+    }
+    const int size = std::min(*page_size, kModerationMaxPageSize);
+    const int offset = (*page - 1) * size;
+    json items = json::array();
+    for (const ws::WorkshopMod& mod : store_.ListReviewQueue(size, offset)) {
+        items.push_back(ModerationQueueJson(mod));
+    }
+    // INFO: oldest first, and the total counts every waiting row, not the page.
+    WriteJson(res, "200 OK", json{{"total", store_.CountReviewQueue()},
+                                  {"page", *page},
+                                  {"page_size", size},
+                                  {"items", std::move(items)}});
+}
+
+void WorkshopController::HandleModerationPreview(AppResponse* res,
+                                                 AppRequest* req) {
+    if (!Enabled(res)) return;
+    if (!RequireOperator(res, req)) return;
+    const std::string mod_id(req->getParameter(0));
+    const auto mod = store_.Get(mod_id);
+    if (!mod) {
+        NotFound(res);
+        return;
+    }
+    json body = ModerationItemJson(*mod);
+    json versions = json::array();
+    for (const ws::WorkshopVersion& version : store_.Versions(mod_id)) {
+        versions.push_back(json{{"version", version.version},
+                                {"bundle_hash", version.bundle_hash},
+                                {"bundle_bytes", version.bundle_bytes},
+                                {"created_s", version.created_s}});
+    }
+    body["versions"] = std::move(versions);
+    WriteJson(res, "200 OK", body);
+}
+
+void WorkshopController::HandleModerationAction(AppResponse* res,
+                                                AppRequest* req,
+                                                std::string_view action) {
+    if (!Enabled(res)) return;
+    const std::optional<Viewer> viewer = RequireOperator(res, req);
+    if (!viewer) return;
+    const std::string mod_id(req->getParameter(0));
+    // INFO: approve reads no body; reject and takedown carry their reason.
+    if (action == ws::kActionApprove) {
+        ApplyModeration(res, viewer->user_id, mod_id, action, "");
+        return;
+    }
+    ReadSmallJson(res, req, [this, res, actor = viewer->user_id, mod_id,
+                             action](const json& request) {
+        if (!request.contains("reason") || !request["reason"].is_string()) {
+            WriteError(res, "400 Bad Request", "reason_required",
+                       "a reason is required");
+            return;
+        }
+        const std::string reason =
+            Env::Trim(request["reason"].get<std::string>());
+        if (reason.empty()) {
+            WriteError(res, "400 Bad Request", "reason_required",
+                       "a reason is required");
+            return;
+        }
+        if (reason.size() > kMaxModerationReasonBytes) {
+            WriteError(res, "400 Bad Request", "reason_too_long",
+                       "the reason is too long");
+            return;
+        }
+        ApplyModeration(res, actor, mod_id, action, reason);
+    });
+}
+
+void WorkshopController::ApplyModeration(AppResponse* res, int actor_user_id,
+                                         const std::string& mod_id,
+                                         std::string_view action,
+                                         const std::string& reason) {
+    auto result = store_.Moderate(mod_id, actor_user_id, action, reason);
+    if (!result) {
+        const std::string status = result.error().HttpStatus();
+        WriteError(res, status.c_str(), "moderation", result.error().message);
+        return;
+    }
+    // INFO: the row is visible now; approve reclaims the staged copy, and
+    //       reject or takedown retires it.
+    if (on_write) on_write();
+    SyncCopyState(mod_id);
+    const auto saved = store_.Get(mod_id);
+    Logger::Info("[Workshop] moderation ", action, " on ", mod_id, " by user ",
+                 actor_user_id);
+    WriteJson(res, "200 OK", json{{"mod_id", mod_id},
+                                  {"action", action},
+                                  {"status", saved ? saved->status
+                                                   : std::string()}});
 }

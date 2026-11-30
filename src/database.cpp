@@ -339,6 +339,23 @@ static constexpr Migration MIGRATIONS[] = {
         ALTER TABLE workshop_mods ADD COLUMN needs_identity INTEGER NOT NULL DEFAULT 0;
         UPDATE workshop_mods SET author_user_id = owner_user_id;
     )sql" },
+    // Migration v21: Workshop moderation audit. One row per operator action,
+    // written in the same transaction as the status change. `actor_user_id` is
+    // the operator account (0 for the internal token route); `reason` is the
+    // operator's text and is never bundle content.
+    { 21, R"sql(
+        CREATE TABLE IF NOT EXISTS workshop_audit (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            at_s          INTEGER NOT NULL,
+            actor_user_id INTEGER NOT NULL,
+            action        TEXT    NOT NULL,
+            mod_id        TEXT    NOT NULL,
+            version       TEXT    NOT NULL,
+            reason        TEXT    NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_workshop_audit_mod
+            ON workshop_audit(mod_id, at_s);
+    )sql" },
 };
 
 }  // namespace

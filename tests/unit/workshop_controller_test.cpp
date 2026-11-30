@@ -189,6 +189,55 @@ std::string CookieHeader(const TestUser& user) {
     return "-H 'Cookie: " + user.cookies + "' ";
 }
 
+/** The database id of a registered user. */
+int UserIdOf(const TestUser& user) {
+    auto row = Database::Get().QueryOne(
+        "SELECT id FROM users WHERE username = ?;", {user.username});
+    REQUIRE(row.has_value());
+    REQUIRE(row.value().has_value());
+    return row.value()->Get<int>("id");
+}
+
+/** The stored status of one mod row. */
+std::string StatusOf(const std::string& mod_id) {
+    auto row = Database::Get().QueryOne(
+        "SELECT status FROM workshop_mods WHERE mod_id = ?;", {mod_id});
+    REQUIRE(row.has_value());
+    REQUIRE(row.value().has_value());
+    return row.value()->Get<std::string>("status");
+}
+
+/** How many audit rows one mod has. */
+int AuditCount(const std::string& mod_id) {
+    auto row = Database::Get().QueryOne(
+        "SELECT COUNT(*) AS n FROM workshop_audit WHERE mod_id = ?;", {mod_id});
+    REQUIRE(row.has_value());
+    REQUIRE(row.value().has_value());
+    return row.value()->Get<int>("n");
+}
+
+/** The newest audit row of one mod, as JSON. */
+json LatestAudit(const std::string& mod_id) {
+    auto row = Database::Get().QueryOne(
+        "SELECT action, reason, actor_user_id, version FROM workshop_audit "
+        "WHERE mod_id = ? ORDER BY id DESC LIMIT 1;",
+        {mod_id});
+    REQUIRE(row.has_value());
+    REQUIRE(row.value().has_value());
+    const DbRow& found = row.value().value();
+    return json{{"action", found.Get<std::string>("action")},
+                {"reason", found.Get<std::string>("reason")},
+                {"actor_user_id", found.Get<int>("actor_user_id")},
+                {"version", found.Get<std::string>("version")}};
+}
+
+/** Make the secrets the auth helpers need available before a user exists. */
+void EnsureTestEnv() {
+    setenv("JWT_SECRET", "test-jwt-secret", 1);
+    setenv("PASSWORD_PEPPER", "test-password-pepper", 1);
+    REQUIRE(Database::Get().RunMigrations().has_value());
+}
+
 /** The bundle hash the registry holds for `mod_id`. */
 std::string RegisteredHash(const std::string& mod_id) {
     auto row = Database::Get().QueryOne(
@@ -240,7 +289,8 @@ struct WorkshopTestServer {
 
     explicit WorkshopTestServer(const std::string& name, bool enabled = true,
                                 std::uint64_t stage_cap = 0,
-                                bool cached_measure = false)
+                                bool cached_measure = false,
+                                const std::string& operator_ids = "")
         : root(fs::temp_directory_path() / ("uni_workshop_" + name)) {
         fs::remove_all(root);
         fs::create_directories(root);
@@ -249,6 +299,11 @@ struct WorkshopTestServer {
         setenv("WORKSHOP_BUNDLE_KEY", KeyB64().c_str(), 1);
         setenv("UNI_WORKSHOP_QUOTA_MB", "2", 1);
         setenv("UNI_MOD_REVIEW_TOKEN", "review-token", 1);
+        if (operator_ids.empty()) {
+            unsetenv("UNI_OPERATOR_USER_IDS");
+        } else {
+            setenv("UNI_OPERATOR_USER_IDS", operator_ids.c_str(), 1);
+        }
         if (enabled) {
             setenv("UNI_WORKSHOP_DIR", root.c_str(), 1);
         } else {
@@ -376,6 +431,12 @@ HttpReply BarePost(const std::string& path, const std::string& body,
                    const std::string& extra) {
     const std::string file = TempBodyFile("bare", body);
     return Curl("POST", path, extra + " --data-binary @" + file);
+}
+
+/** An owner's public visibility change, which lands a row in review. */
+HttpReply MakePublic(const TestUser& owner, const std::string& mod_id) {
+    return SmallPost(owner, "/workshop/mods/" + mod_id + "/visibility",
+                     json{{"visibility", "public"}}.dump());
 }
 
 /** Stage `local_ids` from `server` and answer the cached total. */
@@ -818,7 +879,12 @@ TEST_CASE("workshop: a review decides whether the copy counts") {
     CHECK(server.source->CurrentBytes() == 0);
     CHECK(FreshWalk(server.root / "staging", server.root / "fresh") == 0);
 
-    // INFO: publishing it again names the copy that is still on disk.
+    // INFO: publishing it again names the copy that is still on disk. A blocked
+    //       item goes back to draft first, so approve is the only publish step.
+    const HttpReply reopened = SmallPost(
+        owner, "/internal/mods/author:rev/review", R"({"status":"draft"})",
+        " -H 'Authorization: Bearer review-token'");
+    REQUIRE(reopened.status == 200);
     const HttpReply restored = SmallPost(
         owner, "/internal/mods/author:rev/review", R"({"status":"published"})",
         " -H 'Authorization: Bearer review-token'");
@@ -1188,4 +1254,290 @@ TEST_CASE("workshop: a new version replaces art and a rollback restores it") {
     REQUIRE(restored.status == 200);
     CHECK(restored.body == first);
     CHECK(Curl("GET", second_url, CookieHeader(owner)).status == 404);
+}
+
+TEST_CASE("workshop moderation: a non-operator gets 404 on every route") {
+    EnsureTestEnv();
+    const TestUser moderator = RegisterUser("modgateop");
+    WorkshopTestServer server("modgate", true, 0, false,
+                              std::to_string(UserIdOf(moderator)));
+    const TestUser owner = RegisterUser("modgateowner");
+    const TestUser other = RegisterUser("modgateother");
+    REQUIRE(Upload(owner, BundleBody("author:modgate", "1.0.0"), "req-gate").status
+            == 201);
+    REQUIRE(MakePublic(owner, "author:modgate").status == 200);
+
+    const std::string base = "/workshop/moderation/items/author:modgate";
+    CHECK(Curl("GET", "/workshop/moderation/queue", CookieHeader(other)).status
+          == 404);
+    CHECK(Curl("GET", base, CookieHeader(other)).status == 404);
+    CHECK(Curl("POST", base + "/approve", CookieHeader(other)).status == 404);
+    CHECK(SmallPost(other, base + "/reject", json{{"reason", "no"}}.dump()).status
+          == 404);
+    CHECK(SmallPost(other, base + "/takedown", json{{"reason", "no"}}.dump()).status
+          == 404);
+    // INFO: an anonymous caller learns nothing either: no redirect, no 401.
+    CHECK(Curl("GET", "/workshop/moderation/queue").status == 404);
+
+    // INFO: the same routes answer the allowlisted operator, so the 404s above
+    //       are the gate and not a missing route.
+    const HttpReply queue =
+        Curl("GET", "/workshop/moderation/queue", CookieHeader(moderator));
+    REQUIRE(queue.status == 200);
+    const json body = json::parse(queue.body);
+    REQUIRE(body["items"].is_array());
+    bool found = false;
+    for (const json& item : body["items"]) {
+        if (item["mod_id"] == "author:modgate") found = true;
+    }
+    CHECK(found);
+}
+
+TEST_CASE("workshop moderation: approve publishes, reaches players and audits once") {
+    EnsureTestEnv();
+    const TestUser moderator = RegisterUser("modop");
+    const int operator_id = UserIdOf(moderator);
+    WorkshopTestServer server("modapprove", true, 0, false,
+                              std::to_string(operator_id));
+    const TestUser owner = RegisterUser("modowner");
+    const TestUser player = RegisterUser("modplayer");
+    const std::string capsule = workshop_test::MakePng(160, 90, 12);
+    REQUIRE(Upload(owner,
+                   BundleBodyWithArt("author:approve", "1.0.0", "Approve Me",
+                                     {{"workshop/capsule.png", capsule}}),
+                   "req-approve").status == 201);
+    REQUIRE(MakePublic(owner, "author:approve").status == 200);
+
+    // INFO: before approve, a public item is a draft and no player sees it.
+    CHECK(Curl("GET", "/workshop/mods/author:approve", CookieHeader(player)).status
+          == 404);
+
+    const HttpReply queue =
+        Curl("GET", "/workshop/moderation/queue", CookieHeader(moderator));
+    REQUIRE(queue.status == 200);
+    const json queue_body = json::parse(queue.body);
+    json row;
+    for (const json& item : queue_body["items"]) {
+        if (item["mod_id"] == "author:approve") row = item;
+    }
+    REQUIRE(row.is_object());
+    CHECK(row["name"] == "Approve Me");
+    CHECK(row["author"]["username"] == owner.username);
+    CHECK(row["version"] == "1.0.0");
+    CHECK(row["updated_s"].get<int>() > 0);
+    CHECK(row["update"] == false);
+
+    const HttpReply preview = Curl(
+        "GET", "/workshop/moderation/items/author:approve", CookieHeader(moderator));
+    REQUIRE(preview.status == 200);
+    const json shown = json::parse(preview.body);
+    CHECK(shown["name"] == "Approve Me");
+    CHECK(shown["description_md"] == "A pack for tests.");
+    CHECK(shown["bundle_bytes"].get<int>() > 0);
+    CHECK(shown["art"]["available"] == true);
+    REQUIRE(shown["versions"].is_array());
+    CHECK(shown["versions"].size() == 1);
+    CHECK_FALSE(shown.contains("actor_user_id"));
+    // INFO: the operator can fetch the art of a draft the public cannot see.
+    const std::string capsule_url =
+        shown["art"]["capsule_url"].get<std::string>();
+    const HttpReply art = Curl("GET", capsule_url, CookieHeader(moderator));
+    REQUIRE(art.status == 200);
+    CHECK(art.body == capsule);
+    CHECK(Curl("GET", capsule_url, CookieHeader(player)).status == 404);
+
+    const HttpReply approved = Curl(
+        "POST", "/workshop/moderation/items/author:approve/approve",
+        CookieHeader(moderator));
+    REQUIRE(approved.status == 200);
+    CHECK(json::parse(approved.body)["status"] == "published");
+    CHECK(StatusOf("author:approve") == "published");
+    const HttpReply visible =
+        Curl("GET", "/workshop/mods/author:approve", CookieHeader(player));
+    REQUIRE(visible.status == 200);
+    CHECK(json::parse(visible.body)["status"] == "published");
+
+    REQUIRE(AuditCount("author:approve") == 1);
+    const json audit = LatestAudit("author:approve");
+    CHECK(audit["action"] == "approve");
+    CHECK(audit["actor_user_id"] == operator_id);
+    CHECK(audit["version"] == "1.0.0");
+    CHECK(audit["reason"] == "");
+
+    // INFO: approve is not repeatable; a second call changes nothing.
+    CHECK(Curl("POST", "/workshop/moderation/items/author:approve/approve",
+               CookieHeader(moderator)).status == 409);
+    CHECK(AuditCount("author:approve") == 1);
+}
+
+TEST_CASE("workshop moderation: reject needs a reason and only the owner sees it") {
+    EnsureTestEnv();
+    const TestUser moderator = RegisterUser("modrejectop");
+    WorkshopTestServer server("modreject", true, 0, false,
+                              std::to_string(UserIdOf(moderator)));
+    const TestUser owner = RegisterUser("modrejectowner");
+    const TestUser player = RegisterUser("modrejectplayer");
+    REQUIRE(Upload(owner, BundleBody("author:reject", "1.0.0"), "req-reject").status
+            == 201);
+    REQUIRE(MakePublic(owner, "author:reject").status == 200);
+    const std::string base = "/workshop/moderation/items/author:reject";
+
+    const json rejected{{"reason", "the capsule is a screenshot"}};
+    // INFO: no reason, then a blank one: both refuse and write nothing.
+    CHECK(SmallPost(moderator, base + "/reject", "{}").status == 400);
+    CHECK(SmallPost(moderator, base + "/reject", json{{"reason", "   "}}.dump())
+              .status == 400);
+    CHECK(StatusOf("author:reject") == "draft");
+    CHECK(AuditCount("author:reject") == 0);
+
+    const HttpReply refused =
+        SmallPost(moderator, base + "/reject", rejected.dump());
+    REQUIRE(refused.status == 200);
+    CHECK(json::parse(refused.body)["status"] == "rejected");
+    CHECK(StatusOf("author:reject") == "rejected");
+    REQUIRE(AuditCount("author:reject") == 1);
+    const json audit = LatestAudit("author:reject");
+    CHECK(audit["action"] == "reject");
+    CHECK(audit["reason"] == "the capsule is a screenshot");
+
+    // INFO: the owner reads the reason on their own detail; nobody else does,
+    //       and no other viewer sees the item at all.
+    const HttpReply own = Curl("GET", "/workshop/mods/author:reject",
+                               CookieHeader(owner));
+    REQUIRE(own.status == 200);
+    const json own_body = json::parse(own.body);
+    CHECK(own_body["status"] == "rejected");
+    REQUIRE(own_body["moderation"].is_object());
+    CHECK(own_body["moderation"]["action"] == "reject");
+    CHECK(own_body["moderation"]["reason"] == "the capsule is a screenshot");
+    CHECK_FALSE(own_body["moderation"].contains("actor_user_id"));
+    CHECK(Curl("GET", "/workshop/mods/author:reject", CookieHeader(player)).status
+          == 404);
+
+    // INFO: a rejected item is no longer in the queue.
+    const HttpReply queue =
+        Curl("GET", "/workshop/moderation/queue", CookieHeader(moderator));
+    REQUIRE(queue.status == 200);
+    for (const json& item : json::parse(queue.body)["items"]) {
+        CHECK(item["mod_id"] != "author:reject");
+    }
+}
+
+TEST_CASE("workshop moderation: a new version of an approved item returns to review") {
+    EnsureTestEnv();
+    const TestUser moderator = RegisterUser("modversionop");
+    WorkshopTestServer server("modversion", true, 0, false,
+                              std::to_string(UserIdOf(moderator)));
+    const TestUser owner = RegisterUser("modversionowner");
+    const TestUser player = RegisterUser("modversionplayer");
+    REQUIRE(Upload(owner, BundleBody("author:revise", "1.0.0"), "req-revise-1").status
+            == 201);
+    REQUIRE(MakePublic(owner, "author:revise").status == 200);
+    REQUIRE(Curl("POST", "/workshop/moderation/items/author:revise/approve",
+                CookieHeader(moderator)).status == 200);
+    REQUIRE(StatusOf("author:revise") == "published");
+    REQUIRE(Curl("GET", "/workshop/mods/author:revise", CookieHeader(player)).status
+            == 200);
+
+    const std::string file =
+        TempBodyFile("revise-2", BundleBody("author:revise", "1.1.0"));
+    const HttpReply put = Curl(
+        "PUT", "/workshop/mods/author:revise",
+        CookieHeader(owner) + "-H 'X-Request-Id: req-revise-2' --data-binary @"
+        + file);
+    REQUIRE(put.status == 200);
+    // INFO: the new bytes are not live until a second approve.
+    CHECK(StatusOf("author:revise") == "draft");
+    CHECK(Curl("GET", "/workshop/mods/author:revise", CookieHeader(player)).status
+          == 404);
+
+    const HttpReply preview = Curl(
+        "GET", "/workshop/moderation/items/author:revise", CookieHeader(moderator));
+    REQUIRE(preview.status == 200);
+    const json shown = json::parse(preview.body);
+    REQUIRE(shown["versions"].size() == 2);
+    CHECK(shown["version"] == "1.1.0");
+
+    REQUIRE(Curl("POST", "/workshop/moderation/items/author:revise/approve",
+                CookieHeader(moderator)).status == 200);
+    CHECK(StatusOf("author:revise") == "published");
+    CHECK(Curl("GET", "/workshop/mods/author:revise", CookieHeader(player)).status
+          == 200);
+    REQUIRE(AuditCount("author:revise") == 2);
+    const json audit = LatestAudit("author:revise");
+    CHECK(audit["action"] == "approve");
+    CHECK(audit["version"] == "1.1.0");
+}
+
+TEST_CASE("workshop moderation: takedown hides a published item and needs a reason") {
+    EnsureTestEnv();
+    const TestUser moderator = RegisterUser("modtakedownop");
+    WorkshopTestServer server("modtakedown", true, 0, false,
+                              std::to_string(UserIdOf(moderator)));
+    const TestUser owner = RegisterUser("modtakedownowner");
+    const TestUser player = RegisterUser("modtakedownplayer");
+    REQUIRE(Upload(owner, BundleBody("author:taken", "1.0.0"), "req-taken").status
+            == 201);
+    REQUIRE(MakePublic(owner, "author:taken").status == 200);
+    REQUIRE(Curl("POST", "/workshop/moderation/items/author:taken/approve",
+                CookieHeader(moderator)).status == 200);
+
+    const std::string base = "/workshop/moderation/items/author:taken";
+    CHECK(SmallPost(moderator, base + "/takedown", "{}").status == 400);
+    CHECK(StatusOf("author:taken") == "published");
+
+    const HttpReply gone =
+        SmallPost(moderator, base + "/takedown",
+                  json{{"reason", "the bundle carries a stolen deck"}}.dump());
+    REQUIRE(gone.status == 200);
+    CHECK(json::parse(gone.body)["status"] == "taken_down");
+    CHECK(StatusOf("author:taken") == "taken_down");
+    CHECK(Curl("GET", "/workshop/mods/author:taken", CookieHeader(player)).status
+          == 404);
+    // INFO: the owner still sees the item and why it went down.
+    const HttpReply own =
+        Curl("GET", "/workshop/mods/author:taken", CookieHeader(owner));
+    REQUIRE(own.status == 200);
+    CHECK(json::parse(own.body)["moderation"]["reason"]
+          == "the bundle carries a stolen deck");
+
+    REQUIRE(AuditCount("author:taken") == 2);
+    const json audit = LatestAudit("author:taken");
+    CHECK(audit["action"] == "takedown");
+    CHECK(audit["reason"] == "the bundle carries a stolen deck");
+}
+
+TEST_CASE("workshop moderation: a failed audit write rolls back the status change") {
+    EnsureTestEnv();
+    const TestUser moderator = RegisterUser("modatomicop");
+    WorkshopTestServer server("modatomic", true, 0, false,
+                              std::to_string(UserIdOf(moderator)));
+    const TestUser owner = RegisterUser("modatomicowner");
+    const TestUser player = RegisterUser("modatomicplayer");
+    REQUIRE(Upload(owner, BundleBody("author:atomic", "1.0.0"), "req-atomic").status
+            == 201);
+    REQUIRE(MakePublic(owner, "author:atomic").status == 200);
+
+    const std::string approve =
+        "/workshop/moderation/items/author:atomic/approve";
+    REQUIRE(Database::Get()
+                .Exec("CREATE TRIGGER fail_audit_insert BEFORE INSERT ON "
+                      "workshop_audit BEGIN SELECT RAISE(ABORT, 'audit is down'); "
+                      "END;")
+                .has_value());
+    const HttpReply failed =
+        Curl("POST", approve, CookieHeader(moderator));
+    (void)Database::Get().Exec("DROP TRIGGER IF EXISTS fail_audit_insert;");
+
+    // INFO: the status change and its audit row share one commit, so a failed
+    //       audit row leaves the item in review.
+    CHECK(failed.status == 500);
+    CHECK(StatusOf("author:atomic") == "draft");
+    CHECK(AuditCount("author:atomic") == 0);
+    CHECK(Curl("GET", "/workshop/mods/author:atomic", CookieHeader(player)).status
+          == 404);
+
+    REQUIRE(Curl("POST", approve, CookieHeader(moderator)).status == 200);
+    CHECK(StatusOf("author:atomic") == "published");
+    CHECK(AuditCount("author:atomic") == 1);
 }
