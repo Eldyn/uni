@@ -4,6 +4,7 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
+	import { storeModTexts } from "$stores/modTexts.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 	import DeckPanel from "$components/decks/DeckPanel.svelte";
 	import DeckVisibilityPicker from "$components/decks/DeckVisibilityPicker.svelte";
@@ -41,6 +42,14 @@
 		type DeckModRow,
 		type DeckRow
 	} from "$stores/decksStore.svelte";
+
+	// INFO: label and unit are mod text keys; a key that does not resolve keeps
+	//       the literal text, the same rule the lobby form uses.
+	function settingText(key: string, fallback: string, params: Record<string, number> = {}) {
+		if (!key) return fallback;
+		void storeModTexts.revision;
+		return storeModTexts.resolve(key, params) ?? fallback;
+	}
 
 	let {
 		deckId = null,
@@ -609,14 +618,17 @@
 							>
 								<Slider
 									id={`deck-setting-${decl.key}`}
-									label={decl.label || decl.key}
+									label={settingText(decl.label, decl.label || decl.key)}
 									value={draft.settings[decl.key] ?? decl.default}
 									min={bounds.min}
 									max={bounds.max}
 									step={decl.step || 1}
 									live
 									disabled={savePending}
-									format={(value) => (decl.unit ? `${value} ${decl.unit}` : String(value))}
+									format={(value) =>
+										settingText(decl.unit, decl.unit ? `${value} ${decl.unit}` : String(value), {
+											count: value
+										})}
 									oncommit={(value) => setSetting(decl.key, String(value))}
 								/>
 							</li>
