@@ -24,6 +24,15 @@
 - **Writes need a verified member.** Lobby deck actions, economy, avatar
   saves and payouts check `AuthService::IsFullMember`; an unverified account
   can play but cannot write.
+- **Workshop moderation has an operator allowlist.** `UNI_OPERATOR_USER_IDS`
+  is a comma-separated list of account ids, read once at startup and empty by
+  default. Every `/workshop/moderation/*` route answers 404 to any other
+  caller, signed in or not, so the surface is invisible rather than forbidden.
+  The operator may read the art of an item still in review. Each approve,
+  reject and takedown writes one `workshop_audit` row in the same transaction
+  as the status change; the reason is shown to the item owner and to no one
+  else. The internal `UNI_MOD_REVIEW_TOKEN` routes stay for scripts and funnel
+  a publish through the same audited path.
 
 ## Third-party scripts and SRI
 
