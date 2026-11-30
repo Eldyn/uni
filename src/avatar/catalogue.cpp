@@ -269,7 +269,7 @@ const std::vector<std::string>& SkinFaceNames() {
     static const std::vector<std::string> kNames = {
         "background", "border", "0", "1", "2",    "3",     "4",          "5",
         "6",          "7",      "8", "9", "skip", "reverse", "+2", "jolly",
-        "jolly_draw4"};
+        "jolly_draw4", "bomb"};
     return kNames;
 }
 

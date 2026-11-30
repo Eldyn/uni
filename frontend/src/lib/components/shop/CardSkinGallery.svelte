@@ -46,6 +46,8 @@
 	let faceButtons = $state<HTMLButtonElement[]>([]);
 	let faceRow = $state<HTMLDivElement | null>(null);
 	let fullscreen = $state(false);
+	/** Faces whose value layer falls back to the base deck art. */
+	let baseArtFaces = $state<Partial<Record<CardValueFace, boolean>>>({});
 
 	const locale = $derived(storeI18n.locale);
 	const faces = $derived(galleryFaces(asset));
@@ -56,13 +58,26 @@
 	const smallScale = $derived(thumbScale(galleryHeight));
 	const rowStyle = $derived(galleryRowStyle(galleryHeight));
 	const groupLabel = $derived(shopItemText("shop_skin_faces", "Card faces", locale));
+	const baseArtLabel = $derived(shopItemText("shop_skin_base_art", "Standard art", locale));
 	const selectedLabel = $derived(faceLabel(selected));
+	/** The stage name also says when the face is not drawn from the skin. */
+	const stageLabel = $derived(
+		baseArtFaces[selected]
+			? `${itemName}, ${selectedLabel}, ${baseArtLabel}`
+			: `${itemName}, ${selectedLabel}`
+	);
 	/** The watermark behind the large card: art, not the accessible name. */
 	const titleSize = $derived(Math.round(Math.min(120, Math.max(20, mainWidth * 0.16))));
 
 	function faceLabel(face: CardValueFace): string {
 		const label = galleryLabel(face);
 		return label.key ? shopItemText(label.key, label.fallback, locale) : label.fallback;
+	}
+
+	/** Records whether a face's value art came from the skin or the base deck. */
+	function noteBaseArt(face: CardValueFace, fromBase: boolean): void {
+		if (baseArtFaces[face] === fromBase) return;
+		baseArtFaces = { ...baseArtFaces, [face]: fromBase };
 	}
 
 	function pick(index: number): void {
@@ -96,7 +111,7 @@
 	<div
 		class="gallery-main"
 		role="img"
-		aria-label="{itemName}, {selectedLabel}"
+		aria-label={stageLabel}
 		bind:clientWidth={mainWidth}
 		bind:clientHeight={mainHeight}
 	>
@@ -104,7 +119,13 @@
 			{selectedLabel}
 		</span>
 		<span class="gallery-card">
-			<CardSkinFace {asset} face={selected} colour={galleryColour(selected)} scale={mainScale} />
+			<CardSkinFace
+				{asset}
+				face={selected}
+				colour={galleryColour(selected)}
+				scale={mainScale}
+				onBaseArt={(fromBase) => noteBaseArt(selected, fromBase)}
+			/>
 		</span>
 	</div>
 
@@ -129,9 +150,18 @@
 					onkeydown={(event) => moveFace(event, index)}
 				>
 					{#if rowStyle === "cards"}
-						<CardSkinFace {asset} {face} colour={galleryColour(face)} scale={smallScale} />
+						<CardSkinFace
+							{asset}
+							{face}
+							colour={galleryColour(face)}
+							scale={smallScale}
+							onBaseArt={(fromBase) => noteBaseArt(face, fromBase)}
+						/>
 					{/if}
 					<span class="face-label" aria-hidden="true">{faceLabel(face)}</span>
+					{#if rowStyle === "cards" && baseArtFaces[face]}
+						<span class="face-base" aria-hidden="true">{baseArtLabel}</span>
+					{/if}
 				</button>
 			{/each}
 		</div>
@@ -291,6 +321,16 @@
 		line-height: 1;
 		white-space: nowrap;
 		text-transform: uppercase;
+	}
+
+	/* INFO: marks a face the skin has no art for, so the base deck art it
+	   draws is not mistaken for the skin's own. */
+	.face-base {
+		font-family: var(--tiny);
+		font-size: 0.55rem;
+		line-height: 1;
+		white-space: nowrap;
+		color: var(--text-h);
 	}
 
 	@media (prefers-reduced-motion: reduce) {

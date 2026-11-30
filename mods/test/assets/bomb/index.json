@@ -4,10 +4,6 @@
   "license": "CC0-1.0",
   "author": "eldyn",
   "slots": {
-    "art": [
-      { "tier": "high", "file": "art@2x.png" },
-      { "tier": "low", "file": "art.png" }
-    ],
     "sprite": [{ "tier": "high", "file": "bomb_sprite.png" }],
     "shader": [{ "tier": "high", "file": "bomb.frag" }],
     "emoji": [{ "tier": "low", "value": "💣" }]

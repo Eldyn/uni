@@ -36,8 +36,17 @@ const SUIT_COLOURS = ["red", "yellow", "green", "blue"] as const;
 
 export type GalleryColour = (typeof SUIT_COLOURS)[number] | "white";
 
-/** The wild faces: drawn white, as an unpainted wild is in a match. */
-const WILD_FACES: readonly CardValueFace[] = ["jolly", "jolly_draw4"];
+/** The action faces that take a card colour, as a numbered face does. */
+const SUIT_POWER_FACES: readonly CardValueFace[] = ["skip", "reverse", "+2"];
+
+/**
+ * True for a face drawn white, as an unpainted wild is in a match. A number or
+ * an action face takes a suit colour; every other value face is a wild, so a
+ * new wild needs no list entry here.
+ */
+function isWildFace(face: CardValueFace): boolean {
+	return !/^\d$/.test(face) && !SUIT_POWER_FACES.includes(face);
+}
 
 /** The message key and English fallback of each face that is not a number. */
 const FACE_LABELS: Partial<Record<CardValueFace, { key: string; fallback: string }>> = {
@@ -45,7 +54,8 @@ const FACE_LABELS: Partial<Record<CardValueFace, { key: string; fallback: string
 	reverse: { key: "profile_card_reverse", fallback: "Reverse" },
 	"+2": { key: "profile_card_draw2", fallback: "+2" },
 	jolly: { key: "profile_card_jolly", fallback: "Wild" },
-	jolly_draw4: { key: "profile_card_draw4", fallback: "+4" }
+	jolly_draw4: { key: "profile_card_draw4", fallback: "+4" },
+	bomb: { key: "profile_card_bomb", fallback: "Bomb" }
 };
 
 /**
@@ -68,7 +78,7 @@ export function initialGalleryFace(faces: readonly CardValueFace[]): CardValueFa
  * keeps its colour whichever faces a skin defines.
  */
 export function galleryColour(face: CardValueFace): GalleryColour {
-	if (WILD_FACES.includes(face)) return "white";
+	if (isWildFace(face)) return "white";
 	return SUIT_COLOURS[CARD_VALUE_FACES.indexOf(face) % SUIT_COLOURS.length];
 }
 

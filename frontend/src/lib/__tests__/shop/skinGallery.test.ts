@@ -59,11 +59,13 @@ describe("skin gallery", () => {
 		expect(galleryColour("skip")).toBe("green");
 		expect(galleryColour("jolly")).toBe("white");
 		expect(galleryColour("jolly_draw4")).toBe("white");
+		expect(galleryColour("bomb")).toBe("white");
 	});
 
 	it("labels numbers by their digit and the rest by a message", () => {
 		expect(galleryLabel("7")).toEqual({ key: null, fallback: "7" });
 		expect(galleryLabel("jolly").key).toBe("profile_card_jolly");
+		expect(galleryLabel("bomb").key).toBe("profile_card_bomb");
 		expect(galleryLabel("+2").fallback).toBe("+2");
 	});
 

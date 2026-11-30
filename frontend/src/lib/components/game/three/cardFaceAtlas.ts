@@ -78,7 +78,8 @@ const STANDARD_ART_NAMES = [
 	"reverse",
 	"+2",
 	"jolly",
-	"jolly_draw4"
+	"jolly_draw4",
+	"bomb"
 ] as const;
 
 /** One standard art name and the URLs to try for it, skinned first. */

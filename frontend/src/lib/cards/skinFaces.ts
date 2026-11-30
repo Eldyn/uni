@@ -27,7 +27,8 @@ export const CARD_VALUE_FACES = [
 	"reverse",
 	"+2",
 	"jolly",
-	"jolly_draw4"
+	"jolly_draw4",
+	"bomb"
 ] as const;
 
 /** The layers every face of a card shares. */
