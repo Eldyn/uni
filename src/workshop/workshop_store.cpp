@@ -54,6 +54,24 @@ WorkshopMod RowToMod(const DbRow& row) {
         FromJsonArray(row.GetOr<std::string>("gallery_hashes", "[]"));
     identity.tags = FromJsonArray(row.GetOr<std::string>("tags", "[]"));
     identity.needs_identity = row.GetOr<int>("needs_identity", 0) != 0;
+    mod.players = row.GetOr<int>("players", 0);
+    mod.owned = row.GetOr<int>("owned", 0) != 0;
+    mod.published_version = row.GetOr<std::string>("published_version", "");
+    mod.published_bundle_hash =
+        row.GetOr<std::string>("published_bundle_hash", "");
+    mod.published_bundle_bytes = row.GetOr<int>("published_bundle_bytes", 0);
+    WorkshopIdentity& published = mod.published_identity;
+    published.name = row.GetOr<std::string>("published_name", "");
+    published.summary = row.GetOr<std::string>("published_summary", "");
+    published.description_md =
+        row.GetOr<std::string>("published_description_md", "");
+    published.credits = row.GetOr<std::string>("published_credits", "");
+    published.capsule_hash =
+        row.GetOr<std::string>("published_capsule_hash", "");
+    published.gallery_hashes =
+        FromJsonArray(row.GetOr<std::string>("published_gallery_hashes", "[]"));
+    published.needs_identity =
+        row.GetOr<int>("published_needs_identity", 0) != 0;
     return mod;
 }
 
@@ -89,9 +107,13 @@ VoidResult WorkshopStore::Upsert(const WorkshopMod& mod) {
             "status, version, bundle_hash, bundle_bytes, storage_key, created_s, "
             "updated_s, published_s, entitlement_required, author_user_id, name, "
             "summary, description_md, credits, capsule_hash, gallery_hashes, tags, "
-            "needs_identity) "
+            "needs_identity, published_version, published_bundle_hash, "
+            "published_bundle_bytes, published_name, published_summary, "
+            "published_description_md, published_credits, published_capsule_hash, "
+            "published_gallery_hashes, published_needs_identity) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, "
-            "?, ?, ?, ?, ?) "
+            "?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), ?, ?, "
+            "NULLIF(?, ''), NULLIF(?, ''), ?, ?) "
             "ON CONFLICT(mod_id) DO UPDATE SET "
             "owner_user_id=excluded.owner_user_id, origin=excluded.origin, "
             "visibility=excluded.visibility, status=excluded.status, "
@@ -110,7 +132,17 @@ VoidResult WorkshopStore::Upsert(const WorkshopMod& mod) {
             "credits=excluded.credits, "
             "needs_identity=excluded.needs_identity, "
             "capsule_hash=excluded.capsule_hash, "
-            "gallery_hashes=excluded.gallery_hashes;",
+            "gallery_hashes=excluded.gallery_hashes, "
+            "published_version=excluded.published_version, "
+            "published_bundle_hash=excluded.published_bundle_hash, "
+            "published_bundle_bytes=excluded.published_bundle_bytes, "
+            "published_name=excluded.published_name, "
+            "published_summary=excluded.published_summary, "
+            "published_description_md=excluded.published_description_md, "
+            "published_credits=excluded.published_credits, "
+            "published_capsule_hash=excluded.published_capsule_hash, "
+            "published_gallery_hashes=excluded.published_gallery_hashes, "
+            "published_needs_identity=excluded.published_needs_identity;",
             {mod.mod_id, mod.owner_user_id, mod.origin, mod.visibility, mod.status,
              mod.version, mod.bundle_hash, mod.bundle_bytes, mod.storage_key,
              mod.created_s > 0 ? mod.created_s : now, now,
@@ -119,7 +151,15 @@ VoidResult WorkshopStore::Upsert(const WorkshopMod& mod) {
              mod.identity.description_md, mod.identity.credits,
              mod.identity.capsule_hash, ToJsonArray(mod.identity.gallery_hashes),
              ToJsonArray(mod.identity.tags),
-             mod.identity.needs_identity ? 1 : 0});
+             mod.identity.needs_identity ? 1 : 0,
+             mod.published_version, mod.published_bundle_hash,
+             mod.published_bundle_bytes, mod.published_identity.name,
+             mod.published_identity.summary,
+             mod.published_identity.description_md,
+             mod.published_identity.credits,
+             mod.published_identity.capsule_hash,
+             ToJsonArray(mod.published_identity.gallery_hashes),
+             mod.published_identity.needs_identity ? 1 : 0});
         if (!result) return result;
 
         return db.Exec(
@@ -133,7 +173,10 @@ VoidResult WorkshopStore::Upsert(const WorkshopMod& mod) {
 
 std::optional<WorkshopMod> WorkshopStore::Get(std::string_view mod_id) {
     auto row = db_.QueryOne(
-        "SELECT m.*, u.username AS author_username FROM workshop_mods AS m "
+        "SELECT m.*, u.username AS author_username, "
+        "(SELECT COUNT(*) FROM workshop_entitlements AS p "
+        " WHERE p.mod_id = m.mod_id) AS players "
+        "FROM workshop_mods AS m "
         "LEFT JOIN users AS u ON u.id = m.author_user_id WHERE m.mod_id = ?;",
         {std::string(mod_id)});
     if (!row || !row.value()) return std::nullopt;
@@ -170,36 +213,83 @@ VoidResult WorkshopStore::SetIdentityIfPending(std::string_view mod_id,
          identity.needs_identity ? 1 : 0, std::string(mod_id)});
 }
 
-std::vector<WorkshopMod> WorkshopStore::ListFor(const WorkshopViewer& viewer) {
-    // INFO: one query with EXISTS replaces a CanUse call per row, so listing
-    //       does not grow a query per mod.
-    auto rows = db_.Query(
-        "SELECT m.*, u.username AS author_username FROM workshop_mods AS m "
+WorkshopMod ResolveForViewer(const WorkshopMod& mod,
+                             const WorkshopViewer& viewer) {
+    if (viewer.user_id == mod.owner_user_id) return mod;
+    // INFO: an item that was never approved keeps the old behaviour, so the
+    //       current upload is all there is to show.
+    if (mod.status == "published" || mod.published_version.empty()) return mod;
+    WorkshopMod shown = mod;
+    shown.version = mod.published_version;
+    shown.bundle_hash = mod.published_bundle_hash;
+    shown.bundle_bytes = mod.published_bundle_bytes;
+    shown.status = "published";
+    shown.identity = mod.published_identity;
+    // INFO: tags belong to the item, not to one bundle, so they do not move.
+    shown.identity.tags = mod.identity.tags;
+    return shown;
+}
+
+std::vector<WorkshopMod> WorkshopStore::ListUsable(const WorkshopViewer& viewer) {
+    return List(viewer, true);
+}
+
+std::vector<WorkshopMod> WorkshopStore::ListVisible(
+    const WorkshopViewer& viewer) {
+    return List(viewer, false);
+}
+
+std::vector<WorkshopMod> WorkshopStore::List(const WorkshopViewer& viewer,
+                                             bool usable_only) {
+    // INFO: one query with EXISTS replaces a CanView call per row, so listing
+    //       does not grow a query per mod, and `players` is a counted subquery
+    //       over the entitlement index rather than one read per row. A public
+    //       row whose current upload waits for review still lists while an
+    //       approved copy serves.
+    const std::string sql = std::string(
+        "SELECT m.*, u.username AS author_username, "
+        "(m.owner_user_id = ? OR EXISTS ("
+        "  SELECT 1 FROM workshop_entitlements AS o "
+        "  WHERE o.mod_id = m.mod_id AND o.user_id = ?)) AS owned, "
+        "(SELECT COUNT(*) FROM workshop_entitlements AS p "
+        " WHERE p.mod_id = m.mod_id) AS players "
+        "FROM workshop_mods AS m "
         "LEFT JOIN users AS u ON u.id = m.author_user_id "
         "WHERE m.status != 'blocked' AND ("
         "  m.owner_user_id = ? "
-        "  OR (m.visibility = 'public' AND m.status = 'published') "
-        "  OR (m.visibility = 'whitelist' "
-        "      AND m.status NOT IN ('rejected', 'taken_down') AND EXISTS ("
-        "      SELECT 1 FROM workshop_access AS a "
-        "      WHERE a.mod_id = m.mod_id AND a.user_id = ?)) "
-        "  OR (m.visibility = 'friends' AND m.status = 'published' AND EXISTS ("
-        "      SELECT 1 FROM friends AS f "
-        "      JOIN users AS u ON u.id = m.owner_user_id "
-        "      WHERE f.status = 'accepted' "
-        "        AND ((f.user_a = ? AND f.user_b = u.username) "
-        "          OR (f.user_b = ? AND f.user_a = u.username)))) "
-        ") AND ("
-        "  m.owner_user_id = ? OR m.entitlement_required = 0 OR EXISTS ("
-        "    SELECT 1 FROM workshop_entitlements AS e "
-        "    WHERE e.user_id = ? AND e.mod_id = m.mod_id)) "
-        "ORDER BY m.updated_s DESC;",
-        {viewer.user_id, viewer.user_id, viewer.username, viewer.username,
-         viewer.user_id, viewer.user_id});
+        "  OR (m.status != 'taken_down' AND ("
+        "    (m.visibility = 'public' AND (m.status = 'published' OR ("
+        "        m.published_version IS NOT NULL AND m.published_version != ''))) "
+        "    OR (m.visibility = 'whitelist' "
+        "        AND m.status NOT IN ('rejected', 'taken_down') AND EXISTS ("
+        "        SELECT 1 FROM workshop_access AS a "
+        "        WHERE a.mod_id = m.mod_id AND a.user_id = ?)) "
+        "    OR (m.visibility = 'friends' AND m.status = 'published' AND EXISTS ("
+        "        SELECT 1 FROM friends AS f "
+        "        JOIN users AS u ON u.id = m.owner_user_id "
+        "        WHERE f.status = 'accepted' "
+        "          AND ((f.user_a = ? AND f.user_b = u.username) "
+        "            OR (f.user_b = ? AND f.user_a = u.username)))))) "
+        ")") + (usable_only
+                   ? " AND (m.owner_user_id = ? OR m.entitlement_required = 0 "
+                     "OR EXISTS ("
+                     "    SELECT 1 FROM workshop_entitlements AS e "
+                     "    WHERE e.user_id = ? AND e.mod_id = m.mod_id))"
+                   : "")
+        + " ORDER BY m.updated_s DESC;";
+    std::vector<DbValue> args{viewer.user_id, viewer.user_id, viewer.user_id,
+                              viewer.user_id, viewer.username, viewer.username};
+    if (usable_only) {
+        args.push_back(viewer.user_id);
+        args.push_back(viewer.user_id);
+    }
+    auto rows = db_.Query(sql.c_str(), args);
     std::vector<WorkshopMod> result;
     if (!rows) return result;
     result.reserve(rows->size());
-    for (const DbRow& row : *rows) result.push_back(RowToMod(row));
+    for (const DbRow& row : *rows) {
+        result.push_back(ResolveForViewer(RowToMod(row), viewer));
+    }
     return result;
 }
 
@@ -218,11 +308,16 @@ std::optional<WorkshopViewer> WorkshopStore::ViewerFor(
 BundleState WorkshopStore::PersistentBundle(std::string_view mod_id,
                                             std::string_view version,
                                             std::string_view bundle_hash) {
+    // INFO: a public row keeps the copy it serves. That is the current version
+    //       while the row is published, and the published version while a new
+    //       upload waits for review.
     auto row = db_.QueryOne(
-        "SELECT 1 FROM workshop_mods WHERE mod_id = ? AND version = ? "
-        "AND bundle_hash = ? AND visibility = 'public' AND "
-        "status = 'published';",
-        {std::string(mod_id), std::string(version), std::string(bundle_hash)});
+        "SELECT 1 FROM workshop_mods WHERE mod_id = ? AND visibility = 'public' "
+        "AND ((status = 'published' AND version = ? AND bundle_hash = ?) "
+        "  OR (status != 'published' AND published_version = ? "
+        "      AND published_bundle_hash = ?));",
+        {std::string(mod_id), std::string(version), std::string(bundle_hash),
+         std::string(version), std::string(bundle_hash)});
     if (!row) {
         // INFO: a failed read must not read as "no such copy": that would drop
         //       a live copy from the total and delete it at the next boot.
@@ -305,8 +400,10 @@ VoidResult WorkshopStore::Moderate(std::string_view mod_id, int actor_user_id,
     //       audit write leaves the item in its previous state.
     return db_.RunInTxn([&](Database& db) -> VoidResult {
         auto row = db.QueryOne(
-            "SELECT owner_user_id, visibility, status, version, published_s "
-            "FROM workshop_mods WHERE mod_id = ?;",
+            "SELECT owner_user_id, visibility, status, version, bundle_hash, "
+            "bundle_bytes, published_s, published_version, name, summary, "
+            "description_md, credits, capsule_hash, gallery_hashes, "
+            "needs_identity FROM workshop_mods WHERE mod_id = ?;",
             {id});
         if (!row) return std::unexpected(row.error());
         if (!row->has_value()) {
@@ -331,9 +428,13 @@ VoidResult WorkshopStore::Moderate(std::string_view mod_id, int actor_user_id,
             }
             next = approve ? "published" : "rejected";
         } else if (takedown) {
-            if (status != "published") {
+            // INFO: an item in review still serves its approved copy, so a
+            //       takedown reaches it too; otherwise players would keep a
+            //       copy no decision can retract.
+            if (status != "published" &&
+                found.GetOr<std::string>("published_version", "").empty()) {
                 return std::unexpected(
-                    Error::Conflict("the item is not published"));
+                    Error::Conflict("the item is not serving players"));
             }
             next = "taken_down";
         } else if (block) {
@@ -352,10 +453,47 @@ VoidResult WorkshopStore::Moderate(std::string_view mod_id, int actor_user_id,
         const int now = NowSeconds();
         const int published_s =
             approve ? now : found.GetOr<int>("published_s", 0);
-        auto updated = db.Exec(
-            "UPDATE workshop_mods SET status = ?, updated_s = ?, published_s = ? "
-            "WHERE mod_id = ?;",
-            {next, now, published_s, id});
+        // INFO: an approval swaps the served copy to the current version in the
+        //       same UPDATE that sets the status, so no reader sees one without
+        //       the other. Reject and revert leave the approved copy in place.
+        //       A takedown or block clears it so nothing serves; the owner still
+        //       sees a taken-down row, while `blocked` is the hard hide.
+        VoidResult updated;
+        if (approve) {
+            updated = db.Exec(
+                "UPDATE workshop_mods SET status = 'published', updated_s = ?, "
+                "published_s = ?, published_version = ?, "
+                "published_bundle_hash = ?, published_bundle_bytes = ?, "
+                "published_name = NULLIF(?, ''), published_summary = ?, "
+                "published_description_md = ?, published_credits = NULLIF(?, ''), "
+                "published_capsule_hash = NULLIF(?, ''), "
+                "published_gallery_hashes = ?, published_needs_identity = ? "
+                "WHERE mod_id = ?;",
+                {now, now, version, found.Get<std::string>("bundle_hash"),
+                 found.Get<int>("bundle_bytes"),
+                 found.GetOr<std::string>("name", ""),
+                 found.GetOr<std::string>("summary", ""),
+                 found.GetOr<std::string>("description_md", ""),
+                 found.GetOr<std::string>("credits", ""),
+                 found.GetOr<std::string>("capsule_hash", ""),
+                 found.GetOr<std::string>("gallery_hashes", "[]"),
+                 found.GetOr<int>("needs_identity", 0), id});
+        } else if (takedown || block) {
+            updated = db.Exec(
+                "UPDATE workshop_mods SET status = ?, updated_s = ?, "
+                "published_version = NULL, published_bundle_hash = NULL, "
+                "published_bundle_bytes = 0, published_name = NULL, "
+                "published_summary = NULL, published_description_md = NULL, "
+                "published_credits = NULL, published_capsule_hash = NULL, "
+                "published_gallery_hashes = '[]', published_needs_identity = 0 "
+                "WHERE mod_id = ?;",
+                {next, now, id});
+        } else {
+            updated = db.Exec(
+                "UPDATE workshop_mods SET status = ?, updated_s = ?, "
+                "published_s = ? WHERE mod_id = ?;",
+                {next, now, published_s, id});
+        }
         if (!updated) return updated;
         return db.Exec(
             "INSERT INTO workshop_audit (at_s, actor_user_id, action, mod_id, "
@@ -466,11 +604,11 @@ std::optional<WorkshopVersion> WorkshopStore::Version(std::string_view mod_id,
     return result;
 }
 
-VoidResult WorkshopStore::RollbackTo(
-    std::string_view mod_id, std::string_view version,
-    std::string_view capsule_hash,
-    const std::vector<std::string>& gallery_hashes, int actor_user_id,
-    std::string_view reason) {
+VoidResult WorkshopStore::RollbackTo(std::string_view mod_id,
+                                     std::string_view version,
+                                     const WorkshopIdentity& identity,
+                                     int actor_user_id,
+                                     std::string_view reason) {
     const std::string id(mod_id);
     const std::string wanted(version);
     const std::string note(TrimText(reason));
@@ -505,17 +643,46 @@ VoidResult WorkshopStore::RollbackTo(
                 ? "blocked"
                 : "draft";
         const int now = NowSeconds();
-        // INFO: the art hashes move with the version; otherwise the row names
-        //       pictures the served bundle no longer carries and every art
-        //       request 404s.
+        const std::string bundle_hash = found.Get<std::string>("bundle_hash");
+        const int bundle_bytes = found.Get<int>("bundle_bytes");
+        const std::string storage_key = found.Get<std::string>("storage_key");
+        const std::string gallery = ToJsonArray(identity.gallery_hashes);
+        // INFO: the text and the pictures move with the version; otherwise the
+        //       row names a bundle it no longer points at and every art request
+        //       404s. A row that was serving players moves its published copy
+        //       too, so players follow the rollback.
         auto moved = db.Exec(
             "UPDATE workshop_mods SET version = ?, bundle_hash = ?, "
-            "bundle_bytes = ?, storage_key = ?, capsule_hash = NULLIF(?, ''), "
-            "gallery_hashes = ?, status = ?, updated_s = ? WHERE mod_id = ?;",
-            {wanted, found.Get<std::string>("bundle_hash"),
-             found.Get<int>("bundle_bytes"),
-             found.Get<std::string>("storage_key"), std::string(capsule_hash),
-             ToJsonArray(gallery_hashes), status, now, id});
+            "bundle_bytes = ?, storage_key = ?, name = NULLIF(?, ''), summary = ?, "
+            "description_md = ?, credits = NULLIF(?, ''), "
+            "capsule_hash = NULLIF(?, ''), gallery_hashes = ?, needs_identity = ?, "
+            "published_version = CASE WHEN status = 'published' THEN ? "
+            "  ELSE published_version END, "
+            "published_bundle_hash = CASE WHEN status = 'published' THEN ? "
+            "  ELSE published_bundle_hash END, "
+            "published_bundle_bytes = CASE WHEN status = 'published' THEN ? "
+            "  ELSE published_bundle_bytes END, "
+            "published_name = CASE WHEN status = 'published' THEN NULLIF(?, '') "
+            "  ELSE published_name END, "
+            "published_summary = CASE WHEN status = 'published' THEN ? "
+            "  ELSE published_summary END, "
+            "published_description_md = CASE WHEN status = 'published' THEN ? "
+            "  ELSE published_description_md END, "
+            "published_credits = CASE WHEN status = 'published' THEN NULLIF(?, '') "
+            "  ELSE published_credits END, "
+            "published_capsule_hash = CASE WHEN status = 'published' "
+            "  THEN NULLIF(?, '') ELSE published_capsule_hash END, "
+            "published_gallery_hashes = CASE WHEN status = 'published' THEN ? "
+            "  ELSE published_gallery_hashes END, "
+            "published_needs_identity = CASE WHEN status = 'published' THEN ? "
+            "  ELSE published_needs_identity END, "
+            "status = ?, updated_s = ? WHERE mod_id = ?;",
+            {wanted, bundle_hash, bundle_bytes, storage_key, identity.name,
+             identity.summary, identity.description_md, identity.credits,
+             identity.capsule_hash, gallery, identity.needs_identity ? 1 : 0,
+             wanted, bundle_hash, bundle_bytes, identity.name, identity.summary,
+             identity.description_md, identity.credits, identity.capsule_hash,
+             gallery, identity.needs_identity ? 1 : 0, status, now, id});
         if (!moved) return moved;
         return db.Exec(
             "INSERT INTO workshop_audit (at_s, actor_user_id, action, mod_id, "
@@ -584,6 +751,20 @@ bool WorkshopStore::IsEntitled(int user_id, std::string_view mod_id) {
     return row && row.value().has_value();
 }
 
+VoidResult WorkshopStore::GrantFree(int user_id, std::string_view mod_id) {
+    return GrantEntitlement(user_id, mod_id, "free",
+                            std::to_string(user_id) + ":" + std::string(mod_id));
+}
+
+int WorkshopStore::Players(std::string_view mod_id) {
+    auto row = db_.QueryOne(
+        "SELECT COUNT(*) AS players FROM workshop_entitlements "
+        "WHERE mod_id = ?;",
+        {std::string(mod_id)});
+    if (!row || !row.value()) return 0;
+    return row.value()->Get<int>("players");
+}
+
 VoidResult WorkshopStore::GrantEntitlement(int user_id, std::string_view mod_id,
                                            std::string_view source,
                                            std::string_view ref) {
@@ -594,33 +775,34 @@ VoidResult WorkshopStore::GrantEntitlement(int user_id, std::string_view mod_id,
          NowSeconds()});
 }
 
-bool WorkshopStore::CanUse(const WorkshopViewer& viewer,
-                           std::string_view mod_id) {
-    if (IsOfficial(mod_id)) return true;
-    const auto mod = Get(mod_id);
-    if (!mod || mod->status == "blocked") return false;
-    if (mod->owner_user_id == viewer.user_id) return true;
-    // INFO: a moderation decision holds on every route. Without this a
-    //       taken-down item moved to a whitelist stayed usable.
-    if (mod->status == "rejected" || mod->status == "taken_down") return false;
-    if (mod->visibility == "private") return false;
-    if (mod->visibility == "public") {
-        if (mod->status != "published") return false;
-    } else if (mod->visibility == "whitelist") {
-        if (!HasAccess(viewer.user_id, mod_id)) return false;
-    } else if (mod->visibility == "friends") {
+bool WorkshopStore::CanView(const WorkshopViewer& viewer,
+                            const WorkshopMod& mod) {
+    if (IsOfficial(mod.mod_id)) return true;
+    if (mod.status == "blocked") return false;
+    if (mod.owner_user_id == viewer.user_id) return true;
+    // INFO: a moderation decision holds on every route. A taken-down item
+    //       serves nothing. A rejected item is hidden unless it still serves an
+    //       approved copy, which a rejection leaves in place.
+    if (mod.status == "taken_down") return false;
+    if (mod.status == "rejected" && mod.published_version.empty()) return false;
+    if (mod.visibility == "private") return false;
+    // INFO: a public row in review still serves its approved copy, so the
+    //       gate reads the same resolved view the routes show.
+    const WorkshopMod shown = ResolveForViewer(mod, viewer);
+    if (shown.visibility == "public") {
+        if (shown.status != "published") return false;
+    } else if (shown.visibility == "whitelist") {
+        if (!HasAccess(viewer.user_id, mod.mod_id)) return false;
+    } else if (shown.visibility == "friends") {
         // INFO: friends, like public, needs review before players see it.
-        if (mod->status != "published") return false;
+        if (shown.status != "published") return false;
         const auto owner = db_.QueryOne("SELECT username FROM users WHERE id = ?;",
-                                        {mod->owner_user_id});
+                                        {mod.owner_user_id});
         if (!owner || !owner.value()) return false;
         if (!IsFriend(viewer.username, owner.value()->Get<std::string>("username"))) {
             return false;
         }
     } else {
-        return false;
-    }
-    if (mod->entitlement_required && !IsEntitled(viewer.user_id, mod_id)) {
         return false;
     }
     return true;

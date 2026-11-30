@@ -236,7 +236,9 @@
 	}
 
 	.stat-value--white {
-		color: #fff;
+		/* INFO: the heading token, not #fff: on the light page a literal white
+		   value is invisible. */
+		color: var(--text-h);
 	}
 
 	.profile-error {

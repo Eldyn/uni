@@ -7,10 +7,10 @@ import shellSource from "../../components/shell/ShellFrame.svelte?raw";
 describe("backdrop screens", () => {
 	it("fill the scroll area with the flat base color", () => {
 		expect(shopSource).toContain(
-			'<div class="shop-screen" style:background-color={HOME_BACKGROUND_BASE_CSS}>'
+			'<div class="shop-screen" style:background-color={hexToCss(storeTheme.palette.homeBase)}>'
 		);
 		expect(collectionSource).toContain(
-			'<div class="customisation-screen" style:background-color={HOME_BACKGROUND_BASE_CSS}>'
+			'<div class="customisation-screen" style:background-color={hexToCss(storeTheme.palette.homeBase)}>'
 		);
 	});
 

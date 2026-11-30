@@ -1,15 +1,21 @@
-<!-- One Workshop mod: every browse field, its status explanation, the version
-     history, and the owner's actions (edit, visibility, delete). -->
+<!-- The Workshop item page: gallery beside the facts on a desktop, stacked on a
+     phone; the description as sanitised markdown, the version list, and the
+     owner's actions (edit, visibility, delete). The Get action is P2. -->
 <script lang="ts">
+	import { storeAuth } from "$stores/auth.svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
 	import * as m from "$lib/paraglide/messages.js";
 	import WorkshopBadge from "$components/workshop/WorkshopBadge.svelte";
+	import WorkshopGallery from "$components/workshop/WorkshopGallery.svelte";
+	import WorkshopMarkdown from "$components/workshop/WorkshopMarkdown.svelte";
 	import WorkshopDeleteDialog from "$components/workshop/WorkshopDeleteDialog.svelte";
 	import WorkshopPanel from "$components/workshop/WorkshopPanel.svelte";
 	import WorkshopVisibilityPicker from "$components/workshop/WorkshopVisibilityPicker.svelte";
 	import {
 		formatBundleBytes,
+		formatWorkshopDate,
 		formatWorkshopTime,
+		isAuthorOf,
 		shortBundleHash,
 		statusExplanationKey
 	} from "$lib/workshop/workshopFormat";
@@ -33,6 +39,9 @@
 	} = $props();
 
 	const locale = $derived(storeI18n.locale);
+	// INFO: `owned` also covers an entitlement, so the owner's controls ask who
+	//  wrote the item; the Owned badge keeps reading `owned`.
+	const isAuthor = $derived(isAuthorOf(mod?.author ?? null, storeAuth.username));
 
 	type DetailStatus =
 		"loading" | "ready" | "error" | "unavailable" | "not_found" | "guest" | "unauthorized";
@@ -143,11 +152,23 @@
 		<header class="workshop-detail-head">
 			<div class="workshop-detail-title">
 				<h2>{mod.name}</h2>
-				{#if mod.author}
-					<p class="workshop-detail-author font-tiny">
-						{m.workshop_card_by({ author: mod.author.username }, { locale })}
+				<div class="workshop-author-card font-tiny">
+					{#if mod.author}
+						<p class="workshop-detail-author">
+							<span class="sr-only"
+								>{m.workshop_item_author({}, { locale })}:
+							</span>{m.workshop_card_by({ author: mod.author.username }, { locale })}
+						</p>
+					{/if}
+					{#if mod.credits}
+						<p class="workshop-detail-credits">
+							{m.workshop_item_credits({ credits: mod.credits }, { locale })}
+						</p>
+					{/if}
+					<p class="workshop-detail-credits">
+						{m.workshop_updated_on({ date: formatWorkshopDate(mod.updated_s, locale) }, { locale })}
 					</p>
-				{/if}
+				</div>
 				<div class="workshop-detail-badges">
 					{#if mod.owned}
 						<span class="workshop-owned pixel-bordered">{m.workshop_owned({}, { locale })}</span>
@@ -161,7 +182,7 @@
 				</div>
 			</div>
 			<div class="workshop-detail-actions">
-				{#if mod.owned}
+				{#if isAuthor}
 					<button type="button" class="btn" onclick={() => onedit(mod.mod_id)}>
 						<i class="pia pixelart-icons-font-edit" aria-hidden="true"></i>
 						{m.workshop_detail_edit({}, { locale })}
@@ -185,34 +206,82 @@
 			/>
 		{/if}
 
-		<dl class="workshop-facts">
-			<div class="workshop-fact">
-				<dt>{m.workshop_version({}, { locale })}</dt>
-				<dd>{mod.version}</dd>
-			</div>
-			<div class="workshop-fact">
-				<dt>{m.workshop_visibility({}, { locale })}</dt>
-				<dd>{visibilityLabel(mod.visibility)}</dd>
-			</div>
-			<div class="workshop-fact">
-				<dt>{m.workshop_status({}, { locale })}</dt>
-				<dd><WorkshopBadge status={mod.status} visibility={mod.visibility} size="small" /></dd>
-			</div>
-			<div class="workshop-fact">
-				<dt>{m.workshop_size({}, { locale })}</dt>
-				<dd>{formatBundleBytes(mod.bundle_bytes)}</dd>
-			</div>
-			<div class="workshop-fact">
-				<dt>{m.workshop_updated({}, { locale })}</dt>
-				<dd>{formatWorkshopTime(mod.updated_s, locale)}</dd>
-			</div>
-			<div class="workshop-fact">
-				<dt>{m.workshop_published({}, { locale })}</dt>
-				<dd>{formatWorkshopTime(mod.published_s, locale)}</dd>
-			</div>
-		</dl>
+		<div class="workshop-detail-main">
+			<WorkshopGallery
+				modId={mod.mod_id}
+				name={mod.name}
+				capsuleUrl={mod.capsule_url}
+				galleryUrls={mod.gallery_urls}
+			/>
 
-		{#if mod.owned}
+			<aside class="workshop-detail-side" aria-label={m.workshop_item_facts({}, { locale })}>
+				<!-- INFO: the Get action lands here in P2, when the entitlement model is ruled.
+				     The slot keeps its space; it holds no control until then. -->
+				<div class="workshop-get-slot" data-slot="get"></div>
+
+				<dl class="workshop-facts">
+					<div class="workshop-fact">
+						<dt>{m.workshop_version({}, { locale })}</dt>
+						<dd>{m.workshop_version_value({ version: mod.version }, { locale })}</dd>
+					</div>
+					<div class="workshop-fact">
+						<dt>{m.workshop_updated({}, { locale })}</dt>
+						<dd>{formatWorkshopTime(mod.updated_s, locale)}</dd>
+					</div>
+					<div class="workshop-fact">
+						<dt>{m.workshop_published({}, { locale })}</dt>
+						<dd>{formatWorkshopTime(mod.published_s, locale)}</dd>
+					</div>
+					<div class="workshop-fact">
+						<dt>{m.workshop_size({}, { locale })}</dt>
+						<dd>{formatBundleBytes(mod.bundle_bytes)}</dd>
+					</div>
+					{#if isAuthor}
+						<div class="workshop-fact">
+							<dt>{m.workshop_visibility({}, { locale })}</dt>
+							<dd>{visibilityLabel(mod.visibility)}</dd>
+						</div>
+						<div class="workshop-fact">
+							<dt>{m.workshop_status({}, { locale })}</dt>
+							<dd>
+								<WorkshopBadge status={mod.status} visibility={mod.visibility} size="small" />
+							</dd>
+						</div>
+					{/if}
+					{#if mod.tags.length > 0}
+						<div class="workshop-fact">
+							<dt>{m.workshop_item_tags({}, { locale })}</dt>
+							<dd class="workshop-detail-tags">
+								{#each mod.tags as tag (tag)}
+									<span class="workshop-tag-chip font-tiny">{tag}</span>
+								{/each}
+							</dd>
+						</div>
+					{/if}
+				</dl>
+
+				<div class="workshop-report">
+					<button
+						type="button"
+						class="btn-secondary"
+						disabled
+						aria-describedby="workshop-report-later"
+					>
+						{m.workshop_report({}, { locale })}
+					</button>
+					<p id="workshop-report-later" class="workshop-muted font-tiny">
+						{m.workshop_report_later({}, { locale })}
+					</p>
+				</div>
+			</aside>
+		</div>
+
+		<section class="workshop-section" aria-labelledby="workshop-description-title">
+			<h3 id="workshop-description-title">{m.workshop_item_description({}, { locale })}</h3>
+			<WorkshopMarkdown source={mod.description_md} />
+		</section>
+
+		{#if isAuthor}
 			<section class="workshop-section">
 				<h3>{m.workshop_edit_visibility({}, { locale })}</h3>
 				<WorkshopVisibilityPicker
@@ -250,7 +319,7 @@
 			{/if}
 		</section>
 
-		{#if mod.owned}
+		{#if isAuthor}
 			<WorkshopDeleteDialog bind:open={confirmOpen} modId={mod.mod_id} ondone={ondeleted} />
 		{/if}
 	{/if}
@@ -343,9 +412,83 @@
 		min-height: 44px;
 	}
 
+	.workshop-detail-main {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+		min-width: 0;
+	}
+
+	@media (min-width: 1024px) {
+		.workshop-detail-main {
+			display: grid;
+			grid-template-columns: minmax(0, 3fr) minmax(16rem, 2fr);
+			align-items: start;
+		}
+	}
+
+	.workshop-detail-side {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+		min-width: 0;
+	}
+
+	.workshop-get-slot:empty {
+		display: none;
+	}
+
+	.workshop-author-card {
+		display: flex;
+		flex-direction: column;
+		gap: 0.15rem;
+		margin-bottom: var(--space-2);
+	}
+
+	.workshop-detail-credits {
+		margin: 0;
+		opacity: 0.75;
+		overflow-wrap: anywhere;
+	}
+
+	.workshop-detail-tags {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1);
+	}
+
+	.workshop-tag-chip {
+		padding: 0 var(--space-2);
+		border: 1px solid var(--border);
+		color: var(--text);
+		overflow-wrap: anywhere;
+	}
+
+	.workshop-report {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--space-1);
+	}
+
+	.workshop-report .btn-secondary {
+		min-height: 44px;
+	}
+
+	.sr-only {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		padding: 0;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
 	.workshop-facts {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
 		gap: var(--space-2) var(--space-3);
 		margin: 0;
 		padding: var(--space-3);

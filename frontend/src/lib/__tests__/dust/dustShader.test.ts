@@ -29,6 +29,13 @@ describe("buildDustFragmentShader", () => {
 		const matches = buildDustFragmentShader().match(MEDIUM_PRECISION) ?? [];
 		expect(matches).toHaveLength(1);
 	});
+
+	it("takes the mote grey from a theme uniform, not a baked constant", () => {
+		const source = buildDustFragmentShader();
+		expect(source).toContain("uniform vec3 uDustColor;");
+		expect(source).not.toContain("DUST_COLOR");
+		expect(source).toContain("vec4(uDustColor, vAlpha)");
+	});
 });
 
 describe("buildDustVertexShader", () => {

@@ -775,8 +775,9 @@ describe("ShopBackdrop resize handling", () => {
 });
 
 describe("ShopBackdrop pane anchoring", () => {
-	it("uses the base palette as the under-canvas color", () => {
-		expect(backdropSource).toContain("style:background-color={HOME_BACKGROUND_BASE_CSS}");
+	it("uses the theme's base palette as the under-canvas color", () => {
+		expect(backdropSource).toContain("style:background-color={baseCss}");
+		expect(backdropSource).toContain("hexToCss(storeTheme.palette.homeBase)");
 	});
 
 	it("fixes the backdrop so scrolling never moves it off the pane", () => {

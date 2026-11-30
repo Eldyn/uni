@@ -136,12 +136,14 @@ std::string BundleBody(const std::string& mod_id, const std::string& version,
 /** A bundle with a manifest name and extra files (path -> bytes). */
 std::string BundleBodyWithArt(const std::string& mod_id, const std::string& version,
                               const std::string& display_name,
-                              const std::map<std::string, std::string>& extra) {
+                              const std::map<std::string, std::string>& extra,
+                              const std::vector<std::string>& tags = {}) {
     const std::string local = mod_id.substr(mod_id.find(':') + 1);
     const std::string manifest =
         json{{"mod", {{"identifier", local},
                       {"name", display_name},
                       {"description", "A pack for tests."},
+                      {"tags", tags},
                       {"author", "bundle claims to be someone else"}}}}.dump();
     json files;
     files["mod.json"] = B64(manifest);
@@ -236,6 +238,14 @@ void EnsureTestEnv() {
     setenv("JWT_SECRET", "test-jwt-secret", 1);
     setenv("PASSWORD_PEPPER", "test-password-pepper", 1);
     REQUIRE(Database::Get().RunMigrations().has_value());
+}
+
+/** @brief `name` in ASCII uppercase, to prove matching folds case. */
+std::string UpperName(std::string name) {
+    for (char& c : name) {
+        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    }
+    return name;
 }
 
 /** The bundle hash the registry holds for `mod_id`. */
@@ -433,12 +443,27 @@ HttpReply BarePost(const std::string& path, const std::string& body,
     return Curl("POST", path, extra + " --data-binary @" + file);
 }
 
+/** The free Get: a POST with no body. */
+HttpReply Acquire(const TestUser& user, const std::string& mod_id) {
+    return Curl("POST", "/workshop/mods/" + mod_id + "/acquire",
+                CookieHeader(user));
+}
+
+/** Publish `mod_id` and flag it as needing an entitlement. */
+void PublishLocked(const std::string& mod_id) {
+    REQUIRE(Database::Get()
+                .Exec("UPDATE workshop_mods SET visibility = 'public', "
+                      "status = 'published', entitlement_required = 1 "
+                      "WHERE mod_id = ?;",
+                      {mod_id})
+                .has_value());
+}
+
 /** An owner's public visibility change, which lands a row in review. */
 HttpReply MakePublic(const TestUser& owner, const std::string& mod_id) {
     return SmallPost(owner, "/workshop/mods/" + mod_id + "/visibility",
                      json{{"visibility", "public"}}.dump());
 }
-
 
 const std::string kScriptAuth =
     "-H 'Authorization: Bearer review-token' "
@@ -479,6 +504,14 @@ bool QueueHas(const TestUser& operator_user, const std::string& mod_id) {
         if (item["mod_id"] == mod_id) return true;
     }
     return false;
+}
+
+/** The list item for `mod_id`, or a null json when the list omits it. */
+json ListedItem(const json& list_body, const std::string& mod_id) {
+    for (const json& item : list_body["items"]) {
+        if (item["mod_id"] == mod_id) return item;
+    }
+    return json();
 }
 
 /** Stage `local_ids` from `server` and answer the cached total. */
@@ -581,7 +614,7 @@ TEST_CASE("workshop: upload, replay and private detail") {
     const json own_body = json::parse(own.body);
     CHECK(own_body["versions"].size() == 1);
     CHECK(own_body["owner"] == owner.username);
-    CHECK(own_body["user_ids"].is_array());
+    CHECK(own_body["usernames"].is_array());
 
     const HttpReply stranger = Curl("GET", "/workshop/mods/author:mod",
                                     CookieHeader(other));
@@ -643,7 +676,109 @@ TEST_CASE("workshop: public needs review, then other users can read") {
     CHECK(hidden.status == 404);
 }
 
-TEST_CASE("workshop: whitelist admits only the listed users") {
+TEST_CASE("workshop: acquire grants the free entitlement once") {
+    WorkshopTestServer server("acquire");
+    const TestUser owner = RegisterUser("acqowner");
+    const TestUser player = RegisterUser("acqplayer");
+    const TestUser other = RegisterUser("acqother");
+    REQUIRE(Upload(owner, BundleBody("author:free", "1.0.0"), "acq-1").status
+            == 201);
+    PublishLocked("author:free");
+
+    // INFO: a locked public item still opens, so its page can offer Get.
+    const HttpReply locked =
+        Curl("GET", "/workshop/mods/author:free", CookieHeader(player));
+    REQUIRE(locked.status == 200);
+    CHECK(json::parse(locked.body)["owned"] == false);
+    CHECK(json::parse(locked.body)["players"] == 0);
+    CHECK_FALSE(json::parse(locked.body).contains("price"));
+
+    const HttpReply first = Acquire(player, "author:free");
+    REQUIRE(first.status == 200);
+    const json first_body = json::parse(first.body);
+    CHECK(first_body["schema"] == 2);
+    CHECK(first_body["mod_id"] == "author:free");
+    CHECK(first_body["owned"] == true);
+    CHECK(first_body["players"] == 1);
+    CHECK_FALSE(first_body.contains("price"));
+
+    // INFO: a second Get writes nothing and answers the same body.
+    const HttpReply second = Acquire(player, "author:free");
+    REQUIRE(second.status == 200);
+    CHECK(second.body == first.body);
+
+    const auto rows = Database::Get().QueryOne(
+        "SELECT COUNT(*) AS c FROM workshop_entitlements "
+        "WHERE mod_id = 'author:free';");
+    REQUIRE(rows.has_value());
+    CHECK(rows->value().Get<int>("c") == 1);
+
+    // INFO: owned flips in both reads, and players is the distinct count.
+    const HttpReply list = Curl("GET", "/workshop/mods", CookieHeader(player));
+    REQUIRE(list.status == 200);
+    json row;
+    for (const json& item : json::parse(list.body)["items"]) {
+        if (item["mod_id"] == "author:free") row = item;
+    }
+    REQUIRE(row.is_object());
+    CHECK(row["owned"] == true);
+    CHECK(row["players"] == 1);
+
+    const HttpReply detail =
+        Curl("GET", "/workshop/mods/author:free", CookieHeader(player));
+    REQUIRE(detail.status == 200);
+    CHECK(json::parse(detail.body)["owned"] == true);
+    CHECK(json::parse(detail.body)["players"] == 1);
+
+    // INFO: another player's Get is a second row over the same mod.
+    const HttpReply third_party = Acquire(other, "author:free");
+    REQUIRE(third_party.status == 200);
+    CHECK(json::parse(third_party.body)["players"] == 2);
+    const HttpReply after =
+        Curl("GET", "/workshop/mods/author:free", CookieHeader(player));
+    REQUIRE(after.status == 200);
+    CHECK(json::parse(after.body)["players"] == 2);
+}
+
+TEST_CASE("workshop: acquire refuses a signed-out caller and a hidden item") {
+    WorkshopTestServer server("acquire_guard");
+    const TestUser owner = RegisterUser("acqgowner");
+    const TestUser player = RegisterUser("acqgplayer");
+    REQUIRE(Upload(owner, BundleBody("author:hidden", "1.0.0"), "acqg-1").status
+            == 201);
+
+    // INFO: a write keeps its JSON 401, as every other Workshop write does.
+    CHECK(Curl("POST", "/workshop/mods/author:hidden/acquire").status == 401);
+    // INFO: a private draft answers exactly what a missing id answers.
+    CHECK(Acquire(player, "author:hidden").status == 404);
+    CHECK(Acquire(player, "author:missing").status == 404);
+
+    // Public but still in review: no published copy to grant.
+    REQUIRE(SmallPost(owner, "/workshop/mods/author:hidden/visibility",
+                      json{{"visibility", "public"}}.dump())
+                .status == 200);
+    CHECK(Acquire(player, "author:hidden").status == 404);
+
+    // Published, then taken down: the grant is refused and writes no row.
+    REQUIRE(BarePost("/internal/mods/author:hidden/review",
+                     json{{"status", "published"}}.dump(),
+                     "-H 'Authorization: Bearer review-token' "
+                     "-H 'Content-Type: application/json'")
+                .status == 200);
+    REQUIRE(BarePost("/internal/mods/author:hidden/review",
+                     json{{"status", "blocked"}, {"reason", "test block"}}.dump(),
+                     "-H 'Authorization: Bearer review-token' "
+                     "-H 'Content-Type: application/json'")
+                .status == 200);
+    CHECK(Acquire(player, "author:hidden").status == 404);
+    const auto rows = Database::Get().QueryOne(
+        "SELECT COUNT(*) AS c FROM workshop_entitlements "
+        "WHERE mod_id = 'author:hidden';");
+    REQUIRE(rows.has_value());
+    CHECK(rows->value().Get<int>("c") == 0);
+}
+
+TEST_CASE("workshop: whitelist admits only the listed usernames") {
     WorkshopTestServer server("whitelist");
     const TestUser owner = RegisterUser("wlowner");
     const TestUser allowed = RegisterUser("wlallowed");
@@ -651,14 +786,13 @@ TEST_CASE("workshop: whitelist admits only the listed users") {
     REQUIRE(Upload(owner, BundleBody("author:whitelist", "1.0.0"), "req-wl").status == 201);
     REQUIRE(SmallPost(owner, "/workshop/mods/author:whitelist/visibility",
                       json{{"visibility", "whitelist"}}.dump()).status == 200);
-    const auto id_row = Database::Get().QueryOne(
-        "SELECT id FROM users WHERE username = ?;", {allowed.username});
-    REQUIRE(id_row.has_value());
-    REQUIRE(id_row->has_value());
-    const int allowed_id = id_row->value().Get<int>("id");
-    REQUIRE(SmallPost(owner, "/workshop/mods/author:whitelist/access",
-                      json{{"user_ids", json::array({allowed_id})}}.dump())
-                .status == 200);
+
+    const HttpReply written = SmallPost(
+        owner, "/workshop/mods/author:whitelist/access",
+        json{{"usernames", json::array({allowed.username})}}.dump());
+    REQUIRE(written.status == 200);
+    CHECK(json::parse(written.body)["usernames"]
+          == json::array({allowed.username}));
 
     CHECK(Curl("GET", "/workshop/mods/author:whitelist",
                CookieHeader(allowed)).status == 200);
@@ -669,9 +803,154 @@ TEST_CASE("workshop: whitelist admits only the listed users") {
                                CookieHeader(owner));
     REQUIRE(own.status == 200);
     const json own_body = json::parse(own.body);
-    REQUIRE(own_body["user_ids"].is_array());
-    CHECK(own_body["user_ids"].size() == 1);
-    CHECK(own_body["user_ids"][0] == allowed_id);
+    REQUIRE(own_body["usernames"].is_array());
+    CHECK(own_body["usernames"] == json::array({allowed.username}));
+    CHECK_FALSE(own_body.contains("user_ids"));
+
+    // INFO: a player who holds access reads the mod but never the whitelist.
+    const HttpReply player = Curl("GET", "/workshop/mods/author:whitelist",
+                                  CookieHeader(allowed));
+    REQUIRE(player.status == 200);
+    CHECK_FALSE(json::parse(player.body).contains("usernames"));
+
+    // INFO: the id-keyed payload is gone; only names are accepted.
+    const HttpReply legacy = SmallPost(
+        owner, "/workshop/mods/author:whitelist/access",
+        R"({"user_ids":[1]})");
+    CHECK(legacy.status == 400);
+    CHECK(json::parse(legacy.body)["error"] == "bad_json");
+}
+
+TEST_CASE("workshop: an unknown username rejects the whole whitelist write") {
+    WorkshopTestServer server("whitelist_unknown");
+    const TestUser owner = RegisterUser("wlunk");
+    const TestUser allowed = RegisterUser("wlunkallowed");
+    REQUIRE(Upload(owner, BundleBody("author:unknown", "1.0.0"), "req-unk")
+                .status == 201);
+    REQUIRE(SmallPost(owner, "/workshop/mods/author:unknown/visibility",
+                      json{{"visibility", "whitelist"}}.dump()).status == 200);
+    REQUIRE(SmallPost(owner, "/workshop/mods/author:unknown/access",
+                      json{{"usernames", json::array({allowed.username})}}.dump())
+                .status == 200);
+    const std::string missing = UniqueName("no_such_user");
+
+    const HttpReply rejected = SmallPost(
+        owner, "/workshop/mods/author:unknown/access",
+        json{{"usernames", json::array({allowed.username, missing})}}.dump());
+    REQUIRE(rejected.status == 400);
+    const json rejected_body = json::parse(rejected.body);
+    CHECK(rejected_body["error"] == "user_not_found");
+    // INFO: the detail names the account and carries no id.
+    CHECK(rejected_body["detail"].get<std::string>().find(missing)
+          != std::string::npos);
+
+    // INFO: nothing was written, so the earlier grant still stands.
+    CHECK(Curl("GET", "/workshop/mods/author:unknown",
+               CookieHeader(allowed)).status == 200);
+    const HttpReply own = Curl("GET", "/workshop/mods/author:unknown",
+                               CookieHeader(owner));
+    REQUIRE(own.status == 200);
+    CHECK(json::parse(own.body)["usernames"]
+          == json::array({allowed.username}));
+}
+
+TEST_CASE("workshop: a whitelist collapses duplicates and holds its cap") {
+    WorkshopTestServer server("whitelist_cap");
+    const TestUser owner = RegisterUser("wlcap");
+    const TestUser allowed = RegisterUser("wlcapallowed");
+    // INFO: the cap test needs a full page of entries under the small-body
+    //       limit, so the account gets a short unique name.
+    const std::string short_name =
+        "wc" + std::to_string(static_cast<unsigned>(getpid()) % 10000);
+    REQUIRE(Database::Get()
+                .Exec("UPDATE users SET username = ? WHERE username = ?;",
+                      {short_name, allowed.username})
+                .has_value());
+    REQUIRE(Upload(owner, BundleBody("author:cap", "1.0.0"), "req-cap")
+                .status == 201);
+
+    // INFO: a case variant of the same account is one grant, under the stored
+    //       spelling, and a full page of repeats still passes the cap.
+    json repeated = json::array();
+    for (int i = 0; i < 511; ++i) repeated.push_back(short_name);
+    repeated.push_back(UpperName(short_name));
+    const HttpReply collapsed = SmallPost(
+        owner, "/workshop/mods/author:cap/access",
+        json{{"usernames", repeated}}.dump());
+    REQUIRE(collapsed.status == 200);
+    CHECK(json::parse(collapsed.body)["usernames"]
+          == json::array({short_name}));
+
+    json over = json::array();
+    for (int i = 0; i < 513; ++i) over.push_back(short_name);
+    const HttpReply too_many = SmallPost(
+        owner, "/workshop/mods/author:cap/access",
+        json{{"usernames", over}}.dump());
+    CHECK(too_many.status == 400);
+    CHECK(json::parse(too_many.body)["error"] == "too_many");
+}
+
+TEST_CASE("workshop: a renamed account resolves by its current username") {
+    WorkshopTestServer server("whitelist_rename");
+    const TestUser owner = RegisterUser("wlren");
+    const TestUser invited = RegisterUser("wlreninvited");
+    REQUIRE(Upload(owner, BundleBody("author:rename", "1.0.0"), "req-ren")
+                .status == 201);
+    REQUIRE(SmallPost(owner, "/workshop/mods/author:rename/access",
+                      json{{"usernames", json::array({invited.username})}}.dump())
+                .status == 200);
+
+    const std::string renamed = UniqueName("wlrenmoved");
+    auto moved = Database::Get().Exec(
+        "UPDATE users SET username = ? WHERE username = ?;",
+        {renamed, invited.username});
+    REQUIRE(moved.has_value());
+
+    // INFO: the stored id still answers; the reply shows the current name.
+    const HttpReply own = Curl("GET", "/workshop/mods/author:rename",
+                               CookieHeader(owner));
+    REQUIRE(own.status == 200);
+    CHECK(json::parse(own.body)["usernames"] == json::array({renamed}));
+
+    // INFO: the name that no longer exists is rejected like any unknown one.
+    const HttpReply stale = SmallPost(
+        owner, "/workshop/mods/author:rename/access",
+        json{{"usernames", json::array({invited.username})}}.dump());
+    CHECK(stale.status == 400);
+    CHECK(json::parse(stale.body)["error"] == "user_not_found");
+
+    const HttpReply fresh = SmallPost(
+        owner, "/workshop/mods/author:rename/access",
+        json{{"usernames", json::array({renamed})}}.dump());
+    CHECK(fresh.status == 200);
+}
+
+TEST_CASE("workshop: a deleted account leaves the owner reply") {
+    WorkshopTestServer server("whitelist_deleted");
+    const TestUser owner = RegisterUser("wldel");
+    const TestUser invited = RegisterUser("wldelinvited");
+    REQUIRE(Upload(owner, BundleBody("author:deleted", "1.0.0"), "req-del")
+                .status == 201);
+    REQUIRE(SmallPost(owner, "/workshop/mods/author:deleted/access",
+                      json{{"usernames", json::array({invited.username})}}.dump())
+                .status == 200);
+
+    auto removed = Database::Get().Exec(
+        "DELETE FROM users WHERE username = ?;", {invited.username});
+    REQUIRE(removed.has_value());
+
+    // INFO: the access row keeps the id, but no row can name it, so the reply
+    //       drops it instead of leaking a sequential id.
+    const HttpReply own = Curl("GET", "/workshop/mods/author:deleted",
+                               CookieHeader(owner));
+    REQUIRE(own.status == 200);
+    CHECK(json::parse(own.body)["usernames"].empty());
+
+    const HttpReply again = SmallPost(
+        owner, "/workshop/mods/author:deleted/access",
+        json{{"usernames", json::array({invited.username})}}.dump());
+    CHECK(again.status == 400);
+    CHECK(json::parse(again.body)["error"] == "user_not_found");
 }
 
 TEST_CASE("workshop: a non-owner cannot update or delete") {
@@ -1115,6 +1394,70 @@ TEST_CASE("workshop: bad art is refused before anything is stored") {
     CHECK(entries == 0);
 }
 
+TEST_CASE("workshop: list filters and sorts on the server and reports tag facets") {
+    WorkshopTestServer server("list_params");
+    (void)Database::Get().Exec("DELETE FROM workshop_mods;");
+    const TestUser owner = RegisterUser("listowner");
+    const TestUser viewer = RegisterUser("listviewer");
+    const auto publish = [&](const std::string& id, const std::string& name,
+                             const std::vector<std::string>& tags, bool is_public) {
+        REQUIRE(Upload(owner, BundleBodyWithArt(id, "1.0.0", name, {}, tags), id).status ==
+                201);
+        if (!is_public) return;
+        REQUIRE(SmallPost(owner, "/workshop/mods/" + id + "/visibility",
+                          json{{"visibility", "public"}}.dump()).status == 200);
+        // INFO: a public upload waits for review; only a published row lists.
+        REQUIRE(BarePost("/internal/mods/" + id + "/review",
+                         json{{"status", "published"}}.dump(),
+                         "-H 'Authorization: Bearer review-token' "
+                         "-H 'Content-Type: application/json'").status == 200);
+    };
+    publish("author:gamma", "Gamma Pack", {"art"}, true);
+    publish("author:alpha", "Alpha Pack", {"cards", "chaos"}, true);
+    publish("author:beta", "Beta Pack", {"cards"}, true);
+    publish("author:draft", "Draft Pack", {"cards"}, false);
+
+    const auto ids = [](const json& body) {
+        std::vector<std::string> out;
+        for (const json& item : body["items"]) out.push_back(item["mod_id"]);
+        return out;
+    };
+    const auto get = [&](const TestUser& who, const std::string& query) {
+        const HttpReply reply = Curl("GET", "/workshop/mods" + query, CookieHeader(who));
+        REQUIRE(reply.status == 200);
+        return json::parse(reply.body);
+    };
+    using Ids = std::vector<std::string>;
+
+    // INFO: sort=name is alphabetical; a stranger sees no draft.
+    const json by_name = get(viewer, "?scope=browse&sort=name");
+    CHECK(ids(by_name) == Ids{"author:alpha", "author:beta", "author:gamma"});
+    CHECK(by_name["total"] == 3);
+
+    CHECK(ids(get(viewer, "?scope=browse&sort=name&tag=cards")) ==
+          Ids{"author:alpha", "author:beta"});
+    CHECK(ids(get(viewer, "?scope=browse&q=GAMMA")) == Ids{"author:gamma"});
+    // INFO: the search also reads the author username and the tags.
+    CHECK(get(viewer, "?scope=browse&q=listowner")["total"] == 3);
+    CHECK(ids(get(viewer, "?scope=browse&q=chaos")) == Ids{"author:alpha"});
+    CHECK(get(viewer, "?scope=browse&tag=nope")["items"].empty());
+
+    // INFO: facets count the whole scope, before tag and search narrow it.
+    const json facets = get(viewer, "?scope=browse&tag=art")["facets"]["tags"];
+    REQUIRE(facets.size() == 3);
+    CHECK(facets[0]["tag"] == "cards");
+    CHECK(facets[0]["count"] == 2);
+
+    // INFO: Your files lists every own row, any status; browse hides the draft.
+    CHECK(get(owner, "?scope=mine")["total"] == 4);
+    CHECK(get(owner, "?scope=browse")["total"] == 3);
+    CHECK(get(viewer, "?scope=mine")["total"] == 0);
+
+    // INFO: no params keeps the old reply; an unknown sort is refused.
+    CHECK(get(owner, "")["total"] == 4);
+    CHECK(Curl("GET", "/workshop/mods?sort=random", CookieHeader(viewer)).status == 400);
+}
+
 TEST_CASE("workshop: an empty list still reports a page size") {
     WorkshopTestServer server("empty_list");
     (void)Database::Get().Exec("DELETE FROM workshop_mods;");
@@ -1155,7 +1498,7 @@ TEST_CASE("workshop: the art route refuses a bad hash and an anonymous call") {
                CookieHeader(owner)).status == 404);
 }
 
-TEST_CASE("workshop: art honours the whitelist and an entitlement") {
+TEST_CASE("workshop: art follows visibility, not entitlement") {
     WorkshopTestServer server("art_gate");
     const TestUser owner = RegisterUser("artgateowner");
     const TestUser invited = RegisterUser("artgateinvited");
@@ -1178,22 +1521,22 @@ TEST_CASE("workshop: art honours the whitelist and an entitlement") {
     REQUIRE(row->has_value());
     const int invited_id = row->value().Get<int>("id");
     REQUIRE(SmallPost(owner, "/workshop/mods/author:gate/access",
-                      json{{"user_ids", json::array({invited_id})}}.dump())
+                      json{{"usernames", json::array({invited.username})}}.dump())
                 .status == 200);
 
     CHECK(Curl("GET", url, CookieHeader(owner)).status == 200);
     CHECK(Curl("GET", url, CookieHeader(invited)).status == 200);
     CHECK(Curl("GET", url, CookieHeader(stranger)).status == 404);
 
-    // INFO: public and published is not enough while the mod needs an
-    //       entitlement; only a granted user gets the picture.
+    // INFO: public and published is enough for the picture while the mod is
+    //       locked: the browse grid and the item page draw it before the Get.
     REQUIRE(Database::Get()
                 .Exec("UPDATE workshop_mods SET visibility = 'public', "
                       "status = 'published', entitlement_required = 1 "
                       "WHERE mod_id = 'author:gate';")
                 .has_value());
-    CHECK(Curl("GET", url, CookieHeader(invited)).status == 404);
-    CHECK(Curl("GET", url, CookieHeader(stranger)).status == 404);
+    CHECK(Curl("GET", url, CookieHeader(invited)).status == 200);
+    CHECK(Curl("GET", url, CookieHeader(stranger)).status == 200);
     REQUIRE(Database::Get()
                 .Exec("INSERT OR IGNORE INTO workshop_entitlements "
                       "(user_id, mod_id, source, ref, granted_s) "
@@ -1201,7 +1544,6 @@ TEST_CASE("workshop: art honours the whitelist and an entitlement") {
                       {invited_id})
                 .has_value());
     CHECK(Curl("GET", url, CookieHeader(invited)).status == 200);
-    CHECK(Curl("GET", url, CookieHeader(stranger)).status == 404);
 
     // INFO: a blocked mod is closed to every viewer, the owner included.
     REQUIRE(Database::Get()
@@ -1499,10 +1841,13 @@ TEST_CASE("workshop moderation: a new version of an approved item returns to rev
         CookieHeader(owner) + "-H 'X-Request-Id: req-revise-2' --data-binary @"
         + file);
     REQUIRE(put.status == 200);
-    // INFO: the new bytes are not live until a second approve.
+    // INFO: the new bytes are not live until a second approve; the approved
+    //       copy keeps serving players meanwhile.
     CHECK(StatusOf("author:revise") == "draft");
-    CHECK(Curl("GET", "/workshop/mods/author:revise", CookieHeader(player)).status
-          == 404);
+    const HttpReply served =
+        Curl("GET", "/workshop/mods/author:revise", CookieHeader(player));
+    REQUIRE(served.status == 200);
+    CHECK(json::parse(served.body)["version"] == "1.0.0");
 
     const HttpReply preview = Curl(
         "GET", "/workshop/moderation/items/author:revise", CookieHeader(moderator));
@@ -1622,8 +1967,12 @@ TEST_CASE("workshop moderation: a private round trip does not skip review") {
 
         REQUIRE(SetVisibilityTo(owner, id, "public").status == 200);
         CHECK(StatusOf(id) == "draft");
-        CHECK(Curl("GET", "/workshop/mods/" + id, CookieHeader(player)).status
-              == 404);
+        // INFO: the re-shown row still serves its approved v1 copy, so the
+        //       unreviewed v2 is not what a player reads.
+        const HttpReply served =
+            Curl("GET", "/workshop/mods/" + id, CookieHeader(player));
+        REQUIRE(served.status == 200);
+        CHECK(json::parse(served.body)["version"] == "1.0.0");
         CHECK(AuditCount(id) == 1);
         CHECK(QueueHas(moderator, id));
 
@@ -1782,7 +2131,7 @@ TEST_CASE("workshop moderation: a taken-down item is not usable on a whitelist")
                 .status == 200);
 
     REQUIRE(SmallPost(owner, "/workshop/mods/" + id + "/access",
-                      json{{"user_ids", json::array({UserIdOf(invited)})}}.dump())
+                      json{{"usernames", json::array({invited.username})}}.dump())
                 .status == 200);
     REQUIRE(SetVisibilityTo(owner, id, "whitelist").status == 200);
     CHECK(StatusOf(id) == "taken_down");
@@ -1863,4 +2212,200 @@ TEST_CASE("workshop moderation: a disabled Workshop is a bare 404 to non-operato
     const HttpReply operator_reply = Curl("GET", queue, CookieHeader(moderator));
     CHECK(operator_reply.status == 404);
     CHECK(operator_reply.body.find("disabled") != std::string::npos);
+}
+
+TEST_CASE("workshop: an approved version stays live while the next waits") {
+    EnsureTestEnv();
+    const TestUser moderator = RegisterUser("pvmoderator");
+    WorkshopTestServer server("published_version", true, 1024 * 1024, true,
+                              std::to_string(UserIdOf(moderator)));
+    const TestUser owner = RegisterUser("pvowner");
+    const TestUser other = RegisterUser("pvother");
+    const std::string id = "author:stay";
+
+    const std::string first = workshop_test::MakePng(160, 90, 7);
+    const std::string first_shot = workshop_test::MakePng(320, 180, 20);
+    const std::string second = workshop_test::MakePng(160, 90, 11);
+    const std::string second_shot = workshop_test::MakePng(320, 180, 21);
+    const std::string third = workshop_test::MakePng(160, 90, 13);
+    const std::string first_url =
+        "/workshop/mods/" + id + "/art/" + Sha256Hex(first);
+    const std::string first_shot_url =
+        "/workshop/mods/" + id + "/art/" + Sha256Hex(first_shot);
+    const std::string second_url =
+        "/workshop/mods/" + id + "/art/" + Sha256Hex(second);
+    const std::string third_url =
+        "/workshop/mods/" + id + "/art/" + Sha256Hex(third);
+
+    const std::string body1 = BundleBodyWithArt(
+        id, "1.0.0", "Stay One",
+        {{"workshop/capsule.png", first},
+         {"workshop/gallery/01.png", first_shot}});
+    REQUIRE(Upload(owner, body1, "pv-1").status == 201);
+    REQUIRE(SmallPost(owner, "/workshop/mods/" + id + "/visibility",
+                      R"({"visibility":"public"})")
+                .status == 200);
+    REQUIRE(Approve(moderator, id).status == 200);
+
+    // INFO: v1 is the approved copy, so a player reads it everywhere.
+    const json listed_v1 =
+        ListedItem(json::parse(Curl("GET", "/workshop/mods",
+                                    CookieHeader(other)).body), id);
+    REQUIRE_FALSE(listed_v1.is_null());
+    CHECK(listed_v1["version"] == "1.0.0");
+    CHECK(listed_v1["name"] == "Stay One");
+    CHECK(listed_v1["bundle_bytes"] == static_cast<int>(body1.size()));
+    const HttpReply art_v1 = Curl("GET", first_url, CookieHeader(other));
+    REQUIRE(art_v1.status == 200);
+    CHECK(art_v1.body == first);
+    REQUIRE(StageMods(server, other.username, {"stay"}) > 0);
+    CHECK(HasVersionObject(server.root / "staging", "1.0.0"));
+
+    // INFO: v2 waits in review while v1 keeps serving players, bytes included.
+    const std::string body2 = BundleBodyWithArt(
+        id, "1.1.0", "Stay Two",
+        {{"workshop/capsule.png", second},
+         {"workshop/gallery/01.png", second_shot}});
+    const std::string file2 = TempBodyFile("pv-2", body2);
+    REQUIRE(Curl("PUT", "/workshop/mods/" + id,
+                 CookieHeader(owner) +
+                     "-H 'X-Request-Id: pv-2' --data-binary @" + file2)
+                .status == 200);
+
+    const json listed_draft =
+        ListedItem(json::parse(Curl("GET", "/workshop/mods",
+                                    CookieHeader(other)).body), id);
+    REQUIRE_FALSE(listed_draft.is_null());
+    CHECK(listed_draft["version"] == "1.0.0");
+    CHECK(listed_draft["name"] == "Stay One");
+    CHECK(listed_draft["bundle_bytes"] == static_cast<int>(body1.size()));
+    CHECK(listed_draft["capsule_url"] == first_url);
+
+    const HttpReply detail_draft =
+        Curl("GET", "/workshop/mods/" + id, CookieHeader(other));
+    REQUIRE(detail_draft.status == 200);
+    const json detail_draft_body = json::parse(detail_draft.body);
+    CHECK(detail_draft_body["version"] == "1.0.0");
+    CHECK(detail_draft_body["name"] == "Stay One");
+    REQUIRE(detail_draft_body["gallery_urls"].size() == 1);
+    CHECK(detail_draft_body["gallery_urls"][0] == first_shot_url);
+
+    const HttpReply art_draft = Curl("GET", first_url, CookieHeader(other));
+    REQUIRE(art_draft.status == 200);
+    CHECK(art_draft.body == first);
+    const HttpReply shot_draft =
+        Curl("GET", first_shot_url, CookieHeader(other));
+    REQUIRE(shot_draft.status == 200);
+    CHECK(shot_draft.body == first_shot);
+    // INFO: the draft's pictures never reach a player.
+    CHECK(Curl("GET", second_url, CookieHeader(other)).status == 404);
+    // INFO: the staged bundle a player gets is still v1.
+    CHECK(HasVersionObject(server.root / "staging", "1.0.0"));
+    CHECK_FALSE(HasVersionObject(server.root / "staging", "1.1.0"));
+
+    // INFO: the owner reads the draft and learns which version players see.
+    const json owner_draft = json::parse(
+        Curl("GET", "/workshop/mods/" + id, CookieHeader(owner)).body);
+    CHECK(owner_draft["version"] == "1.1.0");
+    CHECK(owner_draft["name"] == "Stay Two");
+    CHECK(owner_draft["published_version"] == "1.0.0");
+
+    // INFO: approval swaps the served copy in one step.
+    REQUIRE(Approve(moderator, id).status == 200);
+    const json listed_v2 =
+        ListedItem(json::parse(Curl("GET", "/workshop/mods",
+                                    CookieHeader(other)).body), id);
+    REQUIRE_FALSE(listed_v2.is_null());
+    CHECK(listed_v2["version"] == "1.1.0");
+    CHECK(listed_v2["name"] == "Stay Two");
+    CHECK(listed_v2["bundle_bytes"] == static_cast<int>(body2.size()));
+    const HttpReply art_v2 = Curl("GET", second_url, CookieHeader(other));
+    REQUIRE(art_v2.status == 200);
+    CHECK(art_v2.body == second);
+    CHECK(Curl("GET", first_url, CookieHeader(other)).status == 404);
+
+    // INFO: a rollback of a published item moves the served copy with it.
+    REQUIRE(SmallPost(owner, "/internal/mods/" + id + "/rollback",
+                      R"({"version":"1.0.0","reason":"test rollback"})",
+                      " -H 'Authorization: Bearer review-token'")
+                .status == 200);
+    const json rolled =
+        ListedItem(json::parse(Curl("GET", "/workshop/mods",
+                                    CookieHeader(other)).body), id);
+    REQUIRE_FALSE(rolled.is_null());
+    CHECK(rolled["version"] == "1.0.0");
+    CHECK(rolled["name"] == "Stay One");
+    CHECK(rolled["bundle_bytes"] == static_cast<int>(body1.size()));
+    const HttpReply art_rolled = Curl("GET", first_url, CookieHeader(other));
+    REQUIRE(art_rolled.status == 200);
+    CHECK(art_rolled.body == first);
+
+    // INFO: a later upload waits; the rolled-back copy keeps serving.
+    const std::string body3 = BundleBodyWithArt(
+        id, "1.2.0", "Stay Three", {{"workshop/capsule.png", third}});
+    const std::string file3 = TempBodyFile("pv-3", body3);
+    REQUIRE(Curl("PUT", "/workshop/mods/" + id,
+                 CookieHeader(owner) +
+                     "-H 'X-Request-Id: pv-3' --data-binary @" + file3)
+                .status == 200);
+    const json listed_v3_waiting =
+        ListedItem(json::parse(Curl("GET", "/workshop/mods",
+                                    CookieHeader(other)).body), id);
+    REQUIRE_FALSE(listed_v3_waiting.is_null());
+    CHECK(listed_v3_waiting["version"] == "1.0.0");
+    CHECK(listed_v3_waiting["name"] == "Stay One");
+    CHECK(Curl("GET", third_url, CookieHeader(other)).status == 404);
+
+    // INFO: a rejection leaves the approved copy in place.
+    REQUIRE(SmallPost(moderator, "/workshop/moderation/items/" + id + "/reject",
+                      json{{"reason", "test reject"}}.dump())
+                .status == 200);
+    const json rejected =
+        ListedItem(json::parse(Curl("GET", "/workshop/mods",
+                                    CookieHeader(other)).body), id);
+    REQUIRE_FALSE(rejected.is_null());
+    CHECK(rejected["version"] == "1.0.0");
+    const HttpReply art_rejected = Curl("GET", first_url, CookieHeader(other));
+    REQUIRE(art_rejected.status == 200);
+    CHECK(art_rejected.body == first);
+    const json owner_rejected = json::parse(
+        Curl("GET", "/workshop/mods/" + id, CookieHeader(owner)).body);
+    CHECK(owner_rejected["version"] == "1.2.0");
+    CHECK(owner_rejected["published_version"] == "1.0.0");
+
+    // INFO: a takedown clears the publication, so players get nothing. The
+    //       owner still sees the item in their list, detail and art.
+    // INFO: takedown needs a published item, so the rejected upload goes
+    //       through review first.
+    const std::string file3b = TempBodyFile("pv-3b", body3);
+    REQUIRE(Curl("PUT", "/workshop/mods/" + id,
+                 CookieHeader(owner) +
+                     "-H 'X-Request-Id: pv-3b' --data-binary @" + file3b)
+                .status == 200);
+    REQUIRE(Approve(moderator, id).status == 200);
+    REQUIRE(SmallPost(moderator,
+                      "/workshop/moderation/items/" + id + "/takedown",
+                      json{{"reason", "test takedown"}}.dump())
+                .status == 200);
+    CHECK(Curl("GET", "/workshop/mods/" + id, CookieHeader(other)).status
+          == 404);
+    CHECK(Curl("GET", first_url, CookieHeader(other)).status == 404);
+    CHECK(ListedItem(json::parse(Curl("GET", "/workshop/mods",
+                                      CookieHeader(other)).body), id)
+              .is_null());
+    const HttpReply owner_taken =
+        Curl("GET", "/workshop/mods/" + id, CookieHeader(owner));
+    REQUIRE(owner_taken.status == 200);
+    const json owner_taken_body = json::parse(owner_taken.body);
+    CHECK(owner_taken_body["status"] == "taken_down");
+    CHECK(owner_taken_body["version"] == "1.2.0");
+    CHECK_FALSE(owner_taken_body.contains("published_version"));
+    const json owner_list_taken = ListedItem(
+        json::parse(Curl("GET", "/workshop/mods", CookieHeader(owner)).body),
+        id);
+    REQUIRE_FALSE(owner_list_taken.is_null());
+    CHECK(owner_list_taken["status"] == "taken_down");
+    const HttpReply owner_art = Curl("GET", third_url, CookieHeader(owner));
+    REQUIRE(owner_art.status == 200);
+    CHECK(owner_art.body == third);
 }

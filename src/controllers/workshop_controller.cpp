@@ -20,9 +20,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 /**
@@ -40,6 +44,7 @@ namespace ws = workshop;
 constexpr std::string_view kBearerPrefix = "Bearer ";
 constexpr std::size_t kMaxSmallBodyBytes = 8 * 1024;
 constexpr std::size_t kMaxRequestIdBytes = 128;
+/** @brief Whitelist entries one request may name, checked before resolution. */
 constexpr std::size_t kMaxWhitelistEntries = 512;
 constexpr int kModerationMaxPage = 100000;
 constexpr int kModerationPageSize = 20;
@@ -59,6 +64,73 @@ void NotFound(AppResponse* res) { res->writeStatus("404 Not Found")->end(); }
 void WriteError(AppResponse* res, const char* status, const std::string& code,
                 const std::string& detail) {
     WriteJson(res, status, json{{"error", code}, {"detail", detail}});
+}
+
+/** @brief ASCII lowercase, independent of the process locale. */
+std::string LowerAscii(std::string_view text) {
+    std::string folded;
+    folded.reserve(text.size());
+    for (char c : text) {
+        folded.push_back(c >= 'A' && c <= 'Z'
+                             ? static_cast<char>(c - 'A' + 'a')
+                             : c);
+    }
+    return folded;
+}
+
+/** @brief One account the whitelist names, by its current username. */
+struct WhitelistEntry {
+    int user_id = 0;
+    std::string username;
+};
+
+/**
+ * @brief Resolve `usernames` to accounts, one statement for the whole list.
+ *
+ * Matching is exact and ignores case, the rule the registration duplicate check
+ * already uses. A name with no account fails the whole request; the error names
+ * it and carries no id. Duplicates collapse by folded name, and the surviving
+ * entry keeps the spelling the account stores.
+ */
+Result<std::vector<WhitelistEntry>> ResolveWhitelist(
+    Database& db, const std::vector<std::string>& usernames) {
+    if (usernames.empty()) return std::vector<WhitelistEntry>{};
+
+    std::string placeholders;
+    std::vector<DbValue> params;
+    params.reserve(usernames.size());
+    for (std::size_t i = 0; i < usernames.size(); ++i) {
+        if (i > 0) placeholders.push_back(',');
+        placeholders.push_back('?');
+        params.emplace_back(usernames[i]);
+    }
+    const std::string sql =
+        "SELECT id, username FROM users WHERE username COLLATE NOCASE IN (" +
+        placeholders + ");";
+    auto rows = db.Query(sql.c_str(), params);
+    if (!rows) return std::unexpected(Error::DatabaseFail(rows.error().message));
+
+    std::unordered_map<std::string, WhitelistEntry> by_name;
+    for (const DbRow& row : *rows) {
+        WhitelistEntry entry{row.Get<int>("id"), row.Get<std::string>("username")};
+        const std::string key = LowerAscii(entry.username);
+        by_name.insert_or_assign(key, std::move(entry));
+    }
+
+    std::vector<WhitelistEntry> resolved;
+    resolved.reserve(usernames.size());
+    std::unordered_set<std::string> seen;
+    for (const std::string& name : usernames) {
+        const std::string key = LowerAscii(name);
+        if (!seen.insert(key).second) continue;
+        auto found = by_name.find(key);
+        if (found == by_name.end()) {
+            return std::unexpected(
+                Error::BadRequest("unknown username '" + name + "'"));
+        }
+        resolved.push_back(found->second);
+    }
+    return resolved;
 }
 
 /** @brief Decoded size of every file in one bundle. */
@@ -162,16 +234,59 @@ bool IfNoneMatch(std::string_view header, const std::string& etag) {
     return false;
 }
 
+/** @brief Lower-case ASCII copy, for the case-blind search and tag match. */
+std::string LowerAscii(std::string text) {
+    for (char& byte : text) {
+        if (byte >= 'A' && byte <= 'Z') byte = static_cast<char>(byte - 'A' + 'a');
+    }
+    return text;
+}
+
+/** @brief True when `needle` (already lower case) is inside `text`. */
+bool ContainsFolded(const std::string& text, const std::string& needle) {
+    return LowerAscii(text).find(needle) != std::string::npos;
+}
+
+/** @brief True when the search text names the mod, summary, author or a tag. */
+bool MatchesSearch(const ws::WorkshopMod& mod, const std::string& needle) {
+    if (needle.empty()) return true;
+    if (ContainsFolded(mod.identity.name, needle) ||
+        ContainsFolded(mod.identity.summary, needle) ||
+        ContainsFolded(mod.author_username, needle)) {
+        return true;
+    }
+    return std::any_of(mod.identity.tags.begin(), mod.identity.tags.end(),
+                       [&](const std::string& tag) {
+                           return ContainsFolded(tag, needle);
+                       });
+}
+
+/** @brief Tag counts over `mods`, most used first, then by name. */
+json TagFacets(const std::vector<const ws::WorkshopMod*>& mods) {
+    std::map<std::string, std::size_t> counts;
+    for (const ws::WorkshopMod* mod : mods) {
+        for (const std::string& tag : mod->identity.tags) ++counts[tag];
+    }
+    std::vector<std::pair<std::string, std::size_t>> ordered(counts.begin(),
+                                                             counts.end());
+    std::stable_sort(ordered.begin(), ordered.end(),
+                     [](const auto& a, const auto& b) { return a.second > b.second; });
+    json tags = json::array();
+    for (const auto& [tag, count] : ordered) {
+        tags.push_back(json{{"tag", tag}, {"count", count}});
+    }
+    return tags;
+}
+
 /** @brief Client view of one mod. Never a storage key, path or owner id. */
-json ModJson(const ws::WorkshopMod& mod, bool owned) {
+json ModJson(const ws::WorkshopMod& mod, bool owned, bool is_owner) {
     const ws::WorkshopIdentity& identity = mod.identity;
     json gallery_urls = json::array();
     for (const std::string& hash : identity.gallery_hashes) {
         gallery_urls.push_back(ArtUrl(mod.mod_id, hash));
     }
-    // TODO(workshop): render description_md as sanitised markdown. The value
-    //       is raw bundle text, so a screen must sanitise it before it draws
-    //       it.
+    // INFO: description_md is raw bundle text. The client renders it through
+    //       its allowlist markdown renderer; the server never trusts it as HTML.
     json body{{"mod_id", mod.mod_id},
               {"version", mod.version},
               {"visibility", mod.visibility},
@@ -181,6 +296,7 @@ json ModJson(const ws::WorkshopMod& mod, bool owned) {
               {"published_s", mod.published_s},
               {"entitlement_required", mod.entitlement_required},
               {"owned", owned},
+              {"players", mod.players},
               {"name", identity.name.empty() ? mod.mod_id : identity.name},
               {"summary", identity.summary},
               {"description_md", identity.description_md.empty()
@@ -196,7 +312,15 @@ json ModJson(const ws::WorkshopMod& mod, bool owned) {
                                   : json(ArtUrl(mod.mod_id, identity.capsule_hash))},
               {"gallery_urls", std::move(gallery_urls)},
               {"tags", identity.tags}};
-    if (owned) body["needs_identity"] = identity.needs_identity;
+    if (is_owner) {
+        body["needs_identity"] = identity.needs_identity;
+        // INFO: the owner sees the upload in review and, while a different
+        //       approved version serves players, which one that is.
+        if (!mod.published_version.empty() &&
+            mod.published_version != mod.version) {
+            body["published_version"] = mod.published_version;
+        }
+    }
     return body;
 }
 
@@ -302,6 +426,10 @@ WorkshopController::WorkshopController(HttpRouter& router, Database& db,
     router.Post("/workshop/mods/:id/access",
                 [this](AppResponse* res, AppRequest* req) {
         HandleAccess(res, req);
+    });
+    router.Post("/workshop/mods/:id/acquire",
+                [this](AppResponse* res, AppRequest* req) {
+        HandleAcquire(res, req);
     });
     router.Get("/workshop/mods", [this](AppResponse* res, AppRequest* req) {
         HandleList(res, req);
@@ -457,10 +585,32 @@ void WorkshopController::SyncCopyState(std::string_view mod_id) const {
     if (!stage_budget) return;
     const auto row = store_.Get(mod_id);
     if (!row) return;
-    if (row->visibility == "public" && row->status == "published") {
-        ReclaimCopy(row->mod_id, row->version, row->bundle_hash);
-    } else {
-        RetireCopy(row->mod_id, row->version, row->bundle_hash);
+    // INFO: the copy that serves players is the current version of a published
+    //       row, or the approved version of a row whose upload waits for
+    //       review. Every other copy of this mod stops counting.
+    const bool published = row->status == "published";
+    const std::string serving_version = published
+        ? row->version
+        : row->published_version;
+    const std::string serving_hash = published
+        ? row->bundle_hash
+        : row->published_bundle_hash;
+    if (row->visibility == "public" && !serving_version.empty()) {
+        ReclaimCopy(row->mod_id, serving_version, serving_hash);
+        if (row->version != serving_version ||
+            row->bundle_hash != serving_hash) {
+            RetireCopy(row->mod_id, row->version, row->bundle_hash);
+        }
+        return;
+    }
+    RetireCopy(row->mod_id, row->version, row->bundle_hash);
+    // INFO: a row that stopped being public names no copy any more, so the
+    //       approved version goes even though the row still remembers it.
+    if (!row->published_version.empty() &&
+        (row->published_version != row->version ||
+         row->published_bundle_hash != row->bundle_hash)) {
+        RetireCopy(row->mod_id, row->published_version,
+                   row->published_bundle_hash);
     }
 }
 
@@ -540,7 +690,7 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
                                           {"replayed", true}});
             return;
         }
-        json replay = ModJson(*current, true);
+        json replay = ModJson(*current, true, true);
         replay["replayed"] = true;
         WriteJson(res, "200 OK", replay);
         return;
@@ -574,9 +724,16 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
     if (stage_budget) {
         const std::uintmax_t incoming = DecodedBytes(*bundle);
         const std::uintmax_t used_stage = stage_budget->current_bytes();
-        // INFO: the copy this publish replaces stops being current, so it is
-        //       an orphan from now on and must not count against the budget.
-        const std::uintmax_t replaced_stage = existing
+        // INFO: the copy this publish replaces frees its bytes only when it
+        //       stops serving. While an approved copy stays live for players,
+        //       its staged folder still counts against the budget.
+        const bool keeps_serving = existing && !replaces_this_version &&
+            existing->visibility == "public" &&
+            (existing->status == "published" ||
+             (!existing->published_version.empty() &&
+              existing->published_version == existing->version &&
+              existing->published_bundle_hash == existing->bundle_hash));
+        const std::uintmax_t replaced_stage = existing && !keeps_serving
             ? stage_budget->copy_bytes(existing->mod_id, existing->version,
                                        existing->bundle_hash)
             : 0;
@@ -626,10 +783,28 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
     row.bundle_bytes = static_cast<int>(stored->bytes);
     row.storage_key = stored->storage_key;
     row.created_s = existing ? existing->created_s : 0;
+    // INFO: the approval time belongs to the copy players see, so an upload
+    //       that waits for review keeps the old one.
     row.published_s = existing ? existing->published_s : 0;
     row.entitlement_required = existing ? existing->entitlement_required : false;
     row.author_user_id = viewer.user_id;
     row.identity = ws::IdentityFromBundle(*bundle, *art);
+    if (existing) {
+        row.published_version = existing->published_version;
+        row.published_bundle_hash = existing->published_bundle_hash;
+        row.published_bundle_bytes = existing->published_bundle_bytes;
+        row.published_identity = existing->published_identity;
+    }
+    // INFO: a same-version re-upload overwrites the object the approved copy
+    //       names, so those bytes can no longer serve: drop the publication
+    //       until a review approves the new bytes.
+    if (!row.published_version.empty() &&
+        row.published_version == bundle->version) {
+        row.published_version.clear();
+        row.published_bundle_hash.clear();
+        row.published_bundle_bytes = 0;
+        row.published_identity = {};
+    }
 
     if (auto upserted = store_.Upsert(row); !upserted) {
         (void)objects_.Remove(stored->storage_key);
@@ -643,8 +818,15 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
     if (on_write) on_write();
     if (existing && (existing->version != row.version
                      || existing->bundle_hash != row.bundle_hash)) {
-        RetireCopy(existing->mod_id, existing->version,
-                   existing->bundle_hash);
+        // INFO: the copy the upload replaces is the approved one while it
+        //       still serves players; only a copy nothing names is retired.
+        const bool still_serving =
+            row.published_version == existing->version &&
+            row.published_bundle_hash == existing->bundle_hash;
+        if (!still_serving) {
+            RetireCopy(existing->mod_id, existing->version,
+                       existing->bundle_hash);
+        }
     }
     SyncCopyState(row.mod_id);
     if (auto recorded =
@@ -664,7 +846,7 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
     Logger::Info("[Workshop] stored ", row.mod_id, "@", row.version);
     const auto saved = store_.Get(row.mod_id);
     WriteJson(res, existing ? "200 OK" : "201 Created",
-              ModJson(saved ? *saved : row, true));
+              ModJson(saved ? *saved : row, true, true));
 }
 
 void WorkshopController::HandleVisibility(AppResponse* res, AppRequest* req) {
@@ -701,26 +883,50 @@ void WorkshopController::HandleAccess(AppResponse* res, AppRequest* req) {
     const std::optional<Viewer> viewer = RequireViewer(res, req);
     if (!viewer) return;
     const std::string mod_id(req->getParameter(0));
+    // INFO: settle ownership before any name is looked up, so a stranger
+    //       cannot use this route to tell an unknown account from a known one.
+    const auto mod = store_.Get(mod_id);
+    if (!mod || mod->owner_user_id != viewer->user_id) {
+        NotFound(res);
+        return;
+    }
     ReadSmallJson(res, req, [this, res, viewer = *viewer,
                              mod_id](const json& request) {
-        if (!request.contains("user_ids") || !request["user_ids"].is_array()) {
+        if (!request.contains("usernames") || !request["usernames"].is_array()) {
             WriteError(res, "400 Bad Request", "bad_json",
-                       "body must be {user_ids: []}");
+                       "body must be {usernames: []}");
             return;
         }
-        if (request["user_ids"].size() > kMaxWhitelistEntries) {
+        if (request["usernames"].size() > kMaxWhitelistEntries) {
             WriteError(res, "400 Bad Request", "too_many",
                        "the whitelist is too long");
             return;
         }
-        std::vector<int> user_ids;
-        for (const json& entry : request["user_ids"]) {
-            if (!entry.is_number_integer()) {
+        std::vector<std::string> usernames;
+        for (const json& entry : request["usernames"]) {
+            if (!entry.is_string()) {
                 WriteError(res, "400 Bad Request", "bad_json",
-                           "user_ids must be integers");
+                           "usernames must be strings");
                 return;
             }
-            user_ids.push_back(entry.get<int>());
+            usernames.push_back(entry.get<std::string>());
+        }
+        const auto resolved = ResolveWhitelist(db_, usernames);
+        if (!resolved) {
+            const std::string status = resolved.error().HttpStatus();
+            const char* code =
+                resolved.error().code == Error::Code::kDatabaseFailure
+                    ? "database"
+                    : "user_not_found";
+            WriteError(res, status.c_str(), code, resolved.error().message);
+            return;
+        }
+        std::vector<int> user_ids;
+        json canonical = json::array();
+        user_ids.reserve(resolved->size());
+        for (const WhitelistEntry& entry : *resolved) {
+            user_ids.push_back(entry.user_id);
+            canonical.push_back(entry.username);
         }
         auto result = store_.SetAccess(mod_id, viewer.user_id, user_ids);
         if (!result) {
@@ -730,8 +936,39 @@ void WorkshopController::HandleAccess(AppResponse* res, AppRequest* req) {
         }
         if (on_write) on_write();
         WriteJson(res, "200 OK", json{{"mod_id", mod_id},
-                                      {"user_ids", user_ids}});
+                                      {"usernames", std::move(canonical)}});
     });
+}
+
+void WorkshopController::HandleAcquire(AppResponse* res, AppRequest* req) {
+    if (!Enabled(res)) return;
+    const std::optional<Viewer> viewer = RequireViewer(res, req);
+    if (!viewer) return;
+    const std::string mod_id(req->getParameter(0));
+    const auto mod = store_.Get(mod_id);
+    const ws::WorkshopViewer scope{viewer->user_id, viewer->username};
+    // INFO: a missing row, a hidden one and an unpublished one answer the same
+    //       404 as detail, so an acquire cannot tell an id that exists from
+    //       one that does not. A locked item is acquirable: it is published.
+    if (!mod || mod->status != "published" || !store_.CanView(scope, *mod)) {
+        NotFound(res);
+        return;
+    }
+    // INFO: the grant is a free entitlement row. No price, no ledger, no
+    //       economy write; a repeat hits the primary key and writes nothing.
+    if (auto granted = store_.GrantFree(viewer->user_id, mod_id); !granted) {
+        WriteError(res, "500 Internal Server Error", "database",
+                   granted.error().message);
+        return;
+    }
+    // INFO: the staging view is cached per generation, so the next deck build
+    //       must not answer from the list taken before the grant.
+    if (on_write) on_write();
+    WriteJson(res, "200 OK",
+              json{{"schema", kListReplySchema},
+                   {"mod_id", mod_id},
+                   {"owned", true},
+                   {"players", store_.Players(mod_id)}});
 }
 
 void WorkshopController::HandleList(AppResponse* res, AppRequest* req) {
@@ -739,12 +976,56 @@ void WorkshopController::HandleList(AppResponse* res, AppRequest* req) {
     const std::optional<Viewer> viewer = RequireViewer(res, req);
     if (!viewer) return;
     const ws::WorkshopViewer scope{viewer->user_id, viewer->username};
+
+    // INFO: `scope` and `sort` are closed sets; an unknown value is a client
+    //       bug, so it is refused instead of read as the default.
+    const std::string list_scope(req->getQuery("scope"));
+    const std::string sort(req->getQuery("sort"));
+    if ((!list_scope.empty() && list_scope != "browse" && list_scope != "mine") ||
+        (!sort.empty() && sort != "updated" && sort != "newest" && sort != "name")) {
+        WriteError(res, "400 Bad Request", "bad_query",
+                   "scope is browse or mine; sort is updated, newest or name");
+        return;
+    }
+    const std::string tag = LowerAscii(std::string(req->getQuery("tag")));
+    const std::string needle = LowerAscii(std::string(req->getQuery("q")));
+
+    std::vector<ws::WorkshopMod> rows = store_.ListVisible(scope);
+    // INFO: `browse` shows approved rows of any author, own ones included.
+    //       `mine` shows every own row, any status. No `scope` is the old reply.
+    std::vector<const ws::WorkshopMod*> in_scope;
+    for (const ws::WorkshopMod& mod : rows) {
+        const bool own = mod.owner_user_id == viewer->user_id;
+        if (list_scope == "mine" && !own) continue;
+        if (list_scope == "browse" && mod.status != "published") continue;
+        in_scope.push_back(&mod);
+    }
+    json facets{{"tags", TagFacets(in_scope)}};
+
+    std::vector<const ws::WorkshopMod*> matched;
+    for (const ws::WorkshopMod* mod : in_scope) {
+        const auto& tags = mod->identity.tags;
+        if (!tag.empty() && std::find(tags.begin(), tags.end(), tag) == tags.end()) continue;
+        if (!MatchesSearch(*mod, needle)) continue;
+        matched.push_back(mod);
+    }
+    if (sort == "newest") {
+        std::stable_sort(matched.begin(), matched.end(), [](const auto* a, const auto* b) {
+            return a->published_s > b->published_s;
+        });
+    } else if (sort == "name") {
+        std::stable_sort(matched.begin(), matched.end(), [](const auto* a, const auto* b) {
+            return LowerAscii(a->identity.name) < LowerAscii(b->identity.name);
+        });
+    }  // INFO: `updated` and no sort keep the store order, newest update first.
+
     json items = json::array();
-    for (const ws::WorkshopMod& mod : store_.ListFor(scope)) {
-        items.push_back(ModJson(mod, mod.owner_user_id == viewer->user_id));
+    for (const ws::WorkshopMod* mod : matched) {
+        items.push_back(ModJson(
+            *mod, mod->owned, mod->owner_user_id == viewer->user_id));
     }
     // INFO: paging is a later phase; the reply already has its final shape, so
-    //       one page holds every visible row. An empty list still reports a
+    //       one page holds every matching row. An empty list still reports a
     //       positive page size, so a client that divides by it does not see 0.
     const std::size_t total = items.size();
     const std::size_t page_size = total > 0 ? total : 1;
@@ -752,6 +1033,7 @@ void WorkshopController::HandleList(AppResponse* res, AppRequest* req) {
                                   {"total", total},
                                   {"page", 1},
                                   {"page_size", page_size},
+                                  {"facets", std::move(facets)},
                                   {"items", std::move(items)}});
 }
 
@@ -766,7 +1048,7 @@ void WorkshopController::HandleDetail(AppResponse* res, AppRequest* req) {
         return;
     }
     const ws::WorkshopViewer scope{viewer->user_id, viewer->username};
-    if (!store_.CanUse(scope, mod_id)) {
+    if (!store_.CanView(scope, *mod)) {
         NotFound(res);
         return;
     }
@@ -777,26 +1059,35 @@ void WorkshopController::HandleDetail(AppResponse* res, AppRequest* req) {
                                 {"bundle_bytes", version.bundle_bytes},
                                 {"created_s", version.created_s}});
     }
-    const bool owned = mod->owner_user_id == viewer->user_id;
-    json body = ModJson(*mod, owned);
+    const bool is_owner = mod->owner_user_id == viewer->user_id;
+    const bool owned = is_owner || store_.IsEntitled(viewer->user_id, mod_id);
+    const ws::WorkshopMod shown =
+        is_owner ? *mod : ws::ResolveForViewer(*mod, scope);
+    json body = ModJson(shown, owned, is_owner);
     body["versions"] = std::move(versions);
     auto owner = db_.QueryOne("SELECT username FROM users WHERE id = ?;",
                               {mod->owner_user_id});
     if (owner && owner->has_value()) {
         body["owner"] = owner->value().Get<std::string>("username");
     }
-    if (owned) {
-        json user_ids = json::array();
+    // INFO: the whitelist stays with the owner. `owned` now also covers a
+    //       granted player, so it must not gate this block.
+    if (mod->owner_user_id == viewer->user_id) {
+        // INFO: the wire carries usernames only. An account deleted after a
+        //       grant has no row to name, so the join drops it; its access row
+        //       grants nobody, because autoincrement ids are never reused.
+        json usernames = json::array();
         auto rows = db_.Query(
-            "SELECT user_id FROM workshop_access WHERE mod_id = ? "
-            "ORDER BY user_id;",
+            "SELECT u.username AS username FROM workshop_access a "
+            "JOIN users u ON u.id = a.user_id WHERE a.mod_id = ? "
+            "ORDER BY username COLLATE NOCASE;",
             {mod_id});
         if (rows) {
             for (const DbRow& row : *rows) {
-                user_ids.push_back(row.Get<int>("user_id"));
+                usernames.push_back(row.Get<std::string>("username"));
             }
         }
-        body["user_ids"] = std::move(user_ids);
+        body["usernames"] = std::move(usernames);
         // INFO: the reviewer's reason is for the owner alone; no other viewer
         //       reaches this branch.
         if (const auto note = store_.LatestModeration(mod_id)) {
@@ -843,18 +1134,22 @@ void WorkshopController::HandleArt(AppResponse* res, AppRequest* req) {
     const auto mod = store_.Get(mod_id);
     const ws::WorkshopViewer scope{viewer->user_id, viewer->username};
     // INFO: the same gate as the detail route, so art never outlives the
-    //       visibility of its mod. Only a hash the current row names is served,
-    //       and only in its canonical hex form, so no request reaches a path.
+    //       visibility of its mod. Only a hash the serving version names is
+    //       served, and only in its canonical hex form, so no request reaches a
+    //       path. A draft's pictures stay hidden while the approved copy serves.
     //       An operator may also read the art of a public or friends item that
     //       is in review or has been, never that of a private one.
     const bool moderating = operators_.contains(viewer->user_id) && mod &&
                             OperatorMayRead(*mod);
     if (!mod || !IsArtHash(hash) ||
-        (!moderating && !store_.CanUse(scope, mod_id))) {
+        (!moderating && !store_.CanView(scope, *mod))) {
         NotFound(res);
         return;
     }
-    const ws::WorkshopIdentity& identity = mod->identity;
+    const bool owned = mod->owner_user_id == viewer->user_id;
+    const ws::WorkshopMod shown =
+        owned || moderating ? *mod : ws::ResolveForViewer(*mod, scope);
+    const ws::WorkshopIdentity& identity = shown.identity;
     const bool named = hash == identity.capsule_hash ||
         std::find(identity.gallery_hashes.begin(), identity.gallery_hashes.end(),
                   hash) != identity.gallery_hashes.end();
@@ -882,8 +1177,8 @@ void WorkshopController::HandleArt(AppResponse* res, AppRequest* req) {
            ->end(*cached);
         return;
     }
-    const auto body = objects_.Fetch(mod->mod_id, mod->owner_user_id,
-                                     mod->version, mod->bundle_hash);
+    const auto body = objects_.Fetch(shown.mod_id, shown.owner_user_id,
+                                     shown.version, shown.bundle_hash);
     const auto bundle = body ? ws::ParseBundle(*body)
                              : std::unexpected(body.error());
     const ws::BundleFile* file = bundle ? ws::FindArtFile(*bundle, hash) : nullptr;
@@ -915,7 +1210,15 @@ void WorkshopController::HandleDelete(AppResponse* res, AppRequest* req) {
     //       rows are deleted with the mod.
     (void)objects_.RemoveModObjects(mod_id, viewer->user_id);
     if (on_write) on_write();
-    if (doomed) RetireCopy(doomed->mod_id, doomed->version, doomed->bundle_hash);
+    if (doomed) {
+        RetireCopy(doomed->mod_id, doomed->version, doomed->bundle_hash);
+        if (!doomed->published_version.empty() &&
+            (doomed->published_version != doomed->version ||
+             doomed->published_bundle_hash != doomed->bundle_hash)) {
+            RetireCopy(doomed->mod_id, doomed->published_version,
+                       doomed->published_bundle_hash);
+        }
+    }
     WriteJson(res, "200 OK", json{{"mod_id", mod_id}, {"deleted", true}});
 }
 
@@ -930,6 +1233,7 @@ void WorkshopController::HandleReview(AppResponse* res, AppRequest* req) {
             return;
         }
         const std::string status = request["status"].get<std::string>();
+        const auto before = store_.Get(mod_id);
         // INFO: every status the token route writes goes through `Moderate`
         //       with the system actor, so each one leaves an audit row. A
         //       publish needs no reason; a draft or blocked write needs one.
@@ -965,8 +1269,30 @@ void WorkshopController::HandleReview(AppResponse* res, AppRequest* req) {
             WriteError(res, code.c_str(), "status", result.error().message);
             return;
         }
-        // INFO: a review either drops the copy or names it again.
+        // INFO: a review either drops the copy or names another one. The copy
+        //       that served players before the review goes when the review
+        //       stops naming it.
         if (on_write) on_write();
+        const auto after = store_.Get(mod_id);
+        if (before && after) {
+            const std::string before_version = before->status == "published"
+                ? before->version
+                : before->published_version;
+            const std::string before_hash = before->status == "published"
+                ? before->bundle_hash
+                : before->published_bundle_hash;
+            const std::string after_version = after->status == "published"
+                ? after->version
+                : after->published_version;
+            const std::string after_hash = after->status == "published"
+                ? after->bundle_hash
+                : after->published_bundle_hash;
+            if (!before_version.empty() &&
+                (before_version != after_version ||
+                 before_hash != after_hash)) {
+                RetireCopy(mod_id, before_version, before_hash);
+            }
+        }
         SyncCopyState(mod_id);
         Logger::Info("[Workshop] reviewed ", mod_id, " as ", status);
         WriteJson(res, "200 OK", json{{"mod_id", mod_id}, {"status", status}});
@@ -996,10 +1322,14 @@ void WorkshopController::HandleRollback(AppResponse* res, AppRequest* req) {
             return;
         }
         const auto before = store_.Get(mod_id);
-        // INFO: a rollback names a different bundle, so its art must come from
-        //       that bundle. A missing or unreadable one drops the pictures,
-        //       and the generated capsule shows instead of a broken image.
-        ws::BundleArt art;
+        // INFO: a rollback names a different bundle, so its text and art must
+        //       come from that bundle. A missing or unreadable one keeps the
+        //       row's text and drops the pictures, so the generated capsule
+        //       shows instead of a broken image.
+        ws::WorkshopIdentity identity =
+            before ? before->identity : ws::FallbackIdentity(mod_id);
+        identity.capsule_hash.clear();
+        identity.gallery_hashes.clear();
         const auto target = store_.Version(mod_id, version);
         if (before && target) {
             const auto body = objects_.Fetch(mod_id, before->owner_user_id,
@@ -1014,13 +1344,13 @@ void WorkshopController::HandleRollback(AppResponse* res, AppRequest* req) {
                        !checked) {
                 Logger::Warn("[Workshop] rollback art for ", mod_id, "@", version,
                              ": art ignored: ", checked.error().message);
+                identity = ws::IdentityFromBundle(*bundle, ws::BundleArt{});
             } else {
-                art = *checked;
+                identity = ws::IdentityFromBundle(*bundle, *checked);
             }
         }
-        auto result = store_.RollbackTo(mod_id, version, art.capsule_hash,
-                                        art.gallery_hashes, ws::kSystemActor,
-                                        reason);
+        auto result = store_.RollbackTo(mod_id, version, identity,
+                                        ws::kSystemActor, reason);
         if (!result) {
             const std::string code = result.error().HttpStatus();
             WriteError(res, code.c_str(), "version", result.error().message);

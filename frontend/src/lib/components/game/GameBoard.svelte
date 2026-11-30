@@ -17,7 +17,8 @@
 	import { storeAffliction } from "$stores/affliction.svelte";
 	import { storeFxBudget } from "$stores/fxBudget.svelte";
 	import { storeCameraImpulse } from "$stores/cameraImpulse.svelte";
-	import { playerColorFor } from "$lib/palette";
+	import { seatColorFor } from "$lib/palette";
+	import { storeTheme } from "$stores/theme.svelte";
 	import { createCardBus } from "./card-bus.svelte";
 	import { createCardRegistry } from "./animation/cardRegistry.svelte";
 	import {
@@ -257,7 +258,7 @@
 	// player-picked character color in a future pass.
 	function colorFor(username: string | undefined): string {
 		const idx = storeGame.state?.players?.findIndex((p) => p.username === username) ?? -1;
-		return playerColorFor(idx);
+		return seatColorFor(idx, storeTheme.scheme);
 	}
 
 	// Rotate the player list so opponents read in turn order starting right

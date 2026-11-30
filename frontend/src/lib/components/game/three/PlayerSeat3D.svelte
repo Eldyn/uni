@@ -42,6 +42,7 @@
 	import { MOVE_DURATION_S } from "../animation/stepRenderers/move";
 	import { storeAnimation } from "$stores/animation.svelte";
 	import { storeTurnSkip } from "$stores/turnSkip.svelte";
+	import { storeTheme } from "$stores/theme.svelte";
 	import type { HandMorph } from "$stores/tableSpin.svelte";
 	import { gsap } from "gsap";
 	import { FRAME_COUNT, FRAME_MS } from "$lib/avatar/types";
@@ -131,7 +132,6 @@
 	// the sprite by frame/figure keeps the drawn figure `avatarWorld` tall.
 	const AVATAR_FRAME_RATIO = 96 / 68;
 	const FRAME_DURATION = FRAME_MS / 1000;
-	const TARGET_HIGHLIGHT = new Color("#ffffff");
 	const TARGET_HIGHLIGHT_PERIOD_S = 0.8;
 	const TARGET_HIGHLIGHT_MAX_MIX = 0.65;
 
@@ -282,7 +282,13 @@
 	let avatarScale = $derived(avatarSpriteSize * pulseScale);
 	let labelWorldSize = $derived(labelCanvasSize * worldPerPx);
 	let tintColor = $derived(
-		opponentAvatarTint(dimmed, highlightMix, isDebtTarget, TARGET_HIGHLIGHT)
+		opponentAvatarTint(
+			dimmed,
+			highlightMix,
+			isDebtTarget,
+			new Color(storeTheme.palette.targetHighlight),
+			storeTheme.palette.neutral
+		)
 	);
 
 	// Skip mark: this seat is losing its turn, so stamp an X over the avatar.
@@ -320,7 +326,15 @@
 	});
 
 	$effect(() => {
-		const canvas = drawSeatLabel(displayName, labelLayout, overheadRadius, color, isActive);
+		const canvas = drawSeatLabel(
+			displayName,
+			labelLayout,
+			overheadRadius,
+			color,
+			isActive,
+			storeTheme.palette.seatInk,
+			storeTheme.palette.seatHalo
+		);
 		if (!canvas) {
 			labelTexture = null;
 			return;
@@ -639,7 +653,7 @@
 	$effect(() => {
 		if (!cardRegistry) return;
 		const highlight = targetHighlightActive
-			? { color: "#ffffff", pulse: true }
+			? { color: storeTheme.palette.targetHighlight, pulse: true }
 			: isDebtTarget
 				? { color: "#ff4a3a", pulse: true }
 				: undefined;

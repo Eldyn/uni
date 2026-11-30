@@ -226,19 +226,18 @@
 		0 calc(100% - 4px)
 	);
 
-	/* The play surface, and the chrome that floats on it. Deliberately NOT
-	   theme-dependent: a board is read by picking saturated cards out of their
-	   surroundings, which only works when the surroundings stay low-value, so
-	   the table is dark in light mode too (a card table is felt on dark wood in
-	   every room's lighting). That's also what makes `color: var(--table-text)`
-	   safe as a constant near-white in every component that sits on it. */
+	/* The play surface, and the chrome that floats on it. Dark here; the light
+	   block below re-points all three to a warm mid-light mat, so the 3D table
+	   follows the scheme like the page does. Text on the table is
+	   `--table-text`, never a constant, so it flips with the surface. */
 	--table: #1b1d22;
 	--table-chip: #2e3138;
 	--table-text: #f3f4f6;
 
-	/* Text drawn straight on the Shop and My Collection backdrop. The backdrop
-	   is the dark home palette in both schemes, so these are NOT overridden in
-	   light mode either. Each keeps 4.5:1 or more on both backdrop colours
+	/* Text drawn straight on the Shop and My Collection backdrop. The dark
+	   scheme's backdrop is the dark home palette; the light scheme's backdrop is
+	   the light one, so the light block below re-points these four. Each keeps
+	   4.5:1 or more on the backdrop colours of its own scheme
 	   (backdropTextTokens.test.ts). Text on a card or panel keeps --text-h. */
 	--backdrop-text-h: #f3f4f6;
 	--backdrop-text: #b4bac6;
@@ -275,11 +274,17 @@
 	--text-body: clamp(1rem, 0.5vw + 0.85rem, 1.125rem);
 	--text-small: clamp(0.75rem, 0.3vw + 0.65rem, 0.875rem);
 
-	/* Card colours & shadows (theme-independent). Each of the four game colours
-	   has a *Light companion for highlighted/lit variants of the same surface;
-	   src/lib/palette.ts mirrors these for the WebGL scene. */
+	/* Card colours & shadows. The four game fills are re-pointed by the light
+	   block and by the colour-blind marker; each has a *Light companion for a
+	   highlighted/lit variant of the same surface. Nothing reads a *Light token
+	   today: the surface highlight rides the base fill, so they stay on the
+	   dark-scheme hexes. src/lib/palette.ts mirrors the fills for the WebGL
+	   scene and the face atlas. */
 	--cardSize: 5em;
-	--whiteCard: white;
+	--whiteCard: #aaaaaa;
+	/* INFO: text on a card-coloured fill (sale flag, price tag, type plate).
+	   White in both schemes; the fills stay saturated. */
+	--on-card-fill: #ffffff;
 	--redCard: #bd3130;
 	--redCardLight: #ca4a49;
 	--yellowCard: #f2cc47;
@@ -390,10 +395,47 @@
 
 		--social-bg: rgba(235, 231, 222, 0.5);
 
+		/* INFO: the Shop and Collection backdrop is the light home palette in
+		   this scheme, so the text that sits straight on it flips to the dark
+		   rung of the ladder. Each keeps 4.5:1 on the light base and mid. */
+		--backdrop-text-h: #17131f;
+		--backdrop-text: #5f5868;
+		--backdrop-accent: #8f2ce0;
+		--backdrop-danger: #b03a35;
+
+		/* INFO: the play table. A mid-light warm mat, a step darker than the
+		   page, so the white-grey card bodies and the saturated suits still
+		   stand off it. --border keeps 3.1:1 on --table, dust 5.3:1,
+		   --table-text 9.5:1 on the chip. */
+		--table: #d2cec3;
+		--table-chip: #bfbbae;
+		--table-text: #17131f;
+
+		/* INFO: the suit fills in the light scheme, the same four hexes the
+		   colour-blind option forces in dark. Low-value fills on warm paper. */
+		--whiteCard: #e0e0e0;
+		--redCard: #ca4a49;
+		--greenCard: #79bd4c;
+		--blueCard: #1790df;
+		--yellowCard: #f6d55e;
+
 		/* INFO: still a dark shadow, only softer so it does not smudge dark
 		   text. */
 		--pixel-shadow: rgba(26, 26, 26, 0.55);
 	}
+}
+
+/*
+ * The colour-blind friendly option (Settings, client-side only). It sets the
+ * same four fills in either scheme, so the suits never change hue when the page
+ * flips. No symbols are drawn on the faces yet: that needs a slot in the face
+ * art, so this palette alone carries the distinction.
+ */
+:root[data-card-palette="friendly"] {
+	--redCard: #ca4a49;
+	--greenCard: #79bd4c;
+	--blueCard: #1790df;
+	--yellowCard: #f6d55e;
 }
 
 /*

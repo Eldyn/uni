@@ -46,7 +46,8 @@
 	import type { SearchEntry, ShopSort } from "$lib/shop/shopSearch";
 	import PurchaseModal from "$components/shop/PurchaseModal.svelte";
 	import ItemView from "$components/shop/ItemView.svelte";
-	import { HOME_BACKGROUND_BASE_CSS } from "$lib/shaders/homePalette";
+	import { hexToCss } from "$lib/shaders/homePalette";
+	import { storeTheme } from "$stores/theme.svelte";
 	import ShopHome from "$components/shop/ShopHome.svelte";
 	import FeedGrid from "$components/shop/FeedGrid.svelte";
 	import PaletteCard from "$components/shop/PaletteCard.svelte";
@@ -699,7 +700,7 @@
 	{/if}
 {/snippet}
 
-<div class="shop-screen" style:background-color={HOME_BACKGROUND_BASE_CSS}>
+<div class="shop-screen" style:background-color={hexToCss(storeTheme.palette.homeBase)}>
 	<main
 		class="shop-main"
 		bind:this={mainEl}

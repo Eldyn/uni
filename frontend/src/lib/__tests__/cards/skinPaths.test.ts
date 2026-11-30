@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { getCatalogue, resetContentCache, setCatalogueForTest } from "$lib/avatar/catalogue";
 import type { CatalogueItem } from "$lib/avatar/types";
-import { cardBackUrl, cardFaceUrl, cardFaceUrlCandidates, tableArtUrl } from "$lib/cards/skinPaths";
+import {
+	cardBackUrl,
+	cardFaceUrl,
+	cardFaceUrlCandidates,
+	glyphUrlCandidates,
+	tableArtUrl
+} from "$lib/cards/skinPaths";
 
 const CONTENT_HASH = "d".repeat(64);
 const STILL_BOB: [number, number][] = [
@@ -78,6 +84,13 @@ describe("skinPaths", () => {
 		expect(cardBackUrl(null)).toBe("/assets/cards/back.png");
 	});
 
+	it("gives an equipped skin no base glyph to fall back to", () => {
+		expect(glyphUrlCandidates("7", null)).toEqual(["/assets/cards/glyph/7.png"]);
+		expect(glyphUrlCandidates("7", "uni:card_face_unknown")).toEqual([]);
+		expect(glyphUrlCandidates("7", "uni:card_face_midnight")).toEqual([
+			"/assets/cards/skins/midnight/glyph/7.png"
+		]);
+	});
 	it("uses the catalogue asset for an equipped back skin", () => {
 		expect(cardBackUrl("uni:card_back_stars")).toBe("/assets/cards/backs/stars.png");
 	});

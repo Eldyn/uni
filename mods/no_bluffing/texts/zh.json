@@ -1,0 +1,4 @@
+{
+  "no_bluffing:denied_1": "{name}不能用+4诈牌：手中还有当前颜色的牌。",
+  "no_bluffing:denied_2": "禁止诈牌，{name}。请先打出当前颜色的牌。"
+}

@@ -17,6 +17,7 @@ import { HAND_SCALE_TARGET } from "./scaleTarget";
 import { storeGame, type CardType } from "$stores/game.svelte";
 import { promptDrawGate, PROMPT_DRAW_GRACE_PER_CARD_MS } from "$stores/promptDrawGate.svelte";
 import { CARD_COLOR_MAP } from "$lib/palette";
+import { cardColor } from "$stores/theme.svelte";
 import { storeSpectator } from "$stores/spectator.svelte";
 import { storeAnimation } from "$stores/animation.svelte";
 import { storeRenderSettings } from "$stores/renderSettings.svelte";
@@ -71,6 +72,17 @@ import {
 import { storeMatRipple, MAT_INITIAL_COLOR } from "../three/ripple/matRipple.svelte";
 import type { MatUv } from "../three/ripple/matRipple.svelte";
 import { originToMatUv, maxRadiusUv } from "../three/ripple/ripplePlan";
+
+/**
+ * The mat ripple takes the played card's fill, from the one card-colour
+ * resolver. A token that names no card (none today, but the beat stream is
+ * server-shaped) keeps the mat's own starting colour.
+ */
+function matCardColour(token: string | undefined): string {
+	return token !== undefined && Object.hasOwn(CARD_COLOR_MAP, token)
+		? cardColor(token)
+		: MAT_INITIAL_COLOR;
+}
 
 type HandSnapshot = { orderIds: number[]; scrollEm: number; maxHalfSpanEm: number };
 
@@ -505,14 +517,14 @@ export function createMatchEventBeatController(deps: {
 		let ripple: Parameters<typeof buildPlayBeat>[0]["ripple"];
 		if (!isWild) {
 			ripple = {
-				cardColour: CARD_COLOR_MAP[top.type] ?? MAT_INITIAL_COLOR,
+				cardColour: matCardColour(top.type),
 				strength: "normal",
 				originUv,
 				maxRadius
 			};
 		} else if (knownWildColor) {
 			ripple = {
-				cardColour: CARD_COLOR_MAP[knownWildColor] ?? MAT_INITIAL_COLOR,
+				cardColour: matCardColour(knownWildColor),
 				strength: "wild",
 				originUv,
 				maxRadius
@@ -1331,12 +1343,7 @@ export function createMatchEventBeatController(deps: {
 		if (!pendingWildRipple) return;
 		const { originUv, maxRadius } = pendingWildRipple;
 		pendingWildRipple = null;
-		storeMatRipple.startMatRipple(
-			CARD_COLOR_MAP[beat.color] ?? MAT_INITIAL_COLOR,
-			"wild",
-			originUv,
-			maxRadius
-		);
+		storeMatRipple.startMatRipple(matCardColour(beat.color), "wild", originUv, maxRadius);
 	}
 
 	/** Snaps every board animation to its end state and drops turn motion still
@@ -1592,12 +1599,7 @@ export function createMatchEventBeatController(deps: {
 		if (pendingWildRipple && state.active_type && state.active_type !== "white") {
 			const { originUv, maxRadius } = pendingWildRipple;
 			pendingWildRipple = null;
-			storeMatRipple.startMatRipple(
-				CARD_COLOR_MAP[state.active_type] ?? MAT_INITIAL_COLOR,
-				"wild",
-				originUv,
-				maxRadius
-			);
+			storeMatRipple.startMatRipple(matCardColour(state.active_type), "wild", originUv, maxRadius);
 		}
 
 		for (const [flightCardId, flightUsername] of opponentDrawFlightOwners) {

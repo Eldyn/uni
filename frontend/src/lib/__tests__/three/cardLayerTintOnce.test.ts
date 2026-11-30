@@ -188,8 +188,12 @@ Object.defineProperty(navigator, "userAgent", {
 });
 
 vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
-	this: HTMLCanvasElement
+	this: HTMLCanvasElement,
+	contextId: string
 ) {
+	// INFO: the atlas import also reaches the WebGL capability probe, which
+	//  must not receive this 2D fake.
+	if (contextId !== "2d") return null;
 	if (!contextByCanvas.has(this)) {
 		canvases.push(this);
 		contextByCanvas.set(this, fakeContext(this));

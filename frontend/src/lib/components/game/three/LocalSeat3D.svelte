@@ -18,6 +18,7 @@
 	import { storeAudio } from "$stores/audio.svelte";
 	import { storeTurnCue } from "$stores/turnCue.svelte";
 	import { storeTurnSkip } from "$stores/turnSkip.svelte";
+	import { storeTheme } from "$stores/theme.svelte";
 	import SkipMark3D from "./SkipMark3D.svelte";
 
 	let {
@@ -110,12 +111,12 @@
 	});
 
 	const DANGER_COLOR = new Color("#ff4a3a");
-	let baseColor = $derived(isBot ? new Color("#ffffff") : new Color(color));
+	let baseColor = $derived(isBot ? new Color(storeTheme.palette.seatInk) : new Color(color));
 	let effectiveColor = $derived(
 		isDebtTarget ? DANGER_COLOR : dimmed ? baseColor.clone().multiplyScalar(0.45) : baseColor
 	);
 	// INFO: the baked strip has its own colors; the rim keeps the seat color.
-	let avatarColor = $derived(localAvatarTint(dimmed, isDebtTarget));
+	let avatarColor = $derived(localAvatarTint(dimmed, isDebtTarget, storeTheme.palette.neutral));
 
 	// Skip mark: the local player can lose a turn too (any seat can be skipped).
 	let skipActive = $derived(storeTurnSkip.marks.includes(player.username));

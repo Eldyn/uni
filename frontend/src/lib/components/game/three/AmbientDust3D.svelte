@@ -30,6 +30,15 @@
 	import { isPhoneLayout, type ViewportInfo } from "../layout/seatLayout";
 	import { useCosmeticView } from "$lib/cosmetics/cosmeticView.svelte";
 	import { playmatUrls } from "./playmatSrc";
+	import { hexToRgb01 } from "$lib/shaders/homePalette";
+	import { sceneTheme, type ColorScheme } from "$lib/theme";
+	import { storeTheme } from "$stores/theme.svelte";
+
+	/** The dust grey as raw 0..1 output-space components, no colour conversion. */
+	function dustColorVector(scheme: ColorScheme): THREE.Vector3 {
+		const [red, green, blue] = hexToRgb01(sceneTheme(scheme).dustColor);
+		return new THREE.Vector3(red, green, blue);
+	}
 
 	let { mat, viewport }: { mat: MatPlacement; viewport: ViewportInfo } = $props();
 
@@ -59,7 +68,10 @@
 		uRippleElapsed: { value: 0 },
 		uRippleMaxRadius: { value: 0 },
 		uRippleTotalSteps: { value: 1 },
-		uRippleWild: { value: 0 }
+		uRippleWild: { value: 0 },
+		// INFO: raw 0..1 bytes, not a THREE.Color: the fragment shader writes
+		//       output-space sRGB and has no colorspace_fragment include.
+		uDustColor: { value: dustColorVector(storeTheme.scheme) }
 	};
 
 	const material = new THREE.ShaderMaterial({
@@ -69,6 +81,12 @@
 		transparent: true,
 		depthWrite: false,
 		toneMapped: false
+	});
+
+	// INFO: the OS theme can flip mid-match; a uniform copy keeps the compiled
+	// program and every instance intact.
+	$effect(() => {
+		uniforms.uDustColor.value.copy(dustColorVector(storeTheme.scheme));
 	});
 
 	const { invalidate } = useThrelte();

@@ -58,6 +58,17 @@ struct WorkshopMod {
     std::string author_username;  // joined on read; empty when the user is gone
     int version_count = 1;        // stored versions, joined on the queue read
     WorkshopIdentity identity;
+    // INFO: the next two are viewer-relative, so only a list read fills them.
+    //       `players` counts the entitlement rows of this mod.
+    int players = 0;
+    bool owned = false;  // the viewer uploaded it or holds its entitlement
+    // INFO: the last approved version, while the current one is not published.
+    //       Empty until the first approval. The bundle size travels with it so
+    //       players see the approved copy, not the draft's.
+    std::string published_version;
+    std::string published_bundle_hash;
+    int published_bundle_bytes = 0;
+    WorkshopIdentity published_identity;
 };
 
 /** @brief The moderation actions the store accepts. */
@@ -94,6 +105,15 @@ struct WorkshopViewer {
     std::string username;
 };
 
+/**
+ * @brief The row as `viewer` must see it.
+ *
+ * The owner sees the current upload. Everyone else sees the last approved
+ * version while the current one is not published, with its bundle size and
+ * identity. A row that was never approved is returned unchanged.
+ */
+WorkshopMod ResolveForViewer(const WorkshopMod& mod, const WorkshopViewer& viewer);
+
 /** @brief One stored version row, for the detail and rollback routes. */
 struct WorkshopVersion {
     std::string version;
@@ -104,8 +124,8 @@ struct WorkshopVersion {
 
 /** @brief What the registry says about one staged copy. */
 enum class BundleState {
-    kAbsent,   /**< No current row names it as public and published. */
-    kPresent,  /**< A current public, published row names it. */
+    kAbsent,   /**< No public row serves this version and bundle. */
+    kPresent,  /**< A public row serves it, now or while an upload waits. */
     kUnknown,  /**< The read failed; the caller must not treat it as absent. */
 };
 
@@ -122,7 +142,14 @@ public:
     /** @brief Write identity to a row that still has none. No-op otherwise. */
     VoidResult SetIdentityIfPending(std::string_view mod_id,
                                     const WorkshopIdentity& identity);
-    std::vector<WorkshopMod> ListFor(const WorkshopViewer& viewer);
+    std::vector<WorkshopMod> ListUsable(const WorkshopViewer& viewer);
+    /**
+     * @brief Rows the viewer may browse, whether or not they may use them.
+     *
+     * Same visibility as `ListUsable`, without the entitlement filter, so a
+     * locked item reaches its page and `owned` reads false there.
+     */
+    std::vector<WorkshopMod> ListVisible(const WorkshopViewer& viewer);
     /** @brief The viewer row for `username`, or nullopt when it is unknown. */
     std::optional<WorkshopViewer> ViewerFor(std::string_view username);
     /**
@@ -150,13 +177,18 @@ public:
      * @brief Apply one moderation action and write its audit row.
      *
      * `approve` and `reject` need a public or friends item in `draft`;
-     * `takedown` needs a `published` item. `block` takes any item that is not
+     * `takedown` needs an item that serves players (published, or still
+     * serving its approved copy). `block` takes any item that is not
      * blocked offline; `revert` puts any item that is not `draft` back to
      * `draft`. Every action but `approve` needs a reason of at most
      * `kMaxModerationReasonBytes`. An account cannot approve its own item
      * (`kSystemActor` is not an account). The status change and the audit row
      * share one transaction, so a failed audit write leaves the status
      * untouched. This is the only way a status becomes `published`.
+     *
+     * An approval also snapshots the current version, bundle and identity as
+     * the published copy; a takedown or block clears that copy. Reject and
+     * revert leave it in place, so players keep the last approved upload.
      */
     VoidResult Moderate(std::string_view mod_id, int actor_user_id,
                         std::string_view action, std::string_view reason);
@@ -170,7 +202,7 @@ public:
     std::vector<WorkshopMod> ListReviewQueue(int limit, int offset);
     /** @brief How many rows `ListReviewQueue` covers in total. */
     int CountReviewQueue();
-    /** @brief Owner-only whitelist replacement. */
+    /** @brief Owner-only whitelist replacement, keyed by account id. */
     VoidResult SetAccess(std::string_view mod_id, int owner_user_id,
                          const std::vector<int>& user_ids);
 
@@ -182,14 +214,15 @@ public:
     /**
      * @brief Point the current row back to a stored version.
      *
-     * The art hashes travel with the version, so the row names only pictures
-     * the bundle it points at carries. The served bytes change, so the item
-     * returns to `draft` (a `blocked` one stays blocked) and an audit row with
-     * the actor and the reason commits in the same transaction.
+     * The bundle size travels with the version and the identity comes from the
+     * target bundle, so the row names only pictures and text that bundle
+     * carries. A row that serves players moves its published copy to the
+     * target, so players follow the rollback. The served bytes change, so the
+     * item returns to `draft` (a `blocked` one stays blocked) and an audit row
+     * with the actor and the reason commits in the same transaction.
      */
     VoidResult RollbackTo(std::string_view mod_id, std::string_view version,
-                          std::string_view capsule_hash,
-                          const std::vector<std::string>& gallery_hashes,
+                          const WorkshopIdentity& identity,
                           int actor_user_id = kSystemActor,
                           std::string_view reason = "rollback");
     std::vector<WorkshopVersion> Versions(std::string_view mod_id);
@@ -203,10 +236,25 @@ public:
                             std::string_view bundle_hash);
 
     bool IsEntitled(int user_id, std::string_view mod_id);
-    VoidResult GrantEntitlement(int user_id, std::string_view mod_id,
-                                std::string_view source, std::string_view ref);
+    /**
+     * @brief Grant the free entitlement. A repeat writes no second row.
+     *
+     * The store owns the row shape: the primary key is (user_id, mod_id) and
+     * the grant ref carries the player id, so the UNIQUE(source, ref) index
+     * cannot swallow another player's grant of the same mod.
+     */
+    VoidResult GrantFree(int user_id, std::string_view mod_id);
+    /** @brief Entitlement rows of one mod: the item page's Players number. */
+    int Players(std::string_view mod_id);
 
-    bool CanUse(const WorkshopViewer& viewer, std::string_view mod_id);
+    /**
+     * @brief Whether the viewer may open the item: detail, art and acquire.
+     *
+     * Visibility and moderation state only. An entitlement-required mod is
+     * browsable while locked; it stays out of `ListUsable`, which is what the
+     * staging path reads, so a deck cannot name it before the grant.
+     */
+    bool CanView(const WorkshopViewer& viewer, const WorkshopMod& mod);
     bool IsOfficial(std::string_view mod_id) const;
     /**
      * @brief True when a bundle id's local part is an official mod id.
@@ -219,6 +267,10 @@ public:
 private:
     bool IsFriend(const std::string& user_a, const std::string& user_b);
     bool HasAccess(int user_id, std::string_view mod_id);
+    VoidResult GrantEntitlement(int user_id, std::string_view mod_id,
+                                std::string_view source, std::string_view ref);
+    /** @brief One list query; `usable_only` adds the entitlement filter. */
+    std::vector<WorkshopMod> List(const WorkshopViewer& viewer, bool usable_only);
 
     Database& db_;
     std::set<std::string> official_ids_;

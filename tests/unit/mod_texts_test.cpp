@@ -16,6 +16,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <regex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -150,6 +152,16 @@ std::string Describe(const std::vector<LoadError>& errors) {
 }
 
 const char* kEnglish = R"({ "my_mod:greeting": "Hello" })";
+
+std::set<std::string> PlaceholdersOf(const std::string& text) {
+    static const std::regex placeholder(R"(\{\s*([A-Za-z0-9_]+))");
+    std::set<std::string> names;
+    for (std::sregex_iterator it(text.begin(), text.end(), placeholder), end;
+         it != end; ++it) {
+        names.insert((*it)[1].str());
+    }
+    return names;
+}
 
 void CheckGolden(const fs::path& golden, const json& actual) {
     if (std::getenv("UNI_UPDATE_GOLDEN") != nullptr) {
@@ -510,6 +522,50 @@ TEST_CASE("texts: an earlier stage reports before the texts stage") {
 
 TEST_CASE("texts: the texts stage is the last stage") {
     CHECK(match::modload::kValidationStageOrder.back() == "texts");
+}
+
+// --- shipped mod parity ----------------------------------------------------
+
+TEST_CASE("texts: no_bluffing matches the keys and placeholders of en in all "
+          "nine locales") {
+    const std::vector<std::string> locales = {"de", "en", "es", "it", "ja",
+                                              "ko", "ru", "uk", "zh"};
+    const LoadResult loaded =
+        ScanModsDirectory((ProjectRoot() / "mods").string());
+    REQUIRE(loaded.ok());
+    const match::modload::LoadedMod* mod = nullptr;
+    for (const match::modload::LoadedMod& candidate : loaded.mods) {
+        if (candidate.manifest.id == "no_bluffing") mod = &candidate;
+    }
+    REQUIRE(mod != nullptr);
+    const auto find_texts = [&](const std::string& locale)
+        -> const match::modload::TextsFileDef* {
+        for (const match::modload::TextsFileDef& file : mod->texts) {
+            if (file.locale == locale) return &file;
+        }
+        return nullptr;
+    };
+    const match::modload::TextsFileDef* english = find_texts("en");
+    REQUIRE(english != nullptr);
+    std::set<std::string> expected;
+    for (const auto& [key, value] : english->content.items()) {
+        expected.insert(key);
+    }
+    CHECK(mod->texts.size() == locales.size());
+    for (const std::string& locale : locales) {
+        CAPTURE(locale);
+        const match::modload::TextsFileDef* file = find_texts(locale);
+        REQUIRE(file != nullptr);
+        std::set<std::string> keys;
+        for (const auto& [key, value] : file->content.items()) keys.insert(key);
+        CHECK(keys == expected);
+        for (const auto& [key, value] : english->content.items()) {
+            CAPTURE(key);
+            REQUIRE(file->content.contains(key));
+            CHECK(PlaceholdersOf(file->content[key].get<std::string>())
+                  == PlaceholdersOf(value.get<std::string>()));
+        }
+    }
 }
 
 // --- asset slot ------------------------------------------------------------

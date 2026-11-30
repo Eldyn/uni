@@ -66,7 +66,10 @@ let atlas: AtlasModule;
 beforeAll(async () => {
 	// INFO: must run before the atlas import, because ensurePage(0) captures
 	// its canvas context at module init.
-	const fakeGetContext = function (this: HTMLCanvasElement) {
+	const fakeGetContext = function (this: HTMLCanvasElement, contextId: string) {
+		// INFO: the atlas import also reaches the WebGL capability probe, which
+		//  must not receive this 2D fake.
+		if (contextId !== "2d") return null;
 		let ctx = ctxByCanvas.get(this);
 		if (!ctx) {
 			ctx = createFakeContext(this);
@@ -135,7 +138,7 @@ describe("cardFaceAtlas persistence", () => {
 		expect(row?.width).toBe(CARD_W);
 		expect(row?.height).toBe(CARD_H);
 		expect(row?.data.byteLength).toBe(CARD_W * CARD_H * 4);
-		expect(row?.meta).toEqual({ key });
+		expect(row?.meta).toEqual({ key, palette: "dark", glyphRule: 1 });
 	});
 
 	it("persists a fresh bake keyed by the content hash", async () => {
@@ -150,7 +153,7 @@ describe("cardFaceAtlas persistence", () => {
 			expect(hashes).toContain(atlas.faceKeyHash(key));
 		});
 		const row = (await store.entries()).find((r) => r.hash === atlas.faceKeyHash(key));
-		expect(row?.meta).toEqual({ key });
+		expect(row?.meta).toEqual({ key, palette: "dark", glyphRule: 1 });
 		expect(row?.data.byteLength).toBe(CARD_W * CARD_H * 4);
 	});
 
@@ -163,7 +166,7 @@ describe("cardFaceAtlas persistence", () => {
 			width: CARD_W,
 			height: CARD_H,
 			data: new Uint8Array(CARD_W * CARD_H * 4).fill(7),
-			meta: { key }
+			meta: { key, glyphRule: 1 }
 		});
 
 		await atlas.preloadCardArt(); // hydrates the record above into the cache

@@ -12,11 +12,48 @@ import type { SessionStore } from "$stores/sessionStore";
 export type WorkshopVisibility = "private" | "public" | "whitelist" | "friends";
 
 /** Review state of one mod. */
-export type WorkshopStatus = "draft" | "published" | "blocked";
+export type WorkshopStatus = "draft" | "published" | "blocked" | "taken_down";
 
 /** Lifecycle of the browse list. */
 export type WorkshopListStatus =
 	"idle" | "loading" | "ready" | "error" | "unavailable" | "unauthorized" | "guest";
+
+/** Which rows a list call asks for: approved ones, or all of the caller's own. */
+export type WorkshopListScope = "browse" | "mine";
+
+/** The sort orders the server knows. */
+export type WorkshopSort = "updated" | "newest" | "name";
+
+/** One list request. Every field is sent to the server; none filters on the client. */
+export interface WorkshopListQuery {
+	scope: WorkshopListScope;
+	sort: WorkshopSort;
+	/** One tag, or "" for all. */
+	tag: string;
+	/** Search text, or "" for none. */
+	q: string;
+}
+
+/** A tag with the number of rows in the scope that carry it. */
+export interface WorkshopTagFacet {
+	tag: string;
+	count: number;
+}
+
+/** The query a fresh browse screen starts on. */
+export function defaultWorkshopQuery(scope: WorkshopListScope = "browse"): WorkshopListQuery {
+	return { scope, sort: "updated", tag: "", q: "" };
+}
+
+/** The query string of `query`; empty fields are left out. */
+export function workshopQueryString(query: WorkshopListQuery): string {
+	const params = new URLSearchParams();
+	params.set("scope", query.scope);
+	params.set("sort", query.sort);
+	if (query.tag !== "") params.set("tag", query.tag);
+	if (query.q.trim() !== "") params.set("q", query.q.trim());
+	return params.toString();
+}
 
 /** The account that uploaded a mod. The bundle cannot claim another. */
 export interface WorkshopAuthor {
@@ -72,6 +109,8 @@ export type WorkshopFailureCode =
 	| "quota"
 	| "invalid_bundle"
 	| "invalid_art"
+	| "too_many"
+	| "request_id_reused"
 	| "unauthorized"
 	| "guest"
 	| "forbidden"
@@ -99,8 +138,14 @@ export interface WorkshopUploadProgress {
 	percent: number;
 }
 
+/** One player the whitelist search offers: the shown name and the username sent. */
+export interface WorkshopUserRef {
+	username: string;
+	display_name: string;
+}
+
 const VisibilitySchema = z.enum(["private", "public", "whitelist", "friends"]);
-const StatusSchema = z.enum(["draft", "published", "blocked"]);
+const StatusSchema = z.enum(["draft", "published", "blocked", "taken_down"]);
 
 const AuthorSchema = z.looseObject({ username: z.string() });
 
@@ -165,31 +210,44 @@ const ModDetailSchema = RawModSchema.extend({
  * `GET /workshop/mods`. Schema 2 sends `items`; a reply with no `schema` is
  * the old `{mods}` shape and still reads, with identity left to the defaults.
  */
+const FacetSchema = z.looseObject({
+	tag: z.string(),
+	count: z.number().int().nonnegative()
+});
+
 const ModListSchema = z
 	.looseObject({
 		schema: z.number().int().optional(),
 		items: z.array(ModSchema).optional(),
-		mods: z.array(ModSchema).optional()
+		mods: z.array(ModSchema).optional(),
+		facets: z.looseObject({ tags: z.array(FacetSchema).optional() }).optional()
 	})
-	.transform((reply) => ({ mods: reply.items ?? reply.mods ?? [] }));
+	.transform((reply) => ({
+		mods: reply.items ?? reply.mods ?? [],
+		tags: (reply.facets?.tags ?? []) as WorkshopTagFacet[]
+	}));
 
 /** The error codes the server sends, mapped to their client meaning. */
 const FAILURE_CODES = new Set<string>([
 	"bad_json",
 	"request_id",
+	"request_id_reused",
 	"exists",
 	"official_id",
 	"mod_id_mismatch",
 	"quota",
 	"invalid_bundle",
 	"invalid_art",
+	"too_many",
 	"guest",
 	"forbidden",
 	"storage"
 ]);
 
 const LIST_URL = "/workshop/mods";
+const STRIP_SIZE = 6;
 const MAX_REQUEST_ID_BYTES = 128;
+const LOOKUP_LIMIT = 8;
 
 /** A fresh idempotency key for one upload attempt. */
 export function newRequestId(): string {
@@ -219,8 +277,17 @@ export class StoreWorkshop implements SessionStore {
 	/** The public and owned mods of the last successful list. */
 	mods = $state<WorkshopMod[]>([]);
 
+	/** Tags of the list's scope with their counts, before tag and search narrow it. */
+	tags = $state<WorkshopTagFacet[]>([]);
+
+	/** The newest approved rows, for the home strip; empty until it loads. */
+	strip = $state<WorkshopMod[]>([]);
+
 	/** Lifecycle of the browse list. */
 	status = $state<WorkshopListStatus>("idle");
+
+	/** Counts list calls, so a slow old answer never replaces a newer one. */
+	#listCall = 0;
 
 	/** The last list failure, for the error panel. */
 	failure = $state<WorkshopFailure | null>(null);
@@ -235,6 +302,8 @@ export class StoreWorkshop implements SessionStore {
 	/** @brief Clears the previous account's Workshop. */
 	reset(): void {
 		this.mods = [];
+		this.tags = [];
+		this.strip = [];
 		this.status = "idle";
 		this.failure = null;
 		this.#available = null;
@@ -245,16 +314,26 @@ export class StoreWorkshop implements SessionStore {
 		return this.#available === true;
 	}
 
-	/** @brief Reads the public mods plus the caller's own. */
-	async listWorkshopMods(): Promise<WorkshopResult<WorkshopMod[]>> {
+	/**
+	 * @brief Reads one list from the server. Search, tag and sort run there.
+	 * @param query What to ask for; omitted reads the old unfiltered list.
+	 */
+	async listWorkshopMods(query?: WorkshopListQuery): Promise<WorkshopResult<WorkshopMod[]>> {
 		// INFO: a refresh keeps the rows on screen; only the first load shows
 		// the loading panel.
 		if (this.mods.length === 0) this.status = "loading";
 		this.failure = null;
+		const call = ++this.#listCall;
 
-		const result = await this.#getJson(LIST_URL, ModListSchema);
+		const url = query ? `${LIST_URL}?${workshopQueryString(query)}` : LIST_URL;
+		const result = await this.#getJson(url, ModListSchema);
+		// INFO: only the newest call may write state.
+		if (call !== this.#listCall) {
+			return result.ok ? { ok: true, data: result.data.mods } : result;
+		}
 		if (result.ok) {
 			this.mods = result.data.mods;
+			this.tags = result.data.tags;
 			this.status = "ready";
 			return { ok: true, data: result.data.mods };
 		}
@@ -269,6 +348,15 @@ export class StoreWorkshop implements SessionStore {
 						? "guest"
 						: "error";
 		return result;
+	}
+
+	/** @brief Reads the newest approved rows for the home strip. */
+	async loadWorkshopStrip(count = STRIP_SIZE): Promise<void> {
+		const result = await this.#getJson(
+			`${LIST_URL}?${workshopQueryString(defaultWorkshopQuery())}`,
+			ModListSchema
+		);
+		this.strip = result.ok ? result.data.mods.slice(0, count) : [];
 	}
 
 	/** @brief Reads one mod and its version list. */
@@ -325,17 +413,43 @@ export class StoreWorkshop implements SessionStore {
 		);
 	}
 
-	/** @brief Replaces one mod's whitelist with `userIds`. */
+	/** @brief Replaces one mod's whitelist with `usernames`. */
 	setWorkshopAccess(
 		modId: string,
-		userIds: number[]
-	): Promise<WorkshopResult<{ mod_id: string; user_ids: number[] }>> {
-		const Schema = z.looseObject({ mod_id: z.string(), user_ids: z.array(z.number().int()) });
-		return this.#postJson(
-			`${LIST_URL}/${encodeURIComponent(modId)}/access`,
-			{ user_ids: userIds },
-			Schema
-		);
+		usernames: string[]
+	): Promise<WorkshopResult<{ mod_id: string }>> {
+		const Schema = z.looseObject({ mod_id: z.string() });
+		return this.#postJson(`${LIST_URL}/${encodeURIComponent(modId)}/access`, { usernames }, Schema);
+	}
+
+	/**
+	 * @brief Searches players by name for the whitelist picker.
+	 *
+	 * Rows carry the shown display name and the username the whitelist sends;
+	 * no account id crosses this boundary. A server without the route answers
+	 * not_found, which the picker reports as no such player.
+	 */
+	async lookupWorkshopUsers(
+		query: string,
+		limit = LOOKUP_LIMIT
+	): Promise<WorkshopResult<WorkshopUserRef[]>> {
+		const Schema = z
+			.looseObject({
+				results: z.array(
+					z.looseObject({
+						username: z.string().min(1),
+						display_name: z.string().optional()
+					})
+				)
+			})
+			.transform((reply) =>
+				reply.results.map((row) => ({
+					username: row.username,
+					display_name:
+						row.display_name && row.display_name !== "" ? row.display_name : row.username
+				}))
+			);
+		return this.#getJson(`/users/lookup?q=${encodeURIComponent(query)}&limit=${limit}`, Schema);
 	}
 
 	/** @brief Withdraws one mod. Open lobbies keep their staged copy. */

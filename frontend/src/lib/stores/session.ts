@@ -19,6 +19,7 @@ import { storeNavigation } from "$stores/navigation.svelte";
 import { storeShop } from "$stores/shop.svelte";
 import { storeStats } from "$stores/stats.svelte";
 import { storeWorkshop } from "$stores/workshopStore.svelte";
+import { storeWorkshopModeration } from "$stores/workshopModerationStore.svelte";
 import type { SessionStore } from "$stores/sessionStore";
 
 const sessionStores: SessionStore[] = [
@@ -31,6 +32,7 @@ const sessionStores: SessionStore[] = [
 	storeShop,
 	storeCatalog,
 	storeWorkshop,
+	storeWorkshopModeration,
 	storeDecks
 ];
 

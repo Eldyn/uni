@@ -51,13 +51,25 @@ workshop::WorkshopMod Mod(const std::string& id, int owner,
     return mod;
 }
 
+/** The view gate reads a loaded row, the way every route does. */
+bool CanView(workshop::WorkshopStore& store, int user_id,
+             const std::string& username, const std::string& mod_id) {
+    const auto row = store.Get(mod_id);
+    REQUIRE(row.has_value());
+    return store.CanView({user_id, username}, *row);
+}
+
 }  // namespace
 
 TEST_CASE("workshop store: official mods are always usable") {
     Reset();
     workshop::WorkshopStore store(Db(), {"uni:classic"});
     workshop::WorkshopViewer viewer{InsertUser("official_user"), "official_user"};
-    CHECK(store.CanUse(viewer, "uni:classic"));
+    workshop::WorkshopMod official;
+    official.mod_id = "uni:classic";
+    official.visibility = "private";
+    official.status = "draft";
+    CHECK(store.CanView(viewer, official));
     CHECK(store.IsOfficial("uni:classic"));
 }
 
@@ -68,8 +80,8 @@ TEST_CASE("workshop store: owner and private visibility") {
     const int other = InsertUser("other_a");
     REQUIRE(store.Upsert(Mod("a:mod", owner, "private", "draft")).has_value());
 
-    CHECK(store.CanUse({owner, "owner_a"}, "a:mod"));
-    CHECK_FALSE(store.CanUse({other, "other_a"}, "a:mod"));
+    CHECK(CanView(store, owner, "owner_a", "a:mod"));
+    CHECK_FALSE(CanView(store, other, "other_a", "a:mod"));
 }
 
 TEST_CASE("workshop store: public requires published status") {
@@ -78,15 +90,15 @@ TEST_CASE("workshop store: public requires published status") {
     const int owner = InsertUser("owner_b");
     const int other = InsertUser("other_b");
     REQUIRE(store.Upsert(Mod("b:mod", owner, "public", "draft")).has_value());
-    CHECK_FALSE(store.CanUse({other, "other_b"}, "b:mod"));
+    CHECK_FALSE(CanView(store, other, "other_b", "b:mod"));
 
     REQUIRE(store.Moderate("b:mod", 0, workshop::kActionApprove, "").has_value());
-    CHECK(store.CanUse({other, "other_b"}, "b:mod"));
+    CHECK(CanView(store, other, "other_b", "b:mod"));
 
     REQUIRE(store.Moderate("b:mod", workshop::kSystemActor, workshop::kActionBlock,
                            "abuse")
                 .has_value());
-    CHECK_FALSE(store.CanUse({other, "other_b"}, "b:mod"));
+    CHECK_FALSE(CanView(store, other, "other_b", "b:mod"));
 }
 
 TEST_CASE("workshop store: block and revert need a reason and are audited") {
@@ -165,7 +177,7 @@ TEST_CASE("workshop store: a visibility change never publishes unreviewed bytes"
                 .has_value());
     REQUIRE(store.SetVisibility("vis:legacy", owner, "public").has_value());
     CHECK(store.Get("vis:legacy")->status == "draft");
-    CHECK_FALSE(store.CanUse({other, "other_vis"}, "vis:legacy"));
+    CHECK_FALSE(CanView(store, other, "other_vis", "vis:legacy"));
 
     // INFO: with an approval of this version on record, the move keeps it.
     REQUIRE(store.Upsert(Mod("vis:ok", owner, "public", "draft")).has_value());
@@ -198,9 +210,10 @@ TEST_CASE("workshop store: a rollback is audited and returns the item to review"
     REQUIRE(store.Upsert(second).has_value());
     REQUIRE(store.Moderate("rb:mod", 0, workshop::kActionApprove, "").has_value());
 
-    CHECK_FALSE(store.RollbackTo("rb:mod", "1.0.0", "", {}, 0, "  ").has_value());
+    CHECK_FALSE(store.RollbackTo("rb:mod", "1.0.0", workshop::WorkshopIdentity{}, 0, "  ").has_value());
     CHECK(store.Get("rb:mod")->version == "1.0.1");
-    REQUIRE(store.RollbackTo("rb:mod", "1.0.0", "", {}, 0, "bad 1.0.1")
+    REQUIRE(store.RollbackTo("rb:mod", "1.0.0", workshop::WorkshopIdentity{}, 0,
+                            "bad 1.0.1")
                 .has_value());
     CHECK(store.Get("rb:mod")->version == "1.0.0");
     CHECK(store.Get("rb:mod")->status == "draft");
@@ -213,7 +226,8 @@ TEST_CASE("workshop store: a rollback is audited and returns the item to review"
     // INFO: a blocked item stays blocked across a rollback.
     REQUIRE(store.Moderate("rb:mod", 0, workshop::kActionBlock, "abuse")
                 .has_value());
-    REQUIRE(store.RollbackTo("rb:mod", "1.0.1", "", {}, 0, "again").has_value());
+    REQUIRE(store.RollbackTo("rb:mod", "1.0.1", workshop::WorkshopIdentity{}, 0,
+                            "again").has_value());
     CHECK(store.Get("rb:mod")->status == "blocked");
 }
 
@@ -232,9 +246,9 @@ TEST_CASE("workshop store: rejected and taken-down items are unusable on a white
     for (const std::string id : {"wl:down", "wl:no"}) {
         REQUIRE(store.SetVisibility(id, owner, "whitelist").has_value());
         REQUIRE(store.SetAccess(id, owner, {invited}).has_value());
-        CHECK_FALSE(store.CanUse({invited, "invited_wl"}, id));
-        CHECK(store.CanUse({owner, "owner_wl"}, id));
-        for (const auto& mod : store.ListFor({invited, "invited_wl"})) {
+        CHECK_FALSE(CanView(store, invited, "invited_wl", id));
+        CHECK(CanView(store, owner, "owner_wl", id));
+        for (const auto& mod : store.ListUsable({invited, "invited_wl"})) {
             CHECK(mod.mod_id != id);
         }
     }
@@ -251,9 +265,9 @@ TEST_CASE("workshop store: a friends draft waits for review") {
                       {"owner_fr", "friend_fr"})
                 .has_value());
     REQUIRE(store.Upsert(Mod("f:mod", owner, "friends", "draft")).has_value());
-    CHECK_FALSE(store.CanUse({friend_id, "friend_fr"}, "f:mod"));
+    CHECK_FALSE(CanView(store, friend_id, "friend_fr", "f:mod"));
     REQUIRE(store.Moderate("f:mod", 0, workshop::kActionApprove, "").has_value());
-    CHECK(store.CanUse({friend_id, "friend_fr"}, "f:mod"));
+    CHECK(CanView(store, friend_id, "friend_fr", "f:mod"));
 }
 
 TEST_CASE("workshop store: the queue lists only reviewable drafts, oldest first") {
@@ -314,8 +328,8 @@ TEST_CASE("workshop store: whitelist membership") {
     REQUIRE(store.Upsert(Mod("c:mod", owner, "whitelist", "published")).has_value());
     REQUIRE(store.SetAccess("c:mod", owner, {invited}).has_value());
 
-    CHECK(store.CanUse({invited, "invited_c"}, "c:mod"));
-    CHECK_FALSE(store.CanUse({stranger, "stranger_c"}, "c:mod"));
+    CHECK(CanView(store, invited, "invited_c", "c:mod"));
+    CHECK_FALSE(CanView(store, stranger, "stranger_c", "c:mod"));
 }
 
 TEST_CASE("workshop store: friends-only visibility") {
@@ -331,23 +345,77 @@ TEST_CASE("workshop store: friends-only visibility") {
                       {"owner_d", "friend_d"})
                 .has_value());
 
-    CHECK(store.CanUse({friend_id, "friend_d"}, "d:mod"));
-    CHECK_FALSE(store.CanUse({stranger, "stranger_d"}, "d:mod"));
+    CHECK(CanView(store, friend_id, "friend_d", "d:mod"));
+    CHECK_FALSE(CanView(store, stranger, "stranger_d", "d:mod"));
 }
 
-TEST_CASE("workshop store: entitlement is required when flagged") {
+TEST_CASE("workshop store: a locked item is browsable but not usable") {
     Reset();
     workshop::WorkshopStore store(Db(), {});
     const int owner = InsertUser("owner_e");
-    const int buyer = InsertUser("buyer_e");
+    const int player = InsertUser("player_e");
     REQUIRE(store
                 .Upsert(Mod("e:mod", owner, "public", "published", true))
                 .has_value());
-    CHECK_FALSE(store.CanUse({buyer, "buyer_e"}, "e:mod"));
 
-    REQUIRE(store.GrantEntitlement(buyer, "e:mod", "purchase", "req-1").has_value());
-    CHECK(store.CanUse({buyer, "buyer_e"}, "e:mod"));
-    CHECK(store.IsEntitled(buyer, "e:mod"));
+    // INFO: the item page must draw while locked, so the view gate stays open.
+    CHECK(CanView(store, player, "player_e", "e:mod"));
+    const auto visible = store.ListVisible({player, "player_e"});
+    REQUIRE(visible.size() == 1);
+    CHECK_FALSE(visible.front().owned);
+    CHECK(visible.front().players == 0);
+    // INFO: the staging path reads this set, so a deck cannot name it yet.
+    CHECK(store.ListUsable({player, "player_e"}).empty());
+}
+
+TEST_CASE("workshop store: a free grant is idempotent and unlocks the mod") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_g");
+    const int player = InsertUser("player_g");
+    const int other = InsertUser("other_g");
+    REQUIRE(store
+                .Upsert(Mod("g:mod", owner, "public", "published", true))
+                .has_value());
+
+    REQUIRE(store.GrantFree(player, "g:mod").has_value());
+    const auto usable = store.ListUsable({player, "player_g"});
+    REQUIRE(usable.size() == 1);
+    CHECK(usable.front().owned);
+    CHECK(usable.front().players == 1);
+    CHECK(store.Players("g:mod") == 1);
+    CHECK(store.IsEntitled(player, "g:mod"));
+
+    // INFO: a second Get writes no row and adds no player.
+    REQUIRE(store.GrantFree(player, "g:mod").has_value());
+    CHECK(store.Players("g:mod") == 1);
+
+    // INFO: the grant ref carries the player id, so another player is not
+    //       swallowed by the UNIQUE(source, ref) index over the same mod.
+    REQUIRE(store.GrantFree(other, "g:mod").has_value());
+    CHECK(store.Players("g:mod") == 2);
+    CHECK(store.IsEntitled(other, "g:mod"));
+    auto counted = Db().QueryOne(
+        "SELECT COUNT(*) AS c FROM workshop_entitlements WHERE mod_id = 'g:mod';");
+    REQUIRE(counted.has_value());
+    CHECK(counted->value().Get<int>("c") == 2);
+}
+
+TEST_CASE("workshop store: players counts distinct users per mod") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_p");
+    const int first = InsertUser("first_p");
+    const int second = InsertUser("second_p");
+    REQUIRE(store.Upsert(Mod("p:one", owner, "public", "published", true)).has_value());
+    REQUIRE(store.Upsert(Mod("p:two", owner, "public", "published", true)).has_value());
+
+    REQUIRE(store.GrantFree(first, "p:one").has_value());
+    REQUIRE(store.GrantFree(second, "p:one").has_value());
+    REQUIRE(store.GrantFree(first, "p:two").has_value());
+    CHECK(store.Players("p:one") == 2);
+    CHECK(store.Players("p:two") == 1);
+    CHECK(store.Players("p:none") == 0);
 }
 
 TEST_CASE("workshop store: list hides what the viewer cannot use") {
@@ -359,7 +427,7 @@ TEST_CASE("workshop store: list hides what the viewer cannot use") {
     REQUIRE(store.Upsert(Mod("f:public", owner, "public", "published")).has_value());
     REQUIRE(store.Upsert(Mod("f:draft", owner, "public", "draft")).has_value());
 
-    const auto listed = store.ListFor({viewer, "viewer_f"});
+    const auto listed = store.ListUsable({viewer, "viewer_f"});
     bool has_private = false;
     bool has_public = false;
     bool has_draft = false;
@@ -371,6 +439,21 @@ TEST_CASE("workshop store: list hides what the viewer cannot use") {
     CHECK_FALSE(has_private);
     CHECK(has_public);
     CHECK_FALSE(has_draft);
+
+    // INFO: the browse view hides the same rows; the difference is only the
+    //       entitlement filter applied to the staging set above.
+    const auto visible = store.ListVisible({viewer, "viewer_f"});
+    bool browsable_private = false;
+    bool browsable_public = false;
+    bool browsable_draft = false;
+    for (const auto& mod : visible) {
+        browsable_private = browsable_private || mod.mod_id == "f:private";
+        browsable_public = browsable_public || mod.mod_id == "f:public";
+        browsable_draft = browsable_draft || mod.mod_id == "f:draft";
+    }
+    CHECK_FALSE(browsable_private);
+    CHECK(browsable_public);
+    CHECK_FALSE(browsable_draft);
 }
 
 TEST_CASE("workshop store: the quota counts every retained version") {
@@ -468,7 +551,8 @@ TEST_CASE("workshop store: a guard never nests inside RollbackTo") {
     txn_window::ExpectNoRefusedGuard("bystander_txn_rollback", [&](int) {
         REQUIRE(store.Upsert(first).has_value());
         REQUIRE(store.Upsert(second).has_value());
-        CHECK(store.RollbackTo("txn:rollback", "1.0.0", "", {}).has_value());
+        CHECK(store.RollbackTo("txn:rollback", "1.0.0", first.identity)
+                  .has_value());
     });
 }
 
@@ -532,13 +616,145 @@ TEST_CASE("workshop store: a rollback moves the art hashes with the version") {
     second.identity.gallery_hashes.clear();
     REQUIRE(store.Upsert(second).has_value());
 
-    REQUIRE(store.RollbackTo("roll:art", "1.0.0", first.identity.capsule_hash,
-                             first.identity.gallery_hashes)
-                .has_value());
+    REQUIRE(store.RollbackTo("roll:art", "1.0.0", first.identity).has_value());
     const auto row = store.Get("roll:art");
     REQUIRE(row.has_value());
     CHECK(row->version == "1.0.0");
     CHECK(row->identity.capsule_hash == std::string(64, 'a'));
     CHECK(row->identity.gallery_hashes ==
           std::vector<std::string>{std::string(64, 'b'), std::string(64, 'c')});
+}
+
+TEST_CASE("workshop store: a draft keeps the approved copy for players") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_pub_draft");
+    const int other = InsertUser("other_pub_draft");
+    const workshop::WorkshopViewer player{other, "other_pub_draft"};
+
+    workshop::WorkshopMod first = Mod("g:mod", owner, "public", "draft");
+    first.identity.name = "Approved";
+    first.identity.summary = "approved summary";
+    first.identity.capsule_hash = std::string(64, 'a');
+    first.identity.gallery_hashes = {std::string(64, 'b')};
+    REQUIRE(store.Upsert(first).has_value());
+    REQUIRE(store.Moderate("g:mod", workshop::kSystemActor,
+                           workshop::kActionApprove, "")
+                .has_value());
+
+    const auto approved = store.Get("g:mod");
+    REQUIRE(approved.has_value());
+    REQUIRE(approved->published_version == "1.0.0");
+    CHECK(approved->published_identity.name == "Approved");
+
+    // INFO: the upload of a new version keeps the approved snapshot, exactly
+    //       as the controller does before it writes the row.
+    workshop::WorkshopMod second = *approved;
+    second.version = "1.1.0";
+    second.bundle_hash = std::string(64, 'c');
+    second.bundle_bytes = 20;
+    second.status = "draft";
+    second.identity.name = "Draft";
+    second.identity.summary = "draft summary";
+    second.identity.capsule_hash = std::string(64, 'd');
+    second.identity.gallery_hashes = {std::string(64, 'e')};
+    REQUIRE(store.Upsert(second).has_value());
+
+    const auto draft = store.Get("g:mod");
+    REQUIRE(draft.has_value());
+    CHECK(draft->version == "1.1.0");
+    CHECK(draft->published_version == "1.0.0");
+
+    const auto shown = workshop::ResolveForViewer(*draft, player);
+    CHECK(shown.version == "1.0.0");
+    CHECK(shown.bundle_hash == std::string(64, 'a'));
+    CHECK(shown.bundle_bytes == 10);
+    CHECK(shown.status == "published");
+    CHECK(shown.identity.name == "Approved");
+    CHECK(shown.identity.capsule_hash == std::string(64, 'a'));
+
+    const auto own =
+        workshop::ResolveForViewer(*draft, {owner, "owner_pub_draft"});
+    CHECK(own.version == "1.1.0");
+    CHECK(own.identity.name == "Draft");
+
+    CHECK(CanView(store, player.user_id, player.username, "g:mod"));
+    const auto listed = store.ListUsable(player);
+    REQUIRE(listed.size() == 1);
+    CHECK(listed[0].version == "1.0.0");
+    CHECK(listed[0].identity.name == "Approved");
+
+    // INFO: a rejection hides the draft and leaves the approved copy serving.
+    REQUIRE(store.Moderate("g:mod", workshop::kSystemActor,
+                           workshop::kActionReject, "test reject")
+                .has_value());
+    const auto rejected = store.Get("g:mod");
+    REQUIRE(rejected.has_value());
+    CHECK(rejected->published_version == "1.0.0");
+    CHECK(workshop::ResolveForViewer(*rejected, player).version == "1.0.0");
+
+    // INFO: a takedown clears the publication, so nothing serves to players,
+    //       but the owner keeps the row in their own list.
+    REQUIRE(store.Moderate("g:mod", workshop::kSystemActor,
+                           workshop::kActionTakedown, "test takedown")
+                .has_value());
+    const auto taken_down = store.Get("g:mod");
+    REQUIRE(taken_down.has_value());
+    CHECK(taken_down->status == "taken_down");
+    CHECK(taken_down->published_version.empty());
+    CHECK_FALSE(CanView(store, player.user_id, player.username, "g:mod"));
+    CHECK(store.ListUsable(player).empty());
+    CHECK(CanView(store, owner, "owner_pub_draft", "g:mod"));
+    CHECK(store.ListUsable({owner, "owner_pub_draft"}).size() == 1);
+
+    // INFO: `blocked` stays the hard hide, the owner included.
+    REQUIRE(store.Moderate("g:mod", workshop::kSystemActor,
+                           workshop::kActionBlock, "test block")
+                .has_value());
+    CHECK_FALSE(CanView(store, owner, "owner_pub_draft", "g:mod"));
+    CHECK(store.ListUsable({owner, "owner_pub_draft"}).empty());
+}
+
+TEST_CASE("workshop store: a published rollback moves the approved copy") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_pub_rollback");
+    const int other = InsertUser("other_pub_rollback");
+    const workshop::WorkshopViewer player{other, "other_pub_rollback"};
+
+    workshop::WorkshopMod first = Mod("g:roll", owner, "public", "draft");
+    first.identity.name = "Old";
+    first.identity.capsule_hash = std::string(64, 'a');
+    REQUIRE(store.Upsert(first).has_value());
+    REQUIRE(store.Moderate("g:roll", workshop::kSystemActor,
+                           workshop::kActionApprove, "")
+                .has_value());
+
+    workshop::WorkshopMod second = *store.Get("g:roll");
+    second.version = "1.1.0";
+    second.bundle_hash = std::string(64, 'c');
+    second.status = "draft";
+    second.identity.name = "New";
+    second.identity.capsule_hash = std::string(64, 'd');
+    REQUIRE(store.Upsert(second).has_value());
+    REQUIRE(store.Moderate("g:roll", workshop::kSystemActor,
+                           workshop::kActionApprove, "")
+                .has_value());
+    {
+        const auto row = store.Get("g:roll");
+        REQUIRE(row.has_value());
+        REQUIRE(row->published_version == "1.1.0");
+        CHECK(workshop::ResolveForViewer(*row, player).identity.name == "New");
+    }
+
+    // INFO: rolling back a published item also moves the approved copy.
+    REQUIRE(store.RollbackTo("g:roll", "1.0.0", first.identity).has_value());
+    const auto rolled = store.Get("g:roll");
+    REQUIRE(rolled.has_value());
+    CHECK(rolled->version == "1.0.0");
+    CHECK(rolled->published_version == "1.0.0");
+    CHECK(rolled->published_bundle_hash == std::string(64, 'a'));
+    const auto shown = workshop::ResolveForViewer(*rolled, player);
+    CHECK(shown.identity.name == "Old");
+    CHECK(shown.identity.capsule_hash == std::string(64, 'a'));
 }

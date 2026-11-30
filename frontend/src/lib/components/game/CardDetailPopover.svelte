@@ -10,7 +10,7 @@
 	import RichText from "$components/common/RichText.svelte";
 	import { clickOutside } from "$components/common/actions/clickOutside";
 	import { getCardInfo } from "$lib/glossary/cardDescriptions";
-	import { CARD_COLOR_MAP } from "$lib/palette";
+	import { cardColor } from "$stores/theme.svelte";
 	import type { CardValue } from "$stores/game.svelte";
 	import { storeCardDetail } from "$stores/cardDetail.svelte";
 	import { storeTooltipStack } from "$stores/tooltipStack.svelte";
@@ -82,9 +82,7 @@
 	// Glossary links in the card's description take the card's own color, so a
 	// red card's tooltip reads red, a wild's reads its neutral face color.
 	let linkColor = $derived(
-		storeCardDetail.current
-			? (CARD_COLOR_MAP[storeCardDetail.current.card.type] ?? undefined)
-			: undefined
+		storeCardDetail.current ? cardColor(storeCardDetail.current.card.type) : undefined
 	);
 </script>
 

@@ -8,11 +8,13 @@
  */
 
 import { CanvasTexture, NearestFilter, SRGBColorSpace, type Texture } from "three";
-import { CARD_COLOR_MAP } from "$lib/palette";
+import type { CardPaletteKey } from "$lib/palette";
+import { CARD_COLOR_MAP, glyphInkFor } from "$lib/palette";
+import { cardColor, currentCardPaletteKey } from "$stores/theme.svelte";
 import { assetOrigin, isAllowedAssetUrl } from "./assetTrust";
 import type { Card } from "$stores/game.svelte";
 import { assetUrl } from "$lib/utils/assetUrl";
-import { cardBackUrl, cardFaceUrlCandidates } from "$lib/cards/skinPaths";
+import { cardBackUrl, cardFaceUrlCandidates, glyphUrlCandidates } from "$lib/cards/skinPaths";
 import type { FaceOverride } from "$components/game/affliction/overrideChannel";
 import {
 	PersistentFaceStore,
@@ -81,6 +83,31 @@ const STANDARD_ART_NAMES = [
 	"jolly_draw4",
 	"bomb"
 ] as const;
+
+/**
+ * The value faces that own a glyph layer: the hole of the face, filled and
+ * drawn untinted above the tinted value. Jolly faces have none.
+ */
+export const GLYPH_VALUES: readonly string[] = [
+	"0",
+	"1",
+	"2",
+	"3",
+	"4",
+	"5",
+	"6",
+	"7",
+	"8",
+	"9",
+	"skip",
+	"reverse",
+	"+2"
+];
+
+/** The `loadedArt` name of the glyph layer of `value`. */
+function glyphArtName(value: string): string {
+	return `glyph/${value}`;
+}
 
 /** One standard art name and the URLs to try for it, skinned first. */
 export interface StandardArtSource {
@@ -244,12 +271,16 @@ interface AllocatedSlot {
 	baked: boolean;
 	/** Set for a single-layer slot (`getLayerTexture`); undefined = composite. */
 	layer?: FaceLayer;
+	/** The card palette whose fills this slot bakes; it is part of `hash`. */
+	palette: CardPaletteKey;
 }
 
 const pages: AtlasPage[] = [];
 const cache = new Map<string, AtlasEntry>();
 const allocatedSlots: AllocatedSlot[] = [];
 const loadedArt = new Map<string, CanvasImageSource>();
+/** Glyph art keys whose load has ended, found or not, so a bake never races it. */
+const glyphSettled = new Set<string>();
 
 const FACE_LAYERS: FaceLayer[] = ["background", "value", "border"];
 
@@ -259,7 +290,19 @@ export interface PersistedFaceMeta {
 	layer?: FaceLayer;
 	/** The layer tint rule the pixels were baked under. */
 	tintRule?: number;
+	/** The card palette the pixels were baked for; a row without it is dark. */
+	palette?: CardPaletteKey;
+	/** @deprecated A row written before the colour-blind option; read as `palette`. */
+	scheme?: "dark" | "light";
+	/** The glyph bake rule a composite was baked under. */
+	glyphRule?: number;
 }
+
+/**
+ * INFO: composites bake the glyph layer from rule 1 on. A composite stored
+ * before it lacks the glyph, so such a row is dropped instead of painted.
+ */
+const GLYPH_BAKE_RULE = 1;
 
 /**
  * INFO: layer slots bake untinted from rule 2 on, so the row a rule 1 bake wrote
@@ -333,14 +376,23 @@ ensurePage(0);
  * Deterministically hashes a CardFaceKey for atlas slot caching.
  * Turned cards share a single visual representation (back.png) per artVersion.
  * The equipped skin ids join the hash so changing a skin allocates fresh slots.
+ * A front carries the card palette too (see below); a back is never tinted.
  */
-export function faceKeyHash(key: CardFaceKey): string {
+export function faceKeyHash(
+	key: CardFaceKey,
+	palette: CardPaletteKey = currentCardPaletteKey()
+): string {
 	const skin = key.skinId ? `:${key.skinId}` : "";
 	const back = key.backId ? `:${key.backId}` : "";
 	if (key.turned) {
 		return `back:${key.artVersion ?? ""}${back}`;
 	}
-	return `front:${key.type}:${key.value}:${key.wildColor ?? ""}:${key.artVersion ?? ""}${skin}`;
+	// INFO: a front bakes the palette's card fill into its pixels, so the palette
+	//  joins the key and a live theme or option change allocates a fresh slot.
+	//  Dark adds nothing, so the dark hashes (and the rows persisted under them)
+	//  are the ones from before.
+	const tone = palette === "light" ? ":light" : palette === "dark-friendly" ? ":friendly" : "";
+	return `front:${key.type}:${key.value}:${key.wildColor ?? ""}:${key.artVersion ?? ""}${skin}${tone}`;
 }
 
 export function atlasPageCount(): number {
@@ -409,7 +461,10 @@ function canBakeKey(key: CardFaceKey): boolean {
 	if (key.turned) {
 		return loadedArt.has(artKeyFor(key, "back"));
 	}
+	const glyphReady =
+		!GLYPH_VALUES.includes(key.value) || glyphSettled.has(artKeyFor(key, glyphArtName(key.value)));
 	return (
+		glyphReady &&
 		loadedArt.has(artKeyFor(key, "background")) &&
 		loadedArt.has(artKeyFor(key, key.value)) &&
 		loadedArt.has(artKeyFor(key, "border"))
@@ -441,7 +496,7 @@ function bakeSlot(slot: AllocatedSlot): boolean {
 
 		// Layer 2: Value (tinted unless unpainted jolly)
 		const tintType = key.wildColor ?? key.type;
-		const tintColorHex = CARD_COLOR_MAP[tintType] ?? "#ffffff";
+		const tintColorHex = cardColor(tintType);
 		const tintMode = faceTintMode(key);
 		const paintedJolly = key.value === "jolly" && key.wildColor !== undefined;
 		const shouldTint = key.value !== "jolly" || paintedJolly;
@@ -453,6 +508,15 @@ function bakeSlot(slot: AllocatedSlot): boolean {
 			} else {
 				ctx.drawImage(valImg, drawX, drawY, w, h);
 			}
+		}
+
+		// Layer 2b: Glyph, untinted so it keeps its own ink above the tinted value.
+		// A skin without a glyph file has none in `loadedArt` and draws none.
+		// INFO: the PNG is generated offline from the value art's enclosed holes;
+		//  it carries the centre symbol only, never the corner index counters.
+		const glyphImg = loadedArt.get(artKeyFor(key, glyphArtName(key.value)));
+		if (glyphImg && shouldTint) {
+			drawTinted(ctx, glyphImg, glyphInkFor(tintColorHex), drawX, drawY, w, h, "flat");
 		}
 
 		// Layer 3: Border, in the same blend as the value
@@ -472,13 +536,14 @@ function bakeSlot(slot: AllocatedSlot): boolean {
  * Bakes synchronously if art is loaded, or allocates slot and defers baking.
  */
 export function getFaceTexture(key: CardFaceKey): AtlasEntry {
-	const hash = faceKeyHash(key);
+	const palette = currentCardPaletteKey();
+	const hash = faceKeyHash(key, palette);
 	const existing = cache.get(hash);
 	if (existing) {
 		return existing;
 	}
 
-	const { entry, slot } = allocateSlot(hash, key);
+	const { entry, slot } = allocateSlot(hash, key, undefined, palette);
 
 	if (canBakeKey(key)) {
 		if (bakeSlot(slot)) {
@@ -494,7 +559,8 @@ export function getFaceTexture(key: CardFaceKey): AtlasEntry {
 function allocateSlot(
 	hash: string,
 	key: CardFaceKey,
-	layer?: FaceLayer
+	layer?: FaceLayer,
+	palette: CardPaletteKey = "dark"
 ): { entry: AtlasEntry; slot: AllocatedSlot } {
 	const slotIndex = allocatedSlots.length;
 	const pageIndex = Math.floor(slotIndex / TILES_PER_PAGE);
@@ -525,7 +591,8 @@ function allocateSlot(
 		drawX,
 		drawY,
 		baked: false,
-		layer
+		layer,
+		palette
 	};
 	allocatedSlots.push(slot);
 
@@ -578,8 +645,13 @@ function persistSlot(slot: AllocatedSlot): void {
 		return;
 	}
 	const meta: PersistedFaceMeta = slot.layer
-		? { key: slot.key, layer: slot.layer, tintRule: LAYER_TINT_RULE }
-		: { key: slot.key, layer: slot.layer };
+		? { key: slot.key, layer: slot.layer, tintRule: LAYER_TINT_RULE, palette: slot.palette }
+		: {
+				key: slot.key,
+				layer: slot.layer,
+				palette: slot.palette,
+				glyphRule: GLYPH_BAKE_RULE
+			};
 	getFaceStore()
 		.put({ hash: slot.hash, width: CARD_PX_WIDTH, height: CARD_PX_HEIGHT, data, meta })
 		.catch(() => {
@@ -611,7 +683,10 @@ export function hydrateAtlasFaces(): Promise<void> {
 					});
 				continue;
 			}
-			if (meta.layer && (meta.tintRule ?? 1) < LAYER_TINT_RULE) {
+			const staleLayer = meta.layer && (meta.tintRule ?? 1) < LAYER_TINT_RULE;
+			const staleComposite =
+				!meta.layer && !meta.key.turned && (meta.glyphRule ?? 0) < GLYPH_BAKE_RULE;
+			if (staleLayer || staleComposite) {
 				void getFaceStore()
 					.remove(row.hash)
 					.catch(() => {
@@ -620,7 +695,12 @@ export function hydrateAtlasFaces(): Promise<void> {
 				continue;
 			}
 			if (cache.has(row.hash)) continue;
-			const { slot } = allocateSlot(row.hash, meta.key, meta.layer);
+			const { slot } = allocateSlot(
+				row.hash,
+				meta.key,
+				meta.layer,
+				meta.palette ?? meta.scheme ?? "dark"
+			);
 			if (paintSlot(slot, row)) painted++;
 		}
 		if (painted > 0) ATLAS_PAGE_VERSION.value++;
@@ -693,11 +773,12 @@ function bakeLayerSlot(slot: AllocatedSlot, layer: FaceLayer): boolean {
  * layers individually and stacks them around the art plane.
  */
 export function getLayerTexture(layer: FaceLayer, key: CardFaceKey): AtlasEntry {
-	const hash = `${faceKeyHash(key)}:${layer}`;
+	const palette = currentCardPaletteKey();
+	const hash = `${faceKeyHash(key, palette)}:${layer}`;
 	const existing = cache.get(hash);
 	if (existing) return existing;
 
-	const { entry, slot } = allocateSlot(hash, key, layer);
+	const { entry, slot } = allocateSlot(hash, key, layer, palette);
 
 	if (canBakeLayer(key, layer)) {
 		if (bakeLayerSlot(slot, layer)) {
@@ -799,7 +880,18 @@ export async function preloadCardArt(
 				}
 			});
 
-			await Promise.all(loadPromises);
+			const glyphPromises = GLYPH_VALUES.map(async (value) => {
+				const key = loadedArtKey(glyphArtName(value), skinId, backId);
+				if (glyphSettled.has(key)) return;
+				try {
+					loadedArt.set(key, await loadFirstArtSource(glyphUrlCandidates(value, skinId)));
+				} catch {
+					// INFO: a skin without a glyph file keeps its own look.
+				}
+				glyphSettled.add(key);
+			});
+
+			await Promise.all([...loadPromises, ...glyphPromises]);
 		})();
 		artLoadingPromises.set(variant, artLoadingPromise);
 	}

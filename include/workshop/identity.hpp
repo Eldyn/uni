@@ -12,7 +12,8 @@
 /**
  * Name, summary, description, credits and art of one Workshop mod.
  *
- * The bundle manifest (`mod.name`, `mod.description`, `mod.author`) gives the
+ * The bundle manifest (`mod.name`, `mod.description`, `mod.author`,
+ * `mod.tags`) gives the
  * defaults at upload time. A row that has none yet gets them at boot.
  */
 
@@ -23,6 +24,8 @@ inline constexpr std::size_t kMaxNameChars = 48;
 inline constexpr std::size_t kMaxSummaryChars = 140;
 inline constexpr std::size_t kMaxDescriptionChars = 8000;
 inline constexpr std::size_t kMaxCreditsChars = 80;
+inline constexpr std::size_t kMaxTags = 8;
+inline constexpr std::size_t kMaxTagChars = 24;
 inline constexpr const char* kNoDescription = "The author wrote no description.";
 // INFO: a first boot with many old rows must not hold the router back. The
 //       backfill writes at most this many rows and continues at the next boot.
