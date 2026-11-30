@@ -1576,6 +1576,39 @@ TEST_CASE("workshop: popular ranks by grants inside the range, players by all ti
           400);
 }
 
+TEST_CASE("workshop: browse paging keeps one order when timestamps tie") {
+    WorkshopTestServer server("list_tiebreak");
+    (void)Database::Get().Exec("DELETE FROM workshop_mods;");
+    const TestUser owner = RegisterUser("tieowner");
+    const TestUser viewer = RegisterUser("tieviewer");
+    for (const std::string& name : {"A", "B", "C", "D"}) {
+        const std::string id = "author:tie" + name;
+        REQUIRE(Upload(owner, BundleBodyWithArt(id, "1.0.0", "Tie " + name, {}, {}), id)
+                    .status == 201);
+        REQUIRE(SmallPost(owner, "/workshop/mods/" + id + "/visibility",
+                          json{{"visibility", "public"}}.dump()).status == 200);
+        REQUIRE(BarePost("/internal/mods/" + id + "/review",
+                         json{{"status", "published"}}.dump(),
+                         "-H 'Authorization: Bearer review-token' "
+                         "-H 'Content-Type: application/json'").status == 200);
+    }
+    // INFO: one update second for every row: the sort alone cannot order them,
+    //       so the id breaks the tie and two pages never repeat or skip a row.
+    REQUIRE(Database::Get().Exec("UPDATE workshop_mods SET updated_s = 1700000000;").has_value());
+    const auto ids = [&](const std::string& query) {
+        const HttpReply reply = Curl("GET", "/workshop/mods" + query, CookieHeader(viewer));
+        REQUIRE(reply.status == 200);
+        std::vector<std::string> out;
+        for (const json& item : json::parse(reply.body)["items"]) out.push_back(item["mod_id"]);
+        return out;
+    };
+    using Ids = std::vector<std::string>;
+    CHECK(ids("?scope=browse&sort=updated&page=1&page_size=2") ==
+          Ids{"author:tieA", "author:tieB"});
+    CHECK(ids("?scope=browse&sort=updated&page=2&page_size=2") ==
+          Ids{"author:tieC", "author:tieD"});
+}
+
 TEST_CASE("workshop: an empty list still reports a page size") {
     WorkshopTestServer server("empty_list");
     (void)Database::Get().Exec("DELETE FROM workshop_mods;");

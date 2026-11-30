@@ -276,7 +276,7 @@ std::vector<WorkshopMod> WorkshopStore::List(const WorkshopViewer& viewer,
                      "    SELECT 1 FROM workshop_entitlements AS e "
                      "    WHERE e.user_id = ? AND e.mod_id = m.mod_id))"
                    : "")
-        + " ORDER BY m.updated_s DESC;";
+        + " ORDER BY m.updated_s DESC, m.mod_id ASC;";
     std::vector<DbValue> args{viewer.user_id, viewer.user_id, viewer.user_id,
                               viewer.user_id, viewer.username, viewer.username};
     if (usable_only) {

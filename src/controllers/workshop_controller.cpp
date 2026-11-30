@@ -1046,11 +1046,15 @@ void WorkshopController::HandleList(AppResponse* res, AppRequest* req) {
     }
     if (sort == "newest") {
         std::stable_sort(matched.begin(), matched.end(), [](const auto* a, const auto* b) {
-            return a->published_s > b->published_s;
+            if (a->published_s != b->published_s) return a->published_s > b->published_s;
+            return a->mod_id < b->mod_id;
         });
     } else if (sort == "name") {
         std::stable_sort(matched.begin(), matched.end(), [](const auto* a, const auto* b) {
-            return LowerAscii(a->identity.name) < LowerAscii(b->identity.name);
+            const std::string left = LowerAscii(a->identity.name);
+            const std::string right = LowerAscii(b->identity.name);
+            if (left != right) return left < right;
+            return a->mod_id < b->mod_id;
         });
     } else if (sort == "players" || sort == "popular") {
         // INFO: `players` ranks by every entitlement. `popular` ranks by the
