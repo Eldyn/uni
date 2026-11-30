@@ -1,0 +1,4 @@
+{
+  "no_bluffing:denied_1": "{name} no puede hacer un farol con el +4: todavía tiene una carta del color actual.",
+  "no_bluffing:denied_2": "Sin faroles, {name}. Juega primero una carta del color actual."
+}
