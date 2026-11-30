@@ -502,6 +502,51 @@ VoidResult WorkshopStore::Moderate(std::string_view mod_id, int actor_user_id,
     }).get();
 }
 
+std::optional<ModerationEntry> WorkshopStore::LatestModeration(
+    std::string_view mod_id) {
+    auto row = db_.QueryOne(
+        "SELECT at_s, actor_user_id, action, version, reason FROM workshop_audit "
+        "WHERE mod_id = ? ORDER BY id DESC LIMIT 1;",
+        {std::string(mod_id)});
+    if (!row || !row.value()) return std::nullopt;
+    const DbRow& found = row.value().value();
+    ModerationEntry entry;
+    entry.at_s = found.Get<int>("at_s");
+    entry.actor_user_id = found.Get<int>("actor_user_id");
+    entry.action = found.Get<std::string>("action");
+    entry.version = found.Get<std::string>("version");
+    entry.reason = found.Get<std::string>("reason");
+    return entry;
+}
+
+std::vector<WorkshopMod> WorkshopStore::ListReviewQueue(int limit, int offset) {
+    if (limit < 1) return {};
+    if (offset < 0) offset = 0;
+    auto rows = db_.Query(
+        "SELECT m.*, u.username AS author_username, "
+        "(SELECT COUNT(*) FROM workshop_versions AS v "
+        " WHERE v.mod_id = m.mod_id) AS version_count "
+        "FROM workshop_mods AS m "
+        "LEFT JOIN users AS u ON u.id = m.author_user_id "
+        "WHERE m.status = 'draft' AND m.visibility IN ('public', 'friends') "
+        "ORDER BY m.created_s ASC, m.mod_id ASC LIMIT ? OFFSET ?;",
+        {limit, offset});
+    std::vector<WorkshopMod> result;
+    if (!rows) return result;
+    result.reserve(rows->size());
+    for (const DbRow& row : *rows) result.push_back(RowToMod(row));
+    return result;
+}
+
+int WorkshopStore::CountReviewQueue() {
+    auto row = db_.QueryOne(
+        "SELECT COUNT(*) AS total FROM workshop_mods "
+        "WHERE status = 'draft' AND visibility IN ('public', 'friends');",
+        {});
+    if (!row || !row.value()) return 0;
+    return row.value()->Get<int>("total");
+}
+
 VoidResult WorkshopStore::SetAccess(std::string_view mod_id, int owner_user_id,
                                     const std::vector<int>& user_ids) {
     const auto mod = Get(mod_id);
@@ -735,10 +780,11 @@ bool WorkshopStore::CanView(const WorkshopViewer& viewer,
     if (IsOfficial(mod.mod_id)) return true;
     if (mod.status == "blocked") return false;
     if (mod.owner_user_id == viewer.user_id) return true;
-    // INFO: a moderation decision holds on every route. Without this a
-    //       taken-down item moved to a whitelist stayed usable. The owner keeps
-    //       a taken-down item in their own list.
-    if (mod.status == "rejected" || mod.status == "taken_down") return false;
+    // INFO: a moderation decision holds on every route. A taken-down item
+    //       serves nothing. A rejected item is hidden unless it still serves an
+    //       approved copy, which a rejection leaves in place.
+    if (mod.status == "taken_down") return false;
+    if (mod.status == "rejected" && mod.published_version.empty()) return false;
     if (mod.visibility == "private") return false;
     // INFO: a public row in review still serves its approved copy, so the
     //       gate reads the same resolved view the routes show.
