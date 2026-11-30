@@ -133,7 +133,7 @@ describe("art checks", () => {
 	});
 
 	it("checks the capsule first, then the gallery", () => {
-		const checks = inspectBundleArt(pngHeader(160, 90), [
+		const checks = inspectBundleArt({ path: CAPSULE_RULE.path, bytes: pngHeader(160, 90) }, [
 			{ path: "workshop/gallery/01.png", bytes: pngHeader(320, 180) }
 		]);
 		expect(checks.map((check) => check.kind)).toEqual(["capsule", "gallery"]);
