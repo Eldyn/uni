@@ -339,6 +339,35 @@ static constexpr Migration MIGRATIONS[] = {
         ALTER TABLE workshop_mods ADD COLUMN needs_identity INTEGER NOT NULL DEFAULT 0;
         UPDATE workshop_mods SET author_user_id = owner_user_id;
     )sql" },
+    // Migration v22 (v21 belongs to the moderation API): the last approved
+    // version. A new upload of a public mod returns the row to `draft` while
+    // the approved copy stays live, so the row keeps the version, bundle size
+    // and identity players must see until the review swaps them. Every column
+    // is NULL until the first approval.
+    { 22, R"sql(
+        ALTER TABLE workshop_mods ADD COLUMN published_version TEXT;
+        ALTER TABLE workshop_mods ADD COLUMN published_bundle_hash TEXT;
+        ALTER TABLE workshop_mods ADD COLUMN published_bundle_bytes INTEGER;
+        ALTER TABLE workshop_mods ADD COLUMN published_name TEXT;
+        ALTER TABLE workshop_mods ADD COLUMN published_summary TEXT;
+        ALTER TABLE workshop_mods ADD COLUMN published_description_md TEXT;
+        ALTER TABLE workshop_mods ADD COLUMN published_credits TEXT;
+        ALTER TABLE workshop_mods ADD COLUMN published_capsule_hash TEXT;
+        ALTER TABLE workshop_mods ADD COLUMN published_gallery_hashes TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE workshop_mods ADD COLUMN published_needs_identity INTEGER NOT NULL DEFAULT 0;
+        UPDATE workshop_mods SET
+            published_version = version,
+            published_bundle_hash = bundle_hash,
+            published_bundle_bytes = bundle_bytes,
+            published_name = name,
+            published_summary = summary,
+            published_description_md = description_md,
+            published_credits = credits,
+            published_capsule_hash = capsule_hash,
+            published_gallery_hashes = gallery_hashes,
+            published_needs_identity = needs_identity
+        WHERE status = 'published';
+    )sql" },
 };
 
 }  // namespace

@@ -249,7 +249,8 @@ TEST_CASE("workshop store: a guard never nests inside RollbackTo") {
     txn_window::ExpectNoRefusedGuard("bystander_txn_rollback", [&](int) {
         REQUIRE(store.Upsert(first).has_value());
         REQUIRE(store.Upsert(second).has_value());
-        CHECK(store.RollbackTo("txn:rollback", "1.0.0", "", {}).has_value());
+        CHECK(store.RollbackTo("txn:rollback", "1.0.0", first.identity)
+                  .has_value());
     });
 }
 
@@ -313,13 +314,132 @@ TEST_CASE("workshop store: a rollback moves the art hashes with the version") {
     second.identity.gallery_hashes.clear();
     REQUIRE(store.Upsert(second).has_value());
 
-    REQUIRE(store.RollbackTo("roll:art", "1.0.0", first.identity.capsule_hash,
-                             first.identity.gallery_hashes)
-                .has_value());
+    REQUIRE(store.RollbackTo("roll:art", "1.0.0", first.identity).has_value());
     const auto row = store.Get("roll:art");
     REQUIRE(row.has_value());
     CHECK(row->version == "1.0.0");
     CHECK(row->identity.capsule_hash == std::string(64, 'a'));
     CHECK(row->identity.gallery_hashes ==
           std::vector<std::string>{std::string(64, 'b'), std::string(64, 'c')});
+}
+
+TEST_CASE("workshop store: a draft keeps the approved copy for players") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_pub_draft");
+    const int other = InsertUser("other_pub_draft");
+    const workshop::WorkshopViewer player{other, "other_pub_draft"};
+
+    workshop::WorkshopMod first = Mod("g:mod", owner, "public", "draft");
+    first.identity.name = "Approved";
+    first.identity.summary = "approved summary";
+    first.identity.capsule_hash = std::string(64, 'a');
+    first.identity.gallery_hashes = {std::string(64, 'b')};
+    REQUIRE(store.Upsert(first).has_value());
+    REQUIRE(store.SetStatus("g:mod", "published").has_value());
+
+    const auto approved = store.Get("g:mod");
+    REQUIRE(approved.has_value());
+    REQUIRE(approved->published_version == "1.0.0");
+    CHECK(approved->published_identity.name == "Approved");
+
+    // INFO: the upload of a new version keeps the approved snapshot, exactly
+    //       as the controller does before it writes the row.
+    workshop::WorkshopMod second = *approved;
+    second.version = "1.1.0";
+    second.bundle_hash = std::string(64, 'c');
+    second.bundle_bytes = 20;
+    second.status = "draft";
+    second.identity.name = "Draft";
+    second.identity.summary = "draft summary";
+    second.identity.capsule_hash = std::string(64, 'd');
+    second.identity.gallery_hashes = {std::string(64, 'e')};
+    REQUIRE(store.Upsert(second).has_value());
+
+    const auto draft = store.Get("g:mod");
+    REQUIRE(draft.has_value());
+    CHECK(draft->version == "1.1.0");
+    CHECK(draft->published_version == "1.0.0");
+
+    const auto shown = workshop::ResolveForViewer(*draft, player);
+    CHECK(shown.version == "1.0.0");
+    CHECK(shown.bundle_hash == std::string(64, 'a'));
+    CHECK(shown.bundle_bytes == 10);
+    CHECK(shown.status == "published");
+    CHECK(shown.identity.name == "Approved");
+    CHECK(shown.identity.capsule_hash == std::string(64, 'a'));
+
+    const auto own =
+        workshop::ResolveForViewer(*draft, {owner, "owner_pub_draft"});
+    CHECK(own.version == "1.1.0");
+    CHECK(own.identity.name == "Draft");
+
+    CHECK(store.CanUse(player, "g:mod"));
+    const auto listed = store.ListFor(player);
+    REQUIRE(listed.size() == 1);
+    CHECK(listed[0].version == "1.0.0");
+    CHECK(listed[0].identity.name == "Approved");
+
+    // INFO: a rejection returns the row to draft and leaves the copy serving.
+    REQUIRE(store.SetStatus("g:mod", "draft").has_value());
+    const auto rejected = store.Get("g:mod");
+    REQUIRE(rejected.has_value());
+    CHECK(rejected->published_version == "1.0.0");
+    CHECK(workshop::ResolveForViewer(*rejected, player).version == "1.0.0");
+
+    // INFO: a takedown clears the publication, so nothing serves to players,
+    //       but the owner keeps the row in their own list.
+    REQUIRE(store.SetStatus("g:mod", "taken_down").has_value());
+    const auto taken_down = store.Get("g:mod");
+    REQUIRE(taken_down.has_value());
+    CHECK(taken_down->status == "taken_down");
+    CHECK(taken_down->published_version.empty());
+    CHECK_FALSE(store.CanUse(player, "g:mod"));
+    CHECK(store.ListFor(player).empty());
+    CHECK(store.CanUse({owner, "owner_pub_draft"}, "g:mod"));
+    CHECK(store.ListFor({owner, "owner_pub_draft"}).size() == 1);
+
+    // INFO: `blocked` stays the hard hide, the owner included.
+    REQUIRE(store.SetStatus("g:mod", "blocked").has_value());
+    CHECK_FALSE(store.CanUse({owner, "owner_pub_draft"}, "g:mod"));
+    CHECK(store.ListFor({owner, "owner_pub_draft"}).empty());
+}
+
+TEST_CASE("workshop store: a published rollback moves the approved copy") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_pub_rollback");
+    const int other = InsertUser("other_pub_rollback");
+    const workshop::WorkshopViewer player{other, "other_pub_rollback"};
+
+    workshop::WorkshopMod first = Mod("g:roll", owner, "public", "draft");
+    first.identity.name = "Old";
+    first.identity.capsule_hash = std::string(64, 'a');
+    REQUIRE(store.Upsert(first).has_value());
+    REQUIRE(store.SetStatus("g:roll", "published").has_value());
+
+    workshop::WorkshopMod second = *store.Get("g:roll");
+    second.version = "1.1.0";
+    second.bundle_hash = std::string(64, 'c');
+    second.identity.name = "New";
+    second.identity.capsule_hash = std::string(64, 'd');
+    REQUIRE(store.Upsert(second).has_value());
+    REQUIRE(store.SetStatus("g:roll", "published").has_value());
+    {
+        const auto row = store.Get("g:roll");
+        REQUIRE(row.has_value());
+        REQUIRE(row->published_version == "1.1.0");
+        CHECK(workshop::ResolveForViewer(*row, player).identity.name == "New");
+    }
+
+    // INFO: rolling back a published item also moves the approved copy.
+    REQUIRE(store.RollbackTo("g:roll", "1.0.0", first.identity).has_value());
+    const auto rolled = store.Get("g:roll");
+    REQUIRE(rolled.has_value());
+    CHECK(rolled->version == "1.0.0");
+    CHECK(rolled->published_version == "1.0.0");
+    CHECK(rolled->published_bundle_hash == std::string(64, 'a'));
+    const auto shown = workshop::ResolveForViewer(*rolled, player);
+    CHECK(shown.identity.name == "Old");
+    CHECK(shown.identity.capsule_hash == std::string(64, 'a'));
 }

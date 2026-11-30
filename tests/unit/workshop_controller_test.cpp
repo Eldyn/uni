@@ -378,6 +378,22 @@ HttpReply BarePost(const std::string& path, const std::string& body,
     return Curl("POST", path, extra + " --data-binary @" + file);
 }
 
+/** The review route's approve (`published`), reject (`draft`) and takedown. */
+HttpReply Review(const std::string& mod_id, const std::string& status) {
+    return BarePost("/internal/mods/" + mod_id + "/review",
+                    json{{"status", status}}.dump(),
+                    "-H 'Authorization: Bearer review-token' "
+                    "-H 'Content-Type: application/json'");
+}
+
+/** The list item for `mod_id`, or a null json when the list omits it. */
+json ListedItem(const json& list_body, const std::string& mod_id) {
+    for (const json& item : list_body["items"]) {
+        if (item["mod_id"] == mod_id) return item;
+    }
+    return json();
+}
+
 /** Stage `local_ids` from `server` and answer the cached total. */
 std::uintmax_t StageMods(WorkshopTestServer& server,
                          const std::string& username,
@@ -1188,4 +1204,184 @@ TEST_CASE("workshop: a new version replaces art and a rollback restores it") {
     REQUIRE(restored.status == 200);
     CHECK(restored.body == first);
     CHECK(Curl("GET", second_url, CookieHeader(owner)).status == 404);
+}
+
+TEST_CASE("workshop: an approved version stays live while the next waits") {
+    WorkshopTestServer server("published_version", true, 1024 * 1024, true);
+    const TestUser owner = RegisterUser("pvowner");
+    const TestUser other = RegisterUser("pvother");
+    const std::string id = "author:stay";
+
+    const std::string first = workshop_test::MakePng(160, 90, 7);
+    const std::string first_shot = workshop_test::MakePng(320, 180, 20);
+    const std::string second = workshop_test::MakePng(160, 90, 11);
+    const std::string second_shot = workshop_test::MakePng(320, 180, 21);
+    const std::string third = workshop_test::MakePng(160, 90, 13);
+    const std::string first_url =
+        "/workshop/mods/" + id + "/art/" + Sha256Hex(first);
+    const std::string first_shot_url =
+        "/workshop/mods/" + id + "/art/" + Sha256Hex(first_shot);
+    const std::string second_url =
+        "/workshop/mods/" + id + "/art/" + Sha256Hex(second);
+    const std::string third_url =
+        "/workshop/mods/" + id + "/art/" + Sha256Hex(third);
+
+    const std::string body1 = BundleBodyWithArt(
+        id, "1.0.0", "Stay One",
+        {{"workshop/capsule.png", first},
+         {"workshop/gallery/01.png", first_shot}});
+    REQUIRE(Upload(owner, body1, "pv-1").status == 201);
+    REQUIRE(SmallPost(owner, "/workshop/mods/" + id + "/visibility",
+                      R"({"visibility":"public"})")
+                .status == 200);
+    REQUIRE(Review(id, "published").status == 200);
+
+    // INFO: v1 is the approved copy, so a player reads it everywhere.
+    const json listed_v1 =
+        ListedItem(json::parse(Curl("GET", "/workshop/mods",
+                                    CookieHeader(other)).body), id);
+    REQUIRE_FALSE(listed_v1.is_null());
+    CHECK(listed_v1["version"] == "1.0.0");
+    CHECK(listed_v1["name"] == "Stay One");
+    CHECK(listed_v1["bundle_bytes"] == static_cast<int>(body1.size()));
+    const HttpReply art_v1 = Curl("GET", first_url, CookieHeader(other));
+    REQUIRE(art_v1.status == 200);
+    CHECK(art_v1.body == first);
+    REQUIRE(StageMods(server, other.username, {"stay"}) > 0);
+    CHECK(HasVersionObject(server.root / "staging", "1.0.0"));
+
+    // INFO: v2 waits in review while v1 keeps serving players, bytes included.
+    const std::string body2 = BundleBodyWithArt(
+        id, "1.1.0", "Stay Two",
+        {{"workshop/capsule.png", second},
+         {"workshop/gallery/01.png", second_shot}});
+    const std::string file2 = TempBodyFile("pv-2", body2);
+    REQUIRE(Curl("PUT", "/workshop/mods/" + id,
+                 CookieHeader(owner) +
+                     "-H 'X-Request-Id: pv-2' --data-binary @" + file2)
+                .status == 200);
+
+    const json listed_draft =
+        ListedItem(json::parse(Curl("GET", "/workshop/mods",
+                                    CookieHeader(other)).body), id);
+    REQUIRE_FALSE(listed_draft.is_null());
+    CHECK(listed_draft["version"] == "1.0.0");
+    CHECK(listed_draft["name"] == "Stay One");
+    CHECK(listed_draft["bundle_bytes"] == static_cast<int>(body1.size()));
+    CHECK(listed_draft["capsule_url"] == first_url);
+
+    const HttpReply detail_draft =
+        Curl("GET", "/workshop/mods/" + id, CookieHeader(other));
+    REQUIRE(detail_draft.status == 200);
+    const json detail_draft_body = json::parse(detail_draft.body);
+    CHECK(detail_draft_body["version"] == "1.0.0");
+    CHECK(detail_draft_body["name"] == "Stay One");
+    REQUIRE(detail_draft_body["gallery_urls"].size() == 1);
+    CHECK(detail_draft_body["gallery_urls"][0] == first_shot_url);
+
+    const HttpReply art_draft = Curl("GET", first_url, CookieHeader(other));
+    REQUIRE(art_draft.status == 200);
+    CHECK(art_draft.body == first);
+    const HttpReply shot_draft =
+        Curl("GET", first_shot_url, CookieHeader(other));
+    REQUIRE(shot_draft.status == 200);
+    CHECK(shot_draft.body == first_shot);
+    // INFO: the draft's pictures never reach a player.
+    CHECK(Curl("GET", second_url, CookieHeader(other)).status == 404);
+    // INFO: the staged bundle a player gets is still v1.
+    CHECK(HasVersionObject(server.root / "staging", "1.0.0"));
+    CHECK_FALSE(HasVersionObject(server.root / "staging", "1.1.0"));
+
+    // INFO: the owner reads the draft and learns which version players see.
+    const json owner_draft = json::parse(
+        Curl("GET", "/workshop/mods/" + id, CookieHeader(owner)).body);
+    CHECK(owner_draft["version"] == "1.1.0");
+    CHECK(owner_draft["name"] == "Stay Two");
+    CHECK(owner_draft["published_version"] == "1.0.0");
+
+    // INFO: approval swaps the served copy in one step.
+    REQUIRE(Review(id, "published").status == 200);
+    const json listed_v2 =
+        ListedItem(json::parse(Curl("GET", "/workshop/mods",
+                                    CookieHeader(other)).body), id);
+    REQUIRE_FALSE(listed_v2.is_null());
+    CHECK(listed_v2["version"] == "1.1.0");
+    CHECK(listed_v2["name"] == "Stay Two");
+    CHECK(listed_v2["bundle_bytes"] == static_cast<int>(body2.size()));
+    const HttpReply art_v2 = Curl("GET", second_url, CookieHeader(other));
+    REQUIRE(art_v2.status == 200);
+    CHECK(art_v2.body == second);
+    CHECK(Curl("GET", first_url, CookieHeader(other)).status == 404);
+
+    // INFO: a rollback of a published item moves the served copy with it.
+    REQUIRE(SmallPost(owner, "/internal/mods/" + id + "/rollback",
+                      R"({"version":"1.0.0"})",
+                      " -H 'Authorization: Bearer review-token'")
+                .status == 200);
+    const json rolled =
+        ListedItem(json::parse(Curl("GET", "/workshop/mods",
+                                    CookieHeader(other)).body), id);
+    REQUIRE_FALSE(rolled.is_null());
+    CHECK(rolled["version"] == "1.0.0");
+    CHECK(rolled["name"] == "Stay One");
+    CHECK(rolled["bundle_bytes"] == static_cast<int>(body1.size()));
+    const HttpReply art_rolled = Curl("GET", first_url, CookieHeader(other));
+    REQUIRE(art_rolled.status == 200);
+    CHECK(art_rolled.body == first);
+
+    // INFO: a later upload waits; the rolled-back copy keeps serving.
+    const std::string body3 = BundleBodyWithArt(
+        id, "1.2.0", "Stay Three", {{"workshop/capsule.png", third}});
+    const std::string file3 = TempBodyFile("pv-3", body3);
+    REQUIRE(Curl("PUT", "/workshop/mods/" + id,
+                 CookieHeader(owner) +
+                     "-H 'X-Request-Id: pv-3' --data-binary @" + file3)
+                .status == 200);
+    const json listed_v3_waiting =
+        ListedItem(json::parse(Curl("GET", "/workshop/mods",
+                                    CookieHeader(other)).body), id);
+    REQUIRE_FALSE(listed_v3_waiting.is_null());
+    CHECK(listed_v3_waiting["version"] == "1.0.0");
+    CHECK(listed_v3_waiting["name"] == "Stay One");
+    CHECK(Curl("GET", third_url, CookieHeader(other)).status == 404);
+
+    // INFO: a rejection leaves the approved copy in place.
+    REQUIRE(Review(id, "draft").status == 200);
+    const json rejected =
+        ListedItem(json::parse(Curl("GET", "/workshop/mods",
+                                    CookieHeader(other)).body), id);
+    REQUIRE_FALSE(rejected.is_null());
+    CHECK(rejected["version"] == "1.0.0");
+    const HttpReply art_rejected = Curl("GET", first_url, CookieHeader(other));
+    REQUIRE(art_rejected.status == 200);
+    CHECK(art_rejected.body == first);
+    const json owner_rejected = json::parse(
+        Curl("GET", "/workshop/mods/" + id, CookieHeader(owner)).body);
+    CHECK(owner_rejected["version"] == "1.2.0");
+    CHECK(owner_rejected["published_version"] == "1.0.0");
+
+    // INFO: a takedown clears the publication, so players get nothing. The
+    //       owner still sees the item in their list, detail and art.
+    REQUIRE(Review(id, "taken_down").status == 200);
+    CHECK(Curl("GET", "/workshop/mods/" + id, CookieHeader(other)).status
+          == 404);
+    CHECK(Curl("GET", first_url, CookieHeader(other)).status == 404);
+    CHECK(ListedItem(json::parse(Curl("GET", "/workshop/mods",
+                                      CookieHeader(other)).body), id)
+              .is_null());
+    const HttpReply owner_taken =
+        Curl("GET", "/workshop/mods/" + id, CookieHeader(owner));
+    REQUIRE(owner_taken.status == 200);
+    const json owner_taken_body = json::parse(owner_taken.body);
+    CHECK(owner_taken_body["status"] == "taken_down");
+    CHECK(owner_taken_body["version"] == "1.2.0");
+    CHECK_FALSE(owner_taken_body.contains("published_version"));
+    const json owner_list_taken = ListedItem(
+        json::parse(Curl("GET", "/workshop/mods", CookieHeader(owner)).body),
+        id);
+    REQUIRE_FALSE(owner_list_taken.is_null());
+    CHECK(owner_list_taken["status"] == "taken_down");
+    const HttpReply owner_art = Curl("GET", third_url, CookieHeader(owner));
+    REQUIRE(owner_art.status == 200);
+    CHECK(owner_art.body == third);
 }

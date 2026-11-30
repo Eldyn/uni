@@ -178,7 +178,15 @@ json ModJson(const ws::WorkshopMod& mod, bool owned) {
                                   : json(ArtUrl(mod.mod_id, identity.capsule_hash))},
               {"gallery_urls", std::move(gallery_urls)},
               {"tags", identity.tags}};
-    if (owned) body["needs_identity"] = identity.needs_identity;
+    if (owned) {
+        body["needs_identity"] = identity.needs_identity;
+        // INFO: the owner sees the upload in review and, while a different
+        //       approved version serves players, which one that is.
+        if (!mod.published_version.empty() &&
+            mod.published_version != mod.version) {
+            body["published_version"] = mod.published_version;
+        }
+    }
     return body;
 }
 
@@ -318,10 +326,32 @@ void WorkshopController::SyncCopyState(std::string_view mod_id) const {
     if (!stage_budget) return;
     const auto row = store_.Get(mod_id);
     if (!row) return;
-    if (row->visibility == "public" && row->status == "published") {
-        ReclaimCopy(row->mod_id, row->version, row->bundle_hash);
-    } else {
-        RetireCopy(row->mod_id, row->version, row->bundle_hash);
+    // INFO: the copy that serves players is the current version of a published
+    //       row, or the approved version of a row whose upload waits for
+    //       review. Every other copy of this mod stops counting.
+    const bool published = row->status == "published";
+    const std::string serving_version = published
+        ? row->version
+        : row->published_version;
+    const std::string serving_hash = published
+        ? row->bundle_hash
+        : row->published_bundle_hash;
+    if (row->visibility == "public" && !serving_version.empty()) {
+        ReclaimCopy(row->mod_id, serving_version, serving_hash);
+        if (row->version != serving_version ||
+            row->bundle_hash != serving_hash) {
+            RetireCopy(row->mod_id, row->version, row->bundle_hash);
+        }
+        return;
+    }
+    RetireCopy(row->mod_id, row->version, row->bundle_hash);
+    // INFO: a row that stopped being public names no copy any more, so the
+    //       approved version goes even though the row still remembers it.
+    if (!row->published_version.empty() &&
+        (row->published_version != row->version ||
+         row->published_bundle_hash != row->bundle_hash)) {
+        RetireCopy(row->mod_id, row->published_version,
+                   row->published_bundle_hash);
     }
 }
 
@@ -435,9 +465,16 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
     if (stage_budget) {
         const std::uintmax_t incoming = DecodedBytes(*bundle);
         const std::uintmax_t used_stage = stage_budget->current_bytes();
-        // INFO: the copy this publish replaces stops being current, so it is
-        //       an orphan from now on and must not count against the budget.
-        const std::uintmax_t replaced_stage = existing
+        // INFO: the copy this publish replaces frees its bytes only when it
+        //       stops serving. While an approved copy stays live for players,
+        //       its staged folder still counts against the budget.
+        const bool keeps_serving = existing && !replaces_this_version &&
+            existing->visibility == "public" &&
+            (existing->status == "published" ||
+             (!existing->published_version.empty() &&
+              existing->published_version == existing->version &&
+              existing->published_bundle_hash == existing->bundle_hash));
+        const std::uintmax_t replaced_stage = existing && !keeps_serving
             ? stage_budget->copy_bytes(existing->mod_id, existing->version,
                                        existing->bundle_hash)
             : 0;
@@ -473,11 +510,28 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
     row.bundle_bytes = static_cast<int>(stored->bytes);
     row.storage_key = stored->storage_key;
     row.created_s = existing ? existing->created_s : 0;
-    row.published_s =
-        (row.status == "published" && existing) ? existing->published_s : 0;
+    // INFO: the approval time belongs to the copy players see, so an upload
+    //       that waits for review keeps the old one.
+    row.published_s = existing ? existing->published_s : 0;
     row.entitlement_required = existing ? existing->entitlement_required : false;
     row.author_user_id = viewer.user_id;
     row.identity = ws::IdentityFromBundle(*bundle, *art);
+    if (existing) {
+        row.published_version = existing->published_version;
+        row.published_bundle_hash = existing->published_bundle_hash;
+        row.published_bundle_bytes = existing->published_bundle_bytes;
+        row.published_identity = existing->published_identity;
+    }
+    // INFO: a same-version re-upload overwrites the object the approved copy
+    //       names, so those bytes can no longer serve: drop the publication
+    //       until a review approves the new bytes.
+    if (!row.published_version.empty() &&
+        row.published_version == bundle->version) {
+        row.published_version.clear();
+        row.published_bundle_hash.clear();
+        row.published_bundle_bytes = 0;
+        row.published_identity = {};
+    }
 
     if (auto upserted = store_.Upsert(row); !upserted) {
         (void)objects_.Remove(stored->storage_key);
@@ -491,8 +545,15 @@ void WorkshopController::Upload(AppResponse* res, const Viewer& viewer,
     if (on_write) on_write();
     if (existing && (existing->version != row.version
                      || existing->bundle_hash != row.bundle_hash)) {
-        RetireCopy(existing->mod_id, existing->version,
-                   existing->bundle_hash);
+        // INFO: the copy the upload replaces is the approved one while it
+        //       still serves players; only a copy nothing names is retired.
+        const bool still_serving =
+            row.published_version == existing->version &&
+            row.published_bundle_hash == existing->bundle_hash;
+        if (!still_serving) {
+            RetireCopy(existing->mod_id, existing->version,
+                       existing->bundle_hash);
+        }
     }
     SyncCopyState(row.mod_id);
     if (auto recorded =
@@ -626,7 +687,9 @@ void WorkshopController::HandleDetail(AppResponse* res, AppRequest* req) {
                                 {"created_s", version.created_s}});
     }
     const bool owned = mod->owner_user_id == viewer->user_id;
-    json body = ModJson(*mod, owned);
+    const ws::WorkshopMod shown =
+        owned ? *mod : ws::ResolveForViewer(*mod, scope);
+    json body = ModJson(shown, owned);
     body["versions"] = std::move(versions);
     auto owner = db_.QueryOne("SELECT username FROM users WHERE id = ?;",
                               {mod->owner_user_id});
@@ -686,13 +749,18 @@ void WorkshopController::HandleArt(AppResponse* res, AppRequest* req) {
     const auto mod = store_.Get(mod_id);
     const ws::WorkshopViewer scope{viewer->user_id, viewer->username};
     // INFO: the same gate as the detail route, so art never outlives the
-    //       visibility of its mod. Only a hash the current row names is served,
-    //       and only in its canonical hex form, so no request reaches a path.
+    //       visibility of its mod. Only a hash the serving version names is
+    //       served, and only in its canonical hex form, so no request reaches a
+    //       path. A draft's pictures stay hidden while the approved copy serves.
     if (!mod || !IsArtHash(hash) || !store_.CanUse(scope, mod_id)) {
         NotFound(res);
         return;
     }
-    const ws::WorkshopIdentity& identity = mod->identity;
+    const ws::WorkshopMod shown =
+        mod->owner_user_id == viewer->user_id
+            ? *mod
+            : ws::ResolveForViewer(*mod, scope);
+    const ws::WorkshopIdentity& identity = shown.identity;
     const bool named = hash == identity.capsule_hash ||
         std::find(identity.gallery_hashes.begin(), identity.gallery_hashes.end(),
                   hash) != identity.gallery_hashes.end();
@@ -720,8 +788,8 @@ void WorkshopController::HandleArt(AppResponse* res, AppRequest* req) {
            ->end(*cached);
         return;
     }
-    const auto body = objects_.Fetch(mod->mod_id, mod->owner_user_id,
-                                     mod->version, mod->bundle_hash);
+    const auto body = objects_.Fetch(shown.mod_id, shown.owner_user_id,
+                                     shown.version, shown.bundle_hash);
     const auto bundle = body ? ws::ParseBundle(*body)
                              : std::unexpected(body.error());
     const ws::BundleFile* file = bundle ? ws::FindArtFile(*bundle, hash) : nullptr;
@@ -753,7 +821,15 @@ void WorkshopController::HandleDelete(AppResponse* res, AppRequest* req) {
     //       rows are deleted with the mod.
     (void)objects_.RemoveModObjects(mod_id, viewer->user_id);
     if (on_write) on_write();
-    if (doomed) RetireCopy(doomed->mod_id, doomed->version, doomed->bundle_hash);
+    if (doomed) {
+        RetireCopy(doomed->mod_id, doomed->version, doomed->bundle_hash);
+        if (!doomed->published_version.empty() &&
+            (doomed->published_version != doomed->version ||
+             doomed->published_bundle_hash != doomed->bundle_hash)) {
+            RetireCopy(doomed->mod_id, doomed->published_version,
+                       doomed->published_bundle_hash);
+        }
+    }
     WriteJson(res, "200 OK", json{{"mod_id", mod_id}, {"deleted", true}});
 }
 
@@ -768,14 +844,37 @@ void WorkshopController::HandleReview(AppResponse* res, AppRequest* req) {
             return;
         }
         const std::string status = request["status"].get<std::string>();
+        const auto before = store_.Get(mod_id);
         auto result = store_.SetStatus(mod_id, status);
         if (!result) {
             const std::string code = result.error().HttpStatus();
             WriteError(res, code.c_str(), "status", result.error().message);
             return;
         }
-        // INFO: a review either drops the copy or names it again.
+        // INFO: a review either drops the copy or names another one. The copy
+        //       that served players before the review goes when the review
+        //       stops naming it.
         if (on_write) on_write();
+        const auto after = store_.Get(mod_id);
+        if (before && after) {
+            const std::string before_version = before->status == "published"
+                ? before->version
+                : before->published_version;
+            const std::string before_hash = before->status == "published"
+                ? before->bundle_hash
+                : before->published_bundle_hash;
+            const std::string after_version = after->status == "published"
+                ? after->version
+                : after->published_version;
+            const std::string after_hash = after->status == "published"
+                ? after->bundle_hash
+                : after->published_bundle_hash;
+            if (!before_version.empty() &&
+                (before_version != after_version ||
+                 before_hash != after_hash)) {
+                RetireCopy(mod_id, before_version, before_hash);
+            }
+        }
         SyncCopyState(mod_id);
         Logger::Info("[Workshop] reviewed ", mod_id, " as ", status);
         WriteJson(res, "200 OK", json{{"mod_id", mod_id}, {"status", status}});
@@ -794,10 +893,14 @@ void WorkshopController::HandleRollback(AppResponse* res, AppRequest* req) {
         }
         const std::string version = request["version"].get<std::string>();
         const auto before = store_.Get(mod_id);
-        // INFO: a rollback names a different bundle, so its art must come from
-        //       that bundle. A missing or unreadable one drops the pictures,
-        //       and the generated capsule shows instead of a broken image.
-        ws::BundleArt art;
+        // INFO: a rollback names a different bundle, so its text and art must
+        //       come from that bundle. A missing or unreadable one keeps the
+        //       row's text and drops the pictures, so the generated capsule
+        //       shows instead of a broken image.
+        ws::WorkshopIdentity identity =
+            before ? before->identity : ws::FallbackIdentity(mod_id);
+        identity.capsule_hash.clear();
+        identity.gallery_hashes.clear();
         const auto target = store_.Version(mod_id, version);
         if (before && target) {
             const auto body = objects_.Fetch(mod_id, before->owner_user_id,
@@ -812,12 +915,12 @@ void WorkshopController::HandleRollback(AppResponse* res, AppRequest* req) {
                        !checked) {
                 Logger::Warn("[Workshop] rollback art for ", mod_id, "@", version,
                              ": art ignored: ", checked.error().message);
+                identity = ws::IdentityFromBundle(*bundle, ws::BundleArt{});
             } else {
-                art = *checked;
+                identity = ws::IdentityFromBundle(*bundle, *checked);
             }
         }
-        auto result = store_.RollbackTo(mod_id, version, art.capsule_hash,
-                                        art.gallery_hashes);
+        auto result = store_.RollbackTo(mod_id, version, identity);
         if (!result) {
             const std::string code = result.error().HttpStatus();
             WriteError(res, code.c_str(), "version", result.error().message);

@@ -44,7 +44,7 @@ struct WorkshopMod {
     int owner_user_id = 0;
     std::string origin;      // official | workshop
     std::string visibility;  // private | public | whitelist | friends
-    std::string status;      // draft | published | blocked
+    std::string status;      // draft | published | blocked | taken_down
     std::string version;
     std::string bundle_hash;
     int bundle_bytes = 0;
@@ -56,12 +56,28 @@ struct WorkshopMod {
     int author_user_id = 0;       // the uploading account, never the bundle
     std::string author_username;  // joined on read; empty when the user is gone
     WorkshopIdentity identity;
+    // INFO: the last approved version, while the current one is not published.
+    //       Empty until the first approval. The bundle size travels with it so
+    //       players see the approved copy, not the draft's.
+    std::string published_version;
+    std::string published_bundle_hash;
+    int published_bundle_bytes = 0;
+    WorkshopIdentity published_identity;
 };
 
 struct WorkshopViewer {
     int user_id = 0;
     std::string username;
 };
+
+/**
+ * @brief The row as `viewer` must see it.
+ *
+ * The owner sees the current upload. Everyone else sees the last approved
+ * version while the current one is not published, with its bundle size and
+ * identity. A row that was never approved is returned unchanged.
+ */
+WorkshopMod ResolveForViewer(const WorkshopMod& mod, const WorkshopViewer& viewer);
 
 /** @brief One stored version row, for the detail and rollback routes. */
 struct WorkshopVersion {
@@ -73,8 +89,8 @@ struct WorkshopVersion {
 
 /** @brief What the registry says about one staged copy. */
 enum class BundleState {
-    kAbsent,   /**< No current row names it as public and published. */
-    kPresent,  /**< A current public, published row names it. */
+    kAbsent,   /**< No public row serves this version and bundle. */
+    kPresent,  /**< A public row serves it, now or while an upload waits. */
     kUnknown,  /**< The read failed; the caller must not treat it as absent. */
 };
 
@@ -108,7 +124,7 @@ public:
     /** @brief Owner-only visibility change. */
     VoidResult SetVisibility(std::string_view mod_id, int owner_user_id,
                              std::string_view visibility);
-    /** @brief Review-token status change (draft/published/blocked). */
+    /** @brief Review-token status change (draft/published/blocked/taken_down). */
     VoidResult SetStatus(std::string_view mod_id, std::string_view status);
     /** @brief Owner-only whitelist replacement. */
     VoidResult SetAccess(std::string_view mod_id, int owner_user_id,
@@ -122,12 +138,13 @@ public:
     /**
      * @brief Point the current row back to a stored version.
      *
-     * The art hashes travel with the version, so the row names only pictures
-     * the bundle it points at carries.
+     * The bundle size travels with the version and the identity comes from the
+     * target bundle, so the row names only pictures and text that bundle
+     * carries. A published row also moves its published copy to the target, so
+     * players follow the rollback.
      */
     VoidResult RollbackTo(std::string_view mod_id, std::string_view version,
-                          std::string_view capsule_hash,
-                          const std::vector<std::string>& gallery_hashes);
+                          const WorkshopIdentity& identity);
     std::vector<WorkshopVersion> Versions(std::string_view mod_id);
 
     /** @brief Sum of the current version bytes of one owner, for the quota. */
