@@ -22,13 +22,13 @@
 		if (rank === 1) return "text-gold";
 		if (rank === 2) return "rank-silver";
 		if (rank === 3) return "rank-bronze";
-		return "text-text/50";
+		return "text-text-muted";
 	}
 </script>
 
 <div class="doodle-bg"></div>
 
-<div class="relative z-1 flex h-[100svh] flex-col text-white">
+<div class="relative z-1 flex h-[100svh] flex-col text-text-h">
 	<!-- No second topbar here — the real TopBar already shows this screen's
 	     title (leaderboard_title) and its avatar/username button doubles as
 	     "back to Profile", so a duplicate header with its own back button
@@ -52,7 +52,7 @@
 						<span class="truncate">{topPlayer.username}</span>
 					</h2>
 					<span
-						class="pypx-thick pixel-corners shrink-0 bg-accent px-3 py-1.5 text-xs uppercase text-black sm:text-sm"
+						class="pypx-thick pixel-corners shrink-0 bg-accent px-3 py-1.5 text-xs uppercase text-text-on-fill sm:text-sm"
 					>
 						{m.leaderboard_number_one({}, { locale: storeI18n.locale })}
 					</span>
@@ -60,19 +60,19 @@
 
 				<div class="grid grid-cols-3 gap-2 text-center">
 					<div class="flex flex-col gap-1">
-						<span class="pypx-thick text-[0.7rem] uppercase tracking-wide text-text/50"
+						<span class="pypx-thick text-[0.7rem] uppercase tracking-wide text-text"
 							>{m.leaderboard_wins({}, { locale: storeI18n.locale })}</span
 						>
 						<span class="stat-value text-success">{topPlayer.total_wins}</span>
 					</div>
 					<div class="flex flex-col gap-1">
-						<span class="pypx-thick text-[0.7rem] uppercase tracking-wide text-text/50"
+						<span class="pypx-thick text-[0.7rem] uppercase tracking-wide text-text"
 							>{m.leaderboard_losses({}, { locale: storeI18n.locale })}</span
 						>
 						<span class="stat-value text-danger">{topPlayer.total_losses}</span>
 					</div>
 					<div class="flex flex-col gap-1">
-						<span class="pypx-thick text-[0.7rem] uppercase tracking-wide text-text/50"
+						<span class="pypx-thick text-[0.7rem] uppercase tracking-wide text-text"
 							>{m.leaderboard_wl({}, { locale: storeI18n.locale })}</span
 						>
 						<span class="stat-value text-accent">
@@ -83,7 +83,9 @@
 			</div>
 		{/if}
 
-		<div class="panel pixel-corners flex flex-col p-3 shadow-[inset_0_0_0_4px_#333] sm:p-5">
+		<div
+			class="panel pixel-corners flex flex-col p-3 shadow-[inset_0_0_0_4px_var(--surface-2)] sm:p-5"
+		>
 			<!-- '!' on the font/colour: app.css sets h1–h6 unlayered, which beats
 			     Tailwind's utility layer, so the plain utilities would silently
 			     lose to var(--heading)/var(--text-h). Same reason .title-screen
@@ -96,11 +98,11 @@
 			</h3>
 
 			{#if storeStats.isLoading}
-				<p class="py-6 text-center font-tiny text-sm text-text/50">
+				<p class="py-6 text-center font-tiny text-sm text-text-muted">
 					{m.leaderboard_loading({}, { locale: storeI18n.locale })}
 				</p>
 			{:else if storeStats.leaderboard.length === 0}
-				<p class="py-6 text-center font-tiny text-sm text-text/50">
+				<p class="py-6 text-center font-tiny text-sm text-text-muted">
 					{m.leaderboard_error({}, { locale: storeI18n.locale })}
 				</p>
 			{:else}
@@ -117,14 +119,14 @@
 							>
 								#{player.rank}
 							</span>
-							<span class="min-w-0 truncate font-tiny text-sm text-white sm:text-base">
+							<span class="min-w-0 truncate font-tiny text-sm text-text-h sm:text-base">
 								{player.username}
 							</span>
 							<span
 								class="pypx-thick shrink-0 whitespace-nowrap text-xs [text-shadow:1px_1px_0_var(--pixel-shadow)] sm:text-sm"
 							>
 								<span class="text-success">{player.total_wins}W</span>
-								<span class="text-text/40">-</span>
+								<span class="text-text-muted">-</span>
 								<span class="text-danger">{player.total_losses}L</span>
 							</span>
 						</li>
@@ -135,10 +137,10 @@
 						<li
 							class="row is-me sticky-me pixel-corners grid grid-cols-[auto_1fr_auto] items-center gap-2 px-2.5 py-2 sm:gap-3 sm:px-4 sm:py-3"
 						>
-							<span class="w-9 shrink-0 font-pixel text-sm text-text/50 sm:w-12 sm:text-base">
+							<span class="w-9 shrink-0 font-pixel text-sm text-text-muted sm:w-12 sm:text-base">
 								#{storeStats.myStats.rank ? storeStats.myStats.rank : "?"}
 							</span>
-							<span class="min-w-0 truncate font-tiny text-sm text-white sm:text-base">
+							<span class="min-w-0 truncate font-tiny text-sm text-text-h sm:text-base">
 								{m.leaderboard_you_row(
 									{ name: storeStats.myStats.username },
 									{ locale: storeI18n.locale }
@@ -148,7 +150,7 @@
 								class="pypx-thick shrink-0 whitespace-nowrap text-xs [text-shadow:1px_1px_0_var(--pixel-shadow)] sm:text-sm"
 							>
 								<span class="text-success">{storeStats.myStats.total_wins}W</span>
-								<span class="text-text/40">-</span>
+								<span class="text-text-muted">-</span>
 								<span class="text-danger">{storeStats.myStats.total_losses}L</span>
 							</span>
 						</li>
@@ -160,14 +162,11 @@
 </div>
 
 <style>
-	/* This screen is pinned dark in both themes — it's laid over the bg_stats.png
-	   pixel art, which is dark art, so the panel fills and the white/grey text on
-	   them are flat values on purpose rather than theme tokens that would turn
-	   cream in light mode and take the text with them. Same rule as --table in
-	   app.css. Only genuinely theme-following surfaces should use var(--surface*).
-	 */
+	/* Panels and their text follow the theme; only the bg_stats.png art behind
+	   them stays dark (the 3D/art card owns that). Nothing but panels carries
+	   text, so the page reads in both schemes whatever the art does. */
 	.top-player-card {
-		background: #2a2a2d;
+		background: var(--surface);
 		padding: 24px;
 		box-shadow: inset 0 0 0 4px var(--accent);
 		position: relative;
@@ -178,7 +177,7 @@
 		left: 0;
 		width: 100%;
 		height: 100svh;
-		background-color: #121212;
+		background-color: var(--bg);
 		background-image: url("/assets/bg_stats.png");
 		image-rendering: pixelated;
 		background-size: cover;
@@ -186,7 +185,7 @@
 	}
 
 	.panel {
-		background: #1c1c1e;
+		background: var(--surface-deep);
 	}
 
 	/* Pypx at 800 — the thick cut (pypx-thick.woff2), the heaviest face the
@@ -206,22 +205,22 @@
 	}
 
 	.row {
-		background: #2a2a2d;
+		background: var(--surface);
 		transition: background 0.1s ease;
 	}
 	.row:hover {
-		background: #323236;
+		background: var(--surface-2);
 	}
 	.row.is-me {
-		background: #3a1b5c;
+		background: var(--surface-violet);
 		box-shadow: inset 0 0 0 4px var(--accent);
 	}
 
 	.rank-silver {
-		color: #d4d4d8;
+		color: var(--rank-silver);
 	}
 	.rank-bronze {
-		color: #cd7f32;
+		color: var(--rank-bronze);
 	}
 
 	/* Pins the viewer's own row to the bottom of the scroll area when they rank

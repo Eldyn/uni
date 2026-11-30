@@ -44,7 +44,7 @@
 		<button
 			type="button"
 			class="pixel-bordered flex w-12 shrink-0 items-center justify-center text-xl transition {isPrivate
-				? 'text-white [--pc-border:var(--accent)] [--pc-fill:var(--accent)]'
+				? 'text-text-on-fill [--pc-border:var(--accent)] [--pc-fill:var(--accent)]'
 				: 'text-text-h [--pc-fill:var(--surface-deep)] hover:[--pc-border:var(--accent)]'}"
 			title={isPrivate
 				? m.lobby_create_privacy_private_title({}, { locale: storeI18n.locale })
@@ -59,7 +59,7 @@
 		</button>
 		<button
 			type="submit"
-			class="pixel-bordered flex-1 px-5 py-3 font-pixel text-lg uppercase text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
+			class="pixel-bordered flex-1 px-5 py-3 font-pixel text-lg uppercase text-text-on-fill transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
 			disabled={!name}
 		>
 			{m.lobby_create_submit({}, { locale: storeI18n.locale })}

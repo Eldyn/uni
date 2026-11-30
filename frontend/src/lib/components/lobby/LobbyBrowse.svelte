@@ -264,7 +264,7 @@
 								{m.browse_no_match_title({}, { locale: storeI18n.locale })}
 							</p>
 							<button
-								class="pixel-bordered px-5 py-3 font-pixel text-sm uppercase text-white transition hover:brightness-110 [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
+								class="pixel-bordered px-5 py-3 font-pixel text-sm uppercase text-text-on-fill transition hover:brightness-110 [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
 								onclick={() => {
 									nameQuery = "";
 									quickOpenOnly = false;

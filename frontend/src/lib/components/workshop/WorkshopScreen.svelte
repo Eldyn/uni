@@ -9,7 +9,6 @@
 	import { storeNavContext } from "$stores/navContext.svelte";
 	import { storeShopSpace } from "$stores/shopSpace.svelte";
 	import { storeWorkshop, type WorkshopMod } from "$stores/workshopStore.svelte";
-	import { HOME_BACKGROUND_HINT_CSS } from "$lib/shaders/homePalette";
 	import WorkshopBrowse from "$components/workshop/WorkshopBrowse.svelte";
 	import WorkshopDetail from "$components/workshop/WorkshopDetail.svelte";
 	import WorkshopEdit from "$components/workshop/WorkshopEdit.svelte";
@@ -108,7 +107,7 @@
 	});
 </script>
 
-<div class="workshop-screen" style:background-color={HOME_BACKGROUND_HINT_CSS}>
+<div class="workshop-screen">
 	<main class="workshop-main">
 		{#if view.kind === "browse"}
 			<WorkshopBrowse

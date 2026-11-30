@@ -201,7 +201,7 @@
 	}
 
 	.lobby-save-label {
-		color: var(--backdrop-text);
+		color: var(--text);
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
 	}

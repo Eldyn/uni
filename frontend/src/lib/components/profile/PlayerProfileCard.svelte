@@ -42,7 +42,7 @@
 
 	const options = $derived({ locale: storeI18n.locale });
 	const controlClass =
-		"pixel-bordered px-3 py-2 font-pixel text-xs uppercase text-white [--pc-border:var(--accent)] [--pc-fill:var(--accent)] disabled:opacity-60";
+		"pixel-bordered px-3 py-2 font-pixel text-xs uppercase text-text-on-fill [--pc-border:var(--accent)] [--pc-fill:var(--accent)] disabled:opacity-60";
 </script>
 
 <div class="flex min-w-64 flex-col items-center gap-3 p-4 text-center">

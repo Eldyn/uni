@@ -378,7 +378,7 @@
 			font-family: var(--pypx);
 			font-weight: 800;
 			font-size: 0.65rem;
-			color: #888;
+			color: var(--text-muted);
 			pointer-events: none;
 			user-select: none;
 			white-space: nowrap;

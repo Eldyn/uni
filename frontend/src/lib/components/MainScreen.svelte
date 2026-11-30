@@ -109,7 +109,7 @@
 					/>
 				</div>
 				{#if storeAuth.isLoggedIn || storeAuth.isGuest}
-					<p class="relative z-20 mt-4 text-center font-tiny text-sm text-text/70">
+					<p class="hero-scrim relative z-20 mt-4 text-center font-tiny text-sm text-text">
 						{storeAuth.isLoggedIn
 							? m.home_welcome_back({}, { locale: storeI18n.locale })
 							: m.home_playing_as({}, { locale: storeI18n.locale })}
@@ -122,7 +122,7 @@
 							frequency={0.15}
 						/>
 						<button
-							class="text-link-inline uppercase text-text/35 transition-colors hover:text-danger"
+							class="text-link-inline uppercase text-text transition-colors hover:text-danger"
 							style="font-family: var(--pypx); font-weight: 800;"
 							onclick={handleLogout}
 							disabled={logoutPending}
@@ -147,7 +147,7 @@
 						{m.home_login({}, { locale: storeI18n.locale })}
 					</button>
 					<p
-						class="text-center font-extrabold uppercase tracking-widest text-text/30"
+						class="hero-scrim text-center font-extrabold uppercase tracking-widest text-text"
 						style="font-family: var(--pypx);"
 					>
 						{m.home_or_separator({}, { locale: storeI18n.locale })}
@@ -170,7 +170,7 @@
 
 			<footer class="landing-footer flex flex-col items-center gap-2 pb-6">
 				<nav
-					class="flex flex-wrap justify-center gap-x-3 gap-y-1 font-tiny text-xs text-text/50"
+					class="hero-scrim flex flex-wrap justify-center gap-x-3 gap-y-1 font-tiny text-xs text-text"
 					aria-label="Site links"
 				>
 					<a href="/blog/how-to-play/" class="transition-colors hover:text-accent"
@@ -230,10 +230,27 @@
 
 	.dock-bg {
 		height: 50vh;
-		background-image: repeating-conic-gradient(rgba(16, 17, 22, 0.97) 0% 25%, transparent 0% 50%);
+		background-image: repeating-conic-gradient(
+			color-mix(in srgb, var(--bg) 97%, transparent) 0% 25%,
+			transparent 0% 50%
+		);
 		background-size: 4px 4px;
 		-webkit-mask-image: linear-gradient(to top, black 35%, transparent 100%);
 		mask-image: linear-gradient(to top, black 35%, transparent 100%);
+	}
+
+	/* INFO: the hero art is dark today and goes light later, so a scrim keeps
+	   --text readable over either without the copy depending on the backdrop.
+	   Only the light scheme needs it: in dark the art is already dark enough
+	   and a scrim would only dim the black hole. */
+	.hero-scrim {
+		padding: var(--space-1) var(--space-2);
+	}
+
+	@media (prefers-color-scheme: light) {
+		.hero-scrim {
+			background: color-mix(in srgb, var(--bg) 90%, transparent);
+		}
 	}
 
 	.skip-link {
@@ -243,7 +260,7 @@
 		z-index: 30;
 		padding: var(--space-2) var(--space-4);
 		background: var(--accent);
-		color: #fff;
+		color: var(--text-on-fill);
 	}
 	.skip-link:focus {
 		left: var(--space-4);

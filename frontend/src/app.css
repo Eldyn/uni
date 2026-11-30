@@ -169,6 +169,10 @@
 	/* Surfaces & text */
 	--text: #9ca3af;
 	--text-h: #f3f4f6;
+	/* INFO: quiet text (disabled letters, version string, rank cells).
+	   4.7:1 light and 5.0:1 dark on the darkest surface (--surface-2),
+	   more elsewhere. */
+	--text-muted: #a3a3a3;
 	--bg: #16171d;
 	--border: #2e303a;
 	--code-bg: #1f2028;
@@ -192,6 +196,14 @@
 	--danger: #d9534f;
 	--success: #4e9a6b;
 	--gold: #ffcc00;
+	/* INFO: podium colours for rank rows on a surface, both schemes.
+	   Bronze clears 4.5:1 on every surface in each scheme. */
+	--rank-silver: #d4d4d8;
+	--rank-bronze: #d98f45;
+	/* INFO: text on an accent or danger fill. Dark text on the light dark-mode
+	   accent (5.1-8.0:1) and white on the dark light-mode accent (5.2-5.8:1);
+	   see contrast.test.ts for the pairs. */
+	--text-on-fill: #000000;
 
 	/* Pixel-art outline / stroke (dark in both themes by design) */
 	--pixel-shadow: #1a1a1a;
@@ -290,6 +302,12 @@
 	--glossary-tag-rule-shadow: #1d4ed8;
 	--glossary-tag-pile: #d97706;
 	--glossary-tag-pile-shadow: #b45309;
+	/* INFO: pill label colour, chosen per fill for 4.5:1 (green 7.0, flow 5.0,
+	   rule 5.2, pile 6.6). Pinned like the fills: no scheme override. */
+	--glossary-tag-action-text: #000000;
+	--glossary-tag-flow-text: #000000;
+	--glossary-tag-rule-text: #ffffff;
+	--glossary-tag-pile-text: #000000;
 
 	/* Spacing scale, 4px base. Every hardcoded padding/margin in a component
 	   is replaced by one of these steps — see the P1b design system plan. */
@@ -343,8 +361,13 @@
 		   viewer moves away from it (lighter there, darker here). */
 		--text: #5f5868;
 		--text-h: #17131f;
+		--text-muted: #5a5361;
 		--bg: #f4f2ec;
-		--border: #d8d3c8;
+		/* INFO: raised twice from #d8d3c8 (1.13-1.33:1) so a notched border
+		   reads: 3.10 on --surface-2 (the darkest light surface), 3.29 on
+		   --surface-violet, 3.70 on --surface, 3.95 on --surface-deep, 4.35
+		   on --bg. */
+		--border: #77715f;
 		--code-bg: #ebe7de;
 
 		--accent: #8f2ce0;
@@ -361,8 +384,15 @@
 		--danger: #c0403c;
 		--success: #3b7c53;
 		--gold: #8a5d00;
+		--rank-silver: #4f535c;
+		--rank-bronze: #7a4409;
+		--text-on-fill: #ffffff;
 
 		--social-bg: rgba(235, 231, 222, 0.5);
+
+		/* INFO: still a dark shadow, only softer so it does not smudge dark
+		   text. */
+		--pixel-shadow: rgba(26, 26, 26, 0.55);
 	}
 }
 
@@ -377,6 +407,8 @@
 	--color-accent-violet: var(--accent-violet);
 	--color-text: var(--text);
 	--color-text-h: var(--text-h);
+	--color-text-muted: var(--text-muted);
+	--color-text-on-fill: var(--text-on-fill);
 	--color-bg: var(--bg);
 	--color-border: var(--border);
 	--color-surface: var(--surface);

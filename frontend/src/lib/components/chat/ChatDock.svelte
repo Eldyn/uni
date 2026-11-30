@@ -67,7 +67,7 @@
 	{:else}
 		<button
 			class:chat-launcher-in-game={inGame}
-			class="chat-launcher pixel-corners fixed bottom-4 right-4 z-50 flex h-12 w-12 items-center justify-center bg-accent text-white"
+			class="chat-launcher pixel-corners fixed bottom-4 right-4 z-50 flex h-12 w-12 items-center justify-center bg-accent text-text-on-fill"
 			title={m.chat_dock_open({}, { locale: storeI18n.locale })}
 			aria-label={m.chat_dock_open({}, { locale: storeI18n.locale })}
 			aria-keyshortcuts={inGame ? undefined : acceleratorKey("chat")}
@@ -80,7 +80,7 @@
 			>
 			{#if unreadBadge}
 				<span
-					class="absolute right-0 top-0 flex h-5 min-w-5 items-center justify-center bg-danger px-1 font-pixel text-[10px] leading-none text-white"
+					class="absolute right-0 top-0 flex h-5 min-w-5 items-center justify-center bg-danger px-1 font-pixel text-[10px] leading-none text-text-on-fill"
 				>
 					{unreadBadge}
 				</span>

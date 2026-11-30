@@ -484,7 +484,7 @@
 		font-size: 0.72rem;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
-		color: var(--backdrop-text);
+		color: var(--text);
 	}
 
 	.deck-fact dd {

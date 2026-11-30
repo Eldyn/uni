@@ -43,7 +43,7 @@
 			{m.chat_friends_guest_notice({}, { locale: storeI18n.locale })}
 		</p>
 		<button
-			class="pixel-bordered px-4 py-2 font-pixel text-xs uppercase text-white [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
+			class="pixel-bordered px-4 py-2 font-pixel text-xs uppercase text-text-on-fill [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
 			onclick={() => storeNavigation.gotoAuth("register")}
 		>
 			{m.chat_friends_guest_register({}, { locale: storeI18n.locale })}
@@ -55,7 +55,7 @@
 			{m.chat_friends_unverified_notice({}, { locale: storeI18n.locale })}
 		</p>
 		<button
-			class="pixel-bordered px-4 py-2 font-pixel text-xs uppercase text-white [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
+			class="pixel-bordered px-4 py-2 font-pixel text-xs uppercase text-text-on-fill [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
 			onclick={() => storeNavigation.openVerifyModal()}
 		>
 			{m.verify_submit_button({}, { locale: storeI18n.locale })}
@@ -72,7 +72,7 @@
 				aria-label={m.chat_friends_search_aria({}, { locale: storeI18n.locale })}
 			/>
 			<button
-				class="pixel-bordered px-2 py-1 font-pixel text-xs uppercase text-white [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
+				class="pixel-bordered px-2 py-1 font-pixel text-xs uppercase text-text-on-fill [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
 				onclick={sendRequest}
 			>
 				{m.chat_friends_add_button({}, { locale: storeI18n.locale })}

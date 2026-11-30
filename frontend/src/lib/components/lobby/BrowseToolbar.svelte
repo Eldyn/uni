@@ -104,7 +104,7 @@
 
 	<div class="ml-auto flex items-center gap-2 sm:gap-3">
 		<button
-			class="pixel-bordered px-3 py-2 font-pixel text-sm uppercase text-white transition hover:brightness-110 {showButtonText
+			class="pixel-bordered px-3 py-2 font-pixel text-sm uppercase text-text-on-fill transition hover:brightness-110 {showButtonText
 				? 'lg:px-4'
 				: ''} [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
 			title="Create lobby"
@@ -128,7 +128,7 @@
 			{/if}
 			{#if advCount > 0}
 				<span
-					class="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center bg-accent px-1 font-mono text-xs text-white"
+					class="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center bg-accent px-1 font-mono text-xs text-text-on-fill"
 					>{advCount}</span
 				>
 			{/if}

@@ -121,9 +121,9 @@
 
 		{#if join.label}
 			<button
-				class="pixel-corners whitespace-nowrap font-pixel uppercase text-white transition hover:brightness-110 {join.disabled
+				class="pixel-corners whitespace-nowrap font-pixel uppercase transition hover:brightness-110 {join.disabled
 					? 'cursor-not-allowed opacity-50'
-					: ''} {buttonCls} {join.bg}"
+					: ''} {buttonCls} {join.bg} {join.text}"
 				aria-disabled={join.disabled}
 				onclick={() => {
 					if (join.disabled) return;

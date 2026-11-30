@@ -39,6 +39,6 @@
 
 	.btn-danger {
 		background: var(--danger);
-		color: #fff;
+		color: var(--text-on-fill);
 	}
 </style>

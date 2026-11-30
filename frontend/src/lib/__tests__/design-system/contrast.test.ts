@@ -10,6 +10,11 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { contrastRatio } from "$lib/utils/contrast";
+import {
+	HOME_BACKGROUND_BASE_CSS,
+	HOME_BACKGROUND_HINT_CSS,
+	HOME_BACKGROUND_MID_CSS
+} from "$lib/shaders/homePalette";
 
 const AA_BODY = 4.5;
 /** WCAG AA for large text and non-text boundaries. */
@@ -33,8 +38,10 @@ function lightRoot(css: string): string {
 
 function declarations(block: string): Map<string, string> {
 	const found = new Map<string, string>();
-	for (const match of block.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6});/g)) {
-		found.set(match[1], match[2].toLowerCase());
+	for (const match of block.matchAll(/--([a-z0-9-]+):\s*#([0-9a-fA-F]{6}|[0-9a-fA-F]{3});/g)) {
+		const hex = match[2].toLowerCase();
+		const full = hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex;
+		found.set(match[1], `#${full}`);
 	}
 	return found;
 }
@@ -75,7 +82,27 @@ const bodyPairs: Pair[] = [
 	{ text: "accent", surface: "surface-deep", where: "AvatarSection accents" },
 	{ text: "gold", surface: "bg", where: "LobbyScreen gold text" },
 	{ text: "gold", surface: "surface-deep", where: "WorkshopBadge draft" },
-	{ text: "danger", surface: "bg", where: "TopBar error text" }
+	{ text: "danger", surface: "bg", where: "TopBar error text" },
+	{ text: "text-muted", surface: "bg", where: "NavBar version, START disabled letters" },
+	{ text: "text-muted", surface: "surface", where: "StatsScreen empty and rank cells" },
+	{ text: "text-muted", surface: "surface-deep", where: "StatsScreen panel" },
+	{ text: "text-muted", surface: "surface-2", where: "StatsScreen hovered row" },
+	{ text: "text-muted", surface: "surface-violet", where: "StatsScreen own row" },
+	{ text: "rank-silver", surface: "surface", where: "GameEndPopup, StatsScreen rank" },
+	{ text: "rank-bronze", surface: "surface", where: "GameEndPopup, StatsScreen rank" },
+	{ text: "rank-silver", surface: "surface-deep", where: "StatsScreen panel rank" },
+	{ text: "rank-bronze", surface: "surface-deep", where: "StatsScreen panel rank" },
+	{ text: "rank-silver", surface: "surface-2", where: "StatsScreen hovered rank" },
+	{ text: "rank-bronze", surface: "surface-2", where: "StatsScreen hovered rank" },
+	{ text: "rank-silver", surface: "surface-violet", where: "StatsScreen own rank" },
+	{ text: "rank-bronze", surface: "surface-violet", where: "StatsScreen own rank" },
+	{ text: "text-on-fill", surface: "accent", where: "accent buttons, badges, skip link" },
+	{ text: "text-on-fill", surface: "accent-violet", where: "HUD spectating badge" },
+	{ text: "text-on-fill", surface: "danger", where: "HUD exit, danger buttons, unread badge" },
+	{ text: "glossary-tag-action-text", surface: "glossary-tag-action", where: "glossary pill" },
+	{ text: "glossary-tag-flow-text", surface: "glossary-tag-flow", where: "glossary pill" },
+	{ text: "glossary-tag-rule-text", surface: "glossary-tag-rule", where: "glossary pill" },
+	{ text: "glossary-tag-pile-text", surface: "glossary-tag-pile", where: "glossary pill" }
 ];
 
 /**
@@ -170,5 +197,130 @@ describe("known AA gaps stay above the large-text floor", () => {
 		for (const scheme of ["dark", "light"] as const) {
 			expect(ratioOf(pair, scheme), label(pair, scheme)).toBeGreaterThanOrEqual(AA_LARGE);
 		}
+	});
+});
+
+/**
+ * Light fills a notched `--border` is drawn against. `--table` is pinned dark
+ * in both schemes, so the light border must clear it too; the pinned-dark game
+ * chrome (table chip, HUD panels) keeps the dark border, tested below.
+ */
+const lightBorderSurfaces = [
+	"bg",
+	"surface",
+	"surface-deep",
+	"surface-violet",
+	"surface-2",
+	"code-bg",
+	"table"
+];
+
+describe("light --border stays visible as a non-text boundary", () => {
+	it.each(lightBorderSurfaces)("--border on --%s is >= 3:1 in light", (surface) => {
+		const ratio = contrastRatio(token("light", "border"), token("light", surface));
+		expect(ratio, `light: --border on --${surface} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(
+			AA_LARGE
+		);
+	});
+});
+
+/**
+ * The dark notched border is a decorative hairline (1.0-1.4:1), not a
+ * boundary that identifies a component: the fill and the text do that. Raising
+ * it to 3:1 would turn every dark frame mid-grey, so this pins the policy
+ * instead of the AA floor. Widening the range is a palette change, not a fix.
+ */
+const darkBorderSurfaces = [
+	"bg",
+	"surface",
+	"surface-deep",
+	"surface-violet",
+	"surface-2",
+	"code-bg",
+	"table",
+	"table-chip"
+];
+
+describe("dark --border stays a documented decorative hairline", () => {
+	it.each(darkBorderSurfaces)("--border on --%s separates but stays subtle", (surface) => {
+		const ratio = contrastRatio(token("dark", "border"), token("dark", surface));
+		expect(ratio, `dark: --border on --${surface} = ${ratio.toFixed(2)}:1`).toBeGreaterThan(1);
+		expect(
+			ratio,
+			`dark: --border on --${surface} = ${ratio.toFixed(2)}:1 is a 3:1 edge, ` +
+				"which a dark hairline is not meant to be"
+		).toBeLessThan(AA_LARGE);
+	});
+});
+
+/**
+ * The hero scrim is light-only: in dark the art is already dark and the copy
+ * sits straight on it. Both cases are computed from the tokens and from the
+ * home shader palette, so a palette or scrim change moves the ratios.
+ */
+describe("hero copy stays readable over the home shader", () => {
+	const mainSheet = readFileSync(resolve(__dirname, "../../components/MainScreen.svelte"), "utf8");
+	const scrimDeclaration = mainSheet.match(
+		/@media \(prefers-color-scheme: light\)[\s\S]*?\.hero-scrim \{[^}]*?var\(--bg\) (\d+)%/
+	);
+	const scrimOpacity = Number(scrimDeclaration?.[1] ?? 0) / 100;
+	const backdrops = {
+		base: HOME_BACKGROUND_BASE_CSS,
+		mid: HOME_BACKGROUND_MID_CSS,
+		hint: HOME_BACKGROUND_HINT_CSS
+	};
+
+	/** The scrim is `--bg` at scrimOpacity over the backdrop, like color-mix. */
+	function scrimOver(bgHex: string, backdropHex: string, opacity: number): string {
+		const channel = (hex: string, at: number) => parseInt(hex.slice(at, at + 2), 16);
+		return `#${[1, 3, 5]
+			.map((at) =>
+				Math.round(channel(bgHex, at) * opacity + channel(backdropHex, at) * (1 - opacity))
+					.toString(16)
+					.padStart(2, "0")
+			)
+			.join("")}`;
+	}
+
+	it("scopes the scrim to the light scheme", () => {
+		expect(scrimDeclaration, "MainScreen should paint .hero-scrim only in light").not.toBeNull();
+		expect(scrimOpacity).toBeGreaterThan(0);
+	});
+
+	it.each(Object.keys(backdrops) as (keyof typeof backdrops)[])(
+		"light --text on the scrim over the %s backdrop",
+		(backdrop) => {
+			const surface = scrimOver(token("light", "bg"), backdrops[backdrop], scrimOpacity);
+			const ratio = contrastRatio(token("light", "text"), surface);
+			expect(
+				ratio,
+				`light text on scrim over ${backdrop}: ${ratio.toFixed(2)}:1`
+			).toBeGreaterThanOrEqual(AA_BODY);
+		}
+	);
+
+	it.each(Object.keys(backdrops) as (keyof typeof backdrops)[])(
+		"dark --text straight on the %s backdrop",
+		(backdrop) => {
+			const ratio = contrastRatio(token("dark", "text"), backdrops[backdrop]);
+			expect(ratio, `dark text on ${backdrop}: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(
+				AA_BODY
+			);
+		}
+	);
+});
+
+describe("the contrast floor can fail", () => {
+	it("rejects the old light border colour on --bg", () => {
+		const oldBorder = "#d8d3c8";
+		expect(contrastRatio(oldBorder, token("light", "bg"))).toBeLessThan(AA_LARGE);
+	});
+});
+
+describe("pixel shadow stays a dark shadow", () => {
+	it("is not overridden to a light colour in light mode", () => {
+		const override = lightRoot(sheetText).match(/--pixel-shadow:\s*rgba\((\d+), (\d+), (\d+),/);
+		expect(override, "light --pixel-shadow should be a softened dark rgba").not.toBeNull();
+		for (const channel of override!.slice(1, 4)) expect(Number(channel)).toBeLessThan(64);
 	});
 });

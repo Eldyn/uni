@@ -167,7 +167,7 @@
 			>{m.adv_search_clear_filters({}, { locale: storeI18n.locale })}</button
 		>
 		<button
-			class="pixel-bordered px-6 py-3 font-pixel text-sm uppercase text-white transition hover:brightness-110 [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
+			class="pixel-bordered px-6 py-3 font-pixel text-sm uppercase text-text-on-fill transition hover:brightness-110 [--pc-border:var(--accent)] [--pc-fill:var(--accent)]"
 			onclick={() => (open = false)}
 			>{m.adv_search_show_lobbies({ count: resultCount }, { locale: storeI18n.locale })}</button
 		>
