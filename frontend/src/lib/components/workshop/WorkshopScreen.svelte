@@ -1,7 +1,8 @@
-<!-- The Workshop screen: browse, detail, upload, edit and the operator's
-     moderation queue as views of one screen. It owns the list load and hands
-     the contextual nav Browse and Upload, plus Moderation once the queue
-     proved the account may review; Back closes a view before it leaves. -->
+<!-- The Workshop screen: browse, your files, detail, upload, edit and the
+     operator's moderation queue as views of one screen. It owns the list query,
+     sends every search, tag and sort to the server, and hands the contextual nav
+     Browse, Your files and Upload, plus Moderation once the queue proved the
+     account may review; Back closes a view before it leaves the Workshop. -->
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
@@ -10,7 +11,13 @@
 	import { storeNavContext } from "$stores/navContext.svelte";
 	import { storeShopSpace } from "$stores/shopSpace.svelte";
 	import { storeAuth } from "$stores/auth.svelte";
-	import { storeWorkshop, type WorkshopMod } from "$stores/workshopStore.svelte";
+	import {
+		defaultWorkshopQuery,
+		storeWorkshop,
+		type WorkshopListQuery,
+		type WorkshopListScope,
+		type WorkshopMod
+	} from "$stores/workshopStore.svelte";
 	import { storeWorkshopModeration } from "$stores/workshopModerationStore.svelte";
 	import WorkshopBrowse from "$components/workshop/WorkshopBrowse.svelte";
 	import WorkshopDetail from "$components/workshop/WorkshopDetail.svelte";
@@ -20,6 +27,7 @@
 
 	type WorkshopView =
 		| { kind: "browse" }
+		| { kind: "mine" }
 		| { kind: "detail"; id: string }
 		| { kind: "upload" }
 		| { kind: "edit"; id: string }
@@ -28,12 +36,30 @@
 	const locale = $derived(storeI18n.locale);
 	let view = $state<WorkshopView>({ kind: "browse" });
 
+	// INFO: each list keeps its own query, so Your files does not reset Browse.
+	let queries = $state<Record<WorkshopListScope, WorkshopListQuery>>({
+		browse: defaultWorkshopQuery("browse"),
+		mine: defaultWorkshopQuery("mine")
+	});
+	const scope = $derived<WorkshopListScope>(view.kind === "mine" ? "mine" : "browse");
+
 	function refreshList(): void {
-		void storeWorkshop.listWorkshopMods();
+		void storeWorkshop.listWorkshopMods(queries[scope]);
+		if (scope === "browse") void storeWorkshop.loadWorkshopStrip();
+	}
+
+	function changeQuery(next: Partial<WorkshopListQuery>): void {
+		queries[scope] = { ...queries[scope], ...next, scope };
+		void storeWorkshop.listWorkshopMods(queries[scope]);
 	}
 
 	function openBrowse(): void {
 		view = { kind: "browse" };
+		refreshList();
+	}
+
+	function openMine(): void {
+		view = { kind: "mine" };
 		refreshList();
 	}
 
@@ -90,6 +116,12 @@
 				color: "var(--accent)"
 			},
 			{
+				id: "mine",
+				label: m.workshop_nav_mine({}, { locale }),
+				icon: "pixelart-icons-font-box",
+				color: "var(--accent)"
+			},
+			{
 				id: "upload",
 				label: m.workshop_nav_upload({}, { locale }),
 				icon: "pixelart-icons-font-upload",
@@ -109,6 +141,7 @@
 			items,
 			get activeId() {
 				if (view.kind === "browse") return "browse";
+				if (view.kind === "mine") return "mine";
 				if (view.kind === "upload") return "upload";
 				if (view.kind === "moderation") return "moderation";
 				return null;
@@ -116,6 +149,7 @@
 			onSelect: (id) => {
 				if (id === "upload") openUpload();
 				else if (id === "moderation") openModeration();
+				else if (id === "mine") openMine();
 				else openBrowse();
 			},
 			onBack: goBack
@@ -131,11 +165,15 @@
 
 <div class="workshop-screen">
 	<main class="workshop-main">
-		{#if view.kind === "browse"}
+		{#if view.kind === "browse" || view.kind === "mine"}
 			<WorkshopBrowse
 				mods={storeWorkshop.mods}
 				status={storeWorkshop.status}
 				failure={storeWorkshop.failure}
+				tags={storeWorkshop.tags}
+				query={queries[scope]}
+				strip={storeWorkshop.strip}
+				onquery={changeQuery}
 				onretry={refreshList}
 				onupload={openUpload}
 				onopen={openDetail}

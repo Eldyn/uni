@@ -136,12 +136,14 @@ std::string BundleBody(const std::string& mod_id, const std::string& version,
 /** A bundle with a manifest name and extra files (path -> bytes). */
 std::string BundleBodyWithArt(const std::string& mod_id, const std::string& version,
                               const std::string& display_name,
-                              const std::map<std::string, std::string>& extra) {
+                              const std::map<std::string, std::string>& extra,
+                              const std::vector<std::string>& tags = {}) {
     const std::string local = mod_id.substr(mod_id.find(':') + 1);
     const std::string manifest =
         json{{"mod", {{"identifier", local},
                       {"name", display_name},
                       {"description", "A pack for tests."},
+                      {"tags", tags},
                       {"author", "bundle claims to be someone else"}}}}.dump();
     json files;
     files["mod.json"] = B64(manifest);
@@ -1340,6 +1342,70 @@ TEST_CASE("workshop: bad art is refused before anything is stored") {
     }
     CHECK_FALSE(walk_error);
     CHECK(entries == 0);
+}
+
+TEST_CASE("workshop: list filters and sorts on the server and reports tag facets") {
+    WorkshopTestServer server("list_params");
+    (void)Database::Get().Exec("DELETE FROM workshop_mods;");
+    const TestUser owner = RegisterUser("listowner");
+    const TestUser viewer = RegisterUser("listviewer");
+    const auto publish = [&](const std::string& id, const std::string& name,
+                             const std::vector<std::string>& tags, bool is_public) {
+        REQUIRE(Upload(owner, BundleBodyWithArt(id, "1.0.0", name, {}, tags), id).status ==
+                201);
+        if (!is_public) return;
+        REQUIRE(SmallPost(owner, "/workshop/mods/" + id + "/visibility",
+                          json{{"visibility", "public"}}.dump()).status == 200);
+        // INFO: a public upload waits for review; only a published row lists.
+        REQUIRE(BarePost("/internal/mods/" + id + "/review",
+                         json{{"status", "published"}}.dump(),
+                         "-H 'Authorization: Bearer review-token' "
+                         "-H 'Content-Type: application/json'").status == 200);
+    };
+    publish("author:gamma", "Gamma Pack", {"art"}, true);
+    publish("author:alpha", "Alpha Pack", {"cards", "chaos"}, true);
+    publish("author:beta", "Beta Pack", {"cards"}, true);
+    publish("author:draft", "Draft Pack", {"cards"}, false);
+
+    const auto ids = [](const json& body) {
+        std::vector<std::string> out;
+        for (const json& item : body["items"]) out.push_back(item["mod_id"]);
+        return out;
+    };
+    const auto get = [&](const TestUser& who, const std::string& query) {
+        const HttpReply reply = Curl("GET", "/workshop/mods" + query, CookieHeader(who));
+        REQUIRE(reply.status == 200);
+        return json::parse(reply.body);
+    };
+    using Ids = std::vector<std::string>;
+
+    // INFO: sort=name is alphabetical; a stranger sees no draft.
+    const json by_name = get(viewer, "?scope=browse&sort=name");
+    CHECK(ids(by_name) == Ids{"author:alpha", "author:beta", "author:gamma"});
+    CHECK(by_name["total"] == 3);
+
+    CHECK(ids(get(viewer, "?scope=browse&sort=name&tag=cards")) ==
+          Ids{"author:alpha", "author:beta"});
+    CHECK(ids(get(viewer, "?scope=browse&q=GAMMA")) == Ids{"author:gamma"});
+    // INFO: the search also reads the author username and the tags.
+    CHECK(get(viewer, "?scope=browse&q=listowner")["total"] == 3);
+    CHECK(ids(get(viewer, "?scope=browse&q=chaos")) == Ids{"author:alpha"});
+    CHECK(get(viewer, "?scope=browse&tag=nope")["items"].empty());
+
+    // INFO: facets count the whole scope, before tag and search narrow it.
+    const json facets = get(viewer, "?scope=browse&tag=art")["facets"]["tags"];
+    REQUIRE(facets.size() == 3);
+    CHECK(facets[0]["tag"] == "cards");
+    CHECK(facets[0]["count"] == 2);
+
+    // INFO: Your files lists every own row, any status; browse hides the draft.
+    CHECK(get(owner, "?scope=mine")["total"] == 4);
+    CHECK(get(owner, "?scope=browse")["total"] == 3);
+    CHECK(get(viewer, "?scope=mine")["total"] == 0);
+
+    // INFO: no params keeps the old reply; an unknown sort is refused.
+    CHECK(get(owner, "")["total"] == 4);
+    CHECK(Curl("GET", "/workshop/mods?sort=random", CookieHeader(viewer)).status == 400);
 }
 
 TEST_CASE("workshop: an empty list still reports a page size") {

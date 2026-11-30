@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -233,6 +234,50 @@ bool IfNoneMatch(std::string_view header, const std::string& etag) {
     return false;
 }
 
+/** @brief Lower-case ASCII copy, for the case-blind search and tag match. */
+std::string LowerAscii(std::string text) {
+    for (char& byte : text) {
+        if (byte >= 'A' && byte <= 'Z') byte = static_cast<char>(byte - 'A' + 'a');
+    }
+    return text;
+}
+
+/** @brief True when `needle` (already lower case) is inside `text`. */
+bool ContainsFolded(const std::string& text, const std::string& needle) {
+    return LowerAscii(text).find(needle) != std::string::npos;
+}
+
+/** @brief True when the search text names the mod, summary, author or a tag. */
+bool MatchesSearch(const ws::WorkshopMod& mod, const std::string& needle) {
+    if (needle.empty()) return true;
+    if (ContainsFolded(mod.identity.name, needle) ||
+        ContainsFolded(mod.identity.summary, needle) ||
+        ContainsFolded(mod.author_username, needle)) {
+        return true;
+    }
+    return std::any_of(mod.identity.tags.begin(), mod.identity.tags.end(),
+                       [&](const std::string& tag) {
+                           return ContainsFolded(tag, needle);
+                       });
+}
+
+/** @brief Tag counts over `mods`, most used first, then by name. */
+json TagFacets(const std::vector<const ws::WorkshopMod*>& mods) {
+    std::map<std::string, std::size_t> counts;
+    for (const ws::WorkshopMod* mod : mods) {
+        for (const std::string& tag : mod->identity.tags) ++counts[tag];
+    }
+    std::vector<std::pair<std::string, std::size_t>> ordered(counts.begin(),
+                                                             counts.end());
+    std::stable_sort(ordered.begin(), ordered.end(),
+                     [](const auto& a, const auto& b) { return a.second > b.second; });
+    json tags = json::array();
+    for (const auto& [tag, count] : ordered) {
+        tags.push_back(json{{"tag", tag}, {"count", count}});
+    }
+    return tags;
+}
+
 /** @brief Client view of one mod. Never a storage key, path or owner id. */
 json ModJson(const ws::WorkshopMod& mod, bool owned, bool is_owner) {
     const ws::WorkshopIdentity& identity = mod.identity;
@@ -240,9 +285,8 @@ json ModJson(const ws::WorkshopMod& mod, bool owned, bool is_owner) {
     for (const std::string& hash : identity.gallery_hashes) {
         gallery_urls.push_back(ArtUrl(mod.mod_id, hash));
     }
-    // TODO(workshop): render description_md as sanitised markdown. The value
-    //       is raw bundle text, so a screen must sanitise it before it draws
-    //       it.
+    // INFO: description_md is raw bundle text. The client renders it through
+    //       its allowlist markdown renderer; the server never trusts it as HTML.
     json body{{"mod_id", mod.mod_id},
               {"version", mod.version},
               {"visibility", mod.visibility},
@@ -932,13 +976,56 @@ void WorkshopController::HandleList(AppResponse* res, AppRequest* req) {
     const std::optional<Viewer> viewer = RequireViewer(res, req);
     if (!viewer) return;
     const ws::WorkshopViewer scope{viewer->user_id, viewer->username};
+
+    // INFO: `scope` and `sort` are closed sets; an unknown value is a client
+    //       bug, so it is refused instead of read as the default.
+    const std::string list_scope(req->getQuery("scope"));
+    const std::string sort(req->getQuery("sort"));
+    if ((!list_scope.empty() && list_scope != "browse" && list_scope != "mine") ||
+        (!sort.empty() && sort != "updated" && sort != "newest" && sort != "name")) {
+        WriteError(res, "400 Bad Request", "bad_query",
+                   "scope is browse or mine; sort is updated, newest or name");
+        return;
+    }
+    const std::string tag = LowerAscii(std::string(req->getQuery("tag")));
+    const std::string needle = LowerAscii(std::string(req->getQuery("q")));
+
+    std::vector<ws::WorkshopMod> rows = store_.ListFor(scope);
+    // INFO: `browse` shows approved rows of any author, own ones included.
+    //       `mine` shows every own row, any status. No `scope` is the old reply.
+    std::vector<const ws::WorkshopMod*> in_scope;
+    for (const ws::WorkshopMod& mod : rows) {
+        const bool own = mod.owner_user_id == viewer->user_id;
+        if (list_scope == "mine" && !own) continue;
+        if (list_scope == "browse" && mod.status != "published") continue;
+        in_scope.push_back(&mod);
+    }
+    json facets{{"tags", TagFacets(in_scope)}};
+
+    std::vector<const ws::WorkshopMod*> matched;
+    for (const ws::WorkshopMod* mod : in_scope) {
+        const auto& tags = mod->identity.tags;
+        if (!tag.empty() && std::find(tags.begin(), tags.end(), tag) == tags.end()) continue;
+        if (!MatchesSearch(*mod, needle)) continue;
+        matched.push_back(mod);
+    }
+    if (sort == "newest") {
+        std::stable_sort(matched.begin(), matched.end(), [](const auto* a, const auto* b) {
+            return a->published_s > b->published_s;
+        });
+    } else if (sort == "name") {
+        std::stable_sort(matched.begin(), matched.end(), [](const auto* a, const auto* b) {
+            return LowerAscii(a->identity.name) < LowerAscii(b->identity.name);
+        });
+    }  // INFO: `updated` and no sort keep the store order, newest update first.
+
     json items = json::array();
-    for (const ws::WorkshopMod& mod : store_.ListVisible(scope)) {
+    for (const ws::WorkshopMod* mod : matched) {
         items.push_back(ModJson(
-            mod, mod.owned, mod.owner_user_id == viewer->user_id));
+            *mod, mod->owned, mod->owner_user_id == viewer->user_id));
     }
     // INFO: paging is a later phase; the reply already has its final shape, so
-    //       one page holds every visible row. An empty list still reports a
+    //       one page holds every matching row. An empty list still reports a
     //       positive page size, so a client that divides by it does not see 0.
     const std::size_t total = items.size();
     const std::size_t page_size = total > 0 ? total : 1;
@@ -946,6 +1033,7 @@ void WorkshopController::HandleList(AppResponse* res, AppRequest* req) {
                                   {"total", total},
                                   {"page", 1},
                                   {"page_size", page_size},
+                                  {"facets", std::move(facets)},
                                   {"items", std::move(items)}});
 }
 
