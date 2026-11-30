@@ -990,7 +990,7 @@ void WorkshopController::HandleList(AppResponse* res, AppRequest* req) {
     const std::string tag = LowerAscii(std::string(req->getQuery("tag")));
     const std::string needle = LowerAscii(std::string(req->getQuery("q")));
 
-    std::vector<ws::WorkshopMod> rows = store_.ListFor(scope);
+    std::vector<ws::WorkshopMod> rows = store_.ListVisible(scope);
     // INFO: `browse` shows approved rows of any author, own ones included.
     //       `mine` shows every own row, any status. No `scope` is the old reply.
     std::vector<const ws::WorkshopMod*> in_scope;
