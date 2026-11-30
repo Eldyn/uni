@@ -24,6 +24,29 @@
 - **Writes need a verified member.** Lobby deck actions, economy, avatar
   saves and payouts check `AuthService::IsFullMember`; an unverified account
   can play but cannot write.
+- **Workshop moderation has an operator allowlist.** `UNI_OPERATOR_USER_IDS`
+  is a comma-separated list of account ids, read once at startup and empty by
+  default. Every `/workshop/moderation/*` route answers 404 to any other
+  caller, signed in or not, so the surface is invisible rather than forbidden.
+  With the Workshop off, a caller who is no operator still gets the same bare
+  404. An operator may read the preview and the art only of a public or friends
+  item that is in review or has been (draft, published, rejected, taken down),
+  never of a private, whitelist or blocked one. An operator account cannot
+  approve its own item. Each approve, reject, takedown, block, revert and
+  rollback writes one `workshop_audit` row in the same transaction as the
+  change; the reason (500 bytes at most) is shown to the item owner and to no
+  one else, and must be rendered as text, never as HTML. The internal
+  `UNI_MOD_REVIEW_TOKEN` routes write the same rows with actor 0: that is the
+  system, and no account has id 0 (operators are above 0). Every status or
+  served-bytes change by an operator or the script is audited; draft status
+  set by the owner (a new upload, or a move to public or friends of bytes that
+  no approval covers) is a submission, not a decision, and has no audit row.
+  New bytes never keep `published`: an upload, a rollback or a visibility
+  change goes back to `draft`, and only the approve path writes `published`.
+  A rejected or taken-down item is unusable by anyone but its owner on every
+  visibility. A blocked item stays blocked after an upload. Audit rows are
+  kept forever and never purged; the table has no foreign key, so a row
+  outlives a deleted mod or user.
 
 ## Third-party scripts and SRI
 

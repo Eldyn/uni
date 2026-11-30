@@ -19,6 +19,7 @@ void Reset() {
     (void)Db().Exec("DELETE FROM workshop_versions;");
     (void)Db().Exec("DELETE FROM workshop_access;");
     (void)Db().Exec("DELETE FROM workshop_entitlements;");
+    (void)Db().Exec("DELETE FROM workshop_audit;");
 }
 
 int InsertUser(const std::string& name) {
@@ -79,11 +80,229 @@ TEST_CASE("workshop store: public requires published status") {
     REQUIRE(store.Upsert(Mod("b:mod", owner, "public", "draft")).has_value());
     CHECK_FALSE(store.CanUse({other, "other_b"}, "b:mod"));
 
-    REQUIRE(store.SetStatus("b:mod", "published").has_value());
+    REQUIRE(store.Moderate("b:mod", 0, workshop::kActionApprove, "").has_value());
     CHECK(store.CanUse({other, "other_b"}, "b:mod"));
 
-    REQUIRE(store.SetStatus("b:mod", "blocked").has_value());
+    REQUIRE(store.Moderate("b:mod", workshop::kSystemActor, workshop::kActionBlock,
+                           "abuse")
+                .has_value());
     CHECK_FALSE(store.CanUse({other, "other_b"}, "b:mod"));
+}
+
+TEST_CASE("workshop store: block and revert need a reason and are audited") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_pub");
+    REQUIRE(store.Upsert(Mod("p:mod", owner, "public", "draft")).has_value());
+
+    // INFO: no action name reaches `published` except approve.
+    CHECK_FALSE(store.Moderate("p:mod", workshop::kSystemActor, "published", "x")
+                    .has_value());
+    CHECK_FALSE(store.Moderate("p:mod", workshop::kSystemActor,
+                               workshop::kActionBlock, " ")
+                    .has_value());
+    CHECK(store.Get("p:mod")->status == "draft");
+
+    REQUIRE(store.Moderate("p:mod", workshop::kSystemActor, workshop::kActionBlock,
+                           "abuse")
+                .has_value());
+    CHECK(store.Get("p:mod")->status == "blocked");
+    const auto blocked = store.LatestModeration("p:mod");
+    REQUIRE(blocked.has_value());
+    CHECK(blocked->action == "block");
+    CHECK(blocked->actor_user_id == workshop::kSystemActor);
+    CHECK_FALSE(store.Moderate("p:mod", workshop::kSystemActor,
+                               workshop::kActionBlock, "again")
+                    .has_value());
+
+    REQUIRE(store.Moderate("p:mod", workshop::kSystemActor,
+                           workshop::kActionRevert, "cleared")
+                .has_value());
+    CHECK(store.Get("p:mod")->status == "draft");
+    CHECK(store.LatestModeration("p:mod")->action == "revert");
+}
+
+TEST_CASE("workshop store: the reason is capped at 500 bytes") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_cap");
+    REQUIRE(store.Upsert(Mod("cap:mod", owner, "public", "draft")).has_value());
+    CHECK_FALSE(store.Moderate("cap:mod", 7, workshop::kActionReject,
+                               std::string(501, 'x'))
+                    .has_value());
+    CHECK(store.Get("cap:mod")->status == "draft");
+    CHECK(store.Moderate("cap:mod", 7, workshop::kActionReject,
+                         std::string(500, 'x'))
+              .has_value());
+}
+
+TEST_CASE("workshop store: an owner cannot approve their own item") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_self");
+    const int other = InsertUser("operator_self");
+    REQUIRE(store.Upsert(Mod("self:mod", owner, "public", "draft")).has_value());
+
+    CHECK_FALSE(store.Moderate("self:mod", owner, workshop::kActionApprove, "")
+                    .has_value());
+    CHECK(store.Get("self:mod")->status == "draft");
+    CHECK_FALSE(store.LatestModeration("self:mod").has_value());
+    // INFO: the system actor is not an account, so the script route may approve.
+    CHECK(store.Moderate("self:mod", other, workshop::kActionApprove, "")
+              .has_value());
+    CHECK(store.Get("self:mod")->status == "published");
+}
+
+TEST_CASE("workshop store: a visibility change never publishes unreviewed bytes") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_vis");
+    const int other = InsertUser("other_vis");
+
+    // INFO: a published private row with no approval on record (a legacy row)
+    //       waits in draft when it becomes public.
+    REQUIRE(store.Upsert(Mod("vis:legacy", owner, "private", "published"))
+                .has_value());
+    REQUIRE(store.SetVisibility("vis:legacy", owner, "public").has_value());
+    CHECK(store.Get("vis:legacy")->status == "draft");
+    CHECK_FALSE(store.CanUse({other, "other_vis"}, "vis:legacy"));
+
+    // INFO: with an approval of this version on record, the move keeps it.
+    REQUIRE(store.Upsert(Mod("vis:ok", owner, "public", "draft")).has_value());
+    REQUIRE(store.Moderate("vis:ok", 0, workshop::kActionApprove, "").has_value());
+    REQUIRE(store.SetVisibility("vis:ok", owner, "private").has_value());
+    CHECK(store.Get("vis:ok")->status == "published");
+    REQUIRE(store.SetVisibility("vis:ok", owner, "public").has_value());
+    CHECK(store.Get("vis:ok")->status == "published");
+
+    // INFO: a new version leaves the approval behind, so it needs a new one.
+    workshop::WorkshopMod next = Mod("vis:ok", owner, "private", "published");
+    next.version = "1.1.0";
+    next.bundle_hash = std::string(64, 'b');
+    REQUIRE(store.Upsert(next).has_value());
+    REQUIRE(store.SetVisibility("vis:ok", owner, "public").has_value());
+    CHECK(store.Get("vis:ok")->status == "draft");
+
+    CHECK_FALSE(store.SetVisibility("vis:ok", other, "public").has_value());
+}
+
+TEST_CASE("workshop store: a rollback is audited and returns the item to review") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_rb");
+    workshop::WorkshopMod first = Mod("rb:mod", owner, "public", "draft");
+    workshop::WorkshopMod second = first;
+    second.version = "1.0.1";
+    second.bundle_hash = std::string(64, 'b');
+    REQUIRE(store.Upsert(first).has_value());
+    REQUIRE(store.Upsert(second).has_value());
+    REQUIRE(store.Moderate("rb:mod", 0, workshop::kActionApprove, "").has_value());
+
+    CHECK_FALSE(store.RollbackTo("rb:mod", "1.0.0", "", {}, 0, "  ").has_value());
+    CHECK(store.Get("rb:mod")->version == "1.0.1");
+    REQUIRE(store.RollbackTo("rb:mod", "1.0.0", "", {}, 0, "bad 1.0.1")
+                .has_value());
+    CHECK(store.Get("rb:mod")->version == "1.0.0");
+    CHECK(store.Get("rb:mod")->status == "draft");
+    const auto entry = store.LatestModeration("rb:mod");
+    REQUIRE(entry.has_value());
+    CHECK(entry->action == "rollback");
+    CHECK(entry->version == "1.0.0");
+    CHECK(entry->reason == "bad 1.0.1");
+
+    // INFO: a blocked item stays blocked across a rollback.
+    REQUIRE(store.Moderate("rb:mod", 0, workshop::kActionBlock, "abuse")
+                .has_value());
+    REQUIRE(store.RollbackTo("rb:mod", "1.0.1", "", {}, 0, "again").has_value());
+    CHECK(store.Get("rb:mod")->status == "blocked");
+}
+
+TEST_CASE("workshop store: rejected and taken-down items are unusable on a whitelist") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_wl");
+    const int invited = InsertUser("invited_wl");
+    REQUIRE(store.Upsert(Mod("wl:down", owner, "public", "draft")).has_value());
+    REQUIRE(store.Upsert(Mod("wl:no", owner, "public", "draft")).has_value());
+    REQUIRE(store.Moderate("wl:down", 0, workshop::kActionApprove, "").has_value());
+    REQUIRE(store.Moderate("wl:down", 0, workshop::kActionTakedown, "stolen")
+                .has_value());
+    REQUIRE(store.Moderate("wl:no", 0, workshop::kActionReject, "bad").has_value());
+
+    for (const std::string id : {"wl:down", "wl:no"}) {
+        REQUIRE(store.SetVisibility(id, owner, "whitelist").has_value());
+        REQUIRE(store.SetAccess(id, owner, {invited}).has_value());
+        CHECK_FALSE(store.CanUse({invited, "invited_wl"}, id));
+        CHECK(store.CanUse({owner, "owner_wl"}, id));
+        for (const auto& mod : store.ListFor({invited, "invited_wl"})) {
+            CHECK(mod.mod_id != id);
+        }
+    }
+}
+
+TEST_CASE("workshop store: a friends draft waits for review") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_fr");
+    const int friend_id = InsertUser("friend_fr");
+    REQUIRE(Db()
+                .Exec("INSERT INTO friends (user_a, user_b, status) VALUES (?, ?, "
+                      "'accepted');",
+                      {"owner_fr", "friend_fr"})
+                .has_value());
+    REQUIRE(store.Upsert(Mod("f:mod", owner, "friends", "draft")).has_value());
+    CHECK_FALSE(store.CanUse({friend_id, "friend_fr"}, "f:mod"));
+    REQUIRE(store.Moderate("f:mod", 0, workshop::kActionApprove, "").has_value());
+    CHECK(store.CanUse({friend_id, "friend_fr"}, "f:mod"));
+}
+
+TEST_CASE("workshop store: the queue lists only reviewable drafts, oldest first") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_q");
+    REQUIRE(store.Upsert(Mod("q:public", owner, "public", "draft")).has_value());
+    REQUIRE(store.Upsert(Mod("q:friends", owner, "friends", "draft")).has_value());
+    REQUIRE(store.Upsert(Mod("q:private", owner, "private", "draft")).has_value());
+    REQUIRE(store.Upsert(Mod("q:live", owner, "public", "published")).has_value());
+
+    const auto queue = store.ListReviewQueue(20, 0);
+    REQUIRE(queue.size() == 2);
+    bool public_row = false;
+    bool friends_row = false;
+    for (const workshop::WorkshopMod& mod : queue) {
+        if (mod.mod_id == "q:public") public_row = true;
+        if (mod.mod_id == "q:friends") friends_row = true;
+        CHECK(mod.mod_id != "q:private");
+        CHECK(mod.mod_id != "q:live");
+    }
+    CHECK(public_row);
+    CHECK(friends_row);
+    CHECK(store.CountReviewQueue() == 2);
+    CHECK(store.ListReviewQueue(1, 1).size() == 1);
+}
+
+TEST_CASE("workshop store: reject and takedown need a reason and are audited") {
+    Reset();
+    workshop::WorkshopStore store(Db(), {});
+    const int owner = InsertUser("owner_m");
+    REQUIRE(store.Upsert(Mod("m:mod", owner, "public", "draft")).has_value());
+
+    CHECK_FALSE(store.Moderate("m:mod", 7, workshop::kActionReject, "  ")
+                    .has_value());
+    REQUIRE(store.Moderate("m:mod", 7, workshop::kActionReject, "bad art")
+                .has_value());
+    CHECK(store.Get("m:mod")->status == "rejected");
+    const auto rejected = store.LatestModeration("m:mod");
+    REQUIRE(rejected.has_value());
+    CHECK(rejected->action == "reject");
+    CHECK(rejected->reason == "bad art");
+    CHECK(rejected->actor_user_id == 7);
+    CHECK(rejected->version == "1.0.0");
+
+    // INFO: a rejected item is not published, so a takedown has nothing to do.
+    CHECK_FALSE(store.Moderate("m:mod", 7, workshop::kActionTakedown, "gone")
+                    .has_value());
+    CHECK(store.Get("m:mod")->status == "rejected");
 }
 
 TEST_CASE("workshop store: whitelist membership") {

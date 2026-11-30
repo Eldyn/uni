@@ -44,7 +44,8 @@ struct WorkshopMod {
     int owner_user_id = 0;
     std::string origin;      // official | workshop
     std::string visibility;  // private | public | whitelist | friends
-    std::string status;      // draft | published | blocked
+    // draft | published | rejected | taken_down | blocked
+    std::string status;
     std::string version;
     std::string bundle_hash;
     int bundle_bytes = 0;
@@ -55,7 +56,37 @@ struct WorkshopMod {
     bool entitlement_required = false;
     int author_user_id = 0;       // the uploading account, never the bundle
     std::string author_username;  // joined on read; empty when the user is gone
+    int version_count = 1;        // stored versions, joined on the queue read
     WorkshopIdentity identity;
+};
+
+/** @brief The moderation actions the store accepts. */
+inline constexpr std::string_view kActionApprove = "approve";
+inline constexpr std::string_view kActionReject = "reject";
+inline constexpr std::string_view kActionTakedown = "takedown";
+/** @brief Script-route actions: they carry actor `kSystemActor`. */
+inline constexpr std::string_view kActionBlock = "block";
+inline constexpr std::string_view kActionRevert = "revert";
+inline constexpr std::string_view kActionRollback = "rollback";
+
+/**
+ * @brief The actor id of the internal token route in `workshop_audit`.
+ *
+ * Operators are real accounts with an id above zero, so zero cannot collide
+ * with one. It reads as "system", never as a person.
+ */
+inline constexpr int kSystemActor = 0;
+
+/** @brief Longest audit reason the store accepts, in bytes. */
+inline constexpr std::size_t kMaxModerationReasonBytes = 500;
+
+/** @brief One audit row of an operator or owner action. */
+struct ModerationEntry {
+    std::string action;
+    std::string reason;
+    std::string version;
+    int actor_user_id = 0;
+    int at_s = 0;
 };
 
 struct WorkshopViewer {
@@ -105,11 +136,40 @@ public:
                                  std::string_view version,
                                  std::string_view bundle_hash);
 
-    /** @brief Owner-only visibility change. */
+    /**
+     * @brief Owner-only visibility change.
+     *
+     * A change never publishes anything. When the item moves from private or
+     * whitelist to public or friends while `published`, it goes back to `draft`
+     * unless an approval of its current version is on record: the approval is
+     * the only thing that lets bytes reach other players.
+     */
     VoidResult SetVisibility(std::string_view mod_id, int owner_user_id,
                              std::string_view visibility);
-    /** @brief Review-token status change (draft/published/blocked). */
-    VoidResult SetStatus(std::string_view mod_id, std::string_view status);
+    /**
+     * @brief Apply one moderation action and write its audit row.
+     *
+     * `approve` and `reject` need a public or friends item in `draft`;
+     * `takedown` needs a `published` item. `block` takes any item that is not
+     * blocked offline; `revert` puts any item that is not `draft` back to
+     * `draft`. Every action but `approve` needs a reason of at most
+     * `kMaxModerationReasonBytes`. An account cannot approve its own item
+     * (`kSystemActor` is not an account). The status change and the audit row
+     * share one transaction, so a failed audit write leaves the status
+     * untouched. This is the only way a status becomes `published`.
+     */
+    VoidResult Moderate(std::string_view mod_id, int actor_user_id,
+                        std::string_view action, std::string_view reason);
+    /** @brief The newest audit row of one mod, or nullopt when it has none. */
+    std::optional<ModerationEntry> LatestModeration(std::string_view mod_id);
+    /**
+     * @brief Public and friends drafts, oldest first, for the review queue.
+     *
+     * A private or whitelist item skips review, so it never appears here.
+     */
+    std::vector<WorkshopMod> ListReviewQueue(int limit, int offset);
+    /** @brief How many rows `ListReviewQueue` covers in total. */
+    int CountReviewQueue();
     /** @brief Owner-only whitelist replacement. */
     VoidResult SetAccess(std::string_view mod_id, int owner_user_id,
                          const std::vector<int>& user_ids);
@@ -123,11 +183,15 @@ public:
      * @brief Point the current row back to a stored version.
      *
      * The art hashes travel with the version, so the row names only pictures
-     * the bundle it points at carries.
+     * the bundle it points at carries. The served bytes change, so the item
+     * returns to `draft` (a `blocked` one stays blocked) and an audit row with
+     * the actor and the reason commits in the same transaction.
      */
     VoidResult RollbackTo(std::string_view mod_id, std::string_view version,
                           std::string_view capsule_hash,
-                          const std::vector<std::string>& gallery_hashes);
+                          const std::vector<std::string>& gallery_hashes,
+                          int actor_user_id = kSystemActor,
+                          std::string_view reason = "rollback");
     std::vector<WorkshopVersion> Versions(std::string_view mod_id);
 
     /** @brief Sum of the current version bytes of one owner, for the quota. */
