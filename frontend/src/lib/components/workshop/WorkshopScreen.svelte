@@ -1,6 +1,7 @@
-<!-- The Workshop screen: browse, detail, upload and edit as four views of one
-     screen. It owns the list load and hands the contextual nav two entries
-     (Browse, Upload); Back closes a view before it leaves the Workshop. -->
+<!-- The Workshop screen: browse, detail, upload, edit and the operator's
+     moderation queue as views of one screen. It owns the list load and hands
+     the contextual nav Browse and Upload, plus Moderation once the queue
+     proved the account may review; Back closes a view before it leaves. -->
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { storeI18n } from "$stores/i18n.svelte";
@@ -8,17 +9,21 @@
 	import { storeNavigation } from "$stores/navigation.svelte";
 	import { storeNavContext } from "$stores/navContext.svelte";
 	import { storeShopSpace } from "$stores/shopSpace.svelte";
+	import { storeAuth } from "$stores/auth.svelte";
 	import { storeWorkshop, type WorkshopMod } from "$stores/workshopStore.svelte";
+	import { storeWorkshopModeration } from "$stores/workshopModerationStore.svelte";
 	import WorkshopBrowse from "$components/workshop/WorkshopBrowse.svelte";
 	import WorkshopDetail from "$components/workshop/WorkshopDetail.svelte";
 	import WorkshopEdit from "$components/workshop/WorkshopEdit.svelte";
 	import WorkshopUpload from "$components/workshop/WorkshopUpload.svelte";
+	import ModerationScreen from "$components/workshop/moderation/ModerationScreen.svelte";
 
 	type WorkshopView =
 		| { kind: "browse" }
 		| { kind: "detail"; id: string }
 		| { kind: "upload" }
-		| { kind: "edit"; id: string };
+		| { kind: "edit"; id: string }
+		| { kind: "moderation" };
 
 	const locale = $derived(storeI18n.locale);
 	let view = $state<WorkshopView>({ kind: "browse" });
@@ -42,6 +47,10 @@
 
 	function openEdit(id: string): void {
 		view = { kind: "edit", id };
+	}
+
+	function openModeration(): void {
+		view = { kind: "moderation" };
 	}
 
 	function uploaded(mod: WorkshopMod): void {
@@ -73,28 +82,40 @@
 
 	$effect(() => {
 		storeShopSpace.remember("workshop");
+		const items = [
+			{
+				id: "browse",
+				label: m.workshop_nav_browse({}, { locale }),
+				icon: "pixelart-icons-font-grid-3x3",
+				color: "var(--accent)"
+			},
+			{
+				id: "upload",
+				label: m.workshop_nav_upload({}, { locale }),
+				icon: "pixelart-icons-font-upload",
+				color: "var(--accent)"
+			}
+		];
+		// INFO: the tab exists only after the queue proved this account may review.
+		if (storeWorkshopModeration.operator === true) {
+			items.push({
+				id: "moderation",
+				label: m.workshop_mod_tab({}, { locale }),
+				icon: "pixelart-icons-font-check",
+				color: "var(--accent)"
+			});
+		}
 		storeNavContext.current = {
-			items: [
-				{
-					id: "browse",
-					label: m.workshop_nav_browse({}, { locale }),
-					icon: "pixelart-icons-font-grid-3x3",
-					color: "var(--accent)"
-				},
-				{
-					id: "upload",
-					label: m.workshop_nav_upload({}, { locale }),
-					icon: "pixelart-icons-font-upload",
-					color: "var(--accent)"
-				}
-			],
+			items,
 			get activeId() {
 				if (view.kind === "browse") return "browse";
 				if (view.kind === "upload") return "upload";
+				if (view.kind === "moderation") return "moderation";
 				return null;
 			},
 			onSelect: (id) => {
 				if (id === "upload") openUpload();
+				else if (id === "moderation") openModeration();
 				else openBrowse();
 			},
 			onBack: goBack
@@ -104,6 +125,7 @@
 
 	onMount(() => {
 		refreshList();
+		if (storeAuth.isLoggedIn) void storeWorkshopModeration.probeOperator();
 	});
 </script>
 
@@ -122,6 +144,8 @@
 			<WorkshopDetail modId={view.id} onback={openBrowse} onedit={openEdit} ondeleted={deleted} />
 		{:else if view.kind === "upload"}
 			<WorkshopUpload onuploaded={uploaded} onback={openBrowse} />
+		{:else if view.kind === "moderation"}
+			<ModerationScreen />
 		{:else}
 			<WorkshopEdit modId={view.id} onback={backFromEdit} ondeleted={deleted} />
 		{/if}
