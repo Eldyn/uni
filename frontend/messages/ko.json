@@ -775,6 +775,7 @@
 	"workshop_status_draft": "초안",
 	"workshop_status_published": "게시됨",
 	"workshop_status_blocked": "차단됨",
+	"workshop_status_taken_down": "게시 중단됨",
 	"workshop_status_review": "검토 대기",
 	"workshop_why_draft": "초안 모드는 로비에서 사용할 수 없습니다. 호스트가 고르려면 게시하거나 새 버전을 올리세요.",
 	"workshop_why_blocked": "서버가 이 모드를 차단해 어떤 로비에서도 사용할 수 없습니다.",

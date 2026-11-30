@@ -775,6 +775,7 @@
 	"workshop_status_draft": "Borrador",
 	"workshop_status_published": "Publicado",
 	"workshop_status_blocked": "Bloqueado",
+	"workshop_status_taken_down": "Retirado",
 	"workshop_status_review": "En revisión",
 	"workshop_why_draft": "Los mods en borrador no se pueden usar en un lobby. Publícalo o sube una versión nueva antes de que un anfitrión lo elija.",
 	"workshop_why_blocked": "El servidor bloqueó este mod, así que ningún lobby puede usarlo.",

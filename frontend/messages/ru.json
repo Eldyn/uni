@@ -775,6 +775,7 @@
 	"workshop_status_draft": "Черновик",
 	"workshop_status_published": "Опубликован",
 	"workshop_status_blocked": "Заблокирован",
+	"workshop_status_taken_down": "Снято с публикации",
 	"workshop_status_review": "На проверке",
 	"workshop_why_draft": "Черновики нельзя использовать в лобби. Опубликуйте мод или загрузите новую версию, чтобы хост мог его выбрать.",
 	"workshop_why_blocked": "Сервер заблокировал этот мод, поэтому ни одно лобби не может его использовать.",

@@ -24,11 +24,16 @@
 		if (key === "workshop_status_review") return m.workshop_status_review({}, { locale });
 		if (key === "workshop_status_published") return m.workshop_status_published({}, { locale });
 		if (key === "workshop_status_blocked") return m.workshop_status_blocked({}, { locale });
+		if (key === "workshop_status_taken_down") return m.workshop_status_taken_down({}, { locale });
 		return m.workshop_status_draft({}, { locale });
 	});
 
 	const tone = $derived(
-		status === "published" ? "published" : status === "blocked" ? "blocked" : "draft"
+		status === "published"
+			? "published"
+			: status === "blocked" || status === "taken_down"
+				? "blocked"
+				: "draft"
 	);
 </script>
 

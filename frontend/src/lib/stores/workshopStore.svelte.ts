@@ -12,7 +12,7 @@ import type { SessionStore } from "$stores/sessionStore";
 export type WorkshopVisibility = "private" | "public" | "whitelist" | "friends";
 
 /** Review state of one mod. */
-export type WorkshopStatus = "draft" | "published" | "blocked";
+export type WorkshopStatus = "draft" | "published" | "blocked" | "taken_down";
 
 /** Lifecycle of the browse list. */
 export type WorkshopListStatus =
@@ -100,7 +100,7 @@ export interface WorkshopUploadProgress {
 }
 
 const VisibilitySchema = z.enum(["private", "public", "whitelist", "friends"]);
-const StatusSchema = z.enum(["draft", "published", "blocked"]);
+const StatusSchema = z.enum(["draft", "published", "blocked", "taken_down"]);
 
 const AuthorSchema = z.looseObject({ username: z.string() });
 

@@ -775,6 +775,7 @@
 	"workshop_status_draft": "Bozza",
 	"workshop_status_published": "Pubblicato",
 	"workshop_status_blocked": "Bloccato",
+	"workshop_status_taken_down": "Rimosso",
 	"workshop_status_review": "In revisione",
 	"workshop_why_draft": "I mod in bozza non si possono usare in una lobby. Pubblicalo o carica una nuova versione prima che un host possa sceglierlo.",
 	"workshop_why_blocked": "Il server ha bloccato questo mod, quindi nessuna lobby può usarlo.",
