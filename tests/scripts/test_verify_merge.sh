@@ -81,4 +81,36 @@ check signal_aborts_merge no \
 check signal_frees_lock free \
     "$(flock -n "$work/lock" true && echo free || echo held)"
 
+# INFO: a slow marker removal holds the cleanup open long enough for the
+# second copy of the interrupt, forwarded by heavy.sh, to land inside it.
+cat > "$work/bin/rm" <<FAKE
+#!/usr/bin/env bash
+case "\$*" in *uni-verify-running) sleep 0.3 ;; esac
+exec $(command -v rm) "\$@"
+FAKE
+chmod +x "$work/bin/rm"
+
+for run in 1 2 3; do
+    : > "$work/cmake.pid"
+    # INFO: a non-interactive shell starts background jobs with INT ignored,
+    # and setsid keeps the group signal away from this test.
+    FAKE_CMAKE_PID="$work/cmake.pid" UNI_VERIFY_LOGS="$work/logs" \
+        PATH="$work/bin:$PATH" setsid env --default-signal=INT \
+        scripts/verify_merge.sh >/dev/null 2>&1 &
+    pid=$!
+    started+=("$pid")
+    tries=0
+    until [ -s "$work/cmake.pid" ] || [ "$tries" -ge 100 ]; do
+        tries=$((tries + 1))
+        sleep 0.05
+    done
+    started+=("$(cat "$work/cmake.pid")")
+    kill -INT -- "-$pid"
+    wait "$pid"
+    check "group_int_${run}_exit_code" 130 "$?"
+    check "group_int_${run}_aborts_merge" no \
+        "$([ -f .git/MERGE_HEAD ] && echo yes || echo no)"
+    [ ! -f .git/MERGE_HEAD ] || git merge --abort
+done
+
 exit "$failures"
