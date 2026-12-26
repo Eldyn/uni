@@ -8,16 +8,14 @@
 #
 # Prints only counts and failing names. Full logs go to $UNI_VERIFY_LOGS
 # (default: a temporary folder named in the output). Exit 0 = both suites
-# green. One run at a time: a lock stops two full builds from starting
-# together.
+# green, 75 = the lock wait timed out. One run at a time: a lock stops two full
+# builds from starting together.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+cd "$script_dir/.."
 
 integration="${1:-release/v0.7}"
 jobs="${UNI_BUILD_JOBS:-4}"
-logs="${UNI_VERIFY_LOGS:-$(mktemp -d -t uni-verify-XXXXXX)}"
-mkdir -p "$logs"
-
 topic="$(git rev-parse --abbrev-ref HEAD)"
 if [ "$topic" = "$integration" ] || [ "$topic" = "HEAD" ]; then
     echo "run this from a topic branch, not '$topic'" >&2
@@ -28,16 +26,20 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     exit 2
 fi
 
-exec 9>"${UNI_BUILD_LOCK:-${XDG_RUNTIME_DIR:-/tmp}/uni-build.lock}"
-if ! flock -n 9; then
-    echo "another full build holds the lock; waiting" >&2
-    flock -w 7200 9 || { echo "lock wait timed out" >&2; exit 2; }
+lock="${UNI_BUILD_LOCK:-${XDG_RUNTIME_DIR:-/tmp}/uni-build.lock}"
+if [ "${UNI_HEAVY_HELD:-}" != "$lock" ]; then
+    exec "$script_dir/heavy.sh" --timeout "${UNI_BUILD_LOCK_TIMEOUT:-7200}" -- \
+        "$script_dir/$(basename "$0")" "$@"
 fi
+
+logs="${UNI_VERIFY_LOGS:-$(mktemp -d -t uni-verify-XXXXXX)}"
+mkdir -p "$logs"
 
 git_dir="$(git rev-parse --git-dir)"
 marker="$git_dir/uni-verify-running"
 merge_started=0
 cleanup() {
+    trap '' INT TERM HUP
     rm -f "$marker"
     if [ "$merge_started" -eq 1 ] && [ -f "$git_dir/MERGE_HEAD" ]; then
         git merge --abort
@@ -59,14 +61,14 @@ fi
 status=0
 
 echo "backend build"
-if ! nice cmake --build --preset release -- -j"$jobs" >"$logs/build.log" 2>&1 9>&-; then
+if ! nice cmake --build --preset release -- -j"$jobs" >"$logs/build.log" 2>&1; then
     echo "BUILD FAILED (log: $logs/build.log)" >&2
     grep -E 'error:|FAILED:' "$logs/build.log" | head -10 >&2 || true
     exit 1
 fi
 
 echo "backend tests"
-./build/Release/uni_tests >"$logs/backend.log" 2>&1 9>&- || status=1
+./build/Release/uni_tests >"$logs/backend.log" 2>&1 || status=1
 grep -E '^\[doctest\] (test cases|assertions):' "$logs/backend.log" || true
 awk '/^TEST CASE:/ { name = $0 } /ERROR: / { print name }' "$logs/backend.log" |
     sort -u | sed -e 's/^TEST CASE: *//' -e 's/^/  FAIL /' || true
@@ -75,7 +77,7 @@ echo "frontend tests"
 (
     cd frontend
     npm run generate:contract >"$logs/contract.log" 2>&1
-    npm test >"$logs/frontend.log" 2>&1 9>&-
+    npm test >"$logs/frontend.log" 2>&1
 ) || status=1
 grep -E '^ +(Test Files|Tests) ' "$logs/frontend.log" || true
 grep -E '^ FAIL ' "$logs/frontend.log" | sort -u | sed 's/^/ /' || true
