@@ -96,7 +96,56 @@ if [ "$mem_max" != "0" ]; then
     fi
 fi
 
-"${command[@]}"
-rc=$?
+# INFO: a signal sent to this script must reach everything the command
+# started, and the lock must outlive all of it.
+child=""
+pending=""
+interrupted=0
+signalled=()
+
+process_tree() {
+    local pid
+    echo "$1"
+    for pid in $(ps -o pid= --ppid "$1" 2>/dev/null); do
+        process_tree "$pid"
+    done
+}
+
+forward() {
+    interrupted=1
+    if [ -z "$child" ]; then
+        pending="$1"
+        return
+    fi
+    local tree
+    mapfile -t tree < <(process_tree "$child")
+    signalled+=("${tree[@]}")
+    kill "-$1" "${tree[@]}" 2>/dev/null
+}
+
+trap 'forward TERM' TERM
+trap 'forward INT' INT
+trap 'forward HUP' HUP
+
+# INFO: fd 9 is closed so that a daemon cannot keep the lock; bash ignores
+# INT and QUIT in background jobs unless they are reset.
+(
+    trap - INT QUIT
+    exec "${command[@]}"
+) 9>&- <&0 &
+child=$!
+[ -z "$pending" ] || forward "$pending"
+
+while :; do
+    interrupted=0
+    wait "$child"
+    rc=$?
+    [ "$interrupted" -eq 1 ] || break
+done
+for pid in "${signalled[@]}"; do
+    while kill -0 "$pid" 2>/dev/null; do
+        sleep 0.1
+    done
+done
 echo "heavy: done rc=$rc" >&2
 exit "$rc"

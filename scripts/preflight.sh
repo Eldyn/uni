@@ -83,7 +83,11 @@ if [ -n "$probe_models" ]; then
     IFS=',' read -r -a models <<<"$probe_models"
     for model in "${models[@]}"; do
         [ -n "$model" ] || continue
-        if timeout 90 opencode run -m "$model" \
+        case "$model" in
+            opus|sonnet|haiku|claude-*) probe=(claude -p --model "$model") ;;
+            *) probe=(opencode run -m "$model") ;;
+        esac
+        if timeout 90 "${probe[@]}" \
                 "Reply with exactly: ok" </dev/null >/dev/null 2>&1; then
             echo "  ok: $model"
         else
