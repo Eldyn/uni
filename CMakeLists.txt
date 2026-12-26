@@ -181,6 +181,26 @@ add_library(uni_modload STATIC ${UNI_MODLOAD_SOURCES} src/match/status_tokens.cp
 target_include_directories(uni_modload PUBLIC include PRIVATE src)
 target_link_libraries(uni_modload PUBLIC uni_base uni_cardschema nlohmann_json::nlohmann_json)
 
+# --- Match library ---
+# The engine, rules pipeline, session and view layer.
+file(GLOB_RECURSE UNI_MATCH_SOURCES CONFIGURE_DEPENDS "src/match/*.cpp")
+list(FILTER UNI_MATCH_SOURCES EXCLUDE REGEX "src/match/(expr|cardschema|modload)/")
+list(FILTER UNI_MATCH_SOURCES EXCLUDE REGEX "src/match/status_tokens\\.cpp$")
+add_library(uni_match STATIC ${UNI_MATCH_SOURCES})
+target_include_directories(uni_match PUBLIC include PRIVATE src)
+target_compile_definitions(uni_match PUBLIC UNI_ENABLE_SSL=$<BOOL:${UNI_ENABLE_SSL}>)
+target_link_libraries(uni_match PUBLIC
+    uni_modload
+    nlohmann_json::nlohmann_json
+    glaze::glaze
+    uwebsockets::uwebsockets
+    usockets::usockets
+    OpenSSL::SSL
+    OpenSSL::Crypto
+    Threads::Threads
+    ZLIB::ZLIB
+)
+
 # --- Mod tooling ---
 add_executable(uni_mods
     tools/uni_mods/main.cpp
@@ -418,47 +438,23 @@ endif()
 # any hot-path change. bench_match_tick links the real view layer so the
 # per-tick emit path is measured against the actual BuildSnapshot / Wrap code;
 # bench_payload drives a real 16-seat match for the wire bytes.
-file(GLOB_RECURSE BENCH_MATCH_SOURCES CONFIGURE_DEPENDS "src/match/*.cpp")
-list(FILTER BENCH_MATCH_SOURCES EXCLUDE REGEX "src/match/(expr|cardschema)/")
-add_executable(uni_bench tests/perf/bench_main.cpp tests/perf/bench_db.cpp tests/perf/bench_ws_parse.cpp tests/perf/bench_snapshot.cpp tests/perf/bench_match_tick.cpp tests/perf/bench_payload.cpp
-  ${BENCH_MATCH_SOURCES} src/common/crypto_hash.cpp
-  src/workshop/bundle.cpp src/workshop/object_store.cpp
-  src/workshop/workshop_store.cpp
-  src/database.cpp src/common/db_worker.cpp)
+add_executable(uni_bench
+    tests/perf/bench_main.cpp
+    tests/perf/bench_db.cpp
+    tests/perf/bench_ws_parse.cpp
+    tests/perf/bench_snapshot.cpp
+    tests/perf/bench_match_tick.cpp
+    tests/perf/bench_payload.cpp
+)
 target_include_directories(uni_bench PRIVATE include src tests/perf)
-target_link_libraries(uni_bench PRIVATE
-    SQLite::SQLite3 nlohmann_json::nlohmann_json glaze::glaze
-    uni_expr uni_cardschema
-    uwebsockets::uwebsockets
-    usockets::usockets
-    libuv::uv_a
-    OpenSSL::SSL OpenSSL::Crypto
-    ZLIB::ZLIB
-    Threads::Threads)
+target_link_libraries(uni_bench PRIVATE uni_match libuv::uv_a)
 
 # --- Memory/latency soak (uni_soak) ---
 # N headless bot lobbies through the real engine, view projector and wire dump.
 # Reports RSS and heap per lobby, step latency and bytes per lobby. Not built
 # by default; `cmake --build --preset release --target uni_soak`.
-file(GLOB_RECURSE SOAK_MATCH_SOURCES CONFIGURE_DEPENDS "src/match/*.cpp")
-list(FILTER SOAK_MATCH_SOURCES EXCLUDE REGEX "src/match/(expr|cardschema)/")
-add_executable(uni_soak EXCLUDE_FROM_ALL tests/perf/soak_main.cpp ${SOAK_MATCH_SOURCES}
-  src/common/crypto_hash.cpp src/common/tick_metrics.cpp
-  src/workshop/bundle.cpp src/workshop/object_store.cpp
-  src/workshop/workshop_store.cpp
-  src/database.cpp src/common/db_worker.cpp)
+add_executable(uni_soak EXCLUDE_FROM_ALL tests/perf/soak_main.cpp)
 target_include_directories(uni_soak PRIVATE include src tests/perf)
-target_link_libraries(uni_soak PRIVATE
-    uni_expr
-    uni_cardschema
-    SQLite::SQLite3
-    nlohmann_json::nlohmann_json
-    glaze::glaze
-    uwebsockets::uwebsockets
-    usockets::usockets
-    libuv::uv_a
-    OpenSSL::SSL OpenSSL::Crypto
-    ZLIB::ZLIB
-    Threads::Threads)
+target_link_libraries(uni_soak PRIVATE uni_match libuv::uv_a)
 
 message(STATUS "Configuration complete for system: ${CMAKE_SYSTEM_NAME}")
