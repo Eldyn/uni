@@ -305,20 +305,7 @@ option(UNI_BUILD_TESTS "Build the C++ unit tests (doctest)" ON)
 if(UNI_BUILD_TESTS)
     find_package(doctest REQUIRED)
     enable_testing()
-
-    file(GLOB_RECURSE TEST_SOURCES CONFIGURE_DEPENDS "tests/unit/*.cpp")
-    add_executable(uni_tests
-        ${TEST_SOURCES}
-        src/common/email_sender.cpp
-    )
-    target_include_directories(uni_tests PRIVATE include src tools)
-    target_link_libraries(uni_tests PRIVATE
-        doctest::doctest
-        uni_app
-        uni_mods_core
-    )
-
-    add_test(NAME unit COMMAND uni_tests)
+    include(cmake/UniTests.cmake)
 endif()
 
 # --- Perf benches (uni_bench) ---
