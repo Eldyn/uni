@@ -22,6 +22,8 @@ if(UNI_PROD_BUILD)
     add_compile_definitions(UNI_PROD_BUILD)
 endif()
 
+include(cmake/UniCcache.cmake)
+
 # --- Contract code generation (hatchbed/asyncapi_gencpp) ---
 # Fetches the generator at configure time, then runs it as a pre-build step.
 # Source of truth: contract/asyncapi.yaml
