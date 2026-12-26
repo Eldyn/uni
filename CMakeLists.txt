@@ -118,6 +118,15 @@ add_custom_command(
 )
 add_custom_target(gen_email_copy_hpp DEPENDS "${EMAIL_COPY_HPP_OUT}")
 
+add_library(uni_generated INTERFACE)
+target_include_directories(uni_generated INTERFACE "${CMAKE_BINARY_DIR}/generated")
+add_dependencies(uni_generated
+    gen_ws_messages
+    gen_contract_hpp
+    gen_ws_actions_hpp
+    gen_email_copy_hpp
+)
+
 find_package(Threads REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(ZLIB REQUIRED)
@@ -135,11 +144,11 @@ list(FILTER SOURCES EXCLUDE REGEX "src/match/(expr|cardschema)/")
 file(GLOB UNI_EXPR_SOURCES CONFIGURE_DEPENDS "src/match/expr/*.cpp")
 add_library(uni_expr STATIC ${UNI_EXPR_SOURCES})
 target_include_directories(uni_expr PUBLIC include)
-target_link_libraries(uni_expr PUBLIC nlohmann_json::nlohmann_json)
+target_link_libraries(uni_expr PUBLIC nlohmann_json::nlohmann_json uni_generated)
 
 file(GLOB UNI_CARDSCHEMA_SOURCES CONFIGURE_DEPENDS "src/match/cardschema/*.cpp")
 add_library(uni_cardschema STATIC ${UNI_CARDSCHEMA_SOURCES})
-target_include_directories(uni_cardschema PRIVATE include src "${CMAKE_BINARY_DIR}/generated")
+target_include_directories(uni_cardschema PRIVATE include src)
 target_link_libraries(uni_cardschema PUBLIC uni_expr nlohmann_json::nlohmann_json)
 
 # --- Shared content library ---
@@ -149,7 +158,7 @@ target_link_libraries(uni_cardschema PUBLIC uni_expr nlohmann_json::nlohmann_jso
 file(GLOB UNI_MODLOAD_SOURCES CONFIGURE_DEPENDS "src/match/modload/*.cpp")
 add_library(uni_modload STATIC ${UNI_MODLOAD_SOURCES} src/common/crypto_hash.cpp
     src/match/status_tokens.cpp)
-target_include_directories(uni_modload PUBLIC include PRIVATE src "${CMAKE_BINARY_DIR}/generated")
+target_include_directories(uni_modload PUBLIC include PRIVATE src)
 target_link_libraries(uni_modload PUBLIC uni_expr uni_cardschema nlohmann_json::nlohmann_json OpenSSL::Crypto)
 
 # --- Mod tooling ---
@@ -174,8 +183,7 @@ endif()
 
 target_compile_definitions(uni_server PRIVATE UNI_ENABLE_SSL=$<BOOL:${UNI_ENABLE_SSL}> UNI_HAS_LIBCURL=1)
 
-target_include_directories(uni_server PRIVATE include src "${CMAKE_BINARY_DIR}/generated")
-add_dependencies(uni_server gen_ws_messages gen_contract_hpp gen_ws_actions_hpp gen_email_copy_hpp)
+target_include_directories(uni_server PRIVATE include src)
 
 # --- Linking ---
 target_link_libraries(uni_server PRIVATE
@@ -364,7 +372,7 @@ if(UNI_BUILD_TESTS)
         src/transport/presence_registry.cpp
         src/webserver.cpp
     )
-    target_include_directories(uni_tests PRIVATE include src tools "${CMAKE_BINARY_DIR}/generated")
+    target_include_directories(uni_tests PRIVATE include src tools)
     target_link_libraries(uni_tests PRIVATE
         doctest::doctest
         Threads::Threads
@@ -381,7 +389,6 @@ if(UNI_BUILD_TESTS)
         jwt-cpp::jwt-cpp
         glaze::glaze
     )
-    add_dependencies(uni_tests gen_ws_messages gen_contract_hpp gen_ws_actions_hpp gen_email_copy_hpp)
 
     add_test(NAME unit COMMAND uni_tests)
 endif()
@@ -398,7 +405,7 @@ add_executable(uni_bench tests/perf/bench_main.cpp tests/perf/bench_db.cpp tests
   src/workshop/bundle.cpp src/workshop/object_store.cpp
   src/workshop/workshop_store.cpp
   src/database.cpp src/common/db_worker.cpp)
-target_include_directories(uni_bench PRIVATE include src "${CMAKE_BINARY_DIR}/generated" tests/perf)
+target_include_directories(uni_bench PRIVATE include src tests/perf)
 target_link_libraries(uni_bench PRIVATE
     SQLite::SQLite3 nlohmann_json::nlohmann_json glaze::glaze
     uni_expr uni_cardschema
@@ -408,7 +415,6 @@ target_link_libraries(uni_bench PRIVATE
     OpenSSL::SSL OpenSSL::Crypto
     ZLIB::ZLIB
     Threads::Threads)
-add_dependencies(uni_bench gen_ws_messages gen_contract_hpp gen_ws_actions_hpp gen_email_copy_hpp)
 
 # --- Memory/latency soak (uni_soak) ---
 # N headless bot lobbies through the real engine, view projector and wire dump.
@@ -421,7 +427,7 @@ add_executable(uni_soak EXCLUDE_FROM_ALL tests/perf/soak_main.cpp ${SOAK_MATCH_S
   src/workshop/bundle.cpp src/workshop/object_store.cpp
   src/workshop/workshop_store.cpp
   src/database.cpp src/common/db_worker.cpp)
-target_include_directories(uni_soak PRIVATE include src "${CMAKE_BINARY_DIR}/generated" tests/perf)
+target_include_directories(uni_soak PRIVATE include src tests/perf)
 target_link_libraries(uni_soak PRIVATE
     uni_expr
     uni_cardschema
@@ -434,6 +440,5 @@ target_link_libraries(uni_soak PRIVATE
     OpenSSL::SSL OpenSSL::Crypto
     ZLIB::ZLIB
     Threads::Threads)
-add_dependencies(uni_soak gen_ws_messages gen_contract_hpp gen_ws_actions_hpp gen_email_copy_hpp)
 
 message(STATUS "Configuration complete for system: ${CMAKE_SYSTEM_NAME}")
