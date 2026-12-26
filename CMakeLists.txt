@@ -138,9 +138,7 @@ find_package(nlohmann_json REQUIRED)
 find_package(CURL REQUIRED)
 find_package(glaze REQUIRED)
 
-# --- Main Executable ---
-file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "src/*.cpp")
-list(FILTER SOURCES EXCLUDE REGEX "src/match/(expr|cardschema)/")
+# --- Engine expression and schema libraries ---
 file(GLOB UNI_EXPR_SOURCES CONFIGURE_DEPENDS "src/match/expr/*.cpp")
 add_library(uni_expr STATIC ${UNI_EXPR_SOURCES})
 target_include_directories(uni_expr PUBLIC include)
@@ -201,6 +199,32 @@ target_link_libraries(uni_match PUBLIC
     ZLIB::ZLIB
 )
 
+# --- App library ---
+# Controllers, services, transport and the remaining server code.
+file(GLOB_RECURSE UNI_APP_SOURCES CONFIGURE_DEPENDS "src/*.cpp")
+list(FILTER UNI_APP_SOURCES EXCLUDE REGEX "src/match/")
+list(FILTER UNI_APP_SOURCES EXCLUDE REGEX "src/main\\.cpp$")
+list(FILTER UNI_APP_SOURCES EXCLUDE REGEX "src/common/email_sender\\.cpp$")
+list(FILTER UNI_APP_SOURCES EXCLUDE REGEX "src/common/(crypto_hash|db_worker|tick_metrics)\\.cpp$")
+list(FILTER UNI_APP_SOURCES EXCLUDE REGEX "src/database\\.cpp$")
+list(FILTER UNI_APP_SOURCES EXCLUDE REGEX "src/workshop/(bundle|object_store|workshop_store)\\.cpp$")
+add_library(uni_app STATIC ${UNI_APP_SOURCES})
+target_include_directories(uni_app PUBLIC include PRIVATE src)
+target_link_libraries(uni_app PUBLIC
+    uni_match
+    Threads::Threads
+    OpenSSL::SSL
+    OpenSSL::Crypto
+    ZLIB::ZLIB
+    libuv::uv_a
+    uwebsockets::uwebsockets
+    usockets::usockets
+    SQLite::SQLite3
+    jwt-cpp::jwt-cpp
+    nlohmann_json::nlohmann_json
+    glaze::glaze
+)
+
 # --- Mod tooling ---
 add_executable(uni_mods
     tools/uni_mods/main.cpp
@@ -214,33 +238,19 @@ add_executable(uni_mods
 target_include_directories(uni_mods PRIVATE tools)
 target_link_libraries(uni_mods PRIVATE uni_modload uni_expr uni_cardschema nlohmann_json::nlohmann_json)
 
-add_executable(uni_server ${SOURCES})
+# --- Main Executable ---
+add_executable(uni_server src/main.cpp src/common/email_sender.cpp)
 
 # --- Fix for Winsock conflicts on Windows ---
 if(WIN32)
     target_compile_definitions(uni_server PRIVATE WIN32_LEAN_AND_MEAN)
 endif()
 
-target_compile_definitions(uni_server PRIVATE UNI_ENABLE_SSL=$<BOOL:${UNI_ENABLE_SSL}> UNI_HAS_LIBCURL=1)
+target_compile_definitions(uni_server PRIVATE UNI_HAS_LIBCURL=1)
 
 target_include_directories(uni_server PRIVATE include src)
 
-# --- Linking ---
-target_link_libraries(uni_server PRIVATE
-    Threads::Threads
-    OpenSSL::SSL
-    OpenSSL::Crypto
-    ZLIB::ZLIB
-    libuv::uv_a
-    uwebsockets::uwebsockets
-    SQLite::SQLite3
-    jwt-cpp::jwt-cpp
-    nlohmann_json::nlohmann_json
-    uni_expr
-    uni_cardschema
-    CURL::libcurl
-    glaze::glaze
-)
+target_link_libraries(uni_server PRIVATE uni_app CURL::libcurl)
 
 # --- Copy the runtime assets next to the executable ---
 # The server resolves the certificates, .env file and public/ folder starting from
