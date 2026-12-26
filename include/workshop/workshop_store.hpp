@@ -97,6 +97,7 @@ inline constexpr int kSystemActor = 0;
  */
 inline constexpr const char* kRecentPlayersSql =
     "SELECT mod_id, COUNT(*) AS gained FROM workshop_entitlements "
+    "INDEXED BY idx_workshop_entitlements_granted "
     "WHERE granted_s >= ? GROUP BY mod_id;";
 
 /** @brief Longest audit reason the store accepts, in bytes. */
