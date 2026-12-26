@@ -226,17 +226,14 @@ target_link_libraries(uni_app PUBLIC
 )
 
 # --- Mod tooling ---
-add_executable(uni_mods
-    tools/uni_mods/main.cpp
-    tools/uni_mods/content.cpp
-    tools/uni_mods/verify_mods.cpp
-    tools/uni_mods/explain.cpp
-    tools/uni_mods/pack.cpp
-    tools/uni_mods/schema_export.cpp
-    tools/uni_mods/schema_documents.cpp
-    src/workshop/bundle.cpp)
-target_include_directories(uni_mods PRIVATE tools)
-target_link_libraries(uni_mods PRIVATE uni_modload uni_expr uni_cardschema nlohmann_json::nlohmann_json)
+file(GLOB UNI_MODS_CORE_SOURCES CONFIGURE_DEPENDS "tools/uni_mods/*.cpp")
+list(FILTER UNI_MODS_CORE_SOURCES EXCLUDE REGEX "tools/uni_mods/main\\.cpp$")
+add_library(uni_mods_core STATIC ${UNI_MODS_CORE_SOURCES})
+target_include_directories(uni_mods_core PUBLIC tools PRIVATE src)
+target_link_libraries(uni_mods_core PUBLIC uni_modload)
+
+add_executable(uni_mods tools/uni_mods/main.cpp)
+target_link_libraries(uni_mods PRIVATE uni_mods_core)
 
 # --- Main Executable ---
 add_executable(uni_server src/main.cpp src/common/email_sender.cpp)
@@ -312,132 +309,13 @@ if(UNI_BUILD_TESTS)
     file(GLOB_RECURSE TEST_SOURCES CONFIGURE_DEPENDS "tests/unit/*.cpp")
     add_executable(uni_tests
         ${TEST_SOURCES}
-        src/avatar/catalogue.cpp
-        src/avatar/rules.cpp
-        src/content/content_validate.cpp
-        src/content/content_store.cpp
-        src/content/content_boot.cpp
-        src/decks/deck_store.cpp
-        src/decks/deck_service.cpp
-        src/workshop/bundle.cpp
-        src/workshop/art.cpp
-        src/workshop/identity.cpp
-        src/workshop/moderation.cpp
-        src/workshop/object_store.cpp
-        src/workshop/workshop_store.cpp
-        src/avatar/loadout.cpp
-        src/avatar/loadout_repository.cpp
-        src/economy/economy_service.cpp
-        src/economy/payout.cpp
-        src/economy/blanks_registry.cpp
-        src/common/rate_limiter.cpp
-        src/common/login_throttle.cpp
-        src/common/lobby.cpp
-        src/common/mod_access.cpp
-        tools/uni_mods/content.cpp
-        tools/uni_mods/verify_mods.cpp
-        tools/uni_mods/explain.cpp
-        tools/uni_mods/pack.cpp
-        tools/uni_mods/schema_export.cpp
-        tools/uni_mods/schema_documents.cpp
-        src/match/ecs/entity_store.cpp
-        src/match/ecs/component_catalog.cpp
-        src/match/ecs/event_bus.cpp
-        src/match/ecs/mod_event_budget.cpp
-        src/match/engine/match_assembler.cpp
-        src/match/engine/match_instance.cpp
-        src/match/engine/play_evaluator.cpp
-        src/match/engine/mutation_compiler.cpp
-        src/match/engine/rule_context.cpp
-        src/match/engine/window_options.cpp
-        src/match/view/event_projector.cpp
-        src/match/view/event_sink.cpp
-        src/match/view/event_tail.cpp
-        src/match/view/streak_view.cpp
-        src/match/streak/derived_engine.cpp
-        src/match/streak/matcher.cpp
-        src/match/streak/streak_engine.cpp
-        src/match/view/defs_builder.cpp
-        src/match/view/view_builder.cpp
-        src/match/view/view_util.cpp
-        src/match/server/match_session.cpp
-        src/match/server/ready_barrier.cpp
-        src/match/server/bot_policy.cpp
-        src/match/server/stats_gate.cpp
-        src/match/resolver.cpp
-        src/match/rng.cpp
-        src/match/scheduler.cpp
-        src/match/status.cpp
-        src/match/status_tokens.cpp
-        src/match/status_system.cpp
-        src/match/content_wiring.cpp
-        src/match/timers.cpp
-        src/match/ops/default_ops.cpp
-        src/match/ops/op_helpers.cpp
-        src/match/ops/card_pile_ops.cpp
-        src/match/ops/condition_ops.cpp
-        src/match/ops/condition_eval.cpp
-        src/match/ops/turn_flow_ops.cpp
-        src/match/ops/status_ops.cpp
-        src/match/ops/prompt_ops.cpp
-        src/match/ops/random_ops.cpp
-        src/match/ops/visibility_ops.cpp
-        src/match/ops/restriction_ops.cpp
-        src/match/ops/win_ops.cpp
-        src/match/ops/meta_ops.cpp
-        src/controllers/lobby_controller.cpp
-        src/controllers/deck_controller.cpp
-        src/controllers/match_controller.cpp
-        src/controllers/auth_controller.cpp
-        src/controllers/password_reset_controller.cpp
-        src/controllers/stats_controller.cpp
-        src/controllers/avatar_controller.cpp
-        src/controllers/economy_controller.cpp
-        src/controllers/content_controller.cpp
-        src/controllers/workshop_controller.cpp
-        src/controllers/friend_controller.cpp
-        src/controllers/chat_controller.cpp
-        src/controllers/user_controller.cpp
-        src/services/auth_service.cpp
-        src/services/verification_service.cpp
-        src/services/password_reset_service.cpp
-        src/services/account_reaper.cpp
-        src/services/user_service.cpp
         src/common/email_sender.cpp
-        src/common/email_queue.cpp
-        src/common/db_worker.cpp
-        src/common/email_templates.cpp
-        src/common/email_send_log.cpp
-        src/common/crypto_pool.cpp
-        src/services/stats_service.cpp
-        src/services/friend_service.cpp
-        src/services/chat_service.cpp
-        src/action_router.cpp
-        src/http_router.cpp
-        src/common/http_utils.cpp
-        src/database.cpp
-        src/common/tick_metrics.cpp
-        src/transport/uws_broadcaster.cpp
-        src/transport/uws_timer_service.cpp
-        src/transport/presence_registry.cpp
-        src/webserver.cpp
     )
     target_include_directories(uni_tests PRIVATE include src tools)
     target_link_libraries(uni_tests PRIVATE
         doctest::doctest
-        Threads::Threads
-        nlohmann_json::nlohmann_json
-        uni_expr
-        uni_cardschema
-        uni_modload
-        uwebsockets::uwebsockets
-        usockets::usockets
-        libuv::uv_a
-        OpenSSL::SSL OpenSSL::Crypto
-        SQLite::SQLite3
-        ZLIB::ZLIB
-        jwt-cpp::jwt-cpp
-        glaze::glaze
+        uni_app
+        uni_mods_core
     )
 
     add_test(NAME unit COMMAND uni_tests)
