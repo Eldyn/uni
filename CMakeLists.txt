@@ -151,15 +151,35 @@ add_library(uni_cardschema STATIC ${UNI_CARDSCHEMA_SOURCES})
 target_include_directories(uni_cardschema PRIVATE include src)
 target_link_libraries(uni_cardschema PUBLIC uni_expr nlohmann_json::nlohmann_json)
 
+# --- Base library ---
+# Persistence, hashing and the storage layer shared by the loader, the match
+# engine and the app.
+add_library(uni_base STATIC
+    src/common/crypto_hash.cpp
+    src/common/db_worker.cpp
+    src/common/tick_metrics.cpp
+    src/database.cpp
+    src/workshop/bundle.cpp
+    src/workshop/object_store.cpp
+    src/workshop/workshop_store.cpp
+)
+target_include_directories(uni_base PUBLIC include PRIVATE src)
+target_link_libraries(uni_base PUBLIC
+    uni_generated
+    Threads::Threads
+    OpenSSL::Crypto
+    SQLite::SQLite3
+    nlohmann_json::nlohmann_json
+)
+
 # --- Shared content library ---
 # The one loader the server and the mod tool run: mod_loader + semantic
 # validator and their modload helpers. `uni_tests` and `uni_mods` link this
 # target so `uni_mods verify` cannot drift from the server's scan.
 file(GLOB UNI_MODLOAD_SOURCES CONFIGURE_DEPENDS "src/match/modload/*.cpp")
-add_library(uni_modload STATIC ${UNI_MODLOAD_SOURCES} src/common/crypto_hash.cpp
-    src/match/status_tokens.cpp)
+add_library(uni_modload STATIC ${UNI_MODLOAD_SOURCES} src/match/status_tokens.cpp)
 target_include_directories(uni_modload PUBLIC include PRIVATE src)
-target_link_libraries(uni_modload PUBLIC uni_expr uni_cardschema nlohmann_json::nlohmann_json OpenSSL::Crypto)
+target_link_libraries(uni_modload PUBLIC uni_base uni_cardschema nlohmann_json::nlohmann_json)
 
 # --- Mod tooling ---
 add_executable(uni_mods
