@@ -1465,10 +1465,10 @@ TEST_CASE("workshop: browse pages with a stable order and reports total") {
     const TestUser owner = RegisterUser("pageowner");
     const TestUser viewer = RegisterUser("pageviewer");
     // INFO: five public published rows, ids a..e, named so `name` order is a..e.
-    const std::vector<std::string> names = {"A", "B", "C", "D", "E"};
-    for (const std::string& name : names) {
-        const std::string id = "author:page" + name;
-        REQUIRE(Upload(owner, BundleBodyWithArt(id, "1.0.0", "Page " + name, {}, {"cards"}), id)
+    const std::vector<std::string> letters = {"a", "b", "c", "d", "e"};
+    for (const std::string& letter : letters) {
+        const std::string id = "author:page" + letter;
+        REQUIRE(Upload(owner, BundleBodyWithArt(id, "1.0.0", "Page " + letter, {}, {"cards"}), id)
                     .status == 201);
         REQUIRE(SmallPost(owner, "/workshop/mods/" + id + "/visibility",
                           json{{"visibility", "public"}}.dump()).status == 200);
@@ -1490,18 +1490,18 @@ TEST_CASE("workshop: browse pages with a stable order and reports total") {
     using Ids = std::vector<std::string>;
 
     const json first = get("?scope=browse&sort=name&page=1&page_size=2");
-    CHECK(ids(first) == Ids{"author:pageA", "author:pageB"});
+    CHECK(ids(first) == Ids{"author:pagea", "author:pageb"});
     CHECK(first["total"] == 5);
     CHECK(first["page"] == 1);
     CHECK(first["page_size"] == 2);
     CHECK(ids(get("?scope=browse&sort=name&page=2&page_size=2")) ==
-          Ids{"author:pageC", "author:pageD"});
-    CHECK(ids(get("?scope=browse&sort=name&page=3&page_size=2")) == Ids{"author:pageE"});
+          Ids{"author:pagec", "author:paged"});
+    CHECK(ids(get("?scope=browse&sort=name&page=3&page_size=2")) == Ids{"author:pagee"});
 
     // INFO: a page past the end answers with the last page and says which.
     const json past = get("?scope=browse&sort=name&page=99&page_size=2");
     CHECK(past["page"] == 3);
-    CHECK(ids(past) == Ids{"author:pageE"});
+    CHECK(ids(past) == Ids{"author:pagee"});
 
     // INFO: the filters keep working under paging: total is the matched count.
     const json tagged = get("?scope=browse&tag=cards&sort=name&page_size=2");
@@ -1581,9 +1581,9 @@ TEST_CASE("workshop: browse paging keeps one order when timestamps tie") {
     (void)Database::Get().Exec("DELETE FROM workshop_mods;");
     const TestUser owner = RegisterUser("tieowner");
     const TestUser viewer = RegisterUser("tieviewer");
-    for (const std::string& name : {"A", "B", "C", "D"}) {
-        const std::string id = "author:tie" + name;
-        REQUIRE(Upload(owner, BundleBodyWithArt(id, "1.0.0", "Tie " + name, {}, {}), id)
+    for (const std::string& letter : {"a", "b", "c", "d"}) {
+        const std::string id = "author:tie" + letter;
+        REQUIRE(Upload(owner, BundleBodyWithArt(id, "1.0.0", "Tie " + letter, {}, {}), id)
                     .status == 201);
         REQUIRE(SmallPost(owner, "/workshop/mods/" + id + "/visibility",
                           json{{"visibility", "public"}}.dump()).status == 200);
@@ -1604,9 +1604,9 @@ TEST_CASE("workshop: browse paging keeps one order when timestamps tie") {
     };
     using Ids = std::vector<std::string>;
     CHECK(ids("?scope=browse&sort=updated&page=1&page_size=2") ==
-          Ids{"author:tieA", "author:tieB"});
+          Ids{"author:tiea", "author:tieb"});
     CHECK(ids("?scope=browse&sort=updated&page=2&page_size=2") ==
-          Ids{"author:tieC", "author:tieD"});
+          Ids{"author:tiec", "author:tied"});
 }
 
 TEST_CASE("workshop: an empty list still reports a page size") {
