@@ -18,11 +18,14 @@ checkout.
 UNI_HANDOFF=<file> picks another handoff.
 UNI_SWARM=<dir> keeps state.json in another directory.
 """
+import contextlib
+import fcntl
 import glob
 import json
 import os
 import subprocess
 import sys
+import tempfile
 import datetime
 
 SECTIONS = ["done", "running", "in_review", "ready", "blocked", "review_debt"]
@@ -80,10 +83,22 @@ def load_or_create(path: str) -> dict:
 
 
 def save(path: str, state: dict) -> None:
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=directory, delete=False) as handle:
         json.dump(state, handle, indent=2, ensure_ascii=False)
         handle.write("\n")
+    os.replace(handle.name, path)
+
+
+@contextlib.contextmanager
+def locked(path: str):
+    """Keeps another process out between a load and the matching save."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(f"{path}.lock", "w", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
 
 
 def render(state: dict) -> str:
@@ -123,7 +138,7 @@ def insert_block(handoff: str, text: str) -> None:
 
 def agent_processes() -> list:
     lines = []
-    for pattern in ("opencode run -m", "claude -p"):
+    for pattern in ("opencode run", "claude -p"):
         try:
             out = subprocess.check_output(
                 ["pgrep", "-af", pattern], text=True)
@@ -173,6 +188,11 @@ def main(argv: list) -> int:
             print(queue(state))
         return 0
 
+    with locked(state_path):
+        return update(command, argv, state_path, handoff)
+
+
+def update(command: str, argv: list, state_path: str, handoff: str) -> int:
     if command == "write":
         if not os.path.isfile(handoff):
             raise SystemExit(f"no handoff file: {handoff or 'none found'}")

@@ -81,11 +81,48 @@ case_missing_handoff_fails() {
     [ "$(cat "$swarm/state.json")" = "$before" ] || return 1
 }
 
+case_parallel_adds_keep_every_item() {
+    local swarm="$work/swarm-parallel" index
+    for index in $(seq 40); do
+        UNI_SWARM="$swarm" UNI_HANDOFF="$work/handoff.md" \
+            "$script" add running "worker-$index" 2>/dev/null &
+    done
+    wait
+    [ "$(grep -c '"worker-' "$swarm/state.json")" -eq 40 ]
+}
+
+case_save_replaces_the_file() {
+    local swarm="$work/swarm-atomic" before
+    UNI_SWARM="$swarm" UNI_HANDOFF="$work/handoff.md" \
+        "$script" add running "first" || return 1
+    before="$(stat -c %i "$swarm/state.json")"
+    ln "$swarm/state.json" "$swarm/previous.json" || return 1
+    UNI_SWARM="$swarm" UNI_HANDOFF="$work/handoff.md" \
+        "$script" add running "second" || return 1
+    [ "$(stat -c %i "$swarm/state.json")" != "$before" ] || return 1
+    ! grep -qF second "$swarm/previous.json"
+}
+
+case_queue_counts_launched_opencode_agents() {
+    local swarm="$work/swarm-count" bin="$work/bin" out
+    mkdir -p "$bin"
+    cat > "$bin/pgrep" <<'FAKE'
+#!/usr/bin/env bash
+grep -e "$2" <<<"4242 opencode run --auto -m provider/model prompt"
+FAKE
+    chmod +x "$bin/pgrep"
+    out="$(PATH="$bin:$PATH" UNI_SWARM="$swarm" "$script" queue)" || return 1
+    grep -qF -- "agent processes: 1" <<<"$out"
+}
+
 for case_name in \
         add_then_queue_shows_item \
         write_twice_keeps_one_block \
         unknown_section_fails \
-        missing_handoff_fails; do
+        missing_handoff_fails \
+        parallel_adds_keep_every_item \
+        save_replaces_the_file \
+        queue_counts_launched_opencode_agents; do
     if "case_$case_name"; then
         pass "$case_name"
     else
