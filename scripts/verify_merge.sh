@@ -39,6 +39,7 @@ git_dir="$(git rev-parse --git-dir)"
 marker="$git_dir/uni-verify-running"
 merge_started=0
 cleanup() {
+    trap '' INT TERM HUP
     rm -f "$marker"
     if [ "$merge_started" -eq 1 ] && [ -f "$git_dir/MERGE_HEAD" ]; then
         git merge --abort
