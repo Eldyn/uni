@@ -7,8 +7,10 @@ failures=0
 
 run_case() {
     local name="$1" mode="$2" target="$3" cmd="$4" want="$5" needle="$6"
+    local build_cmd="${7:-}"
     local output status
-    output="$(UNI_RED_CMD="$cmd" scripts/red.sh "$mode" "$target" 2>&1)"
+    output="$(UNI_RED_CMD="$cmd" UNI_RED_BUILD_CMD="$build_cmd" \
+        scripts/red.sh "$mode" "$target" 2>&1)"
     status=$?
     if [ "$status" = "$want" ] && printf '%s' "$output" | grep -qF -- "$needle"; then
         echo "ok   $name"
@@ -40,8 +42,18 @@ run_case frontend_no_test_matched frontend "src/lib/absent.test.ts" \
     1 "NOT A RED: no test matched"
 
 run_case build_error backend "workshop*" \
-    "printf 'src/a.cpp:1:1: error: expected ;\n'; exit 2" \
-    1 "NOT A RED: build error"
+    "true" 1 "NOT A RED: build error" \
+    "printf 'src/a.cpp:1:1: error: expected ;\n'; exit 2"
+
+run_case build_lock_timeout backend "workshop*" \
+    "true" 1 "NOT A RED: lock timeout" "exit 75"
+
+run_case run_lock_timeout backend "workshop*" \
+    "exit 75" 1 "NOT A RED: lock timeout"
+
+run_case error_text_in_test_output backend "workshop*" \
+    "printf 'log: error: expected rejection\nCMake Error text\nTEST CASE:  case\na.cpp:1: ERROR: CHECK( 1 == 2 ) is NOT correct!\n[doctest] test cases: 10 | 9 passed | 1 failed\n'; exit 1" \
+    0 "RED OK: assertion-level failure"
 
 run_case syntax_error frontend "src/lib/example.test.ts" \
     "printf ' FAIL  src/lib/example.test.ts\nSyntaxError: Unexpected token\n'; exit 1" \

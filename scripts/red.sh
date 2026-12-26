@@ -25,44 +25,58 @@ esac
 log="$(mktemp "${TMPDIR:-/tmp}/red.XXXXXX.log")"
 trap 'rm -f "$log"' EXIT
 
-if [ -n "${UNI_RED_CMD:-}" ]; then
-    # INFO: replaces the whole test run, including the backend build
-    bash -c "$UNI_RED_CMD" >"$log" 2>&1
-    code=$?
-else
-    case "$mode" in
-        backend)
-            if ! scripts/heavy.sh --nice 10 -- \
-                    cmake --build --preset release --target uni_tests -- \
-                    -j"${UNI_BUILD_JOBS:-4}" >"$log" 2>&1; then
-                echo "NOT A RED: build error"
-                grep -E 'error:|FAILED:|fatal error:' "$log" | head -5 || true
-                exit 1
-            fi
-            scripts/heavy.sh -- ./build/Release/uni_tests "-tc=$target" >"$log" 2>&1
-            code=$?
-            ;;
-        frontend)
-            (
-                cd frontend
-                npm test -- "$target"
-            ) >"$log" 2>&1
-            code=$?
-            ;;
-    esac
+lock_timeout_code=75
+
+not_a_red() {
+    echo "NOT A RED: $1"
+    exit 1
+}
+
+build_backend() {
+    # INFO: UNI_RED_CMD stands in for the test run, so it skips the real build
+    if [ -n "${UNI_RED_BUILD_CMD:-}" ]; then
+        bash -c "$UNI_RED_BUILD_CMD"
+    elif [ -z "${UNI_RED_CMD:-}" ]; then
+        scripts/heavy.sh --nice 10 -- \
+            cmake --build --preset release --target uni_tests -- \
+            -j"${UNI_BUILD_JOBS:-4}"
+    fi
+}
+
+run_tests() {
+    if [ -n "${UNI_RED_CMD:-}" ]; then
+        bash -c "$UNI_RED_CMD"
+    elif [ "$mode" = "backend" ]; then
+        scripts/heavy.sh -- ./build/Release/uni_tests "-tc=$target"
+    else
+        (
+            cd frontend
+            npm test -- "$target"
+        )
+    fi
+}
+
+code=0
+if [ "$mode" = "backend" ]; then
+    build_backend >"$log" 2>&1
+    build_code=$?
+    [ "$build_code" -ne "$lock_timeout_code" ] || not_a_red "lock timeout"
+    if [ "$build_code" -ne 0 ]; then
+        echo "NOT A RED: build error"
+        grep -E 'error:|FAILED:|fatal error:' "$log" | head -5 || true
+        exit 1
+    fi
 fi
+run_tests >"$log" 2>&1 || code=$?
 
 if [ "$mode" = "backend" ]; then
-    if grep -qE 'test cases:[[:space:]]*0([^0-9]|$)|0 test cases' "$log"; then
+    [ "$code" -ne "$lock_timeout_code" ] || not_a_red "lock timeout"
+    if grep -qE '^\[doctest\] test cases:[[:space:]]*0([^0-9]|$)' "$log"; then
         echo "NOT A RED: no test matched"
         exit 1
     fi
     if [ "$code" -eq 0 ]; then
         echo "NOT A RED: tests passed (exit 0)"
-        exit 1
-    fi
-    if grep -qE 'CMake Error|fatal error:|undefined reference|No rule to make target|(^|: ?)error:' "$log"; then
-        echo "NOT A RED: build error"
         exit 1
     fi
     if grep -qE '^TEST CASE: ' "$log" \
@@ -78,10 +92,6 @@ else
     fi
     if [ "$code" -eq 0 ]; then
         echo "NOT A RED: tests passed (exit 0)"
-        exit 1
-    fi
-    if grep -qE 'Build failed|Rollup failed' "$log"; then
-        echo "NOT A RED: build error"
         exit 1
     fi
     if grep -qE 'Failed to resolve import|Failed to load url|Failed to parse source|Transform failed|Cannot find module|ERR_MODULE_NOT_FOUND|^[[:space:]]*SyntaxError|error TS[0-9]+' "$log"; then
