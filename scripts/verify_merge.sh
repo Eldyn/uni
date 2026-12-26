@@ -11,7 +11,8 @@
 # green. One run at a time: a lock stops two full builds from starting
 # together.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+cd "$script_dir/.."
 
 integration="${1:-release/v0.7}"
 jobs="${UNI_BUILD_JOBS:-4}"
@@ -28,10 +29,16 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     exit 2
 fi
 
-exec 9>"${UNI_BUILD_LOCK:-${XDG_RUNTIME_DIR:-/tmp}/uni-build.lock}"
-if ! flock -n 9; then
-    echo "another full build holds the lock; waiting" >&2
-    flock -w 7200 9 || { echo "lock wait timed out" >&2; exit 2; }
+lock="${UNI_BUILD_LOCK:-${XDG_RUNTIME_DIR:-/tmp}/uni-build.lock}"
+if [ "${UNI_HEAVY_HELD:-}" != "$lock" ]; then
+    status=0
+    "$script_dir/heavy.sh" --timeout 7200 -- \
+        "$script_dir/$(basename "$0")" "$@" || status=$?
+    if [ "$status" -eq 75 ]; then
+        echo "lock wait timed out" >&2
+        exit 2
+    fi
+    exit "$status"
 fi
 
 git_dir="$(git rev-parse --git-dir)"
