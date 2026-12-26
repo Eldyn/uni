@@ -32,8 +32,8 @@ include(FetchContent)
 FetchContent_Declare(
     asyncapi_gencpp
     GIT_REPOSITORY https://github.com/hatchbed/asyncapi_gencpp.git
-    GIT_TAG        main
-    GIT_SHALLOW    TRUE
+    GIT_TAG        fe77883cdc9a648ff95bb08a47c9decced393452
+    GIT_SHALLOW    FALSE
 )
 # Populate only (no add_subdirectory), the package is ROS-specific and only
 # the Python generator script is needed here. MakeAvailable would call
