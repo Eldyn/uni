@@ -23,7 +23,8 @@ case "$mode" in
 esac
 
 log="$(mktemp "${TMPDIR:-/tmp}/red.XXXXXX.log")"
-trap 'rm -f "$log"' EXIT
+report="$(mktemp "${TMPDIR:-/tmp}/red.XXXXXX.json")"
+trap 'rm -f "$log" "$report"' EXIT
 
 lock_timeout_code=75
 
@@ -45,15 +46,55 @@ build_backend() {
 
 run_tests() {
     if [ -n "${UNI_RED_CMD:-}" ]; then
-        bash -c "$UNI_RED_CMD"
+        UNI_RED_JSON="$report" bash -c "$UNI_RED_CMD"
     elif [ "$mode" = "backend" ]; then
         scripts/heavy.sh -- ./build/Release/uni_tests "-tc=$target"
     else
         (
             cd frontend
-            npm test -- "$target"
+            npm test -- "$target" --reporter=default --reporter=json \
+                --outputFile.json="$report"
         )
     fi
+}
+
+# Prints the verdict of a vitest JSON report, then the first telling messages.
+read_report() {
+    python3 - "$report" <<'PY'
+import json
+import re
+import sys
+
+ASSERTION = re.compile(
+    r"^(AssertionError|TestingLibraryElementError)\b|^Error: expect\(")
+BROKEN = re.compile(r"^(TypeError|ReferenceError|SyntaxError)\b")
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        suites = json.load(handle)["testResults"]
+except (OSError, ValueError, KeyError):
+    print("missing")
+    sys.exit()
+
+failed = []
+unloaded = False
+for suite in suites:
+    tests = [test for test in suite.get("assertionResults", [])
+             if test.get("status") == "failed"]
+    unloaded = unloaded or (suite.get("status") == "failed" and not tests)
+    for test in tests:
+        messages = test.get("failureMessages") or [""]
+        plain = re.sub(r"\x1b\[[0-9;]*m", "", messages[0])
+        failed.append((plain.splitlines() or [""])[0])
+
+if unloaded or any(BROKEN.match(line) for line in failed):
+    print("broken")
+elif failed and all(ASSERTION.match(line) for line in failed):
+    print("assertion")
+else:
+    print("other")
+print("\n".join(failed[:3]))
+PY
 }
 
 code=0
@@ -79,10 +120,15 @@ if [ "$mode" = "backend" ]; then
         echo "NOT A RED: tests passed (exit 0)"
         exit 1
     fi
-    if grep -qE '^TEST CASE: ' "$log" \
-            && grep -qE '(^|: )(FATAL )?ERROR: (CHECK|REQUIRE)' "$log"; then
+    if grep -qE 'test case CRASHED|ERROR: .*THREW exception' "$log"; then
+        echo "NOT A RED: crashed or threw an exception"
+        grep -m3 -E 'CRASHED|THREW exception' "$log" | sed 's/^/  /'
+        exit 1
+    fi
+    assertion='(^|: )(FATAL )?ERROR: (CHECK|REQUIRE).*is NOT correct'
+    if grep -qE '^TEST CASE: ' "$log" && grep -qE "$assertion" "$log"; then
         echo "RED OK: assertion-level failure"
-        grep -m3 -E '^TEST CASE: |(^|: )(FATAL )?ERROR: (CHECK|REQUIRE)' "$log" || true
+        grep -m3 -E "^TEST CASE: |$assertion" "$log" || true
         exit 0
     fi
 else
@@ -94,19 +140,21 @@ else
         echo "NOT A RED: tests passed (exit 0)"
         exit 1
     fi
-    if grep -qE 'Failed to resolve import|Failed to load url|Failed to parse source|Transform failed|Cannot find module|ERR_MODULE_NOT_FOUND|^[[:space:]]*SyntaxError|error TS[0-9]+' "$log"; then
-        echo "NOT A RED: import, syntax or type error"
-        exit 1
-    fi
-    if grep -qE 'AssertionError|TestingLibraryElementError' "$log"; then
-        echo "RED OK: assertion-level failure"
-        grep -m3 -E 'AssertionError|TestingLibraryElementError' "$log" || true
-        exit 0
-    fi
-    if grep -qE '^[[:space:]]*(TypeError|ReferenceError):' "$log"; then
-        echo "NOT A RED: import, syntax or type error"
-        exit 1
-    fi
+    mapfile -t verdict < <(read_report)
+    broken="import, syntax or type error"
+    case "${verdict[0]}" in
+        assertion)
+            echo "RED OK: assertion-level failure"
+            printf '%s\n' "${verdict[@]:1}"
+            exit 0
+            ;;
+        broken) not_a_red "$broken" ;;
+        missing)
+            if grep -qE 'Failed to resolve import|Failed to load url|Failed to parse source|Transform failed|Cannot find module|ERR_MODULE_NOT_FOUND|^[[:space:]]*(SyntaxError|TypeError|ReferenceError)|error TS[0-9]+' "$log"; then
+                not_a_red "$broken"
+            fi
+            ;;
+    esac
 fi
 
 echo "NOT A RED: crashed without an assertion"
