@@ -22,6 +22,11 @@ if(UNI_PROD_BUILD)
     add_compile_definitions(UNI_PROD_BUILD)
 endif()
 
+# --- Fix for Winsock conflicts on Windows ---
+if(WIN32)
+    add_compile_definitions(WIN32_LEAN_AND_MEAN)
+endif()
+
 include(cmake/UniCcache.cmake)
 
 # --- Contract code generation (hatchbed/asyncapi_gencpp) ---
@@ -239,11 +244,6 @@ target_link_libraries(uni_mods PRIVATE uni_mods_core)
 
 # --- Main Executable ---
 add_executable(uni_server src/main.cpp src/common/email_sender.cpp)
-
-# --- Fix for Winsock conflicts on Windows ---
-if(WIN32)
-    target_compile_definitions(uni_server PRIVATE WIN32_LEAN_AND_MEAN)
-endif()
 
 target_compile_definitions(uni_server PRIVATE UNI_HAS_LIBCURL=1)
 
