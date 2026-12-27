@@ -89,11 +89,11 @@ COPY mods/ ./mods/
 COPY avatar/catalogue/ ./avatar/catalogue/
 COPY contract/ ./contract/
 
-# Strip dev-only mods (mod.json "dev_only": true, e.g. the test/bombs mod) so
-# neither their content nor their assets reach the shipped image. The loader
-# also skips them at runtime under UNI_PROD_BUILD; stripping them here keeps the
-# bytes out of the image entirely.
-RUN grep -rlE '"dev_only"[[:space:]]*:[[:space:]]*true' /app/mods/*/mod.json 2>/dev/null \
+# Strip dev-only mods (mod.json "development_only": true, e.g. the test/bombs
+# mod) so neither their content nor their assets reach the shipped image. The
+# loader also skips them at runtime under UNI_PROD_BUILD; stripping them here
+# keeps the bytes out of the image entirely.
+RUN grep -rlE '"development_only"[[:space:]]*:[[:space:]]*true' /app/mods/*/mod.json 2>/dev/null \
     | xargs -r -n1 dirname | xargs -r rm -rf
 
 # =============================================================================
