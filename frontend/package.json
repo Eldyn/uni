@@ -15,7 +15,7 @@
 		"test:ui": "vitest --ui",
 		"validate:models": "node scripts/validate-models.mjs",
 		"validate:shaders": "node scripts/validate-shaders.mjs",
-		"lint": "prettier --check .",
+		"lint": "prettier --check --cache --cache-strategy content .",
 		"format": "prettier --write .",
 		"docs": "typedoc",
 		"pdf": "mkdir -p docs/build && cat docs/markdown/**/*.md > docs/build/_tsdoc.md && node docs/md2pdf-pixel.cjs docs/build/_tsdoc.md frontend-manual.pdf"
