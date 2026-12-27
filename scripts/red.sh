@@ -50,7 +50,8 @@ run_tests() {
     if [ -n "${UNI_RED_CMD:-}" ]; then
         UNI_RED_JSON="$report" bash -c "$UNI_RED_CMD"
     elif [ "$mode" = "backend" ]; then
-        scripts/heavy.sh -- ./build/Release/uni_tests "-tc=$target"
+        scripts/heavy.sh -- "./build/Release/${UNI_RED_TARGET:-uni_tests}" \
+            "-tc=$target"
     else
         (
             cd frontend
