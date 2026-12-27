@@ -1281,7 +1281,8 @@ TEST_CASE("engine window: an empty responder branch routes to next, not the defa
     REQUIRE(engine->WindowOpen());
 
     std::string responder;
-    for (const json& name : engine->ExportWindow()["responders"]) {
+    const json window = engine->ExportWindow();
+    for (const json& name : window.at("responders")) {
         const std::string candidate = name.get<std::string>();
         if (candidate != "player0") responder = candidate;
     }

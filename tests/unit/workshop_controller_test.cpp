@@ -501,7 +501,8 @@ bool QueueHas(const TestUser& operator_user, const std::string& mod_id) {
     const HttpReply queue =
         Curl("GET", "/workshop/moderation/queue", CookieHeader(operator_user));
     REQUIRE(queue.status == 200);
-    for (const json& item : json::parse(queue.body)["items"]) {
+    const json queue_body = json::parse(queue.body);
+    for (const json& item : queue_body.at("items")) {
         if (item["mod_id"] == mod_id) return true;
     }
     return false;
@@ -718,7 +719,8 @@ TEST_CASE("workshop: acquire grants the free entitlement once") {
     const HttpReply list = Curl("GET", "/workshop/mods", CookieHeader(player));
     REQUIRE(list.status == 200);
     json row;
-    for (const json& item : json::parse(list.body)["items"]) {
+    const json list_body = json::parse(list.body);
+    for (const json& item : list_body.at("items")) {
         if (item["mod_id"] == "author:free") row = item;
     }
     REQUIRE(row.is_object());
@@ -1555,7 +1557,8 @@ TEST_CASE("workshop: popular ranks by grants inside the range, players by all ti
         const HttpReply reply = Curl("GET", "/workshop/mods" + query, CookieHeader(viewer));
         REQUIRE(reply.status == 200);
         std::vector<std::string> out;
-        for (const json& item : json::parse(reply.body)["items"]) out.push_back(item["mod_id"]);
+        const json body = json::parse(reply.body);
+        for (const json& item : body.at("items")) out.push_back(item["mod_id"]);
         return out;
     };
     using Ids = std::vector<std::string>;
@@ -1599,7 +1602,8 @@ TEST_CASE("workshop: browse paging keeps one order when timestamps tie") {
         const HttpReply reply = Curl("GET", "/workshop/mods" + query, CookieHeader(viewer));
         REQUIRE(reply.status == 200);
         std::vector<std::string> out;
-        for (const json& item : json::parse(reply.body)["items"]) out.push_back(item["mod_id"]);
+        const json body = json::parse(reply.body);
+        for (const json& item : body.at("items")) out.push_back(item["mod_id"]);
         return out;
     };
     using Ids = std::vector<std::string>;
@@ -1964,7 +1968,8 @@ TEST_CASE("workshop moderation: reject needs a reason and only the owner sees it
     const HttpReply queue =
         Curl("GET", "/workshop/moderation/queue", CookieHeader(moderator));
     REQUIRE(queue.status == 200);
-    for (const json& item : json::parse(queue.body)["items"]) {
+    const json queue_body = json::parse(queue.body);
+    for (const json& item : queue_body.at("items")) {
         CHECK(item["mod_id"] != "author:reject");
     }
 }
