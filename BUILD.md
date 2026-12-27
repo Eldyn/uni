@@ -205,6 +205,23 @@ to bypass ccache. A first configure without ccache installed still works.
 
 ---
 
+### CI caches and image builds
+
+`test.yml` and `nightly.yml` cache the Conan packages (`~/.conan2/p`) under a
+key made from `conanfile.py`, `conan.lock` and `conan/`. The cache is saved right
+after the install, so a red test run keeps it. `test.yml` also keeps a ccache
+folder per ref; `nightly.yml` builds without it. Pull requests read the caches
+and never write them.
+
+`test.yml` runs the shell tests of the tooling scripts. Run them locally with
+`tests/scripts/run_all.sh`.
+
+The Docker backend stage copies only the inputs of `uni_server` and builds only
+that target, so a new top-level source folder needs its own `COPY` line in the
+`Dockerfile`. Of `frontend/messages/`, only the `email_*` keys reach that stage.
+`deploy.yml` keeps the image layers in `ghcr.io/eldyn/uni-buildcache`: pushes to
+`main` and `release/v0.7` write them, tag builds only read them.
+
 ## 5. Runtime configuration (environment variables)
 
 The backend reads all paths from the environment, with local-friendly defaults:

@@ -24,8 +24,11 @@ suffix, e.g. `0.2.0-rc.1` or `0.2.0-beta.2`.
 4. **Commit.** `git commit -m "release: 0.2.0"` (subject only).
 5. **Tag.** `git tag -a v0.2.0 -m "v0.2.0"`, note the leading `v` on the tag,
    matching the existing convention; the `VERSION` file itself has no `v`.
-6. **Push.** `git push && git push --tags`.
-7. **Write the GitHub Release.** Create a release from the tag, pasting the
+6. **Push the branch.** `git push`.
+7. **Wait for green checks.** The `test` and `deploy` workflows must both pass on
+   the SHA of the release commit.
+8. **Push the tag.** `git push origin v0.2.0`, only the new tag.
+9. **Write the GitHub Release.** Create a release from the tag, pasting the
    matching `CHANGELOG.md` section as the body. GitHub auto-links commit hashes
    and PR numbers, so fixes can also be referenced inline by short hash (e.g.
    `db22aec`) or `#PR`.
