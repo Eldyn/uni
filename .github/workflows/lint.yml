@@ -6,17 +6,19 @@ name: lint
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
     paths:
       - "src/**"
       - "include/**"
       - "CPPLINT.cfg"
+      - "scripts/lint_cpp.sh"
       - ".github/workflows/lint.yml"
   pull_request:
     paths:
       - "src/**"
       - "include/**"
       - "CPPLINT.cfg"
+      - "scripts/lint_cpp.sh"
       - ".github/workflows/lint.yml"
 
 jobs:

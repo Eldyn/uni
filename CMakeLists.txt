@@ -22,6 +22,13 @@ if(UNI_PROD_BUILD)
     add_compile_definitions(UNI_PROD_BUILD)
 endif()
 
+# --- Fix for Winsock conflicts on Windows ---
+if(WIN32)
+    add_compile_definitions(WIN32_LEAN_AND_MEAN)
+endif()
+
+include(cmake/UniCcache.cmake)
+
 # --- Contract code generation (hatchbed/asyncapi_gencpp) ---
 # Fetches the generator at configure time, then runs it as a pre-build step.
 # Source of truth: contract/asyncapi.yaml
@@ -32,8 +39,8 @@ include(FetchContent)
 FetchContent_Declare(
     asyncapi_gencpp
     GIT_REPOSITORY https://github.com/hatchbed/asyncapi_gencpp.git
-    GIT_TAG        main
-    GIT_SHALLOW    TRUE
+    GIT_TAG        fe77883cdc9a648ff95bb08a47c9decced393452
+    GIT_SHALLOW    FALSE
 )
 # Populate only (no add_subdirectory), the package is ROS-specific and only
 # the Python generator script is needed here. MakeAvailable would call
@@ -118,6 +125,15 @@ add_custom_command(
 )
 add_custom_target(gen_email_copy_hpp DEPENDS "${EMAIL_COPY_HPP_OUT}")
 
+add_library(uni_generated INTERFACE)
+target_include_directories(uni_generated INTERFACE "${CMAKE_BINARY_DIR}/generated")
+add_dependencies(uni_generated
+    gen_ws_messages
+    gen_contract_hpp
+    gen_ws_actions_hpp
+    gen_email_copy_hpp
+)
+
 find_package(Threads REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(ZLIB REQUIRED)
@@ -129,70 +145,111 @@ find_package(nlohmann_json REQUIRED)
 find_package(CURL REQUIRED)
 find_package(glaze REQUIRED)
 
-# --- Main Executable ---
-file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "src/*.cpp")
-list(FILTER SOURCES EXCLUDE REGEX "src/match/(expr|cardschema)/")
+# --- Engine expression and schema libraries ---
 file(GLOB UNI_EXPR_SOURCES CONFIGURE_DEPENDS "src/match/expr/*.cpp")
 add_library(uni_expr STATIC ${UNI_EXPR_SOURCES})
 target_include_directories(uni_expr PUBLIC include)
-target_link_libraries(uni_expr PUBLIC nlohmann_json::nlohmann_json)
+target_link_libraries(uni_expr PUBLIC nlohmann_json::nlohmann_json uni_generated)
 
 file(GLOB UNI_CARDSCHEMA_SOURCES CONFIGURE_DEPENDS "src/match/cardschema/*.cpp")
 add_library(uni_cardschema STATIC ${UNI_CARDSCHEMA_SOURCES})
-target_include_directories(uni_cardschema PRIVATE include src "${CMAKE_BINARY_DIR}/generated")
+target_include_directories(uni_cardschema PRIVATE include src)
 target_link_libraries(uni_cardschema PUBLIC uni_expr nlohmann_json::nlohmann_json)
+
+# --- Base library ---
+# Persistence, hashing and the storage layer shared by the loader, the match
+# engine and the app.
+add_library(uni_base STATIC
+    src/common/crypto_hash.cpp
+    src/common/db_worker.cpp
+    src/common/tick_metrics.cpp
+    src/database.cpp
+    src/workshop/bundle.cpp
+    src/workshop/object_store.cpp
+    src/workshop/workshop_store.cpp
+)
+target_include_directories(uni_base PUBLIC include PRIVATE src)
+target_link_libraries(uni_base PUBLIC
+    uni_generated
+    Threads::Threads
+    OpenSSL::Crypto
+    SQLite::SQLite3
+    nlohmann_json::nlohmann_json
+)
 
 # --- Shared content library ---
 # The one loader the server and the mod tool run: mod_loader + semantic
 # validator and their modload helpers. `uni_tests` and `uni_mods` link this
 # target so `uni_mods verify` cannot drift from the server's scan.
 file(GLOB UNI_MODLOAD_SOURCES CONFIGURE_DEPENDS "src/match/modload/*.cpp")
-add_library(uni_modload STATIC ${UNI_MODLOAD_SOURCES} src/common/crypto_hash.cpp
-    src/match/status_tokens.cpp)
-target_include_directories(uni_modload PUBLIC include PRIVATE src "${CMAKE_BINARY_DIR}/generated")
-target_link_libraries(uni_modload PUBLIC uni_expr uni_cardschema nlohmann_json::nlohmann_json OpenSSL::Crypto)
+add_library(uni_modload STATIC ${UNI_MODLOAD_SOURCES} src/match/status_tokens.cpp)
+target_include_directories(uni_modload PUBLIC include PRIVATE src)
+target_link_libraries(uni_modload PUBLIC uni_base uni_cardschema nlohmann_json::nlohmann_json)
 
-# --- Mod tooling ---
-add_executable(uni_mods
-    tools/uni_mods/main.cpp
-    tools/uni_mods/content.cpp
-    tools/uni_mods/verify_mods.cpp
-    tools/uni_mods/explain.cpp
-    tools/uni_mods/pack.cpp
-    tools/uni_mods/schema_export.cpp
-    tools/uni_mods/schema_documents.cpp
-    src/workshop/bundle.cpp)
-target_include_directories(uni_mods PRIVATE tools)
-target_link_libraries(uni_mods PRIVATE uni_modload uni_expr uni_cardschema nlohmann_json::nlohmann_json)
+# --- Match library ---
+# The engine, rules pipeline, session and view layer.
+file(GLOB_RECURSE UNI_MATCH_SOURCES CONFIGURE_DEPENDS "src/match/*.cpp")
+list(FILTER UNI_MATCH_SOURCES EXCLUDE REGEX "src/match/(expr|cardschema|modload)/")
+list(FILTER UNI_MATCH_SOURCES EXCLUDE REGEX "src/match/status_tokens\\.cpp$")
+add_library(uni_match STATIC ${UNI_MATCH_SOURCES})
+target_include_directories(uni_match PUBLIC include PRIVATE src)
+target_compile_definitions(uni_match PUBLIC UNI_ENABLE_SSL=$<BOOL:${UNI_ENABLE_SSL}>)
+target_link_libraries(uni_match PUBLIC
+    uni_modload
+    nlohmann_json::nlohmann_json
+    glaze::glaze
+    uwebsockets::uwebsockets
+    usockets::usockets
+    OpenSSL::SSL
+    OpenSSL::Crypto
+    Threads::Threads
+    ZLIB::ZLIB
+)
 
-add_executable(uni_server ${SOURCES})
-
-# --- Fix for Winsock conflicts on Windows ---
-if(WIN32)
-    target_compile_definitions(uni_server PRIVATE WIN32_LEAN_AND_MEAN)
-endif()
-
-target_compile_definitions(uni_server PRIVATE UNI_ENABLE_SSL=$<BOOL:${UNI_ENABLE_SSL}> UNI_HAS_LIBCURL=1)
-
-target_include_directories(uni_server PRIVATE include src "${CMAKE_BINARY_DIR}/generated")
-add_dependencies(uni_server gen_ws_messages gen_contract_hpp gen_ws_actions_hpp gen_email_copy_hpp)
-
-# --- Linking ---
-target_link_libraries(uni_server PRIVATE
+# --- App library ---
+# Controllers, services, transport and the remaining server code.
+file(GLOB_RECURSE UNI_APP_SOURCES CONFIGURE_DEPENDS "src/*.cpp")
+list(FILTER UNI_APP_SOURCES EXCLUDE REGEX "src/match/")
+list(FILTER UNI_APP_SOURCES EXCLUDE REGEX "src/main\\.cpp$")
+list(FILTER UNI_APP_SOURCES EXCLUDE REGEX "src/common/email_sender\\.cpp$")
+list(FILTER UNI_APP_SOURCES EXCLUDE REGEX "src/common/(crypto_hash|db_worker|tick_metrics)\\.cpp$")
+list(FILTER UNI_APP_SOURCES EXCLUDE REGEX "src/database\\.cpp$")
+list(FILTER UNI_APP_SOURCES EXCLUDE REGEX "src/workshop/(bundle|object_store|workshop_store)\\.cpp$")
+add_library(uni_app STATIC ${UNI_APP_SOURCES})
+target_include_directories(uni_app PUBLIC include PRIVATE src)
+target_link_libraries(uni_app PUBLIC
+    uni_match
     Threads::Threads
     OpenSSL::SSL
     OpenSSL::Crypto
     ZLIB::ZLIB
     libuv::uv_a
     uwebsockets::uwebsockets
+    usockets::usockets
     SQLite::SQLite3
     jwt-cpp::jwt-cpp
     nlohmann_json::nlohmann_json
-    uni_expr
-    uni_cardschema
-    CURL::libcurl
     glaze::glaze
 )
+
+# --- Mod tooling ---
+file(GLOB UNI_MODS_CORE_SOURCES CONFIGURE_DEPENDS "tools/uni_mods/*.cpp")
+list(FILTER UNI_MODS_CORE_SOURCES EXCLUDE REGEX "tools/uni_mods/main\\.cpp$")
+add_library(uni_mods_core STATIC ${UNI_MODS_CORE_SOURCES})
+target_include_directories(uni_mods_core PUBLIC tools PRIVATE src)
+target_link_libraries(uni_mods_core PUBLIC uni_modload)
+
+add_executable(uni_mods tools/uni_mods/main.cpp)
+target_link_libraries(uni_mods PRIVATE uni_mods_core)
+
+# --- Main Executable ---
+add_executable(uni_server src/main.cpp src/common/email_sender.cpp)
+
+target_compile_definitions(uni_server PRIVATE UNI_HAS_LIBCURL=1)
+
+target_include_directories(uni_server PRIVATE include src)
+
+target_link_libraries(uni_server PRIVATE uni_app CURL::libcurl)
 
 # --- Copy the runtime assets next to the executable ---
 # The server resolves the certificates, .env file and public/ folder starting from
@@ -243,147 +300,13 @@ endif()
 # --- Unit tests (doctest) ---
 # On by default so the test TUs land in compile_commands.json and clangd/LSP can
 # resolve <doctest/doctest.h>. Configure with -DUNI_BUILD_TESTS=OFF for a lighter
-# build (skips the doctest dependency and the uni_tests target). Each tested
-# module is compiled into uni_tests alongside the test sources (the main
-# executable's TU carries main(), so it cannot be linked here).
+# build (skips the doctest dependency and the uni_tests target). The test
+# binaries link the project libraries; cmake/UniTests.cmake groups them.
 option(UNI_BUILD_TESTS "Build the C++ unit tests (doctest)" ON)
 if(UNI_BUILD_TESTS)
     find_package(doctest REQUIRED)
     enable_testing()
-
-    file(GLOB_RECURSE TEST_SOURCES CONFIGURE_DEPENDS "tests/unit/*.cpp")
-    add_executable(uni_tests
-        ${TEST_SOURCES}
-        src/avatar/catalogue.cpp
-        src/avatar/rules.cpp
-        src/content/content_validate.cpp
-        src/content/content_store.cpp
-        src/content/content_boot.cpp
-        src/decks/deck_store.cpp
-        src/decks/deck_service.cpp
-        src/workshop/bundle.cpp
-        src/workshop/art.cpp
-        src/workshop/identity.cpp
-        src/workshop/moderation.cpp
-        src/workshop/object_store.cpp
-        src/workshop/workshop_store.cpp
-        src/avatar/loadout.cpp
-        src/avatar/loadout_repository.cpp
-        src/economy/economy_service.cpp
-        src/economy/payout.cpp
-        src/economy/blanks_registry.cpp
-        src/common/rate_limiter.cpp
-        src/common/login_throttle.cpp
-        src/common/lobby.cpp
-        src/common/mod_access.cpp
-        tools/uni_mods/content.cpp
-        tools/uni_mods/verify_mods.cpp
-        tools/uni_mods/explain.cpp
-        tools/uni_mods/pack.cpp
-        tools/uni_mods/schema_export.cpp
-        tools/uni_mods/schema_documents.cpp
-        src/match/ecs/entity_store.cpp
-        src/match/ecs/component_catalog.cpp
-        src/match/ecs/event_bus.cpp
-        src/match/ecs/mod_event_budget.cpp
-        src/match/engine/match_assembler.cpp
-        src/match/engine/match_instance.cpp
-        src/match/engine/play_evaluator.cpp
-        src/match/engine/mutation_compiler.cpp
-        src/match/engine/rule_context.cpp
-        src/match/engine/window_options.cpp
-        src/match/view/event_projector.cpp
-        src/match/view/event_sink.cpp
-        src/match/view/event_tail.cpp
-        src/match/view/streak_view.cpp
-        src/match/streak/derived_engine.cpp
-        src/match/streak/matcher.cpp
-        src/match/streak/streak_engine.cpp
-        src/match/view/defs_builder.cpp
-        src/match/view/view_builder.cpp
-        src/match/view/view_util.cpp
-        src/match/server/match_session.cpp
-        src/match/server/ready_barrier.cpp
-        src/match/server/bot_policy.cpp
-        src/match/server/stats_gate.cpp
-        src/match/resolver.cpp
-        src/match/rng.cpp
-        src/match/scheduler.cpp
-        src/match/status.cpp
-        src/match/status_tokens.cpp
-        src/match/status_system.cpp
-        src/match/content_wiring.cpp
-        src/match/timers.cpp
-        src/match/ops/default_ops.cpp
-        src/match/ops/op_helpers.cpp
-        src/match/ops/card_pile_ops.cpp
-        src/match/ops/condition_ops.cpp
-        src/match/ops/condition_eval.cpp
-        src/match/ops/turn_flow_ops.cpp
-        src/match/ops/status_ops.cpp
-        src/match/ops/prompt_ops.cpp
-        src/match/ops/random_ops.cpp
-        src/match/ops/visibility_ops.cpp
-        src/match/ops/restriction_ops.cpp
-        src/match/ops/win_ops.cpp
-        src/match/ops/meta_ops.cpp
-        src/controllers/lobby_controller.cpp
-        src/controllers/deck_controller.cpp
-        src/controllers/match_controller.cpp
-        src/controllers/auth_controller.cpp
-        src/controllers/password_reset_controller.cpp
-        src/controllers/stats_controller.cpp
-        src/controllers/avatar_controller.cpp
-        src/controllers/economy_controller.cpp
-        src/controllers/content_controller.cpp
-        src/controllers/workshop_controller.cpp
-        src/controllers/friend_controller.cpp
-        src/controllers/chat_controller.cpp
-        src/controllers/user_controller.cpp
-        src/services/auth_service.cpp
-        src/services/verification_service.cpp
-        src/services/password_reset_service.cpp
-        src/services/account_reaper.cpp
-        src/services/user_service.cpp
-        src/common/email_sender.cpp
-        src/common/email_queue.cpp
-        src/common/db_worker.cpp
-        src/common/email_templates.cpp
-        src/common/email_send_log.cpp
-        src/common/crypto_pool.cpp
-        src/services/stats_service.cpp
-        src/services/friend_service.cpp
-        src/services/chat_service.cpp
-        src/action_router.cpp
-        src/http_router.cpp
-        src/common/http_utils.cpp
-        src/database.cpp
-        src/common/tick_metrics.cpp
-        src/transport/uws_broadcaster.cpp
-        src/transport/uws_timer_service.cpp
-        src/transport/presence_registry.cpp
-        src/webserver.cpp
-    )
-    target_include_directories(uni_tests PRIVATE include src tools "${CMAKE_BINARY_DIR}/generated")
-    target_link_libraries(uni_tests PRIVATE
-        doctest::doctest
-        Threads::Threads
-        nlohmann_json::nlohmann_json
-        uni_expr
-        uni_cardschema
-        uni_modload
-        uwebsockets::uwebsockets
-        usockets::usockets
-        libuv::uv_a
-        OpenSSL::SSL OpenSSL::Crypto
-        SQLite::SQLite3
-        ZLIB::ZLIB
-        jwt-cpp::jwt-cpp
-        glaze::glaze
-    )
-    add_dependencies(uni_tests gen_ws_messages gen_contract_hpp gen_ws_actions_hpp gen_email_copy_hpp)
-
-    add_test(NAME unit COMMAND uni_tests)
+    include(cmake/UniTests.cmake)
 endif()
 
 # --- Perf benches (uni_bench) ---
@@ -391,49 +314,23 @@ endif()
 # any hot-path change. bench_match_tick links the real view layer so the
 # per-tick emit path is measured against the actual BuildSnapshot / Wrap code;
 # bench_payload drives a real 16-seat match for the wire bytes.
-file(GLOB_RECURSE BENCH_MATCH_SOURCES CONFIGURE_DEPENDS "src/match/*.cpp")
-list(FILTER BENCH_MATCH_SOURCES EXCLUDE REGEX "src/match/(expr|cardschema)/")
-add_executable(uni_bench tests/perf/bench_main.cpp tests/perf/bench_db.cpp tests/perf/bench_ws_parse.cpp tests/perf/bench_snapshot.cpp tests/perf/bench_match_tick.cpp tests/perf/bench_payload.cpp
-  ${BENCH_MATCH_SOURCES} src/common/crypto_hash.cpp
-  src/workshop/bundle.cpp src/workshop/object_store.cpp
-  src/workshop/workshop_store.cpp
-  src/database.cpp src/common/db_worker.cpp)
-target_include_directories(uni_bench PRIVATE include src "${CMAKE_BINARY_DIR}/generated" tests/perf)
-target_link_libraries(uni_bench PRIVATE
-    SQLite::SQLite3 nlohmann_json::nlohmann_json glaze::glaze
-    uni_expr uni_cardschema
-    uwebsockets::uwebsockets
-    usockets::usockets
-    libuv::uv_a
-    OpenSSL::SSL OpenSSL::Crypto
-    ZLIB::ZLIB
-    Threads::Threads)
-add_dependencies(uni_bench gen_ws_messages gen_contract_hpp gen_ws_actions_hpp gen_email_copy_hpp)
+add_executable(uni_bench
+    tests/perf/bench_main.cpp
+    tests/perf/bench_db.cpp
+    tests/perf/bench_ws_parse.cpp
+    tests/perf/bench_snapshot.cpp
+    tests/perf/bench_match_tick.cpp
+    tests/perf/bench_payload.cpp
+)
+target_include_directories(uni_bench PRIVATE include src tests/perf)
+target_link_libraries(uni_bench PRIVATE uni_match libuv::uv_a)
 
 # --- Memory/latency soak (uni_soak) ---
 # N headless bot lobbies through the real engine, view projector and wire dump.
 # Reports RSS and heap per lobby, step latency and bytes per lobby. Not built
 # by default; `cmake --build --preset release --target uni_soak`.
-file(GLOB_RECURSE SOAK_MATCH_SOURCES CONFIGURE_DEPENDS "src/match/*.cpp")
-list(FILTER SOAK_MATCH_SOURCES EXCLUDE REGEX "src/match/(expr|cardschema)/")
-add_executable(uni_soak EXCLUDE_FROM_ALL tests/perf/soak_main.cpp ${SOAK_MATCH_SOURCES}
-  src/common/crypto_hash.cpp src/common/tick_metrics.cpp
-  src/workshop/bundle.cpp src/workshop/object_store.cpp
-  src/workshop/workshop_store.cpp
-  src/database.cpp src/common/db_worker.cpp)
-target_include_directories(uni_soak PRIVATE include src "${CMAKE_BINARY_DIR}/generated" tests/perf)
-target_link_libraries(uni_soak PRIVATE
-    uni_expr
-    uni_cardschema
-    SQLite::SQLite3
-    nlohmann_json::nlohmann_json
-    glaze::glaze
-    uwebsockets::uwebsockets
-    usockets::usockets
-    libuv::uv_a
-    OpenSSL::SSL OpenSSL::Crypto
-    ZLIB::ZLIB
-    Threads::Threads)
-add_dependencies(uni_soak gen_ws_messages gen_contract_hpp gen_ws_actions_hpp gen_email_copy_hpp)
+add_executable(uni_soak EXCLUDE_FROM_ALL tests/perf/soak_main.cpp)
+target_include_directories(uni_soak PRIVATE include src tests/perf)
+target_link_libraries(uni_soak PRIVATE uni_match libuv::uv_a)
 
 message(STATUS "Configuration complete for system: ${CMAKE_SYSTEM_NAME}")

@@ -4,6 +4,8 @@ set -uo pipefail
 cd "$(dirname "$0")/../.."
 
 failures=0
+work="$(mktemp -d "${TMPDIR:-/tmp}/uni-red-target.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
 
 run_case() {
     local name="$1" mode="$2" target="$3" cmd="$4" want="$5" needle="$6"
@@ -123,5 +125,80 @@ run_case syntax_error frontend "src/lib/example.test.ts" \
 run_case crash_without_assertion backend "workshop*" \
     "printf 'Segmentation fault (core dumped)\n'; exit 139" \
     1 "NOT A RED: crashed without an assertion"
+
+mkdir -p "$work/bin"
+cat > "$work/bin/cmake" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$UNI_RED_TARGET_LOG"
+echo "src/a.cpp:1:1: error: expected ;" >&2
+exit 2
+FAKE
+chmod +x "$work/bin/cmake"
+
+run_target_case() {
+    local name="$1" target="$2" want="$3"
+    local log="$work/$name.args"
+    local output status
+    if [ -n "$target" ]; then
+        output="$(PATH="$work/bin:$PATH" UNI_RED_TARGET="$target" \
+            UNI_RED_TARGET_LOG="$log" UNI_BUILD_LOCK="$work/lock" \
+            UNI_HEAVY_MEM_MAX=0 UNI_BUILD_JOBS=3 \
+            scripts/red.sh backend "workshop*" 2>&1)"
+    else
+        output="$(env -u UNI_RED_TARGET PATH="$work/bin:$PATH" \
+            UNI_RED_TARGET_LOG="$log" UNI_BUILD_LOCK="$work/lock" \
+            UNI_HEAVY_MEM_MAX=0 UNI_BUILD_JOBS=3 \
+            scripts/red.sh backend "workshop*" 2>&1)"
+    fi
+    status=$?
+    if [ "$status" = 1 ] &&
+        printf '%s' "$output" | grep -qF -- "NOT A RED: build error" &&
+        grep -qxF -- "$want" "$log"; then
+        echo "ok   $name"
+    else
+        echo "FAIL $name: want exit 1 and target $want, got exit $status"
+        printf '%s\n' "$output" | sed 's/^/  /'
+        [ -f "$log" ] && sed 's/^/  args: /' "$log"
+        failures=$((failures + 1))
+    fi
+}
+
+run_target_case default_target "" "uni_tests"
+run_target_case custom_target "uni_tests_core" "uni_tests_core"
+
+# INFO: red.sh works from the tree that holds it, so a copy runs fake binaries
+mkdir -p "$work/tree/scripts" "$work/tree/build/Release"
+cp scripts/red.sh scripts/heavy.sh "$work/tree/scripts/"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$work/bin/cmake"
+for binary in uni_tests uni_tests_core; do
+    cat > "$work/tree/build/Release/$binary" <<'FAKE'
+#!/usr/bin/env bash
+basename "$0" > "$UNI_RED_BINARY_LOG"
+printf 'TEST CASE:  case\na.cpp:1: ERROR: CHECK( 1 == 2 ) is NOT correct!\n'
+exit 1
+FAKE
+    chmod +x "$work/tree/build/Release/$binary"
+done
+
+run_binary_case() {
+    local name="$1" target="$2" want="$3"
+    local log="$work/$name.binary"
+    local output status
+    output="$(PATH="$work/bin:$PATH" UNI_RED_TARGET="$target" \
+        UNI_RED_BINARY_LOG="$log" UNI_BUILD_LOCK="$work/lock" \
+        UNI_HEAVY_MEM_MAX=0 "$work/tree/scripts/red.sh" backend "case" 2>&1)"
+    status=$?
+    if [ "$status" = 0 ] && grep -qxF -- "$want" "$log" 2>/dev/null; then
+        echo "ok   $name"
+    else
+        echo "FAIL $name: want exit 0 and binary $want, got exit $status"
+        printf '%s\n' "$output" | sed 's/^/  /'
+        [ -f "$log" ] && sed 's/^/  ran: /' "$log"
+        failures=$((failures + 1))
+    fi
+}
+
+run_binary_case default_binary "" "uni_tests"
+run_binary_case custom_binary "uni_tests_core" "uni_tests_core"
 
 exit "$failures"

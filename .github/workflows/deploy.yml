@@ -11,6 +11,10 @@ name: deploy
 # so production updates only on tagged releases, main can accumulate
 # not-yet-released work without shipping it. A push to release/v0.7 produces
 # :beta only, for the beta host; it never moves :latest.
+#
+# Image layers are cached in the registry, one tag per platform and branch.
+# Only branch pushes write the cache; a tag build reads it and never writes it.
+# The runtime stage is always rebuilt so that it picks up OS updates.
 
 on:
   push:
@@ -19,6 +23,10 @@ on:
 
 env:
   REGISTRY_IMAGE: ghcr.io/eldyn/uni
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 jobs:
   build:
@@ -35,10 +43,18 @@ jobs:
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
     steps:
-      - name: Prepare platform tag
+      - name: Prepare platform tag and layer cache
         run: |
           platform=${{ matrix.platform }}
-          echo "PLATFORM_PAIR=${platform//\//-}" >> "$GITHUB_ENV"
+          pair=${platform//\//-}
+          echo "PLATFORM_PAIR=$pair" >> "$GITHUB_ENV"
+          case "$GITHUB_REF" in
+            refs/heads/main) channel=main ;;
+            refs/heads/release/v0.7) channel=beta ;;
+            *) exit 0 ;;
+          esac
+          options="mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true"
+          echo "CACHE_TO=type=registry,ref=ghcr.io/eldyn/uni-buildcache:$pair-$channel,$options" >> "$GITHUB_ENV"
 
       - name: Checkout
         uses: actions/checkout@v4
@@ -67,6 +83,11 @@ jobs:
           platforms: ${{ matrix.platform }}
           build-args: |
             UNI_ENABLE_SSL=OFF
+          cache-from: |
+            type=registry,ref=ghcr.io/eldyn/uni-buildcache:${{ env.PLATFORM_PAIR }}-main
+            type=registry,ref=ghcr.io/eldyn/uni-buildcache:${{ env.PLATFORM_PAIR }}-beta
+          cache-to: ${{ env.CACHE_TO }}
+          no-cache-filters: runtime
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.REGISTRY_IMAGE }},push-by-digest=true,name-canonical=true,push=true
 
