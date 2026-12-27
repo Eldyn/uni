@@ -68,6 +68,18 @@ and with the cache off the server reads every request straight off disk, so a
 saved frontend change shows up on the next browser refresh with no rebuild or
 restart of the server itself.
 
+### Test loop
+
+```bash
+cd frontend
+npm run test:watch     # re-runs the affected tests on every save
+npm run test:changed   # runs the tests related to the changes since release/v0.7
+```
+
+`test:changed` follows the import graph only, so it can miss a test that depends
+on a file it reads another way. It is not a gate: run the full `npm test` before
+a merge.
+
 ---
 
 ## 2a. New git worktree
