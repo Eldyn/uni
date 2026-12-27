@@ -31,9 +31,11 @@ jobs:
 
   backend:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     env:
+      CONAN_VERSION: "2.31.1"
       CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_MAXSIZE: 1500M
+      CCACHE_MAXSIZE: 500M
       CCACHE_COMPILERCHECK: content
     steps:
       - uses: actions/checkout@v4
@@ -43,13 +45,17 @@ jobs:
           python-version: "3.x"
 
       - name: Install Conan and build tools
-        run: pip install conan ninja pyyaml
+        run: pip install "conan==$CONAN_VERSION" ninja pyyaml
 
       - name: Install ccache
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ccache
 
       - name: Detect Conan profile
         run: conan profile detect
+
+      - name: Read the compiler version
+        id: toolchain
+        run: echo "gcc=$(gcc -dumpversion | cut -d. -f1)" >> "$GITHUB_OUTPUT"
 
       # The recipe, the lockfile and the profile decide the resolved dependency
       # graph, so they key the cache. A miss just pays the build cost.
@@ -58,9 +64,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.conan2/p
-          key: conan-v2-${{ runner.os }}-${{ hashFiles('conanfile.py', 'conan.lock', 'conan/**') }}
+          key: conan-v2-${{ runner.os }}-conan${{ env.CONAN_VERSION }}-gcc${{ steps.toolchain.outputs.gcc }}-${{ hashFiles('conanfile.py', 'conan.lock', 'conan/**') }}
           restore-keys: |
-            conan-v2-${{ runner.os }}-
+            conan-v2-${{ runner.os }}-conan${{ env.CONAN_VERSION }}-gcc${{ steps.toolchain.outputs.gcc }}-
 
       - name: Install backend dependencies (Conan)
         run: conan install . -pr:a conan/release --build=missing

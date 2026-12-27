@@ -48,7 +48,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Conan (Ubuntu's Python is PEP 668 externally-managed → allow the install).
-RUN pip3 install --break-system-packages --no-cache-dir conan
+RUN pip3 install --break-system-packages --no-cache-dir conan==2.31.1
 
 WORKDIR /app
 
@@ -94,7 +94,8 @@ COPY contract/ ./contract/
 # loader also skips them at runtime under UNI_PROD_BUILD; stripping them here
 # keeps the bytes out of the image entirely.
 RUN grep -rlE '"development_only"[[:space:]]*:[[:space:]]*true' /app/mods/*/mod.json 2>/dev/null \
-    | xargs -r -n1 dirname | xargs -r rm -rf
+    | xargs -r -n1 dirname | xargs -r rm -rf \
+    && test ! -e /app/mods/test
 
 # =============================================================================
 # Stage 4, Runtime: pristine Ubuntu with only the binary + static frontend.

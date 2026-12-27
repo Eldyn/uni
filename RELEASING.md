@@ -26,7 +26,8 @@ suffix, e.g. `0.2.0-rc.1` or `0.2.0-beta.2`.
    matching the existing convention; the `VERSION` file itself has no `v`.
 6. **Push the branch.** `git push`.
 7. **Wait for green checks.** The `test` and `deploy` workflows must both pass on
-   the SHA of the release commit.
+   the SHA of the release commit, and `lint` too when it ran. Do not push again
+   until the runs are green. Re-run a cancelled run.
 8. **Push the tag.** `git push origin v0.2.0`, only the new tag.
 9. **Write the GitHub Release.** Create a release from the tag, pasting the
    matching `CHANGELOG.md` section as the body. GitHub auto-links commit hashes
