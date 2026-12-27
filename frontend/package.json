@@ -12,6 +12,8 @@
 		"perf": "node scripts/perf-harness.mjs",
 		"perf:build": "vite build --mode profile",
 		"test": "vitest run",
+		"test:watch": "vitest",
+		"test:changed": "vitest run --changed release/v0.7",
 		"test:ui": "vitest --ui",
 		"validate:models": "node scripts/validate-models.mjs",
 		"validate:shaders": "node scripts/validate-shaders.mjs",
