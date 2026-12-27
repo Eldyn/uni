@@ -113,7 +113,7 @@ set(UNI_TEST_APP_SOURCES
 set(UNI_TEST_MAIN_SOURCE tests/unit/test_main.cpp)
 
 set(UNI_TEST_OPT_LEVEL "O1" CACHE STRING
-    "Optimization level for test object libraries (empty keeps the build type flag)")
+    "Release optimization level of test objects (empty keeps the build type flag)")
 
 file(GLOB_RECURSE UNI_TEST_MATCH_SOURCES RELATIVE "${CMAKE_SOURCE_DIR}"
     CONFIGURE_DEPENDS "tests/unit/*.cpp")
@@ -145,11 +145,9 @@ foreach(test_obj
     target_include_directories(${test_obj} PRIVATE ${UNI_TEST_INCLUDE_DIRS})
     target_link_libraries(${test_obj} PRIVATE uni_generated doctest::doctest)
     if(UNI_TEST_OPT_LEVEL)
-        if(UNI_TEST_OPT_LEVEL MATCHES "^-")
-            target_compile_options(${test_obj} PRIVATE "${UNI_TEST_OPT_LEVEL}")
-        else()
-            target_compile_options(${test_obj} PRIVATE "-${UNI_TEST_OPT_LEVEL}")
-        endif()
+        string(REGEX REPLACE "^-" "" test_opt_level "${UNI_TEST_OPT_LEVEL}")
+        target_compile_options(${test_obj}
+            PRIVATE "$<$<CONFIG:Release>:-${test_opt_level}>")
     endif()
 endforeach()
 

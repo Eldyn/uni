@@ -191,7 +191,7 @@ cmake --build --preset release --target uni_tests_core -j4
 The test binaries change to the source tree that holds them before the tests
 run, so they can start from any directory.
 
-The test object libraries use `UNI_TEST_OPT_LEVEL` (default `O1`) to reduce
+In a Release build, the test object libraries use `UNI_TEST_OPT_LEVEL` (default `O1`) to reduce
 compile time without slowing the suite. Pass `-DUNI_TEST_OPT_LEVEL=O3` or
 `-DUNI_TEST_OPT_LEVEL=` to use the build type flag instead. CTest runs
 `uni_tests` from the source root.
