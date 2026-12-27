@@ -11,6 +11,9 @@ bun.lockb
 # Generated / cache (not source)
 src/lib/paraglide/
 src/lib/generated/
+src/paraglide/
+src-tauri/target/
+docs/
 project.inlang/cache/
 project.inlang/.meta.json
 project.inlang/README.md
