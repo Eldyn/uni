@@ -203,6 +203,8 @@ launcher `${CMAKE_COMMAND} -E env CCACHE_BASEDIR=<source> CCACHE_NOHASHDIR=1 cca
 For GNU and Clang it also always adds both `-fmacro-prefix-map` options (the
 absolute source dir and its path relative to the build dir, both to `.`), so
 `__FILE__` stays under `./` and worktrees at the same commit share cache hits.
+`CCACHE_NOHASHDIR=1` is set only for a Release build. ccache does not hash the
+prefix-map values: after a change to them, build once with `CCACHE_RECACHE=1`.
 Set `CMAKE_CXX_COMPILER_LAUNCHER` to use another launcher, or `CCACHE_DISABLE=1`
 to bypass ccache. A first configure without ccache installed still works.
 
