@@ -1591,7 +1591,8 @@ TEST_CASE("match_window_response: a jump_in-only window refuses a pass") {
     REQUIRE(engine.WindowOpen());
 
     std::string responder;
-    for (const json& name : engine.ExportWindow()["responders"]) {
+    const json open_window = engine.ExportWindow();
+    for (const json& name : open_window.at("responders")) {
         const std::string candidate = name.get<std::string>();
         if (candidate != current) {
             responder = candidate;
@@ -1605,7 +1606,8 @@ TEST_CASE("match_window_response: a jump_in-only window refuses a pass") {
         json{{"action", ws::ClientAction::kMatchWindowResponse}, {"pass", true}});
 
     bool responder_passed = false;
-    for (const json& response : engine.ExportWindow()["responses"]) {
+    const json answered_window = engine.ExportWindow();
+    for (const json& response : answered_window.at("responses")) {
         if (response.value("player", std::string()) == responder
             && response.value("pass", false)) {
             responder_passed = true;
@@ -1720,7 +1722,8 @@ TEST_CASE("match_window_response: card_id reaches RespondWindow") {
     CHECK(handled);
 
     bool responded = false;
-    for (const json& response : engine.ExportWindow()["responses"]) {
+    const json answered_window = engine.ExportWindow();
+    for (const json& response : answered_window.at("responses")) {
         if (response.value("player", std::string()) == others[1]
             && !response.value("pass", true)
             && response.value("kind", std::string()) == "uni:red_draw2") {
@@ -1921,7 +1924,8 @@ TEST_CASE("ScheduleWindowTick cancels its timeout once the window closes") {
     REQUIRE(f.timers.Has("window_1"));
 
     std::vector<std::string> responders;
-    for (const json& name : engine.ExportWindow()["responders"]) {
+    const json open_window = engine.ExportWindow();
+    for (const json& name : open_window.at("responders")) {
         const std::string candidate = name.get<std::string>();
         if (candidate != current) responders.push_back(candidate);
     }

@@ -356,7 +356,8 @@ TEST_CASE("engine jump_in: gate window is kind jump_in and 800 ms") {
     CHECK((*opened)["payload"]["kind"] == "jump_in");
     CHECK(engine->ExportWindow()["kind"] == "jump_in");
     CHECK(engine->ExportWindow()["deadline_ms"] == 800);
-    for (const json& name : engine->ExportWindow()["responders"]) {
+    const json window = engine->ExportWindow();
+    for (const json& name : window.at("responders")) {
         CHECK(name != "player1");
     }
 }
