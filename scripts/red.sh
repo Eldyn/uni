@@ -2,6 +2,7 @@
 # Proves a red run failed on an assertion, not on setup or syntax.
 # Usage: scripts/red.sh backend "<doctest filter>"
 #        scripts/red.sh frontend <test file relative to frontend/>
+# UNI_RED_TARGET selects the backend build target (default uni_tests).
 # Exit 0 only when a test assertion fails.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -39,7 +40,8 @@ build_backend() {
         bash -c "$UNI_RED_BUILD_CMD"
     elif [ -z "${UNI_RED_CMD:-}" ]; then
         scripts/heavy.sh --nice 10 -- \
-            cmake --build --preset release --target uni_tests -- \
+            cmake --build --preset release \
+            --target "${UNI_RED_TARGET:-uni_tests}" -- \
             -j"${UNI_BUILD_JOBS:-4}"
     fi
 }

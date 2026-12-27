@@ -4,6 +4,8 @@ set -uo pipefail
 cd "$(dirname "$0")/../.."
 
 failures=0
+work="$(mktemp -d "${TMPDIR:-/tmp}/uni-red-target.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
 
 run_case() {
     local name="$1" mode="$2" target="$3" cmd="$4" want="$5" needle="$6"
@@ -123,5 +125,45 @@ run_case syntax_error frontend "src/lib/example.test.ts" \
 run_case crash_without_assertion backend "workshop*" \
     "printf 'Segmentation fault (core dumped)\n'; exit 139" \
     1 "NOT A RED: crashed without an assertion"
+
+mkdir -p "$work/bin"
+cat > "$work/bin/cmake" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$UNI_RED_TARGET_LOG"
+echo "src/a.cpp:1:1: error: expected ;" >&2
+exit 2
+FAKE
+chmod +x "$work/bin/cmake"
+
+run_target_case() {
+    local name="$1" target="$2" want="$3"
+    local log="$work/$name.args"
+    local output status
+    if [ -n "$target" ]; then
+        output="$(PATH="$work/bin:$PATH" UNI_RED_TARGET="$target" \
+            UNI_RED_TARGET_LOG="$log" UNI_BUILD_LOCK="$work/lock" \
+            UNI_HEAVY_MEM_MAX=0 UNI_BUILD_JOBS=3 \
+            scripts/red.sh backend "workshop*" 2>&1)"
+    else
+        output="$(env -u UNI_RED_TARGET PATH="$work/bin:$PATH" \
+            UNI_RED_TARGET_LOG="$log" UNI_BUILD_LOCK="$work/lock" \
+            UNI_HEAVY_MEM_MAX=0 UNI_BUILD_JOBS=3 \
+            scripts/red.sh backend "workshop*" 2>&1)"
+    fi
+    status=$?
+    if [ "$status" = 1 ] &&
+        printf '%s' "$output" | grep -qF -- "NOT A RED: build error" &&
+        grep -qxF -- "$want" "$log"; then
+        echo "ok   $name"
+    else
+        echo "FAIL $name: want exit 1 and target $want, got exit $status"
+        printf '%s\n' "$output" | sed 's/^/  /'
+        [ -f "$log" ] && sed 's/^/  args: /' "$log"
+        failures=$((failures + 1))
+    fi
+}
+
+run_target_case default_target "" "uni_tests"
+run_target_case custom_target "uni_tests_core" "uni_tests_core"
 
 exit "$failures"

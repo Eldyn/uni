@@ -121,6 +121,28 @@ invocation, but between invocations it's just a live pointer at the root
 re-running CMake). Either way, the executable can be launched from either the
 project root or `build/Release`.
 
+### Targets
+
+Each source compiles once into a static library; the executables link them.
+
+| Target           | Kind       | Contents                                                                 |
+| ---------------- | ---------- | ------------------------------------------------------------------------ |
+| `uni_generated`  | interface  | codegen targets and the generated include directory                      |
+| `uni_expr`       | static     | `src/match/expr`                                                         |
+| `uni_cardschema` | static     | `src/match/cardschema`, links `uni_expr`                                 |
+| `uni_base`       | static     | hashing, database, DB worker, tick metrics, workshop storage             |
+| `uni_modload`    | static     | `src/match/modload`, `status_tokens`, links `uni_base`, `uni_cardschema` |
+| `uni_match`      | static     | rest of `src/match`, links `uni_modload`; public `UNI_ENABLE_SSL`        |
+| `uni_app`        | static     | rest of `src`, without `main.cpp` and `email_sender.cpp`, links `uni_match` |
+| `uni_mods_core`  | static     | `tools/uni_mods` without `main.cpp`, links `uni_modload`                 |
+| `uni_server`     | executable | `main.cpp`, `email_sender.cpp` with `UNI_HAS_LIBCURL=1`, links `uni_app` and libcurl |
+| `uni_mods`       | executable | `tools/uni_mods/main.cpp`, links `uni_mods_core`                         |
+| `uni_tests`      | executable | all test groups                                                          |
+| `uni_tests_core`, `uni_tests_match`, `uni_tests_app` | executable | one test group each, `EXCLUDE_FROM_ALL`     |
+| `uni_bench`, `uni_soak` | executable | perf harness, link `uni_match`                                  |
+
+New sources in the globbed directories join their target without editing CMake.
+
 ### TLS vs plain HTTP (`UNI_ENABLE_SSL`)
 
 uWebSockets bakes the SSL flag into its types, so the transport is chosen at
@@ -156,6 +178,30 @@ configure that drops the doctest dependency and the `uni_tests` target
 altogether: use it for an image build or a build you will never test. The
 trade-off is that editors lose IntelliSense on the test sources, since those
 files no longer appear in the compile database.
+
+The test sources are divided into three groups by the highest library they
+need: `uni_tests_core` (core libraries), `uni_tests_match` (match engine) and
+`uni_tests_app` (app). `uni_tests` holds all 3745 cases. Build one group alone
+with, for example:
+
+```bash
+cmake --build --preset release --target uni_tests_core -j4
+```
+
+The test object libraries use `UNI_TEST_OPT_LEVEL` (default `O1`) to reduce
+compile time without slowing the suite. Pass `-DUNI_TEST_OPT_LEVEL=O3` or
+`-DUNI_TEST_OPT_LEVEL=` to use the build type flag instead. CTest runs
+`uni_tests` from the source root.
+
+### ccache
+
+When `ccache` is on `PATH` and no compiler launcher is set, configure sets the
+launcher `${CMAKE_COMMAND} -E env CCACHE_BASEDIR=<source> CCACHE_NOHASHDIR=1 ccache`.
+For GNU and Clang it also always adds both `-fmacro-prefix-map` options (the
+absolute source dir and its path relative to the build dir, both to `.`), so
+`__FILE__` stays under `./` and worktrees at the same commit share cache hits.
+Set `CMAKE_CXX_COMPILER_LAUNCHER` to use another launcher, or `CCACHE_DISABLE=1`
+to bypass ccache. A first configure without ccache installed still works.
 
 ---
 
