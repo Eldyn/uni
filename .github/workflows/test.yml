@@ -4,18 +4,39 @@ name: test
 # job makes them block a pull request instead of letting green-looking code land
 # and only surface a failure at 03:00 (or never, if nobody reads the nightly).
 #
-# Backend: full C++ unit suite (the slow part, hence the Conan cache), minus the
-# 10k-iteration loader fuzz that stays nightly-only.
+# Scripts: the shell tests of the tooling scripts.
+# Backend: full C++ unit suite with the 10k-iteration loader fuzz (the slow part,
+# hence the Conan and compiler caches). Pull requests read the caches and never
+# write them.
 # Frontend: Prettier check + the Vitest suite.
 
 on:
   pull_request:
   push:
-    branches: [main, "feat/**"]
+    branches: [main, "release/**", "feat/**"]
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Script tests
+        run: tests/scripts/run_all.sh
+
   backend:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CONAN_VERSION: "2.31.1"
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+      CCACHE_COMPILERCHECK: content
     steps:
       - uses: actions/checkout@v4
 
@@ -24,29 +45,69 @@ jobs:
           python-version: "3.x"
 
       - name: Install Conan and build tools
-        run: pip install conan ninja pyyaml
+        run: pip install "conan==$CONAN_VERSION" ninja pyyaml
+
+      - name: Install ccache
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ccache
 
       - name: Detect Conan profile
         run: conan profile detect
 
-      # conanfile.py and the profile decide the resolved dependency graph, so
-      # they key the cache. A miss just pays the build cost; a hit skips it.
-      - name: Cache Conan packages
-        uses: actions/cache@v4
+      - name: Read the compiler version
+        id: toolchain
+        run: echo "gcc=$(gcc -dumpversion | cut -d. -f1)" >> "$GITHUB_OUTPUT"
+
+      # The recipe, the lockfile and the profile decide the resolved dependency
+      # graph, so they key the cache. A miss just pays the build cost.
+      - name: Restore Conan packages
+        id: conan-cache
+        uses: actions/cache/restore@v4
         with:
-          path: ~/.conan2
-          key: conan-${{ runner.os }}-${{ hashFiles('conanfile.py', 'conan/**') }}
+          path: ~/.conan2/p
+          key: conan-v2-${{ runner.os }}-conan${{ env.CONAN_VERSION }}-gcc${{ steps.toolchain.outputs.gcc }}-${{ hashFiles('conanfile.py', 'conan.lock', 'conan/**') }}
           restore-keys: |
-            conan-${{ runner.os }}-
+            conan-v2-${{ runner.os }}-conan${{ env.CONAN_VERSION }}-gcc${{ steps.toolchain.outputs.gcc }}-
 
       - name: Install backend dependencies (Conan)
         run: conan install . -pr:a conan/release --build=missing
+
+      - name: Trim the Conan cache
+        if: steps.conan-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+        run: conan cache clean "*" --source --build --download
+
+      # Saved before the build so that a red run still keeps the packages.
+      - name: Save Conan packages
+        if: steps.conan-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.conan2/p
+          key: ${{ steps.conan-cache.outputs.cache-primary-key }}
+
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ runner.os }}-${{ github.ref }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ github.ref }}-
+            ccache-${{ runner.os }}-
 
       - name: Configure (CMake preset)
         run: cmake --preset conan-release -DPython3_EXECUTABLE=$(which python3)
 
       - name: Build
-        run: cmake --build --preset release -j$(nproc)
+        run: |
+          ccache -z
+          cmake --build --preset release -j$(nproc)
+          ccache -s
+          ccache --evict-older-than 3600s
+
+      - name: Save compiler cache
+        if: github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ runner.os }}-${{ github.ref }}-${{ github.sha }}
 
       - name: Generate self-signed TLS certificate for the unit tests
         run: |
@@ -55,6 +116,8 @@ jobs:
             -subj "/C=IT/ST=Italy/L=Uniba/O=uni/CN=localhost"
 
       - name: Unit suite
+        env:
+          UNI_FUZZ_ITERS: "10000"
         run: ./build/Release/uni_tests
 
   frontend:
