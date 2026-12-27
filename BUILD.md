@@ -181,7 +181,7 @@ files no longer appear in the compile database.
 
 The test sources are divided into three groups by the highest library they
 need: `uni_tests_core` (core libraries), `uni_tests_match` (match engine) and
-`uni_tests_app` (app). `uni_tests` holds all 3745 cases. Build one group alone
+`uni_tests_app` (app). `uni_tests` holds every case. Build one group alone
 with, for example:
 
 ```bash
